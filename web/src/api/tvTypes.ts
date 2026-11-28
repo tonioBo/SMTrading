@@ -3,7 +3,7 @@
 
 import type { FlowEvent, FlowHealth, FlowMap, FlowSummary } from "@/api/types";
 
-export type TvScreenKey = "flow" | "campaign" | "health";
+export type TvScreenKey = "flow" | "campaign" | "health" | "markets" | "orders" | "campaign_chart";
 export type TvPairingState = "idle" | "waiting" | "ok" | "refused" | "timeout" | "error";
 
 export interface Tv {
@@ -37,6 +37,8 @@ export interface TvArea {
   display: {
     screen: TvScreenKey;
     rotation: boolean;
+    /** the screens the rotation goes through (default: every allowed one) */
+    rotation_screens: TvScreenKey[];
     interval_s: number;
     version: number;
     updated_at: string;
@@ -81,6 +83,7 @@ export type TvPairState = "pending" | "claimed" | "expired";
 export interface TvDisplayPatch {
   screen?: TvScreenKey;
   rotation?: boolean;
+  rotation_screens?: TvScreenKey[];
   interval_s?: number;
   portal_url?: string;
   sound_enabled?: boolean;
@@ -130,6 +133,8 @@ export interface TvSoundEvent {
 export interface TvSelection {
   screen: TvScreenKey;
   rotation: boolean;
+  /** the screens the rotation goes through; `screens` (all allowed) for the remote's arrows */
+  rotation_screens: TvScreenKey[];
   interval_s: number;
   version: number;
   updated_at: string;
@@ -194,4 +199,88 @@ export interface TvHealthData {
   sections: { key: string; label: string; status: TvStatus | "spento"; summary: string }[];
   nodes: { key: string; label: string; kind: string; state: "ok" | "attenzione" | "errore" | "sconosciuto"; reason: string }[];
   alerts: { on: boolean; open: { title: string; label: string; level: string; since: string }[]; recent: { label: string; at: string }[] };
+}
+
+export interface TvMarketsData {
+  screen: "markets";
+  now: string;
+  /** a market of the bar other than crypto is open */
+  open: boolean;
+  /** «Mercati chiusi: valori dell'ultima chiusura del 27/11» (null when open) */
+  closed_note: string | null;
+  last_close_at: string | null;
+  as_of: string | null;
+  stale: boolean;
+  indices: { code: string; label: string; group: string; value: string | null; change_pct: string | null; unit: string; decimals: number; is_open: boolean | null; ts: string | null }[];
+  followed: { symbol: string; name: string; last: string; currency: string; change_pct: string }[];
+  followed_more: number;
+  sectors: {
+    universe: string;
+    label: string;
+    as_of: string | null;
+    covered: number;
+    total: number;
+    tiles: { sector: string; count: number; avg_change_pct: string; up: number; down: number }[];
+  } | null;
+  notes: string[];
+}
+
+export interface TvOrder {
+  id: string;
+  at: string;
+  portfolio: string | null;
+  symbol: string;
+  side: "buy" | "sell";
+  side_label: string;
+  type: string;
+  qty: string | null;
+  notional: string | null;
+  limit_price: string | null;
+  stop_price: string | null;
+  status: string;
+  status_label: string;
+  filled_qty: string;
+  avg_fill_price: string | null;
+  role: string | null;
+  decision_id: number | null;
+}
+
+export interface TvOrdersData {
+  screen: "orders";
+  now: string;
+  /** the day shown (ISO date): today, or the last day with decisions or orders */
+  day: string;
+  today: boolean;
+  decisions: {
+    id: number;
+    at: string;
+    agent: string;
+    portfolio: string | null;
+    kind: string;
+    kind_label: string;
+    action: string;
+    symbols: string[];
+    confidence: number | null;
+    expected: { return_pct: string | number | null; horizon_days: number | null } | null;
+    reason: string | null;
+    outcome: string | null;
+    orders: TvOrder[];
+  }[];
+  orders: TvOrder[];
+  fills: { portfolio: string; symbol: string; side: "buy" | "sell"; side_label: string; qty: string; price: string; at: string; order_id: string }[];
+  notes: string[];
+}
+
+export interface TvCampaignChartData {
+  screen: "campaign_chart";
+  now: string;
+  campaign: { name: string; start: string; end: string; day: number; total_days: number; state: "prima" | "in_corso" | "conclusa" };
+  /** ISO dates from the start to today (or the end) */
+  days: string[];
+  /** the total value each day (null before any value) */
+  total: (string | null)[];
+  portfolios: { id: string; name: string; code: string | null; values: (string | null)[] }[];
+  goal: { label: string; start_eur: string; target_eur: string; current_eur: string | null; pct: string | null; target_pct: string } | null;
+  equity: { current_eur: string; as_of: string; portfolios: number } | null;
+  notes: string[];
 }

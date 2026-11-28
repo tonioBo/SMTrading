@@ -26,6 +26,11 @@ vi.mock("@/tv/screens", () => ({
   CampaignScreen: () => <div data-testid="screen">campaign</div>,
   HealthScreen: () => <div data-testid="screen">health</div>,
 }));
+vi.mock("@/tv/moreScreens", () => ({
+  MarketsScreen: () => <div data-testid="screen">markets</div>,
+  OrdersScreen: () => <div data-testid="screen">orders</div>,
+  CampaignChartScreen: () => <div data-testid="screen">campaign_chart</div>,
+}));
 vi.mock("@/tv/FlowScreen", () => ({ FlowScreen: () => <div data-testid="screen">flow</div> }));
 
 const BASE = "http://192.168.30.7:8087";
@@ -33,6 +38,7 @@ const SOUND = { enabled: false, volume: 40, quiet_start: "22:00", quiet_end: "08
 const sel = (over: Partial<TvSelection> = {}): TvSelection => ({
   screen: "campaign",
   rotation: false,
+  rotation_screens: over.screens ?? ["flow", "campaign", "health"],
   interval_s: 30,
   version: 1,
   updated_at: "2026-11-28T10:00:00Z",
@@ -142,6 +148,30 @@ describe("SMTrading TV app", () => {
     expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
     expect(await screen.findByLabelText("Codice di abbinamento")).toBeInTheDocument();
   }, 10_000);
+
+  it("the arrows reach the new screens; the rotation follows the portal's choice", async () => {
+    const six = ["flow", "campaign", "health", "markets", "orders", "campaign_chart"] as const;
+    server.use(
+      http.get(`${BASE}/api/tv-display/selection`, () =>
+        HttpResponse.json(sel({ screen: "campaign", rotation: true, interval_s: 15, screens: [...six], rotation_screens: ["campaign", "orders"] })),
+      ),
+    );
+    localStorage.setItem(BASE_KEY, BASE);
+    localStorage.setItem(TOKEN_KEY, "tv-display.abc.sig");
+    render(<TvApp />);
+    expect(await screen.findByRole("heading", { name: "Campagna e portafogli" })).toBeInTheDocument();
+    expect(screen.getByText(/^rotazione 1 di 2/)).toBeInTheDocument();
+    key(39, "ArrowRight");
+    key(39, "ArrowRight");
+    expect(screen.getByRole("heading", { name: "Mercati di oggi" })).toBeInTheDocument();
+    expect(screen.getByTestId("screen")).toHaveTextContent("markets");
+    key(39, "ArrowRight");
+    expect(screen.getByRole("heading", { name: "Ordini ed esecuzioni" })).toBeInTheDocument();
+    key(39, "ArrowRight");
+    expect(screen.getByRole("heading", { name: "Andamento della campagna" })).toBeInTheDocument();
+    key(39, "ArrowRight");
+    expect(screen.getByRole("heading", { name: "Fiume dei flussi" })).toBeInTheDocument();
+  });
 
   it("a claim without the token (not the app's entry) says so; blue opens the address", async () => {
     localStorage.setItem(BASE_KEY, BASE);

@@ -115,17 +115,29 @@ export const retryMs = (failures: number) => Math.min(30_000, 5_000 * 2 ** Math.
 /** the page reloads itself once a day (only right after a good poll) */
 export const DAILY_RELOAD_MS = 24 * 3600_000;
 
-/** the screens shown in turn: the chosen one, or the rotation starting from it */
-export function screenOrder(sel: Pick<TvSelection, "screen" | "rotation" | "screens">): TvScreenKey[] {
-  if (!sel.rotation || sel.screens.length === 0) return [sel.screen];
-  const i = sel.screens.indexOf(sel.screen);
-  return i < 0 ? [...sel.screens] : [...sel.screens.slice(i), ...sel.screens.slice(0, i)];
+/** the screens of the rotation (the portal's choice among the allowed ones; all of them
+ * when the server sends none) */
+export function rotationList(sel: Pick<TvSelection, "screens"> & { rotation_screens?: TvScreenKey[] }): TvScreenKey[] {
+  const chosen = sel.screens.filter((k) => sel.rotation_screens?.includes(k));
+  return chosen.length ? chosen : [...sel.screens];
+}
+
+/** the screens shown in turn: the chosen one, or the rotation starting from it (from its
+ * first screen when the chosen one is not in the rotation) */
+export function screenOrder(sel: Pick<TvSelection, "screen" | "rotation" | "screens"> & { rotation_screens?: TvScreenKey[] }): TvScreenKey[] {
+  const list = rotationList(sel);
+  if (!sel.rotation || list.length === 0) return [sel.screen];
+  const i = list.indexOf(sel.screen);
+  return i < 0 ? list : [...list.slice(i), ...list.slice(0, i)];
 }
 
 export const SCREEN_LABELS: Record<TvScreenKey, string> = {
   flow: "Fiume dei flussi",
   campaign: "Campagna e portafogli",
   health: "Salute e avvisi",
+  markets: "Mercati di oggi",
+  orders: "Ordini ed esecuzioni",
+  campaign_chart: "Andamento della campagna",
 };
 
 export const REVOKED_TEXT = "collegamento revocato: apri di nuovo il link dal portale";

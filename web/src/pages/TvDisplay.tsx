@@ -24,6 +24,7 @@ import {
 } from "@/tv/display";
 import { FlowScreen } from "@/tv/FlowScreen";
 import { CampaignScreen, HealthScreen } from "@/tv/screens";
+import { CampaignChartScreen, MarketsScreen, OrdersScreen } from "@/tv/moreScreens";
 import { TvSounds } from "@/tv/sounds";
 
 /**
@@ -293,6 +294,9 @@ export default function TvDisplay() {
             {shown === "flow" && <FlowScreen key="flow" />}
             {shown === "campaign" && <CampaignScreen key="campaign" />}
             {shown === "health" && <HealthScreen key="health" />}
+            {shown === "markets" && <MarketsScreen key="markets" />}
+            {shown === "orders" && <OrdersScreen key="orders" />}
+            {shown === "campaign_chart" && <CampaignChartScreen key="campaign_chart" />}
           </main>
           {(offline || blocked) && (
             <footer className="mt-[0.6em] flex gap-[2em] text-[1em]">

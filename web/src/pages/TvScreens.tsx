@@ -148,8 +148,19 @@ function pairingOutcome(tv: Tv): { tone: "ok" | "warn" | "bad"; text: string } |
 interface Choice {
   screen: TvScreenKey;
   rotation: boolean;
+  /** the screens the rotation goes through (at least one) */
+  rotation_screens: TvScreenKey[];
   interval_s: number;
 }
+
+const choiceOf = (d: TvArea["display"], screens: TvArea["screens"]): Choice => ({
+  screen: d.screen,
+  rotation: d.rotation,
+  rotation_screens: d.rotation_screens?.length ? d.rotation_screens : screens.map((s) => s.key),
+  interval_s: d.interval_s,
+});
+
+const sameList = (a: TvScreenKey[], b: TvScreenKey[]) => a.length === b.length && a.every((k) => b.includes(k));
 
 function TvRow({ tv, choice, linkUrl }: { tv: Tv; choice: Choice; linkUrl: string | null }) {
   const pair = usePairTv();
@@ -377,7 +388,18 @@ function ScreenChoice({ area, choice, setChoice }: { area: TvArea; choice: Choic
   const [saved, setSaved] = useState(false);
   const { min, max } = area.interval;
   const intervalOk = Number.isInteger(choice.interval_s) && choice.interval_s >= min && choice.interval_s <= max;
-  const dirty = choice.screen !== area.display.screen || choice.rotation !== area.display.rotation || choice.interval_s !== area.display.interval_s;
+  const saved0 = choiceOf(area.display, area.screens);
+  const rotationOk = choice.rotation_screens.length > 0;
+  const dirty =
+    choice.screen !== saved0.screen ||
+    choice.rotation !== saved0.rotation ||
+    choice.interval_s !== saved0.interval_s ||
+    !sameList(choice.rotation_screens, saved0.rotation_screens);
+  const toggleRotating = (key: TvScreenKey, on: boolean) => {
+    setSaved(false);
+    const next = on ? [...choice.rotation_screens, key] : choice.rotation_screens.filter((k) => k !== key);
+    setChoice({ ...choice, rotation_screens: area.screens.map((s) => s.key).filter((k) => next.includes(k)) });
+  };
   return (
     <Card>
       <CardHeader>
@@ -418,10 +440,32 @@ function ScreenChoice({ area, choice, setChoice }: { area: TvArea; choice: Choic
             </div>
           )}
         </div>
+        {choice.rotation && (
+          <fieldset className="space-y-2">
+            <legend className="mb-1 text-sm font-medium">Schermate in rotazione</legend>
+            {area.screens.map((s) => (
+              <label key={s.key} className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  value={s.key}
+                  checked={choice.rotation_screens.includes(s.key)}
+                  onChange={(e) => toggleRotating(s.key, e.target.checked)}
+                />
+                {s.label}
+              </label>
+            ))}
+            {!rotationOk && <Message tone="bad">Scegli almeno una schermata per la rotazione.</Message>}
+          </fieldset>
+        )}
         <div className="flex flex-wrap items-center gap-3">
           <Button
-            disabled={!dirty || !intervalOk || save.isPending}
-            onClick={() => save.mutate({ screen: choice.screen, rotation: choice.rotation, interval_s: choice.interval_s }, { onSuccess: () => setSaved(true) })}
+            disabled={!dirty || !intervalOk || !rotationOk || save.isPending}
+            onClick={() =>
+              save.mutate(
+                { screen: choice.screen, rotation: choice.rotation, rotation_screens: choice.rotation_screens, interval_s: choice.interval_s },
+                { onSuccess: () => setSaved(true) },
+              )
+            }
           >
             Cambia sulla TV
           </Button>
@@ -652,11 +696,11 @@ function AllTvs() {
 
 function Area({ area }: { area: TvArea }) {
   const admin = useIsAdmin();
-  const [choice, setChoice] = useState<Choice>({ screen: area.display.screen, rotation: area.display.rotation, interval_s: area.display.interval_s });
+  const [choice, setChoice] = useState<Choice>(() => choiceOf(area.display, area.screens));
   // a selection saved elsewhere (another tab) comes in when this one is not being edited
   const version = area.display.version;
   useEffect(() => {
-    setChoice({ screen: area.display.screen, rotation: area.display.rotation, interval_s: area.display.interval_s });
+    setChoice(choiceOf(area.display, area.screens));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version]);
   return (

@@ -69,7 +69,7 @@ export function useClaimTvCode() {
 export function useSendToTv() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id: string; screen?: string; rotation?: boolean; interval_s?: number }) =>
+    mutationFn: ({ id, ...body }: { id: string; screen?: string; rotation?: boolean; rotation_screens?: string[]; interval_s?: number }) =>
       apiFetch<TvSendResult>(`/api/tv/screens/${encodeURIComponent(id)}/send`, { method: "POST", body }),
     onSettled: () => void qc.invalidateQueries({ queryKey: tvKey }),
   });

@@ -3,7 +3,8 @@ import type { TvPairCode, TvScreenKey } from "@/api/tvTypes";
 import { exitApp, KEY, keyAction, registerKeys, TIZEN_KEYS } from "@/tvapp/keys";
 import { initialPair, pairReducer, type PairState } from "@/tvapp/pairing";
 import { BASE_KEY, loadStored, normalizeBase, saveStored, TOKEN_KEY } from "@/tvapp/storage";
-import { fromSelection, NOTES, viewStep, type ViewState } from "@/tvapp/view";
+import { rotationList, screenOrder } from "@/tv/display";
+import { fromSelection, NOTES, selectionKey, viewStep, type ViewState } from "@/tvapp/view";
 
 describe("remote keys", () => {
   it("maps the Tizen key codes", () => {
@@ -95,6 +96,51 @@ describe("the view (portal choice + remote)", () => {
   });
 });
 
+describe("the six screens and the rotation chosen in the portal", () => {
+  const six: TvScreenKey[] = ["flow", "campaign", "health", "markets", "orders", "campaign_chart"];
+  const v = (over: Partial<ViewState> = {}): ViewState => ({ screen: "campaign", rotating: false, paused: false, ...over });
+
+  it("the arrows cycle through every allowed screen, the new ones included", () => {
+    const seen: TvScreenKey[] = [];
+    let s = v({ screen: "flow" });
+    for (let i = 0; i < six.length; i++) {
+      seen.push(s.screen);
+      s = viewStep(s, "next", six, ["markets"]).state;
+    }
+    expect(seen).toEqual(six);
+    expect(s.screen).toBe("flow");
+    expect(viewStep(v({ screen: "flow" }), "prev", six).state.screen).toBe("campaign_chart");
+  });
+
+  it("the rotation goes only through the portal's screens, from its first when outside", () => {
+    const turn: TvScreenKey[] = ["markets", "campaign_chart"];
+    const r = v({ screen: "health", rotating: true });
+    const a = viewStep(r, "tick", six, turn).state;
+    expect(a.screen).toBe("markets");
+    const b = viewStep(a, "tick", six, turn).state;
+    expect(b.screen).toBe("campaign_chart");
+    expect(viewStep(b, "tick", six, turn).state.screen).toBe("markets");
+  });
+
+  it("from the selection: rotating only with two or more rotation screens", () => {
+    expect(fromSelection({ screen: "orders", rotation: true, screens: six, rotation_screens: ["orders", "markets"] })).toEqual(v({ screen: "orders", rotating: true }));
+    expect(fromSelection({ screen: "orders", rotation: true, screens: six, rotation_screens: ["orders"] }).rotating).toBe(false);
+    expect(viewStep(v(), "rotation", six, ["orders"])).toEqual({ state: v(), note: NOTES.oneInRotation });
+    // a stored screen the user may no longer see falls back to every allowed one
+    expect(rotationList({ screens: ["campaign", "health"], rotation_screens: ["flow"] })).toEqual(["campaign", "health"]);
+    expect(selectionKey({ version: 1, screen: "campaign", rotation: true, screens: six, rotation_screens: ["orders"] })).not.toBe(
+      selectionKey({ version: 1, screen: "campaign", rotation: true, screens: six, rotation_screens: ["markets"] }),
+    );
+  });
+
+  it("the colour keys are unchanged", () => {
+    expect(keyAction({ keyCode: KEY.RED })).toBe("health");
+    expect(keyAction({ keyCode: KEY.GREEN })).toBe("campaign");
+    expect(keyAction({ keyCode: KEY.YELLOW })).toBe("flow");
+    expect(keyAction({ keyCode: KEY.BLUE })).toBe("rotation");
+  });
+});
+
 describe("pairing state machine", () => {
   const code: TvPairCode = { poll_id: "p".repeat(32), code: "123456", expires_in_s: 600, poll_s: 2 };
   const base = "http://192.168.30.7:8087";
@@ -170,5 +216,15 @@ describe("storage and the server address", () => {
     const broken = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("x"); }, removeItem: () => {} };
     expect(loadStored(broken)).toEqual({ base: null, token: null });
     expect(() => saveStored({ base: "http://h", token: "t" }, broken)).not.toThrow();
+  });
+});
+
+describe("the TV page's order", () => {
+  it("the rotation subset, starting from the chosen screen or from its first", () => {
+    const screens: TvScreenKey[] = ["campaign", "health", "markets", "orders", "campaign_chart"];
+    expect(screenOrder({ screen: "orders", rotation: true, screens, rotation_screens: ["markets", "orders"] })).toEqual(["orders", "markets"]);
+    expect(screenOrder({ screen: "health", rotation: true, screens, rotation_screens: ["markets", "orders"] })).toEqual(["markets", "orders"]);
+    expect(screenOrder({ screen: "health", rotation: false, screens, rotation_screens: ["markets"] })).toEqual(["health"]);
+    expect(screenOrder({ screen: "health", rotation: true, screens })).toEqual(["health", "markets", "orders", "campaign_chart", "campaign"]);
   });
 });

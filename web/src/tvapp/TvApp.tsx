@@ -10,6 +10,7 @@ import {
   pollMs,
   requestCode,
   retryMs,
+  rotationList,
   SCREEN_LABELS,
   spacedCode,
   TvFetchError,
@@ -19,6 +20,7 @@ import {
 } from "@/tv/display";
 import { FlowScreen } from "@/tv/FlowScreen";
 import { CampaignScreen, HealthScreen } from "@/tv/screens";
+import { CampaignChartScreen, MarketsScreen, OrdersScreen } from "@/tv/moreScreens";
 import { TvSounds } from "@/tv/sounds";
 import { exitApp, keyAction, KEYS_LEGEND, registerKeys } from "@/tvapp/keys";
 import { initialPair, pairReducer } from "@/tvapp/pairing";
@@ -258,22 +260,23 @@ export default function TvApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selKey]);
   const screens = sel?.screens ?? [];
+  const rotation = sel ? rotationList(sel) : [];
   const interval = Math.max(5, sel?.interval_s ?? 30) * 1000;
   useEffect(() => {
     if (!view || !view.rotating || view.paused) return;
-    const id = setTimeout(() => setView((v) => (v ? viewStep(v, "tick", screens).state : v)), interval);
+    const id = setTimeout(() => setView((v) => (v ? viewStep(v, "tick", screens, rotation).state : v)), interval);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, interval, selKey]);
 
   // the remote
-  const keyState = useRef({ pair, view, screens });
-  keyState.current = { pair, view, screens };
+  const keyState = useRef({ pair, view, screens, rotation });
+  keyState.current = { pair, view, screens, rotation };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const action = keyAction(e);
       if (!action) return;
-      const { pair: p, view: v, screens: list } = keyState.current;
+      const { pair: p, view: v, screens: list, rotation: turn } = keyState.current;
       if (p.phase === "setup") {
         // the form handles its keys (typing, OK; Back returns when an address is kept)
         if (action === "back" && p.base === null) exitApp();
@@ -289,7 +292,7 @@ export default function TvApp() {
         return;
       }
       if (!v) return;
-      const out = viewStep(v, action, list);
+      const out = viewStep(v, action, list, turn);
       setView(out.state);
       setNote(out.note);
     };
@@ -298,7 +301,7 @@ export default function TvApp() {
   }, []);
 
   const shown = view?.screen ?? null;
-  const pos = shown ? screens.indexOf(shown) : -1;
+  const pos = shown ? rotation.indexOf(shown) : -1;
 
   return (
     <div
@@ -357,9 +360,10 @@ export default function TvApp() {
         <>
           <header className="mb-[0.8em] flex items-baseline gap-[1em]">
             <h1 className="m-0 text-[2.2em] font-semibold leading-none">{SCREEN_LABELS[shown]}</h1>
-            {view?.rotating && screens.length > 1 && (
+            {view?.rotating && rotation.length > 1 && (
               <span className="text-[1.1em] text-[#a9b5dc]">
-                {view.paused ? "rotazione in pausa" : "rotazione"} {pos + 1} di {screens.length}
+                {view.paused ? "rotazione in pausa" : "rotazione"}
+                {pos >= 0 ? ` ${pos + 1} di ${rotation.length}` : ""}
               </span>
             )}
             <span className="flex-1" />
@@ -370,6 +374,9 @@ export default function TvApp() {
             {shown === "flow" && <FlowScreen key="flow" />}
             {shown === "campaign" && <CampaignScreen key="campaign" />}
             {shown === "health" && <HealthScreen key="health" />}
+            {shown === "markets" && <MarketsScreen key="markets" />}
+            {shown === "orders" && <OrdersScreen key="orders" />}
+            {shown === "campaign_chart" && <CampaignChartScreen key="campaign_chart" />}
           </main>
           {(pair.offline || blocked || legend) && (
             <footer className="mt-[0.6em] flex gap-[2em] text-[1em]">

@@ -37,7 +37,7 @@ const baseArea = (over: Partial<TvArea> = {}): TvArea => ({
     { key: "health", label: "Salute e avvisi" },
   ],
   tvs: [],
-  display: { screen: "campaign", rotation: false, interval_s: 30, version: 0, updated_at: "2026-11-28T09:00:00Z", portal_url: null },
+  display: { screen: "campaign", rotation: false, rotation_screens: ["flow", "campaign", "health"], interval_s: 30, version: 0, updated_at: "2026-11-28T09:00:00Z", portal_url: null },
   sound: { enabled: false, volume: 40, quiet_start: "22:00", quiet_end: "08:00", tz: "Europe/Rome", quiet_now: false },
   link: { active: false, created_at: null, url: null },
   portal_url_detected: "https://192.168.30.7",
@@ -54,7 +54,9 @@ let sendResult: TvSendResult = { ok: true, message: "Schermata aperta sulla TV",
 const calls: { method: string; path: string; body: unknown }[] = [];
 const record = async (request: Request) => {
   const text = await request.text();
-  calls.push({ method: request.method, path: new URL(request.url).pathname, body: text ? JSON.parse(text) : null });
+  const body = text ? JSON.parse(text) : null;
+  calls.push({ method: request.method, path: new URL(request.url).pathname, body });
+  return body as unknown;
 };
 
 const server = setupServer(
@@ -87,8 +89,9 @@ const server = setupServer(
     return HttpResponse.json({ ok: true, message: "Schermo spento" });
   }),
   http.put("*/api/tv/display", async ({ request }) => {
-    await record(request);
-    area = { ...area, display: { ...area.display, version: area.display.version + 1 } };
+    const body = (await record(request)) as Record<string, unknown> | undefined;
+    const sel = Object.fromEntries(Object.entries(body ?? {}).filter(([k]) => ["screen", "rotation", "rotation_screens", "interval_s"].includes(k)));
+    area = { ...area, display: { ...area.display, ...sel, version: area.display.version + 1 } };
     return HttpResponse.json(area);
   }),
   http.post("*/api/tv/link/rotate", async ({ request }) => {
@@ -219,7 +222,7 @@ describe("Schermo TV (portal)", () => {
     await user.click(screen.getByRole("radio", { name: "Salute e avvisi" }));
     await user.click(screen.getByRole("button", { name: "Manda alla TV" }));
     expect(await screen.findByText("Schermata aperta sulla TV")).toBeInTheDocument();
-    expect(last("/api/tv/screens/t1/send")?.body).toEqual({ screen: "health", rotation: false, interval_s: 30 });
+    expect(last("/api/tv/screens/t1/send")?.body).toEqual({ screen: "health", rotation: false, rotation_screens: ["flow", "campaign", "health"], interval_s: 30 });
     await user.click(screen.getByRole("button", { name: "Spegni lo schermo" }));
     expect(await screen.findByText("Schermo spento")).toBeInTheDocument();
   });
@@ -279,8 +282,44 @@ describe("Schermo TV (portal)", () => {
     await user.type(interval, "20");
     await user.click(screen.getByRole("button", { name: "Cambia sulla TV" }));
     expect(await screen.findByText("Scelta salvata.")).toBeInTheDocument();
-    expect(last("/api/tv/display")?.body).toEqual({ screen: "campaign", rotation: true, interval_s: 20 });
+    expect(last("/api/tv/display")?.body).toEqual({ screen: "campaign", rotation: true, rotation_screens: ["flow", "campaign", "health"], interval_s: 20 });
     expect(calls.some((c) => c.path.endsWith("/send"))).toBe(false);
+  });
+
+  it("rotation: one checkbox per allowed screen, at least one checked, saved with the choice", async () => {
+    const user = userEvent.setup();
+    area = baseArea({
+      screens: [
+        { key: "campaign", label: "Campagna e portafogli" },
+        { key: "health", label: "Salute e avvisi" },
+        { key: "markets", label: "Mercati di oggi" },
+        { key: "orders", label: "Ordini ed esecuzioni" },
+        { key: "campaign_chart", label: "Andamento della campagna" },
+      ],
+      display: { ...baseArea().display, rotation: true, rotation_screens: ["campaign", "health", "markets", "orders", "campaign_chart"] },
+    });
+    renderApp("/schermo-tv");
+    const group = await screen.findByRole("group", { name: "Schermate in rotazione" });
+    const boxes = within(group).getAllByRole("checkbox");
+    expect(boxes.map((b) => (b as HTMLInputElement).value)).toEqual(["campaign", "health", "markets", "orders", "campaign_chart"]);
+    expect(boxes.every((b) => (b as HTMLInputElement).checked)).toBe(true);
+    for (const name of ["Campagna e portafogli", "Salute e avvisi", "Mercati di oggi", "Ordini ed esecuzioni", "Andamento della campagna"]) {
+      await user.click(within(group).getByRole("checkbox", { name }));
+    }
+    expect(screen.getByText("Scegli almeno una schermata per la rotazione.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cambia sulla TV" })).toBeDisabled();
+    await user.click(within(group).getByRole("checkbox", { name: "Ordini ed esecuzioni" }));
+    await user.click(within(group).getByRole("checkbox", { name: "Mercati di oggi" }));
+    expect(screen.queryByText("Scegli almeno una schermata per la rotazione.")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cambia sulla TV" }));
+    expect(await screen.findByText("Scelta salvata.")).toBeInTheDocument();
+    expect(last("/api/tv/display")?.body).toEqual({ screen: "campaign", rotation: true, rotation_screens: ["markets", "orders"], interval_s: 30 });
+  });
+
+  it("rotation off: no checkboxes", async () => {
+    renderApp("/schermo-tv");
+    await screen.findByRole("switch", { name: "Rotazione" });
+    expect(screen.queryByRole("group", { name: "Schermate in rotazione" })).not.toBeInTheDocument();
   });
 
   it("sounds: off by default; on with volume and quiet hours", async () => {
