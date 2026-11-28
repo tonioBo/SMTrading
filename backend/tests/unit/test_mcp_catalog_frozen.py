@@ -6,7 +6,7 @@ accepts the stale-catalog handling (see `smtrading.paperclip.sessions`)."""
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "2eebdc17e8c7d2ea9e12e8e5c7fa08bdc6b20837d4725921f3bfab263d5d7bf7"
+FROZEN_FINGERPRINT = "2b326e33cd291835ff0b12807aadc4478c7542fd7dfaeaa65d951fa98193aeef"
 
 
 async def test_tool_catalog_unchanged_by_intraday():
