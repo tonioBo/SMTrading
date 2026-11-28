@@ -88,3 +88,16 @@ riaccendono mai).
 Libreria o codice per il WebSocket Samsung (preferire codice proprio piccolo su `websockets`/`httpx` già usati),
 identificativo dell'app browser di Tizen, durata e firma del link di visualizzazione, disposizione delle
 schermate.
+
+## Schermate in più (Matteo, 28/11 sera: «ha senso avere qualche altra schermata che ruota nella tv»)
+
+Scelte di Matteo: **Mercati di oggi**, **Ordini ed esecuzioni live**, **Andamento della campagna**. Entrano
+nella rotazione e nei tasti/frecce dell'app TV, con le stesse regole delle altre (dati veri, 4K, nessun segreto,
+stessi dati che l'utente vede nel portale):
+- **Mercati di oggi**: indici e titoli seguiti (prezzo, variazione del giorno) e mappa colorata dei settori, dai
+  dati di mercato già nel portale (pagina Mercati); a mercati chiusi l'ultima chiusura, detto chiaramente.
+- **Ordini ed esecuzioni live**: diario di oggi delle decisioni degli agenti (azione, titolo, fiducia, atteso,
+  motivo breve) e degli ordini/esecuzioni collegati; se oggi non c'è nulla, gli ultimi del giorno di borsa prima.
+- **Andamento della campagna**: grafico grande del valore totale verso l'obiettivo giorno per giorno, con i
+  portafogli a confronto (portafogli di prova esclusi come nei totali).
+Rotazione: l'utente sceglie dal portale quali schermate ruotano (predefinito: tutte quelle permesse).
