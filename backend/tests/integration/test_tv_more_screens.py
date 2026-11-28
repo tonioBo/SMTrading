@@ -1,0 +1,310 @@
+"""«Schermo TV», the screens added on 28/11 evening: «Mercati di oggi», «Ordini ed
+esecuzioni», «Andamento della campagna» (display link only, same data for every user, test
+portfolios left out like the totals) and the screens the rotation goes through."""
+# ruff: noqa: F811  (the `env` fixture of test_admin_users, imported then requested)
+
+import hashlib
+import uuid
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal as D
+
+import httpx
+import pytest
+from sqlalchemy import select
+from test_admin_tv import ALL_SCREENS, VIEWER_SCREENS, _client, _page, _token
+from test_admin_users import env  # noqa: F401  (the fixture)
+from test_markets_v2 import FakeRaw
+
+from smtrading.activity.models import Decision
+from smtrading.agents.models import Agent, AgentPortfolio
+from smtrading.common.config import get_settings
+from smtrading.engine.models import Fill, Order, OrderSide, OrderStatus, OrderType
+from smtrading.flow.cache import clear_all
+from smtrading.instruments.models import AssetClass, Instrument
+from smtrading.ledger.models import Journal, JournalType
+from smtrading.portfolios.models import Portfolio
+from smtrading.positions.models import Position
+from smtrading.risk.models import EquitySnapshot, SnapshotKind
+from smtrading.roadmap.service import load_roadmap
+from smtrading.tv import display
+from smtrading.tv.models import TvDisplay
+
+NEW = ("markets", "orders", "campaign_chart")
+
+
+@pytest.fixture(autouse=True)
+def _fresh_caches():
+    clear_all()
+    yield
+    clear_all()
+
+
+async def _links(env):
+    admin, _, _ = await _client(env)
+    viewer, _, viewer_id = await _client(env, "viewer")
+    a = await _page(env, _token((await admin.post("/api/tv/link/rotate")).json()["link"]["url"]))
+    v = await _page(env, _token((await viewer.post("/api/tv/link/rotate")).json()["link"]["url"]))
+    return admin, viewer, viewer_id, a, v
+
+
+# -- the rotation's screens --------------------------------------------------------------
+
+
+async def test_rotation_screens_chosen_in_the_portal_reach_the_tv(env):
+    admin, viewer, viewer_id, a, v = await _links(env)
+    area = (await viewer.get("/api/tv")).json()
+    assert area["display"]["rotation_screens"] == VIEWER_SCREENS  # default: all allowed
+    assert [s["key"] for s in area["screens"]] == VIEWER_SCREENS
+
+    r = await viewer.put("/api/tv/display", json={"rotation": True,
+                                                   "rotation_screens": ["orders", "markets"]})
+    assert r.status_code == 200, r.text
+    assert r.json()["display"]["rotation_screens"] == ["markets", "orders"]  # screen order
+    sel = (await v.get("/api/tv-display/selection")).json()
+    assert sel["rotation"] is True and sel["rotation_screens"] == ["markets", "orders"]
+    assert sel["screens"] == VIEWER_SCREENS  # the arrows of the app still go everywhere
+    v1 = sel["version"]
+
+    r = await viewer.put("/api/tv/display", json={"rotation_screens": []})
+    assert r.status_code == 400 and "almeno una" in r.text
+    r = await viewer.put("/api/tv/display", json={"rotation_screens": ["flow", "orders"]})
+    assert r.status_code == 400  # the river is for admins only
+    r = await viewer.put("/api/tv/display", json={"rotation_screens": ["nope"]})
+    assert r.status_code == 400
+    assert (await v.get("/api/tv-display/selection")).json()["version"] == v1  # unchanged
+
+    # every allowed screen: stored as «all» (a future screen joins the rotation)
+    r = await viewer.put("/api/tv/display", json={"rotation_screens": VIEWER_SCREENS})
+    assert r.json()["display"]["rotation_screens"] == VIEWER_SCREENS
+    async with env.sm() as s:
+        d = await s.get(TvDisplay, viewer_id)
+        assert d.rotation_screens is None
+        # stored before (or by an admin now a viewer): only what the user may see
+        d.rotation_screens = ["flow", "campaign_chart"]
+        await s.commit()
+    sel = (await v.get("/api/tv-display/selection")).json()
+    assert sel["rotation_screens"] == ["campaign_chart"]
+
+    r = await admin.put("/api/tv/display", json={"rotation_screens": ["flow", "health"]})
+    assert r.json()["display"]["rotation_screens"] == ["flow", "health"]
+    assert (await a.get("/api/tv-display/selection")).json()["screens"] == ALL_SCREENS
+
+    # a new screen is a valid choice of the selection
+    r = await viewer.put("/api/tv/display", json={"screen": "campaign_chart"})
+    assert r.json()["display"]["screen"] == "campaign_chart"
+
+
+async def test_new_screens_need_the_display_link(env):
+    _, _, _, a, v = await _links(env)
+    bare = httpx.AsyncClient(transport=env.transport, base_url="https://192.168.30.7")
+    env.clients.append(bare)
+    for key in NEW:
+        assert (await bare.get(f"/api/tv-display/{key}")).status_code == 401, key
+        r = await bare.get(f"/api/tv-display/{key}", headers={"X-SMT-TV-Token": "junk"})
+        assert r.status_code == 401
+        for page in (a, v):  # same data for admins and viewers: nothing admin-only in them
+            r = await page.get(f"/api/tv-display/{key}")
+            assert r.status_code == 200, (key, r.text)
+            assert r.json()["screen"] == key
+
+
+# -- «Ordini ed esecuzioni» --------------------------------------------------------------
+
+
+async def _world(sm):
+    async with sm() as s:
+        sym = f"TV{uuid.uuid4().hex[:6].upper()}"
+        s.add(Instrument(symbol=sym, name=f"{sym} Inc", asset_class=AssetClass.us_equity,
+                         market="US", currency="USD"))
+        agent = Agent(name=f"PM {uuid.uuid4().hex[:8]}", token_prefix=uuid.uuid4().hex[:8],
+                      token_hash="x")
+        camp = Portfolio(name=f"C-{uuid.uuid4().hex[:8]}", in_totals=True)
+        hidden = Portfolio(name=f"H-{uuid.uuid4().hex[:8]}", in_totals=False)
+        s.add_all([agent, camp, hidden])
+        await s.flush()
+        s.add(AgentPortfolio(agent_id=agent.id, portfolio_id=camp.id, permission="trade"))
+        await s.commit()
+        return sym, agent.id, camp.id, hidden.id
+
+
+async def _decision_order_fill(sm, sym, agent_id, pid, at, *, reason="Rottura del massimo"):
+    async with sm() as s:
+        d = Decision(agent_id=agent_id, portfolio_id=pid, kind="proposal", summary="Compro",
+                     symbols=[sym], reason=reason, confidence=72,
+                     expected={"return_pct": "3.5", "horizon_days": 5}, created_at=at)
+        s.add(d)
+        await s.flush()
+        o = Order(portfolio_id=pid, symbol=sym, side=OrderSide.buy, type=OrderType.market,
+                  qty=D(2), status=OrderStatus.filled, filled_qty=D(2), avg_fill_price=D(100),
+                  source="agent", decision_id=d.id, created_at=at)
+        s.add(o)
+        h = hashlib.sha256(uuid.uuid4().bytes).hexdigest()
+        j = Journal(type=JournalType.TRADE, author_type="system", prev_hash=h,
+                    hash=hashlib.sha256(h.encode()).hexdigest())
+        s.add(j)
+        await s.flush()
+        s.add(Fill(order_id=o.id, portfolio_id=pid, symbol=sym, side=OrderSide.buy, qty=D(2),
+                   price=D(100), fee_currency="USD", journal_id=j.id, created_at=at,
+                   source="sim"))
+        await s.commit()
+        return d.id, o.id
+
+
+async def test_orders_today_with_decisions_and_their_orders(env):
+    _, _, _, _, v = await _links(env)
+    sym, agent_id, camp, hidden = await _world(env.sm)
+    now = datetime.now(UTC)
+    did, oid = await _decision_order_fill(env.sm, sym, agent_id, camp, now - timedelta(seconds=5))
+    await _decision_order_fill(env.sm, sym, agent_id, hidden, now - timedelta(seconds=4),
+                               reason="prova nascosta")
+    body = (await v.get("/api/tv-display/orders")).json()
+    assert set(body) == {"screen", "now", "day", "today", "decisions", "orders", "fills",
+                         "notes"}
+    assert body["today"] is True
+    assert [d["id"] for d in body["decisions"]] == [did]  # the hidden test portfolio left out
+    d = body["decisions"][0]
+    assert d["action"] == "acquisto" and d["symbols"] == [sym] and d["confidence"] == 72
+    assert d["expected"] == {"return_pct": "3.5", "horizon_days": 5}
+    assert d["reason"] == "Rottura del massimo" and d["kind_label"] == "proposta"
+    assert [o["id"] for o in d["orders"]] == [str(oid)]
+    assert d["orders"][0]["status_label"] == "eseguito"
+    assert [o["id"] for o in body["orders"]] == [str(oid)]
+    assert [f["order_id"] for f in body["fills"]] == [str(oid)]
+    assert "prova nascosta" not in str(body)
+
+
+async def test_orders_nothing_today_shows_the_previous_day(env):
+    _, _, _, _, v = await _links(env)
+    sym, agent_id, camp, hidden = await _world(env.sm)
+    now = datetime.now(UTC)
+    then = now - timedelta(days=3)
+    did, _ = await _decision_order_fill(env.sm, sym, agent_id, camp, then)
+    # a later one on the hidden portfolio does not count as «the last day»
+    await _decision_order_fill(env.sm, sym, agent_id, hidden, now - timedelta(days=1))
+    body = (await v.get("/api/tv-display/orders")).json()
+    from zoneinfo import ZoneInfo
+
+    day = then.astimezone(ZoneInfo(get_settings().tz)).date()
+    assert body["today"] is False and body["day"] == day.isoformat()
+    assert [d["id"] for d in body["decisions"]] == [did]
+    assert body["notes"] == [f"Oggi ancora nulla: ultimi del {day:%d/%m}."]
+
+
+async def test_orders_empty(env):
+    _, _, _, _, v = await _links(env)
+    body = (await v.get("/api/tv-display/orders")).json()
+    assert body["today"] is True and body["decisions"] == body["orders"] == body["fills"] == []
+    assert body["notes"] == ["Nessuna decisione e nessun ordine finora."]
+
+
+# -- «Andamento della campagna» ----------------------------------------------------------
+
+
+def _snap(pid, ts, eur):
+    return EquitySnapshot(portfolio_id=pid, ts=ts, kind=SnapshotKind.periodic,
+                          equity_eur=D(eur), cash_eur=D(eur), exposure_eur=D(0),
+                          margin_used_eur=D(0))
+
+
+async def test_campaign_chart_day_by_day_without_test_portfolios(env, monkeypatch):
+    from zoneinfo import ZoneInfo
+
+    _, _, _, _, v = await _links(env)
+    zone = ZoneInfo(get_settings().tz)
+    today = datetime.now(UTC).astimezone(zone).date()
+    start = today - timedelta(days=2)
+    data = load_roadmap()
+    data["campaign"] = {**data["campaign"], "start": start.isoformat(),
+                        "end": (today + timedelta(days=10)).isoformat()}
+    monkeypatch.setattr(display, "load_roadmap", lambda: data)
+    noon = lambda d: datetime(d.year, d.month, d.day, 12, tzinfo=zone)
+    async with env.sm() as s:
+        a = Portfolio(name=f"A-{uuid.uuid4().hex[:8]}", in_totals=True)
+        b = Portfolio(name=f"B-{uuid.uuid4().hex[:8]}", in_totals=True)
+        hidden = Portfolio(name=f"H-{uuid.uuid4().hex[:8]}", in_totals=False)
+        s.add_all([a, b, hidden])
+        await s.flush()
+        s.add_all([
+            _snap(a.id, noon(start) - timedelta(days=5), 900),  # before: carried in
+            _snap(a.id, noon(start), 1000), _snap(a.id, noon(start) + timedelta(hours=3), 1010),
+            _snap(b.id, noon(start + timedelta(days=1)), 500),
+            _snap(hidden.id, noon(start), 99999),
+        ])
+        await s.commit()
+        names = {a.name, b.name}
+    body = (await v.get("/api/tv-display/campaign_chart")).json()
+    assert set(body) == {"screen", "now", "campaign", "days", "total", "portfolios", "goal",
+                         "equity", "notes"}
+    assert body["days"] == [(start + timedelta(days=k)).isoformat() for k in range(3)]
+    num = lambda vs: [D(x) if x is not None else None for x in vs]
+    mine = {p["name"]: num(p["values"]) for p in body["portfolios"] if p["name"] in names}
+    assert mine[a.name] == [1010, 1010, 1010]  # the day's last, carried on
+    assert mine[b.name] == [None, 500, 500]
+    assert hidden.name not in {p["name"] for p in body["portfolios"]}
+    # only these two portfolios have snapshots in this database
+    assert num(body["total"]) == [1010, 1510, 1510]
+    assert {"name", "day", "total_days", "state"} <= set(body["campaign"])
+
+
+async def test_campaign_chart_before_the_start_has_no_days(env, monkeypatch):
+    _, _, _, _, v = await _links(env)
+    data = load_roadmap()
+    future = datetime.now(UTC).date() + timedelta(days=30)
+    data["campaign"] = {**data["campaign"], "start": future.isoformat(),
+                        "end": (future + timedelta(days=5)).isoformat()}
+    monkeypatch.setattr(display, "load_roadmap", lambda: data)
+    body = (await v.get("/api/tv-display/campaign_chart")).json()
+    assert body["days"] == [] and body["total"] == []
+    assert body["campaign"]["state"] == "prima"
+
+
+# -- «Mercati di oggi» -------------------------------------------------------------------
+
+
+async def test_markets_indices_followed_titles_and_sectors(env, monkeypatch):
+    from smtrading.marketsportal.yahoo import PortalYahoo
+
+    async def enabled(self):
+        return True, 600
+
+    monkeypatch.setattr(PortalYahoo, "_connector", enabled)  # no connectors seeded here
+    _, _, _, _, v = await _links(env)
+    env.app.state.markets_v2_raw = FakeRaw()
+    env.app.state.markets_v2 = None
+    async with env.sm() as s:
+        sym = f"TV{uuid.uuid4().hex[:6].upper()}"
+        s.add(Instrument(symbol=sym, name=f"{sym} Inc", asset_class=AssetClass.us_equity,
+                         market="US", currency="USD", sector="Tecnologia"))
+        p = Portfolio(name=f"C-{uuid.uuid4().hex[:8]}", in_totals=True)
+        s.add(p)
+        await s.flush()
+        s.add(Position(portfolio_id=p.id, symbol=sym, qty=D(3), avg_price=D(10)))
+        await s.commit()
+    env.qs.set_day_change(sym, D(102), D(100))
+    from redis.asyncio import Redis
+
+    r = Redis.from_url(env.redis_url)  # the shared caches of earlier tests
+    try:
+        keys = [k async for k in r.scan_iter("portal:overview*")]
+        keys += [k async for k in r.scan_iter("markets:snapshot:*")]
+        if keys:
+            await r.delete(*keys)
+    finally:
+        await r.aclose()
+    body = (await v.get("/api/tv-display/markets")).json()
+    assert set(body) == {"screen", "now", "open", "closed_note", "last_close_at", "as_of",
+                         "stale", "indices", "followed", "followed_more", "sectors", "notes"}
+    spx = next(i for i in body["indices"] if i["code"] == "SPX")
+    assert spx["label"] == "S&P 500" and spx["value"] == "110.0" and spx["change_pct"] == "10.00"
+    assert [f["symbol"] for f in body["followed"]] == [sym]
+    assert D(body["followed"][0]["change_pct"]) == 2
+    assert body["sectors"]["universe"] == "SP500"
+    assert (body["open"] is True) == (body["closed_note"] is None)
+    # cached for every TV: a new change is not seen within the cache time
+    env.qs.set_day_change(sym, D(200), D(100))
+    again = (await v.get("/api/tv-display/markets")).json()
+    assert again["followed"] == body["followed"]
+    # nothing secret, no portfolio name
+    assert p.name not in str(body)
+    async with env.sm() as s:
+        assert (await s.scalar(select(Position.qty).where(Position.symbol == sym))) == 3

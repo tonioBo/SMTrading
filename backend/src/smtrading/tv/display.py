@@ -9,18 +9,34 @@ for admins). No secret, no free text of an alert: titles and times only.
     campaign_screen  {screen, now, campaign, equity, goal, portfolios, positions, fills,
                       notes}
     health_screen    {screen, now, status, checked_at, sections, nodes, alerts}
+    markets_screen   {screen, now, open, closed_note, last_close_at, as_of, stale, indices,
+                      followed, sectors, notes}: «Mercati di oggi», from the Markets page's
+                      «Mercati oggi» snapshot and sector map (shared Redis caches)
+    orders_screen    {screen, now, day, today, decisions, orders, fills, notes}: the day's
+                      decisions of the agents (confidence, expected result, short reason)
+                      with their orders, the orders and fills; with nothing today, the
+                      previous day that has some
+    campaign_chart_screen {screen, now, campaign, days, total, portfolios, goal, equity,
+                      notes}: the total value day by day towards the goal, each portfolio
+
+Every portfolio scope is `total_portfolio_ids` (hidden test and archived portfolios left
+out, like the totals). The three new screens are the same for every user: cached
+in-process (`*_TTL_S`), every TV polls them.
 """
 
-from datetime import date, datetime
+import logging
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from smtrading.activity.models import Decision
 from smtrading.admin.system_health import system_health
+from smtrading.agents.models import Agent, AgentPortfolio
 from smtrading.common.config import get_settings
 from smtrading.engine.models import OPEN_STATUSES, Fill, Order, OrderSide, OrderType
 from smtrading.flow.cache import TtlCache
@@ -28,11 +44,14 @@ from smtrading.flow.events import flow_events
 from smtrading.flow.health import flow_health
 from smtrading.flow.map import flow_map
 from smtrading.flow.summary import flow_summary
+from smtrading.neurograph.export import day_bounds
 from smtrading.portfolios.models import Portfolio, total_portfolio_ids
 from smtrading.positions.models import Position
 from smtrading.risk.models import EquitySnapshot, SnapshotKind
 from smtrading.roadmap.service import live_numbers, load_roadmap
 from smtrading.sentinel import engine as sentinel_engine
+
+log = logging.getLogger(__name__)
 
 FLOW_WINDOW = 5
 FLOW_EVENTS_LIMIT = 300
@@ -208,3 +227,307 @@ async def health_screen(session: AsyncSession, redis, *, now: datetime,
     return {"screen": "health", "now": now, "status": health["status"],
             "checked_at": health["checked_at"], "sections": sections, "nodes": nodes,
             "alerts": _alerts(health.get("sentinel") or {}, sysh["history"])}
+
+
+# -- Mercati di oggi ---------------------------------------------------------------------
+
+MARKETS_TTL_S = 30
+SECTOR_UNIVERSE = "SP500"  # the map of the Markets page's default universe
+FOLLOWED_UNIVERSE = "MINE"  # held and watched instruments
+FOLLOWED_MAX = 24
+_markets_cache = TtlCache(MARKETS_TTL_S)
+
+
+def _local_day(raw: Any, zone: ZoneInfo) -> str | None:
+    try:
+        t = raw if isinstance(raw, datetime) else datetime.fromisoformat(str(raw))
+    except (TypeError, ValueError):
+        return None
+    return t.astimezone(zone).strftime("%d/%m")
+
+
+def markets_body(overview: dict, sectors: dict | None, followed: dict | None, *,
+                 now: datetime, zone: ZoneInfo) -> dict[str, Any]:
+    """The screen from the snapshots: open when a market of the bar other than crypto
+    (always open) is open; else the values are the last close, said in `closed_note`."""
+    items = overview.get("items") or []
+    stock = [i for i in items if i.get("market") != "CRYPTO"]
+    is_open = any(i.get("is_open") for i in stock)
+    last = max((i["ts"] for i in stock if i.get("ts")), default=None)
+    closed_note = None
+    if not is_open:
+        day = _local_day(last, zone) if last else None
+        closed_note = ("Mercati chiusi: valori dell'ultima chiusura"
+                       + (f" del {day}" if day else ""))
+    notes: list[str] = []
+    if overview.get("error"):
+        notes.append("Indici non disponibili in questo momento.")
+    elif overview.get("stale"):
+        notes.append("Indici non aggiornati: ultimi valori ricevuti.")
+    indices = [{"code": i.get("code"), "label": i.get("label"), "group": i.get("group"),
+                "value": i.get("value"), "change_pct": i.get("change_pct"),
+                "unit": i.get("unit"), "decimals": i.get("decimals"),
+                "is_open": i.get("is_open"), "ts": i.get("ts")} for i in items]
+    rows = [m for t in (followed or {}).get("sectors") or [] for m in t.get("members") or []]
+    rows.sort(key=lambda m: (-Decimal(str(m.get("change_pct") or 0)), m.get("symbol") or ""))
+    follow = [{"symbol": m.get("symbol"), "name": m.get("name"), "last": m.get("last"),
+               "currency": m.get("currency"), "change_pct": m.get("change_pct")}
+              for m in rows[:FOLLOWED_MAX]]
+    if followed is None:
+        notes.append("Titoli seguiti non disponibili in questo momento.")
+    tiles = None
+    if sectors is None:
+        notes.append("Mappa dei settori non disponibile in questo momento.")
+    else:
+        tiles = {"universe": sectors.get("universe"), "label": sectors.get("label"),
+                 "as_of": sectors.get("as_of"), "covered": sectors.get("covered"),
+                 "total": sectors.get("total"),
+                 "tiles": [{k: t.get(k) for k in ("sector", "count", "avg_change_pct", "up",
+                                                   "down")}
+                           for t in sectors.get("sectors") or []]}
+    return {"screen": "markets", "now": now, "open": is_open, "closed_note": closed_note,
+            "last_close_at": None if is_open else last, "as_of": overview.get("as_of"),
+            "stale": bool(overview.get("stale") or overview.get("error")),
+            "indices": indices, "followed": follow,
+            "followed_more": max(0, len(rows) - FOLLOWED_MAX), "sectors": tiles,
+            "notes": notes}
+
+
+async def _snapshot_or_none(session, redis, router, universe: str) -> dict | None:
+    from smtrading.admin.routes_explore import universe_snapshot
+
+    try:
+        return await universe_snapshot(router, session, redis, universe)
+    except Exception:
+        log.info("tv markets: %s snapshot unavailable", universe, exc_info=True)
+        await session.rollback()
+        return None
+
+
+async def markets_screen(session: AsyncSession, redis, overview_service, router, *,
+                         now: datetime) -> dict[str, Any]:
+    async def build() -> dict[str, Any]:
+        overview = await overview_service.snapshot()
+        sectors = await _snapshot_or_none(session, redis, router, SECTOR_UNIVERSE)
+        followed = await _snapshot_or_none(session, redis, router, FOLLOWED_UNIVERSE)
+        return markets_body(overview, sectors, followed, now=now, zone=_zone())
+
+    return await _markets_cache.get("markets", build)
+
+
+# -- Ordini ed esecuzioni ----------------------------------------------------------------
+
+ORDERS_TTL_S = 10
+DECISIONS_MAX = 12
+ORDERS_MAX = 20
+DAY_FILLS_MAX = 12
+REASON_MAX = 160
+_orders_cache = TtlCache(ORDERS_TTL_S)
+KIND_IT = {"proposal": "proposta", "approval": "approvazione", "veto": "veto",
+           "allocation": "allocazione", "strategy": "strategia", "risk_rule": "regola di rischio",
+           "other": "decisione", "lesson": "lezione", "team_rule": "regola del team"}
+SIDE_IT = {"buy": "acquisto", "sell": "vendita"}
+STATUS_IT = {"new": "nuovo", "held": "in attesa dell'ingresso", "queued": "in coda",
+             "pending": "attivo", "triggered": "scattato", "partially_filled": "eseguito in parte",
+             "filled": "eseguito", "canceled": "annullato", "rejected": "rifiutato",
+             "expired": "scaduto"}
+
+
+def _decision_scope():
+    """Decisions on a portfolio in the totals, or general ones of an agent linked to one."""
+    linked = exists().where(AgentPortfolio.agent_id == Decision.agent_id,
+                            AgentPortfolio.portfolio_id.in_(total_portfolio_ids()))
+    return or_(Decision.portfolio_id.in_(total_portfolio_ids()),
+               and_(Decision.portfolio_id.is_(None), linked))
+
+
+def _short(text: str | None) -> str | None:
+    if not text:
+        return None
+    text = " ".join(text.split())
+    return text if len(text) <= REASON_MAX else text[:REASON_MAX - 1].rstrip() + "…"
+
+
+async def _latest_before(session: AsyncSession, start: datetime) -> datetime | None:
+    d = await session.scalar(select(func.max(Decision.created_at))
+                             .where(Decision.created_at < start, _decision_scope()))
+    o = await session.scalar(select(func.max(Order.created_at))
+                             .where(Order.created_at < start,
+                                    Order.portfolio_id.in_(total_portfolio_ids())))
+    return max((t for t in (d, o) if t is not None), default=None)
+
+
+async def _has_any(session: AsyncSession, start: datetime, end: datetime) -> bool:
+    d = await session.scalar(select(Decision.id).where(
+        Decision.created_at >= start, Decision.created_at < end, _decision_scope()).limit(1))
+    if d is not None:
+        return True
+    o = await session.scalar(select(Order.id).where(
+        Order.created_at >= start, Order.created_at < end,
+        Order.portfolio_id.in_(total_portfolio_ids())).limit(1))
+    return o is not None
+
+
+def _order_dto(o: Order, portfolio: str | None) -> dict[str, Any]:
+    side, status = str(o.side), str(o.status)
+    return {"id": str(o.id), "at": o.created_at, "portfolio": portfolio, "symbol": o.symbol,
+            "side": side, "side_label": SIDE_IT.get(side, side), "type": str(o.type),
+            "qty": o.qty, "notional": o.notional, "limit_price": o.limit_price,
+            "stop_price": o.stop_price, "status": status,
+            "status_label": STATUS_IT.get(status, status), "filled_qty": o.filled_qty,
+            "avg_fill_price": o.avg_fill_price, "role": o.role, "decision_id": o.decision_id}
+
+
+def _expected(e: Any) -> dict | None:
+    if not isinstance(e, dict):
+        return None
+    return {"return_pct": e.get("return_pct"), "horizon_days": e.get("horizon_days")}
+
+
+async def _orders_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
+    tz = get_settings().tz
+    zone = ZoneInfo(tz)
+    today = now.astimezone(zone).date()
+    start, end = day_bounds(today, tz)
+    day, is_today = today, True
+    if not await _has_any(session, start, end):
+        latest = await _latest_before(session, start)
+        if latest is not None:
+            day, is_today = latest.astimezone(zone).date(), False
+            start, end = day_bounds(day, tz)
+    drows = (await session.execute(
+        select(Decision, Agent.name, Portfolio.name)
+        .join(Agent, Agent.id == Decision.agent_id)
+        .outerjoin(Portfolio, Portfolio.id == Decision.portfolio_id)
+        .where(Decision.created_at >= start, Decision.created_at < end, _decision_scope())
+        .order_by(Decision.created_at.desc(), Decision.id.desc())
+        .limit(DECISIONS_MAX))).all()
+    ids = [d.id for d, _, _ in drows]
+    linked: dict[int, list[dict]] = {}
+    if ids:
+        for o, pname in (await session.execute(
+                select(Order, Portfolio.name).join(Portfolio, Portfolio.id == Order.portfolio_id)
+                .where(Order.decision_id.in_(ids),
+                       Order.portfolio_id.in_(total_portfolio_ids()))
+                .order_by(Order.created_at, Order.id))).all():
+            linked.setdefault(o.decision_id, []).append(_order_dto(o, pname))
+    decisions = []
+    for d, agent, pname in drows:
+        orders = linked.get(d.id, [])
+        action = (orders[0]["side_label"] if orders
+                  else KIND_IT.get(d.kind, d.kind))
+        decisions.append({
+            "id": d.id, "at": d.created_at, "agent": agent, "portfolio": pname,
+            "kind": d.kind, "kind_label": KIND_IT.get(d.kind, d.kind), "action": action,
+            "symbols": list(d.symbols or [])[:6], "confidence": d.confidence,
+            "expected": _expected(d.expected), "reason": _short(d.reason or d.summary),
+            "outcome": d.outcome, "orders": orders})
+    orows = (await session.execute(
+        select(Order, Portfolio.name).join(Portfolio, Portfolio.id == Order.portfolio_id)
+        .where(Order.created_at >= start, Order.created_at < end,
+               Order.portfolio_id.in_(total_portfolio_ids()))
+        .order_by(Order.created_at.desc(), Order.id.desc()).limit(ORDERS_MAX))).all()
+    frows = (await session.execute(
+        select(Fill.symbol, Fill.side, Fill.qty, Fill.price, Fill.created_at, Fill.order_id,
+               Portfolio.name)
+        .join(Portfolio, Portfolio.id == Fill.portfolio_id)
+        .where(Fill.created_at >= start, Fill.created_at < end,
+               Fill.portfolio_id.in_(total_portfolio_ids()))
+        .order_by(Fill.created_at.desc()).limit(DAY_FILLS_MAX))).all()
+    notes = []
+    if not is_today:
+        notes.append(f"Oggi ancora nulla: ultimi del {day:%d/%m}.")
+    elif not drows and not orows:
+        notes.append("Nessuna decisione e nessun ordine finora.")
+    return {"screen": "orders", "now": now, "day": day, "today": is_today,
+            "decisions": decisions, "orders": [_order_dto(o, p) for o, p in orows],
+            "fills": [{"portfolio": r.name, "symbol": r.symbol, "side": str(r.side),
+                       "side_label": SIDE_IT.get(str(r.side), str(r.side)), "qty": r.qty,
+                       "price": r.price, "at": r.created_at, "order_id": str(r.order_id)}
+                      for r in frows],
+            "notes": notes}
+
+
+async def orders_screen(session: AsyncSession, *, now: datetime) -> dict[str, Any]:
+    return await _orders_cache.get("orders", lambda: _orders_body(session, now))
+
+
+# -- Andamento della campagna ------------------------------------------------------------
+
+CHART_TTL_S = 60
+_chart_cache = TtlCache(CHART_TTL_S)
+
+
+async def _daily_values(session: AsyncSession, ids: list, first: date, last: date,
+                        tz: str) -> dict[Any, dict[date, Decimal]]:
+    """portfolio -> local day -> the last equity snapshot of that day (any kind)."""
+    start, _ = day_bounds(first, tz)
+    _, end = day_bounds(last, tz)
+    day = func.date(func.timezone(tz, EquitySnapshot.ts)).label("day")
+    rows = (await session.execute(
+        select(EquitySnapshot.portfolio_id, day, EquitySnapshot.equity_eur)
+        .ext(distinct_on(EquitySnapshot.portfolio_id, day))
+        .where(EquitySnapshot.portfolio_id.in_(ids), EquitySnapshot.ts >= start,
+               EquitySnapshot.ts < end)
+        .order_by(EquitySnapshot.portfolio_id, day, EquitySnapshot.ts.desc(),
+                  EquitySnapshot.id.desc()))).all()
+    out: dict[Any, dict[date, Decimal]] = {}
+    for pid, d, eq in rows:
+        out.setdefault(pid, {})[d] = eq
+    return out
+
+
+async def _chart_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
+    tz = get_settings().tz
+    zone = ZoneInfo(tz)
+    data = load_roadmap()
+    live = await live_numbers(session, data, now, zone)
+    c = data["campaign"]
+    start, end = date.fromisoformat(c["start"]), date.fromisoformat(c["end"])
+    today = now.astimezone(zone).date()
+    last = min(today, end)
+    days = [start + timedelta(days=k) for k in range((last - start).days + 1)]
+    ports = (await session.execute(
+        select(Portfolio.id, Portfolio.name, Portfolio.code)
+        .where(Portfolio.id.in_(total_portfolio_ids())).order_by(Portfolio.name))).all()
+    ids = [p.id for p in ports]
+    values = await _daily_values(session, ids, start, last, tz) if ids and days else {}
+    seeds: dict[Any, Decimal] = {}
+    if ids and days:
+        before, _ = day_bounds(start, tz)
+        seeds = dict((await session.execute(
+            select(EquitySnapshot.portfolio_id, EquitySnapshot.equity_eur)
+            .ext(distinct_on(EquitySnapshot.portfolio_id))
+            .where(EquitySnapshot.portfolio_id.in_(ids), EquitySnapshot.ts < before)
+            .order_by(EquitySnapshot.portfolio_id, EquitySnapshot.ts.desc(),
+                      EquitySnapshot.id.desc()))).all())
+    series: dict[Any, list[Decimal | None]] = {}
+    for pid in ids:
+        carried, own = seeds.get(pid), values.get(pid, {})
+        line: list[Decimal | None] = []
+        for d in days:
+            carried = own.get(d, carried)
+            line.append(carried.quantize(_PCT) if carried is not None else None)
+        series[pid] = line
+    total: list[Decimal | None] = []
+    for k in range(len(days)):
+        vals = [series[pid][k] for pid in ids if series[pid][k] is not None]
+        total.append(sum(vals, Decimal(0)).quantize(_PCT) if vals else None)
+    goal = live["goal"]
+    notes = list(live["notes"])
+    if days and all(v is None for v in total):
+        notes.append("Nessun valore registrato nei giorni della campagna.")
+    return {
+        "screen": "campaign_chart", "now": now,
+        "campaign": {"name": c.get("name"), **live["campaign"]},
+        "days": days, "total": total,
+        "portfolios": [{"id": str(p.id), "name": p.name, "code": p.code,
+                        "values": series[p.id]} for p in ports],
+        "goal": ({k: goal[k] for k in ("label", "start_eur", "target_eur", "current_eur",
+                                       "pct", "target_pct")} if goal else None),
+        "equity": live["equity"], "notes": notes,
+    }
+
+
+async def campaign_chart_screen(session: AsyncSession, *, now: datetime) -> dict[str, Any]:
+    return await _chart_cache.get("chart", lambda: _chart_body(session, now))

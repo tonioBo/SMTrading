@@ -923,3 +923,39 @@ async def test_0049_decision_confidence_and_order_link_up_down(fresh_db):
     await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
     got, _ = await present()
     assert got == want
+
+
+async def test_0053_tv_more_screens_up_down(fresh_db):
+    """0053: the new screens pass the check and `rotation_screens` exists at head; the
+    downgrade sends a new screen back to «campaign» and drops the list; upgrade restores."""
+    import asyncio
+    import uuid
+
+    from smtrading.common.db import make_engine
+
+    async def run(sql: str, **kw):
+        engine = make_engine(fresh_db)
+        async with engine.begin() as conn:
+            res = await conn.execute(text(sql), kw)
+            rows = res.all() if res.returns_rows else None
+        await engine.dispose()
+        return rows
+
+    uid = uuid.uuid4()
+    await run("insert into admin_users (id, email, password_hash, role)"
+              " values (:id, :e, 'x', 'viewer')", id=uid, e=f"{uid.hex[:8]}@example.com")
+    await run("insert into tv_displays (user_id, screen, rotation_screens)"
+              " values (:id, 'campaign_chart', cast(:r as jsonb))", id=uid,
+              r=json.dumps(["markets", "orders"]))
+    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0052")
+    assert await run("select screen from tv_displays where user_id = :id", id=uid) == [
+        ("campaign",)]
+    assert await run("select count(*) from information_schema.columns where table_name ="
+                     " 'tv_displays' and column_name = 'rotation_screens'") == [(0,)]
+    with pytest.raises(DBAPIError):
+        await run("update tv_displays set screen = 'markets' where user_id = :id", id=uid)
+    await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
+    await run("update tv_displays set screen = 'orders', rotation_screens = '[\"orders\"]'"
+              " where user_id = :id", id=uid)
+    assert await run("select screen, rotation_screens from tv_displays where user_id = :id",
+                     id=uid) == [("orders", ["orders"])]

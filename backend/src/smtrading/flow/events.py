@@ -220,7 +220,8 @@ async def _exports(session, since, until, limit) -> list[dict]:
 
 # the screens of the TV (smtrading.tv.service.SCREENS), in plain Italian
 TV_SCREEN_IT = {"flow": "Fiume dei flussi", "campaign": "Campagna e portafogli",
-                "health": "Salute e avvisi"}
+                "health": "Salute e avvisi", "markets": "Mercati di oggi",
+                "orders": "Ordini ed esecuzioni", "campaign_chart": "Andamento della campagna"}
 
 
 def tv_label(kind: str, screen: str | None, rotation: bool) -> str:

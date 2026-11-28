@@ -28,6 +28,9 @@ from smtrading.tv import service as tvs
 from smtrading.tv.models import TvDisplay, TvEvent, TvScreen
 from smtrading.useractivity.models import UserActivity
 
+ALL_SCREENS = ["flow", "campaign", "health", "markets", "orders", "campaign_chart"]
+VIEWER_SCREENS = ALL_SCREENS[1:]
+
 HOST = "127.0.0.1"
 
 
@@ -106,8 +109,9 @@ async def test_add_pair_and_send_wakes_the_tv_and_opens_the_link(env, tv, caplog
     area = (await c.get("/api/tv")).json()
     assert area["tvs"] == [] and area["link"] == {"active": False, "created_at": None,
                                                   "url": None, "reason": None}
-    assert [s["key"] for s in area["screens"]] == ["flow", "campaign", "health"]
-    assert area["display"] == {"screen": "campaign", "rotation": False, "interval_s": 30,
+    assert [s["key"] for s in area["screens"]] == ALL_SCREENS
+    assert area["display"] == {"screen": "campaign", "rotation": False,
+                               "rotation_screens": ALL_SCREENS, "interval_s": 30,
                                "version": 0, "updated_at": area["display"]["updated_at"],
                                "portal_url": None}
     assert area["sound"] == {"enabled": False, "volume": 40, "quiet_start": "22:00",
@@ -303,7 +307,7 @@ async def test_each_user_has_their_own_area(env, tv):
     area = r.json()
     v_tv = area["tvs"][0]
     assert [t["id"] for t in area["tvs"]] == [v_tv["id"]] and v_tv["id"] != a["id"]
-    assert [s["key"] for s in area["screens"]] == ["campaign", "health"]
+    assert [s["key"] for s in area["screens"]] == VIEWER_SCREENS
     assert area["can_discover"] is False and area["suggested_subnet"] is None
     # never another user's TV
     for method, path in (("post", f"/api/tv/screens/{a['id']}/pair"),
@@ -384,9 +388,10 @@ async def test_display_link_valid_rotated_revoked_wrong_scope(env, tv):
     r = await tvc.get("/api/tv-display/selection")
     assert r.status_code == 200, r.text
     sel = r.json()
-    assert set(sel) == {"screen", "rotation", "interval_s", "version", "updated_at",
+    assert set(sel) == {"screen", "rotation", "rotation_screens", "interval_s", "version",
+                        "updated_at",
                         "screens", "poll_s", "now", "sound", "sound_events", "sound_cursor"}
-    assert sel["screens"] == ["flow", "campaign", "health"] and sel["poll_s"] == 4
+    assert sel["screens"] == ALL_SCREENS and sel["poll_s"] == 4
     assert (await tvc.get("/api/tv-display/campaign")).status_code == 200
     # nothing else of the portal
     assert (await tvc.get("/api/portfolios")).status_code == 401
@@ -450,7 +455,7 @@ async def test_screens_data_and_what_a_viewer_sees(env, tv):
         await s.execute(TvDisplay.__table__.update().values(screen="flow"))
         await s.commit()
     sel = (await v.get("/api/tv-display/selection")).json()
-    assert sel["screen"] == "campaign" and sel["screens"] == ["campaign", "health"]
+    assert sel["screen"] == "campaign" and sel["screens"] == VIEWER_SCREENS
 
 
 async def _fill(sm, *, role=None, otype=OrderType.market, side=OrderSide.buy, at):
@@ -668,7 +673,7 @@ async def test_code_pairing_gives_the_tv_page_the_claiming_users_own_link(env, r
                  "path=/api/tv-display"):
         assert part in cookie, part
     sel = (await page.get("/api/tv-display/selection")).json()
-    assert sel["screens"] == ["campaign", "health"]  # the viewer's screens
+    assert sel["screens"] == VIEWER_SCREENS  # the viewer's screens
     async with env.sm() as s:
         vd = await s.get(TvDisplay, viewer_id)
         ad = await s.get(TvDisplay, admin_id)
@@ -771,7 +776,7 @@ async def test_display_token_in_the_header_same_checks_as_the_cookie(env, tv):
     r = await app.get("/api/tv-display/flow", headers={"X-SMT-TV-Token": vtoken})
     assert r.status_code == 403
     r = await app.get("/api/tv-display/selection", headers={"X-SMT-TV-Token": vtoken})
-    assert r.json()["screens"] == ["campaign", "health"]
+    assert r.json()["screens"] == VIEWER_SCREENS
     # rotated, then revoked: the old header is refused at once
     new = _token((await c.post("/api/tv/link/rotate")).json()["link"]["url"])
     r = await app.get("/api/tv-display/selection", headers={"X-SMT-TV-Token": token})
@@ -813,7 +818,7 @@ async def test_code_poll_gives_the_app_its_token_only_on_the_app_entry(env, redi
         vd = await s.get(TvDisplay, viewer_id)
         assert body["token"] == link.token_for(vd.link_id, vd.link_secret_encrypted)
     sel = await app.get("/api/tv-display/selection", headers={"X-SMT-TV-Token": body["token"]})
-    assert sel.status_code == 200 and sel.json()["screens"] == ["campaign", "health"]
+    assert sel.status_code == 200 and sel.json()["screens"] == VIEWER_SCREENS
 
     # the app header alone (any other entry), or the entry alone: the cookie as before
     for page in (_app(env, entry=None), _app(env, entry="lan"), _app(env, entry="local")):

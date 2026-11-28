@@ -8,10 +8,11 @@ Own area (any active user; only their own rows, another user's TV is a 404):
     POST   /api/tv/screens          {host, name?}   add a TV (a private IPv4 address)
     DELETE /api/tv/screens/{tv_id}               forget a TV
     POST   /api/tv/screens/{tv_id}/pair          «Collega la TV» (background, ≤ 30 s)
-    POST   /api/tv/screens/{tv_id}/send {screen?, rotation?, interval_s?}
+    POST   /api/tv/screens/{tv_id}/send {screen?, rotation?, rotation_screens?, interval_s?}
                                                  «Manda alla TV»: the only wake-up
     POST   /api/tv/screens/{tv_id}/power-off     «Spegni lo schermo»
-    PUT    /api/tv/display  {screen?, rotation?, interval_s?, portal_url?, sound_enabled?,
+    PUT    /api/tv/display  {screen?, rotation?, rotation_screens?, interval_s?, portal_url?,
+                             sound_enabled?,
                              sound_volume?, quiet_start?, quiet_end?}
                                                  the selection the TV page follows (no TV
                                                  command, never a wake-up) and the sounds
@@ -64,6 +65,7 @@ class SelectionIn(BaseModel):
 
     screen: str | None = None
     rotation: bool | None = None
+    rotation_screens: list[str] | None = None
     interval_s: int | None = None
 
 
@@ -216,6 +218,9 @@ def _apply_selection(d, body: SelectionIn, user: AdminUser) -> bool:
         changed = True
     if "rotation" in fields and body.rotation is not None:
         d.rotation = body.rotation
+        changed = True
+    if "rotation_screens" in fields:
+        d.rotation_screens = tv.clean_rotation_screens(body.rotation_screens, user)
         changed = True
     if "interval_s" in fields and body.interval_s is not None:
         d.interval_s = tv.clean_interval(body.interval_s)

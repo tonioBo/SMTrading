@@ -19,7 +19,8 @@ own rows: `own_tv` / `get_display` filter on the user id).
   `<portal host>/tv` there once and pair it with a code (`tv.codes`); the WebSocket launch
   with the URL stays as a second attempt (the only one when REST finds no browser). A screen change or the rotation only
   changes the selection the TV page polls: never a TV command, never a wake-up.
-- The display link (`tv.link`) and the selection (`tv_displays`).
+- The display link (`tv.link`) and the selection (`tv_displays`): the screen, the
+  rotation and the screens it goes through (`rotation_screens`, default every allowed one).
 
 The pairing token is encrypted (aad=b"tv-token"), registered with the log filter when
 read, and never returned; TV failures are plain Italian (`samsung.TvError.message`)."""
@@ -61,6 +62,9 @@ SCREENS: dict[str, str] = {
     "flow": "Fiume dei flussi",
     "campaign": "Campagna e portafogli",
     "health": "Salute e avvisi",
+    "markets": "Mercati di oggi",
+    "orders": "Ordini ed esecuzioni",
+    "campaign_chart": "Andamento della campagna",
 }
 ADMIN_SCREENS = frozenset({"flow"})  # the «Fiume dei flussi» page is for admins only
 
@@ -129,6 +133,32 @@ def clean_interval(raw: Any) -> int:
     if not INTERVAL_MIN <= n <= INTERVAL_MAX:
         raise _invalid("interval_s", f"intervallo tra {INTERVAL_MIN} e {INTERVAL_MAX} secondi")
     return n
+
+
+def clean_rotation_screens(raw: Any, user: AdminUser) -> list[str] | None:
+    """The screens of the rotation: allowed keys, at least one, kept in the SCREENS order;
+    None (every allowed screen, new ones included) when the choice is all of them."""
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or not all(isinstance(k, str) for k in raw):
+        raise _invalid("rotation_screens", "schermate della rotazione: un elenco")
+    chosen = set(raw)
+    for k in chosen:
+        clean_screen(k, user)
+    allowed = allowed_screens(user)
+    if not chosen:
+        raise _invalid("rotation_screens", "scegli almeno una schermata per la rotazione")
+    if chosen >= set(allowed):
+        return None
+    return [k for k in SCREENS if k in chosen]
+
+
+def rotation_screens(d: TvDisplay, user: AdminUser) -> list[str]:
+    """The screens the rotation goes through: the stored choice among those the user may
+    see now (every allowed screen when none is stored or none is left)."""
+    allowed = allowed_screens(user)
+    stored = [k for k in allowed if k in (d.rotation_screens or [])]
+    return stored or allowed
 
 
 def clean_screen(raw: Any, user: AdminUser) -> str:
@@ -276,6 +306,7 @@ def tv_dto(tv: TvScreen, now: datetime | None = None) -> dict[str, Any]:
 
 def display_dto(d: TvDisplay, user: AdminUser) -> dict[str, Any]:
     return {"screen": effective_screen(d, user), "rotation": bool(d.rotation),
+            "rotation_screens": rotation_screens(d, user),
             "interval_s": d.interval_s, "version": d.version,
             "updated_at": _iso(d.updated_at), "portal_url": d.portal_url}
 

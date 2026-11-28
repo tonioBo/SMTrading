@@ -24,6 +24,13 @@ user sees in the portal, nothing else. A missing, revoked or foreign link is 401
     GET /api/tv-display/campaign           campaign, equity, goal, portfolios, positions,
                                            fills
     GET /api/tv-display/health             health sections, nodes (admins), alerts
+    GET /api/tv-display/markets            «Mercati di oggi»: indices, followed titles, the
+                                           sector map (closed markets: the last close, said)
+    GET /api/tv-display/orders             «Ordini ed esecuzioni»: the day's decisions with
+                                           their orders, orders, fills (or the last day
+                                           that has some)
+    GET /api/tv-display/campaign_chart     «Andamento della campagna»: the total value day
+                                           by day, each portfolio, the goal
 """
 
 from datetime import UTC, datetime, timedelta
@@ -192,3 +199,24 @@ async def health(owner: Owner, session: DbSession, redis: RedisClient) -> dict:
     _, user = owner
     return to_jsonable(await display.health_screen(session, redis, now=datetime.now(UTC),
                                                    with_nodes=user.is_admin))
+
+
+@router.get("/markets")
+async def markets(owner: Owner, request: Request, session: DbSession,
+                  redis: RedisClient) -> dict:
+    from smtrading.admin.routes_markets_v2 import services
+
+    runtime = getattr(request.app.state, "mcp_runtime", None)
+    return to_jsonable(await display.markets_screen(
+        session, redis, services(request).overview, getattr(runtime, "router", None),
+        now=datetime.now(UTC)))
+
+
+@router.get("/orders")
+async def orders(owner: Owner, session: DbSession) -> dict:
+    return to_jsonable(await display.orders_screen(session, now=datetime.now(UTC)))
+
+
+@router.get("/campaign_chart")
+async def campaign_chart(owner: Owner, session: DbSession) -> dict:
+    return to_jsonable(await display.campaign_chart_screen(session, now=datetime.now(UTC)))

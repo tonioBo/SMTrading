@@ -73,3 +73,7 @@ def test_the_tv_link_database_to_the_tv_screen():
     assert tv_label("send", "campaign", False) == "schermata Campagna e portafogli"
     assert tv_label("display", "flow", True) == "rotazione"
     assert tv_label("power_off", None, False) == "spegnimento"
+    assert ("px", "tv") in STATIC_LINKS and link_key("tv", "px") == "px|tv"  # «Mercati di oggi»
+    from smtrading.flow.events import TV_SCREEN_IT
+    from smtrading.tv.service import SCREENS
+    assert TV_SCREEN_IT == SCREENS

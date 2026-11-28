@@ -398,13 +398,22 @@ async def snapshot(request: Request, session: DbSession, redis: RedisClient,
         raise _invalid("universe", f"universe deve essere uno tra {list(explore.UNIVERSES)}")
     if period not in SNAPSHOT_PERIODS:
         raise _invalid("period", f"period deve essere uno tra {list(SNAPSHOT_PERIODS)}")
+    return await universe_snapshot(request.app.state.mcp_runtime.router, session, redis, code,
+                                   period)
+
+
+async def universe_snapshot(r, session, redis, code: str, period: str = "1d") -> dict:
+    """The sector map and movers of a universe (`r`: the market-data router, None when not
+    available), cached SNAPSHOT_TTL_S: the Markets page and the TV «Mercati di oggi»
+    share it."""
     key = SNAPSHOT_KEY + code + ("" if period == "1d" else f":{period}")
     if (hit := await _cache_get(redis, key)) is not None:
         return hit
     instruments = await explore.universe_instruments(session, code)
     as_of: Any = datetime.now(UTC)
     if period == "1d":
-        r = _router(request)
+        if r is None:
+            raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "dati di mercato non disponibili")
         changes = await r.get_day_changes([i.symbol for i in instruments]) if instruments else {}
     else:
         changes, as_of = await _period_changes(session, instruments, SNAPSHOT_PERIODS[period])

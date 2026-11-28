@@ -5,7 +5,7 @@
                  the pairing in progress and the last use
     tv_displays  one row per user: the display link (id + secret encrypted with
                  aad=b"tv-link"; null = revoked), the current selection (screen,
-                 rotation, interval), the portal address the TV opens and the sound
+                 rotation and its screens, interval), the portal address the TV opens and the sound
                  settings (off by default, volume, quiet hours)
     tv_events    what was sent to a TV (a screen, the selection, the power-off): the
                  «Fiume dei flussi» events Database → Schermo TV
@@ -28,12 +28,13 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from smtrading.common.db import Base
 
-SCREEN_KEYS = ("flow", "campaign", "health")
+SCREEN_KEYS = ("flow", "campaign", "health", "markets", "orders", "campaign_chart")
+_SCREENS_SQL = ",".join(f"'{k}'" for k in SCREEN_KEYS)
 PAIRING_STATES = ("idle", "waiting", "ok", "refused", "timeout", "error")
 EVENT_KINDS = ("send", "display", "power_off")
 
@@ -69,7 +70,7 @@ class TvScreen(Base):
 class TvDisplay(Base):
     __tablename__ = "tv_displays"
     __table_args__ = (
-        CheckConstraint("screen in ('flow','campaign','health')", name="ck_tv_displays_screen"),
+        CheckConstraint(f"screen in ({_SCREENS_SQL})", name="ck_tv_displays_screen"),
         CheckConstraint("interval_s between 15 and 300", name="ck_tv_displays_interval"),
         CheckConstraint("sound_volume between 0 and 100", name="ck_tv_displays_volume"),
         UniqueConstraint("link_id", name="uq_tv_displays_link_id"),
@@ -84,6 +85,8 @@ class TvDisplay(Base):
     rotation: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     interval_s: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
     version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # the screens of the rotation (0053); null: every screen the user may see
+    rotation_screens: Mapped[list[str] | None] = mapped_column(JSONB)
     portal_url: Mapped[str | None] = mapped_column(String(200))
     # sounds on the TV (real events only; off by default; quiet hours in SMT_TZ)
     sound_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

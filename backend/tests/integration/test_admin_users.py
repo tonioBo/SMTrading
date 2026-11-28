@@ -90,6 +90,9 @@ DISPLAY_LINK_READS = {
     ("GET", "/api/tv-display/flow"),
     ("GET", "/api/tv-display/campaign"),
     ("GET", "/api/tv-display/health"),
+    ("GET", "/api/tv-display/markets"),
+    ("GET", "/api/tv-display/orders"),
+    ("GET", "/api/tv-display/campaign_chart"),
 }
 SKIPPED_PATHS = {"/health", "/mcp", "/mcp/"}
 
@@ -202,6 +205,7 @@ async def env(fresh_db, redis_url, monkeypatch):
     engine = make_engine(fresh_db)
     e = Env(async_sessionmaker(engine, expire_on_commit=False),
             httpx.ASGITransport(app=app), redis_url)
+    e.app, e.qs = app, qs  # the TV «Mercati di oggi» tests: the fake Yahoo and day changes
     try:
         yield e
     finally:

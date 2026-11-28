@@ -9,7 +9,8 @@ Destinations of an MCP call: "eng" (Motore ordini), "px" (Prezzi), "ng" (Neurogr
 "db" (Database), "tg" (Telegram), "mcp" (the call ends at the MCP). Calls to "eng" and
 "tg" are one way (an order, a message); the others answer with data (`… → MCP → Paperclip`).
 Database → Neurograph is the nightly export (not an MCP call); Database → Schermo TV the
-screens sent to a user's smart TV (`smtrading.tv`, not an MCP call).
+screens sent to a user's smart TV (`smtrading.tv`, not an MCP call); Prezzi → Schermo TV
+the indices, followed titles and sector map of its «Mercati di oggi».
 
 The lens (v2): every MCP tool and resource belongs to one family (`TOOL_FAMILY`,
 `RESOURCE_FAMILY`), every market-data provider of the router has a display name
@@ -180,6 +181,7 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
     ("eng", "sync"), ("eng", "sim"), ("eng", "tg"), ("px", "rules"), ("rules", "eng"),
     ("db", "ng"),  # the nightly export of decisions, orders and fills (smtrading.neurograph)
     ("db", "tv"),  # the screens sent to a user's smart TV (smtrading.tv)
+    ("px", "tv"),  # the TV «Mercati di oggi»: indices, followed titles, sector map
 )
 
 
