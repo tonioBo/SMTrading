@@ -615,8 +615,8 @@
         },
         {
           "title": "App «SMTrading TV» per la Samsung",
-          "status": "in_corso",
-          "detail": "Un'app da installare sulla TV (modalità sviluppatore) con icona nel menu: si apre direttamente sulle schermate, senza browser né indirizzo né certificato, e si comanda col telecomando (frecce, tasto di conferma, tasti colorati).",
+          "status": "fatto",
+          "detail": "In linea dal 28/11 sulla TV di casa: app con icona nel menu, abbinata con il codice di 6 cifre, si apre direttamente sulle schermate e si comanda col telecomando (frecce, tasto centrale, tasti colorati). Firmata con il certificato Samsung; la reinstallazione alla scadenza la fa Claude dalla rete.",
           "refs": [
             "docs/superpowers/specs/2026-11-28-smtrading-app-tv-design.md",
             "docs/superpowers/plans/2026-11-28-smtrading-app-tv.md"

@@ -130,6 +130,17 @@ aperta** verso Internet). Il collegamento della TV viaggia in un'intestazione, m
 nell'indirizzo, in chiaro sulla rete di casa: se si sospetta che qualcuno l'abbia letto, revocarlo
 dal portale (Schermo TV → revoca il link) e abbinare di nuovo la TV con il codice. Controllo della configurazione: `scripts/check-nginx-tv-app.sh` (Docker).
 
+## Com'è stata installata la prima volta (28/11)
+
+- TV Samsung UE85DU7190 (2024): il certificato generico di Tizen viene rifiutato («Invalid certificate
+  chain»); serve il **certificato Samsung** (autore + distributore *Public* con il DUID della TV),
+  creato con il Certificate Manager di Tizen Studio **su Windows** (in WSL l'estensione Samsung non si
+  installa). I file stanno in `C:\Users\<utente>\SamsungCertificate\smtrading-tv-samsung\`; copia in
+  `~/.smtrading-tizen/samsung/`, profilo `smtrading-tv-samsung` nella riga di comando Tizen in WSL.
+- La password del certificato si scrive una volta con `~/.smtrading-tizen/set-samsung-pass.sh` (file
+  `~/.smtrading-tizen/samsung.pass`, leggibile solo dall'utente); lo script la passa alla firma.
+- `sdb connect` può restare «offline» la prima volta: `sdb kill-server` e di nuovo `sdb connect`.
+
 ## Problemi comuni
 
 | Messaggio | Cosa fare |

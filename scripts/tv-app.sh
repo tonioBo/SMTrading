@@ -23,7 +23,10 @@ PKG="$BUILD/pkg"
 WGT="$BUILD/SMTradingTV.wgt"
 APP_ID="$(sed -n 's/.*<tizen:application id="\([^"]*\)".*/\1/p' "$APP_DIR/config.xml")"
 TIZEN_STUDIO="${TIZEN_STUDIO:-$HOME/tizen-studio}"
-TIZEN_PROFILE="${TIZEN_PROFILE:-smtrading-tv}"
+TIZEN_PROFILE="${TIZEN_PROFILE:-smtrading-tv-samsung}"
+# file (chmod 600, outside the repo) with the certificate password; the Tizen CLI asks for it on a
+# terminal even when the profile holds it, so it is typed in through a pseudo-terminal
+TIZEN_PASS_FILE="${TIZEN_PASS_FILE:-$HOME/.smtrading-tizen/samsung.pass}"
 SDB_PORT=26101
 
 say() { printf '%s\n' "$*"; }
@@ -107,7 +110,15 @@ cmd_package() {
   cmd_build
   say "Firmo il pacchetto con il profilo «$TIZEN_PROFILE»…"
   find "$PKG" -maxdepth 1 -name '*.wgt' -delete
-  "$TIZEN" package -t wgt -s "$TIZEN_PROFILE" -- "$PKG" \
+  if [ -r "$TIZEN_PASS_FILE" ] && command -v script >/dev/null 2>&1; then
+    # author and distributor passwords, then «no» to saving them
+    { sleep 6; cat "$TIZEN_PASS_FILE"; printf '\n'; sleep 3; cat "$TIZEN_PASS_FILE"; printf '\n'; sleep 3; printf '\n'; } \
+      | (cd "$PKG" && script -qec "$TIZEN package -t wgt -s $TIZEN_PROFILE -- ." /dev/null) \
+      | grep -v -F -f "$TIZEN_PASS_FILE" || true
+  else
+    "$TIZEN" package -t wgt -s "$TIZEN_PROFILE" -- "$PKG" || true
+  fi
+  [ -n "$(find "$PKG" -maxdepth 1 -name '*.wgt' | head -n 1)" ] \
     || die "firma non riuscita: controlla il profilo «$TIZEN_PROFILE» nel Certificate Manager (password del certificato, scadenza)."
   local out
   out="$(find "$PKG" -maxdepth 1 -name '*.wgt' | head -n 1)"
