@@ -10,8 +10,8 @@ the agents' cost.
   portfolios (`in_totals` false) on a page of their own, clearly labelled, never summed
   with the totals. Archived portfolios are left out.
 - «Agenti contro regole»: one line per portfolio of the active campaigns with a twin
-  («Gemelli senza agenti», `twins.compare`): the change since the campaign start of the
-  original (the agents) and of its twin (the rules alone), in the caption and on the
+  («Gemelli senza agenti», `twins.compare`): the change of the original (the agents)
+  and of its twin (the rules alone) from the twin's start, in the caption and on the
   PDF's last page. The twins are never in the totals nor on the page of the portfolios
   left out of the totals.
 - The weekly goal: «the weekly goal» (`goals.service.weekly_goal`) when active, its
@@ -109,7 +109,7 @@ async def build_report(session: AsyncSession, qs: QuoteSource, now: datetime,
 
 async def agents_vs_rules(session: AsyncSession, now: datetime) -> list[str]:
     """«agenti contro regole»: one line per portfolio of the active campaigns that has a
-    twin, its change since its campaign's start against its twin's (`twins.compare`)."""
+    twin, its change against its twin's, both from the twin's start (`twins.compare`)."""
     by_start: dict[date, list[Portfolio]] = {}
     pairs = await campaign_originals(session)
     with_twin = await twins_of(session, [p.id for _, p in pairs])
@@ -141,7 +141,8 @@ def caption(data: dict[str, Any]) -> str:
         lines.append(f"Fuori dai totali: {len(outside)} portafogli (pagina a parte)")
     versus = data.get("agents_vs_rules") or []
     if versus:
-        lines.append("Agenti contro regole (dall'inizio della campagna):")
+        lines.append("Agenti contro regole (dalla partenza di ogni gemello, stesso valore "
+                     "iniziale):")
         lines += versus
     return "\n".join(lines)
 

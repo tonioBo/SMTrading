@@ -208,6 +208,8 @@ async def link_portfolio(
     positions and is recorded in live_audit (`actor`: a live service Actor or a name)."""
     pf = await lock_live_portfolio(session, portfolio_id)  # archived: never linked
     if link_id is not None:
+        from smtrading.twins.core import refuse_twin
+        refuse_twin(pf, "broker", "link_id")  # the live TOTP flow comes here too
         target = await _get(session, link_id)
         if target.kind in LIVE_KINDS and not _allow_live and link_id != pf.broker_link_id:
             raise SMTError(ErrorCode.FORBIDDEN, USE_LIVE_FLOW_MESSAGE, {"field": "link_id"})

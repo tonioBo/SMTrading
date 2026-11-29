@@ -72,6 +72,7 @@ from smtrading.instruments.models import Instrument
 from smtrading.mcp.dto import parse_int, to_jsonable
 from smtrading.portfolios.models import Portfolio
 from smtrading.risk.settings import is_kill_switch_on
+from smtrading.twins.core import refuse_twin
 from smtrading.useractivity import context as activity
 
 router = APIRouter(prefix="/api", tags=["brokers"], dependencies=[Depends(require_access)])
@@ -394,8 +395,9 @@ async def put_portfolio_link(
     of the portfolio is (or may be) at the broker (broker_live: cancel it and wait for the
     confirmation); routed orders not sent yet go back to the simulator on unlink. The
     first portfolio of a DEDICATED_KINDS link needs an empty account (read before the
-    transaction)."""
+    transaction). A twin («Gemelli senza agenti») is refused first, before any broker read."""
     if body.broker_link_id is not None:
+        refuse_twin(await session.get(Portfolio, portfolio_id), "broker", "broker_link_id")
         await _require_dedicated(session, body.broker_link_id)
     async with _transaction(session, redis):
         if body.broker_link_id is not None:

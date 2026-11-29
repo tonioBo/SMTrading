@@ -289,8 +289,11 @@ async def assign_portfolio(
     _check_permission(permission)
     if await session.get(Agent, agent_id) is None:
         raise SMTError(ErrorCode.NOT_FOUND, "agent not found")
-    if await session.get(Portfolio, portfolio_id) is None:
+    portfolio = await session.get(Portfolio, portfolio_id)
+    if portfolio is None:
         raise SMTError(ErrorCode.NOT_FOUND, "portfolio not found")
+    from smtrading.twins.core import refuse_twin
+    refuse_twin(portfolio, "agents", "portfolio_id")
     stmt = insert(AgentPortfolio).values(
         agent_id=agent_id, portfolio_id=portfolio_id, permission=permission
     )

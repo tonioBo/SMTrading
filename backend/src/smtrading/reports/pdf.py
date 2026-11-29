@@ -460,8 +460,9 @@ class _Writer:
         self.heading("Agenti contro regole")
         self.text("Ogni portafoglio della campagna accanto al suo gemello senza agenti, che "
                   "applica da solo le strategie approvate dal CEO con le regole delle prove "
-                  "sullo storico: variazione dall'inizio della campagna. I gemelli non "
-                  "entrano nei totali.", 8.5, color=MUTED)
+                  "sullo storico. Variazione di entrambi dalla partenza del gemello, che "
+                  "parte con il valore che l'originale aveva in quel momento. I gemelli "
+                  "non entrano nei totali.", 8.5, color=MUTED)
         for line in lines:
             self.text(line, 9)
 

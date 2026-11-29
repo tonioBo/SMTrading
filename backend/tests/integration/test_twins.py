@@ -166,7 +166,7 @@ async def test_setup_creates_one_hidden_simulated_twin_per_campaign_portfolio(en
     assert t.broker_link_id is None  # the simulated broker
     assert (t.base_currency, t.risk_profile_id, t.slippage_bps) == (
         o.base_currency, o.risk_profile_id, o.slippage_bps)
-    assert await get_cash_balances(env.s, t.id) == {"EUR": D(10000)}  # value at the start
+    assert await get_cash_balances(env.s, t.id) == {"EUR": D(10000)}  # the original now
     assert await env.s.scalar(select(func.count()).select_from(AgentPortfolio).where(
         AgentPortfolio.portfolio_id == t.id)) == 0
     [fee] = (await env.s.scalars(select(FeeRule).where(
@@ -198,7 +198,7 @@ async def test_plans_take_only_the_originals_daily_supported_strategies(env):
     await env.s.flush()
     plans, notes = await env.plans()
     assert [p.ref for p in plans] == ["STR-T1"]
-    assert plans[0].params["buy_below"] == D(10) and plans[0].slippage_bps == 5
+    assert plans[0].params["buy_below"] == D(10)
     assert any("STR-15M" in n and "giornaliere" in n for n in notes)
     assert any("STR-X" in n and "non supportato" in n for n in notes)
 
@@ -292,9 +292,24 @@ async def test_no_approved_strategy_stays_in_cash_and_the_comparison_says_so(db_
         D("10000.00"), D("10150.00"), D("1.50"))
     assert (row["twin"]["value_eur"], row["twin"]["change_pct"]) == (D("10000.00"), D("0.00"))
     assert row["gap_pp"] == D("-1.50")
+    assert row["since"] == row["twin"]["since"] == datetime(2026, 11, 25, 21, tzinfo=UTC)
     line = weekly_line(row)
     assert line == (f"{e.original.name} — agenti +1,50% · regole 0,00% (−1,50 punti)"
-                    " — senza strategie, in liquidità")
+                    " dal 25/11 — senza strategie, in liquidità")
+
+
+async def test_comparison_starts_both_from_the_twins_start(env):
+    """The original's start is its value when the twin started (not the campaign start);
+    the campaign change stays as context."""
+    env.snapshot(env.original, datetime(2026, 11, 25, 20, tzinfo=UTC), D(10100))
+    env.snapshot(env.twin, datetime(2026, 11, 25, 21, tzinfo=UTC), D(10100))
+    env.snapshot(env.twin, datetime(2026, 11, 25, 22, 30, tzinfo=UTC), D(10201))
+    await env.s.flush()
+    [row] = await comparison(env.s, [env.original], START, datetime(2026, 11, 26, tzinfo=UTC))
+    assert (row["start_eur"], row["change_pct"]) == (D("10100.00"), D("0.50"))
+    assert row["since_campaign_pct"] == D("1.50")
+    assert (row["twin"]["start_eur"], row["twin"]["change_pct"]) == (D("10100.00"), D("1.00"))
+    assert row["gap_pp"] == D("0.50")
 
 
 async def test_comparison_without_a_twin(db_session):
@@ -361,8 +376,16 @@ async def test_neurograph_export_and_flow_events_tag_the_twin(env):
     [o] = await env.orders()
     rows = [r for r in await build_rows(env.s, "ordini", o.created_at.astimezone(
         ZoneInfo("Europe/Rome")).date()) if r["id"] == str(o.id)]
-    assert [(r["ambito"], r["origine"], r["broker"]) for r in rows] == [
-        ("gemello_senza_agenti", "gemello", "simulato")]
+    assert [(r["ambito"], r["origine"], r["broker"], r["gemello_di"]) for r in rows] == [
+        ("gemello_senza_agenti", "gemello", "simulato", env.original.name)]
+
+    await env.hold()
+    from smtrading.engine.models import Fill
+    fill_ts = await env.s.scalar(select(Fill.created_at).where(
+        Fill.portfolio_id == env.twin.id))
+    fills = [r for r in await build_rows(env.s, "esecuzioni", fill_ts.astimezone(
+        ZoneInfo("Europe/Rome")).date()) if r["portafoglio"] == env.twin.name]
+    assert fills and all(r["gemello_di"] == env.original.name for r in fills)
     events = await collect_events(env.s, since=o.created_at - timedelta(seconds=1),
                                   until=o.created_at + timedelta(seconds=1), limit=50)
     [ev] = [x for x in events if x["id"] == f"twin:{o.id}"]
@@ -378,10 +401,89 @@ async def test_weekly_report_lines_agents_against_rules(env):
     env.snapshot(env.twin, datetime(2026, 11, 25, 22, tzinfo=UTC), D(9990))
     await env.s.flush()
     lines = await agents_vs_rules(env.s, datetime(2026, 11, 27, 21, tzinfo=UTC))
-    assert f"{env.original.name} — agenti +1,50% · regole −0,10% (−1,60 punti)" in lines
+    assert f"{env.original.name} — agenti +1,50% · regole −0,10% (−1,60 punti) dal 24/11" in lines
     text = caption({"total": {"change_eur": D(1), "return_pct": D("0.1")},
                     "from": date(2026, 11, 23), "to": date(2026, 11, 27),
                     "weekly_goal": None, "agent_costs": {"cost_usd": D(1)},
                     "agents_vs_rules": lines})
-    assert "Agenti contro regole (dall'inizio della campagna):" in text
+    assert "Agenti contro regole (dalla partenza di ogni gemello" in text
     assert text.endswith(lines[-1])
+
+
+async def test_setup_names_around_an_archived_twin(db_session):
+    """An archived portfolio already named «Gemello · X»: the new twin is «… (2)»."""
+    from smtrading.portfolios.models import PortfolioStatus
+    e = Env(db_session)
+    await run_seed(db_session)
+    e.ceo, _ = await agents.create_agent(db_session, f"CEO {uuid.uuid4().hex[:6]}")
+    original = await create_portfolio(db_session, name=f"Orig {uuid.uuid4().hex[:6]}",
+                                      initial_cash=D(500))
+    db_session.add(Portfolio(name=f"Gemello · {original.name}", twin_of_id=original.id,
+                             status=PortfolioStatus.archived, in_totals=False))
+    c = Campaign(name=f"C {uuid.uuid4().hex[:6]}", start_date=START,
+                 end_date=date(2026, 12, 22), status="attiva")
+    db_session.add(c)
+    await db_session.flush()
+    db_session.add(CampaignPortfolio(campaign_id=c.id, portfolio_id=original.id))
+    await db_session.flush()
+    [row] = await setup_twins(db_session, e.qs, now=AFTER_CLOSE)
+    assert row["esito"] == "creato" and row["gemello"] == f"Gemello · {original.name} (2)"
+    assert row["capitale"] == "500.00"
+
+
+async def test_structural_guards_refuse_a_twin(env):
+    """A twin never gets a broker link (the live TOTP flow goes through the same
+    function), never an agent."""
+    from smtrading.brokers.models import BrokerLink
+    from smtrading.brokers.service import link_portfolio
+    from smtrading.common.config import get_settings
+    from smtrading.common.crypto import encrypt_json
+    from smtrading.common.errors import SMTError
+
+    link = BrokerLink(name=f"prova {uuid.uuid4().hex[:6]}", kind="alpaca_paper",
+                      config_encrypted=encrypt_json({}, get_settings().master_key))
+    env.s.add(link)
+    await env.s.flush()
+    with pytest.raises(SMTError) as e:
+        await link_portfolio(env.s, env.twin.id, link.id)
+    assert e.value.code == "FORBIDDEN" and "broker simulato" in e.value.message
+    with pytest.raises(SMTError) as e:
+        await agents.assign_portfolio(env.s, env.ceo.id, env.twin.id, "read")
+    assert e.value.code == "FORBIDDEN" and "nessun agente" in e.value.message
+
+
+async def test_stale_positions_close_for_the_next_session_on_every_pass(env):
+    """A revoked strategy's position: queued at once for the next open while the market
+    is closed (one exit per local day), left to the close's evaluation while it is open."""
+    from smtrading.twins.evaluate import close_stale_positions
+
+    await env.hold()
+    await env.decision("STR-T1", "revocata")
+    plans, _ = await env.plans()
+    assert await close_stale_positions(env.s, env.qs, env.twin, plans, OPEN_WED) == []
+    night = datetime(2026, 11, 26, 2, tzinfo=UTC)  # 21:00 in New York, Wednesday
+    assert await close_stale_positions(env.s, env.qs, env.twin, plans, night) == [SYM]
+    sell = (await env.orders())[-1]
+    assert (sell.side, sell.status, sell.reduce_only) == (
+        OrderSide.sell, OrderStatus.queued, True)
+    assert sell.client_order_id == coid(DAY, "sell", SYM, "STR-T1")
+    assert await close_stale_positions(env.s, env.qs, env.twin, plans, night) == []
+    out = await env.evaluate(now=datetime(2026, 11, 27, 18, 40, tzinfo=UTC),
+                             day=date(2026, 11, 27))
+    assert out.exits == []  # already on its way
+
+
+def test_a_skipped_day_signal_is_replayed():
+    """The last buy or sell since the last evaluated day counts (a one-bar exit of a
+    skipped day is not lost); a plain evaluation reads the last bar only."""
+    from smtrading.backtest import strategies as bt
+    from smtrading.twins.evaluate import Plan, signal
+
+    plan = Plan("STR-R", "r", "rsi_reversion", bt.validate_params("rsi_reversion", RSI),
+                (SYM,))
+    closes = [*range(150, 180), 170, 171]  # RSI 100 (sell) two bars ago, then neither
+    bars = _bars(closes)
+    sigs = bt.signals(bars, "rsi_reversion", plan.params)
+    assert sigs[-3] == "sell" and sigs[-1] == "hold" and sigs[-2] == "hold"
+    assert signal(plan, bars) == "hold"
+    assert signal(plan, bars, since=3) == "sell"

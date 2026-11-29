@@ -1,12 +1,14 @@
 """Original against twin («agenti contro regole»), from the equity snapshots (EUR) the
 portal already uses (no new numbers):
 
-- the original's value at the start: its last snapshot before the campaign's first day
-  (Rome time), else its first one from that day on; the twin's: its first snapshot (the
-  twin is created with the original's value at the start, so both start equal);
+- the same starting point for both: the twin's first snapshot (it is funded with the
+  original's value at its creation) and the original's last snapshot at or before that
+  moment (else its first one after);
 - the value now: the latest snapshot of each;
-- the change since the start in percent, and `gap_pp`: the twin's change less the
-  original's, in percentage points (> 0: the rules alone did better than the agents).
+- the change since that start in percent, and `gap_pp`: the twin's change less the
+  original's, in percentage points (> 0: the rules alone did better than the agents);
+- as context only, `since_campaign_pct`: the original's change since the campaign's
+  first day (its last snapshot before it, Rome time, else its first one from it on).
 
 A twin without strategies to trade says so (`note`): it stays in cash, its line is flat.
 Twins never enter the campaign's totals: this is the only place they are shown with
@@ -15,6 +17,7 @@ their originals (portal campaign page, TV «Andamento della campagna», weekly r
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on
@@ -57,15 +60,30 @@ async def start_values(session: AsyncSession, ids: list, start: date,
     return {**before, **after}
 
 
-async def _first_values(session: AsyncSession, ids: list) -> dict[Any, Decimal]:
+async def _first_values(session: AsyncSession,
+                        ids: list) -> dict[Any, tuple[Decimal, datetime]]:
     if not ids:
         return {}
-    return dict((await session.execute(
-        select(EquitySnapshot.portfolio_id, EquitySnapshot.equity_eur)
+    return {pid: (eq, ts) for pid, eq, ts in (await session.execute(
+        select(EquitySnapshot.portfolio_id, EquitySnapshot.equity_eur, EquitySnapshot.ts)
         .ext(distinct_on(EquitySnapshot.portfolio_id))
         .where(EquitySnapshot.portfolio_id.in_(ids))
         .order_by(EquitySnapshot.portfolio_id, EquitySnapshot.ts,
-                  EquitySnapshot.id))).all())
+                  EquitySnapshot.id))).all()}
+
+
+async def value_at(session: AsyncSession, pid, at: datetime) -> Decimal | None:
+    """The portfolio's last snapshot at or before `at`, else its first one after."""
+    before = await session.scalar(
+        select(EquitySnapshot.equity_eur).where(EquitySnapshot.portfolio_id == pid,
+                                                EquitySnapshot.ts <= at)
+        .order_by(EquitySnapshot.ts.desc(), EquitySnapshot.id.desc()).limit(1))
+    if before is not None:
+        return before
+    return await session.scalar(
+        select(EquitySnapshot.equity_eur).where(EquitySnapshot.portfolio_id == pid,
+                                                EquitySnapshot.ts > at)
+        .order_by(EquitySnapshot.ts, EquitySnapshot.id).limit(1))
 
 
 async def latest_values(session: AsyncSession, ids: list,
@@ -102,8 +120,10 @@ async def twins_of(session: AsyncSession, original_ids: list) -> dict[Any, Portf
 async def comparison(session: AsyncSession, originals: list[Portfolio], start: date,
                      now: datetime) -> list[dict[str, Any]]:
     """One row per original (in the given order): {id, name, code, start_eur, value_eur,
-    change_pct, as_of, twin: {id, name, start_eur, value_eur, change_pct, as_of,
-    strategies, positions, last_evaluation, note} | None, gap_pp}."""
+    change_pct, as_of, since, since_campaign_pct, twin: {id, name, start_eur, value_eur,
+    change_pct, as_of, since, strategies, positions, last_evaluation} | None, gap_pp,
+    note}. With a twin, `start_eur` / `change_pct` / `since` of both are from the twin's
+    start; without one, from the campaign start (`since` None)."""
     ids = [p.id for p in originals]
     twins = await twins_of(session, ids)
     twin_ids = [t.id for t in twins.values()]
@@ -118,21 +138,28 @@ async def comparison(session: AsyncSession, originals: list[Portfolio], start: d
     out = []
     for p in originals:
         value, as_of = latest.get(p.id, (None, None))
+        campaign_pct = change_pct(starts.get(p.id), value)
         row = {"id": str(p.id), "name": p.name, "code": p.code,
                "start_eur": _money(starts.get(p.id)), "value_eur": _money(value),
-               "change_pct": change_pct(starts.get(p.id), value), "as_of": as_of,
+               "change_pct": campaign_pct, "as_of": as_of, "since": None,
+               "since_campaign_pct": campaign_pct,
                "twin": None, "gap_pp": None, "note": NOT_STARTED}
         t = twins.get(p.id)
         if t is not None:
             plans, _ = plans_for(approved, p.id)
             t_value, t_as_of = latest.get(t.id, (None, None))
+            t_start, t_since = firsts.get(t.id, (None, None))
+            if t_since is not None:  # both from the twin's start
+                o_start = await value_at(session, p.id, t_since)
+                row.update(start_eur=_money(o_start), since=t_since,
+                           change_pct=change_pct(o_start, value))
             last_run = await session.scalar(
                 select(func.max(JobRun.ran_at)).where(JobRun.job == JOB,
                                                      JobRun.key.like(f"{t.id}:%")))
             row["twin"] = {
-                "id": str(t.id), "name": t.name, "start_eur": _money(firsts.get(t.id)),
-                "value_eur": _money(t_value), "as_of": t_as_of,
-                "change_pct": change_pct(firsts.get(t.id), t_value),
+                "id": str(t.id), "name": t.name, "start_eur": _money(t_start),
+                "value_eur": _money(t_value), "as_of": t_as_of, "since": t_since,
+                "change_pct": change_pct(t_start, t_value),
                 "strategies": [{"ref": x.ref, "name": x.name} for x in plans],
                 "positions": int(held.get(t.id, 0)), "last_evaluation": last_run,
             }
@@ -144,7 +171,8 @@ async def comparison(session: AsyncSession, originals: list[Portfolio], start: d
 
 
 def weekly_line(row: dict[str, Any]) -> str:
-    """«Portafoglio Alpaca — agenti +1,20% · regole −0,30% (−1,50 punti)» (plain text)."""
+    """«Portafoglio Alpaca — agenti +1,20% · regole −0,30% (−1,50 punti) dal 30/11»
+    (plain text; both from the twin's start)."""
     def pct(v: Decimal | None) -> str:
         if v is None:
             return "n.d."
@@ -158,6 +186,8 @@ def weekly_line(row: dict[str, Any]) -> str:
         gap = row["gap_pp"]
         sign = "+" if gap > 0 else "−" if gap < 0 else ""
         line += f" ({sign}{abs(gap):.2f} punti)".replace(".", ",")
+    if twin.get("since") is not None:
+        line += f" dal {twin['since'].astimezone(ZoneInfo(get_settings().tz)):%d/%m}"
     if row.get("note"):
         line += " — senza strategie, in liquidità"
     return line

@@ -16,7 +16,7 @@ logged per twin and market; the next pass tries again (nothing was claimed)."""
 import asyncio
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -30,15 +30,39 @@ from smtrading.jobs.runs import job_done
 from smtrading.marketdata.indicators_service import fetch_bars
 from smtrading.marketdata.types import Bar, Timeframe
 from smtrading.positions.models import Position
+from smtrading.risk.models import JobRun
 from smtrading.signals.service import MIN_FETCH_BARS, approved_strategies
 from smtrading.twins.calendar import DATA_WAIT, bar_day, due_day
 from smtrading.twins.core import JOB, live_twins, run_key
-from smtrading.twins.evaluate import Plan, cancel_stale_entries, evaluate, need_bars, plans_for
+from smtrading.twins.evaluate import (
+    Plan,
+    cancel_stale_entries,
+    close_stale_positions,
+    evaluate,
+    need_bars,
+    plans_for,
+)
 from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger("smtrading.twins")
 
 TICK_S = 300
+
+
+async def last_evaluated(session: AsyncSession, twin_id, market: str,
+                         before: date) -> date | None:
+    """The last day of `market` evaluated for the twin before `before` (job_runs)."""
+    keys = await session.scalars(select(JobRun.key).where(
+        JobRun.job == JOB, JobRun.key.like(f"{twin_id}:{market}:%")))
+    days = [d for k in keys if (d := _key_day(k)) is not None and d < before]
+    return max(days, default=None)
+
+
+def _key_day(key: str) -> date | None:
+    try:
+        return date.fromisoformat(key.rsplit(":", 1)[1])
+    except (IndexError, ValueError):
+        return None
 
 
 class TwinsJob:
@@ -73,10 +97,13 @@ class TwinsJob:
             try:
                 async with self._sm() as session:
                     canceled = await cancel_stale_entries(session, twin, plans)
+                    closed = await close_stale_positions(session, self._router, twin, plans,
+                                                         now)
                     await self._commit(session)
-                if canceled:
-                    log.info("twin %s: entries canceled (strategy no longer approved): %s",
-                             twin.name, canceled)
+                if canceled or closed:
+                    log.info("twin %s: strategy no longer approved: entries canceled %s, "
+                             "positions closed at the next session %s", twin.name, canceled,
+                             closed)
             except Exception:
                 log.exception("twin %s: stale entries not canceled", twin.name)
             for market, symbols in (await self._markets(twin, plans)).items():
@@ -139,6 +166,10 @@ class TwinsJob:
             return None  # the day's bar is not there yet: the next pass tries again
         extra = [f"{s}: barra del {day:%d/%m} non disponibile, simbolo saltato"
                  for s in missing]
+        async with self._sm() as session:
+            last = await last_evaluated(session, twin.id, market, day)
+        since = {s: sum(1 for b in bs if last < bar_day(market, b.ts) <= day) if last else 1
+                 for s, bs in fresh.items()}
         qs = self._router  # the engine makes its own memo per call (I2)
         async with self._sm() as session:
             try:
@@ -151,7 +182,7 @@ class TwinsJob:
                 original_row = await session.get(type(original), original.id)
                 out = await evaluate(session, qs, twin_row, original_row, market, day,
                                      plans=plans, bars=fresh, instruments=instruments,
-                                     now=now, notes=[*notes, *extra])
+                                     now=now, notes=[*notes, *extra], since=since)
                 await self._commit(session)
             except BaseException:
                 await session.rollback()

@@ -87,6 +87,7 @@ from smtrading.portfolios.service import (
     withdraw,
 )
 from smtrading.risk.models import RiskProfile
+from smtrading.twins.core import refuse_twin
 from smtrading.valuation.composition import portfolio_composition
 from smtrading.valuation.service import value_portfolio
 
@@ -221,6 +222,7 @@ PORTFOLIO_FIELDS = (
     "warning_margin_pct", "slippage_bps", "status", "timezone", "risk_profile_id",
     "reduce_only_reason", "reduce_only_until", "created_at", "broker_link_id",
     "archived_at", "archived_by", "in_totals", *DAY_FIELDS, "auto_brakes",
+    "twin_of_id",  # «Gemelli senza agenti»: the original of a twin, else null
 )
 
 
@@ -386,6 +388,8 @@ async def patch_portfolio(
             if "in_totals" in fields:
                 if body.in_totals is None:
                     raise _invalid("in_totals", "in_totals deve essere vero o falso")
+                if body.in_totals:
+                    refuse_twin(p, "totals", "in_totals")
                 if body.in_totals and not p.in_totals:
                     await check_in_totals(session, p.id)
                 p.in_totals = body.in_totals

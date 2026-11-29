@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import String, and_, cast, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from smtrading.activity.models import Decision
 from smtrading.agents.models import Agent, AgentPortfolio
@@ -49,6 +50,9 @@ def _scope(in_totals: bool | None, twin_of: Any = None) -> str:
     if twin_of is not None:
         return TWIN
     return CAMPAIGN if in_totals else INTRADAY_TEST
+
+
+_Original = aliased(Portfolio)  # a twin's original (`gemello_di`)
 
 
 def _agent_linked(ids) -> Any:
@@ -93,19 +97,23 @@ def _portfolio(code: str | None, name: str | None) -> str | None:
 async def _decisions(session: AsyncSession, start: datetime, end: datetime) -> list[dict]:
     general_campaign = _agent_linked(total_portfolio_ids()).label("general_campaign")
     q = (select(Decision, Agent.name, Portfolio.code, Portfolio.name.label("pname"),
-                Portfolio.in_totals, general_campaign, Portfolio.twin_of_id)
+                Portfolio.in_totals, general_campaign, Portfolio.twin_of_id,
+                _Original.code.label("ocode"), _Original.name.label("oname"))
          .join(Agent, Agent.id == Decision.agent_id)
          .outerjoin(Portfolio, Portfolio.id == Decision.portfolio_id)
+         .outerjoin(_Original, _Original.id == Portfolio.twin_of_id)
          .where(Decision.created_at >= start, Decision.created_at < end,
                 or_(and_(Decision.portfolio_id.is_(None),
                          _agent_linked(neurograph_portfolio_ids())),
                     Decision.portfolio_id.in_(neurograph_portfolio_ids())))
          .order_by(Decision.created_at, Decision.id))
     out = []
-    for d, agent, code, pname, in_totals, general, twin_of in (await session.execute(q)).all():
+    for d, agent, code, pname, in_totals, general, twin_of, ocode, oname in (
+            await session.execute(q)).all():
         out.append({
             "schema": SCHEMA,
             "ambito": _scope(in_totals if d.portfolio_id else general, twin_of),
+            "gemello_di": _portfolio(ocode, oname) if twin_of else None,
             "id": d.id, "ts": _ts(d.created_at), "agente": agent,
             "portafoglio": _portfolio(code, pname) if d.portfolio_id else None,
             "tipo": d.kind, "sintesi": d.summary, "dettagli": d.details,
@@ -132,17 +140,19 @@ def _day_orders(start: datetime, end: datetime):
 
 async def _orders(session: AsyncSession, start: datetime, end: datetime) -> list[dict]:
     q = (select(Order, Portfolio.code, Portfolio.name, Portfolio.in_totals, BrokerLink.kind,
-                Agent.name, Portfolio.twin_of_id)
+                Agent.name, Portfolio.twin_of_id, _Original.code, _Original.name)
          .join(Portfolio, Portfolio.id == Order.portfolio_id)
+         .outerjoin(_Original, _Original.id == Portfolio.twin_of_id)
          .outerjoin(BrokerLink, BrokerLink.id == Order.broker_link_id)
          .outerjoin(Agent, cast(Agent.id, String) == Order.agent_id)
          .where(*_day_orders(start, end))
          .order_by(Order.created_at, Order.id))
     out = []
-    for o, code, pname, in_totals, link_kind, agent, twin_of in (
+    for o, code, pname, in_totals, link_kind, agent, twin_of, ocode, oname in (
             await session.execute(q)).all():
         out.append({
-            "schema": SCHEMA, "ambito": _scope(in_totals, twin_of), "id": str(o.id), "ts": _ts(o.created_at),
+            "schema": SCHEMA, "ambito": _scope(in_totals, twin_of),
+            "gemello_di": _portfolio(ocode, oname) if twin_of else None, "id": str(o.id), "ts": _ts(o.created_at),
             "aggiornato": _ts(o.updated_at), "portafoglio": _portfolio(code, pname),
             "broker": link_kind or SIMULATED, "origine": _origin(o, agent),
             "simbolo": o.symbol, "lato": _val(o.side), "tipo": _val(o.type),
@@ -158,15 +168,18 @@ async def _orders(session: AsyncSession, start: datetime, end: datetime) -> list
 
 async def _fills(session: AsyncSession, start: datetime, end: datetime) -> list[dict]:
     q = (select(Fill, Portfolio.code, Portfolio.name, Portfolio.in_totals,
-                Portfolio.twin_of_id)
+                Portfolio.twin_of_id, _Original.code, _Original.name)
          .join(Portfolio, Portfolio.id == Fill.portfolio_id)
+         .outerjoin(_Original, _Original.id == Portfolio.twin_of_id)
          .where(Fill.created_at >= start, Fill.created_at < end,
                 Fill.portfolio_id.in_(neurograph_portfolio_ids()))
          .order_by(Fill.created_at, Fill.id))
     out = []
-    for f, code, pname, in_totals, twin_of in (await session.execute(q)).all():
+    for f, code, pname, in_totals, twin_of, ocode, oname in (
+            await session.execute(q)).all():
         out.append({
-            "schema": SCHEMA, "ambito": _scope(in_totals, twin_of), "id": str(f.id), "ordine": str(f.order_id), "ts": _ts(f.created_at),
+            "schema": SCHEMA, "ambito": _scope(in_totals, twin_of),
+            "gemello_di": _portfolio(ocode, oname) if twin_of else None, "id": str(f.id), "ordine": str(f.order_id), "ts": _ts(f.created_at),
             "portafoglio": _portfolio(code, pname), "simbolo": f.symbol, "lato": _val(f.side),
             "quantita": _num(f.qty), "prezzo": _num(f.price), "bid": _num(f.quote_bid),
             "ask": _num(f.quote_ask), "ultimo": _num(f.quote_last),

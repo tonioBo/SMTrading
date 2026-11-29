@@ -149,3 +149,35 @@ async def test_campaign_twins_route_reads_the_comparison(env):
     async with env.sm() as s:  # never a campaign portfolio itself
         assert await s.scalar(select(func.count()).select_from(CampaignPortfolio).where(
             CampaignPortfolio.portfolio_id == twin_id)) == 0
+
+
+async def test_routes_refuse_to_link_count_or_assign_a_twin(env):
+    """A twin never enters the totals, never gets an agent nor a broker account, in plain
+    Italian; the portfolio list flags it."""
+    from smtrading.brokers.models import BrokerLink
+    from smtrading.common.config import get_settings
+    from smtrading.common.crypto import encrypt_json
+
+    _, twin_id, _, _ = await _setup(env.sm, _qs())
+    async with env.sm() as s:
+        agent, _ = await agents.create_agent(s, f"PM {uuid.uuid4().hex[:6]}")
+        link = BrokerLink(name=f"prova {uuid.uuid4().hex[:6]}", kind="alpaca_paper",
+                          config_encrypted=encrypt_json({}, get_settings().master_key))
+        s.add(link)
+        await s.commit()
+        agent_id, link_id = agent.id, link.id
+    email, _ = await env.add_user("admin")
+    c = await env.client(email)
+    r = await c.patch(f"/api/portfolios/{twin_id}", json={"in_totals": True})
+    assert r.status_code == 403 and "resta fuori dai totali" in r.json()["message"], r.text
+    r = await c.put(f"/api/agents/{agent_id}/portfolios",
+                    json=[{"portfolio_id": str(twin_id), "permission": "read"}])
+    assert r.status_code == 403 and "nessun agente può accedervi" in r.json()["message"]
+    r = await c.put(f"/api/portfolios/{twin_id}/broker-link",
+                    json={"broker_link_id": str(link_id)})
+    assert r.status_code == 403 and "broker simulato" in r.json()["message"]
+    async with env.sm() as s:
+        twin = await s.get(Portfolio, twin_id)
+        assert twin.in_totals is False and twin.broker_link_id is None
+    listed = {p["id"]: p for p in (await c.get("/api/portfolios")).json()}
+    assert listed[str(twin_id)]["twin_of_id"] is not None

@@ -17,14 +17,18 @@ one that closes it on its sell signal.
 Size: as the backtester, the capital split equally (here the twin's equity over every
 (strategy, symbol) of the plans), the largest whole number of lots affordable net of the
 twin's fee rule (copied from the original), at the close (or the quote's ask when higher:
-the engine checks the cash at it) plus the slippage, within the
+the engine checks the cash at it) plus the twin's slippage (the original's, the same the
+engine fills the twin's orders at), within the
 free cash (cash less the open buy orders) minus CASH_BUFFER for the gap to the open, the
 original's risk profile caps (max_position_pct of the equity, max_order_notional_eur) and
 then the engine's own pre-trade check (a refusal is stored as `rejected`, as any order).
 
 Changes: a position whose strategy is no longer among the plans (suspended, revoked,
-rejected, moved to another portfolio, no longer daily) is closed at the next session; its
-entries still waiting for the open are canceled (`cancel_stale_entries`, every pass).
+rejected, moved to another portfolio, no longer daily) is closed at the next session: on
+every pass while its market is closed (`close_stale_positions`), else by the day's
+evaluation; its entries still waiting for the open are canceled (`cancel_stale_entries`,
+every pass). A day skipped (worker down) is replayed: the last buy or sell signal since
+the last evaluated day counts (`signal`).
 
 Idempotency: the (twin, market, day) is claimed in `job_runs` in the same transaction as
 the orders (a restart, or a second worker, never places them twice), and every order has
@@ -42,7 +46,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.backtest import strategies
 from smtrading.backtest.engine import _affordable_lots
-from smtrading.backtest.runner import DEFAULT_SLIPPAGE_BPS
 from smtrading.common.errors import SMTError
 from smtrading.engine.models import OPEN_STATUSES, Order, OrderSide, OrderStatus, OrderType
 from smtrading.engine.quotesource import QuoteSource
@@ -53,6 +56,7 @@ from smtrading.engine.service import (
     place_order,
 )
 from smtrading.fees.resolver import load_rules, resolve_rule
+from smtrading.instruments.market_hours import local_date, market_status
 from smtrading.instruments.models import Instrument
 from smtrading.instruments.service import floor_to_lot
 from smtrading.jobs.runs import run_job_once
@@ -80,7 +84,6 @@ class Plan:
     type: str
     params: dict
     symbols: tuple[str, ...]
-    slippage_bps: int
 
 
 @dataclass
@@ -118,17 +121,14 @@ def plans_for(approved: Iterable[Approved], original_id) -> tuple[list[Plan], li
         if a.type not in strategies.STRATEGIES:
             notes.append(f"{label}: tipo {a.type} non supportato dalle prove sullo storico")
             continue
-        slip = a.params.get("slippage_bps")
         try:
             params = strategies.validate_params(
                 a.type, {k: v for k, v in a.params.items() if k not in EXECUTION_KEYS})
         except SMTError:
             notes.append(f"{label}: parametri non validi, non usata")
             continue
-        plans.append(Plan(
-            ref=a.ref, name=a.name, type=a.type, params=params, symbols=tuple(a.symbols),
-            slippage_bps=slip if isinstance(slip, int) and not isinstance(slip, bool)
-            and 0 <= slip <= 1000 else DEFAULT_SLIPPAGE_BPS))
+        plans.append(Plan(ref=a.ref, name=a.name, type=a.type, params=params,
+                          symbols=tuple(a.symbols)))
     plans.sort(key=lambda p: p.ref)
     return plans, notes
 
@@ -137,13 +137,23 @@ def need_bars(plan: Plan) -> int:
     return strategies.min_bars(plan.type, plan.params)
 
 
-def signal(plan: Plan, bars: list[Bar]) -> str:
-    """The backtester's signal of the last closed bar: buy | sell | hold."""
+MAX_REPLAY_BARS = 10
+
+
+def signal(plan: Plan, bars: list[Bar], since: int = 1) -> str:
+    """The backtester's signal of the last closed bar: buy | sell | hold. With `since` > 1
+    (days skipped since the last evaluation: a worker down, a missed window) the last
+    buy or sell among the last `since` bars (at most MAX_REPLAY_BARS): a one-bar exit or
+    entry of a skipped day is not lost."""
     if plan.type in strategies.IMMEDIATE:
         return "buy"  # buy_and_hold: enter (once, see `evaluate`) and hold
     if len(bars) < need_bars(plan):
         return "hold"
-    return strategies.signals(bars, plan.type, plan.params)[-1]
+    sigs = strategies.signals(bars, plan.type, plan.params)
+    for s in reversed(sigs[-max(1, min(since, MAX_REPLAY_BARS)):]):
+        if s != "hold":
+            return s
+    return "hold"
 
 
 @dataclass
@@ -217,6 +227,33 @@ async def cancel_stale_entries(session: AsyncSession, twin: Portfolio,
     return out
 
 
+async def close_stale_positions(session: AsyncSession, qs: QuoteSource, twin: Portfolio,
+                                plans: list[Plan], now: datetime) -> list[str]:
+    """Close, for the next session, the twin's positions whose strategy is no longer
+    among the plans (suspended, revoked...), on markets closed now: the exit is queued at
+    once (one per day: client_order_id of the local day) instead of waiting for the next
+    evaluation, a session later. On an open market the close's evaluation queues it."""
+    book = await _book(session, twin.id)
+    out = []
+    for sym in sorted(s for s in book.held if s not in book.open_sells):
+        if _managing(book, sym, plans) is not None:
+            continue
+        instr = await session.get(Instrument, sym)
+        if instr is None or market_status(instr.market, now).is_open:
+            continue
+        ref, _ = book.owner.get(sym, (None, None))
+        key = coid(local_date(instr.market, now), "sell", sym, ref or "senza-strategia")
+        if key in book.coids:
+            continue
+        try:
+            await close_position(session, qs, twin.id, sym, source=SOURCE,
+                                 client_order_id=key, now=now)
+            out.append(sym)
+        except SMTError as e:
+            log.warning("twin %s: %s not closed: %s", twin.name, sym, e.message)
+    return out
+
+
 async def _fx(qs: QuoteSource, ccy: str) -> Decimal:
     return Decimal(1) if ccy == EUR else await qs.get_fx_rate(ccy, EUR)
 
@@ -231,12 +268,13 @@ async def _last_price(qs: QuoteSource, sym: str) -> Decimal | None:
     return (q.ask or q.last) if q is not None else None
 
 
-async def _reserved_eur(qs: QuoteSource, book: _Book, instruments: dict[str, Instrument],
+async def _reserved_eur(session: AsyncSession, qs: QuoteSource, book: _Book,
                         closes: dict[str, Decimal]) -> Decimal:
-    """What the twin's resting buys will take from the cash, roughly (qty × price)."""
+    """What the twin's resting buys (any market) will take from the cash, roughly
+    (qty × price in EUR, at each instrument's own currency)."""
     total = Decimal(0)
     for sym, orders in book.open_buys.items():
-        instr = instruments.get(sym)
+        instr = await session.get(Instrument, sym)
         for o in orders:
             left = (o.qty or Decimal(0)) - (o.filled_qty or Decimal(0))
             price = o.limit_price or closes.get(sym) or await _last_price(qs, sym)
@@ -250,10 +288,13 @@ async def evaluate(
     session: AsyncSession, qs: QuoteSource, twin: Portfolio, original: Portfolio,
     market: str, day: date, *, plans: list[Plan], bars: dict[str, list[Bar]],
     instruments: dict[str, Instrument], now: datetime, notes: Iterable[str] = (),
+    since: dict[str, int] | None = None,
 ) -> Outcome | None:
     """Evaluate `twin` on `market` for `day` (the caller's transaction: it commits).
     `bars`: the symbols of the market with the day's closed bar (the others are left out
-    and named in the notes by the caller). None when (twin, market, day) was already done."""
+    and named in the notes by the caller); `since`: per symbol, the bars since the last
+    evaluated day (default 1, `signal`). None when (twin, market, day) was already done."""
+    since = since or {}
     if not await run_job_once(session, JOB, run_key(twin.id, market, day)):
         return None
     out = Outcome(twin.name, market, day, notes=list(notes))
@@ -267,7 +308,7 @@ async def evaluate(
             ref, _ = book.owner.get(sym, (None, None))
             await _close(session, qs, twin, sym, day, ref or "senza-strategia", now, out,
                          "strategia non più approvata")
-        elif sym in bars and signal(plan, bars[sym]) == "sell":
+        elif sym in bars and signal(plan, bars[sym], since.get(sym, 1)) == "sell":
             await _close(session, qs, twin, sym, day, plan.ref, now, out,
                          f"segnale d'uscita di {plan.ref}")
 
@@ -283,7 +324,7 @@ async def evaluate(
                 continue
             if plan.type in strategies.IMMEDIATE and (plan.ref, sym) in book.entered:
                 continue
-            if signal(plan, bars[sym]) == "buy":
+            if signal(plan, bars[sym], since.get(sym, 1)) == "buy":
                 candidates.append((plan, sym))
                 taken.add(sym)
     if candidates:
@@ -311,7 +352,7 @@ async def _enter(session: AsyncSession, qs: QuoteSource, twin: Portfolio, origin
     valuation = await value_portfolio(session, qs, twin.id)
     equity = valuation.equity_raw
     closes = {s: b[-1].close for s, b in bars.items() if b}
-    free = valuation.cash_eur - await _reserved_eur(qs, book, instruments, closes)
+    free = valuation.cash_eur - await _reserved_eur(session, qs, book, closes)
     profile = await effective_risk_profile(session, original)
     cap = equity / slots
     if profile is not None and profile.max_position_pct:
@@ -330,7 +371,7 @@ async def _enter(session: AsyncSession, qs: QuoteSource, twin: Portfolio, origin
             continue
         fx = await _fx(qs, instr.currency)
         base = max(closes[sym], await _last_price(qs, sym) or closes[sym])
-        price = base * (1 + Decimal(plan.slippage_bps) / _BPS)
+        price = base * (1 + Decimal(twin.slippage_bps or 0) / _BPS)
         lot = instr.lot_size if instr.lot_size and instr.lot_size > 0 else Decimal(1)
         try:
             rule = resolve_rule(rules, portfolio_id=twin.id, asset_class=instr.asset_class,

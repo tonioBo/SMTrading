@@ -5,6 +5,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 
 SOURCE = "gemello"  # orders.source of a twin's orders
@@ -14,6 +15,22 @@ JOB = "twins.evaluate"  # job_runs: one evaluation per (twin, market, day)
 COID_PREFIX = "gemello"
 MAX_COID = 128
 MAX_NAME = 128
+
+
+TWIN_REFUSALS = {
+    "broker": "«{name}» è un gemello senza agenti: resta sul broker simulato, non si collega "
+              "a nessun conto",
+    "totals": "«{name}» è un gemello senza agenti: resta fuori dai totali",
+    "agents": "«{name}» è un gemello senza agenti: nessun agente può accedervi",
+}
+
+
+def refuse_twin(portfolio: Portfolio | None, what: str, field: str) -> None:
+    """FORBIDDEN when `portfolio` is a twin: it never gets a broker link, never enters
+    the totals, never gets an agent (`what`: broker | totals | agents)."""
+    if portfolio is not None and portfolio.twin_of_id is not None:
+        raise SMTError(ErrorCode.FORBIDDEN, TWIN_REFUSALS[what].format(name=portfolio.name),
+                       {"field": field, "portfolio_id": str(portfolio.id)})
 
 
 def twin_name(original_name: str) -> str:

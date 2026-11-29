@@ -484,8 +484,9 @@ async def _daily_values(session: AsyncSession, ids: list, first: date, last: dat
 async def _chart_twins(session: AsyncSession, ports, start: date, days: list[date],
                        now: datetime, tz: str) -> dict[Any, dict[str, Any]]:
     """original -> {id, name, values (day by day, None before its first value), start_eur,
-    value_eur, change_pct, original_change_pct, note} of its twin («Gemelli senza
-    agenti», `twins.compare`)."""
+    value_eur, change_pct, since, original_start_eur, original_change_pct, note} of its
+    twin («Gemelli senza agenti», `twins.compare`): both changes from the twin's start,
+    `original_start_eur` the original's value then (the chart draws the twin from it)."""
     originals = [await session.get(Portfolio, p.id) for p in ports]
     rows = await comparison(session, [o for o in originals if o is not None], start, now)
     twin_ids = [r["twin"]["id"] for r in rows if r["twin"]]
@@ -503,8 +504,9 @@ async def _chart_twins(session: AsyncSession, ports, start: date, days: list[dat
             line.append(carried.quantize(_PCT) if carried is not None else None)
         out[uuid.UUID(r["id"])] = {
             "id": t["id"], "name": t["name"], "values": line, "start_eur": t["start_eur"],
-            "value_eur": t["value_eur"], "change_pct": t["change_pct"],
-            "original_change_pct": r["change_pct"], "note": r["note"]}
+            "value_eur": t["value_eur"], "change_pct": t["change_pct"], "since": t["since"],
+            "original_start_eur": r["start_eur"], "original_change_pct": r["change_pct"],
+            "note": r["note"]}
     return out
 
 

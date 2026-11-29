@@ -2,9 +2,9 @@
 portfolio of the active campaigns (not archived, not a twin itself) without a live twin,
 one twin is created; one that has it is listed as already there. Nothing else changes.
 
-A twin: «Gemello · <originale>», the original's value at the campaign start (its last
-equity snapshot before the start day, else its first one since; without any, its value
-now), deposited in the original's base currency (converted from EUR at today's rate when
+A twin: «Gemello · <originale>» (with « (2)», « (3)»… when an archived portfolio already
+has that name), the original's value now (the comparison starts both from it: see
+`twins.compare`), deposited in the original's base currency (converted from EUR at today's rate when
 it is not EUR), the same leverage, margins, slippage, timezone and risk profile; no broker
 link (the simulated broker), no code, no agent (`agent_portfolios`), no goal; outside the
 totals (`in_totals` false), exported to Neurograph (`neurograph_export`, `ambito:
@@ -23,7 +23,7 @@ from smtrading.engine.quotesource import QuoteSource
 from smtrading.fees.models import FeeRule, FeeScope
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.portfolios.service import create_portfolio
-from smtrading.twins.compare import start_values, twins_of
+from smtrading.twins.compare import twins_of
 from smtrading.twins.core import MAX_NAME, twin_name
 from smtrading.valuation.service import value_portfolio
 
@@ -47,6 +47,16 @@ async def campaign_originals(session: AsyncSession) -> list[tuple[Campaign, Port
             seen.add(p.id)
             out.append((c, p))
     return out
+
+
+async def _free_name(session: AsyncSession, name: str) -> str:
+    """`name`, or `name (2)`, `name (3)`… when taken (e.g. by an archived twin)."""
+    candidate, n = name, 1
+    while await session.scalar(select(Portfolio.id).where(Portfolio.name == candidate)):
+        n += 1
+        suffix = f" ({n})"
+        candidate = name[:MAX_NAME - len(suffix)] + suffix
+    return candidate
 
 
 def _rule_name(rule: FeeRule, original: Portfolio, twin: Portfolio) -> str:
@@ -87,16 +97,11 @@ async def setup_twins(session: AsyncSession, qs: QuoteSource, *,
             out.append({"originale": original.name, "gemello": twin.name,
                         "esito": "già presente", "campagna": campaign.name})
             continue
-        note = None
-        eur = (await start_values(session, [original.id], campaign.start_date)).get(
-            original.id)
-        if eur is None:
-            eur = (await value_portfolio(session, qs, original.id)).equity_raw
-            note = "nessun valore all'inizio della campagna: usato il valore di adesso"
+        eur = (await value_portfolio(session, qs, original.id)).equity_raw
         ccy = original.base_currency
         amount = eur if ccy == EUR else eur / await qs.get_fx_rate(ccy, EUR)
         twin = await create_portfolio(
-            session, name=twin_name(original.name), initial_cash=twin_cash(amount),
+            session, name=await _free_name(session, twin_name(original.name)), initial_cash=twin_cash(amount),
             base_currency=ccy, leverage=original.leverage,
             slippage_bps=original.slippage_bps, timezone=original.timezone,
             author_id=AUTHOR, risk_profile_id=original.risk_profile_id)
@@ -109,7 +114,7 @@ async def setup_twins(session: AsyncSession, qs: QuoteSource, *,
         await session.flush()
         out.append({"originale": original.name, "gemello": twin.name, "esito": "creato",
                     "campagna": campaign.name, "capitale": str(twin_cash(amount)),
-                    "valuta": ccy, "commissioni copiate": fees, "nota": note})
+                    "valuta": ccy, "commissioni copiate": fees, "nota": None})
     return out
 
 
