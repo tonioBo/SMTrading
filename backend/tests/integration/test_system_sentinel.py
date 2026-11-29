@@ -386,6 +386,25 @@ async def test_activity_rows_no_agent_can_see_are_leaks_once(env):
     assert len(await _texts(sm)) == 1  # the cursor moved on
 
 
+async def test_twin_rows_are_not_leaks(env):
+    """«Gemelli senza agenti»: a twin has no agent by design; its engine rows (orders and
+    fills of the rules) are expected, never a leak, while a drill portfolio still is."""
+    sm, _ = env
+    original = await _portfolio(sm, "Portafoglio Originale")
+    twin = await _portfolio(sm, "Gemello · Portafoglio Originale")
+    drill = await _portfolio(sm, "Prova C3")
+    async with sm() as s:
+        (await s.get(Portfolio, twin)).twin_of_id = original
+        for pid in (twin, drill):
+            s.add(Activity(type="order.filled", level="info", portfolio_id=pid,
+                           agent_id=None, summary="s", data={}))
+        await s.commit()
+    await _sentinel(env, Clock(_now() + timedelta(seconds=5))).tick()
+    texts = await _texts(sm)
+    assert any("«Prova C3»" in t for t in texts)
+    assert not any("Gemello" in t for t in texts)
+
+
 async def test_drill_portfolio_leak_told_once_per_rome_day(env):
     """A hidden drill portfolio writing rows at every pass: one message the first time in a
     Rome day, nothing more that day, one again the next day; the rows stay."""

@@ -130,3 +130,12 @@ def test_formats_and_filename():
     assert pdf.pct(D(0)) == "0,00%" and pdf.pct(None) == "n.d."
     assert pdf.filename(_data()) == "resoconto-prova-di-marzo-2027-03-01-2027-03-10.pdf"
     assert pdf.filename(_data(campaign=None)) == "resoconto-2027-03-01-2027-03-10.pdf"
+
+
+def test_weekly_pdf_has_the_agents_against_rules_lines():
+    """«Gemelli senza agenti»: the weekly report's last section, one line per portfolio;
+    without lines (any other report) no such section."""
+    line = "Portafoglio Alpaca — agenti +1,50% · regole −0,10% (−1,60 punti)"
+    text = _text(pdf.render_pdf(_data(agents_vs_rules=[line])))
+    assert "Agenti contro regole" in text and line in text
+    assert "Agenti contro regole" not in _text(pdf.render_pdf(_data()))

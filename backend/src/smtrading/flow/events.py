@@ -7,6 +7,8 @@ Read only: one bounded query per source, nothing written, nothing published.
     orders           rejected             Motore → BrokerSync → <broker>, or MCP → Motore
     fills            executed             <broker> → BrokerSync → Motore, or Motore → Simulato
     auto_trades      an automatic entry   Prezzi → Regole automatiche → Motore (trigger_at)
+    orders           a twin's order       Database → Gemelli senza agenti → Motore
+                                          (created_at; source «gemello», smtrading.twins)
     telegram_outbox  a system message     Motore → Telegram (sent; agents' messages are
                                           already their `send_telegram` call)
     neurograph_exports  the nightly export  Database → Neurograph («esportazione <tipo>»,
@@ -21,7 +23,7 @@ calls always (they are real traffic, also on a test portfolio). Of a call's para
 only the symbol (`symbol`, or the first of `symbols`) leaves the database.
 
 Event ids are stable (`mcp:<id>`, `order:<id>:sent`, `order:<id>:rejected`, `fill:<id>`,
-`tg:<id>`, `auto:<id>`, `export:<tipo>:<giorno>:<versione>`, `tv:<id>`): the page polls with a time cursor and drops the ids it has seen.
+`twin:<id>`, `tg:<id>`, `auto:<id>`, `export:<tipo>:<giorno>:<versione>`, `tv:<id>`): the page polls with a time cursor and drops the ids it has seen.
 
 Replay («moviola», `replay_events`): a closed window `from <= ts <= to` (an MCP call by
 its start), paged by an opaque cursor, the (ts, id) of a page's last event.
@@ -194,6 +196,28 @@ async def _auto(session, since, until, limit) -> list[dict]:
             for r in (await session.execute(q)).all()]
 
 
+TWIN_SOURCE = "gemello"  # orders.source of a twin's orders (smtrading.twins.core.SOURCE)
+
+
+async def _twins(session, since, until, limit) -> list[dict]:
+    """The orders of the twins without agents, when they were placed (after a market's
+    close: they wait for the next session); their fills are the engine's simulated ones."""
+    q = (select(Order.id, Order.symbol, Order.side, Order.status, Order.created_at)
+         .where(Order.source == TWIN_SOURCE, Order.created_at > since,
+                Order.created_at <= until,
+                Order.portfolio_id.in_(neurograph_portfolio_ids()))
+         .order_by(Order.created_at, Order.id).limit(limit))
+    out = []
+    for r in (await session.execute(q)).all():
+        side = "acquisto" if str(r.side) == "buy" else "vendita"
+        out.append({**_event(f"twin:{r.id}", r.created_at, "twin", "twins",
+                             ["db", "twins", "eng"],
+                             ["strategie approvate", f"ordine {side} {r.symbol}"],
+                             "error" if r.status == OrderStatus.rejected else "ok",
+                             symbol=r.symbol), "order_id": str(r.id)})
+    return out
+
+
 async def _telegram(session, since, until, limit) -> list[dict]:
     q = (select(TelegramOutbox.id, TelegramOutbox.category, TelegramOutbox.sent_at)
          .where(TelegramOutbox.status == OutboxStatus.sent,
@@ -243,7 +267,8 @@ async def _tv(session, since, until, limit) -> list[dict]:
             for r in (await session.execute(q)).all()]
 
 
-_SOURCES = (_mcp, _orders_sent, _orders_rejected, _fills, _auto, _telegram, _exports, _tv)
+_SOURCES = (_mcp, _orders_sent, _orders_rejected, _fills, _auto, _twins, _telegram, _exports,
+            _tv)
 
 
 async def collect_events(session: AsyncSession, *, since: datetime, until: datetime,

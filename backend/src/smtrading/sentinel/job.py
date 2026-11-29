@@ -31,6 +31,7 @@ from typing import Any
 from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import aliased
 
 from smtrading.activity.models import Activity, Decision
 from smtrading.agents.models import Agent, AgentPortfolio, McpAuditLog
@@ -208,8 +209,12 @@ class SystemSentinel:
     async def _check_leaks(self, now: datetime, cursor: Any,
                            cursors: dict[str, Any]) -> list[Finding]:
         no_agent = ~exists().where(AgentPortfolio.portfolio_id == Activity.portfolio_id)
+        # a twin («Gemelli senza agenti») has no agent by design: its rows are expected
+        owner = aliased(Portfolio)
+        twin = exists().where(owner.id == Activity.portfolio_id,
+                              owner.twin_of_id.is_not(None))
         leak = or_(
-            and_(Activity.portfolio_id.is_not(None), no_agent),
+            and_(Activity.portfolio_id.is_not(None), no_agent, ~twin),
             and_(Activity.portfolio_id.is_(None), Activity.agent_id.is_(None),
                  ~Activity.type.like("live.%"), Activity.type.notin_(checks.GLOBAL_TYPES)))
         conditions = [Activity.ts >= now - checks.LEAK_WINDOW]

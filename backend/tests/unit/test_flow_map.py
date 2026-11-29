@@ -47,9 +47,10 @@ def test_every_broker_kind_has_a_label():
 
 def test_static_nodes():
     assert set(STATIC_NODES) == {"pc", "mcp", "rules", "ng", "eng", "db", "px", "sync", "sim", "tg",
-                                 "tv"}
+                                 "tv", "twins"}
     columns = {k: n["column"] for k, n in STATIC_NODES.items()}
-    assert columns == {"pc": 1, "mcp": 2, "rules": 2, "ng": 3, "eng": 3, "db": 3, "px": 3,
+    assert columns == {"pc": 1, "mcp": 2, "rules": 2, "twins": 2, "ng": 3, "eng": 3, "db": 3,
+                       "px": 3,
                        "sync": 4, "sim": 4, "tg": 4, "tv": 4}
     kinds = {"agent", "core", "db", "data", "ng", "tg", "tv", "broker"}
     for n in STATIC_NODES.values():
@@ -63,6 +64,20 @@ def test_the_nightly_export_link_database_to_neurograph():
     assert ("db", "ng") in STATIC_LINKS
     assert link_key("db", "ng") == "db|ng" and link_key("ng", "db") == "db|ng"
     assert link_key("mcp", "ng") == "mcp|ng"  # get_forecast keeps its own link
+
+
+def test_the_twins_path_approved_strategies_to_the_simulated_broker():
+    """«Gemelli senza agenti»: Database (approved strategies) and Prezzi (daily bars) →
+    Gemelli → Motore ordini → Simulato, drawn by the `twin:<id>` events."""
+    from smtrading.flow.events import TWIN_SOURCE
+    from smtrading.flow.map import STATIC_LINKS, link_key
+    from smtrading.flow.summary import _tool
+    from smtrading.twins.core import SOURCE
+    for pair in (("db", "twins"), ("px", "twins"), ("twins", "eng"), ("eng", "sim")):
+        assert pair in STATIC_LINKS, pair
+    assert link_key("eng", "twins") == "twins|eng"
+    assert TWIN_SOURCE == SOURCE
+    assert _tool({"kind": "twin", "hops": ["strategie approvate"]}) == "gemello senza agenti"
 
 
 def test_the_tv_link_database_to_the_tv_screen():

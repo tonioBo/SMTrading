@@ -100,12 +100,15 @@ JOB_INTERVALS: dict[str, float] = {
     "neurograph export": 300,
     # the minute bars for Neurograph: a pass every neurograph.barre.CHECK_S (idle outside the night window)
     "neurograph barre1m": 300,
+    # «Gemelli senza agenti»: a pass every twins.job.TICK_S (also without twins)
+    "twins": 300,
 }
 SCALPER = "scalper"
 LATE_FACTOR = 3  # a pass later than 3 intervals is late
 GATED_JOBS = ("protection alarm", "goal alerts", "plan closer", "pre-open check",
               "hand-off watchdog", "weekly report", "system sentinel",
-              "broker tradability", "scalper", "intraday", "neurograph export", "neurograph barre1m")
+              "broker tradability", "scalper", "intraday", "neurograph export", "neurograph barre1m",
+              "twins")
 GATE_GRACE_S = 15 * 60  # the gated jobs may wait for the startup gate this long
 CONNECTOR_CHECK_LATE_S = 15 * 60
 PAPERCLIP_LATE_S = 15 * 60

@@ -18,6 +18,8 @@ for admins). No secret, no free text of an alert: titles and times only.
                       previous day that has some
     campaign_chart_screen {screen, now, campaign, days, total, portfolios, goal, equity,
                       notes}: the total value day by day towards the goal, each portfolio
+                      (with `twin`: its twin without agents, day by day, value and
+                      change since the start beside the original's; never in `total`)
 
 Every portfolio scope is `total_portfolio_ids` (hidden test and archived portfolios left
 out, like the totals). The three new screens are the same for every user: cached
@@ -25,6 +27,7 @@ in-process (`*_TTL_S`), every TV polls them.
 """
 
 import logging
+import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -50,6 +53,7 @@ from smtrading.positions.models import Position
 from smtrading.risk.models import EquitySnapshot, SnapshotKind
 from smtrading.roadmap.service import live_numbers, load_roadmap
 from smtrading.sentinel import engine as sentinel_engine
+from smtrading.twins.compare import comparison
 
 log = logging.getLogger(__name__)
 
@@ -477,6 +481,33 @@ async def _daily_values(session: AsyncSession, ids: list, first: date, last: dat
     return out
 
 
+async def _chart_twins(session: AsyncSession, ports, start: date, days: list[date],
+                       now: datetime, tz: str) -> dict[Any, dict[str, Any]]:
+    """original -> {id, name, values (day by day, None before its first value), start_eur,
+    value_eur, change_pct, original_change_pct, note} of its twin («Gemelli senza
+    agenti», `twins.compare`)."""
+    originals = [await session.get(Portfolio, p.id) for p in ports]
+    rows = await comparison(session, [o for o in originals if o is not None], start, now)
+    twin_ids = [r["twin"]["id"] for r in rows if r["twin"]]
+    if not twin_ids or not days:
+        return {}
+    values = await _daily_values(session, twin_ids, days[0], days[-1], tz)
+    out = {}
+    for r in rows:
+        t = r["twin"]
+        if t is None:
+            continue
+        own, carried, line = values.get(uuid.UUID(t["id"]), {}), None, []
+        for d in days:
+            carried = own.get(d, carried)
+            line.append(carried.quantize(_PCT) if carried is not None else None)
+        out[uuid.UUID(r["id"])] = {
+            "id": t["id"], "name": t["name"], "values": line, "start_eur": t["start_eur"],
+            "value_eur": t["value_eur"], "change_pct": t["change_pct"],
+            "original_change_pct": r["change_pct"], "note": r["note"]}
+    return out
+
+
 async def _chart_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
     tz = get_settings().tz
     zone = ZoneInfo(tz)
@@ -513,6 +544,7 @@ async def _chart_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
     for k in range(len(days)):
         vals = [series[pid][k] for pid in ids if series[pid][k] is not None]
         total.append(sum(vals, Decimal(0)).quantize(_PCT) if vals else None)
+    twins = await _chart_twins(session, ports, start, days, now, tz) if ids else {}
     goal = live["goal"]
     notes = list(live["notes"])
     if days and all(v is None for v in total):
@@ -522,7 +554,7 @@ async def _chart_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
         "campaign": {"name": c.get("name"), **live["campaign"]},
         "days": days, "total": total,
         "portfolios": [{"id": str(p.id), "name": p.name, "code": p.code,
-                        "values": series[p.id]} for p in ports],
+                        "values": series[p.id], "twin": twins.get(p.id)} for p in ports],
         "goal": ({k: goal[k] for k in ("label", "start_eur", "target_eur", "current_eur",
                                        "pct", "target_pct")} if goal else None),
         "equity": live["equity"], "notes": notes,

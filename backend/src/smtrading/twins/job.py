@@ -1,0 +1,160 @@
+"""The worker job «twins»: every TICK_S, for each twin (not archived, original not
+archived):
+
+1. its buy entries still waiting whose strategy is no longer approved are canceled
+   (`evaluate.cancel_stale_entries`);
+2. for each market of its strategies' symbols and of what it holds, when that market's
+   day is due (`calendar.due_day`: after the close, trading days only) and not done yet
+   (`job_runs`), the closed daily bars are read with no transaction open, then the day is
+   evaluated and its orders placed in one transaction (`evaluate.evaluate`), committed,
+   and the order events dispatched.
+
+A symbol whose bar of the day is not there yet makes the market wait (next pass), up to
+`calendar.DATA_WAIT` after the close; then it is left out (named in the log). Errors are
+logged per twin and market; the next pass tries again (nothing was claimed)."""
+
+import asyncio
+import logging
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from smtrading.common.errors import SMTError
+from smtrading.engine.models import OPEN_STATUSES, Order
+from smtrading.events import discard_post_commit, dispatch_post_commit
+from smtrading.instruments.models import Instrument
+from smtrading.jobs.runs import job_done
+from smtrading.marketdata.indicators_service import fetch_bars
+from smtrading.marketdata.types import Bar, Timeframe
+from smtrading.positions.models import Position
+from smtrading.signals.service import MIN_FETCH_BARS, approved_strategies
+from smtrading.twins.calendar import DATA_WAIT, bar_day, due_day
+from smtrading.twins.core import JOB, live_twins, run_key
+from smtrading.twins.evaluate import Plan, cancel_stale_entries, evaluate, need_bars, plans_for
+from smtrading.worker.jobstate import job_tick
+
+log = logging.getLogger("smtrading.twins")
+
+TICK_S = 300
+
+
+class TwinsJob:
+    def __init__(self, sessionmaker: async_sessionmaker[AsyncSession], router: Any,
+                 redis=None, *, clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+                 tick_s: float = TICK_S) -> None:
+        self._sm, self._router, self._redis = sessionmaker, router, redis
+        self._clock, self._tick_s = clock, tick_s
+
+    async def run(self) -> None:
+        while True:
+            info = None
+            try:
+                info = await self.tick()
+            except Exception:
+                log.exception("twins: pass failed")
+            await job_tick(info)  # «Salute del sistema»: last pass
+            await asyncio.sleep(self._tick_s)
+
+    async def _commit(self, session: AsyncSession) -> None:
+        await session.commit()
+        await dispatch_post_commit(session, self._redis)
+
+    async def tick(self) -> dict[str, Any]:
+        now = self._clock()
+        async with self._sm() as session:
+            pairs = await live_twins(session)
+            approved = await approved_strategies(session) if pairs else []
+        done: list[dict] = []
+        for twin, original in pairs:
+            plans, notes = plans_for(approved, original.id)
+            try:
+                async with self._sm() as session:
+                    canceled = await cancel_stale_entries(session, twin, plans)
+                    await self._commit(session)
+                if canceled:
+                    log.info("twin %s: entries canceled (strategy no longer approved): %s",
+                             twin.name, canceled)
+            except Exception:
+                log.exception("twin %s: stale entries not canceled", twin.name)
+            for market, symbols in (await self._markets(twin, plans)).items():
+                try:
+                    out = await self._market(twin, original, market, symbols, plans, notes,
+                                             now)
+                except Exception:
+                    log.exception("twin %s: evaluation of %s failed", twin.name, market)
+                    continue
+                if out is not None:
+                    done.append(out)
+        return {"twins": len(pairs), "evaluated": len(done)}
+
+    async def _markets(self, twin, plans: list[Plan]) -> dict[str, list[str]]:
+        """market -> the plans' symbols of that market (held and resting symbols make a
+        market relevant too: their exits are decided there)."""
+        wanted = {s for p in plans for s in p.symbols}
+        async with self._sm() as session:
+            held = set(await session.scalars(select(Position.symbol).where(
+                Position.portfolio_id == twin.id, Position.qty != 0)))
+            resting = set(await session.scalars(select(Order.symbol).where(
+                Order.portfolio_id == twin.id, Order.status.in_(OPEN_STATUSES))))
+            rows = list(await session.scalars(select(Instrument).where(
+                Instrument.symbol.in_(wanted | held | resting)))) if wanted | held | resting \
+                else []
+        out: dict[str, list[str]] = {}
+        for i in rows:
+            out.setdefault(i.market, [])
+            if i.symbol in wanted:
+                out[i.market].append(i.symbol)
+        return {m: sorted(s) for m, s in sorted(out.items())}
+
+    async def _bars(self, plans: list[Plan], symbols: list[str],
+                    now: datetime) -> dict[str, list[Bar] | None]:
+        out: dict[str, list[Bar] | None] = {}
+        for sym in symbols:
+            need = max((need_bars(p) for p in plans if sym in p.symbols), default=1)
+            try:
+                out[sym] = await fetch_bars(self._router, sym, Timeframe.d1,
+                                            max(MIN_FETCH_BARS, need * 3), now)
+            except SMTError as e:
+                log.warning("twins: bars of %s not read: %s", sym, e.message)
+                out[sym] = None
+        return out
+
+    async def _market(self, twin, original, market: str, symbols: list[str],
+                      plans: list[Plan], notes: list[str], now: datetime) -> dict | None:
+        due = due_day(market, now)
+        if due is None:
+            return None
+        day, closed_at = due
+        async with self._sm() as session:
+            if await job_done(session, JOB, run_key(twin.id, market, day)):
+                return None
+        bars = await self._bars(plans, symbols, now)
+        fresh = {s: b for s, b in bars.items()
+                 if b and bar_day(market, b[-1].ts) == day}
+        missing = sorted(set(symbols) - set(fresh))
+        if missing and now < closed_at + DATA_WAIT:
+            return None  # the day's bar is not there yet: the next pass tries again
+        extra = [f"{s}: barra del {day:%d/%m} non disponibile, simbolo saltato"
+                 for s in missing]
+        qs = self._router  # the engine makes its own memo per call (I2)
+        async with self._sm() as session:
+            try:
+                own = set(await session.scalars(select(Position.symbol).where(
+                    Position.portfolio_id == twin.id, Position.qty != 0)))
+                instruments = {i.symbol: i for i in await session.scalars(
+                    select(Instrument).where(Instrument.market == market,
+                                             Instrument.symbol.in_(own | set(symbols))))}
+                twin_row = await session.get(type(twin), twin.id)
+                original_row = await session.get(type(original), original.id)
+                out = await evaluate(session, qs, twin_row, original_row, market, day,
+                                     plans=plans, bars=fresh, instruments=instruments,
+                                     now=now, notes=[*notes, *extra])
+                await self._commit(session)
+            except BaseException:
+                await session.rollback()
+                discard_post_commit(session)
+                raise
+        return out.as_dict() if out is not None else None

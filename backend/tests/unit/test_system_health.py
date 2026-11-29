@@ -234,3 +234,11 @@ async def test_services_without_intraday_rows_no_alarm():
         "health checks": {"state": "running", "started_at": now - 3600,
                           "last_tick_at": now - 10}}), now)
     assert s["status"] == sh.OK and s["reasons"] == []
+
+
+def test_twins_job_has_a_pass_interval_behind_the_gate():
+    """«Gemelli senza agenti»: the worker job «twins» passes every twins.job.TICK_S and
+    waits for the startup gate (no «nessun giro» warning while it waits)."""
+    from smtrading.admin.system_health import GATED_JOBS, JOB_INTERVALS
+    from smtrading.twins.job import TICK_S
+    assert JOB_INTERVALS["twins"] == TICK_S and "twins" in GATED_JOBS

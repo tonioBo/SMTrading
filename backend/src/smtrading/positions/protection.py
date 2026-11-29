@@ -31,7 +31,9 @@ Each new problem sends one Telegram warning (category `system`, never the activi
 the agents read) and, when the Paperclip reader is configured and enabled, one Paperclip
 issue per position assigned to the «Risk Manager» agent («PROTEGGI · …»). A portfolio no
 agent can access (no `agent_portfolios` row: the owner's alone) gets the Telegram warning
-only, never an issue: nothing of it reaches the agents. The open
+only, never an issue: nothing of it reaches the agents. A twin («Gemelli senza agenti»,
+`portfolios.twin_of_id`) is left out: it follows the backtester, whose exits (stops
+included) are decided at the close, with no resting stop. The open
 problems live in `app_settings["protection_alarm"]`, so a restart sends nothing again; a
 problem no longer found is cleared, and alerts again if it comes back. A failed issue is
 tried again on the next runs (at most ISSUE_ATTEMPTS), its error kept in the state and
@@ -329,7 +331,8 @@ async def find_problems(session: AsyncSession, now: datetime,
         select(Position, Portfolio.name, Instrument.market, Instrument.currency)
         .join(Portfolio, Portfolio.id == Position.portfolio_id)
         .join(Instrument, Instrument.symbol == Position.symbol)
-        .where(Portfolio.status != PortfolioStatus.archived, Position.qty != 0)
+        .where(Portfolio.status != PortfolioStatus.archived, Position.qty != 0,
+               Portfolio.twin_of_id.is_(None))  # a twin exits on the close (no stops)
         .order_by(Portfolio.name, Position.symbol))).all()
     positions = [
         PositionView(p.portfolio_id, name, p.symbol, market, ccy, p.qty, p.avg_price,

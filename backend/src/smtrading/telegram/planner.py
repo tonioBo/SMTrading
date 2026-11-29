@@ -24,6 +24,8 @@ messages (now), digest entries (quiet hours, non-critical) or `skipped`.
   cached (or are older than FX_TTL_S), the transaction is rolled back, the rates are
   fetched with no transaction open and the batch is planned again (once; a rate that
   cannot be fetched only drops the figure). An idle tick runs no FX query at all.
+- A twin's rows («Gemelli senza agenti», `portfolios.twin_of_id`: the rules alone, shown
+  only in the comparison) are `skipped` unless critical.
 - Each row is planned in its own savepoint: a row that cannot be planned is marked
   `failed` (and logged) instead of blocking the batch forever.
 """
@@ -86,6 +88,17 @@ def _order_uuid(a: Activity) -> uuid.UUID | None:
         return uuid.UUID(str(value)) if value is not None else None
     except ValueError:
         return None
+
+
+async def _of_twins(session: AsyncSession, rows: list[Activity]) -> set[int]:
+    """Ids of the batch's non-critical rows of a twin portfolio."""
+    pids = {a.portfolio_id for a in rows if a.portfolio_id}
+    if not pids:
+        return set()
+    twins = set(await session.scalars(
+        select(Portfolio.id).where(Portfolio.id.in_(pids), Portfolio.twin_of_id.is_not(None))))
+    return {a.id for a in rows
+            if a.portfolio_id in twins and a.level != ActivityLevel.critical}
 
 
 async def _covered_by_live(session: AsyncSession, rows: list[Activity]) -> set[int]:
@@ -211,6 +224,7 @@ class TelegramPlanner:
             stale_before = await session.scalar(select(func.now())) - STALE_AFTER
             names = await _names(session, rows)
             covered = await _covered_by_live(session, rows)
+            twins = await _of_twins(session, rows)
             for a in rows:
                 activity_id = a.id  # read before a rollback can expire the row
                 try:
@@ -221,6 +235,8 @@ class TelegramPlanner:
                             a.telegram = TelegramState.skipped
                         elif a.id in covered:
                             a.telegram = TelegramState.skipped  # its live.order.* row says it
+                        elif a.id in twins:
+                            a.telegram = TelegramState.skipped  # a twin: comparison only
                         else:
                             await self._plan(session, cfg, a, names, quiet, stale_before)
                 except Exception:

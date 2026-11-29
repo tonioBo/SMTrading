@@ -589,8 +589,8 @@ async def test_startup_gate_waiters_share_one_wait():
 async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
     """Protection alarm, goal alerts, plan closer, pre-open check, hand-off watchdog,
     broker reconciliation, the broker tradability refresh, the weekly PDF report, the
-    market screener, the personal price alerts, the system sentinel, the intraday job and
-    the nightly export to Neurograph start only once the
+    market screener, the personal price alerts, the system sentinel, the intraday job,
+    the nightly export to Neurograph and the twins without agents start only once the
     startup gate opens; the other jobs start at once."""
     waits: list[int] = []
     before: list = []
@@ -644,15 +644,16 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
     for name in ("ProtectionAlarm", "GoalAlerts", "PlanCloser", "PreopenCheck",
                  "HandoffWatchdog", "ReconciliationJob", "WeeklyReport", "ScreenerJob",
                  "PersonalAlerts", "SystemSentinel",
-                 "TradabilityRefresher", "IntradayJob", "NeurographExportJob", "NeurographBarsJob"):
+                 "TradabilityRefresher", "IntradayJob", "NeurographExportJob", "NeurographBarsJob",
+                 "TwinsJob"):
         monkeypatch.setattr(worker, name, job(name))
     await asyncio.wait_for(worker.run(), 2)
-    assert before == [[], 14]
+    assert before == [[], 15]
     assert sorted(started) == ["GoalAlerts", "HandoffWatchdog", "IntradayJob", "NeurographBarsJob",
                                "NeurographExportJob", "PersonalAlerts", "PlanCloser",
                                "PreopenCheck", "ProtectionAlarm", "ReconciliationJob",
                                "ScreenerJob", "SystemSentinel", "TradabilityRefresher",
-                               "WeeklyReport"]
+                               "TwinsJob", "WeeklyReport"]
 
 
 async def test_worker_registers_intraday_behind_gate(monkeypatch):
@@ -755,3 +756,52 @@ async def test_worker_registers_the_neurograph_export_behind_gate(monkeypatch):
     assert "neurograph export" in names and gate_waits
     assert seen["sessionmaker"] is not None and seen["http"] is not None
     assert seen["kwargs"] == {}
+
+
+async def test_worker_registers_the_twins_behind_gate(monkeypatch):
+    """`twins` («Gemelli senza agenti») is a supervised job behind the startup gate, built
+    with the worker's sessionmaker, router and Redis."""
+    names: list[str] = []
+    seen = {}
+    real_supervise = worker.supervise
+    gate_waits: list[int] = []
+
+    class CountingGate:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def wait(self):
+            gate_waits.append(1)
+
+    async def recording_supervise(name, factory, recorder=None):
+        names.append(name)
+        await real_supervise(name, factory, recorder)
+
+    class FakeTwins:
+        def __init__(self, sessionmaker, router, redis, **kwargs):
+            seen.update(sessionmaker=sessionmaker, router=router, redis=redis, kwargs=kwargs)
+
+        async def run(self):
+            signal.raise_signal(signal.SIGTERM)
+            await asyncio.sleep(3600)
+
+    monkeypatch.setattr(
+        worker, "get_settings",
+        lambda: SimpleNamespace(redis_url="redis://unused:6379/0", database_url="x"),
+    )
+    monkeypatch.setattr(worker.Redis, "from_url", staticmethod(lambda url: _FlakyRedis()))
+    monkeypatch.setattr(worker, "make_engine", lambda url: _FakeEngine())
+    for name in ("StreamManager", "OrderProcessor", "AlertEvaluator", "JobScheduler",
+                 "PaperclipReader", "ClosureRefresher", "BacktestRunner", "BrokerSync",
+                 "PreopenCheck", "WeeklyReport", "ScreenerJob", "PersonalAlerts",
+                 "TradabilityRefresher", "ResearchRunner", "IntradayJob", "NeurographBarsJob",
+                 "NeurographExportJob"):
+        monkeypatch.setattr(worker, name, _IdleProcessor)
+    monkeypatch.setattr(worker, "health_checks", lambda router: asyncio.sleep(3600))
+    monkeypatch.setattr(worker, "supervise", recording_supervise)
+    monkeypatch.setattr(worker, "StartupGate", CountingGate)
+    monkeypatch.setattr(worker, "TwinsJob", FakeTwins)
+    await asyncio.wait_for(worker.run(), 2)
+    assert "twins" in names and gate_waits
+    assert seen["sessionmaker"] is not None and seen["router"] is not None
+    assert seen["redis"] is not None and seen["kwargs"] == {}

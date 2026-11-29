@@ -49,6 +49,7 @@ from smtrading.telegram.preopen import PreopenCheck
 from smtrading.telegram.sender import OutboxSender
 from smtrading.telegram.summaries import SummaryScheduler
 from smtrading.telegram.weekly_report import WeeklyReport
+from smtrading.twins.job import TwinsJob
 from smtrading.watch.evaluator import AlertEvaluator
 from smtrading.worker.jobstate import JobRecorder, bind, job_tick
 
@@ -60,7 +61,7 @@ HEALTH_FIRST_DELAY_S = 30
 HEALTH_INTERVAL_S = 300
 # the alerting jobs (protection alarm, goal alerts, plan closer, pre-open check, hand-off
 # watchdog, broker reconciliation, weekly PDF report, system sentinel, intraday, the
-# nightly export to Neurograph) wait
+# nightly export to Neurograph, the twins without agents) wait
 # STARTUP_DELAY_S after the worker start and until the api health endpoint answers, so a
 # deploy restart fires nothing; after STARTUP_MAX_WAIT_S they start anyway (fail open)
 STARTUP_DELAY_S = 180
@@ -297,6 +298,8 @@ async def run() -> None:
                         gate, lambda: NeurographExportJob(sessionmaker, http).run()))),
                     tg.create_task(supervise("neurograph barre1m", lambda: gated(
                         gate, lambda: NeurographBarsJob(sessionmaker, http, router).run()))),
+                    tg.create_task(supervise("twins", lambda: gated(
+                        gate, lambda: TwinsJob(sessionmaker, router, redis).run()))),
                     tg.create_task(supervise("broker reconciliation", lambda: gated(
                         gate, lambda: ReconciliationJob(
                             sessionmaker, router, http,

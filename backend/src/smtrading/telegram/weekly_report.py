@@ -9,6 +9,11 @@ the agents' cost.
 - Portfolios: those counted in the totals (`total_portfolio_ids`); the other live
   portfolios (`in_totals` false) on a page of their own, clearly labelled, never summed
   with the totals. Archived portfolios are left out.
+- «Agenti contro regole»: one line per portfolio of the active campaigns with a twin
+  («Gemelli senza agenti», `twins.compare`): the change since the campaign start of the
+  original (the agents) and of its twin (the rules alone), in the caption and on the
+  PDF's last page. The twins are never in the totals nor on the page of the portfolios
+  left out of the totals.
 - The weekly goal: «the weekly goal» (`goals.service.weekly_goal`) when active, its
   progress in the current week (`goals.progress.goal_progress`).
 
@@ -41,6 +46,8 @@ from smtrading.reports.period import period_report, portfolio_section
 from smtrading.telegram.config import is_ready, load_config
 from smtrading.telegram.outbox import MAX_DOCUMENT_BYTES, enqueue, enqueue_document
 from smtrading.telegram.weekly_report_settings import load_weekly_report_settings
+from smtrading.twins.compare import comparison, twins_of, weekly_line
+from smtrading.twins.setup import campaign_originals
 
 log = logging.getLogger(__name__)
 
@@ -71,7 +78,8 @@ async def _ids(session: AsyncSession) -> tuple[list, list]:
         .order_by(Portfolio.name)))
     outside = list(await session.scalars(
         select(Portfolio.id).where(Portfolio.id.in_(live_portfolio_ids()),
-                                   Portfolio.in_totals.is_(False))
+                                   Portfolio.in_totals.is_(False),
+                                   Portfolio.twin_of_id.is_(None))
         .order_by(Portfolio.name)))
     return inside, outside
 
@@ -88,6 +96,7 @@ async def build_report(session: AsyncSession, qs: QuoteSource, now: datetime,
     data["outside_totals"] = (await portfolio_section(
         session, qs, start=start, end=end, portfolio_ids=outside, now=now, zone=zone)
         if outside else None)
+    data["agents_vs_rules"] = await agents_vs_rules(session, now)
     goal = await weekly_goal(session)
     if goal is not None and goal.active:
         p = await goal_progress(session, goal, now, zone)
@@ -96,6 +105,21 @@ async def build_report(session: AsyncSession, qs: QuoteSource, now: datetime,
     else:
         data["weekly_goal"] = None
     return data
+
+
+async def agents_vs_rules(session: AsyncSession, now: datetime) -> list[str]:
+    """«agenti contro regole»: one line per portfolio of the active campaigns that has a
+    twin, its change since its campaign's start against its twin's (`twins.compare`)."""
+    by_start: dict[date, list[Portfolio]] = {}
+    pairs = await campaign_originals(session)
+    with_twin = await twins_of(session, [p.id for _, p in pairs])
+    for c, p in pairs:
+        if p.id in with_twin:
+            by_start.setdefault(c.start_date, []).append(p)
+    lines = []
+    for start, originals in sorted(by_start.items()):
+        lines += [weekly_line(r) for r in await comparison(session, originals, start, now)]
+    return lines
 
 
 def caption(data: dict[str, Any]) -> str:
@@ -115,6 +139,10 @@ def caption(data: dict[str, Any]) -> str:
     outside = (data.get("outside_totals") or {}).get("portfolios") or []
     if outside:
         lines.append(f"Fuori dai totali: {len(outside)} portafogli (pagina a parte)")
+    versus = data.get("agents_vs_rules") or []
+    if versus:
+        lines.append("Agenti contro regole (dall'inizio della campagna):")
+        lines += versus
     return "\n".join(lines)
 
 
