@@ -261,15 +261,32 @@ P1 = uuid.uuid4()
 def test_leaks_grouped_by_portfolio_and_global():
     rows = [(10, P1, "Prova", "order.filled"), (12, P1, "Prova", "broker.reconciliation_diff"),
             (11, None, None, "portfolio.cash")]
-    found = {f.key: f for f in checks.leak_findings(rows)}
-    assert set(found) == {f"leak:{P1}:12", "leak:global:11"}
-    p = found[f"leak:{P1}:12"]
+    found = {f.key: f for f in checks.leak_findings(rows, NOW, "Europe/Rome")}
+    assert set(found) == {f"leak:{P1}:2026-11-23", "leak:global:11"}
+    p = found[f"leak:{P1}:2026-11-23"]
     assert p.event and p.kind == "leak"
     assert p.title == ("2 righe nel registro degli agenti per «Prova», un portafoglio a cui "
                        "nessun agente ha accesso")
     assert "broker.reconciliation_diff, order.filled" in p.detail
     assert found["leak:global:11"].title == (
         "1 riga del registro visibile a tutti gli agenti (senza portafoglio né agente)")
+
+
+def test_portfolio_leak_key_is_one_per_portfolio_per_rome_day():
+    """A portfolio no agent can access (the drills): one key per Rome day, whatever the
+    rows; the global leak keeps one key per new row batch."""
+    def keys(rows, now):
+        return {f.key for f in checks.leak_findings(rows, now, "Europe/Rome")}
+
+    morning = datetime(2026, 11, 30, 8, 0, tzinfo=UTC)
+    assert keys([(20, P1, "Prova B", "order.filled")], morning) == {f"leak:{P1}:2026-11-30"}
+    assert keys([(99, P1, "Prova B", "order.rejected")], morning + timedelta(hours=8)) == {
+        f"leak:{P1}:2026-11-30"}
+    # 23:30 UTC is already 1 December in Rome
+    assert keys([(120, P1, "Prova B", "order.filled")],
+                datetime(2026, 11, 30, 23, 30, tzinfo=UTC)) == {f"leak:{P1}:2026-12-01"}
+    assert keys([(5, None, None, "portfolio.cash")], morning) == {"leak:global:5"}
+    assert keys([(6, None, None, "portfolio.cash")], morning) == {"leak:global:6"}
 
 
 def test_global_types_meant_for_everyone_are_not_leaks():

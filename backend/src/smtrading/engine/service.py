@@ -758,12 +758,15 @@ async def _place(
     order = await _persist(session, adm)
     await _activate(session, adm.qs, order, adm)
     _track_open(session, [order])
-    # with the final outcome of the placement (a failed fill rejects it after _persist)
-    queue_event(session, "order.rejected" if order.status == OrderStatus.rejected
-                else "order.accepted", {
-                    "order_id": order.id, "portfolio_id": order.portfolio_id,
-                    "agent_id": order.agent_id, "symbol": order.symbol,
-                })
+    # with the final outcome of the placement (a failed fill rejects it after _persist);
+    # a refusal carries its code and reason, as a broker's does (reject_broker_order)
+    rejected = order.status == OrderStatus.rejected
+    queue_event(session, "order.rejected" if rejected else "order.accepted", {
+        "order_id": order.id, "portfolio_id": order.portfolio_id,
+        "agent_id": order.agent_id, "symbol": order.symbol,
+        **({"code": order.reject_code, "message": order.reject_message or None}
+           if rejected else {}),
+    })
     return order, True
 
 

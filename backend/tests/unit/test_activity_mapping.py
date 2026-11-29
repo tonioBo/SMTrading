@@ -31,6 +31,27 @@ def test_rejected_event_is_warning_direct():
     assert "AAPL" in d.summary
 
 
+def test_rejected_event_carries_the_reason():
+    """A refusal by SMTrading reads like a broker one: «Ordine rifiutato: SYM: reason»."""
+    d = activity_for_event("order.rejected", {
+        "symbol": "KO", "code": "DAY_TRADE_LIMIT",
+        "message": "Tetto operazioni di giornata del portafoglio raggiunto: 3 usate su 3"})
+    assert d.summary == ("Ordine rifiutato: KO: Tetto operazioni di giornata del "
+                         "portafoglio raggiunto: 3 usate su 3")
+    broker = activity_for_notification("order.rejected", {
+        "symbol": "KO", "code": "PROVIDER_UNAVAILABLE", "broker": True,
+        "message": "insufficient qty available for order"})
+    assert broker.summary == "Ordine rifiutato: KO: insufficient qty available for order"
+
+
+def test_rejected_event_without_message_reads_its_code_in_italian():
+    d = activity_for_event("order.rejected", {"symbol": "KO",
+                                              "code": "INSUFFICIENT_BUYING_POWER"})
+    assert d.summary == "Ordine rifiutato: KO: potere d'acquisto insufficiente"
+    unknown = activity_for_event("order.rejected", {"symbol": "KO", "code": "SOMETHING"})
+    assert unknown.summary == "Ordine rifiutato: KO"
+
+
 def test_kill_switch_on_critical_off_warning():
     on = activity_for_event("kill_switch", {"on": True, "canceled": 3})
     off = activity_for_event("kill_switch", {"on": False, "canceled": 0})

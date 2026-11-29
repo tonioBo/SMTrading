@@ -331,10 +331,17 @@ def author_findings(rows: list[tuple[int, str, str]]) -> list[Finding]:
 
 # -- 7. agent-visible leaks ---------------------------------------------------------------------
 
-def leak_findings(rows: list[tuple[int, Any, str | None, str]]) -> list[Finding]:
+def leak_findings(rows: list[tuple[int, Any, str | None, str]], now: datetime,
+                  tz: str) -> list[Finding]:
     """`rows`: (activity id, portfolio id or None, portfolio name, type) of the new
     activity rows written for a portfolio no agent can access, or global rows with no
-    agent visible to every agent."""
+    agent visible to every agent.
+
+    A portfolio no agent can access (the owner's hidden drills, where the automatic rules
+    trade) is told once per portfolio per local day: its key is the day, so the rows of the
+    later passes of that day are the same event and are not told again. A global row is a
+    real leak: told at every new batch (its key is the batch's last row)."""
+    day = now.astimezone(ZoneInfo(tz)).date().isoformat()
     groups: dict[str, list[tuple[int, str | None, str]]] = defaultdict(list)
     for aid, pid, name, type_ in rows:
         groups[str(pid) if pid is not None else "global"].append((aid, name, type_))
@@ -351,6 +358,12 @@ def leak_findings(rows: list[tuple[int, Any, str | None, str]]) -> list[Finding]
             name = items[0][1] or key
             title = (f"{n} {'riga' if n == 1 else 'righe'} nel registro degli agenti per "
                      f"«{name}», un portafoglio a cui nessun agente ha accesso")
+            out.append(Finding(key=f"leak:{key}:{day}", kind="leak", event=True,
+                               title=title,
+                               detail=f"Tipi: {types}\nUn solo avviso al giorno per questo "
+                                      "portafoglio: le righe seguenti di oggi non sono "
+                                      "segnalate."))
+            continue
         out.append(Finding(key=f"leak:{key}:{last}", kind="leak", event=True,
                            title=title, detail=f"Tipi: {types}"))
     return out
