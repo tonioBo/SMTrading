@@ -60,9 +60,9 @@ TOOL_DEST: dict[str, str] = {
     "log_decision": _DB, "get_decisions": _DB, "get_activity_feed": _DB,
     "set_trading_halt": _DB, "get_trading_halt": _DB, "get_goals": _DB,
     "get_instructions_appendix": _DB,
-    # tools_telegram / tools_forecast
+    # tools_telegram / tools_forecast / tools_bracket
     "send_telegram": _TG,
-    "get_forecast": _NG,
+    "get_forecast": _NG, "get_bracket_odds": _NG,
 }
 
 # MCP resources (audited as `resource:<uri>`): URI scheme -> destination
@@ -97,7 +97,7 @@ TOOL_FAMILY: dict[str, str] = {
     "delete_watchlist": _MKT, "create_alert": _MKT, "list_alerts": _MKT, "delete_alert": _MKT,
     # risk limits, the trading halt, Neurograph's risk range
     "get_risk_limits": _RSK, "set_trading_halt": _RSK, "get_trading_halt": _RSK,
-    "get_forecast": _RSK,
+    "get_forecast": _RSK, "get_bracket_odds": _RSK,
     # backtests and research
     "run_backtest": _RES, "get_backtest": _RES, "list_backtests": _RES,
     "run_walk_forward": _RES, "run_param_sweep": _RES, "run_portfolio_backtest": _RES,
