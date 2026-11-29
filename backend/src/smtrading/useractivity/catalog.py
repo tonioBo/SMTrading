@@ -117,6 +117,7 @@ LABELS: dict[str, str] = {
     # markets
     "markets.track": "Monitoraggio simboli",
     "markets.untrack": "Fine monitoraggio simboli",
+    "markets.neurograph_bracket": "Prova a mano di stop e obiettivo con Neurograph",
     "markets.auto_add": "Aggiunta automatica strumenti",
     "markets.instrument_create": "Creazione strumento",
     "markets.instrument_update": "Modifica strumento",
@@ -291,6 +292,7 @@ ROUTE_ACTIONS: dict[tuple[str, str], str] = {
     ("POST", "/api/tv-display/session"): "tv.display_session",
     ("POST", "/api/tv-display/code"): "tv.display_code",
     ("POST", "/api/tv/claim"): "tv.claim",
+    ("POST", "/api/neurograph-lab/{symbol}/bracket"): "markets.neurograph_bracket",
 }
 
 LOGIN = ("POST", "/api/auth/login")

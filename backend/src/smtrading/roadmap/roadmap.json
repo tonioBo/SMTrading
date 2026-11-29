@@ -482,8 +482,8 @@
         },
         {
           "title": "get_forecast con gli eventi in calendario",
-          "status": "in_corso",
-          "detail": "Ramo di Luca, già unito, in messa in linea: nei giorni con eventi in calendario Neurograph sceglie tra un modello HAR che tiene conto degli eventi e il GARCH.",
+          "status": "fatto",
+          "detail": "In linea dal 29/11: la richiesta manda le barre complete (apertura, massimo, minimo, chiusura); Neurograph usa HAR con gli eventi in calendario (utili, banche centrali americana ed europea, inflazione e lavoro USA) per azioni e cambi sul giornaliero e GARCH per le cripto; rifiuta i prezzi «a scatti».",
           "refs": [
             "docs/superpowers/specs/2026-11-28-smtrading-neurograph-dati-design.md",
             "docs/superpowers/plans/2026-11-28-smtrading-neurograph-dati.md"
@@ -538,16 +538,16 @@
         },
         {
           "title": "get_bracket_odds",
-          "status": "prossimo",
-          "detail": "Il prossimo strumento nel piano di Luca (pagina «Neurograph contestuale», 28/11); il suo test T0-h è da iniziare. Probabilità di toccare prima lo stop o l'obiettivo entro l'orizzonte, con il risultato atteso al netto dei costi. Per Risk Manager, Portfolio Manager e regole automatiche. Test: dove dice 30%, deve succedere circa il 30% delle volte sui dati successivi.",
+          "status": "fatto",
+          "detail": "In linea dal 29/11: per uno stop e un obiettivo dati, su 100 casi simili quanti toccano prima l'obiettivo, quanti prima lo stop e quanti nessuno dei due, con il risultato atteso al netto dei costi. Lo usano Risk Manager e Market Analyst nelle proposte; non dice la direzione.",
           "refs": [],
           "owner": "neurograph",
           "kind": "strumento"
         },
         {
           "title": "get_regime",
-          "status": "futuro",
-          "detail": "Dopo get_bracket_odds, nel piano di Luca (pagina «Neurograph contestuale», 28/11). Volatilità alta, normale o bassa rispetto alla storia del titolo, e tendenza al trend o al ritorno verso la media. Per Quant e CEO. Test: le strategie scelte in base al regime devono rendere di più, al netto dei costi.",
+          "status": "fatto",
+          "detail": "In linea dal 29/11: il rischio del momento per un titolo (volatilità rispetto alla sua storia, movimento recente, quanto la sua classe si muove insieme, eventi; per i titoli europei il salto atteso dell'indice all'apertura dalla seduta americana). È una descrizione: non sceglie la strategia.",
           "refs": [],
           "owner": "neurograph",
           "kind": "strumento"
@@ -560,6 +560,17 @@
             "docs/superpowers/specs/2026-11-28-smtrading-neurograph-dati-design.md"
           ],
           "owner": "neurograph",
+          "kind": "strumento"
+        },
+        {
+          "title": "Pagina «Neurograph» e barre al minuto",
+          "status": "fatto",
+          "owner": "neurograph",
+          "detail": "In linea dal 29/11: nel portale la pagina «Neurograph» (solo amministratori) prova a mano i tre strumenti su un titolo, con tutti i segnali su un grafico. Ogni notte (1–7) SMTrading manda a Neurograph le barre da 1 minuto dei titoli del Nasdaq-100, con il recupero dal 3/8/2026: servono a Luca per provare le regole automatiche sulle azioni USA.",
+          "refs": [
+            "docs/superpowers/specs/2026-11-28-smtrading-neurograph-dati-design.md"
+          ],
+          "date": "2026-11-29",
           "kind": "strumento"
         }
       ]
