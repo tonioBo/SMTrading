@@ -69,6 +69,7 @@ ADMIN_ONLY_READS = {
     ("GET", "/api/intraday/accounts"),
     ("GET", "/api/auto-rules"),
     ("GET", "/api/auto-rules/models"),
+    ("GET", "/api/auto-rules/costs"),
     ("GET", "/api/auto-rules/results"),
     ("GET", "/api/auto-rules/{rule_id}/trades"),
     # the «Fiume dei flussi» router is admin-only

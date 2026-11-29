@@ -44,6 +44,8 @@ from smtrading.risk.models import EquitySnapshot, SnapshotKind
 from smtrading.seed import run_seed
 from smtrading.telegram.models import TelegramOutbox
 
+pytestmark = pytest.mark.usefixtures("no_cost_guard")
+
 NOW = datetime(2026, 11, 25, 16, 0, tzinfo=UTC)  # Wednesday, 11:00 New York: NYSE open
 BY = "admin@example.com"
 CFG = {"key_id": "KID-CANARY-0001", "secret_key": "SEC-CANARY-0002"}

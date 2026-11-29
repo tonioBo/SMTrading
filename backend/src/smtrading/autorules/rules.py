@@ -7,11 +7,14 @@ follows a rule's symbol while it is active (source "auto_rules"): `queue_track` 
 `queue_untrack`, run after the commit by the caller's `dispatch_post_commit`.
 
 Activation (and resume) takes the portfolio row lock first, then the rule's (R11), and
-checks in order: the portfolio is not archived and has `auto_rules_enabled`; no other
+checks in order: the portfolio is not archived and has `auto_rules_enabled`; the target covers the costs
+(`autorules.costs`: at least MIN_TARGET_COST_MULTIPLE times the estimated round trip,
+the same guard as on create and edit, so a rule below it cannot restart unchanged); no other
 active rule on the same (portfolio, symbol) (the partial unique index is the guarantee,
 the check gives the text); no position or open order of the portfolio on the symbol that
 is not the rule's; with mode A on, the symbol is not in an approved intraday strategy of
 the portfolio."""
+import contextlib
 import logging
 import uuid
 from dataclasses import asdict, dataclass
@@ -24,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.agents.models import AgentPortfolio
 from smtrading.agents.service import write_audit
+from smtrading.autorules import costs
 from smtrading.autorules.guards import BLOCKED_KEY, REJECT_KEY
 from smtrading.autorules.models import Brakes, validate_brakes, validate_params
 from smtrading.autorules.tables import (
@@ -97,6 +101,19 @@ def _brakes_json(brakes: dict | None) -> dict:
     return json_safe(asdict(validate_brakes(brakes or {}, level="rule")))
 
 
+async def _check_costs(session: AsyncSession, *, portfolio_id: uuid.UUID,
+                       instrument: Instrument, params: dict, notional: Decimal | None,
+                       fx: costs.FxRate | None, rule: AutoRule | None = None) -> None:
+    """The cost guard (`autorules.costs`) on validated `params`: refused (INVALID_ORDER on
+    `params.target_pct`, the numbers in the message) when the target is below the
+    minimum. No applicable fee rule: no estimate, no guard."""
+    est = await costs.portfolio_estimate(
+        session, portfolio_id=portfolio_id, asset_class=instrument.asset_class,
+        currency=instrument.currency, notional=notional, fx=fx)
+    extra = {"rule_id": str(rule.id)} if rule is not None else {}
+    costs.check_target(params["target_pct"], est, **extra)
+
+
 async def _rule(session: AsyncSession, rule_id: uuid.UUID, *, lock: bool = True) -> AutoRule:
     stmt = select(AutoRule).where(AutoRule.id == rule_id)
     if lock:
@@ -120,10 +137,11 @@ def _set_status(rule: AutoRule, status: str, reason: str | None, now: datetime) 
 async def create_rule(
     session: AsyncSession, *, portfolio_id: uuid.UUID, symbol: str, model: str,
     params: dict, qty: Decimal | None = None, notional: Decimal | None = None,
-    brakes: dict | None = None, by: str,
+    brakes: dict | None = None, by: str, fx: costs.FxRate | None = None,
 ) -> AutoRule:
     """A draft rule, version 1, with validated parameters, size and brakes; the instrument
-    must be an active US equity or crypto."""
+    must be an active US equity or crypto and the target must cover the costs (`fx`: the
+    exchange rates for a fixed fee in another currency, see `autorules.costs`)."""
     portfolio = await session.get(Portfolio, portfolio_id)
     if portfolio is None:
         raise SMTError(ErrorCode.NOT_FOUND, "portafoglio non trovato",
@@ -134,8 +152,11 @@ async def create_rule(
     if instrument is None or not instrument.active \
             or instrument.asset_class not in ALLOWED_CLASSES:
         raise _invalid(ONLY_US_CRYPTO, symbol=sym)
-    clean = json_safe(validate_params(model, params))
+    valid = validate_params(model, params)
+    clean = json_safe(valid)
     qty, notional = _size(qty, notional)
+    await _check_costs(session, portfolio_id=portfolio_id, instrument=instrument,
+                       params=valid, notional=notional, fx=fx)
     rule = AutoRule(id=uuid.uuid4(), portfolio_id=portfolio_id, symbol=sym, model=model,
                     status=DRAFT, version=1, status_changed_at=datetime.now(UTC))
     session.add(rule)
@@ -150,11 +171,11 @@ async def create_rule(
 async def update_rule(
     session: AsyncSession, rule_id: uuid.UUID, *, params: dict | None = None,
     qty: Decimal | None = None, notional: Decimal | None = None,
-    brakes: dict | None = None, by: str,
+    brakes: dict | None = None, by: str, fx: costs.FxRate | None = None,
 ) -> AutoRule:
     """A new version (version + 1) with what is sent replacing the current values
     (`params` and `brakes` whole; `qty` or `notional` replaces the size). Refused on an
-    active rule."""
+    active rule, and when the new version's target does not cover the costs."""
     rule = await _rule(session, rule_id)
     if rule.status == ACTIVE:
         raise _invalid(PAUSE_FIRST, rule)
@@ -166,6 +187,10 @@ async def update_rule(
     else:
         new_qty, new_notional = current.qty, current.notional
     new_brakes = _brakes_json(brakes) if brakes is not None else current.brakes
+    instrument = await session.get_one(Instrument, rule.symbol)
+    await _check_costs(session, portfolio_id=rule.portfolio_id, instrument=instrument,
+                       params=validate_params(rule.model, new_params),
+                       notional=new_notional, fx=fx, rule=rule)
     rule.version += 1
     session.add(AutoRuleVersion(rule_id=rule.id, version=rule.version, params=new_params,
                                 qty=new_qty, notional=new_notional, brakes=new_brakes,
@@ -176,13 +201,24 @@ async def update_rule(
     return rule
 
 
+async def _check_rule_costs(session: AsyncSession, rule: AutoRule,
+                            fx: costs.FxRate | None) -> None:
+    """The cost guard on the rule's current version (activate, resume)."""
+    current = await _current_version(session, rule)
+    await _check_costs(session, portfolio_id=rule.portfolio_id,
+                       instrument=await session.get_one(Instrument, rule.symbol),
+                       params=validate_params(rule.model, current.params),
+                       notional=current.notional, fx=fx, rule=rule)
+
+
 async def _check_activation(session: AsyncSession, rule: AutoRule,
-                            portfolio: Portfolio) -> None:
+                            portfolio: Portfolio, fx: costs.FxRate | None = None) -> None:
     from smtrading.signals.service import approved_strategies  # heavy module, lazily
 
     ensure_not_archived(portfolio)
     if not portfolio.auto_rules_enabled:
         raise _invalid(SWITCH_OFF, rule)
+    await _check_rule_costs(session, rule, fx)
     taken = await session.scalar(select(exists().where(
         AutoRule.portfolio_id == rule.portfolio_id, AutoRule.symbol == rule.symbol,
         AutoRule.status == ACTIVE, AutoRule.id != rule.id)))
@@ -209,18 +245,24 @@ async def _check_activation(session: AsyncSession, rule: AutoRule,
 
 
 async def _switch_on(session: AsyncSession, rule_id: uuid.UUID, now: datetime,
-                     allowed: tuple[str, ...], refused: str) -> AutoRule:
+                     allowed: tuple[str, ...], refused: str,
+                     fx: costs.FxRate | None = None) -> AutoRule:
     """→ active from one of `allowed`: the portfolio's lock, then the rule's (R11), then
     the checks; an active rule is returned as it is. After the commit the rule's refusal
     cooldown (executor) is cleared."""
     rule = await _rule(session, rule_id, lock=False)
+    if fx is not None and rule.status in allowed:
+        # once before the locks: an exchange rate it needs is read now (the caller's memo),
+        # never waited for under the portfolio's lock; the check that counts is below
+        with contextlib.suppress(SMTError):
+            await _check_rule_costs(session, rule, fx)
     portfolio = await lock_portfolio(session, rule.portfolio_id)
     rule = await _rule(session, rule_id)
     if rule.status == ACTIVE:
         return rule
     if rule.status not in allowed:
         raise _invalid(refused, rule, status=rule.status)
-    await _check_activation(session, rule, portfolio)
+    await _check_activation(session, rule, portfolio, fx)
     _set_status(rule, ACTIVE, None, now)
     try:
         async with session.begin_nested():  # a concurrent activation: the index's word
@@ -234,16 +276,16 @@ async def _switch_on(session: AsyncSession, rule_id: uuid.UUID, now: datetime,
 
 
 async def activate(session: AsyncSession, rule_id: uuid.UUID, *, by: str,
-                   now: datetime) -> AutoRule:
+                   now: datetime, fx: costs.FxRate | None = None) -> AutoRule:
     """draft → active after the checks; the stream follows the symbol after the commit.
     An active rule is returned as it is."""
-    return await _switch_on(session, rule_id, now, (DRAFT,), NOT_ACTIVATABLE)
+    return await _switch_on(session, rule_id, now, (DRAFT,), NOT_ACTIVATABLE, fx)
 
 
 async def resume(session: AsyncSession, rule_id: uuid.UUID, *, by: str,
-                 now: datetime) -> AutoRule:
+                 now: datetime, fx: costs.FxRate | None = None) -> AutoRule:
     """paused or braked → active, with the same checks as `activate`."""
-    return await _switch_on(session, rule_id, now, (PAUSED, BRAKED), NOT_RESUMABLE)
+    return await _switch_on(session, rule_id, now, (PAUSED, BRAKED), NOT_RESUMABLE, fx)
 
 
 async def _untrack_if_unused(session: AsyncSession, symbol: str) -> None:

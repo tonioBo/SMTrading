@@ -26,6 +26,8 @@ from smtrading.paperclip.watchdog import PREFIX
 from smtrading.telegram.models import TelegramOutbox
 from smtrading.worker.jobstate import JOBS_KEY, WORKER_FIELD
 
+pytestmark = pytest.mark.usefixtures("no_cost_guard")
+
 
 @pytest.fixture(autouse=True)
 def _no_cache():

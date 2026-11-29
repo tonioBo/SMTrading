@@ -44,6 +44,8 @@ from smtrading.portfolios.models import Portfolio
 from smtrading.portfolios.service import create_portfolio
 from smtrading.seed import run_seed
 
+pytestmark = pytest.mark.usefixtures("no_cost_guard")
+
 START = datetime(2026, 11, 25, 15, 0, tzinfo=UTC)  # Wednesday, 10:00 New York
 BY = "admin@example.com"
 CFG = {"key_id": "KID-CANARY-0001", "secret_key": "SEC-CANARY-0002"}

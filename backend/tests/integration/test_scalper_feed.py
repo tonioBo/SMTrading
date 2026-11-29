@@ -103,7 +103,8 @@ async def _active_rule(sm, *, params: dict | None = None):
         p.auto_rules_enabled = True
         await s.flush()
         r = await rules.create_rule(s, portfolio_id=p.id, symbol="AAPL", model="breakout",
-                                    params=params or {"lookback_min": 20}, qty=D(1), by=BY)
+                                    params={"target_pct": "1", **(params or {"lookback_min": 20})},
+                                    qty=D(1), by=BY)
         await rules.activate(s, r.id, by=BY, now=NOW)
         await s.commit()
         return r.id
@@ -359,7 +360,8 @@ async def test_reload_picks_new_version(sm, redis):
         assert scalper.runners("AAPL")[0][1] is old
         async with sm() as s:
             await rules.pause(s, rule_id, by=BY)
-            await rules.update_rule(s, rule_id, params={"lookback_min": 10}, by=BY)
+            await rules.update_rule(s, rule_id, params={"lookback_min": 10, "target_pct": "1"},
+                                    by=BY)
             await rules.resume(s, rule_id, by=BY, now=NOW)
             await s.commit()
         await scalper.reload()

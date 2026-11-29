@@ -4,6 +4,7 @@ import type {
   AutoBacktestBody,
   AutoRule,
   AutoRuleBody,
+  AutoRuleCosts,
   AutoRuleCreate,
   AutoRuleResult,
   AutoRuleResultsParams,
@@ -40,6 +41,19 @@ export function useAutoRules(portfolioId?: string) {
 function useInvalidateRules() {
   const qc = useQueryClient();
   return () => qc.invalidateQueries({ queryKey: autoRulesKey });
+}
+
+/** The cost guard's minimum target for a rule on (portfolio, symbol), with its amount per operation if any. */
+export function useAutoRuleCosts(portfolioId: string, symbol: string, notional: string | null) {
+  const sym = symbol.trim().toUpperCase();
+  const q = new URLSearchParams({ portfolio_id: portfolioId, symbol: sym });
+  if (notional) q.set("notional", notional);
+  return useQuery({
+    queryKey: [...autoRulesKey, "costs", portfolioId, sym, notional ?? ""],
+    queryFn: () => apiFetch<AutoRuleCosts>(`/api/auto-rules/costs?${q.toString()}`),
+    enabled: portfolioId !== "" && sym !== "",
+    staleTime: 60_000,
+  });
 }
 
 export function useCreateAutoRule() {

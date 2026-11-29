@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { AutoRule, AutoRuleResult, AutoTrade, ModelSpec, ReplayResult } from "@/api/types";
+import type { AutoRule, AutoRuleCosts, AutoRuleResult, AutoTrade, ModelSpec, ReplayResult } from "@/api/types";
 import { commonHandlers } from "@/test/handlers";
 import { renderApp } from "@/test/render";
 
@@ -64,6 +64,10 @@ let calls: string[] = [];
 let activateResponse: () => Response = () => HttpResponse.json(rule({ status: "active", status_it: "attiva" }));
 let backtestResponse: () => Response = () => HttpResponse.json(replay);
 let backtests: unknown[] = [];
+const NO_COSTS: AutoRuleCosts = { round_trip_cost_pct: null, min_target_pct: null, multiple: "3", fixed_included: null };
+let costs: AutoRuleCosts = NO_COSTS;
+let costQueries: string[] = [];
+let createResponse: () => Response = () => HttpResponse.json(rule());
 const server = setupServer(
   http.get("*/api/auth/me", () => HttpResponse.json({ email: "a@example.com", role, totp_enabled: false })),
   http.get("*/api/dashboard", () => new HttpResponse(null, { status: 503 })),
@@ -71,6 +75,10 @@ const server = setupServer(
   http.get("*/api/portfolios", () => HttpResponse.json([{ id: "p1", name: "Prova", base_currency: "USD" }])),
   http.get("*/api/auto-rules/models", () => HttpResponse.json(MODELS)),
   http.get("*/api/auto-rules/results", () => HttpResponse.json([result])),
+  http.get("*/api/auto-rules/costs", ({ request }) => {
+    costQueries.push(new URL(request.url).search);
+    return HttpResponse.json(costs);
+  }),
   http.get("*/api/auto-rules/backtest", () => new HttpResponse(null, { status: 405 })),
   http.get("*/api/auto-rules/:id/trades", () => HttpResponse.json([trade])),
   http.get("*/api/auto-rules", () => {
@@ -87,7 +95,7 @@ const server = setupServer(
   }),
   http.post("*/api/auto-rules", async ({ request }) => {
     posts.push(await request.json());
-    return HttpResponse.json(rule());
+    return createResponse();
   }),
   http.delete("*/api/portfolios/p1/auto-rules", () => {
     calls.push("purge");
@@ -103,6 +111,9 @@ afterEach(() => {
   posts = [];
   calls = [];
   backtests = [];
+  costs = NO_COSTS;
+  costQueries = [];
+  createResponse = () => HttpResponse.json(rule());
   activateResponse = () => HttpResponse.json(rule({ status: "active", status_it: "attiva" }));
   backtestResponse = () => HttpResponse.json(replay);
 });
@@ -199,6 +210,50 @@ describe("AutoRules", () => {
     expect(posts).toEqual([]);
   });
 
+  it("shows the minimum target next to the target when the costs are known, from the amount per operation", async () => {
+    costs = { round_trip_cost_pct: "0.50", min_target_pct: "1.50", multiple: "3", fixed_included: true };
+    const user = userEvent.setup();
+    renderApp("/regole-automatiche");
+    await user.click(await screen.findByRole("button", { name: "Nuova regola" }));
+    const form = await screen.findByRole("form", { name: "Nuova regola" });
+    await within(within(form).getByLabelText("Portafoglio")).findByRole("option", { name: "Prova" });
+    expect(within(form).queryByText(/Obiettivo minimo/)).not.toBeInTheDocument();
+    await user.selectOptions(within(form).getByLabelText("Portafoglio"), "p1");
+    await user.type(within(form).getByLabelText("Simbolo"), "btc-usd");
+    await user.click(within(form).getByLabelText("Importo"));
+    await user.type(within(form).getByLabelText("Importo per operazione"), "1000");
+    expect(await within(form).findByText("Obiettivo minimo +1,50%, tre volte i costi di andata e ritorno stimati (0,50%).")).toBeInTheDocument();
+    await waitFor(() => expect(costQueries).toContain("?portfolio_id=p1&symbol=BTC-USD&notional=1000"));
+  });
+
+  it("says when only the percent part of the fees is counted", async () => {
+    costs = { round_trip_cost_pct: "0.20", min_target_pct: "0.60", multiple: "3", fixed_included: false };
+    const user = userEvent.setup();
+    renderApp("/regole-automatiche");
+    await user.click(await screen.findByRole("button", { name: "Nuova regola" }));
+    const form = await screen.findByRole("form", { name: "Nuova regola" });
+    await within(within(form).getByLabelText("Portafoglio")).findByRole("option", { name: "Prova" });
+    await user.selectOptions(within(form).getByLabelText("Portafoglio"), "p1");
+    await user.type(within(form).getByLabelText("Simbolo"), "AAPL");
+    expect(await within(form).findByText(/Obiettivo minimo \+0,60%.*solo la parte in percentuale/)).toBeInTheDocument();
+  });
+
+  it("shows the cost guard's refusal under the target field", async () => {
+    const MSG = "Obiettivo +0,50% troppo vicino: i costi di andata e ritorno stimati sono 0,50%, serve almeno +1,50% (tre volte i costi).";
+    createResponse = () => HttpResponse.json({ code: "INVALID_ORDER", message: MSG, details: { field: "params.target_pct", param: "target_pct" } }, { status: 400 });
+    const user = userEvent.setup();
+    renderApp("/regole-automatiche");
+    await user.click(await screen.findByRole("button", { name: "Nuova regola" }));
+    const form = await screen.findByRole("form", { name: "Nuova regola" });
+    await within(within(form).getByLabelText("Portafoglio")).findByRole("option", { name: "Prova" });
+    await user.selectOptions(within(form).getByLabelText("Portafoglio"), "p1");
+    await user.type(within(form).getByLabelText("Simbolo"), "BTC-USD");
+    await user.type(within(form).getByLabelText("Numero di pezzi"), "1");
+    await user.click(within(form).getByRole("button", { name: "Crea la regola" }));
+    expect(await within(form).findByText(MSG)).toBeInTheDocument();
+    expect(within(form).getByLabelText("Obiettivo (%)")).toHaveAttribute("aria-invalid", "true");
+  });
+
   it("Attiva calls /activate and shows the server's text on a 400", async () => {
     activateResponse = () => HttpResponse.json({ code: "INVALID_ORDER", message: "regola AAPL: l'interruttore del portafoglio è spento", details: null }, { status: 400 });
     const user = userEvent.setup();
@@ -241,6 +296,16 @@ describe("AutoRules", () => {
     expect(screen.getByText(/Mostrate le ultime 1 operazioni su 600/)).toBeInTheDocument();
     expect(backtests[0]).toMatchObject({ symbol: "AAPL", model: "breakout", qty: "5", spread_pct: "0.05", delay_s: 1, fee_rule: "broker", portfolio_id: "p1" });
     expect(within(await screen.findByRole("table", { name: "Operazioni della prova" })).getByText("obiettivo")).toBeInTheDocument();
+  });
+
+  it("shows the cost warning of a replay whose target the rules would refuse", async () => {
+    const W = "Obiettivo +0,50% troppo vicino: i costi di andata e ritorno stimati sono 0,50%, serve almeno +1,50% (tre volte i costi).";
+    backtestResponse = () => HttpResponse.json({ ...replay, warnings: [W] });
+    const user = userEvent.setup();
+    renderApp("/regole-automatiche");
+    await user.click(await screen.findByRole("tab", { name: "Prova sullo storico" }));
+    await user.click(await screen.findByRole("button", { name: "Avvia la prova" }));
+    expect(within(await screen.findByRole("list", { name: "Avvisi sui costi" })).getByText(W)).toBeInTheDocument();
   });
 
   it("shows the server's Italian message when a replay is already running (429)", async () => {

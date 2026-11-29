@@ -70,6 +70,20 @@ def _reset_activity_alert():
     recorder._alerted = False
 
 
+@pytest.fixture
+def no_cost_guard(monkeypatch):
+    """The suites of the scalper's execution (entries, exits, brakes, parity) build their
+    rules on the seeded default fee rule with the model's default target, which the cost
+    guard of the automatic rules would refuse: they test what happens after a rule is
+    active, the guard has its own tests (test_admin_auto_rules, test_autorules_costs)."""
+    from smtrading.autorules import rules
+
+    async def _no_guard(*_a, **_kw):
+        return None
+
+    monkeypatch.setattr(rules, "_check_costs", _no_guard)
+
+
 @pytest.fixture(autouse=True)
 def _reset_t212_caches():
     """The Trading 212 (and eToro) instrument caches and rate-limit blocks are process-wide: reset in

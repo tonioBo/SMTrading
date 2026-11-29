@@ -58,6 +58,13 @@ function Result({ r, currency }: { r: ReplayResult; currency: string }) {
           </dd>
         </div>
       </dl>
+      {(r.warnings ?? []).length > 0 && (
+        <ul aria-label="Avvisi sui costi" className="list-disc space-y-0.5 rounded-md border border-loss/50 bg-loss/10 p-3 pl-7 text-sm">
+          {(r.warnings ?? []).map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      )}
       {r.notes.length > 0 && (
         <ul aria-label="Limiti della prova" className="list-disc space-y-0.5 rounded-md border border-warn/50 bg-warn/10 p-3 pl-7 text-sm">
           {r.notes.map((n) => (

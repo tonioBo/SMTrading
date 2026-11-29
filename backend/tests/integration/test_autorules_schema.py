@@ -45,7 +45,8 @@ from smtrading.seed import run_seed
 
 OPEN = datetime(2026, 11, 25, 15, 0, tzinfo=UTC)  # a Wednesday, NYSE open
 BY = "admin@example.com"
-PARAMS = {"lookback_min": 20}
+# a target above the cost guard minimum of the seeded fee rule (0.1% per side: 0.6%)
+PARAMS = {"lookback_min": 20, "target_pct": "1"}
 
 
 @pytest.fixture
@@ -146,7 +147,8 @@ async def test_versions_on_update(db_session, seeded):
     p = await _pf(db_session)
     r = await _rule(db_session, p, notional=None, qty=D(2))
     assert r.version == 1 and r.status == DRAFT
-    await rules.update_rule(db_session, r.id, params={"lookback_min": 30}, by=BY)
+    await rules.update_rule(db_session, r.id, params={"lookback_min": 30, "target_pct": "1"},
+                            by=BY)
     await db_session.refresh(r)
     assert r.version == 2
     versions = {v.version: v for v in await db_session.scalars(

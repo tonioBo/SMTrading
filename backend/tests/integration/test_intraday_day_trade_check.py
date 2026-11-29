@@ -19,6 +19,8 @@ from smtrading.positions.models import Position
 from smtrading.seed import run_seed
 from smtrading.telegram.models import TelegramOutbox
 
+pytestmark = pytest.mark.usefixtures("no_cost_guard")
+
 WED = datetime(2026, 11, 25, 17, 0, tzinfo=UTC)  # NYSE open
 MON = datetime(2026, 11, 23, 17, 0, tzinfo=UTC)
 TUE = datetime(2026, 11, 24, 17, 0, tzinfo=UTC)
