@@ -644,11 +644,11 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
     for name in ("ProtectionAlarm", "GoalAlerts", "PlanCloser", "PreopenCheck",
                  "HandoffWatchdog", "ReconciliationJob", "WeeklyReport", "ScreenerJob",
                  "PersonalAlerts", "SystemSentinel",
-                 "TradabilityRefresher", "IntradayJob", "NeurographExportJob"):
+                 "TradabilityRefresher", "IntradayJob", "NeurographExportJob", "NeurographBarsJob"):
         monkeypatch.setattr(worker, name, job(name))
     await asyncio.wait_for(worker.run(), 2)
-    assert before == [[], 13]
-    assert sorted(started) == ["GoalAlerts", "HandoffWatchdog", "IntradayJob",
+    assert before == [[], 14]
+    assert sorted(started) == ["GoalAlerts", "HandoffWatchdog", "IntradayJob", "NeurographBarsJob",
                                "NeurographExportJob", "PersonalAlerts", "PlanCloser",
                                "PreopenCheck", "ProtectionAlarm", "ReconciliationJob",
                                "ScreenerJob", "SystemSentinel", "TradabilityRefresher",
@@ -745,7 +745,7 @@ async def test_worker_registers_the_neurograph_export_behind_gate(monkeypatch):
     for name in ("StreamManager", "OrderProcessor", "AlertEvaluator", "JobScheduler",
                  "PaperclipReader", "ClosureRefresher", "BacktestRunner", "BrokerSync",
                  "PreopenCheck", "WeeklyReport", "ScreenerJob", "PersonalAlerts",
-                 "TradabilityRefresher", "ResearchRunner", "IntradayJob"):
+                 "TradabilityRefresher", "ResearchRunner", "IntradayJob", "NeurographBarsJob"):
         monkeypatch.setattr(worker, name, _IdleProcessor)
     monkeypatch.setattr(worker, "health_checks", lambda router: asyncio.sleep(3600))
     monkeypatch.setattr(worker, "supervise", recording_supervise)

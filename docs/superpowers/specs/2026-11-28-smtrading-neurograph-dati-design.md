@@ -58,3 +58,17 @@ chiusure di get_forecast. Non in questo lavoro.
 Campagna in corso: messa in linea ad agenti fermi, backup prima; MCP: cambi solo quelli elencati (catalogo
 aggiornato una volta); nessuna lettura di Neurograph verso SMTrading; codice in inglese, istruzioni in italiano;
 limite di lunghezza delle istruzioni (test_agent_docs_appendix).
+
+## Aggiunta del 30/11/2026: le barre al minuto («barre1m»)
+
+Un quarto file, con lo stesso contratto (stesso indirizzo `SMT_NEUROGRAPH_EXPORT_URL`, stessa chiave, `X-SMT-Export-Id`
+`smtrading:barre1m:{giorno}:1`, `X-SMT-Rows`, JSON Lines): le barre da 1 minuto delle azioni USA del Nasdaq-100 del
+catalogo (`indices` contiene `NDX`), dal router dei dati di mercato di SMTrading (Alpaca), una riga per barra
+`{"simbolo", "t" (inizio della barra, ISO UTC), "o", "h", "l", "c", "v"}`, un file per giorno feriale USA (giorno UTC).
+Servono a Neurograph per provare le regole automatiche sulle azioni USA con i prezzi di Alpaca (le prove sulle crypto,
+T0-r6 e T0-r7, non hanno trovato margine; sulle azioni il costo è solo la forbice).
+
+Job del worker «neurograph barre1m» (`smtrading.neurograph.barre`): ogni 5 minuti, solo fra l'1 e le 7 di Roma, al più
+3 giorni per passata, dal 3/8/2026 in avanti; un giorno è segnato fatto in `job_runs` solo dopo la conferma di
+Neurograph (200/201), altrimenti si riprova; un giorno con più del 20 % dei simboli in errore non parte. Senza chiave è
+spento. Neurograph deve accettare il tipo `barre1m` nella ricezione.
