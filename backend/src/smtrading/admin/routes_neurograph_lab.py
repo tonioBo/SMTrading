@@ -2,7 +2,8 @@
 
     GET  /api/neurograph-lab/{symbol}?timeframe=1d|1h&horizon=1..20
             {symbol, name, asset_class, timeframe, horizon, bars: [{ts, open, high, low, close, volume}],
-             forecast: the answer of get_forecast | null, error: {code, message} | null}
+             forecast: the answer of get_forecast | null, regime: the answer of get_regime | null,
+             error: {code, message} | null}
             the bars are the same the tool sends (the last 600 closed bars); a Neurograph failure keeps the bars
             and answers the error beside them
     POST /api/neurograph-lab/{symbol}/bracket  {side: buy|sell, stop, target, entry?, timeframe?, horizon?}
@@ -26,6 +27,7 @@ from smtrading.marketdata.indicators_service import fetch_bars
 from smtrading.marketdata.types import Timeframe
 from smtrading.mcp.tools_bracket import _price, bracket_from_bars
 from smtrading.mcp.tools_forecast import MAX_HORIZON, N_BARS, forecast_from_bars
+from smtrading.mcp.tools_regime import regime_from_bars
 
 router = APIRouter(prefix="/api/neurograph-lab", tags=["neurograph"], dependencies=[Depends(require_admin)])
 
@@ -50,9 +52,15 @@ async def lab(request: Request, symbol: str, session: DbSession,
         forecast = await forecast_from_bars(session, instr.symbol, tf, horizon, bars)
     except SMTError as exc:
         error = {"code": str(exc.code), "message": exc.message}
+    regime: dict[str, Any] | None = None
+    if error is None:  # Neurograph answers: the risk context too (get_regime)
+        try:
+            regime = await regime_from_bars(session, instr.symbol, tf, horizon, bars)
+        except SMTError:
+            regime = None
     return {"symbol": instr.symbol, "name": instr.name, "asset_class": instr.asset_class.value,
             "timeframe": tf.value, "horizon": horizon, "bars": [_bar_dto(b) for b in bars],
-            "forecast": forecast, "error": error}
+            "forecast": forecast, "regime": regime, "error": error}
 
 
 class BracketIn(BaseModel):
