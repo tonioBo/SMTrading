@@ -350,6 +350,15 @@ export function CampaignChartScreen() {
     const base = vs.find((v) => v != null && v > 0) ?? null;
     return { key: p.id, label: p.name, color: PORTFOLIO_COLORS[i % PORTFOLIO_COLORS.length], values: vs.map((v) => (v == null || base == null ? null : (v / base - 1) * 100)) };
   });
+  // «Gemelli senza agenti»: each twin dashed in its original's colour, from its own start
+  const twinLines: SvgLine[] = data.portfolios.flatMap((p, i) => {
+    if (!p.twin) return [];
+    const vs = p.twin.values.map(num);
+    const base = num(p.twin.start_eur) ?? vs.find((v) => v != null && v > 0) ?? null;
+    return [{ key: `twin-${p.id}`, label: `gemello ${p.name}`, color: compared[i].color, dashed: true, values: vs.map((v) => (v == null || base == null ? null : (v / base - 1) * 100)) }];
+  });
+  const anyTwin = twinLines.length > 0;
+  const lastOf = (vs: (string | null)[]) => [...vs].reverse().find((x) => x != null) ?? null;
   const last = [...total].reverse().find((v) => v != null) ?? null;
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[2.2fr_1fr] gap-[1em]">
@@ -386,22 +395,34 @@ export function CampaignChartScreen() {
         ) : (
           <>
             <div className="min-h-0 flex-1">
-              <LineSvg lines={compared} slots={slots} labels={labels.slice(0, 2)} format={(v) => formatPct(v.toFixed(1), 1)} height={640} width={760} ariaLabel="Portafogli a confronto, variazione in percentuale" />
+              <LineSvg lines={[...compared, ...twinLines]} slots={slots} labels={labels.slice(0, 2)} format={(v) => formatPct(v.toFixed(1), 1)} height={640} width={760} ariaLabel="Portafogli a confronto, variazione in percentuale" />
             </div>
             <ul className="mt-[0.3em] flex flex-col gap-[0.2em] text-[1.15em]">
               {data.portfolios.map((p, i) => {
-                const v = [...p.values].reverse().find((x) => x != null) ?? null;
+                const v = lastOf(p.values);
+                // with twins, whole euros: «Portafoglio X 10.018 € · gemello 9.990 €» fits the narrow panel
+                const money = (x: string | null) => (x == null ? "—" : anyTwin ? euro(Number(x)) : formatMoney(x, "EUR"));
+                const tv = p.twin ? (p.twin.value_eur ?? lastOf(p.twin.values)) : null;
                 return (
                   <li key={p.id} className="flex items-baseline justify-between gap-[0.6em]">
-                    <span className="flex items-center gap-[0.4em] truncate">
-                      <span className="inline-block h-[0.6em] w-[0.6em] rounded-full" style={{ background: compared[i].color }} aria-hidden />
-                      {p.name}
+                    <span className="flex min-w-0 items-center gap-[0.4em]">
+                      <span className="inline-block h-[0.6em] w-[0.6em] shrink-0 rounded-full" style={{ background: compared[i].color }} aria-hidden />
+                      <span className="truncate">{p.name}</span>
                     </span>
-                    <span className="num whitespace-nowrap">{v != null ? formatMoney(v, "EUR") : "—"}</span>
+                    <span className="num whitespace-nowrap">
+                      {money(v)}
+                      {p.twin && <span className="text-[#a9b5dc]"> · gemello {money(tv)}</span>}
+                    </span>
                   </li>
                 );
               })}
             </ul>
+            {anyTwin && (
+              <p className="mt-[0.2em] flex items-center gap-[0.4em] text-[0.95em] text-[#a9b5dc]">
+                <span className="inline-block w-[1.6em] border-t-[0.2em] border-dashed border-[#a9b5dc]" aria-hidden />
+                gemello senza agenti: solo le regole approvate, fuori dai totali
+              </p>
+            )}
           </>
         )}
         {data.notes.length > 0 && (

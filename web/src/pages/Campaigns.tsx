@@ -2,8 +2,8 @@ import { FileDown, Play, Plus, Square } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { useCampaigns, usePatchCampaign } from "@/api/hooks/campaigns";
-import type { Campaign } from "@/api/types";
+import { useCampaigns, useCampaignTwins, usePatchCampaign } from "@/api/hooks/campaigns";
+import type { Campaign, CampaignTwinRow } from "@/api/types";
 import { AdminOnly } from "@/components/AdminOnly";
 import { CampaignCloseDialog } from "@/components/CampaignCloseDialog";
 import { CampaignWizard } from "@/components/CampaignWizard";
@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CAMPAIGN_STATUS_LABELS, campaignReportUrl, formatDay } from "@/lib/campaigns";
 import { errorMessage } from "@/lib/errors";
-import { formatDecimal } from "@/lib/format";
+import { formatDecimal, formatMoney, formatPct, signTone } from "@/lib/format";
 
 const STATUS_VARIANT = { attiva: "default", bozza: "warning", conclusa: "secondary" } as const;
 
@@ -22,6 +22,64 @@ function goalText(g: Campaign["goals"][number]): string {
   const pct = formatDecimal(g.target_pct, 2);
   const target = g.kind === "max_loss" ? `−${pct}%` : g.kind === "beat_index" ? `+${pct} pp su ${g.benchmark ?? ""}` : `${pct}%`;
   return `${g.name} · ${g.portfolio_name ?? "totale"} · ${target}${g.closes_positions ? " · piano" : ""}${g.active ? "" : " · disattivato"}`;
+}
+
+const pctText = (v: string | null) => (v == null ? "—" : formatPct(v));
+const moneyText = (v: string | null) => (v == null ? "—" : formatMoney(v, "EUR"));
+const toneClass = (v: string | null) => {
+  const tone = signTone(v);
+  return tone === "gain" ? "text-gain" : tone === "loss" ? "text-loss" : "";
+};
+
+function TwinRow({ row }: { row: CampaignTwinRow }) {
+  const t = row.twin;
+  return (
+    <li className="space-y-0.5">
+      <div className="font-medium">{row.name}</div>
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+        <span>
+          agenti {moneyText(row.value_eur)} <span className={toneClass(row.change_pct)}>({pctText(row.change_pct)})</span>
+        </span>
+        {t ? (
+          <span>
+            regole {moneyText(t.value_eur)} <span className={toneClass(t.change_pct)}>({pctText(t.change_pct)})</span>
+          </span>
+        ) : (
+          <span className="text-muted">gemello non ancora creato</span>
+        )}
+        {row.gap_pp != null && (
+          <span className={toneClass(row.gap_pp)}>regole rispetto agli agenti {formatPct(row.gap_pp).replace("%", " punti")}</span>
+        )}
+      </div>
+      {t && t.strategies.length > 0 && (
+        <div className="text-xs text-muted">
+          Strategie seguite: {t.strategies.map((s) => s.ref).join(", ")} · posizioni aperte {t.positions}
+        </div>
+      )}
+      {row.note && t && <div className="text-xs text-muted">{row.note}</div>}
+    </li>
+  );
+}
+
+/** «Agenti contro regole»: each portfolio against its twin without agents (hidden, outside the totals). */
+function AgentsVsRules({ campaignId }: { campaignId: string }) {
+  const { data, isError } = useCampaignTwins(campaignId);
+  if (isError) return <p className="text-loss">Confronto con i gemelli non disponibile</p>;
+  if (!data || data.rows.length === 0 || data.rows.every((r) => r.twin == null)) return null;
+  return (
+    <section aria-label="Agenti contro regole">
+      <h3 className="font-medium">Agenti contro regole</h3>
+      <p className="text-xs text-muted">
+        Ogni portafoglio accanto al suo gemello senza agenti, che applica da solo le strategie approvate dal CEO con le regole delle
+        prove sullo storico. Variazione dall&apos;inizio della campagna; i gemelli non entrano nei totali né negli obiettivi.
+      </p>
+      <ul className="mt-1 space-y-2">
+        {data.rows.map((r) => (
+          <TwinRow key={r.id} row={r} />
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function CampaignCard({ campaign, onClose }: { campaign: Campaign; onClose: () => void }) {
@@ -55,6 +113,7 @@ function CampaignCard({ campaign, onClose }: { campaign: Campaign; onClose: () =
             ))}
           </ul>
         </div>
+        {campaign.status !== "bozza" && <AgentsVsRules campaignId={campaign.id} />}
         {campaign.goals.length > 0 && (
           <div>
             <h3 className="font-medium">Obiettivi</h3>

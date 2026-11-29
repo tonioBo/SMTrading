@@ -271,6 +271,19 @@ export interface TvOrdersData {
   notes: string[];
 }
 
+/** «Gemelli senza agenti»: the twin of a campaign portfolio (the approved rules alone,
+ * outside the totals), day by day like its original */
+export interface TvChartTwin {
+  id: string;
+  name: string;
+  values: (string | null)[];
+  start_eur: string | null;
+  value_eur: string | null;
+  change_pct: string | null;
+  original_change_pct: string | null;
+  note: string | null;
+}
+
 export interface TvCampaignChartData {
   screen: "campaign_chart";
   now: string;
@@ -279,7 +292,7 @@ export interface TvCampaignChartData {
   days: string[];
   /** the total value each day (null before any value) */
   total: (string | null)[];
-  portfolios: { id: string; name: string; code: string | null; values: (string | null)[] }[];
+  portfolios: { id: string; name: string; code: string | null; values: (string | null)[]; twin?: TvChartTwin | null }[];
   goal: { label: string; start_eur: string; target_eur: string; current_eur: string | null; pct: string | null; target_pct: string } | null;
   equity: { current_eur: string; as_of: string; portfolios: number } | null;
   notes: string[];
