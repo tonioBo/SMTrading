@@ -142,7 +142,7 @@ async def _portfolio(env, *, auto=True, agent=False, link=False) -> str:
 
 def _rule_body(pid, **kw):
     body = {"portfolio_id": pid, "symbol": SYMBOL, "model": "breakout",
-            "params": {"lookback_min": 10, "stop_pct": "0.4"}, "qty": "2"}
+            "params": {"lookback_min": 10, "stop_pct": "0.4", "target_pct": "1"}, "qty": "2"}
     body.update(kw)
     return body
 
@@ -250,7 +250,8 @@ async def test_create_update_activate_flow(env):
     # a cooldown of an earlier refusal is cleared by the new version
     await env.redis.set(f"autorules:rejected:{rid}", "1")
     r = await env.client.patch(f"/api/auto-rules/{rid}",
-                               json={"notional": "500", "params": {"stop_pct": "0.6"}})
+                               json={"notional": "500",
+                                     "params": {"stop_pct": "0.6", "target_pct": "2.5"}})
     assert r.status_code == 200, r.text
     v2 = r.json()
     assert v2["version"] == 2 and v2["notional"] == "500" and v2["qty"] is None
@@ -302,7 +303,7 @@ async def test_float_params_refused_strings_accepted(env):
     r = await env.client.post("/api/auto-rules", json=_rule_body(pid, qty=1.5))
     assert r.status_code in (400, 422), r.text
     r = await env.client.post("/api/auto-rules", json=_rule_body(
-        pid, params={"stop_pct": 1}, brakes={"max_loss_day": "12.5"}))
+        pid, params={"stop_pct": 1, "target_pct": 1}, brakes={"max_loss_day": "12.5"}))
     assert r.status_code == 200, r.text
     assert r.json()["params"]["stop_pct"] == "1"
     assert r.json()["brakes"]["max_loss_day"] == "12.5"
@@ -555,6 +556,140 @@ async def test_backtest_fees_from_the_link_preset(env):
     assert r.status_code == 200, r.text
     # Alpaca stocks: zero commission
     assert len(r.json()["trades"]) == 1 and D(r.json()["fees"]) == 0
+
+
+# --- the cost guard -------------------------------------------------------------------
+
+GUARD_MSG = ("Obiettivo +0,50% troppo vicino: i costi di andata e ritorno stimati sono "
+             "0,50%, serve almeno +1,50% (tre volte i costi).")
+
+
+async def _fee(env, pid, *, pct="0.25", fixed="0", min_fee=None, currency="USD"):
+    """A portfolio-scope fee rule on both sides (Alpaca crypto's 0.25% by default)."""
+    from smtrading.fees.models import FeeRule, FeeScope, FeeSide
+
+    async with env.sm() as s:
+        s.add(FeeRule(name=f"costi {uuid.uuid4().hex[:6]}", scope=FeeScope.portfolio,
+                      scope_ref=pid, side=FeeSide.both, currency=currency, fixed=D(fixed),
+                      pct=D(pct), min_fee=None if min_fee is None else D(min_fee)))
+        await s.commit()
+
+
+async def _set_fee_pct(env, pid, pct):
+    from smtrading.fees.models import FeeRule
+
+    async with env.sm() as s:
+        for rule in await s.scalars(select(FeeRule).where(FeeRule.scope_ref == pid)):
+            rule.pct = D(pct)
+        await s.commit()
+
+
+async def test_cost_guard_on_create_and_edit(env):
+    pid = await _portfolio(env)
+    await _fee(env, pid)
+    # the model's default target (+0.5%) against 0.25% per side
+    r = await env.client.post("/api/auto-rules", json=_rule_body(
+        pid, params={"lookback_min": 10}))
+    err = _refused(r)
+    assert err["message"] == GUARD_MSG
+    assert err["details"]["field"] == "params.target_pct"
+    assert err["details"]["min_target_pct"] == "1.50"
+    assert err["details"]["round_trip_cost_pct"] == "0.50"
+    assert await _audits(env, "admin:auto_rules.create") == []
+    rule = await _create(env, pid, params={"lookback_min": 10, "target_pct": "1.5"})
+    rid = rule["id"]
+    # an edit below the minimum is refused, the rule keeps its version
+    r = await env.client.patch(f"/api/auto-rules/{rid}",
+                               json={"params": {"lookback_min": 10, "target_pct": "1.2"}})
+    assert "serve almeno +1,50%" in _refused(r)["message"]
+    assert (await _one_rule(env, rid))["version"] == 1
+    r = await env.client.patch(f"/api/auto-rules/{rid}",
+                               json={"params": {"lookback_min": 10, "target_pct": "2"}})
+    assert r.status_code == 200, r.text and r.json()["version"] == 2
+
+
+async def _one_rule(env, rid):
+    r = await env.client.get("/api/auto-rules")
+    return next(x for x in r.json() if x["id"] == rid)
+
+
+async def test_cost_guard_counts_the_fixed_fee_on_the_amount(env):
+    pid = await _portfolio(env)
+    await _fee(env, pid, pct="0.1", fixed="1")
+    # on 500 per operation: (1 + 0.5) per side = 0.3%, round trip 0.6%, minimum 1.8%
+    r = await env.client.post("/api/auto-rules", json=_rule_body(
+        pid, qty=None, notional="500", params={"lookback_min": 10, "target_pct": "1.7"}))
+    assert "sono 0,60%, serve almeno +1,80%" in _refused(r)["message"]
+    # sized in pieces: no amount known, only the percent part (0.2%, minimum 0.6%)
+    await _create(env, pid, params={"lookback_min": 10, "target_pct": "0.6"})
+    r = await env.client.get("/api/auto-rules/costs", params={
+        "portfolio_id": pid, "symbol": "aapl", "notional": "500"})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"round_trip_cost_pct": "0.60", "min_target_pct": "1.80",
+                        "multiple": "3", "fixed_included": True}
+    r = await env.client.get("/api/auto-rules/costs", params={
+        "portfolio_id": pid, "symbol": SYMBOL})
+    assert r.json() == {"round_trip_cost_pct": "0.20", "min_target_pct": "0.60",
+                        "multiple": "3", "fixed_included": False}
+    r = await env.client.get("/api/auto-rules/costs", params={
+        "portfolio_id": pid, "symbol": "NOPE"})
+    assert r.json()["min_target_pct"] is None
+    v = await env.viewer()
+    r = await v.get("/api/auto-rules/costs", params={"portfolio_id": pid, "symbol": SYMBOL})
+    assert r.status_code == 403
+
+
+async def test_cost_guard_on_activate_and_resume_leaves_the_rule_as_it_is(env):
+    from smtrading.autorules.tables import AutoRule
+
+    pid = await _portfolio(env)
+    await _fee(env, pid, pct="0")
+    # the model's default target (0.5), free at the time
+    draft = await _create(env, pid, params={"lookback_min": 10})
+    other = await _create(env, pid, symbol="MSFT", params={"lookback_min": 10})
+    # the fees went up afterwards (a broker preset applied, say)
+    await _set_fee_pct(env, pid, "0.25")
+    r = await env.client.post(f"/api/auto-rules/{draft['id']}/activate")
+    assert _refused(r)["message"] == GUARD_MSG
+    async with env.sm() as s:
+        row = await s.get(AutoRule, uuid.UUID(other["id"]))
+        row.status = "paused"
+        row.status_reason = "prova"
+        await s.commit()
+    r = await env.client.post(f"/api/auto-rules/{other['id']}/resume")
+    err = _refused(r)
+    assert err["message"] == GUARD_MSG and err["details"]["rule_id"] == other["id"]
+    for rid, status in ((draft["id"], "draft"), (other["id"], "paused")):
+        got = await _one_rule(env, rid)
+        assert got["status"] == status and got["version"] == 1
+        assert got["params"]["target_pct"] == "0.5"
+    assert await _audits(env, "admin:auto_rules.activate") == []
+    assert await _audits(env, "admin:auto_rules.resume") == []
+    # raised to the minimum, it restarts
+    r = await env.client.patch(f"/api/auto-rules/{other['id']}",
+                               json={"params": {"lookback_min": 10, "target_pct": "1.5"}})
+    assert r.status_code == 200, r.text
+    r = await env.client.post(f"/api/auto-rules/{other['id']}/resume")
+    assert r.status_code == 200, r.text and r.json()["status"] == "active"
+
+
+async def test_backtest_warns_on_a_target_below_the_costs(env):
+    pid = await _portfolio(env)
+    await _fee(env, pid)
+    d1 = datetime(2026, 11, 2, tzinfo=UTC)
+    body = {"symbol": SYMBOL, "model": "breakout", "params": {"lookback_min": 10},
+            "qty": "10", "from": "2026-11-02", "to": "2026-11-02", "spread_pct": "0",
+            "delay_s": 0}
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as mock:
+        mock.get(BARS_URL).mock(return_value=httpx.Response(200, json={
+            "bars": {SYMBOL: _alpaca_bars(d1)}, "next_page_token": None}))
+        r = await env.client.post("/api/auto-rules/backtest", json={
+            **body, "fee_rule": "broker", "portfolio_id": pid})
+        assert r.status_code == 200, r.text
+        assert r.json()["warnings"] == [GUARD_MSG] and r.json()["trades"]
+        r = await env.client.post("/api/auto-rules/backtest", json={**body, "fee_rule": "zero"})
+        assert r.status_code == 200, r.text
+        assert r.json()["warnings"] == []
 
 
 # --- portfolio brakes -----------------------------------------------------------------

@@ -2,6 +2,7 @@
 every route, reads included), never MCP: the agents see none of it.
 
     GET    /api/auto-rules/models                  the models and their parameter bounds
+    GET    /api/auto-rules/costs?portfolio_id=&symbol=&notional=   the minimum target
     GET    /api/auto-rules?portfolio_id=           the rules with their current version
     POST   /api/auto-rules                         a new rule, as a draft
     PATCH  /api/auto-rules/{id}                    a new version (refused while active)
@@ -12,7 +13,9 @@ every route, reads included), never MCP: the agents see none of it.
     DELETE /api/portfolios/{id}/auto-rules         end-of-drill cleanup of a test portfolio
 
 Every write is audited as `admin:auto_rules.<action>` with the admin's email (`by`); the
-service (`autorules.rules`) gives the Italian refusals. Decimal parameters and brakes
+service (`autorules.rules`) gives the Italian refusals, the cost guard's among them
+(`autorules.costs`: a target below three times the round-trip costs is refused on
+create, edit, activate and resume; the backtest only warns). Decimal parameters and brakes
 travel as strings (ints accepted): a JSON number with a fraction is refused with a clear
 message, never read through float. Numbers go out as strings (`to_jsonable`). Nothing
 here carries an account id or a secret: the broker link appears only as its id."""
@@ -31,7 +34,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.admin.auth import CurrentAdmin, DbSession, RedisClient, require_admin
-from smtrading.admin.common import _invalid, _transaction
+from smtrading.admin.common import _invalid, _transaction, get_quotes
 from smtrading.admin.schemas import (
     AutoBacktestIn,
     AutoRuleCreateIn,
@@ -39,6 +42,7 @@ from smtrading.admin.schemas import (
     AutoRulePauseIn,
 )
 from smtrading.agents.service import write_audit
+from smtrading.autorules import costs
 from smtrading.autorules import rules as service
 from smtrading.autorules.brakes import day_start
 from smtrading.autorules.feed import read_stream_status, stream_state
@@ -228,6 +232,26 @@ async def list_rules(session: DbSession, redis: RedisClient,
     return await _rule_dtos(session, redis, portfolio_id=portfolio_id)
 
 
+@router.get("/auto-rules/costs")
+async def rule_costs(request: Request, session: DbSession, portfolio_id: uuid.UUID,
+                     symbol: str, notional: str | None = None) -> dict:
+    """The cost guard's numbers for a rule on (portfolio, symbol) with an amount per
+    operation (`notional`, optional: without it only the percent part of the fees counts):
+    {round_trip_cost_pct, min_target_pct, multiple, fixed_included}, null when there is
+    no estimate (unknown symbol or portfolio, no applicable fee rule)."""
+    amount = _dec(notional, "notional")
+    instr = await session.get(Instrument, canonical_symbol(symbol)) if symbol.strip() else None
+    est = None
+    if instr is not None and instr.asset_class in service.ALLOWED_CLASSES \
+            and await session.get(Portfolio, portfolio_id) is not None:
+        est = await costs.portfolio_estimate(
+            session, portfolio_id=portfolio_id, asset_class=instr.asset_class,
+            currency=instr.currency,
+            notional=amount if amount is not None and amount > 0 else None,
+            fx=get_quotes(request).get_fx_rate)
+    return costs.estimate_dto(est)
+
+
 def _median(values: list[int]) -> Decimal | None:
     if not values:
         return None
@@ -333,8 +357,8 @@ async def trades(rule_id: uuid.UUID, session: DbSession,
 
 
 @router.post("/auto-rules")
-async def create(body: AutoRuleCreateIn, admin: CurrentAdmin, session: DbSession,
-                 redis: RedisClient) -> dict:
+async def create(body: AutoRuleCreateIn, request: Request, admin: CurrentAdmin,
+                 session: DbSession, redis: RedisClient) -> dict:
     by = admin.email
     params = decimals_as_text(body.params, "parametro")
     brakes = None if body.brakes is None else decimals_as_text(body.brakes, "freno")
@@ -342,32 +366,34 @@ async def create(body: AutoRuleCreateIn, admin: CurrentAdmin, session: DbSession
         rule = await service.create_rule(
             session, portfolio_id=body.portfolio_id, symbol=body.symbol, model=body.model,
             params=params, qty=_dec(body.qty, "qty"), notional=_dec(body.notional, "notional"),
-            brakes=brakes, by=by)
+            brakes=brakes, by=by, fx=get_quotes(request).get_fx_rate)
         await _audit(session, "create", rule, by)
     return await _one(session, redis, rule.id)
 
 
 @router.patch("/auto-rules/{rule_id}")
-async def update(rule_id: uuid.UUID, body: AutoRulePatchIn, admin: CurrentAdmin,
-                 session: DbSession, redis: RedisClient) -> dict:
+async def update(rule_id: uuid.UUID, body: AutoRulePatchIn, request: Request,
+                 admin: CurrentAdmin, session: DbSession, redis: RedisClient) -> dict:
     by = admin.email
     params = None if body.params is None else decimals_as_text(body.params, "parametro")
     brakes = None if body.brakes is None else decimals_as_text(body.brakes, "freno")
     async with _transaction(session, redis):
         rule = await service.update_rule(
             session, rule_id, params=params, qty=_dec(body.qty, "qty"),
-            notional=_dec(body.notional, "notional"), brakes=brakes, by=by)
+            notional=_dec(body.notional, "notional"), brakes=brakes, by=by,
+            fx=get_quotes(request).get_fx_rate)
         await _audit(session, "update", rule, by,
                      changed=sorted(body.model_fields_set))
     return await _one(session, redis, rule_id)
 
 
 @router.post("/auto-rules/{rule_id}/activate")
-async def activate(rule_id: uuid.UUID, admin: CurrentAdmin, session: DbSession,
-                   redis: RedisClient) -> dict:
+async def activate(rule_id: uuid.UUID, request: Request, admin: CurrentAdmin,
+                   session: DbSession, redis: RedisClient) -> dict:
     by = admin.email
     async with _transaction(session, redis):
-        rule = await service.activate(session, rule_id, by=by, now=datetime.now(UTC))
+        rule = await service.activate(session, rule_id, by=by, now=datetime.now(UTC),
+                                      fx=get_quotes(request).get_fx_rate)
         await _audit(session, "activate", rule, by)
     return await _one(session, redis, rule_id)
 
@@ -386,12 +412,14 @@ async def pause(rule_id: uuid.UUID, admin: CurrentAdmin, session: DbSession,
 
 
 @router.post("/auto-rules/{rule_id}/resume")
-async def resume(rule_id: uuid.UUID, admin: CurrentAdmin, session: DbSession,
-                 redis: RedisClient) -> dict:
-    """Paused or stopped by the brakes → active (the brakes' reset is a resume)."""
+async def resume(rule_id: uuid.UUID, request: Request, admin: CurrentAdmin,
+                 session: DbSession, redis: RedisClient) -> dict:
+    """Paused or stopped by the brakes → active (the brakes' reset is a resume); a rule
+    whose target is below the cost guard's minimum is refused (edit it first)."""
     by = admin.email
     async with _transaction(session, redis):
-        rule = await service.resume(session, rule_id, by=by, now=datetime.now(UTC))
+        rule = await service.resume(session, rule_id, by=by, now=datetime.now(UTC),
+                                    fx=get_quotes(request).get_fx_rate)
         await _audit(session, "resume", rule, by)
     return await _one(session, redis, rule_id)
 
@@ -497,9 +525,28 @@ async def _fee_rules(session: AsyncSession, body: AutoBacktestIn,
     return out
 
 
-def _result_dto(results: dict[str, ReplayResult], start: datetime, end: datetime) -> dict:
+async def _cost_warnings(params: dict, notional: Decimal | None,
+                         instruments: dict[str, Instrument],
+                         fees: dict[str, tuple[FeeRuleData, FeeRuleData]],
+                         fx: costs.FxRate) -> list[str]:
+    """Per symbol, the cost guard's message when the target is below the minimum for the
+    backtest's fee rules (zero fees: never)."""
+    out = []
+    for s, instr in instruments.items():
+        est = await costs.estimate(fees[s], portfolio_id=None, asset_class=instr.asset_class,
+                                   currency=instr.currency, notional=notional, fx=fx)
+        if costs.below_minimum(params["target_pct"], est):
+            assert est is not None
+            text = costs.too_close_message(params["target_pct"], est)
+            out.append(f"{s}: {text}" if len(instruments) > 1 else text)
+    return out
+
+
+def _result_dto(results: dict[str, ReplayResult], start: datetime, end: datetime,
+                warnings: list[str] | None = None) -> dict:
     """The totals over every trade; `trades` holds at most the MAX_RETURNED_TRADES newest
-    (by exit time), `truncated` says when some were left out."""
+    (by exit time), `truncated` says when some were left out. `warnings`: the cost guard's
+    (a target the rules would refuse), the backtest still runs."""
     trades = sorted(((s, t) for s, r in results.items() for t in r.trades),
                     key=lambda x: (x[1].exit_ts, x[0]))
     nets = [t.net for _, t in trades]
@@ -515,6 +562,7 @@ def _result_dto(results: dict[str, ReplayResult], start: datetime, end: datetime
         "losses": sum(r.losses for r in results.values()),
         "max_drawdown": max_drawdown(nets),
         "notes": notes,
+        "warnings": warnings or [],
         "per_symbol": [{"symbol": s, "trades": len(r.trades), "net": r.net, "fees": r.fees,
                         "wins": r.wins, "losses": r.losses, "max_drawdown": r.max_drawdown}
                        for s, r in results.items()],
@@ -564,6 +612,8 @@ async def _backtest(body: AutoBacktestIn, request: Request, session: AsyncSessio
     fees = await _fee_rules(session, body, instruments)
     session.expunge_all()  # the instruments stay loaded (a rollback would expire them)
     await session.rollback()  # no transaction open during the history fetch (R9)
+    warnings = await _cost_warnings(params, notional, instruments, fees,
+                                    get_quotes(request).get_fx_rate)
     md = request.app.state.mcp_runtime.router
     if md is None:
         raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "dati di mercato non disponibili")
@@ -576,4 +626,4 @@ async def _backtest(body: AutoBacktestIn, request: Request, session: AsyncSessio
             tick_size=instr.tick_size, qty=qty, notional=notional, fee_rule=buy,
             exit_fee_rule=sell, spread_pct=spread, delay_s=body.delay_s,
             day_close_minutes=day_close, lot_size=instr.lot_size))
-    return await asyncio.to_thread(_result_dto, results, start, end)
+    return await asyncio.to_thread(_result_dto, results, start, end, warnings)

@@ -1,4 +1,5 @@
-import type { AutoRuleBody, AutoValue, ModelParam, ModelSpec } from "@/api/types";
+import type { AutoRuleBody, AutoRuleCosts, AutoValue, ModelParam, ModelSpec } from "@/api/types";
+import { formatPct } from "@/lib/format";
 
 /** What the page shows for the codes of the automatic rules (the server speaks in codes). */
 
@@ -198,3 +199,10 @@ export function buildRuleBody(spec: ModelSpec, f: RuleFormState): { body: AutoRu
   return { body, errors };
 }
 
+
+/** The cost guard's hint next to the target, when the costs are known (none: nothing to say). */
+export function minTargetHint(c: AutoRuleCosts | undefined): string | null {
+  if (!c?.min_target_pct || !c.round_trip_cost_pct || Number(c.min_target_pct) <= 0) return null;
+  const partial = c.fixed_included === false ? " Contata solo la parte in percentuale delle commissioni: con i pezzi l'importo non è noto." : "";
+  return `Obiettivo minimo ${formatPct(c.min_target_pct)}, tre volte i costi di andata e ritorno stimati (${formatPct(c.round_trip_cost_pct).replace("+", "")}).${partial}`;
+}

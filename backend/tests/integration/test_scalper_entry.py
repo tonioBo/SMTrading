@@ -40,6 +40,8 @@ from smtrading.portfolios.service import create_portfolio
 from smtrading.risk.settings import set_kill_switch
 from smtrading.seed import run_seed
 
+pytestmark = pytest.mark.usefixtures("no_cost_guard")
+
 NOW = datetime(2026, 11, 25, 16, 0, tzinfo=UTC)  # Wednesday, 11:00 New York: NYSE open
 THANKSGIVING = datetime(2026, 11, 26, 16, 0, tzinfo=UTC)
 BY = "admin@example.com"

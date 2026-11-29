@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-28",
+  "updated": "2026-11-29",
   "summary": "Siamo nella campagna di dicembre: tre portafogli di prova lavorano con gli agenti fino al 22/12; il 23/12 si decide «sì/no» sul passaggio al denaro vero. Intanto si prova il lavoro in giornata e Neurograph dà agli agenti la prima misura del rischio.",
   "campaign": {
     "name": "Campagna di dicembre",
@@ -428,6 +428,13 @@
           ],
           "date": "2026-11-27",
           "kind": "esercitazione"
+        },
+        {
+          "title": "Obiettivo delle regole sopra i costi",
+          "status": "in_corso",
+          "detail": "Suggerito dalle prove di Neurograph e approvato da Matteo il 29/11: con le cripto di Alpaca (0,25% di commissione all'entrata e altrettanto all'uscita) l'obiettivo proposto di +0,5% non copriva mai i costi. Ora una regola automatica il cui obiettivo è sotto tre volte i costi stimati di andata e ritorno viene rifiutata quando si crea, si modifica, si attiva o si riprende, con un messaggio che dice i numeri; le regole esistenti restano come sono, ma non ripartono finché l'obiettivo non viene alzato. Minimo per le cripto di Alpaca +1,5%; per le azioni USA di Alpaca, senza commissioni, nessun minimo. Nel portale il minimo compare accanto all'obiettivo e la prova sullo storico avvisa senza bloccare. Da mettere in linea.",
+          "refs": [],
+          "date": "2026-11-29"
         },
         {
           "title": "Prova a seduta piena",

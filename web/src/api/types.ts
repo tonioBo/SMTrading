@@ -2647,6 +2647,17 @@ export interface ReplayTrade {
   net: string;
 }
 
+/** The cost guard of a rule (GET /api/auto-rules/costs): null numbers when there is no estimate. */
+export interface AutoRuleCosts {
+  /** entry + exit commissions, % of the order, two decimals */
+  round_trip_cost_pct: string | null;
+  /** the smallest accepted target, `multiple` × the costs, rounded up */
+  min_target_pct: string | null;
+  multiple: string;
+  /** false: a fixed or minimum fee is left out (a rule sized in pieces has no amount) */
+  fixed_included: boolean | null;
+}
+
 export interface ReplayResult {
   symbols: string[];
   from: string;
@@ -2661,6 +2672,8 @@ export interface ReplayResult {
   max_drawdown: string;
   /** the limits of the minute replay, to show as they are */
   notes: string[];
+  /** the cost guard's messages: a target the rules would refuse (the replay still runs) */
+  warnings?: string[];
   per_symbol: { symbol: string; trades: number; net: string; fees: string; wins: number; losses: number; max_drawdown: string }[];
 }
 

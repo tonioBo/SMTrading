@@ -57,7 +57,7 @@ async def _pf(session, *, auto=True) -> Portfolio:
 
 async def _rule(session, p, *, active=True, symbol="AAPL") -> AutoRule:
     rule = await rules.create_rule(session, portfolio_id=p.id, symbol=symbol,
-                                   model="breakout", params={"lookback_min": 20}, qty=D(1),
+                                   model="breakout", params={"lookback_min": 20, "target_pct": "1"}, qty=D(1),
                                    by=BY)
     if active:
         await rules.activate(session, rule.id, by=BY, now=NOW)
@@ -181,7 +181,7 @@ async def test_mode_a_skips_owned_symbol(job_env, monkeypatch):  # noqa: F811
     await _strategy(sm, "O-1", ["JOBSPY", "JOBQQQ"], [pid])
     async with sm() as s:
         rule = await rules.create_rule(s, portfolio_id=pid, symbol="JOBSPY",
-                                       model="breakout", params={"lookback_min": 20},
+                                       model="breakout", params={"lookback_min": 20, "target_pct": "1"},
                                        qty=D(1), by=BY)
         await s.execute(update(AutoRule).where(AutoRule.id == rule.id).values(status="active"))
         await s.commit()

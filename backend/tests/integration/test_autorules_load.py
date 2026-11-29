@@ -60,9 +60,11 @@ LOAD_S = 20
 BAR_EVERY_S = 5
 WARMUP_BARS = 60
 MODEL_PARAMS = (  # mixed models; no cooldown so every trigger reaches the executor
-    ("breakout", {"lookback_min": 5, "cooldown_s": 0}),
-    ("mean_reversion", {"lookback_min": 10, "z": D(1), "cooldown_s": 0}),
-    ("vwap_pullback", {"min_above_min": 3, "pullback_pct": D(1), "cooldown_s": 0}),
+    ("breakout", {"lookback_min": 5, "cooldown_s": 0, "target_pct": D(1)}),
+    ("mean_reversion", {"lookback_min": 10, "z": D(1), "cooldown_s": 0,
+                        "target_pct": D(1)}),
+    ("vwap_pullback", {"min_above_min": 3, "pullback_pct": D(1), "cooldown_s": 0,
+                       "target_pct": D(1)}),
 )
 RULE_SYMBOLS = [f"LR{i:02d}-USD" for i in range(N_RULES)]
 EXIT_SYMBOL = "LX00-USD"  # the resting stop of a portfolio without rules

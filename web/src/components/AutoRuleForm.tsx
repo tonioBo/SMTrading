@@ -1,20 +1,29 @@
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { useCreateAutoRule, useUpdateAutoRule } from "@/api/hooks/autoRules";
+import { useAutoRuleCosts, useCreateAutoRule, useUpdateAutoRule } from "@/api/hooks/autoRules";
 import { usePortfolios } from "@/api/hooks/portfolios";
 import type { AutoRule, ModelParam, ModelSpec } from "@/api/types";
 import { AutoBrakeFields } from "@/components/AutoBrakeFields";
 import { FormField, selectClass } from "@/components/FormField";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { errorMessage } from "@/lib/errors";
-import { CHOICE_LABELS, MODEL_LABELS, PARAM_LABELS, RULE_BRAKES, RULE_BRAKE_DEFAULTS, brakesToForm, buildRuleBody, paramsToForm, type RuleFormState } from "@/lib/autoRules";
+import { errorField, errorMessage } from "@/lib/errors";
+import { CHOICE_LABELS, MODEL_LABELS, PARAM_LABELS, RULE_BRAKES, RULE_BRAKE_DEFAULTS, brakesToForm, buildRuleBody, decimalText, minTargetHint, paramsToForm, type RuleFormState } from "@/lib/autoRules";
 
-function ParamField({ p, value, error, onChange }: { p: ModelParam; value: string; error?: string; onChange: (v: string) => void }) {
+function ParamField({ p, value, error, extra, onChange }: { p: ModelParam; value: string; error?: string; extra?: string | null; onChange: (v: string) => void }) {
   const meta = PARAM_LABELS[p.name] ?? { label: p.name, help: "" };
   const range = p.kind === "choice" ? "" : ` (da ${String(p.lo ?? "").replace(".", ",")} a ${String(p.hi ?? "").replace(".", ",")})`;
   return (
-    <FormField label={meta.label} error={error} hint={`${meta.help}${range}`}>
+    <FormField
+      label={meta.label}
+      error={error}
+      hint={
+        <>
+          {`${meta.help}${range}`}
+          {extra && <span className="block">{extra}</span>}
+        </>
+      }
+    >
       {p.kind === "choice" ? (
         <select className={selectClass} value={value} onChange={(e) => onChange(e.target.value)}>
           {p.choices.map((c) => (
@@ -49,6 +58,11 @@ export function AutoRuleForm({ models, rule, onDone }: { models: ModelSpec[]; ru
   }));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const spec = models.find((m) => m.name === form.model);
+  const costs = useAutoRuleCosts(form.portfolioId, form.symbol, form.size === "notional" ? decimalText(form.amount) : null);
+  const targetHint = minTargetHint(costs.data);
+  // a refusal about one parameter (the cost guard's on the target) shows under that field
+  const serverField = errorField(mutationError);
+  const onField = serverField !== null && spec?.params.some((p) => `params.${p.name}` === serverField);
   const set = <K extends keyof RuleFormState>(k: K, v: RuleFormState[K]) => setForm((c) => ({ ...c, [k]: v }));
 
   function submit(e: FormEvent) {
@@ -72,7 +86,13 @@ export function AutoRuleForm({ models, rule, onDone }: { models: ModelSpec[]; ru
   const own = spec?.params.filter((p) => !p.common) ?? [];
   const common = spec?.params.filter((p) => p.common) ?? [];
   const field = (p: ModelParam) => (
-    <ParamField key={p.name} p={p} value={form.params[p.name] ?? ""} error={errors[`params.${p.name}`]} onChange={(v) => setForm((c) => ({ ...c, params: { ...c.params, [p.name]: v } }))} />
+    <ParamField
+      key={p.name}
+      p={p}
+      value={form.params[p.name] ?? ""}
+      error={errors[`params.${p.name}`] ?? (onField && serverField === `params.${p.name}` ? errorMessage(mutationError) : undefined)}
+      extra={p.name === "target_pct" ? targetHint : null}
+      onChange={(v) => setForm((c) => ({ ...c, params: { ...c.params, [p.name]: v } }))} />
   );
 
   return (
@@ -145,7 +165,7 @@ export function AutoRuleForm({ models, rule, onDone }: { models: ModelSpec[]; ru
           onChange={(k, v) => setForm((c) => ({ ...c, brakes: { ...c.brakes, [k]: v } }))}
         />
       </fieldset>
-      {mutationError && (
+      {mutationError && !onField && (
         <p role="alert" className="text-sm text-loss">
           {errorMessage(mutationError)}
         </p>
