@@ -253,7 +253,8 @@ const W = 1600;
 const PAD = { l: 210, r: 30, t: 24, b: 64 };
 
 /** a line chart over `slots` days (index 0 = the first day), y from the values */
-export function LineSvg({ lines, slots, labels, format, height, ariaLabel }: { lines: SvgLine[]; slots: number; labels: { at: number; text: string }[]; format: (v: number) => string; height: number; ariaLabel: string }) {
+export function LineSvg({ lines, slots, labels, format, height, ariaLabel, width = W }: { lines: SvgLine[]; slots: number; labels: { at: number; text: string }[]; format: (v: number) => string; height: number; ariaLabel: string; width?: number }) {
+  const W = width; // a narrow panel gets a narrow drawing, so the labels keep their size
   const all = lines.flatMap((l) => l.values.filter((v): v is number => v != null));
   let lo = Math.min(...all);
   let hi = Math.max(...all);
@@ -385,7 +386,7 @@ export function CampaignChartScreen() {
         ) : (
           <>
             <div className="min-h-0 flex-1">
-              <LineSvg lines={compared} slots={slots} labels={labels.slice(0, 2)} format={(v) => formatPct(v.toFixed(1), 1)} height={1100} ariaLabel="Portafogli a confronto, variazione in percentuale" />
+              <LineSvg lines={compared} slots={slots} labels={labels.slice(0, 2)} format={(v) => formatPct(v.toFixed(1), 1)} height={640} width={760} ariaLabel="Portafogli a confronto, variazione in percentuale" />
             </div>
             <ul className="mt-[0.3em] flex flex-col gap-[0.2em] text-[1.15em]">
               {data.portfolios.map((p, i) => {
