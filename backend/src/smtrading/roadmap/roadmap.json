@@ -385,6 +385,16 @@
           ],
           "date": "2026-12-23",
           "kind": "esercitazione"
+        },
+        {
+          "title": "Gemelli senza agenti",
+          "status": "in_corso",
+          "detail": "Deciso da Matteo il 29/11: per ogni portafoglio della campagna un gemello simulato e nascosto che esegue da solo, con le regole delle prove sullo storico, le strategie approvate dal CEO per l'originale. Fuori dai totali e dall'obiettivo; serve a confrontare agenti e regole fino al 22/12.",
+          "refs": [
+            "docs/superpowers/specs/2026-11-29-smtrading-gemelli-senza-agenti-design.md",
+            "docs/superpowers/plans/2026-11-29-smtrading-gemelli-senza-agenti.md"
+          ],
+          "date": "2026-11-29"
         }
       ]
     },
