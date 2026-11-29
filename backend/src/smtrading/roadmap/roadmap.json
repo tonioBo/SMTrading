@@ -388,8 +388,8 @@
         },
         {
           "title": "Gemelli senza agenti",
-          "status": "in_corso",
-          "detail": "Deciso da Matteo il 29/11: per ogni portafoglio della campagna un gemello simulato e nascosto che esegue da solo, con le regole delle prove sullo storico, le strategie approvate dal CEO per l'originale. Fuori dai totali e dall'obiettivo; serve a confrontare agenti e regole fino al 22/12.",
+          "status": "fatto",
+          "detail": "In linea dal 30/11: per i portafogli Alpaca, eToro e Moderato un gemello simulato e nascosto esegue da solo, con le regole delle prove sullo storico, le strategie approvate dal CEO per l'originale. Partono con il valore dell'originale al 30/11 e il confronto si misura da lì; fuori dai totali e dall'obiettivo, senza agenti. Confronto nel portale, sulla TV e nella pagella.",
           "refs": [
             "docs/superpowers/specs/2026-11-29-smtrading-gemelli-senza-agenti-design.md",
             "docs/superpowers/plans/2026-11-29-smtrading-gemelli-senza-agenti.md"
