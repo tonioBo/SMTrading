@@ -16,7 +16,10 @@
   blockers, plan-close state;
 - `POST /api/campaigns/{campaign_id}/close`: {archive_portfolio_ids, notes?};
 - `GET /api/campaigns/{campaign_id}/report.pdf`: the campaign's «Resoconto» (its dates
-  and portfolios, archived ones included)."""
+  and portfolios, archived ones included);
+- `GET /api/campaigns/{campaign_id}/twins`: «agenti contro regole», read only: each
+  portfolio of the campaign (not archived) against its twin without agents
+  (`twins.compare.comparison`, from the campaign's start date)."""
 
 import asyncio
 from datetime import UTC, date, datetime
@@ -27,16 +30,20 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 from pydantic import BaseModel
+from sqlalchemy import select
 
 from smtrading.admin.auth import CurrentAdmin, DbSession, RedisClient, require_access
 from smtrading.admin.common import Quotes, _transaction
 from smtrading.admin.routes_brokers import _require_dedicated
 from smtrading.admin.routes_reports import pdf_response
 from smtrading.campaigns import service
+from smtrading.campaigns.models import CampaignPortfolio
 from smtrading.common.config import get_settings
 from smtrading.mcp.dto import to_jsonable
+from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.reports.pdf import render_pdf
 from smtrading.reports.period import period_report
+from smtrading.twins.compare import comparison
 
 router = APIRouter(prefix="/api", tags=["campaigns"], dependencies=[Depends(require_access)])
 
@@ -135,6 +142,18 @@ async def close_campaign(campaign_id: UUID, body: CloseIn, admin: CurrentAdmin,
                                      by=admin.email, now=_now())
         out = to_jsonable(await service.campaign_dto(session, c))
     return out
+
+
+@router.get("/campaigns/{campaign_id}/twins")
+async def campaign_twins(campaign_id: UUID, session: DbSession) -> dict[str, Any]:
+    c = await service.get_campaign(session, campaign_id)
+    originals = [p for p in await session.scalars(
+        select(Portfolio).join(CampaignPortfolio, CampaignPortfolio.portfolio_id == Portfolio.id)
+        .where(CampaignPortfolio.campaign_id == c.id,
+               Portfolio.status != PortfolioStatus.archived, Portfolio.twin_of_id.is_(None))
+        .order_by(Portfolio.name))]
+    return to_jsonable({"campaign_id": c.id, "start_date": c.start_date,
+                        "rows": await comparison(session, originals, c.start_date, _now())})
 
 
 @router.get("/campaigns/{campaign_id}/report.pdf")

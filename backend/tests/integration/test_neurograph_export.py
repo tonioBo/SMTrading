@@ -209,7 +209,7 @@ async def test_decision_rows_campaign_and_general_only(db_session, world):
     rows = await export.build_rows(db_session, "decisioni", DAY)
     assert [r["id"] for r in rows] == [mine.id, general.id]
     assert rows[0] == {
-        "schema": 1, "ambito": "campagna", "id": mine.id, "ts": "2034-06-09T22:30:00+00:00",
+        "schema": 1, "ambito": "campagna", "gemello_di": None, "id": mine.id, "ts": "2034-06-09T22:30:00+00:00",
         "agente": w.agent.name, "portafoglio": w.camp.code, "tipo": "strategy",
         "sintesi": "Compro su rottura", "dettagli": {"livello": 101}, "simboli": [w.sym],
         "esito": "approvata", "motivo": "trend", "fiducia": 70,
@@ -256,7 +256,7 @@ async def test_order_rows_carry_the_decision(db_session, world):
     rows = await export.build_rows(db_session, "ordini", DAY)
     assert [r["id"] for r in rows] == [str(o.id), str(plain.id)]
     assert rows[0] == {
-        "schema": 1, "ambito": "campagna", "id": str(o.id), "ts": "2034-06-09T22:30:00+00:00",
+        "schema": 1, "ambito": "campagna", "gemello_di": None, "id": str(o.id), "ts": "2034-06-09T22:30:00+00:00",
         "aggiornato": "2034-06-09T22:35:00+00:00", "portafoglio": w.camp.code,
         "broker": "alpaca_paper", "origine": w.agent.name, "simbolo": w.sym, "lato": "buy",
         "tipo": "limit", "durata": "day", "quantita": "3.5", "controvalore": None,
@@ -277,7 +277,7 @@ async def test_fill_rows_campaign_only(db_session, world):
     await _fill(db_session, await _order(db_session, w, w.archived))
     rows = await export.build_rows(db_session, "esecuzioni", DAY)
     assert rows == [{
-        "schema": 1, "ambito": "campagna", "id": str(f.id), "ordine": str(o.id), "ts": "2034-06-09T22:31:00+00:00",
+        "schema": 1, "ambito": "campagna", "gemello_di": None, "id": str(f.id), "ordine": str(o.id), "ts": "2034-06-09T22:31:00+00:00",
         "portafoglio": w.camp.code, "simbolo": w.sym, "lato": "buy", "quantita": "3.5",
         "prezzo": "101.2", "bid": "101.1", "ask": "101.3", "ultimo": "101.2",
         "ts_quotazione": "2034-06-09T22:30:59+00:00", "commissione": "0.35",

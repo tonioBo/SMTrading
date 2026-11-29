@@ -1,7 +1,7 @@
 """The node map of the «Fiume dei flussi»: nodes, links, where each MCP tool goes.
 
-Columns, left to right: 0 agents · 1 orchestration (Paperclip) · 2 MCP door and automatic
-rules · 3 engine and data (Neurograph, Motore ordini, Database, Prezzi) · 4 outputs
+Columns, left to right: 0 agents · 1 orchestration (Paperclip) · 2 MCP door, automatic
+rules and the twins without agents · 3 engine and data (Neurograph, Motore ordini, Database, Prezzi) · 4 outputs
 (BrokerSync, Simulato, Telegram, Schermo TV) · 5 brokers. Agent nodes are the `agents` rows, broker
 nodes the `broker_links` kinds that exist (one per kind). `kind` is the colour family.
 
@@ -10,7 +10,10 @@ Destinations of an MCP call: "eng" (Motore ordini), "px" (Prezzi), "ng" (Neurogr
 "tg" are one way (an order, a message); the others answer with data (`… → MCP → Paperclip`).
 Database → Neurograph is the nightly export (not an MCP call); Database → Schermo TV the
 screens sent to a user's smart TV (`smtrading.tv`, not an MCP call); Prezzi → Schermo TV
-the indices, followed titles and sector map of its «Mercati di oggi».
+the indices, followed titles and sector map of its «Mercati di oggi». Database → Gemelli
+→ Motore ordini (→ Simulato) is the path of the twins (`smtrading.twins`): the CEO's
+approved strategies read from the database, the closed daily bars from Prezzi, the
+next-session orders through the engine, filled by the simulated broker.
 
 The lens (v2): every MCP tool and resource belongs to one family (`TOOL_FAMILY`,
 `RESOURCE_FAMILY`), every market-data provider of the router has a display name
@@ -138,6 +141,10 @@ STATIC_NODES: dict[str, dict] = {
                            "ogni chiamata registrata"},
     "rules": {"label": "Regole automatiche", "kind": "core", "column": 2,
               "description": "Scalping: entra ed esce da solo in meno di 1 s"},
+    "twins": {"label": "Gemelli senza agenti", "kind": "core", "column": 2,
+              "description": "Ogni giorno di borsa, dopo la chiusura, applicano da soli le "
+                             "strategie approvate dal CEO ai portafogli gemelli, sul "
+                             "broker simulato"},
     "ng": {"label": "Neurograph", "kind": "ng", "column": 3,
            "description": "Forchetta di rischio GARCH (get_forecast) e ricezione notturna "
                           "di decisioni, ordini ed esecuzioni, sulla VPN"},
@@ -182,6 +189,9 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
     ("db", "ng"),  # the nightly export of decisions, orders and fills (smtrading.neurograph)
     ("db", "tv"),  # the screens sent to a user's smart TV (smtrading.tv)
     ("px", "tv"),  # the TV «Mercati di oggi»: indices, followed titles, sector map
+    # the twins without agents (smtrading.twins): approved strategies and daily bars in,
+    # next-session orders out to the engine (then Motore → Simulato)
+    ("db", "twins"), ("px", "twins"), ("twins", "eng"),
 )
 
 

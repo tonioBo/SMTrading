@@ -281,6 +281,7 @@ async def _build(session: AsyncSession, redis, now: datetime) -> dict[str, Any]:
         "mcp": _section(sections, "mcp"),
         "eng": eng, "sim": eng,
         "rules": _job(sections, "scalper", "regole automatiche"),
+        "twins": _job(sections, "twins", "gemelli senza agenti"),
         "sync": _job(sections, "broker sync", "BrokerSync"),
         "tg": _section(sections, "telegram"),
         "pc": pc,

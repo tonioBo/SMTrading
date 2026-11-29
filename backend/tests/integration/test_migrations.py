@@ -959,3 +959,39 @@ async def test_0053_tv_more_screens_up_down(fresh_db):
               " where user_id = :id", id=uid)
     assert await run("select screen, rotation_screens from tv_displays where user_id = :id",
                      id=uid) == [("orders", ["orders"])]
+
+
+async def test_0054_portfolio_twins_up_down(fresh_db):
+    """0054: `portfolios.twin_of_id` (a twin of «Gemelli senza agenti»), one live twin per
+    original; the downgrade stops exporting the twins and drops the column; upgrade
+    restores it empty."""
+    import asyncio
+
+    from smtrading.common.db import make_engine
+
+    async def run(sql: str, **kw):
+        engine = make_engine(fresh_db)
+        async with engine.begin() as conn:
+            res = await conn.execute(text(sql), kw)
+            rows = res.all() if res.returns_rows else None
+        await engine.dispose()
+        return rows
+
+    insert = ("insert into portfolios (id, name, base_currency, leverage,"
+              " maintenance_margin_pct, warning_margin_pct, slippage_bps, status, timezone,"
+              " neurograph_export, twin_of_id)"
+              " values (gen_random_uuid(), :n, 'EUR', 1, 50, 75, 0, :st, 'Europe/Rome', :ng,"
+              " (select id from portfolios where name = 'orig'))")
+    await run(insert.replace("(select id from portfolios where name = 'orig')", "null"),
+              n="orig", st="active", ng=False)
+    await run(insert, n="twin", st="active", ng=True)
+    with pytest.raises(DBAPIError):  # a second live twin of the same original
+        await run(insert, n="twin2", st="active", ng=True)
+    await run(insert, n="twin-old", st="archived", ng=True)  # an archived one may stay
+    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0053")
+    assert await run("select count(*) from information_schema.columns where table_name ="
+                     " 'portfolios' and column_name = 'twin_of_id'") == [(0,)]
+    assert await run("select name, neurograph_export from portfolios where name like 'twin%'"
+                     " order by name") == [("twin", False), ("twin-old", False)]
+    await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
+    assert await run("select count(*) from portfolios where twin_of_id is not null") == [(0,)]

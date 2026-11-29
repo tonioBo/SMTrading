@@ -27,6 +27,7 @@ from smtrading.common.fingerprints import name_warning
 from smtrading.mcp.dto import parse_ts, to_jsonable
 from smtrading.portfolios.mode import admin_mode_fields, portfolio_links
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
+from smtrading.twins.core import refuse_twin
 
 router = APIRouter(prefix="/api", tags=["agents"], dependencies=[Depends(require_access)])
 
@@ -163,13 +164,16 @@ async def set_agent_portfolios(
         if item.permission not in _PERMISSIONS:
             raise _invalid("permission", f"il permesso deve essere uno tra {list(_PERMISSIONS)}")
     await _agent(session, agent_id)
-    existing = set(await session.scalars(select(Portfolio.id).where(Portfolio.id.in_(ids))))
-    missing = [str(i) for i in ids if i not in existing]
+    rows = {p.id: p for p in await session.scalars(select(Portfolio).where(
+        Portfolio.id.in_(ids)))}
+    missing = [str(i) for i in ids if i not in rows]
     if missing:
         raise SMTError(
             ErrorCode.NOT_FOUND, "portafoglio non trovato",
             {"field": "portfolio_id", "portfolio_ids": missing},
         )
+    for p in rows.values():
+        refuse_twin(p, "agents", "portfolio_id")
     async with _transaction(session, redis):
         await session.execute(delete(AgentPortfolio).where(AgentPortfolio.agent_id == agent_id))
         session.add_all(

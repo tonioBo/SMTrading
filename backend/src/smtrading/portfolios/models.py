@@ -53,6 +53,9 @@ class Portfolio(Base):
                         name="ck_portfolios_intraday_max_wakes_per_hour"),
         Index("uq_portfolios_code_live", "code", unique=True,
               postgresql_where=text("status <> 'archived' AND code IS NOT NULL")),
+        # (0054) at most one live twin per original
+        Index("uq_portfolios_twin_of_live", "twin_of_id", unique=True,
+              postgresql_where=text("status <> 'archived' AND twin_of_id IS NOT NULL")),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -113,6 +116,10 @@ class Portfolio(Base):
     # level "portfolio"; {}: the defaults)
     auto_brakes: Mapped[dict] = mapped_column(
         JSONB, default=dict, server_default=text("'{}'::jsonb"))
+    # (0054) «Gemelli senza agenti»: the original this hidden simulated twin copies
+    # (`smtrading.twins`); None for every other portfolio
+    twin_of_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("portfolios.id", name="fk_portfolios_twin_of_id"))
 
 
 def live_portfolio_ids() -> Select:
@@ -130,6 +137,11 @@ def neurograph_portfolio_ids() -> Select:
     flussi»): not archived, and counted in the total or flagged `neurograph_export`."""
     return live_portfolio_ids().where(
         or_(Portfolio.in_totals.is_(True), Portfolio.neurograph_export.is_(True)))
+
+
+def twin_portfolio_ids() -> Select:
+    """The ids of the twins («Gemelli senza agenti»), archived ones included."""
+    return select(Portfolio.id).where(Portfolio.twin_of_id.is_not(None))
 
 
 def ensure_not_archived(portfolio: Portfolio) -> Portfolio:

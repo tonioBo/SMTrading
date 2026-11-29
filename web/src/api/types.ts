@@ -186,6 +186,8 @@ export interface Portfolio {
   archived_by?: string | null;
   /** false: left out of the totals and of the total goals / piano (`portfolios.in_totals`) */
   in_totals?: boolean;
+  /** «Gemelli senza agenti»: the original this twin copies (simulated, no agent, outside the totals) */
+  twin_of_id?: string | null;
   /** only in a save response: set when the name has a word the agents should not see */
   name_warning?: string | null;
   /** intraday mode A (agent wake on a signal); off by default */
@@ -1920,6 +1922,46 @@ export interface Campaign {
   closed_by: string | null;
   portfolios: CampaignPortfolio[];
   goals: Goal[];
+}
+
+/** «Gemelli senza agenti»: the twin of a campaign portfolio (`GET /api/campaigns/{id}/twins`). */
+export interface CampaignTwin {
+  id: string;
+  name: string;
+  start_eur: string | null;
+  value_eur: string | null;
+  change_pct: string | null;
+  as_of: string | null;
+  /** when the twin started (its first value): both changes are from here */
+  since: string | null;
+  strategies: { ref: string; name: string }[];
+  positions: number;
+  last_evaluation: string | null;
+}
+
+/** «Agenti contro regole»: a campaign portfolio against its twin, since the campaign start. */
+export interface CampaignTwinRow {
+  id: string;
+  name: string;
+  code: string | null;
+  start_eur: string | null;
+  value_eur: string | null;
+  change_pct: string | null;
+  as_of: string | null;
+  /** with a twin: the twin's start (start_eur / change_pct from there); else null */
+  since: string | null;
+  /** context: the original's change since the campaign start */
+  since_campaign_pct: string | null;
+  twin: CampaignTwin | null;
+  /** the twin's change less the original's, in percentage points */
+  gap_pp: string | null;
+  note: string | null;
+}
+
+export interface CampaignTwins {
+  campaign_id: string;
+  start_date: string;
+  rows: CampaignTwinRow[];
 }
 
 /** A portfolio of the wizard: an existing one (`portfolio_id`) or a new one. */

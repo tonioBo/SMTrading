@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Campaign, CampaignCloseCheck, CampaignTemplate } from "@/api/types";
+import type { Campaign, CampaignCloseCheck, CampaignTemplate, CampaignTwinRow, CampaignTwins } from "@/api/types";
 import { renderApp } from "@/test/render";
 import { commonHandlers } from "@/test/handlers";
 
@@ -54,6 +54,22 @@ const check: CampaignCloseCheck = {
   plans: [],
 };
 
+const twinsOf = (over: Partial<CampaignTwinRow> = {}): CampaignTwins => ({
+  campaign_id: "c1",
+  start_date: "2026-11-02",
+  rows: [
+    {
+      id: "p1", name: "Alfa", code: "AGG", start_eur: "10000.00", value_eur: "10150.00", change_pct: "1.50", as_of: "2026-11-25T22:00:00Z",
+      since: "2026-11-24T21:00:00Z", since_campaign_pct: "2.10",
+      twin: {
+        id: "t1", name: "Gemello · Alfa", start_eur: "10000.00", value_eur: "9990.00", change_pct: "-0.10", as_of: "2026-11-25T22:00:00Z", since: "2026-11-24T21:00:00Z",
+        strategies: [{ ref: "STR-001", name: "RSI rapido" }], positions: 1, last_evaluation: "2026-11-25T21:30:00Z",
+      },
+      gap_pp: "-1.60", note: null, ...over,
+    },
+  ],
+});
+let twins: CampaignTwins = twinsOf();
 let role: "admin" | "viewer" = "admin";
 let calls: { path: string; body: unknown }[] = [];
 
@@ -89,6 +105,7 @@ const server = setupServer(
     return HttpResponse.json({ ...campaign, id: "c2", name: "Prova dicembre" });
   }),
   http.get("*/api/campaigns/:id/close-check", () => HttpResponse.json(check)),
+  http.get("*/api/campaigns/:id/twins", () => HttpResponse.json(twins)),
   http.post("*/api/campaigns/:id/close", async ({ request }) => {
     calls.push({ path: "close", body: await request.json() });
     return HttpResponse.json({ ...campaign, status: "conclusa", closed_at: "2026-11-30T18:00:00Z" });
@@ -99,6 +116,7 @@ afterEach(() => {
   server.resetHandlers();
   role = "admin";
   calls = [];
+  twins = twinsOf();
 });
 afterAll(() => server.close());
 
@@ -111,6 +129,33 @@ describe("Campagne", () => {
     expect(screen.getByText(/conto di prova Alpaca prova/)).toBeInTheDocument();
     expect(screen.getByText("campagna · Alfa · 3,00% · piano")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Scarica resoconto/ })).toHaveAttribute("href", "/api/campaigns/c1/report.pdf");
+  });
+
+  it("shows each portfolio against its twin without agents («agenti contro regole»)", async () => {
+    renderApp("/campagne");
+    const box = await screen.findByRole("region", { name: "Agenti contro regole" });
+    expect(within(box).getByText("Alfa")).toBeInTheDocument();
+    expect(within(box).getByText(/agenti 10\.150,00 €/)).toBeInTheDocument();
+    expect(within(box).getByText("(+1,50%)")).toHaveClass("text-gain");
+    expect(within(box).getByText(/regole 9\.990,00 €/)).toBeInTheDocument();
+    expect(within(box).getByText("(-0,10%)")).toHaveClass("text-loss");
+    expect(within(box).getByText("regole rispetto agli agenti -1,60 punti")).toBeInTheDocument();
+    expect(within(box).getByText(/Strategie seguite: STR-001 · posizioni aperte 1/)).toBeInTheDocument();
+    expect(within(box).getByText(/· dal 24\/11\/2026/)).toBeInTheDocument();
+    expect(within(box).getByText("Originale dall'inizio della campagna: +2,10%")).toBeInTheDocument();
+  });
+
+  it("a twin without approved strategies says it stays in cash; no twins, no section", async () => {
+    twins = twinsOf({ note: "Nessuna strategia approvata da seguire: il gemello resta in liquidità.", gap_pp: "-1.50" });
+    twins.rows[0].twin!.strategies = [];
+    const { unmount } = renderApp("/campagne");
+    const box = await screen.findByRole("region", { name: "Agenti contro regole" });
+    expect(within(box).getByText(/il gemello resta in liquidità/)).toBeInTheDocument();
+    unmount();
+    twins = twinsOf({ twin: null, gap_pp: null, since: null, note: "Gemello non ancora creato." });
+    renderApp("/campagne");
+    expect(await screen.findByText("Prova novembre")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Agenti contro regole" })).not.toBeInTheDocument());
   });
 
   it("guides the creation step by step and sends one request", async () => {

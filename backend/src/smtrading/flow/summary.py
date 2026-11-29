@@ -39,7 +39,8 @@ Window = int | str
 
 # the name of a non-MCP event on its links
 _KIND_LABEL = {"order_sent": "ordine inviato", "order_rejected": "ordine rifiutato",
-               "fill": "esecuzione", "auto": "regola automatica"}
+               "fill": "esecuzione", "auto": "regola automatica",
+               "twin": "gemello senza agenti"}
 
 
 def _tool(event: dict) -> str:
