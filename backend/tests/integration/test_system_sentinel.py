@@ -386,6 +386,51 @@ async def test_activity_rows_no_agent_can_see_are_leaks_once(env):
     assert len(await _texts(sm)) == 1  # the cursor moved on
 
 
+async def test_drill_portfolio_leak_told_once_per_rome_day(env):
+    """A hidden drill portfolio writing rows at every pass: one message the first time in a
+    Rome day, nothing more that day, one again the next day; the rows stay."""
+    sm, _ = env
+    pid = await _portfolio(sm, "Prova B2")
+    start = datetime(2026, 11, 30, 8, 0, tzinfo=UTC)  # 09:00 in Rome
+    clock = Clock(start)
+
+    async def write(at):
+        async with sm() as s:
+            s.add(Activity(type="order.filled", level="info", portfolio_id=pid,
+                           agent_id=None, summary="s", data={}, ts=at))
+            await s.commit()
+
+    for i in range(12):
+        clock.t = start + timedelta(minutes=5 * i)
+        await write(clock.t - timedelta(seconds=30))
+        await _sentinel(env, clock).tick()
+    texts = await _texts(sm)
+    assert len(texts) == 1 and "«Prova B2», un portafoglio a cui nessun agente" in texts[0]
+    clock.t = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    for i in range(3):
+        clock.t += timedelta(minutes=5)
+        await write(clock.t - timedelta(seconds=30))
+        await _sentinel(env, clock).tick()
+    assert len(await _texts(sm)) == 2
+    assert await _activity_count(sm) == 15  # nothing deleted or hidden
+
+
+async def test_global_leak_still_told_at_every_new_batch(env):
+    sm, _ = env
+    clock = Clock(datetime(2026, 11, 30, 8, 0, tzinfo=UTC))
+    for _ in range(3):
+        clock.t += timedelta(minutes=5)
+        async with sm() as s:
+            s.add(Activity(type="portfolio.cash", level="info", portfolio_id=None,
+                           agent_id=None, summary="s", data={},
+                           ts=clock.t - timedelta(seconds=30)))
+            await s.commit()
+        await _sentinel(env, clock).tick()
+    texts = await _texts(sm)
+    assert len(texts) == 3
+    assert all("1 riga del registro visibile a tutti gli agenti" in t for t in texts)
+
+
 # -- 8. weekly summary -------------------------------------------------------------------------------
 
 async def test_weekly_summary_on_sunday_evening_once(env):

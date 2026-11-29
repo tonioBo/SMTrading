@@ -11,7 +11,8 @@ checks an external watcher used to run, inside SMTrading. Each pass:
 5. the ERROR/CRITICAL records per logger of the api and the worker (`sentinel.errorlog`);
 6. identity bursts on MCP and decisions signed by one agent but written «by» another;
 7. activity rows the agents could see but should not: rows of a portfolio no agent can
-   access, global rows with no agent that are not meant for every agent.
+   access (told once per portfolio per local day: the owner's drills write there at every
+   pass), global rows with no agent that are not meant for every agent (every batch).
 
 What to tell is decided by `sentinel.engine` (one message at the start, a reminder every
 2 h, one «Risolto»); the state lives in `app_settings["system_sentinel_state"]`, so a
@@ -225,7 +226,7 @@ class SystemSentinel:
                 .where(*conditions, Activity.id <= top, leak)
                 .order_by(Activity.id).limit(LEAK_MAX_ROWS))).all()
         cursors["activity"] = int(top)
-        return checks.leak_findings([tuple(r) for r in rows])
+        return checks.leak_findings([tuple(r) for r in rows], now, self._tz)
 
     # -- state and messages ----------------------------------------------------------------
 
