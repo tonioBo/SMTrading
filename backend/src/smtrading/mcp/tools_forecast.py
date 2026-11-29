@@ -21,12 +21,14 @@ from typing import Any
 import httpx
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.common.config import get_settings
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.instruments.models import Instrument
 from smtrading.instruments.service import canonical_symbol
 from smtrading.marketdata.indicators_service import fetch_bars
+from smtrading.marketdata.types import Bar, Timeframe
 from smtrading.mcp.instruments import ensure_instrument
 from smtrading.mcp.runtime import ToolCtx, run_tool
 from smtrading.mcp.tools_market import _int, _router, _str, _timeframe
@@ -49,20 +51,35 @@ def _pct(x: float) -> str:
     return f"{100 * x:.2f}"
 
 
+def neurograph_base() -> str:
+    base = get_settings().neurograph_url
+    if not base:
+        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "Neurograph is not configured (SMT_NEUROGRAPH_URL)")
+    return base
+
+
+def check_bars(sym: str, bars: list[Bar], what: str) -> None:
+    if len(bars) < MIN_BARS:
+        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE,
+                       f"not enough bars for {what} ({len(bars)} < {MIN_BARS})",
+                       {"symbol": sym, "bars": len(bars)})
+
+
 async def _get_forecast(ctx: ToolCtx, symbol: Any, timeframe: Any, horizon: Any) -> dict:
     sym = _str(symbol, "symbol")
     tf = _timeframe(timeframe)
     h = _int(horizon, "horizon", 5, MAX_HORIZON)
-    base = get_settings().neurograph_url
-    if not base:
-        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "Neurograph is not configured (SMT_NEUROGRAPH_URL)")
+    neurograph_base()
     await ensure_instrument(ctx, sym)
     bars = await fetch_bars(_router(ctx), sym, tf, N_BARS)
-    if len(bars) < MIN_BARS:
-        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE,
-                       f"not enough bars for a forecast ({len(bars)} < {MIN_BARS})",
-                       {"symbol": sym, "bars": len(bars)})
-    instr = await ctx.session.get(Instrument, canonical_symbol(sym))
+    return await forecast_from_bars(ctx.session, sym, tf, h, bars)
+
+
+async def forecast_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: int, bars: list[Bar]) -> dict:
+    """The answer of get_forecast from bars already fetched (the tool and the portal's «Neurograph» page)."""
+    base = neurograph_base()
+    check_bars(sym, bars, "a forecast")
+    instr = await session.get(Instrument, canonical_symbol(sym))
     payload = {"simbolo": sym, "classe": instr.asset_class.value if instr else "", "timeframe": tf.value, "h": h,
                "barre": [{"t": b.ts.isoformat(), "o": float(b.open), "h": float(b.high), "l": float(b.low),
                           "c": float(b.close)} for b in bars]}

@@ -18,6 +18,7 @@ import LiveAudit from "@/pages/LiveAudit";
 import Login from "@/pages/Login";
 import Markets from "@/pages/Markets";
 import McpLog from "@/pages/McpLog";
+import NeurographLab from "@/pages/NeurographLab";
 import FlowRiver from "@/pages/FlowRiver";
 import Decisions from "@/pages/Decisions";
 import Notifications from "@/pages/Notifications";
@@ -76,6 +77,7 @@ export const routes: RouteObject[] = [
           { path: "regole-automatiche", element: <AutoRules /> },
           { path: "log-mcp", element: <McpLog /> },
           { path: "fiume-flussi", element: <FlowRiver /> },
+          { path: "neurograph", element: <NeurographLab /> },
           { path: "roadmap", element: <Roadmap /> },
           { path: "registro-attivita", element: <ActivityLog /> },
           { path: "impostazioni", element: <Settings /> },

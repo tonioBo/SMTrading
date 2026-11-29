@@ -17,15 +17,23 @@ from typing import Any
 import httpx
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from smtrading.common.config import get_settings
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.instruments.models import Instrument
 from smtrading.instruments.service import canonical_symbol
 from smtrading.marketdata.indicators_service import fetch_bars
+from smtrading.marketdata.types import Bar, Timeframe
 from smtrading.mcp.instruments import ensure_instrument
 from smtrading.mcp.runtime import ToolCtx, run_tool
-from smtrading.mcp.tools_forecast import MAX_HORIZON, MIN_BARS, N_BARS, TIMEOUT_S, _events
+from smtrading.mcp.tools_forecast import (
+    MAX_HORIZON,
+    N_BARS,
+    TIMEOUT_S,
+    _events,
+    check_bars,
+    neurograph_base,
+)
 from smtrading.mcp.tools_market import _int, _router, _str, _timeframe
 
 
@@ -49,20 +57,26 @@ async def _get_bracket_odds(ctx: ToolCtx, symbol: Any, side: Any, stop: Any, tar
         raise SMTError(ErrorCode.INVALID_ORDER, "side must be buy or sell", {"side": side})
     long = sd in ("buy", "long")
     stop_p, target_p = _price(stop, "stop"), _price(target, "target")
-    base = get_settings().neurograph_url
-    if not base:
-        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "Neurograph is not configured (SMT_NEUROGRAPH_URL)")
+    entry_p = _price(entry, "entry") if entry not in (None, "") else None
+    neurograph_base()
     await ensure_instrument(ctx, sym)
     bars = await fetch_bars(_router(ctx), sym, tf, N_BARS)
-    if len(bars) < MIN_BARS:
-        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE,
-                       f"not enough bars for the odds ({len(bars)} < {MIN_BARS})", {"symbol": sym, "bars": len(bars)})
-    entry_p = _price(entry, "entry") if entry not in (None, "") else float(bars[-1].close)
+    return await bracket_from_bars(ctx.session, sym, tf, h, long, stop_p, target_p, entry_p, bars)
+
+
+async def bracket_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: int, long: bool, stop_p: float,
+                            target_p: float, entry_p: float | None, bars: list[Bar]) -> dict:
+    """The answer of get_bracket_odds from bars already fetched (the tool and the portal's «Neurograph» page);
+    entry None is the last close."""
+    base = neurograph_base()
+    check_bars(sym, bars, "the odds")
+    sd = "buy" if long else "sell"
+    entry_p = float(bars[-1].close) if entry_p is None else entry_p
     if long and not stop_p < entry_p < target_p or not long and not target_p < entry_p < stop_p:
         raise SMTError(ErrorCode.INVALID_ORDER,
                        "a buy needs stop < entry < target, a sell target < entry < stop",
                        {"side": sd, "entry": f"{entry_p:.6g}", "stop": f"{stop_p:.6g}", "target": f"{target_p:.6g}"})
-    instr = await ctx.session.get(Instrument, canonical_symbol(sym))
+    instr = await session.get(Instrument, canonical_symbol(sym))
     payload = {"simbolo": sym, "classe": instr.asset_class.value if instr else "", "timeframe": tf.value, "h": h,
                "lato": "long" if long else "short", "stop": stop_p, "obiettivo": target_p, "entrata": entry_p,
                "barre": [{"t": b.ts.isoformat(), "o": float(b.open), "h": float(b.high), "l": float(b.low),

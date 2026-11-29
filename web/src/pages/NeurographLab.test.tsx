@@ -1,0 +1,100 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { LabAnswer } from "@/api/hooks/neurographLab";
+import NeurographLab from "./NeurographLab";
+
+const hooks = vi.hoisted(() => ({ useNeurographLab: vi.fn(), useBracketOdds: vi.fn(), mutate: vi.fn() }));
+vi.mock("@/api/hooks/neurographLab", async (orig) => ({
+  ...(await orig<typeof import("@/api/hooks/neurographLab")>()),
+  useNeurographLab: hooks.useNeurographLab,
+  useBracketOdds: hooks.useBracketOdds,
+}));
+vi.mock("@/components/charts", async (orig) => ({
+  ...(await orig<typeof import("@/components/charts")>()),
+  PriceChart: ({ overlays, lines }: { overlays: { key: string }[]; lines: { kind: string }[] }) => (
+    <div data-testid="chart">{[...overlays.map((o) => o.key), ...lines.map((l) => l.kind)].join(",")}</div>
+  ),
+}));
+
+const BARS = Array.from({ length: 30 }, (_, i) => ({
+  ts: new Date(Date.UTC(2026, 9, 1 + i)).toISOString(), open: "100", high: "101", low: "99", close: String(100 + i), volume: "10",
+}));
+
+const ANSWER: LabAnswer = {
+  symbol: "AAPL", name: "Apple Inc.", asset_class: "us_equity", timeframe: "1d", horizon: 2, bars: BARS, error: null,
+  forecast: {
+    symbol: "AAPL", timeframe: "1d", horizon: 2, model: "har_eventi", as_of: "", last_close: "129", bars_used: 600,
+    sigma_pct: "2.10", range80_pct: ["-2.69", "2.69"], range80_price: ["125.5", "132.5"],
+    steps: [{ step: 1, price: { q10: "126", q50: "129", q90: "132" } }, { step: 2, price: { q10: "125.5", q50: "129", q90: "132.5" } }],
+    events: [{ type: "earnings", date: "2026-12-02", in_bars: 2 }],
+    note: "Risk range, not a direction.",
+  },
+};
+
+function page(url = "/neurograph?simbolo=AAPL&orizzonte=2") {
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <NeurographLab />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  hooks.mutate.mockReset();
+  hooks.useNeurographLab.mockReturnValue({ data: ANSWER, isPending: false, isError: false });
+  hooks.useBracketOdds.mockReturnValue({ mutate: hooks.mutate, reset: vi.fn(), isPending: false, isError: false, data: undefined });
+});
+
+describe("NeurographLab", () => {
+  it("asks nothing before a symbol", () => {
+    hooks.useNeurographLab.mockReturnValue({ data: undefined, isPending: true, isError: false });
+    page("/neurograph");
+    expect(screen.getByText("Scegli uno strumento per vedere i segnali.")).toBeInTheDocument();
+    expect(hooks.useNeurographLab).toHaveBeenCalledWith("", "1d", 5);
+  });
+
+  it("shows the forecast's numbers and its range on the chart", () => {
+    page();
+    expect(hooks.useNeurographLab).toHaveBeenCalledWith("AAPL", "1d", 2);
+    expect(screen.getByText("har_eventi")).toBeInTheDocument();
+    expect(screen.getByText("125,5 – 132,5")).toBeInTheDocument();
+    expect(screen.getByText(/Trimestrale 02\/12/)).toBeInTheDocument();
+    expect(screen.getByTestId("chart")).toHaveTextContent("q90,q50,q10");
+  });
+
+  it("keeps the bars when Neurograph does not answer", () => {
+    hooks.useNeurographLab.mockReturnValue({
+      data: { ...ANSWER, forecast: null, error: { code: "PROVIDER_UNAVAILABLE", message: "Neurograph did not answer" } },
+      isPending: false, isError: false,
+    });
+    page();
+    expect(screen.getByRole("status")).toHaveTextContent("Neurograph non ha risposto");
+    expect(screen.getByTestId("chart")).toHaveTextContent("");
+  });
+
+  it("sends the bracket and draws its levels", async () => {
+    const { rerender } = page();
+    await userEvent.type(screen.getByLabelText("Stop"), "120,5");
+    await userEvent.type(screen.getByLabelText("Obiettivo"), "140");
+    await userEvent.click(screen.getByRole("button", { name: "Calcola le probabilità" }));
+    expect(hooks.mutate).toHaveBeenCalledWith({ side: "buy", stop: 120.5, target: 140, entry: undefined, timeframe: "1d", horizon: 10 });
+    hooks.useBracketOdds.mockReturnValue({
+      mutate: hooks.mutate, reset: vi.fn(), isPending: false, isError: false,
+      data: {
+        symbol: "AAPL", side: "buy", entry: "129", stop: "120.5", target: "140", horizon: 10, model: "har_eventi",
+        p_target_first: "0.412", p_stop_first: "0.533", p_neither: "0.055", avg_bars_to_exit: "6.1", gain_pct: "8.53",
+        loss_pct: "6.59", expected_pct_after_costs: "-0.20", events: [], note: "Odds from the distances only.",
+      },
+    });
+    rerender(
+      <MemoryRouter initialEntries={["/neurograph?simbolo=AAPL&orizzonte=2"]}>
+        <NeurographLab />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("41 %")).toBeInTheDocument();
+    expect(screen.getByText("53 %")).toBeInTheDocument();
+    expect(screen.getByTestId("chart")).toHaveTextContent("entry,stop,target");
+  });
+});
