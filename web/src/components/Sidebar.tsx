@@ -1,5 +1,6 @@
 import {
   Bell,
+  BrainCircuit,
   ChevronDown,
   BookOpen,
   Bot,
@@ -80,6 +81,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/decisioni", label: "Decisioni e lezioni", icon: Lightbulb },
       { to: "/log-mcp", label: "Log MCP", icon: FileText },
       { to: "/fiume-flussi", label: "Fiume dei flussi", icon: Waves, adminOnly: true },
+      { to: "/neurograph", label: "Neurograph", icon: BrainCircuit, adminOnly: true },
     ],
   },
   {

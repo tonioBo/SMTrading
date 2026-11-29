@@ -83,6 +83,8 @@ ADMIN_ONLY_READS = {
     ("GET", "/api/flow/sources"),
     # «Schermo TV»: every user's TVs, for admins
     ("GET", "/api/tv/admin/screens"),
+    # «Neurograph»: the agents' Neurograph tools by hand, admin only
+    ("GET", "/api/neurograph-lab/{symbol}"),
 }
 # the TV screens: opened by a display link only, never by a portal session (401)
 DISPLAY_LINK_READS = {
