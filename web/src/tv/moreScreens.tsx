@@ -34,6 +34,9 @@ const dayLabel = (iso: string) => {
 
 // -- Mercati di oggi ---------------------------------------------------------------------
 
+// 6 rows × 2 columns: leaves room for the 11 sectors of the map on a 16:9 screen
+const FOLLOWED_MAX = 12;
+
 export function MarketsScreen() {
   const { data, failed } = usePoll<TvMarketsData>(() => "/api/tv-display/markets", MARKETS_MS);
   if (!data) return <Waiting failed={failed} />;
@@ -56,15 +59,15 @@ export function MarketsScreen() {
           {data.indices.length === 0 ? (
             <Empty>Indici non disponibili</Empty>
           ) : (
-            <div className="flex flex-col gap-[0.5em]">
+            <div className="flex flex-col gap-[0.3em]">
               {groups.map((g) => (
                 <div key={g}>
-                  <div className="text-[0.95em] text-[#a9b5dc]">{g}</div>
+                  <div className="text-[0.85em] leading-[1.2] text-[#a9b5dc]">{g}</div>
                   <ul className="flex flex-col">
                     {data.indices
                       .filter((i) => i.group === g)
                       .map((i) => (
-                        <li key={i.code} className="flex items-baseline justify-between gap-[1em] text-[1.3em] leading-[1.35]">
+                        <li key={i.code} className="flex items-baseline justify-between gap-[1em] text-[1.12em] leading-[1.25]">
                           <span className="truncate">{i.label}</span>
                           <span className="num whitespace-nowrap">
                             {i.value != null ? `${formatDecimal(i.value, i.decimals)}${i.unit}` : "—"}{" "}
@@ -85,8 +88,8 @@ export function MarketsScreen() {
             {data.followed.length === 0 ? (
               <Empty>Nessun titolo in portafoglio o in osservazione con un prezzo</Empty>
             ) : (
-              <ul className="grid grid-cols-2 gap-x-[1.2em] gap-y-[0.2em] text-[1.25em]">
-                {data.followed.slice(0, 16).map((f) => (
+              <ul className="grid grid-cols-2 gap-x-[1.2em] gap-y-[0.1em] text-[1.15em]">
+                {data.followed.slice(0, FOLLOWED_MAX).map((f) => (
                   <li key={f.symbol} className="flex items-baseline justify-between gap-[0.6em]">
                     <b>{f.symbol}</b>
                     <span className="num whitespace-nowrap">
@@ -97,24 +100,24 @@ export function MarketsScreen() {
                 ))}
               </ul>
             )}
-            {data.followed.length + data.followed_more > 16 && (
-              <div className="mt-[0.3em] text-[1em] text-[#a9b5dc]">e altri {data.followed.length + data.followed_more - 16}</div>
+            {data.followed.length + data.followed_more > FOLLOWED_MAX && (
+              <div className="mt-[0.3em] text-[1em] text-[#a9b5dc]">e altri {data.followed.length + data.followed_more - FOLLOWED_MAX}</div>
             )}
           </Panel>
           <Panel title={data.sectors ? `Mappa dei settori · ${data.sectors.label}` : "Mappa dei settori"} className="flex-1">
             {!data.sectors || data.sectors.tiles.length === 0 ? (
               <Empty>Mappa dei settori non disponibile</Empty>
             ) : (
-              <ul aria-label="Mappa dei settori" className="flex min-h-0 flex-1 flex-wrap content-stretch gap-[0.3em]">
+              <ul aria-label="Mappa dei settori" className="grid min-h-0 flex-1 auto-rows-fr grid-cols-4 gap-[0.3em]">
                 {data.sectors.tiles.map((t) => (
                   <li
                     key={t.sector}
-                    className="flex min-w-[7em] flex-col justify-center rounded-[0.4em] px-[0.5em] py-[0.3em] text-white"
-                    style={{ flexGrow: t.count, flexBasis: `${Math.max(7, t.count / 4)}em`, background: changeBg(t.avg_change_pct) }}
+                    className="flex min-h-0 min-w-0 flex-col justify-center overflow-hidden rounded-[0.4em] px-[0.5em] py-[0.15em] text-white"
+                    style={{ background: changeBg(t.avg_change_pct) }}
                   >
-                    <span className="truncate text-[1.1em] font-semibold">{t.sector}</span>
-                    <span className="num text-[1.3em] font-bold">{formatPct(t.avg_change_pct)}</span>
-                    <span className="text-[0.85em] opacity-90">
+                    <span className="line-clamp-2 text-[0.95em] font-semibold leading-[1.1]">{t.sector}</span>
+                    <span className="num text-[1.15em] font-bold leading-[1.2]">{formatPct(t.avg_change_pct)}</span>
+                    <span className="text-[0.75em] leading-[1.1] opacity-90">
                       {t.up} su, {t.down} giù
                     </span>
                   </li>
