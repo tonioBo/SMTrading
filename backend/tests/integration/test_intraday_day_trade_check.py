@@ -125,6 +125,12 @@ async def test_own_cap_entry_refused(db_session, seeded, qs):
     with pytest.raises(SMTError) as e:
         await place_order(db_session, qs, _req(p, day_trade=True), now=WED)
     assert e.value.code == ErrorCode.DAY_TRADE_LIMIT
+    # the refusal's reason reaches the activity feed (and Telegram), as a broker's does
+    from smtrading.activity.models import Activity
+    row = await db_session.scalar(select(Activity).where(
+        Activity.portfolio_id == p.id, Activity.type == "order.rejected"))
+    assert row.summary.startswith("Ordine rifiutato: AAPL: Tetto operazioni di giornata")
+    assert "il 01/12" in row.summary and row.data["code"] == "DAY_TRADE_LIMIT"
 
 
 async def test_auto_rules_portfolio_cap_refused(db_session, seeded, qs):

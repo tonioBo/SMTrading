@@ -160,6 +160,24 @@ async def test_rejection_is_persisted(db_session, qs, p):
         ("event", "order.rejected")]
 
 
+async def test_rejection_activity_and_telegram_carry_the_reason(db_session, qs, p):
+    """A refusal by SMTrading's own checks shows its reason, like a broker refusal."""
+    from smtrading.activity.models import Activity
+    from smtrading.telegram.render import Names, render_activity
+
+    with pytest.raises(SMTError):
+        await place_order(db_session, qs, _req(p, qty=D(1000)), now=OPEN)
+    order = await db_session.scalar(select(Order).where(Order.portfolio_id == p.id))
+    row = await db_session.scalar(select(Activity).where(
+        Activity.portfolio_id == p.id, Activity.type == "order.rejected"))
+    assert order.reject_message
+    assert row.summary == f"Ordine rifiutato: AAPL: {order.reject_message}"
+    assert row.data["code"] == "INSUFFICIENT_BUYING_POWER"
+    text = render_activity(row, Names(portfolios={p.id: "Prova A"}), "Europe/Rome")
+    assert text.startswith("🟠 Ordine rifiutato — Prova A\n"
+                           f"Ordine rifiutato: AAPL: {order.reject_message}\n")
+
+
 async def test_execution_failure_rolls_back_savepoint_and_rejects(
     db_session, qs, p, monkeypatch
 ):

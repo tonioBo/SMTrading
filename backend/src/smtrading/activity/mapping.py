@@ -39,8 +39,26 @@ def _truncate(text: str) -> str:
     return text if len(text) <= MAX_SUMMARY else text[: MAX_SUMMARY - 1] + "…"
 
 
+# the reason of a refusal that came without a message, from its code
+REJECT_CODE_TEXTS = {
+    "INSUFFICIENT_BUYING_POWER": "potere d'acquisto insufficiente",
+    "DAY_TRADE_LIMIT": "tetto operazioni di giornata raggiunto",
+    "RISK_LIMIT_EXCEEDED": "limite di rischio superato",
+    "SHORT_NOT_ALLOWED": "vendita allo scoperto non ammessa",
+    "REDUCE_ONLY": "portafoglio in sola riduzione",
+    "KILL_SWITCH_ACTIVE": "kill switch attivo",
+    "TRADING_HALTED": "aperture sospese",
+    "PORTFOLIO_LOCKED": "portafoglio bloccato",
+    "STALE_QUOTE": "prezzo non aggiornato",
+    "SYMBOL_NOT_ALLOWED": "titolo non ammesso",
+    "PROVIDER_UNAVAILABLE": "servizio non disponibile",
+    "INVALID_ORDER": "ordine non valido",
+}
+
+
 def _with_message(text: str, payload: dict) -> str:
-    message = payload.get("message")
+    """`text: message`; without a message, the code's reason (REJECT_CODE_TEXTS)."""
+    message = payload.get("message") or REJECT_CODE_TEXTS.get(str(payload.get("code") or ""))
     return f"{text}: {message}" if message else text
 
 
