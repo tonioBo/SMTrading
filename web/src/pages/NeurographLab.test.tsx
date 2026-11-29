@@ -24,6 +24,12 @@ const BARS = Array.from({ length: 30 }, (_, i) => ({
 
 const ANSWER: LabAnswer = {
   symbol: "AAPL", name: "Apple Inc.", asset_class: "us_equity", timeframe: "1d", horizon: 2, bars: BARS, error: null,
+  regime: {
+    model: "har_eventi", volatility: { sigma_pct: 2.1, recent_pct: 1.9, percentile: 0.81, level: "high", history_bars: 580 },
+    movement: { return_20_pct: 4.2, return_60_pct: -3.5, from_high_20_pct: -1, from_high_252_pct: -12.3, position_252: 0.4, bars_used: 252 },
+    together: { avg_correlation_20: 0.31, percentile: 0.88, level: "high", symbols: 99, as_of: "2026-11-27" },
+    events: [], open_gap: null, note: "",
+  },
   forecast: {
     symbol: "AAPL", timeframe: "1d", horizon: 2, model: "har_eventi", as_of: "", last_close: "129", bars_used: 600,
     sigma_pct: "2.10", range80_pct: ["-2.69", "2.69"], range80_price: ["125.5", "132.5"],
@@ -62,6 +68,10 @@ describe("NeurographLab", () => {
     expect(screen.getByText("125,5 – 132,5")).toBeInTheDocument();
     expect(screen.getByText(/Trimestrale 02\/12/)).toBeInTheDocument();
     expect(screen.getByTestId("chart")).toHaveTextContent("q90,q50,q10");
+    const r = screen.getByTestId("regime");
+    expect(r).toHaveTextContent("81° percentile del titolo");
+    expect(r).toHaveTextContent("+4,2 % a 20 barre");
+    expect(r).toHaveTextContent("−12,3 %".replace("−", "-"));
   });
 
   it("keeps the bars when Neurograph does not answer", () => {

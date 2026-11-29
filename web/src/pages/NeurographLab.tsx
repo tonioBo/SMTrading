@@ -7,7 +7,7 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiError } from "@/api/client";
-import { useBracketOdds, useNeurographLab, type BracketOdds, type Forecast, type ForecastEvent } from "@/api/hooks/neurographLab";
+import { useBracketOdds, useNeurographLab, type BracketOdds, type Forecast, type ForecastEvent, type Level, type Regime } from "@/api/hooks/neurographLab";
 import { ChartBoundary, PriceChart } from "@/components/charts";
 import type { PriceOverlay } from "@/components/charts/types";
 import { FormField, selectClass } from "@/components/FormField";
@@ -52,6 +52,33 @@ function ForecastTiles({ f }: { f: Forecast }) {
       <Tile label="Volatilità attesa" value={`${f.sigma_pct.replace(".", ",")} %`} sub={`deviazione del rendimento a ${f.horizon} barre`} />
       <Tile label="Forchetta 80 %" value={`${price(f.range80_price[0])} – ${price(f.range80_price[1])}`} sub={`${formatPct(f.range80_pct[0])} / ${formatPct(f.range80_pct[1])}`} />
       <Tile label="Eventi nell'orizzonte" value={f.events.length ? String(f.events.length) : "nessuno"} sub={f.events.length ? events(f.events) : undefined} />
+    </div>
+  );
+}
+
+const LIVELLO: Record<string, string> = { low: "bassa", normal: "normale", high: "alta" };
+const liv = (l: Level) => (l ? LIVELLO[l] : DASH);
+const pct = (v: number | null, segno = true) =>
+  v == null ? DASH : `${segno && v > 0 ? "+" : ""}${v.toLocaleString("it-IT", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} %`;
+
+function RegimeTiles({ r }: { r: Regime }) {
+  const v = r.volatility, m = r.movement, t = r.together, g = r.open_gap;
+  return (
+    <div className="space-y-2" data-testid="regime">
+      <p className="text-xs font-medium uppercase tracking-wide text-muted">Il rischio di adesso (get_regime: una descrizione, non una previsione)</p>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Tile label="Volatilità rispetto alla storia" value={liv(v.level)} sub={v.percentile == null ? undefined : `${Math.round(100 * v.percentile)}° percentile del titolo`} />
+        <Tile label="Movimento" value={`${pct(m.return_20_pct)} a 20 barre`} sub={`${pct(m.return_60_pct)} a 60 barre`} />
+        <Tile label="Dal massimo dell'anno" value={pct(m.from_high_252_pct)} sub={m.position_252 == null ? undefined : `al ${Math.round(100 * m.position_252)} % dell'intervallo dell'anno`} />
+        <Tile label="La classe si muove insieme" value={t ? liv(t.level) : DASH} sub={t ? `correlazione media ${t.avg_correlation_20.toLocaleString("it-IT")} · ${t.symbols} titoli` : "solo con barre giornaliere"} />
+      </div>
+      {g && (
+        <p className="text-xs text-muted">
+          {g.available
+            ? `Apertura europea: dalla seduta americana del ${g.us_session.split("-").reverse().join("/")} (${pct(g.us_session_pct)}) il salto atteso dell'indice europeo è ${pct(g.expected_eu_index_gap_pct)}. Avviene prima dell'apertura: non si opera, è contesto per gli ordini messi prima.`
+            : `Apertura europea: ${g.reason}.`}
+        </p>
+      )}
     </div>
   );
 }
@@ -164,8 +191,9 @@ export default function NeurographLab() {
       <p className="max-w-3xl text-sm text-muted">
         Gli strumenti che gli agenti chiamano su Neurograph, provati a mano su uno strumento del catalogo:{" "}
         <span className="text-fg">get_forecast</span> (la forchetta di rischio, cioè dove starà il prezzo 8 volte su 10) e{" "}
-        <span className="text-fg">get_bracket_odds</span> (quante volte un bracket tocca prima l'obiettivo o lo stop). Sono misure di
-        rischio senza direzione: la pagina non manda ordini.
+        <span className="text-fg">get_bracket_odds</span> (quante volte un bracket tocca prima l'obiettivo o lo stop) e{" "}
+        <span className="text-fg">get_regime</span> (il rischio di adesso: volatilità rispetto alla storia, movimento, quanto la classe si muove insieme).
+        Sono misure di rischio senza direzione: la pagina non manda ordini.
       </p>
 
       <Card>
@@ -205,6 +233,7 @@ export default function NeurographLab() {
               <p className="text-sm text-warn" role="status">Neurograph non ha risposto: {data.error.message}. Le barre restano.</p>
             )}
             {data.forecast && <ForecastTiles f={data.forecast} />}
+            {data.regime && <RegimeTiles r={data.regime} />}
             {candles.length < 2 ? (
               <p className="text-sm text-muted">Nessuna barra disponibile.</p>
             ) : (

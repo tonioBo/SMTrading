@@ -28,6 +28,28 @@ export interface Forecast {
   note: string;
 }
 
+export type Level = "low" | "normal" | "high" | null;
+
+export interface Regime {
+  model: string | null;
+  volatility: { sigma_pct: number; recent_pct: number | null; percentile: number | null; level: Level; history_bars: number };
+  movement: {
+    return_20_pct: number | null;
+    return_60_pct: number | null;
+    from_high_20_pct: number;
+    from_high_252_pct: number;
+    position_252: number | null;
+    bars_used: number;
+  };
+  together: { avg_correlation_20: number; percentile: number; level: Level; symbols: number; as_of: string } | null;
+  events: ForecastEvent[];
+  open_gap:
+    | { available: true; us_session: string; us_session_pct: number; expected_eu_index_gap_pct: number; historical_correlation: number }
+    | { available: false; reason: string }
+    | null;
+  note: string;
+}
+
 export interface LabAnswer {
   symbol: string;
   name: string;
@@ -36,6 +58,8 @@ export interface LabAnswer {
   horizon: number;
   bars: ApiBar[];
   forecast: Forecast | null;
+  /** get_regime: the risk context right now (a description, never a forecast) */
+  regime: Regime | null;
   error: { code: string; message: string } | null;
 }
 
