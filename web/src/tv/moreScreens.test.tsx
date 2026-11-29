@@ -141,7 +141,7 @@ describe("«Andamento della campagna»", () => {
   });
 
   it("each portfolio beside its twin without agents: dashed line, legend in whole euros", async () => {
-    const twin = { id: "t1", name: "Gemello · Azioni", values: [null, "6000", "5990"], start_eur: "6000", value_eur: "5990", change_pct: "-0.17", original_change_pct: "3.33", note: null };
+    const twin = { id: "t1", name: "Gemello · Azioni", values: [null, "6000", "5990"], start_eur: "6000", value_eur: "5990", change_pct: "-0.17", original_start_eur: "6100", original_change_pct: "1.64", since: "2026-11-24T21:00:00Z", note: null };
     body = chart({ portfolios: [{ id: "p1", name: "Azioni", code: "AZ", values: ["6000", "6100", "6200"], twin }, { id: "p2", name: "Cripto", code: "CR", values: [null, "4000", "4050.5"], twin: null }] });
     const { container } = render(<CampaignChartScreen />);
     await screen.findByRole("img", { name: /Portafogli a confronto/ });
@@ -152,7 +152,7 @@ describe("«Andamento della campagna»", () => {
     const row = screen.getByText("Azioni").closest("li")!;
     expect(row).toHaveTextContent("Azioni6.200 € · gemello 5.990 €");
     expect(screen.getByText("Cripto").closest("li")).toHaveTextContent("Cripto4.051 €");
-    expect(screen.getByText(/gemello senza agenti: solo le regole approvate/)).toBeInTheDocument();
+    expect(screen.getByText(/gemello senza agenti: parte dal valore del suo originale/)).toBeInTheDocument();
     // the total stays the portfolios' own (no twin in it)
     expect(screen.getByText("10.250,50 €")).toBeInTheDocument();
   });

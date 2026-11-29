@@ -37,7 +37,15 @@ const baseColumns: Column<Portfolio>[] = [
           {p.name}
         </Link>
         <PortfolioModeBadge mode={p.mode} liveState={p.live_state} label={p.mode_label} className="ml-2" />
-        {p.in_totals === false && (
+        {p.twin_of_id && (
+          <span
+            className="ml-2 inline-flex items-center rounded-md border border-border px-2 py-0.5 text-xs text-muted"
+            title="Applica da solo le strategie approvate per il suo originale: broker simulato, nessun agente, fuori dai totali"
+          >
+            gemello senza agenti
+          </span>
+        )}
+        {p.in_totals === false && !p.twin_of_id && (
           <span
             className="ml-2 inline-flex items-center rounded-md border border-border px-2 py-0.5 text-xs text-muted"
             title="Non conteggiato negli obiettivi complessivi (resta nell'equity totale)"

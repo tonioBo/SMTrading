@@ -178,7 +178,14 @@ export function PortfolioSettings({ portfolio }: { portfolio: Portfolio }) {
           nameWarning={nameWarning}
           onSaved={(saved) => setNameWarning(saved.name_warning ?? null)}
         />
-        <InTotalsToggle portfolio={portfolio} />
+        {portfolio.twin_of_id ? (
+          <p className="mt-4 border-t border-border pt-4 text-sm text-muted">
+            Gemello senza agenti: applica da solo le strategie approvate per il suo originale, sul broker simulato. Resta fuori
+            dai totali e dagli obiettivi; nessun agente e nessun conto broker possono esservi collegati.
+          </p>
+        ) : (
+          <InTotalsToggle portfolio={portfolio} />
+        )}
         <AdminOnly>
           <IntradaySettings portfolio={portfolio} />
           <AutoBrakesSettings portfolio={portfolio} />

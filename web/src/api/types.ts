@@ -186,6 +186,8 @@ export interface Portfolio {
   archived_by?: string | null;
   /** false: left out of the totals and of the total goals / piano (`portfolios.in_totals`) */
   in_totals?: boolean;
+  /** «Gemelli senza agenti»: the original this twin copies (simulated, no agent, outside the totals) */
+  twin_of_id?: string | null;
   /** only in a save response: set when the name has a word the agents should not see */
   name_warning?: string | null;
   /** intraday mode A (agent wake on a signal); off by default */
@@ -1930,6 +1932,8 @@ export interface CampaignTwin {
   value_eur: string | null;
   change_pct: string | null;
   as_of: string | null;
+  /** when the twin started (its first value): both changes are from here */
+  since: string | null;
   strategies: { ref: string; name: string }[];
   positions: number;
   last_evaluation: string | null;
@@ -1944,6 +1948,10 @@ export interface CampaignTwinRow {
   value_eur: string | null;
   change_pct: string | null;
   as_of: string | null;
+  /** with a twin: the twin's start (start_eur / change_pct from there); else null */
+  since: string | null;
+  /** context: the original's change since the campaign start */
+  since_campaign_pct: string | null;
   twin: CampaignTwin | null;
   /** the twin's change less the original's, in percentage points */
   gap_pp: string | null;

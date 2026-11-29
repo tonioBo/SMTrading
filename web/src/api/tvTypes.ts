@@ -279,7 +279,10 @@ export interface TvChartTwin {
   values: (string | null)[];
   start_eur: string | null;
   value_eur: string | null;
+  /** both changes are from the twin's start (`since`), when it got the original's value */
   change_pct: string | null;
+  since?: string | null;
+  original_start_eur?: string | null;
   original_change_pct: string | null;
   note: string | null;
 }

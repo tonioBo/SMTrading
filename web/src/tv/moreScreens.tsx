@@ -350,12 +350,16 @@ export function CampaignChartScreen() {
     const base = vs.find((v) => v != null && v > 0) ?? null;
     return { key: p.id, label: p.name, color: PORTFOLIO_COLORS[i % PORTFOLIO_COLORS.length], values: vs.map((v) => (v == null || base == null ? null : (v / base - 1) * 100)) };
   });
-  // «Gemelli senza agenti»: each twin dashed in its original's colour, from its own start
+  // «Gemelli senza agenti»: each twin dashed in its original's colour, starting where the
+  // original was when the twin started (same value), on the original's own scale
   const twinLines: SvgLine[] = data.portfolios.flatMap((p, i) => {
     if (!p.twin) return [];
     const vs = p.twin.values.map(num);
-    const base = num(p.twin.start_eur) ?? vs.find((v) => v != null && v > 0) ?? null;
-    return [{ key: `twin-${p.id}`, label: `gemello ${p.name}`, color: compared[i].color, dashed: true, values: vs.map((v) => (v == null || base == null ? null : (v / base - 1) * 100)) }];
+    const own = num(p.twin.start_eur) ?? vs.find((v) => v != null && v > 0) ?? null;
+    const origBase = p.values.map(num).find((v) => v != null && v > 0) ?? null;
+    const anchor = num(p.twin.original_start_eur ?? null) ?? own;
+    const scale = own && anchor && origBase ? anchor / origBase / own : null;
+    return [{ key: `twin-${p.id}`, label: `gemello ${p.name}`, color: compared[i].color, dashed: true, values: vs.map((v) => (v == null || scale == null ? null : (v * scale - 1) * 100)) }];
   });
   const anyTwin = twinLines.length > 0;
   const lastOf = (vs: (string | null)[]) => [...vs].reverse().find((x) => x != null) ?? null;
@@ -420,7 +424,7 @@ export function CampaignChartScreen() {
             {anyTwin && (
               <p className="mt-[0.2em] flex items-center gap-[0.4em] text-[0.95em] text-[#a9b5dc]">
                 <span className="inline-block w-[1.6em] border-t-[0.2em] border-dashed border-[#a9b5dc]" aria-hidden />
-                gemello senza agenti: solo le regole approvate, fuori dai totali
+                gemello senza agenti: parte dal valore del suo originale e applica solo le regole approvate
               </p>
             )}
           </>

@@ -35,7 +35,10 @@ function TwinRow({ row }: { row: CampaignTwinRow }) {
   const t = row.twin;
   return (
     <li className="space-y-0.5">
-      <div className="font-medium">{row.name}</div>
+      <div className="font-medium">
+        {row.name}
+        {row.since && <span className="text-xs font-normal text-muted"> · dal {formatDay(row.since.slice(0, 10))}</span>}
+      </div>
       <div className="flex flex-wrap gap-x-3 gap-y-0.5">
         <span>
           agenti {moneyText(row.value_eur)} <span className={toneClass(row.change_pct)}>({pctText(row.change_pct)})</span>
@@ -56,6 +59,9 @@ function TwinRow({ row }: { row: CampaignTwinRow }) {
           Strategie seguite: {t.strategies.map((s) => s.ref).join(", ")} · posizioni aperte {t.positions}
         </div>
       )}
+      {row.since_campaign_pct != null && row.since && (
+        <div className="text-xs text-muted">Originale dall&apos;inizio della campagna: {pctText(row.since_campaign_pct)}</div>
+      )}
       {row.note && t && <div className="text-xs text-muted">{row.note}</div>}
     </li>
   );
@@ -71,7 +77,8 @@ function AgentsVsRules({ campaignId }: { campaignId: string }) {
       <h3 className="font-medium">Agenti contro regole</h3>
       <p className="text-xs text-muted">
         Ogni portafoglio accanto al suo gemello senza agenti, che applica da solo le strategie approvate dal CEO con le regole delle
-        prove sullo storico. Variazione dall&apos;inizio della campagna; i gemelli non entrano nei totali né negli obiettivi.
+        prove sullo storico. Il gemello parte con il valore che l&apos;originale aveva in quel momento: le variazioni di entrambi sono
+        da quella partenza. I gemelli non entrano nei totali né negli obiettivi.
       </p>
       <ul className="mt-1 space-y-2">
         {data.rows.map((r) => (

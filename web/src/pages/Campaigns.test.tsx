@@ -60,8 +60,9 @@ const twinsOf = (over: Partial<CampaignTwinRow> = {}): CampaignTwins => ({
   rows: [
     {
       id: "p1", name: "Alfa", code: "AGG", start_eur: "10000.00", value_eur: "10150.00", change_pct: "1.50", as_of: "2026-11-25T22:00:00Z",
+      since: "2026-11-24T21:00:00Z", since_campaign_pct: "2.10",
       twin: {
-        id: "t1", name: "Gemello · Alfa", start_eur: "10000.00", value_eur: "9990.00", change_pct: "-0.10", as_of: "2026-11-25T22:00:00Z",
+        id: "t1", name: "Gemello · Alfa", start_eur: "10000.00", value_eur: "9990.00", change_pct: "-0.10", as_of: "2026-11-25T22:00:00Z", since: "2026-11-24T21:00:00Z",
         strategies: [{ ref: "STR-001", name: "RSI rapido" }], positions: 1, last_evaluation: "2026-11-25T21:30:00Z",
       },
       gap_pp: "-1.60", note: null, ...over,
@@ -140,6 +141,8 @@ describe("Campagne", () => {
     expect(within(box).getByText("(-0,10%)")).toHaveClass("text-loss");
     expect(within(box).getByText("regole rispetto agli agenti -1,60 punti")).toBeInTheDocument();
     expect(within(box).getByText(/Strategie seguite: STR-001 · posizioni aperte 1/)).toBeInTheDocument();
+    expect(within(box).getByText(/· dal 24\/11\/2026/)).toBeInTheDocument();
+    expect(within(box).getByText("Originale dall'inizio della campagna: +2,10%")).toBeInTheDocument();
   });
 
   it("a twin without approved strategies says it stays in cash; no twins, no section", async () => {
@@ -149,7 +152,7 @@ describe("Campagne", () => {
     const box = await screen.findByRole("region", { name: "Agenti contro regole" });
     expect(within(box).getByText(/il gemello resta in liquidità/)).toBeInTheDocument();
     unmount();
-    twins = twinsOf({ twin: null, gap_pp: null, note: "Gemello non ancora creato." });
+    twins = twinsOf({ twin: null, gap_pp: null, since: null, note: "Gemello non ancora creato." });
     renderApp("/campagne");
     expect(await screen.findByText("Prova novembre")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("region", { name: "Agenti contro regole" })).not.toBeInTheDocument());
