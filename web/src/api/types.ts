@@ -186,6 +186,8 @@ export interface Portfolio {
   archived_by?: string | null;
   /** false: left out of the totals and of the total goals / piano (`portfolios.in_totals`) */
   in_totals?: boolean;
+  /** outside the totals, its data still go to Neurograph's nightly export, tagged «prova_intraday» */
+  neurograph_export?: boolean;
   /** «Gemelli senza agenti»: the original this twin copies (simulated, no agent, outside the totals) */
   twin_of_id?: string | null;
   /** only in a save response: set when the name has a word the agents should not see */
@@ -227,6 +229,7 @@ export interface PortfolioPatch {
   risk_profile_id?: string | null;
   timezone?: string;
   in_totals?: boolean;
+  neurograph_export?: boolean;
   /** empty / null clears it */
   code?: string | null;
   intraday_enabled?: boolean;

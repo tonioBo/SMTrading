@@ -80,6 +80,9 @@ class PortfolioPatchIn(BaseModel):
     status: str | None = None
     # false: left out of the total (goals on the total, dashboard totals)
     in_totals: StrictBool | None = None
+    # true: a portfolio outside the totals still goes to Neurograph's nightly export,
+    # tagged «prova_intraday» (e.g. the agents' day-trading portfolio)
+    neurograph_export: StrictBool | None = None
     code: str | None = None  # the agents' short code; empty/null clears it
     # intraday (mode A and the mode B switch); checked in routes_portfolios
     intraday_enabled: StrictBool | None = None

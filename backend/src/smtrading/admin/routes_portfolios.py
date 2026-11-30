@@ -221,7 +221,7 @@ PORTFOLIO_FIELDS = (
     "id", "name", "code", "base_currency", "leverage", "maintenance_margin_pct",
     "warning_margin_pct", "slippage_bps", "status", "timezone", "risk_profile_id",
     "reduce_only_reason", "reduce_only_until", "created_at", "broker_link_id",
-    "archived_at", "archived_by", "in_totals", *DAY_FIELDS, "auto_brakes",
+    "archived_at", "archived_by", "in_totals", "neurograph_export", *DAY_FIELDS, "auto_brakes",
     "twin_of_id",  # «Gemelli senza agenti»: the original of a twin, else null
 )
 
@@ -393,6 +393,18 @@ async def patch_portfolio(
                 if body.in_totals and not p.in_totals:
                     await check_in_totals(session, p.id)
                 p.in_totals = body.in_totals
+            if "neurograph_export" in fields:
+                if body.neurograph_export is None:
+                    raise _invalid("neurograph_export",
+                                   "neurograph_export deve essere vero o falso")
+                if body.neurograph_export != p.neurograph_export:
+                    refuse_twin(p, "export", "neurograph_export")
+                    p.neurograph_export = body.neurograph_export
+                    await write_audit(
+                        session, agent_id=None, method="admin:portfolio.neurograph_export",
+                        params={"portfolio_id": p.id,
+                                "neurograph_export": body.neurograph_export, "by": by},
+                        outcome="ok", latency_ms=0)
             if "status" in fields:
                 status = parse_enum(PortfolioStatus, body.status, "status")
                 if status is None or status.value not in _PATCH_STATUSES:
