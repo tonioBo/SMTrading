@@ -14,7 +14,7 @@ Alpaca Market Data docs, checked 2026-11-13.
 import asyncio
 import contextlib
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -127,6 +127,18 @@ async def test_stock_bars_paginated(provider):
     assert "page_token" not in p0 and p1["page_token"].startswith("QUFQ")
     assert [b.close for b in bars] == [Decimal("178.21"), Decimal("178.3"), Decimal("178.5")]
     assert bars[0].volume == Decimal(1118) and bars[0].ts == start
+
+
+@respx.mock
+async def test_historical_feed_only_for_old_bars():
+    route = respx.get(f"{API}/v2/stocks/bars").respond(200, json={"bars": {}})
+    async with httpx.AsyncClient() as http:
+        p = AlpacaProvider({**CONFIG, "historical_feed": "sip"}, http)
+        await p.get_bars("AAPL", "AAPL", Timeframe.m1, datetime(2022, 1, 3, 9, tzinfo=UTC), datetime(2022, 1, 3, 10, tzinfo=UTC))
+        assert route.calls.last.request.url.params["feed"] == "sip"
+        now = datetime.now(UTC)
+        await p.get_bars("AAPL", "AAPL", Timeframe.m1, now - timedelta(hours=1), now)  # the last 15 minutes: the live feed
+        assert route.calls.last.request.url.params["feed"] == "iex"
 
 
 @respx.mock

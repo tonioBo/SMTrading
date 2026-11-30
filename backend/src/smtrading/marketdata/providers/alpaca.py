@@ -1,6 +1,6 @@
 import json
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 import websockets
@@ -15,6 +15,8 @@ from smtrading.marketdata.wscoalesce import PING_TIMEOUT_S, coalesced
 BASE_URL = "https://data.alpaca.markets"
 WS_BASE = "wss://stream.data.alpaca.markets"
 DEFAULT_FEED = "iex"
+# the free data plan serves the full SIP feed for history, if the request ends at least 15 minutes ago
+HISTORICAL_DELAY = timedelta(minutes=16)
 BARS_PAGE_LIMIT = 10000
 NEWS_MAX_LIMIT = 50
 INVALID_KEY = "alpaca: chiave non valida"
@@ -159,6 +161,17 @@ class AlpacaProvider(DataProvider):
     def feed(self) -> str:
         return self.config.get("feed") or DEFAULT_FEED
 
+    @property
+    def historical_feed(self) -> str | None:
+        """config "historical_feed" (e.g. "sip"): the feed of stock bars that end more than HISTORICAL_DELAY ago;
+        unset, every request uses `feed`"""
+        return self.config.get("historical_feed") or None
+
+    def _bars_feed(self, end: datetime) -> str:
+        if self.historical_feed and end <= datetime.now(UTC) - HISTORICAL_DELAY:
+            return self.historical_feed
+        return self.feed
+
     def _credentials(self) -> tuple[str, str]:
         key_id, secret = self.config.get("key_id"), self.config.get("secret_key")
         if not key_id or not secret:
@@ -258,7 +271,7 @@ class AlpacaProvider(DataProvider):
             "limit": BARS_PAGE_LIMIT,
         }
         if not crypto:
-            params["feed"] = self.feed
+            params["feed"] = self._bars_feed(end)
         bars: list[Bar] = []
         while True:
             data = await self._get(path, params)

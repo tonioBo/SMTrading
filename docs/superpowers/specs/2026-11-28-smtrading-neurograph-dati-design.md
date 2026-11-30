@@ -72,3 +72,15 @@ Job del worker «neurograph barre1m» (`smtrading.neurograph.barre`): ogni 5 min
 3 giorni per passata, dal 3/8/2026 in avanti; un giorno è segnato fatto in `job_runs` solo dopo la conferma di
 Neurograph (200/201), altrimenti si riprova; un giorno con più del 20 % dei simboli in errore non parte. Senza chiave è
 spento. Neurograph deve accettare il tipo `barre1m` nella ricezione.
+
+## Aggiunta del 30/11/2026: la storia dal 2016 con il flusso SIP («barre1m v2»)
+
+Le prove di Neurograph sugli ordini nella giornata (T0-h2) hanno bisogno di più giorni dei 4 mesi della prima versione,
+e il flusso IEX salta i minuti senza scambi su IEX (i titoli meno scambiati hanno circa 160 barre su 390).
+- `AlpacaProvider`: nuova chiave facoltativa di configurazione `historical_feed` (es. `"sip"`): le barre delle azioni
+  la cui richiesta finisce più di 16 minuti fa usano quel flusso (il piano gratuito di Alpaca dà il SIP per la storia,
+  dal 2016, se la richiesta finisce almeno 15 minuti prima); senza la chiave non cambia niente.
+- Job «neurograph barre1m v2»: `FIRST_DAY` 4/1/2016, versione dell'export 2 (`smtrading:barre1m:{giorno}:2`):
+  Neurograph sostituisce i giorni della versione 1 già ricevuti. Circa 2.700 giorni, 3 per passata, circa due settimane
+  di notti; circa 3–4 MB per giorno, 10 GB in tutto sul disco di Neurograph.
+- Limite noto: i titoli sono quelli del Nasdaq-100 di oggi (chi è uscito dall'indice manca).
