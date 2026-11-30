@@ -131,6 +131,11 @@ def parse_alpaca_bars(msg_list: list, reverse_map: dict[str, str] | None = None)
     return out
 
 
+def historical_feed(config: dict) -> str | None:
+    value = str(config.get("historical_feed") or "").strip().lower()
+    return value if value == "sip" else None
+
+
 @register
 class AlpacaProvider(DataProvider):
     # free plan: 30 subscriptions per socket; every symbol takes quotes and trades (2), its
@@ -144,6 +149,7 @@ class AlpacaProvider(DataProvider):
     asset_classes = frozenset({AssetClass.us_equity, AssetClass.crypto})
     requires_key = True
     config_fields = ("key_id", "secret_key")  # the Alpaca account's API keys
+    optional_config_fields = ("historical_feed",)
     default_rate_limit_per_min = 200
     # its feed (fiscal.ai) tags "QQQ" on Questcorp Mining (CSE), "T" on TELUS (TSX), ...
     news_tags_unverified = True
@@ -163,9 +169,9 @@ class AlpacaProvider(DataProvider):
 
     @property
     def historical_feed(self) -> str | None:
-        """config "historical_feed" (e.g. "sip"): the feed of stock bars that end more than HISTORICAL_DELAY ago;
-        unset, every request uses `feed`"""
-        return self.config.get("historical_feed") or None
+        """config "historical_feed" ("sip"): the feed of stock bars that end more than HISTORICAL_DELAY ago;
+        unset (or anything else, typed by hand in the portal), every request uses `feed`"""
+        return historical_feed(self.config)
 
     def _bars_feed(self, end: datetime) -> str:
         if self.historical_feed and end <= datetime.now(UTC) - HISTORICAL_DELAY:
