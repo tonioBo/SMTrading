@@ -69,6 +69,8 @@ class DataProvider:
     # config fields the portal shows even when empty and the connector test requires
     # (none declared: `requires_key` stands for one `api_key`)
     config_fields: ClassVar[tuple[str, ...]] = ()
+    # further config fields the portal shows even when empty, never required
+    optional_config_fields: ClassVar[tuple[str, ...]] = ()
     default_rate_limit_per_min: ClassVar[int] = 60
     # the provider's own allowance beyond the minute (marketdata.quota): None = none known
     default_hourly_budget: ClassVar[int | None] = None

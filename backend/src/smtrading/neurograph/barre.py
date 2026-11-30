@@ -1,17 +1,22 @@
 """The nightly minute bars for Neurograph («barre1m»): the 1-minute bars of the Nasdaq-100 equities of the catalog
-(indices contain NDX), one file per US trading day, from SMTrading's own market-data router (Alpaca). With the Alpaca provider config "historical_feed": "sip" the bars
-are the full consolidated feed (free for history); without it the IEX feed (the minutes without an IEX trade are missing).
+(indices contain NDX), one file per US trading day, from SMTrading's own market-data router (Alpaca).
+
+Two modes, from the Alpaca connector's "historical_feed" (portal, Connettori):
+- "sip" (the full consolidated feed, free for history): JOB_FULL, version 2, every day since FIRST_DAY_FULL;
+- unset: JOB, version 1, the IEX feed (the minutes without an IEX trade are missing), only since FIRST_DAY.
+The days done are kept apart, so the days sent from IEX come again, complete, when SIP is turned on.
 
 Neurograph uses them to test the automatic rules on US equities with Alpaca's own prices (its tests on crypto, T0-r6
 and T0-r7, found no edge; on US equities the cost is only the spread). Same contract as the nightly export
-(sender.py): POST {SMT_NEUROGRAPH_EXPORT_URL}/barre1m/{AAAA-MM-GG}, Bearer key, X-SMT-Export-Id (version VERSION), X-SMT-Rows,
+(sender.py): POST {SMT_NEUROGRAPH_EXPORT_URL}/barre1m/{AAAA-MM-GG}, Bearer key, X-SMT-Export-Id, X-SMT-Rows,
 JSON Lines; one row per bar: {"simbolo", "t" (ISO UTC, the bar's start), "o", "h", "l", "c", "v"} (decimal strings).
 
 `run_barre` runs from the worker every CHECK_S, only in the Rome night window [NIGHT_FROM, NIGHT_TO) so the requests do
-not compete with the trading day; each pass sends at most DAYS_PER_PASS days, oldest first, from FIRST_DAY to the
-last US weekday before today (Rome). A day is marked done in `job_runs` (JOB, the day) only after Neurograph
-confirmed it (200/201); a failed day is tried again at the next pass. A day with too many failed symbols
-(more than MAX_FAILED_SHARE) is not sent. No key = off. Nothing here places or changes an order.
+not compete with the trading day; each pass sends at most DAYS_PER_PASS days: first the last RECENT_DAYS weekdays, newest
+first, then the older ones, oldest first (one place of the pass is kept for them). A day is due only once it ended more
+than CLOSED_AFTER ago: before, Alpaca would still answer with the live feed. A day is marked done in `job_runs` only
+after Neurograph confirmed it (200/201); a failed day is tried again at the next pass. A day with too many failed
+symbols (more than MAX_FAILED_SHARE) is not sent. No key = off. Nothing here places or changes an order.
 """
 
 import logging
@@ -25,18 +30,25 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from smtrading.common.config import get_settings
 from smtrading.common.logsetup import register_secret
 from smtrading.common.money import decimal_to_str
+from smtrading.connectors.models import Connector
+from smtrading.connectors.service import get_connector_config
 from smtrading.instruments.models import AssetClass, Instrument
-from smtrading.jobs.runs import job_done, run_job_once
+from smtrading.jobs.runs import run_job_once
+from smtrading.marketdata.providers.alpaca import HISTORICAL_DELAY, historical_feed
 from smtrading.marketdata.types import Timeframe
 from smtrading.neurograph.sender import CONFIRMED, MAX_BODY, _key, _post, body_of
+from smtrading.risk.models import JobRun
 
 log = logging.getLogger("smtrading.neurograph")
 
-JOB = "neurograph barre1m v2"  # v2: back to 2016 with the full SIP feed (v1: IEX from 3/8/2026)
-VERSION = 2  # Neurograph replaces a day it already holds with a higher version (the v1 days come again)
+JOB, VERSION, FIRST_DAY = "neurograph barre1m", 1, date(2026, 8, 3)
+# Neurograph replaces a day it already holds with a higher version. Alpaca's history starts in 2016 (about 2,800 days:
+# two weeks of nights)
+JOB_FULL, VERSION_FULL, FIRST_DAY_FULL = "neurograph barre1m v2", 2, date(2016, 1, 4)
 KIND = "barre1m"
 INDEX = "NDX"
-FIRST_DAY = date(2016, 1, 4)  # Alpaca's history starts in 2016 (about 2,700 days: two weeks of nights)
+RECENT_DAYS = 10
+CLOSED_AFTER = HISTORICAL_DELAY + timedelta(minutes=5)
 NIGHT_FROM, NIGHT_TO = time(1, 0), time(7, 0)  # Rome
 DAYS_PER_PASS = 3
 MAX_FAILED_SHARE = 0.2
@@ -51,14 +63,30 @@ async def symbols(session: AsyncSession) -> list[str]:
     return list(rows)
 
 
-def pending(today: date) -> list[date]:
-    """The US weekdays from FIRST_DAY to the day before `today` (holidays give empty files)."""
-    days, d = [], FIRST_DAY
-    while d < today:
+async def full_feed(session: AsyncSession) -> bool:
+    """Whether the Alpaca connector is on with the SIP feed for history."""
+    conn = await session.get(Connector, "alpaca")
+    if conn is None or not conn.enabled:
+        return False
+    return historical_feed(await get_connector_config(session, "alpaca")) == "sip"
+
+
+def pending(now: datetime, first: date) -> list[date]:
+    """The US weekdays from `first` ended (UTC) more than CLOSED_AFTER ago (holidays give empty files)."""
+    days, d = [], first
+    last = (now - CLOSED_AFTER).astimezone(UTC).date()  # still running at that moment: left out
+    while d < last:
         if d.weekday() < 5:
             days.append(d)
         d += timedelta(days=1)
     return days
+
+
+def pick(days: list[date], done: set[str]) -> list[date]:
+    """The days of one pass, of `days` (ascending)."""
+    recent = [d for d in reversed(days[-RECENT_DAYS:]) if d.isoformat() not in done]
+    old = [d for d in days[:-RECENT_DAYS] if d.isoformat() not in done]
+    return (recent[:DAYS_PER_PASS - 1 if old else DAYS_PER_PASS] + old)[:DAYS_PER_PASS]
 
 
 async def build_bars(router, syms: list[str], day: date) -> tuple[list[dict], int]:
@@ -92,7 +120,11 @@ async def run_barre(now: datetime, *, sessionmaker: async_sessionmaker[AsyncSess
     register_secret(key)
     async with sessionmaker() as session:
         syms = await symbols(session)
-        todo = [d for d in pending(local.date()) if not await job_done(session, JOB, d.isoformat())][:DAYS_PER_PASS]
+        full = await full_feed(session)
+        job, version, first = (JOB_FULL, VERSION_FULL, FIRST_DAY_FULL) if full else (JOB, VERSION, FIRST_DAY)
+        # a day already sent complete is not sent again from IEX
+        done = set((await session.scalars(select(JobRun.key).where(JobRun.job.in_({job, JOB_FULL})))).all())
+        todo = pick(pending(now, first), done)
     out = {"sent": [], "failed": []}
     if not syms:
         return out
@@ -105,14 +137,14 @@ async def run_barre(now: datetime, *, sessionmaker: async_sessionmaker[AsyncSess
         if len(body) > MAX_BODY:
             out["failed"].append({"day": day.isoformat(), "reason": "file over 64 MB"})
             continue
-        r = await _post(http, settings.neurograph_export_url, key, KIND, day, VERSION, body, len(rows))
+        r = await _post(http, settings.neurograph_export_url, key, KIND, day, version, body, len(rows))
         if r.status != CONFIRMED:
             out["failed"].append({"day": day.isoformat(), "reason": f"{r.status} {r.http_status}: {r.message}"})
             if r.stop:
                 break
             continue
         async with sessionmaker() as session:
-            await run_job_once(session, JOB, day.isoformat())
+            await run_job_once(session, job, day.isoformat())
             await session.commit()
         out["sent"].append({"day": day.isoformat(), "rows": len(rows), "failed_symbols": failed})
         log.info("barre1m %s: %s rows sent (%s symbols failed)", day, len(rows), failed)
@@ -122,9 +154,14 @@ async def run_barre(now: datetime, *, sessionmaker: async_sessionmaker[AsyncSess
 class NeurographBarsJob:
     def __init__(self, sessionmaker, http, router, *, clock=lambda: datetime.now(UTC), check_s: float = CHECK_S) -> None:
         self._sm, self._http, self._router, self._clock, self._check_s = sessionmaker, http, router, clock, check_s
+        self._full = False  # the feed at the previous pass
 
     async def tick(self) -> dict | None:
         try:
+            async with self._sm() as session:
+                was, self._full = self._full, await full_feed(session)
+            if self._full and not was:
+                return None  # SIP just turned on: the router may still hold the provider with the old config
             return await run_barre(self._clock(), sessionmaker=self._sm, http=self._http, router=self._router)
         except Exception:
             log.exception("neurograph barre1m failed")

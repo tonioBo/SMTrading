@@ -142,6 +142,16 @@ async def test_historical_feed_only_for_old_bars():
 
 
 @respx.mock
+async def test_a_mistyped_historical_feed_is_ignored():
+    route = respx.get(f"{API}/v2/stocks/bars").respond(200, json={"bars": {}})
+    async with httpx.AsyncClient() as http:
+        for value, feed in (("sipp", "iex"), ("", "iex"), (" SIP ", "sip")):
+            p = AlpacaProvider({**CONFIG, "historical_feed": value}, http)
+            await p.get_bars("AAPL", "AAPL", Timeframe.m1, datetime(2022, 1, 3, 9, tzinfo=UTC), datetime(2022, 1, 3, 10, tzinfo=UTC))
+            assert route.calls.last.request.url.params["feed"] == feed
+
+
+@respx.mock
 async def test_crypto_bars_and_timeframes(provider):
     route = respx.get(f"{API}/v1beta3/crypto/us/bars").respond(200, text=fixture("alpaca_crypto_bars.json"))
     now = datetime.now(UTC)

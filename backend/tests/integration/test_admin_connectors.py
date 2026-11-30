@@ -613,7 +613,7 @@ async def test_alpaca_connector_needs_key_id_and_secret_key(admin):
     portal shows both (secret, masked) and the test names the missing ones."""
     c = admin.client
     row = next(x for x in (await c.get("/api/connectors")).json() if x["name"] == "alpaca")
-    assert row["config_fields"] == ["key_id", "secret_key"]
+    assert row["config_fields"] == ["key_id", "secret_key", "historical_feed"]  # the last one is not required
     assert row["secret_keys"] == ["key_id", "secret_key"]  # no stray api_key field
     revolutx = next(x for x in (await c.get("/api/connectors")).json()
                     if x["name"] == "revolutx")

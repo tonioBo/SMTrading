@@ -26,7 +26,7 @@ const HEALTH_LABELS: Record<string, string> = { ok: "Operativo", error: "Errore"
 /** Field labels of a connector (the config key otherwise). */
 const FIELD_LABELS: Record<string, Record<string, string>> = {
   etoro: { api_key: "Chiave API (x-api-key)", user_key: "Chiave utente (x-user-key)" },
-  alpaca: { key_id: "Key ID", secret_key: "Secret Key" },
+  alpaca: { key_id: "Key ID", secret_key: "Secret Key", historical_feed: "Feed dello storico (facoltativo: sip = completo)" },
   revolutx: { api_key: "Chiave API", private_key_pem: "Chiave privata (PEM)" },
 };
 /** What a connector is, when its name alone does not say it. */
