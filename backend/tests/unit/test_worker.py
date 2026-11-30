@@ -645,15 +645,15 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
                  "HandoffWatchdog", "ReconciliationJob", "WeeklyReport", "ScreenerJob",
                  "PersonalAlerts", "SystemSentinel",
                  "TradabilityRefresher", "IntradayJob", "NeurographExportJob", "NeurographBarsJob",
-                 "TwinsJob"):
+                 "TwinsJob", "TwinsRecap"):
         monkeypatch.setattr(worker, name, job(name))
     await asyncio.wait_for(worker.run(), 2)
-    assert before == [[], 15]
+    assert before == [[], 16]
     assert sorted(started) == ["GoalAlerts", "HandoffWatchdog", "IntradayJob", "NeurographBarsJob",
                                "NeurographExportJob", "PersonalAlerts", "PlanCloser",
                                "PreopenCheck", "ProtectionAlarm", "ReconciliationJob",
                                "ScreenerJob", "SystemSentinel", "TradabilityRefresher",
-                               "TwinsJob", "WeeklyReport"]
+                               "TwinsJob", "TwinsRecap", "WeeklyReport"]
 
 
 async def test_worker_registers_intraday_behind_gate(monkeypatch):
@@ -801,7 +801,8 @@ async def test_worker_registers_the_twins_behind_gate(monkeypatch):
     monkeypatch.setattr(worker, "supervise", recording_supervise)
     monkeypatch.setattr(worker, "StartupGate", CountingGate)
     monkeypatch.setattr(worker, "TwinsJob", FakeTwins)
+    monkeypatch.setattr(worker, "TwinsRecap", _IdleProcessor)
     await asyncio.wait_for(worker.run(), 2)
-    assert "twins" in names and gate_waits
+    assert "twins" in names and "twins recap" in names and gate_waits
     assert seen["sessionmaker"] is not None and seen["router"] is not None
     assert seen["redis"] is not None and seen["kwargs"] == {}

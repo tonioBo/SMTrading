@@ -242,3 +242,10 @@ def test_twins_job_has_a_pass_interval_behind_the_gate():
     from smtrading.admin.system_health import GATED_JOBS, JOB_INTERVALS
     from smtrading.twins.job import TICK_S
     assert JOB_INTERVALS["twins"] == TICK_S and "twins" in GATED_JOBS
+
+
+def test_twins_recap_job_has_a_pass_interval_behind_the_gate():
+    """The twins' evening recap on Telegram passes every twins.recap.TICK_S, behind the gate."""
+    from smtrading.admin.system_health import GATED_JOBS, JOB_INTERVALS
+    from smtrading.twins.recap import TICK_S
+    assert JOB_INTERVALS["twins recap"] == TICK_S and "twins recap" in GATED_JOBS

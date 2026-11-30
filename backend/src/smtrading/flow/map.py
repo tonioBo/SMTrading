@@ -13,7 +13,8 @@ screens sent to a user's smart TV (`smtrading.tv`, not an MCP call); Prezzi → 
 the indices, followed titles and sector map of its «Mercati di oggi». Database → Gemelli
 → Motore ordini (→ Simulato) is the path of the twins (`smtrading.twins`): the CEO's
 approved strategies read from the database, the closed daily bars from Prezzi, the
-next-session orders through the engine, filled by the simulated broker.
+next-session orders through the engine, filled by the simulated broker. Gemelli → Telegram: their
+evening recap, once per trading day after the last close (`smtrading.twins.recap`).
 
 The lens (v2): every MCP tool and resource belongs to one family (`TOOL_FAMILY`,
 `RESOURCE_FAMILY`), every market-data provider of the router has a display name
@@ -144,7 +145,7 @@ STATIC_NODES: dict[str, dict] = {
     "twins": {"label": "Gemelli senza agenti", "kind": "core", "column": 2,
               "description": "Ogni giorno di borsa, dopo la chiusura, applicano da soli le "
                              "strategie approvate dal CEO ai portafogli gemelli, sul "
-                             "broker simulato"},
+                             "broker simulato; la sera mandano il riepilogo su Telegram"},
     "ng": {"label": "Neurograph", "kind": "ng", "column": 3,
            "description": "Forchetta di rischio GARCH (get_forecast) e ricezione notturna "
                           "di decisioni, ordini ed esecuzioni, sulla VPN"},
@@ -192,6 +193,7 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
     # the twins without agents (smtrading.twins): approved strategies and daily bars in,
     # next-session orders out to the engine (then Motore → Simulato)
     ("db", "twins"), ("px", "twins"), ("twins", "eng"),
+    ("twins", "tg"),  # their evening recap on Telegram (smtrading.twins.recap)
 )
 
 

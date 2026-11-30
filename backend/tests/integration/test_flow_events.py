@@ -252,6 +252,19 @@ async def test_telegram_agent_rows_not_counted_twice(db_session, agent):
     assert e["kind"] == "telegram" and e["ts"] == T + S
 
 
+async def test_twins_recap_travels_twins_to_telegram(db_session):
+    """The twins' evening recap (category «twins») is drawn Gemelli → Telegram."""
+    from smtrading.twins.recap import CATEGORY
+    row = TelegramOutbox(source="system", category=CATEGORY, level="info", text="t",
+                         status="sent", sent_at=T + S, created_at=T)
+    db_session.add(row)
+    await db_session.flush()
+    events = await flow_events(db_session, after=None, limit=500, now=T + 5 * S)
+    e = next(x for x in events if x["id"] == f"tg:{row.id}")
+    assert e["path"] == ["twins", "tg"] and e["who"] == "twins"
+    assert e["hops"] == ["riepilogo serale dei gemelli"]
+
+
 async def test_simulated_fill_goes_to_sim(db_session, agent, symbol):
     p = await _portfolio(db_session, agent)
     o = await _order(db_session, p, symbol, status=OrderStatus.filled)

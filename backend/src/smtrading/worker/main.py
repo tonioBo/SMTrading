@@ -50,6 +50,7 @@ from smtrading.telegram.sender import OutboxSender
 from smtrading.telegram.summaries import SummaryScheduler
 from smtrading.telegram.weekly_report import WeeklyReport
 from smtrading.twins.job import TwinsJob
+from smtrading.twins.recap import TwinsRecap
 from smtrading.watch.evaluator import AlertEvaluator
 from smtrading.worker.jobstate import JobRecorder, bind, job_tick
 
@@ -300,6 +301,8 @@ async def run() -> None:
                         gate, lambda: NeurographBarsJob(sessionmaker, http, router).run()))),
                     tg.create_task(supervise("twins", lambda: gated(
                         gate, lambda: TwinsJob(sessionmaker, router, redis).run()))),
+                    tg.create_task(supervise("twins recap", lambda: gated(
+                        gate, lambda: TwinsRecap(sessionmaker).run()))),
                     tg.create_task(supervise("broker reconciliation", lambda: gated(
                         gate, lambda: ReconciliationJob(
                             sessionmaker, router, http,

@@ -80,6 +80,15 @@ def test_the_twins_path_approved_strategies_to_the_simulated_broker():
     assert _tool({"kind": "twin", "hops": ["strategie approvate"]}) == "gemello senza agenti"
 
 
+def test_the_twins_evening_recap_link_to_telegram():
+    """The twins' evening recap on Telegram (smtrading.twins.recap): Gemelli → Telegram."""
+    from smtrading.flow.events import TELEGRAM_CATEGORY_IT, TWINS_CATEGORY
+    from smtrading.flow.map import STATIC_LINKS, link_key
+    from smtrading.twins.recap import CATEGORY
+    assert ("twins", "tg") in STATIC_LINKS and link_key("tg", "twins") == "twins|tg"
+    assert TWINS_CATEGORY == CATEGORY and TELEGRAM_CATEGORY_IT[CATEGORY]
+
+
 def test_the_tv_link_database_to_the_tv_screen():
     from smtrading.flow.events import tv_label
     from smtrading.flow.map import STATIC_LINKS, STATIC_NODES, link_key

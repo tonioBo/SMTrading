@@ -66,7 +66,7 @@ def _cap(symbol: str | None) -> str | None:
 TELEGRAM_CATEGORY_IT = {
     "event": "avviso", "digest": "riepilogo", "daily": "riepilogo del giorno",
     "weekly": "riepilogo settimanale", "system": "messaggio di sistema", "test": "prova",
-    "live": "conto reale", "agent": "messaggio",
+    "live": "conto reale", "agent": "messaggio", "twins": "riepilogo serale dei gemelli",
 }
 
 _MS = literal_column("interval '1 millisecond'", type_=Interval)
@@ -196,6 +196,7 @@ async def _auto(session, since, until, limit) -> list[dict]:
             for r in (await session.execute(q)).all()]
 
 
+TWINS_CATEGORY = "twins"  # the twins' evening recap (smtrading.twins.recap.CATEGORY)
 TWIN_SOURCE = "gemello"  # orders.source of a twin's orders (smtrading.twins.core.SOURCE)
 
 
@@ -224,9 +225,12 @@ async def _telegram(session, since, until, limit) -> list[dict]:
                 ~TelegramOutbox.source.like("agent:%"),
                 TelegramOutbox.sent_at > since, TelegramOutbox.sent_at <= until)
          .order_by(TelegramOutbox.sent_at, TelegramOutbox.id).limit(limit))
-    return [_event(f"tg:{r.id}", r.sent_at, "telegram", "eng", ["eng", "tg"],
-                   [TELEGRAM_CATEGORY_IT.get(r.category, r.category)])
-            for r in (await session.execute(q)).all()]
+    out = []
+    for r in (await session.execute(q)).all():
+        src = "twins" if r.category == TWINS_CATEGORY else "eng"  # the twins' recap
+        out.append(_event(f"tg:{r.id}", r.sent_at, "telegram", src, [src, "tg"],
+                          [TELEGRAM_CATEGORY_IT.get(r.category, r.category)]))
+    return out
 
 
 async def _exports(session, since, until, limit) -> list[dict]:
