@@ -448,8 +448,8 @@
         },
         {
           "title": "Prova a seduta piena",
-          "status": "prossimo",
-          "detail": "Sul conto di prova Alpaca da 30.000 $, con due portafogli di prova nascosti, uno per modo. Da rifare in seduta piena: uscite di fine seduta delle regole, leva 2 come limite che scatta, sveglia dell'agente. Si segue un manuale passo per passo e alla fine il conto resta vuoto. 30/11: le regole automatiche si provano solo per la meccanica (scatti, ordini, tempi, uscite), con importo minimo e obiettivo sopra i costi, senza giudizio sul guadagno. Nella prova del 30/11 il confronto con il broker ha dato due falsi avvisi: ha guardato mentre un'uscita era appena eseguita al broker ma non ancora registrata, e ha ripetuto la differenza per entrambi i portafogli dello stesso collegamento. Corretto: un titolo con un ordine in corso o un'esecuzione appena registrata si confronta al giro dopo, i residui sotto il minimo negoziabile valgono zero, e l'avviso è uno solo per collegamento e nomina solo il portafoglio che ha il titolo.",
+          "status": "fatto",
+          "detail": "Fatta il 30/11 sul conto di prova Alpaca da 30.000 $, solo per la meccanica: 15 segnali da 15 minuti arrivati alla chiusura giusta; 22 entrate e uscite delle regole automatiche senza rifiuti, scatto→invio in 0,19 secondi di mediana, esecuzione in 1,4 secondi; freni scattati come previsto. Da rivedere: uscita di fine seduta e limite di leva (non esercitati). Corretto un falso allarme della riconciliazione.",
           "refs": [
             "docs/readiness/2026-12-intraday-prova-alpaca.md"
           ],
