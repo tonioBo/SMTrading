@@ -593,7 +593,7 @@
           "title": "Pagina «Neurograph» e barre al minuto",
           "status": "fatto",
           "owner": "neurograph",
-          "detail": "In linea dal 29/11: nel portale la pagina «Neurograph» (solo amministratori) prova a mano i tre strumenti su un titolo, con tutti i segnali su un grafico. Ogni notte (1–7) SMTrading manda a Neurograph le barre da 1 minuto dei titoli del Nasdaq-100, con il recupero dal 3/8/2026: servono a Luca per provare le regole automatiche sulle azioni USA.",
+          "detail": "In linea dal 29/11: nel portale la pagina «Neurograph» (solo amministratori) prova a mano i tre strumenti su un titolo, con tutti i segnali su un grafico. Ogni notte (1–7) SMTrading manda a Neurograph le barre da 1 minuto dei titoli del Nasdaq-100, con il recupero dal 3/8/2026: servono a Luca per provare le regole automatiche sulle azioni USA. Dal 30/11 ogni notte partono prima gli ultimi 10 giorni di borsa; lo storico completo dal 2016 arriva solo se nel portale si accende il «Feed dello storico» completo (spento: va deciso con Luca, mai a mercati aperti). Le chiamate a Neurograph portano il nome dell'agente.",
           "refs": [
             "docs/superpowers/specs/2026-11-28-smtrading-neurograph-dati-design.md"
           ],
