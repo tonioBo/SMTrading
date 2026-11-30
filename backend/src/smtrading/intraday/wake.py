@@ -168,6 +168,7 @@ class Waker:
             reachable = await portfolios_with_agents(session, ids)
             agents = await self._wake_agents(session, portfolios.values())
             used = await self._recent_wakes(session, ids, now)
+            today = await self._wakes_today(session, ids, now, self._zone)
             for t in triggers:
                 p = portfolios.get(t.portfolio_id)
                 if p is None:
@@ -181,11 +182,14 @@ class Waker:
                     outcome, telegram = TELEGRAM, f"{title}\n{text}"
                 elif agent_name is None:
                     outcome, telegram = NO_AGENT, f"{title}\n{text}\n{NO_AGENT_LINE}"
-                elif used[p.id] >= p.intraday_max_wakes_per_hour:
+                elif (used[p.id] >= p.intraday_max_wakes_per_hour
+                      or (p.intraday_max_wakes_day is not None
+                          and today[p.id] >= p.intraday_max_wakes_day)):
                     outcome = CAPPED
                 else:
                     outcome = PENDING
                     used[p.id] += 1
+                    today[p.id] += 1
                 row = IntradayTrigger(
                     created_at=now, portfolio_id=p.id, strategy_ref=t.ref,
                     strategy_name=t.name, symbol=t.symbol, rule=t.rule, timeframe=t.timeframe,
@@ -227,6 +231,23 @@ class Waker:
             .where(IntradayTrigger.portfolio_id.in_(ids),
                    or_(IntradayTrigger.outcome == WOKEN, IntradayTrigger.outcome == PENDING),
                    IntradayTrigger.created_at >= now - CAP_WINDOW)
+            .group_by(IntradayTrigger.portfolio_id))
+        used.update({pid: n for pid, n in rows})
+        return used
+
+    @staticmethod
+    async def _wakes_today(session: AsyncSession, ids: set[uuid.UUID], now: datetime,
+                           zone: ZoneInfo) -> dict[uuid.UUID, int]:
+        """Wakes (woken or in flight) per portfolio since midnight of `zone`'s day (Rome),
+        for the daily cap `intraday_max_wakes_day`."""
+        local = now.astimezone(zone)
+        start = local.replace(hour=0, minute=0, second=0, microsecond=0)
+        used = {pid: 0 for pid in ids}
+        rows = await session.execute(
+            select(IntradayTrigger.portfolio_id, func.count())
+            .where(IntradayTrigger.portfolio_id.in_(ids),
+                   or_(IntradayTrigger.outcome == WOKEN, IntradayTrigger.outcome == PENDING),
+                   IntradayTrigger.created_at >= start)
             .group_by(IntradayTrigger.portfolio_id))
         used.update({pid: n for pid, n in rows})
         return used

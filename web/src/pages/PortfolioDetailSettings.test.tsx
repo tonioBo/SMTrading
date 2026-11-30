@@ -125,6 +125,14 @@ describe("PortfolioSettings: lavoro in giornata", () => {
     );
   });
 
+  it("saves the daily wake cap (blank = no cap)", async () => {
+    const { user } = setup();
+    const box = await screen.findByLabelText("Sveglie massime al giorno");
+    await user.type(box, "12");
+    await user.click(screen.getByRole("button", { name: "Salva lavoro in giornata" }));
+    await waitFor(() => expect(patches).toEqual([{ intraday_max_wakes_day: 12 }]));
+  });
+
   it("shows the automatic rules' brakes only with the switch on, and saves them as numeric strings (blank = off)", async () => {
     const on = { ...portfolio, auto_rules_enabled: true, auto_brakes: { max_trades_hour: 60, max_trades_day: 300, max_loss_day: null, max_loss_day_pct: "2", max_consecutive_losses: 5, max_open_positions: 5 } } as unknown as Portfolio;
     const { user } = setup(on);

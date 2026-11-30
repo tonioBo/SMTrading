@@ -49,12 +49,13 @@ DEFAULT_TRIGGER_LIMIT, MAX_TRIGGER_LIMIT = 50, 200
 DAY_FIELDS = (
     "intraday_enabled", "auto_rules_enabled", "intraday_timeframes",
     "intraday_wake_agent_id", "day_close_minutes", "max_day_trades_5d",
-    "intraday_max_wakes_per_hour",
+    "intraday_max_wakes_per_hour", "intraday_max_wakes_day",
 )
 _SWITCHES = ("intraday_enabled", "auto_rules_enabled")
 DAY_CLOSE_MINUTES = (2, 60)
 MAX_DAY_TRADES_5D = (0, 100)
 WAKES_PER_HOUR = (1, 60)
+WAKES_PER_DAY = (1, 500)
 WAKE_AGENT_MESSAGE = "l'agente da svegliare deve essere attivo e avere accesso a questo portafoglio"
 ONE_MODE_MESSAGE = (
     "Un portafoglio lavora in un solo modo: spegni il lavoro in giornata con l'agente prima "
@@ -120,6 +121,9 @@ def day_values(body, fields: set[str]) -> dict[str, Any]:
     if "intraday_max_wakes_per_hour" in fields:
         out["intraday_max_wakes_per_hour"] = _bounded(
             body.intraday_max_wakes_per_hour, "intraday_max_wakes_per_hour", WAKES_PER_HOUR)
+    if "intraday_max_wakes_day" in fields:
+        out["intraday_max_wakes_day"] = _bounded(
+            body.intraday_max_wakes_day, "intraday_max_wakes_day", WAKES_PER_DAY, nullable=True)
     return out
 
 

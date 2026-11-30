@@ -92,6 +92,7 @@ class PortfolioPatchIn(BaseModel):
     day_close_minutes: StrictInt | None = None
     max_day_trades_5d: StrictInt | None = None  # null: no cap
     intraday_max_wakes_per_hour: StrictInt | None = None
+    intraday_max_wakes_day: StrictInt | None = None  # null: no daily cap
     # mode B: the portfolio's brakes (autorules.models.validate_brakes, level "portfolio");
     # decimals as strings, null or {}: the defaults
     auto_brakes: dict[str, Any] | None = None

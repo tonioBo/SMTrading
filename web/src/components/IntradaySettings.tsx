@@ -14,7 +14,7 @@ const NO_AGENT_LABEL = "nessuno: solo registrati e avviso";
 const HELP = "Spenti: il portafoglio lavora come oggi. In giornata la leva è al massimo 2 sui conti di prova e 1 sui conti reali.";
 const ONE_MODE = "Un portafoglio lavora in un solo modo: spegni prima l'altro interruttore.";
 
-type Field = "intraday_timeframes" | "intraday_wake_agent_id" | "day_close_minutes" | "max_day_trades_5d" | "intraday_max_wakes_per_hour";
+type Field = "intraday_timeframes" | "intraday_wake_agent_id" | "day_close_minutes" | "max_day_trades_5d" | "intraday_max_wakes_per_hour" | "intraday_max_wakes_day";
 
 interface Form {
   timeframes: string[];
@@ -22,6 +22,7 @@ interface Form {
   closeMinutes: string;
   cap: string;
   wakes: string;
+  wakesDay: string;
 }
 
 const initial = (p: Portfolio): Form => ({
@@ -30,6 +31,7 @@ const initial = (p: Portfolio): Form => ({
   closeMinutes: String(p.day_close_minutes ?? 10),
   cap: p.max_day_trades_5d == null ? "" : String(p.max_day_trades_5d),
   wakes: String(p.intraday_max_wakes_per_hour ?? 6),
+  wakesDay: p.intraday_max_wakes_day == null ? "" : String(p.intraday_max_wakes_day),
 });
 
 /** An integer typed as digits within [lo, hi], else the message for its field. */
@@ -67,6 +69,14 @@ function buildPatch(p: Portfolio, f: Form): { patch: PortfolioPatch; errors: Par
     const r = integer(f.wakes, "Sveglie all'ora", 1, 60);
     if ("error" in r) errors.intraday_max_wakes_per_hour = r.error;
     else patch.intraday_max_wakes_per_hour = r.value;
+  }
+  if (f.wakesDay.trim() !== start.wakesDay) {
+    if (f.wakesDay.trim() === "") patch.intraday_max_wakes_day = null;
+    else {
+      const r = integer(f.wakesDay, "Sveglie al giorno", 1, 500);
+      if ("error" in r) errors.intraday_max_wakes_day = r.error;
+      else patch.intraday_max_wakes_day = r.value;
+    }
   }
   return { patch, errors };
 }
@@ -191,6 +201,9 @@ function DayForm({ portfolio }: { portfolio: Portfolio }) {
       </FormField>
       <FormField label="Sveglie massime all'ora" error={fieldError("intraday_max_wakes_per_hour")} hint="da 1 a 60">
         <Input value={form.wakes} inputMode="numeric" onChange={(e) => setForm((c) => ({ ...c, wakes: e.target.value }))} />
+      </FormField>
+      <FormField label="Sveglie massime al giorno" error={fieldError("intraday_max_wakes_day")} hint="vuoto = nessun tetto; oltre, il segnale si registra senza compito">
+        <Input value={form.wakesDay} inputMode="numeric" onChange={(e) => setForm((c) => ({ ...c, wakesDay: e.target.value }))} />
       </FormField>
       {generalError && (
         <p role="alert" className="text-sm text-loss sm:col-span-2">

@@ -110,13 +110,14 @@ async def _paperclip(sm, enabled=True):
 
 
 async def _portfolio(sm, *, code="ZZT", access="trade", wake=True, active=True, cap=6,
-                     agents_access=True, agent_name=AGENT_NAME) -> uuid.UUID:
+                     agents_access=True, agent_name=AGENT_NAME, day_cap=None) -> uuid.UUID:
     async with sm() as s:
         p = await create_portfolio(s, name=f"Fittizio {uuid.uuid4().hex[:5]}",
                                    initial_cash=D(10000))
         p.code = code
         p.intraday_enabled = True
         p.intraday_max_wakes_per_hour = cap
+        p.intraday_max_wakes_day = day_cap
         a = Agent(name=agent_name, token_prefix=uuid.uuid4().hex[:8], token_hash="x",
                   active=active)
         s.add(a)
@@ -210,6 +211,50 @@ async def test_cap_counts_only_the_last_hour(env):
         await s.commit()
     await w.handle([_trig(pid, "BBB")])
     assert [r.outcome for r in await _rows(env)] == [WOKEN, WOKEN]
+
+
+async def _age(sm, at):
+    async with sm() as s:
+        await s.execute(update(IntradayTrigger).values(created_at=at))
+        await s.commit()
+
+
+async def test_cap_per_rome_day_records_without_a_task(env):
+    """Daily cap reached: the signal is still recorded (capped), no Paperclip task."""
+    await _paperclip(env)
+    pid = await _portfolio(env, cap=60, day_cap=2)
+    fake = FakeIssues()
+    w = _waker(env, fake)
+    await w.handle([_trig(pid, s) for s in ("AAA", "BBB")])
+    # earlier today in Rome (NOW is 17:01 Rome; 23:30 UTC the day before = 00:30 Rome)
+    await _age(env, datetime(2026, 11, 30, 23, 30, tzinfo=UTC))
+    await w.handle([_trig(pid, "CCC")])
+    assert len(fake.created) == 2
+    rows = await _rows(env)
+    assert [(r.symbol, r.outcome) for r in rows] == [
+        ("AAA", WOKEN), ("BBB", WOKEN), ("CCC", CAPPED)]
+
+
+async def test_cap_per_day_resets_the_next_rome_day(env):
+    """Wakes of the previous Rome day (22:30 UTC = 23:30 Rome) do not count."""
+    await _paperclip(env)
+    pid = await _portfolio(env, cap=60, day_cap=1)
+    fake = FakeIssues()
+    w = _waker(env, fake)
+    await w.handle([_trig(pid, "AAA")])
+    await _age(env, datetime(2026, 11, 30, 22, 30, tzinfo=UTC))
+    await w.handle([_trig(pid, "BBB")])
+    assert len(fake.created) == 2
+    assert [r.outcome for r in await _rows(env)] == [WOKEN, WOKEN]
+
+
+async def test_no_daily_cap_when_null(env):
+    await _paperclip(env)
+    pid = await _portfolio(env, cap=60, day_cap=None)
+    fake = FakeIssues()
+    await _waker(env, fake).handle([_trig(pid, f"S{i}") for i in range(8)])
+    assert len(fake.created) == 8
+    assert {r.outcome for r in await _rows(env)} == {WOKEN}
 
 
 async def test_portfolio_without_agents_goes_to_telegram(env):

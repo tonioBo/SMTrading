@@ -296,7 +296,7 @@ async def test_day_wakes_travel_to_paperclip_or_telegram(db_session, symbol):
     assert e["hops"] == [f"segnale d'uscita {symbol}", "messaggio senza agente"]
     e = events[f"wake:{capped.id}"]
     assert e["path"] == ["px", "wake"] and e["outcome"] == "ok"
-    assert e["hops"] == [f"segnale d'entrata {symbol} (oltre il tetto orario)"]
+    assert e["hops"] == [f"segnale d'entrata {symbol} (oltre il tetto di sveglie)"]
     e = events[f"wake:{failed.id}"]
     assert e["path"] == ["px", "wake", "pc"] and e["outcome"] == "error"
 

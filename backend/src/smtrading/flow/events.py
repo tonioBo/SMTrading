@@ -226,7 +226,7 @@ async def _twins(session, since, until, limit) -> list[dict]:
 
 
 # why a trigger woke nobody (intraday.models outcomes), in plain Italian
-WAKE_SKIPPED_IT = {"capped": "oltre il tetto orario", "issue_open": "compito già aperto",
+WAKE_SKIPPED_IT = {"capped": "oltre il tetto di sveglie", "issue_open": "compito già aperto",
                    "no_agent": "nessun agente", "late": "in ritardo", "pending": "in corso"}
 
 

@@ -121,7 +121,8 @@ creazione **solo ad agenti Paperclip fermi**.
    della campagna.
 4. `PATCH /api/portfolios/{id}`: `neurograph_export=true` (casella «Dati a Neurograph anche fuori
    dai totali»), `leverage` e `max_day_trades_5d` decisi dal titolare, poi `intraday_enabled=true`,
-   `intraday_timeframes=["15m"]`, `intraday_wake_agent_id` = il Portfolio Manager (basta l'accesso
+   `intraday_timeframes=["15m"]`, `intraday_max_wakes_day` (tetto di sveglie al giorno, deciso
+   dal titolare), `intraday_wake_agent_id` = il Portfolio Manager (basta l'accesso
    in lettura).
 5. Strategie 15m approvate dal CEO per quel portafoglio (flusso di sempre: Quant → CEO).
 6. Controllo: `get_risk_limits` del portafoglio mostra `day_trading`; quelli della campagna no.

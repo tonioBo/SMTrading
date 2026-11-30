@@ -232,6 +232,26 @@ async def test_patch_intraday_fields_admin_only(admin):
     assert r.status_code == 200 and r.json()["max_day_trades_5d"] is None
 
 
+async def test_patch_daily_wake_cap(admin):
+    """`intraday_max_wakes_day`: null (default) = no daily cap; 1..500; audited."""
+    pid = await _portfolio(admin)
+    got = (await admin.client.get(f"/api/portfolios/{pid}")).json()
+    assert got["intraday_max_wakes_day"] is None
+    for bad in (0, 501):
+        r = await admin.client.patch(f"/api/portfolios/{pid}",
+                                     json={"intraday_max_wakes_day": bad})
+        assert r.status_code == 400
+        assert r.json()["details"]["field"] == "intraday_max_wakes_day"
+    r = await admin.client.patch(f"/api/portfolios/{pid}", json={"intraday_max_wakes_day": 12})
+    assert r.status_code == 200 and r.json()["intraday_max_wakes_day"] == 12, r.text
+    r = await admin.client.patch(f"/api/portfolios/{pid}",
+                                 json={"intraday_max_wakes_day": None})
+    assert r.status_code == 200 and r.json()["intraday_max_wakes_day"] is None
+    audits = await _audits(admin, "admin:portfolio.intraday")
+    assert [a.params["changes"] for a in audits][-2:] == [
+        {"intraday_max_wakes_day": 12}, {"intraday_max_wakes_day": None}]
+
+
 @pytest.mark.parametrize("body", [
     {"intraday_timeframes": ["1d"]}, {"intraday_timeframes": []},
     {"intraday_timeframes": ["5m", "5m"]}, {"intraday_timeframes": None},

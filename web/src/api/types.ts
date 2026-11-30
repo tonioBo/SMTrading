@@ -204,6 +204,8 @@ export interface Portfolio {
   /** day-trade cap over 5 sessions, null: no cap */
   max_day_trades_5d?: number | null;
   intraday_max_wakes_per_hour?: number;
+  /** most agent wakes per Rome day, null: no daily cap */
+  intraday_max_wakes_day?: number | null;
   /** brakes of the automatic rules, per portfolio (null = brake off) */
   auto_brakes?: Record<string, string | number | null>;
 }
@@ -239,6 +241,7 @@ export interface PortfolioPatch {
   day_close_minutes?: number;
   max_day_trades_5d?: number | null;
   intraday_max_wakes_per_hour?: number;
+  intraday_max_wakes_day?: number | null;
   auto_brakes?: Record<string, string | number | null>;
 }
 
