@@ -13,7 +13,11 @@ account's, read with the adapter's read calls only.
    link goes through its live gate as well (GET always passes);
 3. FX rates and the prices of the open buys (no transaction open);
 4. one transaction writes a ReconciliationCheck per portfolio (compare.py), under a
-   per-link advisory lock.
+   per-link advisory lock. Broker dust (below the minimum order size or the instrument's
+   fractional increment, `brokers.sync.dust_floor`) is no position. A position item
+   belongs to the portfolios holding the symbol here (`portfolio_ids`; all of them when
+   none does): on a shared link the others are never told about it, and the owner's
+   message names the link and those portfolios.
 
 A broker failure (network, auth, rate limit, read-only refusal) writes an `unverifiable`
 row with the error and no items: no alert, and the next check carries the mismatch
@@ -34,7 +38,7 @@ docs).
 import contextlib
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal, localcontext
 from uuid import UUID
@@ -51,6 +55,7 @@ from smtrading.brokers.base import AccountSnapshot, BrokerOpenOrder
 from smtrading.brokers.live import LIVE_KINDS
 from smtrading.brokers.models import BrokerLink
 from smtrading.brokers.service import open_adapter
+from smtrading.brokers.sync import drop_dust
 from smtrading.common.config import get_settings
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.logsetup import redact_log_text
@@ -104,6 +109,7 @@ class _Ours:
     cash: dict[str, Decimal]
     orders: list[OurOrder]
     currencies: dict[str, str]  # symbol -> instrument currency
+    holders: dict[str, list[UUID]] = field(default_factory=dict)  # symbol -> portfolios
 
 
 def _our_order(o: Order) -> OurOrder:
@@ -134,13 +140,16 @@ async def _read_ours(session: AsyncSession, link_id: UUID) -> _Ours:
     if not pids:
         return ours
     rows = await session.execute(
-        select(Account.kind, Account.asset, AccountBalance.balance)
+        select(Account.portfolio_id, Account.kind, Account.asset, AccountBalance.balance)
         .join(AccountBalance, AccountBalance.account_id == Account.id)
         .where(Account.portfolio_id.in_(pids),
-               Account.kind.in_((AccountKind.position, AccountKind.cash))))
-    for kind, asset, balance in rows:
+               Account.kind.in_((AccountKind.position, AccountKind.cash)))
+        .order_by(Account.portfolio_id))
+    for pid, kind, asset, balance in rows:
         target = ours.positions if kind == AccountKind.position else ours.cash
         target[asset] = target.get(asset, Decimal(0)) + balance
+        if kind == AccountKind.position and balance != 0:
+            ours.holders.setdefault(asset, []).append(pid)
     ours.positions = {s: q for s, q in ours.positions.items() if q != 0}
     orders = await session.scalars(
         select(Order).where(Order.broker_link_id == link_id,
@@ -263,15 +272,29 @@ def alert_draft(item: dict, check_id: int, now: datetime) -> ActivityDraft:
 
 
 def _for_portfolio(items: list[dict], pid: UUID) -> list[dict]:
+    """The items of one portfolio: its orders, the positions it holds (a shared link:
+    every portfolio's when nobody holds it here), the account's cash."""
     key = str(pid)
-    return [dict(i) for i in items if i.get("portfolio_id", key) == key]
+    return [dict(i) for i in items if i.get("portfolio_id", key) == key
+            and key in i.get("portfolio_ids", [key])]
+
+
+def _who(link: BrokerLink, ours: _Ours, item: dict) -> str:
+    """Whom an owner's message is about: the portfolio, or on a link shared by several
+    portfolios the link and the portfolios the item concerns."""
+    if len(ours.portfolios) == 1:
+        return ours.portfolios[0][1]
+    concerned = item.get("portfolio_ids") or (
+        [item["portfolio_id"]] if item.get("portfolio_id") else None)
+    names = [name for pid, name in ours.portfolios
+             if concerned is None or str(pid) in concerned]
+    return f"collegamento «{link.name}» ({', '.join(names)})"
 
 
 async def _write(session: AsyncSession, link: BrokerLink, ours: _Ours, items: list[dict] | None,
                  meta: dict, error: str | None, trigger: str, now: datetime
                  ) -> list[ReconciliationCheck]:
     rows: list[ReconciliationCheck] = []
-    names = ", ".join(name for _, name in ours.portfolios)
     telegrammed: set[str] = set()
     reachable = await portfolios_with_agents(session, [pid for pid, _ in ours.portfolios])
     for pid, _ in ours.portfolios:
@@ -312,7 +335,7 @@ async def _write(session: AsyncSession, link: BrokerLink, ours: _Ours, items: li
             if item["key"] not in telegrammed:
                 telegrammed.add(item["key"])
                 await enqueue(session, source="system", category="system", level="warning",
-                              text=f"⚠️ Riconciliazione broker — {names}: "
+                              text=f"⚠️ Riconciliazione broker — {_who(link, ours, item)}: "
                                    f"{_mismatch_text(item)}. Da {item['streak']} controlli "
                                    "di fila; nessuna correzione automatica.")
             log.warning("reconciliation mismatch confirmed: portfolio %s %s", pid,
@@ -381,7 +404,14 @@ async def check_link(
         await session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"),
                               {"k": f"reconciliation:{link_id}"})
         if error is None:
+            lots = dict((await session.execute(
+                select(Instrument.symbol, Instrument.lot_size)
+                .where(Instrument.symbol.in_(sorted(set(positions)))))).all())
+            positions = drop_dust(adapter, positions, lots)  # dust is no position
             items = compare_positions(ours.positions, positions, ours.orders, dust)
+            for item in items:
+                if ours.holders.get(item["symbol"]):
+                    item["portfolio_ids"] = [str(p) for p in ours.holders[item["symbol"]]]
             items.append(compare_cash(cash))
             if broker_orders is not None:
                 known = {o.broker_order_id for o in ours.orders if o.broker_order_id}

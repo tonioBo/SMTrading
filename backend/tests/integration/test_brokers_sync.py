@@ -1055,7 +1055,8 @@ async def test_unsupported_after_prepare_is_rejected(maker, redis, qs):
     assert o.broker_link_id is not None and BROKER.placed == []
 
 
-async def test_reconciliation_detects_a_difference(maker, redis, qs):
+async def test_reconciliation_detects_a_difference(maker, redis, qs, monkeypatch):
+    monkeypatch.setattr(sync_module, "SETTLE_WINDOW", timedelta(0))  # fills just now
     pid, link_id = await _linked_portfolio(maker)
     oid = await _place(maker, redis, qs, pid)
     sync = _sync(maker, redis, qs)

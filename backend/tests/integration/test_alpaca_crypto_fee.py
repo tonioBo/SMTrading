@@ -17,6 +17,7 @@ from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from smtrading.brokers import sync as sync_module
 from smtrading.brokers.live.fake import FakeLiveBroker
 from smtrading.brokers.service import create_link, link_portfolio
 from smtrading.brokers.sync import BrokerSync, reconcile
@@ -382,9 +383,10 @@ async def test_a_residue_the_account_no_longer_holds_is_closed_here(
     assert await _reconciled_ok(maker, link_id, http)
 
 
-async def test_a_real_shortfall_is_not_hidden(maker, redis, qs, alpaca):
+async def test_a_real_shortfall_is_not_hidden(maker, redis, qs, alpaca, monkeypatch):
     """Beyond the fee residue the sell goes out as it is: the broker's refusal stands,
     and the reconciliation reports the difference."""
+    monkeypatch.setattr(sync_module, "SETTLE_WINDOW", timedelta(0))  # fills just now
     fake, http = alpaca
     pid, link_id = await _portfolio(maker)
     sync = _sync(maker, redis, qs, http)

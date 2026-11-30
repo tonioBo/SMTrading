@@ -15,6 +15,7 @@ from smtrading.activity.models import Activity
 from smtrading.agents.service import assign_portfolio, create_agent
 from smtrading.brokers import registry
 from smtrading.brokers.base import AccountSnapshot, BrokerAdapter, BrokerOpenOrder
+from smtrading.brokers.models import BrokerLink
 from smtrading.brokers.service import create_link, link_portfolio
 from smtrading.common.db import make_engine
 from smtrading.common.fingerprints import FINGERPRINT
@@ -448,6 +449,49 @@ async def test_two_portfolios_on_one_link(maker, qs):
     assert len({a.portfolio_id for a in await _alerts(maker)}) == 2
     texts = [o.text for o in await _outbox(maker)]
     assert sum("MSFT" in t for t in texts) == 1  # one Telegram per link item
+
+
+async def test_a_shared_link_tells_only_the_holder_once_naming_the_link(maker, qs):
+    """Two owner's portfolios on one link, the position only in «Prova B»: the item is
+    Prova B's alone and one message names the link and Prova B, never Prova A."""
+    a, link_id = await _linked(maker, name="Prova A", agent=False)
+    async with maker() as s:
+        b = await create_portfolio(s, name="Prova B", initial_cash=D(10000), leverage=D(1))
+        await link_portfolio(s, b.id, link_id)
+        discard_post_commit(s)
+        await s.commit()
+    await _fill(maker, qs, b.id, link_id)
+    ACCOUNT.positions = {"AAPL": D(7)}
+    await check_link(maker, link_id, qs, clock=Clock(T0))
+    rows = await check_link(maker, link_id, qs, clock=Clock(T0 + timedelta(minutes=15)))
+    by = {r.portfolio_id: _items(r) for r in rows}
+    assert "position:AAPL" in by[b.id] and "position:AAPL" not in by[a]
+    texts = [o.text for o in await _outbox(maker)]
+    assert len(texts) == 1
+    assert "Prova B" in texts[0] and "Prova A" not in texts[0]
+    async with maker() as s:
+        assert (await s.get(BrokerLink, link_id)).name in texts[0]
+
+
+async def test_in_flight_exit_is_not_a_mismatch(maker, qs):
+    """The broker sold already, our sell is still open here (fill not recorded)."""
+    pid, link_id = await _linked(maker)
+    await _fill(maker, qs, pid, link_id)
+    await _open_order(maker, pid, link_id, broker_id="b-exit", qty="10",
+                      side=OrderSide.sell, limit="100", updated=T0)
+    ACCOUNT.positions = {}
+    ACCOUNT.orders = []
+    for minutes in (0, 15):
+        row = await _check(maker, qs, link_id, now=T0 + timedelta(minutes=minutes))
+        assert _items(row)["position:AAPL"]["status"] != "mismatch"
+    assert await _alerts(maker) == [] and await _outbox(maker) == []
+
+
+async def test_broker_dust_below_the_increment_is_zero(maker, qs):
+    _, link_id = await _linked(maker)
+    ACCOUNT.positions = {"BTC-USD": D("0.000000008")}
+    row = await _check(maker, qs, link_id)
+    assert "position:BTC-USD" not in _items(row) and row.status == "ok"
 
 
 async def test_archived_and_unlinked_portfolios_are_left_out(maker, qs):

@@ -2006,6 +2006,40 @@ def fee_dust_equal(adapter: BrokerAdapter, symbol: str, ours: Decimal, broker: D
         symbol, max(abs(ours), abs(broker)))
 
 
+def dust_floor(adapter: BrokerAdapter, symbol: str, lot: Decimal | None) -> Decimal:
+    """Below this a broker position is dust, never a position: under the broker's minimum
+    order size (`fee_dust` of nothing: it cannot even be sold) or under the instrument's
+    fractional increment (SMTrading could never hold it)."""
+    floor = adapter.fee_dust(symbol, Decimal(0))
+    if lot is not None and 0 < lot < 1:
+        floor = max(floor, lot)
+    return floor
+
+
+def drop_dust(adapter: BrokerAdapter, positions: dict[str, Decimal],
+              lots: dict[str, Decimal]) -> dict[str, Decimal]:
+    """The broker's positions with the dust (`dust_floor`) taken as zero."""
+    return {s: q for s, q in positions.items()
+            if abs(q) >= dust_floor(adapter, s, lots.get(s)) and q != 0}
+
+
+SETTLE_WINDOW = timedelta(minutes=2)
+
+
+async def in_flight_symbols(session: AsyncSession, link_id: UUID, portfolio_ids: list[UUID],
+                            now: datetime) -> set[str]:
+    """The symbols a comparison must leave for the next round: an order of the link sent
+    to the broker and not in a final state (the broker may have filled it already, the
+    fill is not recorded here yet), or a fill of the link's portfolios recorded within
+    SETTLE_WINDOW (the broker's positions may have been read before it)."""
+    sent = (Order.broker_order_id.is_not(None)) | (Order.broker_sent_at.is_not(None))
+    open_ = set(await session.scalars(select(Order.symbol).where(
+        Order.broker_link_id == link_id, Order.status.in_(OPEN_STATUSES), sent)))
+    recent = set(await session.scalars(select(Fill.symbol).where(
+        Fill.portfolio_id.in_(portfolio_ids), Fill.created_at >= now - SETTLE_WINDOW)))
+    return open_ | recent
+
+
 async def _position_balances(session: AsyncSession, portfolio_id: UUID) -> dict[str, Decimal]:
     rows = await session.execute(
         select(Account.asset, AccountBalance.balance)
@@ -2025,11 +2059,15 @@ async def reconcile(
     """Compare the broker's positions with ours and store (committed) one
     Reconciliation per linked portfolio (diffs: [{symbol, ours, broker}], quantities as
     strings). Portfolios sharing a link share the broker account, so `ours` is their
-    sum. Nothing is corrected. A difference is always recorded in the activity feed; with
+    sum, compared once per link; a difference belongs to the portfolios holding the symbol
+    (all of them when none does), the others' rows are ok. A symbol in flight
+    (`in_flight_symbols`) waits for the next reconciliation; broker dust (`dust_floor`)
+    is zero. Nothing is corrected. A difference is always recorded in the activity feed; with
     `notify` (default) it is also sent to Telegram when it changed since the previous
     reconciliation, without it never. A portfolio no agent can access gets no activity
     row: a difference changed since its previous reconciliation is sent to Telegram
-    (category system) whatever `notify`. Reads, broker calls and writes use separate sessions:
+    (category system) whatever `notify`, one message per link naming the link (when
+    shared) and the portfolios concerned; with `notify`, the activity rows send it once. Reads, broker calls and writes use separate sessions:
     no transaction is open during network I/O. A client the adapter needed of its own
     (a live link's LiveClient) is closed after the broker calls."""
     async with contextlib.AsyncExitStack() as stack:
@@ -2044,26 +2082,41 @@ async def reconcile(
             if not portfolio_ids:
                 return []
             ours: dict[str, Decimal] = {}
+            holders: dict[str, list[UUID]] = {}
             for pid in portfolio_ids:
                 for symbol, qty in (await _position_balances(session, pid)).items():
                     ours[symbol] = ours.get(symbol, Decimal(0)) + qty
+                    holders.setdefault(symbol, []).append(pid)
             instruments = list(await session.scalars(
                 select(Instrument).where(Instrument.symbol.in_(sorted(ours)))
             )) if ours else []
             adapter = await stack.enter_async_context(
                 open_adapter(session, link_id, http, sessionmaker=sessionmaker))
+            link_name = link.name
         await adapter.prepare(instruments)
         broker = await adapter.get_positions()
         await adapter.load_fee_dust(set(ours) | set(broker))
+    async with sessionmaker() as session:
+        lots = dict((await session.execute(
+            select(Instrument.symbol, Instrument.lot_size)
+            .where(Instrument.symbol.in_(sorted(set(ours) | set(broker)))))).all())
+        skip = await in_flight_symbols(session, link_id, portfolio_ids, datetime.now(UTC))
+    broker = drop_dust(adapter, broker, lots)
     diffs = [
         {"symbol": symbol, "ours": _num(ours.get(symbol, Decimal(0))),
          "broker": _num(broker.get(symbol, Decimal(0)))}
-        for symbol in sorted(set(ours) | set(broker))
+        for symbol in sorted((set(ours) | set(broker)) - skip)
         if not fee_dust_equal(adapter, symbol, ours.get(symbol, Decimal(0)),
                               broker.get(symbol, Decimal(0)))
     ]
+    # a shared link: a difference concerns the portfolios holding the symbol here (every
+    # one of them when nobody does: a position unknown to SMTrading); the others are ok
+    involved = [pid for pid in portfolio_ids
+                if any(pid in holders.get(d["symbol"], ()) for d in diffs)] or portfolio_ids
     rows = [
-        Reconciliation(broker_link_id=link_id, portfolio_id=pid, diffs=diffs, ok=not diffs)
+        Reconciliation(broker_link_id=link_id, portfolio_id=pid,
+                       diffs=diffs if pid in involved else [],
+                       ok=not diffs or pid not in involved)
         for pid in portfolio_ids
     ]
     async with sessionmaker() as session:
@@ -2071,21 +2124,25 @@ async def reconcile(
             previous = await _previous_diffs(session, link_id, portfolio_ids)
             reachable = await portfolios_with_agents(session, portfolio_ids)
             noun = "differenza" if len(diffs) == 1 else "differenze"
-            for row in rows:
-                if row.portfolio_id not in reachable:  # the owner's alone: no agent sees it
-                    if previous.get(row.portfolio_id) != diffs:
-                        await enqueue(session, source="system", category="system",
-                                      level="warning",
-                                      text=await _owner_diff_text(session, row.portfolio_id,
-                                                                  diffs))
+            owner_only = [pid for pid in involved if pid not in reachable]
+            # the owner's alone (no agent sees them): one message per link
+            if any(previous.get(pid) != diffs for pid in owner_only):
+                await enqueue(session, source="system", category="system", level="warning",
+                              text=await _owner_diff_text(
+                                  session, owner_only, diffs,
+                                  link_name if len(portfolio_ids) > 1 else None))
+            told = False
+            for pid in involved:
+                if pid not in reachable:
                     continue
-                # only a change is sent to Telegram; a repeat is recorded quietly
+                # only a change is sent to Telegram (once per link); a repeat is quiet
+                send = notify and not told and previous.get(pid) != diffs
+                told = told or send
                 record_activity(session, ActivityDraft(
-                    "broker.reconciliation_diff", ActivityLevel.warning,
-                    notify and previous.get(row.portfolio_id) != diffs,
+                    "broker.reconciliation_diff", ActivityLevel.warning, send,
                     f"Riconciliazione broker con {len(diffs)} {noun}",
                     {"broker_link_id": link_id, "diffs": diffs},
-                ), portfolio_id=row.portfolio_id, agent_id=None)
+                ), portfolio_id=pid, agent_id=None)
         session.add_all(rows)
         await session.commit()
     return rows
@@ -2094,15 +2151,24 @@ async def reconcile(
 OWNER_DIFFS_SHOWN = 5
 
 
-async def _owner_diff_text(session: AsyncSession, portfolio_id: UUID, diffs: list[dict]) -> str:
-    name = await session.scalar(select(Portfolio.name).where(Portfolio.id == portfolio_id))
+async def _owner_diff_text(session: AsyncSession, portfolio_ids: list[UUID],
+                           diffs: list[dict], link_name: str | None = None) -> str:
+    """The owner's message: the portfolio, or on a link shared by several portfolios the
+    link and the portfolios the differences concern."""
+    names = dict((await session.execute(select(Portfolio.id, Portfolio.name)
+                                         .where(Portfolio.id.in_(portfolio_ids)))).all())
+    who = ", ".join(names.get(pid) or str(pid) for pid in portfolio_ids)
+    if link_name is not None:
+        who = f"collegamento «{link_name}» ({who})"
     noun = "differenza" if len(diffs) == 1 else "differenze"
     shown = "; ".join(f"{d['symbol']}: nostra {d['ours']}, broker {d['broker']}"
                       for d in diffs[:OWNER_DIFFS_SHOWN])
     more = f" e altre {len(diffs) - OWNER_DIFFS_SHOWN}" if len(diffs) > OWNER_DIFFS_SHOWN else ""
-    return (f"⚠️ Riconciliazione broker — {name or portfolio_id}: {len(diffs)} {noun} "
+    which = ("questo portafoglio" if len(portfolio_ids) == 1
+             else "questi portafogli")
+    return (f"⚠️ Riconciliazione broker — {who}: {len(diffs)} {noun} "
             f"({shown}{more}). Nessuna correzione automatica; nessun agente ha accesso a "
-            "questo portafoglio: avviso solo a te.")
+            f"{which}: avviso solo a te.")
 
 
 async def _previous_diffs(

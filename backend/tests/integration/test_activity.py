@@ -27,7 +27,7 @@ from smtrading.brokers.sync import reconcile, reconcile_all
 from smtrading.common.db import make_engine
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.engine.execution import execute_fill
-from smtrading.engine.models import OrderSide, OrderStatus, OrderType
+from smtrading.engine.models import Fill, Order, OrderSide, OrderStatus, OrderType
 from smtrading.engine.quotesource import FakeQuoteSource
 from smtrading.engine.service import PlaceOrderRequest, place_order, set_kill_switch_and_cancel
 from smtrading.events import discard_post_commit, notify, queue_event
@@ -297,9 +297,98 @@ async def test_reconcile_compares_each_portfolio_with_its_previous(maker):
     _ReconcileAdapter.positions = {"AAPL": D(5)}
     await reconcile(maker, link_id, None)
     await reconcile(maker, link_id, None)
-    rows = await _diff_rows(maker)
-    assert sorted((str(r.portfolio_id), r.telegram or "") for r in rows) == sorted(
-        [(str(p), "pending") for p in pids] + [(str(p), "") for p in pids])
+    rows = await _diff_rows(maker)  # nobody holds AAPL: every portfolio is told,
+    assert sorted(str(r.portfolio_id) for r in rows) == sorted(map(str, pids * 2))
+    assert [r.telegram for r in rows].count("pending") == 1  # Telegram once per link
+    assert rows[0].telegram == "pending"
+
+
+async def _hold(maker, qs, pid, link_id, qty="10", *, age=timedelta(hours=1)) -> None:
+    """A broker fill of `qty` AAPL on `pid`, recorded `age` ago."""
+    async with maker() as s:
+        o = Order(portfolio_id=pid, symbol="AAPL", side=OrderSide.buy, type=OrderType.market,
+                  qty=D(qty), status=OrderStatus.new, broker_link_id=link_id)
+        s.add(o)
+        await s.flush()
+        quote = (await qs.get_quotes(["AAPL"]))["AAPL"]
+        await execute_fill(s, qs, o.id, quote=quote, source="broker", fill_qty=D(qty),
+                           fill_price=D(200), final=True)
+        await s.execute(update(Fill).where(Fill.order_id == o.id)
+                        .values(created_at=datetime.now(UTC) - age))
+        discard_post_commit(s)
+        await s.commit()
+
+
+async def test_reconcile_skips_a_symbol_with_an_exit_in_flight(maker, qs):
+    """The broker already sold, our fill is not recorded yet (the order is still open
+    here): not a difference, the next reconciliation sees it settled."""
+    (pid,), link_id = await _linked(maker, agent=False)
+    await _hold(maker, qs, pid, link_id)
+    async with maker() as s:
+        s.add(Order(portfolio_id=pid, symbol="AAPL", side=OrderSide.sell,
+                    type=OrderType.market, qty=D(10), status=OrderStatus.pending,
+                    broker_link_id=link_id, broker_order_id="b-exit",
+                    broker_sent_at=datetime.now(UTC)))
+        await s.commit()
+    _ReconcileAdapter.positions = {}
+    assert [r.ok for r in await reconcile(maker, link_id, None)] == [True]
+    assert await _owner_texts(maker) == []
+
+
+async def test_reconcile_skips_a_symbol_filled_moments_ago(maker, qs):
+    (pid,), link_id = await _linked(maker, agent=False)
+    await _hold(maker, qs, pid, link_id, age=timedelta(seconds=5))
+    _ReconcileAdapter.positions = {}  # the broker's positions read before the fill
+    assert [r.ok for r in await reconcile(maker, link_id, None)] == [True]
+    assert await _owner_texts(maker) == []
+
+
+async def test_reconcile_reports_a_real_difference_once_orders_are_final(maker, qs):
+    pids, link_id = await _linked(maker, 2, agent=False)
+    await _hold(maker, qs, pids[1], link_id)
+    _ReconcileAdapter.positions = {"AAPL": D(4)}
+    rows = await reconcile(maker, link_id, None)
+    assert {r.portfolio_id: r.ok for r in rows} == {pids[0]: True, pids[1]: False}
+    texts = await _owner_texts(maker)
+    assert len(texts) == 1
+    assert "1 differenza (AAPL: nostra 10, broker 4)" in texts[0]
+
+
+async def test_reconcile_broker_dust_below_the_increment_is_zero(maker):
+    _, link_id = await _linked(maker, agent=False)
+    _ReconcileAdapter.positions = {"BTC-USD": D("0.000000008")}
+    assert [r.ok for r in await reconcile(maker, link_id, None)] == [True]
+    _ReconcileAdapter.positions = {"BTC-USD": D("0.00000002")}  # not dust
+    assert [r.ok for r in await reconcile(maker, link_id, None)] == [False]
+
+
+async def test_reconcile_of_a_shared_link_names_the_link_and_the_holder(maker, qs):
+    """Two owner's portfolios on one link, the position only in «Prova B»: one message,
+    naming the link and Prova B, never telling Prova A it holds the symbol."""
+    async with maker() as s:
+        a = await create_portfolio(s, name="Prova A", initial_cash=D(0))
+        b = await create_portfolio(s, name="Prova B", initial_cash=D(0))
+        link = await create_link(s, "Alpaca Intraday", "fake_activity_test", {})
+        await link_portfolio(s, a.id, link.id)
+        await link_portfolio(s, b.id, link.id)
+        await s.commit()
+    await _hold(maker, qs, b.id, link.id)
+    _ReconcileAdapter.positions = {"AAPL": D(4)}
+    await reconcile(maker, link.id, None)
+    await reconcile(maker, link.id, None)  # the same difference: told once
+    texts = await _owner_texts(maker)
+    assert len(texts) == 1
+    assert "Alpaca Intraday" in texts[0] and "Prova B" in texts[0]
+    assert "Prova A" not in texts[0]
+
+
+async def test_reconcile_activity_goes_to_the_holder_only(maker, qs):
+    pids, link_id = await _linked(maker, 2)
+    await _hold(maker, qs, pids[0], link_id)
+    _ReconcileAdapter.positions = {"AAPL": D(4)}
+    await reconcile(maker, link_id, None)
+    assert [(r.portfolio_id, r.telegram) for r in await _diff_rows(maker)] == [
+        (pids[0], "pending")]
 
 
 async def test_activity_keys_cleared_on_commit_and_rollback(maker):
