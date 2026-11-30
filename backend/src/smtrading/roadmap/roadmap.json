@@ -458,12 +458,13 @@
         },
         {
           "title": "Gli agenti in giornata su 3.000 $",
-          "status": "prossimo",
-          "detail": "Dopo la prova a seduta piena: un portafoglio da 3.000 $ con accesso agli agenti, sullo stesso conto di prova, in modo A, mentre la campagna continua. Stessi agenti, un modo per portafoglio, istruzioni generiche già autorizzate da Matteo.",
+          "status": "in_corso",
+          "detail": "Dopo la prova a seduta piena: un portafoglio da 3.000 $ con accesso agli agenti, sullo stesso conto di prova, in modo A, mentre la campagna continua; fuori dai totali e dagli obiettivi della campagna, con i dati a Neurograph segnati «prova_intraday» (decisione del 28/11). 30/11: preparato, da mettere in linea ad agenti fermi. Gli strumenti degli ordini accettano il segno «di giornata» solo sui portafogli in giornata; il quadro dei limiti mostra quante operazioni di giornata restano, la leva di giornata, le posizioni da chiudere e quanto manca alla chiusura. Le istruzioni degli agenti hanno una parte «In giornata», generica: ogni numero lo leggono da SMTrading. Nel portale, per un portafoglio fuori dai totali, la casella «Dati a Neurograph anche fuori dai totali»; nel Fiume dei flussi la «Sveglia in giornata», dai segnali al compito del Portfolio Manager.",
           "refs": [
             "docs/readiness/2026-12-intraday-prova-alpaca.md"
           ],
-          "kind": "prova"
+          "kind": "prova",
+          "date": "2026-11-30"
         },
         {
           "title": "Regole automatiche da usare davvero",

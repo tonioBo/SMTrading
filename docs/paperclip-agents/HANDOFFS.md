@@ -53,6 +53,8 @@ successivi vengono saltati (sovrapposizione disattivata). «Ronda ticket» è ar
 | data di stacco di uno split | annulla **tutti** gli ordini aperti del simbolo (stop e target compresi), `split_orders_canceled` nel feed | feed | poi l'allarme di protezione apre «PROTEGGI» al RM: stop e target sulla nuova scala |
 | perdita giornaliera superata (dopo un fill o al controllo periodico) | reduce-only fino a mezzanotte | feed + Telegram | nessun task |
 | kill switch acceso con annullamento degli ordini | annulla tutti gli ordini aperti, uscite comprese | Telegram | «PROTEGGI» per ogni posizione; l'OCO di uscita passa perché riduce |
+| portafoglio in giornata (`day_trading` in `get_risk_limits`), chiusura di una barra in cui scatta una sua strategia | task **«SEGNALE · <codice> · <SIMBOLO> · entrata\|uscita»** | il PM del portafoglio | al più un SEGNALE aperto per simbolo e un tetto all'ora; nessun ordine da SMTrading (#51, appendice §C21) |
+| portafoglio in giornata, chiusura di sicurezza (`safety_close_minutes` prima della fine della seduta) | chiude a mercato le posizioni di `day_positions` ancora aperte | Telegram | rete di sicurezza: le chiudono prima PM → RM → ES (#52) |
 
 ## 3. Catena del mattino (lun-ven)
 
@@ -125,6 +127,8 @@ Borse dei portafogli tutte chiuse (festività) o weekend → niente AGENDA, nien
 | 48 | Posizione di un piano concluso ancora aperta (`plan.ended`, `plan_closing: true`) | SMTrading (feed) | PM, RM | — | C | nessuna aggiunta, inversione né stop allargato (gli ingressi aperti li annulla SMTrading: `plan.orders_canceled`); a mercato aperto RM → «CHIUDI» #14, altrimenti #49 | — |
 | 49 | Chiusura automatica di fine piano (`plan.ended`, `plan.closed`), alla prima seduta utile, anche in perdita | SMTrading (feed, Telegram agli umani) | PM, RM, CEO | — | **O** a fine periodo | PM rivaluta gli ingressi della strategia; CEO lo riporta nella revisione del venerdì; il NOT non ripete | — |
 | 50 | SMTrading: differenza con il broker confermata da 2 controlli (`broker.reconciliation_mismatch`: posizione, liquidità o ordine aperto) | SMTrading (feed; Telegram agli umani) | RM (PM ed ES leggono) | — | C | RM verifica nello stesso ciclo e decide: nessuna azione se il feed la spiega, veto sul simbolo (`risk_rule`), «PROTEGGI» all'ES (#14) se manca uno stop al broker, ESCALATION (#22) per ordine sconosciuto, liquidità mancante o differenza che resta; `log_decision` other. Nessuna correzione automatica; l'ES agisce solo su task del RM e solo per la protezione | RM chiude i task creati come di consueto |
+| 51 | SMTrading: «SEGNALE · <codice> · <SIMBOLO> · entrata\|uscita» (portafoglio in giornata) | SMTrading | PM | task «SEGNALE …» | C, subito | PM verifica (§PM7): entrata → «PROPOSTA … intraday: giornata (day_trade)» al RM (§RM6) → ESEGUI con «day_trade: sì» all'ES (§ES3); uscita → «CHIUSURA» #14 | PM risponde e chiude il SEGNALE |
+| 52 | Fine seduta di un portafoglio in giornata: posizioni in `day_positions` | PM (RM all'ultimo ciclo) | RM → ES | «CHIUSURA · <codice> · <SIMBOLO> · totale · fine giornata» / «CHIUDI» | C, prima della chiusura di sicurezza | RM approva nello stesso ciclo, #14 | ES risponde e chiude |
 ## 5. Decisioni (18/11)
 
 Le decisioni della sera del 18/11 (catalogo degli scenari, [`SCENARIOS.md`](SCENARIOS.md)):

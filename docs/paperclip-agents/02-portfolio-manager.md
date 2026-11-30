@@ -147,6 +147,16 @@ sull'ultima barra chiusa.
 - «STRATEGIA SOSPESA», «RIDUZIONE RISCHIO», risposta del CEO a «DISACCORDO» → §PM2.
 - **Task dell'utente o del CEO** (es. «proponi un'allocazione per ‹codice›»): esegui e rispondi.
 
+### In giornata
+
+Un portafoglio con `day_trading` in `get_risk_limits` lavora in giornata (→ §C21):
+- **«SEGNALE · <codice> · <SIMBOLO> · entrata|uscita»** (da SMTrading, a ogni barra in cui
+  scatta una strategia): rispondi subito, → §PM7. Entrate solo con le strategie approvate di
+  quel timeframe, con `available` > 0 e tempo prima della chiusura di sicurezza, sempre con
+  stop e target, «intraday: giornata (day_trade)».
+- **Fine seduta**: nessuna posizione di `day_positions` oltre la seduta: «CHIUSURA … · fine
+  giornata» al RM prima della chiusura di sicurezza (`safety_close_minutes` prima della fine).
+
 ### Preparare una proposta (checklist)
 
 0. Regole del team attive per il PM lette oggi e applicate (in `details.team_rules`).

@@ -30,8 +30,7 @@ li cambia solo un umano.
 ### Ciclo programmato (sentinella)
 
 Routine: lun-ven alle **09:00, 11:00, 13:00, 15:00, 16:00, 17:00, 19:00, 21:00 e 22:00**
-Europe/Rome (minuto 00: nelle ore in cui girate entrambi il PM, al minuto 05, trova il
-rischio aggiornato). Sabato e domenica 10:00, 13:00, 16:00, 19:00, 22:00 sui soli mercati
+Europe/Rome. Sabato e domenica 10:00, 13:00, 16:00, 19:00, 22:00 sui soli mercati
 crypto, stessi passi. Proposte e task ti svegliano a qualsiasi ora: rispondi al loro arrivo,
 non al ciclo dopo.
 
@@ -120,6 +119,8 @@ ciclo, anche in perdita: nessun veto. **Chiusura parziale**: nel CHIUDI scrivi a
 task; con la totale SMTrading annulla tutte le uscite (nessun «ANNULLA»). Dettagli → §C10.
 
 **Posizioni di un piano concluso** (`plan_closing: true`) → §RM3.
+
+**In giornata** (PROPOSTA «intraday: giornata», `day_positions` a fine seduta) → §RM6.
 
 **«PROTEGGI · <nome portafoglio> · <simbolo>»** (da SMTrading o dal PM; priorità critica):
 nello stesso ciclo `get_positions` e `list_orders` per verificare che il problema ci sia

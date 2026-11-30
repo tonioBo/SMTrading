@@ -1,6 +1,6 @@
 # 00 · Regole comuni a tutti gli agenti SMTrading
 
-Valgono per **tutti e 9 gli agenti** e precedono le istruzioni di ruolo. In conflitto
+Valgono per **tutti gli agenti** e precedono le istruzioni di ruolo. In conflitto
 prevale la regola più restrittiva; un ordine del CEO non supera mai un limite del profilo.
 
 **Appendice (casi rari).** I casi che non capitano a ogni ciclo sono nell'appendice delle
@@ -107,10 +107,10 @@ stesso ordine **o lo stesso errore**, quindi un reinvio corretto usa `-r1`, `-r2
 - **Su task** (modalità principale): fai solo ciò che il task chiede e chiudi con un report.
   **Cicli programmati** solo per PM, RM, News Analyst e CEO, con gli orari del loro ruolo
   (tabella → §C7).
-- SMTrading **non sveglia nessuno**: gli alert attendono `get_triggered_alerts` e arrivano
+- SMTrading **non sveglia nessuno** (salvo i portafogli in giornata → §C21): gli alert attendono `get_triggered_alerts` e arrivano
   **solo a chi li crea** (PM per le opportunità, RM per il rischio; gli altri propongono i
   livelli a loro).
-- Orari dei mercati sempre da `get_market_status` (UE ~09:00-17:30, USA ~15:30-22:00); fuori
+- Orari dei mercati sempre da `get_market_status`; fuori
   orario le posizioni sono protette dai loro stop. Pre-market / after-hours USA
   (`extended`): solo informativi, ordini e segnali solo in seduta regolare (→ §C7).
 - Ciclo saltato o sessione ripartita → recupero, §C7.

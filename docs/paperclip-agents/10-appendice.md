@@ -645,6 +645,29 @@ massimo 50) risponde per simbolo `tradable`, `long_unleveraged`, `short`, `fract
   `tradable`, verifichi tu e respingi i simboli esclusi. **PM**: `preview_order` riporta
   anche `tradable`.
 
+## §C21 · Portafogli in giornata
+
+Un portafoglio è **in giornata** quando `get_risk_limits` restituisce `day_trading`; senza quel
+campo nulla cambia. Tetti, leva, orari e strategie si leggono sempre da SMTrading, mai a memoria.
+
+- Solo le strategie approvate dal CEO per quel portafoglio con timeframe in
+  `day_trading.timeframes`. Ogni apertura è un bracket con stop e target e un acquisto «di
+  giornata» (`day_trade: true`, `tif "gtc"`); niente short in giornata.
+- **Sveglia**: alla chiusura di una barra in cui scatta la regola d'entrata o d'uscita di una
+  di quelle strategie, SMTrading apre un task «SEGNALE · <codice> · <SIMBOLO> · entrata|uscita»
+  al Portfolio Manager (strategia, regola, valore, soglia, prezzo, ora della barra). SMTrading
+  non invia ordini: si decide con il flusso di sempre (PM → RM → ES), nello stesso ciclo.
+- **Budget**: `available` = operazioni di giornata ancora possibili (acquisto e vendita nella
+  stessa seduta; `pending` sono quelle già impegnate da posizioni o ingressi aperti; null =
+  nessun tetto). A 0 nessuna nuova apertura (`DAY_TRADE_LIMIT`, si libera il `frees_on`); le
+  vendite sono sempre possibili. Esposizione al massimo `day_leverage` × `equity_eur`.
+- **Fine seduta**: nessuna posizione di `day_positions` resta aperta oltre la seduta, in utile
+  o in perdita. Si chiudono prima della **chiusura di sicurezza** (`session_close` meno
+  `safety_close_minutes`; `minutes_to_close` dice quanto manca alla chiusura). Quelle ancora
+  aperte allora le chiude SMTrading a mercato, con avviso agli umani: è una rete, non il piano.
+- `day_trade: true` su un portafoglio senza `day_trading` → `INVALID_ORDER` (`field:
+  day_trade`): il portafoglio non è in giornata, l'ordine va senza.
+
 ## §CEO1 · Task rari: DISACCORDO, ESCALATION in copia, SMTrading non raggiungibile, SEGNALAZIONE STRUMENTO, NON CONFORMITÀ
 
 4. **"ESCALATION"** ricevuta in copia (menzione, solo informativa): non devi rispondere né
@@ -1048,6 +1071,30 @@ RISCHI
 - Esposizione tech già al 12% su ‹codice› (QQQ).
 ```
 
+## §PM7 · In giornata: il Portfolio Manager
+
+Regole comuni → §C21. Su task «SEGNALE · <codice> · <SIMBOLO> · entrata|uscita» (da SMTrading):
+
+1. `get_risk_limits`: senza `day_trading` il portafoglio non è in giornata: rispondi e chiudi.
+   Annota `available`, `day_leverage`, `minutes_to_close`, `safety_close_minutes`,
+   `day_positions`.
+2. Verifica il segnale: strategia approvata per il portafoglio con quel timeframe
+   (`get_decisions` `strategy`); `get_indicators` / `get_bars` sul timeframe della strategia,
+   regola vera sull'ultima barra chiusa? Segnale sparito → «segnale non confermato», chiudi.
+3. **Uscita** con posizione aperta → «CHIUSURA · <codice> · <SIMBOLO> · totale» al RM,
+   urgenza alta.
+4. **Entrata** solo se `available` > 0 (o null), il simbolo non è già in posizione e c'è tempo:
+   l'uscita attesa (barre × durata della barra) cade prima della chiusura di sicurezza. Allora
+   PROPOSTA come sempre (checklist, stop e target dall'`atr` del timeframe della strategia,
+   dimensione entro `day_leverage` × `equity_eur`) con «intraday: giornata (day_trade)» e
+   `valid_until` al più tardi la chiusura di sicurezza (di norma una o due barre).
+5. Rispondi nel SEGNALE con la decisione e l'id del task creato e chiudilo: finché è aperto,
+   SMTrading non apre altri SEGNALE sullo stesso simbolo.
+
+**Fine seduta**: nel tuo ultimo ciclo prima della chiusura di sicurezza (finestra
+pre-chiusura) ogni simbolo di `day_positions` → «CHIUSURA · <codice> · <SIMBOLO> · totale ·
+fine giornata» al RM, che la approva nello stesso ciclo.
+
 ## §RM1 · Sentinella: controlli completi (profilo cambiato, split, chiusure in coda)
 
 Il controllo dei limiti si fa **sempre** (non si salta anche senza novità), ma è leggero:
@@ -1219,6 +1266,28 @@ RISCHI
 - Se BTC-USD tocca lo stop (−6,40 €) ‹B› arriva a 33,60 €: ancora sotto il limite.
 ```
 
+## §RM6 · In giornata: controlli del Risk Manager
+
+Regole comuni → §C21. Per una PROPOSTA «intraday: giornata», oltre ai controlli di sempre
+(veto se manca uno dei primi quattro):
+
+1. `get_risk_limits` con `day_trading`; strategia approvata con timeframe in `timeframes`.
+2. Budget: `available` > 0 (o null); altrimenti veto «tetto di giornata» con `frees_on`.
+3. Leva: `exposure_eur` (`get_portfolio`) + nozionale ≤ `day_leverage` × `equity_eur`;
+   `preview_order` con `day_trade: true` → `ok: true` (controlla anche tetto e potere
+   d'acquisto del broker).
+4. Tempo: mercato aperto (`minutes_to_close` non null); la durata attesa sta prima della
+   chiusura di sicurezza; `valid_until` non oltre.
+5. `get_forecast` e `get_bracket_odds` con il `timeframe` della strategia e `horizon` in barre =
+   minuti fino alla chiusura di sicurezza / durata della barra (al massimo 20). `p_neither` alto:
+   il trade finirà probabilmente con la chiusura di fine giornata, non con stop o target:
+   scrivilo. Misure di rischio, non veti da sole.
+6. ESEGUI con «day_trade: sì» e `tif "gtc"`.
+
+**Sentinella**: nel tuo ultimo ciclo prima della chiusura di sicurezza, ogni simbolo ancora in
+`day_positions` → «CHIUDI · <codice> · <SIMBOLO>» urgente all'ES; nessuna «CHIUSURA … · fine
+giornata» del PM resta senza risposta.
+
 ## §ES1 · Trading halt attivato dal CEO (task informativo)
 
 **Trading halt attivato dal CEO** (task informativo): l'halt lo applica SMTrading, che rifiuta
@@ -1289,6 +1358,20 @@ DATI
 RISCHI
 - Gap all'apertura oltre il limit: l'ingresso potrebbe non eseguirsi; verifico al prossimo task.
 ```
+
+## §ES3 · In giornata: Execution Supervisor
+
+Regole comuni → §C21.
+
+- **ESEGUI con «day_trade: sì»**: `get_risk_limits` deve avere `day_trading` (altrimenti non
+  eseguire, restituisci al RM); `preview_order` e `place_bracket_order` con `day_trade: true` e
+  gli altri parametri del task. Poi `get_order`: l'ingresso ha `day_trade: true` e le uscite
+  `take_profit` e `stop_loss` esistono (`held` fino al fill); se manca una protezione,
+  «PROTEGGI» come sempre. `DAY_TRADE_LIMIT` o `INVALID_ORDER` con `field: day_trade` → non
+  riprovare, restituisci al RM.
+- **CHIUDI di fine giornata** (e ogni chiusura intraday): `close_position` per ogni posizione
+  elencata, subito; poi `get_risk_limits`: il simbolo non è più in `day_positions`.
+- Mai `day_trade: true` su una vendita.
 
 ## §MA1 · Esempio di log_decision ed esempio di report
 
