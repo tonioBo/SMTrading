@@ -41,6 +41,7 @@ from smtrading.mcp.tools_forecast import (
     _events,
     check_bars,
     neurograph_base,
+    neurograph_caller,
 )
 from smtrading.mcp.tools_market import _int, _router, _str, _timeframe
 
@@ -66,7 +67,8 @@ async def regime_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: in
     base = neurograph_base()
     check_bars(sym, bars, "the regime")
     instr = await session.get(Instrument, canonical_symbol(sym))
-    payload = {"simbolo": sym, "classe": instr.asset_class.value if instr else "", "timeframe": tf.value, "h": h,
+    payload = {"chiamante": await neurograph_caller(session),
+               "simbolo": sym, "classe": instr.asset_class.value if instr else "", "timeframe": tf.value, "h": h,
                "barre": [{"t": b.ts.isoformat(), "o": float(b.open), "h": float(b.high), "l": float(b.low),
                           "c": float(b.close)} for b in bars]}
     try:

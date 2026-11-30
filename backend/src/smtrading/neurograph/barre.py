@@ -1,9 +1,10 @@
 """The nightly minute bars for Neurograph («barre1m»): the 1-minute bars of the Nasdaq-100 equities of the catalog
-(indices contain NDX), one file per US trading day, from SMTrading's own market-data router (Alpaca).
+(indices contain NDX), one file per US trading day, from SMTrading's own market-data router (Alpaca). With the Alpaca provider config "historical_feed": "sip" the bars
+are the full consolidated feed (free for history); without it the IEX feed (the minutes without an IEX trade are missing).
 
 Neurograph uses them to test the automatic rules on US equities with Alpaca's own prices (its tests on crypto, T0-r6
 and T0-r7, found no edge; on US equities the cost is only the spread). Same contract as the nightly export
-(sender.py): POST {SMT_NEUROGRAPH_EXPORT_URL}/barre1m/{AAAA-MM-GG}, Bearer key, X-SMT-Export-Id, X-SMT-Rows,
+(sender.py): POST {SMT_NEUROGRAPH_EXPORT_URL}/barre1m/{AAAA-MM-GG}, Bearer key, X-SMT-Export-Id (version VERSION), X-SMT-Rows,
 JSON Lines; one row per bar: {"simbolo", "t" (ISO UTC, the bar's start), "o", "h", "l", "c", "v"} (decimal strings).
 
 `run_barre` runs from the worker every CHECK_S, only in the Rome night window [NIGHT_FROM, NIGHT_TO) so the requests do
@@ -31,10 +32,11 @@ from smtrading.neurograph.sender import CONFIRMED, MAX_BODY, _key, _post, body_o
 
 log = logging.getLogger("smtrading.neurograph")
 
-JOB = "neurograph barre1m"
+JOB = "neurograph barre1m v2"  # v2: back to 2016 with the full SIP feed (v1: IEX from 3/8/2026)
+VERSION = 2  # Neurograph replaces a day it already holds with a higher version (the v1 days come again)
 KIND = "barre1m"
 INDEX = "NDX"
-FIRST_DAY = date(2026, 8, 3)  # about four months of history for the first test
+FIRST_DAY = date(2016, 1, 4)  # Alpaca's history starts in 2016 (about 2,700 days: two weeks of nights)
 NIGHT_FROM, NIGHT_TO = time(1, 0), time(7, 0)  # Rome
 DAYS_PER_PASS = 3
 MAX_FAILED_SHARE = 0.2
@@ -103,7 +105,7 @@ async def run_barre(now: datetime, *, sessionmaker: async_sessionmaker[AsyncSess
         if len(body) > MAX_BODY:
             out["failed"].append({"day": day.isoformat(), "reason": "file over 64 MB"})
             continue
-        r = await _post(http, settings.neurograph_export_url, key, KIND, day, 1, body, len(rows))
+        r = await _post(http, settings.neurograph_export_url, key, KIND, day, VERSION, body, len(rows))
         if r.status != CONFIRMED:
             out["failed"].append({"day": day.isoformat(), "reason": f"{r.status} {r.http_status}: {r.message}"})
             if r.stop:

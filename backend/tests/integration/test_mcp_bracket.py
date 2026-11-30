@@ -102,6 +102,8 @@ async def test_odds_buy(env, neurograph, monkeypatch):
     assert not err, out
     sent = seen[-1]
     assert sent["path"] == "/api/serie/bracket" and sent["lato"] == "long" and sent["h"] == 7
+    assert sent["chiamante"]["tipo"] == "agente" and sent["chiamante"]["nome"]  # the agent's name, for Neurograph's log
+    assert set(sent["chiamante"]) == {"tipo", "nome"}  # never its id or token
     assert sent["entrata"] == 399.0 and sent["stop"] == 387.0 and sent["obiettivo"] == 423.0
     assert sent["classe"] == "crypto" and len(sent["barre"]) == 300 and sent["barre"][-1]["c"] == 399.0
     assert out["side"] == "buy" and out["entry"] == "399" and out["p_target_first"] == "0.326"

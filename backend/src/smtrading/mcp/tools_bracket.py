@@ -33,6 +33,7 @@ from smtrading.mcp.tools_forecast import (
     _events,
     check_bars,
     neurograph_base,
+    neurograph_caller,
 )
 from smtrading.mcp.tools_market import _int, _router, _str, _timeframe
 
@@ -77,7 +78,8 @@ async def bracket_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: i
                        "a buy needs stop < entry < target, a sell target < entry < stop",
                        {"side": sd, "entry": f"{entry_p:.6g}", "stop": f"{stop_p:.6g}", "target": f"{target_p:.6g}"})
     instr = await session.get(Instrument, canonical_symbol(sym))
-    payload = {"simbolo": sym, "classe": instr.asset_class.value if instr else "", "timeframe": tf.value, "h": h,
+    payload = {"chiamante": await neurograph_caller(session),
+               "simbolo": sym, "classe": instr.asset_class.value if instr else "", "timeframe": tf.value, "h": h,
                "lato": "long" if long else "short", "stop": stop_p, "obiettivo": target_p, "entrata": entry_p,
                "barre": [{"t": b.ts.isoformat(), "o": float(b.open), "h": float(b.high), "l": float(b.low),
                           "c": float(b.close)} for b in bars]}

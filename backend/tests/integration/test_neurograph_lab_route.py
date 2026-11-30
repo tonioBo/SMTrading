@@ -76,6 +76,7 @@ async def test_bars_and_forecast(admin, neurograph):
     assert f["events"] == [{"type": "fed", "date": "2026-12-10", "in_bars": 2}]
     assert [s["path"] for s in neurograph] == ["/api/serie/rischio", "/api/serie/regime"] and neurograph[0]["h"] == 2
     assert len(neurograph[0]["barre"]) == 300
+    assert all(s["chiamante"] == {"tipo": "pagina", "nome": "Pagina Neurograph"} for s in neurograph)
     assert b["regime"]["volatility"]["level"] == "high" and b["regime"]["movement"]["position_252"] == 0.98
 
 

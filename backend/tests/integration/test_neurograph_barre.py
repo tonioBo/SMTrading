@@ -63,7 +63,7 @@ async def test_sends_the_days_and_marks_them_done(db_session, http, ng, syms):  
     assert {c[0] for c in router.calls} == set(syms) and all(c[1] == Timeframe.m1 for c in router.calls)
     r = ng.requests[0]
     assert r["path"].endswith("/barre1m/2034-06-05") and r["headers"]["Authorization"] == f"Bearer {KEY}"
-    assert r["headers"]["X-SMT-Export-Id"] == "smtrading:barre1m:2034-06-05:1" and r["headers"]["X-SMT-Rows"] == "10"
+    assert r["headers"]["X-SMT-Export-Id"] == "smtrading:barre1m:2034-06-05:2" and r["headers"]["X-SMT-Rows"] == "10"
     rows = [json.loads(x) for x in r["body"].decode().split("\n")]
     assert len(rows) == 10 and rows[0] == {"simbolo": syms[0], "t": "2034-06-05T14:30:00+00:00", "o": "100.5", "h": "101",
                                            "l": "100", "c": "100.75", "v": "1200"}
