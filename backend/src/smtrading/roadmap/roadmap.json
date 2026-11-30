@@ -449,7 +449,7 @@
         {
           "title": "Prova a seduta piena",
           "status": "prossimo",
-          "detail": "Sul conto di prova Alpaca da 30.000 $, con due portafogli di prova nascosti, uno per modo. Da rifare in seduta piena: uscite di fine seduta delle regole, leva 2 come limite che scatta, sveglia dell'agente. Si segue un manuale passo per passo e alla fine il conto resta vuoto.",
+          "detail": "Sul conto di prova Alpaca da 30.000 $, con due portafogli di prova nascosti, uno per modo. Da rifare in seduta piena: uscite di fine seduta delle regole, leva 2 come limite che scatta, sveglia dell'agente. Si segue un manuale passo per passo e alla fine il conto resta vuoto. 30/11: le regole automatiche si provano solo per la meccanica (scatti, ordini, tempi, uscite), con importo minimo e obiettivo sopra i costi, senza giudizio sul guadagno.",
           "refs": [
             "docs/readiness/2026-12-intraday-prova-alpaca.md"
           ],
@@ -464,6 +464,16 @@
             "docs/readiness/2026-12-intraday-prova-alpaca.md"
           ],
           "kind": "prova"
+        },
+        {
+          "title": "Regole automatiche da usare davvero",
+          "status": "futuro",
+          "owner": "neurograph",
+          "detail": "Luca, 30/11: per ora le regole automatiche non guadagnano; sta continuando gli esperimenti (anche con le barre al minuto delle azioni USA) e non c'è ancora una data. Fino ad allora restano spente fuori dalle prove di esecuzione.",
+          "refs": [
+            "docs/superpowers/specs/2026-11-28-smtrading-neurograph-dati-design.md"
+          ],
+          "date": "2026-11-30"
         }
       ]
     },
