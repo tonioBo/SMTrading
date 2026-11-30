@@ -186,7 +186,7 @@ class PlaceOrderRequest:
     source: str = "agent"
     reduce_only: bool = False
     # intraday: a buy meant to be closed the same session (set by the portal/internal code,
-    # never by the agents' tools)
+    # and by the agents' order tools only on a portfolio with intraday_enabled)
     day_trade: bool = False
     # R8.2: a reduce-only market order of "Chiudi tutte le posizioni reali" (passes the kill switch)
     live_flatten: bool = False
