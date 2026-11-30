@@ -106,4 +106,18 @@ describe("ReplayBar", () => {
     await userEvent.click(screen.getByRole("button", { name: "ultima seduta USA" }));
     expect(p.onRange).toHaveBeenCalledWith(lastSession);
   });
+
+  it("tells the empty stretch just skipped, with the real time it landed on", () => {
+    const range = { from: NOW - 6 * 3_600_000, to: NOW };
+    const skip = { from: NOW - 5 * 3_600_000, to: NOW - 2 * 3_600_000 - 25 * 60_000 }; // 08:35 in Rome
+    setup({ range, shown: skip.to, skip, loading: { pages: 1, events: 2, done: true, capped: false, error: null } });
+    expect(screen.getByText(/salto di/)).toHaveTextContent("⏩ salto di 2 h 35 min → 08:35:00");
+    expect(screen.getByText(/moviola · ora mostrata/)).toHaveTextContent("ora mostrata 28/11 08:35:00");
+  });
+
+  it("shows no skip note without one", () => {
+    const range = { from: NOW - 3_600_000, to: NOW };
+    setup({ range, shown: NOW, skip: null });
+    expect(screen.queryByText(/salto di/)).toBeNull();
+  });
 });

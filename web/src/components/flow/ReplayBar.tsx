@@ -1,10 +1,13 @@
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { skipLabel } from "./idle";
 import { fromRomeInput, PRESETS, presetRange, REPLAY_MAX_MS, REPLAY_SPEEDS, toRomeInput, type Range, type ReplaySpeed } from "./replay";
 import { BTN, BTN_ON, clock, dayClock, GLASS, num } from "./styles";
 
 /** «Moviola»: the bar under the header — a past window (presets or from–to, Rome time,
- * at most 24 h), play/pause, 1×–300×, a scrub over the window and the time shown. */
+ * at most 24 h), play/pause, 1×–300×, a scrub over the window and the time shown (always
+ * the real time: the empty stretches are skipped, and the last skip is told for a while,
+ * «⏩ salto di 2 h → 15:30:00»). */
 
 export interface ReplayBarProps {
   /** the window being replayed, null before one is chosen */
@@ -17,6 +20,8 @@ export interface ReplayBarProps {
   now: () => number;
   /** the last US session from SMTrading's calendar (GET /api/flow/map), if known */
   lastSession?: Range | null;
+  /** an empty stretch just skipped (real times), shown for a few seconds */
+  skip?: { from: number; to: number } | null;
   onRange: (r: Range) => void;
   onPlay: (b: boolean) => void;
   onSpeed: (s: ReplaySpeed) => void;
@@ -27,7 +32,7 @@ export interface ReplayBarProps {
 const INPUT =
   "h-[30px] rounded-[9px] border border-white/15 bg-white/[.06] px-2 text-xs text-[#e8eeff] [color-scheme:dark] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#34e0c4]";
 
-export function ReplayBar({ range, shown, playing, speed, loading, now, lastSession, onRange, onPlay, onSpeed, onSeek, onClose }: ReplayBarProps) {
+export function ReplayBar({ range, shown, playing, speed, loading, now, lastSession, skip, onRange, onPlay, onSpeed, onSeek, onClose }: ReplayBarProps) {
   const [from, setFrom] = useState(() => toRomeInput(range?.from ?? now() - 3_600_000));
   const [to, setTo] = useState(() => toRomeInput(range?.to ?? now()));
   const [invalid, setInvalid] = useState<string | null>(null);
@@ -106,6 +111,11 @@ export function ReplayBar({ range, shown, playing, speed, loading, now, lastSess
             onChange={(e) => onSeek(Number(e.target.value))}
           />
         </>
+      )}
+      {range && skip && (
+        <span aria-live="polite" className="whitespace-nowrap font-semibold text-[#e3c4ff]" title={`nessun passaggio da ${dayClock(skip.from)} a ${dayClock(skip.to)}`}>
+          ⏩ {skipLabel(skip.to - skip.from)} → {clock(skip.to)}
+        </span>
       )}
       {status && (
         <span role="status" className="whitespace-nowrap">

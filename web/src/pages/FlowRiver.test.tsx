@@ -1,7 +1,7 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { FlowAgents, FlowEvent, FlowHealth, FlowMap, FlowSummary, FlowTools } from "@/api/types";
+import type { FlowAgents, FlowEvent, FlowExchange, FlowExchanges, FlowHealth, FlowMap, FlowSummary, FlowTools } from "@/api/types";
 import FlowRiver from "./FlowRiver";
 
 const hooks = vi.hoisted(() => ({
@@ -10,6 +10,7 @@ const hooks = vi.hoisted(() => ({
   useFlowSummary: vi.fn(),
   useFlowTools: vi.fn(),
   useFlowAgents: vi.fn(),
+  useFlowExchanges: vi.fn(),
   useFlowHealth: vi.fn(),
   useFlowSources: vi.fn(),
   useFlowReplay: vi.fn(),
@@ -84,6 +85,10 @@ vi.mock("@/components/flow/RiverCanvas", async (importOriginal) => ({
     }
     replayEnded() {
       return false;
+    }
+    skip: { from: number; to: number; seq: number } | null = null;
+    lastSkip() {
+      return this.replaying ? this.skip : null;
     }
     linkDirection(): [string, string] | null {
       return ["pc", "mcp"];
@@ -185,12 +190,15 @@ const TOOLS: FlowTools = {
 };
 const IDLE_REPLAY = { events: [], pages: 0, done: false, capped: false, error: null };
 
-function mockHooks({ summary = BUSY, events = EVENTS, stale = false, agents = AGENTS } = {}) {
+const NO_EXCHANGES: FlowExchanges = { available: true, note: null, read_at: null, exchanges: [], links: [] };
+
+function mockHooks({ summary = BUSY, events = EVENTS, stale = false, agents = AGENTS, exchanges = NO_EXCHANGES } = {}) {
   hooks.useFlowMap.mockReturnValue({ data: MAP });
   hooks.useFlowSummary.mockReturnValue({ data: summary });
   hooks.useFlowEvents.mockReturnValue({ events, now: "2026-11-28T10:00:01Z", stale });
   hooks.useFlowTools.mockReturnValue({ data: TOOLS });
   hooks.useFlowAgents.mockReturnValue({ data: agents });
+  hooks.useFlowExchanges.mockReturnValue({ data: exchanges });
   hooks.useFlowHealth.mockReturnValue({ data: HEALTH });
   hooks.useFlowSources.mockReturnValue({ data: undefined });
   hooks.useFlowReplay.mockReturnValue(IDLE_REPLAY);
@@ -210,6 +218,8 @@ const river = () => canvas.current as unknown as {
   replaying: [number, number] | null;
   pushed: FlowEvent[];
   windowMin: number;
+  skip: { from: number; to: number; seq: number } | null;
+  launch: (e: FlowEvent) => void;
 };
 
 beforeEach(() => {
@@ -478,5 +488,85 @@ describe("FlowRiver", () => {
     hooks.useFlowMap.mockReturnValue({ data: { ...MAP } });
     rerender(<FlowRiver />);
     expect(river().summary.links["pc|mcp"].calls).toBe(1);
+  });
+
+  describe("exchanges between agents", () => {
+    const MAP2: FlowMap = {
+      ...MAP,
+      nodes: [...MAP.nodes, { key: "agent:a2", label: "CEO SMTrading", kind: "agent", column: 0, description: "Approva" }],
+      links: [...MAP.links, ["agent:a2", "pc"], ["agent:a1", "agent:a2"]],
+    };
+    const talk = (over: Partial<FlowExchange> = {}): FlowExchange => ({
+      id: "pc:a1",
+      ts: new Date(Date.now() - 60_000).toISOString(),
+      kind: "exchange",
+      who: "agent:a2",
+      path: ["agent:a2", "agent:a1"],
+      hops: ["compito SAN-599: STRATEGIA APPROVATA STR-203"],
+      outcome: "ok",
+      latency_ms: null,
+      symbol: null,
+      act: "task",
+      act_it: "compito",
+      issue: "SAN-599",
+      subject: "STRATEGIA APPROVATA STR-203",
+      ...over,
+    });
+
+    it("draws the recent ones live, writes them in the diary and in the trail", () => {
+      const old = talk({ id: "pc:a0", ts: new Date(Date.now() - 3_600_000).toISOString() });
+      mockHooks({ exchanges: { ...NO_EXCHANGES, exchanges: [old, talk()], links: [["agent:a1", "agent:a2"]] } });
+      hooks.useFlowMap.mockReturnValue({ data: MAP2 });
+      render(<FlowRiver />);
+      expect(river().pushed.map((e) => e.id)).toContain("pc:a1");
+      expect(river().pushed.map((e) => e.id)).not.toContain("pc:a0"); // older than the river's 15 min
+      const diary = screen.getByRole("log", { name: "Chiamate in diretta" });
+      expect(diary).toHaveTextContent("CEO SMTrading → Portfolio Manager · compito · STRATEGIA APPROVATA STR-203 SAN-599");
+      const trail = within(screen.getByRole("list", { name: "Scambi tra agenti" })).getAllByRole("listitem");
+      expect(trail).toHaveLength(2); // the trail keeps the day
+      expect(trail[0]).toHaveTextContent("CEO SMTrading → Portfolio Manager compito · STRATEGIA APPROVATA STR-203 SAN-599");
+    });
+
+    it("joins the moviola when inside the window", async () => {
+      const inside = talk({ id: "pc:in", ts: new Date(Date.now() - 30 * 60_000).toISOString() });
+      const outside = talk({ id: "pc:out", ts: new Date(Date.now() - 5 * 3_600_000).toISOString() });
+      mockHooks({ exchanges: { ...NO_EXCHANGES, exchanges: [outside, inside] } });
+      hooks.useFlowMap.mockReturnValue({ data: MAP2 });
+      render(<FlowRiver />);
+      await userEvent.click(screen.getByRole("button", { name: "⏮ Moviola" }));
+      hooks.useFlowReplay.mockReturnValue({ events: [], pages: 1, done: true, capped: false, error: null });
+      await userEvent.click(screen.getByRole("button", { name: "ultima ora" }));
+      expect(river().replayed.map((e) => e.id)).toEqual(["pc:in"]);
+    });
+
+    it("says when Paperclip can not be read", () => {
+      mockHooks({ exchanges: { ...NO_EXCHANGES, available: false, note: "Paperclip HTTP 503: scambi non disponibili" } });
+      render(<FlowRiver />);
+      expect(screen.getByText("Paperclip HTTP 503: scambi non disponibili")).toBeInTheDocument();
+    });
+  });
+
+  it("tells on the moviola bar the empty stretch just skipped", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mockHooks();
+      render(<FlowRiver />);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(screen.getByRole("button", { name: "⏮ Moviola" }));
+      hooks.useFlowReplay.mockReturnValue({ events: [], pages: 1, done: true, capped: false, error: null });
+      await user.click(screen.getByRole("button", { name: "ultima ora" }));
+      const [from] = river().replaying!;
+      river().skip = { from, to: from + 45 * 60_000, seq: 1 };
+      await act(async () => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(screen.getByRole("region", { name: "Moviola" })).toHaveTextContent("salto di 45 min");
+      await act(async () => {
+        vi.advanceTimersByTime(5_000); // told for a few seconds only
+      });
+      expect(screen.getByRole("region", { name: "Moviola" })).not.toHaveTextContent("salto di");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -378,6 +378,52 @@ describe("RiverCanvas v2", () => {
       expect(launched).toEqual(["p1", "p2"]);
     });
 
+    it("skips the empty stretches: straight to just before the next event, real times kept", () => {
+      const launched: string[] = [];
+      river.onLaunch((e) => launched.push(e.id));
+      const H = 3_600_000;
+      river.startReplay(T0, T0 + 3 * H);
+      river.addReplay([event({ id: "e:1", ts: iso(10_000) }), event({ id: "e:2", ts: iso(2 * H) })]);
+      river.setReplayHorizon(T0 + 3 * H);
+      river.setReplaySpeed(10);
+      expect(river.lastSkip()).toBeNull();
+      frames(1);
+      frames(20); // 1 s of screen: the first event (10 s at 10× = 1 s)
+      expect(launched).toEqual(["e:1"]);
+      // nearly 2 h with nothing: the clock jumps at once, to 0.4 s of screen before it
+      frames(1);
+      const skip = river.lastSkip()!;
+      expect(skip.from).toBe(T0 + 10_000);
+      expect(skip.to).toBe(T0 + 2 * H - 4_000);
+      expect(skip.seq).toBe(1);
+      expect(river.replayClock()).toBe(T0 + 2 * H - 3_500); // the real time shown
+      frames(7);
+      expect(launched).toEqual(["e:1", "e:2"]);
+      // nothing left after the last event: on to the end of the window
+      frames(2);
+      expect(river.replayEnded()).toBe(true);
+      expect(river.lastSkip()!.seq).toBe(2);
+      river.seek(T0); // a jump by hand clears it
+      expect(river.lastSkip()).toBeNull();
+    });
+
+    it("draws an exchange between two agents on their link", () => {
+      river.setMap({
+        ...MAP,
+        nodes: [...MAP.nodes, { key: "agent:a2", label: "CEO SMTrading", kind: "agent", column: 0, description: "Approva" }],
+        links: [...MAP.links, ["agent:a2", "pc"], ["agent:a1", "agent:a2"]],
+      });
+      expect(river.linkKeys()).toContain("agent:a1|agent:a2");
+      river.startReplay(T0, T0 + 60_000);
+      river.addReplay([
+        event({ id: "pc:x1", kind: "exchange", who: "agent:a2", path: ["agent:a2", "agent:a1"], hops: ["compito SAN-599: STRATEGIA APPROVATA STR-203"], latency_ms: null, symbol: null, ts: iso(1_000) }),
+      ]);
+      river.setReplayHorizon(T0 + 60_000);
+      river.setReplaySpeed(1);
+      frames(30);
+      expect(river.pulseCount()).toBe(1); // one comet, on the agents' own link
+    });
+
     it("ignores live pushes while replaying and goes back to the live clock after", () => {
       river.startReplay(T0 - 3_600_000, T0);
       river.push([event({ id: "live" })], NOW);

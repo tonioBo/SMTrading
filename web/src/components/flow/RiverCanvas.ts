@@ -6,11 +6,13 @@
  * clock, so the traffic flows smoothly between two polls. Nothing is invented: no event,
  * no comet; no traffic, thin bands.
  *
- * v2: a replay mode (a past window on its own clock, at 1×–300×, with jumps), a click on
+ * v2: a replay mode (a past window on its own clock, at 1×–300×, with jumps; the empty
+ * stretches skipped, `idle.ts`), a click on
  * a comet (the page opens its story) or on a node (the page may open its lens), health
  * rings around the nodes and a spend badge under the agents.
  */
 import type { FlowEvent, FlowHealthState, FlowMap, FlowSummary } from "@/api/types";
+import { idleJump, SKIP_NOTE_MIN_MS } from "./idle";
 
 /** colour per node kind (the sketch's palette) */
 export const KIND_COLORS: Record<string, string> = {
@@ -86,6 +88,8 @@ const FONT = "Inter, system-ui, -apple-system, 'Segoe UI', sans-serif";
 const MONO = "'JetBrains Mono', ui-monospace, Consolas, monospace";
 
 export type HoverTarget = { node?: string; link?: string; x: number; y: number };
+/** an empty stretch the replay jumped over: from → to (server ms, real times) */
+export type ReplaySkip = { from: number; to: number; seq: number };
 
 interface Port {
   y0: number;
@@ -201,6 +205,7 @@ export class RiverCanvas {
   private recent: Seen[] = [];
   private offset = 0; // server clock − local clock, ms
   private playT: number | null = null; // the replay clock, server ms
+  private skip: ReplaySkip | null = null; // the last empty stretch skipped in replay
   private fit = 1; // shrinks the bands when a column would overflow
   private last = 0;
   private lastStats = -1e9;
@@ -356,6 +361,7 @@ export class RiverCanvas {
     this.replay = { from, to, speed: this.replay?.speed ?? 1, next: 0, horizon: from };
     this.recent = [];
     this.playT = from;
+    this.skip = null;
   }
 
   /** a loaded page (or several): merged once each by id, in time order */
@@ -401,6 +407,7 @@ export class RiverCanvas {
     const r = this.replay;
     if (!r) return;
     this.playT = Math.max(r.from, Math.min(r.to, t));
+    this.skip = null;
     this.pulses = [];
     this.flashes = [];
     this.followRun = null;
@@ -420,6 +427,12 @@ export class RiverCanvas {
   /** the time shown in replay (server ms), null live */
   replayClock(): number | null {
     return this.replay ? this.playT : null;
+  }
+
+  /** the last empty stretch the replay skipped (real times; `seq` grows with each), null
+   * when none since the window started or the last jump by hand */
+  lastSkip(): ReplaySkip | null {
+    return this.replay ? this.skip : null;
   }
 
   replayEnded(): boolean {
@@ -1116,6 +1129,13 @@ export class RiverCanvas {
     const r = this.replay;
     if (r) {
       const limit = Math.min(r.to, r.horizon);
+      // an empty stretch is skipped: straight to just before the next event
+      const next = r.next < this.recent.length ? this.recent[r.next].t : null;
+      const jump = idleJump(this.playT, next, r.speed, limit, r.to);
+      if (jump !== null) {
+        if (jump - this.playT >= SKIP_NOTE_MIN_MS) this.skip = { from: this.playT, to: jump, seq: (this.skip?.seq ?? 0) + 1 };
+        this.playT = jump;
+      }
       if (this.playT < limit) this.playT = Math.min(limit, this.playT + Math.round(raw * 1000) * r.speed);
       let n = 0;
       while (r.next < this.recent.length && this.recent[r.next].t <= this.playT) {

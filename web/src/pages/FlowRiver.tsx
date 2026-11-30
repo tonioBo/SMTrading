@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import {
   useFlowAgents,
   useFlowEvents,
+  useFlowExchanges,
   useFlowHealth,
   useFlowMap,
   useFlowReplay,
@@ -9,10 +10,11 @@ import {
   useFlowSummary,
   useFlowTools,
 } from "@/api/hooks/flow";
-import type { FlowAgents, FlowEvent, FlowHealth, FlowNode, FlowSummary, FlowTools, FlowWindow } from "@/api/types";
+import type { FlowAgents, FlowEvent, FlowExchange, FlowHealth, FlowNode, FlowSummary, FlowTools, FlowWindow } from "@/api/types";
+import { ExchangeTrail } from "@/components/flow/ExchangeTrail";
 import { Lens } from "@/components/flow/Lens";
 import { ReplayBar } from "@/components/flow/ReplayBar";
-import { type AgentState, HEALTH_COLORS, kindColor, ORIGINS, RiverCanvas, type HoverTarget } from "@/components/flow/RiverCanvas";
+import { type AgentState, HEALTH_COLORS, kindColor, ORIGINS, RiverCanvas, type HoverTarget, type ReplaySkip } from "@/components/flow/RiverCanvas";
 import { LENS_NODES, storyTarget, SummaryTally, type LensKind, windowLabel, windowMinutes, type Range, type ReplaySpeed, type StoryTarget } from "@/components/flow/replay";
 import { StoryPanel } from "@/components/flow/StoryPanel";
 import { BTN, BTN_ON, clock, GLASS, H4, num } from "@/components/flow/styles";
@@ -24,21 +26,33 @@ import { cn } from "@/lib/utils";
  * v2, all on request (the general view stays as v1 until something is opened): the
  * «moviola» (a past window replayed), an order's story (a comet or a diary line), health
  * rings and agents' spend on the nodes, the lens on «MCP SMTrading» and «Prezzi», the
- * width window «oggi». */
+ * width window «oggi».
+ *
+ * 30/11: the exchanges between agents read from Paperclip (who → who, time, short subject:
+ * comets on the agent ↔ agent links, the diary and the «Scambi tra agenti» trail, live and in
+ * the moviola), and a moviola that skips the empty stretches (the real time always shown). */
 
 const STAGE_BG =
   "radial-gradient(1100px 600px at 18% 40%, rgba(90,80,255,.16), transparent 60%), radial-gradient(900px 600px at 55% 55%, rgba(20,190,160,.12), transparent 60%), radial-gradient(900px 600px at 88% 45%, rgba(255,150,50,.10), transparent 60%), linear-gradient(180deg,#080c1b,#05070f)";
 const DIARY_MAX = 8;
 const SPEEDS = [0.5, 1, 2] as const;
 const WINDOWS: FlowWindow[] = [1, 5, 15, "today"];
-/** Paperclip runs older than this are not drawn live (the river keeps 15 minutes) */
+/** Paperclip runs and exchanges older than this are not drawn live (the river keeps 15
+ * minutes) */
 const RUNS_LIVE_MS = 15 * 60_000;
+/** how long the moviola tells the last empty stretch it skipped */
+const SKIP_NOTE_MS = 4_000;
 const UNAVAILABLE = "dati di Paperclip non disponibili";
 
 
 
-/** the name a diary line shows for an event (the tool, for an MCP call) */
-function toolOf(e: FlowEvent): string {
+/** the name a diary line shows for an event (the tool, for an MCP call; who it goes to
+ * and the short subject, for an exchange between agents) */
+function toolOf(e: FlowEvent, label: (k: string) => string = (k) => k): string {
+  if (e.kind === "exchange") {
+    const x = e as FlowExchange;
+    return `→ ${label(x.path[1] ?? "")} · ${x.act_it} · ${x.subject}${x.issue ? ` ${x.issue}` : ""}`;
+  }
   if (e.kind === "order_sent") return e.hops[1] ?? e.hops[0] ?? e.kind;
   return e.hops[0] ?? e.kind;
 }
@@ -90,6 +104,8 @@ export default function FlowRiver() {
   const [lens, setLens] = useState<LensKind | null>(null);
   /** the replayed window's widths and event count, tallied page by page */
   const [replayed, setReplayed] = useState<{ summary: FlowSummary; count: number } | null>(null);
+  /** the last empty stretch the moviola skipped, shown for SKIP_NOTE_MS */
+  const [skip, setSkip] = useState<ReplaySkip | null>(null);
   const fed = useRef<{ events: number; runs: Set<string>; all: FlowEvent[]; tally: SummaryTally | null; links: [string, string][] | undefined }>({
     events: 0,
     runs: new Set(),
@@ -103,6 +119,7 @@ export default function FlowRiver() {
   const summary = useFlowSummary(win);
   const { events, now, stale } = useFlowEvents();
   const agents = useFlowAgents();
+  const exchanges = useFlowExchanges();
   const health = useFlowHealth();
   const tools = useFlowTools(win, lens === "mcp" || !!hover?.link);
   const sources = useFlowSources(lens === "px");
@@ -147,13 +164,14 @@ export default function FlowRiver() {
       e.path.forEach((k, i) => lastPass.current.set(k, { time, tool: e.kind === "mcp" ? e.hops[0] : (e.hops[Math.max(0, i - 1)] ?? toolOf(e)) }));
       const who = nodesRef.current.get(e.who);
       const runOf = e.kind === "run" ? nodesRef.current.get(e.path[1] ?? "")?.label : undefined;
+      const name = (k: string) => nodesRef.current.get(k)?.label ?? k;
       const line: DiaryLine = {
         id: e.id,
         target: storyTarget(e),
         time,
         who: who?.label ?? e.who,
         color: kindColor(who?.kind ?? "core"),
-        tool: e.kind === "run" ? `sveglia ${runOf ?? e.path[1] ?? "un agente"} · ${e.hops[0] ?? "risveglio"}` : toolOf(e),
+        tool: e.kind === "run" ? `sveglia ${runOf ?? e.path[1] ?? "un agente"} · ${e.hops[0] ?? "risveglio"}` : toolOf(e, name),
         error: e.outcome === "error",
         ms: e.latency_ms,
       };
@@ -188,15 +206,16 @@ export default function FlowRiver() {
   }, [range]);
 
   const runs = agents.data?.runs;
+  const talks = exchanges.data?.exchanges;
   const mapLinks = map.data?.links;
   // only what is new goes to the river and the tally: the page just read, and the
-  // window's Paperclip runs not handed over yet
+  // window's Paperclip runs and exchanges between agents not handed over yet
   useEffect(() => {
     if (!range) return;
     const f = fed.current;
     const fresh = replay.events.length > f.events ? replay.events.slice(f.events) : [];
     f.events = Math.max(f.events, replay.events.length);
-    for (const e of runs ?? []) {
+    for (const e of [...(runs ?? []), ...(talks ?? [])]) {
       const t = Date.parse(e.ts);
       if (t < range.from || t > range.to || f.runs.has(e.id)) continue;
       f.runs.add(e.id);
@@ -215,7 +234,7 @@ export default function FlowRiver() {
     // the pages come in time order: the clock waits at the last one loaded
     const last = replay.events.length ? Date.parse(replay.events[replay.events.length - 1].ts) : range.from;
     river.current?.setReplayHorizon(replay.done ? range.to : last);
-  }, [range, replay.events, replay.done, runs, mapLinks]);
+  }, [range, replay.events, replay.done, runs, talks, mapLinks]);
 
   useEffect(() => river.current?.setReplaySpeed(replaySpeed), [replaySpeed, range]);
 
@@ -235,27 +254,39 @@ export default function FlowRiver() {
   // the time shown, and the end of the window
   useEffect(() => {
     if (!range) return;
+    let seen = 0; // the last skip's seq told
+    let toldAt = 0;
     const id = setInterval(() => {
       const r = river.current;
       if (!r) return;
       setShown(r.replayClock());
       if (r.replayEnded()) setPlaying(false);
+      const s = r.lastSkip();
+      if (s && s.seq !== seen) {
+        seen = s.seq;
+        toldAt = Date.now();
+        setSkip(s);
+      } else if (!s || Date.now() - toldAt > SKIP_NOTE_MS) setSkip(null);
     }, 250);
-    return () => clearInterval(id);
+    return () => {
+      clearInterval(id);
+      setSkip(null);
+    };
   }, [range]);
 
   useEffect(() => {
     if (now && !inReplay) river.current?.push(events, now);
   }, [events, now, inReplay]);
 
-  // the Paperclip runs as impulses Paperclip → agent (merged by id: the river drops the
-  // ones it has seen); the old ones are history only
+  // the Paperclip runs as impulses Paperclip → agent, and the exchanges between agents on
+  // their agent ↔ agent link (merged by id: the river drops the ones it has seen); the old
+  // ones are history only
   useEffect(() => {
-    if (inReplay || !runs?.length) return;
+    if (inReplay) return;
     const since = Date.now() - RUNS_LIVE_MS;
-    const recent = runs.filter((e) => Date.parse(e.ts) >= since);
+    const recent = [...(runs ?? []), ...(talks ?? [])].filter((e) => Date.parse(e.ts) >= since);
     if (recent.length) river.current?.push(recent);
-  }, [runs, inReplay]);
+  }, [runs, talks, inReplay]);
 
   useEffect(() => {
     const d = agents.data;
@@ -370,6 +401,7 @@ export default function FlowRiver() {
           loading={{ pages: replay.pages, events: replayed?.count ?? 0, done: replay.done, capped: replay.capped, error: replay.error }}
           now={Date.now}
           lastSession={lastSession}
+          skip={skip}
           onRange={setRange}
           onPlay={(b) => {
             const r = river.current;
@@ -466,6 +498,13 @@ export default function FlowRiver() {
             <span title="Stato degli agenti in Paperclip">● lavora · ◐ dorme · ⏸ in pausa</span>
           </div>
         </div>
+        <ExchangeTrail
+          className="hidden w-[380px] shrink-0 xl:block"
+          exchanges={talks ?? []}
+          label={label}
+          until={inReplay ? shown : null}
+          note={exchanges.data && !exchanges.data.available ? exchanges.data.note : null}
+        />
         <div className="hidden w-[400px] shrink-0 sm:block">
           <h4 className={H4} id="flow-diary">
             {inReplay ? "Chiamate in moviola" : "Chiamate in diretta"}

@@ -4,7 +4,7 @@
  * window computed from its loaded events (the summary route has no from/to), and which
  * events open an order's story.
  */
-import type { FlowEvent, FlowSummary, FlowWindow } from "@/api/types";
+import type { FlowEvent, FlowExchange, FlowSummary, FlowWindow } from "@/api/types";
 import { isOrderEvent } from "./RiverCanvas";
 
 export const ROME = "Europe/Rome";
@@ -232,4 +232,14 @@ export function storyTarget(e: FlowEvent): StoryTarget | null {
   const mcp = /^mcp:(\d+)$/.exec(e.id);
   if (mcp && isOrderEvent(e)) return { kind: "mcp", id: mcp[1] };
   return null;
+}
+
+/** the «Scambi tra agenti» trail: lines shown at most */
+export const TRAIL_MAX = 6;
+
+/** the exchanges between agents to show: up to `until` (the moviola's time shown, null
+ * live), newest first, at most `max` */
+export function trailLines(exchanges: FlowExchange[], until: number | null, max = TRAIL_MAX): FlowExchange[] {
+  const shown = until === null ? exchanges : exchanges.filter((e) => Date.parse(e.ts) <= until);
+  return [...shown].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts) || b.id.localeCompare(a.id)).slice(0, max);
 }

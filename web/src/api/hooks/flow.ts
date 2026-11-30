@@ -5,6 +5,7 @@ import type {
   FlowAgents,
   FlowEvent,
   FlowEventsResponse,
+  FlowExchanges,
   FlowHealth,
   FlowMap,
   FlowMcpStory,
@@ -25,6 +26,8 @@ export const FLOW_MAP_MS = 60_000;
 /** v2: Paperclip runs and costs (the server caches 30 s), node health (15 s), price
  * sources and the lens' tools (10 s, only while they are shown) */
 export const FLOW_AGENTS_MS = 30_000;
+/** the exchanges between agents (Paperclip, the server caches 60 s) */
+export const FLOW_EXCHANGES_MS = 30_000;
 export const FLOW_HEALTH_MS = 15_000;
 export const FLOW_DETAIL_MS = 10_000;
 /** a replay page; the window stops loading beyond REPLAY_EVENTS_MAX events */
@@ -126,6 +129,18 @@ export function useFlowAgents() {
     queryFn: () => apiFetch<FlowAgents>("/api/flow/agents"),
     staleTime: FLOW_AGENTS_MS,
     refetchInterval: FLOW_AGENTS_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+/** the exchanges between agents read from Paperclip (who → who, time, short subject);
+ * always answers, `available: false` when Paperclip is down */
+export function useFlowExchanges() {
+  return useQuery({
+    queryKey: ["flow", "exchanges"],
+    queryFn: () => apiFetch<FlowExchanges>("/api/flow/exchanges"),
+    staleTime: FLOW_EXCHANGES_MS,
+    refetchInterval: FLOW_EXCHANGES_MS,
     refetchIntervalInBackground: false,
   });
 }

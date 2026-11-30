@@ -2938,6 +2938,29 @@ export interface FlowAgents {
   runs: FlowRunEvent[];
 }
 
+/** an exchange between two agents in Paperclip: path [from, to], only the short subject
+ * (the full text stays in Paperclip) */
+export interface FlowExchange extends FlowEvent {
+  kind: "exchange";
+  act: "task" | "handoff" | "comment" | "reply";
+  /** compito, passaggio, commento, risposta */
+  act_it: string;
+  /** the issue's identifier (e.g. SAN-599) */
+  issue: string | null;
+  subject: string;
+}
+
+/** GET /api/flow/exchanges: the last 26 h of exchanges between agents (always 200;
+ * `available` false = Paperclip down or not configured) */
+export interface FlowExchanges {
+  available: boolean;
+  note: string | null;
+  read_at: string | null;
+  exchanges: FlowExchange[];
+  /** the agent ↔ agent pairs that talked (also in the map) */
+  links: [string, string][];
+}
+
 export type FlowHealthState = "ok" | "attenzione" | "errore" | "sconosciuto";
 
 /** GET /api/flow/health: per node state and one Italian line */
