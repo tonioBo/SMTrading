@@ -66,7 +66,8 @@ def _client(cfg: PaperclipConfig) -> PaperclipClient:
     return PaperclipClient(cfg, timeout=PAPERCLIP_TIMEOUT_S)
 
 
-def _off_reason(cfg: PaperclipConfig) -> str | None:
+def off_reason(cfg: PaperclipConfig) -> str | None:
+    """Why Paperclip is not read (off, incomplete, key unreadable), else None."""
     if not cfg.enabled:
         return "lettura di Paperclip disattivata"
     if not cfg.complete:
@@ -100,7 +101,7 @@ async def _fetch(cfg: PaperclipConfig) -> dict[str, Any]:
 
 async def paperclip_snapshot(cfg: PaperclipConfig) -> dict[str, Any]:
     """{ok, error (Italian, never the key), agents, runs, read_at}, cached."""
-    off = _off_reason(cfg)
+    off = off_reason(cfg)
     if off is not None:
         return {"ok": False, "error": off, "agents": [], "runs": [], "read_at": None}
     key = (str(cfg.base_url), str(cfg.company_id), cfg.board_key)
@@ -167,6 +168,19 @@ def _cents_usd(value: Any) -> Decimal | None:
 
 # -- the route ----------------------------------------------------------------------------
 
+def matched_agents(remote_agents: list[dict], agents: list, cfg: PaperclipConfig
+                   ) -> dict[str, dict]:
+    """SMTrading agent id -> its Paperclip agent (`agent_map`, else the same name; the
+    first Paperclip agent wins)."""
+    remote: dict[str, dict] = {}
+    for a in remote_agents:
+        pid = str(a.get("id") or "")
+        smt = match_agent(pid, a.get("name"), agents, cfg.agent_map) if pid else None
+        if smt is not None:
+            remote.setdefault(str(smt.id), a)
+    return remote
+
+
 async def _reader_costs(session: AsyncSession, today) -> tuple[dict[str, Decimal],
                                                                  dict[str, Decimal]]:
     """The reader's billed spend per Paperclip agent: today and month to date."""
@@ -189,12 +203,7 @@ async def flow_agents(session: AsyncSession, *, now: datetime | None = None) -> 
     await session.rollback()  # no transaction open during the request (R9)
     snap = await paperclip_snapshot(cfg)
 
-    remote: dict[str, dict] = {}  # SMTrading agent id -> Paperclip agent
-    for a in snap["agents"]:
-        pid = str(a.get("id") or "")
-        smt = match_agent(pid, a.get("name"), agents, cfg.agent_map) if pid else None
-        if smt is not None:
-            remote.setdefault(str(smt.id), a)
+    remote = matched_agents(snap["agents"], agents, cfg)
     node_of = {str(a.get("id")): agent_key(smt_id) for smt_id, a in remote.items()}
 
     runs = [r for r in snap["runs"] if isinstance(r, dict)]

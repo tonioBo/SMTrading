@@ -20,6 +20,11 @@
     GET /api/flow/mcp/{audit_id}            one agent's MCP call (404: unknown, admin row)
     GET /api/flow/agents                    Paperclip runs and costs (cached 30 s;
                                             Paperclip down: 200, «costi non disponibili»)
+    GET /api/flow/exchanges                 the exchanges between agents in Paperclip
+                                            (who → who, time, short subject; the last
+                                            26 h, cached 60 s; Paperclip down: 200,
+                                            «scambi non disponibili»); also in the map
+                                            (agent ↔ agent links), summary and tools
     GET /api/flow/health                    every node's health (cached 15 s)
     GET /api/flow/sources                   the price sources behind «Prezzi»
 
@@ -33,6 +38,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
 from smtrading.admin.auth import DbSession, RedisClient, require_admin
+from smtrading.common.config import get_settings
 from smtrading.common.errors import ErrorCode
 from smtrading.flow.agents import flow_agents
 from smtrading.flow.cache import TtlCache
@@ -46,11 +52,12 @@ from smtrading.flow.events import (
     flow_events,
     replay_events,
 )
+from smtrading.flow.exchanges import exchanges_between, flow_exchanges
 from smtrading.flow.health import flow_health
 from smtrading.flow.map import flow_map
 from smtrading.flow.sources import price_sources
 from smtrading.flow.story import mcp_story, order_story
-from smtrading.flow.summary import TODAY, WINDOWS, flow_summary, flow_tools
+from smtrading.flow.summary import TODAY, WINDOWS, flow_summary, flow_tools, window_bounds
 from smtrading.mcp.dto import to_jsonable
 
 router = APIRouter(prefix="/api", tags=["flow"], dependencies=[Depends(require_admin)])
@@ -113,7 +120,8 @@ def _limit(raw: str | None) -> int:
 
 @router.get("/flow/map")
 async def get_flow_map(session: DbSession) -> dict:
-    return await flow_map(session)
+    exchanges = await flow_exchanges(session)  # the agent ↔ agent pairs that talked
+    return await flow_map(session, agent_links=exchanges["links"])
 
 
 async def _replay(session, frm: str | None, to: str | None, cursor_raw: str | None,
@@ -168,10 +176,15 @@ async def _windowed(session, window: str | None, build):
         w = _window(window)
     except _BadParam as e:
         return _unprocessable(e)
+    async def run():
+        now = datetime.now(UTC)
+        since, _, _ = window_bounds(w, now, get_settings().tz)
+        extra = await exchanges_between(session, since, now)  # from Paperclip, cached
+        return await build(session, window=w, now=now, extra=extra)
+
     if w == TODAY:
-        return await _today.get(build.__name__, lambda: build(session, window=w,
-                                                                now=datetime.now(UTC)))
-    return await build(session, window=w, now=datetime.now(UTC))
+        return await _today.get(build.__name__, run)
+    return await run()
 
 
 @router.get("/flow/summary")
@@ -213,6 +226,11 @@ async def get_flow_mcp(session: DbSession, audit_id: str):
 @router.get("/flow/agents")
 async def get_flow_agents(session: DbSession):
     return to_jsonable(await flow_agents(session))
+
+
+@router.get("/flow/exchanges")
+async def get_flow_exchanges(session: DbSession):
+    return to_jsonable(await flow_exchanges(session))
 
 
 @router.get("/flow/health")

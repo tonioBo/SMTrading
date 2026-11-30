@@ -14,6 +14,10 @@ thinner than the comets it carries.
 `flow_tools` (the lens): per family every catalog tool with its calls, errors and mean
 time in the window, the unknown methods seen apart (`other`), and per link every tool or
 label that travelled it.
+
+The exchanges between agents (`flow.exchanges`, from Paperclip) come in as `extra`: the
+route reads them (cached a minute), so the agent ↔ agent links have their width and their
+labels («compito», «commento», «risposta», «passaggio») like any other link.
 """
 
 from collections import Counter, defaultdict
@@ -46,6 +50,8 @@ _KIND_LABEL = {"order_sent": "ordine inviato", "order_rejected": "ordine rifiuta
 def _tool(event: dict) -> str:
     if event["kind"] in ("mcp", "telegram", "export", "tv"):
         return event["hops"][0]
+    if event["kind"] == "exchange":  # between agents: task, comment, reply, handoff
+        return event["act_it"]
     return _KIND_LABEL.get(event["kind"], event["kind"])
 
 
@@ -77,14 +83,23 @@ async def _orders_today(session: AsyncSession, now: datetime, tz: str) -> int:
                Order.portfolio_id.in_(total_portfolio_ids()))) or 0
 
 
+def _merge(events: list[dict], extra: list[dict] | None) -> list[dict]:
+    """The database's events and `extra` (the exchanges between agents, read from
+    Paperclip by the route), by (ts, id)."""
+    return sorted([*events, *(extra or [])], key=lambda e: (e["ts"], e["id"]))
+
+
 async def flow_summary(session: AsyncSession, *, now: datetime, window: Window | None = None,
-                       window_min: int | None = None, tz: str | None = None) -> dict:
+                       window_min: int | None = None, tz: str | None = None,
+                       extra: list[dict] | None = None) -> dict:
     """The summary of `window` (1, 5, 15 minutes before `now`, or `today`; `window_min`:
-    the same in minutes); "today" in `tz` (default: the configured time zone)."""
+    the same in minutes); "today" in `tz` (default: the configured time zone). `extra`:
+    events of the window from outside the database (the exchanges between agents)."""
     tz = tz or get_settings().tz
     since, window_min, limit = window_bounds(window if window is not None else window_min,
                                              now, tz)
-    events = await collect_events(session, since=since, until=now, limit=limit)
+    read = await collect_events(session, since=since, until=now, limit=limit)
+    events = _merge(read, extra)
     calls: Counter[str] = Counter()
     errors: Counter[str] = Counter()
     tools: dict[str, Counter[str]] = defaultdict(Counter)
@@ -114,7 +129,7 @@ async def flow_summary(session: AsyncSession, *, now: datetime, window: Window |
             "errors_window": errors_window,
             "mcp_latency_ms": (round(sum(mcp_latencies) / len(mcp_latencies))
                                if mcp_latencies else None),
-            "truncated": len(events) >= limit,
+            "truncated": len(read) >= limit,
         },
     }
 
@@ -138,14 +153,15 @@ class _Stat:
 
 
 async def flow_tools(session: AsyncSession, *, window: Window, now: datetime,
-                     tz: str | None = None) -> dict:
+                     tz: str | None = None, extra: list[dict] | None = None) -> dict:
     """{window, families: [{key, label, tools: [{tool, dest, calls, errors, avg_ms}]}],
     other: [{tool, dest, calls, errors, avg_ms}], links: {"a|b": [{tool, calls, errors,
     avg_ms}]}, truncated}: the lens of the window, from the river's own events. A resource
     read (`resource:<uri>`) counts in its family after the catalog tools."""
     tz = tz or get_settings().tz
     since, _, limit = window_bounds(window, now, tz)
-    events = await collect_events(session, since=since, until=now, limit=limit)
+    read = await collect_events(session, since=since, until=now, limit=limit)
+    events = _merge(read, extra)
     by_tool: dict[str, _Stat] = defaultdict(_Stat)
     by_link: dict[str, dict[str, _Stat]] = defaultdict(lambda: defaultdict(_Stat))
     for e in events:
@@ -166,4 +182,4 @@ async def flow_tools(session: AsyncSession, *, window: Window, now: datetime,
                        key=lambda d: (-d["calls"], d["tool"]))
              for k, tools in by_link.items()}
     return {"window": window, "families": fams, "other": other, "links": links,
-            "truncated": len(events) >= limit}
+            "truncated": len(read) >= limit}

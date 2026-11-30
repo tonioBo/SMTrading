@@ -633,6 +633,13 @@
           "date": "2026-11-28"
         },
         {
+          "title": "Fiume: scambi tra agenti e moviola senza vuoti",
+          "status": "in_corso",
+          "detail": "Decisione del 30/11. Sul Fiume compaiono i passaggi da un agente all'altro letti da Paperclip (un compito aperto per un collega, un commento, una risposta, un passaggio di consegne): chi a chi, l'ora e solo il titolo breve del compito; il testo completo resta in Paperclip. La moviola salta da sola i tratti senza movimento e passa subito al prossimo, mostrando sempre l'ora vera e quanto tempo ha saltato.",
+          "refs": [],
+          "date": "2026-11-30"
+        },
+        {
           "title": "Roadmap",
           "status": "in_corso",
           "detail": "Leggibile da tutti gli utenti del portale. Le tappe stanno in un file curato, i numeri in testa sono letti dal vivo e un controllo automatico fallisce se un progetto o un piano non è citato qui.",

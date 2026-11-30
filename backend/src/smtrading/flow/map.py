@@ -15,7 +15,9 @@ the indices, followed titles and sector map of its «Mercati di oggi». Database
 approved strategies read from the database, the closed daily bars from Prezzi, the
 next-session orders through the engine, filled by the simulated broker. Gemelli → Telegram: their
 evening recap, once per trading day after the last close (`smtrading.twins.recap`).
-Database/Prezzi → Sveglia in giornata → Paperclip (or Telegram) is the day wake
+Agent ↔ agent: the exchanges between agents in Paperclip (a task opened for another agent,
+a comment to it, a handoff; `smtrading.flow.exchanges`), one link per pair that talked
+lately, drawn as an arc on the agents' column. Database/Prezzi → Sveglia in giornata → Paperclip (or Telegram) is the day wake
 (`smtrading.intraday.wake`): at each closed bar the approved day strategies of a portfolio
 in day mode are checked, and a trigger opens a task for its Portfolio Manager (drawn on the
 link Paperclip–Sveglia, travelled backwards like an MCP answer) or, without an agent, a
@@ -209,7 +211,15 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
 )
 
 
+def agent_pair(a: str, b: str) -> list[str]:
+    """The agent ↔ agent link of two agents (an exchange in Paperclip: a task, a comment,
+    a handoff), in its forward direction: the smaller key first."""
+    return sorted([a, b])
+
+
 def _forward(a: str, b: str) -> bool:
+    if a.startswith("agent:") and b.startswith("agent:"):
+        return a < b
     return ((a.startswith("agent:") and b == "pc") or (a == "sync" and b.startswith("broker:"))
             or (a, b) in STATIC_LINKS)
 
@@ -281,11 +291,16 @@ def _agent_description(name: str) -> str:
     return AGENT_DESCRIPTIONS.get(" ".join(name.split()).casefold(), AGENT_DEFAULT_DESCRIPTION)
 
 
-async def flow_map(session: AsyncSession) -> dict:
+async def flow_map(session: AsyncSession, *,
+                   agent_links: list[list[str]] | None = None) -> dict:
     """{nodes: [{key, label, kind, column, description}], links: [[a, b], ...], families:
     [{key, label, tools}], price_sources: [{key, label}]}: every node and every pair that
     an event can produce (forward direction), the lens families and the price sources,
-    last_session: {from, to} | null (the «ultima seduta USA» preset)."""
+    last_session: {from, to} | null (the «ultima seduta USA» preset).
+
+    `agent_links`: the agent ↔ agent pairs that exchanged in Paperclip lately
+    (`flow.exchanges`, read by the route): only the pairs that really talked, both agents
+    with a node."""
     agents = (await session.execute(select(Agent.id, Agent.name).order_by(Agent.name))).all()
     kinds = sorted((await session.scalars(select(BrokerLink.kind).distinct())).all())
 
@@ -298,6 +313,10 @@ async def flow_map(session: AsyncSession) -> dict:
     links = [[agent_key(a.id), "pc"] for a in agents]
     links += [list(p) for p in STATIC_LINKS]
     links += [["sync", broker_key(k)] for k in kinds]
+    keys = {n["key"] for n in nodes}
+    pairs = {tuple(agent_pair(a, b)) for a, b in agent_links or ()
+             if a != b and a in keys and b in keys}
+    links += [list(p) for p in sorted(pairs)]
     return {"nodes": nodes, "links": links, "families": families(),
             "last_session": last_session(datetime.now(UTC)),
             "price_sources": [{"key": k, "label": v} for k, v in PRICE_SOURCE_LABELS.items()]}

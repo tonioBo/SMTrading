@@ -160,6 +160,28 @@ class PaperclipClient:
             "limit": limit})
         return [i for i in unwrap_list(body, "issues") if isinstance(i, dict)]
 
+    async def issues_updated_since(self, since: str, limit: int) -> list[dict]:
+        """The issues touched since `since` (ISO time), compact (no plan documents)."""
+        body = await self._get(self._company_path("issues"), {
+            "updatedSince": since, "view": "compact", "limit": limit})
+        return [i for i in unwrap_list(body, "issues") if isinstance(i, dict)]
+
+    async def agent_actions(self, action: str, since: str, limit: int,
+                            cursor: str | None = None) -> tuple[list[dict], str | None]:
+        """One page of the agents' audit (`audit/agent-actions`, actors: agents) for one
+        action since `since`, newest first, and the next page's cursor."""
+        body = await self._get(self._company_path("audit/agent-actions"), {
+            "action": action, "from": since, "limit": limit, "cursor": cursor})
+        items = [r for r in unwrap_list(body, "items") if isinstance(r, dict)]
+        nxt = body.get("nextCursor") if isinstance(body, dict) else None
+        return items, (str(nxt) if nxt else None)
+
+    async def activity(self, entity_type: str, limit: int) -> list[dict]:
+        """The latest rows of the company's activity log for one entity type."""
+        body = await self._get(self._company_path("activity"), {
+            "entityType": entity_type, "limit": limit})
+        return [r for r in unwrap_list(body, "items", "activity") if isinstance(r, dict)]
+
     async def issue_comments(self, issue_id: str) -> list[dict]:
         body = await self._get(f"/api/issues/{quote(str(issue_id), safe='')}/comments")
         return [c for c in unwrap_list(body, "comments") if isinstance(c, dict)]
