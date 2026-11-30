@@ -250,12 +250,15 @@ async def test_patch_rejects_bad_timeframes(admin, body):
     assert await _audits(admin, "admin:portfolio.intraday") == []
 
 
-async def test_patch_rejects_read_agent(admin):
+async def test_patch_wake_agent_needs_access(admin):
+    """Any active agent with access (read too: a wake is a task, the Portfolio Manager
+    reads); inactive, elsewhere or unknown refused."""
     pid = await _portfolio(admin)
-    msg = "l'agente da svegliare deve avere il permesso trade su questo portafoglio"
+    msg = "l'agente da svegliare deve essere attivo e avere accesso a questo portafoglio"
     reader = await _agent(admin, pid, "read")
-    _refused(await admin.client.patch(f"/api/portfolios/{pid}",
-                                      json={"intraday_wake_agent_id": reader}), text=msg)
+    r = await admin.client.patch(f"/api/portfolios/{pid}",
+                                 json={"intraday_wake_agent_id": reader})
+    assert r.status_code == 200 and r.json()["intraday_wake_agent_id"] == reader, r.text
     inactive = await _agent(admin, pid, "trade", active=False)
     _refused(await admin.client.patch(f"/api/portfolios/{pid}",
                                       json={"intraday_wake_agent_id": inactive}), text=msg)

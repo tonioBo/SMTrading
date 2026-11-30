@@ -128,8 +128,9 @@ function DayForm({ portfolio }: { portfolio: Portfolio }) {
   const qc = useQueryClient();
   const [form, setForm] = useState<Form>(() => initial(portfolio));
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
-  const wakeAgents = (agents.data ?? []).filter((a) => a.active && a.portfolios.some((l) => l.portfolio_id === portfolio.id && l.permission === "trade"));
-  // the saved agent stays selectable even if it lost the permission: the server will say so
+  // any active agent with access: a wake is a task, the agent's role decides who sends the orders
+  const wakeAgents = (agents.data ?? []).filter((a) => a.active && a.portfolios.some((l) => l.portfolio_id === portfolio.id));
+  // the saved agent stays selectable even if it lost its access: the server will say so
   const savedAgent = portfolio.intraday_wake_agent_id;
   const serverField = errorField(patch.error) as Field | null;
   const fieldError = (f: Field) => errors[f] ?? (patch.error && serverField === f ? errorMessage(patch.error) : null);

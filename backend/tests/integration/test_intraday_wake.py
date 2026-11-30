@@ -239,14 +239,14 @@ async def test_no_wake_agent_is_no_agent(env):
     assert "SEGNALE · ZZT · AAPL · entrata" in msg.text
 
 
-async def test_agent_downgraded_to_read_is_no_agent(env):
+async def test_agent_with_read_access_is_woken(env):
+    """A wake is a task: the Portfolio Manager, with read access only, is woken."""
     await _paperclip(env)
     pid = await _portfolio(env, access="read")
     fake = FakeIssues()
     await _waker(env, fake).handle([_trig(pid)])
-    assert fake.created == []
-    assert [r.outcome for r in await _rows(env)] == [NO_AGENT]
-    assert len(await _outbox(env)) == 1
+    assert len(fake.created) == 1
+    assert [r.outcome for r in await _rows(env)] == [WOKEN]
 
 
 async def test_inactive_agent_is_no_agent(env):

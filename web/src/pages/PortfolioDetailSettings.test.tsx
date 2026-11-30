@@ -109,11 +109,11 @@ describe("PortfolioSettings: lavoro in giornata", () => {
     expect(screen.getByText(/un portafoglio lavora in un solo modo/i)).toBeInTheDocument();
   });
 
-  it("lists as wake agents only the active ones with trade permission and saves the changed fields", async () => {
+  it("lists as wake agents the active ones with access (read too) and saves the changed fields", async () => {
     const { user } = setup();
     const select = await screen.findByLabelText("Agente da svegliare");
     await waitFor(() => expect(within(select).getByRole("option", { name: "Trader uno" })).toBeInTheDocument());
-    expect(within(select).queryByRole("option", { name: "Solo lettura" })).not.toBeInTheDocument();
+    expect(within(select).getByRole("option", { name: "Solo lettura" })).toBeInTheDocument();
     expect(within(select).queryByRole("option", { name: "Spento" })).not.toBeInTheDocument();
     expect(within(select).getByRole("option", { name: "nessuno: solo registrati e avviso" })).toBeInTheDocument();
     await user.selectOptions(select, "a1");

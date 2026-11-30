@@ -202,7 +202,8 @@ class Waker:
 
     @staticmethod
     async def _wake_agents(session: AsyncSession, portfolios) -> dict[uuid.UUID, str]:
-        """Portfolio id -> name of its wake agent, only if active with `trade` on it."""
+        """Portfolio id -> name of its wake agent, only if active with access to it (a wake
+        is a task: the agent's role decides who sends the orders)."""
         out: dict[uuid.UUID, str] = {}
         wanted = {p.id: p.intraday_wake_agent_id for p in portfolios
                   if p.intraday_wake_agent_id is not None}
@@ -211,8 +212,7 @@ class Waker:
         rows = await session.execute(
             select(AgentPortfolio.portfolio_id, Agent.id, Agent.name)
             .join(Agent, Agent.id == AgentPortfolio.agent_id)
-            .where(AgentPortfolio.portfolio_id.in_(set(wanted)),
-                   AgentPortfolio.permission == "trade", Agent.active.is_(True)))
+            .where(AgentPortfolio.portfolio_id.in_(set(wanted)), Agent.active.is_(True)))
         for pid, agent_id, name in rows:
             if wanted.get(pid) == agent_id:
                 out[pid] = name
