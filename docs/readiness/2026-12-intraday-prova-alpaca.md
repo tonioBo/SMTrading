@@ -105,3 +105,25 @@ Per ogni passo: azione, controllo atteso, cosa annotare nel documento di prontez
         Dopo di questo nessun altro comando amministrativo sui due portafogli (ognuno scrive una riga nuova); se ne serve uno, ripetere la cancellazione. La cancellazione stessa non scrive audit.
     11. Verifiche: `SELECT count(*) FROM mcp_audit_log WHERE params::text LIKE '%<id Prova A>%' OR params::text LIKE '%<id Prova B>%'` → 0; `md:tracked:auto_rules` vuoto; `SELECT count(*) FROM portfolios WHERE (intraday_enabled OR auto_rules_enabled) AND status <> 'archived'` → 0.
     - Annotare: esito nel documento di prontezza e messaggio Telegram con l'esito.
+
+## Portafoglio degli agenti in giornata (3.000 $, modo A)
+
+Dopo la prova a seduta piena e la pulizia. Decisioni del 28/11: fuori dai totali e dagli obiettivi
+della campagna, dati a Neurograph con `ambito: prova_intraday`. Messa in linea del codice e
+creazione **solo ad agenti Paperclip fermi**.
+
+1. `POST /api/portfolios` con capitale 3.000 (valuta USD), `in_totals=false`, un nome e un `code`
+   senza parole che svelino la prova (il portale avvisa).
+2. `PUT /api/portfolios/{id}/broker-link` su «Alpaca Intraday e Scraping».
+3. Accesso agli agenti (righe `agent_portfolios`; `PUT /api/agents/{id}/portfolios` sostituisce
+   l'intero elenco: rimandare anche i portafogli che l'agente ha già): Portfolio
+   Manager e Risk Manager `read`, Execution Supervisor `trade`; gli altri come per i portafogli
+   della campagna.
+4. `PATCH /api/portfolios/{id}`: `neurograph_export=true` (casella «Dati a Neurograph anche fuori
+   dai totali»), `leverage` e `max_day_trades_5d` decisi dal titolare, poi `intraday_enabled=true`,
+   `intraday_timeframes=["15m"]`, `intraday_max_wakes_day` (tetto di sveglie al giorno, deciso
+   dal titolare), `intraday_wake_agent_id` = il Portfolio Manager (basta l'accesso
+   in lettura).
+5. Strategie 15m approvate dal CEO per quel portafoglio (flusso di sempre: Quant → CEO).
+6. Controllo: `get_risk_limits` del portafoglio mostra `day_trading`; quelli della campagna no.
+

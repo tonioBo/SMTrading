@@ -49,13 +49,14 @@ DEFAULT_TRIGGER_LIMIT, MAX_TRIGGER_LIMIT = 50, 200
 DAY_FIELDS = (
     "intraday_enabled", "auto_rules_enabled", "intraday_timeframes",
     "intraday_wake_agent_id", "day_close_minutes", "max_day_trades_5d",
-    "intraday_max_wakes_per_hour",
+    "intraday_max_wakes_per_hour", "intraday_max_wakes_day",
 )
 _SWITCHES = ("intraday_enabled", "auto_rules_enabled")
 DAY_CLOSE_MINUTES = (2, 60)
 MAX_DAY_TRADES_5D = (0, 100)
 WAKES_PER_HOUR = (1, 60)
-WAKE_AGENT_MESSAGE = "l'agente da svegliare deve avere il permesso trade su questo portafoglio"
+WAKES_PER_DAY = (1, 500)
+WAKE_AGENT_MESSAGE = "l'agente da svegliare deve essere attivo e avere accesso a questo portafoglio"
 ONE_MODE_MESSAGE = (
     "Un portafoglio lavora in un solo modo: spegni il lavoro in giornata con l'agente prima "
     "di accendere le regole automatiche, o viceversa")
@@ -120,6 +121,9 @@ def day_values(body, fields: set[str]) -> dict[str, Any]:
     if "intraday_max_wakes_per_hour" in fields:
         out["intraday_max_wakes_per_hour"] = _bounded(
             body.intraday_max_wakes_per_hour, "intraday_max_wakes_per_hour", WAKES_PER_HOUR)
+    if "intraday_max_wakes_day" in fields:
+        out["intraday_max_wakes_day"] = _bounded(
+            body.intraday_max_wakes_day, "intraday_max_wakes_day", WAKES_PER_DAY, nullable=True)
     return out
 
 
@@ -135,7 +139,8 @@ def check_day_mode(intraday: bool, auto_rules: bool, leverage: Decimal,
 
 async def check_wake_agent(session: AsyncSession, portfolio_id: uuid.UUID,
                            agent_id: uuid.UUID | None) -> None:
-    """None clears it; else an active agent with the `trade` permission on the portfolio."""
+    """None clears it; else an active agent with access (`read` or `trade`) to the portfolio:
+    a wake is a task, the agent's role decides who sends the orders."""
     if agent_id is None:
         return
     found = await session.scalar(
@@ -143,7 +148,7 @@ async def check_wake_agent(session: AsyncSession, portfolio_id: uuid.UUID,
         .join(Agent, Agent.id == AgentPortfolio.agent_id)
         .where(AgentPortfolio.agent_id == agent_id,
                AgentPortfolio.portfolio_id == portfolio_id,
-               AgentPortfolio.permission == "trade", Agent.active.is_(True)))
+               Agent.active.is_(True)))
     if found is None:
         raise _invalid("intraday_wake_agent_id", WAKE_AGENT_MESSAGE)
 

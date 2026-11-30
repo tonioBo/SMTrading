@@ -325,18 +325,20 @@ async def test_bracket_valid_until_is_for_the_entry(env):
     assert tp["expires_at"] is None and sl["expires_at"] is None
 
 
-async def test_order_dto_has_no_day_trade(env):
+async def test_order_dto_has_day_trade_but_no_rule(env):
+    """30/11 (agents' day trading): `day_trade` is part of every order the agents read
+    (false outside day mode); the automatic rule stays hidden."""
     from smtrading.mcp.dto import ORDER_FIELDS
 
     is_error, o = await _buy(env)
     assert not is_error, o
-    assert "day_trade" not in o and "auto_rule_id" not in o
+    assert o["day_trade"] is False and "auto_rule_id" not in o
     assert set(o) == set(ORDER_FIELDS)
 
 
-async def test_day_trade_flag_never_in_mcp_answers(mcp_server, env):
-    """`day_trade` is set only from the portal: a day-trade order reads through MCP
-    exactly as before (no new key)."""
+async def test_day_trade_flag_read_through_mcp(mcp_server, env):
+    """A day-trade order (set from the portal too) reads `day_trade: true` in get_order and
+    list_orders."""
     from sqlalchemy import update
 
     is_error, o = await _buy(env)
@@ -346,6 +348,6 @@ async def test_day_trade_flag_never_in_mcp_answers(mcp_server, env):
                         .values(day_trade=True))
         await s.commit()
     _, full = await env["call"]("get_order", {"order_id": o["id"]})
-    assert full["id"] == o["id"] and "day_trade" not in full
+    assert full["id"] == o["id"] and full["day_trade"] is True
     _, listed = await env["call"]("list_orders", {"portfolio_id": env["pid"]})
-    assert listed and all("day_trade" not in x for x in listed)
+    assert [x["day_trade"] for x in listed] == [True]

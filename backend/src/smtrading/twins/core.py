@@ -22,12 +22,14 @@ TWIN_REFUSALS = {
               "a nessun conto",
     "totals": "«{name}» è un gemello senza agenti: resta fuori dai totali",
     "agents": "«{name}» è un gemello senza agenti: nessun agente può accedervi",
+    "export": "«{name}» è un gemello senza agenti: i suoi dati vanno sempre a Neurograph",
 }
 
 
 def refuse_twin(portfolio: Portfolio | None, what: str, field: str) -> None:
     """FORBIDDEN when `portfolio` is a twin: it never gets a broker link, never enters
-    the totals, never gets an agent (`what`: broker | totals | agents)."""
+    the totals, never gets an agent, always goes to Neurograph (`what`: broker | totals |
+    agents | export)."""
     if portfolio is not None and portfolio.twin_of_id is not None:
         raise SMTError(ErrorCode.FORBIDDEN, TWIN_REFUSALS[what].format(name=portfolio.name),
                        {"field": field, "portfolio_id": str(portfolio.id)})

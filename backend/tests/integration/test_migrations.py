@@ -995,3 +995,35 @@ async def test_0054_portfolio_twins_up_down(fresh_db):
                      " order by name") == [("twin", False), ("twin-old", False)]
     await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
     assert await run("select count(*) from portfolios where twin_of_id is not null") == [(0,)]
+
+
+async def test_0055_intraday_max_wakes_day_up_down(fresh_db):
+    """0055: `portfolios.intraday_max_wakes_day` (null or 1..500); down drops it, up
+    restores it null."""
+    import asyncio
+
+    from smtrading.common.db import make_engine
+
+    async def run(sql: str, **kw):
+        engine = make_engine(fresh_db)
+        async with engine.begin() as conn:
+            res = await conn.execute(text(sql), kw)
+            rows = res.all() if res.returns_rows else None
+        await engine.dispose()
+        return rows
+
+    insert = ("insert into portfolios (id, name, base_currency, leverage,"
+              " maintenance_margin_pct, warning_margin_pct, slippage_bps, status, timezone,"
+              " intraday_max_wakes_day)"
+              " values (gen_random_uuid(), :n, 'EUR', 1, 50, 75, 0, 'active', 'Europe/Rome',"
+              " :cap)")
+    await run(insert, n="w12", cap=12)
+    await run(insert, n="wnull", cap=None)
+    with pytest.raises(DBAPIError):
+        await run(insert, n="w0", cap=0)
+    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0054")
+    assert await run("select count(*) from information_schema.columns where table_name ="
+                     " 'portfolios' and column_name = 'intraday_max_wakes_day'") == [(0,)]
+    await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
+    assert await run("select name, intraday_max_wakes_day from portfolios where name like 'w%'"
+                     " order by name") == [("w12", None), ("wnull", None)]

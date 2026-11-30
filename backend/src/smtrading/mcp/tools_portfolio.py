@@ -1,9 +1,12 @@
 """Portfolio tools: list_portfolios, get_portfolio, get_positions, get_transactions,
 get_performance, get_risk_limits. Every per-portfolio tool needs `read` on it.
+get_risk_limits adds `day_trading` (the day budget and the session clock) only for a
+portfolio with `intraday_enabled`: the others' answer is unchanged.
 
 `portfolio_snapshot` is shared with the portfolio:// resource (mcp/resources.py).
 """
 
+from datetime import datetime
 from decimal import Decimal, localcontext
 from typing import Any
 from uuid import UUID
@@ -19,6 +22,14 @@ from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.money import quantize_money
 from smtrading.goals.plans import open_closures
 from smtrading.instruments.models import Instrument
+from smtrading.intraday.calendar import session_window
+from smtrading.intraday.day_positions import day_quantities
+from smtrading.intraday.day_trades import (
+    DAY_TRADE_MARKET,
+    day_trade_leverage,
+    fresh_buying_power,
+    own_cap_usage,
+)
 from smtrading.ledger.models import JournalType
 from smtrading.marketdata.extended import extended_hours
 from smtrading.mcp.dto import (
@@ -202,6 +213,34 @@ def _profile_dto(profile: RiskProfile | None) -> dict | None:
     }
 
 
+async def _day_trading(ctx: ToolCtx, portfolio: Portfolio, now: datetime) -> dict:
+    """The day budget of a portfolio in day mode: its own cap over the last sessions
+    (used, pending: open day positions and resting day buys, available), the day leverage,
+    the open day positions, the broker's buying power (fresh read only) and the clock of
+    today's session of the day-trade market (null outside a session)."""
+    link = (await ctx.session.get(BrokerLink, portfolio.broker_link_id)
+            if portfolio.broker_link_id is not None else None)
+    usage = await own_cap_usage(ctx.session, portfolio, now)
+    bp = fresh_buying_power(link, now)
+    window = session_window(DAY_TRADE_MARKET, now)
+    open_now = window is not None and window[0] <= now < window[1]
+    return {
+        "timeframes": portfolio.intraday_timeframes,
+        "max_day_trades_5d": usage.limit,
+        "used_5d": usage.used,
+        "pending": usage.pending,
+        "available": usage.remaining,
+        "frees_on": usage.frees_on,
+        "day_leverage": day_trade_leverage(portfolio, link),
+        "day_positions": await day_quantities(ctx.session, portfolio.id, now),
+        "broker_buying_power_usd": bp,
+        "market": DAY_TRADE_MARKET,
+        "session_close": window[1] if window is not None else None,
+        "minutes_to_close": int((window[1] - now).total_seconds() // 60) if open_now else None,
+        "safety_close_minutes": portfolio.day_close_minutes,
+    }
+
+
 async def _risk_limits(ctx: ToolCtx, portfolio_id: str | None) -> dict:
     portfolio = await _readable_portfolio(ctx, portfolio_id)
     profile = await effective_risk_profile(ctx.session, portfolio)
@@ -249,6 +288,8 @@ async def _risk_limits(ctx: ToolCtx, portfolio_id: str | None) -> dict:
             "limit_eur": limit,
         },
         "kill_switch": await is_kill_switch_on(ctx.session),
+        **({"day_trading": await _day_trading(ctx, portfolio, v.ts)}
+           if portfolio.intraday_enabled else {}),
     }
 
 
@@ -332,7 +373,16 @@ def register(mcp: MCPServer) -> None:
         """Risk state: status, leverage, margin thresholds (%), the effective risk profile,
         current margin {equity_eur, maint_req_eur, warn_req_eur, buying_power_eur,
         margin_level}, distance_to_maintenance_eur, daily_loss {day_open_equity_eur,
-        current_eur (net of deposits/withdrawals), limit_eur} and the global kill_switch."""
+        current_eur (net of deposits/withdrawals), limit_eur} and the global kill_switch.
+        Only for a portfolio in day mode, day_trading: {timeframes (the bars of its day
+        strategies), max_day_trades_5d (its cap of day trades over the last 5 sessions,
+        null: none), used_5d, pending (open day positions and resting day buys, each will
+        cost one), available (null without a cap), frees_on (when the oldest one frees),
+        day_leverage (the most a day buy may use), day_positions ({symbol: qty} bought
+        today with day_trade and still open: close them before the session ends),
+        broker_buying_power_usd (null if not read recently), market, session_close,
+        minutes_to_close (null with the market closed), safety_close_minutes (SMTrading
+        closes the day positions still open this many minutes before the close)}."""
         params = {"portfolio_id": portfolio_id}
         return await run_tool(
             "get_risk_limits", params, lambda ctx: _risk_limits(ctx, portfolio_id)

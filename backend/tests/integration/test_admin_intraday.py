@@ -232,6 +232,26 @@ async def test_patch_intraday_fields_admin_only(admin):
     assert r.status_code == 200 and r.json()["max_day_trades_5d"] is None
 
 
+async def test_patch_daily_wake_cap(admin):
+    """`intraday_max_wakes_day`: null (default) = no daily cap; 1..500; audited."""
+    pid = await _portfolio(admin)
+    got = (await admin.client.get(f"/api/portfolios/{pid}")).json()
+    assert got["intraday_max_wakes_day"] is None
+    for bad in (0, 501):
+        r = await admin.client.patch(f"/api/portfolios/{pid}",
+                                     json={"intraday_max_wakes_day": bad})
+        assert r.status_code == 400
+        assert r.json()["details"]["field"] == "intraday_max_wakes_day"
+    r = await admin.client.patch(f"/api/portfolios/{pid}", json={"intraday_max_wakes_day": 12})
+    assert r.status_code == 200 and r.json()["intraday_max_wakes_day"] == 12, r.text
+    r = await admin.client.patch(f"/api/portfolios/{pid}",
+                                 json={"intraday_max_wakes_day": None})
+    assert r.status_code == 200 and r.json()["intraday_max_wakes_day"] is None
+    audits = await _audits(admin, "admin:portfolio.intraday")
+    assert [a.params["changes"] for a in audits][-2:] == [
+        {"intraday_max_wakes_day": 12}, {"intraday_max_wakes_day": None}]
+
+
 @pytest.mark.parametrize("body", [
     {"intraday_timeframes": ["1d"]}, {"intraday_timeframes": []},
     {"intraday_timeframes": ["5m", "5m"]}, {"intraday_timeframes": None},
@@ -250,12 +270,15 @@ async def test_patch_rejects_bad_timeframes(admin, body):
     assert await _audits(admin, "admin:portfolio.intraday") == []
 
 
-async def test_patch_rejects_read_agent(admin):
+async def test_patch_wake_agent_needs_access(admin):
+    """Any active agent with access (read too: a wake is a task, the Portfolio Manager
+    reads); inactive, elsewhere or unknown refused."""
     pid = await _portfolio(admin)
-    msg = "l'agente da svegliare deve avere il permesso trade su questo portafoglio"
+    msg = "l'agente da svegliare deve essere attivo e avere accesso a questo portafoglio"
     reader = await _agent(admin, pid, "read")
-    _refused(await admin.client.patch(f"/api/portfolios/{pid}",
-                                      json={"intraday_wake_agent_id": reader}), text=msg)
+    r = await admin.client.patch(f"/api/portfolios/{pid}",
+                                 json={"intraday_wake_agent_id": reader})
+    assert r.status_code == 200 and r.json()["intraday_wake_agent_id"] == reader, r.text
     inactive = await _agent(admin, pid, "trade", active=False)
     _refused(await admin.client.patch(f"/api/portfolios/{pid}",
                                       json={"intraday_wake_agent_id": inactive}), text=msg)
@@ -450,8 +473,14 @@ async def test_order_day_trade_from_portal(admin):
     from smtrading.engine.models import Order
 
     pid = await _portfolio(admin)
-    body = {"symbol": "BTC-USD", "side": "buy", "type": "market", "qty": "0.01",
-            "day_trade": True}
+    # a day trade needs a session close: refused on crypto, from the portal too
+    crypto = {"symbol": "BTC-USD", "side": "buy", "type": "market", "qty": "0.01",
+              "day_trade": True}
+    r = await admin.client.post(f"/api/portfolios/{pid}/orders/preview", json=crypto)
+    assert r.status_code == 200 and r.json()["code"] == "INVALID_ORDER", r.text
+    admin.qs.set_quote("AAPL", D("99.90"), D("100.10"), D("100.00"))
+    body = {"symbol": "AAPL", "side": "buy", "type": "limit", "limit_price": "100",
+            "qty": "1", "day_trade": True}
     r = await admin.client.post(f"/api/portfolios/{pid}/orders/preview", json=body)
     assert r.status_code == 200 and r.json()["ok"] is True, r.text
     r = await admin.client.post(f"/api/portfolios/{pid}/orders", json=body,

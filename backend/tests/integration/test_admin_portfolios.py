@@ -203,6 +203,27 @@ async def test_patch_leverage_above_10(admin):
     assert ok.status_code == 200
 
 
+async def test_patch_neurograph_export(admin):
+    """`neurograph_export`: the data of a portfolio outside the totals still go to
+    Neurograph (tagged «prova_intraday»); shown in the portfolio and audited."""
+    from smtrading.agents.models import McpAuditLog
+
+    c = admin.client
+    pid = (await _create(c))["id"]
+    assert (await c.get(f"/api/portfolios/{pid}")).json()["neurograph_export"] is False
+    r = await c.patch(f"/api/portfolios/{pid}",
+                      json={"in_totals": False, "neurograph_export": True})
+    assert r.status_code == 200, r.text
+    assert (await c.get(f"/api/portfolios/{pid}")).json()["neurograph_export"] is True
+    bad = await c.patch(f"/api/portfolios/{pid}", json={"neurograph_export": None})
+    assert bad.status_code == 400 and bad.json()["details"]["field"] == "neurograph_export"
+    async with admin.sm() as s:
+        rows = list(await s.scalars(select(McpAuditLog).where(
+            McpAuditLog.method == "admin:portfolio.neurograph_export")))
+    assert [(r.params["portfolio_id"], r.params["neurograph_export"]) for r in rows] == [
+        (pid, True)]
+
+
 async def test_deposit_then_balance(admin):
     c = admin.client
     pid = (await _create(c))["id"]

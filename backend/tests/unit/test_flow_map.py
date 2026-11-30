@@ -47,9 +47,10 @@ def test_every_broker_kind_has_a_label():
 
 def test_static_nodes():
     assert set(STATIC_NODES) == {"pc", "mcp", "rules", "ng", "eng", "db", "px", "sync", "sim", "tg",
-                                 "tv", "twins"}
+                                 "tv", "twins", "wake"}
     columns = {k: n["column"] for k, n in STATIC_NODES.items()}
-    assert columns == {"pc": 1, "mcp": 2, "rules": 2, "twins": 2, "ng": 3, "eng": 3, "db": 3,
+    assert columns == {"pc": 1, "mcp": 2, "rules": 2, "twins": 2, "wake": 2, "ng": 3, "eng": 3,
+                       "db": 3,
                        "px": 3,
                        "sync": 4, "sim": 4, "tg": 4, "tv": 4}
     kinds = {"agent", "core", "db", "data", "ng", "tg", "tv", "broker"}
@@ -87,6 +88,19 @@ def test_the_twins_evening_recap_link_to_telegram():
     from smtrading.twins.recap import CATEGORY
     assert ("twins", "tg") in STATIC_LINKS and link_key("tg", "twins") == "twins|tg"
     assert TWINS_CATEGORY == CATEGORY and TELEGRAM_CATEGORY_IT[CATEGORY]
+
+
+def test_the_day_wake_path_signals_to_the_portfolio_manager():
+    """«Sveglia in giornata»: Database (approved strategies) and Prezzi (closed bars) →
+    Sveglia → Paperclip (a task to the Portfolio Manager) or Telegram (no agent), drawn
+    by the `wake:<id>` events of the intraday triggers."""
+    from smtrading.flow.map import STATIC_LINKS, STATIC_NODES, link_key
+    from smtrading.flow.summary import _tool
+    for pair in (("db", "wake"), ("px", "wake"), ("pc", "wake"), ("wake", "tg")):
+        assert pair in STATIC_LINKS, pair
+    assert STATIC_NODES["wake"]["label"] == "Sveglia in giornata"
+    assert link_key("wake", "pc") == "pc|wake"  # the task travels back to Paperclip
+    assert _tool({"kind": "wake", "hops": ["segnale"]}) == "sveglia in giornata"
 
 
 def test_the_tv_link_database_to_the_tv_screen():

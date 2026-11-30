@@ -132,8 +132,7 @@ nuovo: se va ripresentato, lo ripresenta il RM con un nuovo «ESEGUI».
 **Trading halt attivato dal CEO** (task «HALT …» informativo): **non** annullare stop e
 target delle posizioni aperte; annullamenti e chiusure solo se il task li chiede → §ES1.
 
-**Chiusura intraday** (task «CHIUDI» del RM, deciso dal PM): `close_position` per ogni
-posizione elencata.
+**In giornata** (ESEGUI «day_trade: sì», CHIUDI di fine giornata o intraday) → §ES3.
 
 ## Regole
 

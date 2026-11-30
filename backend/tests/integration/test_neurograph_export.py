@@ -244,6 +244,32 @@ async def test_the_flagged_test_portfolio_is_exported_tagged(db_session, world):
     assert f"fill:{f.id}" in {e["id"] for e in events}
 
 
+async def test_the_agents_day_portfolio_is_tagged_with_its_day_orders(db_session, world):
+    """The agents' day-trading portfolio (outside the totals, flagged for the export, day
+    mode on, the campaign's agent on it too): its rows are «prova_intraday», a day order
+    says `giornata`; the shared agent's general decision stays «campagna»."""
+    w = world
+    day = Portfolio(name=f"D-{uuid.uuid4().hex[:8]}", in_totals=False, neurograph_export=True,
+                    intraday_enabled=True, intraday_timeframes=["15m"],
+                    broker_link_id=w.link.id)
+    db_session.add(day)
+    await db_session.flush()
+    db_session.add(AgentPortfolio(agent_id=w.agent.id, portfolio_id=day.id, permission="trade"))
+    await db_session.flush()
+    d = await _decision(db_session, w, day)
+    o = await _order(db_session, w, day, day_trade=True)
+    f = await _fill(db_session, o)
+    general = await _decision(db_session, w, None)
+    decisions = {r["id"]: r["ambito"] for r in
+                 await export.build_rows(db_session, "decisioni", DAY)}
+    assert decisions == {d.id: "prova_intraday", general.id: "campagna"}
+    [order] = await export.build_rows(db_session, "ordini", DAY)
+    assert (order["id"], order["ambito"], order["giornata"]) == (
+        str(o.id), "prova_intraday", True)
+    [fill] = await export.build_rows(db_session, "esecuzioni", DAY)
+    assert (fill["id"], fill["ambito"]) == (str(f.id), "prova_intraday")
+
+
 async def test_order_rows_carry_the_decision(db_session, world):
     w = world
     d = await _decision(db_session, w, w.camp)

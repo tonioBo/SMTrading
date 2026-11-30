@@ -40,6 +40,7 @@ async def test_flow_map_from_db(fresh_db):
     assert columns[f"agent:{a1.id}"] == 0 and columns[f"agent:{a2.id}"] == 0
     assert columns["pc"] == 1 and columns["mcp"] == 2 and columns["rules"] == 2
     assert columns["twins"] == 2 and nodes["twins"]["label"] == "Gemelli senza agenti"
+    assert columns["wake"] == 2 and nodes["wake"]["label"] == "Sveglia in giornata"
     assert all(columns[k] == 3 for k in ("ng", "eng", "db", "px"))
     assert all(columns[k] == 4 for k in ("sync", "sim", "tg"))
     assert columns["broker:alpaca_paper"] == 5 and columns["broker:etoro_demo"] == 5
@@ -49,7 +50,8 @@ async def test_flow_map_from_db(fresh_db):
                  [f"agent:{a1.id}", "pc"], [f"agent:{a2.id}", "pc"], ["pc", "mcp"],
                  ["mcp", "eng"], ["mcp", "px"], ["mcp", "ng"], ["mcp", "db"], ["mcp", "tg"],
                  ["eng", "sync"], ["eng", "sim"], ["eng", "tg"], ["px", "rules"],
-                 ["rules", "eng"], ["db", "twins"], ["px", "twins"], ["twins", "eng"]):
+                 ["rules", "eng"], ["db", "twins"], ["px", "twins"], ["twins", "eng"],
+                 ["db", "wake"], ["px", "wake"], ["pc", "wake"], ["wake", "tg"]):
         assert pair in links, pair
     assert len(links) == len({tuple(p) for p in links})
     keys = set(nodes)

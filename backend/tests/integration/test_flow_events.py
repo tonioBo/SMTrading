@@ -265,6 +265,42 @@ async def test_twins_recap_travels_twins_to_telegram(db_session):
     assert e["hops"] == ["riepilogo serale dei gemelli"]
 
 
+async def test_day_wakes_travel_to_paperclip_or_telegram(db_session, symbol):
+    """An intraday trigger of an exported portfolio: woken → Prezzi → Sveglia → Paperclip,
+    a Telegram message → … → Telegram, a skipped one stops at the Sveglia; a hidden
+    portfolio's triggers are left out."""
+    from smtrading.intraday.models import CAPPED, FAILED, TELEGRAM, WOKEN, IntradayTrigger
+    day = Portfolio(name=f"F-{uuid.uuid4().hex[:8]}", in_totals=False, neurograph_export=True)
+    hidden = await _portfolio(db_session, in_totals=False)
+    db_session.add(day)
+    await db_session.flush()
+
+    def trig(p, outcome, rule="entry", at=T + S):
+        return IntradayTrigger(
+            created_at=at, portfolio_id=p.id, strategy_ref="STR-1", strategy_name="rsi",
+            symbol=symbol, rule=rule, timeframe="15m", bar_close=at - S, rule_text="rsi < 30",
+            outcome=outcome)
+    woken, tg = trig(day, WOKEN), trig(day, TELEGRAM, rule="exit")
+    capped, failed, other = trig(day, CAPPED), trig(day, FAILED), trig(hidden, WOKEN)
+    db_session.add_all([woken, tg, capped, failed, other])
+    await db_session.flush()
+    events = {e["id"]: e for e in await flow_events(db_session, after=None, limit=500,
+                                                    now=T + 5 * S)}
+    assert f"wake:{other.id}" not in events
+    e = events[f"wake:{woken.id}"]
+    assert e["path"] == ["px", "wake", "pc"] and e["who"] == "wake" and e["kind"] == "wake"
+    assert e["hops"] == [f"segnale d'entrata {symbol}", "compito al Portfolio Manager"]
+    assert e["outcome"] == "ok" and e["symbol"] == symbol and e["ts"] == T + S
+    e = events[f"wake:{tg.id}"]
+    assert e["path"] == ["px", "wake", "tg"]
+    assert e["hops"] == [f"segnale d'uscita {symbol}", "messaggio senza agente"]
+    e = events[f"wake:{capped.id}"]
+    assert e["path"] == ["px", "wake"] and e["outcome"] == "ok"
+    assert e["hops"] == [f"segnale d'entrata {symbol} (oltre il tetto di sveglie)"]
+    e = events[f"wake:{failed.id}"]
+    assert e["path"] == ["px", "wake", "pc"] and e["outcome"] == "error"
+
+
 async def test_simulated_fill_goes_to_sim(db_session, agent, symbol):
     p = await _portfolio(db_session, agent)
     o = await _order(db_session, p, symbol, status=OrderStatus.filled)

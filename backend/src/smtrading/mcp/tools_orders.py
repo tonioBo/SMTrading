@@ -9,6 +9,11 @@ The placing tools commit on error too, so rejected orders are stored (run_tool).
 The order-creating tools take an optional `decision_id`: one of the calling agent's own
 decisions (log_decision), stored in `orders.decision_id`; any other id is INVALID_ORDER
 (field decision_id) and nothing is stored.
+preview_order, place_order and place_bracket_order take `day_trade` (default false): a buy
+meant to be closed in the same session, accepted only on a portfolio with
+`intraday_enabled`; anywhere else, or on a sell, INVALID_ORDER (field day_trade) and
+nothing is stored. The engine then applies the day checks (own cap, day leverage, broker
+buying power).
 """
 
 from typing import Any, Literal
@@ -35,6 +40,7 @@ from smtrading.mcp.dto import (
 )
 from smtrading.mcp.instruments import ensure_instrument
 from smtrading.mcp.runtime import ToolCtx, get_runtime, run_tool
+from smtrading.portfolios.models import Portfolio
 
 MAX_ORDERS = 500
 SOURCE = "agent"
@@ -87,11 +93,33 @@ async def _decision(ctx: ToolCtx, decision_id: Any) -> int | None:
     return did
 
 
+DAY_TRADE_OFF = ("day_trade is accepted only on a portfolio in day mode (get_risk_limits "
+                 "shows day_trading); place the order without it")
+DAY_TRADE_SELL = "day_trade marks a buy entry only; send sells without it"
+
+
+async def _day_trade(ctx: ToolCtx, pid: UUID, day_trade: Any, side: Any) -> bool:
+    """False, or True for a buy on a portfolio with `intraday_enabled` (INVALID_ORDER, field
+    day_trade, otherwise; nothing stored)."""
+    if day_trade is None or day_trade is False:
+        return False
+    if day_trade is not True:
+        raise _invalid("day_trade", "day_trade must be true or false")
+    portfolio = await ctx.session.get(Portfolio, pid)
+    if portfolio is None or not portfolio.intraday_enabled:
+        raise _invalid("day_trade", DAY_TRADE_OFF)
+    parsed = parse_enum(OrderSide, side, "side")
+    if parsed is not None and parsed != OrderSide.buy:  # no side: _request refuses it
+        raise _invalid("day_trade", DAY_TRADE_SELL)
+    return True
+
+
 def _request(
     ctx: ToolCtx, pid: UUID, symbol: Any, side: Any, type: Any, *, qty: Num = None,
     notional: Num = None, limit_price: Num = None, stop_price: Num = None,
     trail_pct: Num = None, trail_amount: Num = None, tif: Any = "gtc",
     client_order_id: Any = None, valid_until: Any = None, decision_id: int | None = None,
+    day_trade: bool = False,
 ) -> PlaceOrderRequest:
     return PlaceOrderRequest(
         portfolio_id=pid,
@@ -110,6 +138,7 @@ def _request(
         source=SOURCE,
         valid_until=valid_until,  # checked by the engine (INVALID_ORDER, field valid_until)
         decision_id=decision_id,  # checked by _decision
+        day_trade=day_trade,  # checked by _day_trade
     )
 
 
@@ -205,18 +234,24 @@ def register(mcp: MCPServer) -> None:
     async def preview_order(
         portfolio_id: str, symbol: str, side: str, type: str, qty: Num = None,
         notional: Num = None, limit_price: Num = None, stop_price: Num = None,
-        trail_pct: Num = None, trail_amount: Num = None,
+        trail_pct: Num = None, trail_amount: Num = None, day_trade: bool = False,
     ) -> CallToolResult:
         """Run the pre-trade checks without placing anything: {ok, code, message,
         estimated_price, estimated_notional_eur, estimated_fee, estimated_fx_fee_eur,
         buying_power_after_eur, tradable}. A refused check is ok=false with its code, not an error.
         tradable: the instrument in this portfolio, as check_tradable answers it.
         side: buy|sell; type: market|limit|stop|stop_limit|trailing_stop; give qty or
-        notional (market only). Needs read."""
+        notional (market only). Needs read. day_trade (optional, default false): true marks a buy to be closed
+        within the same session (stocks and ETFs only, not crypto or FX); accepted only on a
+        portfolio whose get_risk_limits shows
+        day_trading, never on a sell (otherwise INVALID_ORDER, field day_trade). Such a
+        buy also needs a free day trade (DAY_TRADE_LIMIT) and stays within the day
+        leverage."""
         params = {
             "portfolio_id": portfolio_id, "symbol": symbol, "side": side, "type": type,
             "qty": qty, "notional": notional, "limit_price": limit_price,
             "stop_price": stop_price, "trail_pct": trail_pct, "trail_amount": trail_amount,
+            "day_trade": day_trade,
         }
 
         async def fn(ctx: ToolCtx) -> Any:
@@ -225,6 +260,7 @@ def register(mcp: MCPServer) -> None:
                 ctx, pid, symbol, side, type, qty=qty, notional=notional,
                 limit_price=limit_price, stop_price=stop_price, trail_pct=trail_pct,
                 trail_amount=trail_amount,
+                day_trade=await _day_trade(ctx, pid, day_trade, side),
             )
             await ensure_instrument(ctx, req.symbol)
             tradable = await _tradable(ctx, pid, [req.symbol])
@@ -239,7 +275,7 @@ def register(mcp: MCPServer) -> None:
         notional: Num = None, limit_price: Num = None, stop_price: Num = None,
         trail_pct: Num = None, trail_amount: Num = None, tif: str = "gtc",
         client_order_id: str | None = None, valid_until: str | None = None,
-        decision_id: int | None = None,
+        decision_id: int | None = None, day_trade: bool = False,
     ) -> CallToolResult:
         """Place an order; returns the order. side: buy|sell; type: market|limit|stop|
         stop_limit|trailing_stop; tif: gtc|day. Give qty, or notional for a market order;
@@ -251,13 +287,19 @@ def register(mcp: MCPServer) -> None:
         2026-11-18T21:55:00+01:00) or "close" (today's regular session close of the
         market; not for crypto or FX). Still unfilled then, the order is canceled and becomes
         expired; a part already filled stands. decision_id (optional): the decision_id
-        log_decision returned for the decision behind this order (yours only)."""
+        log_decision returned for the decision behind this order (yours only).
+        day_trade (optional, default false): true marks a buy to be closed
+        within the same session (stocks and ETFs only, not crypto or FX); accepted only on a
+        portfolio whose get_risk_limits shows
+        day_trading, never on a sell (otherwise INVALID_ORDER, field day_trade). Such a
+        buy also needs a free day trade (DAY_TRADE_LIMIT) and stays within the day
+        leverage."""
         params = {
             "portfolio_id": portfolio_id, "symbol": symbol, "side": side, "type": type,
             "qty": qty, "notional": notional, "limit_price": limit_price,
             "stop_price": stop_price, "trail_pct": trail_pct, "trail_amount": trail_amount,
             "tif": tif, "client_order_id": client_order_id, "valid_until": valid_until,
-            "decision_id": decision_id,
+            "decision_id": decision_id, "day_trade": day_trade,
         }
 
         async def fn(ctx: ToolCtx) -> Any:
@@ -267,6 +309,7 @@ def register(mcp: MCPServer) -> None:
                 limit_price=limit_price, stop_price=stop_price, trail_pct=trail_pct,
                 trail_amount=trail_amount, tif=tif, client_order_id=client_order_id,
                 valid_until=valid_until, decision_id=await _decision(ctx, decision_id),
+                day_trade=await _day_trade(ctx, pid, day_trade, side),
             )
             await ensure_instrument(ctx, req.symbol)
             order = await engine.place_order(ctx.session, ctx.qs, req, redis=ctx.redis)
@@ -279,7 +322,7 @@ def register(mcp: MCPServer) -> None:
         portfolio_id: str, symbol: str, side: str, qty: Num = None, take_profit: Num = None,
         stop_loss: Num = None, type: str = "market", limit_price: Num = None, tif: str = "gtc",
         client_order_id: str | None = None, valid_until: str | None = None,
-        decision_id: int | None = None,
+        decision_id: int | None = None, day_trade: bool = False,
     ) -> CallToolResult:
         """Entry (market or limit) plus a take_profit limit and a stop_loss stop exit, in one
         OCO group, both reduce_only and held until the entry fills. Returns
@@ -288,12 +331,18 @@ def register(mcp: MCPServer) -> None:
         offset or "close" (today's regular session close of the market; not for crypto or FX).
         An entry still unfilled then is canceled and becomes expired, with its exits; if
         part of it filled, the exits keep protecting that part with their own tif.
-        decision_id (optional): your decision behind it (log_decision), on all three."""
+        decision_id (optional): your decision behind it (log_decision), on all three.
+        day_trade (optional, default false): true marks the buy entry to be closed
+        within the same session (stocks and ETFs only, not crypto or FX); accepted only on a
+        portfolio whose get_risk_limits shows
+        day_trading, never on a sell (otherwise INVALID_ORDER, field day_trade). Such a
+        buy also needs a free day trade (DAY_TRADE_LIMIT) and stays within the day
+        leverage."""
         params = {
             "portfolio_id": portfolio_id, "symbol": symbol, "side": side, "qty": qty,
             "take_profit": take_profit, "stop_loss": stop_loss, "type": type,
             "limit_price": limit_price, "tif": tif, "client_order_id": client_order_id,
-            "valid_until": valid_until, "decision_id": decision_id,
+            "valid_until": valid_until, "decision_id": decision_id, "day_trade": day_trade,
         }
 
         async def fn(ctx: ToolCtx) -> Any:
@@ -302,6 +351,7 @@ def register(mcp: MCPServer) -> None:
                 ctx, pid, symbol, side, type, qty=_required(qty, "qty"),
                 limit_price=limit_price, tif=tif, client_order_id=client_order_id,
                 valid_until=valid_until, decision_id=await _decision(ctx, decision_id),
+                day_trade=await _day_trade(ctx, pid, day_trade, side),
             )
             tp = _required(parse_decimal(take_profit, "take_profit"), "take_profit")
             sl = _required(parse_decimal(stop_loss, "stop_loss"), "stop_loss")

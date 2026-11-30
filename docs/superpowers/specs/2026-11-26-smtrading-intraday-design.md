@@ -50,6 +50,12 @@ guarda i portafogli circa ogni ora e solo stop e obiettivi sono sorvegliati in c
   comportamento di oggi non cambia (test di non regressione).
 - Gli strumenti MCP **non cambiano** finché non si accende: niente nuovi parametri o testi visibili
   agli agenti. La prova si guida dal portale/API interne (come le prove reali di novembre).
+  *30/11 (decisione del 28/11, portafoglio degli agenti da 3.000 $):* acceso per gli agenti.
+  `day_trade` su `preview_order`, `place_order` e `place_bracket_order`, accettato solo sui
+  portafogli con `intraday_enabled` e solo sugli acquisti (`INVALID_ORDER`, campo `day_trade`,
+  altrimenti); `get_risk_limits` aggiunge `day_trading` (tetto, usate, impegnate, disponibili,
+  leva di giornata, posizioni di giornata, orario della seduta) solo per quei portafogli;
+  `day_trade` anche negli ordini restituiti. Istruzioni: §C21, §PM7, §RM6, §ES3 dell'appendice.
 - Messa in linea solo ad agenti fermi; backup prima; prove con test.
 - Il portafoglio di prova non ha accesso agenti e le sue tracce si cancellano a fine prova.
 
@@ -68,8 +74,9 @@ I profili di rischio sono condivisi (chi non ne ha uno usa «Default»): un inte
 anche i portafogli della campagna. Quindi nuovi campi su `portfolios`, tutti opzionali:
 - `intraday_enabled` (bool, default false) — l'interruttore.
 - `intraday_timeframes` — barre ammesse (sottoinsieme di 5m/15m/1h; default 15m e 1h).
-- `intraday_wake_agent_id` — l'agente da svegliare agli scatti (scelto tra gli agenti con permesso
-  `trade` sul portafoglio; il nome Paperclip si risolve dall'agente). Senza valore: nessuna sveglia,
+- `intraday_wake_agent_id` — l'agente da svegliare agli scatti (scelto tra gli agenti attivi con
+  accesso al portafoglio, anche solo `read`: dal 30/11, perché nel team il Portfolio Manager legge
+  e solo l'Execution Supervisor ha `trade`; il nome Paperclip si risolve dall'agente). Senza valore: nessuna sveglia,
   scatti solo registrati e avviso «system».
 - `day_close_minutes` — minuti prima della fine seduta per la chiusura di sicurezza (default 10).
 - `max_day_trades_5d` — tetto proprio di operazioni di giornata su 5 sedute (facoltativo, oltre la regola USA).

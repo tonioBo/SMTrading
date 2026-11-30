@@ -80,6 +80,9 @@ class PortfolioPatchIn(BaseModel):
     status: str | None = None
     # false: left out of the total (goals on the total, dashboard totals)
     in_totals: StrictBool | None = None
+    # true: a portfolio outside the totals still goes to Neurograph's nightly export,
+    # tagged «prova_intraday» (e.g. the agents' day-trading portfolio)
+    neurograph_export: StrictBool | None = None
     code: str | None = None  # the agents' short code; empty/null clears it
     # intraday (mode A and the mode B switch); checked in routes_portfolios
     intraday_enabled: StrictBool | None = None
@@ -89,6 +92,7 @@ class PortfolioPatchIn(BaseModel):
     day_close_minutes: StrictInt | None = None
     max_day_trades_5d: StrictInt | None = None  # null: no cap
     intraday_max_wakes_per_hour: StrictInt | None = None
+    intraday_max_wakes_day: StrictInt | None = None  # null: no daily cap
     # mode B: the portfolio's brakes (autorules.models.validate_brakes, level "portfolio");
     # decimals as strings, null or {}: the defaults
     auto_brakes: dict[str, Any] | None = None

@@ -51,6 +51,8 @@ class Portfolio(Base):
                         name="ck_portfolios_max_day_trades_5d"),
         CheckConstraint("intraday_max_wakes_per_hour BETWEEN 1 AND 60",
                         name="ck_portfolios_intraday_max_wakes_per_hour"),
+        CheckConstraint("intraday_max_wakes_day IS NULL OR intraday_max_wakes_day BETWEEN 1 AND 500",
+                        name="ck_portfolios_intraday_max_wakes_day"),
         Index("uq_portfolios_code_live", "code", unique=True,
               postgresql_where=text("status <> 'archived' AND code IS NOT NULL")),
         # (0054) at most one live twin per original
@@ -112,6 +114,9 @@ class Portfolio(Base):
     max_day_trades_5d: Mapped[int | None] = mapped_column(Integer)
     intraday_max_wakes_per_hour: Mapped[int] = mapped_column(
         Integer, default=6, server_default=text("6"))
+    # (0055) the most agent wakes per Rome day (None: no daily cap); beyond it the signal is
+    # recorded without a task
+    intraday_max_wakes_day: Mapped[int | None] = mapped_column(Integer)
     # mode B: the portfolio's brakes over all its rules (autorules.models.validate_brakes,
     # level "portfolio"; {}: the defaults)
     auto_brakes: Mapped[dict] = mapped_column(

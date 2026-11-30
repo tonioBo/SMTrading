@@ -128,12 +128,13 @@ from smtrading.engine.quotesource import MemoQuoteSource, QuoteSource
 from smtrading.engine.triggers import OrderView, TriggerAction, evaluate
 from smtrading.events import POST_COMMIT_KEY, notify, queue_event, queue_track, queue_untrack
 from smtrading.instruments.market_hours import (
+    CALENDARS,
     MarketStatus,
     local_date,
     market_status,
     session_on,
 )
-from smtrading.instruments.models import Instrument
+from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.instruments.service import (
     floor_to_lot,
     get_instrument,
@@ -186,7 +187,7 @@ class PlaceOrderRequest:
     source: str = "agent"
     reduce_only: bool = False
     # intraday: a buy meant to be closed the same session (set by the portal/internal code,
-    # never by the agents' tools)
+    # and by the agents' order tools only on a portfolio with intraday_enabled)
     day_trade: bool = False
     # R8.2: a reduce-only market order of "Chiudi tutte le posizioni reali" (passes the kill switch)
     live_flatten: bool = False
@@ -400,6 +401,27 @@ async def _run_check(
     )
 
 
+DAY_TRADE_ASSETS = frozenset({AssetClass.us_equity, AssetClass.eu_equity})
+DAY_TRADE_NO_SESSION = ("day_trade needs a market with a session close (exchange-traded "
+                        "stocks and ETFs); crypto and FX have none: send it without day_trade")
+DAY_TRADE_OFF = ("day_trade is accepted only on a portfolio in day mode (get_risk_limits "
+                 "shows day_trading); place the order without it")
+
+
+def _check_day_trade(req: PlaceOrderRequest, portfolio: Portfolio,
+                     instrument: Instrument) -> None:
+    """A `day_trade` order: only on an instrument whose market has sessions (its day ends
+    with the session close), from any source; an agent's (`agent_id`, the MCP tools) only on
+    a portfolio with `intraday_enabled`, read here under the portfolio lock (the MCP tool checked it before,
+    the switch may have changed since). The portal's day trades keep their behaviour."""
+    if not req.day_trade:
+        return
+    if instrument.asset_class not in DAY_TRADE_ASSETS or instrument.market not in CALENDARS:
+        raise _invalid(DAY_TRADE_NO_SESSION, field="day_trade", symbol=instrument.symbol)
+    if req.agent_id is not None and not portfolio.intraday_enabled:
+        raise _invalid(DAY_TRADE_OFF, field="day_trade")
+
+
 async def _admit(
     session: AsyncSession, qs: QuoteSource, req: PlaceOrderRequest, now: datetime | None,
     redis=None, *, check: bool = True,
@@ -432,6 +454,7 @@ async def _admit(
                 )
             adm.existing = existing
             return adm
+    _check_day_trade(req, portfolio, instrument)
     adm.req = dataclasses.replace(
         sized, valid_until=_resolve_valid_until(req.valid_until, instrument, now))
     if check:
@@ -789,6 +812,7 @@ async def preview_order(
                                         req.reduce_only)
         if refusal is not None:
             return CheckResult(ok=False, code=ErrorCode.INVALID_ORDER, message=refusal)
+        _check_day_trade(req, portfolio, instrument)
         return await _run_check(session, qs, req, portfolio, instrument, market, redis,
                                 now=now, live_effects=False)
     except SMTError as e:
@@ -1192,6 +1216,7 @@ async def modify_order(
     req = PlaceOrderRequest(
         portfolio_id=order.portfolio_id, symbol=order.symbol, side=order.side,
         type=order.type, tif=order.tif,
+        day_trade=order.day_trade,  # the day checks (risk step 10) run again on a change
         **{name: getattr(order, name) for name in _PARAMS},
     )
     req = _validate_request(dataclasses.replace(req, **changes))
