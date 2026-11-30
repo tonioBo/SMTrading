@@ -9,6 +9,9 @@ Read only: one bounded query per source, nothing written, nothing published.
     auto_trades      an automatic entry   Prezzi → Regole automatiche → Motore (trigger_at)
     orders           a twin's order       Database → Gemelli senza agenti → Motore
                                           (created_at; source «gemello», smtrading.twins)
+    intraday_triggers  a day signal       Prezzi → Sveglia in giornata → Paperclip (a task
+                                          to the Portfolio Manager) or → Telegram (no
+                                          agent); a skipped one stops at the Sveglia
     telegram_outbox  a system message     Motore → Telegram (sent; agents' messages are
                                           already their `send_telegram` call)
     neurograph_exports  the nightly export  Database → Neurograph («esportazione <tipo>»,
@@ -23,7 +26,7 @@ calls always (they are real traffic, also on a test portfolio). Of a call's para
 only the symbol (`symbol`, or the first of `symbols`) leaves the database.
 
 Event ids are stable (`mcp:<id>`, `order:<id>:sent`, `order:<id>:rejected`, `fill:<id>`,
-`twin:<id>`, `tg:<id>`, `auto:<id>`, `export:<tipo>:<giorno>:<versione>`, `tv:<id>`): the page polls with a time cursor and drops the ids it has seen.
+`twin:<id>`, `wake:<id>`, `tg:<id>`, `auto:<id>`, `export:<tipo>:<giorno>:<versione>`, `tv:<id>`): the page polls with a time cursor and drops the ids it has seen.
 
 Replay («moviola», `replay_events`): a closed window `from <= ts <= to` (an MCP call by
 its start), paged by an opaque cursor, the (ts, id) of a page's last event.
@@ -46,6 +49,9 @@ from smtrading.autorules.tables import AutoTrade
 from smtrading.brokers.models import BrokerLink
 from smtrading.engine.models import Fill, Order, OrderStatus
 from smtrading.flow.map import ONE_WAY_DESTS, agent_key, broker_key, destination
+from smtrading.intraday.models import FAILED as WAKE_FAILED
+from smtrading.intraday.models import TELEGRAM as WAKE_TELEGRAM
+from smtrading.intraday.models import WOKEN, IntradayTrigger
 from smtrading.neurograph.models import NeurographExport
 from smtrading.portfolios.models import neurograph_portfolio_ids
 from smtrading.telegram.models import OutboxStatus, TelegramOutbox
@@ -219,6 +225,34 @@ async def _twins(session, since, until, limit) -> list[dict]:
     return out
 
 
+# why a trigger woke nobody (intraday.models outcomes), in plain Italian
+WAKE_SKIPPED_IT = {"capped": "oltre il tetto orario", "issue_open": "compito già aperto",
+                   "no_agent": "nessun agente", "late": "in ritardo", "pending": "in corso"}
+
+
+async def _wakes(session, since, until, limit) -> list[dict]:
+    """The day signals of the exported portfolios (`intraday_triggers`, by created_at)."""
+    q = (select(IntradayTrigger.id, IntradayTrigger.symbol, IntradayTrigger.rule,
+                IntradayTrigger.outcome, IntradayTrigger.created_at)
+         .where(IntradayTrigger.created_at > since, IntradayTrigger.created_at <= until,
+                IntradayTrigger.portfolio_id.in_(neurograph_portfolio_ids()))
+         .order_by(IntradayTrigger.created_at, IntradayTrigger.id).limit(limit))
+    out = []
+    for r in (await session.execute(q)).all():
+        signal = f"segnale d'{'entrata' if r.rule == 'entry' else 'uscita'} {r.symbol}"
+        if r.outcome in (WOKEN, WAKE_FAILED):
+            path, hops = ["px", "wake", "pc"], [signal, "compito al Portfolio Manager"]
+        elif r.outcome == WAKE_TELEGRAM:
+            path, hops = ["px", "wake", "tg"], [signal, "messaggio senza agente"]
+        else:
+            why = WAKE_SKIPPED_IT.get(r.outcome, r.outcome)
+            path, hops = ["px", "wake"], [f"{signal} ({why})"]
+        out.append(_event(f"wake:{r.id}", r.created_at, "wake", "wake", path, hops,
+                          "error" if r.outcome == WAKE_FAILED else "ok",
+                          symbol=_cap(r.symbol)))
+    return out
+
+
 async def _telegram(session, since, until, limit) -> list[dict]:
     q = (select(TelegramOutbox.id, TelegramOutbox.category, TelegramOutbox.sent_at)
          .where(TelegramOutbox.status == OutboxStatus.sent,
@@ -271,8 +305,8 @@ async def _tv(session, since, until, limit) -> list[dict]:
             for r in (await session.execute(q)).all()]
 
 
-_SOURCES = (_mcp, _orders_sent, _orders_rejected, _fills, _auto, _twins, _telegram, _exports,
-            _tv)
+_SOURCES = (_mcp, _orders_sent, _orders_rejected, _fills, _auto, _twins, _wakes, _telegram,
+            _exports, _tv)
 
 
 async def collect_events(session: AsyncSession, *, since: datetime, until: datetime,

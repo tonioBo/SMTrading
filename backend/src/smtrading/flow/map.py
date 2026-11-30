@@ -1,7 +1,7 @@
 """The node map of the «Fiume dei flussi»: nodes, links, where each MCP tool goes.
 
 Columns, left to right: 0 agents · 1 orchestration (Paperclip) · 2 MCP door, automatic
-rules and the twins without agents · 3 engine and data (Neurograph, Motore ordini, Database, Prezzi) · 4 outputs
+rules, the twins without agents and the day wake · 3 engine and data (Neurograph, Motore ordini, Database, Prezzi) · 4 outputs
 (BrokerSync, Simulato, Telegram, Schermo TV) · 5 brokers. Agent nodes are the `agents` rows, broker
 nodes the `broker_links` kinds that exist (one per kind). `kind` is the colour family.
 
@@ -15,6 +15,11 @@ the indices, followed titles and sector map of its «Mercati di oggi». Database
 approved strategies read from the database, the closed daily bars from Prezzi, the
 next-session orders through the engine, filled by the simulated broker. Gemelli → Telegram: their
 evening recap, once per trading day after the last close (`smtrading.twins.recap`).
+Database/Prezzi → Sveglia in giornata → Paperclip (or Telegram) is the day wake
+(`smtrading.intraday.wake`): at each closed bar the approved day strategies of a portfolio
+in day mode are checked, and a trigger opens a task for its Portfolio Manager (drawn on the
+link Paperclip–Sveglia, travelled backwards like an MCP answer) or, without an agent, a
+Telegram message.
 
 The lens (v2): every MCP tool and resource belongs to one family (`TOOL_FAMILY`,
 `RESOURCE_FAMILY`), every market-data provider of the router has a display name
@@ -146,6 +151,10 @@ STATIC_NODES: dict[str, dict] = {
               "description": "Ogni giorno di borsa, dopo la chiusura, applicano da soli le "
                              "strategie approvate dal CEO ai portafogli gemelli, sul "
                              "broker simulato; la sera mandano il riepilogo su Telegram"},
+    "wake": {"label": "Sveglia in giornata", "kind": "core", "column": 2,
+             "description": "A ogni barra chiusa dei portafogli in giornata ricalcola i "
+                            "segnali delle strategie approvate; allo scatto apre un compito "
+                            "al Portfolio Manager (senza agente: un messaggio Telegram)"},
     "ng": {"label": "Neurograph", "kind": "ng", "column": 3,
            "description": "Forchetta di rischio GARCH (get_forecast) e ricezione notturna "
                           "di decisioni, ordini ed esecuzioni, sulla VPN"},
@@ -194,6 +203,9 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
     # next-session orders out to the engine (then Motore → Simulato)
     ("db", "twins"), ("px", "twins"), ("twins", "eng"),
     ("twins", "tg"),  # their evening recap on Telegram (smtrading.twins.recap)
+    # the day wake (smtrading.intraday.wake): strategies and closed bars in, a task to the
+    # Portfolio Manager (travelling pc|wake backwards) or a Telegram message out
+    ("db", "wake"), ("px", "wake"), ("pc", "wake"), ("wake", "tg"),
 )
 
 
