@@ -337,7 +337,7 @@ async def test_viewer_is_refused_and_mcp_unchanged(env):  # noqa: F811
                  "/api/flow/sources", f"/api/flow/order/{uuid.uuid4()}", "/api/flow/mcp/1"):
         assert (await v.get(path)).status_code == 403, path
     assert await catalog_fingerprint(build_mcp()) == (
-        "4749910b4aafe3904e54461f18562b9f69bde397bf4e52a4610fdff22f0e56c0")
+        "64e05f3fb0fe4b80a529dcd1b3ef10b55caebb05130199556c52aa51dc9c0083")
 
 
 async def test_today_window_is_cached(env):  # noqa: F811

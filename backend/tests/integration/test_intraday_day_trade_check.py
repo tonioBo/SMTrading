@@ -101,8 +101,8 @@ async def _round_trips(db_session, p, n, at=MON, symbol="NVDA"):
 
 def _req(p, symbol="AAPL", side=OrderSide.buy, **kw):
     kw.setdefault("qty", D(1))
-    return PlaceOrderRequest(portfolio_id=p.id, symbol=symbol, side=side,
-                             type=OrderType.market, **kw)
+    kw.setdefault("type", OrderType.market)
+    return PlaceOrderRequest(portfolio_id=p.id, symbol=symbol, side=side, **kw)
 
 
 async def _preview(db_session, qs, req):
@@ -191,16 +191,57 @@ async def test_buying_power_in_usd_for_another_currency(db_session, seeded, qs):
     assert r.details["notional"] == "1250"
 
 
-async def test_crypto_uses_non_marginable_buying_power(db_session, seeded, qs):
-    link = await _link(db_session, account(bp="100000", nmbp="500"))
-    p = await _pf(db_session, link, intraday_enabled=True)
-    r = await _preview(db_session, qs, _req(p, symbol="BTC-USD", qty=D(1), day_trade=True))
-    assert not r.ok and r.details["reason"] == "broker_buying_power"
-    assert r.details["buying_power"] == "500"
-    link.pdt_state, link.pdt_state_at = account(bp="0", nmbp="5000")
+async def test_day_trade_refused_without_a_session_close(db_session, seeded, qs):
+    """A day trade needs a session close (exchange-traded equities and ETFs): crypto and FX
+    are refused, from any source, nothing stored. Crypto automatic entries are never
+    flagged day_trade (their buying power: test_crypto_auto_entry_*)."""
+    p = await _pf(db_session, await _link(db_session), intraday_enabled=True)
+    for source in ("agent", "admin"):
+        r = await _preview(db_session, qs, _req(p, symbol="BTC-USD", qty=D(1), day_trade=True,
+                                                source=source))
+        assert not r.ok and r.code == ErrorCode.INVALID_ORDER
+        assert "session" in r.message
+        with pytest.raises(SMTError) as e:
+            await place_order(db_session, qs, _req(p, symbol="BTC-USD", qty=D(1),
+                                                   day_trade=True, source=source), now=WED)
+        assert e.value.code == ErrorCode.INVALID_ORDER
+        assert e.value.details["field"] == "day_trade"
+    assert (await db_session.scalars(select(Order).where(Order.portfolio_id == p.id))).all() == []
+    assert (await _preview(db_session, qs, _req(p, symbol="AAPL", day_trade=True))).ok
+
+
+async def test_agent_day_trade_rechecked_under_the_lock(db_session, seeded, qs):
+    """The MCP tool checks intraday_enabled before the engine; the engine checks it again
+    under the portfolio lock: switched off in between, an agent's day trade is refused
+    (the portal's day trades keep the old behaviour)."""
+    p = await _pf(db_session, await _link(db_session), intraday_enabled=False)
+    with pytest.raises(SMTError) as e:
+        await place_order(db_session, qs, _req(p, day_trade=True, agent_id=str(uuid.uuid4())),
+                          now=WED)
+    assert e.value.code == ErrorCode.INVALID_ORDER
+    assert e.value.details["field"] == "day_trade" and "day mode" in e.value.message
+    assert (await db_session.scalars(select(Order).where(Order.portfolio_id == p.id))).all() == []
+    assert (await _preview(db_session, qs, _req(p, day_trade=True))).ok  # no agent: portal
+
+
+async def test_modify_keeps_the_day_checks(db_session, seeded, qs, monkeypatch):
+    """modify_order rebuilds the request with the order's day_trade: the own cap still
+    applies to a changed resting day-trade buy."""
+    from smtrading.engine import service as svc
+
+    p = await _pf(db_session, await _link(db_session), intraday_enabled=True,
+                  max_day_trades_5d=1)
+    o = await place_order(db_session, qs, _req(p, day_trade=True, type=OrderType.limit,
+                                                limit_price=D(150)), now=WED)
+    assert o.day_trade is True and o.status in (OrderStatus.pending, OrderStatus.queued)
+    await _round_trips(db_session, p, 1, symbol="NVDA")  # the cap is now used up
+    with pytest.raises(SMTError) as e:
+        await svc.modify_order(db_session, qs, o.id, qty=D(2), now=WED)
+    assert e.value.code == ErrorCode.DAY_TRADE_LIMIT
+    p.max_day_trades_5d = None
     await db_session.flush()
-    r = await _preview(db_session, qs, _req(p, symbol="BTC-USD", qty=D(1), day_trade=True))
-    assert r.ok
+    o = await svc.modify_order(db_session, qs, o.id, qty=D(2), now=WED)
+    assert o.qty == D(2) and o.day_trade is True
 
 
 async def _levered(db_session, leverage, kind="alpaca_paper", **kw):

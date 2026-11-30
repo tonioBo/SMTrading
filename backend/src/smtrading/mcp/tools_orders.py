@@ -242,7 +242,8 @@ def register(mcp: MCPServer) -> None:
         tradable: the instrument in this portfolio, as check_tradable answers it.
         side: buy|sell; type: market|limit|stop|stop_limit|trailing_stop; give qty or
         notional (market only). Needs read. day_trade (optional, default false): true marks a buy to be closed
-        within the same session; accepted only on a portfolio whose get_risk_limits shows
+        within the same session (stocks and ETFs only, not crypto or FX); accepted only on a
+        portfolio whose get_risk_limits shows
         day_trading, never on a sell (otherwise INVALID_ORDER, field day_trade). Such a
         buy also needs a free day trade (DAY_TRADE_LIMIT) and stays within the day
         leverage."""
@@ -288,7 +289,8 @@ def register(mcp: MCPServer) -> None:
         expired; a part already filled stands. decision_id (optional): the decision_id
         log_decision returned for the decision behind this order (yours only).
         day_trade (optional, default false): true marks a buy to be closed
-        within the same session; accepted only on a portfolio whose get_risk_limits shows
+        within the same session (stocks and ETFs only, not crypto or FX); accepted only on a
+        portfolio whose get_risk_limits shows
         day_trading, never on a sell (otherwise INVALID_ORDER, field day_trade). Such a
         buy also needs a free day trade (DAY_TRADE_LIMIT) and stays within the day
         leverage."""
@@ -331,7 +333,8 @@ def register(mcp: MCPServer) -> None:
         part of it filled, the exits keep protecting that part with their own tif.
         decision_id (optional): your decision behind it (log_decision), on all three.
         day_trade (optional, default false): true marks the buy entry to be closed
-        within the same session; accepted only on a portfolio whose get_risk_limits shows
+        within the same session (stocks and ETFs only, not crypto or FX); accepted only on a
+        portfolio whose get_risk_limits shows
         day_trading, never on a sell (otherwise INVALID_ORDER, field day_trade). Such a
         buy also needs a free day trade (DAY_TRADE_LIMIT) and stays within the day
         leverage."""

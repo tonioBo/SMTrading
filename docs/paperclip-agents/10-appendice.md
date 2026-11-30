@@ -652,7 +652,8 @@ campo nulla cambia. Tetti, leva, orari e strategie si leggono sempre da SMTradin
 
 - Solo le strategie approvate dal CEO per quel portafoglio con timeframe in
   `day_trading.timeframes`. Ogni apertura è un bracket con stop e target e un acquisto «di
-  giornata» (`day_trade: true`, `tif "gtc"`); niente short in giornata.
+  giornata» (`day_trade: true`, `tif "gtc"`); solo azioni ed ETF (cripto e cambi non hanno
+  fine seduta: `INVALID_ORDER`); niente short in giornata.
 - **Sveglia**: alla chiusura di una barra in cui scatta la regola d'entrata o d'uscita di una
   di quelle strategie, SMTrading apre un task «SEGNALE · <codice> · <SIMBOLO> · entrata|uscita»
   al Portfolio Manager (strategia, regola, valore, soglia, prezzo, ora della barra). SMTrading

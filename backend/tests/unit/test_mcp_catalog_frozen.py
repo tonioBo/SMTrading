@@ -10,7 +10,7 @@ get_risk_limits."""
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "4749910b4aafe3904e54461f18562b9f69bde397bf4e52a4610fdff22f0e56c0"
+FROZEN_FINGERPRINT = "64e05f3fb0fe4b80a529dcd1b3ef10b55caebb05130199556c52aa51dc9c0083"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

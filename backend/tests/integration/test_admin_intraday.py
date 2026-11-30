@@ -473,8 +473,14 @@ async def test_order_day_trade_from_portal(admin):
     from smtrading.engine.models import Order
 
     pid = await _portfolio(admin)
-    body = {"symbol": "BTC-USD", "side": "buy", "type": "market", "qty": "0.01",
-            "day_trade": True}
+    # a day trade needs a session close: refused on crypto, from the portal too
+    crypto = {"symbol": "BTC-USD", "side": "buy", "type": "market", "qty": "0.01",
+              "day_trade": True}
+    r = await admin.client.post(f"/api/portfolios/{pid}/orders/preview", json=crypto)
+    assert r.status_code == 200 and r.json()["code"] == "INVALID_ORDER", r.text
+    admin.qs.set_quote("AAPL", D("99.90"), D("100.10"), D("100.00"))
+    body = {"symbol": "AAPL", "side": "buy", "type": "limit", "limit_price": "100",
+            "qty": "1", "day_trade": True}
     r = await admin.client.post(f"/api/portfolios/{pid}/orders/preview", json=body)
     assert r.status_code == 200 and r.json()["ok"] is True, r.text
     r = await admin.client.post(f"/api/portfolios/{pid}/orders", json=body,

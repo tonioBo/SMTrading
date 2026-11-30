@@ -2,8 +2,8 @@
 
 `day_trade=true` is accepted only on a portfolio with `intraday_enabled` and only on a
 buy; elsewhere INVALID_ORDER (field day_trade) and nothing is stored. get_risk_limits
-shows `day_trading` only for a portfolio in day mode. BTC-USD (market CRYPTO) is always
-open."""
+shows `day_trading` only for a portfolio in day mode. Day trades on AAPL (a session
+market: filled or queued depending on the hour); BTC-USD (CRYPTO, no session) is refused."""
 
 from decimal import Decimal
 
@@ -17,7 +17,9 @@ from smtrading.portfolios.models import Portfolio
 from smtrading.seed import run_seed
 
 D = Decimal
-SYM = "BTC-USD"
+SYM = "AAPL"
+CRYPTO = "BTC-USD"
+LIVE = ("filled", "queued", "pending")
 
 
 class _Db:
@@ -37,7 +39,8 @@ class _Db:
 async def env(mcp_server, mcp_call):
     qs = mcp_server.qs
     qs.set_fx("EUR", "USD", D("1.25"))
-    qs.set_quote(SYM, D(50000), D(50000), D(50000))
+    qs.set_quote(SYM, D(200), D(200), D(200))
+    qs.set_quote(CRYPTO, D(50000), D(50000), D(50000))
     async with _Db(mcp_server.db_url) as s:
         await run_seed(s)
         await s.commit()
@@ -62,13 +65,14 @@ async def env(mcp_server, mcp_call):
 
 
 def _args(env, **kw):
-    return {"portfolio_id": env["pid"], "symbol": SYM, "side": "buy", "type": "market",
-            "qty": "0.1", **kw}
+    return {"portfolio_id": env["pid"], "symbol": SYM, "side": "buy", "type": "limit",
+            "limit_price": "200", "qty": "1", **kw}
 
 
 def _bracket(env, **kw):
-    return {"portfolio_id": env["pid"], "symbol": SYM, "side": "buy", "qty": "0.1",
-            "take_profit": "55000", "stop_loss": "48000", **kw}
+    return {"portfolio_id": env["pid"], "symbol": SYM, "side": "buy", "qty": "1",
+            "type": "limit", "limit_price": "200", "take_profit": "220", "stop_loss": "190",
+            **kw}
 
 
 @pytest.mark.parametrize("tool", ["place_order", "place_bracket_order", "preview_order"])
@@ -86,14 +90,14 @@ async def test_day_trade_refused_outside_day_mode(env, tool):
 async def test_without_the_flag_nothing_changes(env):
     is_error, o = await env["call"]("place_order", _args(env))
     assert not is_error, o
-    assert o["status"] == "filled" and o["day_trade"] is False
+    assert o["status"] in LIVE and o["day_trade"] is False
 
 
 async def test_day_trade_buy_accepted_in_day_mode(env):
     await env["day_mode"]()
     is_error, o = await env["call"]("place_order", _args(env, day_trade=True))
     assert not is_error, o
-    assert o["day_trade"] is True and o["status"] == "filled"
+    assert o["day_trade"] is True and o["status"] in LIVE
     [stored] = await env["orders"]()
     assert stored.day_trade is True
 
@@ -105,6 +109,21 @@ async def test_day_trade_bracket_marks_the_entry(env):
     entry, tp, sl = orders
     assert entry["day_trade"] is True
     assert (tp["role"], sl["role"]) == ("take_profit", "stop_loss")
+
+
+@pytest.mark.parametrize("tool", ["place_order", "preview_order"])
+async def test_day_trade_refused_on_crypto(env, tool):
+    """No session close on crypto (nor FX): a day trade is refused, nothing stored."""
+    await env["day_mode"]()
+    is_error, r = await env["call"](tool, _args(env, symbol=CRYPTO, limit_price="50000",
+                                                 qty="0.1", day_trade=True))
+    if tool == "preview_order":
+        assert not is_error and r["ok"] is False and r["code"] == "INVALID_ORDER"
+        assert "session" in r["message"]
+    else:
+        assert is_error and r["code"] == "INVALID_ORDER"
+        assert r["details"]["field"] == "day_trade"
+    assert await env["orders"]() == []
 
 
 async def test_day_trade_sell_refused(env):
@@ -145,10 +164,8 @@ async def test_risk_limits_show_the_day_budget_only_in_day_mode(env):
 
 
 async def test_risk_limits_without_a_cap(env):
-    """No cap: available null. A crypto buy has no session, so it is no day position."""
+    """No cap: available null."""
     await env["day_mode"]()
-    is_error, o = await env["call"]("place_order", _args(env, day_trade=True))
-    assert not is_error, o
     _, r = await env["call"]("get_risk_limits", {"portfolio_id": env["pid"]})
     day = r["day_trading"]
     assert day["max_day_trades_5d"] is None and day["available"] is None
