@@ -23,12 +23,14 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from smtrading.agents.models import Agent
 from smtrading.common.config import get_settings
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.instruments.models import Instrument
 from smtrading.instruments.service import canonical_symbol
 from smtrading.marketdata.indicators_service import fetch_bars
 from smtrading.marketdata.types import Bar, Timeframe
+from smtrading.mcp.auth import current_agent
 from smtrading.mcp.instruments import ensure_instrument
 from smtrading.mcp.runtime import ToolCtx, run_tool
 from smtrading.mcp.tools_market import _int, _router, _str, _timeframe
@@ -58,6 +60,16 @@ def neurograph_base() -> str:
     return base
 
 
+async def neurograph_caller(session: AsyncSession) -> dict:
+    """Who is calling, for Neurograph's call log: the agent's name (never its id or token), or the portal's page
+    when there is no agent in the request."""
+    agent_id = current_agent.get()
+    if agent_id is None:
+        return {"tipo": "pagina", "nome": "Pagina Neurograph"}
+    agent = await session.get(Agent, agent_id)
+    return {"tipo": "agente", "nome": agent.name if agent else ""}
+
+
 def check_bars(sym: str, bars: list[Bar], what: str) -> None:
     if len(bars) < MIN_BARS:
         raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE,
@@ -80,7 +92,8 @@ async def forecast_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: 
     base = neurograph_base()
     check_bars(sym, bars, "a forecast")
     instr = await session.get(Instrument, canonical_symbol(sym))
-    payload = {"simbolo": sym, "classe": instr.asset_class.value if instr else "", "timeframe": tf.value, "h": h,
+    payload = {"chiamante": await neurograph_caller(session),
+               "simbolo": sym, "classe": instr.asset_class.value if instr else "", "timeframe": tf.value, "h": h,
                "barre": [{"t": b.ts.isoformat(), "o": float(b.open), "h": float(b.high), "l": float(b.low),
                           "c": float(b.close)} for b in bars]}
     try:

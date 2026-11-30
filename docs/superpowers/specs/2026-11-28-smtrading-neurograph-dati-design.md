@@ -84,3 +84,10 @@ e il flusso IEX salta i minuti senza scambi su IEX (i titoli meno scambiati hann
   Neurograph sostituisce i giorni della versione 1 già ricevuti. Circa 2.700 giorni, 3 per passata, circa due settimane
   di notti; circa 3–4 MB per giorno, 10 GB in tutto sul disco di Neurograph.
 - Limite noto: i titoli sono quelli del Nasdaq-100 di oggi (chi è uscito dall'indice manca).
+
+## Aggiunta del 30/11/2026: il nome di chi chiama
+
+Le richieste a Neurograph di get_forecast, get_bracket_odds e get_regime portano in più `chiamante`:
+`{"tipo": "agente", "nome": <nome dell'agente>}`, oppure `{"tipo": "pagina", "nome": "Pagina Neurograph"}` dalla pagina del
+portale. Mai l'identificativo o il token. Serve al registro delle chiamate di Neurograph; un Neurograph che non conosce il
+campo lo ignora. Schema, descrizioni e impronta del catalogo MCP non cambiano.

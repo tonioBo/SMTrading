@@ -106,6 +106,8 @@ async def test_regime(env, neurograph, monkeypatch):
     assert not err, out
     sent = seen[-1]
     assert sent["path"] == "/api/serie/regime" and sent["h"] == 3 and sent["classe"] == "crypto" and len(sent["barre"]) == 300
+    assert sent["chiamante"]["tipo"] == "agente" and sent["chiamante"]["nome"]  # the agent's name, for Neurograph's log
+    assert set(sent["chiamante"]) == {"tipo", "nome"}  # never its id or token
     assert out["volatility"] == {"sigma_pct": 6.1, "recent_pct": 5.2, "percentile": 0.81, "level": "high", "history_bars": 280}
     assert out["movement"]["position_252"] == 0.98 and out["movement"]["return_60_pct"] == 12.5
     assert out["together"] == {"avg_correlation_20": 0.58, "percentile": 0.7, "level": "high", "symbols": 23, "as_of": "2026-11-28"}
