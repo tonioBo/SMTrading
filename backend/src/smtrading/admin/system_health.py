@@ -51,6 +51,7 @@ from smtrading.backup import service as backup_service
 from smtrading.common.config import get_settings
 from smtrading.common.heartbeat import heartbeat_age_s
 from smtrading.connectors.models import Connector
+from smtrading.connectors.service import DATA_SOURCE_CONNECTORS
 from smtrading.instruments.market_hours import market_status
 from smtrading.instruments.models import Instrument
 from smtrading.marketdata import quality, quota
@@ -239,9 +240,11 @@ async def services_section(redis, now: float,
 # -- market data ------------------------------------------------------------------------
 
 def provider_rows(connectors: list[Connector], now: datetime) -> list[dict[str, Any]]:
+    """The market-data providers (the free data sources are not: they are read on demand,
+    never by the periodic health check, and have their own «Fonti dati» node)."""
     rows = []
     for c in connectors:
-        if not c.enabled:
+        if not c.enabled or c.name in DATA_SOURCE_CONNECTORS:
             continue
         checked = c.last_checked_at
         late = checked is None or (now - checked).total_seconds() > CONNECTOR_CHECK_LATE_S

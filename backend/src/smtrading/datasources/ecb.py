@@ -1,0 +1,167 @@
+"""The ECB Data Portal (BCE), no key: the euro-area part of `get_macro`.
+
+SDMX REST, `data/{flow}/{key}?lastNObservations=2&format=csvdata`, one request per group
+of series (cached an hour): the ECB key rates (FM, daily), €STR (EST), the AAA government
+yield curve at 2 and 10 years (YC), the 10-year government yields of Italy, Germany,
+France and Spain (IRS, monthly averages: the «convergence» long-term rates) and the
+harmonised inflation of the euro area, total and core (HICP: the 2026 dataflow; the old ICP
+stopped at 12/2025). Derived: the AAA curve slope 10y-2y and the spreads IT/FR/ES vs DE.
+
+The ECB's reuse policy asks to cite the source (`ATTRIBUTION`).
+"""
+
+import csv
+import io
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+
+from smtrading.datasources.base import (
+    DataSource,
+    SourceError,
+    cache_json,
+    register,
+    series_item,
+)
+
+BASE_URL = "https://data-api.ecb.europa.eu/service/data"
+ATTRIBUTION = "Source: ECB Data Portal (European Central Bank)."
+CACHE_TTL_S = 3600
+
+# (dataflow, series key with «+» alternatives): one request each
+GROUPS: tuple[tuple[str, str], ...] = (
+    ("FM", "D.U2.EUR.4F.KR.DFR+MRR_FR+MLFR.LEV"),
+    ("EST", "B.EU000A2X2A25.WT"),
+    ("YC", "B.U2.EUR.4F.G_N_A.SV_C_YM.SR_2Y+SR_10Y"),
+    ("IRS", "M.IT+DE+FR+ES.L.L40.CI.0000.EUR.N.Z"),
+    ("HICP", "M.U2.N.000000+XEF000.4D0.ANR"),
+)
+HEALTH_GROUP = GROUPS[1]
+
+
+@dataclass(frozen=True)
+class Series:
+    id: str
+    name: str
+    unit: str
+    frequency: str
+    places: int
+    key: str | None = None  # the ECB series key (None: derived)
+    minus: tuple[str, str] | None = None  # derived: (a, b) -> a − b
+
+
+_IRS = "IRS.M.{}.L.L40.CI.0000.EUR.N.Z"
+SERIES: tuple[Series, ...] = (
+    Series("ECB_DFR", "Tasso BCE sui depositi", "%", "giornaliera", 2,
+           "FM.D.U2.EUR.4F.KR.DFR.LEV"),
+    Series("ECB_MRO", "Tasso BCE sulle operazioni di rifinanziamento principali", "%",
+           "giornaliera", 2, "FM.D.U2.EUR.4F.KR.MRR_FR.LEV"),
+    Series("ECB_MLF", "Tasso BCE sulle operazioni di rifinanziamento marginale", "%",
+           "giornaliera", 2, "FM.D.U2.EUR.4F.KR.MLFR.LEV"),
+    Series("ESTR", "€STR, tasso a un giorno dell'area euro", "%", "giornaliera", 3,
+           "EST.B.EU000A2X2A25.WT"),
+    Series("EA_AAA_2Y", "Rendimento dei titoli di Stato AAA dell'area euro a 2 anni", "%",
+           "giornaliera", 3, "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_2Y"),
+    Series("EA_AAA_10Y", "Rendimento dei titoli di Stato AAA dell'area euro a 10 anni", "%",
+           "giornaliera", 3, "YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y"),
+    Series("EA_AAA_10Y_2Y", "Pendenza della curva AAA dell'area euro (10 anni meno 2)",
+           "punti %", "giornaliera", 3, minus=("EA_AAA_10Y", "EA_AAA_2Y")),
+    Series("DE_10Y", "Rendimento del Bund tedesco a 10 anni (media del mese)", "%", "mensile",
+           3, _IRS.format("DE")),
+    Series("IT_10Y", "Rendimento del BTP a 10 anni (media del mese)", "%", "mensile", 3,
+           _IRS.format("IT")),
+    Series("FR_10Y", "Rendimento dell'OAT francese a 10 anni (media del mese)", "%", "mensile",
+           3, _IRS.format("FR")),
+    Series("ES_10Y", "Rendimento del Bonos spagnolo a 10 anni (media del mese)", "%", "mensile",
+           3, _IRS.format("ES")),
+    Series("IT_DE_10Y", "Spread BTP-Bund a 10 anni", "punti %", "mensile", 3,
+           minus=("IT_10Y", "DE_10Y")),
+    Series("FR_DE_10Y", "Spread OAT-Bund a 10 anni", "punti %", "mensile", 3,
+           minus=("FR_10Y", "DE_10Y")),
+    Series("ES_DE_10Y", "Spread Bonos-Bund a 10 anni", "punti %", "mensile", 3,
+           minus=("ES_10Y", "DE_10Y")),
+    Series("EA_HICP", "Inflazione armonizzata dell'area euro su un anno", "%", "mensile", 1,
+           "HICP.M.U2.N.000000.4D0.ANR"),
+    Series("EA_HICP_CORE", "Inflazione armonizzata di fondo su un anno (senza energia, cibo, "
+           "alcol e tabacco)", "%", "mensile", 1, "HICP.M.U2.N.XEF000.4D0.ANR"),
+)
+
+
+def parse_csv(text: str) -> dict[str, list[tuple[str, Decimal]]]:
+    """{series KEY: [(period, value), …] newest first} from an SDMX csvdata answer."""
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames or not {"KEY", "TIME_PERIOD", "OBS_VALUE"} <= set(reader.fieldnames):
+        raise ValueError("not an SDMX csv")
+    out: dict[str, list[tuple[str, Decimal]]] = {}
+    for row in reader:
+        try:
+            value = Decimal(row["OBS_VALUE"])
+        except (InvalidOperation, TypeError):
+            continue
+        if value.is_finite():
+            out.setdefault(row["KEY"], []).append((row["TIME_PERIOD"], value))
+    for obs in out.values():
+        obs.sort(key=lambda x: x[0], reverse=True)
+    return out
+
+
+def _derive(a: list, b: list) -> list[tuple[str, Decimal]]:
+    """a − b on the periods both have, newest first."""
+    vb = dict(b)
+    return [(p, v - vb[p]) for p, v in a if p in vb]
+
+
+@register
+class Ecb(DataSource):
+    name = "ecb"
+    label = "BCE"
+    description = ("Dati della Banca centrale europea: tassi ufficiali, €STR, rendimenti dei "
+                   "titoli di Stato e spread, inflazione armonizzata")
+    capabilities = frozenset({"dati economici area euro"})
+    default_rate_limit_per_min = 30
+    attribution = ATTRIBUTION
+
+    def headers(self) -> dict[str, str]:
+        return {"Accept": "text/csv"}
+
+    async def _group(self, flow: str, key: str) -> dict[str, list]:
+        r = await self._get(f"{BASE_URL}/{flow}/{key}",
+                            params={"lastNObservations": 2, "format": "csvdata"})
+        try:
+            rows = parse_csv(r.text)
+        except ValueError:
+            raise self.unexpected(f"serie {flow}") from None
+        return {k: [[p, str(v)] for p, v in obs] for k, obs in rows.items()}
+
+    async def snapshot(self) -> list[dict]:
+        obs: dict[str, list[tuple[str, Decimal]]] = {}
+        failed = 0
+        for flow, key in GROUPS:
+            async def load(flow=flow, key=key):
+                return await self._group(flow, key)
+            try:
+                rows = await cache_json(self.redis, f"ds:ecb:{flow}", CACHE_TTL_S, load)
+            except SourceError:
+                failed += 1
+                continue
+            for k, pts in rows.items():
+                obs[k] = [(p, Decimal(v)) for p, v in pts]
+        if failed == len(GROUPS):
+            raise SourceError("BCE non risponde")
+        by_id: dict[str, list] = {}
+        out = []
+        for s in SERIES:
+            if s.minus:
+                a, b = (by_id.get(x) for x in s.minus)
+                pts = _derive(a, b) if a and b else None
+            else:
+                pts = obs.get(s.key or "")
+            if pts is None:
+                out.append({**series_item(s.id, s.name, s.unit, s.frequency, []),
+                            "error": "non disponibile"})
+                continue
+            by_id[s.id] = pts
+            out.append(series_item(s.id, s.name, s.unit, s.frequency, pts, s.places))
+        return out
+
+    async def health_check(self) -> None:
+        await self._group(*HEALTH_GROUP)

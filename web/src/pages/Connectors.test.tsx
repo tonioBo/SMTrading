@@ -57,6 +57,17 @@ const server = setupServer(
         secret_keys: [],
       }),
       connector({
+        name: "fred",
+        requires_key: false,
+        capabilities: ["dati economici USA"],
+        asset_classes: [],
+        config_masked: {},
+        secret_keys: [],
+        data_source: true,
+        description: "Dati economici USA della Fed di St. Louis",
+        health_status: "unknown",
+      }),
+      connector({
         name: "alpaca",
         enabled: false,
         capabilities: ["bars", "news", "quote", "stream"],
@@ -209,6 +220,16 @@ describe("Connectors", () => {
     expect(within(card).queryByLabelText("api_key")).not.toBeInTheDocument();
     const other = await screen.findByLabelText("Connettore twelvedata");
     expect(within(other).queryByText(/Notizie crypto/)).not.toBeInTheDocument();
+  });
+
+  it("a free data source shows its own description and the «Fonte dati» badge", async () => {
+    renderApp("/connettori");
+    const card = await screen.findByLabelText("Connettore fred");
+    expect(within(card).getByText("Dati economici USA della Fed di St. Louis")).toBeInTheDocument();
+    expect(within(card).getByText("Fonte dati per gli agenti")).toBeInTheDocument();
+    expect(within(card).getByText("dati economici USA")).toBeInTheDocument();
+    const other = await screen.findByLabelText("Connettore twelvedata");
+    expect(within(other).queryByText("Fonte dati per gli agenti")).not.toBeInTheDocument();
   });
 
   it("sends null to remove a key", async () => {

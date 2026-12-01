@@ -78,16 +78,19 @@ function ConnectorCard({ connector }: { connector: Connector }) {
     );
   }
 
+  const description = CONNECTOR_DESCRIPTIONS[connector.name] ?? connector.description;
+
   return (
     <Card aria-label={`Connettore ${connector.name}`}>
       <CardHeader className="flex-row items-start justify-between gap-2 space-y-0">
         <div>
           <CardTitle className="text-base">{connector.name}</CardTitle>
-          {CONNECTOR_DESCRIPTIONS[connector.name] && <p className="mt-1 text-sm">{CONNECTOR_DESCRIPTIONS[connector.name]}</p>}
+          {description && <p className="mt-1 text-sm">{description}</p>}
           <p className="mt-1 text-xs text-muted">{connector.capabilities.join(", ") || "—"}</p>
         </div>
         <div className="flex items-center gap-2">
           {!connector.implemented && <Badge variant="outline">Disponibile prossimamente</Badge>}
+          {connector.data_source && <Badge variant="outline">Fonte dati per gli agenti</Badge>}
           <Switch
             aria-label={`Attiva ${connector.name}`}
             checked={connector.enabled}

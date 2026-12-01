@@ -53,9 +53,16 @@ DEFAULT_PRIORITIES: dict[tuple[AssetClass, Capability], list[str]] = {
     (_EU, _C.screener): ["yahoo"],
 }
 
-DEFAULT_ENABLED = {"yahoo", "kraken", "binance", "coingecko", "frankfurter", "rssnews"}
+# the free data sources of the agents' read-only tools (smtrading.datasources): connectors
+# outside the router's priorities, born on (FRED answers «non configurato» without its key);
+# migration 0056 adds their rows to an existing database
+DATA_SOURCE_CONNECTORS = ("ecb", "forexfactory", "fred", "sec_edgar")
 
-_ALL_CONNECTORS = sorted({p for ps in DEFAULT_PRIORITIES.values() for p in ps} | {"revolutx"})
+DEFAULT_ENABLED = {"yahoo", "kraken", "binance", "coingecko", "frankfurter", "rssnews",
+                   *DATA_SOURCE_CONNECTORS}
+
+_ALL_CONNECTORS = sorted({p for ps in DEFAULT_PRIORITIES.values() for p in ps} | {"revolutx"}
+                         | set(DATA_SOURCE_CONNECTORS))
 
 
 async def seed_connectors(session: AsyncSession) -> None:

@@ -727,6 +727,10 @@ export interface Connector {
   asset_classes: string[];
   /** false: the provider exists in the catalog but has no implementation yet */
   implemented: boolean;
+  /** a free data source of the agents' read-only tools, not a market-data provider (missing on an older api) */
+  data_source?: boolean;
+  /** what the connector gives, in Italian (data sources; missing on an older api) */
+  description?: string | null;
   /** secret leaves are masked ("••••abcd") */
   config_masked: Record<string, unknown>;
   /** config fields shown even when empty (besides `api_key` when `requires_key`) */

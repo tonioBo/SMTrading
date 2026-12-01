@@ -28,6 +28,8 @@ from smtrading.connectors.service import (
     set_priorities,
     update_connector,
 )
+from smtrading.datasources import DATA_SOURCES, gateway
+from smtrading.datasources.base import NotConfigured, SourceError
 from smtrading.instruments.models import AssetClass
 from smtrading.marketdata import quota
 from smtrading.marketdata import router as _providers_loaded  # noqa: F401 - registers PROVIDERS
@@ -94,8 +96,13 @@ async def _quota(session: DbSession, redis, c: Connector, cls) -> dict[str, Any]
             "note": quota.NOTE}
 
 
+def _cls(name: str):
+    """The implementation of a connector: a market-data provider or a data source."""
+    return PROVIDERS.get(name) or DATA_SOURCES.get(name)
+
+
 async def _dto(session: DbSession, c: Connector, redis=None) -> dict[str, Any]:
-    cls = PROVIDERS.get(c.name)
+    cls = _cls(c.name)
     config = mask_config(await get_connector_config(session, c.name))
     requires_key = bool(cls and cls.requires_key)
     # the fields the portal shows even when empty (requires_key adds api_key client-side
@@ -114,6 +121,9 @@ async def _dto(session: DbSession, c: Connector, redis=None) -> dict[str, Any]:
         "capabilities": sorted(str(x) for x in cls.capabilities) if cls else [],
         "asset_classes": sorted(str(x) for x in cls.asset_classes) if cls else [],
         "implemented": cls is not None,
+        # a free data source of the agents' read-only tools (not a market-data provider)
+        "data_source": c.name in DATA_SOURCES,
+        "description": getattr(cls, "description", None) or None,
         "config_masked": config,
         "config_fields": config_fields,
         "secret_keys": secret_keys,
@@ -169,7 +179,7 @@ async def patch_connector(
 async def test_connector(name: str, session: DbSession, redis: RedisClient) -> dict:
     """Builds the provider with its stored config and runs its health check (10 s timeout)."""
     await _connector(session, name)
-    cls = PROVIDERS.get(name)
+    cls = _cls(name)
     if cls is None:
         raise _invalid("name", "connettore non implementato")
     ok, error = True, None
@@ -180,10 +190,17 @@ async def test_connector(name: str, session: DbSession, redis: RedisClient) -> d
         raise _invalid("config", "configurazione incompleta: inserisci " + _and(missing))
     secrets = secret_values(config)
     try:
-        async with httpx.AsyncClient() as http:
-            await asyncio.wait_for(cls(config, http).health_check(), HEALTH_TIMEOUT_S)
+        source = name in DATA_SOURCES
+        async with gateway.client_factory() if source else httpx.AsyncClient() as http:
+            # a data source goes through its own limits and caches (ForexFactory: once an hour)
+            inst = gateway.build(cls, config, http, redis) if source else cls(config, http)
+            await asyncio.wait_for(inst.health_check(), HEALTH_TIMEOUT_S)
+    except NotConfigured as e:  # nothing reached the source: the health is not changed
+        return {"ok": False, "error": str(e)}
     except ProviderUnsupported:
         return {"ok": False, "error": "health check non supportato dal connettore"}
+    except SourceError as e:  # a data source: already a plain Italian message, no URL
+        ok, error = False, redact(str(e), secrets)[:500]
     except TimeoutError:
         ok, error = False, f"timeout dopo {HEALTH_TIMEOUT_S:g} s"
     except Exception as e:  # noqa: BLE001 - reported to the admin and recorded

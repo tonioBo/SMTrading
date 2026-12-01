@@ -667,3 +667,51 @@ async def test_connector_quotas_editable_with_usage(admin):
     finally:
         await redis.flushdb()
         await redis.aclose()
+
+
+async def test_data_source_connectors(admin, monkeypatch):
+    """The free data sources are connectors like the others (on/off, health, rate limit,
+    quota) but not price providers; their test goes through their own limits; FRED without
+    its key says «non configurato» and leaves the health as it is."""
+    from pathlib import Path
+
+    from smtrading.datasources import ecb, gateway
+
+    c = admin.client
+    rows = {x["name"]: x for x in (await c.get("/api/connectors")).json()}
+    for name in ("forexfactory", "sec_edgar", "fred", "ecb"):
+        row = rows[name]
+        assert row["implemented"] and row["data_source"] and row["enabled"], name
+        assert row["description"] and row["capabilities"] and row["quota"] is not None
+    assert rows["yahoo"]["data_source"] is False
+    assert rows["forexfactory"]["quota"]["defaults"]["per_min"] == 1
+
+    monkeypatch.delenv("SMT_FRED_API_KEY", raising=False)
+    get_settings.cache_clear()
+    r = (await c.post("/api/connectors/fred/test")).json()
+    assert r["ok"] is False and "SMT_FRED_API_KEY" in r["error"]
+    rows = {x["name"]: x for x in (await c.get("/api/connectors")).json()}
+    assert rows["fred"]["health_status"] == "unknown"
+
+    body = (Path(__file__).parents[1] / "fixtures" / "datasources" / "ecb_estr.csv").read_text()
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, text=body)
+
+    monkeypatch.setattr(gateway, "client_factory",
+                        lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    r = (await c.post("/api/connectors/ecb/test")).json()
+    assert r["ok"] is True, r
+    assert seen and seen[0].startswith(f"{ecb.BASE_URL}/EST/")
+    rows = {x["name"]: x for x in (await c.get("/api/connectors")).json()}
+    assert rows["ecb"]["health_status"] == "ok"
+
+    def down(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, text="busy")
+
+    monkeypatch.setattr(gateway, "client_factory",
+                        lambda: httpx.AsyncClient(transport=httpx.MockTransport(down)))
+    r = (await c.post("/api/connectors/ecb/test")).json()
+    assert r["ok"] is False and r["error"] == "BCE ha risposto con un errore (HTTP 503)"

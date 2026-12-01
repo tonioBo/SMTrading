@@ -28,6 +28,12 @@ class Settings(BaseSettings):
     # (smtrading.neurograph); no key = the export is off. The key is never logged.
     neurograph_export_url: str = "http://192.168.4.4:18088/api/dati/smtrading"
     neurograph_export_key: SecretStr | None = None
+    # FRED (Federal Reserve Bank of St. Louis), the US part of get_macro: a free key; none =
+    # that part answers «non configurato». Never logged nor returned.
+    fred_api_key: SecretStr | None = None
+    # SEC EDGAR asks every client to name itself: the project's generic name and contact,
+    # never a person's data
+    sec_user_agent: str = "SMTrading research bot (contact via project)"
 
 
 @lru_cache
