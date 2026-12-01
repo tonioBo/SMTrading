@@ -449,7 +449,7 @@
         {
           "title": "Prova a seduta piena",
           "status": "fatto",
-          "detail": "Fatta il 30/11 sul conto di prova Alpaca da 30.000 $, solo per la meccanica: 15 segnali da 15 minuti arrivati alla chiusura giusta; 22 entrate e uscite delle regole automatiche senza rifiuti, scatto→invio in 0,19 secondi di mediana, esecuzione in 1,4 secondi; freni scattati come previsto. Da rivedere: uscita di fine seduta e limite di leva (non esercitati). Corretto un falso allarme della riconciliazione.",
+          "detail": "Fatta il 30/11 sul conto di prova Alpaca da 30.000 $, solo per la meccanica: 15 segnali da 15 minuti arrivati alla chiusura giusta; 22 entrate e uscite delle regole automatiche senza rifiuti, scatto→invio in 0,19 secondi di mediana, esecuzione in 1,4 secondi; freni scattati come previsto. Da rivedere: uscita di fine seduta e limite di leva (non esercitati). Corretto un falso allarme della riconciliazione. Il 01/12 sera i due portafogli di prova sono stati archiviati e le loro tracce cancellate.",
           "refs": [
             "docs/readiness/2026-12-intraday-prova-alpaca.md"
           ],
