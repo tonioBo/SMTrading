@@ -694,6 +694,9 @@ async def test_data_source_connectors(admin, monkeypatch):
     assert r["ok"] is False and "SMT_FRED_API_KEY" in r["error"]
     rows = {x["name"]: x for x in (await c.get("/api/connectors")).json()}
     assert rows["fred"]["health_status"] == "unknown"
+    # the key can be entered in the portal like the other connectors' keys (a secret field)
+    assert "api_key" in rows["fred"]["config_fields"]
+    assert "api_key" in rows["fred"]["secret_keys"]
 
     body = (Path(__file__).parents[1] / "fixtures" / "datasources" / "ecb_estr.csv").read_text()
     seen: list[str] = []

@@ -28,6 +28,7 @@ const FIELD_LABELS: Record<string, Record<string, string>> = {
   etoro: { api_key: "Chiave API (x-api-key)", user_key: "Chiave utente (x-user-key)" },
   alpaca: { key_id: "Key ID", secret_key: "Secret Key", historical_feed: "Feed dello storico (facoltativo: sip = completo)" },
   revolutx: { api_key: "Chiave API", private_key_pem: "Chiave privata (PEM)" },
+  fred: { api_key: "Chiave API (gratuita, da fred.stlouisfed.org)" },
 };
 /** What a connector is, when its name alone does not say it. */
 const CONNECTOR_DESCRIPTIONS: Record<string, string> = {

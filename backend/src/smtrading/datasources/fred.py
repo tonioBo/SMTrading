@@ -30,7 +30,8 @@ from smtrading.datasources.base import (
 OBSERVATIONS_URL = "https://api.stlouisfed.org/fred/series/observations"
 ATTRIBUTION = ("This product uses the FRED® API but is not endorsed or certified by the "
                "Federal Reserve Bank of St. Louis.")
-NOT_CONFIGURED = "FRED non configurato: manca la chiave SMT_FRED_API_KEY nel file .env"
+NOT_CONFIGURED = ("FRED non configurato: manca la chiave (pagina Connettori, campo «Chiave API», "
+                  "oppure SMT_FRED_API_KEY nel file .env)")
 CACHE_TTL_S = 3600
 FETCH_LIMIT = 10  # newest observations asked: enough to skip a few missing ones
 
@@ -86,7 +87,10 @@ class Fred(DataSource):
     name = "fred"
     label = "FRED"
     description = ("Dati economici USA della Fed di St. Louis (tassi, curva, inflazione, lavoro, "
-                   "stress finanziario); chiave gratuita SMT_FRED_API_KEY nel file .env")
+                   "stress finanziario); chiave gratuita da inserire qui (o SMT_FRED_API_KEY nel "
+                   "file .env)")
+    # the key can be entered in the Connectors page like the other providers' keys
+    optional_config_fields = ("api_key",)
     capabilities = frozenset({"dati economici USA"})
     default_rate_limit_per_min = 60  # FRED allows 120 a minute
     attribution = ATTRIBUTION
