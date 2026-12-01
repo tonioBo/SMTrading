@@ -35,6 +35,8 @@ async def test_every_mcp_tool_has_a_family():
     assert TOOL_FAMILY["run_backtest"] == "research"
     assert TOOL_FAMILY["log_decision"] == "decisions"
     assert TOOL_FAMILY["send_telegram"] == "messages"
+    assert TOOL_FAMILY["get_economic_calendar"] == "market"
+    assert TOOL_FAMILY["get_macro"] == "market" and TOOL_FAMILY["get_company_filings"] == "market"
 
 
 async def test_every_mcp_resource_has_a_family():
@@ -59,3 +61,6 @@ def test_every_market_data_provider_has_a_name():
     assert price_source_label("alpaca") == "Alpaca"
     assert price_source_label("kraken") == "Kraken"
     assert price_source_label("nuovo") == "nuovo"
+    # the free data sources are not price sources (their node is «Fonti dati»)
+    from smtrading.datasources import DATA_SOURCES
+    assert not set(DATA_SOURCES) & set(PRICE_SOURCE_LABELS)

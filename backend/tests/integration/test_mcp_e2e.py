@@ -28,6 +28,8 @@ ALL_TOOLS = {
     "search_instruments", "get_instrument", "get_quote", "get_bars", "get_market_status",
     "get_indicators", "get_fx_rate", "get_news", "get_fundamentals", "get_earnings_calendar",
     "get_dividends", "screen", "get_forecast", "get_bracket_odds", "get_regime",
+    # free data sources (read only)
+    "get_economic_calendar", "get_company_filings", "get_macro",
     # alerts
     "get_triggered_alerts",
     # watchlists and price alerts

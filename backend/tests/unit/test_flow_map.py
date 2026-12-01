@@ -17,9 +17,11 @@ async def test_every_mcp_tool_has_a_destination():
     names = {t.name for t in await build_mcp().list_tools()}
     assert names <= set(TOOL_DEST), sorted(names - set(TOOL_DEST))
     assert set(TOOL_DEST) <= names, sorted(set(TOOL_DEST) - names)  # no stale entry
-    assert set(TOOL_DEST.values()) <= {"eng", "px", "ng", "db", "tg", "mcp"}
+    assert set(TOOL_DEST.values()) <= {"eng", "px", "ng", "db", "tg", "ds", "mcp"}
     assert TOOL_DEST["get_forecast"] == "ng" and TOOL_DEST["place_order"] == "eng" and TOOL_DEST["get_bars"] == "px"
     assert TOOL_DEST["send_telegram"] == "tg"
+    for tool in ("get_economic_calendar", "get_company_filings", "get_macro"):
+        assert TOOL_DEST[tool] == "ds", tool  # the free data sources: «Fonti dati»
 
 
 async def test_every_mcp_resource_has_a_destination():
@@ -47,11 +49,11 @@ def test_every_broker_kind_has_a_label():
 
 def test_static_nodes():
     assert set(STATIC_NODES) == {"pc", "mcp", "rules", "ng", "eng", "db", "px", "sync", "sim", "tg",
-                                 "tv", "twins", "wake"}
+                                 "tv", "twins", "wake", "ds"}
     columns = {k: n["column"] for k, n in STATIC_NODES.items()}
     assert columns == {"pc": 1, "mcp": 2, "rules": 2, "twins": 2, "wake": 2, "ng": 3, "eng": 3,
                        "db": 3,
-                       "px": 3,
+                       "px": 3, "ds": 3,
                        "sync": 4, "sim": 4, "tg": 4, "tv": 4}
     kinds = {"agent", "core", "db", "data", "ng", "tg", "tv", "broker"}
     for n in STATIC_NODES.values():
@@ -115,3 +117,20 @@ def test_the_tv_link_database_to_the_tv_screen():
     from smtrading.flow.events import TV_SCREEN_IT
     from smtrading.tv.service import SCREENS
     assert TV_SCREEN_IT == SCREENS
+
+
+def test_data_sources_node_is_real():
+    """«Fonti dati»: one node for the free data sources, named after every registered
+    source (a new source without a name fails here), reached from the MCP only."""
+    from smtrading.datasources import DATA_SOURCES
+    from smtrading.flow.map import DATA_SOURCE_LABELS, STATIC_LINKS, link_key
+
+    assert set(DATA_SOURCE_LABELS) == set(DATA_SOURCES)
+    assert DATA_SOURCE_LABELS["sec_edgar"] == "SEC EDGAR" and DATA_SOURCE_LABELS["ecb"] == "BCE"
+    ds = STATIC_NODES["ds"]
+    assert ds["label"] == "Fonti dati" and ds["kind"] == "data"
+    for label in DATA_SOURCE_LABELS.values():
+        assert label in ds["description"], label
+    assert ("mcp", "ds") in STATIC_LINKS and link_key("ds", "mcp") == "mcp|ds"
+    assert [p for p in STATIC_LINKS if "ds" in p] == [("mcp", "ds")]
+    assert "ds" in DESTS and "ds" not in ONE_WAY_DESTS

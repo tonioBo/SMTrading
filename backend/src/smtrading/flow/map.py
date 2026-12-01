@@ -1,12 +1,14 @@
 """The node map of the «Fiume dei flussi»: nodes, links, where each MCP tool goes.
 
 Columns, left to right: 0 agents · 1 orchestration (Paperclip) · 2 MCP door, automatic
-rules, the twins without agents and the day wake · 3 engine and data (Neurograph, Motore ordini, Database, Prezzi) · 4 outputs
+rules, the twins without agents and the day wake · 3 engine and data (Neurograph, Motore ordini, Database, Prezzi,
+Fonti dati) · 4 outputs
 (BrokerSync, Simulato, Telegram, Schermo TV) · 5 brokers. Agent nodes are the `agents` rows, broker
 nodes the `broker_links` kinds that exist (one per kind). `kind` is the colour family.
 
 Destinations of an MCP call: "eng" (Motore ordini), "px" (Prezzi), "ng" (Neurograph),
-"db" (Database), "tg" (Telegram), "mcp" (the call ends at the MCP). Calls to "eng" and
+"db" (Database), "tg" (Telegram), "ds" (Fonti dati: the free public sources read by the
+read-only tools, `smtrading.datasources`), "mcp" (the call ends at the MCP). Calls to "eng" and
 "tg" are one way (an order, a message); the others answer with data (`… → MCP → Paperclip`).
 Database → Neurograph is the nightly export (not an MCP call); Database → Schermo TV the
 screens sent to a user's smart TV (`smtrading.tv`, not an MCP call); Prezzi → Schermo TV
@@ -37,10 +39,10 @@ from smtrading.agents.models import Agent
 from smtrading.brokers.models import BrokerLink
 from smtrading.instruments.market_hours import local_date, session_on
 
-DESTS = ("eng", "px", "ng", "db", "tg", "mcp")
+DESTS = ("eng", "px", "ng", "db", "tg", "ds", "mcp")
 ONE_WAY_DESTS = frozenset({"eng", "tg"})
 
-_ENG, _PX, _NG, _DB, _TG = "eng", "px", "ng", "db", "tg"
+_ENG, _PX, _NG, _DB, _TG, _DS = "eng", "px", "ng", "db", "tg", "ds"
 
 # MCP tool name -> destination node (guard: tests/unit/test_flow_map.py)
 TOOL_DEST: dict[str, str] = {
@@ -74,6 +76,8 @@ TOOL_DEST: dict[str, str] = {
     # tools_telegram / tools_forecast / tools_bracket / tools_regime
     "send_telegram": _TG,
     "get_forecast": _NG, "get_bracket_odds": _NG, "get_regime": _NG,
+    # tools_datasources: the free public data sources (read only)
+    "get_economic_calendar": _DS, "get_company_filings": _DS, "get_macro": _DS,
 }
 
 # MCP resources (audited as `resource:<uri>`): URI scheme -> destination
@@ -103,7 +107,8 @@ TOOL_FAMILY: dict[str, str] = {
     "search_instruments": _MKT, "get_instrument": _MKT, "get_quote": _MKT, "get_bars": _MKT,
     "get_market_status": _MKT, "get_indicators": _MKT, "get_fx_rate": _MKT, "get_news": _MKT,
     "get_fundamentals": _MKT, "get_earnings_calendar": _MKT, "get_dividends": _MKT,
-    "screen": _MKT, "get_triggered_alerts": _MKT, "list_watchlists": _MKT,
+    "screen": _MKT, "get_economic_calendar": _MKT, "get_company_filings": _MKT,
+    "get_macro": _MKT, "get_triggered_alerts": _MKT, "list_watchlists": _MKT,
     "create_watchlist": _MKT, "add_to_watchlist": _MKT, "remove_from_watchlist": _MKT,
     "delete_watchlist": _MKT, "create_alert": _MKT, "list_alerts": _MKT, "delete_alert": _MKT,
     # risk limits, the trading halt, Neurograph's risk range
@@ -130,6 +135,12 @@ PRICE_SOURCE_LABELS: dict[str, str] = {
     "binance": "Binance", "finnhub": "Finnhub", "twelvedata": "Twelve Data",
     "coingecko": "CoinGecko", "revolutx": "Revolut X", "frankfurter": "Frankfurter (cambi)",
     "rssnews": "Notizie RSS",
+}
+
+# the free data sources (`smtrading.datasources.DATA_SOURCES`) -> display name, all behind
+# the «Fonti dati» node (guard: tests/unit/test_flow_map.py)
+DATA_SOURCE_LABELS: dict[str, str] = {
+    "forexfactory": "ForexFactory", "sec_edgar": "SEC EDGAR", "fred": "FRED", "ecb": "BCE",
 }
 
 BROKER_LABELS: dict[str, str] = {
@@ -166,6 +177,10 @@ STATIC_NODES: dict[str, dict] = {
            "description": "Portafogli, ordini, decisioni, registro attività"},
     "px": {"label": "Prezzi", "kind": "data", "column": 3,
            "description": "Flussi in tempo reale Alpaca e Kraken, Yahoo, eToro"},
+    "ds": {"label": "Fonti dati", "kind": "data", "column": 3,
+           "description": "Fonti pubbliche gratuite, in sola lettura e in cache: calendario "
+                          "economico (ForexFactory), documenti delle società USA (SEC EDGAR), "
+                          "dati economici USA (FRED) e dell'area euro (BCE)"},
     "sync": {"label": "BrokerSync", "kind": "core", "column": 4,
              "description": "Invia ai broker, legge esecuzioni, riconcilia"},
     "sim": {"label": "Simulato", "kind": "broker", "column": 4,

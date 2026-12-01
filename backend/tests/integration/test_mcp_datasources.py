@@ -1,0 +1,211 @@
+"""The data-source tools on the live fixture server (get_economic_calendar,
+get_company_filings, get_macro): the sources are fakes (an httpx MockTransport serving
+trimmed copies of the real answers), the connectors real rows, the health written."""
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import httpx
+import pytest
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from smtrading.agents.models import McpAuditLog
+from smtrading.common.config import get_settings
+from smtrading.common.db import make_engine
+from smtrading.connectors.models import Connector
+from smtrading.datasources import ecb, fred, gateway, sec_edgar
+from smtrading.datasources import forexfactory as ff
+from smtrading.mcp import tools_datasources
+from smtrading.seed import run_seed
+
+FIX = Path(__file__).parents[1] / "fixtures" / "datasources"
+NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+KEY = "0123456789abcdef0123456789abcdef"
+TOOLS = ("get_economic_calendar", "get_company_filings", "get_macro")
+ECB_FILES = {"FM": "ecb_key_rates.csv", "EST": "ecb_estr.csv", "YC": "ecb_yield_curve.csv",
+             "IRS": "ecb_long_rates.csv", "HICP": "ecb_hicp.csv"}
+
+
+class Sources:
+    """The fake internet of the data sources; `down` lists URL prefixes answering 503."""
+
+    def __init__(self) -> None:
+        self.requests: list[httpx.Request] = []
+        self.down: set[str] = set()
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        url = str(request.url)
+        if any(url.startswith(p) for p in self.down):
+            return httpx.Response(503, text="busy")
+        if url.startswith(ff.URL):
+            return httpx.Response(200, text=(FIX / "ff_calendar_thisweek.json").read_text())
+        if url.startswith(sec_edgar.TICKERS_URL):
+            return httpx.Response(200, text=(FIX / "sec_company_tickers.json").read_text())
+        if url.startswith("https://data.sec.gov/submissions/CIK0000320193"):
+            return httpx.Response(200, text=(FIX / "sec_submissions_AAPL.json").read_text())
+        if url.startswith("https://data.sec.gov/api/xbrl/companyfacts/CIK0000320193"):
+            return httpx.Response(200, text=(FIX / "sec_companyfacts_AAPL.json").read_text())
+        if url.startswith(fred.OBSERVATIONS_URL):
+            return httpx.Response(200, text=(FIX / "fred_observations_DGS10.json").read_text())
+        for flow, name in ECB_FILES.items():
+            if url.startswith(f"{ecb.BASE_URL}/{flow}/"):
+                return httpx.Response(200, text=(FIX / name).read_text())
+        return httpx.Response(404, text="not found")
+
+
+@pytest.fixture
+async def env(mcp_server, mcp_call, monkeypatch):
+    engine = make_engine(mcp_server.db_url)
+    async with AsyncSession(engine, expire_on_commit=False) as s:
+        await run_seed(s)
+        await s.commit()
+    await engine.dispose()
+    sources = Sources()
+    monkeypatch.setattr(gateway, "client_factory",
+                        lambda: httpx.AsyncClient(transport=httpx.MockTransport(sources.handler)))
+    monkeypatch.setattr(tools_datasources, "_now", lambda: NOW)
+    monkeypatch.delenv("SMT_FRED_API_KEY", raising=False)
+    get_settings.cache_clear()
+    ff.ForexFactory.reset_process_state()
+    sec_edgar.SecEdgar.reset_process_state()
+    import redis.asyncio as aioredis
+    r = aioredis.from_url(get_settings().redis_url)
+    for pattern in ("ds:*", "rl:*"):
+        async for k in r.scan_iter(pattern):
+            await r.delete(k)
+    await r.aclose()
+
+    async def call(tool, args=None):
+        return await mcp_call(mcp_server.url, mcp_server.token, tool, args or {})
+
+    async def connector(name):
+        eng = make_engine(mcp_server.db_url)
+        async with AsyncSession(eng) as s:
+            c = await s.get(Connector, name)
+        await eng.dispose()
+        return c
+
+    async def set_enabled(name, on):
+        eng = make_engine(mcp_server.db_url)
+        async with AsyncSession(eng) as s:
+            await s.execute(update(Connector).where(Connector.name == name).values(enabled=on))
+            await s.commit()
+        await eng.dispose()
+
+    yield {"call": call, "sources": sources, "connector": connector, "set_enabled": set_enabled,
+           "db_url": mcp_server.db_url}
+    ff.ForexFactory.reset_process_state()
+
+
+async def test_listed(mcp_server, mcp_list_tools):
+    names = set(await mcp_list_tools(mcp_server.url, mcp_server.token))
+    assert set(TOOLS) <= names
+
+
+async def test_economic_calendar(env):
+    err, out = await env["call"]("get_economic_calendar",
+                                 {"currency": "USD", "min_importance": "high"})
+    assert not err, out
+    assert out["source"] == "ForexFactory" and out["week"] == {"from": "2026-11-29",
+                                                               "to": "2026-12-05"}
+    assert out["count"] == len(out["events"]) >= 1
+    assert all(e["currency"] == "USD" and e["importance"] == "high" for e in out["events"])
+    nfp = next(e for e in out["events"] if e["title"] == "Non-Farm Employment Change")
+    assert nfp["time_utc"] == "2026-12-04T13:30:00Z" and nfp["time_rome"].startswith("2026-12-04T14:30")
+    assert out["stale"] is False and "actual figure" in out["note"]
+    err, out = await env["call"]("get_economic_calendar",
+                                 {"from_date": "2026-12-01", "to_date": "2026-12-01"})
+    assert not err and all(e["time_rome"].startswith("2026-12-01") for e in out["events"])
+    reads = [r for r in env["sources"].requests if str(r.url).startswith(ff.URL)]
+    assert len(reads) == 1  # read once, then the copy
+    assert (await env["connector"]("forexfactory")).health_status == "ok"
+
+
+async def test_economic_calendar_validation(env):
+    for args, field in (({"min_importance": "huge"}, "min_importance"),
+                        ({"currency": "DOLLARI"}, "currency"),
+                        ({"from_date": "2026-12-10"}, "from_date"),
+                        ({"from_date": "2026-12-03", "to_date": "2026-12-02"}, "from_date")):
+        err, out = await env["call"]("get_economic_calendar", args)
+        assert err and out["code"] == "INVALID_ORDER" and out["details"]["field"] == field, args
+    assert env["sources"].requests == []
+
+
+async def test_disabled_source(env):
+    await env["set_enabled"]("forexfactory", False)
+    err, out = await env["call"]("get_economic_calendar")
+    assert err and out["code"] == "PROVIDER_UNAVAILABLE" and "disattivata" in out["message"]
+    assert out["details"] == {"source": "forexfactory", "reason": "disabled"}
+    assert env["sources"].requests == []
+
+
+async def test_company_filings(env):
+    err, out = await env["call"]("get_company_filings", {"symbol": "aapl", "limit": 4})
+    assert not err, out
+    assert out["source"] == "SEC EDGAR" and out["cik"] == 320193 and out["name"] == "Apple Inc."
+    assert len(out["filings"]) == 4 and out["filings"][0]["form"] == "4"
+    assert out["filings"][0]["link"].startswith("https://www.sec.gov/Archives/edgar/data/320193/")
+    assert out["facts"]["revenue"]["year"]["value"] == "478834000000"
+    assert "CIK=0000320193" in out["company_page"]
+    sec_reqs = [r for r in env["sources"].requests if "sec.gov" in str(r.url)]
+    assert sec_reqs and all(r.headers["user-agent"] == get_settings().sec_user_agent
+                            for r in sec_reqs)
+    err, out = await env["call"]("get_company_filings", {"symbol": "AAPL", "forms": ["10-k"],
+                                                         "limit": 5})
+    assert not err and [f["form"] for f in out["filings"]] == ["10-K"]
+    assert (await env["connector"]("sec_edgar")).health_status == "ok"
+
+
+async def test_company_filings_errors(env):
+    err, out = await env["call"]("get_company_filings", {"symbol": "ENI.MI"})
+    assert err and out["code"] == "SYMBOL_NOT_FOUND"
+    err, out = await env["call"]("get_company_filings", {"symbol": "AAPL", "forms": "8-K"})
+    assert err and out["code"] == "INVALID_ORDER" and out["details"]["field"] == "forms"
+    env["sources"].down.add("https://data.sec.gov/submissions/")
+    err, out = await env["call"]("get_company_filings", {"symbol": "AAPL"})
+    assert err and out["code"] == "PROVIDER_UNAVAILABLE" and "SEC EDGAR" in out["message"]
+    c = await env["connector"]("sec_edgar")
+    assert c.health_status == "error" and c.last_error == "HTTP 503"
+
+
+async def test_macro_without_fred_key(env):
+    err, out = await env["call"]("get_macro")
+    assert not err, out
+    us, euro = out["sections"]
+    assert us["region"] == "us" and us["status"] == "non configurato"
+    assert "SMT_FRED_API_KEY" in us["message"] and us["series"] == []
+    assert "not endorsed or certified by the Federal Reserve Bank of St. Louis" in us["attribution"]
+    assert euro["status"] == "ok" and euro["source"] == "BCE" and "ECB" in euro["attribution"]
+    assert {s["id"] for s in euro["series"]} >= {"ECB_DFR", "ESTR", "IT_DE_10Y", "EA_HICP"}
+    assert not [r for r in env["sources"].requests if "stlouisfed" in str(r.url)]
+    err, out = await env["call"]("get_macro", {"region": "us"})
+    assert err and out["code"] == "PROVIDER_UNAVAILABLE" and "non configurato" in out["message"]
+    assert out["details"]["reason"] == "not_configured"
+    assert (await env["connector"]("fred")).health_status == "unknown"  # never «error»
+    err, out = await env["call"]("get_macro", {"region": "asia"})
+    assert err and out["code"] == "INVALID_ORDER"
+
+
+async def test_macro_with_fred_key_never_shows_it(env, monkeypatch):
+    monkeypatch.setenv("SMT_FRED_API_KEY", KEY)
+    get_settings.cache_clear()
+    err, out = await env["call"]("get_macro", {"region": "us"})
+    assert not err, out
+    (us,) = out["sections"]
+    assert us["status"] == "ok" and len(us["series"]) == len(fred.SERIES)
+    assert next(s for s in us["series"] if s["id"] == "DGS10")["value"] == "4.02"
+    assert "VIX" in us["excluded"]
+    assert KEY not in json.dumps(out)
+    fred_reqs = [r for r in env["sources"].requests if "stlouisfed" in str(r.url)]
+    assert fred_reqs and all(r.url.params["api_key"] == KEY for r in fred_reqs)
+    eng = make_engine(env["db_url"])
+    async with AsyncSession(eng) as s:
+        rows = (await s.execute(McpAuditLog.__table__.select().where(
+            McpAuditLog.method == "get_macro"))).all()
+    await eng.dispose()
+    assert rows and all(KEY not in json.dumps(r._mapping["params"]) for r in rows)
+    c = await env["connector"]("fred")
+    assert c.health_status == "ok" and KEY not in (c.last_error or "")

@@ -11,6 +11,8 @@ sconosciuto` with one plain Italian reason, from the health sources SMTrading al
     pc        the Paperclip reader state and the page's own Paperclip read
     agent:*   the agent's status in Paperclip (and its last run failed)
     px        the stream status (`md:stream_status`) and the providers' health checks
+    ds        the free data sources' connectors (on/off, last health: written by every
+              real read and by the connector test)
     ng        the last get_forecast that reached Neurograph (or failed reaching it) and
               the last nightly export
     broker:*  the links of that kind: status, ongoing outage, failures counted
@@ -31,9 +33,17 @@ from smtrading.agents.models import McpAuditLog
 from smtrading.brokers.models import BrokerLink
 from smtrading.common.config import get_settings
 from smtrading.common.logsetup import redact_log_text
+from smtrading.connectors.models import Connector
 from smtrading.flow.agents import AGENT_STATUS_IT, RUN_ERRORS, paperclip_snapshot
 from smtrading.flow.cache import TtlCache
-from smtrading.flow.map import agent_key, broker_key, broker_label, flow_map, price_source_label
+from smtrading.flow.map import (
+    DATA_SOURCE_LABELS,
+    agent_key,
+    broker_key,
+    broker_label,
+    flow_map,
+    price_source_label,
+)
 from smtrading.flow.sources import stream_status
 from smtrading.neurograph.models import NeurographExportNight
 from smtrading.paperclip.config import load_config, match_agent, smt_agents
@@ -111,6 +121,29 @@ def _px(status: dict | None, sections: dict) -> dict[str, str]:
     else:
         node = _node(OK, f"{len(live)} flussi in diretta, {polled} titoli a lettura periodica")
     return _worst(node, providers) if providers["state"] in (BAD, WARN) else node
+
+
+def ds_node(connectors) -> dict[str, str]:
+    """«Fonti dati»: errore of an enabled source -> attenzione (its name and last error);
+    the sources read fine -> ok; nothing read yet or all off -> sconosciuto."""
+    rows = [c for c in connectors if c.name in DATA_SOURCE_LABELS]
+    on = [c for c in rows if c.enabled]
+    if not on:
+        return _node(UNKNOWN, "fonti dati disattivate")
+    failing = [c for c in on if c.health_status == "error"]
+    if failing:
+        c = failing[0]
+        return _node(WARN, f"{DATA_SOURCE_LABELS[c.name]}: {c.last_error or 'lettura non riuscita'}")
+    ok = [DATA_SOURCE_LABELS[c.name] for c in on if c.health_status == "ok"]
+    if not ok:
+        return _node(UNKNOWN, "nessuna lettura ancora")
+    return _node(OK, "letture regolari: " + ", ".join(sorted(ok)))
+
+
+async def _ds(session: AsyncSession) -> dict[str, str]:
+    rows = (await session.scalars(
+        select(Connector).where(Connector.name.in_(list(DATA_SOURCE_LABELS))))).all()
+    return ds_node(rows)
 
 
 async def _ng(session: AsyncSession, tz: str, *, now: datetime,
@@ -262,6 +295,7 @@ async def _build(session: AsyncSession, redis, now: datetime) -> dict[str, Any]:
                BrokerLink.outage_until))).all()
     ng = await _ng(session, tz, now=now, neurograph_url=get_settings().neurograph_url)
     tv = await _tv(session, tz)
+    ds = await _ds(session)
     await session.rollback()  # no transaction open during the Paperclip read (R9)
     snap = await paperclip_snapshot(cfg)
     try:
@@ -288,6 +322,7 @@ async def _build(session: AsyncSession, redis, now: datetime) -> dict[str, Any]:
         "pc": pc,
         "px": _px(status, sections),
         "ng": ng,
+        "ds": ds,
         "tv": tv,
         **_agents(snap, agents, cfg, now),
     }

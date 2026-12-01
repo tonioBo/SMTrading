@@ -5,12 +5,16 @@ that accepts the stale-catalog handling (see `smtrading.paperclip.sessions`).
 
 30/11/2026: changed on purpose for the agents' day trading (owner decision of 28/11):
 `day_trade` on preview_order, place_order and place_bracket_order, `day_trading` in
-get_risk_limits."""
+get_risk_limits.
+
+01/12/2026: changed on purpose for the free data sources, phase 1 (owner decision of 30/11,
+spec 2026-12-01-smtrading-nuove-fonti-dati-design): get_economic_calendar,
+get_company_filings, get_macro (read only)."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "64e05f3fb0fe4b80a529dcd1b3ef10b55caebb05130199556c52aa51dc9c0083"
+FROZEN_FINGERPRINT = "0fb873530795b2b6967e7e97b91f68ddcb24b51884f5abe4befd576084ed7292"
 
 
 async def test_tool_catalog_changes_only_on_purpose():
