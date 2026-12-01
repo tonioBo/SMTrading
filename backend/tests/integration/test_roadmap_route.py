@@ -71,7 +71,7 @@ async def test_admin_and_viewer_read_the_same_roadmap(env, monkeypatch):
     assert live["campaign"] == {"start": "2026-11-23", "end": "2026-12-22", "day": 6,
                                 "total_days": 30, "state": "in_corso"}
     assert live["go_no_go"] == {"date": "2026-12-23", "days_left": 25}
-    assert live["neurograph"] == {"tools": ["get_bracket_odds", "get_forecast", "get_regime"], "count": 3}
+    assert live["neurograph"] == {"tools": ["get_bracket_odds", "get_forecast", "get_market_link", "get_regime"], "count": 4}
     assert live["drills"]["planned"] >= 8
     assert 0 < live["drills"]["done"] < live["drills"]["planned"]
     assert live["drills"]["next"]["date"] == "2026-11-29"

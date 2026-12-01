@@ -16,12 +16,15 @@ run_backtest, run_walk_forward, run_param_sweep and run_portfolio_backtest (posi
 closed before the session end, as SMTrading does live for intraday portfolios).
 
 01/12/2026: changed on purpose for the free data sources, phases 2 and 3 (same spec):
-get_sentiment and get_news_world (read only), get_macro's euro part with Eurostat."""
+get_sentiment and get_news_world (read only), get_macro's euro part with Eurostat.
+
+Branch legame-mercato (asked by Luca on 01/12/2026, to be merged only with the owners' yes): get_market_link, from
+Neurograph (read only)."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "2b3cf0628be3d4eb8a65f2a8090926ed9ef9134a83cde60e79ccc167f093b1c4"
+FROZEN_FINGERPRINT = "65d58635882bf3c079bd8c0513a9343ba60ea9f3eb12e292b9e4c42b2c1c7356"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

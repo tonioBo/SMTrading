@@ -20,6 +20,7 @@ from smtrading.mcp import (
     tools_goals,
     tools_halt,
     tools_market,
+    tools_market_link,
     tools_orders,
     tools_portfolio,
     tools_regime,
@@ -33,7 +34,7 @@ SERVER_NAME = "SMTrading"
 _TOOL_MODULES = (
     tools_portfolio, tools_orders, tools_market, tools_alerts, tools_watch, tools_backtest,
     tools_research, tools_activity, tools_telegram, tools_halt, tools_goals, tools_docs, tools_forecast,
-    tools_bracket, tools_regime, tools_datasources, resources,
+    tools_bracket, tools_regime, tools_market_link, tools_datasources, resources,
 )
 # tools whose audit row must not keep the raw arguments (also when the schema rejects them)
 _AUDIT_PARAMS = {
