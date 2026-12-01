@@ -275,7 +275,7 @@ describe("Connectors", () => {
     renderApp("/connettori");
     const card = await screen.findByLabelText("Connettore rssnews");
     expect(within(card).getByText("Notizie crypto (CoinDesk, Cointelegraph)")).toBeInTheDocument();
-    expect(within(card).getByLabelText("Chiave")).toHaveTextContent("Chiave: Non serve");
+    expect(within(card).queryByLabelText("Chiave")).not.toBeInTheDocument(); // no key needed: no row
     expect(within(card).queryByRole("button", { name: /chiave di rssnews/ })).not.toBeInTheDocument();
     const other = await screen.findByLabelText("Connettore twelvedata");
     expect(within(other).queryByText(/Notizie crypto/)).not.toBeInTheDocument();

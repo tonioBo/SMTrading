@@ -212,7 +212,7 @@ function ConnectorCard({ connector }: { connector: Connector }) {
         </div>
         {description && summary && <p className="text-xs text-muted">{summary}</p>}
 
-        {connector.implemented && (
+        {connector.implemented && state !== "none" && (
           <div className="flex min-h-[2rem] items-center justify-between gap-2 rounded-md bg-bg/60 px-3 py-1 text-sm" aria-label="Chiave">
             <span>
               <span className="text-muted">Chiave: </span>
