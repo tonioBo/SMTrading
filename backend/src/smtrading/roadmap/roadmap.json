@@ -681,7 +681,7 @@
         },
         {
           "title": "Pagina «Connettori» più ordinata",
-          "status": "in_corso",
+          "status": "fatto",
           "detail": "Richiesta di Matteo dell'01/12: i connettori divisi in tre gruppi (prezzi di mercato, notizie, fonti dati per gli agenti), schede tutte della stessa altezza con stato in chiaro (operativo, da configurare, errore, disattivato, non verificato), chiave «impostata/mancante» con un solo pulsante per inserirla, impostazioni tecniche (limiti, quote, feed) chiuse in «Avanzate». Pronta, da mettere in linea ad agenti fermi.",
           "refs": [
             "web/src/pages/Connectors.tsx"
