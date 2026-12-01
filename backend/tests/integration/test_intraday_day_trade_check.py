@@ -264,8 +264,9 @@ async def test_day_leverage_capped_at_two_on_paper(db_session, seeded, qs):
     assert r.details == {"reason": "day_trade_leverage", "leverage": "2"}
     assert "leva ammessa per le operazioni di giornata (2)" in r.message
     assert (await _preview(db_session, qs, _req(p, qty=D(118), day_trade=True))).ok
-    # not a day trade: step 10 does not apply, step 9 judges it with leverage 3
-    assert (await _preview(db_session, qs, _req(p, qty=D(156), day_trade=False))).ok
+    # 01/12: on intraday_enabled an unflagged buy is a day trade too (step 10 applies)
+    r = await _preview(db_session, qs, _req(p, qty=D(156), day_trade=False))
+    assert not r.ok and r.details == {"reason": "day_trade_leverage", "leverage": "2"}
 
 
 async def test_live_link_day_leverage_one(db_session, seeded, qs, monkeypatch):
@@ -279,7 +280,8 @@ async def test_live_link_day_leverage_one(db_session, seeded, qs, monkeypatch):
     r = await _preview(db_session, qs, _req(p, qty=D(93), day_trade=True))
     assert not r.ok and r.code == ErrorCode.INSUFFICIENT_BUYING_POWER
     assert r.details == {"reason": "day_trade_leverage", "leverage": "1"}
-    assert (await _preview(db_session, qs, _req(p, qty=D(93), day_trade=False))).ok
+    r = await _preview(db_session, qs, _req(p, qty=D(93), day_trade=False))  # implied (01/12)
+    assert not r.ok and r.details == {"reason": "day_trade_leverage", "leverage": "1"}
 
 
 async def test_leverage_two_paper_allowed(db_session, seeded, qs):
@@ -297,10 +299,10 @@ async def test_stale_or_missing_account_state_no_refusal(db_session, seeded, qs)
 
 async def test_sells_never_refused(db_session, seeded, qs):
     link = await _link(db_session, account(bp="0"))
-    p = await _pf(db_session, intraday_enabled=True, max_day_trades_5d=0)
+    p = await _pf(db_session, max_day_trades_5d=0)
     held = await place_order(db_session, qs, _req(p, qty=D(5)), now=WED)  # a local fill
     assert held.status == OrderStatus.filled
-    p.broker_link_id = link.id
+    p.broker_link_id, p.intraday_enabled = link.id, True
     await db_session.flush()
     r = await _preview(db_session, qs, _req(p, side=OrderSide.sell, reduce_only=True,
                                             day_trade=True))
@@ -308,9 +310,38 @@ async def test_sells_never_refused(db_session, seeded, qs):
 
 
 async def test_non_day_trade_buy_not_checked(db_session, seeded, qs):
+    """Mode B alone: an unflagged buy is not a day trade (no day checks)."""
     link = await _link(db_session, account(bp="0"))
-    p = await _pf(db_session, link, intraday_enabled=True, max_day_trades_5d=0)
+    p = await _pf(db_session, link, auto_rules_enabled=True, max_day_trades_5d=0)
     assert (await _preview(db_session, qs, _req(p, day_trade=False))).ok
+
+
+async def test_intraday_buy_is_an_implied_day_trade(db_session, seeded, qs):
+    """01/12: on intraday_enabled every buy of a stock is a day trade, flag or not: the
+    day checks run and the stored order carries day_trade=true."""
+    _, p = await _capped(db_session, intraday_enabled=True)
+    for req in (_req(p, day_trade=False), _req(p, day_trade=False, agent_id="a1")):
+        r = await _preview(db_session, qs, req)
+        assert not r.ok and r.code == ErrorCode.DAY_TRADE_LIMIT
+    p.max_day_trades_5d = None
+    await db_session.flush()
+    o = await place_order(db_session, qs, _req(p, day_trade=False), now=WED)
+    assert o.day_trade is True
+    sell = await place_order(db_session, qs, _req(p, side=OrderSide.sell, reduce_only=True),
+                             now=WED)
+    assert sell.day_trade is False
+
+
+async def test_intraday_crypto_buy_not_an_implied_day_trade(db_session, seeded, qs):
+    p = await _pf(db_session, intraday_enabled=True)
+    o = await place_order(db_session, qs, _req(p, "BTC-USD", qty=D("0.01")), now=WED)
+    assert o.day_trade is False
+
+
+async def test_campaign_buy_not_an_implied_day_trade(db_session, seeded, qs):
+    p = await _pf(db_session)
+    o = await place_order(db_session, qs, _req(p), now=WED)
+    assert o.day_trade is False
 
 
 class _Count:

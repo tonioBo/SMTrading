@@ -139,8 +139,20 @@ async def test_preview_runs_the_day_checks(env):
     is_error, r = await env["call"]("preview_order", _args(env, day_trade=True))
     assert not is_error, r
     assert r["ok"] is False and r["code"] == "DAY_TRADE_LIMIT"
+    # 01/12: in day mode a buy without the flag is a day trade too (same checks)
     is_error, r = await env["call"]("preview_order", _args(env))
-    assert not is_error and r["ok"] is True
+    assert not is_error and r["ok"] is False and r["code"] == "DAY_TRADE_LIMIT"
+    is_error, r = await env["call"]("preview_order", _args(env, side="sell"))
+    assert not is_error and r.get("code") != "DAY_TRADE_LIMIT"
+
+
+async def test_unflagged_buy_in_day_mode_is_stored_as_day_trade(env):
+    await env["day_mode"]()
+    is_error, o = await env["call"]("place_order", _args(env, day_trade=False))
+    assert not is_error, o
+    assert o["day_trade"] is True
+    [stored] = await env["orders"]()
+    assert stored.day_trade is True
 
 
 async def test_risk_limits_show_the_day_budget_only_in_day_mode(env):
