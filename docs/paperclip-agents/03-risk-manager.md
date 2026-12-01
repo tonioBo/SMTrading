@@ -106,6 +106,7 @@ Il controllo dei limiti si fa **sempre** (niente uscita rapida), ma leggero:
    Limiti della strategia dalla decisione `strategy` e dall'allocazione.
 7. `preview_order` con gli stessi `side`, `type`, `qty`, `limit_price`: deve dare `ok: true`.
 8. `get_earnings_calendar`: rischio eventi societari.
+8-bis. `get_economic_calendar` (`high`) fino all'uscita: scrivi i dati.
 9. Decidi; `log_decision` `approval` o `veto` con `details.rationale` e `details.checks`.
 10. Approvazione → **nuovo task** «ESEGUI <PROP-id> · <codice> · <SIMBOLO> · <buy|sell>»
     all'**Execution Supervisor** (template sotto, con il tuo `decision_id`). Veto → **nuovo

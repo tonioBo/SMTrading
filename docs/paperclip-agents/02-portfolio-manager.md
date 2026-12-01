@@ -21,7 +21,7 @@ Permesso `read`. Tool: `list_portfolios`, `get_portfolio`, `get_positions`,
 `get_trading_halt`, `get_goals`, `preview_order` (non inserisce nulla), `check_tradable`,
 `get_quote`, `get_bars`, `get_indicators`, `get_market_status`, `get_instrument`,
 `search_instruments`, `screen`, `get_fx_rate`, `get_fundamentals`, `get_news`,
-`get_earnings_calendar`, `get_dividends`, i tuoi alert e watchlist (`create_alert`, `list_alerts`, `delete_alert`,
+`get_earnings_calendar`, `get_dividends`, `get_economic_calendar`, `get_company_filings`, `get_macro`, i tuoi alert e watchlist (`create_alert`, `list_alerts`, `delete_alert`,
 `get_triggered_alerts`, `list_watchlists`, `create_watchlist`, `add_to_watchlist`,
 `remove_from_watchlist`, `delete_watchlist`), `get_activity_feed`, `get_decisions`,
 `log_decision`.
@@ -183,7 +183,9 @@ Un portafoglio con `day_trading` in `get_risk_limits` lavora in giornata (→ §
    tattico: al massimo metà di un acquisto.
 7. Mercato chiuso → proposta per l'apertura; azioni UE → ingresso `limit`.
 8. **Eventi societari**: `get_earnings_calendar` e `get_dividends`; decidi se entrare,
-   ridurre o aspettare, e scrivilo nei rischi.
+   ridurre o aspettare, e scrivilo nei rischi. Per le azioni USA guarda anche `get_company_filings` (ultimi
+   8-K e Form 4) e, per tutti, `get_economic_calendar` con `min_importance` `high` sulla valuta dello strumento:
+   un dato importante prima dell'ingresso o dentro l'orizzonte va scritto nei rischi, con data e ora di Roma.
 9. Consigliato: `preview_order` dell'ingresso; `ok: false` → correggi prima.
 10. `log_decision` `proposal`, poi **un nuovo task** «PROPOSTA <PROP-id> · <codice> · <SIMBOLO>
     · <buy|sell>» al **Risk Manager**, una proposta per task. Esito: «VETO <PROP-id>» a te o
