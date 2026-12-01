@@ -1027,3 +1027,31 @@ async def test_0055_intraday_max_wakes_day_up_down(fresh_db):
     await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
     assert await run("select name, intraday_max_wakes_day from portfolios where name like 'w%'"
                      " order by name") == [("w12", None), ("wnull", None)]
+
+
+async def test_0057_data_source_connectors_up_down(fresh_db):
+    """0057: the six connector rows of the free data sources of phases 2-3, on; down
+    deletes them (even one turned off; phase 1 rows stay), up restores them on."""
+    import asyncio
+
+    from smtrading.common.db import make_engine
+
+    names = ("cboe", "cftc", "eurostat", "feargreed", "finra", "gdelt")
+
+    async def run(sql: str, **kw):
+        engine = make_engine(fresh_db)
+        async with engine.begin() as conn:
+            res = await conn.execute(text(sql), kw)
+            rows = res.all() if res.returns_rows else None
+        await engine.dispose()
+        return rows
+
+    query = ("select name, enabled, health_status from connectors where name = any(:n)"
+             " order by name")
+    assert await run(query, n=list(names)) == [(n, True, "unknown") for n in names]
+    await run("update connectors set enabled = false where name = 'gdelt'")
+    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0056")
+    assert await run(query, n=list(names)) == []
+    assert await run("select count(*) from connectors where name = 'ecb'") == [(1,)]
+    await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
+    assert await run(query, n=list(names)) == [(n, True, "unknown") for n in names]

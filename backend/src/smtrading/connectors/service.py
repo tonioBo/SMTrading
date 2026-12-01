@@ -55,8 +55,9 @@ DEFAULT_PRIORITIES: dict[tuple[AssetClass, Capability], list[str]] = {
 
 # the free data sources of the agents' read-only tools (smtrading.datasources): connectors
 # outside the router's priorities, born on (FRED answers «non configurato» without its key);
-# migration 0056 adds their rows to an existing database
-DATA_SOURCE_CONNECTORS = ("ecb", "forexfactory", "fred", "sec_edgar")
+# migrations 0056 (phase 1) and 0057 (phases 2-3) add their rows to an existing database
+DATA_SOURCE_CONNECTORS = ("ecb", "forexfactory", "fred", "sec_edgar",
+                          "cboe", "cftc", "eurostat", "feargreed", "finra", "gdelt")
 
 DEFAULT_ENABLED = {"yahoo", "kraken", "binance", "coingecko", "frankfurter", "rssnews",
                    *DATA_SOURCE_CONNECTORS}

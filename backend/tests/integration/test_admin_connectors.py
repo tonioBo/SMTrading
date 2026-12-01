@@ -679,12 +679,14 @@ async def test_data_source_connectors(admin, monkeypatch):
 
     c = admin.client
     rows = {x["name"]: x for x in (await c.get("/api/connectors")).json()}
-    for name in ("forexfactory", "sec_edgar", "fred", "ecb"):
+    for name in ("forexfactory", "sec_edgar", "fred", "ecb", "eurostat", "feargreed", "finra",
+                 "cftc", "cboe", "gdelt"):
         row = rows[name]
         assert row["implemented"] and row["data_source"] and row["enabled"], name
         assert row["description"] and row["capabilities"] and row["quota"] is not None
     assert rows["yahoo"]["data_source"] is False
     assert rows["forexfactory"]["quota"]["defaults"]["per_min"] == 1
+    assert rows["gdelt"]["quota"]["defaults"]["per_min"] == 8  # one every 5 s is the real cap
 
     monkeypatch.delenv("SMT_FRED_API_KEY", raising=False)
     get_settings.cache_clear()

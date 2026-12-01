@@ -1,6 +1,7 @@
 """Read-only tools over the free data sources (`smtrading.datasources`, spec 2026-12-01):
 get_economic_calendar (ForexFactory), get_company_filings (SEC EDGAR), get_macro (FRED for
-the US, the ECB for the euro area).
+the US, the ECB and Eurostat for the euro area), get_sentiment (alternative.me's crypto
+Fear & Greed, FINRA short volume, CFTC positions, the Cboe VIX), get_news_world (GDELT).
 
 No portfolio permission needed and nothing is written but the connectors' health. Every
 source is a connector (off → PROVIDER_UNAVAILABLE «fonte disattivata»); a source that does
@@ -16,7 +17,17 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult
 
 from smtrading.common.errors import ErrorCode, SMTError
-from smtrading.datasources import ecb, fred, sec_edgar
+from smtrading.datasources import (
+    cboe,
+    cftc,
+    ecb,
+    eurostat,
+    feargreed,
+    finra,
+    fred,
+    gdelt,
+    sec_edgar,
+)
 from smtrading.datasources import forexfactory as ff
 from smtrading.datasources.gateway import open_source
 from smtrading.mcp.runtime import ToolCtx, get_runtime, run_tool
@@ -25,6 +36,13 @@ from smtrading.mcp.tools_market import _date, _int, _invalid, _str
 MAX_FILINGS = 50
 MAX_FORMS = 10
 REGIONS = ("us", "euro")
+# region -> its sections: (connector, module, display name)
+MACRO_SECTIONS = {"us": (("fred", fred, "FRED"),),
+                  "euro": (("ecb", ecb, "BCE"), ("eurostat", eurostat, "Eurostat"))}
+SENTIMENT_PARTS = ("fear_greed", "short_volume", "positioning", "vix")
+MAX_DAYS = 30
+MAX_ARTICLES = 50
+_LANGUAGE = re.compile(r"^[a-z]{3,15}$")
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
 _FORM = re.compile(r"^[A-Z0-9 -]{1,12}(/A)?$")
 
@@ -136,32 +154,165 @@ def _region(v: Any) -> tuple[str, ...]:
 _STATUS = {"not_configured": "non configurato", "disabled": "disattivata"}
 
 
-async def _section(ctx: ToolCtx, region: str) -> dict:
-    name, mod, source = (("fred", fred, "FRED") if region == "us" else ("ecb", ecb, "BCE"))
-    base = {"region": region, "source": source, "attribution": mod.ATTRIBUTION}
-    if region == "us":
-        base["excluded"] = fred.EXCLUDED_NOTE
+async def _guarded(base: dict, read) -> dict:
+    """`base` plus what `read()` gives, `status` ok; a source that is off, not configured or
+    down becomes the section's `status` and `message` (its error kept in `_error`)."""
     try:
-        async with open_source(ctx.session, _sessionmaker(), ctx.redis, name) as src:
-            series = await src.snapshot()
+        data = await read()
     except SMTError as e:
         if e.code != ErrorCode.PROVIDER_UNAVAILABLE:
             raise
         reason = (e.details or {}).get("reason")
         return {**base, "status": _STATUS.get(reason, "non disponibile"), "message": e.message,
-                "series": [], "_error": e}
-    return {**base, "status": "ok", "series": series}
+                "_error": e}
+    return {**base, "status": "ok", **data}
+
+
+async def _section(ctx: ToolCtx, region: str, name: str, mod: Any, source: str) -> dict:
+    base = {"region": region, "source": source, "attribution": mod.ATTRIBUTION}
+    if name == "fred":
+        base["excluded"] = fred.EXCLUDED_NOTE
+
+    async def read() -> dict:
+        async with open_source(ctx.session, _sessionmaker(), ctx.redis, name) as src:
+            return {"series": await src.snapshot()}
+
+    out = await _guarded(base, read)
+    out.setdefault("series", [])
+    return out
+
+
+def _sections_or_raise(sections: list[dict]) -> list[dict]:
+    errors = [s.pop("_error") for s in sections if "_error" in s]
+    if errors and len(errors) == len(sections):
+        raise errors[0]
+    return sections
 
 
 async def _macro(ctx: ToolCtx, region: Any) -> dict:
     regions = _region(region)
-    sections = [await _section(ctx, r) for r in regions]
-    errors = [s.pop("_error") for s in sections if "_error" in s]
-    if len(errors) == len(sections):
-        raise errors[0]
-    return {"as_of": _now(), "sections": sections,
+    sections = [await _section(ctx, r, *part) for r in regions for part in MACRO_SECTIONS[r]]
+    return {"as_of": _now(), "sections": _sections_or_raise(sections),
             "note": ("Fixed list of series: latest value, its date, the previous value and the "
                      "change. Context for risk and sizing, never an order signal by itself.")}
+
+
+# ---- get_sentiment -----------------------------------------------------------------------
+
+SENTIMENT_NOTE = (
+    "Sections: fear_greed (crypto, 0 = extreme fear, 100 = extreme greed), short_volume "
+    "(FINRA: the day's volume of sales marked short, market makers included, not the short "
+    "interest; short_ratio = short / total), positioning (CFTC, positions of Tuesday published "
+    "on Friday: speculators = non-commercial traders, commercials = hedgers), vix (Cboe daily "
+    "closes and where the latest sits in the last year). Context for risk, never an order "
+    "signal by itself; cite the attribution of a section you use.")
+
+
+def _parts(v: Any, symbol: str | None) -> tuple[str, ...]:
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return tuple(p for p in SENTIMENT_PARTS if p != "short_volume" or symbol)
+    items = v.split(",") if isinstance(v, str) else v
+    if not isinstance(items, list) or not items:
+        raise _invalid("parts", "parts: un elenco tra " + ", ".join(SENTIMENT_PARTS))
+    out = []
+    for p in items:
+        p = p.strip().lower() if isinstance(p, str) else p
+        if p not in SENTIMENT_PARTS:
+            raise _invalid("parts", "parts: un elenco tra " + ", ".join(SENTIMENT_PARTS))
+        out.append(p)
+    if "short_volume" in out and not symbol:
+        raise _invalid("symbol", "short_volume richiede symbol (un titolo USA, es. \"AAPL\")")
+    return tuple(p for p in SENTIMENT_PARTS if p in out)
+
+
+async def _read(ctx: ToolCtx, name: str, fn) -> dict:
+    async with open_source(ctx.session, _sessionmaker(), ctx.redis, name) as src:
+        return await fn(src)
+
+
+async def _sentiment_part(ctx: ToolCtx, part: str, symbol: str | None, days: int,
+                          explicit: bool) -> dict:
+    if part == "fear_greed":
+        base = {"part": part, "source": "alternative.me", "attribution": feargreed.ATTRIBUTION}
+        return await _guarded(base, lambda: _read(ctx, "feargreed",
+                                                  lambda s: s.index(days)))
+    if part == "positioning":
+        base = {"part": part, "source": "CFTC", "attribution": cftc.ATTRIBUTION}
+        return await _guarded(base, lambda: _read(ctx, "cftc", lambda s: s.positions()))
+    if part == "vix":
+        base = {"part": part, "source": "Cboe", "attribution": cboe.ATTRIBUTION}
+        return await _guarded(base, lambda: _read(ctx, "cboe", lambda s: s.vix(days)))
+    base = {"part": part, "source": "FINRA", "attribution": finra.TERMS}
+    not_us = SMTError(ErrorCode.SYMBOL_NOT_FOUND,
+                      "FINRA: volume allo scoperto solo per i titoli quotati negli USA",
+                      {"symbol": symbol})
+    if finra.finra_symbol(symbol or "") is None:
+        if explicit:
+            raise not_us
+        return {**base, "status": "non applicabile", "message": not_us.message}
+
+    async def read(src) -> dict:
+        try:
+            return await src.short_volume(symbol, min(days, finra.MAX_DAYS), now=_now())
+        except LookupError:
+            return {"symbol": finra.finra_symbol(symbol), "days": [], "_none": True}
+
+    out = await _guarded(base, lambda: _read(ctx, "finra", read))
+    if out.pop("_none", False):
+        if explicit:
+            raise SMTError(ErrorCode.SYMBOL_NOT_FOUND, "FINRA non ha dati per questo simbolo "
+                           "negli ultimi giorni pubblicati", {"symbol": symbol})
+        out.update(status="nessun dato", message="FINRA non ha dati per questo simbolo negli "
+                                                 "ultimi giorni pubblicati")
+    return out
+
+
+async def _sentiment(ctx: ToolCtx, symbol: Any, parts: Any, days: Any) -> dict:
+    sym = _str(symbol, "symbol").upper() if symbol is not None and str(symbol).strip() else None
+    wanted = _parts(parts, sym)
+    n = _int(days, "days", 5, MAX_DAYS)
+    explicit = parts is not None and wanted == ("short_volume",)
+    sections = [await _sentiment_part(ctx, p, sym, n, explicit) for p in wanted]
+    return {"as_of": _now(), "sections": _sections_or_raise(sections), "note": SENTIMENT_NOTE}
+
+
+# ---- get_news_world ----------------------------------------------------------------------
+
+NEWS_WORLD_NOTE = (
+    "Articles GDELT saw in the period, newest first (title, link, site, language, country, "
+    "seen_at UTC): read them before using one. `tone`: the average tone of all the matching "
+    "coverage (below 0 = negative, typically between -10 and +10), with its lowest, highest "
+    "and latest point; null when nothing matched or GDELT refused the second request "
+    "(`tone_error`). A world-news context, never an order signal by itself. One search every "
+    "5 seconds at most, each cached 15 minutes.")
+
+
+def _query(v: Any) -> str:
+    q = _str(v, "query")
+    if len(q) < 2 or len(q) > 200:
+        raise _invalid("query", "query: da 2 a 200 caratteri")
+    return q
+
+
+def _language(v: Any) -> str | None:
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    if not isinstance(v, str) or not _LANGUAGE.match(v.strip().lower()):
+        raise _invalid("language", "language: una lingua in inglese, es. \"english\", "
+                                   "\"italian\"")
+    return v.strip().lower()
+
+
+async def _news_world(ctx: ToolCtx, query: Any, days: Any, limit: Any, language: Any) -> dict:
+    q = _query(query)
+    n_days = _int(days, "days", 3, MAX_DAYS)
+    n = _int(limit, "limit", 20, MAX_ARTICLES)
+    lang = _language(language)
+    async with open_source(ctx.session, _sessionmaker(), ctx.redis, "gdelt") as src:
+        out = await src.search(q, n_days, n, lang)
+    return {"source": "GDELT", "query": q, "language": lang, "days": n_days,
+            "count": len(out["articles"]), **out, "attribution": gdelt.ATTRIBUTION,
+            "note": NEWS_WORLD_NOTE}
 
 
 def register(mcp: MCPServer) -> None:
@@ -201,7 +352,41 @@ def register(mcp: MCPServer) -> None:
         value and change. `region` us (FRED: Fed funds, Treasury 2y/10y and curve slope,
         10y breakeven inflation, CPI and core CPI on a year, unemployment, payrolls, jobless
         claims, St. Louis Fed financial stress), euro (ECB: key rates, €STR, AAA curve 2y/10y,
-        10y yields of DE/IT/FR/ES and spreads vs DE, HICP and core); omitted: both, as
-        `sections` with a `status` each (the US part needs the FRED key: «non configurato»
-        otherwise). Carries the sources' required attributions. Read only."""
+        10y yields of DE/IT/FR/ES and spreads vs DE, HICP and core; Eurostat: HICP on a year,
+        GDP on the previous quarter and unemployment of DE, IT, FR and the euro area);
+        omitted: both, as `sections` with a `status` each (the US part needs the FRED key:
+        «non configurato» otherwise). Carries the sources' required attributions. Read only."""
         return await run_tool("get_macro", {"region": region}, lambda ctx: _macro(ctx, region))
+
+    @mcp.tool(structured_output=False)
+    async def get_sentiment(
+        symbol: str | None = None, parts: list[str] | str | None = None,
+        days: int | str | None = 5,
+    ) -> CallToolResult:
+        """Market sentiment and positioning, as `sections` with a `status` each: fear_greed
+        (alternative.me crypto Fear & Greed index 0-100, latest, change, history),
+        short_volume (FINRA Reg SHO daily short volume and short ratio of a US `symbol`, the
+        last published days; only with `symbol`), positioning (CFTC Commitments of Traders,
+        weekly: speculators' and commercials' net positions on EUR, JPY, GBP, gold, WTI
+        crude, S&P 500 e-mini and 10y Treasury note futures), vix (Cboe VIX daily closes,
+        change, one-year low/high/percentile). `parts`: a subset of those names (default all,
+        short_volume only with a symbol); `days` 1-30 (default 5; short volume at most 10).
+        Each section carries its required attribution. Read only."""
+        params = {"symbol": symbol, "parts": parts, "days": days}
+        return await run_tool("get_sentiment", params,
+                              lambda ctx: _sentiment(ctx, symbol, parts, days))
+
+    @mcp.tool(structured_output=False)
+    async def get_news_world(
+        query: str, days: int | str | None = 3, limit: int | str | None = 20,
+        language: str | None = None,
+    ) -> CallToolResult:
+        """World news from GDELT about a company, a country or a keyword (`query`, 2-200
+        characters; phrases in double quotes), over the last `days` (1-30, default 3):
+        articles newest first (title, link, site, language, country, seen_at; `limit` 1-50,
+        default 20) and the average tone of the coverage (below 0 = negative). `language`:
+        a source language in English, e.g. "english", "italian". One search every 5 seconds
+        at most, cached 15 minutes. Carries GDELT's attribution. Read only."""
+        params = {"query": query, "days": days, "limit": limit, "language": language}
+        return await run_tool("get_news_world", params,
+                              lambda ctx: _news_world(ctx, query, days, limit, language))

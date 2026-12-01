@@ -604,7 +604,7 @@
         {
           "title": "Nuove fonti di dati gratuite",
           "status": "in_corso",
-          "detail": "Scelte da Matteo il 30/11: calendario economico della settimana, documenti ufficiali delle società USA (SEC EDGAR), dati economici USA (FRED) ed europei (BCE), sentiment delle cripto, vendite allo scoperto USA, poi Eurostat, posizioni sui futures, notizie mondiali (GDELT) e storico del VIX. Arrivano agli agenti come strumenti in sola lettura. Fase 1 pronta, da mettere in linea ad agenti fermi: calendario economico della settimana, documenti e numeri di bilancio da SEC EDGAR, dati FRED (serve la chiave gratuita) e BCE, con tre strumenti nuovi e quattro connettori; le righe per le istruzioni degli agenti aspettano il sì di Matteo.",
+          "detail": "Scelte da Matteo il 30/11: calendario economico della settimana, documenti ufficiali delle società USA (SEC EDGAR), dati economici USA (FRED) ed europei (BCE), sentiment delle cripto, vendite allo scoperto USA, poi Eurostat, posizioni sui futures, notizie mondiali (GDELT) e storico del VIX. Arrivano agli agenti come strumenti in sola lettura. Fase 1 pronta, da mettere in linea ad agenti fermi: calendario economico della settimana, documenti e numeri di bilancio da SEC EDGAR, dati FRED (serve la chiave gratuita) e BCE, con tre strumenti nuovi e quattro connettori; le righe per le istruzioni degli agenti aspettano il sì di Matteo. Fasi 2 e 3 pronte, da mettere in linea ad agenti fermi: sei connettori nuovi (indice Fear & Greed delle cripto, vendite allo scoperto USA da FINRA, Eurostat per Germania, Italia, Francia e area euro, posizioni sui futures dalla CFTC, notizie mondiali con tono da GDELT, storico del VIX da Cboe), due strumenti nuovi (sentiment e notizie mondiali) e la parte Eurostat nel quadro economico; le righe per le istruzioni degli agenti aspettano il sì di Matteo.",
           "refs": [
             "docs/superpowers/specs/2026-12-01-smtrading-nuove-fonti-dati-design.md"
           ],
@@ -1016,6 +1016,14 @@
     {
       "term": "SEC EDGAR",
       "meaning": "Archivio ufficiale dell'autorità di borsa americana (SEC) con i documenti depositati dalle società quotate: bilanci, fatti rilevanti, operazioni dei dirigenti."
+    },
+    {
+      "term": "FINRA",
+      "meaning": "L'autorità che sorveglia gli intermediari di borsa americani: ogni giorno pubblica quante azioni sono state vendute allo scoperto, titolo per titolo."
+    },
+    {
+      "term": "CFTC",
+      "meaning": "L'autorità americana dei futures: ogni venerdì pubblica quanto sono comprati o venduti i grandi speculatori e le aziende che si coprono (cambi, oro, petrolio, indici)."
     }
   ]
 }

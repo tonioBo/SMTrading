@@ -2,6 +2,7 @@
 HTTP client over a handler (httpx.MockTransport): no live HTTP in tests."""
 
 import json
+import time
 from pathlib import Path
 
 import httpx
@@ -10,18 +11,33 @@ FIX = Path(__file__).parents[2] / "fixtures" / "datasources"
 
 
 class MemRedis:
+    """get/set with nx, ex (seconds, kept in `ttl`) and px (milliseconds: the key really
+    expires, on the monotonic clock, for the pacing gates)."""
+
     def __init__(self) -> None:
         self.data: dict[str, str] = {}
         self.ttl: dict[str, int | None] = {}
+        self.expires: dict[str, float] = {}
+
+    def _alive(self, key) -> bool:
+        at = self.expires.get(key)
+        if at is not None and time.monotonic() >= at:
+            self.data.pop(key, None)
+            self.expires.pop(key, None)
+        return key in self.data
 
     async def get(self, key):
-        return self.data.get(key)
+        return self.data.get(key) if self._alive(key) else None
 
-    async def set(self, key, value, ex=None, nx=False):
-        if nx and key in self.data:
+    async def set(self, key, value, ex=None, nx=False, px=None):
+        if nx and self._alive(key):
             return None
         self.data[key] = value
         self.ttl[key] = ex
+        if px is not None:
+            self.expires[key] = time.monotonic() + px / 1000
+        else:
+            self.expires.pop(key, None)
         return True
 
 

@@ -37,6 +37,7 @@ async def test_every_mcp_tool_has_a_family():
     assert TOOL_FAMILY["send_telegram"] == "messages"
     assert TOOL_FAMILY["get_economic_calendar"] == "market"
     assert TOOL_FAMILY["get_macro"] == "market" and TOOL_FAMILY["get_company_filings"] == "market"
+    assert TOOL_FAMILY["get_sentiment"] == "market" and TOOL_FAMILY["get_news_world"] == "market"
 
 
 async def test_every_mcp_resource_has_a_family():

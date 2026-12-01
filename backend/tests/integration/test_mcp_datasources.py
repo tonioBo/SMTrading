@@ -1,5 +1,5 @@
 """The data-source tools on the live fixture server (get_economic_calendar,
-get_company_filings, get_macro): the sources are fakes (an httpx MockTransport serving
+get_company_filings, get_macro, get_sentiment, get_news_world): the sources are fakes (an httpx MockTransport serving
 trimmed copies of the real answers), the connectors real rows, the health written."""
 
 import json
@@ -15,7 +15,18 @@ from smtrading.agents.models import McpAuditLog
 from smtrading.common.config import get_settings
 from smtrading.common.db import make_engine
 from smtrading.connectors.models import Connector
-from smtrading.datasources import ecb, fred, gateway, sec_edgar
+from smtrading.datasources import (
+    cboe,
+    cftc,
+    ecb,
+    eurostat,
+    feargreed,
+    finra,
+    fred,
+    gateway,
+    gdelt,
+    sec_edgar,
+)
 from smtrading.datasources import forexfactory as ff
 from smtrading.mcp import tools_datasources
 from smtrading.seed import run_seed
@@ -23,9 +34,13 @@ from smtrading.seed import run_seed
 FIX = Path(__file__).parents[1] / "fixtures" / "datasources"
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 KEY = "0123456789abcdef0123456789abcdef"
-TOOLS = ("get_economic_calendar", "get_company_filings", "get_macro")
+TOOLS = ("get_economic_calendar", "get_company_filings", "get_macro", "get_sentiment",
+         "get_news_world")
 ECB_FILES = {"FM": "ecb_key_rates.csv", "EST": "ecb_estr.csv", "YC": "ecb_yield_curve.csv",
              "IRS": "ecb_long_rates.csv", "HICP": "ecb_hicp.csv"}
+ESTAT_FILES = {"prc_hicp_minr": "eurostat_hicp.json", "namq_10_gdp": "eurostat_gdp.json",
+               "une_rt_m": "eurostat_unemployment.json"}
+FINRA_DAYS = ("20261130", "20261127", "20261125")
 
 
 class Sources:
@@ -53,6 +68,24 @@ class Sources:
         for flow, name in ECB_FILES.items():
             if url.startswith(f"{ecb.BASE_URL}/{flow}/"):
                 return httpx.Response(200, text=(FIX / name).read_text())
+        for ds, name in ESTAT_FILES.items():
+            if url.startswith(f"{eurostat.BASE_URL}/{ds}?"):
+                return httpx.Response(200, text=(FIX / name).read_text())
+        if url.startswith(feargreed.URL):
+            return httpx.Response(200, text=(FIX / "feargreed_fng.json").read_text())
+        if url.startswith(finra.BASE_URL):
+            day = url.rsplit("CNMSshvol", 1)[1][:8]
+            if day in FINRA_DAYS:
+                return httpx.Response(200, text=(FIX / f"finra_CNMSshvol{day}.txt").read_text())
+            return httpx.Response(403, text="<Error><Code>AccessDenied</Code></Error>")
+        if url.startswith(cftc.URL):
+            return httpx.Response(200, text=(FIX / "cftc_cot_legacy.json").read_text())
+        if url.startswith(cboe.URL):
+            return httpx.Response(200, text=(FIX / "cboe_VIX_History.csv").read_text())
+        if url.startswith(gdelt.URL):
+            mode = request.url.params["mode"]
+            name = "gdelt_artlist.json" if mode == "artlist" else "gdelt_timelinetone.json"
+            return httpx.Response(200, text=(FIX / name).read_text())
         return httpx.Response(404, text="not found")
 
 
@@ -71,6 +104,8 @@ async def env(mcp_server, mcp_call, monkeypatch):
     get_settings.cache_clear()
     ff.ForexFactory.reset_process_state()
     sec_edgar.SecEdgar.reset_process_state()
+    monkeypatch.setattr(gdelt, "MIN_INTERVAL_S", 0.05)
+    gdelt.Gdelt.reset_process_state()
     import redis.asyncio as aioredis
     r = aioredis.from_url(get_settings().redis_url)
     for pattern in ("ds:*", "rl:*"):
@@ -174,12 +209,17 @@ async def test_company_filings_errors(env):
 async def test_macro_without_fred_key(env):
     err, out = await env["call"]("get_macro")
     assert not err, out
-    us, euro = out["sections"]
+    us, euro, countries = out["sections"]
     assert us["region"] == "us" and us["status"] == "non configurato"
     assert "SMT_FRED_API_KEY" in us["message"] and us["series"] == []
     assert "not endorsed or certified by the Federal Reserve Bank of St. Louis" in us["attribution"]
     assert euro["status"] == "ok" and euro["source"] == "BCE" and "ECB" in euro["attribution"]
     assert {s["id"] for s in euro["series"]} >= {"ECB_DFR", "ESTR", "IT_DE_10Y", "EA_HICP"}
+    assert countries["region"] == "euro" and countries["source"] == "Eurostat"
+    assert countries["status"] == "ok" and "Eurostat" in countries["attribution"]
+    by = {x["id"]: x for x in countries["series"]}
+    assert by["HICP_IT"]["value"] == "5.6" and by["UNEMP_EA"]["value"] == "6.5"
+    assert (await env["connector"]("eurostat")).health_status == "ok"
     assert not [r for r in env["sources"].requests if "stlouisfed" in str(r.url)]
     err, out = await env["call"]("get_macro", {"region": "us"})
     assert err and out["code"] == "PROVIDER_UNAVAILABLE" and "non configurato" in out["message"]
@@ -209,3 +249,82 @@ async def test_macro_with_fred_key_never_shows_it(env, monkeypatch):
     assert rows and all(KEY not in json.dumps(r._mapping["params"]) for r in rows)
     c = await env["connector"]("fred")
     assert c.health_status == "ok" and KEY not in (c.last_error or "")
+
+
+async def test_macro_euro_keeps_ecb_when_eurostat_is_off(env):
+    await env["set_enabled"]("eurostat", False)
+    err, out = await env["call"]("get_macro", {"region": "euro"})
+    assert not err, out
+    ecb_part, countries = out["sections"]
+    assert ecb_part["status"] == "ok" and countries["status"] == "disattivata"
+
+
+async def test_sentiment(env):
+    err, out = await env["call"]("get_sentiment", {"symbol": "aapl", "days": 3})
+    assert not err, out
+    by = {s["part"]: s for s in out["sections"]}
+    assert list(by) == ["fear_greed", "short_volume", "positioning", "vix"]
+    assert all(s["status"] == "ok" for s in out["sections"]), out
+    fg = by["fear_greed"]
+    assert fg["source"] == "alternative.me" and fg["value"] == 12 and len(fg["history"]) == 3
+    assert "alternative.me" in fg["attribution"]
+    sv = by["short_volume"]
+    assert sv["source"] == "FINRA" and sv["symbol"] == "AAPL"
+    assert [d["date"] for d in sv["days"]] == ["2026-11-30", "2026-11-27", "2026-11-25"]
+    assert "non-commercial" in sv["attribution"]
+    pos = by["positioning"]
+    assert pos["source"] == "CFTC" and pos["report_date"] == "2026-11-24"
+    assert {m["id"] for m in pos["markets"]} == {m.id for m in cftc.MARKETS}
+    vix = by["vix"]
+    assert vix["source"] == "Cboe" and vix["value"] == "21.96" and len(vix["closes"]) == 3
+    assert "never an order signal" in out["note"]
+    for name in ("feargreed", "finra", "cftc", "cboe"):
+        assert (await env["connector"](name)).health_status == "ok", name
+
+
+async def test_sentiment_parts_and_validation(env):
+    err, out = await env["call"]("get_sentiment")
+    assert not err and [s["part"] for s in out["sections"]] == ["fear_greed", "positioning",
+                                                                "vix"]
+    err, out = await env["call"]("get_sentiment", {"parts": ["vix"]})
+    assert not err and [s["part"] for s in out["sections"]] == ["vix"]
+    err, out = await env["call"]("get_sentiment", {"symbol": "ENI.MI"})
+    assert not err
+    sv = next(s for s in out["sections"] if s["part"] == "short_volume")
+    assert sv["status"] == "non applicabile" and "USA" in sv["message"]
+    err, out = await env["call"]("get_sentiment", {"symbol": "ENI.MI", "parts": ["short_volume"]})
+    assert err and out["code"] == "SYMBOL_NOT_FOUND"
+    for args, field in (({"parts": ["umore"]}, "parts"), ({"parts": ["short_volume"]}, "symbol"),
+                        ({"days": 0}, "days"), ({"days": 31}, "days")):
+        err, out = await env["call"]("get_sentiment", args)
+        assert err and out["code"] == "INVALID_ORDER" and out["details"]["field"] == field, args
+
+
+async def test_sentiment_disabled_source(env):
+    await env["set_enabled"]("cboe", False)
+    err, out = await env["call"]("get_sentiment", {"parts": ["vix"]})
+    assert err and out["code"] == "PROVIDER_UNAVAILABLE" and out["details"]["reason"] == "disabled"
+    err, out = await env["call"]("get_sentiment")
+    assert not err
+    by = {s["part"]: s for s in out["sections"]}
+    assert by["vix"]["status"] == "disattivata" and by["fear_greed"]["status"] == "ok"
+    assert not [r for r in env["sources"].requests if str(r.url).startswith(cboe.URL)]
+
+
+async def test_news_world(env):
+    err, out = await env["call"]("get_news_world", {"query": "Apple", "days": 3, "limit": 2,
+                                                    "language": "English"})
+    assert not err, out
+    assert out["source"] == "GDELT" and out["count"] == 2 and len(out["articles"]) == 2
+    assert out["articles"][0]["seen_at"] == "2026-12-01T11:30:00Z"
+    assert out["tone"]["points"] == 12 and "GDELT" in out["attribution"]
+    reqs = [r for r in env["sources"].requests if str(r.url).startswith(gdelt.URL)]
+    assert [r.url.params["mode"] for r in reqs] == ["artlist", "timelinetone"]
+    assert reqs[0].url.params["query"] == "Apple sourcelang:english"
+    assert (await env["connector"]("gdelt")).health_status == "ok"
+    for args, field in (({"query": " "}, "query"), ({"query": "x" * 201}, "query"),
+                        ({"query": "Apple", "days": 31}, "days"),
+                        ({"query": "Apple", "limit": 51}, "limit"),
+                        ({"query": "Apple", "language": "it-IT!"}, "language")):
+        err, out = await env["call"]("get_news_world", args)
+        assert err and out["code"] == "INVALID_ORDER" and out["details"]["field"] == field, args
