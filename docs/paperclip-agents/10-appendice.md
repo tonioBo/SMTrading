@@ -666,6 +666,10 @@ campo nulla cambia. Tetti, leva, orari e strategie si leggono sempre da SMTradin
   o in perdita. Si chiudono prima della **chiusura di sicurezza** (`session_close` meno
   `safety_close_minutes`; `minutes_to_close` dice quanto manca alla chiusura). Quelle ancora
   aperte allora le chiude SMTrading a mercato, con avviso agli umani: è una rete, non il piano.
+- **Ricerca** per un portafoglio in giornata: `run_backtest`, `run_walk_forward`,
+  `run_param_sweep` e `run_portfolio_backtest` con barre intraday e `close_at_session_end: true`
+  (default con il `portfolio_id` in giornata); risultati che tengono posizioni oltre la seduta
+  non valgono per questi portafogli.
 - `day_trade: true` su un portafoglio senza `day_trading` → `INVALID_ORDER` (`field:
   day_trade`): il portafoglio non è in giornata, l'ordine va senza.
 
