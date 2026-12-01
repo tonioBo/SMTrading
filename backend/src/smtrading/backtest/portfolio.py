@@ -21,6 +21,11 @@ Bar by bar on the common timeline (every symbol's timestamps), in this order:
    new entries off for the rest of that day and on the next bar (with daily bars, entries
    execute at the next open: the next session).
 
+With `session_close` (intraday portfolios, as in the engine): no entries on the bars after
+the session's cutoff (session close minus the safety minutes), on holidays or before the
+open, and after the stops every position still open on the last bar ending at or before
+the cutoff exits at its close (trade `exit`: "session_close", `metrics.session_closes`).
+
 Result: metrics (the engine's, plus stops, breaker trips and refused entries), the equity
 curve with its drawdown, per-sleeve contribution (net P/L over the initial cash, trades,
 win rate, fees) and the correlation of the sleeves' daily returns (each sleeve's P/L
@@ -44,6 +49,7 @@ from smtrading.backtest.engine import (
     _q,
     _sharpe,
 )
+from smtrading.backtest.session_close import EXIT_REASON, LAST, TRADABLE, SessionClose, plans
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.fees.calculator import FeeRuleData
 from smtrading.marketdata.types import Bar
@@ -142,6 +148,7 @@ def run_portfolio_backtest(
     fee_rule: FeeRuleData | Mapping[str, FeeRuleData], slippage_bps: int,
     lot_by_symbol: dict[str, Decimal], sizing: dict | None = None,
     max_daily_loss_pct: Decimal | None = None, max_daily_loss_eur: Decimal | None = None,
+    session_close: SessionClose | None = None,
 ) -> dict:
     sleeves = validate_sleeves(sleeves)
     size = validate_sizing(sizing)
@@ -152,6 +159,7 @@ def run_portfolio_backtest(
     at: dict[str, dict[datetime, int]] = {
         s: {b.ts: i for i, b in enumerate(bs)} for s, bs in bars.items()}
     warnings: list[str] = []
+    day_plans = plans(bars, session_close, warnings)
     pairs: list[tuple[int, str]] = []
     sigs: dict[tuple[int, str], list[str]] = {}
     for k, sl in enumerate(sleeves):
@@ -176,7 +184,8 @@ def run_portfolio_backtest(
     closed = [[0, 0] for _ in sleeves]  # trades, wins
     trades: list[dict] = []
     counts = {"stops": 0, "breaker_trips": 0, "refused_max_positions": 0,
-              "refused_breaker": 0, "refused_cash": 0}
+              "refused_breaker": 0, "refused_cash": 0,
+              **({} if session_close is None else {"session_closes": 0})}
     breaker_events: list[dict] = []
     curve: list[tuple[datetime, Decimal]] = []
     exposure: list[Decimal] = []
@@ -210,7 +219,7 @@ def run_portfolio_backtest(
 
     def action(pair: tuple[int, str], i: int) -> str:
         if sleeves[pair[0]]["strategy"] in strategies.IMMEDIATE:
-            return "buy" if i == 0 else "hold"
+            return "buy" if i == 0 or day_plans[pair[1]] is not None else "hold"
         return sigs[pair][i - 1] if i > 0 else "hold"
 
     for t, ts in enumerate(timeline):
@@ -222,6 +231,9 @@ def run_portfolio_backtest(
                 close(pair, bars[pair[1]][i].open * (1 - slip), ts, "signal")
         for pair, i in live:  # 2. entries
             if pair in pos or action(pair, i) != "buy":
+                continue
+            plan = day_plans[pair[1]]
+            if plan is not None and plan[i] not in TRADABLE:
                 continue
             if blocked_day == day or blocked_index == t:
                 counts["refused_breaker"] += 1
@@ -251,6 +263,11 @@ def run_portfolio_backtest(
             if p is not None and bar.low <= p["stop"]:
                 counts["stops"] += 1
                 close(pair, min(bar.open, p["stop"]) * (1 - slip), ts, "stop")
+        for pair, i in live:  # 3b. the session-close exit
+            plan = day_plans[pair[1]]
+            if pair in pos and plan is not None and plan[i] == LAST:
+                counts["session_closes"] += 1
+                close(pair, bars[pair[1]][i].close * (1 - slip), ts, EXIT_REASON)
         for sym in bars:  # 4. close: marks and breaker
             if ts in at[sym]:
                 last_close[sym] = bars[sym][at[sym][ts]].close
@@ -328,6 +345,7 @@ def run_portfolio_backtest(
         "sizing": size,
         "max_daily_loss_pct": max_daily_loss_pct,
         "max_daily_loss_eur": max_daily_loss_eur,
+        **({} if session_close is None else {"session_close_minutes": session_close.minutes}),
         "warnings": warnings,
     }
 

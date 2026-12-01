@@ -259,3 +259,82 @@ async def test_fee_currency_conversion(maker):
     assert warnings == []
     same = await runner._in_instrument_currency(rule, "EUR", warnings)
     assert same is rule
+
+
+def _intraday_bars():
+    """15-minute NASDAQ bars 25-27/11/2024 (14:30-21:00 UTC), gently rising."""
+    out, p = [], 100.0
+    for day in (25, 26, 27):
+        t = datetime(2024, 11, day, 14, 30, tzinfo=UTC)
+        while t < datetime(2024, 11, day, 21, tzinfo=UTC):
+            out.append(Bar(ts=t, open=D(f"{p:.2f}"), high=D(f"{p + 0.02:.2f}"),
+                           low=D(f"{p - 0.01:.2f}"), close=D(f"{p + 0.01:.2f}"), volume=D(1)))
+            t, p = t + timedelta(minutes=15), p + 0.01
+    return out
+
+
+async def test_session_close_default_from_the_intraday_portfolio(maker):
+    agent = await _agent(maker)
+    async with maker() as s:
+        pf = (await s.execute(select(Portfolio))).scalars().first()
+        pf.intraday_enabled, pf.day_close_minutes = True, 20
+        await s.commit()
+        pid = pf.id
+    md = FakeMarketData()
+    md.set_bars(SYM, _intraday_bars())
+    md.set_bars("BTC-USD", _intraday_bars())
+    runner = BacktestRunner(maker, md)
+    span = {"timeframe": "15m", "start": datetime(2024, 11, 25, tzinfo=UTC),
+            "end": datetime(2024, 11, 28, tzinfo=UTC), "strategy": "momentum",
+            "params": {"lookback": 1}}
+
+    async def result(**kw):
+        bid = await _enqueue(maker, agent, **{**span, **kw})
+        await runner.run_once()
+        async with maker() as s:
+            bt = await s.get(Backtest, bid)
+            assert bt.status == BacktestStatus.completed, bt.error
+            return bt
+
+    on = await result(portfolio_id=pid)  # intraday portfolio: on by default
+    assert on.params["close_at_session_end"] is True
+    assert on.result["metrics"]["session_closes"] == 3
+    assert on.result["session_close_minutes"] == 20
+    # cutoff 20:40 UTC: the last bar ending by then starts at 20:15
+    assert {t["exit_ts"][11:16] for t in on.result["trades"]} == {"20:15"}
+    off = await result(portfolio_id=pid, close_at_session_end=False)
+    assert "close_at_session_end" not in off.params
+    assert "session_closes" not in off.result["metrics"]
+    plain = await result()  # no portfolio: off
+    assert "session_closes" not in plain.result["metrics"]
+    default_minutes = await result(close_at_session_end=True)
+    assert default_minutes.result["session_close_minutes"] == 10
+    crypto = await result(symbols=["BTC-USD"], close_at_session_end=True)
+    assert "session_close_not_applicable:BTC-USD" in crypto.warnings
+    daily = await result(timeframe="1d", close_at_session_end=True)
+    assert "session_close_needs_intraday_bars" in daily.warnings
+    with pytest.raises(SMTError) as e:
+        await _enqueue(maker, agent, close_at_session_end="yes")
+    assert e.value.code == ErrorCode.INVALID_ORDER
+
+
+async def test_walk_forward_run_closes_at_session_end(maker):
+    from smtrading.backtest.models import ResearchRun
+    from smtrading.backtest.research_runner import ResearchRunner, enqueue_walk_forward
+    agent = await _agent(maker)
+    md = FakeMarketData()
+    md.set_bars(SYM, _intraday_bars())
+    async with maker() as s:
+        run = await enqueue_walk_forward(
+            s, agent, strategy="momentum", symbols=[SYM], timeframe="15m",
+            start=datetime(2024, 11, 25, tzinfo=UTC), end=datetime(2024, 11, 28, tzinfo=UTC),
+            initial_cash=D(10000), params={"lookback": 1}, grid={}, windows=2, is_pct=50,
+            mode="rolling", metric="sharpe", slippage_bps=0, portfolio_id=None,
+            close_at_session_end=True)
+        await s.commit()
+    assert await ResearchRunner(maker, md).run_once() == 1
+    async with maker() as s:
+        row = await s.get(ResearchRun, run.id)
+        assert row.error is None and row.spec["close_at_session_end"] is True
+        assert row.result["oos_metrics"]["session_closes"] >= 1
+        assert row.result["session_close_minutes"] == 10

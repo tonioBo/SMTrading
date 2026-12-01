@@ -9,12 +9,16 @@ get_risk_limits.
 
 01/12/2026: changed on purpose for the free data sources, phase 1 (owner decision of 30/11,
 spec 2026-12-01-smtrading-nuove-fonti-dati-design): get_economic_calendar,
-get_company_filings, get_macro (read only)."""
+get_company_filings, get_macro (read only).
+
+01/12/2026: changed on purpose for intraday strategy research: `close_at_session_end` on
+run_backtest, run_walk_forward, run_param_sweep and run_portfolio_backtest (positions
+closed before the session end, as SMTrading does live for intraday portfolios)."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "0fb873530795b2b6967e7e97b91f68ddcb24b51884f5abe4befd576084ed7292"
+FROZEN_FINGERPRINT = "cff3b9a1db02c16ff0060b12d7b1328182998c9618ad5fabeb2deeb3809cbf07"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

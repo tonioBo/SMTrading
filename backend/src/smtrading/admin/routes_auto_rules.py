@@ -70,7 +70,7 @@ from smtrading.instruments.models import Instrument
 from smtrading.instruments.service import canonical_symbol
 from smtrading.marketdata.types import Timeframe
 from smtrading.mcp.dto import to_jsonable
-from smtrading.portfolios.models import Portfolio
+from smtrading.portfolios.models import DEFAULT_DAY_CLOSE_MINUTES, Portfolio
 
 router = APIRouter(prefix="/api", tags=["auto-rules"], dependencies=[Depends(require_admin)])
 
@@ -83,7 +83,6 @@ BACKTEST_BUSY = "una prova sullo storico è già in corso: riprova tra poco"
 # one backtest at a time per API worker (the replay is CPU work, run in a thread)
 _backtest_slot = asyncio.Semaphore(1)
 MAX_SPREAD_PCT, MAX_DELAY_S = Decimal(5), 60
-DEFAULT_DAY_CLOSE_MINUTES = 10  # the portfolios' column default, when no portfolio is given
 FLOAT_MESSAGE = '{label} {key}: scrivi i numeri decimali come testo, per esempio "0.3"'
 NOT_FOUND = "regola non trovata"
 
