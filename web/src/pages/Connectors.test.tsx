@@ -157,6 +157,9 @@ describe("Connectors quotas", () => {
     const user = userEvent.setup();
     renderApp("/connettori");
     const card = await screen.findByLabelText("Connettore twelvedata");
+    expect(within(card).queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(within(card).getByText("Quota esaurita")).toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "Avanzate" }));
     expect(within(card).getByRole("progressbar", { name: "Al giorno (UTC) twelvedata" })).toHaveAttribute("aria-valuenow", "95");
     expect(within(card).getByRole("progressbar", { name: "Al minuto twelvedata" })).toHaveAttribute("aria-valuenow", "25");
     expect(within(card).queryByRole("progressbar", { name: "All'ora twelvedata" })).not.toBeInTheDocument();
@@ -181,6 +184,7 @@ describe("Connectors quotas", () => {
     const user = userEvent.setup();
     renderApp("/connettori");
     const card = await screen.findByLabelText("Connettore twelvedata");
+    await user.click(within(card).getByRole("button", { name: "Avanzate" }));
     const daily = within(card).getByLabelText("Quota giornaliera");
     expect(daily).toHaveValue("300");
     await user.clear(daily);
@@ -195,11 +199,63 @@ describe("Connectors quotas", () => {
 });
 
 describe("Connectors", () => {
+  const group = (title: string) => screen.getByRole("region", { name: title });
+
+  it("groups the connectors from what the server says they are", async () => {
+    renderApp("/connettori");
+    await screen.findByLabelText("Connettore twelvedata");
+    const cards = (title: string) =>
+      Array.from(group(title).querySelectorAll("[aria-label^='Connettore ']")).map((el) => el.getAttribute("aria-label"));
+    // implemented first, then active, then by name
+    expect(cards("Prezzi di mercato")).toEqual(["Connettore twelvedata", "Connettore alpaca", "Connettore etoro", "Connettore revolutx"]);
+    expect(cards("Notizie")).toEqual(["Connettore rssnews"]);
+    expect(cards("Fonti dati per gli agenti")).toEqual(["Connettore fred"]);
+    expect(within(group("Fonti dati per gli agenti")).getByText(/sola lettura/)).toBeInTheDocument();
+    expect(within(group("Prezzi di mercato")).getByText(/attivi su/)).toHaveTextContent("1 attivi su 4");
+  });
+
+  it("lays the cards out in an equal-height grid with the advanced settings collapsed", async () => {
+    renderApp("/connettori");
+    const card = await screen.findByLabelText("Connettore twelvedata");
+    expect(card).toHaveClass("h-full", "flex", "flex-col");
+    expect(card.parentElement).toHaveClass("h-full");
+    expect(screen.getByTestId("gruppo-market")).toHaveClass("grid", "items-stretch");
+    const advanced = within(card).getByRole("button", { name: "Avanzate" });
+    expect(advanced).toHaveAttribute("aria-expanded", "false");
+    expect(within(card).queryByLabelText("Limite richieste al minuto")).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Salva" })).not.toBeInTheDocument();
+  });
+
+  it("maps the state to one pill", async () => {
+    server.use(
+      http.get("*/api/connectors", () =>
+        HttpResponse.json([
+          connector({ name: "finnhub", health_status: "error", last_error: "HTTP 401 Unauthorized ".repeat(6) }),
+          connector({ name: "alpaca", config_masked: {}, config_fields: ["key_id", "secret_key"], secret_keys: ["key_id", "secret_key"] }),
+          connector({ name: "binance", enabled: false }),
+          connector({ name: "kraken", health_status: "unknown" }),
+          connector({ name: "yahoo" }),
+        ]),
+      ),
+    );
+    renderApp("/connettori");
+    const pill = async (name: string) => within(await screen.findByLabelText(`Connettore ${name}`)).getByText((_, el) => el?.hasAttribute("data-tone") ?? false);
+    expect(await pill("finnhub")).toHaveTextContent(/^Errore\(HTTP 401 Unauthorized.*…\)$/);
+    expect(await pill("alpaca")).toHaveTextContent("Da configurare(chiave mancante)");
+    expect(await pill("binance")).toHaveTextContent("Disattivato");
+    expect(await pill("kraken")).toHaveTextContent("Non verificato");
+    expect(await pill("yahoo")).toHaveTextContent("Operativo");
+    expect(screen.getByLabelText("Connettore finnhub")).toHaveAttribute("data-status", "error");
+  });
+
   it("does not send an untouched masked key, and sends a typed one", async () => {
     const user = userEvent.setup();
     renderApp("/connettori");
     const card = await screen.findByLabelText("Connettore twelvedata");
-    expect(within(card).getByLabelText("api_key")).toHaveAttribute("placeholder", "••••abcd");
+    expect(within(card).getByLabelText("Chiave")).toHaveTextContent("Chiave: Impostata");
+    expect(within(card).queryByLabelText("Chiave API")).not.toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "Avanzate" }));
+    expect(within(card).getByLabelText("Indirizzo WebSocket")).toHaveValue("wss://example.test");
     const rate = within(card).getByLabelText("Limite richieste al minuto");
     await user.clear(rate);
     await user.type(rate, "30");
@@ -207,36 +263,64 @@ describe("Connectors", () => {
     await waitFor(() => expect(patches).toHaveLength(1));
     expect(patches[0].body).toEqual({ rate_limit_per_min: 30 });
 
-    await user.type(within(card).getByLabelText("api_key"), "NEWSECRET");
+    await user.click(within(card).getByRole("button", { name: "Cambia la chiave di twelvedata" }));
+    expect(within(card).getByLabelText("Chiave API")).toHaveAttribute("placeholder", "••••abcd");
+    await user.type(within(card).getByLabelText("Chiave API"), "NEWSECRET");
     await user.click(within(card).getByRole("button", { name: "Salva" }));
     await waitFor(() => expect(patches).toHaveLength(2));
     expect(patches[1].body).toEqual({ config: { api_key: "NEWSECRET", ws_url: "wss://example.test" } });
   });
 
-  it("keyless crypto news connector shows its description and no key field", async () => {
+  it("keyless crypto news connector shows its description and no key action", async () => {
     renderApp("/connettori");
     const card = await screen.findByLabelText("Connettore rssnews");
     expect(within(card).getByText("Notizie crypto (CoinDesk, Cointelegraph)")).toBeInTheDocument();
-    expect(within(card).queryByLabelText("api_key")).not.toBeInTheDocument();
+    expect(within(card).getByLabelText("Chiave")).toHaveTextContent("Chiave: Non serve");
+    expect(within(card).queryByRole("button", { name: /chiave di rssnews/ })).not.toBeInTheDocument();
     const other = await screen.findByLabelText("Connettore twelvedata");
     expect(within(other).queryByText(/Notizie crypto/)).not.toBeInTheDocument();
+    expect(within(other).getByText("Prezzi e storico di forex")).toBeInTheDocument();
   });
 
-  it("a free data source shows its own description and the «Fonte dati» badge", async () => {
+  it("a free data source shows its own description, capabilities and an optional key", async () => {
+    server.use(
+      http.get("*/api/connectors", () =>
+        HttpResponse.json([
+          connector({
+            name: "fred",
+            requires_key: false,
+            capabilities: ["dati economici USA"],
+            asset_classes: [],
+            config_masked: {},
+            config_fields: ["api_key"],
+            secret_keys: ["api_key"],
+            data_source: true,
+            description: "Dati economici USA della Fed di St. Louis",
+            health_status: "unknown",
+          }),
+        ]),
+      ),
+    );
+    const user = userEvent.setup();
     renderApp("/connettori");
     const card = await screen.findByLabelText("Connettore fred");
     expect(within(card).getByText("Dati economici USA della Fed di St. Louis")).toBeInTheDocument();
-    expect(within(card).getByText("Fonte dati per gli agenti")).toBeInTheDocument();
-    expect(within(card).getByText("dati economici USA")).toBeInTheDocument();
-    const other = await screen.findByLabelText("Connettore twelvedata");
-    expect(within(other).queryByText("Fonte dati per gli agenti")).not.toBeInTheDocument();
+    expect(within(card).getByText("Dati economici USA")).toBeInTheDocument();
+    expect(within(card).getByLabelText("Chiave")).toHaveTextContent("Facoltativa, non impostata");
+    expect(within(card).getByText("Non verificato")).toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "Inserisci la chiave di fred" }));
+    await user.type(within(card).getByLabelText("Chiave API (gratuita, da fred.stlouisfed.org)"), "FREDKEY");
+    await user.click(within(card).getByRole("button", { name: "Salva" }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toEqual({ name: "fred", body: { config: { api_key: "FREDKEY" } } });
   });
 
   it("sends null to remove a key", async () => {
     const user = userEvent.setup();
     renderApp("/connettori");
     const card = await screen.findByLabelText("Connettore twelvedata");
-    await user.click(within(card).getByRole("button", { name: "Rimuovi api_key" }));
+    await user.click(within(card).getByRole("button", { name: "Cambia la chiave di twelvedata" }));
+    await user.click(within(card).getByRole("button", { name: "Rimuovi Chiave API" }));
     await user.click(within(card).getByRole("button", { name: "Salva" }));
     await waitFor(() => expect(patches).toHaveLength(1));
     expect(patches[0].body).toEqual({ config: { api_key: null, ws_url: "wss://example.test" } });
@@ -246,6 +330,8 @@ describe("Connectors", () => {
     const user = userEvent.setup();
     renderApp("/connettori");
     const card = await screen.findByLabelText("Connettore etoro");
+    expect(within(card).getByLabelText("Chiave")).toHaveTextContent("1 di 2 impostate");
+    await user.click(within(card).getByRole("button", { name: "Cambia la chiave di etoro" }));
     const apiKey = within(card).getByLabelText("Chiave API (x-api-key)");
     const userKey = within(card).getByLabelText("Chiave utente (x-user-key)");
     expect(apiKey).toHaveAttribute("type", "password");
@@ -259,6 +345,7 @@ describe("Connectors", () => {
       "href",
       "https://api-portal.etoro.com/core/getting-started/authentication.md",
     );
+    await user.click(within(card).getByRole("button", { name: "Avanzate" }));
     expect(within(card).getByLabelText("Limite richieste al minuto")).toHaveValue("60");
 
     // the missing user key is sent; the untouched masked api key is kept by the server
@@ -272,14 +359,16 @@ describe("Connectors", () => {
     const user = userEvent.setup();
     renderApp("/connettori");
     const card = await screen.findByLabelText("Connettore alpaca");
+    expect(within(card).getByLabelText("Chiave")).toHaveTextContent("Mancanti");
+    await user.click(within(card).getByRole("button", { name: "Inserisci la chiave di alpaca" }));
     const keyId = within(card).getByLabelText("Key ID");
     const secret = within(card).getByLabelText("Secret Key");
     expect(keyId).toHaveAttribute("type", "password");
     expect(secret).toHaveAttribute("type", "password");
-    expect(within(card).queryByLabelText("api_key")).not.toBeInTheDocument();
+    expect(within(card).queryByLabelText("Chiave API")).not.toBeInTheDocument();
     expect(within(card).getByText("Le stesse chiavi del conto Alpaca (Paper va bene).")).toBeInTheDocument();
 
-    await user.click(within(card).getByRole("button", { name: "Testa connessione" }));
+    await user.click(within(card).getByRole("button", { name: "Prova alpaca" }));
     expect(await within(card).findByText(/configurazione incompleta: inserisci Key ID e Secret Key/)).toBeInTheDocument();
 
     await user.type(keyId, "PKTEST1");
@@ -289,19 +378,46 @@ describe("Connectors", () => {
     expect(patches[0]).toEqual({ name: "alpaca", body: { config: { key_id: "PKTEST1", secret_key: "SECRET1" } } });
   });
 
+  it("alpaca's optional historical feed lives in the advanced settings", async () => {
+    server.use(
+      http.get("*/api/connectors", () =>
+        HttpResponse.json([
+          connector({
+            name: "alpaca",
+            config_masked: { key_id: "••••k1", secret_key: "••••s1" },
+            config_fields: ["key_id", "secret_key", "historical_feed"],
+            secret_keys: ["key_id", "secret_key"],
+          }),
+        ]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp("/connettori");
+    const card = await screen.findByLabelText("Connettore alpaca");
+    expect(within(card).getByLabelText("Chiave")).toHaveTextContent("Impostate");
+    await user.click(within(card).getByRole("button", { name: "Cambia la chiave di alpaca" }));
+    expect(within(card).queryByLabelText(/Feed dello storico/)).not.toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "Avanzate" }));
+    await user.type(within(card).getByLabelText(/Feed dello storico/), "sip");
+    await user.click(within(card).getByRole("button", { name: "Salva" }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0].body).toEqual({ config: { historical_feed: "sip" } });
+  });
+
   it("marks unimplemented connectors and disables the switch", async () => {
     renderApp("/connettori");
     const card = await screen.findByLabelText("Connettore revolutx");
     expect(within(card).getByText("Disponibile prossimamente")).toBeInTheDocument();
     expect(within(card).getByRole("switch", { name: "Attiva revolutx" })).toBeDisabled();
+    expect(within(card).queryByRole("button", { name: /Prova/ })).not.toBeInTheDocument();
   });
 
   it("shows the connection test outcome", async () => {
     const user = userEvent.setup();
     renderApp("/connettori");
     const card = await screen.findByLabelText("Connettore twelvedata");
-    await user.click(within(card).getByRole("button", { name: "Testa connessione" }));
-    expect(await within(card).findByText("Test fallito: timeout")).toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "Prova twelvedata" }));
+    expect(await within(card).findByText("Prova non riuscita: timeout")).toBeInTheDocument();
   });
 
   it("reorders a priority list and PUTs that cell", async () => {

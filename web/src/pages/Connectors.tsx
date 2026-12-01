@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import { usePatchConnector, usePriorities, useStreamStatus, useTestConnector, useConnectors } from "@/api/hooks/connectors";
 import type { AssetClass, Connector, StreamStatus } from "@/api/types";
@@ -11,7 +12,20 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { errorMessage } from "@/lib/errors";
-import { budgetText, buildConnectorPatch, emptyFields, isScalar, isSecret } from "@/lib/connectorPatch";
+import { budgetText, buildConnectorPatch, isSecret } from "@/lib/connectorPatch";
+import {
+  CONNECTOR_GROUPS,
+  capabilitySummary,
+  connectorGroup,
+  connectorStatus,
+  keyFields,
+  keyState,
+  keyText,
+  settingFields,
+  sortConnectors,
+  type StatusTone,
+} from "@/lib/connectorView";
+import { cn } from "@/lib/utils";
 import { formatDateTime } from "@/lib/format";
 import { AdminFieldset } from "@/components/AdminOnly";
 import { QuotaBars } from "@/components/QuotaBars";
@@ -22,7 +36,6 @@ const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
   crypto: "Crypto",
   forex: "Forex",
 };
-const HEALTH_LABELS: Record<string, string> = { ok: "Operativo", error: "Errore", limited: "Quota esaurita (passa ad altre fonti)", unknown: "Non verificato" };
 /** Field labels of a connector (the config key otherwise). */
 const FIELD_LABELS: Record<string, Record<string, string>> = {
   etoro: { api_key: "Chiave API (x-api-key)", user_key: "Chiave utente (x-user-key)" },
@@ -30,11 +43,33 @@ const FIELD_LABELS: Record<string, Record<string, string>> = {
   revolutx: { api_key: "Chiave API", private_key_pem: "Chiave privata (PEM)" },
   fred: { api_key: "Chiave API (gratuita, da fred.stlouisfed.org)" },
 };
+const COMMON_FIELD_LABELS: Record<string, string> = { api_key: "Chiave API", ws_url: "Indirizzo WebSocket" };
+const fieldLabel = (name: string, key: string) => FIELD_LABELS[name]?.[key] ?? COMMON_FIELD_LABELS[key] ?? key;
 /** What a connector is, when its name alone does not say it. */
 const CONNECTOR_DESCRIPTIONS: Record<string, string> = {
   rssnews: "Notizie crypto (CoinDesk, Cointelegraph)",
 };
 const ETORO_AUTH_URL = "https://api-portal.etoro.com/core/getting-started/authentication.md";
+
+/** The pill and the card's left edge, per status. */
+const TONE_PILL: Record<StatusTone, string> = {
+  ok: "border-transparent bg-gain text-white",
+  setup: "border-transparent bg-warn text-black",
+  limited: "border-transparent bg-warn text-black",
+  error: "border-transparent bg-loss text-white",
+  off: "border-border bg-transparent text-muted",
+  unknown: "border-border bg-card text-fg",
+  soon: "border-dashed border-border bg-transparent text-muted",
+};
+const TONE_EDGE: Record<StatusTone, string> = {
+  ok: "border-l-gain",
+  setup: "border-l-warn",
+  limited: "border-l-warn",
+  error: "border-l-loss",
+  off: "border-l-border",
+  unknown: "border-l-border",
+  soon: "border-l-border",
+};
 
 function EtoroGuide() {
   return (
@@ -48,6 +83,21 @@ function EtoroGuide() {
   );
 }
 
+function StatusPill({ connector }: { connector: Connector }) {
+  const status = connectorStatus(connector);
+  return (
+    <Badge
+      variant="outline"
+      data-tone={status.tone}
+      title={status.tone === "error" ? (connector.last_error ?? undefined) : undefined}
+      className={cn("max-w-full gap-1 truncate font-medium", TONE_PILL[status.tone])}
+    >
+      {status.label}
+      {status.reason && <span className="truncate font-normal">({status.reason})</span>}
+    </Badge>
+  );
+}
+
 function ConnectorCard({ connector }: { connector: Connector }) {
   const patch = usePatchConnector();
   const test = useTestConnector();
@@ -58,9 +108,15 @@ function ConnectorCard({ connector }: { connector: Connector }) {
   const [fields, setFields] = useState<Record<string, string>>({});
   const [removed, setRemoved] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const advancedId = useId();
+  const keysId = useId();
 
-  // the stored keys plus the fields to show even when empty (config_fields, api_key)
-  const keys = [...Object.keys(connector.config_masked).filter((k) => isScalar(connector.config_masked[k])), ...emptyFields(connector)];
+  const secrets = keyFields(connector);
+  const settings = settingFields(connector);
+  const state = keyState(connector);
+  const status = connectorStatus(connector);
 
   function save() {
     const { patch: body, error: err } = buildConnectorPatch(connector, { rate, fields, removed, hourly, daily });
@@ -72,6 +128,7 @@ function ConnectorCard({ connector }: { connector: Connector }) {
         onSuccess: () => {
           setFields({});
           setRemoved(new Set());
+          setKeysOpen(false);
           patch.reset(); // drop the keys held in the mutation state
           toast.success(`Connettore ${connector.name} salvato`);
         },
@@ -79,77 +136,118 @@ function ConnectorCard({ connector }: { connector: Connector }) {
     );
   }
 
-  const description = CONNECTOR_DESCRIPTIONS[connector.name] ?? connector.description;
+  const description = CONNECTOR_DESCRIPTIONS[connector.name] ?? connector.description ?? null;
+  const summary = capabilitySummary(connector);
+
+  function textField(key: string) {
+    const stored = connector.config_masked[key];
+    const secret = isSecret(connector, key);
+    const label = fieldLabel(connector.name, key);
+    return (
+      <div key={key} className="flex items-end gap-2">
+        <div className="min-w-0 flex-1">
+          <FormField label={label}>
+            <Input
+              type={secret ? "password" : "text"}
+              autoComplete="off"
+              value={fields[key] ?? (secret ? "" : String(stored ?? ""))}
+              placeholder={secret ? (removed.has(key) ? "(verrà rimosso)" : String(stored ?? "")) : undefined}
+              disabled={removed.has(key)}
+              onChange={(e) => setFields((f) => ({ ...f, [key]: e.target.value }))}
+            />
+          </FormField>
+        </div>
+        {secret && stored !== null && stored !== undefined && stored !== "" && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label={`Rimuovi ${label}`}
+            onClick={() =>
+              setRemoved((r) => {
+                const next = new Set(r);
+                if (next.has(key)) next.delete(key);
+                else next.add(key);
+                return next;
+              })
+            }
+          >
+            {removed.has(key) ? "Annulla" : "Rimuovi"}
+          </Button>
+        )}
+      </div>
+    );
+  }
+
+  const editing = keysOpen || advancedOpen;
+  const message = error ?? (patch.error ? errorMessage(patch.error) : null);
 
   return (
-    <Card aria-label={`Connettore ${connector.name}`}>
-      <CardHeader className="flex-row items-start justify-between gap-2 space-y-0">
-        <div>
-          <CardTitle className="text-base">{connector.name}</CardTitle>
-          {description && <p className="mt-1 text-sm">{description}</p>}
-          <p className="mt-1 text-xs text-muted">{connector.capabilities.join(", ") || "—"}</p>
+    <Card
+      aria-label={`Connettore ${connector.name}`}
+      data-status={status.tone}
+      className={cn("connector-card flex h-full flex-col border-l-4", TONE_EDGE[status.tone])}
+    >
+      <div className="flex items-start justify-between gap-3 p-4 pb-2">
+        <div className="min-w-0">
+          <h3 className="truncate text-base font-semibold leading-tight">{connector.name}</h3>
+          <p className="mt-1 line-clamp-2 min-h-[2.5rem] text-sm text-muted" title={description ?? summary}>
+            {description ?? summary}
+          </p>
         </div>
-        <div className="flex items-center gap-2">
-          {!connector.implemented && <Badge variant="outline">Disponibile prossimamente</Badge>}
-          {connector.data_source && <Badge variant="outline">Fonte dati per gli agenti</Badge>}
-          <Switch
-            aria-label={`Attiva ${connector.name}`}
-            checked={connector.enabled}
-            disabled={!connector.implemented || patch.isPending}
-            onCheckedChange={(enabled) => patch.mutate({ name: connector.name, patch: { enabled } })}
-          />
+        <Switch
+          aria-label={`Attiva ${connector.name}`}
+          checked={connector.enabled}
+          disabled={!connector.implemented || patch.isPending}
+          onCheckedChange={(enabled) => patch.mutate({ name: connector.name, patch: { enabled } })}
+        />
+      </div>
+
+      <div className="flex-1 space-y-3 px-4 pb-3">
+        <div className="flex min-h-[1.5rem] flex-wrap items-center gap-x-2 gap-y-1">
+          <StatusPill connector={connector} />
+          {connector.last_checked_at && (
+            <span className="text-xs text-muted">verificato il {formatDateTime(connector.last_checked_at)}</span>
+          )}
         </div>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <Badge variant={connector.health_status === "ok" ? "default" : connector.health_status === "error" ? "destructive" : "secondary"}>
-            {HEALTH_LABELS[connector.health_status] ?? connector.health_status}
-          </Badge>
-          {connector.last_checked_at && <span className="text-xs text-muted">verificato il {formatDateTime(connector.last_checked_at)}</span>}
-        </div>
-        {connector.last_error && <p className="text-xs text-loss">Ultimo errore: {connector.last_error}</p>}
+        {description && summary && <p className="text-xs text-muted">{summary}</p>}
 
         {connector.implemented && (
-          <>
-            {keys.map((key) => {
-              const stored = connector.config_masked[key];
-              const secret = isSecret(connector, key);
-              const label = FIELD_LABELS[connector.name]?.[key] ?? key;
-              return (
-                <div key={key} className="flex items-end gap-2">
-                  <div className="flex-1">
-                    <FormField label={label}>
-                      <Input
-                        type={secret ? "password" : "text"}
-                        autoComplete="off"
-                        value={fields[key] ?? (secret ? "" : String(stored ?? ""))}
-                        placeholder={secret ? (removed.has(key) ? "(verrà rimosso)" : String(stored ?? "")) : undefined}
-                        disabled={removed.has(key)}
-                        onChange={(e) => setFields((f) => ({ ...f, [key]: e.target.value }))}
-                      />
-                    </FormField>
-                  </div>
-                  {secret && stored !== null && stored !== undefined && stored !== "" && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      aria-label={`Rimuovi ${key}`}
-                      onClick={() =>
-                        setRemoved((r) => {
-                          const next = new Set(r);
-                          if (next.has(key)) next.delete(key);
-                          else next.add(key);
-                          return next;
-                        })
-                      }
-                    >
-                      {removed.has(key) ? "Annulla rimozione" : "Rimuovi"}
-                    </Button>
-                  )}
-                </div>
-              );
-            })}
+          <div className="flex min-h-[2rem] items-center justify-between gap-2 rounded-md bg-bg/60 px-3 py-1 text-sm" aria-label="Chiave">
+            <span>
+              <span className="text-muted">Chiave: </span>
+              <span className={cn(state === "missing" || state === "partial" ? (connector.requires_key ? "text-warn" : "") : "")}>
+                {keyText(connector)}
+              </span>
+            </span>
+            {secrets.length > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7"
+                aria-expanded={keysOpen}
+                aria-controls={keysId}
+                aria-label={`${state === "missing" ? "Inserisci" : "Cambia"} la chiave di ${connector.name}`}
+                onClick={() => setKeysOpen((o) => !o)}
+              >
+                {keysOpen ? "Chiudi" : state === "missing" ? "Inserisci" : "Cambia"}
+              </Button>
+            )}
+          </div>
+        )}
+
+        {keysOpen && (
+          <div id={keysId} className="space-y-3 rounded-md border border-border p-3">
+            {secrets.map(textField)}
+            {connector.name === "etoro" && <EtoroGuide />}
+            {connector.name === "alpaca" && <p className="text-xs text-muted">Le stesse chiavi del conto Alpaca (Paper va bene).</p>}
+          </div>
+        )}
+
+        {advancedOpen && (
+          <div id={advancedId} className="space-y-3 rounded-md border border-border p-3" aria-label={`Avanzate ${connector.name}`}>
+            {settings.map(textField)}
             <FormField label="Limite richieste al minuto">
               <Input value={rate} inputMode="numeric" onChange={(e) => setRate(e.target.value)} />
             </FormField>
@@ -191,21 +289,18 @@ function ConnectorCard({ connector }: { connector: Connector }) {
                 </p>
               </div>
             )}
-            {connector.name === "etoro" && <EtoroGuide />}
-            {connector.name === "alpaca" && (
-              <p className="text-xs text-muted">Le stesse chiavi del conto Alpaca (Paper va bene).</p>
-            )}
-          </>
+            {connector.last_error && <p className="break-words text-xs text-loss">Ultimo errore: {connector.last_error}</p>}
+          </div>
         )}
 
-        {(error ?? (patch.error ? errorMessage(patch.error) : null)) && (
+        {message && (
           <p role="alert" className="text-sm text-loss">
-            {error ?? errorMessage(patch.error)}
+            {message}
           </p>
         )}
         {test.data && (
           <p role="status" className={test.data.ok ? "text-sm text-gain" : "text-sm text-loss"}>
-            {test.data.ok ? "Connessione riuscita" : `Test fallito: ${test.data.error ?? "errore sconosciuto"}`}
+            {test.data.ok ? "Connessione riuscita" : `Prova non riuscita: ${test.data.error ?? "errore sconosciuto"}`}
           </p>
         )}
         {test.error && (
@@ -213,18 +308,67 @@ function ConnectorCard({ connector }: { connector: Connector }) {
             {errorMessage(test.error)}
           </p>
         )}
-        {connector.implemented && (
-          <div className="flex gap-2">
+      </div>
+
+      {connector.implemented && (
+        <div className="flex items-center gap-2 border-t border-border px-4 py-2.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-label={`Prova ${connector.name}`}
+            onClick={() => test.mutate(connector.name)}
+            disabled={test.isPending}
+          >
+            {test.isPending ? "Prova…" : "Prova"}
+          </Button>
+          {editing && (
             <Button type="button" size="sm" onClick={save} disabled={patch.isPending}>
               Salva
             </Button>
-            <Button type="button" size="sm" variant="outline" onClick={() => test.mutate(connector.name)} disabled={test.isPending}>
-              Testa connessione
-            </Button>
-          </div>
-        )}
-      </CardContent>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="ml-auto gap-1 text-muted"
+            aria-expanded={advancedOpen}
+            aria-controls={advancedId}
+            onClick={() => setAdvancedOpen((o) => !o)}
+          >
+            Avanzate
+            <ChevronDown aria-hidden className={cn("h-4 w-4 transition-transform motion-reduce:transition-none", advancedOpen && "rotate-180")} />
+          </Button>
+        </div>
+      )}
     </Card>
+  );
+}
+
+function ConnectorGroup({ id, title, hint, connectors }: { id: string; title: string; hint: string; connectors: Connector[] }) {
+  const active = connectors.filter((c) => c.enabled).length;
+  const headingId = `connettori-${id}`;
+  return (
+    <section aria-labelledby={headingId} className="mt-8 first:mt-2">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border pb-2">
+        <div>
+          <h2 id={headingId} className="text-lg font-semibold">
+            {title}
+          </h2>
+          <p className="text-sm text-muted">{hint}</p>
+        </div>
+        <p className="text-sm text-muted">
+          <span className="num text-fg">{active}</span> attivi su <span className="num">{connectors.length}</span>
+        </p>
+      </div>
+      <div data-testid={`gruppo-${id}`} className="grid items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {connectors.map((c) => (
+          <AdminFieldset key={c.name} className="h-full">
+            <ConnectorCard connector={c} />
+          </AdminFieldset>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -314,13 +458,10 @@ export default function Connectors() {
       <PageHeader title="Connettori" />
       {isError && <p className="text-loss">Impossibile caricare i connettori</p>}
       {isLoading && <p className="text-muted">Caricamento…</p>}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {data?.map((c) => (
-          <AdminFieldset key={c.name}>
-            <ConnectorCard connector={c} />
-          </AdminFieldset>
-        ))}
-      </div>
+      {CONNECTOR_GROUPS.map((g) => {
+        const list = sortConnectors((data ?? []).filter((c) => connectorGroup(c) === g.id));
+        return list.length ? <ConnectorGroup key={g.id} {...g} connectors={list} /> : null;
+      })}
       <PrioritySection />
       <StreamSection status={stream.data} />
     </div>
