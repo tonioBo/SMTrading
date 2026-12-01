@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FlowEvent, FlowMap, FlowNode } from "@/api/types";
-import { RiverCanvas, SAT_R, SATELLITE_COLORS, satelliteColor, stackSatellites } from "./RiverCanvas";
+import { type Box, RiverCanvas, SAT_MAX, SATELLITE_COLORS, satelliteColor, satelliteGrid } from "./RiverCanvas";
 
 /** jsdom has no 2D context: a stand-in recording the fill styles and texts */
 function recording(fills: string[], texts: string[]): CanvasRenderingContext2D {
@@ -68,13 +68,19 @@ let river: RiverCanvas | null = null;
 let fills: string[] = [];
 let texts: string[] = [];
 
-function make(w = 1920, h = 900): RiverCanvas {
+function make(w = 1920, h = 900, tv = false): RiverCanvas {
   fills = [];
   texts = [];
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => recording(fills, texts) as never);
-  river = new RiverCanvas(sized(w, h), sized(700, 100));
+  river = new RiverCanvas(sized(w, h), sized(700, 100), { tv });
   return river;
 }
+
+const meets = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+/** a few frames: the band widths settle */
+const settle = (r: RiverCanvas) => {
+  for (let i = 0; i < 5; i++) r.drawFrame(1000 + i * 16);
+};
 
 afterEach(() => {
   river?.destroy();
@@ -83,68 +89,88 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("stackSatellites", () => {
-  it("centres a stack on its hub when there is room", () => {
-    const [ys] = stackSatellites([{ y: 300, n: 3 }], 50, 800);
-    expect(ys).toHaveLength(3);
-    expect((ys[0] + ys[2]) / 2).toBeCloseTo(300);
-    expect(ys[1] - ys[0]).toBeGreaterThanOrEqual(11);
+describe("satelliteGrid", () => {
+  it("fills rows of the given columns", () => {
+    const g = satelliteGrid(5, 2);
+    expect(g.rows).toBe(3);
+    expect(g.cells[4]).toEqual({ col: 0, row: 2 });
+    expect(g.more).toBe(0);
   });
 
-  it("never lets two stacks overlap and keeps them inside the canvas", () => {
-    const [a, b] = stackSatellites([{ y: 600, n: 9 }, { y: 680, n: 10 }], 54, 700);
-    expect(b[0]).toBeGreaterThan(a[a.length - 1]);
-    expect(Math.min(...a)).toBeGreaterThanOrEqual(54);
-    expect(Math.max(...b)).toBeLessThanOrEqual(700);
-  });
-
-  it("has nothing to place without satellites", () => {
-    expect(stackSatellites([{ y: 10, n: 0 }], 0, 100)).toEqual([[]]);
+  it("shows at most SAT_MAX cells, the last a «+N» chip", () => {
+    const g = satelliteGrid(SAT_MAX + 3, 3);
+    expect(g.cells).toHaveLength(SAT_MAX);
+    expect(g.more).toBe(4);
+    expect(satelliteGrid(SAT_MAX, 3).more).toBe(0);
+    expect(satelliteGrid(0, 2)).toEqual({ cells: [], rows: 0, more: 0 });
   });
 });
 
 describe("connectors as satellites", () => {
-  it("leaves the column nodes where they were", () => {
+  it("leaves the other columns where they were", () => {
     const r = make();
     r.setMap({ nodes: CORE, links: CORE_LINKS });
-    r.drawFrame(1000);
+    settle(r);
     const before = Object.fromEntries(CORE.map((n) => [n.key, r.nodePosition(n.key)]));
     r.setMap(FULL);
-    r.drawFrame(1016);
-    for (const n of CORE) expect(r.nodePosition(n.key)).toEqual(before[n.key]);
-  });
-
-  it("stacks each connector beside its hub, after the column's labels, never overlapping", () => {
-    const r = make();
-    r.setMap(FULL);
-    r.drawFrame(1000);
-    const px = r.nodePosition("px")!;
-    const ds = r.nodePosition("ds")!;
-    const ys = SATS.map((n) => r.nodePosition(n.key)!);
-    const widest = "Motore ordini".length * 7;
-    for (const p of ys) {
-      expect(p.x).toBeGreaterThanOrEqual(px.x + widest + 16);
-      expect(p.y).toBeGreaterThanOrEqual(54);
-      expect(p.y).toBeLessThanOrEqual(900);
-    }
-    const sorted = ys.map((p) => p.y).sort((a, b) => a - b);
-    for (let i = 1; i < sorted.length; i++) expect(sorted[i] - sorted[i - 1]).toBeGreaterThanOrEqual(2 * SAT_R + 2);
-    // the price providers above the data sources, like their hubs
-    const lastPx = Math.max(...PX.map(sat("px")).map((n) => r.nodePosition(n.key)!.y));
-    const firstDs = Math.min(...DS.map(sat("ds")).map((n) => r.nodePosition(n.key)!.y));
-    expect(px.y).toBeLessThan(ds.y);
-    expect(lastPx).toBeLessThan(firstDs);
+    settle(r);
+    for (const n of CORE.filter((c) => c.column !== 3)) expect(r.nodePosition(n.key)).toEqual(before[n.key]);
     expect(r.linkKeys()).toContain("conn:yahoo|px");
   });
 
-  it("fits on a smaller screen too", () => {
-    const r = make(1280, 600);
-    r.setMap(FULL);
-    r.drawFrame(1000);
-    const ys = SATS.map((n) => r.nodePosition(n.key)!.y).sort((a, b) => a - b);
-    expect(ys[0]).toBeGreaterThanOrEqual(54);
-    expect(ys[ys.length - 1]).toBeLessThanOrEqual(600);
-    for (let i = 1; i < ys.length; i++) expect(ys[i] - ys[i - 1]).toBeGreaterThanOrEqual(10.9);
+  for (const [w, h, tv] of [
+    [1920, 1080, false],
+    [1920, 1080, true],
+    [1280, 720, false],
+  ] as const) {
+    it(`never covers a node's name, and keeps to a narrow lane (${w}×${h}${tv ? ", TV" : ""})`, () => {
+      const r = make(w, h, tv);
+      r.setMap(FULL);
+      settle(r);
+      const labels = r.labelBoxes();
+      const sats = r.satelliteBoxes();
+      expect(sats.length).toBe(PX.length + DS.length);
+      for (const s of sats) for (const l of labels) expect(meets(s, l), `${s.key} covers ${l.key}`).toBe(false);
+      for (let i = 0; i < sats.length; i++) for (let j = i + 1; j < sats.length; j++) expect(meets(sats[i], sats[j]), `${sats[i].key} / ${sats[j].key}`).toBe(false);
+      const px = r.nodePosition("px")!;
+      const next = r.nodePosition("tg")!.x;
+      for (const s of sats) {
+        expect(s.x0).toBeGreaterThan(px.x);
+        expect(s.x1).toBeLessThanOrEqual(px.x + (next - px.x) * 0.5);
+        expect(s.y0).toBeGreaterThanOrEqual(0);
+        expect(s.y1).toBeLessThanOrEqual(h);
+      }
+      // each grid right under its hub: the price providers between «Prezzi» and «Fonti dati»
+      const ds = r.nodePosition("ds")!;
+      for (const n of PX.map(sat("px"))) {
+        const y = r.nodePosition(n.key)!.y;
+        expect(y).toBeGreaterThan(px.y);
+        expect(y).toBeLessThan(ds.y);
+      }
+    });
+  }
+
+  it("draws the TV names larger", () => {
+    const sizeOf = (tv: boolean) => {
+      const r = make(1920, 1080, tv);
+      r.setMap(FULL);
+      settle(r);
+      const b = r.satelliteBoxes()[0];
+      r.destroy();
+      return b.y1 - b.y0;
+    };
+    expect(sizeOf(true)).toBeGreaterThan(sizeOf(false));
+  });
+
+  it("puts the connectors beyond SAT_MAX behind a «+N» chip", () => {
+    const many = Array.from({ length: SAT_MAX + 2 }, (_, i) => sat("ds")(`Fonte ${i}`));
+    const r = make();
+    r.setMap({ nodes: [...CORE, ...many], links: [...CORE_LINKS, ...many.map((n) => [n.key, "ds"] as [string, string])] });
+    settle(r);
+    expect(r.satelliteBoxes()).toHaveLength(SAT_MAX - 1);
+    expect(r.chipOf("ds")).toBe("+3");
+    expect(texts).toContain("+3");
+    expect(r.chipOf("px")).toBeNull();
   });
 
   it("colours each connector by its health and writes its short name", () => {
@@ -165,7 +191,7 @@ describe("connectors as satellites", () => {
     }
     expect(satelliteColor(undefined)).toBe(SATELLITE_COLORS.sconosciuto);
     expect(texts).toContain("Yahoo");
-    expect(texts).toContain("Frankfurter (ca…"); // long names cut short
+    expect(texts.some((t) => t.startsWith("Frankfurter"))).toBe(true);
   });
 
   it("draws a connector's real call as a comet to its hub, and hits the satellite", () => {
