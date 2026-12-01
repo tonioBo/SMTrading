@@ -103,6 +103,10 @@ describe("satelliteGrid", () => {
     expect(g.more).toBe(4);
     expect(satelliteGrid(SAT_MAX, 3).more).toBe(0);
     expect(satelliteGrid(0, 2)).toEqual({ cells: [], rows: 0, more: 0 });
+    const capped = satelliteGrid(10, 2, 4);
+    expect(capped.cells).toHaveLength(4);
+    expect(capped.rows).toBe(2);
+    expect(capped.more).toBe(7);
   });
 });
 
@@ -136,7 +140,7 @@ describe("connectors as satellites", () => {
       const next = r.nodePosition("tg")!.x;
       for (const s of sats) {
         expect(s.x0).toBeGreaterThan(px.x);
-        expect(s.x1).toBeLessThanOrEqual(px.x + (next - px.x) * 0.5);
+        expect(s.x1).toBeLessThanOrEqual(px.x + (next - px.x) * 0.85);
         expect(s.y0).toBeGreaterThanOrEqual(0);
         expect(s.y1).toBeLessThanOrEqual(h);
       }
@@ -149,6 +153,37 @@ describe("connectors as satellites", () => {
       }
     });
   }
+
+  // the TV's river area (the counters, timeline and diary take the rest of the 1080)
+  for (const [w, h] of [
+    [1920, 720],
+    [1920, 560],
+    [1280, 480],
+  ] as const) {
+    it(`keeps every shown connector inside a short TV canvas (${w}×${h})`, () => {
+      const r = make(w, h, true);
+      r.setMap(FULL);
+      settle(r);
+      const sats = r.satelliteBoxes();
+      for (const s of sats) {
+        expect(s.y0, s.key).toBeGreaterThanOrEqual(0);
+        expect(s.y1, s.key).toBeLessThanOrEqual(h);
+      }
+      for (const s of sats) for (const l of r.labelBoxes()) expect(meets(s, l), `${s.key} covers ${l.key}`).toBe(false);
+      for (let i = 0; i < sats.length; i++) for (let j = i + 1; j < sats.length; j++) expect(meets(sats[i], sats[j])).toBe(false);
+      // every connector is shown or counted in its hub's «+N» chip
+      const chips = ["px", "ds"].reduce((a, k) => a + Number((r.chipOf(k) ?? "+0").slice(1)), 0);
+      expect(sats.length + chips).toBe(PX.length + DS.length);
+    });
+  }
+
+  it("goes to two columns when one is too tall, before hiding any", () => {
+    const r = make(1920, 720, true);
+    r.setMap(FULL);
+    settle(r);
+    const xs = new Set(r.satelliteBoxes().map((b) => Math.round(b.x0)));
+    expect(xs.size).toBeGreaterThan(1);
+  });
 
   it("draws the TV names larger", () => {
     const sizeOf = (tv: boolean) => {

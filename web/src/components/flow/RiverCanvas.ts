@@ -59,19 +59,27 @@ export const SAT_MAX = 10;
 const SAT_LANE_SHARE = 0.42;
 const SAT_LANE_MIN = 80;
 const SAT_LANE_MAX = 300;
+/** when one column of names is too tall: up to 3 columns, each at least SAT_CELL_MIN wide
+ * (names cut), at most SAT_CELL_MAX, the lane at most SAT_LANE_WIDE of the gap */
+const SAT_CELL_MIN = 90;
+const SAT_CELL_MAX = 140;
+const SAT_LANE_WIDE = 0.8;
 const SAT_GRID_TOP = 12;
 const SAT_FONT_PX = 12;
 const SAT_FONT_TV_PX = 16;
 
 /** the cells of a hub's satellites in a grid of `cols` columns: at most SAT_MAX cells,
  * the last one a «+N» chip when there are more (`more`: how many it stands for) */
-export function satelliteGrid(n: number, cols: number): { cells: { col: number; row: number }[]; rows: number; more: number } {
+export function satelliteGrid(n: number, cols: number, maxCells = SAT_MAX): { cells: { col: number; row: number }[]; rows: number; more: number } {
   const c = Math.max(1, cols);
-  const shown = n > SAT_MAX ? SAT_MAX - 1 : n;
+  const cap = Math.max(1, Math.min(SAT_MAX, maxCells));
+  const shown = n > cap ? cap - 1 : n;
   const more = n - shown;
   const cells = Array.from({ length: shown + (more ? 1 : 0) }, (_, i) => ({ col: i % c, row: Math.floor(i / c) }));
   return { cells, rows: Math.ceil(cells.length / c), more };
 }
+
+type Grid = { cols: number; cellW: number; rowH: number; maxCells: number; nodes: RNode[] };
 
 export interface RiverOptions {
   /** the TV screen: satellites' names in larger type, readable from a few metres */
@@ -842,41 +850,60 @@ export class RiverCanvas {
     return byHub;
   }
 
-  /** the narrow lane of a column's satellites: [x0, width] */
-  private lane(ci: number, m: { left: number; right: number }): [number, number] {
-    const x = this.colX(ci, m);
-    const next = ci + 1 < COLUMN_HEADS.length ? this.colX(ci + 1, m) : this.W - 8;
-    const w = Math.max(SAT_LANE_MIN, Math.min(SAT_LANE_MAX, (next - x) * SAT_LANE_SHARE));
-    return [x + BW / 2 + 8, w];
+  /** where a column's satellite lane starts */
+  private lane(ci: number, m: { left: number; right: number }): [number] {
+    return [this.colX(ci, m) + BW / 2 + 8];
   }
 
-  /** each hub's grid: columns from the lane's width, names cut to their cell, the height
-   * the column keeps free below the hub (`grids`) */
-  private sizeGrids(m: { left: number; right: number }): Map<string, { cols: number; cellW: number; rowH: number; nodes: RNode[] }> {
-    const out = new Map<string, { cols: number; cellW: number; rowH: number; nodes: RNode[] }>();
+  /** each hub's grid: one column of names when the column has the height, else 2 or 3
+   * narrower ones (names cut), and if even that is too tall fewer rows (the rest in the
+   * «+N» chip); the height the column keeps free below the hub (`grids`) */
+  private sizeGrids(m: { left: number; right: number }, columns: RNode[][], avail: number): Map<string, Grid> {
+    const out = new Map<string, Grid>();
     const rowH = this.satFont + 8;
-    this.satellitesOf().forEach((sats, hubKey) => {
-      const hub = this.nodes.get(hubKey)!;
-      const [, laneW] = this.lane(hub.column, m);
-      const widest = sats.reduce((w, n) => Math.max(w, this.textWidth(n.label, this.satFont)), 0);
-      const want = widest + SAT_R * 2 + 16;
-      const cols = Math.max(1, Math.min(3, Math.floor(laneW / Math.min(want, laneW))));
+    const byHub = this.satellitesOf();
+    columns.forEach((col, ci) => {
+      const hubs = col.filter((n) => byHub.has(n.key));
+      if (!hubs.length) return;
+      const x = this.colX(ci, m);
+      const gap = (ci + 1 < COLUMN_HEADS.length ? this.colX(ci + 1, m) : this.W - 8) - x;
+      const base = col.reduce((a, n) => a + n.h, 0) + 14 * (col.length + 1);
+      const height = (rows: number) => SAT_GRID_TOP + rows * rowH;
+      const need = (c: number, caps: Map<string, number>) =>
+        base + hubs.reduce((a, h) => a + height(satelliteGrid(byHub.get(h.key)!.length, c, caps.get(h.key)).rows), 0);
+      const laneOf = (c: number) =>
+        c === 1 ? Math.max(SAT_LANE_MIN, Math.min(SAT_LANE_MAX, gap * SAT_LANE_SHARE)) : Math.min(gap * SAT_LANE_WIDE, c * SAT_CELL_MAX);
+      const options = [1, 2, 3].filter((c) => c === 1 || laneOf(c) / c >= SAT_CELL_MIN);
+      const caps = new Map<string, number>();
+      const cols = options.find((c) => need(c, caps) <= avail) ?? options[options.length - 1];
+      // still too tall: fewer rows, from the longest grid
+      for (let guard = 0; need(cols, caps) > avail && guard < 40; guard++) {
+        const rowsOf = (h: RNode) => satelliteGrid(byHub.get(h.key)!.length, cols, caps.get(h.key)).rows;
+        const tall = hubs.reduce((a, h) => (rowsOf(h) > rowsOf(a) ? h : a));
+        const r = rowsOf(tall);
+        if (r <= 1) break;
+        caps.set(tall.key, (r - 1) * cols);
+      }
+      const laneW = laneOf(cols);
       const cellW = laneW / cols;
-      sats.forEach((n) => (n.short = this.fitText(n.label, this.satFont, cellW - SAT_R * 2 - 12)));
-      const { rows } = satelliteGrid(sats.length, cols);
-      this.grids.set(hubKey, { h: SAT_GRID_TOP + rows * rowH, chip: null });
-      out.set(hubKey, { cols, cellW, rowH, nodes: sats });
+      hubs.forEach((h) => {
+        const sats = byHub.get(h.key)!;
+        sats.forEach((n) => (n.short = this.fitText(n.label, this.satFont, cellW - SAT_R * 2 - 12)));
+        const maxCells = caps.get(h.key) ?? SAT_MAX;
+        this.grids.set(h.key, { h: height(satelliteGrid(sats.length, cols, maxCells).rows), chip: null });
+        out.set(h.key, { cols, cellW, rowH, maxCells, nodes: sats });
+      });
     });
     return out;
   }
 
   /** the satellites in their grids, below their hubs (whose y is now known) */
-  private placeSatellites(sized: Map<string, { cols: number; cellW: number; rowH: number; nodes: RNode[] }>, m: { left: number; right: number }): void {
-    sized.forEach(({ cols, cellW, rowH, nodes }, hubKey) => {
+  private placeSatellites(sized: Map<string, Grid>, m: { left: number; right: number }): void {
+    sized.forEach(({ cols, cellW, rowH, maxCells, nodes }, hubKey) => {
       const hub = this.nodes.get(hubKey)!;
       const [x0] = this.lane(hub.column, m);
       const top = hub.y + hub.h / 2 + SAT_GRID_TOP + rowH / 2;
-      const { cells, more } = satelliteGrid(nodes.length, cols);
+      const { cells, more } = satelliteGrid(nodes.length, cols, maxCells);
       const at = (i: number) => ({ x: x0 + cells[i].col * cellW + SAT_R, y: top + cells[i].row * rowH });
       nodes.forEach((n, i) => {
         const p = at(Math.min(i, cells.length - 1));
@@ -961,7 +988,7 @@ export class RiverCanvas {
     });
     // a hub keeps the room of its satellites' grid below it
     this.grids = new Map();
-    const sized = this.sizeGrids(m);
+    const sized = this.sizeGrids(m, cols, avail);
     const room = (n: RNode) => n.h + (this.grids.get(n.key)?.h ?? 0);
     let overflow = false;
     cols.forEach((c, i) => {
