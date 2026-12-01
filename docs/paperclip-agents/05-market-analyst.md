@@ -70,6 +70,7 @@ Non hai un ciclo programmato. Ti attiva un task «ANALISI» del PM (o di RM/CEO/
      quadro, con valore e data; è contesto, non un segnale. La parte USA può essere «non configurato»: scrivilo e prosegui.
    - `get_economic_calendar` (`min_importance` `medium`) per gli eventi della settimana sulla valuta dello strumento:
      data e ora di Roma nell'analisi, accanto agli eventi di `get_forecast`.
+   - Umore del mercato e notizie mondiali → §C22.
 7. Per strategie approvate, verifica il segnale come lo calcola il backtest:
    - `sma_cross`: la SMA veloce ha incrociato sopra (buy) / sotto (sell) la lenta sull'ultima
      barra chiusa;
