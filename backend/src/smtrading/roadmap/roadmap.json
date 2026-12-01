@@ -600,6 +600,16 @@
           ],
           "date": "2026-11-29",
           "kind": "strumento"
+        },
+        {
+          "title": "Nuove fonti di dati gratuite",
+          "status": "in_corso",
+          "detail": "Scelte da Matteo il 30/11: calendario economico della settimana, documenti ufficiali delle società USA (SEC EDGAR), dati economici USA (FRED) ed europei (BCE), sentiment delle cripto, vendite allo scoperto USA, poi Eurostat, posizioni sui futures, notizie mondiali (GDELT) e storico del VIX. Arrivano agli agenti come strumenti in sola lettura.",
+          "refs": [
+            "docs/superpowers/specs/2026-12-01-smtrading-nuove-fonti-dati-design.md"
+          ],
+          "date": "2026-12-01",
+          "kind": "esperimento"
         }
       ]
     },
@@ -994,6 +1004,18 @@
     {
       "term": "TV",
       "meaning": "Il televisore di casa (una smart TV Samsung collegata alla stessa rete), usato come schermo per guardare le pagine di SMTrading da lontano."
+    },
+    {
+      "term": "BCE",
+      "meaning": "Banca centrale europea: decide i tassi dell'euro e pubblica dati su tassi, rendimenti dei titoli di Stato e inflazione dell'area euro."
+    },
+    {
+      "term": "FRED",
+      "meaning": "Archivio gratuito di dati economici della Fed di St. Louis (tassi, inflazione, lavoro, credito), usato per il quadro dell'economia USA."
+    },
+    {
+      "term": "SEC EDGAR",
+      "meaning": "Archivio ufficiale dell'autorità di borsa americana (SEC) con i documenti depositati dalle società quotate: bilanci, fatti rilevanti, operazioni dei dirigenti."
     }
   ]
 }
