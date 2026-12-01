@@ -21,6 +21,7 @@ from smtrading.agents.models import McpAuditLog
 from smtrading.common.config import get_settings
 from smtrading.common.crypto import encrypt_json
 from smtrading.common.db import make_engine
+from smtrading.marketdata import served
 from smtrading.telegram.config import TelegramConfig, save_config
 from smtrading.telegram.models import TelegramOutbox
 
@@ -204,6 +205,7 @@ async def env(fresh_db, redis_url, monkeypatch):
         keys = [k async for k in r.scan_iter("ua:anon:*")]
         if keys:
             await r.delete(*keys)
+        await r.delete(served.STREAM)  # the connectors' calls of earlier tests (the river)
     finally:
         await r.aclose()
     engine = make_engine(fresh_db)

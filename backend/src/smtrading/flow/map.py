@@ -25,6 +25,11 @@ in day mode are checked, and a trigger opens a task for its Portfolio Manager (d
 link Paperclip–Sveglia, travelled backwards like an MCP answer) or, without an agent, a
 Telegram message.
 
+Connectors (01/12): every enabled connector is a small node of its own around its hub, a
+market-data provider around «Prezzi», a free data source around «Fonti dati»
+(`conn:<name>`, `hub`), linked to it; a pulse travels the link when that connector really
+served a call (`marketdata.served`).
+
 The lens (v2): every MCP tool and resource belongs to one family (`TOOL_FAMILY`,
 `RESOURCE_FAMILY`), every market-data provider of the router has a display name
 (`PRICE_SOURCE_LABELS`); guards in `tests/unit/test_flow_families.py`.
@@ -35,9 +40,13 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import smtrading.marketdata.providers  # noqa: F401  (registration)
 from smtrading.agents.models import Agent
 from smtrading.brokers.models import BrokerLink
+from smtrading.connectors.models import Connector
+from smtrading.datasources import DATA_SOURCES
 from smtrading.instruments.market_hours import local_date, session_on
+from smtrading.marketdata.registry import PROVIDERS
 
 DESTS = ("eng", "px", "ng", "db", "tg", "ds", "mcp")
 ONE_WAY_DESTS = frozenset({"eng", "tg"})
@@ -147,6 +156,19 @@ DATA_SOURCE_LABELS: dict[str, str] = {
     "cboe": "Cboe", "gdelt": "GDELT",
 }
 
+# the connectors' own nodes: `conn:<name>` around their hub
+CONNECTOR_PREFIX = "conn:"
+CONNECTOR_HUBS = frozenset({_PX, _DS})
+# what a market-data provider gives (marketdata.types.Capability), in plain Italian
+CAPABILITY_IT: dict[str, str] = {
+    "quote": "prezzi", "bars": "barre", "stream": "prezzi in diretta", "news": "notizie",
+    "fundamentals": "fondamentali", "calendar": "calendario", "fx": "cambi",
+    "search": "ricerca titoli", "screener": "filtro titoli",
+}
+# what a call gave, on the pulse (`marketdata.served`: a capability, or a data source's read)
+SERVED_IT: dict[str, str] = {**CAPABILITY_IT, "stream": "flusso", "read": "lettura"}
+_CAPABILITY_ORDER = tuple(CAPABILITY_IT)
+
 BROKER_LABELS: dict[str, str] = {
     "alpaca_paper": "Alpaca (prova)",
     "alpaca_live": "Alpaca reale",
@@ -243,6 +265,7 @@ def _forward(a: str, b: str) -> bool:
     if a.startswith("agent:") and b.startswith("agent:"):
         return a < b
     return ((a.startswith("agent:") and b == "pc") or (a == "sync" and b.startswith("broker:"))
+            or (a.startswith(CONNECTOR_PREFIX) and b in CONNECTOR_HUBS)
             or (a, b) in STATIC_LINKS)
 
 
@@ -262,6 +285,34 @@ def broker_key(kind: str) -> str:
 
 def broker_label(kind: str) -> str:
     return BROKER_LABELS.get(kind, kind)
+
+
+def connector_key(name: str) -> str:
+    return f"{CONNECTOR_PREFIX}{name}"
+
+
+def connector_hub(name: str) -> str:
+    """The hub a connector serves: «Fonti dati» for a free data source, else «Prezzi»."""
+    return _DS if name in DATA_SOURCE_LABELS or name in DATA_SOURCES else _PX
+
+
+def connector_label(name: str) -> str:
+    return DATA_SOURCE_LABELS.get(name) or price_source_label(name)
+
+
+def connector_description(name: str) -> str:
+    """What a connector gives, in plain Italian (a data source: its own description)."""
+    src = DATA_SOURCES.get(name)
+    if src is not None:
+        return src.description or "Fonte di dati pubblica"
+    cls = PROVIDERS.get(name)
+    caps = {str(c) for c in getattr(cls, "capabilities", ())}
+    gives = [CAPABILITY_IT[c] for c in _CAPABILITY_ORDER if c in caps]
+    return "Dà " + ", ".join(gives) if gives else "Fonte di dati di mercato"
+
+
+def served_label(what: str) -> str:
+    return SERVED_IT.get(what, what)
 
 
 def destination(method: str) -> str:
@@ -313,10 +364,23 @@ def _agent_description(name: str) -> str:
     return AGENT_DESCRIPTIONS.get(" ".join(name.split()).casefold(), AGENT_DEFAULT_DESCRIPTION)
 
 
+async def connector_nodes(session: AsyncSession) -> list[dict]:
+    """One node per enabled connector SMTrading knows (a market-data provider or a free
+    data source), around its hub, by hub then name: {key, label, kind "conn", column (the
+    hub's), hub, description}."""
+    names = (await session.scalars(select(Connector.name).where(Connector.enabled.is_(True)))).all()
+    known = [n for n in names if n in PROVIDERS or n in DATA_SOURCES]
+    known.sort(key=lambda n: (connector_hub(n), connector_label(n).casefold()))
+    return [{"key": connector_key(n), "label": connector_label(n), "kind": "conn",
+             "column": STATIC_NODES[connector_hub(n)]["column"], "hub": connector_hub(n),
+             "description": connector_description(n)} for n in known]
+
+
 async def flow_map(session: AsyncSession, *,
                    agent_links: list[list[str]] | None = None) -> dict:
     """{nodes: [{key, label, kind, column, description}], links: [[a, b], ...], families:
-    [{key, label, tools}], price_sources: [{key, label}]}: every node and every pair that
+    [{key, label, tools}], price_sources: [{key, label}]}: every node (the connectors'
+    with their `hub`) and every pair that
     an event can produce (forward direction), the lens families and the price sources,
     last_session: {from, to} | null (the «ultima seduta USA» preset).
 
@@ -339,6 +403,9 @@ async def flow_map(session: AsyncSession, *,
     pairs = {tuple(agent_pair(a, b)) for a, b in agent_links or ()
              if a != b and a in keys and b in keys}
     links += [list(p) for p in sorted(pairs)]
+    conns = await connector_nodes(session)
+    nodes += conns
+    links += [[n["key"], n["hub"]] for n in conns]
     return {"nodes": nodes, "links": links, "families": families(),
             "last_session": last_session(datetime.now(UTC)),
             "price_sources": [{"key": k, "label": v} for k, v in PRICE_SOURCE_LABELS.items()]}

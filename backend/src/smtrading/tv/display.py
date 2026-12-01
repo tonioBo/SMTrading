@@ -79,14 +79,15 @@ def _zone() -> ZoneInfo:
 
 async def flow_screen(session: AsyncSession, redis, *, after: datetime | None,
                       now: datetime) -> dict[str, Any]:
-    events = await flow_events(session, after=after, limit=FLOW_EVENTS_LIMIT, now=now)
+    events = await flow_events(session, after=after, limit=FLOW_EVENTS_LIMIT, now=now,
+                               redis=redis)
     latest = max((e["ts"] for e in events), default=None)
     if after is not None and (latest is None or latest < after):
         latest = after
     return {
         "screen": "flow", "now": now,
         "map": await flow_map(session),
-        "summary": await flow_summary(session, window=FLOW_WINDOW, now=now),
+        "summary": await flow_summary(session, window=FLOW_WINDOW, now=now, redis=redis),
         "health": await flow_health(session, redis),
         "events": events, "cursor": latest or now,
     }

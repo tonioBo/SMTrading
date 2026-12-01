@@ -10,6 +10,12 @@
  * stretches skipped, `idle.ts`), a click on
  * a comet (the page opens its story) or on a node (the page may open its lens), health
  * rings around the nodes and a spend badge under the agents.
+ *
+ * Connectors (01/12): a node with a `hub` (an enabled connector, `conn:<name>`) is a small
+ * satellite beside its hub («Prezzi», «Fonti dati»), stacked in a short column after the
+ * widest label of the hub's column, coloured by its health, joined to the hub by a thin
+ * spoke; its comets are its real calls. Satellites take no room in the columns: the other
+ * nodes keep their places.
  */
 import type { FlowEvent, FlowHealthState, FlowMap, FlowSummary } from "@/api/types";
 import { idleJump, SKIP_NOTE_MIN_MS } from "./idle";
@@ -23,6 +29,7 @@ export const KIND_COLORS: Record<string, string> = {
   ng: "#d78bff",
   tg: "#4fc3f7",
   db: "#9fb4d9",
+  conn: "#7fe3ff",
 };
 export const ERROR_COLOR = "#ff4d6d";
 /** the health ring of a node */
@@ -34,6 +41,52 @@ export const HEALTH_COLORS: Record<FlowHealthState, string> = {
 };
 /** what an agent is doing in Paperclip (running / idle / paused / error) */
 export type AgentState = "lavora" | "dorme" | "in pausa" | "errore";
+/** the fill of a connector's satellite, by its health */
+export const SATELLITE_COLORS: Record<FlowHealthState, string> = {
+  ok: "#34e0c4",
+  attenzione: "#ffb347",
+  errore: "#ff4d6d",
+  sconosciuto: "#8b99c3",
+};
+export const satelliteColor = (state: FlowHealthState | undefined): string => SATELLITE_COLORS[state ?? "sconosciuto"];
+
+/** satellites: dot radius, vertical spacing (shrinks to SAT_GAP_MIN when a column is
+ * crowded), the space between two hubs' stacks, the gap after the column's labels */
+export const SAT_R = 4.5;
+const SAT_GAP = 17;
+const SAT_GAP_MIN = 11;
+const SAT_GROUP_GAP = 12;
+const SAT_OFFSET = 28;
+const SAT_FONT_PX = 11;
+
+/** the y of each satellite, stacked around its hub (`groups` by hub, each {y: the hub's
+ * centre, n: its satellites}, in the hubs' order top to bottom): centred on the hub when
+ * there is room, pushed apart so two stacks never overlap, kept within [top, bottom] */
+export function stackSatellites(groups: { y: number; n: number }[], top: number, bottom: number): number[][] {
+  const total = groups.reduce((a, g) => a + g.n, 0);
+  if (!total) return groups.map(() => []);
+  const room = bottom - top - SAT_GROUP_GAP * Math.max(0, groups.length - 1);
+  const gap = Math.max(SAT_GAP_MIN, Math.min(SAT_GAP, room / Math.max(1, total - 1)));
+  const starts: number[] = [];
+  let end = -Infinity;
+  groups.forEach((g) => {
+    const span = Math.max(0, g.n - 1) * gap;
+    const start = Math.max(top, g.y - span / 2, g.n ? end + SAT_GROUP_GAP + gap : -Infinity);
+    starts.push(start);
+    if (g.n) end = start + span;
+  });
+  if (end > bottom) {
+    // from the bottom up: each stack rises just enough to stay above the next one
+    let limit = bottom;
+    for (let i = groups.length - 1; i >= 0; i--) {
+      if (!groups[i].n) continue;
+      const span = (groups[i].n - 1) * gap;
+      starts[i] = Math.max(top, Math.min(starts[i], limit - span));
+      limit = starts[i] - SAT_GROUP_GAP - gap;
+    }
+  }
+  return groups.map((g, i) => Array.from({ length: g.n }, (_, k) => starts[i] + k * gap));
+}
 export const kindColor = (kind: string): string => KIND_COLORS[kind] ?? KIND_COLORS.core;
 
 /** the six columns, left to right (FlowNode.column) */
@@ -106,6 +159,8 @@ interface RNode {
   label: string;
   kind: string;
   column: number;
+  /** a satellite's hub (a connector beside «Prezzi» or «Fonti dati»), else null */
+  hub: string | null;
   col: string;
   x: number;
   y: number;
@@ -119,6 +174,8 @@ interface RLink {
   L: string;
   R: string;
   loop: boolean;
+  /** a satellite's spoke (L the hub, R the satellite): a thin line outside the columns */
+  spoke: boolean;
   w: number;
   wT: number;
   rate: number;
@@ -257,6 +314,7 @@ export class RiverCanvas {
         label: n.label,
         kind: n.kind,
         column: n.column,
+        hub: n.hub ?? null,
         col: kindColor(n.kind),
         x: old?.x ?? 0,
         y: old?.y ?? 0,
@@ -266,6 +324,10 @@ export class RiverCanvas {
         left: [],
       });
     }
+    // a satellite whose hub is absent from the map is an ordinary node of its column
+    nodes.forEach((n) => {
+      if (n.hub && !nodes.has(n.hub)) n.hub = null;
+    });
     const links = new Map<string, RLink>();
     for (const [a, b] of m.links) {
       const A = nodes.get(a);
@@ -273,12 +335,14 @@ export class RiverCanvas {
       if (!A || !B) continue; // a link to a node the map does not have
       const key = `${a}|${b}`;
       const old = this.links.get(key);
-      const [L, R] = A.column <= B.column ? [a, b] : [b, a];
+      const spoke = (!!A.hub && A.hub === b) || (!!B.hub && B.hub === a);
+      const [L, R] = spoke ? (A.hub ? [b, a] : [a, b]) : A.column <= B.column ? [a, b] : [b, a];
       links.set(key, {
         key,
         L,
         R,
-        loop: A.column === B.column,
+        spoke,
+        loop: !spoke && A.column === B.column,
         w: old?.w ?? 1.5,
         wT: old?.wT ?? 1.5,
         rate: old?.rate ?? 0,
@@ -741,10 +805,52 @@ export class RiverCanvas {
     return this.g.measureText(n.label).width;
   }
 
+  /** the column nodes (the satellites stand beside their hubs, outside the columns) */
   private columns(): RNode[][] {
     const cols: RNode[][] = COLUMN_HEADS.map(() => []);
-    this.nodes.forEach((n) => cols[Math.max(0, Math.min(cols.length - 1, n.column))].push(n));
+    this.nodes.forEach((n) => {
+      if (!n.hub) cols[Math.max(0, Math.min(cols.length - 1, n.column))].push(n);
+    });
     return cols;
+  }
+
+  private satLabel(n: RNode): string {
+    return n.label.length > 16 ? `${n.label.slice(0, 15)}…` : n.label;
+  }
+
+  private satLabelWidth(n: RNode): number {
+    if (!this.g) return this.satLabel(n).length * 6.4;
+    this.g.font = `500 ${SAT_FONT_PX}px ${FONT}`;
+    return this.g.measureText(this.satLabel(n)).width;
+  }
+
+  /** the satellites beside their hubs: one short stack per hub, after the widest label of
+   * the hub's column, never overlapping another stack */
+  private placeSatellites(cols: RNode[][], m: { left: number; right: number }): void {
+    const byHub = new Map<string, RNode[]>();
+    this.nodes.forEach((n) => {
+      if (n.hub) byHub.set(n.hub, [...(byHub.get(n.hub) ?? []), n]);
+    });
+    if (!byHub.size) return;
+    const byCol = new Map<number, RNode[]>();
+    byHub.forEach((_, k) => {
+      const hub = this.nodes.get(k)!;
+      byCol.set(hub.column, [...(byCol.get(hub.column) ?? []), hub]);
+    });
+    byCol.forEach((hubs, ci) => {
+      hubs.sort((a, b) => a.y - b.y);
+      const col = cols[ci] ?? [];
+      const widest = col.reduce((w, n) => Math.max(w, this.labelWidth(n)), 0);
+      const x = this.colX(ci, m) + 16 + widest + SAT_OFFSET;
+      const ys = stackSatellites(hubs.map((h) => ({ y: h.y, n: byHub.get(h.key)!.length })), TOP, this.bottom());
+      hubs.forEach((h, i) =>
+        byHub.get(h.key)!.forEach((n, k) => {
+          n.x = x;
+          n.y = ys[i][k];
+          n.h = SAT_R * 2;
+        }),
+      );
+    });
   }
 
   private margins(cols: RNode[][]): { left: number; right: number } {
@@ -770,7 +876,7 @@ export class RiverCanvas {
     this.links.forEach((l) => (maxR = Math.max(maxR, l.rate)));
     const k = Math.min(3.2, (avail * 0.34) / Math.max(1, maxR)) * this.fit;
     this.links.forEach((l) => {
-      l.wT = 1.5 + l.rate * k;
+      l.wT = l.spoke ? 1 : 1.5 + l.rate * k;
       l.w += (l.wT - l.w) * 0.08;
     });
     this.nodes.forEach((n) => {
@@ -778,6 +884,7 @@ export class RiverCanvas {
       n.left = [];
     });
     this.links.forEach((l) => {
+      if (l.spoke) return; // a satellite's spoke: its own ends (placeSatellites)
       const L = this.nodes.get(l.L)!;
       const R = this.nodes.get(l.R)!;
       L.right.push(l);
@@ -785,7 +892,9 @@ export class RiverCanvas {
       else R.left.push(l);
     });
     const sum = (side: RLink[]) => side.reduce((a, l) => a + l.w, 0);
-    this.nodes.forEach((n) => (n.h = Math.max(22, sum(n.right), sum(n.left))));
+    this.nodes.forEach((n) => {
+      if (!n.hub) n.h = Math.max(22, sum(n.right), sum(n.left));
+    });
     let overflow = false;
     cols.forEach((c, i) => {
       if (!c.length) return;
@@ -801,6 +910,7 @@ export class RiverCanvas {
       });
     });
     this.fit = overflow ? Math.max(0.15, this.fit * 0.97) : Math.min(1, this.fit * 1.01);
+    this.placeSatellites(cols, m);
     // ports, ordered by the other node's height
     this.nodes.forEach((n) => {
       const other = (l: RLink) => this.nodes.get(l.L === n.key ? l.R : l.L)!;
@@ -819,6 +929,13 @@ export class RiverCanvas {
       });
     });
     this.links.forEach((l) => {
+      if (l.spoke) {
+        // from the hub's right edge at its centre to the satellite's dot
+        const hub = this.nodes.get(l.L)!;
+        const sat = this.nodes.get(l.R)!;
+        l.pL = { y0: hub.y - 0.5, y1: hub.y + 0.5 };
+        l.pR = { y0: sat.y - 0.5, y1: sat.y + 0.5 };
+      }
       l._pL = l.pL;
       l._pR = l.pR;
       l.pL = null;
@@ -829,6 +946,7 @@ export class RiverCanvas {
   private ends(l: RLink) {
     const A = this.nodes.get(l.L)!;
     const B = this.nodes.get(l.R)!;
+    if (l.spoke) return { xa: A.x + BW / 2, xb: B.x - SAT_R, a: l._pL!, b: l._pR! };
     return { xa: A.x + BW / 2, xb: l.loop ? B.x + BW / 2 : B.x - BW / 2, a: l._pL!, b: l._pR! };
   }
 
@@ -874,6 +992,7 @@ export class RiverCanvas {
   }
 
   private labelHit(n: RNode, mx: number, my: number): boolean {
+    if (n.hub) return Math.abs(my - n.y) < 7 && mx > n.x && mx < n.x + 10 + this.satLabelWidth(n);
     const w = this.labelWidth(n) + 10;
     const left = n.column === 0;
     return Math.abs(my - n.y) < 12 && (left ? mx < n.x && mx > n.x - 16 - w : mx > n.x && mx < n.x + 16 + w);
@@ -881,6 +1000,10 @@ export class RiverCanvas {
 
   private hitTest(mx: number, my: number): { node?: string; link?: string } {
     for (const n of this.nodes.values()) {
+      if (n.hub) {
+        if (Math.hypot(mx - n.x, my - n.y) < SAT_R + 4 || this.labelHit(n, mx, my)) return { node: n.key };
+        continue;
+      }
       if ((Math.abs(mx - n.x) < BW / 2 + 6 && Math.abs(my - n.y) < n.h / 2 + 6) || this.labelHit(n, mx, my)) return { node: n.key };
     }
     let best: RLink | null = null;
@@ -957,6 +1080,15 @@ export class RiverCanvas {
       const [c1, c2] = this.ctrl(l, xa, xb);
       const inFocus = fr ? fr.set.has(l.L) && fr.set.has(l.R) : focus ? focus.has(l.key) : true;
       l.glow *= Math.pow(0.15, dt);
+      if (l.spoke) {
+        g.strokeStyle = hexA(R.col, (inFocus ? 0.22 : 0.05) + l.glow * 0.5 * (inFocus ? 1 : 0.3));
+        g.lineWidth = 1 + l.glow;
+        g.beginPath();
+        g.moveTo(xa, a.y0 + 0.5);
+        g.bezierCurveTo(c1, a.y0 + 0.5, c2, b.y0 + 0.5, xb, b.y0 + 0.5);
+        g.stroke();
+        continue;
+      }
       const alpha = (inFocus ? 0.3 : 0.05) + l.glow * 0.35 * (inFocus ? 1 : 0.3);
       const gr = g.createLinearGradient(xa, 0, xb + (l.loop ? 110 : 0), 0);
       gr.addColorStop(0, hexA(L.col, alpha));
@@ -1035,6 +1167,10 @@ export class RiverCanvas {
       n.heat *= Math.pow(0.1, dt);
       const inFocus = fr ? fr.set.has(n.key) : focus ? [...focus].some((k) => k.split("|").includes(n.key)) : true;
       const al = inFocus ? 1 : 0.25;
+      if (n.hub) {
+        this.drawSatellite(g, n, al);
+        return;
+      }
       const st = this.agentStates[n.key];
       const calm = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
       // sleeping: dimmed bar; paused: grey; working: full colour and a soft breathing glow
@@ -1186,6 +1322,25 @@ export class RiverCanvas {
       }
     }
     this.refreshFocus();
+  }
+
+  /** a connector beside its hub: a dot in its health colour (dashed ring: never checked),
+   * its short name in small type */
+  private drawSatellite(g: CanvasRenderingContext2D, n: RNode, al: number): void {
+    const state = this.health[n.key]?.state;
+    const col = satelliteColor(state);
+    g.shadowColor = col;
+    g.shadowBlur = 6 + n.heat * 18;
+    g.fillStyle = hexA(col, al * (state === "sconosciuto" || !state ? 0.55 : 0.95));
+    g.beginPath();
+    g.arc(n.x, n.y, SAT_R + n.heat * 1.5, 0, 6.283);
+    g.fill();
+    g.shadowBlur = 0;
+    g.font = `500 ${SAT_FONT_PX}px ${FONT}`;
+    g.textAlign = "left";
+    g.textBaseline = "middle";
+    g.fillStyle = hexA(state === "errore" ? "#ff8fa6" : "#a9b5dc", al * (0.75 + n.heat * 0.25));
+    g.fillText(this.satLabel(n), n.x + SAT_R + 6, n.y);
   }
 
   private drawHeads(g: CanvasRenderingContext2D, cols: RNode[][], m: { left: number; right: number }): void {

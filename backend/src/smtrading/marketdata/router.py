@@ -37,7 +37,7 @@ from smtrading.connectors.service import (
 from smtrading.instruments.market_hours import market_status
 from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.instruments.service import canonical_symbol, get_instrument
-from smtrading.marketdata import quality, quota, serialization
+from smtrading.marketdata import quality, quota, serialization, served
 from smtrading.marketdata.bar_close import bar_is_closed, bars_cache_ttl
 from smtrading.marketdata.cache import (
     CACHE_TTL,
@@ -101,6 +101,7 @@ class _Slot:
     rate_limit: int
     build_error: str | None = None  # "Type: msg" when construction/config failed
     budget: quota.Budget | None = None  # hourly/daily allowance (marketdata.quota)
+    capability: Capability | None = None  # what it is asked for (marketdata.served)
 
 
 @dataclass
@@ -339,14 +340,15 @@ class MarketDataRouter:
                 overrides = await quota.load_overrides(session)
             budget = quota.budget_of(cls, rate, overrides.get(name))
             if capability not in cls.capabilities:
-                slots.append(_Slot(name, None, rate, budget=budget))
+                slots.append(_Slot(name, None, rate, budget=budget, capability=capability))
                 continue
             try:
                 provider = await self._provider(session, name, cls)
             except Exception as e:  # noqa: BLE001 - bad config/constructor: fall back
-                slots.append(_Slot(name, None, rate, build_error=_describe(e), budget=budget))
+                slots.append(_Slot(name, None, rate, build_error=_describe(e), budget=budget,
+                                   capability=capability))
                 continue
-            slots.append(_Slot(name, provider, rate, budget=budget))
+            slots.append(_Slot(name, provider, rate, budget=budget, capability=capability))
         return await self._demote(slots)
 
     async def _demote(self, slots: list[_Slot]) -> list[_Slot]:
@@ -467,6 +469,10 @@ class MarketDataRouter:
             await quota.count(self._redis, slot.name, min(max(int(cost), 1), slot.rate_limit))
         return ok
 
+    async def _served(self, slot: _Slot, ok: bool) -> None:
+        """A real call of the provider (the «Fiume dei flussi» pulse, marketdata.served)."""
+        await served.record(self._redis, slot.name, str(slot.capability or ""), ok)
+
     async def _quota_error(self, slot: _Slot, exc: BaseException, text: str) -> None:
         """A 429: the provider is demoted for the rest of its period."""
         if quota.is_quota_error(exc, text):
@@ -492,7 +498,15 @@ class MarketDataRouter:
             timeout = (
                 PROVIDER_TIMEOUT_S if batch is None else _batch_timeout(size)
             )
-            return await asyncio.wait_for(awaitable, timeout)
+            try:
+                result = await asyncio.wait_for(awaitable, timeout)
+            except ProviderUnsupported:
+                raise
+            except Exception:
+                await self._served(slot, False)
+                raise
+            await self._served(slot, True)
+            return result
         except ProviderUnsupported:
             outcome.unsupported = True
             return _MISS
@@ -814,8 +828,10 @@ class MarketDataRouter:
                             p.get_day_changes(chunk), _batch_timeout(len(chunk)))
                     except Exception as e:  # noqa: BLE001 - this chunk only, next provider
                         log.warning("day changes from %s failed: %s", slot.name, _describe(e))
+                        await self._served(slot, False)
                         await self._quota_error(slot, e, _describe(e))
                         continue
+                    await self._served(slot, True)
                     for sym, _ in chunk:
                         dc = got.get(sym)
                         if dc is None or dc.prev_close <= 0 or sym not in pending:
