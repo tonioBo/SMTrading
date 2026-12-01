@@ -38,6 +38,7 @@ from smtrading.marketsportal.screener import ScreenerJob
 from smtrading.marketsportal.yahoo import PortalYahoo
 from smtrading.neurograph.barre import NeurographBarsJob
 from smtrading.neurograph.job import NeurographExportJob
+from smtrading.neurograph.portafoglio import NeurographPortfolioJob
 from smtrading.paperclip.reader import PaperclipReader
 from smtrading.paperclip.watchdog import HandoffWatchdog
 from smtrading.positions.protection import ProtectionAlarm
@@ -299,6 +300,8 @@ async def run() -> None:
                         gate, lambda: NeurographExportJob(sessionmaker, http).run()))),
                     tg.create_task(supervise("neurograph barre1m", lambda: gated(
                         gate, lambda: NeurographBarsJob(sessionmaker, http, router).run()))),
+                    tg.create_task(supervise("neurograph portafoglio", lambda: gated(
+                        gate, lambda: NeurographPortfolioJob(sessionmaker, http, router).run()))),
                     tg.create_task(supervise("twins", lambda: gated(
                         gate, lambda: TwinsJob(sessionmaker, router, redis).run()))),
                     tg.create_task(supervise("twins recap", lambda: gated(
