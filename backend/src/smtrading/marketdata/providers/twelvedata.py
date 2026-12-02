@@ -54,6 +54,19 @@ def _raise_if_error(data: object) -> None:
         raise RuntimeError(f"twelvedata error {data.get('code')}: {data.get('message')}")
 
 
+def _body_message(resp: httpx.Response) -> str:
+    """': <message>' from a JSON error body ("You have run out of API credits for the day…"),
+    cut before any link; '' when there is none. Never the request URL (it carries the apikey)."""
+    try:
+        msg = resp.json().get("message")
+    except Exception:  # noqa: BLE001 - not JSON
+        return ""
+    if not isinstance(msg, str) or not msg.strip():
+        return ""
+    msg = msg.split("http", 1)[0].strip()
+    return f": {msg[:160]}" if msg else ""
+
+
 def parse_quote(canonical: str, entry: dict, provider: str = "twelvedata") -> Quote | None:
     """/quote entry. bid/ask are not part of the documented response; `close` is the last price."""
     last = _dec(entry.get("close"))
@@ -131,7 +144,9 @@ class TwelveDataProvider(DataProvider):
             resp = await self.http.get(f"{BASE_URL}{path}", params={**params, "apikey": self._key()})
             resp.raise_for_status()
         except httpx.HTTPStatusError as exc:  # message embeds the URL, which carries the apikey
-            raise RuntimeError(f"twelvedata: HTTP {exc.response.status_code}") from None
+            # the body's message tells a used-up day from a used-up minute (marketdata.quota)
+            raise RuntimeError(f"twelvedata: HTTP {exc.response.status_code}"
+                               f"{_body_message(exc.response)}") from None
         except httpx.RequestError as exc:
             raise RuntimeError(f"twelvedata: request failed: {type(exc).__name__}") from None
         data = json.loads(resp.text, parse_float=Decimal)

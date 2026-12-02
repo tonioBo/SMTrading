@@ -280,11 +280,52 @@ async def test_429_without_daily_budget_blocks_for_the_minute(env):
         or (used.blocked_until - datetime.now(UTC)).total_seconds() <= 61
 
 
-async def test_only_provider_is_never_skipped(env):
+async def test_only_provider_without_daily_budget_is_never_skipped(env):
     router, redis, sm = env
     async with sm() as s:
         row = await s.get(ProviderPriority, (AssetClass.us_equity, Capability.quote))
         row.providers = ["qa"]
         await s.commit()
-    await quota.block(redis, "qa", quota.Budget(60, None, 800))
+    await quota.block(redis, "qa", quota.Budget(60, None, None))
     assert (await _quote(router)).provider == "qa"
+
+
+async def test_daily_429_provider_is_not_called_at_all(env):
+    """Twelve Data out of credits for the day: no more calls (each would be refused and
+    counted) while the others keep serving, nor when they all fail."""
+    router, redis, sm = env
+    await _set_budget(sm, "qa", per_day=800)
+    QA.price = RuntimeError("twelvedata: HTTP 429: You have run out of API credits for the day")
+    assert (await _quote(router)).provider == "qb"
+    QA.calls.clear()
+    QB.price = QC.price = None  # nothing from the others
+    from smtrading.common.errors import SMTError
+    with pytest.raises(SMTError) as ei:
+        await _quote(router)
+    assert QA.calls == []
+    assert "quota exhausted (429)" in ei.value.details["errors"]["qa"]
+    served = await redis.xrange("flow:served")
+    assert sum(1 for _, f in served if f.get("c") == "qa" and f.get("o") == "error") == 1
+
+
+async def test_daily_budget_used_up_is_skipped_even_when_alone(env):
+    router, redis, sm = env
+    async with sm() as s:
+        row = await s.get(ProviderPriority, (AssetClass.us_equity, Capability.quote))
+        row.providers = ["qa"]
+        await s.commit()
+    await _set_budget(sm, "qa", per_day=5)
+    await quota.count(redis, "qa", 5)
+    from smtrading.common.errors import SMTError
+    with pytest.raises(SMTError):
+        await _quote(router)
+    assert QA.calls == []
+
+
+async def test_daily_budget_ahead_of_pace_goes_last(env):
+    router, redis, sm = env
+    await _set_budget(sm, "qa", per_day=1000)
+    await quota.count(redis, "qa", 999)  # far ahead of any hour's pace, not used up
+    assert (await _quote(router)).provider == "qb"
+    QB.price = QC.price = RuntimeError("down")
+    assert (await _quote(router)).provider == "qa"  # still the last resort

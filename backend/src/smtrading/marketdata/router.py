@@ -105,6 +105,7 @@ class _Slot:
     build_error: str | None = None  # "Type: msg" when construction/config failed
     budget: quota.Budget | None = None  # hourly/daily allowance (marketdata.quota)
     capability: Capability | None = None  # what it is asked for (marketdata.served)
+    exhausted: str | None = None  # daily allowance used up: never called (marketdata.quota)
 
 
 # Asset classes served by polling only (no price stream): the poller refreshes them every
@@ -415,24 +416,37 @@ class MarketDataRouter:
 
     async def _demote(self, slots: list[_Slot]) -> list[_Slot]:
         """Providers near their hourly/daily budget, or that answered 429, go last
-        (marketdata.quota): tried only when the others do not answer."""
+        (marketdata.quota): tried only when the others do not answer; so does one spending
+        its daily budget ahead of the day's pace. A provider whose daily
+        allowance is used up (or that answered 429 to it) is marked `exhausted` and is not
+        called at all until the reset, even when it is the only one."""
         names = [s.name for s in slots if s.provider is not None and s.budget is not None]
-        if len(names) < 2:
+        if not names:
             return slots
         try:
             used = await quota.usage(self._redis, names)
         except Exception:
             log.warning("quota usage unreadable; priorities unchanged", exc_info=True)
             return slots
-        demoted = {
-            n for n in names
-            if used.get(n) is not None
-            and used[n].demoted(next(s.budget for s in slots if s.name == n)) is not None
-        }
-        if not demoted:
-            return slots
-        return [s for s in slots if s.name not in demoted] + [
-            s for s in slots if s.name in demoted]
+        now = datetime.now(UTC)
+        out: list[_Slot] = []
+        demoted: set[str] = set()
+        for s in slots:
+            u = used.get(s.name) if s.name in names else None
+            if u is None:
+                out.append(s)
+                continue
+            gone = u.exhausted(s.budget)
+            if gone is not None:
+                until = u.blocked_until or quota.next_reset(quota.DAY, now)
+                s = replace(s, exhausted=f"quota exhausted ({gone}) until {until.isoformat()}")
+            if gone is not None or u.demoted(s.budget) is not None \
+                    or quota.ahead_of_pace(u, s.budget, now):
+                demoted.add(s.name)
+            out.append(s)
+        if not demoted or len(out) < 2:
+            return out
+        return [s for s in out if s.name not in demoted] + [s for s in out if s.name in demoted]
 
     def _flight_done(self, key: str, task: asyncio.Task) -> None:
         self._inflight.pop(key, None)
@@ -509,6 +523,9 @@ class MarketDataRouter:
         if slot.provider is None:
             outcome.unsupported = True
             return _MISS
+        if slot.exhausted is not None:  # no call: it would only be refused (and counted)
+            outcome.errors[slot.name] = slot.exhausted
+            return _MISS
         if memo is not None and slot.name in memo:
             result = memo[slot.name]
             if isinstance(result, ProviderUnsupported):
@@ -548,7 +565,7 @@ class MarketDataRouter:
         """A 429: the provider is demoted for the rest of its period."""
         if quota.is_quota_error(exc, text):
             await quota.block(self._redis, slot.name,
-                              slot.budget or quota.Budget(slot.rate_limit, None, None))
+                              slot.budget or quota.Budget(slot.rate_limit, None, None), text=text)
 
     async def _attempt_uncached(
         self,
@@ -892,7 +909,8 @@ class MarketDataRouter:
                 if not pending:
                     break
                 p = slot.provider
-                if p is None or type(p).get_day_changes is DataProvider.get_day_changes \
+                if p is None or slot.exhausted is not None \
+                        or type(p).get_day_changes is DataProvider.get_day_changes \
                         or p.day_change_chunk <= 0:
                     continue
                 try:

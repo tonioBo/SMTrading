@@ -114,6 +114,37 @@ def test_usage_demoted_at_90_percent_and_on_429():
     assert quota.Usage(0, 10**6, 10**6).demoted(quota.Budget(60, None, None)) is None
 
 
+def test_exhausted_only_with_a_daily_budget():
+    b = quota.Budget(8, None, 800)
+    assert quota.Usage(0, 0, 799).exhausted(b) is None
+    assert quota.Usage(0, 0, 800).exhausted(b) == quota.DAY
+    assert quota.Usage(0, 0, 0, TS).exhausted(b) == quota.QUOTA_429
+    # without a daily budget a 429 only demotes: never skipped
+    assert quota.Usage(0, 0, 0, TS).exhausted(quota.Budget(60, 2000, None)) is None
+    assert quota.Usage(0, 10**6, 10**6).exhausted(quota.Budget(60, None, None)) is None
+
+
+def test_daily_budget_is_paced_over_the_utc_day():
+    b = quota.Budget(8, None, 800)
+    midnight = datetime(2026, 12, 2, tzinfo=UTC)
+    assert not quota.ahead_of_pace(quota.Usage(0, 0, 79), b, midnight)
+    assert quota.ahead_of_pace(quota.Usage(0, 0, 80), b, midnight)  # 10% slack
+    noon = datetime(2026, 12, 2, 12, tzinfo=UTC)
+    assert not quota.ahead_of_pace(quota.Usage(0, 0, 479), b, noon)
+    assert quota.ahead_of_pace(quota.Usage(0, 0, 480), b, noon)
+    assert not quota.ahead_of_pace(quota.Usage(0, 0, 10**6), quota.Budget(60, 2000, None), noon)
+
+
+def test_block_period_from_the_provider_message():
+    day = quota.Budget(8, None, 800)
+    assert quota.block_period(day, "twelvedata: HTTP 429") == quota.DAY
+    assert quota.block_period(day, "429: You have run out of API credits for the current minute"
+                              ) == quota.MINUTE
+    assert quota.block_period(quota.Budget(60, None, None),
+                              "429: run out of API credits for the day") == quota.DAY
+    assert quota.block_period(quota.Budget(60, 2000, None), "HTTP 429") == quota.HOUR
+
+
 def test_reset_times_utc():
     now = datetime(2026, 11, 20, 23, 59, 30, tzinfo=UTC)
     assert quota.next_reset(quota.DAY, now) == datetime(2026, 11, 21, tzinfo=UTC)
@@ -148,7 +179,8 @@ def test_usage_dto():
     d = quota.usage_dto(quota.Budget(8, None, 800), quota.Usage(3, 50, 760), TS)
     assert d["pct_day"] == 95.0 and d["demoted"] and d["demoted_reason"] == quota.DAY
     assert d["pct_minute"] == 37.5 and d["pct_hour"] is None
-    assert d["demoted_until"] == d["resets_at"]
+    assert d["demoted_until"] == d["resets_at"] and not d["exhausted"]
+    assert quota.usage_dto(quota.Budget(8, None, 800), quota.Usage(0, 0, 800), TS)["exhausted"]
 
 
 # -- «Salute del sistema» ---------------------------------------------------------------
@@ -175,6 +207,9 @@ def test_quotas_section():
     blocked = quota.usage_dto(quota.Budget(8, None, 800), quota.Usage(0, 0, 10, TS), TS)
     s = quotas_section([{"name": "yahoo", "quota": ok}, {"name": "twelvedata", "quota": blocked}])
     assert s["status"] == "attenzione"
-    assert s["reasons"] == [("twelvedata: ha risposto 429 (quota esaurita), usato per ultimo "
+    assert s["reasons"] == [("twelvedata: quota giornaliera esaurita, non viene più chiamato "
                             "fino al reset")]
+    hourly = quota.usage_dto(quota.Budget(60, 2000, None), quota.Usage(0, 0, 0, TS), TS)
+    assert quotas_section([{"name": "yahoo", "quota": hourly}])["reasons"] == [
+        "yahoo: ha risposto 429 (quota esaurita), usato per ultimo fino al reset"]
     assert quotas_section([{"name": "yahoo", "quota": ok}])["status"] == "ok"

@@ -386,6 +386,8 @@ async def price_quality(redis, now: datetime) -> dict[str, Any]:
 
 
 def _demoted_text(name: str, q: dict[str, Any]) -> str:
+    if q.get("exhausted"):
+        return f"{name}: quota giornaliera esaurita, non viene più chiamato fino al reset"
     if q["demoted_reason"] == quota.QUOTA_429:
         return f"{name}: ha risposto 429 (quota esaurita), usato per ultimo fino al reset"
     unit = "giornaliera" if q["demoted_reason"] == quota.DAY else "oraria"

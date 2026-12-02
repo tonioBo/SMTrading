@@ -12,7 +12,14 @@ at DEMOTE_AT of its hourly or daily budget is demoted: the router tries it after
 other provider (still used when it is the only one that answers) until the period resets
 (the hour, or 00:00 UTC: Twelve Data's daily reset). A 429 answer demotes it at once for
 the rest of its period (the day with a daily budget, else the hour with an hourly one,
-else the minute). Redis errors fail open: counting never blocks a call.
+else the minute; a provider message that names the minute or the day wins). A provider
+with a daily budget (Twelve Data: 800 credits) that has used all of it, or that answered
+429, is exhausted: the router does not call it at all until the reset, not even as a last
+resort (Twelve Data counts, and refuses, every call past the limit). A daily budget is also
+paced: a provider that has used more of it than the elapsed share of the UTC day (plus
+PACE_SLACK) goes last too, so the allowance lasts the whole day instead of being spent by
+a one-a-minute refresh before noon. Redis errors fail open:
+counting never blocks a call.
 """
 
 import logging
@@ -31,6 +38,7 @@ log = logging.getLogger(__name__)
 
 SETTINGS_KEY = "provider_quotas"
 DEMOTE_AT = 0.9
+PACE_SLACK = 0.1  # share of the daily budget usable ahead of the day's pace
 MAX_BUDGET = 100_000_000
 DAY, HOUR, MINUTE = "day", "hour", "minute"
 QUOTA_429 = "429"
@@ -67,6 +75,26 @@ class Usage:
             return HOUR
         return None
 
+    def exhausted(self, budget: Budget) -> str | None:
+        """Why a provider with a daily budget must not be called at all (`429`, `day`), or None.
+        Without a daily budget nothing is ever exhausted: a 429 only demotes."""
+        if not budget.per_day:
+            return None
+        if self.blocked_until is not None:
+            return QUOTA_429
+        if self.day >= budget.per_day:
+            return DAY
+        return None
+
+
+def ahead_of_pace(u: Usage, budget: Budget, now: datetime) -> bool:
+    """True when a daily budget is being spent faster than the UTC day goes by."""
+    if not budget.per_day:
+        return False
+    now = now.astimezone(UTC)
+    elapsed = (now - now.replace(hour=0, minute=0, second=0, microsecond=0)).total_seconds()
+    return u.day >= budget.per_day * min(1.0, elapsed / 86400 + PACE_SLACK)
+
 
 def _key(provider: str, unit: str, now: datetime) -> str:
     fmt = {DAY: "%Y%m%d", HOUR: "%Y%m%d%H", MINUTE: "%Y%m%d%H%M"}[unit]
@@ -90,6 +118,19 @@ def period_of(budget: Budget) -> str:
     return DAY if budget.per_day else HOUR if budget.per_hour else MINUTE
 
 
+_MINUTE_MSG = re.compile(r"(?i)\bminute\b")
+_DAY_MSG = re.compile(r"(?i)\b(for the day|daily|per day)\b")
+
+
+def block_period(budget: Budget, text: str = "") -> str:
+    """The period a 429 blocks: what the provider's message names, else the budget's."""
+    if _DAY_MSG.search(text):
+        return DAY
+    if _MINUTE_MSG.search(text):
+        return MINUTE
+    return period_of(budget)
+
+
 def is_quota_error(exc: BaseException, text: str) -> bool:
     """A 429 (too many requests / quota exhausted), from httpx or a provider's message."""
     if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
@@ -110,11 +151,12 @@ async def count(redis, provider: str, cost: int, now: datetime | None = None) ->
         log.warning("quota counter of %s not updated", provider, exc_info=True)
 
 
-async def block(redis, provider: str, budget: Budget, now: datetime | None = None
-                ) -> datetime | None:
-    """A 429: demoted for the rest of its period. Returns until when."""
+async def block(redis, provider: str, budget: Budget, now: datetime | None = None,
+                text: str = "") -> datetime | None:
+    """A 429: demoted for the rest of its period (`text`: the provider's message, which may
+    name the minute or the day). Returns until when."""
     now = now or datetime.now(UTC)
-    until = next_reset(period_of(budget), now)
+    until = next_reset(block_period(budget, text), now)
     ms = max(int((until - now).total_seconds() * 1000), 1000)
     try:
         await redis.set(_block_key(provider), until.isoformat(), px=ms)
@@ -199,6 +241,7 @@ def usage_dto(budget: Budget, u: Usage | None, now: datetime) -> dict:
     """The quota block of a connector («Connettori», «Salute del sistema»)."""
     u = u or Usage(0, 0, 0)
     reason = u.demoted(budget)
+    exhausted = u.exhausted(budget)
 
     def pct(used: int, total: int | None) -> float | None:
         return round(100 * used / total, 1) if total else None
@@ -209,6 +252,7 @@ def usage_dto(budget: Budget, u: Usage | None, now: datetime) -> dict:
         "pct_minute": pct(u.minute, budget.per_min), "pct_hour": pct(u.hour, budget.per_hour),
         "pct_day": pct(u.day, budget.per_day),
         "demoted": reason is not None, "demoted_reason": reason,
+        "exhausted": exhausted is not None,  # not called at all until the reset
         "demoted_until": (u.blocked_until.isoformat() if u.blocked_until
                           else next_reset(reason, now).isoformat() if reason else None),
         "resets_at": next_reset(DAY, now).isoformat(),
