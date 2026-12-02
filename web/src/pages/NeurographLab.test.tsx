@@ -11,6 +11,7 @@ vi.mock("@/api/hooks/neurographLab", async (orig) => ({
   useNeurographLab: hooks.useNeurographLab,
   useBracketOdds: hooks.useBracketOdds,
 }));
+vi.mock("@/components/NeurographRaccolta", () => ({ NeurographRaccolta: () => null }));
 vi.mock("@/components/charts", async (orig) => ({
   ...(await orig<typeof import("@/components/charts")>()),
   PriceChart: ({ overlays, lines }: { overlays: { key: string }[]; lines: { kind: string }[] }) => (
