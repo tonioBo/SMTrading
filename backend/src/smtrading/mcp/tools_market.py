@@ -379,7 +379,8 @@ def register(mcp: MCPServer) -> None:
         (in_catalogo: false, aggiungibile: true): call get_instrument(symbol) (or quote/
         trade it) to add one. Nothing is created by a search. asset_class: us_equity |
         eu_equity | crypto | forex; market: NASDAQ | NYSE | MTA | XETRA | EURONEXT_PARIS |
-        CRYPTO | FX."""
+        EURONEXT_AMSTERDAM | EURONEXT_BRUSSELS | EURONEXT_LISBON | EURONEXT_DUBLIN | MADRID |
+        SIX | STOCKHOLM | COPENHAGEN | HELSINKI | OSLO | VIENNA | CRYPTO | FX."""
         params = {"query": query, "asset_class": asset_class, "market": market,
                   "include_provider": include_provider, "limit": limit}
         return await run_tool(
@@ -391,8 +392,9 @@ def register(mcp: MCPServer) -> None:
     async def get_instrument(symbol: str) -> CallToolResult:
         """Instrument master data (market, currency, lot/tick size, shortable) plus the
         current status of its market. A symbol not in the catalog is added on demand when
-        a provider quotes it on a supported market (NASDAQ/NYSE in USD, .MI/.DE/.PA in
-        EUR, crypto XXX-USD, forex XXXYYY), at most 25 per agent per day; otherwise
+        a provider quotes it on a supported market (NASDAQ/NYSE in USD; .MI/.DE/.PA/.AS/
+        .BR/.LS/.IR/.MC/.HE/.VI in EUR, .SW in CHF, .ST in SEK, .CO in DKK, .OL in NOK;
+        crypto XXX-USD, forex XXXYYY), at most 25 per agent per day; otherwise
         INVALID_ORDER "Strumento non supportato: ..." or SYMBOL_NOT_FOUND."""
         return await run_tool("get_instrument", {"symbol": symbol},
                               lambda ctx: _get_instrument(ctx, symbol))
@@ -426,7 +428,9 @@ def register(mcp: MCPServer) -> None:
     @mcp.tool(structured_output=False)
     async def get_market_status(market: str | None = None) -> CallToolResult:
         """Open/closed status and next open/close of a market (NASDAQ, NYSE, MTA, XETRA,
-        EURONEXT_PARIS, CRYPTO, FX), or of all markets when omitted. LSE (London) is listed
+        EURONEXT_PARIS, EURONEXT_AMSTERDAM, EURONEXT_BRUSSELS, EURONEXT_LISBON,
+        EURONEXT_DUBLIN, MADRID, SIX, STOCKHOLM, COPENHAGEN, HELSINKI, OSLO, VIENNA, CRYPTO,
+        FX), or of all markets when omitted. LSE (London) is listed
         for its hours only: its instruments are not tradable here."""
         return await run_tool("get_market_status", {"market": market},
                               lambda ctx: _async(_market_status, market))

@@ -22,12 +22,16 @@ get_sentiment and get_news_world (read only), get_macro's euro part with Eurosta
 get_predictions (read only, Kalshi and Polymarket).
 
 02/12/2026: changed on purpose for the price history (owner decision of 02/12, spec
-2026-12-02-smtrading-storico-prezzi-design): get_price_history and get_ticks (read only)."""
+2026-12-02-smtrading-storico-prezzi-design): get_price_history and get_ticks (read only).
+
+02/12/2026: changed on purpose for «Catalogo più grande» (owner decision of 02/12): the new European markets
+(Amsterdam, Brussels, Lisbon, Dublin, Madrid, SIX, Stockholm, Copenhagen, Helsinki, Oslo, Vienna) in the
+descriptions of search_instruments, get_instrument and get_market_status (no tool or schema changed)."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "fa41973b90cf429e88a3b16fe0ad51e3ee3db4320d83dfa3b66879ee686405e1"
+FROZEN_FINGERPRINT = "66360af505c74d9e1d8f2a41c67249c9a56aae5eca3db029c3d401c7a030ae68"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

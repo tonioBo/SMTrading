@@ -21,10 +21,10 @@ def test_sectors():
 
 
 def test_index_codes_matching():
-    assert index_codes_matching("s&p") == ["SP500"]
+    assert index_codes_matching("s&p") == ["SP500", "SP400", "SP600"]
     assert index_codes_matching("S&P 500") == ["SP500"]
     assert index_codes_matching("nasdaq") == ["NDX"]
     assert index_codes_matching("mib") == ["FTSEMIB"]
-    assert index_codes_matching("dax") == ["DAX", "MDAX"]
+    assert index_codes_matching("dax") == ["DAX", "MDAX", "SDAX"]
     assert index_codes_matching("cac") == ["CAC40"]
     assert index_codes_matching("a") == [] and index_codes_matching("apple") == []

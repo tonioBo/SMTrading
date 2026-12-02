@@ -249,3 +249,11 @@ def test_twins_recap_job_has_a_pass_interval_behind_the_gate():
     from smtrading.admin.system_health import GATED_JOBS, JOB_INTERVALS
     from smtrading.twins.recap import TICK_S
     assert JOB_INTERVALS["twins recap"] == TICK_S and "twins recap" in GATED_JOBS
+
+
+def test_catalog_liquidity_job_has_a_pass_interval_behind_the_gate():
+    """«Catalogo più grande»: the monthly liquidity check passes every instruments.liquidity.CHECK_S, behind the
+    gate."""
+    from smtrading.admin.system_health import GATED_JOBS, JOB_INTERVALS
+    from smtrading.instruments.liquidity import CHECK_S
+    assert JOB_INTERVALS["catalog liquidity"] == CHECK_S and "catalog liquidity" in GATED_JOBS

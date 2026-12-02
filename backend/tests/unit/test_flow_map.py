@@ -148,3 +148,9 @@ def test_the_price_history_node():
     assert ("px", "sp") in STATIC_LINKS and ("sp", "ng") in STATIC_LINKS
     assert link_key("mcp", "sp") == "mcp|sp" and link_key("sp", "mcp") == "mcp|sp"
     assert STATIC_NODES["sp"]["label"] == "Storico prezzi"
+
+
+def test_catalog_liquidity_check_on_the_map():
+    """«Catalogo più grande»: the monthly liquidity check reads the providers and switches thin instruments off."""
+    from smtrading.flow.map import STATIC_LINKS, STATIC_NODES
+    assert ("px", "db") in STATIC_LINKS and "catalogo" in STATIC_NODES["db"]["description"]

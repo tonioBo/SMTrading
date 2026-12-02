@@ -116,6 +116,7 @@ def _idle_telegram_loops(monkeypatch):
     monkeypatch.setattr(worker, "SystemSentinel", _IdleProcessor)
     monkeypatch.setattr(worker, "IntradayJob", _IdleProcessor)
     monkeypatch.setattr(worker, "NeurographExportJob", _IdleProcessor)
+    monkeypatch.setattr(worker, "LiquidityJob", _IdleProcessor)
     monkeypatch.setattr(worker, "StartupGate", _OpenGate)
 
 
@@ -646,11 +647,11 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
                  "PersonalAlerts", "SystemSentinel",
                  "TradabilityRefresher", "IntradayJob", "NeurographExportJob", "NeurographBarsJob",
                  "NeurographPortfolioJob", "NeurographRaccoltaJob", "TwinsJob", "TwinsRecap",
-                 "StoricoJob", "NeurographStoricoJob"):
+                 "StoricoJob", "NeurographStoricoJob", "LiquidityJob"):
         monkeypatch.setattr(worker, name, job(name))
     await asyncio.wait_for(worker.run(), 2)
-    assert before == [[], 20]
-    assert sorted(started) == ["GoalAlerts", "HandoffWatchdog", "IntradayJob", "NeurographBarsJob",
+    assert before == [[], 21]
+    assert sorted(started) == ["GoalAlerts", "HandoffWatchdog", "IntradayJob", "LiquidityJob", "NeurographBarsJob",
                                "NeurographExportJob", "NeurographPortfolioJob",
                                "NeurographRaccoltaJob", "NeurographStoricoJob", "PersonalAlerts",
                                "PlanCloser", "PreopenCheck", "ProtectionAlarm",

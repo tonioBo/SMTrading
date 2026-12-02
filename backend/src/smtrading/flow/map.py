@@ -203,11 +203,14 @@ STATIC_NODES: dict[str, dict] = {
     "eng": {"label": "Motore ordini", "kind": "core", "column": 3,
             "description": "Controlli di rischio, prenotazione cassa, ordini e protezioni"},
     "db": {"label": "Database", "kind": "db", "column": 3,
-           "description": "Portafogli, ordini, decisioni, registro attività"},
+           "description": "Portafogli, ordini, decisioni, registro attività e il catalogo degli "
+                          "strumenti (circa 4.900, controllato una volta al mese sulla liquidità)"},
     "sp": {"label": "Storico prezzi", "kind": "db", "column": 3,
            "description": "I prezzi ricevuti e le candele al minuto e giornaliere, conservati nel database: "
                           "il router legge da qui le candele chiuse, gli agenti lo storico (get_price_history, "
-                          "get_ticks); di notte il recupero del passato e, se acceso, l'invio a Neurograph"},
+                          "get_ticks); di notte il recupero del passato (giornaliere di tutto il catalogo, "
+                          "a gruppi dove il fornitore lo permette; il minuto solo per i simboli seguiti) e, "
+                          "se acceso, l'invio a Neurograph"},
     "px": {"label": "Prezzi", "kind": "data", "column": 3,
            "description": "Flussi in tempo reale Alpaca e Kraken, Yahoo, eToro"},
     "ds": {"label": "Fonti dati", "kind": "data", "column": 3,
@@ -263,6 +266,9 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
     # the price history (smtrading.storico): every price and bar the router receives is written to it, and the
     # router reads the closed bars back; at night its «storico» files go to Neurograph (when on)
     ("px", "sp"), ("sp", "ng"),
+    # the catalog's monthly liquidity check (smtrading.instruments.liquidity): providers' volumes in, thin
+    # instruments switched off in the catalog
+    ("px", "db"),
 )
 
 

@@ -71,6 +71,7 @@ from smtrading.storico import store as history_store
 log = logging.getLogger(__name__)
 
 PROVIDER_TIMEOUT_S = 10
+BARS_MANY_TIMEOUT_S = 120  # history_bars_many: one request of many symbols, every page
 QUOTE_TIMEOUT_PER_ITEM_S = 2  # batch quote calls: timeout grows with the batch size
 BARS_FLOOR_MAX = timedelta(hours=1)
 # How late a provider's first bar may start, past the requested start, and still count as
@@ -496,11 +497,13 @@ class MarketDataRouter:
         call: Callable[[DataProvider], Awaitable[Any]],
         memo: dict[str, Any] | None = None,
         batch: list | None = None,
+        timeout: float | None = None,
     ) -> Any:
         """One provider call. Returns the result or _MISS (outcome annotated).
 
         `batch`, when given, is filled by `call` with the items it sends: the call then costs
-        len(batch) rate-limit tokens and its timeout scales with the batch size.
+        len(batch) rate-limit tokens and its timeout scales with the batch size. `timeout`
+        replaces the default one (one token: history_bars_many's paged request).
         """
         outcome.attempted = True
         if slot.build_error is not None:
@@ -518,7 +521,7 @@ class MarketDataRouter:
                 outcome.errors[slot.name] = result
                 return _MISS
             return result[0]
-        result = await self._attempt_uncached(slot, outcome, call, batch)
+        result = await self._attempt_uncached(slot, outcome, call, batch, timeout)
         if memo is not None:
             if result is not _MISS:
                 memo[slot.name] = (result,)
@@ -556,6 +559,7 @@ class MarketDataRouter:
         outcome: _Outcome,
         call: Callable[[DataProvider], Awaitable[Any]],
         batch: list | None,
+        timeout: float | None = None,
     ) -> Any:
         assert slot.provider is not None
         coro = None
@@ -566,9 +570,8 @@ class MarketDataRouter:
                 outcome.errors[slot.name] = RATE_LIMITED
                 return _MISS
             awaitable, coro = coro, None
-            timeout = (
-                PROVIDER_TIMEOUT_S if batch is None else _batch_timeout(size)
-            )
+            if timeout is None:
+                timeout = PROVIDER_TIMEOUT_S if batch is None else _batch_timeout(size)
             try:
                 result = await asyncio.wait_for(awaitable, timeout)
             except ProviderUnsupported:
@@ -1051,6 +1054,64 @@ class MarketDataRouter:
             return best
         return HistoryAnswer(instr.symbol, None, None, False, end, dict(outcome.errors),
                              outcome.unsupported, skipped)
+
+    async def history_bars_many(self, symbols: list[str], timeframe: Timeframe, start: datetime, end: datetime, *,
+                                allow: Callable[[str, quota.Budget | None], Awaitable[bool]] | None = None
+                                ) -> tuple[dict[str, "HistoryAnswer"], int]:
+        """`history_bars` for many symbols in one provider request per asset class: only when the first provider
+        of the class's bars priority (enabled, allowed by `allow`) can serve many symbols at once
+        (`DataProvider.bars_batch`). Returns (the complete answers, the requests made): a symbol left out (no
+        batch provider, a failure, a history that starts late) goes through `history_bars`, provider by
+        provider. One request takes one rate-limit token and counts once in the quota, whatever its pages."""
+        tf = Timeframe(timeframe)
+        start, end = _utc(start, "start"), _utc(end, "end")
+        instrs = await self._resolve(symbols)
+        out: dict[str, HistoryAnswer] = {}
+        requests = 0
+        for asset_class, group in self._by_class(instrs).items():
+            slot = None
+            for s in await self._plan(asset_class, Capability.bars):
+                if s.provider is None:
+                    continue
+                if allow is None or await allow(s.name, s.budget):
+                    slot = s
+                break  # only the first provider: the others are history_bars' fallbacks
+            if slot is None or slot.provider is None or slot.provider.bars_batch <= 0:
+                continue
+            provider = slot.provider
+            coverage = _bars_coverage(asset_class, tf, start, end)
+            group = sorted(group, key=lambda i: i.symbol)
+            for i in range(0, len(group), provider.bars_batch):
+                chunk = group[i:i + provider.bars_batch]
+                by_sym = {inst.symbol: inst for inst in chunk}
+
+                def call(p: DataProvider, chunk=chunk):
+                    items = []
+                    for inst in chunk:
+                        try:
+                            items.append((inst.symbol, p.map_symbol(inst.symbol, inst.asset_class,
+                                                                    inst.override(p.name))))
+                        except ProviderUnsupported:
+                            continue
+                    if not items:
+                        raise ProviderUnsupported("no symbol of the batch")
+                    return p.get_bars_many(items, tf, start, end)
+
+                outcome = _Outcome()
+                got = await self._attempt(slot, outcome, call, timeout=BARS_MANY_TIMEOUT_S)
+                requests += 1 if not outcome.unsupported else 0
+                if got is _MISS:
+                    continue
+                now = _now()
+                for sym, bars in got.items():
+                    inst = by_sym.get(sym)
+                    if inst is None:
+                        continue
+                    closed = [b for b in bars if bar_is_closed(inst.market, tf, b.ts, now)]
+                    complete, rank = coverage(closed)
+                    if complete:
+                        out[sym] = HistoryAnswer(sym, closed, slot.name, True, rank)
+        return out, requests
 
     @_guard
     async def get_fundamentals(self, symbol: str) -> Fundamentals:

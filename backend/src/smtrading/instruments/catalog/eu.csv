@@ -1,230 +1,1436 @@
+# Rows up to 2026-11: FTSE MIB, DAX 40, MDAX majors, CAC 40 and UCITS ETFs (scripts/verify_catalog.py).
+# 2026-12-02 enlargement («Catalogo più grande», owner decision of 02/12): the shares of the main regulated
+# markets from the exchanges' own lists, fetched 2026-12-02 - Deutsche Börse «All tradable instruments» of
+# Xetra (German ISINs), Euronext «stocks» download (Paris, Amsterdam, Brussels, Lisbon, Dublin, Milan, Oslo
+# Børs; growth and access segments left out), Nasdaq Nordic main markets (Stockholm, Copenhagen, Helsinki),
+# SIX equity issuers (primary listings in CHF), Wiener Börse prime market, Madrid: IBEX 35, IBEX Medium Cap
+# and Small Cap (Wikipedia) - each confirmed on Yahoo (v7 quote: equity, trading currency of the market) with
+# a 3-month average daily traded value of at least 1 million EUR (Yahoo volume x price, converted at Yahoo's
+# rates). ETFs and ETCs: Deutsche Börse ETF & ETP statistic of October 2026, Xetra order book turnover of at
+# least 20 million EUR in the month, in EUR, confirmed on Yahoo. London (.L, prices in pence) stays out.
+# Index codes (new rows only) from the Wikipedia constituent tables of 2026-12-02 and Xetra's SDAX group.
 symbol,name,market,asset_class,currency,lot_size,tick_size,shortable,provider_symbols,sector,industry,indices
+10AI.DE,Amundi Index Solutions - Amundi Core MSCI Europe UCITS ETF DR EUR,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+18MF.DE,Amundi MSCI USA Daily (2x) Leveraged UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Leva e inverso,
 1COV.DE,Covestro AG,XETRA,eu_equity,EUR,1,0.0001,true,,Materiali,Specialty Chemicals,
+1SXP.DE,SCHOTT Pharma AG & Co. KGaA,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+2020.OL,2020 Bulkers Ltd.,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+29GI.DE,iShares iBonds Dec 2029 Term € Corp UCITS ETF EUR Dist,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+2B70.DE,iShares Nasdaq US Biotechnology UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 2B76.DE,iShares Automation & Robotics UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+2B7A.DE,iShares S&P 500 Utilities Sector UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+2B7C.DE,iShares S&P 500 Industrials Sector UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+2B7K.DE,iShares MSCI World SRI UCITS ETF EUR (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+2GB.DE,2G Energy AG,XETRA,eu_equity,EUR,1,0.0001,true,,,,
+30IG.DE,iShares iBonds Dec 2030 Term € Corp UCITS ETF EUR Dist,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+31IG.DE,iShares iBonds Dec 2031 Term € Corp UCITS ETF EUR (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+36BZ.DE,iShares MSCI China A UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+3SOI.DE,WisdomTree WTI Crude Oil 3x Daily Short ETN,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Materie prime,
+4COP.DE,Global X Copper Miners UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 4GLD.DE,Xetra-Gold,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Materie prime,
+5MVL.DE,iShares Edge MSCI EM Value Factor UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+6AQQ.DE,Amundi Index Solutions - Amundi Nasdaq-100 Swap ETF EUR Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+6TVM.DE,Amundi Core S&P 500 Swap UCITS ETF USD Dist,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+84X0.DE,iShares MSCI EM ex China UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+8PSB.DE,Invesco Physical Silver ETC,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Materie prime,
+8PSG.DE,Invesco Physical Gold ETC,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Materie prime,
 8TRA.DE,Traton SE,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Farm & Heavy Construction Machinery,MDAX
+8TRA.ST,Traton SE,STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
 A2A.MI,A2A S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Servizi di pubblica utilità,Utilities - Diversified,FTSEMIB
+A3M.MC,"Atresmedia Corporación de Medios de Comunicación, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,
+A5G.IR,AIB Group plc,EURONEXT_DUBLIN,eu_equity,EUR,1,0.0001,true,,,,ISEQ20
+AAK.ST,AAK AB (publ.),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni di prima necessità,,
+AALB.AS,Aalberts N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+ABB.ST,ABB Ltd,STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,OMXS30
+ABBN.SW,ABB Ltd,SIX,eu_equity,CHF,1,0.0001,true,,Industria,,SMI
+ABI.BR,Anheuser-Busch InBev SA/NV,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Beni di prima necessità,,BEL20
+ABN.AS,ABN AMRO Bank N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Finanza,,AEX
+ABVX.PA,ABIVAX Société Anonyme,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
 AC.PA,Accor SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Lodging,CAC40
 ACA.PA,Crédit Agricole S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Finanza,Banks - Diversified,CAC40
+ACAD.ST,AcadeMedia AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+ACAST.ST,Acast AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,
+ACE.MI,ACEA S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+ACKB.BR,Ackermans & Van Haaren NV,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Industria,,BEL20
+ACLN.SW,Accelleron Industries AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+ACS.MC,"ACS, Actividades de Construcción y Servicios, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
+ACT0.DE,AlzChem Group AG,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+ACX.MC,"Acerinox, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
+AD.AS,Koninklijke Ahold Delhaize N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Beni di prima necessità,,AEX
+ADDT-B.ST,Addtech AB (publ.),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,OMXS30
+ADEN.SW,Adecco Group AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+ADN1.DE,adesso SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,
+ADOC.PA,Adocia SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+ADP.PA,Aeroports de Paris SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
 ADS.DE,adidas AG,XETRA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Footwear & Accessories,DAX
+ADYEN.AS,Adyen N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Industria,,AEX
+AE5A.DE,Amundi Core MSCI Emerging Markets Swap UCITS ETF Dist,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+AED.BR,Aedifica NV/SA,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Immobiliare,,BEL20
+AEGE.DE,iShares Global Aggregate Bond ESG SRI UCITS ETF EUR Hedged Accumulation,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+AEMD.DE,Amundi Index Solutions - Amundi Core MSCI Emerging Markets UCITS ETF EUR Distribution,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+AENA.MC,"Aena S.M.E., S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
+AERO.SW,Montana Aerospace AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+AF.PA,Air France-KLM SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+AFRY.ST,AFRY AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
 AFX.DE,Carl Zeiss Meditec AG,XETRA,eu_equity,EUR,1,0.0001,true,,Sanità,Medical Instruments & Supplies,MDAX
 AG1.DE,AUTO1 Group SE,XETRA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Auto & Truck Dealerships,
 AGGH.MI,iShares Core Global Aggregate Bond UCITS ETF EUR Hedged (Acc),MTA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+AGN.AS,Aegon Ltd.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Finanza,,AEX
+AGS.BR,ageas SA/NV,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Finanza,,BEL20
+AHYQ.DE,Amundi Index Solutions - Amundi Core MSCI World Swap UCITS ETF Dist,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 AI.PA,L'Air Liquide S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Materiali,Specialty Chemicals,CAC40
+AIFS.DE,iShares AI Infrastructure UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 AIR.DE,Airbus SE,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Aerospace & Defense,
 AIR.PA,Airbus SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Industria,Aerospace & Defense,DAX;CAC40
 AIXA.DE,AIXTRON SE,XETRA,eu_equity,EUR,1,0.0001,true,,Tecnologia,Semiconductor Equipment & Materials,MDAX
+AKE.PA,Arkema S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+AKER.OL,Aker ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+AKRBP.OL,Aker BP ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+AKSO.OL,Aker Solutions ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+AKZA.AS,Akzo Nobel N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Materiali,,AEX
+ALC.SW,Alcon Inc.,SIX,eu_equity,CHF,1,0.0001,true,,Sanità,,SMI
+ALFA.ST,Alfa Laval AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,OMXS30
+ALFEN.AS,Alfen N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+ALIF-B.ST,AddLife AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
+ALIV-SDB.ST,"Autoliv, Inc.",STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+ALK-B.CO,ALK-Abelló A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Sanità,,
+ALLEI.ST,Alleima AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Materiali,,
+ALLFG.AS,Allfunds Group plc,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+ALLN.SW,Allreal Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+ALLW.DE,Xtrackers FTSE All World ETF 1C USD,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+ALM.MC,"Almirall, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,
+ALMB.CO,Alm. Brand A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Finanza,,
+ALO.PA,Alstom SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+ALSN.SW,ALSO Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+ALSYDB.CO,AL Sydbank A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,,,OMXC25
+ALTR.LS,"Altri, SGPS, S.A.",EURONEXT_LISBON,eu_equity,EUR,1,0.0001,true,,,,PSI
+ALTRA.ST,Altra Fastigheter AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
 ALV.DE,Allianz SE,XETRA,eu_equity,EUR,1,0.0001,true,,Finanza,Insurance - Diversified,DAX
+AM.PA,Dassault Aviation société anonyme,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+AMBEA.ST,Ambea AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
+AMBU-B.CO,Ambu A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Sanità,,OMXC25
+AME6.DE,Amundi Index Solutions - AMUNDI STOXX EUROPE 600 ESG - UCITS ETF DR - EUR (C),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+AMEL.DE,Amundi Index Solutions - Amundi MSCI Em Latin America UCITS ETF-C EUR,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+AMEM.DE,Amundi Index Solutions - Amundi MSCI Emerging Markets Swap UCITS ETF EUR Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+AMEW.DE,Amundi Index Solutions - Amundi MSCI World Swap UCITS ETF EUR Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+AMG.AS,AMG Critical Materials N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+AMP.MC,"Amper, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,
 AMP.MI,Amplifon S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Sanità,Medical Distribution,FTSEMIB
+AMRZ.SW,Amrize AG,SIX,eu_equity,CHF,1,0.0001,true,,Materiali,,SMI
+AMS.MC,"Amadeus IT Group, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
+AMS.SW,ams-OSRAM AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+AMUN.PA,Amundi S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+AMV0.DE,Aumovio SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,
+ANA.MC,"Acciona, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
+ANAV.DE,BNP PARIBAS EASY II Nasdaq 100 UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+ANDR.VI,Andritz AG,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
+ANE.MC,"Corporación Acciona Energías Renovables, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,Energia,,IBEX35
+ANIM.MI,Anima Holding SpA,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+ANOD-B.ST,Addnode Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,
+AOF.DE,ATOSS Software SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+APAM.AS,Aperam S.A.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+APOTEA.ST,Apotea AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni di prima necessità,,
+AQ.ST,AQ Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+ARCAD.AS,Arcadis NV,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+ARG.PA,Argan SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+ARGX.BR,argenx SE,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Sanità,,BEL20
+ARIS.MI,Ariston Holding N.V.,MTA,eu_equity,EUR,1,0.0001,true,,,,
+ARJO-B.ST,Arjo AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
+ARYN.SW,ARYZTA AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+ASKER.ST,Asker Healthcare Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
+ASM.AS,ASM International NV,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Tecnologia,,AEX
+ASMDEE-B.ST,Asmodee Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+ASML.AS,ASML Holding N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Tecnologia,,AEX
+ASRNL.AS,ASR Nederland N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Finanza,,AEX
+ASSA-B.ST,ASSA ABLOY AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,OMXS30
+ASWC.DE,HANetf ICAV - Future of Defence UCITS ETF - Accumulating,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+ATCO-A.ST,Atlas Copco AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,OMXS30
+ATCO-B.ST,Atlas Copco AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+ATE.PA,Alten S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+ATEA.OL,Atea ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+ATO.PA,Atos Group,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+ATRLJ-B.ST,Atrium Ljungberg AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+ATS.VI,AT & S Austria Technologie & Systemtechnik Aktiengesellschaft,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
+ATT.ST,Attendo AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
+AUM5.DE,Amundi Index Solutions - Amundi S&P 500 Swap UCITS ETF EUR Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+AUSS.OL,Austevoll Seafood ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+AUTO.OL,AutoStore Holdings Ltd.,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+AVARDA.ST,Avarda Bank AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
 AVIO.MI,Avio S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Industria,Aerospace & Defense,FTSEMIB
+AVOL.SW,Avolta AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+AVWS.DE,Avantis Global Small Cap Value UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+AXFO.ST,Axfood AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni di prima necessità,,
+AYEM.DE,iShares MSCI EM IMI Screened UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+AYV.PA,Ayvens,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+AZA.ST,Avanza Bank Holding AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
+AZE.BR,Azelis Group NV,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Industria,,BEL20
 AZM.MI,Azimut Holding S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Finanza,Asset Management,FTSEMIB
+AZN.ST,AstraZeneca PLC,STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,OMXS30
+B2I.OL,B2 Impact ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+BAER.SW,Julius Bär Gruppe AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+BAKKA.OL,P/F Bakkafrost,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+BALD-B.ST,Fastighets AB Balder (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
 BAMI.MI,Banco BPM S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Finanza,Banks - Regional,FTSEMIB
+BAMNB.AS,Koninklijke BAM Groep nv,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+BANB.SW,Bachem Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+BARN.SW,Barry Callebaut AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
 BAS.DE,BASF SE,XETRA,eu_equity,EUR,1,0.0001,true,,Materiali,Chemicals,DAX
+BAVA.CO,Bavarian Nordic A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Sanità,,
 BAYN.DE,Bayer Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,Sanità,Drug Manufacturers - General,DAX
+BB.PA,Société BIC SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+BBVA.MC,"Banco Bilbao Vizcaya Argentaria, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,Finanza,,IBEX35
 BC.MI,Brunello Cucinelli S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Luxury Goods,FTSEMIB
 BC8.DE,Bechtle AG,XETRA,eu_equity,EUR,1,0.0001,true,,Tecnologia,Information Technology Services,MDAX
+BCFM.DE,UBS Nasdaq-100 ESG Enhanced UCITS ETF USD acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+BCFP.DE,UBS Nasdaq-100 UCITS ETF USD acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+BCHN.SW,Burckhardt Compression Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+BCP.LS,"Banco Comercial Português, S.A.",EURONEXT_LISBON,eu_equity,EUR,1,0.0001,true,,,,PSI
+BCVN.SW,Banque Cantonale Vaudoise,SIX,eu_equity,CHF,1,0.0001,true,,,,
+BDB.MI,Banco di Desio e della Brianza S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+BEAN.SW,BELIMO Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
 BEI.DE,Beiersdorf Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,Beni di prima necessità,Household & Personal Products,DAX
+BEIA-B.ST,Beijer Alma AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Materiali,,
+BEIJ-B.ST,Beijer Ref AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+BEKB.BR,NV Bekaert SA,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,,,
+BEKN.SW,Berner Kantonalbank AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+BELL.SW,Bell Food Group AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+BESI.AS,BE Semiconductor Industries N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Tecnologia,,AEX
+BETCO.ST,Better Collective A/S,STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,
+BETS-B.ST,Betsson AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+BFF.MI,BFF Bank S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+BFIT.AS,Basic-Fit N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+BG.VI,BAWAG Group AG,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
 BGN.MI,Banca Generali S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Finanza,Banks - Regional,
+BHG.ST,BHG Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+BILI-A.ST,Bilia AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+BILL.ST,Billerud AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Materiali,,
+BIM.PA,bioMérieux S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+BIOA-B.ST,BioArctic AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
+BIOG-B.ST,BioGaia AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
+BIOMAR.CO,BioMar Group A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Beni di prima necessità,,
+BION.SW,BB Biotech AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+BIRG.IR,Bank of Ireland Group plc,EURONEXT_DUBLIN,eu_equity,EUR,1,0.0001,true,,,,ISEQ20
+BITTI.HE,Bittium Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Industria,,
+BKT.MC,"Bankinter, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,Finanza,,IBEX35
+BKW.SW,BKW AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+BKY.MC,Berkeley Energia Limited,MADRID,eu_equity,EUR,1,0.0001,true,,,,
+BMAX.ST,Byggmax Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
 BMED.MI,Banca Mediolanum S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Finanza,Banks - Regional,FTSEMIB
 BMPS.MI,Banca Monte dei Paschi di Siena S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Finanza,Banks - Regional,FTSEMIB
 BMW.DE,Bayerische Motoren Werke Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Auto Manufacturers,DAX
 BN.PA,Danone S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Beni di prima necessità,Packaged Foods,CAC40
+BNOR.OL,BlueNord ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
 BNP.PA,BNP Paribas SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Finanza,Banks - Regional,CAC40
 BNR.DE,Brenntag SE,XETRA,eu_equity,EUR,1,0.0001,true,,Materiali,Specialty Chemicals,DAX
+BOL.PA,Bolloré SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+BOL.ST,Boliden AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Materiali,,OMXS30
+BONEX.ST,Bonesupport Holding AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
+BOOZT.ST,Boozt AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+BORR.OL,Borr Drilling Limited,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+BOSN.SW,Bossard Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
 BOSS.DE,Hugo Boss AG,XETRA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Apparel Manufacturing,MDAX
 BPE.MI,BPER Banca SpA,MTA,eu_equity,EUR,1,0.0001,true,,Finanza,Banks - Regional,FTSEMIB
+BRAV.ST,Bravida Holding AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+BRE.MI,Brembo N.V.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+BRG.OL,Borregaard ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+BRKN.SW,Burkhalter Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+BSLN.SW,Basilea Pharmaceutica AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+BUCN.SW,Bucher Industries AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+BUFAB.ST,Bufab AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+BURE.ST,Bure Equity AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
 BVI.PA,Bureau Veritas SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Industria,Consulting Services,CAC40
+BWLPG.OL,BW LPG Limited,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
 BZU.MI,Buzzi S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Materiali,Building Materials,FTSEMIB
+C001.DE,Amundi Core DAX UCITS ETF Dist,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 C40.PA,Amundi Index Solutions - AMUNDI CAC 40 ESG UCITS ETF DR - EUR (C),EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+C5H.IR,Cairn Homes plc,EURONEXT_DUBLIN,eu_equity,EUR,1,0.0001,true,,,,ISEQ20
 CA.PA,Carrefour SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Beni di prima necessità,Grocery Stores,CAC40
+CABK.MC,"CaixaBank, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,Finanza,,IBEX35
 CAC.PA,Amundi CAC 40 UCITS ETF Dist,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+CADLR.OL,Cadeler PLC,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+CAF.MC,"Construcciones y Auxiliar de Ferrocarriles, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,
+CAI.VI,CA Immobilien Anlagen AG,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
+CAMX.ST,Camurus AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
 CAP.PA,Capgemini SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Tecnologia,Information Technology Services,CAC40
+CAPT.OL,Capital Tankers Corp.,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+CARL-B.CO,Carlsberg A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,,,OMXC25
+CARM.PA,Carmila S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+CAST.ST,Castellum AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+CATE.ST,Catena AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
 CBK.DE,Commerzbank AG,XETRA,eu_equity,EUR,1,0.0001,true,,Finanza,Banks - Regional,DAX
+CBRS.DE,First Trust Nasdaq Cybersecurity UCITS ETF Class A USD Accumulation,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+CBUC.DE,iShares MSCI USA CTB Enhanced ESG UCITS ETF EUR Hedged Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+CBUI.DE,iShares MSCI World Value Factor Advaced UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+CBUK.DE,iShares MSCI China Tech UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+CBUM.DE,iShares S&P 500 Scored and Screened UCITS ETF EUR Hedged (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+CBUX.DE,iShares Global Infrastructure UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+CCEP.AS,Coca-Cola Europacific Partners PLC,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+CD91.DE,Amundi Index Solutions - Amundi Gold Miners UCITS ETF USD Distributing,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+CDI.PA,Christian Dior SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+CDLR.OL,Cadeler plc,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+CE.MI,Credito Emiliano S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+CEBL.DE,iShares VII PLC - iShares MSCI EM Asia ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+CEBZ.DE,iShares Core MSCI Europe UCITS ETF EUR(Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+CEM.MI,Cementir Holding N.V.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+CEMS.DE,iShares Edge MSCI Europe Value Factor UCITS ETF EUR (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+CFR.SW,Compagnie Financière Richemont SA,SIX,eu_equity,CHF,1,0.0001,true,,,,SMI
+CHEMM.CO,ChemoMetec A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Sanità,,
+CHG.DE,CHAPTERS Group AG,XETRA,eu_equity,EUR,1,0.0001,true,,,,
+CIBUS.ST,Cibus Real Estate AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+CICN.SW,Cicor Technologies Ltd.,SIX,eu_equity,CHF,1,0.0001,true,,,,
+CIE.MC,"CIE Automotive, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,
+CLA-B.ST,Cloetta AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni di prima necessità,,
+CLARI.PA,Clariane SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+CLAS-B.ST,Clas Ohlson AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+CLN.SW,Clariant AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+CLNX.MC,"Cellnex Telecom, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,Servizi di comunicazione,,IBEX35
+CMBN.SW,Cembra Money Bank AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+CMBT.BR,Cmb.Tech NV,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,,,
+CMBTO.OL,Cmb.Tech NV,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+CMHC.SW,Cosmo N.V.,SIX,eu_equity,CHF,1,0.0001,true,,,,
+CNTL.SW,Centiel AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+COFA.PA,COFACE SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+COK.DE,Cancom SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+COL.MC,"Colonial SFL, Socimi S. A.",MADRID,eu_equity,EUR,1,0.0001,true,,Immobiliare,,IBEX35
+COLO-B.CO,Coloplast A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Sanità,,OMXC25
+COLR.BR,Colruyt Group N.V.,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,,,
 CON.DE,Continental Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Auto Parts,DAX
+COSH.OL,Constellation Oil Services Holding S.A.,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+COTN.SW,Comet Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+COV.PA,Covivio,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
 CPR.MI,Davide Campari-Milano N.V.,MTA,eu_equity,EUR,1,0.0001,true,,Beni di prima necessità,Beverages - Wineries & Distilleries,FTSEMIB
+CRBN.AS,Corbion N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+CRL.MI,Carel Industries S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+CRNA.OL,Circio Holding ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
 CS.PA,AXA SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Finanza,Insurance - Diversified,CAC40
+CSG.AS,CSG N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
 CSNDX.MI,iShares NASDAQ 100 UCITS ETF USD (Acc),MTA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 CSSPX.MI,iShares Core S&P 500 UCITS ETF USD (Acc),MTA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+CTPNV.AS,CTP N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+CTT.LS,"CTT - Correios De Portugal, S.A.",EURONEXT_LISBON,eu_equity,EUR,1,0.0001,true,,,,PSI
+CVC.AS,CVC Capital Partners plc,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
 CW8.PA,Amundi Index Solutions - Amundi MSCI World Swap UCITS ETF EUR Acc,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+CY4.MI,Cy4gate S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,
+D5BG.DE,Xtrackers II EUR Corporate Bond UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+D5BM.DE,Xtrackers S&P 500 Swap UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+D6RP.DE,Deka MSCI World Climate Change ESG CTB UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+DAE.SW,Dätwyler Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+DAN.MI,Danieli & C. Officine Meccaniche S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+DANR.MI,Danieli & C. Officine Meccaniche S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,
+DANSKE.CO,Danske Bank A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,,,OMXC25
+DAVV.DE,VanEck Crypto& Blockchain Innovators ETF A USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 DB1.DE,Deutsche Börse AG,XETRA,eu_equity,EUR,1,0.0001,true,,Finanza,Financial Data & Stock Exchanges,DAX
 DBK.DE,Deutsche Bank Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,Finanza,Banks - Regional,DAX
+DBPD.DE,Xtrackers ShortDAX x2 Daily Swap UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+DBPE.DE,Xtrackers LevDAX Daily Swap UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+DBPG.DE,Xtrackers S&P 500 2x Leveraged Daily Swap UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Leva e inverso,
+DBV.PA,DBV Technologies S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+DBX5.DE,Xtrackers MSCI Taiwan UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+DBX8.DE,Xtrackers MSCI Korea UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 DBXD.DE,Xtrackers DAX UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+DBXJ.DE,Xtrackers MSCI Japan UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+DBXP.DE,Xtrackers II Eurozone Government Bond 1-3 UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+DBXW.DE,Xtrackers MSCI World Swap UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 DCAM.PA,Amundi PEA Monde (MSCI World) UCITS ETF,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+DEAM.DE,Invesco MDAX UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+DEC.PA,JCDecaux SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+DEL2.DE,L&G DAX Daily 2x Long UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Leva e inverso,
+DEMANT.CO,Demant A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Sanità,,OMXC25
+DEME.BR,DEME Group NV,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,,,
+DESN.SW,Dottikon ES Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+DEZ.DE,DEUTZ Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,,,
+DFDS.CO,DFDS A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Industria,,
+DFEN.DE,VanEck Defense ETF A USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 DG.PA,Vinci SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Industria,Engineering & Construction,CAC40
+DHE1.DE,Delivery Hero SE              z,XETRA,eu_equity,EUR,1,0.0001,true,,,,
 DHER.DE,Delivery Hero SE,XETRA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Internet Retail,MDAX
 DHL.DE,DHL AG,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Integrated Freight & Logistics,DAX
+DIA.MC,"Distribuidora Internacional de Alimentación, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,
 DIA.MI,DiaSorin S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Sanità,Diagnostics & Research,
+DIE.BR,D'Ieteren Group SA,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,,BEL20
+DIM.PA,Sartorius Stedim Biotech S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+DIOS.ST,Diös Fastigheter AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+DIS.MI,d'Amico International Shipping S.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+DKSH.SW,DKSH Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+DLG.MI,De'Longhi S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+DNB.OL,DNB Bank ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+DNO.OL,DNO ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+DNORD.CO,Dampskibsselskabet Norden A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Industria,,
+DNR.MI,Industrie De Nora S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,
+DOC.VI,DO & CO Aktiengesellschaft,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
+DOCM.SW,DocMorris AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+DOFG.OL,DOF Group ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+DOKA.SW,dormakaba Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+DOM.ST,Dometic Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+DOV.MI,doValue S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,
+DRUP.DE,Amundi Global Memory Chips UCITS ETF Accumulation,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+DRW3.DE,Drägerwerk AG & Co. KGaA,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+DSFIR.AS,DSM-Firmenich AG,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Beni di prima necessità,,AEX
+DSFIR.SW,DSM-Firmenich AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+DSV.CO,DSV A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,,,OMXC25
 DSY.PA,Dassault Systèmes SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Tecnologia,Software - Application,CAC40
 DTE.DE,Deutsche Telekom AG,XETRA,eu_equity,EUR,1,0.0001,true,,Servizi di comunicazione,Telecom Services,DAX
 DTG.DE,Daimler Truck Holding AG,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Farm & Heavy Construction Machinery,DAX
+DUE.DE,Dürr Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
 DWNI.DE,Deutsche Wohnen SE,XETRA,eu_equity,EUR,1,0.0001,true,,Immobiliare,Real Estate Services,
+DWS.DE,DWS Group GmbH & Co. KGaA,XETRA,eu_equity,EUR,1,0.0001,true,,,,
+DXS3.DE,Xtrackers S&P 500 Inverse Daily Swap UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Leva e inverso,
+DXSN.DE,Xtrackers ShortDAX Daily Swap UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+DYVOX.ST,Dynavox Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,
+E500.DE,Invesco S&P 500 UCITS ETF (EUR Hdg),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EBS.VI,Erste Group Bank AG,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
+ECMPA.AS,Eurocommercial Properties N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
 EDEN.PA,Edenred SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Finanza,Credit Services,
+EDM2.DE,iShares MSCI EM CTB Enhanced ESG UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EDM4.DE,iShares MSCI EMU CTB Enhanced ESG UCITS ETF EUR Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EDM6.DE,iShares MSCI Europe CTB Enhanced ESG UCITS ETF EUR Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EDMU.DE,iShares MSCI USA CTB Enhanced ESG UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EDMW.DE,iShares MSCI World CTB Enhanced ESG UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EDP.LS,"EDP, S.A.",EURONEXT_LISBON,eu_equity,EUR,1,0.0001,true,,,,PSI
+EDPR.LS,"EDP Renewables, S.A.",EURONEXT_LISBON,eu_equity,EUR,1,0.0001,true,,,,PSI
+EDR.MC,eDreams ODIGEO S.A.,MADRID,eu_equity,EUR,1,0.0001,true,,,,
+EEUX.DE,BNP Paribas Easy MSCI Europe Min TE UCITS ETF Cap,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EFGN.SW,EFG International AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+EGL.LS,"Mota-Engil, SGPS, S.A.",EURONEXT_LISBON,eu_equity,EUR,1,0.0001,true,,,,PSI
+EGTX.ST,Egetis Therapeutics AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
+EGV2.DE,Multi Units Luxembourg - Amundi Smart Overnight Return UCITS ETF Dist,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 EIMI.MI,iShares Core MSCI EM IMI UCITS ETF USD (Acc),MTA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EKTA-B.ST,Elekta AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
 EL.PA,EssilorLuxottica Société anonyme,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Sanità,Medical Instruments & Supplies,CAC40
+EL40.DE,Deka MSCI Emerging Markets ESG Focus Select UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EL42.DE,Deka MSCI Europe UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EL4A.DE,Deka DAX UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EL4B.DE,Deka EURO STOXX 50 UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+ELE.MC,"Endesa, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,Energia,,IBEX35
+ELFW.DE,Deka MSCI World UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+ELG.DE,Elmos Semiconductor SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,
+ELI.BR,Elia Group SA/NV,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Servizi di pubblica utilità,,BEL20
+ELIS.PA,Elis SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+ELISA.HE,Elisa Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Servizi di comunicazione,,OMXH25
+ELK.OL,Elkem ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+ELUX-B.ST,AB Electrolux (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+EMBRAC-B.ST,Embracer Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+EMEIS.PA,emeis Société anonyme,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+EMMN.SW,Emmi AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+EMND.DE,iShares MSCI World CTB Enhanced ESG UCITS ETF USD Inc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EMSN.SW,EMS-CHEMIE HOLDING AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+EMXC.DE,Amundi MSCI Emerging Ex China Swap UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EMXU.DE,Amundi MSCI Emerging Ex China ESG Selection - UCITS ETF DR (C),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 EN.PA,Bouygues SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Industria,Engineering & Construction,CAC40
+ENAV.MI,ENAV S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+ENDUR.OL,Endúr ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
 ENEL.MI,Enel SpA,MTA,eu_equity,EUR,1,0.0001,true,,Servizi di pubblica utilità,Utilities - Diversified,FTSEMIB
+ENG.MC,"Enagás, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,Energia,,IBEX35
+ENGCON-B.ST,engcon AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
 ENGI.PA,Engie SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Servizi di pubblica utilità,Utilities - Diversified,CAC40
+ENH.OL,SED Energy Holdings Plc,OSLO,eu_equity,NOK,1,0.0001,true,,,,
 ENI.MI,Eni S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Energia,Oil & Gas Integrated,FTSEMIB
+ENITY.ST,Enity Holding AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
 ENR.DE,Siemens Energy AG,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Specialty Industrial Machinery,DAX
+ENTRA.OL,Entra ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+ENVIP.OL,Envipco Holding N.V.,OSLO,eu_equity,NOK,1,0.0001,true,,,,
 ENX.PA,Euronext N.V.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Finanza,Financial Data & Stock Exchanges,CAC40
 EOAN.DE,E.ON SE,XETRA,eu_equity,EUR,1,0.0001,true,,Servizi di pubblica utilità,Utilities - Diversified,DAX
+EPI-A.ST,Epiroc AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,OMXS30
+EPI-B.ST,Epiroc AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+EPR.OL,Europris ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+EPRO-B.ST,Electrolux Professional AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+EQEU.DE,Invesco EQQQ NASDAQ-100 UCITS ETF (EUR Hdg),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EQNR.OL,Equinor ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+EQQB.DE,Invesco EQQQ NASDAQ-100 UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 EQQQ.DE,Invesco EQQQ NASDAQ-100 UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EQQX.DE,Invesco NASDAQ-100 Swap UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EQT.ST,EQT AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,OMXS30
+ERA.PA,ERAMET S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
 ERF.PA,Eurofins Scientific SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Sanità,Diagnostics & Research,CAC40
 ERG.MI,ERG S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Servizi di pubblica utilità,Utilities - Renewable,
+ERIC-B.ST,Telefonaktiebolaget LM Ericsson (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,OMXS30
+ERNX.DE,iShares € Ultrashort Bond UCITS ETF EUR (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Leva e inverso,
 ESE.PA,BNP Paribas Easy S&P 500 UCITS ETF EUR C,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+ESEE.DE,BNP Paribas Easy S&P 500 UCITS ETF EUR C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+ESIF.DE,iShares MSCI Europe Financials Sector UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+ESSITY-A.ST,Essity AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni di prima necessità,,
+ESSITY-B.ST,Essity AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni di prima necessità,,OMXS30
 ETFMIB.MI,Amundi FTSE MIB UCITS ETF Dist,MTA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+ETL.PA,Eutelsat Communications S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+EUDF.DE,WisdomTree Europe Defence UCITS ETF - EUR Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EUN2.DE,iShares Core EURO STOXX 50 UCITS ETF EUR (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 EUN5.DE,iShares Core € Corp Bond UCITS ETF EUR (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
 EUNA.DE,iShares Core Global Aggregate Bond UCITS ETF EUR Hedged (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
 EUNH.DE,iShares Core € Govt Bond UCITS ETF EUR (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
 EUNK.DE,iShares Core MSCI Europe UCITS ETF EUR (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 EUNL.DE,iShares Core MSCI World UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EUNM.DE,iShares MSCI EM UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EUNN.DE,iShares Core MSCI Japan IMI UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EUNW.DE,iShares € High Yield Corp Bond UCITS ETF EUR (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+EUNY.DE,iShares EM Dividend UCITS ETF USD (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EUZ.DE,Eckert & Ziegler SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
 EVD.DE,CTS Eventim AG & Co. KGaA,XETRA,eu_equity,EUR,1,0.0001,true,,Servizi di comunicazione,Entertainment,MDAX
 EVK.DE,Evonik Industries AG,XETRA,eu_equity,EUR,1,0.0001,true,,Materiali,Specialty Chemicals,MDAX
+EVN.VI,EVN AG,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
+EVO.ST,Evolution AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,OMXS30
 EVT.DE,Evotec SE,XETRA,eu_equity,EUR,1,0.0001,true,,Sanità,Drug Manufacturers - Specialty & Generic,MDAX
+EXA.PA,Exail Technologies,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+EXENS.PA,Exosens,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
 EXH1.DE,iShares STOXX Europe 600 Oil & Gas UCITS ETF (DE),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EXH3.DE,iShares STOXX Europe 600 Food & Beverage UCITS ETF (DE),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EXH4.DE,iShares STOXX Europe 600 Industrial Goods & Services UCITS ETF (DE),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EXH5.DE,iShares STOXX Europe 600 Insurance UCITS ETF (DE),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EXH9.DE,iShares STOXX Europe 600 Utilities UCITS ETF (DE),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EXI2.DE,iShares Dow Jones Global Titans 50 UCITS ETF (DE),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EXO.AS,Exor N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Finanza,,AEX
 EXS1.DE,iShares Core DAX UCITS ETF (DE) EUR (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EXS3.DE,iShares MDAX UCITS ETF (DE),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 EXSA.DE,iShares STOXX Europe 600 UCITS ETF (DE) EUR (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EXSH.DE,iShares STOXX Europe Select Dividend 30 UCITS ETF (DE),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EXSI.DE,iShares EURO STOXX UCITS ETF (DE),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EXUS.DE,Xtrackers MSCI World ex USA UCITS ETF 1C USD,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 EXV1.DE,iShares STOXX Europe 600 Banks UCITS ETF (DE) (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 EXV3.DE,iShares STOXX Europe 600 Technology UCITS ETF (DE) EUR dis,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 EXV4.DE,iShares STOXX Europe 600 Health Care UCITS ETF (DE),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EXV5.DE,iShares STOXX Europe 600 Automobiles & Parts UCITS ETF (DE) EUR dis,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EXV6.DE,iShares STOXX Europe 600 Basic Resources UCITS ETF (DE),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EXV8.DE,iShares STOXX Europe 600 Construction & Materials UCITS ETF (DE),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EXVM.DE,iShares € Germany Govt Bond 0-1yr UCITS ETF (DE),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+EXW1.DE,iShares Core EURO STOXX 50 UCITS ETF (DE),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+EXX1.DE,iShares EURO STOXX Banks 30-15 UCITS ETF (DE),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 EXXT.DE,iShares NASDAQ-100 UCITS ETF (DE),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+F3C.DE,SFC Energy AG,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+F50A.DE,Amundi Prime Global UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+FABG.ST,Fabege AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+FAGR.BR,Fagron NV,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,,,
 FBK.MI,FinecoBank Banca Fineco S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Finanza,Banks - Regional,FTSEMIB
 FCT.MI,Fincantieri S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Industria,Aerospace & Defense,FTSEMIB
+FDJU.PA,FDJ United,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+FDR.MC,"Fluidra, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
+FER.MC,Ferrovial N.V.,MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
 FGR.PA,Eiffage SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Industria,Engineering & Construction,CAC40
+FHZN.SW,Flughafen Zürich AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+FIA1S.HE,Finnair Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,,
+FIE.DE,Fielmann Group AG,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+FII.PA,Lisi S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+FILA.MI,F.I.L.A. - Fabbrica Italiana Lapis ed Affini S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,
+FLOW.AS,Flow Traders Ltd.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+FLS.CO,FLSmidth & Co. A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,,,OMXC25
+FLXB.DE,Franklin FTSE Brazil UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+FLXI.DE,Franklin FTSE India UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+FLXK.DE,Franklin FTSE Korea UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 FME.DE,Fresenius Medical Care AG,XETRA,eu_equity,EUR,1,0.0001,true,,Sanità,Medical Care Facilities,DAX
 FNTN.DE,freenet AG,XETRA,eu_equity,EUR,1,0.0001,true,,Servizi di comunicazione,Telecom Services,MDAX
+FORN.SW,Forbo Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+FORTUM.HE,Fortum Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Servizi di pubblica utilità,,OMXH25
+FPE.DE,Fuchs SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,
 FPE3.DE,Fuchs SE,XETRA,eu_equity,EUR,1,0.0001,true,,Materiali,Specialty Chemicals,MDAX
+FR.PA,Valeo SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
 FRA.DE,Fraport AG,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Airports & Air Services,MDAX
 FRE.DE,Fresenius SE & Co. KGaA,XETRA,eu_equity,EUR,1,0.0001,true,,Sanità,Medical Care Facilities,DAX;MDAX
+FRO.OL,Frontline plc,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+FRVIA.PA,Forvia SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+FTK.DE,flatexDEGIRO SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,
+FUR.AS,Fugro N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+FWIA.DE,Invesco FTSE All-World UCITS ETF USD Accumulation,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 G.MI,Assicurazioni Generali S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Finanza,Insurance - Diversified,FTSEMIB
 G1A.DE,GEA Group Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Specialty Industrial Machinery,DAX;MDAX
 G24.DE,Scout24 SE,XETRA,eu_equity,EUR,1,0.0001,true,,Servizi di comunicazione,Internet Content & Information,DAX;MDAX
+G2X.DE,VanEck Gold Miners UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+G2XJ.DE,VanEck Junior Gold Miners UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+GALD.SW,Galderma Group AG,SIX,eu_equity,CHF,1,0.0001,true,,Sanità,,SMI
+GALE.SW,Galenica AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+GALP.LS,"Galp Energia, SGPS, S.A.",EURONEXT_LISBON,eu_equity,EUR,1,0.0001,true,,,,PSI
+GBF.DE,Bilfinger SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,
+GBLB.BR,Groupe Bruxelles Lambert SA,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Finanza,,BEL20
+GEBN.SW,Geberit AG,SIX,eu_equity,CHF,1,0.0001,true,,Industria,,SMI
+GERD.DE,L&G Gerd Kommer Multifactor Equity UCITS ETF USD Accumulating,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+GET.PA,Getlink SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+GETI-B.ST,Getinge AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
+GF.SW,Georg Fischer AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+GFC.PA,Gecina,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+GFT.DE,GFT Technologies SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+GIMB.BR,Gimv NV,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,,,
+GIVN.SW,Givaudan SA,SIX,eu_equity,CHF,1,0.0001,true,,Materiali,,SMI
+GJF.OL,Gjensidige Forsikring ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+GL9.IR,Glanbia plc,EURONEXT_DUBLIN,eu_equity,EUR,1,0.0001,true,,,,ISEQ20
+GLDA.DE,Amundi Physical Gold ETC C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Materie prime,
 GLE.PA,Société Générale Société anonyme,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Finanza,Banks - Regional,CAC40
+GLJ.DE,Grenke AG,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+GMAB.CO,Genmab A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Sanità,,OMXC25
+GN.CO,GN Store Nord A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Sanità,,OMXC25
+GNFT.PA,Genfit S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+GOAI.DE,Amundi MSCI Robotics & AI UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+GRE.MC,"Grenergy Renovables, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,
+GRF.MC,"Grifols, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
+GRID.DE,First Trust Nasdaq Clean Edge Smart Grid Infrastructure UCITS ETF A USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+GRK.HE,GRK Infra Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Industria,,
+GRNG.ST,Gränges AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Materiali,,
+GSP.MI,Gas Plus S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,
+GTT.PA,Gaztransport & Technigaz SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+GUBRA.CO,Gubra A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Sanità,,
+GURN.SW,Gurit Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+GVR.IR,Glenveagh Properties PLC,EURONEXT_DUBLIN,eu_equity,EUR,1,0.0001,true,,,,ISEQ20
 GXI.DE,Gerresheimer AG,XETRA,eu_equity,EUR,1,0.0001,true,,Sanità,Medical Instruments & Supplies,MDAX
+H410.DE,HSBC MSCI Emerging Markets UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+H4Z3.DE,HSBC MSCI Emerging Markets UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+H4ZA.DE,HSBC EURO STOXX 50 UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+H4ZJ.DE,HSBC MSCI World UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+HACK.ST,Hacksaw AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,
+HAFNI.OL,Hafnia Limited,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
 HAG.DE,Hensoldt AG,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Aerospace & Defense,MDAX
+HAL.AS,HAL Trust,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+HANZA.ST,Hanza AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+HARVIA.HE,Harvia Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,,
+HASKO-B.ST,Hasko Invest AB,STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
+HAUTO.OL,Höegh Autoliners ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+HAVAS.AS,Havas N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+HBAN.SW,Helvetia Baloise Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+HBH.DE,HORNBACH Holding AG & Co. KGaA,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+HBMN.SW,HBM Healthcare Investments AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+HEDER.OL,Heder Bank ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
 HEI.DE,Heidelberg Materials AG,XETRA,eu_equity,EUR,1,0.0001,true,,Materiali,Building Materials,DAX
+HEIA.AS,Heineken N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Beni di prima necessità,,AEX
+HEIJM.AS,Koninklijke Heijmans N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+HEIO.AS,Heineken Holding N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+HEM.ST,Hemnet Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+HEN.DE,Henkel AG & Co. KGaA,XETRA,eu_equity,EUR,1,0.0001,true,,,,
 HEN3.DE,Henkel AG & Co. KGaA,XETRA,eu_equity,EUR,1,0.0001,true,,Beni di prima necessità,Household & Personal Products,DAX
 HER.MI,Hera S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Servizi di pubblica utilità,Utilities - Diversified,FTSEMIB
+HEX.OL,Hexagon Composites ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+HEXA-B.ST,Hexagon AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,OMXS30
 HFG.DE,HelloFresh SE,XETRA,eu_equity,EUR,1,0.0001,true,,Beni di prima necessità,Grocery Stores,MDAX
+HIAB.HE,Hiab Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Industria,,OMXH25
 HLAG.DE,Hapag-Lloyd Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Marine Shipping,
+HLUN-B.CO,H. Lundbeck A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Sanità,,
+HM-B.ST,H & M Hennes & Mauritz AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,OMXS30
+HMS.ST,HMS Networks AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Servizi di comunicazione,,
 HNR1.DE,Hannover Rück SE,XETRA,eu_equity,EUR,1,0.0001,true,,Finanza,Insurance - Reinsurance,DAX
+HNSA.ST,Hansa Biopharma AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
 HO.PA,Thales S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Industria,Aerospace & Defense,CAC40
+HOFI.ST,Hoist Finance AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
+HOLM-B.ST,Holmen AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Materiali,,
+HOLN.SW,Holcim AG,SIX,eu_equity,CHF,1,0.0001,true,,Materiali,,SMI
+HOME.MC,"Neinor Homes, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,
 HOT.DE,HOCHTIEF Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Engineering & Construction,MDAX
+HPOL-B.ST,HEXPOL AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Materiali,,
+HSHP.OL,Himalaya Shipping Ltd.,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+HTRO.ST,Hexatronic Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Servizi di comunicazione,,
+HUBN.SW,Huber+Suhner AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+HUFV-A.ST,Hufvudstaden AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+HUH1V.HE,Huhtamäki Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Industria,,OMXH25
+HUSQ-B.ST,Husqvarna AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+HYQ.DE,Hypoport SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+I500.DE,iShares S&P 500 Swap UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IAG.MC,International Consolidated Airlines Group S.A.,MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
+IB28.DE,iShares iBonds Dec 2028 Term € Corp UCITS ETF EUR Inc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IBB1.DE,iShares $ Treasury Bond 7-10yr UCITS ETF EUR Hedged (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+IBC6.DE,iShares MSCI Australia UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IBCA.DE,iShares € Govt Bond 1-3yr UCITS ETF EUR (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+IBCF.DE,iShares S&P 500 EUR Hedged UCITS ETF (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IBCH.DE,iShares MSCI World EUR Hedged UCITS ETF (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 IBCI.DE,iShares € Inflation Linked Govt Bond UCITS ETF EUR (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+IBCJ.DE,iShares MSCI Poland UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IBE.MC,"Iberdrola, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,Energia,,IBEX35
+ICAD.PA,Icade,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+ICGA.DE,iShares MSCI China UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+ICOS.MI,Intercos S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+IDIA.SW,Idorsia Ltd,SIX,eu_equity,CHF,1,0.0001,true,,,,
+IDL.PA,ID Logistics Group SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+IDR.MC,"Indra Sistemas, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,Tecnologia,,IBEX35
+IF.MI,Banca IFIS S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+IFCN.SW,INFICON Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
 IFX.DE,Infineon Technologies AG,XETRA,eu_equity,EUR,1,0.0001,true,,Tecnologia,Semiconductors,DAX
 IG.MI,Italgas S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Servizi di pubblica utilità,Utilities - Regulated Gas,FTSEMIB
+IG3A.DE,iShares MSCI All Country World Screened UCITS ETF USD Accumulating,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IGD.MI,Immobiliare Grande Distribuzione SIIQ S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,
+IGLD.DE,iShares Physical Gold EUR Hedged ETC,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Materie prime,
+IMCD.AS,IMCD N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Materiali,,AEX
+IMPN.SW,Implenia AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+INDT.ST,Indutrade AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+INDU-A.ST,AB Industrivärden (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
+INDU-C.ST,AB Industrivärden (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,OMXS30
+INGA.AS,ING Groep N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Finanza,,AEX
+INH.DE,INDUS Holding AG,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+INRN.SW,Interroll Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+INSTAL.ST,Instalco AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+INTEA-B.ST,Intea Fastigheter AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+INTRUM.ST,Intrum AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
+INVE-A.ST,Investor AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
+INVE-B.ST,Investor AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,OMXS30
 INW.MI,Infrastrutture Wireless Italiane S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Immobiliare,Real Estate Services,FTSEMIB
+INWI.ST,Inwido AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+IOS.DE,IONOS Group SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,
+IOT.MI,Seco S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
 IP.MI,Interpump Group S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Industria,Specialty Industrial Machinery,
+IPCO.ST,International Petroleum Corporation,STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Energia,,
+IPN.PA,Ipsen S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+IPS.PA,Ipsos SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+IQMX.HE,IQM Quantum Computers Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Tecnologia,,
+IQQ0.DE,iShares Edge MSCI World Minimum Volatility UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Volatilità,
+IQQB.DE,iShares MSCI Brazil UCITS ETF USD (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IQQE.DE,iShares MSCI EM UCITS ETF USD (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IQQF.DE,iShares MSCI AC Far East ex-Japan UCITS ETF USD (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 IQQH.DE,iShares Global Clean Energy Transition UCITS ETF USD (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IQQK.DE,iShares MSCI Korea UCITS ETF USD (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IQQQ.DE,iShares Global Water UCITS ETF USD (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IQQT.DE,iShares MSCI Taiwan UCITS ETF USD (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IQQW.DE,iShares MSCI World UCITS ETF USD (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IQQY.DE,iShares Core MSCI Europe UCITS ETF EUR (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IQSA.DE,Invesco Global Active ESG Equity UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IRE.MI,Iren SpA,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+IRES.IR,Irish Residential Properties REIT Plc,EURONEXT_DUBLIN,eu_equity,EUR,1,0.0001,true,,,,ISEQ20
+IS04.DE,iShares $ Treasury Bond 20+yr UCITS ETF USD (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+IS0E.DE,iShares Gold Producers UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IS3M.DE,iShares € Ultrashort Bond UCITS ETF EUR (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Leva e inverso,
 IS3N.DE,iShares Core MSCI EM IMI UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 IS3Q.DE,iShares Edge MSCI World Quality Factor UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IS3R.DE,iShares Edge MSCI World Momentum Factor UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IS3S.DE,iShares Edge MSCI World Value Factor UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+ISN.SW,Intershop Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
 ISP.MI,Intesa Sanpaolo S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Finanza,Banks - Regional,FTSEMIB
+ISPA.DE,iShares STOXX Global Select Dividend 100 UCITS ETF (DE) EUR (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+ISS.CO,ISS A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,,,OMXC25
+ITP.PA,Interparfums SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+ITX.MC,"Industria de Diseño Textil, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
+IUS2.DE,iShares S&P U.S. Banks ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IUS3.DE,iShares S&P SmallCap 600 UCITS ETF USD (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IUSA.DE,iShares Core S&P 500 UCITS ETF B USD Distributing,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IUSC.DE,iShares MSCI EM Latin America UCITS ETF USD (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IUSK.DE,iShares MSCI Europe SRI UCITS ETF EUR (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 IUSN.DE,iShares MSCI World Small Cap UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 IUSQ.DE,iShares MSCI All Country World UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IUSV.DE,iShares $ Treasury Bond 20+yr UCITS ETF EUR Hedged (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+IUSZ.DE,iShares Core FTSE 100 UCITS ETF GBP (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IVA.PA,Inventiva S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
 IVG.MI,Iveco Group N.V.,MTA,eu_equity,EUR,1,0.0001,true,,Industria,Farm & Heavy Construction Machinery,FTSEMIB
+IVSO.ST,Invisio AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+IWLE.DE,iShares Core MSCI World UCITS ETF EUR Hedged (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+IXUA.DE,iShares MSCI World ex-USA UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+JEDI.DE,VanEck Space Innovators UCITS ETF A USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 JEN.DE,Jenoptik AG,XETRA,eu_equity,EUR,1,0.0001,true,,Tecnologia,Electronic Components,MDAX
+JEQP.DE,JPM Nasdaq Equity Premium Income Active UCITS ETF USD Dist,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+JFN.SW,Jungfraubahn Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+JGPI.DE,JPM Global Equity Premium Income Active UCITS ETF - USD (dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+JM.ST,JM AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+JMT.LS,"Jerónimo Martins, SGPS, S.A.",EURONEXT_LISBON,eu_equity,EUR,1,0.0001,true,,,,PSI
+JREE.DE,JPMorgan ETFs (Ireland) ICAV - Europe Research Enhanced Index Equity Active UCITS ETF - EUR (acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+JREG.DE,JPMorgan ETFs (Ireland) ICAV - Global Research Enhanced Index Equity Active UCITS ETF - USD (acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+JREM.DE,JPMorgan ETFs (Ireland) ICAV - Global Emerging Markets Research Enh Idx Eq Active UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+JREU.DE,JPMorgan ETFs (Ireland) ICAV - US Research Enhanced Index Equity Active UCITS ETF - USD (acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+JST.DE,JOST Werke SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
 JUN3.DE,Jungheinrich Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Specialty Industrial Machinery,MDAX
+JUVE.MI,Juventus Football Club S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+JYSK.CO,Jyske Bank A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,,,OMXC25
+KALMAR.HE,Kalmar Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Industria,,OMXH25
+KARN.SW,Kardex Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+KBC.BR,KBC Group NV,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Finanza,,BEL20
+KBCA.BR,KBC Ancora SA,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,,,
 KBX.DE,Knorr-Bremse AG,XETRA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Auto Parts,MDAX
+KCC.OL,Klaveness Combination Carriers ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+KCR.HE,Konecranes Plc,HELSINKI,eu_equity,EUR,1,0.0001,true,,Industria,,OMXH25
+KEMIRA.HE,Kemira Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Materiali,,OMXH25
 KER.PA,Kering SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Luxury Goods,CAC40
+KESKOB.HE,Kesko Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Beni di prima necessità,,OMXH25
+KESKOBN0126.HE,Kesko Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Beni di prima necessità,,
 KGX.DE,KION GROUP AG,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Farm & Heavy Construction Machinery,MDAX
+KID.OL,Kid ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+KIN.BR,Kinepolis Group NV,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,,,
+KINV-B.ST,Kinnevik AB,STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
+KIT.OL,Kitron ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+KMAR.OL,Kongsberg Maritime ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+KNEBV.HE,KONE Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Industria,,OMXH25
+KNIN.SW,Kuehne + Nagel International AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+KOG.OL,Kongsberg Gruppen ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+KPN.AS,Koninklijke KPN N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Servizi di comunicazione,,AEX
 KRN.DE,Krones AG,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Specialty Industrial Machinery,MDAX
+KRX.IR,Kingspan Group plc,EURONEXT_DUBLIN,eu_equity,EUR,1,0.0001,true,,,,ISEQ20
+KRZ.IR,Kerry Group plc,EURONEXT_DUBLIN,eu_equity,EUR,1,0.0001,true,,,,ISEQ20
+KSB3.DE,KSB SE & Co. KGaA,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+KURN.SW,Kuros Biosciences AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+L0CK.DE,iShares Digital Security UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+L8I3.DE,Amundi EUR Overnight Return UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+L8I7.DE,Amundi Nasdaq-100 Daily (2x) Leveraged UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Leva e inverso,
+LAGR-B.ST,Lagercrantz Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,
+LAND.SW,Landis+Gyr Group AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+LATO-B.ST,Investment AB Latour (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
+LBIRD.PA,Lumibird SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+LBNK.DE,Multi Units Luxembourg - Amundi STOXX Europe 600 Banks UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+LBRA.DE,Amundi MSCI Brazil UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+LCUJ.DE,Amundi Core MSCI Japan UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+LDGL.DE,L&G Global Quality Dividends UCITS ETF - USD Distributing ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 LDO.MI,Leonardo S.p.a.,MTA,eu_equity,EUR,1,0.0001,true,,Industria,Aerospace & Defense,FTSEMIB
+LEER.DE,Amundi MSCI Eastern Europe Ex Russia UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 LEG.DE,LEG Immobilien SE,XETRA,eu_equity,EUR,1,0.0001,true,,Immobiliare,Real Estate Services,MDAX
+LEHN.SW,LEM Holding SA,SIX,eu_equity,CHF,1,0.0001,true,,,,
+LEMA.DE,Amundi Core MSCI Emerging Markets Swap UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 LHA.DE,Deutsche Lufthansa AG,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Airlines,MDAX
+LI.PA,Klépierre SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+LIAB.ST,Lindab International AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+LIFCO-B.ST,Lifco AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,OMXS30
+LIGHT.AS,Signify N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+LINK.OL,LINK Mobility Group Holding ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+LISN.SW,Chocoladefabriken Lindt & Sprüngli AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+LISP.SW,Chocoladefabriken Lindt & Sprüngli AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+LKFT.AS,Lakefront Biotherapeutics NV,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+LKOR.DE,Amundi MSCI Korea UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+LLBN.SW,Liechtensteinische Landesbank Aktiengesellschaft,SIX,eu_equity,CHF,1,0.0001,true,,,,
+LNZ.VI,Lenzing Aktiengesellschaft,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
+LOG.MC,"Logista Integral, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
+LOGI-B.ST,Logistea AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+LOGN.SW,Logitech International S.A.,SIX,eu_equity,CHF,1,0.0001,true,,Tecnologia,,SMI
+LONN.SW,Lonza Group AG,SIX,eu_equity,CHF,1,0.0001,true,,Sanità,,SMI
+LOOMIS.ST,Loomis AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+LOTB.BR,Lotus Bakeries NV,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Beni di prima necessità,,BEL20
+LPK.DE,LPKF Laser & Electronics SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
 LR.PA,Legrand SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Industria,Electrical Equipment & Parts,CAC40
+LSG.OL,Lerøy Seafood Group ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+LSMC.DE,Amundi MSCI Semiconductors ESG Screened UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+LSS.PA,Lectra SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
 LTMC.MI,Lottomatica Group S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Gambling,FTSEMIB
+LUG.ST,Lundin Gold Inc.,STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Materiali,,
+LUKN.SW,Luzerner Kantonalbank AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+LUMI.ST,Lundin Mining Corporation,STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Materiali,,
+LUMO.HE,Lumo Kodit Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Immobiliare,,
+LUND-B.ST,L E Lundbergföretagen AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
+LUVE.MI,LU-VE S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
 LXS.DE,LANXESS Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,Materiali,Specialty Chemicals,MDAX
+LYBK.DE,Amundi Euro Stoxx Banks UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+LYMS.DE,Amundi Core Nasdaq-100 Swap UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+LYOR.DE,Multi Units Luxembourg - Amundi Smart Overnight Return UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+LYP5.DE,Amundi Core S&P 500 Swap UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+LYP6.DE,Amundi Core Stoxx Europe 600 UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+LYPG.DE,Amundi MSCI World Information Technology UCITS ETF EUR Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+LYPS.DE,Amundi Core S&P 500 Swap UCITS ETF EUR Dist,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+LYSX.DE,Amundi EURO STOXX 50 II UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+LYY0.DE,Amundi MSCI All Country World Swap UCITS ETF EUR Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+LYY8.DE,Amundi LevDax Daily (2x) leveraged UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Leva e inverso,
+LYYA.DE,Amundi MSCI World Swap II UCITS ETF Dist,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+MAERSK-A.CO,A.P. Møller - Mærsk A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,,,OMXC25
+MAERSK-B.CO,A.P. Møller - Mærsk A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,,,OMXC25
+MAIRE.MI,Maire S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+MANTA.HE,Mandatum Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Finanza,,OMXH25
+MAP.MC,"Mapfre, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
+MARR.MI,MARR S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,
+MATAS.CO,Matas A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Beni voluttuari,,
+MAU.PA,Etablissements Maurel & Prom S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
 MB.MI,Mediobanca Banca di Credito Finanziario S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Finanza,Banks - Regional,FTSEMIB
 MBG.DE,Mercedes-Benz Group AG,XETRA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Auto Manufacturers,DAX
 MC.PA,"LVMH Moët Hennessy - Louis Vuitton, Société Européenne",EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Luxury Goods,CAC40
+MCOV-B.ST,Medicover AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
+MED.SW,Medartis Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+MEDCL.PA,MedinCell S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+MELE.BR,Melexis NV,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,,,BEL20
+MERY.PA,Mercialys SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+METSO.HE,Metso Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Industria,,OMXH25
 MEUD.PA,Amundi Core Stoxx Europe 600 UCITS ETF Acc,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+MF.PA,Wendel,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+MFEA.MI,MFE-Mediaforeurope N.V.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+MFEB.MI,MFE-Mediaforeurope N.V.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+MICC.AS,The Magnum Ice Cream Company N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+MILDEF.ST,MilDef Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+MING.OL,SpareBank 1 SMN,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+MIPS.ST,Mips AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
 ML.PA,Compagnie Générale des Établissements Michelin Société en commandite par actions,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Auto Parts,CAC40
+MLP.DE,MLP SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+MMK.VI,Mayr-Melnhof Karton AG,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
+MMT.PA,Métropole Télévision S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+MOBN.SW,Mobimo Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+MOL.MI,Moltiply Group S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
 MONC.MI,Moncler S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Apparel Manufacturing,FTSEMIB
+MONT.BR,Montea Comm. VA,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Immobiliare,,BEL20
+MORROW.ST,Morrow Bank AB,STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
+MOVE.SW,Medacta Group SA,SIX,eu_equity,CHF,1,0.0001,true,,,,
+MOWI.OL,Mowi ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+MOZN.SW,mobilezone holding ag,SIX,eu_equity,CHF,1,0.0001,true,,,,
+MPCC.OL,MPC Container Ships ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
 MRK.DE,Merck KGaA,XETRA,eu_equity,EUR,1,0.0001,true,,Sanità,Drug Manufacturers - Specialty & Generic,DAX
+MRL.MC,"MERLIN Properties SOCIMI, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,Immobiliare,,IBEX35
+MRN.PA,Mersen S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+MT.AS,ArcelorMittal S.A.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Materiali,,AEX;CAC40
+MTG-B.ST,Modern Times Group MTG AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+MTG.SW,Meier Tobler Group AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+MTRS.ST,Munters Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+MTS.MC,ArcelorMittal S.A.,MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
 MTX.DE,MTU Aero Engines AG,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Aerospace & Defense,DAX
 MUV2.DE,Münchener Rückversicherungs-Gesellschaft Aktiengesellschaft in München,XETRA,eu_equity,EUR,1,0.0001,true,,Finanza,Insurance - Reinsurance,DAX
+MUX.DE,Mutares SE & Co. KGaA,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+MWEQ.DE,Invesco MSCI World Equal Weight UCITS ETF USD Accumulating,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+MWOP.DE,Amundi MSCI World ESG Selection UCITS ETF ACC,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+MWOQ.DE,Amundi S&P 500 Equal Weight ESG UCITS ETF EUR Hedged Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+MWRE.DE,Amundi Core MSCI World UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+MYCR.ST,Mycronic AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,
+N1ES.DE,Invesco Markets II plc - Invesco NASDAQ-100 ESG UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+NADQ.DE,Amundi Core Nasdaq-100 Swap UCITS ETF Dist,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+NANO.PA,Nanobiotix S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+NAPA.OL,Napatech A/S,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+NAS.OL,Norwegian Air Shuttle ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+NCAB.ST,NCAB Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,
+NCC-B.ST,NCC AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+NDA-DK.CO,Nordea Bank Abp,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Finanza,,
+NDA-FI.HE,Nordea Bank Abp,HELSINKI,eu_equity,EUR,1,0.0001,true,,Finanza,,OMXH25
+NDA-SE.ST,Nordea Bank Abp,STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,OMXS30
 NDA.DE,Aurubis AG,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Metal Fabrication,MDAX
 NDX1.DE,Nordex SE,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Specialty Industrial Machinery,MDAX
 NEM.DE,Nemetschek SE,XETRA,eu_equity,EUR,1,0.0001,true,,Tecnologia,Software - Application,MDAX
+NESN.SW,Nestlé S.A.,SIX,eu_equity,CHF,1,0.0001,true,,,,SMI
+NESTE.HE,Neste Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Energia,,OMXH25
+NETC.CO,Netcompany Group A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Tecnologia,,
+NEWA-B.ST,New Wave Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+NEX.PA,Nexans S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
 NEXI.MI,Nexi S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Tecnologia,Software - Infrastructure,FTSEMIB
+NHY.OL,Norsk Hydro ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+NIBE-B.ST,NIBE Industrier AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,OMXS30
+NK.PA,Imerys S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+NKT.CO,NKT A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,,,OMXC25
+NN.AS,NN Group N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Finanza,,AEX
+NOBA.ST,NOBA Bank Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
+NOD.OL,Nordic Semiconductor ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+NOEJ.DE,NORMA Group SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+NOKIA.HE,Nokia Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Tecnologia,,OMXH25
+NOL.OL,Northern Ocean Ltd.,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+NOLA-B.ST,Nolato AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+NONG.OL,SpareBank 1 Nord-Norge,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+NORBT.OL,Norbit ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+NORCO.OL,Norconsult ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+NORION.ST,Norion Bank AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
+NOS.LS,"NOS, S.G.P.S., S.A.",EURONEXT_LISBON,eu_equity,EUR,1,0.0001,true,,,,PSI
+NOTE.ST,NOTE AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,
+NOVN.SW,Novartis AG,SIX,eu_equity,CHF,1,0.0001,true,,Sanità,,SMI
+NOVO-B.CO,Novo Nordisk A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Sanità,,OMXC25
+NP3.ST,NP3 Fastigheter AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+NQSE.DE,iShares VII PLC - iShares NASDAQ 100 ETF EUR Hdg Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+NSIS-B.CO,Novozymes A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Sanità,,OMXC25
+NTG.CO,NTG Nordic Transport Group A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Industria,,
+NTGY.MC,"Naturgy Energy Group, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,Energia,,IBEX35
+NUKL.DE,VanEck Uranium and Nuclear Technologies UCITS ETF A USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+NVG.LS,"The Navigator Company, S.A.",EURONEXT_LISBON,eu_equity,EUR,1,0.0001,true,,,,PSI
+NWL.MI,NewPrinces S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+NXI.PA,Nexity SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+O4J0.DE,iShares S&P 500 Equal Weight UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+OBCK.DE,Ottobock SE & Co. KGaA,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+OCTV-SDB.ST,Octave Intelligence plc,STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,
+ODET.PA,Compagnie de l'Odet,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+ODL.OL,Odfjell Drilling Ltd.,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+OEM-B.ST,OEM International AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+OERL.SW,OC Oerlikon Corporation AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+OET.OL,Okeanis Eco Tankers Corp.,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+OHB.DE,OHB SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+OHLA.MC,"Obrascón Huarte Lain, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,
+OKEA.OL,OKEA ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+OM3F.DE,iShares € Corp Bond ESG SRI UCITS ETF EUR (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+OM3L.DE,iShares MSCI USA CTB Enhanced ESG UCITS ETF USD Inc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+OMV.VI,OMV Aktiengesellschaft,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
+OPM.PA,OPmobility SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
 OR.PA,L'Oréal S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Beni di prima necessità,Household & Personal Products,CAC40
 ORA.PA,Orange S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Servizi di comunicazione,Telecom Services,CAC40
+ORK.OL,Orkla ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+ORNBV.HE,Orion Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Sanità,,OMXH25
+ORSTED.CO,Ørsted A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Servizi di pubblica utilità,,OMXC25
+OUT1V.HE,Outokumpu Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Materiali,,OMXH25
+OUTLT.OL,OUTLET GROUP HOLDING ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+OVH.PA,OVH Groupe S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+OVS.MI,OVS S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+OVZON.ST,Ovzon AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Servizi di comunicazione,,
+P500.DE,Invesco S&P 500 UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 P911.DE,Dr. Ing. h.c. F. Porsche AG,XETRA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Auto Manufacturers,
+PAAL-B.CO,Per Aarsleff Holding A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Industria,,
 PAEEM.PA,Amundi PEA Émergent (MSCI Emerging) ESG Transition UCITS ETF Acc,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 PAH3.DE,Porsche Automobil Holding SE,XETRA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Auto Manufacturers,DAX
+PAL.VI,Palfinger AG,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
 PANX.PA,Amundi PEA US Tech Screened UCITS ETF - Acc,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+PAT.DE,PATRIZIA SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+PDX.ST,Paradox Interactive AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+PEAB-B.ST,Peab AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+PEN.OL,Panoro Energy ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+PEXIP.OL,Pexip Holding ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+PFS0.DE,PFISTERER Holding SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,
+PGHN.SW,Partners Group Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,Finanza,,SMI
+PHARM.AS,Pharming Group N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
 PHAU.MI,WisdomTree Physical Gold,MTA,eu_equity,EUR,1,0.0001,true,,ETF,Materie prime,
+PHIA.AS,Koninklijke Philips N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Sanità,,AEX
+PHM.MC,"Pharma Mar, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,
+PHN.MI,Pharmanutra S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+PIA.MI,Piaggio & C. SpA,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
 PIRC.MI,Pirelli & C. S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Auto Parts,
+PLAZ-B.ST,Platzer Fastigheter Holding AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+PLNW.PA,Planisware SAS,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+PLSV.OL,Paratus Energy Services Ltd.,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+PLT.OL,poLight ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+PLX.PA,Pluxee N.V.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+PNDORA.CO,Pandora A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,,,OMXC25
+PNDX-B.ST,Pandox AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+PNL.AS,PostNL N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+POS.VI,PORR AG,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
+PPFB.DE,iShares Physical Gold ETC,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Materie prime,
+PPGN.SW,PolyPeptide Group AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+PR1C.DE,Amundi Core EUR Corporate Bond UCITS ETF Dist,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+PRAB.DE,Amundi Prime Euro Government Bond 0-1Y UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+PROT.OL,Protector Forsikring ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+PROX.BR,Proximus PLC,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,,,
+PRT.MI,Esprinet S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,
+PRX.AS,Prosus N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Tecnologia,,AEX
 PRY.MI,Prysmian S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Industria,Electrical Equipment & Parts,FTSEMIB
+PSPN.SW,PSP Swiss Property AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
 PST.MI,Poste Italiane S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Industria,Integrated Freight & Logistics,FTSEMIB
+PTSB.IR,Permanent TSB Group Holdings plc,EURONEXT_DUBLIN,eu_equity,EUR,1,0.0001,true,,,,ISEQ20
 PUB.PA,Publicis Groupe S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Servizi di comunicazione,Advertising Agencies,CAC40
+PUBLI.ST,PPI Public Property Invest AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+PUIG.MC,"Puig Brands, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
 PUM.DE,PUMA SE,XETRA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Footwear & Accessories,MDAX
+PUUILO.HE,Puuilo Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,,
+QDV5.DE,iShares MSCI India UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+QDVA.DE,iShares Edge MSCI USA Momentum Factor UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+QDVB.DE,iShares Edge MSCI USA Quality Factor UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 QDVE.DE,iShares S&P 500 Information Technology Sector UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+QDVF.DE,iShares S&P 500 Energy Sector UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+QDVG.DE,iShares S&P 500 Health Care Sector UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+QDVI.DE,iShares Edge MSCI USA Value Factor UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+QDVR.DE,iShares MSCI USA SRI UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+QDVS.DE,iShares MSCI EM SRI UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+QDVW.DE,iShares MSCI World Quality Dividend Advanced UCITS ETF USD (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 QIA.DE,Qiagen N.V.,XETRA,eu_equity,EUR,1,0.0001,true,,Sanità,Diagnostics & Research,DAX
+QTCOM.HE,Qt Group Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Tecnologia,,OMXH25
+QYLE.DE,Global X NASDAQ 100 Covered Call UCITS ETF Dis,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 R3NK.DE,RENK Group AG,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Aerospace & Defense,
 RAA.DE,RATIONAL Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Specialty Industrial Machinery,MDAX
 RACE.MI,Ferrari N.V.,MTA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Auto Manufacturers,FTSEMIB
+RAND.AS,Randstad N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Industria,,AEX
+RATO-B.ST,Ratos AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
+RAY-B.ST,RaySearch Laboratories AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
+RBI.VI,Raiffeisen Bank International AG,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
+RBREW.CO,Royal Unibrew A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,,,OMXC25
+RCO.PA,Rémy Cointreau SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
 RDC.DE,Redcare Pharmacy NV,XETRA,eu_equity,EUR,1,0.0001,true,,Sanità,Pharmaceutical Retailers,MDAX
 REC.MI,Recordati Industria Chimica e Farmaceutica S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Sanità,Drug Manufacturers - General,FTSEMIB
+RED.MC,"Redeia Corporación, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,Energia,,IBEX35
+REG1V.HE,Revenio Group Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Sanità,,
+REN.AS,RELX PLC,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,,AEX
+RENE.LS,"REN - Redes Energéticas Nacionais, SGPS, S.A.",EURONEXT_LISBON,eu_equity,EUR,1,0.0001,true,,,,PSI
+REP.MC,"Repsol, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
+REY.MI,Reply S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+RF.PA,Eurazeo SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
 RHM.DE,Rheinmetall AG,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Aerospace & Defense,DAX
 RI.PA,Pernod Ricard SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Beni di prima necessità,Beverages - Wineries & Distilleries,CAC40
+RILBA.CO,Ringkjøbing Landbobank A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Finanza,,
 RMS.PA,Hermès International Société en commandite par actions,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Luxury Goods,CAC40
 RNO.PA,Renault SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Auto Manufacturers,CAC40
+RO.SW,Roche Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+ROCK-B.CO,Rockwool A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,,,OMXC25
+ROKO-B.ST,Röko AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
+ROP.SW,Roche Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,Sanità,,SMI
+ROVI.MC,"Laboratorios Farmaceuticos Rovi, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
+RSGN.SW,R&S Group Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+RUI.PA,Rubis,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+RUSTA.ST,Rusta AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+RVRC.ST,RVRC Group AB,STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+RWAY.MI,Rai Way S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
 RWE.DE,RWE Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,Servizi di pubblica utilità,Utilities - Diversified,DAX
+RXL.PA,Rexel S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+RYA.IR,Ryanair Holdings plc,EURONEXT_DUBLIN,eu_equity,EUR,1,0.0001,true,,,,
+S6DW.DE,iShares MSCI World Screened UCITS ETF USD (Dist),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+S92.DE,SMA Solar Technology AG,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+SAAB-B.ST,Saab AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,OMXS30
+SAB.MC,"Banco de Sabadell, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,Finanza,,IBEX35
+SADM.DE,Amundi MSCI Emerging Markets ESG Selection - UCITS ETF DR (C),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 SAF.PA,Safran SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Industria,Aerospace & Defense,CAC40
+SAGA-B.ST,AB Sagax (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+SAGA-D.ST,AB Sagax (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+SALM.OL,SalMar ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+SAMPO.HE,Sampo Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Finanza,,OMXH25
+SAN.MC,"Banco Santander, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,Finanza,,IBEX35
 SAN.PA,Sanofi,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Sanità,Drug Manufacturers - General,CAC40
+SAND.ST,Sandvik AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,OMXS30
+SANOMA.HE,Sanoma Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,,
 SAP.DE,SAP SE,XETRA,eu_equity,EUR,1,0.0001,true,,Tecnologia,Software - Application,DAX
+SATS.OL,Sats ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+SAVE.ST,Nordnet AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
 SAX.DE,Ströer SE & Co. KGaA,XETRA,eu_equity,EUR,1,0.0001,true,,Servizi di comunicazione,Advertising Agencies,MDAX
+SB1NO.OL,SpareBank 1 Sør-Norge ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+SBB-B.ST,Samhällsbyggnadsbolaget i Norden AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+SBIM.DE,Amundi MSCI Emerging Markets ESG Broad Transition - UCITS ETF DR (C),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SBMO.AS,SBM Offshore N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+SBNOR.OL,Sparebanken Norge,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+SC0H.DE,Invesco MSCI USA UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SC0J.DE,Invesco MSCI World UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SC0U.DE,Invesco STOXX Europe 600 Optimised Banks UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SCA-B.ST,Svenska Cellulosa Aktiebolaget SCA (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Materiali,,OMXS30
+SCATC.OL,Scatec ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+SCHN.SW,Schindler Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SCHO.CO,Aktieselskabet Schouw & Co.,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Industria,,
+SCHP.SW,Schindler Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SCMN.SW,Swisscom AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SCR.PA,SCOR SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+SCST.ST,Scandi Standard AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni di prima necessità,,
+SCWX.DE,Scalable MSCI AC World Xtrackers UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SCYR.MC,"Sacyr, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
 SDF.DE,K+S Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,Materiali,Agricultural Inputs,MDAX
+SDIP-B.ST,Sdiptech AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+SDZ.SW,Sandoz Group AG,SIX,eu_equity,CHF,1,0.0001,true,,Sanità,,SMI
+SEB-A.ST,Skandinaviska Enskilda Banken AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,OMXS30
+SEC0.DE,iShares MSCI Global Semiconductors UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SECA.DE,iShares € Govt Bond Climate UCITS ETF EUR (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+SECT-B.ST,Sectra AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
+SECU-B.ST,Securitas AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+SENS.SW,Sensirion Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SENSO.HE,Sensofusion Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Industria,,
+SES.MI,SeSa S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+SESG.PA,SES S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+SFER.MI,Salvatore Ferragamo S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+SFL.MI,Safilo Group S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+SFQ.DE,SAF-Holland SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+SFSN.SW,SFS Group AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SFZN.SW,Siegfried Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SGAS.DE,iShares MSCI USA Screened UCITS ETF USD Accumulation,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SGKN.SW,St. Galler Kantonalbank AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SGL.DE,SGL Carbon SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
 SGO.PA,Compagnie de Saint-Gobain S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Industria,Building Products & Equipment,CAC40
+SGSN.SW,SGS SA,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SHA0.DE,Schaeffler AG,XETRA,eu_equity,EUR,1,0.0001,true,,,,
+SHB-A.ST,Svenska Handelsbanken AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,OMXS30
+SHB-B.ST,Svenska Handelsbanken AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
+SHELL.AS,Shell plc,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Energia,,AEX
 SHL.DE,Siemens Healthineers AG,XETRA,eu_equity,EUR,1,0.0001,true,,Sanità,Medical Devices,DAX
+SHOT.ST,Scandic Hotels Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+SHUR.BR,Shurgard Self Storage Ltd,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,,,
 SIE.DE,Siemens Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Specialty Industrial Machinery,DAX
+SIGN.SW,SIG Group AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SIKA.SW,Sika AG,SIX,eu_equity,CHF,1,0.0001,true,,Materiali,,SMI
+SILEX.ST,Silex Microsystems AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,
+SINCH.ST,Sinch AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,
+SIVE.ST,Sivers Semiconductors AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,
+SIX2.DE,Sixt SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+SIX3.DE,Sixt SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+SJF.CO,SJF Bank A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Finanza,,
+SK.PA,SEB SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+SKA-B.ST,Skanska AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,OMXS30
+SKAN.SW,SKAN Group AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SKF-B.ST,AB SKF (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,OMXS30
+SKFVER-B.ST,SKF Vertevo AB,STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Materiali,,
+SKIS-B.ST,SkiStar AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+SL.MI,Sanlorenzo S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+SLHN.SW,Swiss Life Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,Finanza,,SMI
+SLMA.DE,iShares MSCI EMU Screened UCITS ETF EUR (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SLMC.DE,iShares MSCI Europe Screened UCITS ETF EUR (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SLMG.DE,iShares J.P. Morgan Advanced $ EM Bond UCITS ETF EUR Hedged (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+SLP-B.ST,Swedish Logistic Property AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+SLR.MC,"Solaria Energía y Medio Ambiente, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,IBEX35
+SLUS.DE,iShares MSCI USA Screened UCITS ETF USD Distribution,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SLVR.DE,Global X Silver Miners UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 SMEA.MI,iShares Core MSCI Europe UCITS ETF EUR (Acc),MTA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SMG.SW,SMG Swiss Marketplace Group Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SMHN.DE,SUSS MicroTec SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,
+SMOP.OL,Smartoptics Group ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+SNAW.DE,iShares MSCI World Screened UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SNG.DE,Singulus Technologies AG,XETRA,eu_equity,EUR,1,0.0001,true,,,,
+SNI.OL,Stolt-Nielsen Limited,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+SNTIA.OL,Sentia ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+SOBI.ST,Swedish Orphan Biovitrum AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
+SOF.BR,Sofina Société Anonyme,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Finanza,,BEL20
+SOI.PA,Soitec SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+SOL.MI,SOL S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+SOLB.BR,Solvay SA,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Materiali,,BEL20
+SON.LS,"Sonae, SGPS, S.A.",EURONEXT_LISBON,eu_equity,EUR,1,0.0001,true,,,,PSI
+SOON.SW,Sonova Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SOP.PA,Sopra Steria Group SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+SPG.DE,Springer Nature AG & Co. KGaA,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+SPIE.PA,SPIE SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
 SPM.MI,Saipem SpA,MTA,eu_equity,EUR,1,0.0001,true,,Energia,Oil & Gas Equipment & Services,FTSEMIB
+SPP1.DE,State Street SPDR MSCI All Country World EUR Hdg UCITS ETF (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SPPE.DE,State Street SPDR S&P 500 UCITS ETF EUR Accumulation Hedged,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 SPPW.DE,State Street SPDR MSCI World UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SPSN.SW,Swiss Prime Site AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SPY4.DE,State Street SPDR S&P 400 US Mid Cap UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SPY5.DE,State Street SPDR S&P 500 UCITS ETF USD Distribution UnHedged,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SPYA.DE,State Street SPDR MSCI EM Asia UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SPYD.DE,State Street SPDR S&P US Dividend Aristocrats UCITS ETF Dis,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SPYI.DE,State Street SPDR MSCI All Country World Investable Market UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SPYL.DE,State Street SPDR S&P 500 UCITS ETF USD Accumulation UnHedged,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SPYM.DE,State Street SPDR MSCI Emerging Markets UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SPYW.DE,State Street SPDR S&P Euro Dividend Aristocrats UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SPYY.DE,State Street SPDR MSCI All Country World UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SQN.SW,Swissquote Group Holding SA,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SRAIL.SW,Stadler Rail AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SREN.SW,Swiss Re AG,SIX,eu_equity,CHF,1,0.0001,true,,Finanza,,SMI
 SRG.MI,Snam S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Servizi di pubblica utilità,Utilities - Regulated Gas,FTSEMIB
+SRT.DE,Sartorius Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,,,
 SRT3.DE,Sartorius Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,Sanità,Medical Instruments & Supplies,
+SSAB-A.ST,SSAB AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Materiali,,
+SSAB-B.ST,SSAB AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Materiali,,
+SSABBH.HE,SSAB AB (publ),HELSINKI,eu_equity,EUR,1,0.0001,true,,Materiali,,
+STB.OL,Storebrand ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+STE-R.ST,Stora Enso Oyj,STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+STERV.HE,Stora Enso Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Materiali,,OMXH25
+STG.CO,Scandinavian Tobacco Group A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Beni di prima necessità,,
 STLAM.MI,Stellantis N.V.,MTA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Auto Manufacturers,FTSEMIB
 STLAP.PA,Stellantis N.V.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Auto Manufacturers,CAC40
 STMMI.MI,STMicroelectronics N.V.,MTA,eu_equity,EUR,1,0.0001,true,,Tecnologia,Semiconductors,FTSEMIB
+STMN.SW,Straumann Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
 STMPA.PA,STMicroelectronics N.V.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Tecnologia,Semiconductors,CAC40
+STOR-B.ST,Storskogen Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
+STORY-B.ST,Storytel AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+STR.VI,Strabag SE,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
 SU.PA,Schneider Electric S.E.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Industria,Specialty Industrial Machinery,CAC40
+SUA0.DE,iShares € Corp Bond ESG SRI UCITS ETF EUR (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+SUBC.OL,Subsea 7 S.A.,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+SUN.SW,Sulzer AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SUNN.SW,Sunrise Communications AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SVEAF-B.ST,Sveafastigheter AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+SVOL-B.ST,Svolder AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,
+SW.PA,Sodexo S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
 SWDA.MI,iShares Core MSCI World UCITS ETF USD (Acc),MTA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SWEC-B.ST,Sweco AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+SWED-A.ST,Swedbank AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Finanza,,OMXS30
+SWON.SW,SoftwareOne Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+SXR1.DE,iShares VII PLC - iShares Core MSCI Pac ex-Jpn ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 SXR7.DE,iShares VII PLC -iShares Core MSCI EMU UCITS ETF EUR (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 SXR8.DE,iShares Core S&P 500 UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SXRJ.DE,iShares VII PLC - iShares MSCI EMU Small Cap ETF EUR Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 SXRT.DE,iShares VII PLC - iShares Core EURO STOXX 50 ETF EUR Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SXRU.DE,iShares VII PLC - iShares Dow Jones Indust Avg ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 SXRV.DE,iShares NASDAQ 100 UCITS ETF USD (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+SXRW.DE,iShares VII PLC - iShares Core FTSE 100 ETF GBP Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 SY1.DE,Symrise AG,XETRA,eu_equity,EUR,1,0.0001,true,,Materiali,Specialty Chemicals,DAX
+SYENS.BR,Syensqo SA/NV,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Materiali,,BEL20
+SYNSAM.ST,Synsam AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+SZG.DE,Salzgitter AG,XETRA,eu_equity,EUR,1,0.0001,true,,,,
+SZU.DE,Südzucker AG,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+TDSA.LS,"Teixeira Duarte, S.A.",EURONEXT_LISBON,eu_equity,EUR,1,0.0001,true,,,,
+TE.PA,Technip Energies N.V.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+TECN.SW,Tecan Group AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+TEF.MC,"Telefónica, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,Servizi di comunicazione,,IBEX35
+TEG.DE,TAG Immobilien AG,XETRA,eu_equity,EUR,1,0.0001,true,,,,
+TEL.OL,Telenor ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+TEL2-B.ST,Tele2 AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Servizi di comunicazione,,OMXS30
+TELIA.ST,Telia Company AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Servizi di comunicazione,,OMXS30
+TELIA1.HE,Telia Company AB (publ),HELSINKI,eu_equity,EUR,1,0.0001,true,,Servizi di comunicazione,,
+TEMN.SW,Temenos AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
 TEN.MI,Tenaris S.A.,MTA,eu_equity,EUR,1,0.0001,true,,Energia,Oil & Gas Equipment & Services,FTSEMIB
 TEP.PA,Teleperformance SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Industria,Specialty Business Services,
+TES.MI,Tesmec S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,
+TFI.PA,TF1 SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+TFIN.MI,TREVI - Finanziaria Industriale S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,
+TGS.OL,TGS ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+TGYM.MI,Technogym S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+THEON.AS,Theon International Plc,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+THULE.ST,Thule Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+TIETO.HE,Tieto Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Tecnologia,,OMXH25
+TIP.MI,Tamburi Investment Partners S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
 TIT.MI,Telecom Italia S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Servizi di comunicazione,Telecom Services,FTSEMIB
 TKA.DE,thyssenkrupp AG,XETRA,eu_equity,EUR,1,0.0001,true,,Industria,Conglomerates,MDAX
+TKCC.DE,tk accelis Group AG & Co. KGaA,XETRA,eu_equity,EUR,1,0.0001,true,,,,
+TKMS.DE,TKMS AG & Co KGaA,XETRA,eu_equity,EUR,1,0.0001,true,,,,
 TLX.DE,Talanx AG,XETRA,eu_equity,EUR,1,0.0001,true,,Finanza,Insurance - Diversified,MDAX
 TMV.DE,TeamViewer SE,XETRA,eu_equity,EUR,1,0.0001,true,,Tecnologia,Software - Application,MDAX
+TOM.OL,Tomra Systems ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+TPE.DE,PVA TePla AG,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
 TPRO.MI,Technoprobe S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Tecnologia,Semiconductors,FTSEMIB
+TRE.MC,"Técnicas Reunidas, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,
+TREL-B.ST,Trelleborg AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+TRI.PA,Trigano S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+TRMD-A.CO,TORM plc,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Industria,,
+TRMED.OL,Thor Medical ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
 TRN.MI,Terna S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Servizi di pubblica utilità,Utilities - Regulated Electric,FTSEMIB
+TRUE-B.ST,Truecaller AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,
+TRYG.CO,Tryg A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,,,OMXC25
+TSWE.DE,VanEck World Equal Weight Screened UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+TTALO.HE,Terveystalo Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Sanità,,
 TTE.PA,TotalEnergies SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Energia,Oil & Gas Integrated,CAC40
+TUB.BR,Financière de Tubize SA,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,,,
 TUI1.DE,TUI AG,XETRA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Travel Services,MDAX
+TWEKA.AS,TKH Group N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+TXGN.SW,TX Group AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+TXT.MI,TXT e-solutions S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
+TYRES.HE,Nokian Renkaat Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,,OMXH25
+UBI.PA,Ubisoft Entertainment SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+UBSG.SW,UBS Group AG,SIX,eu_equity,CHF,1,0.0001,true,,Finanza,,SMI
+UBU7.DE,UBS Core MSCI World UCITS ETF USD dis,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+UBUD.DE,UBS Solactive Global Pure Gold Miners UCITS ETF USD dis,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+UCB.BR,UCB SA,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Sanità,,BEL20
 UCG.MI,UniCredit S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Finanza,Banks - Regional,FTSEMIB
+UDIV.DE,Global X SuperDividend UCITS ETF USD Dis,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+UEEF.DE,iShares $ High Yield Corp Bond ESG SRI UCITS ETF EUR Hedged (Acc),XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+UEF5.DE,UBS MSCI EM Socially Responsible UCITS ETF USD dis,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+UET5.DE,UBS EURO STOXX 50 ESG UCITS ETF EUR dis,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+UETW.DE,UBS Core MSCI World UCITS ETF USD acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+UHR.SW,The Swatch Group AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+UHRN.SW,The Swatch Group AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+UIE.CO,UIE Plc,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Beni di prima necessità,,
+UIM5.DE,UBS Core MSCI Japan UCITS ETF JPY dis,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+UIMI.DE,UBS Core MSCI EM UCITS ETF USD dis,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+UIMM.DE,UBS MSCI World Socially Responsible UCITS ETF USD dis,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+UMG.AS,Universal Music Group N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,,AEX
+UMI.BR,Umicore SA,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Materiali,,BEL20
+UNA.AS,Unilever PLC,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Beni di prima necessità,,AEX
+UNI.MC,"Unicaja Banco, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,Finanza,,IBEX35
 UNI.MI,Unipol Assicurazioni S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,Finanza,Insurance - Property & Casualty,FTSEMIB
+UPM.HE,UPM-Kymmene Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Materiali,,OMXH25
+UQA.VI,UNIQA Insurance Group AG,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
+URNU.DE,Global X Uranium UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 URW.PA,Unibail-Rodamco-Westfield SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Immobiliare,REIT - Retail,CAC40
+USPY.DE,L&G Cyber Security UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 UTDI.DE,United Internet AG,XETRA,eu_equity,EUR,1,0.0001,true,,Servizi di comunicazione,Telecom Services,MDAX
+V1NC.DE,Vincorion SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+V80A.DE,Vanguard LifeStrategy 80% Equity UCITS ETF (EUR) Accumulating,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VACN.SW,VAT Group AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+VAGF.DE,Vanguard Global Aggregate Bond UCITS ETF EUR Hedged Accumulation,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+VAIAS.HE,Vaisala Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Industria,,
+VALMT.HE,Valmet Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Industria,,OMXH25
+VAR.OL,Vår Energi ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+VATN.SW,Valiant Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+VBK.DE,Verbio SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+VCAS.DE,Vanguard EUR Cash UCITS ETF EUR Dis,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VCT.PA,Vicat S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+VDIV.DE,VanEck Morningstar Developed Markets Dividend Leaders UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VECA.DE,Vanguard EUR Corporate Bond UCITS ETF EUR Accumulation,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+VEI.OL,Veidekke ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+VEND.OL,Vend Marketplaces ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+VER.VI,VERBUND AG,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
+VERX.DE,Vanguard FTSE Developed Europe ex UK UCITS ETF Distributing,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VFEA.DE,Vanguard FTSE Emerging Markets UCITS ETF USD Accumulation,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 VFEM.DE,Vanguard FTSE Emerging Markets UCITS ETF USD Distributing,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VGEA.DE,Vanguard EUR Eurozone Government Bond UCITS ETF EUR Accumulation,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+VGEK.DE,Vanguard FTSE Developed Asia Pacific ex Japan UCITS ETF USD Accumulation,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VGEU.DE,Vanguard FTSE Developed Europe UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VGLA.DE,Vanguard Funds PLC - Vanguard FTSE Global All-Cap UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VGLD.DE,Vanguard Funds PLC - Vanguard FTSE Global All-Cap UCITS ETF USD Dist,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VGP.BR,VGP NV,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,,,
+VGVE.DE,Vanguard FTSE Developed World UCITS ETF USD Distributing,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VGVF.DE,Vanguard FTSE Developed World UCITS ETF USD Accumulation,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VGWD.DE,Vanguard FTSE All-World High Dividend Yield UCITS ETF USD Distributing,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VGWE.DE,Vanguard FTSE All-World High Dividend Yield UCITS ETF USD Accumulation,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 VGWL.DE,Vanguard FTSE All-World UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VH2.DE,Friedrich Vorwerk Group SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+VICO.ST,Vicore Pharma Holding AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
+VID.MC,"Vidrala, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,
 VIE.PA,Veolia Environnement SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Industria,Waste Management,CAC40
+VIG.VI,Vienna Insurance Group AG,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
+VIMIAN.ST,Vimian Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
+VIRI.PA,Viridien Société anonyme,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+VIRP.PA,Virbac SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+VIS.MC,"Viscofan, S.A.",MADRID,eu_equity,EUR,1,0.0001,true,,,,
+VISC.ST,Gruvaktiebolaget Viscaria (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Materiali,,
+VIT-B.ST,Vitec Software Group AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,
+VITR.ST,Vitrolife AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
 VIV.PA,Vivendi SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,Servizi di comunicazione,Electronic Gaming & Multimedia,
+VK.PA,Vallourec S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+VLA.PA,Valneva SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+VLK.AS,Van Lanschot Kempen NV,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
 VNA.DE,Vonovia SE,XETRA,eu_equity,EUR,1,0.0001,true,,Immobiliare,Real Estate Services,DAX
+VNRA.DE,Vanguard FTSE North America UCITS ETF USD Accumulation,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VNRT.DE,Vanguard FTSE North America UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VOE.VI,Voestalpine AG,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
+VOLCAR-B.ST,Volvo Car AB (publ.),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Beni voluttuari,,
+VOLV-A.ST,AB Volvo (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,
+VOLV-B.ST,AB Volvo (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Industria,,OMXS30
+VONN.SW,Vontobel Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+VOS.DE,Vossloh AG,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+VOW.DE,Volkswagen AG,XETRA,eu_equity,EUR,1,0.0001,true,,,,
 VOW3.DE,Volkswagen AG,XETRA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Auto Manufacturers,DAX
+VPK.AS,Koninklijke Vopak N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+VU.PA,Vusion S.A.,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+VUAA.DE,Vanguard S&P 500 UCITS ETF USD Accumulation,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 VUSA.DE,Vanguard S&P 500 UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VVMX.DE,VanEck Rare Earth and Strategic Metals UCITS ETF A USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VVSM.DE,VanEck Semiconductor UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 VWCE.DE,Vanguard FTSE All-World UCITS ETF USD Accumulation,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 VWCE.MI,Vanguard FTSE All-World UCITS ETF USD Accumulation,MTA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VWCG.DE,Vanguard FTSE Developed Europe UCITS ETF EUR Accumulation,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+VWS.CO,Vestas Wind Systems A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Energia,,OMXC25
+VZN.SW,VZ Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+W1TB.DE,WisdomTree Cybersecurity UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+WAC.DE,Wacker Neuson SE,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
 WAF.DE,Siltronic AG,XETRA,eu_equity,EUR,1,0.0001,true,,Tecnologia,Semiconductors,MDAX
+WALL-B.ST,Wallenstam AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+WAWI.OL,Wallenius Wilhelmsen ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+WBD.MI,Webuild S.p.A.,MTA,eu_equity,EUR,1,0.0001,true,,,,FTSEMID
 WCH.DE,Wacker Chemie AG,XETRA,eu_equity,EUR,1,0.0001,true,,Materiali,Specialty Chemicals,MDAX
+WDP.BR,Warehouses De Pauw SA,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,Immobiliare,,BEL20
+WEBA.DE,Amundi US Tech 100 Equal Weight UCITS ETF DR USD Income,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+WEBD.DE,Amundi MSCI USA SRI Climate Paris Aligned UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+WEBG.DE,Amundi Prime All Country World UCITS ETF Inc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+WEBH.DE,Amundi Core MSCI USA UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+WEBN.DE,Amundi Prime All Country World UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+WELE.DE,Amundi S&P 500 Equal Weight ESG UCITS ETF Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+WHA.AS,Wereldhave N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,,,
+WIE.VI,Wienerberger AG,VIENNA,eu_equity,EUR,1,0.0001,true,,,,
+WIHL.ST,Wihlborgs Fastigheter AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Immobiliare,,
+WINC.DE,iShares World Equity High Income Active UCITS ETF USD Inc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+WISA.HE,WISA Group Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Industria,,
+WKL.AS,Wolters Kluwer N.V.,EURONEXT_AMSTERDAM,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,,AEX
+WLN.PA,Worldline SA,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+WMIN.DE,VanEck S&P Global Mining UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 WPEA.PA,iShares MSCI World Swap PEA UCITS ETF,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+WRT1V.HE,Wärtsilä Oyj Abp,HELSINKI,eu_equity,EUR,1,0.0001,true,,Industria,,OMXH25
+WTEJ.DE,WisdomTree Cloud Computing UCITS ETF - USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+WWI.OL,Wilh. Wilhelmsen Holding ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+X500.DE,Xtrackers S&P 500 Swap II UCITS ETF 1C USD,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XAD1.DE,Xtrackers Physical Gold EUR Hedged ETC,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Materie prime,
+XAIX.DE,Xtrackers Artificial Intelligence & Big Data UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XAMB.DE,Amundi MSCI World SRI Climate Net Zero Ambition PAB UCITS ETF EUR Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XCHA.DE,Xtrackers CSI300 Swap UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XD5E.DE,Xtrackers MSCI EMU UCITS ETF 1D,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XD9U.DE,Xtrackers MSCI USA UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XDDX.DE,Xtrackers DAX ESG Screened UCITS ETF 1D,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XDEB.DE,Xtrackers MSCI World Minimum Volatility UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Volatilità,
+XDEE.DE,Xtrackers S&P 500 Equal Weight UCITS ETF 2C EUR Hedged,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XDEM.DE,Xtrackers MSCI World Momentum UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XDEQ.DE,Xtrackers MSCI World Quality UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XDEV.DE,Xtrackers MSCI World Value UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XDEW.DE,Xtrackers S&P 500 Equal Weight UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XDJP.DE,Xtrackers Nikkei 225 UCITS ETF 1D,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XDPU.DE,Xtrackers S&P 500 UCITS ETF 4C - USD,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XDW0.DE,Xtrackers MSCI World Energy UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 XDWD.DE,Xtrackers MSCI World UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 XDWD.MI,Xtrackers MSCI World UCITS ETF 1C,MTA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 XDWF.DE,Xtrackers MSCI World Financials UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 XDWH.DE,Xtrackers MSCI World Health Care UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XDWL.DE,Xtrackers MSCI World UCITS ETF 1D,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XDWS.DE,Xtrackers MSCI World Consumer Staples UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 XDWT.DE,Xtrackers MSCI World Information Technology UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XDWU.DE,Xtrackers MSCI World Utilities UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XEMD.DE,Xtrackers MSCI Emerging Markets UCITS ETF 1D,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XEOD.DE,Xtrackers II EUR Overnight Rate Swap UCITS ETF 1D,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XEON.DE,Xtrackers II EUR Overnight Rate Swap UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XESX.DE,Xtrackers Euro Stoxx 50 UCITS ETF 1D,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XFAB.PA,X-FAB Silicon Foundries SE,EURONEXT_PARIS,eu_equity,EUR,1,0.0001,true,,,,
+XG01.DE,Xtrackers II Germany Government Bond 0-1 UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+XGDU.DE,Xtrackers IE Physical Gold ETC,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Materie prime,
+XGLE.DE,Xtrackers II Eurozone Government Bond UCITS ETF 1C EUR,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+XHYA.DE,Xtrackers II EUR High Yield Corporate Bond UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+XHYG.DE,Xtrackers II EUR High Yield Corporate Bond UCITS ETF 1D,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+XIOR.BR,Xior Student Housing NV,EURONEXT_BRUSSELS,eu_equity,EUR,1,0.0001,true,,,,
+XJSE.DE,Xtrackers II Japan Government Bond UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+XMAW.DE,Xtrackers MSCI AC World Screened UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XMBR.DE,Xtrackers MSCI Brazil UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XMEU.DE,Xtrackers MSCI Europe UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XMLD.DE,L&G Artificial Intelligence UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XMME.DE,Xtrackers MSCI Emerging Markets UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XNAS.DE,Xtrackers NASDAQ 100 UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XRS2.DE,Xtrackers Russell 2000 UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XRSM.DE,Xtrackers MSCI USA Screened UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XSMI.DE,Xtrackers Switzerland UCITS ETF 1D,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XSX6.DE,Xtrackers Stoxx Europe 600 UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XSX7.DE,Xtrackers Stoxx Europe 600 UCITS ETF 1D,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XUKS.DE,Xtrackers FTSE 100 Short Daily Swap UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Leva e inverso,
+XUTC.DE,Xtrackers MSCI USA Information Technology UCITS ETF 1D,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XVIVO.ST,Xvivo Perfusion AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Sanità,,
+XWEH.DE,Xtrackers - Xtrackers MSCI World Swap UCITS ETF 4C - EUR Hedged,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XXSC.DE,Xtrackers MSCI Europe Small Cap UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XY4P.DE,Xtrackers II iBoxx Eurozone Government Bond Yield Plus UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Obbligazionario,
+XZMU.DE,Xtrackers MSCI USA ESG UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+XZW0.DE,Xtrackers MSCI World ESG UCITS ETF 1C,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+YAR.OL,Yara International ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,OBX
+YCSH.DE,iShares € Cash UCITS ETF EUR Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+YIT.HE,YIT Oyj,HELSINKI,eu_equity,EUR,1,0.0001,true,,Industria,,
+YPSN.SW,Ypsomed Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+YSN.DE,secunet Security Networks Aktiengesellschaft,XETRA,eu_equity,EUR,1,0.0001,true,,,,SDAX
+YUBICO.ST,Yubico AB (publ),STOCKHOLM,eu_equity,SEK,1,0.0001,true,,Tecnologia,,
 ZAL.DE,Zalando SE,XETRA,eu_equity,EUR,1,0.0001,true,,Beni voluttuari,Internet Retail,DAX
+ZAP.OL,Zaptec ASA,OSLO,eu_equity,NOK,1,0.0001,true,,,,
+ZEAL.CO,Zealand Pharma A/S,COPENHAGEN,eu_equity,DKK,1,0.0001,true,,Sanità,,OMXC25
+ZEHN.SW,Zehnder Group AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+ZPDE.DE,State Street SPDR S&P U.S. Energy Select Sector UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+ZPDI.DE,State Street SPDR S&P U.S. Industrials Select Sector UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+ZPRG.DE,State Street SPDR S&P Global Dividend Aristocrats UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+ZPRR.DE,State Street SPDR Russell 2000 US Small Cap UCITS ETF,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
 ZPRV.DE,State Street SPDR MSCI USA Small Cap Value Weighted UCITS ETF USD Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+ZPRX.DE,State Street SPDR MSCI Europe Small Cap Value Weighted UCITS ETF EUR Acc,XETRA,eu_equity,EUR,1,0.0001,true,,ETF,Azionario,
+ZUGN.SW,Zug Estates Holding AG,SIX,eu_equity,CHF,1,0.0001,true,,,,
+ZURN.SW,Zurich Insurance Group AG,SIX,eu_equity,CHF,1,0.0001,true,,Finanza,,SMI

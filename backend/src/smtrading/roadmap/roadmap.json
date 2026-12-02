@@ -898,6 +898,20 @@
           "owner": "matteo",
           "date": "2026-12-02",
           "kind": "lavoro"
+        },
+        {
+          "title": "Catalogo più grande",
+          "status": "fatto",
+          "detail": "Pronto il 02/12, da mettere in linea ad agenti fermi. Gli strumenti passano da circa 900 a circa 4.900: tutte le azioni e gli ETF americani scambiati abbastanza (prezzo di almeno 5 dollari e almeno 10 milioni di dollari scambiati al giorno), le azioni liquide delle principali borse europee (Germania, Milano, Parigi, Amsterdam, Bruxelles, Lisbona, Dublino, Madrid, Zurigo, Stoccolma, Copenaghen, Helsinki, Oslo e Vienna; Londra resta fuori perché quota in centesimi di sterlina), gli ETF europei più scambiati e le cripto presenti sia su Binance sia su Kraken. Ogni strumento nuovo è stato controllato sui fornitori prima di entrare; le liste vengono dalle borse stesse e sono scritte, con fonte e data, in testa ai file del catalogo. Una volta al mese, il primo sabato, un controllo spegne gli strumenti diventati poco scambiati (sotto la metà delle soglie d'ingresso), mai quelli usati da portafogli, ordini, regole, strategie o liste degli agenti, e non cancella nulla. Lo storico dei prezzi chiede le giornaliere americane a gruppi di 200 simboli, scarica il minuto solo per i simboli seguiti e completa i 10 anni di giornaliere in una o due notti. Il controllo dei broker sul resto del catalogo si ripete ogni tre giorni invece di ogni dodici ore.",
+          "refs": [
+            "backend/src/smtrading/instruments/catalog/us.csv",
+            "backend/src/smtrading/instruments/catalog/eu.csv",
+            "backend/src/smtrading/instruments/liquidity.py",
+            "scripts/catalog_build/parse_sources.py"
+          ],
+          "owner": "matteo",
+          "date": "2026-12-02",
+          "kind": "lavoro"
         }
       ]
     }

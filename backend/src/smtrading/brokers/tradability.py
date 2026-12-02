@@ -16,7 +16,10 @@ cached.
   answers fresh for every enabled link with portfolios: first the symbols that matter
   (approved strategies, watchlists of the portfolios' agents, positions, open orders),
   then the rest of the catalog, at most CHUNK symbols per link per tick (the adapters
-  respect the brokers' rate limits; a failed read waits for the next tick).
+  respect the brokers' rate limits; a failed read waits for the next tick). The rest of
+  the catalog (thousands of symbols since «Catalogo più grande») is read again only
+  every CATALOG_FRESH_S, so a link costs about 70 broker reads an hour, not CHUNK a tick
+  for ever; an answer older than FRESH_S is still asked again on demand.
 """
 
 import asyncio
@@ -40,6 +43,7 @@ log = logging.getLogger("smtrading.brokers.tradability")
 
 KEY = "smt:broker_tradable:{}"
 FRESH_S = 12 * 3600
+CATALOG_FRESH_S = 3 * 24 * 3600  # the refresher's pace for the symbols that do not matter yet
 KEEP_S = 7 * 24 * 3600
 CHUNK = 20  # symbols per broker request batch (and per link per worker tick)
 TICK_S = 300
@@ -289,9 +293,11 @@ class TradabilityRefresher:
                 select(Instrument).where(Instrument.active.is_(True))
                 .order_by(Instrument.symbol))}
         at = await cached_at(self._redis, link_id)
-        order = [*first, *(sym for sym in catalog if sym not in set(first))]
+        matter = set(first)
+        order = [*first, *(sym for sym in catalog if sym not in matter)]
         stale = [catalog[sym] for sym in order
-                 if sym in catalog and now - at.get(sym, 0.0) >= FRESH_S]
+                 if sym in catalog
+                 and now - at.get(sym, 0.0) >= (FRESH_S if sym in matter else CATALOG_FRESH_S)]
         return stale[: self._chunk]
 
     async def tick(self) -> int:

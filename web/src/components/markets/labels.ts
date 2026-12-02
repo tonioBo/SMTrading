@@ -7,6 +7,20 @@ export const INDEX_LABELS: Record<string, string> = {
   DAX: "DAX 40",
   CAC40: "CAC 40",
   MDAX: "MDAX",
+  SP400: "S&P MidCap 400",
+  SP600: "S&P SmallCap 600",
+  SDAX: "SDAX",
+  FTSEMID: "FTSE Italia Mid Cap",
+  AEX: "AEX",
+  IBEX35: "IBEX 35",
+  SMI: "SMI",
+  OMXS30: "OMX Stockholm 30",
+  OMXC25: "OMX Copenhagen 25",
+  OMXH25: "OMX Helsinki 25",
+  OBX: "OBX",
+  BEL20: "BEL 20",
+  PSI: "PSI",
+  ISEQ20: "ISEQ 20",
 };
 
 export const QUICK_LABELS = {

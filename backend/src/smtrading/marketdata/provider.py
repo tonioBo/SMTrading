@@ -116,6 +116,17 @@ class DataProvider:
     ) -> list[Bar]:
         raise self._unsupported("bars")
 
+    # the bars of many symbols in one request (router.history_bars_many, the price history's
+    # evening refresh and daily backfill): at most `bars_batch` items (0: not supported)
+    bars_batch: ClassVar[int] = 0
+
+    async def get_bars_many(
+        self, items: list[tuple[str, str]], timeframe: Timeframe, start: datetime, end: datetime
+    ) -> dict[str, list[Bar]]:
+        """{canonical: bars} of (canonical, provider symbol) items, one request (its pages); a
+        symbol without bars is absent."""
+        raise self._unsupported("bars of many symbols")
+
     async def get_news(self, symbols: list[tuple[str, str]], limit: int) -> list[NewsItem]:
         raise self._unsupported("news")
 

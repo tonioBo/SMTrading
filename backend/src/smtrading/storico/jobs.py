@@ -11,7 +11,14 @@ Every PASS_S, while the markets are closed (Rome time):
   Rome day, carried on through the night until done;
 - in the night window [NIGHT_FROM, NIGHT_TO), and all Saturday and Sunday: the backfill (`backfill.backfill_pass`).
 Both share CALLS_PER_PASS provider calls per pass (the refresh first). Nothing runs with SMT_STORICO_PREZZI=false.
-Nothing here places or changes an order."""
+Nothing here places or changes an order.
+
+Sizing with the enlarged catalog (02/12/2026, about 3,300 US, 1,400 European, 100 crypto, 28 forex): a pass is at
+most 60 calls, 720 an hour. The evening refresh needs about 1,600 (US in 17 requests of 200 symbols, Europe one
+by one on Yahoo, under its 50% share of 2,000 an hour, crypto on Binance): about 2 h 15 from 22:30. The 10-year
+daily backfill needs about 1,700 (US in about 170 requests of 20 symbols) in the 7 hours of a weekday night (about
+5,000 calls, less the refresh): one night, two at most; the minute history then only for the symbols the stream
+follows (about 40 today, 53 weekly chunks each: one more night)."""
 
 import asyncio
 import logging

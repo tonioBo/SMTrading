@@ -524,3 +524,37 @@ async def test_stream_burst_with_a_slow_consumer_is_coalesced_not_queued(monkeyp
     # the merge survives the coalescing: SPY keeps the quote's bid/ask under the last trade
     assert (latest["SPY"].bid, latest["SPY"].ask) == (Decimal(700), Decimal(701))
     assert latest["QQQ"].ask == Decimal(601 + n)
+
+
+@respx.mock
+async def test_bars_of_many_symbols_in_one_request(provider):
+    """«Catalogo più grande»: the stock and crypto bars endpoints take a list of symbols; every page is read."""
+    route = respx.get(f"{API}/v2/stocks/bars").mock(side_effect=[
+        httpx.Response(200, json={"bars": {"AAPL": [{"t": "2026-11-02T05:00:00Z", "o": 1, "h": 2, "l": 1,
+                                                     "c": 2, "v": 10}]},
+                                  "next_page_token": "P2"}),
+        httpx.Response(200, json={"bars": {"AAPL": [{"t": "2026-11-03T05:00:00Z", "o": 2, "h": 3, "l": 2,
+                                                     "c": 3, "v": 11}],
+                                           "BRK.B": [{"t": "2026-11-03T05:00:00Z", "o": 5, "h": 5, "l": 5,
+                                                      "c": 5, "v": 1}]}}),
+    ])
+    crypto = respx.get(f"{API}/v1beta3/crypto/us/bars").respond(200, json={"bars": {"BTC/USD": [
+        {"t": "2026-11-02T00:00:00Z", "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}]}})
+    start, end = datetime(2026, 11, 1, tzinfo=UTC), datetime(2026, 11, 4, tzinfo=UTC)
+    got = await provider.get_bars_many([("AAPL", "AAPL"), ("BRK-B", "BRK.B"), ("BTC-USD", "BTC/USD")],
+                                       Timeframe.d1, start, end)
+    assert route.calls[0].request.url.params["symbols"] == "AAPL,BRK.B"
+    assert route.calls[1].request.url.params["page_token"] == "P2"
+    assert crypto.calls.last.request.url.params["symbols"] == "BTC/USD"
+    assert [b.close for b in got["AAPL"]] == [Decimal(2), Decimal(3)]
+    assert [b.close for b in got["BRK-B"]] == [Decimal(5)] and len(got["BTC-USD"]) == 1
+    assert provider.bars_batch >= 100
+
+
+@respx.mock
+async def test_daily_bars_sip_for_the_liquidity_check(provider):
+    route = respx.get(f"{API}/v2/stocks/bars").respond(200, json={"bars": {}})
+    now = datetime.now(UTC)
+    await provider.daily_bars_sip({"AAPL": "AAPL"}, now - timedelta(days=30), now - timedelta(hours=1))
+    params = route.calls.last.request.url.params
+    assert params["feed"] == "sip" and params["timeframe"] == "1Day"

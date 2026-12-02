@@ -849,7 +849,7 @@ export interface Instrument {
   sector?: string | null;
   /** the provider's industry; for ETFs the asset type */
   industry?: string | null;
-  /** index codes: SP500, NDX, FTSEMIB, DAX, CAC40, MDAX */
+  /** index codes of the backend taxonomy (SP500, NDX, FTSEMIB, DAX, CAC40, MDAX, SP400, SDAX, AEX, …) */
   indices?: string[] | null;
   created_at?: string | null;
 }

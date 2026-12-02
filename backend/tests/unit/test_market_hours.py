@@ -77,7 +77,19 @@ def test_naive_datetime_rejected():
 
 def test_all_market_status():
     names = {s.market for s in all_market_status(utc(2026, 11, 11, 15, 0))}
-    assert names == {"NASDAQ", "NYSE", "MTA", "XETRA", "EURONEXT_PARIS", "CRYPTO", "FX", "LSE"}
+    assert names == {"NASDAQ", "NYSE", "MTA", "XETRA", "EURONEXT_PARIS", "EURONEXT_AMSTERDAM",
+                     "EURONEXT_BRUSSELS", "EURONEXT_LISBON", "EURONEXT_DUBLIN", "MADRID", "SIX",
+                     "STOCKHOLM", "COPENHAGEN", "HELSINKI", "OSLO", "VIENNA", "CRYPTO", "FX", "LSE"}
+
+
+def test_new_european_markets_hours():
+    """The markets of the 2026-12 enlargement: their own calendars (local holidays, Oslo's earlier close)."""
+    for market in ("EURONEXT_AMSTERDAM", "MADRID", "SIX", "STOCKHOLM", "HELSINKI", "VIENNA"):
+        s = market_status(market, utc(2026, 11, 11, 10, 0))
+        assert s.is_open and s.next_close == utc(2026, 11, 11, 16, 30), market
+    assert market_status("OSLO", utc(2026, 11, 11, 10, 0)).next_close == utc(2026, 11, 11, 15, 20)
+    assert not market_status("SIX", utc(2026, 12, 25, 10, 0)).is_open
+    assert not market_status("STOCKHOLM", utc(2026, 12, 24, 10, 0)).is_open  # Christmas Eve
 
 
 def test_euronext_paris_hours():

@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.brokers.models import BrokerLink
 from smtrading.engine.quotesource import QuoteSource
-from smtrading.instruments.market_hours import local_date, market_status, session_on
+from smtrading.instruments.market_hours import EU_MARKETS, local_date, market_status, session_on
 from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.positions.models import Position
@@ -40,7 +40,7 @@ STATE_KEY = "reconciliation_job"
 TICK_S = 60
 INTERVAL = timedelta(minutes=15)
 AFTER_CLOSE_DELAY = timedelta(minutes=10)
-SESSION_MARKETS = ("NYSE", "NASDAQ", "XETRA", "MTA", "EURONEXT_PARIS")
+SESSION_MARKETS = ("NYSE", "NASDAQ", *EU_MARKETS)
 US_MARKET = "NYSE"
 WEEKEND_INTERVAL = timedelta(hours=2)
 WEEKEND_ZONE = ZoneInfo("Europe/Rome")

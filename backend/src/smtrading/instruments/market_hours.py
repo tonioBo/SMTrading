@@ -17,10 +17,23 @@ from smtrading.common.errors import ErrorCode, SMTError
 
 CALENDARS = {
     "NASDAQ": "XNAS", "NYSE": "XNYS", "MTA": "XMIL", "XETRA": "XETR", "EURONEXT_PARIS": "XPAR",
+    "EURONEXT_AMSTERDAM": "XAMS", "EURONEXT_BRUSSELS": "XBRU", "EURONEXT_LISBON": "XLIS",
+    "EURONEXT_DUBLIN": "XDUB", "MADRID": "XMAD", "SIX": "XSWX", "STOCKHOLM": "XSTO",
+    "COPENHAGEN": "XCSE", "HELSINKI": "XHEL", "OSLO": "XOSL", "VIENNA": "XWBO",
     "LSE": "XLON",
 }
+# the European exchanges of the catalog: Yahoo suffix -> (market, trading currency).
+# London (.L, quoted in pence) stays out: hours only (user decision, plan 9)
+EU_SUFFIXES: dict[str, tuple[str, str]] = {
+    "MI": ("MTA", "EUR"), "DE": ("XETRA", "EUR"), "PA": ("EURONEXT_PARIS", "EUR"),
+    "AS": ("EURONEXT_AMSTERDAM", "EUR"), "BR": ("EURONEXT_BRUSSELS", "EUR"),
+    "LS": ("EURONEXT_LISBON", "EUR"), "IR": ("EURONEXT_DUBLIN", "EUR"), "MC": ("MADRID", "EUR"),
+    "SW": ("SIX", "CHF"), "ST": ("STOCKHOLM", "SEK"), "CO": ("COPENHAGEN", "DKK"),
+    "HE": ("HELSINKI", "EUR"), "OL": ("OSLO", "NOK"), "VI": ("VIENNA", "EUR"),
+}
+EU_MARKETS = tuple(m for m, _ in EU_SUFFIXES.values())
 # the tradable markets (catalog, instrument creation, discovery)
-MARKETS = ("NASDAQ", "NYSE", "MTA", "XETRA", "EURONEXT_PARIS", "CRYPTO", "FX")
+MARKETS = ("NASDAQ", "NYSE", *EU_MARKETS, "CRYPTO", "FX")
 # hours and holidays only: London stocks stay non-tradable (user decision, plan 9)
 HOURS_ONLY_MARKETS = ("LSE",)
 STATUS_MARKETS = MARKETS + HOURS_ONLY_MARKETS

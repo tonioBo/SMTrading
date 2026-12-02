@@ -21,6 +21,7 @@ from datetime import UTC, date, datetime, time, timedelta
 
 from smtrading.instruments.market_hours import (
     CALENDARS,
+    EU_MARKETS,
     local_date,
     market_status,
     session_on,
@@ -29,7 +30,7 @@ from smtrading.marketdata.cache import bars_ttl
 from smtrading.marketdata.types import Timeframe
 
 SESSION_TIMEFRAMES = frozenset({Timeframe.d1, Timeframe.w1})
-_EU_MARKETS = frozenset({"MTA", "XETRA", "EURONEXT_PARIS", "LSE"})
+_EU_MARKETS = frozenset({*EU_MARKETS, "LSE"})
 CLOSE_GRACE_US = timedelta(minutes=10)
 CLOSE_GRACE_EU = timedelta(minutes=20)  # quotes and closes can come 15 minutes late
 # right after close + grace a provider's close may not be final yet: a list cached then

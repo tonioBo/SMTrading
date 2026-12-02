@@ -36,6 +36,21 @@ INDICES: dict[str, str] = {
     "DAX": "DAX 40",
     "CAC40": "CAC 40",
     "MDAX": "MDAX",
+    # the 2026-12 enlargement of the catalog (owner decision of 02/12): the new rows only
+    "SP400": "S&P MidCap 400",
+    "SP600": "S&P SmallCap 600",
+    "SDAX": "SDAX",
+    "FTSEMID": "FTSE Italia Mid Cap",
+    "AEX": "AEX",
+    "IBEX35": "IBEX 35",
+    "SMI": "SMI",
+    "OMXS30": "OMX Stockholm 30",
+    "OMXC25": "OMX Copenhagen 25",
+    "OMXH25": "OMX Helsinki 25",
+    "OBX": "OBX",
+    "BEL20": "BEL 20",
+    "PSI": "PSI",
+    "ISEQ20": "ISEQ 20",
 }
 
 # GICS sector (S&P 500 list) and Yahoo / Morningstar sector names -> Italian
@@ -71,7 +86,7 @@ def italian_sector(name: str | None) -> str | None:
 
 def index_codes_matching(text: str) -> list[str]:
     """Index codes whose code or label contains `text` (case and punctuation blind):
-    "s&p" -> SP500, "nasdaq" -> NDX, "mib" -> FTSEMIB, "dax" -> DAX and MDAX."""
+    "s&p" -> SP500, SP400 and SP600, "nasdaq" -> NDX, "mib" -> FTSEMIB, "dax" -> DAX, MDAX and SDAX."""
 
     def norm(s: str) -> str:
         return "".join(ch for ch in s.lower() if ch.isalnum())
