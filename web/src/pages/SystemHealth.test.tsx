@@ -113,6 +113,9 @@ describe("SystemHealth", () => {
             { dir: "/backups/local", files: 12, error: null },
             { dir: "/backups/onedrive", files: 0, error: "cartella non disponibile" },
           ],
+          paperclip_last_ok_at: "2026-11-18T02:31:00Z",
+          paperclip_last_ok_name: "paperclip-20261118-0330.dump",
+          paperclip_last: { status: "non riuscito", name: "paperclip-20261119-0330.dump", size_bytes: null, error: "pg_dump di Paperclip uscito con 2" },
         },
       },
     };
@@ -121,6 +124,8 @@ describe("SystemHealth", () => {
     expect(backup).toHaveTextContent("Attenzione");
     expect(backup).toHaveTextContent("smtrading-20261119-0330.dump");
     expect(backup).toHaveTextContent("non riuscito");
+    expect(backup).toHaveTextContent("paperclip-20261118-0330.dump");
+    expect(backup).toHaveTextContent("ultimo: non riuscito (pg_dump di Paperclip uscito con 2)");
     const dirs = within(backup).getByRole("list", { name: "Cartelle dei backup" });
     expect(within(dirs).getAllByRole("listitem")[0]).toHaveTextContent("12 backup");
     expect(within(dirs).getAllByRole("listitem")[1]).toHaveTextContent("cartella non disponibile");

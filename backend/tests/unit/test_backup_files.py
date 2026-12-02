@@ -242,12 +242,17 @@ def _iso(delta: timedelta) -> str:
 
 
 def _state(ok_age=timedelta(hours=8), last_status="ok", restore_status="ok",
-           restore_age=timedelta(days=5)):
+           restore_age=timedelta(days=5), pc_status="ok", pc_ok_age=timedelta(hours=8)):
     last_at = _iso(ok_age if last_status == "ok" else timedelta(hours=1))
     return {
         "last_ok_at": _iso(ok_age) if ok_age is not None else None, "last_ok_name": "x.dump",
+        "last_paperclip_ok_at": _iso(pc_ok_age) if pc_ok_age is not None else None,
+        "last_paperclip_ok_name": "paperclip-x.dump",
         "last_backup": {"status": last_status, "started_at": last_at, "error":
-                        None if last_status == "ok" else "pg_dump uscito con 1"},
+                        None if last_status == "ok" else "pg_dump uscito con 1",
+                        "paperclip": None if pc_status is None else {
+                            "status": pc_status, "name": "paperclip-x.dump",
+                            "error": None if pc_status == "ok" else "pg_dump di Paperclip uscito con 1"}},
         "last_restore_test": None if restore_status is None else {
             "status": restore_status, "finished_at": _iso(restore_age),
             "error": None if restore_status == "ok" else "nessuna riga in fills"},
@@ -285,8 +290,86 @@ def test_backup_section_failed_run_and_restore_test_are_warnings():
     assert s["status"] == "attenzione" and s["reasons"] == ["prova di ripristino mai eseguita"]
     # a failed run older than the last ok one is history, not a warning
     st = _state()
-    st["last_backup"] = {"status": "non riuscito", "started_at": _iso(timedelta(days=2))}
+    st["last_backup"] = {"status": "non riuscito", "started_at": _iso(timedelta(days=2)),
+                         "paperclip": {"status": "ok"}}
     assert backup_section(st, NOW)["status"] == "ok"
+
+
+def test_backup_section_paperclip():
+    s = backup_section(_state(), NOW)
+    assert s["summary"].endswith("(con Paperclip), prova di ripristino riuscita")
+    assert s["paperclip_last_ok_name"] == "paperclip-x.dump"
+    # Paperclip failed tonight but was ok 8 h ago: attenzione
+    s = backup_section(_state(pc_status="non riuscito"), NOW)
+    assert s["status"] == "attenzione"
+    assert s["reasons"] == ["ultimo backup di Paperclip non riuscito: pg_dump di Paperclip uscito con 1"]
+    # never ok, or ok too long ago: problema
+    s = backup_section(_state(pc_status="non riuscito", pc_ok_age=None), NOW)
+    assert s["status"] == "problema"
+    assert s["reasons"][0] == "nessun backup di Paperclip riuscito registrato"
+    s = backup_section(_state(pc_ok_age=timedelta(hours=27)), NOW)
+    assert s["status"] == "problema" and s["reasons"] == ["ultimo backup di Paperclip riuscito 27,0 h fa"]
+    # not wired in the compose file, or no run since the step exists: attenzione
+    s = backup_section(_state(pc_status="non configurato", pc_ok_age=None), NOW)
+    assert s["status"] == "attenzione"
+    assert s["reasons"] == ["backup di Paperclip non configurato (servizio paperclip-db)"]
+    s = backup_section(_state(pc_status=None, pc_ok_age=None), NOW)
+    assert s["status"] == "attenzione" and s["reasons"] == ["backup di Paperclip non ancora eseguito"]
+
+
+# -- Paperclip --------------------------------------------------------------------------
+
+def test_paperclip_names_share_the_set_and_its_retention():
+    st = "20261121-0330"
+    assert files.paperclip_name(st) == "paperclip-20261121-0330.dump"
+    assert files.parse_stamp("paperclip-20261121-0330.dump.sha256") == datetime(2026, 11, 21, 3, 30)
+    assert files.parse_stamp("paperclip-20261121-0330-config.tar.gz") is None
+    assert files.parse_stamp("paperclip-20261121-0330.sql.gz") is None  # Paperclip's own files
+    assert not files.is_smtrading_dump("paperclip-20261121-0330.dump")
+    names = ["smtrading-20261120-0330.dump", "paperclip-20261120-0330.dump",
+             "paperclip-20261120-0330.dump.sha256", "paperclip-20261121-0330.dump",
+             "paperclip-20261119-0330.dump"]
+    kept, deleted = files.retention_plan(names, daily=2, monthly=0)
+    # a run whose SMTrading dump failed still keeps its Paperclip dump (a stamp with any dump)
+    assert kept == ["paperclip-20261120-0330.dump", "paperclip-20261120-0330.dump.sha256",
+                    "paperclip-20261121-0330.dump", "smtrading-20261120-0330.dump"]
+    assert deleted == ["paperclip-20261119-0330.dump"]
+
+
+def test_inventory_shows_the_paperclip_dump_of_each_run(tmp_path):
+    (tmp_path / "smtrading-20261121-0330.dump").write_bytes(b"a")
+    pc = tmp_path / "paperclip-20261121-0330.dump"
+    pc.write_bytes(b"bb")
+    files.write_sidecar(pc, files.sha256_file(pc))
+    (tmp_path / "smtrading-20261120-0330.dump").write_bytes(b"c")
+    rows = files.inventory(tmp_path)
+    assert [r["name"] for r in rows] == ["smtrading-20261121-0330.dump", "smtrading-20261120-0330.dump"]
+    assert rows[0]["paperclip"] == {"name": pc.name, "size_bytes": 2, "sha256": files.sha256_file(pc)}
+    assert rows[1]["paperclip"] is None
+
+
+def test_toc_tables_reads_pg_restore_list():
+    from smtrading.backup.runner import toc_tables
+
+    listing = (";\n; Archive created at 2026-12-02 22:00:00 CET\n;     dbname: paperclip\n"
+               "215; 1259 16390 TABLE public agents paperclip\n"
+               "4012; 0 16390 TABLE DATA public agents paperclip\n"
+               "4013; 0 16402 TABLE DATA public issues paperclip\n"
+               "4100; 0 0 SEQUENCE SET public issues_id_seq paperclip\n")
+    assert toc_tables(listing) == {"agents", "issues"}
+
+
+def test_paperclip_runner_keeps_the_password_off_the_argv(monkeypatch):
+    from smtrading.backup.runner import PaperclipRunner
+
+    monkeypatch.delenv("PAPERCLIP_DB_SOCKET_DIR", raising=False)
+    assert PaperclipRunner.from_env() is None
+    monkeypatch.setenv("PAPERCLIP_DB_SOCKET_DIR", "/run/paperclip-db")
+    monkeypatch.setenv("PAPERCLIP_DB_PASSWORD", "s3cret")
+    r = PaperclipRunner.from_env()
+    assert r is not None and r.socket_dir == "/run/paperclip-db" and r.port == 54329
+    assert r._env()["PGPASSWORD"] == "s3cret" and "s3cret" not in " ".join(r._conn())
+    assert r._conn() == ["--no-password", "-h", "/run/paperclip-db", "-p", "54329", "-U", "paperclip"]
 
 
 # -- the restore test never touches the live database -----------------------------------

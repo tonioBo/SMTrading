@@ -108,6 +108,8 @@ services:
   # 30 daily + 12 monthly; every Sunday at 04:00 a restore test into the throwaway database
   # smtrading_restore_test (dropped afterwards). State in «Salute del sistema».
   # Host folders: SMT_BACKUP_LOCAL_DIR and SMT_BACKUP_ONEDRIVE_DIR (spaces are fine).
+  # The same run dumps Paperclip's database (paperclip-YYYYMMDD-HHMM.dump, pg_dump 18)
+  # through the socket of `paperclip-db` (PAPERCLIP_DB_SOCKET_DIR).
   backup:
     <<: *app
     command: ["python", "-m", "smtrading.backup.main"]
@@ -115,7 +117,9 @@ services:
       SMT_DATABASE_URL: postgresql+asyncpg://smtrading:${POSTGRES_PASSWORD}@postgres:5432/smtrading
       SMT_REDIS_URL: redis://redis:6379/0
       BACKUP_DIRS: /backups/local;/backups/onedrive
+      PAPERCLIP_DB_SOCKET_DIR: /run/paperclip-db
     volumes:
+      - paperclip_db_socket:/run/paperclip-db
       - type: bind
         source: ${SMT_BACKUP_LOCAL_DIR:-/mnt/d/Backups/SMTrading}
         target: /backups/local
@@ -130,9 +134,28 @@ services:
       - ./docker-compose.yml:/restore-config/docker-compose.yml:ro
       - ./.env.example:/restore-config/.env.example:ro
 
+  # Paperclip's embedded PostgreSQL listens on 127.0.0.1:54329 inside the `paperclip`
+  # container only (Paperclip's own compose project). This forwarder (smtrading.backup.pgproxy)
+  # joins that container's network namespace and exposes the port as a Unix socket (0600)
+  # in the volume it shares with `backup` alone: no port on any network, no change to
+  # Paperclip, no .env here. It exits when Paperclip is gone and the restart policy brings it
+  # back in the new container; if `paperclip` is not running it cannot start
+  # (`docker compose up -d paperclip-db` once Paperclip is up).
+  paperclip-db:
+    image: smtrading-backend:local
+    command: ["python", "-m", "smtrading.backup.pgproxy"]
+    restart: unless-stopped
+    network_mode: "container:paperclip"
+    environment:
+      PGPROXY_SOCKET_DIR: /run/paperclip-db
+      PGPROXY_TARGET_PORT: "54329"
+    volumes:
+      - paperclip_db_socket:/run/paperclip-db
+
 volumes:
   pgdata:
   web_certs:
+  paperclip_db_socket:
 
 networks:
   smtrading-net:

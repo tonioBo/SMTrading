@@ -18,7 +18,7 @@ from smtrading.admin.auth import hash_password
 from smtrading.admin.models import AdminUser
 from smtrading.agents.models import McpAuditLog
 from smtrading.backup import files, service
-from smtrading.backup.runner import RESTORE_DB, BackupError
+from smtrading.backup.runner import PAPERCLIP_TABLES, RESTORE_DB, BackupError
 from smtrading.telegram.models import TelegramOutbox
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -59,6 +59,28 @@ class FakeRunner:
             raise BackupError(self.dump_error)
         self.dumps.append(target)
         target.write_bytes(PAYLOAD)
+
+
+PC_PAYLOAD = b"PGDMP-paperclip-" + b"y" * 50_000
+
+
+class FakePaperclip:
+    """`runner.PaperclipRunner` without pg_dump: writes PC_PAYLOAD, lists the key tables."""
+
+    def __init__(self, *, error: str | None = None, tables: set[str] | None = None) -> None:
+        self.error = error
+        self.tables_found = set(PAPERCLIP_TABLES) if tables is None else tables
+        self.dumps: list[Path] = []
+
+    async def dump(self, target: Path) -> None:
+        if self.error:
+            raise BackupError(self.error)
+        self.dumps.append(target)
+        target.write_bytes(PC_PAYLOAD)
+
+    async def tables(self, dump: Path) -> set[str]:
+        assert dump.read_bytes() == PC_PAYLOAD
+        return self.tables_found
 
 
 @pytest.fixture(autouse=True)
@@ -111,15 +133,23 @@ async def test_backup_to_two_destinations_and_restore_test(admin, tmp_path, dest
     section = await _health_backup(admin)
     assert section["status"] == "problema" and section["label"] == "Backup"
 
-    result = await service.run_backup(admin.sm, runner, cfg, now=NOW)
+    paperclip = FakePaperclip()
+    result = await service.run_backup(admin.sm, runner, cfg, now=NOW, paperclip=paperclip)
     assert result["status"] == "ok", result
     assert result["name"] == "smtrading-20261121-0330.dump"
     assert result["size_bytes"] == len(PAYLOAD) and result["error"] is None
+    pc = result["paperclip"]
+    assert (pc["status"], pc["name"], pc["size_bytes"], pc["error"]) == (
+        "ok", "paperclip-20261121-0330.dump", len(PC_PAYLOAD), None)
+    assert pc["destinations"] == [str(onedrive), str(local)]  # the staging folder last
+    assert [p.name for p in paperclip.dumps] == ["paperclip-20261121-0330.dump.partial"]
     for d in (local, onedrive):
         names = sorted(p.name for p in d.iterdir())
-        assert names == ["smtrading-20261121-0330-config.tar.gz",
+        assert names == ["paperclip-20261121-0330.dump", "paperclip-20261121-0330.dump.sha256",
+                         "smtrading-20261121-0330-config.tar.gz",
                          "smtrading-20261121-0330-config.tar.gz.sha256",
                          "smtrading-20261121-0330.dump", "smtrading-20261121-0330.dump.sha256"]
+        assert files.verify(d / "paperclip-20261121-0330.dump")
         assert files.verify(d / "smtrading-20261121-0330.dump")
         assert files.verify(d / "smtrading-20261121-0330-config.tar.gz")
         import tarfile
@@ -128,6 +158,9 @@ async def test_backup_to_two_destinations_and_restore_test(admin, tmp_path, dest
             members = sorted(m.name for m in tar.getmembers() if m.isfile())
         assert members == ["RESTORE.txt", "agent-instructions/ceo/AGENTS.md",
                            "config/docker-compose.yml"]
+        with tarfile.open(d / "smtrading-20261121-0330-config.tar.gz") as tar:
+            notes = tar.extractfile("RESTORE.txt").read().decode()
+        assert "paperclip-20261121-0330.dump" in notes
     assert await _outbox(admin.sm) == []  # no alert for an ok run
 
     r = await admin.client.get("/api/backups")
@@ -137,6 +170,8 @@ async def test_backup_to_two_destinations_and_restore_test(admin, tmp_path, dest
     assert body["last_backup"]["status"] == "ok"
     assert [d["dir"] for d in body["destinations"]] == [str(local), str(onedrive)]
     assert body["destinations"][1]["files"][0]["sha256"] == result["sha256"]
+    assert body["destinations"][1]["files"][0]["paperclip"]["sha256"] == pc["sha256"]
+    assert body["last_backup"]["paperclip"]["status"] == "ok"
     assert body["schedule"]["backup_at"] == "03:30"
     assert body["schedule"]["restore_test_database"] == RESTORE_DB
     rows = (await admin.client.get("/api/system/backups")).json()
@@ -155,6 +190,7 @@ async def test_backup_to_two_destinations_and_restore_test(admin, tmp_path, dest
     section = await _health_backup(admin)
     assert section["status"] == "ok", section
     assert section["last_restore_test"]["status"] == "ok"
+    assert section["paperclip_last_ok_name"] == "paperclip-20261121-0330.dump"
     history = (await admin.client.get("/api/backups")).json()["history"]
     assert [h["kind"] for h in history] == ["restore_test", "backup"]
 
@@ -216,7 +252,7 @@ async def test_restore_test_failures(admin, tmp_path, dests):
     assert empty["status"] == "non riuscito" and empty["error"] == "nessun backup da provare"
     assert runner.dropped == []  # nothing was created
 
-    await service.run_backup(admin.sm, runner, cfg, now=NOW)
+    await service.run_backup(admin.sm, runner, cfg, now=NOW, paperclip=FakePaperclip())
     bad = FakeRunner(versions=["0001"], counts={"portfolios": 1, "orders": 0, "fills": 0})
     result = await service.run_restore_test(admin.sm, bad, cfg, now=NOW)
     assert result["status"] == "non riuscito"
@@ -240,11 +276,64 @@ async def test_restore_test_failures(admin, tmp_path, dests):
                                    "o diversa")]
 
 
+async def test_paperclip_failure_is_independent_recorded_and_alerted(admin, tmp_path, dests):
+    cfg = _cfg(tmp_path, list(dests))
+    result = await service.run_backup(
+        admin.sm, FakeRunner(), cfg, now=NOW,
+        paperclip=FakePaperclip(error="pg_dump di Paperclip uscito con 2: connection refused"))
+    assert result["status"] == "ok"  # the SMTrading dump is not held back
+    assert result["paperclip"]["status"] == "non riuscito"
+    for d in dests:  # no Paperclip file, not even a partial one
+        assert not [p for p in d.iterdir() if p.name.startswith("paperclip-")]
+    [msg] = await _outbox(admin.sm)
+    assert msg.text == ("💾 Backup di Paperclip non riuscito: "
+                        "pg_dump di Paperclip uscito con 2: connection refused")
+    async with admin.sm() as s:
+        state = await service.load_state(s)
+    assert state["last_ok_name"] == "smtrading-20261121-0330.dump"
+    assert state["last_paperclip_ok_at"] is None
+    assert state["history"][0]["paperclip_status"] == "non riuscito"
+    section = await _health_backup(admin)
+    assert section["status"] == "problema"
+    assert "nessun backup di Paperclip riuscito registrato" in section["reasons"]
+
+    # and the other way round: SMTrading's pg_dump fails, Paperclip's still lands
+    later = datetime(2026, 11, 22, 2, 30, tzinfo=UTC)
+    result = await service.run_backup(admin.sm, FakeRunner(dump_error="boom"), cfg, now=later,
+                                      paperclip=FakePaperclip())
+    assert (result["status"], result["paperclip"]["status"]) == ("non riuscito", "ok")
+    for d in dests:
+        assert files.verify(d / "paperclip-20261122-0330.dump")
+
+
+async def test_incomplete_paperclip_dump_is_refused(admin, tmp_path, dests):
+    cfg = _cfg(tmp_path, list(dests))
+    result = await service.run_backup(admin.sm, FakeRunner(), cfg, now=NOW,
+                                      paperclip=FakePaperclip(tables={"agents", "companies"}))
+    pc = result["paperclip"]
+    assert pc["status"] == "non riuscito"
+    assert pc["error"].startswith("dump di Paperclip senza le tabelle budget_policies, ")
+    for d in dests:
+        assert not [p for p in d.iterdir() if p.name.startswith("paperclip-")]
+
+
+async def test_paperclip_not_configured(admin, tmp_path, dests):
+    cfg = _cfg(tmp_path, list(dests))
+    result = await service.run_backup(admin.sm, FakeRunner(), cfg, now=NOW)
+    assert result["paperclip"]["status"] == "non configurato"
+    assert await _outbox(admin.sm) == []  # shown in «Salute del sistema», no Telegram
+    section = await _health_backup(admin)
+    assert "backup di Paperclip non configurato (servizio paperclip-db)" in section["reasons"]
+
+
 async def test_schedule_runs_once_per_occurrence(admin, tmp_path, dests):
     cfg = _cfg(tmp_path, list(dests))
     runner = FakeRunner()
     # first start (nothing recorded): the missed backup and restore test run at once
-    assert await service.tick(admin.sm, runner, cfg, now=NOW) == ["backup", "restore_test"]
+    paperclip = FakePaperclip()
+    assert await service.tick(admin.sm, runner, cfg, now=NOW, paperclip=paperclip) == [
+        "backup", "restore_test"]
+    assert len(paperclip.dumps) == 1
     assert await service.tick(admin.sm, runner, cfg, now=NOW) == []
     async with admin.sm() as s:
         state = await service.load_state(s)

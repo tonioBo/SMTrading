@@ -222,6 +222,13 @@
           "date": "2026-11-20"
         },
         {
+          "title": "Backup di Paperclip",
+          "status": "in_corso",
+          "detail": "Ogni notte, con il backup di SMTrading, anche il database di Paperclip (agenti, routine, task, budget) va in locale e su OneDrive, controllato e visibile in «Salute del sistema». Pronto, da mettere in linea.",
+          "refs": ["README.md"],
+          "date": "2026-12-02"
+        },
+        {
           "title": "Ricerca delle strategie",
           "status": "fatto",
           "detail": "Per il Quant: prove su periodi successivi a quello di studio (walk-forward), ricerca dei parametri migliori e backtest di un intero portafoglio.",

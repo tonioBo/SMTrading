@@ -55,28 +55,37 @@ def _guard(dbname: str, source: str | None) -> None:
         raise BackupError(f"database di prova non ammesso: {dbname}")
 
 
+async def _exec(cmd: list[str], env: dict[str, str], timeout: float, *, label: str,
+                capture: bool = False) -> bytes:
+    """Runs a client binary; its stdout when `capture`. Errors as BackupError with the tail
+    of stderr (a password is only ever in the environment, never on the argv)."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, env=env,
+            stdout=asyncio.subprocess.PIPE if capture else asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE)
+    except OSError as e:
+        raise BackupError(f"{label} non disponibile: {e}") from e
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+    except TimeoutError as e:
+        with contextlib.suppress(ProcessLookupError):
+            proc.kill()
+        await proc.wait()
+        raise BackupError(f"{label} oltre {int(timeout)} s") from e
+    if proc.returncode != 0:
+        tail = err.decode(errors="replace").strip()[-STDERR_TAIL:]
+        raise BackupError(f"{label} uscito con {proc.returncode}: {tail}")
+    return out or b""
+
+
 class PgRunner:
     def __init__(self, database_url: str) -> None:
         self.url = make_url(database_url)
 
     async def _run(self, argv: list[str], timeout: float) -> None:
         conn, env = pg_args(self.url)
-        cmd = [argv[0], *conn, *argv[1:]]
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd, env=env, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
-        except OSError as e:
-            raise BackupError(f"{argv[0]} non disponibile: {e}") from e
-        try:
-            _, err = await asyncio.wait_for(proc.communicate(), timeout)
-        except TimeoutError as e:
-            with contextlib.suppress(ProcessLookupError):
-                proc.kill()
-            await proc.wait()
-            raise BackupError(f"{argv[0]} oltre {int(timeout)} s") from e
-        if proc.returncode != 0:
-            tail = err.decode(errors="replace").strip()[-STDERR_TAIL:]
-            raise BackupError(f"{argv[0]} uscito con {proc.returncode}: {tail}")
+        await _exec([argv[0], *conn, *argv[1:]], env, timeout, label=argv[0])
 
     async def dump(self, target: Path) -> None:
         await self._run(["pg_dump", "--format=custom", *dump_exclusions(), "-d", self.url.database or "",
@@ -124,3 +133,80 @@ class PgRunner:
                 await conn.execute(text(f'DROP DATABASE IF EXISTS "{dbname}" WITH (FORCE)'))
         finally:
             await engine.dispose()
+
+
+# -- Paperclip --------------------------------------------------------------------------
+# Paperclip keeps its company (agents, routines, issues, runs, budgets, settings) in an
+# embedded PostgreSQL 18 that listens on 127.0.0.1:54329 inside the `paperclip` container
+# only. The compose service `paperclip-db` (smtrading.backup.pgproxy) shares that
+# container's network namespace and exposes the port as a Unix socket in a volume shared
+# with `backup` alone: `pg_dump` 18 reaches it there, nothing is opened on any network and
+# Paperclip's own configuration is not touched. `pg_dump` reads one consistent snapshot.
+
+PAPERCLIP_DB = "paperclip"
+PAPERCLIP_USER = "paperclip"
+# Paperclip's embedded PostgreSQL has fixed, public credentials (server/src/index.ts of
+# Paperclip), reachable only from inside its container; PAPERCLIP_DB_PASSWORD (.env)
+# overrides them if that ever changes.
+PAPERCLIP_DEFAULT_PASSWORD = "paperclip"
+PAPERCLIP_PORT = 54329
+PAPERCLIP_PG_BIN = "/usr/lib/postgresql/18/bin"
+# tables a complete Paperclip dump must hold (checked in the archive's table of contents)
+PAPERCLIP_TABLES = ("companies", "agents", "issues", "routines", "heartbeat_runs",
+                    "budget_policies", "cost_events")
+
+
+def toc_tables(listing: str) -> set[str]:
+    """The tables whose data a `pg_restore --list` listing holds (the "TABLE DATA <schema>
+    <name> <owner>" entries)."""
+    out = set()
+    for line in listing.splitlines():
+        if line.startswith(";"):
+            continue
+        parts = line.split()
+        for i in range(len(parts) - 3):
+            if parts[i] == "TABLE" and parts[i + 1] == "DATA":
+                out.add(parts[i + 3])
+                break
+    return out
+
+
+class PaperclipRunner:
+    """`pg_dump` of Paperclip's database through the Unix socket of `paperclip-db`."""
+
+    def __init__(self, socket_dir: str, *, password: str | None = None,
+                 port: int = PAPERCLIP_PORT, bin_dir: str = PAPERCLIP_PG_BIN) -> None:
+        self.socket_dir, self.port, self.bin_dir = socket_dir, port, bin_dir
+        self.password = password or PAPERCLIP_DEFAULT_PASSWORD
+
+    @classmethod
+    def from_env(cls) -> "PaperclipRunner | None":
+        """None when the compose file does not wire `paperclip-db` (PAPERCLIP_DB_SOCKET_DIR
+        unset): the Paperclip step is then recorded as not configured."""
+        socket_dir = os.environ.get("PAPERCLIP_DB_SOCKET_DIR", "").strip()
+        if not socket_dir:
+            return None
+        return cls(socket_dir, password=os.environ.get("PAPERCLIP_DB_PASSWORD") or None,
+                   port=int(os.environ.get("PAPERCLIP_DB_PORT") or PAPERCLIP_PORT),
+                   bin_dir=os.environ.get("PAPERCLIP_PG_BIN") or PAPERCLIP_PG_BIN)
+
+    def _env(self) -> dict[str, str]:
+        return {"PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+                "LANG": os.environ.get("LANG", "C.UTF-8"), "PGPASSWORD": self.password,
+                "PGCONNECT_TIMEOUT": "10"}
+
+    def _conn(self) -> list[str]:
+        return ["--no-password", "-h", self.socket_dir, "-p", str(self.port),
+                "-U", PAPERCLIP_USER]
+
+    async def dump(self, target: Path) -> None:
+        await _exec([f"{self.bin_dir}/pg_dump", *self._conn(), "--format=custom",
+                     "-d", PAPERCLIP_DB, "-f", str(target)], self._env(), DUMP_TIMEOUT_S,
+                    label="pg_dump di Paperclip")
+
+    async def tables(self, dump: Path) -> set[str]:
+        """The tables with data in the archive (`pg_restore --list`, no database needed)."""
+        out = await _exec([f"{self.bin_dir}/pg_restore", "--list", str(dump)], self._env(),
+                          RESTORE_TIMEOUT_S, label="pg_restore --list di Paperclip",
+                          capture=True)
+        return toc_tables(out.decode(errors="replace"))

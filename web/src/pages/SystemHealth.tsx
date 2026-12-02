@@ -335,6 +335,15 @@ function Mcp({ s }: { s: SystemHealthData["sections"]["mcp"] }) {
   );
 }
 
+/** Paperclip's database in the nightly backup: the last ok dump, and the last outcome when it was not ok. */
+function paperclipLine(s: NonNullable<SystemHealthData["sections"]["backup"]>): string {
+  const pc = s.paperclip_last;
+  const ok = s.paperclip_last_ok_at ? `${when(s.paperclip_last_ok_at)} (${s.paperclip_last_ok_name ?? "—"})` : "nessun backup riuscito";
+  if (!pc) return ok;
+  if (pc.status === "ok") return `${ok}${pc.size_bytes != null ? `, ${formatBytes(pc.size_bytes)}` : ""}`;
+  return `${ok}; ultimo: ${pc.status}${pc.error ? ` (${pc.error})` : ""}`;
+}
+
 function Backup({ s }: { s: NonNullable<SystemHealthData["sections"]["backup"]> }) {
   const last = s.last_backup;
   const test = s.last_restore_test;
@@ -345,6 +354,7 @@ function Backup({ s }: { s: NonNullable<SystemHealthData["sections"]["backup"]> 
           ["Ultimo backup riuscito", s.last_ok_at ? `${when(s.last_ok_at)} (${s.last_ok_name ?? "—"})` : "—"],
           ["Ultima esecuzione", last ? `${when(last.started_at)}: ${last.status}${last.size_bytes != null ? `, ${formatBytes(last.size_bytes)}` : ""}${last.duration_s != null ? `, ${last.duration_s} s` : ""}` : "—"],
           ["Prova di ripristino", test ? `${when(test.started_at)}: ${test.status}` : "mai eseguita"],
+          ["Paperclip", paperclipLine(s)],
         ]}
       />
       {s.destinations && s.destinations.length > 0 && (

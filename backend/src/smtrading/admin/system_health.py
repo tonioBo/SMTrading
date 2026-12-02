@@ -22,7 +22,8 @@ Every section is built from data the system already keeps, nothing is called out
 - MCP: the calls of the last hour that ended in an error (internal errors apart);
 - backup: the record of the `backup` service (`backup.state`): the last fully ok backup
   (older than 26 h: problema), the last run and the last restore test (failed or older
-  than 8 days: attenzione);
+  than 8 days: attenzione) and the Paperclip dump of the same run (none ok for 26 h:
+  problema; not configured or the last one failed: attenzione);
 - sentinel («Sentinella di sistema», `sentinel`): its open problems, last pass and the
   alerts of the week; kept out of the overall status (the sentinel alerts on it);
 - version: the build id baked into the image (SMT_BUILD_ID, else SMTRADING_VERSION), the
@@ -597,9 +598,39 @@ def backup_section(state: dict[str, Any], now: datetime) -> dict[str, Any]:
     elif restore_age is not None and restore_age > RESTORE_WARN_AGE_S:
         status = worst([status, WARN])
         reasons.append(f"ultima prova di ripristino {_ago(restore_age)} fa")
-    summary = (f"Ultimo backup {_ago(ok_age)} fa, prova di ripristino riuscita"
+    pc_status, pc_reasons = _paperclip_backup(state, last, now, data)
+    status = worst([status, pc_status])
+    reasons += pc_reasons
+    summary = (f"Ultimo backup {_ago(ok_age)} fa (con Paperclip), prova di ripristino riuscita"
                if status == OK else reasons[0])
     return _section(status, summary, reasons, **data)
+
+
+def _paperclip_backup(state: dict[str, Any], last: dict[str, Any] | None, now: datetime,
+                      data: dict[str, Any]) -> tuple[str, list[str]]:
+    """Paperclip's database in the nightly backup: none ok for 26 h is a problema (once a
+    run has tried it), not configured or the last attempt failed is attenzione."""
+    pc_last = (last or {}).get("paperclip")
+    ok_age = _age_s(state.get("last_paperclip_ok_at"), now)
+    data.update(paperclip_last_ok_at=state.get("last_paperclip_ok_at"),
+                paperclip_last_ok_name=state.get("last_paperclip_ok_name"),
+                paperclip_last_ok_age_s=ok_age, paperclip_last=pc_last)
+    if not pc_last:  # no run since the Paperclip step exists
+        return (WARN, ["backup di Paperclip non ancora eseguito"]) if ok_age is None else (OK, [])
+    if pc_last.get("status") == backup_service.NOT_CONFIGURED:
+        return WARN, ["backup di Paperclip non configurato (servizio paperclip-db)"]
+    status, reasons = OK, []
+    if ok_age is None:
+        status = BAD
+        reasons.append("nessun backup di Paperclip riuscito registrato")
+    elif ok_age > BACKUP_BAD_AGE_S:
+        status = BAD
+        reasons.append(f"ultimo backup di Paperclip riuscito {_ago(ok_age)} fa")
+    if pc_last.get("status") != backup_service.OK:
+        status = worst([status, WARN])
+        reasons.append(f"ultimo backup di Paperclip {pc_last.get('status')}: "
+                       f"{pc_last.get('error') or ''}".rstrip(": "))
+    return status, reasons
 
 
 async def _backup(session: AsyncSession, now: datetime) -> dict[str, Any]:

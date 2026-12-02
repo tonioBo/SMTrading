@@ -738,6 +738,20 @@ smtrading.backup.main`) lavora da solo finché Docker è acceso:
   `docker-compose.yml`, il `.env.example` e un `RESTORE.txt`. **Mai** `.env` né chiavi.
   I dati della tabella dei prezzi raccolti (`price_ticks`, «Storico dei prezzi») restano
   fuori dalla copia notturna perché troppo grandi: la tabella c'è, vuota.
+- **Paperclip, nello stesso giro delle 03:30:** il database di Paperclip (la «società» degli
+  agenti: agenti, routine, task, esecuzioni, budget, impostazioni) va in
+  `paperclip-AAAAMMGG-HHMM.dump` (`pg_dump -Fc` 18, una fotografia coerente) con la sua
+  `.sha256`, nelle stesse cartelle e con la stessa conservazione del dump di SMTrading.
+  Ogni notte l'archivio viene controllato con `pg_restore --list` (devono esserci companies,
+  agents, issues, routines, heartbeat_runs, budget_policies, cost_events). Paperclip tiene
+  il suo PostgreSQL 18 incorporato su `127.0.0.1:54329` dentro il container `paperclip`: il
+  servizio `paperclip-db` del compose (`smtrading.backup.pgproxy`) entra nella rete di quel
+  container e lo espone solo come socket Unix (0600) in un volume condiviso con `backup`;
+  nessuna porta aperta sulla rete, nessuna modifica a Paperclip. Il backup di Paperclip è
+  indipendente: se fallisce, quello di SMTrading c'è lo stesso (e viceversa), con un
+  messaggio Telegram «Backup di Paperclip non riuscito». Se `paperclip` viene ricreato,
+  `paperclip-db` si riavvia da solo nel nuovo container; se Paperclip non era acceso quando
+  è partito: `docker compose up -d paperclip-db`.
 - **Copia mensile dei prezzi, il 1° di ogni mese alle 04:30:** ogni mese chiuso dei prezzi
   raccolti (`price_ticks_yAAAAmMM`) non ancora copiato va in `ticks/` di ogni cartella,
   `price_ticks_yAAAAmMM.dump` con la sua `.sha256`, una volta sola; la conservazione non li
@@ -764,7 +778,9 @@ smtrading.backup.main`) lavora da solo finché Docker è acceso:
   «Salute del sistema», sezione *Backup*: **problema** se l'ultimo backup riuscito in tutte
   le cartelle ha più di 26 ore, **attenzione** se l'ultima esecuzione non è riuscita o se
   la prova di ripristino è fallita o ha più di 8 giorni. Un backup o una prova non riusciti
-  mandano un messaggio Telegram (categoria sistema).
+  mandano un messaggio Telegram (categoria sistema). Riga *Paperclip*: **problema** se
+  l'ultimo dump di Paperclip riuscito ha più di 26 ore, **attenzione** se l'ultimo non è
+  riuscito o se `paperclip-db` non è collegato.
 - **API:** `GET /api/backups` (file di ogni cartella, ultime esecuzioni, orari),
   `POST /api/backups/run` (solo admin; `{"restore_test": true}` aggiunge la prova di
   ripristino): il servizio la esegue entro 15 secondi. *Impostazioni → Scarica backup
@@ -798,6 +814,39 @@ agenti sono anche nel database; quelle esportate stanno in `…-config.tar.gz`
 (`tar -xzf "$B/$F-config.tar.gz" -C /tmp/smt-restore`). Per provare un dump senza toccare
 il database vero: `docker compose exec postgres createdb -U smtrading prova` e
 `pg_restore -d prova`, poi `dropdb -U smtrading prova`.
+
+**Ripristino di Paperclip** (esempio con il backup del 03/12/2026). Il PostgreSQL di
+Paperclip gira dentro il suo container ed è avviato dal server di Paperclip: per un ripristino
+pulito si ferma Paperclip, si avvia **solo** il suo PostgreSQL (stessa immagine, stesso
+volume `paperclip_paperclip-data`), si ripristina con `pg_restore` 18 e si riaccende tutto.
+Prima fermare gli agenti (nessun lavoro a metà) e mai avviare il PostgreSQL di prova mentre
+`paperclip` è acceso: due server sulla stessa cartella rovinano il database.
+
+```bash
+B="/mnt/d/Backups/SMTrading"; F=paperclip-20261203-0330
+cd "$B" && sha256sum -c "$F.dump.sha256" && cd -                 # impronta ok
+docker compose stop paperclip-db backup && docker stop paperclip
+IMG=$(docker inspect -f '{{.Config.Image}}' paperclip)
+PGBIN=$(docker run --rm --entrypoint sh "$IMG" -c \
+  'ls -d /app/node_modules/.pnpm/@embedded-postgres+linux-x64@*/node_modules/@embedded-postgres/linux-x64/native/bin')
+docker run -d --name paperclip-pg --user node --entrypoint "$PGBIN/postgres" \
+  -v paperclip_paperclip-data:/paperclip "$IMG" -D /paperclip/instances/default/db -p 54329
+docker run --rm --network container:paperclip-pg -e PGPASSWORD=paperclip -v "$B":/b:ro postgres:18 \
+  pg_restore -h 127.0.0.1 -p 54329 -U paperclip -d paperclip --clean --if-exists --no-owner \
+  --exit-on-error --single-transaction "/b/$F.dump"
+docker stop paperclip-pg && docker rm paperclip-pg
+docker start paperclip && docker compose up -d paperclip-db backup
+```
+
+Su un PC nuovo: installare Paperclip (`/mnt/d/Projects/paperclip/docker`, `docker compose -f
+docker-compose.lan.yml up -d` una volta, così crea volume e database), poi gli stessi comandi.
+I segreti di Paperclip nel database sono cifrati con la sua chiave
+`instances/default/secrets/master.key` (nel volume, **non** nei backup): senza quella chiave i
+segreti delle aziende vanno reinseriti; il proprietario la conserva a parte come
+`SMT_MASTER_KEY`. Per provare un dump senza toccare Paperclip: `docker run -d --name prova -e
+POSTGRES_USER=paperclip -e POSTGRES_PASSWORD=prova -v "$B":/b:ro postgres:18`, poi `docker exec
+prova pg_restore -U paperclip -d paperclip --no-owner --exit-on-error /b/$F.dump` e `docker rm
+-f prova` (provato il 02/12/2026: 3 aziende, 18 agenti, 697 task, 16 routine).
 
 I log dei processi (`docker compose logs`) non contengono chiavi: le richieste HTTP verso i
 fornitori non sono registrate e un filtro maschera token, API key, password e credenziali

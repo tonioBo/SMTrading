@@ -6,6 +6,11 @@
   `.env.example`; never `.env` or keys), then into every BACKUP_DIRS destination (copy to
   `.partial`, atomic rename, sidecar) and the retention there. `ok` when every
   destination has it, `parziale` when only some, `non riuscito` when none.
+- Paperclip (same run, its own status in `paperclip`): `pg_dump` of Paperclip's embedded
+  database through the `paperclip-db` socket (`runner.PaperclipRunner`), as
+  `paperclip-YYYYMMDD-HHMM.dump` with its sha256, checked with `pg_restore --list` (the
+  key tables must be in it), into every destination; same retention as the set.
+  Independent of the SMTrading dump: one failing never stops the other.
 - Restore test (Sunday at RESTORE_AT): the newest dump whose sha256 matches its sidecar
   is restored into RESTORE_DB, which must be at the alembic head and hold portfolios,
   orders and fills; the database is dropped in every case.
@@ -33,7 +38,14 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.backup import files
-from smtrading.backup.runner import COUNTED_TABLES, RESTORE_DB, BackupError, Runner
+from smtrading.backup.runner import (
+    COUNTED_TABLES,
+    PAPERCLIP_TABLES,
+    RESTORE_DB,
+    BackupError,
+    PaperclipRunner,
+    Runner,
+)
 from smtrading.common.logsetup import redact_log_text
 from smtrading.risk.models import AppSetting
 from smtrading.telegram.outbox import enqueue
@@ -52,6 +64,7 @@ HISTORY = 30
 POLL_S = 15.0  # the service's pass interval (a portal request waits at most this)
 MAX_ERROR = 300
 OK, PARTIAL, FAILED = "ok", "parziale", "non riuscito"
+NOT_CONFIGURED = "non configurato"
 
 
 def _now_iso(now: datetime) -> str:
@@ -100,11 +113,14 @@ RESTORE_NOTES = """SMTrading - restore bundle ({stamp})
 
 This archive goes with {dump} (same time stamp). It holds the agents' instructions as
 exported for Paperclip (agent-instructions/) and the configuration needed to rebuild the
-stack without secrets (config/: docker-compose.yml, .env.example).
+stack without secrets (config/: docker-compose.yml, .env.example). Paperclip's database
+(agents, routines, tasks, runs, budgets, settings) is next to it as {paperclip}.
 
 NOT included, on purpose: .env and every key. The database keeps the connector and
 broker credentials encrypted with SMT_MASTER_KEY: without that key (kept by the owner,
 separately from these backups) they cannot be decrypted and must be entered again.
+Likewise Paperclip's secrets are encrypted with its own master key
+(instances/default/secrets/master.key in the Paperclip volume), kept by the owner.
 
 Restore steps: README of the project, section «Backup e ripristino».
 """
@@ -114,6 +130,7 @@ Restore steps: README of the project, section «Backup e ripristino».
 
 def _empty_state() -> dict[str, Any]:
     return {"last_backup": None, "last_ok_at": None, "last_ok_name": None,
+            "last_paperclip_ok_at": None, "last_paperclip_ok_name": None,
             "last_restore_test": None, "history": [], "destinations": [],
             "scheduled_backup_for": None, "scheduled_restore_for": None,
             "scheduled_ticks_for": None, "ticks_dumps": []}
@@ -153,20 +170,34 @@ async def request_run(session: AsyncSession, *, by: str, restore_test: bool,
 
 
 def _push_history(state: dict[str, Any], result: dict[str, Any]) -> None:
-    state["history"] = ([{k: result.get(k) for k in (
+    row = {k: result.get(k) for k in (
         "kind", "status", "trigger", "started_at", "duration_s", "size_bytes", "name",
-        "error")}] + list(state.get("history") or []))[:HISTORY]
+        "error")}
+    if result["kind"] == "backup":
+        row["paperclip_status"] = (result.get("paperclip") or {}).get("status")
+    state["history"] = ([row] + list(state.get("history") or []))[:HISTORY]
+
+
+def _paperclip_alert(pc: dict[str, Any] | None) -> str | None:
+    if not pc or pc.get("status") in (OK, NOT_CONFIGURED):
+        return None
+    if pc["status"] == PARTIAL:
+        return f"💾 Backup di Paperclip parziale: {pc['name']} ({pc['error']})"
+    return f"💾 Backup di Paperclip non riuscito: {pc['error']}"
 
 
 def _alert_text(result: dict[str, Any]) -> str | None:
     if result["kind"] == "backup":
+        lines = []
         if result["status"] == FAILED:
-            return f"💾 Backup non riuscito: {result['error']}"
-        if result["status"] == PARTIAL:
+            lines.append(f"💾 Backup non riuscito: {result['error']}")
+        elif result["status"] == PARTIAL:
             bad = [d["dir"] for d in result["destinations"] if not d["ok"]]
-            return (f"💾 Backup parziale: {result['name']} non copiato in "
-                    f"{', '.join(bad)} ({result['error']})")
-        return None
+            lines.append(f"💾 Backup parziale: {result['name']} non copiato in "
+                         f"{', '.join(bad)} ({result['error']})")
+        if text := _paperclip_alert(result.get("paperclip")):
+            lines.append(text)
+        return "\n".join(lines) or None
     if result["status"] != OK:
         return f"💾 Prova di ripristino del backup non riuscita: {result['error']}"
     return None
@@ -184,6 +215,10 @@ async def record(sm: async_sessionmaker[AsyncSession], result: dict[str, Any], *
             state["last_backup"] = result
             if result["status"] == OK:
                 state["last_ok_at"], state["last_ok_name"] = result["finished_at"], result["name"]
+            pc = result.get("paperclip") or {}
+            if pc.get("status") == OK:
+                state["last_paperclip_ok_at"] = result["finished_at"]
+                state["last_paperclip_ok_name"] = pc["name"]
         else:
             state["last_restore_test"] = result
         _push_history(state, result)
@@ -220,10 +255,66 @@ def _inventory(dirs: list[Path]) -> list[dict[str, Any]]:
     return out
 
 
+async def run_paperclip(paperclip: PaperclipRunner | None, dirs: list[Path], st: str
+                        ) -> dict[str, Any]:
+    """Paperclip's database into every destination (staged in the first usable one); never
+    raises. `non configurato` without a runner (no `paperclip-db` in the compose file)."""
+    name = files.paperclip_name(st)
+    res: dict[str, Any] = {"name": name, "size_bytes": None, "sha256": None,
+                           "status": FAILED, "error": None, "destinations": []}
+    if paperclip is None:
+        res.update(status=NOT_CONFIGURED,
+                   error="servizio paperclip-db non collegato (PAPERCLIP_DB_SOCKET_DIR)")
+        return res
+    staged: Path | None = None
+    try:
+        usable = []
+        for d in dirs:
+            try:
+                await asyncio.to_thread(d.mkdir, parents=True, exist_ok=True)
+                usable.append(d)
+            except OSError:
+                continue
+        if not usable:
+            raise BackupError("nessuna cartella di destinazione disponibile")
+        staged = usable[0] / (name + files.PARTIAL_SUFFIX)
+        await paperclip.dump(staged)
+        size = (await asyncio.to_thread(staged.stat)).st_size
+        if size == 0:
+            raise BackupError("pg_dump di Paperclip ha prodotto un file vuoto")
+        missing = sorted(set(PAPERCLIP_TABLES) - await paperclip.tables(staged))
+        if missing:
+            raise BackupError(f"dump di Paperclip senza le tabelle {', '.join(missing)}")
+        digest = await asyncio.to_thread(files.sha256_file, staged)
+        res.update(size_bytes=size, sha256=digest)
+        errors = []
+        for d in sorted(usable, key=lambda x: x == usable[0]):  # the staging folder last
+            try:
+                target = await asyncio.to_thread(_copy_into, staged, d, name)
+                await asyncio.to_thread(files.write_sidecar, target, digest)
+                res["destinations"].append(str(d))
+            except OSError as e:
+                errors.append(f"{d}: {_short(e)}")
+        errors += [f"{d}: cartella non disponibile" for d in dirs if d not in usable]
+        copied = len(res["destinations"])
+        res["status"] = OK if copied == len(dirs) else PARTIAL if copied else FAILED
+        res["error"] = "; ".join(errors)[:MAX_ERROR] or None
+    except Exception as e:  # recorded and alerted, never raised
+        log.exception("paperclip backup failed")
+        res["status"], res["error"] = FAILED, _short(e)
+    finally:
+        if staged is not None:
+            try:
+                staged.unlink(missing_ok=True)
+            except OSError:
+                log.warning("cannot remove %s", staged)
+    return res
+
+
 async def run_backup(sm: async_sessionmaker[AsyncSession], runner: Runner, cfg: BackupConfig,
                      *, now: datetime | None = None, trigger: str = "programmato",
-                     mark: dict[str, str] | None = None, clear_request: dict | None = None
-                     ) -> dict[str, Any]:
+                     mark: dict[str, str] | None = None, clear_request: dict | None = None,
+                     paperclip: PaperclipRunner | None = None) -> dict[str, Any]:
     now = now or datetime.now(UTC)
     t0 = _time.monotonic()
     st = files.stamp(now, cfg.tz)
@@ -256,7 +347,8 @@ async def run_backup(sm: async_sessionmaker[AsyncSession], runner: Runner, cfg: 
             raise BackupError("pg_dump ha prodotto un file vuoto")
         digest = await asyncio.to_thread(files.sha256_file, tmp_dump)
         await asyncio.to_thread(files.build_config_bundle, tmp_bundle, cfg.bundle_sources,
-                                RESTORE_NOTES.format(stamp=st, dump=name))
+                                RESTORE_NOTES.format(stamp=st, dump=name,
+                                                     paperclip=files.paperclip_name(st)))
         bundle_digest = await asyncio.to_thread(files.sha256_file, tmp_bundle)
         result.update(size_bytes=size, sha256=digest)
         # the staging folder last: its .partial files are the source of the copies
@@ -285,11 +377,13 @@ async def run_backup(sm: async_sessionmaker[AsyncSession], runner: Runner, cfg: 
                 p.unlink(missing_ok=True)
             except OSError:
                 log.warning("cannot remove %s", p)
+    result["paperclip"] = await run_paperclip(paperclip, cfg.dirs, st)
     result["destinations"] = list(dests.values())
     result["finished_at"] = _now_iso(datetime.now(UTC))
     result["duration_s"] = round(_time.monotonic() - t0, 1)
-    log.info("backup %s: %s (%s bytes, %.1f s) %s", name, result["status"],
-             result["size_bytes"], result["duration_s"], result["error"] or "")
+    log.info("backup %s: %s (%s bytes, %.1f s) %s; paperclip %s %s", name, result["status"],
+             result["size_bytes"], result["duration_s"], result["error"] or "",
+             result["paperclip"]["status"], result["paperclip"]["error"] or "")
     await record(sm, result, inventory=await asyncio.to_thread(_inventory, cfg.dirs),
                  mark=mark, clear_request=clear_request)
     return result
@@ -307,7 +401,7 @@ def latest_dump(dirs: list[Path]) -> Path | None:
             continue
         for p in entries:
             st = files.parse_stamp(p.name)
-            if st and p.name.endswith(files.DUMP_SUFFIX) and p.is_file() and (
+            if st and files.is_smtrading_dump(p.name) and p.is_file() and (
                     best is None or st > best[0]):
                 best = (st, p)
     return best[1] if best else None
@@ -466,7 +560,8 @@ def is_due(handled: str | None, now: datetime, tz: str, at: time,
 
 
 async def tick(sm: async_sessionmaker[AsyncSession], runner: Runner, cfg: BackupConfig, *,
-               now: datetime | None = None) -> list[str]:
+               now: datetime | None = None, paperclip: PaperclipRunner | None = None
+               ) -> list[str]:
     """One pass of the service: the scheduled backup, a portal request, the scheduled
     restore test. Returns what ran."""
     now = now or datetime.now(UTC)
@@ -481,7 +576,8 @@ async def tick(sm: async_sessionmaker[AsyncSession], runner: Runner, cfg: Backup
         await run_backup(sm, runner, cfg, now=now,
                          trigger="programmato" if backup_due else "manuale",
                          mark={"scheduled_backup_for": b_occ} if backup_due else None,
-                         clear_request=None if (req and req.get("restore_test")) else req)
+                         clear_request=None if (req and req.get("restore_test")) else req,
+                         paperclip=paperclip)
         ran.append("backup")
     if restore_due or (req and req.get("restore_test")):
         await run_restore_test(sm, runner, cfg, now=now,

@@ -4,7 +4,9 @@ destination list and the restore config bundle.
 Names carry the local time of the run (SMT_TZ): `smtrading-YYYYMMDD-HHMM.dump`, its
 sidecar `smtrading-YYYYMMDD-HHMM.dump.sha256` (the `sha256sum` format, so
 `sha256sum -c` checks it), and the config bundle `smtrading-YYYYMMDD-HHMM-config.tar.gz`
-(with its own sidecar). Only files matching these names are ever deleted."""
+(with its own sidecar). Paperclip's database goes next to them as
+`paperclip-YYYYMMDD-HHMM.dump` (same time stamp, kept or deleted with the set). Only
+files matching these names are ever deleted."""
 
 import hashlib
 import io
@@ -18,13 +20,16 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 PREFIX = "smtrading-"
+PAPERCLIP_PREFIX = "paperclip-"
 DUMP_SUFFIX = ".dump"
 CONFIG_SUFFIX = "-config.tar.gz"
 SIDECAR_SUFFIX = ".sha256"
 PARTIAL_SUFFIX = ".partial"
 STAMP_FORMAT = "%Y%m%d-%H%M"
-NAME_RE = re.compile(r"^smtrading-(\d{8}-\d{4})(\.dump|-config\.tar\.gz)(\.sha256)?$")
-PARTIAL_RE = re.compile(r"^smtrading-\d{8}-\d{4}.*\.partial$")
+NAME_RE = re.compile(
+    r"^(?:smtrading-(\d{8}-\d{4})(?:\.dump|-config\.tar\.gz)|paperclip-(\d{8}-\d{4})\.dump)"
+    r"(?:\.sha256)?$")
+PARTIAL_RE = re.compile(r"^(smtrading|paperclip)-\d{8}-\d{4}.*\.partial$")
 KEEP_DAILY = 30
 KEEP_MONTHLY = 12
 _CHUNK = 1024 * 1024
@@ -43,6 +48,14 @@ def config_name(st: str) -> str:
     return f"{PREFIX}{st}{CONFIG_SUFFIX}"
 
 
+def paperclip_name(st: str) -> str:
+    return f"{PAPERCLIP_PREFIX}{st}{DUMP_SUFFIX}"
+
+
+def is_smtrading_dump(name: str) -> bool:
+    return name.startswith(PREFIX) and name.endswith(DUMP_SUFFIX) and parse_stamp(name) is not None
+
+
 def sidecar_name(name: str) -> str:
     return name + SIDECAR_SUFFIX
 
@@ -53,7 +66,7 @@ def parse_stamp(name: str) -> datetime | None:
     if not m:
         return None
     try:
-        return datetime.strptime(m.group(1), STAMP_FORMAT)
+        return datetime.strptime(m.group(1) or m.group(2), STAMP_FORMAT)
     except ValueError:
         return None
 
@@ -126,8 +139,8 @@ def select_keep(stamps: Iterable[datetime], daily: int = KEEP_DAILY,
 def retention_plan(names: Iterable[str], daily: int = KEEP_DAILY,
                    monthly: int = KEEP_MONTHLY) -> tuple[list[str], list[str]]:
     """(kept, deleted) backup file names of one destination. A set (dump, config bundle,
-    their sidecars) shares one time stamp and is kept or deleted whole; a stamp counts
-    only when its dump exists. Other files are in neither list."""
+    Paperclip dump, their sidecars) shares one time stamp and is kept or deleted whole; a
+    stamp counts only when one of its dumps exists. Other files are in neither list."""
     by_stamp: dict[datetime, list[str]] = {}
     with_dump: set[datetime] = set()
     for n in names:
@@ -156,18 +169,22 @@ def apply_retention(directory: Path, daily: int = KEEP_DAILY,
 
 
 def inventory(directory: Path) -> list[dict[str, Any]]:
-    """The dumps of a destination, newest first: name, size, modification time, recorded
-    sha256 and whether the config bundle is there."""
+    """The SMTrading dumps of a destination, newest first: name, size, modification time,
+    recorded sha256, whether the config bundle is there and the Paperclip dump of the same
+    run (name, size, sha256; None when missing)."""
     rows = []
     for p in directory.iterdir():
-        if not (p.is_file() and p.name.endswith(DUMP_SUFFIX) and parse_stamp(p.name)):
+        if not (p.is_file() and is_smtrading_dump(p.name)):
             continue
         st = p.stat()
+        pc = p.with_name(PAPERCLIP_PREFIX + p.name[len(PREFIX):])
         rows.append({
             "name": p.name, "size_bytes": st.st_size,
             "modified_at": datetime.fromtimestamp(st.st_mtime, UTC).isoformat(),
             "sha256": read_sidecar(p),
             "config": (p.with_name(p.name[: -len(DUMP_SUFFIX)] + CONFIG_SUFFIX)).is_file(),
+            "paperclip": ({"name": pc.name, "size_bytes": pc.stat().st_size,
+                           "sha256": read_sidecar(pc)} if pc.is_file() else None),
         })
     return sorted(rows, key=lambda r: r["name"], reverse=True)
 

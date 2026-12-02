@@ -2364,6 +2364,11 @@ export interface SystemHealth {
       last_restore_test?: HealthBackupRun | null;
       restore_age_s?: number | null;
       destinations?: { dir: string; files: number; error: string | null }[];
+      /** Paperclip's database, dumped in the same nightly run */
+      paperclip_last_ok_at?: string | null;
+      paperclip_last_ok_name?: string | null;
+      paperclip_last_ok_age_s?: number | null;
+      paperclip_last?: { status: string; name: string; size_bytes: number | null; error: string | null } | null;
     };
     price_quality?: HealthSectionBase & Partial<HealthPriceQuality>;
     quotas?: HealthSectionBase & { providers?: { name: string; quota: ProviderQuota }[]; note?: string };
