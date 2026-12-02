@@ -28,6 +28,9 @@ that opens/adds (open), posted together in one TRADE journal:
 - a reduce_only order (Ruling R22: closes, bracket exits) is clamped to |position|; with
   nothing to reduce (flat, or held on the order's side) it is canceled with reason
   `nothing_to_reduce` and no journal;
+- a fill that leaves the position flat cancels the symbol's other open bracket exits
+  (`_cancel_orphan_exits`, reason `position_closed`): after a plain sell they would
+  otherwise stay open and act on the next position opened in that symbol;
 - no network I/O under the chain lock (I2): every quote/fx rate is read through a
   MemoQuoteSource, prefetched before the first post_journal and frozen from then on;
 - broker fills (`source="broker"`, Rulings R2 and R7): quantity and price come from the
@@ -55,6 +58,7 @@ from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.money import decimal_to_str, quantize_money
@@ -500,7 +504,8 @@ async def _open_siblings(session: AsyncSession, order: Order) -> list[Order]:
     ))
 
 
-def _cancel_sibling(session: AsyncSession, sibling: Order, now: datetime) -> None:
+def _cancel_sibling(session: AsyncSession, sibling: Order, now: datetime, *,
+                    reason: str = "oco_sibling_filled") -> None:
     sibling.updated_at = now
     if broker_live(sibling):  # canceled once the broker confirms (BrokerSync)
         sibling.broker_status = BrokerState.CANCEL_REQUESTED
@@ -509,7 +514,7 @@ def _cancel_sibling(session: AsyncSession, sibling: Order, now: datetime) -> Non
     queue_event(session, "order.canceled", {
         "order_id": sibling.id, "portfolio_id": sibling.portfolio_id,
         "agent_id": sibling.agent_id, "symbol": sibling.symbol, "by": "system",
-        "reason": "oco_sibling_filled",
+        "reason": reason,
     })
 
 
@@ -517,6 +522,34 @@ async def _cancel_oco_siblings(session: AsyncSession, order: Order, now: datetim
     """Cancel the order's open OCO siblings (at the broker: cancel requested)."""
     for sibling in await _open_siblings(session, order):
         _cancel_sibling(session, sibling, now)
+
+
+_EXIT_ROLES = ("take_profit", "stop_loss")
+
+
+async def _cancel_orphan_exits(session: AsyncSession, order: Order, now: datetime) -> None:
+    """The position in `order`'s symbol is flat after its fill: cancel that symbol's open
+    bracket exits other than `order` (at the broker: cancel requested). A `held` exit
+    whose entry is not filled belongs to a bracket still waiting for its entry and is
+    kept; so is one already being canceled."""
+    entry = aliased(Order)
+    exits = await session.scalars(
+        select(Order)
+        .outerjoin(entry, entry.id == Order.parent_id)
+        .where(
+            Order.portfolio_id == order.portfolio_id, Order.symbol == order.symbol,
+            Order.id != order.id, Order.role.in_(_EXIT_ROLES),
+            Order.status.in_(OPEN_STATUSES),
+            (Order.status != OrderStatus.held) | (entry.status == OrderStatus.filled),
+        )
+        .order_by(Order.created_at, Order.id)
+        .with_for_update(of=Order)
+        .execution_options(populate_existing=True)
+    )
+    for exit_ in exits:
+        if exit_.broker_status == BrokerState.CANCEL_REQUESTED:
+            continue
+        _cancel_sibling(session, exit_, now, reason="position_closed")
 
 
 async def _follow_partial(session: AsyncSession, order: Order, held: Decimal, *,
@@ -909,6 +942,8 @@ async def execute_fill(
             exit_qty=None if progress_qty is None else await credited_qty(session, order))
     elif order.synthetic:  # plan 29 (A): its siblings follow what is left
         await _follow_partial(session, order, after, final=False, now=datetime.now(UTC))
+    if held != 0 and position.qty == 0:  # flat: no exit is left to protect anything
+        await _cancel_orphan_exits(session, order, datetime.now(UTC))
     await session.flush()
 
     queue_event(
@@ -979,6 +1014,8 @@ async def write_off_dust(session: AsyncSession, order: Order) -> bool:
     session.add(fill)
     _advance(order, qty, price, final=True)
     await activate_linked(session, order)
+    if position.qty == 0:
+        await _cancel_orphan_exits(session, order, datetime.now(UTC))
     await session.flush()
     queue_event(session, "order.filled", {
         "order_id": order.id, "fill_id": fill.id, "portfolio_id": order.portfolio_id,
