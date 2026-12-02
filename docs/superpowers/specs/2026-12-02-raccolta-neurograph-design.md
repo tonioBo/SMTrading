@@ -25,7 +25,7 @@ chiama Neurograph, mai il contrario.
 Capacità scelte di default: `bars` (le barre sopra il minuto: 5m, 15m, 1h, giornaliere, settimanali), `news`,
 `fundamentals`, `calendar`, `fx`, `fonti`. Spente di default ma attivabili: `bars1m` (le barre al minuto: il job
 notturno «neurograph barre1m» le manda già a Neurograph, e il suo recupero di anni di storia passa dal router e
-riempirebbe da solo il tetto del giorno), `quote` (nel percorso della cache passa solo la quota estesa pre/post
+riempirebbe da solo lo stream e gli invii), `quote` (nel percorso della cache passa solo la quota estesa pre/post
 mercato), `search`, `screener`. Quale delle due vale per le barre lo decide il timeframe della richiesta; la riga
 porta `capacita` = `bars1m` per quelle al minuto.
 
@@ -53,41 +53,51 @@ processo la rilegge al massimo una volta al minuto.
 
 - Il router chiama `tee_soon`, che non fa I/O: con la raccolta spenta (impostazione in memoria) ritorna subito, accesa
   crea un task in sottofondo. Il risultato restituito, la cache e la gestione degli errori non cambiano.
-- Nel task ogni chiamata a Redis ha un timeout di 2 s; ogni errore è inghiottito, contato e scritto nel log al massimo
-  ogni 5 minuti. Al massimo 500 task in attesa, oltre si scarta (contato).
-- Limiti: risultato oltre 1 MB non tenuto; **tetto di 60 MB di risultati per giorno UTC** (il giorno deve stare in un
-  file da 64 MB), oltre non si tiene (contato); lo stream Redis `neurograph:raccolta` è tagliato a circa 300.000 righe.
-  I contatori (`neurograph:raccolta:scartati`) e i byte del giorno si vedono nella pagina.
+- Nel task ogni chiamata a Redis ha un timeout di 2 s; ogni errore è inghiottito, contato (`errori`) e scritto nel log
+  al massimo ogni 5 minuti.
+- **Nessun tetto sui dati**: nessun limite di dimensione per risultato, nessun limite al giorno, lo stream Redis
+  `neurograph:raccolta` non viene tagliato. Resta piccolo perché il job lo manda di continuo.
+- L'unico limite rimasto è di sicurezza: al massimo 500 copie in attesa di essere scritte in Redis. Oltre, la copia non
+  si tiene ed è contata (`coda_piena`), visibile nella pagina tra le righe «non tenute».
 
-## Invio notturno
+## Invio continuo, a pezzi
 
-Job del worker «neurograph raccolta» (`neurograph/raccolta_job.py`), ogni 5 minuti; invia solo dalle 00:40 alle 07:00
-di Roma e solo con la chiave. Stesso contratto dell'invio notturno:
+Job del worker «neurograph raccolta» (`neurograph/raccolta_job.py`), ogni 5 minuti a qualsiasi ora, con la chiave e la
+raccolta accesa. Un giro legge lo stream in ordine di id, fino all'ultimo id presente all'inizio del giro, e lo taglia
+in **pezzi**: righe consecutive dello stesso giorno UTC (il giorno dell'id dello stream: orologio di Redis, che cresce
+soltanto), fino a circa 48 MB di corpo ciascuno (una sola riga più grande va in un pezzo da sola). Contratto
+(concordato con Neurograph):
 
     POST {SMT_NEUROGRAPH_EXPORT_URL}/mercato/{AAAA-MM-GG}
     Authorization: Bearer <chiave>     Content-Type: application/x-ndjson
-    X-SMT-Export-Id: smtrading:mercato:{giorno}:1     X-SMT-Rows: <n>
+    X-SMT-Export-Id: smtrading:mercato:{giorno}:{pezzo}     X-SMT-Rows: <n>
+
+- `{pezzo}` = i millisecondi dell'id dello stream della prima riga del pezzo seguiti dal suo numero di sequenza su 3
+  cifre: `1764633600123-0` → `1764633600123000`. Una sequenza da 1000 in su vale 999 (caso rarissimo: più di mille
+  righe nello stesso millisecondo); un'eventuale collisione è innocua per la regola qui sotto.
+- Neurograph tiene ogni pezzo a parte (`mercato/{giorno}/{pezzo}.jsonl`). Lo stesso pezzo con le stesse righe o meno:
+  200 «già presente»; con più righe: sostituisce quello salvato. Un pezzo rimandato può solo crescere (le righe si
+  aggiungono in ordine di id), quindi riprovare è sempre sicuro.
+- Risposte come per gli altri invii: 201 nuovo, 200 presente o sostituito, 400 formato, 401/403 chiave.
+- Dopo un 200/201 si cancellano dallo stream **esattamente** le righe di quel pezzo. Altrimenti restano: il resto di quel
+  giorno aspetta il giro dopo (gli altri giorni proseguono); Neurograph irraggiungibile o chiave rifiutata chiudono il
+  giro. Niente versioni, niente `job_runs`, nessuna migrazione.
+- Stato per la pagina, in Redis: l'ultimo pezzo inviato (giorno, pezzo, righe, byte, risposta HTTP, ora), i pezzi e i
+  byte inviati oggi, la lunghezza dello stream.
 
 Una riga JSON per risultato: `{"id", "ts", "capacita", "fornitore", "classe", "chiave", "dati"}` — `id` è l'id dello
 stream (unico, utile per togliere i doppi), `ts` l'ora UTC, `chiave` gli argomenti della richiesta (oggetto), `dati` il
 risultato come oggetto JSON (la risposta CSV della BCE resta testo).
 
-- Il giorno è il **giorno UTC dell'id dello stream** (orologio di Redis, che cresce soltanto): un giorno si manda 10
-  minuti dopo la sua fine, e da allora non può più ricevere righe. Così un giorno parte sempre intero con versione 1.
-- Al massimo 3 giorni per giro, il più vecchio prima. Confermato (200/201): le righe sono cancellate dallo stream e il
-  giorno è segnato in `job_runs` (`neurograph mercato`, `AAAA-MM-GG:1`). Non riuscito: le righe restano e il giro dopo
-  riprova lo stesso giorno con la stessa versione (se Neurograph l'aveva già salvato risponde 200 «già presente»:
-  confermato). Una versione più alta non serve mai e sarebbe dannosa (sostituirebbe il giorno).
-- Se un giorno supera comunque 64 MB (caso limite: il tetto di 60 MB è sui risultati), si tolgono le righe più grandi
-  finché sta nel file; sono contate (`omessi_file_pieno`).
-- Nessuna migrazione: lo stato sta in Redis e in `job_runs`.
+Neurograph archivia anche i file ricevuti sul suo NAS.
 
 ## Volumi
 
 Dipendono da quanto lavorano agenti e job: ogni mancato colpo della cache è una riga. Le barre sono la parte più
-pesante (centinaia di barre per richiesta). Il tetto di 60 MB/giorno limita sia la memoria di Redis (lo stream tiene in
-pratica uno o due giorni) sia il file. La pagina mostra i byte di oggi: se si tocca spesso il tetto, conviene escludere
-un fornitore o una capacità, oppure concordare con Neurograph un file in più parti.
+pesante (centinaia di barre per richiesta). Senza tetti, tutto va a Neurograph; la memoria di Redis resta bassa finché
+gli invii riescono (lo stream tiene circa cinque minuti di raccolta). Se Neurograph resta irraggiungibile a lungo lo
+stream cresce senza limite: la pagina mostra le righe in attesa e la più vecchia, da guardare in quel caso (per
+svuotarlo: spegnere la raccolta e `redis-cli DEL neurograph:raccolta`).
 
 ## Installazione (Matteo)
 
@@ -95,10 +105,10 @@ un fornitore o una capacità, oppure concordare con Neurograph un file in più p
    `SMT_NEUROGRAPH_EXPORT_URL` e `SMT_NEUROGRAPH_EXPORT_KEY` già presenti.
 2. Ricostruire e riavviare API e worker (il router e le fonti girano in entrambi) e ricostruire il portale (riquadro nuovo).
 3. La raccolta parte **spenta**. Prima di accenderla, Luca deve aver attivato su Neurograph
-   `POST /api/dati/smtrading/mercato/{giorno}` (stesso contratto, righe salvate così come sono).
+   `POST /api/dati/smtrading/mercato/{giorno}` con i pezzi (contratto qui sopra).
 4. Accenderla dalla pagina Neurograph → «Raccolta per Neurograph» (oppure `PUT /api/neurograph-raccolta {"on": true}`).
-5. Verifica lato SMTrading: entro pochi minuti «In attesa di invio» cresce; `redis-cli XLEN neurograph:raccolta`.
-6. Verifica lato Neurograph: la notte dopo (dalle 00:40) la pagina mostra «Ultimo invio … confermato»; nel log del
-   worker `raccolta 2026-…: confirmed`; su Neurograph il file `mercato` del giorno con lo stesso numero di righe.
-7. Per spegnere: interruttore nella pagina. Le righe già raccolte partono comunque la notte dopo; per buttarle:
-   `redis-cli DEL neurograph:raccolta`.
+5. Verifica lato SMTrading: entro cinque minuti «Ultimo invio … confermato» e «Inviati oggi» crescono; le righe in
+   attesa restano poche (`redis-cli XLEN neurograph:raccolta`); nel log del worker `raccolta … part …: confirmed`.
+6. Verifica lato Neurograph: i file `mercato/{giorno}/{pezzo}.jsonl`, con il numero di righe di `X-SMT-Rows`.
+7. Per spegnere: interruttore nella pagina. Da spenta non si raccoglie e non si invia: le righe rimaste aspettano la
+   riaccensione; per buttarle: `redis-cli DEL neurograph:raccolta`.

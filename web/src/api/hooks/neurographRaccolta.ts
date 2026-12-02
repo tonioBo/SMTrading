@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/api/client";
 
 /** «Raccolta per Neurograph» (`/api/neurograph-raccolta`, admin only): the market data SMTrading already fetches,
- * forwarded to Neurograph at night. Off by default; on only with the export key. */
+ * forwarded to Neurograph continuously, in parts. Off by default; on only with the export key. */
 
 export interface RaccoltaSetting {
   on: boolean;
@@ -16,17 +16,19 @@ export interface RaccoltaSetting {
 export interface RaccoltaStatus {
   righe_in_attesa: number;
   piu_vecchia: string | null;
-  byte_oggi: number;
-  tetto_giorno: number;
+  /** parts and bytes sent to Neurograph today (UTC) */
+  parti_oggi: number;
+  byte_inviati_oggi: number;
   /** reason -> records not kept */
   scartati: Record<string, number>;
+  /** the last part sent */
   ultimo_invio: {
     at: string;
     giorno: string;
+    parte: string;
     esito: string;
     http: number | null;
     righe: number;
-    omesse: number;
     byte: number;
     messaggio: string;
   } | null;

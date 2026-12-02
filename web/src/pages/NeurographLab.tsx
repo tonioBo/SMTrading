@@ -2,7 +2,7 @@
  * «Neurograph»: the agents' Neurograph tools tried by hand on one instrument (admin only). One chart with every
  * signal: the candles, the forecast's range (q10, median, q90) `horizon` bars ahead, the bracket's entry, stop and
  * target; beside it the numbers of get_forecast and get_bracket_odds as the agents receive them.
- * Risk measures only: the page places no order. Below, «Raccolta per Neurograph»: the market data forwarded at night.
+ * Risk measures only: the page places no order. Below, «Raccolta per Neurograph»: the market data forwarded to Neurograph.
  */
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";

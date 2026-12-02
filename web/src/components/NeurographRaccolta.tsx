@@ -1,6 +1,6 @@
 /**
  * «Raccolta per Neurograph» (the «Neurograph» page, admin only): the switch, the kinds of data forwarded, the excluded
- * providers and the status of the night send. Only data SMTrading already fetches is forwarded: nothing is fetched
+ * providers and the status of the sending (continuous, in parts). Only data SMTrading already fetches is forwarded: nothing is fetched
  * for Neurograph and agents and orders do not change.
  */
 import { useEffect, useState } from "react";
@@ -27,11 +27,8 @@ const CAPACITA_LABEL: Record<string, string> = {
 };
 
 const SCARTO_LABEL: Record<string, string> = {
-  troppo_grandi: "oltre 1 MB",
-  oltre_tetto_giorno: "oltre il tetto del giorno",
-  coda_piena: "coda piena",
+  coda_piena: "coda piena (troppe copie in attesa)",
   errori: "errori di Redis",
-  omessi_file_pieno: "tolti per stare nel file",
 };
 
 export function NeurographRaccolta() {
@@ -79,7 +76,7 @@ export function NeurographRaccolta() {
       <CardContent className="space-y-4 text-sm">
         <p className="max-w-3xl text-muted">
           Una copia dei dati di mercato che SMTrading scarica già dai suoi connettori (solo le risposte nuove, non quelle
-          dalla cache) va a Neurograph di notte, un giorno alla volta, per le sue ricerche. Non si scarica niente in più e
+          dalla cache) va a Neurograph ogni cinque minuti, a pezzi, per le sue ricerche. Si manda tutto, senza limiti di quantità. Non si scarica niente in più e
           agenti e ordini non cambiano. Restano fuori le quote in tempo reale, i flussi in streaming e le chiamate della
           pagina Mercati.
         </p>
@@ -113,14 +110,17 @@ export function NeurographRaccolta() {
           <div className="space-y-1 border-t border-border pt-3 text-xs text-muted" data-testid="raccolta-stato">
             <p>
               In attesa di invio: <span className="num text-fg">{st.righe_in_attesa.toLocaleString("it-IT")}</span> righe
-              {st.piu_vecchia && <> (la più vecchia del {formatDateTime(st.piu_vecchia)})</>} · oggi {formatBytes(st.byte_oggi)} su{" "}
-              {formatBytes(st.tetto_giorno)} al giorno
+              {st.piu_vecchia && <> (la più vecchia del {formatDateTime(st.piu_vecchia)})</>}
+            </p>
+            <p>
+              Inviati oggi: <span className="num text-fg">{formatBytes(st.byte_inviati_oggi)}</span> in {st.parti_oggi.toLocaleString("it-IT")}{" "}
+              {st.parti_oggi === 1 ? "pezzo" : "pezzi"}
             </p>
             {scarti.length > 0 && <p>Non tenute: {scarti.map(([k, n]) => `${SCARTO_LABEL[k] ?? k} ${n.toLocaleString("it-IT")}`).join(" · ")}</p>}
             <p>
               Ultimo invio:{" "}
               {last
-                ? `${last.giorno.split("-").reverse().join("/")} · ${last.esito === "confirmed" ? "confermato" : `non riuscito (${last.messaggio})`} · ${last.righe.toLocaleString("it-IT")} righe, ${formatBytes(last.byte)}${last.omesse ? `, ${last.omesse} tolte` : ""} · ${formatDateTime(last.at)}`
+                ? `${last.giorno.split("-").reverse().join("/")} pezzo ${last.parte} · ${last.esito === "confirmed" ? "confermato" : `non riuscito (${last.http ?? "nessuna risposta"}: ${last.messaggio})`} · ${last.righe.toLocaleString("it-IT")} righe, ${formatBytes(last.byte)} · ${formatDateTime(last.at)}`
                 : "nessuno"}
             </p>
           </div>
