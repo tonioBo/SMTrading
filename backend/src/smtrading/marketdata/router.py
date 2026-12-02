@@ -63,6 +63,7 @@ from smtrading.marketdata.types import (
     ScreenFilter,
     Timeframe,
 )
+from smtrading.neurograph import raccolta
 from smtrading.risk.settings import get_stale_threshold
 
 log = logging.getLogger(__name__)
@@ -416,6 +417,15 @@ class MarketDataRouter:
         except Exception:
             log.warning("cache write failed for %s", key, exc_info=True)
 
+    def _tee(self, capability: Capability, provider: str, asset_class: AssetClass,
+             key_args: dict, text: str) -> None:
+        """A copy of a fresh provider result for Neurograph («raccolta», off by default): a
+        background task, never raises, never delays the call."""
+        try:
+            raccolta.tee_soon(self._redis, capability, provider, asset_class, key_args, text)
+        except Exception:
+            log.debug("raccolta tee failed", exc_info=True)
+
     async def _attempt(
         self,
         slot: _Slot,
@@ -538,6 +548,7 @@ class MarketDataRouter:
                     log.warning("cache entry %s undecodable", key, exc_info=True)
             best: Any = _MISS
             best_rank: Any = None
+            best_slot = ""
             for slot in await self._plan(asset_class, capability):
                 result = await self._attempt(slot, local, call, memo)
                 if result is _MISS:
@@ -546,12 +557,16 @@ class MarketDataRouter:
                     complete, rank = coverage(result)
                     if not complete:
                         if best is _MISS or rank < best_rank:
-                            best, best_rank = result, rank
+                            best, best_rank, best_slot = result, rank, slot.name
                         continue
-                await self._cache_write(key, dumps(result), ttl)
+                text = dumps(result)
+                await self._cache_write(key, text, ttl)
+                self._tee(capability, slot.name, asset_class, key_args, text)
                 return result, local
             if best is not _MISS:
-                await self._cache_write(key, dumps(best), ttl)
+                text = dumps(best)
+                await self._cache_write(key, text, ttl)
+                self._tee(capability, best_slot, asset_class, key_args, text)
             return best, local
 
         result, shared = await self._single_flight(key, run)
