@@ -739,6 +739,17 @@
             "web/src/pages/Dashboard.tsx"
           ],
           "date": "2026-12-02"
+        },
+        {
+          "title": "Twelve Data e GDELT senza chiamate sprecate",
+          "status": "fatto",
+          "detail": "Trovati il 02/12. Twelve Data finiva i suoi 800 crediti al giorno prima di mezzogiorno (un cambio tra valute veniva chiesto a lui ogni minuto) e poi SMTrading continuava a chiamarlo: oltre 700 errori in un giorno, che Twelve Data conta comunque. Ora un fornitore con un limite giornaliero spende i crediti con calma lungo la giornata (se è avanti passa dopo gli altri) e, a crediti finiti o dopo un «troppe richieste» per il giorno, non viene più chiamato fino all'una di notte (ora italiana): i prezzi li danno gli altri fornitori, e la Salute del sistema scrive «quota giornaliera esaurita, non viene più chiamato fino al reset». GDELT dal 01/12 rifiuta anche le richieste singole da questo indirizzo: dopo un rifiuto non viene richiamato per 15 minuti (connettore «limitato», non in errore) e le notizie mondiali arrivano dai flussi di notizie già in uso (CoinDesk, Cointelegraph, soprattutto cripto), con la scritta «GDELT non disponibile». Da mettere in linea ad agenti fermi.",
+          "refs": [
+            "backend/src/smtrading/marketdata/quota.py",
+            "backend/src/smtrading/datasources/gdelt.py",
+            "backend/src/smtrading/mcp/tools_datasources.py"
+          ],
+          "date": "2026-12-02"
         }
       ]
     },

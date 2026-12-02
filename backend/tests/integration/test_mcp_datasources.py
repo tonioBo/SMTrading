@@ -30,6 +30,7 @@ from smtrading.datasources import (
     sec_edgar,
 )
 from smtrading.datasources import forexfactory as ff
+from smtrading.marketdata.providers import rssnews
 from smtrading.mcp import tools_datasources
 from smtrading.seed import run_seed
 
@@ -45,18 +46,43 @@ ESTAT_FILES = {"prc_hicp_minr": "eurostat_hicp.json", "namq_10_gdp": "eurostat_g
 FINRA_DAYS = ("20261130", "20261127", "20261125")
 
 
+def _rss(*items: tuple[str, str, str]) -> str:
+    body = "".join(f"<item><title>{t}</title><link>{link}</link><pubDate>{pub}</pubDate>"
+                   f"<description>{t}</description></item>" for t, link, pub in items)
+    return ('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>'
+            f"<title>x</title>{body}</channel></rss>")
+
+
+RSS_COINDESK = _rss(
+    ("ECB holds rates as euro zone inflation cools", "https://www.coindesk.com/a",
+     "Mon, 30 Nov 2026 10:00:00 +0000"),
+    ("Bitcoin slips after ECB decision", "https://www.coindesk.com/b",
+     "Tue, 01 Dec 2026 08:00:00 +0000"),
+    ("ECB old story", "https://www.coindesk.com/old", "Mon, 16 Nov 2026 08:00:00 +0000"))
+RSS_COINTELEGRAPH = _rss(
+    ("Solana fees rise", "https://cointelegraph.com/c", "Tue, 01 Dec 2026 07:00:00 +0000"))
+
+
 class Sources:
-    """The fake internet of the data sources; `down` lists URL prefixes answering 503."""
+    """The fake internet of the data sources; `down` lists URL prefixes answering 503,
+    `throttled` those answering 429."""
 
     def __init__(self) -> None:
         self.requests: list[httpx.Request] = []
         self.down: set[str] = set()
+        self.throttled: set[str] = set()
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         url = str(request.url)
         if any(url.startswith(p) for p in self.down):
             return httpx.Response(503, text="busy")
+        if any(url.startswith(p) for p in self.throttled):
+            return httpx.Response(429, text="Please limit requests to one every 5 seconds")
+        if url.startswith(rssnews.COINDESK_URL):
+            return httpx.Response(200, text=RSS_COINDESK)
+        if url.startswith(rssnews.COINTELEGRAPH_URL):
+            return httpx.Response(200, text=RSS_COINTELEGRAPH)
         if url.startswith(ff.URL):
             return httpx.Response(200, text=(FIX / "ff_calendar_thisweek.json").read_text())
         if url.startswith(sec_edgar.TICKERS_URL):
@@ -341,6 +367,35 @@ async def test_news_world(env):
                         ({"query": "Apple", "language": "it-IT!"}, "language")):
         err, out = await env["call"]("get_news_world", args)
         assert err and out["code"] == "INVALID_ORDER" and out["details"]["field"] == field, args
+
+
+async def test_news_world_falls_back_to_rss_when_gdelt_refuses(env):
+    """GDELT answers 429 to this address: the RSS feeds answer instead, GDELT is not asked
+    again during its cooldown and its connector is «limitato», not red."""
+    env["sources"].throttled.add(gdelt.URL)
+    err, out = await env["call"]("get_news_world", {"query": "ECB", "days": 3})
+    assert not err, out
+    assert out["source"] == "RSS (CoinDesk, Cointelegraph)" and out["tone"] is None
+    assert out["gdelt_unavailable"].startswith("GDELT non disponibile")
+    assert [a["url"] for a in out["articles"]] == ["https://www.coindesk.com/b",
+                                                   "https://www.coindesk.com/a"]
+    assert out["count"] == 2 and out["articles"][0]["seen_at"] == "2026-12-01T08:00:00Z"
+    gd = await env["connector"]("gdelt")
+    assert gd.health_status == "limited" and "429" in gd.last_error
+    asked = len([r for r in env["sources"].requests if str(r.url).startswith(gdelt.URL)])
+    assert asked == 1
+    err, out = await env["call"]("get_news_world", {"query": "Solana fees", "days": 3})
+    assert not err and [a["url"] for a in out["articles"]] == ["https://cointelegraph.com/c"]
+    assert len([r for r in env["sources"].requests
+                if str(r.url).startswith(gdelt.URL)]) == asked  # cooldown: not asked
+
+
+async def test_news_world_gdelt_unavailable_without_rss(env):
+    env["sources"].throttled.add(gdelt.URL)
+    await env["set_enabled"]("rssnews", False)
+    err, out = await env["call"]("get_news_world", {"query": "ECB"})
+    assert err and out["code"] == "PROVIDER_UNAVAILABLE"
+    assert out["message"].startswith("GDELT non disponibile")
 
 
 def _kalshi_requests(env):

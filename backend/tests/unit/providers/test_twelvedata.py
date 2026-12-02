@@ -124,6 +124,24 @@ async def test_http_errors_never_leak_key(provider, status):
 
 
 @respx.mock
+async def test_http_429_keeps_the_body_message_for_the_quota(provider):
+    from smtrading.marketdata import quota
+
+    body = {"code": 429, "status": "error", "message": (
+        "You have run out of API credits for the day. 1473 API credits were used, with the "
+        "current limit being 800. Wait for the next day or consider switching to a paid plan "
+        "at https://twelvedata.com/pricing")}
+    respx.get(f"{API}/quote").respond(429, json=body)
+    with pytest.raises(RuntimeError) as ei:
+        await provider.get_quotes([("AAPL", "AAPL")])
+    text = str(ei.value)
+    assert text.startswith("twelvedata: HTTP 429: You have run out of API credits for the day")
+    assert "https" not in text and "apikey" not in text
+    assert quota.is_quota_error(ei.value, text)
+    assert quota.block_period(quota.Budget(8, None, 800), text) == quota.DAY
+
+
+@respx.mock
 async def test_transport_error_never_leaks_key(provider):
     respx.get(f"{API}/quote").mock(side_effect=httpx.ConnectError("x https://a/quote?apikey=SECRET"))
     with pytest.raises(RuntimeError) as ei:
