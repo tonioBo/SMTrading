@@ -28,7 +28,7 @@ ALL_TOOLS = {
     "search_instruments", "get_instrument", "get_quote", "get_bars", "get_market_status",
     "get_indicators", "get_fx_rate", "get_news", "get_fundamentals", "get_earnings_calendar",
     "get_dividends", "screen", "get_forecast", "get_bracket_odds", "get_regime",
-    "get_market_link",
+    "get_market_link", "get_short_check", "get_trend_status", "get_target_cost_check",
     # the price history kept in SMTrading's database (read only)
     "get_price_history", "get_ticks",
     # free data sources (read only)
@@ -45,7 +45,7 @@ ALL_TOOLS = {
     "run_walk_forward", "run_param_sweep", "run_portfolio_backtest", "get_research",
     "list_research",
     # decisions, activity feed, Telegram
-    "log_decision", "get_decisions", "get_activity_feed", "send_telegram",
+    "log_decision", "get_decisions", "get_activity_feed", "send_telegram", "get_decision_costs",
     # trading halt
     "set_trading_halt", "get_trading_halt",
     # goals

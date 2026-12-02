@@ -83,9 +83,12 @@ TOOL_DEST: dict[str, str] = {
     "log_decision": _DB, "get_decisions": _DB, "get_activity_feed": _DB,
     "set_trading_halt": _DB, "get_trading_halt": _DB, "get_goals": _DB,
     "get_instructions_appendix": _DB,
-    # tools_telegram / tools_forecast / tools_bracket / tools_regime / tools_market_link
+    # tools_telegram / tools_forecast / tools_bracket / tools_regime / tools_market_link / tools_short / tools_trend
     "send_telegram": _TG,
     "get_forecast": _NG, "get_bracket_odds": _NG, "get_regime": _NG, "get_market_link": _NG,
+    "get_short_check": _NG, "get_trend_status": _NG,
+    # tools_decision_costs (the database) / tools_target_cost (the broker fee presets and a quote)
+    "get_decision_costs": _DB, "get_target_cost_check": _PX,
     # tools_storico: the price history kept in SMTrading's own database
     "get_price_history": _SP, "get_ticks": _SP,
     # tools_datasources: the free public data sources (read only)
@@ -128,13 +131,14 @@ TOOL_FAMILY: dict[str, str] = {
     # risk limits, the trading halt, Neurograph's risk range
     "get_risk_limits": _RSK, "set_trading_halt": _RSK, "get_trading_halt": _RSK,
     "get_forecast": _RSK, "get_bracket_odds": _RSK, "get_regime": _RSK, "get_market_link": _RSK,
+    "get_short_check": _RSK, "get_trend_status": _RSK, "get_target_cost_check": _RSK,
     # backtests and research
     "run_backtest": _RES, "get_backtest": _RES, "list_backtests": _RES,
     "run_walk_forward": _RES, "run_param_sweep": _RES, "run_portfolio_backtest": _RES,
     "get_research": _RES, "list_research": _RES,
     # decisions, activity, goals, the instructions appendix
     "log_decision": _DEC, "get_decisions": _DEC, "get_activity_feed": _DEC,
-    "get_goals": _DEC, "get_instructions_appendix": _DEC,
+    "get_goals": _DEC, "get_instructions_appendix": _DEC, "get_decision_costs": _DEC,
     # messages
     "send_telegram": _MSG,
 }

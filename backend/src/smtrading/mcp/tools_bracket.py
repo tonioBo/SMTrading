@@ -9,6 +9,9 @@ measures the calibration on SMTrading's catalog against the plain historical fre
 No direction and no drift: the odds come only from the distances and the expected volatility (a closer stop is touched
 more often). It is a risk measure for choosing stop and target distances and for sizing; it never justifies an order.
 
+`cost_bp` (optional, 0-200 basis points per side) is sent as «costo_pb»; without it Neurograph counts its default of 10 bp
+per side, high for large US stocks: Neurograph measured about 1 bp per side plus the slippage on the Nasdaq-100 (T0-k).
+
 `SMT_NEUROGRAPH_URL` (as for get_forecast) must be set; unset or unreachable answers PROVIDER_UNAVAILABLE.
 """
 
@@ -24,6 +27,7 @@ from smtrading.instruments.models import Instrument
 from smtrading.instruments.service import canonical_symbol
 from smtrading.marketdata.indicators_service import fetch_bars
 from smtrading.marketdata.types import Bar, Timeframe
+from smtrading.mcp.dto import parse_decimal
 from smtrading.mcp.instruments import ensure_instrument
 from smtrading.mcp.runtime import ToolCtx, run_tool
 from smtrading.mcp.tools_forecast import (
@@ -48,8 +52,22 @@ def _price(x: Any, name: str) -> float:
     return v
 
 
+MAX_COST_BP = 200
+
+
+def _cost_bp(v: Any) -> float | None:
+    """The cost per side in basis points (0-MAX_COST_BP), None when not given."""
+    if v is None or v == "":
+        return None
+    d = parse_decimal(v, "cost_bp")
+    if d is None or not 0 <= d <= MAX_COST_BP:
+        raise SMTError(ErrorCode.INVALID_ORDER, f"cost_bp must be a cost per side in basis points, from 0 to {MAX_COST_BP}",
+                       {"field": "cost_bp"})
+    return float(d)
+
+
 async def _get_bracket_odds(ctx: ToolCtx, symbol: Any, side: Any, stop: Any, target: Any, entry: Any,
-                            timeframe: Any, horizon: Any) -> dict:
+                            timeframe: Any, horizon: Any, cost_bp: Any = None) -> dict:
     sym = _str(symbol, "symbol")
     tf = _timeframe(timeframe)
     h = _int(horizon, "horizon", 10, MAX_HORIZON)
@@ -59,16 +77,18 @@ async def _get_bracket_odds(ctx: ToolCtx, symbol: Any, side: Any, stop: Any, tar
     long = sd in ("buy", "long")
     stop_p, target_p = _price(stop, "stop"), _price(target, "target")
     entry_p = _price(entry, "entry") if entry not in (None, "") else None
+    cost = _cost_bp(cost_bp)
     neurograph_base()
     await ensure_instrument(ctx, sym)
     bars = await fetch_bars(_router(ctx), sym, tf, N_BARS)
-    return await bracket_from_bars(ctx.session, sym, tf, h, long, stop_p, target_p, entry_p, bars)
+    return await bracket_from_bars(ctx.session, sym, tf, h, long, stop_p, target_p, entry_p, bars, cost_bp=cost)
 
 
 async def bracket_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: int, long: bool, stop_p: float,
-                            target_p: float, entry_p: float | None, bars: list[Bar]) -> dict:
+                            target_p: float, entry_p: float | None, bars: list[Bar], *,
+                            cost_bp: float | None = None) -> dict:
     """The answer of get_bracket_odds from bars already fetched (the tool and the portal's «Neurograph» page);
-    entry None is the last close."""
+    entry None is the last close; cost_bp None leaves Neurograph's default cost (10 bp per side)."""
     base = neurograph_base()
     check_bars(sym, bars, "the odds")
     sd = "buy" if long else "sell"
@@ -83,6 +103,8 @@ async def bracket_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: i
                "lato": "long" if long else "short", "stop": stop_p, "obiettivo": target_p, "entrata": entry_p,
                "barre": [{"t": b.ts.isoformat(), "o": float(b.open), "h": float(b.high), "l": float(b.low),
                           "c": float(b.close)} for b in bars]}
+    if cost_bp is not None:
+        payload["costo_pb"] = cost_bp
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT_S) as client:
             r = await client.post(f"{base.rstrip('/')}/bracket", json=payload)
@@ -102,6 +124,8 @@ async def bracket_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: i
             "expected_pct_after_costs": f"{float(out['risultato_atteso_pct']):.2f}",
             "events": _events(out),
         }
+        if cost_bp is not None:
+            res["cost_bp_per_side"] = cost_bp
     except (KeyError, TypeError, ValueError) as exc:  # an answer of an unexpected shape
         raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE,
                        f"Neurograph answered in an unexpected shape: {type(exc).__name__}") from exc
@@ -117,15 +141,20 @@ def register(mcp: MCPServer) -> None:
     @mcp.tool(structured_output=False)
     async def get_bracket_odds(symbol: str, side: str, stop: str | float, target: str | float,
                                entry: str | float | None = None, timeframe: str = "1d",
-                               horizon: int | str | None = 10) -> CallToolResult:
+                               horizon: int | str | None = 10,
+                               cost_bp: float | str | None = None) -> CallToolResult:
         """Odds that a bracket hits its target or its stop first within `horizon` bars (1-20,
         default 10), from Neurograph: the same risk range as get_forecast, with simulated
         driftless price paths. side buy|sell; entry defaults to the last close. Result: {symbol,
         side, entry, stop, target, model, p_target_first, p_stop_first, p_neither,
         avg_bars_to_exit, gain_pct, loss_pct, expected_pct_after_costs, events, note}. A risk
         measure for choosing distances and sizing, no direction, never an order signal.
+        cost_bp: optional cost per side in basis points (0-200) for expected_pct_after_costs (echoed as
+        cost_bp_per_side); without it Neurograph counts 10 bp per side, high for large US stocks
+        (Neurograph measured about 1 bp per side plus slippage on the Nasdaq-100, test T0-k).
         PROVIDER_UNAVAILABLE when Neurograph is not configured or does not answer."""
         params = {"symbol": symbol, "side": side, "stop": stop, "target": target, "entry": entry,
-                  "timeframe": timeframe, "horizon": horizon}
+                  "timeframe": timeframe, "horizon": horizon, "cost_bp": cost_bp}
         return await run_tool("get_bracket_odds", params,
-                              lambda ctx: _get_bracket_odds(ctx, symbol, side, stop, target, entry, timeframe, horizon))
+                              lambda ctx: _get_bracket_odds(ctx, symbol, side, stop, target, entry, timeframe, horizon,
+                                                            cost_bp))

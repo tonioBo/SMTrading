@@ -158,3 +158,33 @@ async def test_neurograph_unexpected_answer(env, neurograph_odd, monkeypatch):
     env["qs"].set_bars(SYM, _bars(300))
     err, out = await env["call"]("get_bracket_odds", {"symbol": SYM, "side": "buy", "stop": "380", "target": "420"})
     assert seen and err and out["code"] == "PROVIDER_UNAVAILABLE"
+
+
+async def test_cost_bp_absent_leaves_the_request_unchanged(env, neurograph, monkeypatch):
+    url, seen = neurograph
+    _configure(monkeypatch, url)
+    env["qs"].set_bars(SYM, _bars(300))
+    err, out = await env["call"]("get_bracket_odds", {"symbol": SYM, "side": "buy", "stop": "387", "target": "423"})
+    assert not err, out
+    assert "costo_pb" not in seen[-1] and "cost_bp_per_side" not in out
+
+
+@pytest.mark.parametrize("cost", [1, "1.5", 0, 200])
+async def test_cost_bp_is_sent(env, neurograph, monkeypatch, cost):
+    url, seen = neurograph
+    _configure(monkeypatch, url)
+    env["qs"].set_bars(SYM, _bars(300))
+    err, out = await env["call"]("get_bracket_odds", {"symbol": SYM, "side": "buy", "stop": "387", "target": "423",
+                                                      "cost_bp": cost})
+    assert not err, out
+    assert seen[-1]["costo_pb"] == float(cost) and out["cost_bp_per_side"] == float(cost)
+
+
+@pytest.mark.parametrize("cost", [-1, 200.5, "abc", "nan"])
+async def test_bad_cost_bp_never_reaches_neurograph(env, neurograph, monkeypatch, cost):
+    url, seen = neurograph
+    _configure(monkeypatch, url)
+    env["qs"].set_bars(SYM, _bars(300))
+    err, out = await env["call"]("get_bracket_odds", {"symbol": SYM, "side": "buy", "stop": "387", "target": "423",
+                                                      "cost_bp": cost})
+    assert err and out["code"] == "INVALID_ORDER" and not seen

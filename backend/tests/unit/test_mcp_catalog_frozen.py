@@ -25,12 +25,16 @@ get_predictions (read only, Kalshi and Polymarket).
 2026-12-02-smtrading-storico-prezzi-design): get_price_history and get_ticks (read only).
 
 Branch legame-mercato (asked by Luca on 01/12/2026, to be merged only with the owners' yes): get_market_link, from
-Neurograph (read only)."""
+Neurograph (read only).
+
+Branch legame-mercato, 02/12/2026 (asked by Luca, to be merged only with the owners' yes): get_short_check and
+get_trend_status (from Neurograph, read only), get_bracket_odds' optional cost_bp, get_decision_costs and
+get_target_cost_check (read only, never blocking)."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "3645707ffea63c212457b60ecda04748057bdd0cbeee7515b469fec4481b8de8"
+FROZEN_FINGERPRINT = "3ec2b5b633bfbc607d8c960520799722b203bd18e856a8913522abc044ceeaa9"
 
 
 async def test_tool_catalog_changes_only_on_purpose():
