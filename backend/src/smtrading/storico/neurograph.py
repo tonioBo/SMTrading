@@ -136,13 +136,16 @@ def _bounds(day: date) -> tuple[datetime, datetime]:
 def _query(tipo: str, day: date) -> tuple[str, dict[str, Any]]:
     a, b = _bounds(day)
     if tipo == "1d":
-        return ("SELECT symbol, day, ts, open, high, low, close, volume, provider FROM bars_1d WHERE day = :d "
-                "ORDER BY symbol", {"d": day})
+        sql = ("SELECT symbol, day, ts, open, high, low, close, volume, provider FROM bars_1d WHERE day = :d "
+               "ORDER BY symbol")
+        return sql, {"d": day}
     if tipo == "1m":
-        return ("SELECT symbol, ts, open, high, low, close, volume, provider FROM bars_1m WHERE ts >= :a AND ts < :b "
-                "ORDER BY ts, symbol", {"a": a, "b": b})
-    return ("SELECT symbol, ts, bid, ask, last, volume, provider FROM price_ticks WHERE ts >= :a AND ts < :b "
-            "ORDER BY ts, symbol", {"a": a, "b": b})
+        sql = ("SELECT symbol, ts, open, high, low, close, volume, provider FROM bars_1m WHERE ts >= :a AND ts < :b "
+               "ORDER BY ts, symbol")
+        return sql, {"a": a, "b": b}
+    sql = ("SELECT symbol, ts, bid, ask, last, volume, provider FROM price_ticks WHERE ts >= :a AND ts < :b "
+           "ORDER BY ts, symbol")
+    return sql, {"a": a, "b": b}
 
 
 def row_of(tipo: str, r: Any) -> dict[str, Any]:

@@ -2,6 +2,7 @@
 today, the backfill per kind, the evening refresh, the writers of each process and the job's last pass."""
 
 import json
+import logging
 from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -11,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.common.config import get_settings
 from smtrading.storico import jobs, runtime, writer
+
+log = logging.getLogger("smtrading.storico")
 
 TABLES = ("price_ticks", "bars_1m", "bars_1d")
 _SPACE = """
@@ -90,7 +93,7 @@ async def storico_status(session: AsyncSession, redis: Any = None, now: datetime
                 stats = await _redis_json(redis, k)
                 if stats:
                     out["scrittura"].append(stats)
-        except Exception:  # noqa: BLE001  Redis down: the database part still answers
-            pass
+        except Exception:
+            log.debug("storico status: Redis unreadable", exc_info=True)
         out["ultima_passata"] = await _redis_json(redis, jobs.STATE_KEY)
     return out
