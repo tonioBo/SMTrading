@@ -81,7 +81,7 @@ def register(mcp: MCPServer) -> None:
         grid: dict | None = None, params: dict | None = None, windows: int = 5,
         is_pct: int = 70, mode: str = "rolling", metric: str = "sharpe",
         timeframe: str = "1d", initial_cash: Num = "10000", portfolio_id: str | None = None,
-        slippage_bps: int | None = None,
+        slippage_bps: int | None = None, close_at_session_end: bool | None = None,
     ) -> CallToolResult:
         """Queue a walk-forward analysis of a long-only strategy on historical bars (no
         orders): {research_id, kind, status: "queued"}; poll get_research. The period is
@@ -92,7 +92,8 @@ def register(mcp: MCPServer) -> None:
         over the fixed `params`; empty: params only) by `metric` on the in-sample bars is
         run on the out-of-sample bars, which it never saw. metric: sharpe (default) |
         total_return_pct | cagr_pct | win_rate_pct | max_drawdown_pct (lower is better).
-        Strategies, params, costs and execution as run_backtest. Result: windows [{window,
+        Strategies, params, costs, execution and close_at_session_end (same default) as
+        run_backtest. Result: windows [{window,
         is_from, is_to, oos_from, oos_to, best_params, is_metrics, oos_metrics}],
         oos_metrics (chained out-of-sample: total_return_pct, max_drawdown_pct, sharpe,
         trades, win_rate_pct, positive_windows_pct, mean_is_return_pct,
@@ -104,7 +105,7 @@ def register(mcp: MCPServer) -> None:
                 "to_date": to_date, "grid": grid, "params": params, "windows": windows,
                 "is_pct": is_pct, "mode": mode, "metric": metric, "timeframe": timeframe,
                 "initial_cash": initial_cash, "portfolio_id": portfolio_id,
-                "slippage_bps": slippage_bps}
+                "slippage_bps": slippage_bps, "close_at_session_end": close_at_session_end}
 
         async def fn(ctx: ToolCtx) -> Any:
             if not isinstance(strategy, str):
@@ -117,7 +118,8 @@ def register(mcp: MCPServer) -> None:
                 timeframe=timeframe, start=start, end=end, initial_cash=cash, params=params,
                 grid=grid, windows=_int_arg(windows, "windows"),
                 is_pct=_int_arg(is_pct, "is_pct"), mode=mode, metric=metric,
-                slippage_bps=slippage_bps, portfolio_id=pid)
+                slippage_bps=slippage_bps, portfolio_id=pid,
+                close_at_session_end=close_at_session_end)
             return _queued(run)
 
         return await run_tool("run_walk_forward", args, fn)
@@ -127,7 +129,7 @@ def register(mcp: MCPServer) -> None:
         strategy: str, symbols: list[str], from_date: str, to_date: str, grid: dict,
         params: dict | None = None, metric: str = "sharpe", sort: str = "metric",
         timeframe: str = "1d", initial_cash: Num = "10000", portfolio_id: str | None = None,
-        slippage_bps: int | None = None,
+        slippage_bps: int | None = None, close_at_session_end: bool | None = None,
     ) -> CallToolResult:
         """Queue a parameter sweep of a long-only strategy on historical bars (no orders):
         {research_id, kind, status: "queued"}; poll get_research. Every combination of
@@ -140,12 +142,14 @@ def register(mcp: MCPServer) -> None:
         in any parameter): prefer a plateau to an isolated peak (isolated_peak true when
         the best by metric is not the best by robustness); best_by_metric,
         best_by_robust; heatmap {x_param, y_param, x_values, y_values, z} with exactly 2
-        varying parameters. Strategies, params, costs and execution as run_backtest.
+        varying parameters. Strategies, params, costs, execution and close_at_session_end
+        (same default) as run_backtest.
         Limits: 200 combinations, 20 symbols, 2 research runs queued/running per agent."""
         args = {"strategy": strategy, "symbols": symbols, "from_date": from_date,
                 "to_date": to_date, "grid": grid, "params": params, "metric": metric,
                 "sort": sort, "timeframe": timeframe, "initial_cash": initial_cash,
-                "portfolio_id": portfolio_id, "slippage_bps": slippage_bps}
+                "portfolio_id": portfolio_id, "slippage_bps": slippage_bps,
+                "close_at_session_end": close_at_session_end}
 
         async def fn(ctx: ToolCtx) -> Any:
             if not isinstance(strategy, str):
@@ -157,7 +161,7 @@ def register(mcp: MCPServer) -> None:
                 ctx.session, ctx.agent_id, strategy=strategy, symbols=symbols,
                 timeframe=timeframe, start=start, end=end, initial_cash=cash, params=params,
                 grid=grid, metric=metric, sort=sort, slippage_bps=slippage_bps,
-                portfolio_id=pid)
+                portfolio_id=pid, close_at_session_end=close_at_session_end)
             return _queued(run)
 
         return await run_tool("run_param_sweep", args, fn)
@@ -167,7 +171,7 @@ def register(mcp: MCPServer) -> None:
         sleeves: list[dict], from_date: str, to_date: str, sizing: dict | None = None,
         max_daily_loss_pct: Num = None, max_daily_loss_eur: Num = None,
         timeframe: str = "1d", initial_cash: Num = "10000", portfolio_id: str | None = None,
-        slippage_bps: int | None = None,
+        slippage_bps: int | None = None, close_at_session_end: bool | None = None,
     ) -> CallToolResult:
         """Queue a backtest of several long-only strategies sharing one capital (no
         orders): {research_id, kind, status: "queued"}; poll get_research. sleeves: [{strategy,
@@ -178,7 +182,8 @@ def register(mcp: MCPServer) -> None:
         over a limit or without cash are refused and counted. Daily-loss breaker:
         max_daily_loss_pct / max_daily_loss_eur, else the risk profile of portfolio_id
         (read permission), else off; once the day's loss reaches it no new entries for
-        the rest of the day and on the next bar. Costs and execution as run_backtest.
+        the rest of the day and on the next bar. Costs, execution and close_at_session_end
+        (same default) as run_backtest.
         Result: metrics (run_backtest's plus stops, breaker_trips, refused_*), equity
         [{ts, equity, drawdown_pct}], contribution per sleeve {pnl, contribution_pct,
         trades, win_rate_pct, fees}, correlation {labels, matrix} of the sleeves' daily
@@ -188,7 +193,7 @@ def register(mcp: MCPServer) -> None:
                 "sizing": sizing, "max_daily_loss_pct": max_daily_loss_pct,
                 "max_daily_loss_eur": max_daily_loss_eur, "timeframe": timeframe,
                 "initial_cash": initial_cash, "portfolio_id": portfolio_id,
-                "slippage_bps": slippage_bps}
+                "slippage_bps": slippage_bps, "close_at_session_end": close_at_session_end}
 
         async def fn(ctx: ToolCtx) -> Any:
             if not isinstance(sleeves, list):
@@ -203,7 +208,7 @@ def register(mcp: MCPServer) -> None:
                 start=start, end=end, initial_cash=cash, sizing=sizing,
                 max_daily_loss_pct=max_daily_loss_pct,
                 max_daily_loss_eur=max_daily_loss_eur, slippage_bps=slippage_bps,
-                portfolio_id=pid)
+                portfolio_id=pid, close_at_session_end=close_at_session_end)
             return _queued(run)
 
         return await run_tool("run_portfolio_backtest", args, fn)

@@ -51,6 +51,7 @@ def register(mcp: MCPServer) -> None:
         strategy: str, symbols: list[str], from_date: str, to_date: str,
         timeframe: str = "1d", initial_cash: Num = "10000", params: dict | None = None,
         portfolio_id: str | None = None, slippage_bps: int | None = None,
+        close_at_session_end: bool | None = None,
     ) -> CallToolResult:
         """Queue a backtest of a long-only strategy (pure simulation, no orders):
         {backtest_id, status: "queued"}; poll get_backtest. strategy: sma_cross
@@ -65,11 +66,18 @@ def register(mcp: MCPServer) -> None:
         close) and atr_period (14). Signals use the bar's close and execute at the
         next bar's open with slippage; cash is split equally between symbols. With
         portfolio_id (read permission) the portfolio's fees apply, else the global rule.
-        Slippage: slippage_bps, else the portfolio's, else 5 bps. At most 2 queued/running per agent, 5 years of daily or 90 days of intraday bars."""
+        Slippage: slippage_bps, else the portfolio's, else 5 bps.
+        close_at_session_end (intraday bars on exchanges with a calendar; default: true
+        when portfolio_id is an intraday portfolio, else false): every open position is
+        sold at the close of the last bar ending at or before the session close minus the
+        portfolio's safety-close minutes (half days and holidays included) and no buy
+        happens after it in the same session, as SMTrading does live for intraday
+        portfolios; such exits count in metrics.session_closes. At most 2 queued/running
+        per agent, 5 years of daily or 90 days of intraday bars."""
         args = {"strategy": strategy, "symbols": symbols, "timeframe": timeframe,
                 "from_date": from_date, "to_date": to_date, "initial_cash": initial_cash,
                 "params": params, "portfolio_id": portfolio_id,
-                "slippage_bps": slippage_bps}
+                "slippage_bps": slippage_bps, "close_at_session_end": close_at_session_end}
 
         async def fn(ctx: ToolCtx) -> Any:
             if not isinstance(strategy, str):
@@ -93,7 +101,7 @@ def register(mcp: MCPServer) -> None:
                 ctx.session, ctx.agent_id, strategy=strategy, symbols=symbols,
                 timeframe=timeframe, start=start, end=end, initial_cash=cash,
                 params={**(params or {}), **({} if slippage_bps is None else {"slippage_bps": slippage_bps})},
-                portfolio_id=pid,
+                portfolio_id=pid, close_at_session_end=close_at_session_end,
             )
             return {"backtest_id": bt.id, "status": bt.status.value}
 
@@ -103,9 +111,10 @@ def register(mcp: MCPServer) -> None:
     async def get_backtest(backtest_id: str) -> CallToolResult:
         """Status and result of one of the agent's backtests. result (when completed):
         {metrics: {total_return_pct, cagr_pct, max_drawdown_pct, sharpe, win_rate_pct,
-        trades, exposure_pct}, equity: [{ts, equity}] (at most 1000 points), trades:
-        [{symbol, entry_ts, entry_price, exit_ts, exit_price, qty, pnl, fees}],
-        warnings}. A failed backtest has `error`."""
+        trades, exposure_pct, session_closes when close_at_session_end}, equity: [{ts,
+        equity}] (at most 1000 points), trades: [{symbol, entry_ts, entry_price, exit_ts,
+        exit_price, qty, pnl, fees, exit (signal | session_close) when
+        close_at_session_end}], warnings}. A failed backtest has `error`."""
 
         async def fn(ctx: ToolCtx) -> Any:
             bid = parse_uuid(backtest_id, "backtest_id")

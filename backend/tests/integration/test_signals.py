@@ -111,6 +111,22 @@ async def test_rsi_closed_and_now(env):
     assert x.as_of == NOW - timedelta(seconds=10)
 
 
+async def test_descriptive_keys_in_params_are_ignored(env):
+    """A strategy registered with its type, timeframe and backtest settings inside `params`
+    (seen live 01/12 on an intraday strategy) is still evaluated, not «dati incompleti»."""
+    env.qs.set_bars("ZZSPY", _bars(list(range(100, 130))))
+    env.qs.set_quote("ZZSPY", None, None, D(100), NOW - timedelta(seconds=10))
+    await env.decision(portfolio=env.pru, symbols=["ZZSPY"], ref="STR-009",
+                       status="approvata", strategy="rsi_reversion", timeframe="1d",
+                       params={"period": 2, "buy_below": 10, "sell_above": 70,
+                               "strategy": "rsi_reversion", "timeframe": "1d",
+                               "close_at_session_end": True, "slippage_bps": 5},
+                       summary="Approvata STR-009")
+    [s] = await env.run()
+    assert s.status == "ok"
+    assert s.params == {"period": 2, "buy_below": D(10), "sell_above": D(70)}
+
+
 async def test_closed_market_has_no_value_now(env):
     env.qs.set_bars("ZZENEL.MI", _bars([10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 2, 1, 1]))
     env.qs.set_quote("ZZENEL.MI", None, None, D(5), NOW - timedelta(minutes=1))

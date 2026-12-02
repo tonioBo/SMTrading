@@ -34,3 +34,10 @@ def test_an_error_is_attention_with_the_source_name():
 
 def test_ignores_other_connectors():
     assert ds_node([_c("yahoo", health="error", error="x"), _c("ecb", health="ok")])["state"] == "ok"
+
+
+def test_phase_two_and_three_sources_are_named():
+    n = ds_node([_c("gdelt", health="error", error="HTTP 429"), _c("cftc", health="ok")])
+    assert n["state"] == "attenzione" and n["reason"].startswith("GDELT")
+    n = ds_node([_c("cftc", health="ok"), _c("feargreed", health="ok")])
+    assert "CFTC" in n["reason"] and "alternative.me" in n["reason"]

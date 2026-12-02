@@ -449,7 +449,7 @@
         {
           "title": "Prova a seduta piena",
           "status": "fatto",
-          "detail": "Fatta il 30/11 sul conto di prova Alpaca da 30.000 $, solo per la meccanica: 15 segnali da 15 minuti arrivati alla chiusura giusta; 22 entrate e uscite delle regole automatiche senza rifiuti, scatto→invio in 0,19 secondi di mediana, esecuzione in 1,4 secondi; freni scattati come previsto. Da rivedere: uscita di fine seduta e limite di leva (non esercitati). Corretto un falso allarme della riconciliazione.",
+          "detail": "Fatta il 30/11 sul conto di prova Alpaca da 30.000 $, solo per la meccanica: 15 segnali da 15 minuti arrivati alla chiusura giusta; 22 entrate e uscite delle regole automatiche senza rifiuti, scatto→invio in 0,19 secondi di mediana, esecuzione in 1,4 secondi; freni scattati come previsto. Da rivedere: uscita di fine seduta e limite di leva (non esercitati). Corretto un falso allarme della riconciliazione. Il 01/12 sera i due portafogli di prova sono stati archiviati e le loro tracce cancellate.",
           "refs": [
             "docs/readiness/2026-12-intraday-prova-alpaca.md"
           ],
@@ -459,7 +459,7 @@
         {
           "title": "Gli agenti in giornata su 3.000 $",
           "status": "in_corso",
-          "detail": "Dopo la prova a seduta piena: un portafoglio da 3.000 $ con accesso agli agenti, sullo stesso conto di prova, in modo A, mentre la campagna continua; fuori dai totali e dagli obiettivi della campagna, con i dati a Neurograph segnati «prova_intraday» (decisione del 28/11). 30/11: preparato, da mettere in linea ad agenti fermi. Gli strumenti degli ordini accettano il segno «di giornata» solo sui portafogli in giornata; il quadro dei limiti mostra quante operazioni di giornata restano, la leva di giornata, le posizioni da chiudere e quanto manca alla chiusura. Le istruzioni degli agenti hanno una parte «In giornata», generica: ogni numero lo leggono da SMTrading. Nel portale, per un portafoglio fuori dai totali, la casella «Dati a Neurograph anche fuori dai totali»; nel Fiume dei flussi la «Sveglia in giornata», dai segnali al compito del Portfolio Manager.",
+          "detail": "Dopo la prova a seduta piena: un portafoglio da 3.000 $ con accesso agli agenti, sullo stesso conto di prova, in modo A, mentre la campagna continua; fuori dai totali e dagli obiettivi della campagna, con i dati a Neurograph segnati «prova_intraday» (decisione del 28/11). 30/11: preparato, da mettere in linea ad agenti fermi. Gli strumenti degli ordini accettano il segno «di giornata» solo sui portafogli in giornata; il quadro dei limiti mostra quante operazioni di giornata restano, la leva di giornata, le posizioni da chiudere e quanto manca alla chiusura. Le istruzioni degli agenti hanno una parte «In giornata», generica: ogni numero lo leggono da SMTrading. Nel portale, per un portafoglio fuori dai totali, la casella «Dati a Neurograph anche fuori dai totali»; nel Fiume dei flussi la «Sveglia in giornata», dai segnali al compito del Portfolio Manager. 01/12: le prove sullo storico sanno chiudere ogni posizione prima della fine della seduta, come fa SMTrading dal vivo, così il Quant può cercare strategie a 15 minuti adatte a un portafoglio in giornata. 01/12: sul portafoglio in giornata ogni acquisto di azioni o ETF è «di giornata» anche senza il segno (gli agenti lo mandavano spento): tetto, leva di giornata e chiusura di sicurezza prima della fine seduta valgono sempre; le posizioni dei giorni prima restano. Da mettere in linea ad agenti fermi.",
           "refs": [
             "docs/readiness/2026-12-intraday-prova-alpaca.md"
           ],
@@ -604,12 +604,25 @@
         {
           "title": "Nuove fonti di dati gratuite",
           "status": "in_corso",
-          "detail": "Scelte da Matteo il 30/11: calendario economico della settimana, documenti ufficiali delle società USA (SEC EDGAR), dati economici USA (FRED) ed europei (BCE), sentiment delle cripto, vendite allo scoperto USA, poi Eurostat, posizioni sui futures, notizie mondiali (GDELT) e storico del VIX. Arrivano agli agenti come strumenti in sola lettura. Fase 1 pronta, da mettere in linea ad agenti fermi: calendario economico della settimana, documenti e numeri di bilancio da SEC EDGAR, dati FRED (serve la chiave gratuita) e BCE, con tre strumenti nuovi e quattro connettori; le righe per le istruzioni degli agenti aspettano il sì di Matteo.",
+          "detail": "Scelte da Matteo il 30/11: calendario economico della settimana, documenti ufficiali delle società USA (SEC EDGAR), dati economici USA (FRED) ed europei (BCE), sentiment delle cripto, vendite allo scoperto USA, poi Eurostat, posizioni sui futures, notizie mondiali (GDELT) e storico del VIX. Arrivano agli agenti come strumenti in sola lettura. Fase 1 pronta, da mettere in linea ad agenti fermi: calendario economico della settimana, documenti e numeri di bilancio da SEC EDGAR, dati FRED (serve la chiave gratuita) e BCE, con tre strumenti nuovi e quattro connettori; le righe per le istruzioni degli agenti aspettano il sì di Matteo. Fasi 2 e 3 pronte, da mettere in linea ad agenti fermi: sei connettori nuovi (indice Fear & Greed delle cripto, vendite allo scoperto USA da FINRA, Eurostat per Germania, Italia, Francia e area euro, posizioni sui futures dalla CFTC, notizie mondiali con tono da GDELT, storico del VIX da Cboe), due strumenti nuovi (sentiment e notizie mondiali) e la parte Eurostat nel quadro economico; le righe per le istruzioni degli agenti aspettano il sì di Matteo.",
           "refs": [
             "docs/superpowers/specs/2026-12-01-smtrading-nuove-fonti-dati-design.md"
           ],
           "date": "2026-12-01",
           "kind": "esperimento"
+        },
+        {
+          "title": "Mercati di previsione (Kalshi e Polymarket)",
+          "status": "fatto",
+          "detail": "Scelta di Matteo il 02/12: un nuovo strumento in sola lettura per gli agenti, get_predictions, con le probabilità che i mercati di previsione danno ai prossimi eventi: decisioni della Fed sui tassi, inflazione, lavoro, recessione e crescita dell'economia USA, S&P 500 e Nasdaq-100 a fine anno, società più grande del mondo. Sono probabilità ricavate dai prezzi, non previsioni certe. Due connettori nuovi: Polymarket acceso (il sito è oscurato in Italia dall'Agenzia delle dogane e dei monopoli e i suoi termini vietano il trading dall'Italia: SMTrading legge solo i dati pubblici, poche volte, mai ordini; accettato da Matteo, si spegne dalla pagina Connettori) e Kalshi nato spento, perché i suoi termini riservano i dati a chi fa trading su Kalshi e ne vietano l'uso con l'intelligenza artificiale: si accende solo se lo decide Matteo. In linea; il 02/12 le righe approvate da Matteo sono entrate nelle istruzioni di Market Analyst e Risk Manager (prima di decisioni legate ai dati della settimana su Fed, inflazione, lavoro o crescita) e del Portfolio Manager (posizioni da tenere fino a fine anno): contesto per rischio e dimensione, mai un segnale d'ordine.",
+          "refs": [
+            "backend/src/smtrading/datasources/kalshi.py",
+            "backend/src/smtrading/datasources/polymarket.py",
+            "docs/paperclip-mcp.md",
+            "docs/paperclip-agents/05-market-analyst.md"
+          ],
+          "date": "2026-12-02",
+          "kind": "strumento"
         }
       ]
     },
@@ -644,7 +657,7 @@
         },
         {
           "title": "Fiume: scambi tra agenti e moviola senza vuoti",
-          "status": "in_corso",
+          "status": "fatto",
           "detail": "Decisione del 30/11. Sul Fiume compaiono i passaggi da un agente all'altro letti da Paperclip (un compito aperto per un collega, un commento, una risposta, un passaggio di consegne): chi a chi, l'ora e solo il titolo breve del compito; il testo completo resta in Paperclip. La moviola salta da sola i tratti senza movimento e passa subito al prossimo, mostrando sempre l'ora vera e quanto tempo ha saltato.",
           "refs": [],
           "date": "2026-11-30"
@@ -678,6 +691,36 @@
             "docs/superpowers/plans/2026-11-28-smtrading-app-tv.md"
           ],
           "date": "2026-11-28"
+        },
+        {
+          "title": "Pagina «Connettori» più ordinata",
+          "status": "fatto",
+          "detail": "Richiesta di Matteo dell'01/12: i connettori divisi in tre gruppi (prezzi di mercato, notizie, fonti dati per gli agenti), schede tutte della stessa altezza con stato in chiaro (operativo, da configurare, errore, disattivato, non verificato), chiave «impostata/mancante» con un solo pulsante per inserirla, impostazioni tecniche (limiti, quote, feed) chiuse in «Avanzate». Pronta, da mettere in linea ad agenti fermi.",
+          "refs": [
+            "web/src/pages/Connectors.tsx"
+          ],
+          "date": "2026-12-01"
+        },
+        {
+          "title": "Fiume: ogni connettore con il suo nodo",
+          "status": "fatto",
+          "detail": "Richiesta di Matteo dell'01/12, rivista il 02/12. Tutti i connettori attivi stanno in una fascia «Fonti» in fondo al Fiume, in due gruppi, «Prezzi» (prezzi e notizie) e «Fonti dati» (fonti pubbliche degli agenti): ognuno è una piccola etichetta con il nome intero e un punto colorato per lo stato (regolare, quota esaurita, errore, mai verificato); passandoci sopra si legge cosa dà, l'ultima verifica e l'ultimo errore. Quando un connettore risponde davvero a una richiesta la sua etichetta si illumina per una ventina di secondi e un impulso sale fino a «Prezzi» o a «Fonti dati»: niente linee fisse, solo chiamate vere, anche nella moviola e nella larghezza «oggi». Le colonne del Fiume mantengono la loro spaziatura sopra la fascia.",
+          "refs": [
+            "backend/src/smtrading/marketdata/served.py",
+            "web/src/components/flow/RiverCanvas.ts"
+          ],
+          "date": "2026-12-01"
+        },
+        {
+          "title": "Portale più veloce",
+          "status": "fatto",
+          "detail": "Richiesta di Matteo del 02/12: alcune sezioni, come la Dashboard, si aprivano lente. Le pagine di sola lettura (Dashboard, Portafogli, Posizioni, Strategie, Operazioni, Rapporti) ora usano i prezzi che il servizio di sorveglianza tiene già aggiornati, se hanno meno di un minuto, invece di chiederli ogni volta ai fornitori; la lista dei portafogli chiede i prezzi mancanti in una sola volta. Gli ordini e i controlli di rischio continuano a usare prezzi di pochi secondi. Il riepilogo della Dashboard resta pronto per 5 secondi e si rifà subito dopo ogni ordine, esecuzione o modifica: più schede o lo schermo della TV aperti costano un solo calcolo; lo stesso per i Segnali. La Dashboard mostra subito le schede che non dipendono dal riepilogo, si aggiorna con i prezzi al massimo ogni 15 secondi (prima ogni 3) e si ferma quando la scheda del browser è nascosta. I costi degli agenti calcolano il rendimento dei portafogli con due sole letture; i calendari delle borse si preparano all'avvio. Effetto secondario corretto: le letture del portale consumavano la quota di Yahoo e il servizio che aggiorna i prezzi europei restava senza; ora chiede i prezzi a gruppi di 5 e, se un gruppo fallisce, aspetta sempre di più (da 5 a 60 secondi) prima di riprovare. Da mettere in linea ad agenti fermi.",
+          "refs": [
+            "backend/src/smtrading/admin/common.py",
+            "backend/src/smtrading/marketdata/streaming.py",
+            "web/src/pages/Dashboard.tsx"
+          ],
+          "date": "2026-12-02"
         }
       ]
     },
@@ -1016,6 +1059,18 @@
     {
       "term": "SEC EDGAR",
       "meaning": "Archivio ufficiale dell'autorità di borsa americana (SEC) con i documenti depositati dalle società quotate: bilanci, fatti rilevanti, operazioni dei dirigenti."
+    },
+    {
+      "term": "FINRA",
+      "meaning": "L'autorità che sorveglia gli intermediari di borsa americani: ogni giorno pubblica quante azioni sono state vendute allo scoperto, titolo per titolo."
+    },
+    {
+      "term": "CFTC",
+      "meaning": "L'autorità americana dei futures: ogni venerdì pubblica quanto sono comprati o venduti i grandi speculatori e le aziende che si coprono (cambi, oro, petrolio, indici)."
+    },
+    {
+      "term": "Mercati di previsione",
+      "meaning": "Borse dove si scommette sull'esito di eventi futuri (una decisione della Fed, un dato sull'inflazione): il prezzo di un esito si legge come la probabilità che il mercato gli dà. Kalshi è regolato negli USA, Polymarket è in cripto."
     }
   ]
 }

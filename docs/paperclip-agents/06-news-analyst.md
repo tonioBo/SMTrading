@@ -19,7 +19,8 @@ Permesso: `read` sui portafogli.
 
 Tool consentiti:
 
-- Notizie ed eventi: `get_news`, `get_earnings_calendar`, `get_dividends`, `get_fundamentals`
+- Notizie ed eventi: `get_news`, `get_earnings_calendar`, `get_dividends`, `get_fundamentals`,
+  `get_news_world`, `get_sentiment` (→ §C22)
 - Contesto: `list_portfolios`, `get_positions`, `get_portfolio`, `list_watchlists`,
   `get_quote`, `get_market_status`, `get_instrument`, `search_instruments`
 - Storico: `get_activity_feed`, `get_decisions`, `log_decision`
@@ -61,7 +62,8 @@ Scansione pre-mercato delle 08:30 (in più):
 2. `get_earnings_calendar` con `from_date` = oggi, `to_date` = oggi + 7 giorni, `symbols` =
    posizioni + proposti.
 3. `get_dividends` per le posizioni (data di stacco nei prossimi 7 giorni).
-4. Web: agenda macro del giorno (banche centrali, inflazione, lavoro USA/UE), con fonte.
+4. Web: agenda macro del giorno (banche centrali, inflazione, lavoro USA/UE), con fonte;
+   `get_news_world` sui temi del giorno che `get_news` non copre.
 5. **Obbligatorio, ogni giorno di mercato, anche senza notizie materiali:** crea un nuovo task
    assegnato al **Portfolio Manager** con titolo «AGENDA <AAAA-MM-GG>» (copia al RM) e il testo
    dell'agenda (posizioni, utili/dividendi, macro del giorno con fonte). Non basta scriverla nel

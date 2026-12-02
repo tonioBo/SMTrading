@@ -666,8 +666,33 @@ campo nulla cambia. Tetti, leva, orari e strategie si leggono sempre da SMTradin
   o in perdita. Si chiudono prima della **chiusura di sicurezza** (`session_close` meno
   `safety_close_minutes`; `minutes_to_close` dice quanto manca alla chiusura). Quelle ancora
   aperte allora le chiude SMTrading a mercato, con avviso agli umani: è una rete, non il piano.
+- **Ricerca** per un portafoglio in giornata: `run_backtest`, `run_walk_forward`,
+  `run_param_sweep` e `run_portfolio_backtest` con barre intraday e `close_at_session_end: true`
+  (default con il `portfolio_id` in giornata); risultati che tengono posizioni oltre la seduta
+  non valgono per questi portafogli.
 - `day_trade: true` su un portafoglio senza `day_trading` → `INVALID_ORDER` (`field:
   day_trade`): il portafoglio non è in giornata, l'ordine va senza.
+
+## §C22 · Umore del mercato e notizie mondiali
+
+Chi rimanda qui può usare `get_sentiment` e `get_news_world` (sola lettura). Sono contesto per
+il rischio, mai un segnale d'ordine da soli; valori e soglie si leggono dalla risposta, mai a
+memoria. Ogni sezione ha `attribution`: se usi il dato in un report o in una decisione, cita la fonte.
+
+- `get_sentiment` una volta per ciclo, non per simbolo, con `parts` solo per ciò che serve:
+  - `fear_greed`: per gli strumenti cripto; scrivi valore, classificazione e variazione.
+  - `vix`: il nervosismo del mercato USA; un `range.percentile` alto va nei rischi di azioni ed ETF.
+  - `positioning` (CFTC, settimanale, dato del martedì): posizioni nette degli speculatori su cambi,
+    oro, petrolio, S&P 500 e titolo USA a 10 anni; solo se lo strumento è legato a quei mercati.
+  - `short_volume` con `symbol` (solo titoli USA): `short_ratio` dei giorni recenti rispetto a
+    `average_short_ratio`; non sono le posizioni allo scoperto aperte.
+- `get_news_world` per i temi che `get_news` non copre (un paese, una banca centrale, una materia
+  prima, una società estera): `query` breve, pochi giorni. `tone` è il tono medio della copertura
+  (sotto 0 = negativo): riportalo con le notizie lette, mai da solo. Una ricerca ogni 5 secondi al
+  massimo: poche ricerche mirate per ciclo.
+- Dove usarli: PM nei rischi della proposta; RM nella valutazione, prima dell'uscita prevista; MA
+  nell'analisi accanto a `get_macro`; NA nell'agenda e nella sorveglianza.
+- Una sezione con `status` diverso da `ok`, o lo strumento in errore: scrivilo e prosegui senza.
 
 ## §CEO1 · Task rari: DISACCORDO, ESCALATION in copia, SMTrading non raggiungibile, SEGNALAZIONE STRUMENTO, NON CONFORMITÀ
 

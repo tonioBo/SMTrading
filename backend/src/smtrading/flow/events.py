@@ -18,6 +18,10 @@ Read only: one bounded query per source, nothing written, nothing published.
                                           the last attempt of each file)
     tv_events        a screen sent to a TV  Database → Schermo TV («schermata <nome>»,
                                           «rotazione», «spegnimento»)
+    flow:served      a connector's call   <connector> → Prezzi or → Fonti dati («prezzi»,
+    (Redis stream)                        «barre», «lettura», …; marketdata.served: the
+                                          router's provider calls and the data-source
+                                          reads; read only when the caller passes redis)
 
 Orders, fills and automatic trades only of the portfolios counted in the totals or flagged
 `neurograph_export` (`neurograph_portfolio_ids`, the same as the Neurograph export: hidden
@@ -26,7 +30,8 @@ calls always (they are real traffic, also on a test portfolio). Of a call's para
 only the symbol (`symbol`, or the first of `symbols`) leaves the database.
 
 Event ids are stable (`mcp:<id>`, `order:<id>:sent`, `order:<id>:rejected`, `fill:<id>`,
-`twin:<id>`, `wake:<id>`, `tg:<id>`, `auto:<id>`, `export:<tipo>:<giorno>:<versione>`, `tv:<id>`): the page polls with a time cursor and drops the ids it has seen.
+`twin:<id>`, `wake:<id>`, `tg:<id>`, `auto:<id>`, `export:<tipo>:<giorno>:<versione>`, `tv:<id>`,
+`conn:<stream id>`): the page polls with a time cursor and drops the ids it has seen.
 
 Replay («moviola», `replay_events`): a closed window `from <= ts <= to` (an MCP call by
 its start), paged by an opaque cursor, the (ts, id) of a page's last event.
@@ -48,10 +53,19 @@ from smtrading.autorules.tables import REJECTED as AUTO_REJECTED
 from smtrading.autorules.tables import AutoTrade
 from smtrading.brokers.models import BrokerLink
 from smtrading.engine.models import Fill, Order, OrderStatus
-from smtrading.flow.map import ONE_WAY_DESTS, agent_key, broker_key, destination
+from smtrading.flow.map import (
+    ONE_WAY_DESTS,
+    agent_key,
+    broker_key,
+    connector_hub,
+    connector_key,
+    destination,
+    served_label,
+)
 from smtrading.intraday.models import FAILED as WAKE_FAILED
 from smtrading.intraday.models import TELEGRAM as WAKE_TELEGRAM
 from smtrading.intraday.models import WOKEN, IntradayTrigger
+from smtrading.marketdata import served
 from smtrading.neurograph.models import NeurographExport
 from smtrading.portfolios.models import neurograph_portfolio_ids
 from smtrading.telegram.models import OutboxStatus, TelegramOutbox
@@ -305,15 +319,30 @@ async def _tv(session, since, until, limit) -> list[dict]:
             for r in (await session.execute(q)).all()]
 
 
+async def _served(redis, since, until, limit) -> list[dict]:
+    """The connectors' real calls (`marketdata.served`): connector → its hub."""
+    out = []
+    for r in await served.read(redis, since, until, limit):
+        key = connector_key(r.connector)
+        out.append({**_event(f"conn:{r.id}", r.ts, "conn", key,
+                             [key, connector_hub(r.connector)], [served_label(r.what)],
+                             "error" if r.outcome == served.ERROR else "ok"),
+                    "connector": r.connector})
+    return out
+
+
 _SOURCES = (_mcp, _orders_sent, _orders_rejected, _fills, _auto, _twins, _wakes, _telegram,
             _exports, _tv)
 
 
 async def collect_events(session: AsyncSession, *, since: datetime, until: datetime,
-                         limit: int, strict: bool = False) -> list[dict]:
+                         limit: int, strict: bool = False, redis=None) -> list[dict]:
     """The events with `since < ts <= until` (MCP calls: also those written after `since`,
-    unless `strict`), the `limit` oldest, sorted by (ts, id)."""
+    unless `strict`), the `limit` oldest, sorted by (ts, id); with `redis`, also the
+    connectors' calls."""
     events: list[dict] = []
+    if redis is not None:
+        events += await _served(redis, since, until, limit)
     for source in _SOURCES:
         if source is _mcp:
             events += await _mcp(session, since, until, limit, strict=strict)
@@ -324,11 +353,11 @@ async def collect_events(session: AsyncSession, *, since: datetime, until: datet
 
 
 async def flow_events(session: AsyncSession, *, after: datetime | None, limit: int,
-                      now: datetime) -> list[dict]:
+                      now: datetime, redis=None) -> list[dict]:
     """The events after the time cursor `after` (re-reading OVERLAP before it), or of the
     last FIRST_WINDOW without a cursor; at most `limit`, oldest first."""
     since = after - OVERLAP if after is not None else now - FIRST_WINDOW
-    return await collect_events(session, since=since, until=now, limit=limit)
+    return await collect_events(session, since=since, until=now, limit=limit, redis=redis)
 
 
 # -- replay («moviola») -------------------------------------------------------------------
@@ -356,14 +385,15 @@ def decode_cursor(raw: str) -> tuple[datetime, str]:
 
 
 async def replay_events(session: AsyncSession, *, since: datetime, until: datetime,
-                        limit: int, cursor: tuple[datetime, str] | None
+                        limit: int, cursor: tuple[datetime, str] | None, redis=None
                         ) -> tuple[list[dict], tuple[datetime, str] | None]:
     """One page of the closed window `since <= ts <= until` (the call's start for MCP
     calls), oldest first, after `cursor` (the (ts, id) of the previous page's last event).
     Returns the page and the next cursor (None: the window is done)."""
     lo = cursor[0] if cursor is not None else since
     events = await collect_events(session, since=max(lo, since) - _TICK, until=until,
-                                  limit=limit + 1 + REPLAY_SLACK, strict=True)
+                                  limit=limit + 1 + REPLAY_SLACK, strict=True,
+                                  redis=redis)
     if cursor is not None:
         events = [e for e in events if (e["ts"], e["id"]) > cursor]
     page = events[:limit]

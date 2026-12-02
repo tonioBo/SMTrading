@@ -20,7 +20,8 @@ async def test_every_mcp_tool_has_a_destination():
     assert set(TOOL_DEST.values()) <= {"eng", "px", "ng", "db", "tg", "ds", "mcp"}
     assert TOOL_DEST["get_forecast"] == "ng" and TOOL_DEST["place_order"] == "eng" and TOOL_DEST["get_bars"] == "px"
     assert TOOL_DEST["send_telegram"] == "tg"
-    for tool in ("get_economic_calendar", "get_company_filings", "get_macro"):
+    for tool in ("get_economic_calendar", "get_company_filings", "get_macro", "get_sentiment",
+                 "get_news_world", "get_predictions"):
         assert TOOL_DEST[tool] == "ds", tool  # the free data sources: «Fonti dati»
 
 
@@ -126,7 +127,11 @@ def test_data_sources_node_is_real():
     from smtrading.flow.map import DATA_SOURCE_LABELS, STATIC_LINKS, link_key
 
     assert set(DATA_SOURCE_LABELS) == set(DATA_SOURCES)
+    from smtrading.connectors.service import DATA_SOURCE_CONNECTORS
+    assert set(DATA_SOURCE_CONNECTORS) == set(DATA_SOURCES)  # every source has its row
     assert DATA_SOURCE_LABELS["sec_edgar"] == "SEC EDGAR" and DATA_SOURCE_LABELS["ecb"] == "BCE"
+    assert DATA_SOURCE_LABELS["feargreed"] == "alternative.me" and DATA_SOURCE_LABELS["cboe"] == "Cboe"
+    assert {"FINRA", "Eurostat", "CFTC", "GDELT"} <= set(DATA_SOURCE_LABELS.values())
     ds = STATIC_NODES["ds"]
     assert ds["label"] == "Fonti dati" and ds["kind"] == "data"
     for label in DATA_SOURCE_LABELS.values():

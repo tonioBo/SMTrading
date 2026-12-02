@@ -11,6 +11,11 @@ BacktestRunner.run: every `poll_s` (2s) it moves `queued` backtests to `running`
 UPDATE SKIP LOCKED, only while the agent has fewer than MAX_ACTIVE running), runs each
 engine in a thread under a timeout, and stores `completed` with the result or `failed`
 with the error. At start, `running` backtests older than 10 minutes go back to `queued`.
+
+Session-close exit (`close_at_session_end`, `backtest.session_close`): explicit, else on
+when the request's portfolio is intraday (`intraday_enabled`), else off; stored in the
+row only when on. The safety minutes are the portfolio's `day_close_minutes`, else the
+portfolios' default; with daily or weekly bars it is ignored with a warning.
 """
 
 import asyncio
@@ -29,14 +34,16 @@ from smtrading.agents.models import Agent
 from smtrading.backtest import strategies
 from smtrading.backtest.engine import run_backtest
 from smtrading.backtest.models import Backtest, BacktestStatus
+from smtrading.backtest.session_close import SessionClose
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.fees.calculator import FeeRuleData, Tier
 from smtrading.fees.models import FeeScope, FeeSide
 from smtrading.fees.resolver import load_rules, resolve_rule
 from smtrading.instruments.service import canonical_symbol, get_instrument
+from smtrading.marketdata.bar_close import TIMEFRAME_DURATION
 from smtrading.marketdata.types import Timeframe
 from smtrading.mcp.dto import to_jsonable
-from smtrading.portfolios.models import Portfolio
+from smtrading.portfolios.models import DEFAULT_DAY_CLOSE_MINUTES, Portfolio
 
 log = logging.getLogger("smtrading.backtest.runner")
 
@@ -64,14 +71,47 @@ def zero_fee_rule() -> FeeRuleData:
     )
 
 
+SESSION_FLAG = "close_at_session_end"
+
+
+async def session_close_flag(session: AsyncSession, value: Any,
+                             portfolio_id: UUID | None) -> bool:
+    """The request's session-close switch: explicit, else the portfolio's intraday flag."""
+    if value is not None:
+        if not isinstance(value, bool):
+            raise _invalid(SESSION_FLAG, f"{SESSION_FLAG} must be true or false")
+        return value
+    if portfolio_id is None:
+        return False
+    portfolio = await session.get(Portfolio, portfolio_id)
+    return bool(portfolio is not None and portfolio.intraday_enabled)
+
+
+def session_close_for(on: bool, timeframe: Timeframe, instruments: dict,
+                      portfolio: Portfolio | None, warnings: list[str]
+                      ) -> SessionClose | None:
+    """The engine's session-close setting of a run (None when off or with daily bars)."""
+    if not on:
+        return None
+    if timeframe in _DAILY:
+        warnings.append("session_close_needs_intraday_bars")
+        return None
+    minutes = (portfolio.day_close_minutes if portfolio is not None
+               and portfolio.day_close_minutes is not None else DEFAULT_DAY_CLOSE_MINUTES)
+    return SessionClose(minutes=minutes, step=TIMEFRAME_DURATION[timeframe],
+                        markets={n: i.market for n, i in instruments.items()})
+
+
 async def enqueue_backtest(
     session: AsyncSession, agent_id: UUID, *, strategy: str, symbols: list[str],
     timeframe: str, start: datetime, end: datetime, initial_cash: Decimal, params: dict,
-    portfolio_id: UUID | None,
+    portfolio_id: UUID | None, close_at_session_end: bool | None = None,
 ) -> Backtest:
     """Validate and queue a backtest (the caller has checked portfolio read permission)."""
     params = dict(params or {})
     slip = params.pop("slippage_bps", None)  # explicit slippage override, not a strategy param
+    day_close = await session_close_flag(
+        session, params.pop(SESSION_FLAG, close_at_session_end), portfolio_id)
     if slip is not None and (
         isinstance(slip, bool) or not isinstance(slip, int) or not 0 <= slip <= 1000
     ):
@@ -83,7 +123,8 @@ async def enqueue_backtest(
                                     max_active=MAX_ACTIVE, what="backtests")
     bt = Backtest(
         agent_id=agent_id, strategy=strategy, symbols=names, timeframe=tf.value,
-        start=start, end=end, initial_cash=initial_cash, params={**to_jsonable(norm), **({} if slip is None else {"slippage_bps": slip})},
+        start=start, end=end, initial_cash=initial_cash, params={**to_jsonable(norm), **({} if slip is None else {"slippage_bps": slip}),
+                **({SESSION_FLAG: True} if day_close else {})},
         portfolio_id=portfolio_id, status=BacktestStatus.queued, warnings=[],
     )
     session.add(bt)
@@ -253,6 +294,8 @@ class BacktestRunner:
         slippage = next(v for v in (explicit, portfolio_slip, self._slippage_bps)
                         if v is not None)
         warnings: list[str] = []
+        day_close = session_close_for(bool(params.pop(SESSION_FLAG, False)),
+                                      Timeframe(timeframe), instruments, portfolio, warnings)
         fee_rules = await self._fee_rules(rules, instruments, portfolio_id, warnings)
         bars = {sym: await self._router.get_bars(sym, Timeframe(timeframe), start, end)
                 for sym in symbols}
@@ -260,6 +303,7 @@ class BacktestRunner:
             run_backtest, bars, strategy, params, initial_cash=cash, fee_rule=fee_rules,
             slippage_bps=slippage,
             lot_by_symbol={n: i.lot_size for n, i in instruments.items()},
+            session_close=day_close,
         )
         warnings += result["warnings"]
         if len(result["trades"]) > MAX_TRADES_STORED:

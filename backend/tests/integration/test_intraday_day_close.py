@@ -384,3 +384,66 @@ async def test_close_position_defaults_unchanged(sm, qs):
     assert o.type == OrderType.market and o.tif == TimeInForce.gtc
     assert o.client_order_id is None and o.limit_price is None and o.reduce_only is True
     assert o.status == OrderStatus.filled
+
+
+# 01/12: on a portfolio with intraday_enabled every buy filled in the session is a day
+# position, whatever its day_trade flag (the agents sent day_trade=false on «Portafoglio
+# Giornata»); mode B alone and campaign portfolios keep the flag.
+
+async def test_intraday_unflagged_buy_today_is_closed(sm, qs):
+    pid = await _portfolio(sm)
+    await _buy(sm, qs, pid, 10, BOUGHT, day_trade=False)
+    await _tick(sm, qs, CUTOFF)
+    [o] = await _system_orders(sm, pid)
+    assert (o.side, o.qty, o.reduce_only) == (OrderSide.sell, D(10), True)
+    [row] = await _outbox(sm)
+    assert "AAPL: 10 in vendita a mercato" in row.text
+
+
+async def test_intraday_unflagged_stored_buy_today_is_closed(sm, qs):
+    """A buy stored with day_trade=false before the fix still counts on intraday_enabled."""
+    pid = await _portfolio(sm)
+    await _buy(sm, qs, pid, 10, BOUGHT, day_trade=False)
+    async with sm() as s:
+        await s.execute(update(Order).where(Order.portfolio_id == pid)
+                        .values(day_trade=False))
+        await s.commit()
+    await _tick(sm, qs, CUTOFF)
+    [o] = await _system_orders(sm, pid)
+    assert o.qty == D(10)
+
+
+async def test_intraday_carried_unflagged_position_untouched(sm, qs):
+    pid = await _portfolio(sm)
+    await _buy(sm, qs, pid, 10, YESTERDAY, day_trade=False)
+    await _tick(sm, qs, CUTOFF)
+    await _tick(sm, qs, datetime(2026, 12, 1, 20, 59, 10, tzinfo=UTC))
+    assert await _system_orders(sm) == []
+    assert await _outbox(sm) == []
+
+
+async def test_auto_rules_only_unflagged_buy_untouched(sm, qs):
+    pid = await _portfolio(sm, intraday=False, auto=True)
+    await _buy(sm, qs, pid, 10, BOUGHT, day_trade=False)
+    await _tick(sm, qs, CUTOFF)
+    assert await _system_orders(sm) == []
+
+
+async def test_campaign_unflagged_buy_untouched(sm, qs):
+    pid = await _portfolio(sm, intraday=False, auto=False)
+    await _buy(sm, qs, pid, 10, BOUGHT, day_trade=False)
+    await _tick(sm, qs, CUTOFF)
+    await _tick(sm, qs, datetime(2026, 12, 1, 20, 59, 10, tzinfo=UTC))
+    assert await _system_orders(sm) == []
+    assert await _outbox(sm) == []
+
+
+async def test_intraday_unflagged_half_day_cutoff(sm, qs):
+    pid = await _portfolio(sm)
+    friday = datetime(2026, 11, 27, 15, 0, tzinfo=UTC)
+    await _buy(sm, qs, pid, 10, friday, day_trade=False)
+    await _tick(sm, qs, datetime(2026, 11, 27, 17, 40, tzinfo=UTC))  # before the cutoff
+    assert await _system_orders(sm) == []
+    await _tick(sm, qs, datetime(2026, 11, 27, 17, 50, tzinfo=UTC))
+    [o] = await _system_orders(sm)
+    assert o.client_order_id == "smt-dayclose-20261127-AAPL" and o.qty == D(10)

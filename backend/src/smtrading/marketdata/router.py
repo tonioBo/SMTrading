@@ -37,7 +37,7 @@ from smtrading.connectors.service import (
 from smtrading.instruments.market_hours import market_status
 from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.instruments.service import canonical_symbol, get_instrument
-from smtrading.marketdata import quality, quota, serialization
+from smtrading.marketdata import quality, quota, serialization, served
 from smtrading.marketdata.bar_close import bar_is_closed, bars_cache_ttl
 from smtrading.marketdata.cache import (
     CACHE_TTL,
@@ -102,6 +102,15 @@ class _Slot:
     rate_limit: int
     build_error: str | None = None  # "Type: msg" when construction/config failed
     budget: quota.Budget | None = None  # hourly/daily allowance (marketdata.quota)
+    capability: Capability | None = None  # what it is asked for (marketdata.served)
+
+
+# Asset classes served by polling only (no price stream): the poller refreshes them every
+# streaming.OPEN_POLL_EVERY_S, so a cached quote that young counts as fresh for any caller
+# that did not ask for an explicit refresh (max_age_s=0). Otherwise every short-max_age
+# reader (the engine's order/stop checks, every ~1.5 s) refetches from Yahoo one symbol at a
+# time and drains its 60-a-minute bucket.
+POLL_ONLY_FRESH_S: dict[str, int] = {"eu_equity": 30}
 
 
 @dataclass
@@ -340,14 +349,15 @@ class MarketDataRouter:
                 overrides = await quota.load_overrides(session)
             budget = quota.budget_of(cls, rate, overrides.get(name))
             if capability not in cls.capabilities:
-                slots.append(_Slot(name, None, rate, budget=budget))
+                slots.append(_Slot(name, None, rate, budget=budget, capability=capability))
                 continue
             try:
                 provider = await self._provider(session, name, cls)
             except Exception as e:  # noqa: BLE001 - bad config/constructor: fall back
-                slots.append(_Slot(name, None, rate, build_error=_describe(e), budget=budget))
+                slots.append(_Slot(name, None, rate, build_error=_describe(e), budget=budget,
+                                   capability=capability))
                 continue
-            slots.append(_Slot(name, provider, rate, budget=budget))
+            slots.append(_Slot(name, provider, rate, budget=budget, capability=capability))
         return await self._demote(slots)
 
     async def _demote(self, slots: list[_Slot]) -> list[_Slot]:
@@ -477,6 +487,10 @@ class MarketDataRouter:
             await quota.count(self._redis, slot.name, min(max(int(cost), 1), slot.rate_limit))
         return ok
 
+    async def _served(self, slot: _Slot, ok: bool) -> None:
+        """A real call of the provider (the «Fiume dei flussi» pulse, marketdata.served)."""
+        await served.record(self._redis, slot.name, str(slot.capability or ""), ok)
+
     async def _quota_error(self, slot: _Slot, exc: BaseException, text: str) -> None:
         """A 429: the provider is demoted for the rest of its period."""
         if quota.is_quota_error(exc, text):
@@ -502,7 +516,15 @@ class MarketDataRouter:
             timeout = (
                 PROVIDER_TIMEOUT_S if batch is None else _batch_timeout(size)
             )
-            return await asyncio.wait_for(awaitable, timeout)
+            try:
+                result = await asyncio.wait_for(awaitable, timeout)
+            except ProviderUnsupported:
+                raise
+            except Exception:
+                await self._served(slot, False)
+                raise
+            await self._served(slot, True)
+            return result
         except ProviderUnsupported:
             outcome.unsupported = True
             return _MISS
@@ -683,8 +705,12 @@ class MarketDataRouter:
         for the next providers' consensus and, unconfirmed, is returned `suspect`."""
         result: dict[str, Quote] = {}
         now = datetime.now(UTC)
-        for sym in instrs:
-            q = await self._fresh_cached_quote(sym, max_age_s, now)
+        for sym, instr in instrs.items():
+            age = max_age_s
+            if age > 0:
+                ac = getattr(instr.asset_class, "value", instr.asset_class)
+                age = max(age, POLL_ONLY_FRESH_S.get(str(ac), 0))
+            q = await self._fresh_cached_quote(sym, age, now)
             if q is not None:
                 result[sym] = q
 
@@ -829,8 +855,10 @@ class MarketDataRouter:
                             p.get_day_changes(chunk), _batch_timeout(len(chunk)))
                     except Exception as e:  # noqa: BLE001 - this chunk only, next provider
                         log.warning("day changes from %s failed: %s", slot.name, _describe(e))
+                        await self._served(slot, False)
                         await self._quota_error(slot, e, _describe(e))
                         continue
+                    await self._served(slot, True)
                     for sym, _ in chunk:
                         dc = got.get(sym)
                         if dc is None or dc.prev_close <= 0 or sym not in pending:

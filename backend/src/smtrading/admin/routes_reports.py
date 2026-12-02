@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 
 from smtrading.admin.auth import DbSession, require_access
-from smtrading.admin.common import Quotes, _invalid
+from smtrading.admin.common import DisplayQuotes, _invalid
 from smtrading.common.config import get_settings
 from smtrading.mcp.dto import to_jsonable
 from smtrading.reports.pdf import filename, render_pdf
@@ -79,14 +79,14 @@ async def _report(session, qs, from_: str | None, to: str | None,
 
 
 @router.get("/reports/period")
-async def report_data(session: DbSession, qs: Quotes,
+async def report_data(session: DbSession, qs: DisplayQuotes,
                       from_: From = None, to: str | None = None,
                       portfolio_ids: PortfolioIds = None) -> dict[str, Any]:
     return to_jsonable(await _report(session, qs, from_, to, portfolio_ids))
 
 
 @router.get("/reports/period.pdf")
-async def report_pdf(session: DbSession, qs: Quotes,
+async def report_pdf(session: DbSession, qs: DisplayQuotes,
                      from_: From = None, to: str | None = None,
                      portfolio_ids: PortfolioIds = None) -> Response:
     data = await _report(session, qs, from_, to, portfolio_ids)

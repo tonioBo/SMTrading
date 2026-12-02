@@ -114,7 +114,7 @@ creazione **solo ad agenti Paperclip fermi**.
 
 1. `POST /api/portfolios` con capitale 3.000 (valuta USD), `in_totals=false`, un nome e un `code`
    senza parole che svelino la prova (il portale avvisa).
-2. `PUT /api/portfolios/{id}/broker-link` su «Alpaca Intraday e Scraping».
+2. `PUT /api/portfolios/{id}/broker-link` su «Alpaca Intraday e Scraping», **poi il preset delle commissioni del broker** (pagina Commissioni, «applica il preset di Alpaca»): senza, resta la regola generica 1 € + 0,1% e i costi risultano gonfiati (#32, #34).
 3. Accesso agli agenti (righe `agent_portfolios`; `PUT /api/agents/{id}/portfolios` sostituisce
    l'intero elenco: rimandare anche i portafogli che l'agente ha già): Portfolio
    Manager e Risk Manager `read`, Execution Supervisor `trade`; gli altri come per i portafogli

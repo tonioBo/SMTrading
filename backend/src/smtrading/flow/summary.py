@@ -45,10 +45,12 @@ Window = int | str
 _KIND_LABEL = {"order_sent": "ordine inviato", "order_rejected": "ordine rifiutato",
                "fill": "esecuzione", "auto": "regola automatica",
                "twin": "gemello senza agenti", "wake": "sveglia in giornata"}
+# the kinds whose first hop label is what travelled (a tool, a category, what a connector gave)
+_HOP_KINDS = ("mcp", "telegram", "export", "tv", "conn")
 
 
 def _tool(event: dict) -> str:
-    if event["kind"] in ("mcp", "telegram", "export", "tv"):
+    if event["kind"] in _HOP_KINDS:
         return event["hops"][0]
     if event["kind"] == "exchange":  # between agents: task, comment, reply, handoff
         return event["act_it"]
@@ -91,14 +93,14 @@ def _merge(events: list[dict], extra: list[dict] | None) -> list[dict]:
 
 async def flow_summary(session: AsyncSession, *, now: datetime, window: Window | None = None,
                        window_min: int | None = None, tz: str | None = None,
-                       extra: list[dict] | None = None) -> dict:
+                       extra: list[dict] | None = None, redis=None) -> dict:
     """The summary of `window` (1, 5, 15 minutes before `now`, or `today`; `window_min`:
     the same in minutes); "today" in `tz` (default: the configured time zone). `extra`:
     events of the window from outside the database (the exchanges between agents)."""
     tz = tz or get_settings().tz
     since, window_min, limit = window_bounds(window if window is not None else window_min,
                                              now, tz)
-    read = await collect_events(session, since=since, until=now, limit=limit)
+    read = await collect_events(session, since=since, until=now, limit=limit, redis=redis)
     events = _merge(read, extra)
     calls: Counter[str] = Counter()
     errors: Counter[str] = Counter()
@@ -153,14 +155,15 @@ class _Stat:
 
 
 async def flow_tools(session: AsyncSession, *, window: Window, now: datetime,
-                     tz: str | None = None, extra: list[dict] | None = None) -> dict:
+                     tz: str | None = None, extra: list[dict] | None = None,
+                     redis=None) -> dict:
     """{window, families: [{key, label, tools: [{tool, dest, calls, errors, avg_ms}]}],
     other: [{tool, dest, calls, errors, avg_ms}], links: {"a|b": [{tool, calls, errors,
     avg_ms}]}, truncated}: the lens of the window, from the river's own events. A resource
     read (`resource:<uri>`) counts in its family after the catalog tools."""
     tz = tz or get_settings().tz
     since, _, limit = window_bounds(window, now, tz)
-    read = await collect_events(session, since=since, until=now, limit=limit)
+    read = await collect_events(session, since=since, until=now, limit=limit, redis=redis)
     events = _merge(read, extra)
     by_tool: dict[str, _Stat] = defaultdict(_Stat)
     by_link: dict[str, dict[str, _Stat]] = defaultdict(lambda: defaultdict(_Stat))

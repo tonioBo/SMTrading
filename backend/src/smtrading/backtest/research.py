@@ -27,6 +27,10 @@ grid order (deterministic).
   the median of the metric over the combination and its grid neighbours (one step away
   in any varying parameter), so an isolated peak ranks below a good plateau with
   `sort: "robust"`. With exactly two varying parameters a heatmap of the metric is added.
+
+Both pass `session_close` (intraday portfolios) to every engine run: positions exit at the
+session's cutoff, metrics gain `session_closes` (the walk-forward's aggregate counts the
+out-of-sample ones) and the result `session_close_minutes`.
 """
 
 import itertools
@@ -46,6 +50,7 @@ from smtrading.backtest.engine import (
     _sharpe,
     run_backtest,
 )
+from smtrading.backtest.session_close import EXIT_REASON, SessionClose
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.fees.calculator import FeeRuleData
 from smtrading.marketdata.types import Bar
@@ -61,7 +66,7 @@ MODES = ("rolling", "anchored")
 SOLID, FRAGILE, DISCARD, INSUFFICIENT = "solida", "fragile", "da scartare", "dati insufficienti"
 VERDICTS = (SOLID, FRAGILE, DISCARD, INSUFFICIENT)
 _SUMMARY = ("total_return_pct", "cagr_pct", "max_drawdown_pct", "sharpe", "win_rate_pct",
-            "trades", "exposure_pct")
+            "trades", "exposure_pct", "session_closes")
 
 
 def _invalid(field: str, message: str, **details: Any) -> SMTError:
@@ -174,6 +179,18 @@ def windows_of(n_bars: int, windows: int, is_pct: int, mode: str
     return out
 
 
+def _session(cfg: dict, out: dict, trades: list[dict] | None = None) -> None:
+    """With the session-close exit: its minutes in the result (and, given the trades,
+    the aggregated count of session-close exits)."""
+    sc = cfg.get("session_close")
+    if sc is None:
+        return
+    out["session_close_minutes"] = sc.minutes
+    if trades is not None:
+        out["oos_metrics"]["session_closes"] = sum(
+            1 for t in trades if t.get("exit") == EXIT_REASON)
+
+
 def _run(bars, strategy, params, cfg, trade_from=None) -> dict:
     return run_backtest(bars, strategy, params, trade_from=trade_from, **cfg)
 
@@ -196,6 +213,7 @@ def run_walk_forward(
     *, windows: int, is_pct: int, mode: str, metric: str, initial_cash: Decimal,
     fee_rule: FeeRuleData | Mapping[str, FeeRuleData], slippage_bps: int,
     lot_by_symbol: dict[str, Decimal], max_combinations: int,
+    session_close: SessionClose | None = None,
 ) -> dict:
     check_metric(metric)
     combos, varying, skipped = expand_grid(strategy, params, grid, limit=max_combinations)
@@ -203,7 +221,8 @@ def run_walk_forward(
     timeline = _timeline(bars_by_symbol)
     cuts = windows_of(len(timeline), windows, is_pct, mode)
     cfg = {"initial_cash": initial_cash, "fee_rule": fee_rule,
-           "slippage_bps": slippage_bps, "lot_by_symbol": lot_by_symbol}
+           "slippage_bps": slippage_bps, "lot_by_symbol": lot_by_symbol,
+           "session_close": session_close}
     rows: list[dict] = []
     warnings: set[str] = set()
     chained: list[tuple[datetime, Decimal]] = []
@@ -255,7 +274,7 @@ def run_walk_forward(
     }
     verdict, reasons = _verdict(strategy, aggregate, stability)
     points = [{"ts": ts, "equity": _q(e)} for ts, e in chained]
-    return {
+    out = {
         "windows": rows,
         "oos_metrics": aggregate,
         "stability": {"param_changes": changes, "stability_pct": stability,
@@ -266,6 +285,8 @@ def run_walk_forward(
         "varying_params": list(varying),
         "warnings": sorted(warnings),
     }
+    _session(cfg, out, oos_trades)
+    return out
 
 
 def _verdict(strategy: str, agg: dict, stability: Decimal) -> tuple[str, list[str]]:
@@ -299,13 +320,15 @@ def run_param_sweep(
     *, metric: str, sort: str, initial_cash: Decimal,
     fee_rule: FeeRuleData | Mapping[str, FeeRuleData], slippage_bps: int,
     lot_by_symbol: dict[str, Decimal], max_combinations: int,
+    session_close: SessionClose | None = None,
 ) -> dict:
     check_metric(metric)
     if sort not in ("metric", "robust"):
         raise _invalid("sort", "sort must be metric or robust")
     combos, varying, skipped = expand_grid(strategy, params, grid, limit=max_combinations)
     cfg = {"initial_cash": initial_cash, "fee_rule": fee_rule,
-           "slippage_bps": slippage_bps, "lot_by_symbol": lot_by_symbol}
+           "slippage_bps": slippage_bps, "lot_by_symbol": lot_by_symbol,
+           "session_close": session_close}
     warnings: set[str] = set()
     rows: list[dict] = []
     for i, combo in enumerate(combos):
@@ -343,7 +366,7 @@ def run_param_sweep(
               "metrics": r["metrics"], "neighbours": r["neighbours"],
               "neighbour_median": r["neighbour_median"], "robust": r["robust"]}
              for n, r in enumerate(rows)]
-    return {
+    out = {
         "metric": metric, "sort": sort,
         "rows": table,
         "best_by_metric": {k: best_metric["params"][k] for k in varying},
@@ -355,6 +378,8 @@ def run_param_sweep(
             k: v for k, v in combos[0].items() if k not in varying},
         "warnings": sorted(warnings),
     }
+    _session(cfg, out)
+    return out
 
 
 def _neighbours(pos: tuple[int, ...]) -> list[tuple[int, ...]]:

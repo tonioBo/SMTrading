@@ -36,7 +36,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import select
 
 from smtrading.admin.auth import DbSession, RedisClient, require_access
-from smtrading.admin.common import Quotes
+from smtrading.admin.common import DisplayQuotes
 from smtrading.agents.models import Agent
 from smtrading.backtest.models import ResearchKind, ResearchRun
 from smtrading.backtest.research_runner import run_view
@@ -53,7 +53,7 @@ CACHE_TTL_S = 60
 
 
 @router.get("/strategies/performance")
-async def performance(session: DbSession, redis: RedisClient, qs: Quotes) -> dict[str, Any]:
+async def performance(session: DbSession, redis: RedisClient, qs: DisplayQuotes) -> dict[str, Any]:
     try:
         cached = await redis.get(CACHE_KEY)
     except RedisError:
@@ -71,7 +71,7 @@ async def performance(session: DbSession, redis: RedisClient, qs: Quotes) -> dic
 
 
 @router.get("/strategies/expectations")
-async def expectations(session: DbSession, redis: RedisClient, qs: Quotes) -> dict[str, Any]:
+async def expectations(session: DbSession, redis: RedisClient, qs: DisplayQuotes) -> dict[str, Any]:
     try:
         cached = await redis.get(EXPECTATIONS_KEY)
     except RedisError:

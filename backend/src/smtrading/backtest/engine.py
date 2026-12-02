@@ -9,6 +9,12 @@ positions are marked at each bar's close and valued at the last close at the end
 executes before it (buy_and_hold enters at the first bar from it), the equity curve, the
 metrics and the exposure start there, and a signal of the last bar before it executes at
 its open, as it would have live. Without it every bar trades (the default).
+
+`session_close` (intraday portfolios, `backtest.session_close`): a position still held at
+the last bar ending at or before the session close minus the safety minutes exits at that
+bar's close (trade `exit`: "session_close", counted in `metrics.session_closes`); no entry
+executes on the bars after it, on holidays or before the open; buy_and_hold buys again at
+each session's first bar. Without it (the default) the result is unchanged.
 """
 
 from collections.abc import Mapping
@@ -17,6 +23,7 @@ from decimal import Decimal, localcontext
 from typing import Any
 
 from smtrading.backtest import strategies
+from smtrading.backtest.session_close import EXIT_REASON, LAST, TRADABLE, SessionClose, plans
 from smtrading.fees.calculator import FeeRuleData, compute_trade_fee
 from smtrading.marketdata.types import Bar
 
@@ -52,6 +59,7 @@ def _affordable_lots(cash: Decimal, price: Decimal, lot: Decimal, rule: FeeRuleD
 def _simulate_symbol(
     symbol: str, bars: list[Bar], strategy: str, params: dict, cash0: Decimal,
     rule: FeeRuleData, slip: Decimal, lot: Decimal, first: int = 0,
+    plan: list[str] | None = None,
 ) -> tuple[dict[datetime, Decimal], list[dict], int]:
     sigs = strategies.signals(bars, strategy, params)
     immediate = strategy in strategies.IMMEDIATE
@@ -60,14 +68,29 @@ def _simulate_symbol(
     equity: dict[datetime, Decimal] = {}
     trades: list[dict] = []
     invested_bars = 0
+
+    def close_at(bar: Bar, price: Decimal, reason: str | None) -> None:
+        nonlocal cash, qty
+        fee = _fee(rule, qty * price)
+        proceeds = qty * price - fee
+        pnl = proceeds - (qty * entry["price"] + entry["fee"])
+        cash += proceeds
+        trades.append({
+            "symbol": symbol, "entry_ts": entry["ts"], "entry_price": entry["price"],
+            "exit_ts": bar.ts, "exit_price": price, "qty": qty, "pnl": pnl,
+            "fees": entry["fee"] + fee, **({} if reason is None else {"exit": reason}),
+        })
+        qty = Decimal(0)
+
     for i, bar in enumerate(bars):
         if i < first:
             continue  # warm-up only
+        tradable = plan is None or plan[i] in TRADABLE
         if immediate:
-            act = "buy" if i == first else "hold"
+            act = "buy" if i == first or plan is not None else "hold"
         else:
             act = sigs[i - 1] if i > 0 else "hold"
-        if act == "buy" and qty == 0:
+        if act == "buy" and qty == 0 and tradable:
             price = bar.open * (1 + slip)
             lots = _affordable_lots(cash, price, lot, rule)
             if lots > 0:
@@ -76,20 +99,12 @@ def _simulate_symbol(
                 cash -= qty * price + fee
                 entry = {"ts": bar.ts, "price": price, "fee": fee}
         elif act == "sell" and qty > 0:
-            price = bar.open * (1 - slip)
-            fee = _fee(rule, qty * price)
-            proceeds = qty * price - fee
-            pnl = proceeds - (qty * entry["price"] + entry["fee"])
-            cash += proceeds
-            trades.append({
-                "symbol": symbol, "entry_ts": entry["ts"], "entry_price": entry["price"],
-                "exit_ts": bar.ts, "exit_price": price, "qty": qty, "pnl": pnl,
-                "fees": entry["fee"] + fee,
-            })
-            qty = Decimal(0)
-        equity[bar.ts] = cash + qty * bar.close
+            close_at(bar, bar.open * (1 - slip), None if plan is None else "signal")
         if qty > 0:
             invested_bars += 1
+        if plan is not None and qty > 0 and plan[i] == LAST:
+            close_at(bar, bar.close * (1 - slip), EXIT_REASON)
+        equity[bar.ts] = cash + qty * bar.close
     return equity, trades, invested_bars
 
 
@@ -145,6 +160,7 @@ def run_backtest(
     slippage_bps: int,
     lot_by_symbol: dict[str, Decimal],
     trade_from: datetime | None = None,
+    session_close: SessionClose | None = None,
 ) -> dict:
     params = strategies.validate_params(strategy, params)
     need = strategies.min_bars(strategy, params)
@@ -155,9 +171,11 @@ def run_backtest(
     curves: dict[str, dict[datetime, Decimal]] = {}
     trades: list[dict] = []
     exposure: list[Decimal] = []
+    sorted_bars = {s: sorted(bars_by_symbol[s], key=lambda b: b.ts) for s in symbols}
+    day_plans = plans(sorted_bars, session_close, warnings)
     for sym in symbols:
         rule = fee_rule[sym] if isinstance(fee_rule, Mapping) else fee_rule
-        bars = sorted(bars_by_symbol[sym], key=lambda b: b.ts)
+        bars = sorted_bars[sym]
         first = 0 if trade_from is None else next(
             (i for i, b in enumerate(bars) if b.ts >= trade_from), len(bars))
         if len(bars) < need or first == len(bars):
@@ -166,7 +184,7 @@ def run_backtest(
             continue
         eq, tr, inv = _simulate_symbol(
             sym, bars, strategy, params, share, rule, slip,
-            lot_by_symbol.get(sym, Decimal(1)), first,
+            lot_by_symbol.get(sym, Decimal(1)), first, day_plans[sym],
         )
         curves[sym] = eq
         trades.extend(tr)
@@ -198,12 +216,16 @@ def run_backtest(
         else Decimal(0),
     }
     points = [{"ts": ts, "equity": _q(e)} for ts, e in curve]
-    return {
+    out = {
         "metrics": metrics,
         "equity": _downsample(points, MAX_EQUITY_POINTS),
         "trades": trades,
         "warnings": warnings,
     }
+    if session_close is not None:
+        metrics["session_closes"] = sum(1 for t in trades if t.get("exit") == EXIT_REASON)
+        out["session_close_minutes"] = session_close.minutes
+    return out
 
 
 __all__ = ["MAX_EQUITY_POINTS", "run_backtest"]

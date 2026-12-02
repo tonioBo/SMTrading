@@ -64,6 +64,14 @@ def _calendar(code: str):
     return xcals.get_calendar(code)
 
 
+def warm_calendars() -> None:
+    """Builds every market's calendar now (about 0.4 s each, then cached for the process),
+    so the first page that asks for market hours does not pay for it. Blocking: run it
+    in a thread."""
+    for code in sorted(set(CALENDARS.values())):
+        _calendar(code)
+
+
 def _to_py(ts: pd.Timestamp) -> datetime:
     return ts.to_pydatetime().astimezone(UTC)
 

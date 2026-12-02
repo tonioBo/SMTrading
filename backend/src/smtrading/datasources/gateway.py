@@ -1,7 +1,8 @@
 """How a tool opens a data source: its connector row decides (off = «fonte disattivata»),
 its rate limit admits each request (the token bucket `rl:<name>` of the market-data
 providers, counted in the provider quotas), and the outcome of the requests becomes the
-connector's health (ok / error and the last error, on the «Connettori» page).
+connector's health (ok / error and the last error, on the «Connettori» page) and one
+pulse of the connector on the «Fiume dei flussi» (`marketdata.served`).
 
 Errors leave as SMTError PROVIDER_UNAVAILABLE with a plain Italian message and
 `details.source` (`details.reason`: disabled | not_configured | rate_limited); never a URL
@@ -27,7 +28,7 @@ from smtrading.datasources.base import (
     NotConfigured,
     SourceError,
 )
-from smtrading.marketdata import quota
+from smtrading.marketdata import quota, served
 from smtrading.marketdata.ratelimit import acquire
 
 log = logging.getLogger(__name__)
@@ -101,3 +102,5 @@ async def open_source(session: AsyncSession, sessionmaker: async_sessionmaker[As
         finally:
             if src.outcome is not None:
                 await _record(sessionmaker, name, *src.outcome)
+                # the «Fiume dei flussi» pulse: a real read (a cache hit leaves no outcome)
+                await served.record(redis, name, served.READ, src.outcome[0])

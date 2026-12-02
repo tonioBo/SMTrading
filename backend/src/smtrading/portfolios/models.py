@@ -38,6 +38,9 @@ class PortfolioStatus(enum.StrEnum):
 ARCHIVED_MESSAGE = "Portafoglio archiviato"
 # the short code the agents use for a portfolio (task titles, messages)
 CODE_PATTERN = r"^[A-Z0-9]{2,6}$"
+# minutes before the session close at which the safety net closes an intraday portfolio's
+# positions (the column default; the backtests' session-close exit uses it too)
+DEFAULT_DAY_CLOSE_MINUTES = 10
 
 
 class Portfolio(Base):
@@ -109,7 +112,8 @@ class Portfolio(Base):
         ForeignKey("agents.id", ondelete="SET NULL"))
     # minutes before the close at which the safety net closes the day's quantity (both modes)
     day_close_minutes: Mapped[int] = mapped_column(
-        Integer, default=10, server_default=text("10"))
+        Integer, default=DEFAULT_DAY_CLOSE_MINUTES,
+        server_default=text(str(DEFAULT_DAY_CLOSE_MINUTES)))
     # optional own day-trade cap in 5 rolling sessions (None: no cap)
     max_day_trades_5d: Mapped[int | None] = mapped_column(Integer)
     intraday_max_wakes_per_hour: Mapped[int] = mapped_column(

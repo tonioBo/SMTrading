@@ -235,3 +235,30 @@ async def test_failed_run_has_an_error(env):
     err, run = await call("get_research", {"research_id": out["research_id"]})
     assert run["status"] == "failed" and "windows" in run["error"]
     _clean(run)
+
+
+async def test_close_at_session_end_default_and_pass_through(env):
+    call, server = env["call"], env["server"]
+    engine = make_engine(server.db_url)
+    async with AsyncSession(engine, expire_on_commit=False) as s:
+        (await s.get(Portfolio, server.demo_id)).intraday_enabled = True
+        await s.commit()
+    pid = str(server.demo_id)
+    err, out = await call("run_portfolio_backtest", {**PF, "portfolio_id": pid})
+    assert not err, out
+    err, off = await call("run_param_sweep", {**SWEEP, "portfolio_id": pid,
+                                              "close_at_session_end": False})
+    assert not err, off
+    async with AsyncSession(engine, expire_on_commit=False) as s:
+        on_run = await s.get(ResearchRun, out["research_id"])
+        off_run = await s.get(ResearchRun, off["research_id"])
+        assert on_run.spec["close_at_session_end"] is True
+        assert "close_at_session_end" not in off_run.spec
+    await engine.dispose()
+    assert await env["work"]() == 1
+    err, run = await call("get_research", {"research_id": out["research_id"]})
+    assert not err and run["status"] == "completed", run
+    assert "session_close_needs_intraday_bars" in run["warnings"]  # daily bars
+    _clean(run)
+    err, bad = await call("run_walk_forward", {**WF, "close_at_session_end": "si"})
+    assert err and bad["code"] == "INVALID_ORDER"

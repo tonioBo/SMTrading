@@ -436,6 +436,95 @@ async def test_closed_market_polled_at_most_every_300s(env):
     assert len(FakePoll.polls) == 4
 
 
+async def _add_us(sm, n: int) -> list[str]:
+    symbols = [f"US{i:02d}" for i in range(n)]
+    async with sm() as s:
+        s.add_all([Instrument(symbol=sym, name=sym, asset_class=AssetClass.us_equity,
+                              market="us", currency="USD") for sym in symbols])
+        await s.commit()
+    return symbols
+
+
+async def test_polled_symbols_go_in_small_chunks(env):
+    """A big group is split (a token bucket admits a batch all or nothing)."""
+    from smtrading.marketdata.streaming import POLL_CHUNK_SIZE
+
+    router, redis, sm = env
+    symbols = await _add_us(sm, 13)
+    mgr = StreamManager(router, redis, sm)
+    await track(redis, symbols, source="positions")
+    await mgr.reconcile()
+    await mgr.poll()
+    assert sorted(s for batch in FakePoll.polls for s in batch) == symbols
+    assert len(FakePoll.polls) == 3
+    assert max(len(batch) for batch in FakePoll.polls) <= POLL_CHUNK_SIZE == 5
+
+
+async def test_open_market_poll_paced_per_asset_class(env, monkeypatch):
+    """An asset class in OPEN_POLL_EVERY_S is polled at most that often with the market open
+    (eu_equity: 13 symbols every 5 s would overrun Yahoo's 60 tokens a minute)."""
+    from datetime import timedelta
+
+    from smtrading.marketdata import streaming
+
+    assert streaming.OPEN_POLL_EVERY_S["eu_equity"] == 30.0
+    monkeypatch.setattr(streaming, "OPEN_POLL_EVERY_S", {"us_equity": 30.0})
+    router, redis, sm = env
+    start = datetime(2026, 11, 16, 15, 0, tzinfo=UTC)  # Monday, New York open
+    now = [start]
+    mgr = StreamManager(router, redis, sm, now=lambda: now[0])
+    await track(redis, ["AAPL"], source="positions")
+    await mgr.reconcile()
+    for _ in range(65):  # 65 s in 1-s steps
+        await mgr.poll()
+        now[0] += timedelta(seconds=1)
+    assert len(FakePoll.polls) == 3  # at 0, 30 and 60 s
+
+
+async def test_failed_chunk_backs_off_5_10_20_40_60_then_resets(env, monkeypatch):
+    from datetime import timedelta
+
+    router, redis, sm = env
+    fail = [True]
+    real = FakePoll.get_quotes
+
+    async def flaky(self, items):
+        if fail[0]:
+            type(self).polls.append([s for s, _ in items])
+            raise RuntimeError("rate limited")
+        return await real(self, items)
+
+    monkeypatch.setattr(FakePoll, "get_quotes", flaky)
+    start = datetime(2026, 11, 16, 15, 0, tzinfo=UTC)  # Monday, New York open
+    now = [start]
+    mgr = StreamManager(router, redis, sm, now=lambda: now[0])
+    await track(redis, ["AAPL"], source="positions")
+    await mgr.reconcile()
+
+    attempts: list[float] = []
+
+    async def tick(step_s: float) -> None:
+        before = len(FakePoll.polls)
+        await mgr.poll()
+        if len(FakePoll.polls) > before:
+            attempts.append((now[0] - start).total_seconds())
+        now[0] += timedelta(seconds=step_s)
+
+    for _ in range(250):  # 250 s in 1-s steps
+        await tick(1)
+    from itertools import pairwise
+
+    gaps = [b - a for a, b in pairwise(attempts)]
+    assert gaps[:6] == [5, 10, 20, 40, 60, 60]
+    fail[0] = False
+    now[0] += timedelta(seconds=60)
+    await mgr.poll()  # succeeds: the backoff is cleared
+    n = len(FakePoll.polls)
+    now[0] += timedelta(seconds=1)
+    await mgr.poll()
+    assert len(FakePoll.polls) == n + 1  # polled again at the next cycle
+
+
 async def test_asset_class_groups_polled_concurrently(env, monkeypatch):
     router, redis, sm = env
     barrier = asyncio.Barrier(2)  # each group waits for the other: sequential would hang
@@ -952,3 +1041,28 @@ async def test_symbol_limit_cap_resets_after_cooldown(env, monkeypatch):
         assert mgr._streams[key].symbols == ["BTC-USD", "ETH-USD"]
     finally:
         await mgr._stop(list(mgr._streams))
+
+
+async def test_display_quotes_read_the_cache_without_provider_calls(env):
+    """The portal's read pages (admin.common.DisplayQuotes) take a quote the poller or a
+    stream wrote within DISPLAY_MAX_AGE_S as is; the engine's freshness (5 s) still
+    fetches; an older cache is refreshed."""
+    from datetime import timedelta
+
+    from smtrading.admin.common import DISPLAY_MAX_AGE_S, display_quotes
+    from smtrading.marketdata.cache import write_quote
+
+    router, redis, _ = env
+    then = datetime.now(UTC) - timedelta(seconds=30)
+    await write_quote(redis, Quote("AAPL", None, None, Decimal(180), then, "fake_poll"),
+                      fetched_at=then)
+    got = await display_quotes(router).get_quotes(["AAPL"])
+    assert got["AAPL"].last == Decimal(180) and FakePoll.polls == []
+    await router.get_quotes(["AAPL"])  # the engine's 5 s: fetched
+    assert FakePoll.polls == [["AAPL"]]
+    older = datetime.now(UTC) - timedelta(seconds=DISPLAY_MAX_AGE_S + 30)
+    await redis.delete("quote:AAPL")
+    await write_quote(redis, Quote("AAPL", None, None, Decimal(170), older, "fake_poll"),
+                      fetched_at=older)
+    got = await display_quotes(router).get_quotes(["AAPL"])
+    assert got["AAPL"].last == Decimal(190) and FakePoll.polls == [["AAPL"]] * 2

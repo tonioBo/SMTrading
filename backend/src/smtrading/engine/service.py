@@ -422,6 +422,19 @@ def _check_day_trade(req: PlaceOrderRequest, portfolio: Portfolio,
         raise _invalid(DAY_TRADE_OFF, field="day_trade")
 
 
+def _implied_day_trade(req: PlaceOrderRequest, portfolio: Portfolio,
+                       instrument: Instrument) -> PlaceOrderRequest:
+    """01/12: on a portfolio with `intraday_enabled` every buy entry (not reduce-only) of an
+    instrument whose market has sessions is a day trade, flag or not: day cap, day leverage,
+    buying power and the end-of-session safety close all apply (the portfolio is
+    intraday-only, nothing of the day stays overnight). Elsewhere the flag is as sent."""
+    if (req.day_trade or not portfolio.intraday_enabled or req.side != OrderSide.buy
+            or req.reduce_only or instrument.asset_class not in DAY_TRADE_ASSETS
+            or instrument.market not in CALENDARS):
+        return req
+    return dataclasses.replace(req, day_trade=True)
+
+
 async def _admit(
     session: AsyncSession, qs: QuoteSource, req: PlaceOrderRequest, now: datetime | None,
     redis=None, *, check: bool = True,
@@ -436,6 +449,8 @@ async def _admit(
     market = market_status(instrument.market, now)
     memo = await _memo(session, qs, portfolio.id, [instrument.symbol])
     sized = await _fee_sized(session, portfolio, instrument, req)
+    req = _implied_day_trade(req, portfolio, instrument)
+    sized = dataclasses.replace(sized, day_trade=req.day_trade)
     adm = _Admission(req, portfolio, instrument, market, now, memo, redis)
     if req.client_order_id is not None:
         # under the portfolio lock: a concurrent duplicate waits and then sees this row
@@ -812,6 +827,7 @@ async def preview_order(
                                         req.reduce_only)
         if refusal is not None:
             return CheckResult(ok=False, code=ErrorCode.INVALID_ORDER, message=refusal)
+        req = _implied_day_trade(req, portfolio, instrument)
         _check_day_trade(req, portfolio, instrument)
         return await _run_check(session, qs, req, portfolio, instrument, market, redis,
                                 now=now, live_effects=False)

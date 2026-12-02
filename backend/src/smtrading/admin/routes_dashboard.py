@@ -40,7 +40,7 @@ from sqlalchemy import and_, func, select, text
 from sqlalchemy.dialects.postgresql import distinct_on
 
 from smtrading.admin.auth import DbSession, RedisClient, require_access
-from smtrading.admin.common import Quotes
+from smtrading.admin.common import DisplayQuotes, cached_page
 from smtrading.common.config import get_settings
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.heartbeat import heartbeat_age_s
@@ -65,7 +65,7 @@ from smtrading.positions.models import Position
 from smtrading.risk.models import EquitySnapshot, Notification, SnapshotKind
 from smtrading.risk.settings import is_kill_switch_on
 from smtrading.telegram.weekly_goal import weekly_goal_view
-from smtrading.valuation.service import value_portfolio
+from smtrading.valuation.service import held_symbols, value_portfolio
 
 log = logging.getLogger("smtrading.admin.dashboard")
 router = APIRouter(prefix="/api", tags=["dashboard"], dependencies=[Depends(require_access)])
@@ -99,12 +99,26 @@ async def weekly_goal(session: DbSession) -> dict[str, Any]:
     return to_jsonable(await weekly_goal_view(session, _now(), ZoneInfo(get_settings().tz)))
 
 
+# the body is kept this long (and dropped after any admin write): several tabs or a TV
+# refreshing every few seconds cost one valuation. Short on purpose: it carries the day
+# P&L, the margin alerts and the kill switch.
+DASHBOARD_CACHE_KEY = "page:dashboard"
+DASHBOARD_CACHE_TTL_S = 5
+
+
 @router.get("/dashboard")
-async def dashboard(session: DbSession, redis: RedisClient, qs: Quotes) -> dict[str, Any]:
+async def dashboard(session: DbSession, redis: RedisClient, qs: DisplayQuotes) -> dict[str, Any]:
+    return await cached_page(redis, DASHBOARD_CACHE_KEY, DASHBOARD_CACHE_TTL_S,
+                             lambda: _dashboard(session, redis, qs))
+
+
+async def _dashboard(session, redis, qs) -> dict[str, Any]:
     portfolios = list(await session.scalars(
         select(Portfolio).where(Portfolio.status != PortfolioStatus.archived)
         .order_by(Portfolio.name)
     ))
+    # one quote batch for every portfolio instead of one (or one per symbol) each
+    await qs.prefetch(await held_symbols(session, [p.id for p in portfolios]), set())
     total_equity = Decimal(0)
     total_pnl = Decimal(0)
     pct_pnl = Decimal(0)  # the % covers only the portfolios with a defined day %

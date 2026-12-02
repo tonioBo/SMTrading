@@ -109,6 +109,14 @@ Il portale li mostra e modifica nella pagina del portafoglio (solo admin).
   riceverà all'accensione.
 - Una posizione è di giornata finché resta quantità comprata in giornata con quel segno nella seduta
   corrente (calcolo dai riempimenti del giorno, nessuno stato nuovo da tenere allineato).
+- *01/12 (osservato sul portafoglio degli agenti, che mandavano `day_trade=false`):* su un portafoglio
+  con `intraday_enabled` **ogni acquisto è di giornata**, segno o no. Il motore segna `day_trade`
+  su ogni acquisto (non riduttivo) di azioni ed ETF con una seduta, quindi tetto proprio, leva di
+  giornata e potere d'acquisto del broker si applicano sempre; la quantità di giornata e le
+  operazioni impegnate contano ogni acquisto della seduta corrente (anche quelli già salvati senza
+  segno). Le posizioni portate da sedute precedenti restano come sono. Solo regole automatiche
+  (`auto_rules_enabled` senza `intraday_enabled`) e portafogli della campagna: invariati, conta il
+  segno. Gli strumenti MCP non cambiano.
 
 ### Chiusura di fine seduta
 - Pre-chiusura: il ciclo dell'agente esiste già (orari dalle routine); all'accensione le istruzioni

@@ -14,7 +14,9 @@ grid combinations; sweep: MAX_SWEEP_SYMBOLS and MAX_SWEEP_COMBINATIONS; portfoli
 Costs: the fee schedule per symbol (portfolio's, else the global rule) and the slippage
 (explicit `slippage_bps`, else the portfolio's, else 5 bps), as for a backtest. The
 portfolio backtest's daily-loss breaker: explicit `max_daily_loss_pct` /
-`max_daily_loss_eur`, else the portfolio's risk profile, else off.
+`max_daily_loss_eur`, else the portfolio's risk profile, else off. Session-close exit
+(`close_at_session_end`) as for a backtest (`runner.session_close_flag`), in the spec only
+when on.
 """
 
 import asyncio
@@ -28,7 +30,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from smtrading.backtest import portfolio as pf
 from smtrading.backtest import research, strategies
 from smtrading.backtest.models import BacktestStatus, ResearchKind, ResearchRun
-from smtrading.backtest.runner import BacktestRunner, _invalid, check_request, check_symbols
+from smtrading.backtest.runner import (
+    SESSION_FLAG,
+    BacktestRunner,
+    _invalid,
+    check_request,
+    check_symbols,
+    session_close_flag,
+    session_close_for,
+)
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.fees.resolver import load_rules
 from smtrading.instruments.service import canonical_symbol, get_instrument
@@ -69,7 +79,10 @@ def _loss_limit(v: Any, field: str, hi: Decimal | None) -> Decimal | None:
 async def _queue(session: AsyncSession, agent_id: UUID, *, kind: ResearchKind,
                  strategy: str | None, symbols: list[str], max_symbols: int, timeframe: str,
                  start: datetime, end: datetime, initial_cash: Decimal, spec: dict,
-                 portfolio_id: UUID | None) -> ResearchRun:
+                 portfolio_id: UUID | None, close_at_session_end: bool | None = None
+                 ) -> ResearchRun:
+    if await session_close_flag(session, close_at_session_end, portfolio_id):
+        spec = {**spec, SESSION_FLAG: True}
     tf, names = await check_request(
         session, agent_id, symbols=symbols, timeframe=timeframe, start=start, end=end,
         initial_cash=initial_cash, max_symbols=max_symbols, model=ResearchRun,
@@ -89,6 +102,7 @@ async def enqueue_walk_forward(
     timeframe: str, start: datetime, end: datetime, initial_cash: Decimal,
     params: dict | None, grid: dict | None, windows: int, is_pct: int, mode: str,
     metric: str, slippage_bps: int | None, portfolio_id: UUID | None,
+    close_at_session_end: bool | None = None,
 ) -> ResearchRun:
     """Validate and queue a walk-forward (the caller has checked portfolio permission)."""
     research.check_metric(metric)
@@ -100,7 +114,8 @@ async def enqueue_walk_forward(
     return await _queue(session, agent_id, kind=ResearchKind.walk_forward, strategy=strategy,
                         symbols=symbols, max_symbols=MAX_WF_SYMBOLS, timeframe=timeframe,
                         start=start, end=end, initial_cash=initial_cash, spec=spec,
-                        portfolio_id=portfolio_id)
+                        portfolio_id=portfolio_id,
+                        close_at_session_end=close_at_session_end)
 
 
 async def enqueue_param_sweep(
@@ -108,6 +123,7 @@ async def enqueue_param_sweep(
     timeframe: str, start: datetime, end: datetime, initial_cash: Decimal,
     params: dict | None, grid: dict | None, metric: str, sort: str,
     slippage_bps: int | None, portfolio_id: UUID | None,
+    close_at_session_end: bool | None = None,
 ) -> ResearchRun:
     research.check_metric(metric)
     if sort not in ("metric", "robust"):
@@ -120,14 +136,15 @@ async def enqueue_param_sweep(
     return await _queue(session, agent_id, kind=ResearchKind.param_sweep, strategy=strategy,
                         symbols=symbols, max_symbols=MAX_SWEEP_SYMBOLS, timeframe=timeframe,
                         start=start, end=end, initial_cash=initial_cash, spec=spec,
-                        portfolio_id=portfolio_id)
+                        portfolio_id=portfolio_id,
+                        close_at_session_end=close_at_session_end)
 
 
 async def enqueue_portfolio_backtest(
     session: AsyncSession, agent_id: UUID, *, sleeves: list[dict], timeframe: str,
     start: datetime, end: datetime, initial_cash: Decimal, sizing: dict | None,
     max_daily_loss_pct: Any, max_daily_loss_eur: Any, slippage_bps: int | None,
-    portfolio_id: UUID | None,
+    portfolio_id: UUID | None, close_at_session_end: bool | None = None,
 ) -> ResearchRun:
     checked = pf.validate_sleeves(sleeves)
     for s in checked:
@@ -143,7 +160,8 @@ async def enqueue_portfolio_backtest(
     return await _queue(session, agent_id, kind=ResearchKind.portfolio, strategy=None,
                         symbols=symbols, max_symbols=pf.MAX_PAIRS, timeframe=timeframe,
                         start=start, end=end, initial_cash=initial_cash, spec=spec,
-                        portfolio_id=portfolio_id)
+                        portfolio_id=portfolio_id,
+                        close_at_session_end=close_at_session_end)
 
 
 def _num(v: Any) -> Decimal | None:
@@ -214,7 +232,9 @@ class ResearchRunner(BacktestRunner):
         fee_rules = await self._fee_rules(rules, instruments, pid, warnings)
         bars = {sym: await self._router.get_bars(sym, tf, start, end) for sym in instruments}
         cfg = {"initial_cash": cash, "fee_rule": fee_rules, "slippage_bps": slippage,
-               "lot_by_symbol": {n: i.lot_size for n, i in instruments.items()}}
+               "lot_by_symbol": {n: i.lot_size for n, i in instruments.items()},
+               "session_close": session_close_for(bool(spec.get(SESSION_FLAG)), tf,
+                                                  instruments, portfolio, warnings)}
         if kind == ResearchKind.walk_forward:
             result = await asyncio.to_thread(
                 research.run_walk_forward, bars, strategy, spec["params"], spec["grid"],

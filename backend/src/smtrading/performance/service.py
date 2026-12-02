@@ -23,6 +23,7 @@ from typing import Literal, get_args
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.common.errors import ErrorCode, SMTError
@@ -119,3 +120,37 @@ async def get_performance(
             "max_drawdown_pct": _max_drawdown_pct(values),
             "sharpe": _sharpe([eq for _, kind, eq in rows if kind == SnapshotKind.day_open]),
         }
+
+
+async def return_pcts(
+    session: AsyncSession, portfolio_ids: list[UUID], period: Period, *,
+    now: datetime | None = None,
+) -> dict[UUID, Decimal | None]:
+    """get_performance's `return_pct` for many portfolios in two queries (the first and
+    the last snapshot of the window, by ts then id); None without snapshots."""
+    if period not in SPANS:
+        raise SMTError(
+            ErrorCode.INVALID_ORDER, f"period must be one of {list(PERIODS)}",
+            {"field": "period", "allowed": list(PERIODS)},
+        )
+    ids = sorted(set(portfolio_ids), key=str)
+    out: dict[UUID, Decimal | None] = dict.fromkeys(ids)
+    if not ids:
+        return out
+    span = SPANS[period]
+    base = select(EquitySnapshot.portfolio_id, EquitySnapshot.equity_eur).where(
+        EquitySnapshot.portfolio_id.in_(ids))
+    if span is not None:
+        base = base.where(EquitySnapshot.ts >= (now or datetime.now(UTC)) - span)
+    pid = EquitySnapshot.portfolio_id
+    first = dict((await session.execute(
+        base.ext(distinct_on(pid)).order_by(pid, EquitySnapshot.ts, EquitySnapshot.id))).all())
+    last = dict((await session.execute(
+        base.ext(distinct_on(pid))
+        .order_by(pid, EquitySnapshot.ts.desc(), EquitySnapshot.id.desc())
+    )).all())
+    with localcontext() as ctx:
+        ctx.prec = _PREC
+        for p, value in first.items():
+            out[p] = _return_pct(value, last[p])
+    return out

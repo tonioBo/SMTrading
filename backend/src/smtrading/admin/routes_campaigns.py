@@ -33,7 +33,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from smtrading.admin.auth import CurrentAdmin, DbSession, RedisClient, require_access
-from smtrading.admin.common import Quotes, _transaction
+from smtrading.admin.common import DisplayQuotes, _transaction
 from smtrading.admin.routes_brokers import _require_dedicated
 from smtrading.admin.routes_reports import pdf_response
 from smtrading.campaigns import service
@@ -157,7 +157,7 @@ async def campaign_twins(campaign_id: UUID, session: DbSession) -> dict[str, Any
 
 
 @router.get("/campaigns/{campaign_id}/report.pdf")
-async def campaign_report(campaign_id: UUID, session: DbSession, qs: Quotes) -> Response:
+async def campaign_report(campaign_id: UUID, session: DbSession, qs: DisplayQuotes) -> Response:
     c = await service.get_campaign(session, campaign_id)
     dto = await service.campaign_dto(session, c)
     data = await period_report(

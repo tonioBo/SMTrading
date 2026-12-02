@@ -96,8 +96,9 @@ from smtrading.risk.settings import get_stale_threshold
 
 OK = "ok"
 INCOMPLETE = "dati incompleti"
-# backtest execution settings sometimes registered with the parameters: not entry rules
-EXECUTION_KEYS = frozenset({"slippage_bps"})
+# keys sometimes registered with the parameters that are not entry rules: backtest execution
+# settings and descriptive copies of the strategy fields (seen live 01/12 on an intraday strategy)
+EXECUTION_KEYS = frozenset({"slippage_bps", "close_at_session_end", "strategy", "timeframe"})
 UNSUPPORTED = "non supportata"
 APPROVED = "approvata"
 MODIFIED = "modificata"

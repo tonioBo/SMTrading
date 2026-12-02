@@ -2749,6 +2749,9 @@ export interface FlowNode {
   kind: string;
   column: number;
   description: string;
+  /** a connector's own node (`conn:<name>`, kind "conn"): the hub it serves, «Prezzi»
+   * (px) or «Fonti dati» (ds); drawn as a small satellite around it */
+  hub?: string;
 }
 
 /** nodes and links (each link [a, b] in its forward direction, key "a|b") */
