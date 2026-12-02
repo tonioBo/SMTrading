@@ -195,6 +195,8 @@ Gli agenti non possono creare portafogli, depositare, prelevare o modificare i l
   valutano solo in seduta regolare (nessun trading negli orari estesi; mark, P&L, segnali e
   indicatori restano sulla seduta regolare). Fonte: Yahoo, cache 60 s.
 - `get_bars`: barre OHLCV per timeframe e intervallo.
+- `get_price_history`: lo storico dei prezzi conservato nel database di SMTrading, senza chiamare i fornitori (quello che non c'e' nel database non c'e'): candele `1m` o `1d` (`timeframe`), dalla piu' vecchia, al massimo `limit` righe (predefinito 1000, massimo 5000; `truncated: true` se ce ne sono altre). Predefiniti: `to_ts` = adesso, `from_ts` = un giorno prima (1m) o 365 giorni prima (1d). Ogni candela: `ts`, `open`, `high`, `low`, `close`, `volume`, `provider` (con `1d` anche `day`, il giorno di borsa). Le candele con `provider: "ticks"` sono costruite dai prezzi raccolti (senza volume). Lo storico arriva fino a 10 anni di giornaliere e 1 anno al minuto, recuperati di notte. Sola lettura.
+- `get_ticks`: ogni prezzo ricevuto da SMTrading per un simbolo (`bid`, `ask`, `last`, `volume` se c'e', `provider`), dal database, dal piu' vecchio; un prezzo uguale al precedente non si conserva. Finestra al massimo 60 minuti (predefinita: gli ultimi 15), al massimo `limit` righe (predefinito 1000, massimo 5000; `truncated`). Sola lettura.
 - `get_market_status`: apertura/chiusura e prossimi orari di uno o tutti i mercati
   (`NASDAQ`, `NYSE`, `MTA`, `XETRA`, `EURONEXT_PARIS`, `CRYPTO`, `FX` e `LSE`). Le chiusure
   straordinarie decise dall'admin (pagina *Mercati*: giorno chiuso o chiusura anticipata)

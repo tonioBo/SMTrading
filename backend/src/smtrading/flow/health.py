@@ -11,6 +11,7 @@ sconosciuto` with one plain Italian reason, from the health sources SMTrading al
     pc        the Paperclip reader state and the page's own Paperclip read
     agent:*   the agent's status in Paperclip (and its last run failed)
     px        the stream status (`md:stream_status`) and the providers' health checks
+    sp        the «storico prezzi» job (the price history's upkeep, backfill and refresh)
     ds        the free data sources' connectors (on/off, last health: written by every
               real read and by the connector test)
     ng        the last get_forecast that reached Neurograph (or failed reaching it) and
@@ -348,6 +349,7 @@ async def _build(session: AsyncSession, redis, now: datetime) -> dict[str, Any]:
         "px": _px(status, sections),
         "ng": ng,
         "ds": ds,
+        "sp": _job(sections, "storico prezzi", "storico dei prezzi"),
         "tv": tv,
         **_agents(snap, agents, cfg, now),
         **conns,
