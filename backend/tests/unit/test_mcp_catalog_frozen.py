@@ -22,12 +22,19 @@ get_sentiment and get_news_world (read only), get_macro's euro part with Eurosta
 get_predictions (read only, Kalshi and Polymarket).
 
 02/12/2026: changed on purpose for the price history (owner decision of 02/12, spec
-2026-12-02-smtrading-storico-prezzi-design): get_price_history and get_ticks (read only)."""
+2026-12-02-smtrading-storico-prezzi-design): get_price_history and get_ticks (read only).
+
+Branch legame-mercato (asked by Luca on 01/12/2026, to be merged only with the owners' yes): get_market_link, from
+Neurograph (read only).
+
+Branch legame-mercato, 02/12/2026 (asked by Luca, to be merged only with the owners' yes): get_short_check and
+get_trend_status (from Neurograph, read only), get_bracket_odds' optional cost_bp, get_decision_costs and
+get_target_cost_check (read only, never blocking)."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "fa41973b90cf429e88a3b16fe0ad51e3ee3db4320d83dfa3b66879ee686405e1"
+FROZEN_FINGERPRINT = "3ec2b5b633bfbc607d8c960520799722b203bd18e856a8913522abc044ceeaa9"
 
 
 async def test_tool_catalog_changes_only_on_purpose():
