@@ -710,31 +710,6 @@ function HoverCard({ hover, host, nodes, label, win, summary, river, lastPass, m
         )}
       </>
     );
-  } else if (hover.chip) {
-    // the connectors counted in a hub's «+N connettori» chip, each with its state
-    const hub = nodes.get(hover.chip);
-    const members = river?.chipMembers(hover.chip) ?? [];
-    body = (
-      <>
-        <div className="mb-1 text-sm font-semibold" style={{ color: kindColor("conn") }}>
-          Connettori di {hub?.label ?? hover.chip}
-        </div>
-        <div className="mb-1.5 text-xs text-[#a9b5dc]">non mostrati sul fiume: nessuna chiamata in questo intervallo</div>
-        <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 text-xs text-[#8b99c3]">
-          {members.map((k) => {
-            const st = health?.nodes[k]?.state ?? "sconosciuto";
-            return (
-              <div key={k} className="contents">
-                <dt>{nodes.get(k)?.label ?? k}</dt>
-                <dd className="font-semibold" style={{ color: st === "ok" ? "#34e0c4" : HEALTH_COLORS[st] }}>
-                  {st}
-                </dd>
-              </div>
-            );
-          })}
-        </dl>
-      </>
-    );
   }
   return (
     <div className={cn(GLASS, "pointer-events-none absolute z-10 min-w-[220px] max-w-[320px] px-3 py-2.5")} style={style}>
