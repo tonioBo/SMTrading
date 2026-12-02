@@ -11,6 +11,8 @@ from smtrading.datasources import (  # noqa: F401  (registration)
     forexfactory,
     fred,
     gdelt,
+    kalshi,
+    polymarket,
     sec_edgar,
 )
 from smtrading.datasources.base import DATA_SOURCES

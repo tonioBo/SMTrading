@@ -1,7 +1,8 @@
 """Read-only tools over the free data sources (`smtrading.datasources`, spec 2026-12-01):
 get_economic_calendar (ForexFactory), get_company_filings (SEC EDGAR), get_macro (FRED for
 the US, the ECB and Eurostat for the euro area), get_sentiment (alternative.me's crypto
-Fear & Greed, FINRA short volume, CFTC positions, the Cboe VIX), get_news_world (GDELT).
+Fear & Greed, FINRA short volume, CFTC positions, the Cboe VIX), get_news_world (GDELT),
+get_predictions (the prediction markets Kalshi and Polymarket).
 
 No portfolio permission needed and nothing is written but the connectors' health. Every
 source is a connector (off → PROVIDER_UNAVAILABLE «fonte disattivata»); a source that does
@@ -26,10 +27,13 @@ from smtrading.datasources import (
     finra,
     fred,
     gdelt,
+    kalshi,
+    polymarket,
     sec_edgar,
 )
 from smtrading.datasources import forexfactory as ff
 from smtrading.datasources.gateway import open_source
+from smtrading.datasources.predictions import TOPICS as PREDICTION_TOPICS
 from smtrading.mcp.runtime import ToolCtx, get_runtime, run_tool
 from smtrading.mcp.tools_market import _date, _int, _invalid, _str
 
@@ -315,6 +319,72 @@ async def _news_world(ctx: ToolCtx, query: Any, days: Any, limit: Any, language:
             "note": NEWS_WORLD_NOTE}
 
 
+# ---- get_predictions ---------------------------------------------------------------------
+
+# source id -> (connector, module, display name), in the answer's order
+PREDICTION_SOURCES = {"kalshi": ("kalshi", kalshi, "Kalshi"),
+                      "polymarket": ("polymarket", polymarket, "Polymarket")}
+MAX_PREDICTIONS = 15
+PREDICTIONS_NOTE = (
+    "probabilità implicite dai prezzi, non previsioni certe. `probability_pct`: the implied "
+    "probability of YES (of `outcome` when present) from the market prices: the mid of the "
+    "best bid and ask (`price_basis` mid), or the last traded price when the spread is wide "
+    "(last). `volume_24h` in `volume_unit` (Kalshi: contracts, Polymarket: USD); markets by "
+    "volume, the sources in turn, at most 5 of one event. Context for risk and scenarios, "
+    "never an order signal by itself; cite the attribution of a source you use.")
+
+
+def _topic(v: Any) -> str:
+    t = v.strip().lower() if isinstance(v, str) else None
+    if t not in PREDICTION_TOPICS:
+        raise _invalid("topic", "topic: uno tra " + ", ".join(PREDICTION_TOPICS))
+    return t
+
+
+def _prediction_sources(v: Any) -> tuple[str, ...]:
+    if v is None or (isinstance(v, str) and v.strip().lower() in ("", "both")):
+        return tuple(PREDICTION_SOURCES)
+    if not isinstance(v, str) or v.strip().lower() not in PREDICTION_SOURCES:
+        raise _invalid("source", "source: kalshi, polymarket o both (predefinito)")
+    return (v.strip().lower(),)
+
+
+def _alternate(lists: list[list[dict]], limit: int) -> list[dict]:
+    """One market of each source in turn (each list already by volume), at most `limit`."""
+    out: list[dict] = []
+    for i in range(max((len(x) for x in lists), default=0)):
+        out += [x[i] for x in lists if i < len(x)]
+    return out[:limit]
+
+
+async def _prediction_section(ctx: ToolCtx, sid: str, topic: str) -> dict:
+    name, mod, label = PREDICTION_SOURCES[sid]
+    base = {"source": label, "attribution": mod.ATTRIBUTION}
+    out = await _guarded(base, lambda: _read(
+        ctx, name, lambda s: s.markets(topic, MAX_PREDICTIONS)))
+    out.setdefault("markets", [])
+    return out
+
+
+async def _predictions(ctx: ToolCtx, topic: Any, source: Any) -> dict:
+    t = _topic(topic)
+    wanted = _prediction_sources(source)
+    sections = _sections_or_raise([await _prediction_section(ctx, sid, t) for sid in wanted])
+    markets = _alternate([s["markets"] for s in sections], MAX_PREDICTIONS)
+    out: dict[str, Any] = {
+        "as_of": _now(), "topic": t, "topic_description": PREDICTION_TOPICS[t],
+        "count": len(markets), "markets": markets,
+        "sources": [{"source": s["source"], "status": s["status"],
+                     **({"message": s["message"]} if "message" in s else {}),
+                     "count": len(s["markets"]), "attribution": s["attribution"]}
+                    for s in sections],
+        "note": PREDICTIONS_NOTE}
+    down = [s for s in sections if s["status"] != "ok"]
+    if down:
+        out["missing"] = "; ".join(f"manca {s['source']}: {s['message']}" for s in down)
+    return out
+
+
 def register(mcp: MCPServer) -> None:
     @mcp.tool(structured_output=False)
     async def get_economic_calendar(
@@ -390,3 +460,19 @@ def register(mcp: MCPServer) -> None:
         params = {"query": query, "days": days, "limit": limit, "language": language}
         return await run_tool("get_news_world", params,
                               lambda ctx: _news_world(ctx, query, days, limit, language))
+
+    @mcp.tool(structured_output=False)
+    async def get_predictions(topic: str, source: str | None = "both") -> CallToolResult:
+        """Prediction markets (Kalshi, Polymarket): the implied probability of the coming
+        macro and market outcomes, from the market prices. `topic`: fed (Fed rate decisions
+        at the next meetings), inflazione (US CPI, core CPI, PCE), lavoro (US payrolls,
+        unemployment, jobless claims), recessione (US recession), crescita (US GDP growth),
+        mercati (S&P 500 and Nasdaq-100 year-end ranges, the world's largest company).
+        `source`: kalshi, polymarket or both (default). Up to 15 markets: question (original
+        text), source, probability_pct of YES (mid of bid/ask, else last price), volume_24h,
+        close_date, url; `sources` with a `status` and the attribution of each (one off or
+        down is named in `missing`, the other still answers). Implied probabilities, not
+        certain forecasts; cached 15 minutes. Read only."""
+        params = {"topic": topic, "source": source}
+        return await run_tool("get_predictions", params,
+                              lambda ctx: _predictions(ctx, topic, source))

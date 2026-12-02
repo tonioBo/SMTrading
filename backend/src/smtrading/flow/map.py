@@ -87,7 +87,7 @@ TOOL_DEST: dict[str, str] = {
     "get_forecast": _NG, "get_bracket_odds": _NG, "get_regime": _NG,
     # tools_datasources: the free public data sources (read only)
     "get_economic_calendar": _DS, "get_company_filings": _DS, "get_macro": _DS,
-    "get_sentiment": _DS, "get_news_world": _DS,
+    "get_sentiment": _DS, "get_news_world": _DS, "get_predictions": _DS,
 }
 
 # MCP resources (audited as `resource:<uri>`): URI scheme -> destination
@@ -119,7 +119,7 @@ TOOL_FAMILY: dict[str, str] = {
     "get_fundamentals": _MKT, "get_earnings_calendar": _MKT, "get_dividends": _MKT,
     "screen": _MKT, "get_economic_calendar": _MKT, "get_company_filings": _MKT,
     "get_macro": _MKT, "get_sentiment": _MKT, "get_news_world": _MKT,
-    "get_triggered_alerts": _MKT, "list_watchlists": _MKT,
+    "get_predictions": _MKT, "get_triggered_alerts": _MKT, "list_watchlists": _MKT,
     "create_watchlist": _MKT, "add_to_watchlist": _MKT, "remove_from_watchlist": _MKT,
     "delete_watchlist": _MKT, "create_alert": _MKT, "list_alerts": _MKT, "delete_alert": _MKT,
     # risk limits, the trading halt, Neurograph's risk range
@@ -153,7 +153,7 @@ PRICE_SOURCE_LABELS: dict[str, str] = {
 DATA_SOURCE_LABELS: dict[str, str] = {
     "forexfactory": "ForexFactory", "sec_edgar": "SEC EDGAR", "fred": "FRED", "ecb": "BCE",
     "eurostat": "Eurostat", "feargreed": "alternative.me", "finra": "FINRA", "cftc": "CFTC",
-    "cboe": "Cboe", "gdelt": "GDELT",
+    "cboe": "Cboe", "gdelt": "GDELT", "kalshi": "Kalshi", "polymarket": "Polymarket",
 }
 
 # the connectors' own nodes: `conn:<name>` around their hub
@@ -209,7 +209,8 @@ STATIC_NODES: dict[str, dict] = {
                           "dati economici USA (FRED), dell'area euro (BCE) e dei paesi europei "
                           "(Eurostat), sentiment delle cripto (alternative.me), vendite allo "
                           "scoperto USA (FINRA), posizioni sui futures (CFTC), storico del VIX "
-                          "(Cboe), notizie mondiali con tono (GDELT)"},
+                          "(Cboe), notizie mondiali con tono (GDELT), mercati di previsione "
+                          "(Kalshi, Polymarket)"},
     "sync": {"label": "BrokerSync", "kind": "core", "column": 4,
              "description": "Invia ai broker, legge esecuzioni, riconcilia"},
     "sim": {"label": "Simulato", "kind": "broker", "column": 4,

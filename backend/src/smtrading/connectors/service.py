@@ -56,11 +56,16 @@ DEFAULT_PRIORITIES: dict[tuple[AssetClass, Capability], list[str]] = {
 # the free data sources of the agents' read-only tools (smtrading.datasources): connectors
 # outside the router's priorities, born on (FRED answers «non configurato» without its key);
 # migrations 0056 (phase 1) and 0057 (phases 2-3) add their rows to an existing database
+# and 0058 the prediction markets of get_predictions: Polymarket born on (the owner accepted
+# its terms, 02/12), Kalshi born OFF (its terms reserve the API to its members' own trading
+# and forbid AI use: it is switched on only by the owner's decision)
 DATA_SOURCE_CONNECTORS = ("ecb", "forexfactory", "fred", "sec_edgar",
-                          "cboe", "cftc", "eurostat", "feargreed", "finra", "gdelt")
+                          "cboe", "cftc", "eurostat", "feargreed", "finra", "gdelt",
+                          "kalshi", "polymarket")
+DATA_SOURCES_BORN_OFF = frozenset({"kalshi"})
 
 DEFAULT_ENABLED = {"yahoo", "kraken", "binance", "coingecko", "frankfurter", "rssnews",
-                   *DATA_SOURCE_CONNECTORS}
+                   *(set(DATA_SOURCE_CONNECTORS) - DATA_SOURCES_BORN_OFF)}
 
 _ALL_CONNECTORS = sorted({p for ps in DEFAULT_PRIORITIES.values() for p in ps} | {"revolutx"}
                          | set(DATA_SOURCE_CONNECTORS))

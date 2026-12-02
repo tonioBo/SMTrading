@@ -610,6 +610,18 @@
           ],
           "date": "2026-12-01",
           "kind": "esperimento"
+        },
+        {
+          "title": "Mercati di previsione (Kalshi e Polymarket)",
+          "status": "fatto",
+          "detail": "Scelta di Matteo il 02/12: un nuovo strumento in sola lettura per gli agenti, get_predictions, con le probabilità che i mercati di previsione danno ai prossimi eventi: decisioni della Fed sui tassi, inflazione, lavoro, recessione e crescita dell'economia USA, S&P 500 e Nasdaq-100 a fine anno, società più grande del mondo. Sono probabilità ricavate dai prezzi, non previsioni certe. Due connettori nuovi: Polymarket acceso (il sito è oscurato in Italia dall'Agenzia delle dogane e dei monopoli e i suoi termini vietano il trading dall'Italia: SMTrading legge solo i dati pubblici, poche volte, mai ordini; accettato da Matteo, si spegne dalla pagina Connettori) e Kalshi nato spento, perché i suoi termini riservano i dati a chi fa trading su Kalshi e ne vietano l'uso con l'intelligenza artificiale: si accende solo se lo decide Matteo. Pronto, da mettere in linea ad agenti fermi; le righe per le istruzioni degli agenti aspettano il sì di Matteo.",
+          "refs": [
+            "backend/src/smtrading/datasources/kalshi.py",
+            "backend/src/smtrading/datasources/polymarket.py",
+            "docs/paperclip-mcp.md"
+          ],
+          "date": "2026-12-02",
+          "kind": "strumento"
         }
       ]
     },
@@ -1054,6 +1066,10 @@
     {
       "term": "CFTC",
       "meaning": "L'autorità americana dei futures: ogni venerdì pubblica quanto sono comprati o venduti i grandi speculatori e le aziende che si coprono (cambi, oro, petrolio, indici)."
+    },
+    {
+      "term": "Mercati di previsione",
+      "meaning": "Borse dove si scommette sull'esito di eventi futuri (una decisione della Fed, un dato sull'inflazione): il prezzo di un esito si legge come la probabilità che il mercato gli dà. Kalshi è regolato negli USA, Polymarket è in cripto."
     }
   ]
 }
