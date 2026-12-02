@@ -22,8 +22,12 @@ chiama Neurograph, mai il contrario.
   key/token/secret/password/signature/auth: es. `api_key` di FRED); se il valore segreto compare nel corpo è sostituito
   da `••••`. Le intestazioni (lo user agent di SEC con l'indirizzo) non sono mai lette.
 
-Capacità scelte di default: `bars`, `news`, `fundamentals`, `calendar`, `fx`, `fonti`. Spente di default ma attivabili:
-`quote` (nel percorso della cache passa solo la quota estesa pre/post mercato), `search`, `screener`.
+Capacità scelte di default: `bars` (le barre sopra il minuto: 5m, 15m, 1h, giornaliere, settimanali), `news`,
+`fundamentals`, `calendar`, `fx`, `fonti`. Spente di default ma attivabili: `bars1m` (le barre al minuto: il job
+notturno «neurograph barre1m» le manda già a Neurograph, e il suo recupero di anni di storia passa dal router e
+riempirebbe da solo il tetto del giorno), `quote` (nel percorso della cache passa solo la quota estesa pre/post
+mercato), `search`, `screener`. Quale delle due vale per le barre lo decide il timeframe della richiesta; la riga
+porta `capacita` = `bars1m` per quelle al minuto.
 
 ## Cosa NON si manda
 

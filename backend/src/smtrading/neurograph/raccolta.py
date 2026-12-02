@@ -41,7 +41,10 @@ LAST_SEND = "neurograph:raccolta:ultimo_invio"  # JSON: the job's last send
 
 # the router's capabilities (marketdata.types.Capability; "quote" through the router's cache path is only the extended
 # quote: ordinary quotes take another path and are never forwarded) and the data sources
-CAPACITA = ("bars", "news", "fundamentals", "calendar", "fx", "quote", "search", "screener", "fonti")
+# "bars" is every timeframe above the minute; "bars1m" the 1-minute bars, off by default: the night job barre1m
+# already sends Neurograph the Nasdaq-100 minutes and its years of backfill would fill the day's budget
+CAPACITA = ("bars", "bars1m", "news", "fundamentals", "calendar", "fx", "quote", "search", "screener",
+            "fonti")
 DEFAULT_CAPACITA = ("bars", "news", "fundamentals", "calendar", "fx", "fonti")
 MAX_PROVIDERS = 50
 
@@ -172,6 +175,14 @@ async def _conf(redis: Any) -> dict[str, Any]:
     return conf
 
 
+def capability_of(capability: Any, key_args: dict | None) -> str:
+    """The setting's name for a router call: 1-minute bars are "bars1m"."""
+    cap = str(capability)
+    if cap == "bars" and isinstance(key_args, dict) and str(key_args.get("timeframe")) == "1m":
+        return "bars1m"
+    return cap
+
+
 def _allowed(conf: dict[str, Any], capability: str, provider: str) -> bool:
     return (bool(conf.get("on")) and capability in conf.get("capacita", ())
             and provider.lower() not in conf.get("fornitori_esclusi", ()))
@@ -197,7 +208,7 @@ async def tee(redis: Any, capability: str, provider: str, asset_class: str | Non
     """Append one fresh result to the stream when the setting allows it. True = kept. Never
     raises."""
     try:
-        capability, provider = str(capability), str(provider)
+        capability, provider = capability_of(capability, key_args), str(provider)
         if redis is None or not _allowed(await _conf(redis), capability, provider):
             return False
         if payload_json is None or (len(payload_json) <= 8 and payload_json.strip() in EMPTY):
@@ -246,7 +257,8 @@ def tee_soon(redis: Any, capability: Any, provider: str, asset_class: Any, key_a
         if redis is None:
             return
         conf = _fresh_conf()
-        if conf is not None and not _allowed(conf, str(capability), str(provider)):
+        if conf is not None and not _allowed(conf, capability_of(capability, key_args),
+                                             str(provider)):
             return
         _spawn(redis, tee(redis, str(capability), str(provider),
                           str(asset_class) if asset_class is not None else None,

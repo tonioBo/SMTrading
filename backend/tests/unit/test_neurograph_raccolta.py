@@ -173,6 +173,26 @@ async def test_on_adds_the_record():
     assert datetime.fromisoformat(fields["ts"]).tzinfo is not None
 
 
+async def test_minute_bars_only_when_chosen():
+    """Default setting: a 1d bar is copied, a 1m bar is not (barre1m already sends them); with "bars1m" chosen it is,
+    recorded as "bars1m"."""
+    from smtrading.marketdata.types import Capability
+    r = StreamRedis()
+    await raccolta.publish_mirror(r, {**raccolta.default(), "on": True}, True)
+    assert "bars1m" not in raccolta.default()["capacita"]
+    day = {"symbol": "AAPL", "timeframe": Timeframe.d1}
+    minute = {"symbol": "AAPL", "timeframe": Timeframe.m1}
+    assert await raccolta.tee(r, Capability.bars, "alpaca", "us_equity", day, "[1]") is True
+    assert await raccolta.tee(r, Capability.bars, "alpaca", "us_equity", minute, "[1]") is False
+    raccolta.tee_soon(r, Capability.bars, "alpaca", "us_equity", minute, "[1]")
+    assert not raccolta._pending  # not even a task
+    assert [c[1]["capacita"] for c in r.xadd_calls] == ["bars"]
+    await raccolta.publish_mirror(r, {**raccolta.default(), "on": True,
+                                      "capacita": ["bars", "bars1m"]}, True)
+    assert await raccolta.tee(r, Capability.bars, "alpaca", "us_equity", minute, "[1]") is True
+    assert [c[1]["capacita"] for c in r.xadd_calls] == ["bars", "bars1m"]
+
+
 async def test_exclusions_and_empty_results():
     r = StreamRedis()
     await _on(r)

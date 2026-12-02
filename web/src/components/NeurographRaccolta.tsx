@@ -14,7 +14,8 @@ import { Switch } from "@/components/ui/switch";
 import { formatBytes, formatDateTime } from "@/lib/format";
 
 const CAPACITA_LABEL: Record<string, string> = {
-  bars: "barre",
+  bars: "barre (orarie, giornaliere…)",
+  bars1m: "barre al minuto (le manda già barre1m)",
   news: "notizie",
   fundamentals: "fondamentali",
   calendar: "calendario (utili, dividendi)",

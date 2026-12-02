@@ -8,7 +8,7 @@ import type { RaccoltaSetting, RaccoltaStatus } from "@/api/hooks/neurographRacc
 import { createQueryClient } from "@/queryClient";
 import { NeurographRaccolta } from "./NeurographRaccolta";
 
-const ALL = ["bars", "news", "fundamentals", "calendar", "fx", "quote", "search", "screener", "fonti"];
+const ALL = ["bars", "bars1m", "news", "fundamentals", "calendar", "fx", "quote", "search", "screener", "fonti"];
 let setting: RaccoltaSetting;
 let puts: Record<string, unknown>[] = [];
 const STATUS: RaccoltaStatus = {
@@ -49,7 +49,8 @@ describe("NeurographRaccolta", () => {
     section();
     const sw = await screen.findByRole("switch", { name: "Raccolta per Neurograph" });
     expect(sw).not.toBeChecked();
-    expect(screen.getByLabelText("barre")).toBeChecked();
+    expect(screen.getByLabelText("barre (orarie, giornaliere…)")).toBeChecked();
+    expect(screen.getByLabelText("barre al minuto (le manda già barre1m)")).not.toBeChecked();
     expect(screen.getByLabelText("quote estese (pre e post mercato)")).not.toBeChecked();
     expect(await screen.findByText(/In attesa di invio/)).toHaveTextContent("12.345 righe");
     expect(screen.getByText(/Non tenute/)).toHaveTextContent("oltre 1 MB 3");
@@ -63,8 +64,9 @@ describe("NeurographRaccolta", () => {
     section();
     await user.click(await screen.findByLabelText("notizie"));
     await user.click(screen.getByLabelText("screener"));
+    await user.click(screen.getByLabelText("barre al minuto (le manda già barre1m)"));
     await user.click(screen.getByRole("button", { name: "Salva" }));
     await waitFor(() => expect(puts).toHaveLength(1));
-    expect(puts[0]).toEqual({ capacita: ["bars", "fundamentals", "calendar", "fx", "screener", "fonti"], fornitori_esclusi: [] });
+    expect(puts[0]).toEqual({ capacita: ["bars", "bars1m", "fundamentals", "calendar", "fx", "screener", "fonti"], fornitori_esclusi: [] });
   });
 });
