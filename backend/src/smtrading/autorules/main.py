@@ -61,7 +61,7 @@ async def run() -> None:
         recorder = JobRecorder(redis)  # never worker_started(): the hash is the worker's
         async with httpx.AsyncClient() as http:
             router = MarketDataRouter(sessionmaker, redis, http)
-            storico.install(sessionmaker, redis, process="scalper")
+            storico.install(sessionmaker, redis, process="scalper", settings=settings)
             gate = StartupGate(http, getattr(settings, "api_health_url", API_HEALTH_URL))
             await serve(stop, recorder, lambda: gated(
                 gate, lambda: Scalper(sessionmaker, redis, router).run()))

@@ -219,7 +219,7 @@ async def run() -> None:
         await _recorder.worker_started()
         async with httpx.AsyncClient() as http:
             router = MarketDataRouter(sessionmaker, redis, http)
-            storico.install(sessionmaker, redis, process="worker")
+            storico.install(sessionmaker, redis, process="worker", settings=settings)
             gate = StartupGate(http, getattr(settings, "api_health_url", API_HEALTH_URL))
             async with asyncio.TaskGroup() as tg:
                 jobs = [

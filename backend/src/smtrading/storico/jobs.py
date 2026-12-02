@@ -103,7 +103,12 @@ class StoricoJob:
         self._last_pass: datetime | None = None
 
     def enabled(self) -> bool:
-        return bool(getattr(self._settings or get_settings(), "storico_prezzi", True))
+        try:
+            settings = self._settings or get_settings()
+        except Exception:  # no configuration: nothing to keep up
+            log.warning("storico: settings unreadable, job idle", exc_info=True)
+            return False
+        return bool(getattr(settings, "storico_prezzi", True))
 
     async def tick(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
