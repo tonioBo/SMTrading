@@ -73,6 +73,7 @@ from smtrading.mcp.auth import MCP_PATH, McpAuthMiddleware
 from smtrading.mcp.runtime import McpRuntime, get_runtime, set_runtime
 from smtrading.mcp.server import build_mcp, build_mcp_endpoint
 from smtrading.sentinel import errorlog
+from smtrading.storico import runtime as storico
 from smtrading.useractivity.recorder import ActivityMiddleware
 
 log = logging.getLogger(__name__)
@@ -206,6 +207,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
                 else:
                     router = MarketDataRouter(sessionmaker, resources.redis, http)
                     runtime = McpRuntime(sessionmaker, resources.redis, router, router)
+                    storico.install(sessionmaker, resources.redis, process="api")
                 set_runtime(runtime)
                 app.state.mcp_runtime = runtime
                 app.state.sessionmaker = sessionmaker
@@ -222,6 +224,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
                 await error_flush
             errorlog.uninstall(error_counter, extra_loggers=("uvicorn",))
             set_runtime(None)
+            await storico.uninstall()
             await resources.close()
 
     app = FastAPI(title="SMTrading", lifespan=lifespan)

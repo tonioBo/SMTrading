@@ -20,6 +20,7 @@ from smtrading.common.config import get_settings
 from smtrading.common.db import make_engine
 from smtrading.common.logsetup import configure_logging
 from smtrading.marketdata.router import MarketDataRouter
+from smtrading.storico import runtime as storico
 from smtrading.worker.jobstate import JobRecorder
 from smtrading.worker.main import (
     API_HEALTH_URL,
@@ -60,6 +61,7 @@ async def run() -> None:
         recorder = JobRecorder(redis)  # never worker_started(): the hash is the worker's
         async with httpx.AsyncClient() as http:
             router = MarketDataRouter(sessionmaker, redis, http)
+            storico.install(sessionmaker, redis, process="scalper")
             gate = StartupGate(http, getattr(settings, "api_health_url", API_HEALTH_URL))
             await serve(stop, recorder, lambda: gated(
                 gate, lambda: Scalper(sessionmaker, redis, router).run()))
@@ -67,6 +69,7 @@ async def run() -> None:
         for sig in (signal.SIGTERM, signal.SIGINT):
             with contextlib.suppress(NotImplementedError, RuntimeError):
                 loop.remove_signal_handler(sig)
+        await storico.uninstall()
         await redis.aclose()
         await engine.dispose()
 

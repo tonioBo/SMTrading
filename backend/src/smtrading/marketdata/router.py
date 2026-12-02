@@ -65,6 +65,8 @@ from smtrading.marketdata.types import (
 )
 from smtrading.neurograph import raccolta
 from smtrading.risk.settings import get_stale_threshold
+from smtrading.storico import runtime as storico
+from smtrading.storico import store as history_store
 
 log = logging.getLogger(__name__)
 
@@ -281,6 +283,57 @@ async def _closed_bars(
     bars = await provider.get_bars(*args)
     now = _now()
     return [b for b in bars if bar_is_closed(market, tf, b.ts, now)]
+
+
+# the price history (smtrading.storico) keeps these timeframes
+STORED_KINDS = {Timeframe.m1: "1m", Timeframe.d1: "1d"}
+# a provider's answer counts as final only this long after `now`: later bars may still be added or revised (Alpaca's
+# recent minutes, a daily bar settled the next morning)
+HISTORY_SETTLE = {"1m": timedelta(minutes=20), "1d": timedelta(days=3)}
+# the tail asked of the providers starts this much before the end of the coverage (a daily bar stamped at another
+# midnight, a minute late in the provider): the two parts are joined by bar
+TAIL_OVERLAP = {Timeframe.m1: timedelta(minutes=0), Timeframe.d1: timedelta(days=1, hours=2)}
+
+
+@dataclass(frozen=True)
+class HistoryAnswer:
+    symbol: str
+    bars: list[Bar] | None
+    provider: str | None
+    complete: bool
+    rank: datetime
+    errors: dict[str, str] = field(default_factory=dict)
+    unsupported: bool = False
+    skipped: list[str] = field(default_factory=list)
+
+    @property
+    def rate_limited(self) -> bool:
+        return bool(self.skipped) or any(v == RATE_LIMITED for v in self.errors.values())
+
+
+def _keep_bars(symbol: str, kind: str, provider: str, bars: list[Bar], start: datetime, end: datetime,
+               complete: bool) -> None:
+    """Hand a fresh provider answer to the price history: always the bars; the coverage only for a complete
+    answer, up to `now - HISTORY_SETTLE` (never raises)."""
+    try:
+        covered = None
+        stop = min(end, _now() - HISTORY_SETTLE[kind])
+        if complete and start < stop:
+            covered = (start, stop)
+        if bars or covered:
+            storico.offer_bars(symbol, kind, provider, bars, covered)
+    except Exception:
+        log.debug("price history: bars of %s not kept", symbol, exc_info=True)
+
+
+def _join_bars(kind: str, head: list[Bar], tail: list[Bar], start: datetime, end: datetime) -> list[Bar]:
+    """The stored bars and the providers' tail, one bar per minute (1m) or per trading day (1d): the tail wins."""
+    def key(b: Bar):
+        return b.ts if kind == "1m" else history_store.day_of(b.ts)
+
+    joined = {key(b): b for b in head}
+    joined.update((key(b), b) for b in tail)
+    return sorted((b for b in joined.values() if start <= b.ts < end), key=lambda b: b.ts)
 
 
 def _bars_coverage(
@@ -730,6 +783,7 @@ class MarketDataRouter:
                 accepted.append(q)
                 events.extend(await self._note_quality(q, instrs[q.symbol], now))
                 await self._store_quote(q)
+                storico.offer_quote(q)  # the price history: no I/O here, never raises
 
             for slot in await self._plan(asset_class, Capability.quote):
                 if not pending:
@@ -912,17 +966,91 @@ class MarketDataRouter:
         if start >= end:  # the whole range sits inside one step: no bar can start in it
             return []
 
+        kind = STORED_KINDS.get(tf)
+        if kind is not None and storico.active():
+            stored = await self._stored_bars(instr, kind, start, end)
+            if stored is not None:
+                head, covered_to = stored
+                if covered_to >= end:
+                    return head  # every closed bar of the range is in the database
+                tail_from = max(start, _floor(covered_to - TAIL_OVERLAP[tf], step))
+                tail = await self._provider_bars(instr, tf, tail_from, end, kind)
+                return _join_bars(kind, head, tail, start, end)
+        return await self._provider_bars(instr, tf, start, end, kind)
+
+    async def _provider_bars(self, instr: _Instr, tf: Timeframe, start: datetime, end: datetime,
+                             kind: str | None) -> list[Bar]:
+        coverage = _bars_coverage(instr.asset_class, tf, start, end)
+
+        async def fetch(p: DataProvider, ps: str) -> list[Bar]:
+            bars = await _closed_bars(p, (instr.symbol, ps, tf, start, end), tf, instr.market)
+            if kind is not None:
+                _keep_bars(instr.symbol, kind, p.name, bars, start, end, coverage(bars)[0])
+            return bars
+
         def call(p: DataProvider):
-            ps = p.map_symbol(instr.symbol, instr.asset_class, instr.override(p.name))
-            return _closed_bars(p, (instr.symbol, ps, tf, start, end), tf, instr.market)
+            # the symbol is mapped here, before the rate limiter (an unsupported one costs no token)
+            return fetch(p, p.map_symbol(instr.symbol, instr.asset_class, instr.override(p.name)))
 
         # a cached list is final up to its fetch: it expires when the next bar closes
         return await self._fetch_one(
             Capability.bars, instr.asset_class,
             {"symbol": instr.symbol, "timeframe": tf, "start": start, "end": end},
             bars_cache_ttl(instr.market, tf, _now()), call, _dumps_list, _loads_list(Bar), {"symbol": instr.symbol},
-            coverage=_bars_coverage(instr.asset_class, tf, start, end),
+            coverage=coverage,
         )
+
+    async def _stored_bars(self, instr: _Instr, kind: str, start: datetime, end: datetime
+                           ) -> tuple[list[Bar], datetime] | None:
+        """(the stored closed bars from `start`, up to where the database covers the range) when the coverage holds
+        `start`; None otherwise or on any database error (the providers answer, as before)."""
+        try:
+            async with self._sm() as session:
+                until = await history_store.covered_until(session, instr.symbol, kind, start)
+                if until is None:
+                    return None
+                return (await history_store.read_bars(session, instr.symbol, kind, start, min(until, end)),
+                        until)
+        except Exception:
+            log.warning("price history unreadable for %s; providers answer", instr.symbol, exc_info=True)
+            return None
+
+    async def history_bars(self, symbol: str, timeframe: Timeframe, start: datetime, end: datetime, *,
+                           allow: Callable[[str, quota.Budget | None], Awaitable[bool]] | None = None
+                           ) -> "HistoryAnswer":
+        """The closed bars of a range straight from the providers, for the price history's backfill and evening
+        refresh: no cache read or write, no copy for Neurograph's «raccolta», the same rate limiter and quota
+        counting. `allow(provider, budget)` may skip a provider (its quota is kept for the day). The first complete
+        answer wins, else the widest; nothing at all -> `bars` None with the errors."""
+        tf = Timeframe(timeframe)
+        start, end = _utc(start, "start"), _utc(end, "end")
+        instr = (await self._resolve([symbol]))[canonical_symbol(symbol)]
+        coverage = _bars_coverage(instr.asset_class, tf, start, end)
+
+        def call(p: DataProvider):
+            ps = p.map_symbol(instr.symbol, instr.asset_class, instr.override(p.name))
+            return _closed_bars(p, (instr.symbol, ps, tf, start, end), tf, instr.market)
+
+        outcome = _Outcome()
+        best: HistoryAnswer | None = None
+        skipped = []
+        for slot in await self._plan(instr.asset_class, Capability.bars):
+            if slot.provider is not None and allow is not None and not await allow(slot.name, slot.budget):
+                skipped.append(slot.name)
+                continue
+            got = await self._attempt(slot, outcome, call)
+            if got is _MISS:
+                continue
+            complete, rank = coverage(got)
+            answer = HistoryAnswer(instr.symbol, got, slot.name, complete, rank, skipped=list(skipped))
+            if complete:
+                return answer
+            if best is None or rank < best.rank:
+                best = answer
+        if best is not None:
+            return best
+        return HistoryAnswer(instr.symbol, None, None, False, end, dict(outcome.errors),
+                             outcome.unsupported, skipped)
 
     @_guard
     async def get_fundamentals(self, symbol: str) -> Fundamentals:

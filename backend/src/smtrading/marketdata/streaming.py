@@ -73,6 +73,7 @@ from smtrading.marketdata.provider import (
     StreamSymbolLimit,
 )
 from smtrading.marketdata.router import MarketDataRouter
+from smtrading.storico import runtime as storico
 
 log = logging.getLogger(__name__)
 
@@ -592,6 +593,7 @@ class StreamManager:
                             except Exception:
                                 log.warning("stream %s: publishing the bar of %s failed", key,
                                             q.symbol, exc_info=True)
+                            storico.offer_bars(q.symbol, "1m", stream.provider.name, [q.bar])
                             continue
                         q = await self._router.guard.check_stream(q, stream.asset_class)
                         if q.suspect is not None:
@@ -601,6 +603,7 @@ class StreamManager:
                         except Exception:
                             log.warning("stream %s: writing %s failed", key, q.symbol,
                                         exc_info=True)
+                        storico.offer_quote(q)  # suspect ones are not kept
                 raise ConnectionError("stream ended")
             except StreamSymbolLimit as e:
                 if stream.bars:  # with bars: the same symbols again, without bars

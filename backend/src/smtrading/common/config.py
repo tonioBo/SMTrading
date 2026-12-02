@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     # SEC EDGAR asks every client to name itself: the project's generic name and contact,
     # never a person's data
     sec_user_agent: str = "SMTrading research bot (contact via project)"
+    # «Storico dei prezzi» (smtrading.storico): quotes and bars kept in the database, the router's
+    # bars read from it first, the nightly backfill; false = everything as before
+    storico_prezzi: bool = True
 
 
 @lru_cache
