@@ -91,6 +91,10 @@ class StreamRedis:
                     break
         return out
 
+    async def xrevrange(self, name, max="+", min="-", count=None):
+        out = list(reversed(await self.xrange(name, min, max)))
+        return out[:count] if count else out
+
     async def xdel(self, name, *ids):
         ids = {i if isinstance(i, str) else i.decode() for i in ids}
         before = len(self.streams.get(name, []))
@@ -165,8 +169,8 @@ async def test_on_adds_the_record():
     await _on(r)
     key = {"symbol": "AAPL", "start": datetime(2026, 12, 1, tzinfo=UTC), "tf": Timeframe.m1}
     assert await raccolta.tee(r, "bars", "alpaca", "us_equity", key, '[{"c":"1"}]') is True
-    (name, fields, maxlen, approx), = r.xadd_calls
-    assert name == raccolta.STREAM and maxlen == raccolta.MAXLEN and approx is True
+    (name, fields, maxlen, _approx), = r.xadd_calls
+    assert name == raccolta.STREAM and maxlen is None  # no trimming
     assert fields["capacita"] == "bars" and fields["fornitore"] == "alpaca"
     assert fields["classe"] == "us_equity" and fields["dati"] == '[{"c":"1"}]'
     assert json.loads(fields["chiave"])["start"] == "2026-12-01T00:00:00+00:00"
@@ -202,19 +206,38 @@ async def test_exclusions_and_empty_results():
     assert r.xadd_calls == []
 
 
-async def test_too_big_and_day_budget_are_counted(monkeypatch):
+async def test_no_size_cap():
+    """Big payloads and many of them are all kept: no size limit, no daily budget, no trimming."""
     r = StreamRedis()
     await _on(r)
-    monkeypatch.setattr(raccolta, "MAX_PAYLOAD", 10)
-    assert await raccolta.tee(r, "bars", "alpaca", None, {}, "[" + "1," * 10 + "1]") is False
-    assert r.hashes[raccolta.SKIPPED]["troppo_grandi"] == 1
-    monkeypatch.setattr(raccolta, "DAY_BUDGET", 12)
-    assert await raccolta.tee(r, "bars", "alpaca", None, {}, "[1,2,3]") is True
-    assert await raccolta.tee(r, "bars", "alpaca", None, {}, "[1,2,3]") is False
-    assert r.hashes[raccolta.SKIPPED]["oltre_tetto_giorno"] == 1
-    assert len(r.xadd_calls) == 1
+    big = "[" + ",".join(["1"] * 1_500_000) + "]"  # about 3 MB
+    for _ in range(25):  # 75 MB in one day
+        assert await raccolta.tee(r, "bars", "alpaca", None, {}, big) is True
+    assert len(r.xadd_calls) == 25 and raccolta.SKIPPED not in r.hashes
     st = await raccolta.status(r)
-    assert st["righe_in_attesa"] == 1 and st["byte_oggi"] == 7 and st["attiva"] is True
+    assert st["righe_in_attesa"] == 25 and st["attiva"] is True and st["scartati"] == {}
+
+
+async def test_pending_bound_is_counted(monkeypatch):
+    """The one remaining reason not to keep a record: too many tasks waiting at once."""
+    monkeypatch.setattr(raccolta, "MAX_PENDING", 2)
+    r = StreamRedis()
+    await _on(r)
+    gate = asyncio.Event()
+    real = r.xadd
+
+    async def slow(*a, **kw):
+        await gate.wait()
+        return await real(*a, **kw)
+    r.xadd = slow
+    for _ in range(4):
+        raccolta.tee_soon(r, "bars", "alpaca", None, {}, "[1]")
+    await asyncio.sleep(0.01)
+    gate.set()
+    while raccolta._pending:
+        await asyncio.gather(*list(raccolta._pending))
+    assert len(r.xadd_calls) == 2 and r.hashes[raccolta.SKIPPED]["coda_piena"] == 2
+    assert (await raccolta.status(r))["scartati"] == {"coda_piena": 2}
 
 
 async def test_never_raises_when_redis_fails():
@@ -347,7 +370,7 @@ async def test_router_tees_a_fresh_result_once(monkeypatch):
                                                    {"symbol": "AAPL"}, "[1, 2]")
 
 
-# --- the night job -------------------------------------------------------------------------
+# --- the job ---------------------------------------------------------------------------------
 
 
 def _settings(key="k" * 20):
@@ -373,132 +396,165 @@ def _sm(store):
     return sm
 
 
-@pytest.fixture
-def claims(monkeypatch):
-    out = []
-
-    async def claim(session, job, key):
-        out.append((job, key))
-        return True
-    monkeypatch.setattr(raccolta_job, "run_job_once", claim)
-    return out
-
-
 def _ms(t):
     return int(t.timestamp() * 1000)
 
 
-async def _fill(r, when):
+async def _fill(r, when, dati='[{"c":"1"}]'):
     for t, cap in when:
         r.clock_ms = lambda t=t: _ms(t)
         await r.xadd(raccolta.STREAM, {"ts": t.isoformat(), "capacita": cap, "fornitore": "alpaca",
                                        "classe": "us_equity", "chiave": '{"symbol":"AAPL"}',
-                                       "dati": '[{"c":"1"}]'})
+                                       "dati": dati})
 
 
-NIGHT = datetime(2026, 12, 3, 2, 0, tzinfo=UTC)  # 03:00 Rome
+NOON = datetime(2026, 12, 3, 11, 0, tzinfo=UTC)  # any hour
+SM_ON = {"setting": ON}
 
 
-async def test_job_sends_past_days_and_deletes_them(monkeypatch, claims):
-    r = StreamRedis()
-    d1, d2 = datetime(2026, 12, 1, 10, tzinfo=UTC), datetime(2026, 12, 2, 23, 59, tzinfo=UTC)
-    today = datetime(2026, 12, 3, 1, 0, tzinfo=UTC)
-    await _fill(r, [(d1, "bars"), (d1 + timedelta(hours=1), "news"), (d2, "bars"), (today, "bars")])
+def _poster(monkeypatch, answer=lambda day, part, n: SendResult("confirmed", "ok", 201, n)):
     posts = []
 
-    async def post(client, url, key, kind, day, version, body, n):
-        posts.append((kind, day, version, body, n))
-        return SendResult("confirmed", "ok", 201, n)
+    async def post(client, url, key, kind, day, part, body, n):
+        posts.append({"kind": kind, "day": day, "part": part, "body": body, "n": n,
+                      "rows": [json.loads(x) for x in body.decode().split("\n")]})
+        return answer(day, part, n)
     monkeypatch.setattr(raccolta_job, "_post", post)
-    out = await raccolta_job.run_raccolta(NIGHT, sessionmaker=_sm({"setting": ON}), http=None,
-                                          redis=r, settings=_settings())
-    assert [p[1] for p in posts] == [date(2026, 12, 1), date(2026, 12, 2)]
-    assert all(p[0] == "mercato" and p[2] == 1 for p in posts)
-    rows = [json.loads(x) for x in posts[0][3].decode().split("\n")]
-    assert posts[0][4] == 2 and [x["capacita"] for x in rows] == ["bars", "news"]
-    assert rows[0]["dati"] == [{"c": "1"}] and rows[0]["chiave"] == {"symbol": "AAPL"} and rows[0]["id"]
-    assert await r.xlen(raccolta.STREAM) == 1  # today's record stays
-    assert claims == [("neurograph mercato", "2026-12-01:1"), ("neurograph mercato", "2026-12-02:1")]
+    return posts
+
+
+def test_part_name_from_the_first_id():
+    assert raccolta_job.part_of("1764633600123-0") == "1764633600123000"
+    assert raccolta_job.part_of("1764633600123-42") == "1764633600123042"
+    assert raccolta_job.part_of("1764633600123-1500") == "1764633600123999"
+
+
+async def test_sends_every_day_and_deletes_after_confirmation(monkeypatch):
+    r = StreamRedis()
+    d1, d2 = datetime(2026, 12, 1, 10, tzinfo=UTC), datetime(2026, 12, 3, 10, 59, tzinfo=UTC)
+    await _fill(r, [(d1, "bars"), (d1 + timedelta(hours=1), "news"), (d2, "bars")])
+    first = (await r.xrange(raccolta.STREAM, "-", "+", count=1))[0][0].decode()
+    posts = _poster(monkeypatch)
+    out = await raccolta_job.run_raccolta(NOON, sessionmaker=_sm(SM_ON), http=None, redis=r,
+                                          settings=_settings())
+    assert [(p["day"], p["n"]) for p in posts] == [(date(2026, 12, 1), 2), (date(2026, 12, 3), 1)]
+    assert posts[0]["kind"] == "mercato" and posts[0]["part"] == raccolta_job.part_of(first)
+    rows = posts[0]["rows"]
+    assert [x["capacita"] for x in rows] == ["bars", "news"] and rows[0]["id"] == first
+    assert rows[0]["dati"] == [{"c": "1"}] and rows[0]["chiave"] == {"symbol": "AAPL"}
+    assert await r.xlen(raccolta.STREAM) == 0  # today's records too: sending is continuous
     assert [s["esito"] for s in out["sent"]] == ["confirmed", "confirmed"]
-    assert json.loads(r.kv[raccolta.LAST_SEND])["giorno"] == "2026-12-02"
+    st = await raccolta.status(r, NOON)
+    assert st["parti_oggi"] == 2 and st["byte_inviati_oggi"] == sum(len(p["body"]) for p in posts)
+    assert st["ultimo_invio"]["giorno"] == "2026-12-03" and st["righe_in_attesa"] == 0
     assert json.loads(r.kv[raccolta.MIRROR])["on"] is True  # the mirror refreshed from the database
 
 
-async def test_job_keeps_the_records_on_failure(monkeypatch, claims):
+async def test_a_big_day_goes_in_several_parts(monkeypatch):
+    monkeypatch.setattr(raccolta_job, "PART_BYTES", 1000)
+    monkeypatch.setattr(raccolta_job, "PAGE", 3)  # parts across pages
+    r = StreamRedis()
+    t = datetime(2026, 12, 1, 10, tzinfo=UTC)
+    await _fill(r, [(t + timedelta(seconds=i), "bars") for i in range(10)], dati='"' + "x" * 300 + '"')
+    ids = [i.decode() for i, _ in await r.xrange(raccolta.STREAM)]
+    posts = _poster(monkeypatch)
+    await raccolta_job.run_raccolta(NOON, sessionmaker=_sm(SM_ON), http=None, redis=r,
+                                    settings=_settings())
+    assert len(posts) > 1 and all(len(p["body"]) <= 1000 for p in posts)
+    assert [x["id"] for p in posts for x in p["rows"]] == ids  # every record once, in order
+    assert [p["part"] for p in posts] == [raccolta_job.part_of(p["rows"][0]["id"]) for p in posts]
+    assert len({p["part"] for p in posts}) == len(posts)
+    assert await r.xlen(raccolta.STREAM) == 0
+
+
+async def test_a_record_bigger_than_a_part_goes_alone(monkeypatch):
+    monkeypatch.setattr(raccolta_job, "PART_BYTES", 100)
+    r = StreamRedis()
+    await _fill(r, [(datetime(2026, 12, 1, 10, tzinfo=UTC), "bars")], dati='"' + "x" * 500 + '"')
+    posts = _poster(monkeypatch)
+    await raccolta_job.run_raccolta(NOON, sessionmaker=_sm(SM_ON), http=None, redis=r,
+                                    settings=_settings())
+    assert [p["n"] for p in posts] == [1] and await r.xlen(raccolta.STREAM) == 0
+
+
+async def test_only_confirmed_parts_are_deleted(monkeypatch):
+    """A refused part keeps its records and holds the rest of its day; the other days go on; the next pass
+    sends the same part again, grown by the records that came after."""
+    monkeypatch.setattr(raccolta_job, "PART_BYTES", 400)
+    r = StreamRedis()
+    d1, d2 = datetime(2026, 12, 1, 10, tzinfo=UTC), datetime(2026, 12, 2, 10, tzinfo=UTC)
+    await _fill(r, [(d1 + timedelta(seconds=i), "bars") for i in range(6)]
+                + [(d2, "bars")], dati='"' + "x" * 100 + '"')
+    calls = []
+
+    def answer(day, part, n):
+        calls.append(day)
+        if day == date(2026, 12, 1) and len(calls) == 2:
+            return SendResult("failed", "errore 500", 500, n)
+        return SendResult("confirmed", "ok", 201, n)
+    posts = _poster(monkeypatch, answer)
+    await raccolta_job.run_raccolta(NOON, sessionmaker=_sm(SM_ON), http=None, redis=r,
+                                    settings=_settings())
+    # day 1: the first part confirmed, the second refused, the rest of day 1 not sent; day 2 sent
+    assert [p["day"] for p in posts] == [date(2026, 12, 1), date(2026, 12, 1), date(2026, 12, 2)]
+    sent_first = {x["id"] for x in posts[0]["rows"]}
+    left = {i.decode() for i, _ in await r.xrange(raccolta.STREAM)}
+    assert left and not left & sent_first and all(raccolta_job.day_of(i) == date(2026, 12, 1)
+                                                  for i in left)
+    failed = posts[1]
+    assert failed["part"] == raccolta_job.part_of(min(left, key=StreamRedis._key))
+    # next pass: the same part name again, now confirmed
+    posts.clear()
+    await raccolta_job.run_raccolta(NOON, sessionmaker=_sm(SM_ON), http=None, redis=r,
+                                    settings=_settings())
+    assert posts[0]["part"] == failed["part"] and posts[0]["n"] >= failed["n"]
+    assert await r.xlen(raccolta.STREAM) == 0
+
+
+async def test_unreachable_ends_the_pass(monkeypatch):
     r = StreamRedis()
     await _fill(r, [(datetime(2026, 12, 1, 10, tzinfo=UTC), "bars"),
                     (datetime(2026, 12, 2, 10, tzinfo=UTC), "bars")])
-    posts = []
-
-    async def post(client, url, key, kind, day, version, body, n):
-        posts.append(day)
-        return SendResult("failed", "Neurograph non raggiungibile", None, n, stop=True)
-    monkeypatch.setattr(raccolta_job, "_post", post)
-    out = await raccolta_job.run_raccolta(NIGHT, sessionmaker=_sm({}), http=None, redis=r,
+    posts = _poster(monkeypatch, lambda d, p, n: SendResult("failed", "Neurograph non raggiungibile",
+                                                            None, n, stop=True))
+    out = await raccolta_job.run_raccolta(NOON, sessionmaker=_sm(SM_ON), http=None, redis=r,
                                           settings=_settings())
-    assert posts == [date(2026, 12, 1)]  # the oldest day, then the pass stops
-    assert await r.xlen(raccolta.STREAM) == 2 and claims == []
-    assert out["sent"][0]["esito"] == "failed"
+    assert [p["day"] for p in posts] == [date(2026, 12, 1)]
+    assert await r.xlen(raccolta.STREAM) == 2 and out["sent"][0]["esito"] == "failed"
+    assert (await raccolta.status(r, NOON))["parti_oggi"] == 0
 
 
-async def test_job_outside_the_window_or_without_key_only_refreshes_the_mirror(monkeypatch, claims):
+async def test_without_key_or_off_only_refreshes_the_mirror(monkeypatch):
     r = StreamRedis()
     await _fill(r, [(datetime(2026, 12, 1, 10, tzinfo=UTC), "bars")])
 
     async def post(*a):
         raise AssertionError("no send")
     monkeypatch.setattr(raccolta_job, "_post", post)
-    noon = datetime(2026, 12, 3, 11, 0, tzinfo=UTC)
-    assert await raccolta_job.run_raccolta(noon, sessionmaker=_sm({"setting": ON}), http=None,
-                                           redis=r, settings=_settings()) is None
-    assert json.loads(r.kv[raccolta.MIRROR])["on"] is True
-    assert await raccolta_job.run_raccolta(NIGHT, sessionmaker=_sm({"setting": ON}), http=None,
-                                           redis=r, settings=_settings(None)) is None
-    assert json.loads(r.kv[raccolta.MIRROR])["on"] is False  # no key: the tee is off
+    assert await raccolta_job.run_raccolta(NOON, sessionmaker=_sm({}), http=None, redis=r,
+                                           settings=_settings()) is None  # setting off
+    assert json.loads(r.kv[raccolta.MIRROR])["on"] is False
+    assert await raccolta_job.run_raccolta(NOON, sessionmaker=_sm(SM_ON), http=None, redis=r,
+                                           settings=_settings(None)) is None  # no key
+    assert json.loads(r.kv[raccolta.MIRROR])["on"] is False
+    assert await r.xlen(raccolta.STREAM) == 1
 
 
-async def test_a_day_just_ended_waits(monkeypatch, claims):
-    r = StreamRedis()
-    await _fill(r, [(datetime(2026, 12, 2, 23, 50, tzinfo=UTC), "bars")])
-
-    async def post(*a):
-        raise AssertionError("no send")
-    monkeypatch.setattr(raccolta_job, "_post", post)
-    just_after = datetime(2026, 12, 3, 0, 5, tzinfo=UTC)  # 01:05 Rome, 5 minutes after the UTC midnight
-    assert await raccolta_job.run_raccolta(just_after, sessionmaker=_sm({}), http=None, redis=r,
-                                           settings=_settings()) == {"sent": []}
-
-
-def test_fit_drops_the_largest_lines():
-    lines = [b"a" * 10, b"b" * 50, b"c" * 10, b"d" * 30]
-    assert raccolta_job.fit(lines, 1000) == set()
-    assert raccolta_job.fit(lines, 60) == {1}
-    assert raccolta_job.fit(lines, 21) == {1, 3}
-
-
-async def test_read_day_pages(monkeypatch):
-    monkeypatch.setattr(raccolta_job, "PAGE", 2)
-    r = StreamRedis()
-    t = datetime(2026, 12, 1, 10, tzinfo=UTC)
-    await _fill(r, [(t + timedelta(seconds=i), "bars") for i in range(5)]
-                + [(t + timedelta(days=1), "bars")])
-    assert len(await raccolta_job.read_day(r, date(2026, 12, 1))) == 5
-
-
-async def test_job_with_a_real_post(claims):
-    """The request on the wire: path, version, rows (httpx.MockTransport)."""
+async def test_with_a_real_post():
+    """The request on the wire: path, export id with the part, rows (httpx.MockTransport)."""
     r = StreamRedis()
     await _fill(r, [(datetime(2026, 12, 1, 10, tzinfo=UTC), "bars")])
+    eid = (await r.xrange(raccolta.STREAM))[0][0].decode()
     seen = []
 
     def handler(req: httpx.Request):
         seen.append(req)
         return httpx.Response(201, json={"esito": "salvato"})
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-        await raccolta_job.run_raccolta(NIGHT, sessionmaker=_sm({}), http=http, redis=r,
+        await raccolta_job.run_raccolta(NOON, sessionmaker=_sm(SM_ON), http=http, redis=r,
                                         settings=_settings())
     req, = seen
     assert req.url.path == "/api/dati/smtrading/mercato/2026-12-01"
-    assert req.headers["X-SMT-Export-Id"] == "smtrading:mercato:2026-12-01:1"
-    assert req.headers["X-SMT-Rows"] == "1"
+    assert req.headers["X-SMT-Export-Id"] == f"smtrading:mercato:2026-12-01:{raccolta_job.part_of(eid)}"
+    assert req.headers["X-SMT-Rows"] == "1" and req.headers["Authorization"] == "Bearer " + "k" * 20
     assert await r.xlen(raccolta.STREAM) == 0

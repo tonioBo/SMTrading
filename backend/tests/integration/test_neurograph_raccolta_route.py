@@ -35,6 +35,7 @@ async def test_put_stores_and_mirrors(admin, redis_url, monkeypatch):
         assert bad.status_code == 400, bad.text
         st = (await admin.client.get("/api/neurograph-raccolta/stato")).json()
         assert st["righe_in_attesa"] == 0 and st["attiva"] is True and st["ultimo_invio"] is None
+        assert st["parti_oggi"] == 0 and st["byte_inviati_oggi"] == 0 and "tetto_giorno" not in st
         await redis.aclose()
     finally:
         get_settings.cache_clear()

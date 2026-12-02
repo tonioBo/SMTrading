@@ -1,11 +1,11 @@
 """Admin API of «Raccolta per Neurograph» (neurograph.raccolta): the market data SMTrading already fetches, forwarded
-to Neurograph at night. Admin only, portal only, never MCP.
+to Neurograph continuously, in parts. Admin only, portal only, never MCP.
 
     GET /api/neurograph-raccolta        {on, capacita, fornitori_esclusi, capacita_ammesse, chiave}
     PUT /api/neurograph-raccolta        {on?, capacita?, fornitori_esclusi?} -> as GET
             stored in app_settings and mirrored to Redis for every process (the worker refreshes the mirror at every
             pass, so a mirror write that fails here is repaired within minutes)
-    GET /api/neurograph-raccolta/stato  {righe_in_attesa, piu_vecchia, byte_oggi, tetto_giorno, scartati,
+    GET /api/neurograph-raccolta/stato  {righe_in_attesa, piu_vecchia, parti_oggi, byte_inviati_oggi, scartati,
                                          ultimo_invio, attiva}
 """
 
