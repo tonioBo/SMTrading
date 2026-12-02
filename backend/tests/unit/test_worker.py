@@ -645,16 +645,17 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
                  "HandoffWatchdog", "ReconciliationJob", "WeeklyReport", "ScreenerJob",
                  "PersonalAlerts", "SystemSentinel",
                  "TradabilityRefresher", "IntradayJob", "NeurographExportJob", "NeurographBarsJob",
-                 "NeurographPortfolioJob", "NeurographRaccoltaJob", "TwinsJob", "TwinsRecap"):
+                 "NeurographPortfolioJob", "NeurographRaccoltaJob", "TwinsJob", "TwinsRecap",
+                 "StoricoJob", "NeurographStoricoJob"):
         monkeypatch.setattr(worker, name, job(name))
     await asyncio.wait_for(worker.run(), 2)
-    assert before == [[], 18]
+    assert before == [[], 20]
     assert sorted(started) == ["GoalAlerts", "HandoffWatchdog", "IntradayJob", "NeurographBarsJob",
                                "NeurographExportJob", "NeurographPortfolioJob",
-                               "NeurographRaccoltaJob", "PersonalAlerts", "PlanCloser",
-                               "PreopenCheck", "ProtectionAlarm", "ReconciliationJob",
-                               "ScreenerJob", "SystemSentinel", "TradabilityRefresher",
-                               "TwinsJob", "TwinsRecap", "WeeklyReport"]
+                               "NeurographRaccoltaJob", "NeurographStoricoJob", "PersonalAlerts",
+                               "PlanCloser", "PreopenCheck", "ProtectionAlarm",
+                               "ReconciliationJob", "ScreenerJob", "StoricoJob", "SystemSentinel",
+                               "TradabilityRefresher", "TwinsJob", "TwinsRecap", "WeeklyReport"]
 
 
 async def test_worker_registers_intraday_behind_gate(monkeypatch):

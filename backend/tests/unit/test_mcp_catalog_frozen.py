@@ -19,12 +19,15 @@ closed before the session end, as SMTrading does live for intraday portfolios).
 get_sentiment and get_news_world (read only), get_macro's euro part with Eurostat.
 
 02/12/2026: changed on purpose for the prediction markets (owner decision of 02/12):
-get_predictions (read only, Kalshi and Polymarket)."""
+get_predictions (read only, Kalshi and Polymarket).
+
+02/12/2026: changed on purpose for the price history (owner decision of 02/12, spec
+2026-12-02-smtrading-storico-prezzi-design): get_price_history and get_ticks (read only)."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "2d21558a88e581e9ce71b4f85737a37543da67797d0d358708695006836a5260"
+FROZEN_FINGERPRINT = "fa41973b90cf429e88a3b16fe0ad51e3ee3db4320d83dfa3b66879ee686405e1"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

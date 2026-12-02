@@ -6,7 +6,7 @@ Fonti dati) · 4 outputs
 (BrokerSync, Simulato, Telegram, Schermo TV) · 5 brokers. Agent nodes are the `agents` rows, broker
 nodes the `broker_links` kinds that exist (one per kind). `kind` is the colour family.
 
-Destinations of an MCP call: "eng" (Motore ordini), "px" (Prezzi), "ng" (Neurograph),
+Destinations of an MCP call: "eng" (Motore ordini), "px" (Prezzi), "ng" (Neurograph), "sp" (Storico prezzi),
 "db" (Database), "tg" (Telegram), "ds" (Fonti dati: the free public sources read by the
 read-only tools, `smtrading.datasources`), "mcp" (the call ends at the MCP). Calls to "eng" and
 "tg" are one way (an order, a message); the others answer with data (`… → MCP → Paperclip`).
@@ -23,7 +23,8 @@ lately, drawn as an arc on the agents' column. Database/Prezzi → Sveglia in gi
 (`smtrading.intraday.wake`): at each closed bar the approved day strategies of a portfolio
 in day mode are checked, and a trigger opens a task for its Portfolio Manager (drawn on the
 link Paperclip–Sveglia, travelled backwards like an MCP answer) or, without an agent, a
-Telegram message.
+Telegram message. Prezzi → Storico prezzi: the prices and bars kept in the database (`smtrading.storico`); Storico
+prezzi → Neurograph: its nightly «storico» files; MCP → Storico prezzi: get_price_history and get_ticks.
 
 Connectors (01/12): every enabled connector is a small node of its own around its hub, a
 market-data provider around «Prezzi», a free data source around «Fonti dati»
@@ -48,10 +49,10 @@ from smtrading.datasources import DATA_SOURCES
 from smtrading.instruments.market_hours import local_date, session_on
 from smtrading.marketdata.registry import PROVIDERS
 
-DESTS = ("eng", "px", "ng", "db", "tg", "ds", "mcp")
+DESTS = ("eng", "px", "ng", "db", "tg", "ds", "sp", "mcp")
 ONE_WAY_DESTS = frozenset({"eng", "tg"})
 
-_ENG, _PX, _NG, _DB, _TG, _DS = "eng", "px", "ng", "db", "tg", "ds"
+_ENG, _PX, _NG, _DB, _TG, _DS, _SP = "eng", "px", "ng", "db", "tg", "ds", "sp"
 
 # MCP tool name -> destination node (guard: tests/unit/test_flow_map.py)
 TOOL_DEST: dict[str, str] = {
@@ -85,6 +86,8 @@ TOOL_DEST: dict[str, str] = {
     # tools_telegram / tools_forecast / tools_bracket / tools_regime
     "send_telegram": _TG,
     "get_forecast": _NG, "get_bracket_odds": _NG, "get_regime": _NG,
+    # tools_storico: the price history kept in SMTrading's own database
+    "get_price_history": _SP, "get_ticks": _SP,
     # tools_datasources: the free public data sources (read only)
     "get_economic_calendar": _DS, "get_company_filings": _DS, "get_macro": _DS,
     "get_sentiment": _DS, "get_news_world": _DS, "get_predictions": _DS,
@@ -117,7 +120,7 @@ TOOL_FAMILY: dict[str, str] = {
     "search_instruments": _MKT, "get_instrument": _MKT, "get_quote": _MKT, "get_bars": _MKT,
     "get_market_status": _MKT, "get_indicators": _MKT, "get_fx_rate": _MKT, "get_news": _MKT,
     "get_fundamentals": _MKT, "get_earnings_calendar": _MKT, "get_dividends": _MKT,
-    "screen": _MKT, "get_economic_calendar": _MKT, "get_company_filings": _MKT,
+    "screen": _MKT, "get_price_history": _MKT, "get_ticks": _MKT, "get_economic_calendar": _MKT, "get_company_filings": _MKT,
     "get_macro": _MKT, "get_sentiment": _MKT, "get_news_world": _MKT,
     "get_predictions": _MKT, "get_triggered_alerts": _MKT, "list_watchlists": _MKT,
     "create_watchlist": _MKT, "add_to_watchlist": _MKT, "remove_from_watchlist": _MKT,
@@ -201,6 +204,10 @@ STATIC_NODES: dict[str, dict] = {
             "description": "Controlli di rischio, prenotazione cassa, ordini e protezioni"},
     "db": {"label": "Database", "kind": "db", "column": 3,
            "description": "Portafogli, ordini, decisioni, registro attività"},
+    "sp": {"label": "Storico prezzi", "kind": "db", "column": 3,
+           "description": "I prezzi ricevuti e le candele al minuto e giornaliere, conservati nel database: "
+                          "il router legge da qui le candele chiuse, gli agenti lo storico (get_price_history, "
+                          "get_ticks); di notte il recupero del passato e, se acceso, l'invio a Neurograph"},
     "px": {"label": "Prezzi", "kind": "data", "column": 3,
            "description": "Flussi in tempo reale Alpaca e Kraken, Yahoo, eToro"},
     "ds": {"label": "Fonti dati", "kind": "data", "column": 3,
@@ -253,6 +260,9 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
     # the day wake (smtrading.intraday.wake): strategies and closed bars in, a task to the
     # Portfolio Manager (travelling pc|wake backwards) or a Telegram message out
     ("db", "wake"), ("px", "wake"), ("pc", "wake"), ("wake", "tg"),
+    # the price history (smtrading.storico): every price and bar the router receives is written to it, and the
+    # router reads the closed bars back; at night its «storico» files go to Neurograph (when on)
+    ("px", "sp"), ("sp", "ng"),
 )
 
 

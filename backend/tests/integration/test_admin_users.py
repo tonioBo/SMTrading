@@ -91,6 +91,9 @@ ADMIN_ONLY_READS = {
     # «Raccolta per Neurograph»: the setting and its status, admin only
     ("GET", "/api/neurograph-raccolta"),
     ("GET", "/api/neurograph-raccolta/stato"),
+    # «Storico dei prezzi»: its state and the send to Neurograph, admin only
+    ("GET", "/api/storico-prezzi/stato"),
+    ("GET", "/api/storico-prezzi/neurograph"),
 }
 # the TV screens: opened by a display link only, never by a portal session (401)
 DISPLAY_LINK_READS = {

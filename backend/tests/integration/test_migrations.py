@@ -38,13 +38,15 @@ async def test_migration_matches_models(migrated_db):
     from alembic.migration import MigrationContext
 
     from smtrading.common.db import Base, make_engine
+    from smtrading.storico.models import include_object
 
     importlib.import_module("smtrading.models")
 
     engine = make_engine(migrated_db)
     async with engine.connect() as conn:
         diff = await conn.run_sync(
-            lambda c: compare_metadata(MigrationContext.configure(c), Base.metadata)
+            lambda c: compare_metadata(MigrationContext.configure(
+                c, opts={"include_object": include_object}), Base.metadata)
         )
     await engine.dispose()
     assert diff == []
@@ -155,6 +157,7 @@ async def test_downgrade_to_0008_and_back(fresh_db):
 
     from smtrading.common.db import Base, make_engine
     from smtrading.seed import run_seed
+    from smtrading.storico.models import include_object
 
     importlib.import_module("smtrading.models")
     engine = make_engine(fresh_db)
@@ -187,7 +190,8 @@ async def test_downgrade_to_0008_and_back(fresh_db):
     engine = make_engine(fresh_db)
     async with engine.connect() as conn:
         diff = await conn.run_sync(
-            lambda c: compare_metadata(MigrationContext.configure(c), Base.metadata)
+            lambda c: compare_metadata(MigrationContext.configure(
+                c, opts={"include_object": include_object}), Base.metadata)
         )
     await engine.dispose()
     assert diff == []

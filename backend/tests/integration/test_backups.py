@@ -54,6 +54,12 @@ class FakeRunner:
     async def drop(self, dbname: str) -> None:
         self.dropped.append(dbname)
 
+    async def dump_table(self, table: str, target: Path) -> None:
+        if self.dump_error:
+            raise BackupError(self.dump_error)
+        self.dumps.append(target)
+        target.write_bytes(PAYLOAD)
+
 
 @pytest.fixture(autouse=True)
 def _no_cache():
@@ -295,3 +301,45 @@ async def test_run_endpoint_queues_a_request_served_by_the_service(admin, tmp_pa
     assert body["last_backup"]["name"] == "smtrading-20261121-1505.dump"
     assert body["last_restore_test"]["name"] == "smtrading-20261121-1505.dump"
     assert await service.tick(admin.sm, runner, cfg, now=later) == []
+
+
+def test_the_nightly_dump_leaves_the_ticks_data_out():
+    from smtrading.backup.runner import dump_exclusions
+    assert dump_exclusions() == ["--exclude-table-data=public.price_ticks*"]
+    assert service.last_monthly(NOW, "Europe/Rome", service.TICKS_AT) == datetime(2026, 11, 1, 3, 30, tzinfo=UTC)
+    assert service.last_monthly(datetime(2026, 12, 1, 3, 0, tzinfo=UTC), "Europe/Rome",
+                                service.TICKS_AT) == datetime(2026, 11, 1, 3, 30, tzinfo=UTC)
+
+
+async def test_monthly_copy_of_the_closed_tick_months(admin, tmp_path, dests, monkeypatch):
+    from smtrading.storico import partitions
+
+    async def closed(session, now):
+        return ["price_ticks_y2026m09", "price_ticks_y2026m10"]
+
+    monkeypatch.setattr(partitions, "closed_tick_partitions", closed)
+    cfg = _cfg(tmp_path, list(dests))
+    runner = FakeRunner()
+    ran = await service.tick(admin.sm, runner, cfg, now=NOW)
+    assert ran == ["backup", "restore_test", "ticks"]
+    for d in dests:
+        for m in ("09", "10"):
+            f = d / "ticks" / f"price_ticks_y2026m{m}.dump"
+            assert f.read_bytes() == PAYLOAD and files.verify(f)
+    async with admin.sm() as s:
+        state = await service.load_state(s)
+    assert [x["name"] for x in state["ticks_dumps"]] == ["price_ticks_y2026m09", "price_ticks_y2026m10"]
+    assert all(x["status"] == "ok" for x in state["ticks_dumps"])
+    # once per month and once per partition
+    assert await service.tick(admin.sm, runner, cfg, now=NOW) == []
+    dec = datetime(2026, 12, 1, 4, 0, tzinfo=UTC)
+    assert (await service.run_ticks_dump(admin.sm, runner, cfg, now=dec)) == []
+    # a failing copy is recorded and alerted
+    monkeypatch.setattr(partitions, "closed_tick_partitions", _three)
+    bad = await service.run_ticks_dump(admin.sm, FakeRunner(dump_error="disco pieno"), cfg, now=dec)
+    assert [b["status"] for b in bad] == ["non riuscito"]
+    assert "Copia mensile dei prezzi non riuscita" in (await _outbox(admin.sm))[-1].text
+
+
+async def _three(session, now):
+    return ["price_ticks_y2026m09", "price_ticks_y2026m10", "price_ticks_y2026m11"]

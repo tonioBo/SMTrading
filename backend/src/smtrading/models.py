@@ -24,6 +24,7 @@ import smtrading.portfolios.models
 import smtrading.positions.models
 import smtrading.reconciliation.models
 import smtrading.risk.models
+import smtrading.storico.models
 import smtrading.telegram.models
 import smtrading.tv.models
 import smtrading.useractivity.models

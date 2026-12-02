@@ -9,6 +9,10 @@
 - Restore test (Sunday at RESTORE_AT): the newest dump whose sha256 matches its sidecar
   is restored into RESTORE_DB, which must be at the alembic head and hold portfolios,
   orders and fills; the database is dropped in every case.
+- Monthly ticks copy (the 1st of the month at TICKS_AT): the nightly dump leaves out the data of the price
+  history's ticks (`runner.EXCLUDED_DATA`); every closed month of `price_ticks` not copied yet is dumped on its own
+  into `ticks/` of every destination (`price_ticks_yYYYYmMM.dump` and its sha256), once. Never deleted by the
+  retention.
 - Record: `app_settings` `backup.state` (last run of each kind, last fully ok backup,
   history, files of each destination); a portal request is `backup.request`. A failed
   or partial run queues a Telegram message (category `system`)."""
@@ -41,6 +45,9 @@ REQUEST_KEY = "backup.request"
 BACKUP_AT = time(3, 30)
 RESTORE_AT = time(4, 0)
 RESTORE_WEEKDAY = 6  # Sunday
+TICKS_AT = time(4, 30)  # the 1st of every month
+TICKS_DIR = "ticks"
+TICKS_HISTORY = 36
 HISTORY = 30
 POLL_S = 15.0  # the service's pass interval (a portal request waits at most this)
 MAX_ERROR = 300
@@ -108,7 +115,8 @@ Restore steps: README of the project, section «Backup e ripristino».
 def _empty_state() -> dict[str, Any]:
     return {"last_backup": None, "last_ok_at": None, "last_ok_name": None,
             "last_restore_test": None, "history": [], "destinations": [],
-            "scheduled_backup_for": None, "scheduled_restore_for": None}
+            "scheduled_backup_for": None, "scheduled_restore_for": None,
+            "scheduled_ticks_for": None, "ticks_dumps": []}
 
 
 async def load_state(session: AsyncSession) -> dict[str, Any]:
@@ -359,6 +367,80 @@ async def run_restore_test(sm: async_sessionmaker[AsyncSession], runner: Runner,
     return result
 
 
+# -- monthly ticks copy -----------------------------------------------------------------
+
+async def run_ticks_dump(sm: async_sessionmaker[AsyncSession], runner: Runner, cfg: BackupConfig, *,
+                         now: datetime | None = None, mark: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """Copy every closed month of ticks not copied yet; returns one result per month tried."""
+    from smtrading.storico.partitions import closed_tick_partitions
+
+    now = now or datetime.now(UTC)
+    async with sm() as session:
+        done = {d["name"] for d in (await load_state(session)).get("ticks_dumps") or [] if d.get("status") == OK}
+        todo = [n for n in await closed_tick_partitions(session, now) if n not in done]
+    results: list[dict[str, Any]] = []
+    for table in todo:
+        name = f"{table}{files.DUMP_SUFFIX}"
+        res: dict[str, Any] = {"name": table, "at": _now_iso(now), "size_bytes": None, "status": FAILED,
+                               "error": None}
+        staged: Path | None = None
+        try:
+            dirs = []
+            for d in cfg.dirs:
+                try:
+                    await asyncio.to_thread((d / TICKS_DIR).mkdir, parents=True, exist_ok=True)
+                    dirs.append(d / TICKS_DIR)
+                except OSError:
+                    continue
+            if not dirs:
+                raise BackupError("nessuna cartella di destinazione disponibile")
+            staged = dirs[0] / (name + files.PARTIAL_SUFFIX)
+            await runner.dump_table(table, staged)
+            res["size_bytes"] = (await asyncio.to_thread(staged.stat)).st_size
+            digest = await asyncio.to_thread(files.sha256_file, staged)
+            copied = 0
+            for d in sorted(dirs, key=lambda x: x == dirs[0]):  # the staging folder last
+                try:
+                    target = await asyncio.to_thread(_copy_into, staged, d, name)
+                    await asyncio.to_thread(files.write_sidecar, target, digest)
+                    copied += 1
+                except OSError as e:
+                    res["error"] = _short(e)
+            res["status"] = OK if copied == len(cfg.dirs) else PARTIAL if copied else FAILED
+        except Exception as e:  # recorded and alerted, never raised
+            log.exception("ticks copy of %s failed", table)
+            res["error"] = _short(e)
+        finally:
+            if staged is not None:
+                try:
+                    staged.unlink(missing_ok=True)
+                except OSError:
+                    log.warning("cannot remove %s", staged)
+        results.append(res)
+    async with sm() as session, session.begin():
+        state = await load_state(session)
+        state["ticks_dumps"] = (results + list(state.get("ticks_dumps") or []))[:TICKS_HISTORY]
+        state.update(mark or {})
+        await save_state(session, state)
+        bad = [r for r in results if r["status"] != OK]
+        if bad:
+            await enqueue(session, source="system", category="system", level="warning",
+                          text=("💾 Copia mensile dei prezzi non riuscita: "
+                                + "; ".join(f"{r['name']} ({r['error'] or r['status']})" for r in bad))[:3800])
+    return results
+
+
+def last_monthly(now: datetime, tz: str, at: time) -> datetime:
+    """The most recent 1st-of-the-month at `at` (local), at or before `now`, in UTC."""
+    zone = ZoneInfo(tz)
+    local = now.astimezone(zone)
+    cand = datetime.combine(local.date().replace(day=1), at, tzinfo=zone)
+    if cand > local:
+        prev = (local.date().replace(day=1) - timedelta(days=1)).replace(day=1)
+        cand = datetime.combine(prev, at, tzinfo=zone)
+    return cand.astimezone(UTC)
+
+
 # -- schedule ---------------------------------------------------------------------------
 
 def last_occurrence(now: datetime, tz: str, at: time, weekday: int | None = None) -> datetime:
@@ -407,4 +489,8 @@ async def tick(sm: async_sessionmaker[AsyncSession], runner: Runner, cfg: Backup
                                mark={"scheduled_restore_for": r_occ} if restore_due else None,
                                clear_request=req if (req and req.get("restore_test")) else None)
         ran.append("restore_test")
+    t_occ = last_monthly(now, cfg.tz, TICKS_AT).isoformat()
+    due = state.get("scheduled_ticks_for") is None or state["scheduled_ticks_for"] < t_occ
+    if due and await run_ticks_dump(sm, runner, cfg, now=now, mark={"scheduled_ticks_for": t_occ}):
+        ran.append("ticks")
     return ran

@@ -1,11 +1,13 @@
 import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { useIsAdmin } from "@/api/hooks/auth";
 import { useSystemHealth } from "@/api/hooks/system";
 import type { HealthCycleRoutine, HealthJob, HealthProvider, HealthQuoteClass, HealthSectionBase, HealthSentinel, SystemHealth as SystemHealthData } from "@/api/types";
 import { DataTable, type Column } from "@/components/DataTable";
 import { PageHeader } from "@/components/PageHeader";
 import { QuotaBars } from "@/components/QuotaBars";
+import { StoricoPrezziCard } from "@/components/StoricoPrezziCard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -413,6 +415,7 @@ function Version({ v }: { v: SystemHealthData["version"] }) {
 /** «Salute del sistema»: services, data, agents, notifications, costs, at a glance. */
 export default function SystemHealth() {
   const { data, isError, isFetching, refetch } = useSystemHealth();
+  const isAdmin = useIsAdmin(); // «Storico dei prezzi»: admin only
   return (
     <div className="space-y-6">
       <PageHeader title="Salute del sistema">
@@ -460,6 +463,7 @@ export default function SystemHealth() {
             <Costs s={data.sections.costs} />
             <Mcp s={data.sections.mcp} />
             {data.sections.backup && <Backup s={data.sections.backup} />}
+            {isAdmin && <StoricoPrezziCard />}
             {data.sentinel && <Sentinel s={data.sentinel} />}
           </div>
           <Version v={data.version} />

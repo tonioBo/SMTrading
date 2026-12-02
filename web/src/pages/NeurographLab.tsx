@@ -12,6 +12,7 @@ import { ChartBoundary, PriceChart } from "@/components/charts";
 import type { PriceOverlay } from "@/components/charts/types";
 import { FormField, selectClass } from "@/components/FormField";
 import { NeurographRaccolta } from "@/components/NeurographRaccolta";
+import { StoricoNeurograph } from "@/components/StoricoNeurograph";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -301,6 +302,7 @@ export default function NeurographLab() {
       )}
 
       <NeurographRaccolta />
+      <StoricoNeurograph />
     </div>
   );
 }

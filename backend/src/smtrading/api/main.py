@@ -48,6 +48,7 @@ from smtrading.admin.routes_risk import emergency_router as risk_emergency_route
 from smtrading.admin.routes_risk import router as risk_router
 from smtrading.admin.routes_roadmap import router as roadmap_router
 from smtrading.admin.routes_signals import router as signals_router
+from smtrading.admin.routes_storico import router as storico_router
 from smtrading.admin.routes_strategies import router as strategies_router
 from smtrading.admin.routes_system import router as system_router
 from smtrading.admin.routes_system_health import router as system_health_router
@@ -73,6 +74,7 @@ from smtrading.mcp.auth import MCP_PATH, McpAuthMiddleware
 from smtrading.mcp.runtime import McpRuntime, get_runtime, set_runtime
 from smtrading.mcp.server import build_mcp, build_mcp_endpoint
 from smtrading.sentinel import errorlog
+from smtrading.storico import runtime as storico
 from smtrading.useractivity.recorder import ActivityMiddleware
 
 log = logging.getLogger(__name__)
@@ -206,6 +208,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
                 else:
                     router = MarketDataRouter(sessionmaker, resources.redis, http)
                     runtime = McpRuntime(sessionmaker, resources.redis, router, router)
+                    storico.install(sessionmaker, resources.redis, process="api")
                 set_runtime(runtime)
                 app.state.mcp_runtime = runtime
                 app.state.sessionmaker = sessionmaker
@@ -222,6 +225,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
                 await error_flush
             errorlog.uninstall(error_counter, extra_loggers=("uvicorn",))
             set_runtime(None)
+            await storico.uninstall()
             await resources.close()
 
     app = FastAPI(title="SMTrading", lifespan=lifespan)
@@ -273,6 +277,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
     app.include_router(roadmap_router)  # «Roadmap»: portal only, every user, never MCP
     app.include_router(neurograph_lab_router)  # «Neurograph»: the tools by hand, admin only, never MCP
     app.include_router(neurograph_raccolta_router)  # «Raccolta per Neurograph»: admin only, never MCP
+    app.include_router(storico_router)  # «Storico dei prezzi»: admin only, never MCP
     app.include_router(telegram_router)
     app.include_router(paperclip_router)
     app.include_router(tv_router)  # «Schermo TV»: every user's own area, never MCP

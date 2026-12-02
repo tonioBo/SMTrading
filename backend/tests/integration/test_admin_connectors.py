@@ -397,6 +397,7 @@ def test_dump_command_uses_database_url(monkeypatch):
     assert argv[argv.index("-h") + 1] == "db" and argv[argv.index("-p") + 1] == "5433"
     assert argv[argv.index("-U") + 1] == "u" and argv[argv.index("-d") + 1] == "mydb"
     assert env["PGPASSWORD"] == "p@ss" and "p@ss" not in " ".join(argv)
+    assert "--exclude-table-data=public.price_ticks*" in argv  # the ticks: copied apart, monthly
 
 
 async def test_list_backups(admin):
