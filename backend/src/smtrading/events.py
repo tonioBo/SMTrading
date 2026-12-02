@@ -45,9 +45,25 @@ def json_safe(obj: Any) -> Any:
     return obj
 
 
+# short-lived page bodies (admin.common.cached_page): any event (an order, a fill, a
+# notification, from the API, the worker or an agent) drops them, so the refetch it
+# triggers in the web app reads current data
+PAGE_CACHE_KEYS = ("page:dashboard",)
+
+
+async def forget_page_caches(redis) -> None:
+    if redis is None:
+        return
+    try:
+        await redis.delete(*PAGE_CACHE_KEYS)
+    except Exception:
+        log.warning("page caches not dropped", exc_info=True)
+
+
 async def publish_event(redis, type: str, payload: dict) -> None:
     if redis is None:
         return
+    await forget_page_caches(redis)
     message = {"type": type, "ts": datetime.now(UTC), **payload}
     await redis.publish(EVENTS_CHANNEL, json.dumps(json_safe(message)))
 

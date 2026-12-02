@@ -37,6 +37,7 @@ from smtrading.admin.routes_live import router as live_router
 from smtrading.admin.routes_markets import router as markets_router
 from smtrading.admin.routes_markets_v2 import router as markets_v2_router
 from smtrading.admin.routes_neurograph_lab import router as neurograph_lab_router
+from smtrading.admin.routes_neurograph_raccolta import router as neurograph_raccolta_router
 from smtrading.admin.routes_orders import router as orders_router
 from smtrading.admin.routes_paperclip import router as paperclip_router
 from smtrading.admin.routes_portfolios import router as portfolios_router
@@ -47,6 +48,7 @@ from smtrading.admin.routes_risk import emergency_router as risk_emergency_route
 from smtrading.admin.routes_risk import router as risk_router
 from smtrading.admin.routes_roadmap import router as roadmap_router
 from smtrading.admin.routes_signals import router as signals_router
+from smtrading.admin.routes_storico import router as storico_router
 from smtrading.admin.routes_strategies import router as strategies_router
 from smtrading.admin.routes_system import router as system_router
 from smtrading.admin.routes_system_health import router as system_health_router
@@ -64,12 +66,15 @@ from smtrading.common.config import get_settings
 from smtrading.common.db import make_engine
 from smtrading.common.heartbeat import heartbeat_age_s
 from smtrading.common.logsetup import configure_logging
+from smtrading.events import forget_page_caches
 from smtrading.instruments.closures import ClosureRefresher
+from smtrading.instruments.market_hours import warm_calendars
 from smtrading.marketdata.router import MarketDataRouter
 from smtrading.mcp.auth import MCP_PATH, McpAuthMiddleware
 from smtrading.mcp.runtime import McpRuntime, get_runtime, set_runtime
 from smtrading.mcp.server import build_mcp, build_mcp_endpoint
 from smtrading.sentinel import errorlog
+from smtrading.storico import runtime as storico
 from smtrading.useractivity.recorder import ActivityMiddleware
 
 log = logging.getLogger(__name__)
@@ -162,6 +167,14 @@ async def _display_refused(_request, exc: DisplayRefused):
     return refused_response(exc)
 
 
+async def _warm_calendars() -> None:
+    try:
+        await asyncio.to_thread(warm_calendars)
+    except Exception:
+        logging.getLogger("smtrading.api").warning("market calendars not prebuilt",
+                                                   exc_info=True)
+
+
 def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
     """`runtime_factory(sessionmaker, redis)` overrides the MCP runtime (tests inject a
     FakeQuoteSource); by default the MarketDataRouter is the MCP quote source."""
@@ -182,6 +195,9 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
         await _export_agent_docs(sessionmaker)
         # manual market closures: loaded now, then every 60 s (an admin write reloads too)
         closures = asyncio.create_task(ClosureRefresher(sessionmaker).run())
+        # the exchange calendars, built off the event loop before the first page needs them
+        calendars = asyncio.create_task(_warm_calendars())
+        await forget_page_caches(resources.redis)  # bodies of a previous version
         # ERROR/CRITICAL records per logger (uvicorn's too), for the system sentinel
         error_counter = errorlog.install("api", extra_loggers=("uvicorn",))
         error_flush = asyncio.create_task(errorlog.flusher(resources.redis, error_counter))
@@ -192,6 +208,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
                 else:
                     router = MarketDataRouter(sessionmaker, resources.redis, http)
                     runtime = McpRuntime(sessionmaker, resources.redis, router, router)
+                    storico.install(sessionmaker, resources.redis, process="api")
                 set_runtime(runtime)
                 app.state.mcp_runtime = runtime
                 app.state.sessionmaker = sessionmaker
@@ -200,6 +217,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
                     yield
         finally:
             closures.cancel()
+            calendars.cancel()
             error_flush.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await closures
@@ -207,6 +225,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
                 await error_flush
             errorlog.uninstall(error_counter, extra_loggers=("uvicorn",))
             set_runtime(None)
+            await storico.uninstall()
             await resources.close()
 
     app = FastAPI(title="SMTrading", lifespan=lifespan)
@@ -257,6 +276,8 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
     app.include_router(flow_router)  # «Fiume dei flussi»: portal only, admin only, never MCP
     app.include_router(roadmap_router)  # «Roadmap»: portal only, every user, never MCP
     app.include_router(neurograph_lab_router)  # «Neurograph»: the tools by hand, admin only, never MCP
+    app.include_router(neurograph_raccolta_router)  # «Raccolta per Neurograph»: admin only, never MCP
+    app.include_router(storico_router)  # «Storico dei prezzi»: admin only, never MCP
     app.include_router(telegram_router)
     app.include_router(paperclip_router)
     app.include_router(tv_router)  # «Schermo TV»: every user's own area, never MCP

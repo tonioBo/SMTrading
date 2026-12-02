@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 import smtrading.models  # noqa: F401  (registers every table on Base.metadata)
 from smtrading.common.config import get_settings
 from smtrading.common.db import Base
+from smtrading.storico.models import include_object
 
 target_metadata = Base.metadata
 
@@ -15,7 +16,8 @@ def _url() -> str:
 
 
 def _run(connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(connection=connection, target_metadata=target_metadata,
+                      include_object=include_object)
     with context.begin_transaction():
         context.run_migrations()
 
@@ -28,7 +30,8 @@ async def _run_online() -> None:
 
 
 if context.is_offline_mode():
-    context.configure(url=_url(), target_metadata=target_metadata, literal_binds=True)
+    context.configure(url=_url(), target_metadata=target_metadata, literal_binds=True,
+                      include_object=include_object)
     with context.begin_transaction():
         context.run_migrations()
 else:

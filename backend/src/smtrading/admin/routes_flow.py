@@ -1,7 +1,9 @@
 """Admin API of the «Fiume dei flussi» page: read only, admin only, never MCP.
 
     GET /api/flow/map                       nodes, links, lens families and price sources
-                                            (flow.map, the single source)
+                                            (flow.map, the single source); one node per
+                                            enabled connector around its hub
+    (events, summary and tools also carry the connectors' real calls, marketdata.served)
     GET /api/flow/events?after=&limit=      live: {events, cursor, now}: the events with
                                             ts > after − 10 s (no `after`: the last 15
                                             minutes), at most `limit` (1..2000, default
@@ -124,7 +126,7 @@ async def get_flow_map(session: DbSession) -> dict:
     return await flow_map(session, agent_links=exchanges["links"])
 
 
-async def _replay(session, frm: str | None, to: str | None, cursor_raw: str | None,
+async def _replay(session, redis, frm: str | None, to: str | None, cursor_raw: str | None,
                   n: int, now: datetime):
     since, until = _time(frm, "from"), _time(to, "to")
     if since is None or until is None:
@@ -141,13 +143,13 @@ async def _replay(session, frm: str | None, to: str | None, cursor_raw: str | No
         except ValueError:
             raise _BadParam("cursor", "cursor non valido") from None
     events, nxt = await replay_events(session, since=since, until=until, limit=n,
-                                      cursor=cursor)
+                                      cursor=cursor, redis=redis)
     return {"events": events, "cursor": encode_cursor(*nxt) if nxt else None,
             "from": since, "to": until, "now": now}
 
 
 @router.get("/flow/events")
-async def get_flow_events(session: DbSession, after: str | None = None,
+async def get_flow_events(session: DbSession, redis: RedisClient, after: str | None = None,
                           limit: str | None = None, cursor: str | None = None,
                           frm: str | None = Query(None, alias="from"),
                           to: str | None = None):
@@ -157,20 +159,20 @@ async def get_flow_events(session: DbSession, after: str | None = None,
         if frm is not None or to is not None:
             if after is not None:
                 raise _BadParam("after", "after non va con from e to")
-            return await _replay(session, frm, to, cursor, n, now)
+            return await _replay(session, redis, frm, to, cursor, n, now)
         if cursor is not None:
             raise _BadParam("cursor", "cursor va con from e to")
         since = _time(after)
     except _BadParam as e:
         return _unprocessable(e)
-    events = await flow_events(session, after=since, limit=n, now=now)
+    events = await flow_events(session, after=since, limit=n, now=now, redis=redis)
     latest = max((e["ts"] for e in events), default=None)
     if since is not None and (latest is None or latest < since):
         latest = since  # a late MCP row (older ts) never moves the cursor back
     return {"events": events, "cursor": latest or now, "now": now}
 
 
-async def _windowed(session, window: str | None, build):
+async def _windowed(session, redis, window: str | None, build):
     """`build` of the window; `today` (a whole day of events) cached TODAY_TTL_S."""
     try:
         w = _window(window)
@@ -180,7 +182,7 @@ async def _windowed(session, window: str | None, build):
         now = datetime.now(UTC)
         since, _, _ = window_bounds(w, now, get_settings().tz)
         extra = await exchanges_between(session, since, now)  # from Paperclip, cached
-        return await build(session, window=w, now=now, extra=extra)
+        return await build(session, window=w, now=now, extra=extra, redis=redis)
 
     if w == TODAY:
         return await _today.get(build.__name__, run)
@@ -188,13 +190,13 @@ async def _windowed(session, window: str | None, build):
 
 
 @router.get("/flow/summary")
-async def get_flow_summary(session: DbSession, window: str | None = None):
-    return await _windowed(session, window, flow_summary)
+async def get_flow_summary(session: DbSession, redis: RedisClient, window: str | None = None):
+    return await _windowed(session, redis, window, flow_summary)
 
 
 @router.get("/flow/tools")
-async def get_flow_tools(session: DbSession, window: str | None = None):
-    return await _windowed(session, window, flow_tools)
+async def get_flow_tools(session: DbSession, redis: RedisClient, window: str | None = None):
+    return await _windowed(session, redis, window, flow_tools)
 
 
 @router.get("/flow/order/{order_id}")

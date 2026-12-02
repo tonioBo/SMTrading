@@ -18,13 +18,19 @@ closed before the session end, as SMTrading does live for intraday portfolios).
 01/12/2026: changed on purpose for the free data sources, phases 2 and 3 (same spec):
 get_sentiment and get_news_world (read only), get_macro's euro part with Eurostat.
 
+02/12/2026: changed on purpose for the prediction markets (owner decision of 02/12):
+get_predictions (read only, Kalshi and Polymarket).
+
+02/12/2026: changed on purpose for the price history (owner decision of 02/12, spec
+2026-12-02-smtrading-storico-prezzi-design): get_price_history and get_ticks (read only).
+
 Branch legame-mercato (asked by Luca on 01/12/2026, to be merged only with the owners' yes): get_market_link, from
 Neurograph (read only)."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "65d58635882bf3c079bd8c0513a9343ba60ea9f3eb12e292b9e4c42b2c1c7356"
+FROZEN_FINGERPRINT = "3645707ffea63c212457b60ecda04748057bdd0cbeee7515b469fec4481b8de8"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

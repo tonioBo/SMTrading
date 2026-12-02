@@ -6,7 +6,7 @@ Fonti dati) · 4 outputs
 (BrokerSync, Simulato, Telegram, Schermo TV) · 5 brokers. Agent nodes are the `agents` rows, broker
 nodes the `broker_links` kinds that exist (one per kind). `kind` is the colour family.
 
-Destinations of an MCP call: "eng" (Motore ordini), "px" (Prezzi), "ng" (Neurograph),
+Destinations of an MCP call: "eng" (Motore ordini), "px" (Prezzi), "ng" (Neurograph), "sp" (Storico prezzi),
 "db" (Database), "tg" (Telegram), "ds" (Fonti dati: the free public sources read by the
 read-only tools, `smtrading.datasources`), "mcp" (the call ends at the MCP). Calls to "eng" and
 "tg" are one way (an order, a message); the others answer with data (`… → MCP → Paperclip`).
@@ -23,7 +23,13 @@ lately, drawn as an arc on the agents' column. Database/Prezzi → Sveglia in gi
 (`smtrading.intraday.wake`): at each closed bar the approved day strategies of a portfolio
 in day mode are checked, and a trigger opens a task for its Portfolio Manager (drawn on the
 link Paperclip–Sveglia, travelled backwards like an MCP answer) or, without an agent, a
-Telegram message.
+Telegram message. Prezzi → Storico prezzi: the prices and bars kept in the database (`smtrading.storico`); Storico
+prezzi → Neurograph: its nightly «storico» files; MCP → Storico prezzi: get_price_history and get_ticks.
+
+Connectors (01/12): every enabled connector is a small node of its own around its hub, a
+market-data provider around «Prezzi», a free data source around «Fonti dati»
+(`conn:<name>`, `hub`), linked to it; a pulse travels the link when that connector really
+served a call (`marketdata.served`).
 
 The lens (v2): every MCP tool and resource belongs to one family (`TOOL_FAMILY`,
 `RESOURCE_FAMILY`), every market-data provider of the router has a display name
@@ -35,14 +41,18 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import smtrading.marketdata.providers  # noqa: F401  (registration)
 from smtrading.agents.models import Agent
 from smtrading.brokers.models import BrokerLink
+from smtrading.connectors.models import Connector
+from smtrading.datasources import DATA_SOURCES
 from smtrading.instruments.market_hours import local_date, session_on
+from smtrading.marketdata.registry import PROVIDERS
 
-DESTS = ("eng", "px", "ng", "db", "tg", "ds", "mcp")
+DESTS = ("eng", "px", "ng", "db", "tg", "ds", "sp", "mcp")
 ONE_WAY_DESTS = frozenset({"eng", "tg"})
 
-_ENG, _PX, _NG, _DB, _TG, _DS = "eng", "px", "ng", "db", "tg", "ds"
+_ENG, _PX, _NG, _DB, _TG, _DS, _SP = "eng", "px", "ng", "db", "tg", "ds", "sp"
 
 # MCP tool name -> destination node (guard: tests/unit/test_flow_map.py)
 TOOL_DEST: dict[str, str] = {
@@ -76,9 +86,11 @@ TOOL_DEST: dict[str, str] = {
     # tools_telegram / tools_forecast / tools_bracket / tools_regime / tools_market_link
     "send_telegram": _TG,
     "get_forecast": _NG, "get_bracket_odds": _NG, "get_regime": _NG, "get_market_link": _NG,
+    # tools_storico: the price history kept in SMTrading's own database
+    "get_price_history": _SP, "get_ticks": _SP,
     # tools_datasources: the free public data sources (read only)
     "get_economic_calendar": _DS, "get_company_filings": _DS, "get_macro": _DS,
-    "get_sentiment": _DS, "get_news_world": _DS,
+    "get_sentiment": _DS, "get_news_world": _DS, "get_predictions": _DS,
 }
 
 # MCP resources (audited as `resource:<uri>`): URI scheme -> destination
@@ -108,9 +120,9 @@ TOOL_FAMILY: dict[str, str] = {
     "search_instruments": _MKT, "get_instrument": _MKT, "get_quote": _MKT, "get_bars": _MKT,
     "get_market_status": _MKT, "get_indicators": _MKT, "get_fx_rate": _MKT, "get_news": _MKT,
     "get_fundamentals": _MKT, "get_earnings_calendar": _MKT, "get_dividends": _MKT,
-    "screen": _MKT, "get_economic_calendar": _MKT, "get_company_filings": _MKT,
+    "screen": _MKT, "get_price_history": _MKT, "get_ticks": _MKT, "get_economic_calendar": _MKT, "get_company_filings": _MKT,
     "get_macro": _MKT, "get_sentiment": _MKT, "get_news_world": _MKT,
-    "get_triggered_alerts": _MKT, "list_watchlists": _MKT,
+    "get_predictions": _MKT, "get_triggered_alerts": _MKT, "list_watchlists": _MKT,
     "create_watchlist": _MKT, "add_to_watchlist": _MKT, "remove_from_watchlist": _MKT,
     "delete_watchlist": _MKT, "create_alert": _MKT, "list_alerts": _MKT, "delete_alert": _MKT,
     # risk limits, the trading halt, Neurograph's risk range
@@ -144,8 +156,21 @@ PRICE_SOURCE_LABELS: dict[str, str] = {
 DATA_SOURCE_LABELS: dict[str, str] = {
     "forexfactory": "ForexFactory", "sec_edgar": "SEC EDGAR", "fred": "FRED", "ecb": "BCE",
     "eurostat": "Eurostat", "feargreed": "alternative.me", "finra": "FINRA", "cftc": "CFTC",
-    "cboe": "Cboe", "gdelt": "GDELT",
+    "cboe": "Cboe", "gdelt": "GDELT", "kalshi": "Kalshi", "polymarket": "Polymarket",
 }
+
+# the connectors' own nodes: `conn:<name>` around their hub
+CONNECTOR_PREFIX = "conn:"
+CONNECTOR_HUBS = frozenset({_PX, _DS})
+# what a market-data provider gives (marketdata.types.Capability), in plain Italian
+CAPABILITY_IT: dict[str, str] = {
+    "quote": "prezzi", "bars": "barre", "stream": "prezzi in diretta", "news": "notizie",
+    "fundamentals": "fondamentali", "calendar": "calendario", "fx": "cambi",
+    "search": "ricerca titoli", "screener": "filtro titoli",
+}
+# what a call gave, on the pulse (`marketdata.served`: a capability, or a data source's read)
+SERVED_IT: dict[str, str] = {**CAPABILITY_IT, "stream": "flusso", "read": "lettura"}
+_CAPABILITY_ORDER = tuple(CAPABILITY_IT)
 
 BROKER_LABELS: dict[str, str] = {
     "alpaca_paper": "Alpaca (prova)",
@@ -179,6 +204,10 @@ STATIC_NODES: dict[str, dict] = {
             "description": "Controlli di rischio, prenotazione cassa, ordini e protezioni"},
     "db": {"label": "Database", "kind": "db", "column": 3,
            "description": "Portafogli, ordini, decisioni, registro attività"},
+    "sp": {"label": "Storico prezzi", "kind": "db", "column": 3,
+           "description": "I prezzi ricevuti e le candele al minuto e giornaliere, conservati nel database: "
+                          "il router legge da qui le candele chiuse, gli agenti lo storico (get_price_history, "
+                          "get_ticks); di notte il recupero del passato e, se acceso, l'invio a Neurograph"},
     "px": {"label": "Prezzi", "kind": "data", "column": 3,
            "description": "Flussi in tempo reale Alpaca e Kraken, Yahoo, eToro"},
     "ds": {"label": "Fonti dati", "kind": "data", "column": 3,
@@ -187,7 +216,8 @@ STATIC_NODES: dict[str, dict] = {
                           "dati economici USA (FRED), dell'area euro (BCE) e dei paesi europei "
                           "(Eurostat), sentiment delle cripto (alternative.me), vendite allo "
                           "scoperto USA (FINRA), posizioni sui futures (CFTC), storico del VIX "
-                          "(Cboe), notizie mondiali con tono (GDELT)"},
+                          "(Cboe), notizie mondiali con tono (GDELT), mercati di previsione "
+                          "(Kalshi, Polymarket)"},
     "sync": {"label": "BrokerSync", "kind": "core", "column": 4,
              "description": "Invia ai broker, legge esecuzioni, riconcilia"},
     "sim": {"label": "Simulato", "kind": "broker", "column": 4,
@@ -230,6 +260,9 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
     # the day wake (smtrading.intraday.wake): strategies and closed bars in, a task to the
     # Portfolio Manager (travelling pc|wake backwards) or a Telegram message out
     ("db", "wake"), ("px", "wake"), ("pc", "wake"), ("wake", "tg"),
+    # the price history (smtrading.storico): every price and bar the router receives is written to it, and the
+    # router reads the closed bars back; at night its «storico» files go to Neurograph (when on)
+    ("px", "sp"), ("sp", "ng"),
 )
 
 
@@ -243,6 +276,7 @@ def _forward(a: str, b: str) -> bool:
     if a.startswith("agent:") and b.startswith("agent:"):
         return a < b
     return ((a.startswith("agent:") and b == "pc") or (a == "sync" and b.startswith("broker:"))
+            or (a.startswith(CONNECTOR_PREFIX) and b in CONNECTOR_HUBS)
             or (a, b) in STATIC_LINKS)
 
 
@@ -262,6 +296,34 @@ def broker_key(kind: str) -> str:
 
 def broker_label(kind: str) -> str:
     return BROKER_LABELS.get(kind, kind)
+
+
+def connector_key(name: str) -> str:
+    return f"{CONNECTOR_PREFIX}{name}"
+
+
+def connector_hub(name: str) -> str:
+    """The hub a connector serves: «Fonti dati» for a free data source, else «Prezzi»."""
+    return _DS if name in DATA_SOURCE_LABELS or name in DATA_SOURCES else _PX
+
+
+def connector_label(name: str) -> str:
+    return DATA_SOURCE_LABELS.get(name) or price_source_label(name)
+
+
+def connector_description(name: str) -> str:
+    """What a connector gives, in plain Italian (a data source: its own description)."""
+    src = DATA_SOURCES.get(name)
+    if src is not None:
+        return src.description or "Fonte di dati pubblica"
+    cls = PROVIDERS.get(name)
+    caps = {str(c) for c in getattr(cls, "capabilities", ())}
+    gives = [CAPABILITY_IT[c] for c in _CAPABILITY_ORDER if c in caps]
+    return "Dà " + ", ".join(gives) if gives else "Fonte di dati di mercato"
+
+
+def served_label(what: str) -> str:
+    return SERVED_IT.get(what, what)
 
 
 def destination(method: str) -> str:
@@ -313,10 +375,23 @@ def _agent_description(name: str) -> str:
     return AGENT_DESCRIPTIONS.get(" ".join(name.split()).casefold(), AGENT_DEFAULT_DESCRIPTION)
 
 
+async def connector_nodes(session: AsyncSession) -> list[dict]:
+    """One node per enabled connector SMTrading knows (a market-data provider or a free
+    data source), around its hub, by hub then name: {key, label, kind "conn", column (the
+    hub's), hub, description}."""
+    names = (await session.scalars(select(Connector.name).where(Connector.enabled.is_(True)))).all()
+    known = [n for n in names if n in PROVIDERS or n in DATA_SOURCES]
+    known.sort(key=lambda n: (connector_hub(n), connector_label(n).casefold()))
+    return [{"key": connector_key(n), "label": connector_label(n), "kind": "conn",
+             "column": STATIC_NODES[connector_hub(n)]["column"], "hub": connector_hub(n),
+             "description": connector_description(n)} for n in known]
+
+
 async def flow_map(session: AsyncSession, *,
                    agent_links: list[list[str]] | None = None) -> dict:
     """{nodes: [{key, label, kind, column, description}], links: [[a, b], ...], families:
-    [{key, label, tools}], price_sources: [{key, label}]}: every node and every pair that
+    [{key, label, tools}], price_sources: [{key, label}]}: every node (the connectors'
+    with their `hub`) and every pair that
     an event can produce (forward direction), the lens families and the price sources,
     last_session: {from, to} | null (the «ultima seduta USA» preset).
 
@@ -339,6 +414,9 @@ async def flow_map(session: AsyncSession, *,
     pairs = {tuple(agent_pair(a, b)) for a, b in agent_links or ()
              if a != b and a in keys and b in keys}
     links += [list(p) for p in sorted(pairs)]
+    conns = await connector_nodes(session)
+    nodes += conns
+    links += [[n["key"], n["hub"]] for n in conns]
     return {"nodes": nodes, "links": links, "families": families(),
             "last_session": last_session(datetime.now(UTC)),
             "price_sources": [{"key": k, "label": v} for k, v in PRICE_SOURCE_LABELS.items()]}

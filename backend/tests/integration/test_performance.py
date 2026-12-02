@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from smtrading.common.errors import ErrorCode, SMTError
-from smtrading.performance.service import get_performance
+from smtrading.performance.service import get_performance, return_pcts
 from smtrading.risk.models import EquitySnapshot, SnapshotKind
 
 D = Decimal
@@ -116,3 +116,18 @@ async def test_long_period_without_day_open_keeps_periodic_points(db_session, po
     await _snap(db_session, portfolio.id, NOW - timedelta(days=1), "90")
     perf = await get_performance(db_session, portfolio.id, "1m", now=NOW)
     assert [p["equity_eur"] for p in perf["series"]] == [D("100.00"), D("90.00")]
+
+
+async def test_return_pcts_match_get_performance(db_session, series):
+    """The batched return of «Costi agenti» equals get_performance's, period by period;
+    a portfolio without snapshots has None."""
+    import uuid
+
+    empty = uuid.uuid4()
+    for period in ("1d", "1w", "1m", "all"):
+        got = await return_pcts(db_session, [series, empty, series], period, now=NOW)
+        want = (await get_performance(db_session, series, period, now=NOW))["return_pct"]
+        assert got == {series: want, empty: None}, period
+    assert await return_pcts(db_session, [], "1m") == {}
+    with pytest.raises(SMTError):
+        await return_pcts(db_session, [series], "2y")

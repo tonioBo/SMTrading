@@ -19,8 +19,11 @@ export const FEED_EVENT_LABELS: Record<string, string> = {
   "order.rejected": "Rifiutato",
 };
 
-/** at most one dashboard refetch per window while ticks or events arrive */
+/** at most one dashboard refetch per window while events (orders, cash, risk) arrive */
 export const LIVE_REFETCH_MS = 3000;
+/** quote ticks arrive all the time: they refresh the values at most this often (each
+ * refetch values every portfolio; several tabs every 3 s took the providers' quota) */
+export const QUOTE_REFETCH_MS = 15_000;
 /** polling while the WebSocket is not connected */
 export const FALLBACK_POLL_MS = 30_000;
 /** polling while it is: a dead worker or a quiet market sends nothing, but the heartbeat
@@ -35,31 +38,49 @@ export function isDashboardEvent(type: string): boolean {
   return RELEVANT_EVENT.test(type);
 }
 
+function tabHidden(): boolean {
+  return typeof document !== "undefined" && document.visibilityState === "hidden";
+}
+
 /**
- * Real-time dashboard summary: quotes of the held symbols (WS) and every relevant event
- * trigger a throttled refetch (leading + trailing, at most one per LIVE_REFETCH_MS);
- * polling every 45 s while the WS is connected (heartbeat, connectors), 30 s when not.
+ * Real-time dashboard summary: every relevant event triggers a throttled refetch
+ * (leading + trailing, at most one per LIVE_REFETCH_MS), quote ticks of the held symbols
+ * at most one per QUOTE_REFETCH_MS; polling every 45 s while the WS is connected
+ * (heartbeat, connectors), 30 s when not. Nothing while the tab is hidden: back on it,
+ * the query refetches if older than its staleTime.
  */
 export function useDashboard() {
   const qc = useQueryClient();
   const { socket, status } = useLiveSocket();
-  const refresh = useMemo(
-    () => throttle(() => void qc.invalidateQueries({ queryKey: dashboardKey, exact: true }), LIVE_REFETCH_MS),
-    [qc],
+  const [refresh, quoteRefresh] = useMemo(() => {
+    const invalidate = () => {
+      if (!tabHidden()) void qc.invalidateQueries({ queryKey: dashboardKey, exact: true });
+    };
+    return [throttle(invalidate, LIVE_REFETCH_MS), throttle(invalidate, QUOTE_REFETCH_MS)];
+  }, [qc]);
+  useEffect(
+    () => () => {
+      refresh.cancel();
+      quoteRefresh.cancel();
+    },
+    [refresh, quoteRefresh],
   );
-  useEffect(() => () => refresh.cancel(), [refresh]);
   useLiveMessage("event", (event) => {
-    if (!isDashboardEvent(event.type)) return;
+    if (!isDashboardEvent(event.type) || tabHidden()) return;
     if (event.type.startsWith("portfolio.") || event.type.startsWith("broker")) {
       void qc.invalidateQueries({ queryKey: modesKey });
     }
     refresh.call();
   });
-  useLiveMessage("quote", () => refresh.call());
+  useLiveMessage("quote", () => {
+    if (!tabHidden()) quoteRefresh.call();
+  });
   const query = useQuery({
     queryKey: dashboardKey,
     queryFn: () => apiFetch<Dashboard>("/api/dashboard"),
     refetchInterval: status === "open" ? CONNECTED_POLL_MS : FALLBACK_POLL_MS,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true, // back on a hidden tab: catch up (if older than staleTime)
   });
   const held = (query.data?.held_symbols ?? []).join(",");
   useEffect(() => {

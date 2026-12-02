@@ -130,9 +130,11 @@ async def test_own_usage_pending_counts_open_day_positions_and_resting_entries(
     await _order(db_session, p, OrderSide.buy, 5, WED, symbol="MSFT", day_trade=True,
                  status=OrderStatus.queued, fill=False)  # resting entry
     await _order(db_session, p, OrderSide.buy, 5, WED, symbol="NVDA", day_trade=False,
-                 status=OrderStatus.queued, fill=False)  # not a day trade: ignored
+                 status=OrderStatus.queued, fill=False)  # 01/12: implied day trade
+    await _order(db_session, p, OrderSide.sell, 5, WED, symbol="TSLA",
+                 status=OrderStatus.queued, fill=False)  # a sell: ignored
     u = await own_cap_usage(db_session, p, WED)
-    assert (u.used, u.pending, u.remaining) == (0, 2, 1)
+    assert (u.used, u.pending, u.remaining) == (0, 3, 0)
 
 
 async def test_own_cap_usage_reaches_zero(db_session, seeded):
@@ -166,3 +168,33 @@ async def test_own_usage_same_symbol_adds_nothing(db_session, seeded):
     assert (await own_cap_usage(db_session, p, WED, "AAPL")).remaining == 1
     assert (await own_cap_usage(db_session, p, WED, "MSFT")).remaining == 0
     assert (await own_cap_usage(db_session, p, WED)).remaining == 0  # portal: nothing released
+
+
+async def test_day_quantities_intraday_counts_every_buy_of_the_session(db_session, seeded):
+    """01/12: on intraday_enabled every buy filled in the session is a day position,
+    whatever its day_trade flag; earlier buys stay out."""
+    p = await _pf(db_session, intraday_enabled=True)
+    await _order(db_session, p, OrderSide.buy, 60, TUE, day_trade=False)
+    await _order(db_session, p, OrderSide.buy, 40, WED, day_trade=False)
+    await _pos(db_session, p, 100)
+    assert await day_quantities(db_session, p.id, WED) == {"AAPL": D(40)}
+
+
+async def test_day_quantities_auto_rules_only_keeps_the_flag(db_session, seeded):
+    p = await _pf(db_session, auto_rules_enabled=True)
+    await _order(db_session, p, OrderSide.buy, 40, WED, day_trade=False)
+    await _pos(db_session, p, 40)
+    assert await day_quantities(db_session, p.id, WED) == {}
+
+
+async def test_own_usage_intraday_counts_unflagged_entries(db_session, seeded):
+    """01/12: the day budget counts an unflagged open day position and resting buy on an
+    intraday_enabled portfolio (implied day trades)."""
+    link = await _link(db_session)
+    p = await _pf(db_session, link, intraday_enabled=True, max_day_trades_5d=3)
+    await _order(db_session, p, OrderSide.buy, 10, WED, day_trade=False)
+    await _pos(db_session, p, 10)
+    await _order(db_session, p, OrderSide.buy, 5, WED, symbol="NVDA", day_trade=False,
+                 status=OrderStatus.queued, fill=False)
+    u = await own_cap_usage(db_session, p, WED)
+    assert (u.used, u.pending, u.remaining) == (0, 2, 1)

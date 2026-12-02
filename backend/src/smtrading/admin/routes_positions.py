@@ -18,7 +18,7 @@ numbers as strings; a value that cannot be computed (no quote, no FX) is null.
 from fastapi import APIRouter, Depends, Request
 
 from smtrading.admin.auth import DbSession, RedisClient, require_access
-from smtrading.admin.common import Quotes
+from smtrading.admin.common import DisplayQuotes
 from smtrading.mcp.dto import to_jsonable
 from smtrading.positions.open_view import open_positions
 
@@ -27,7 +27,7 @@ router = APIRouter(prefix="/api", tags=["positions"], dependencies=[Depends(requ
 
 @router.get("/positions/open")
 async def positions_open(
-    request: Request, session: DbSession, redis: RedisClient, qs: Quotes
+    request: Request, session: DbSession, redis: RedisClient, qs: DisplayQuotes
 ) -> dict:
     router_ = request.app.state.mcp_runtime.router
     return to_jsonable(await open_positions(session, qs, redis=redis, router=router_))

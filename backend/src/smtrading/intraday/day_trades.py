@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from itertools import groupby
 
-from sqlalchemy import select
+from sqlalchemy import select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.brokers.live import LIVE_KINDS
@@ -101,16 +101,19 @@ async def _day_trades(
 
 
 async def _pending_pairs(
-    session: AsyncSession, now: datetime, portfolio_id: uuid.UUID
+    session: AsyncSession, now: datetime, portfolio: Portfolio
 ) -> set[tuple[uuid.UUID, str]]:
     """(portfolio, symbol) pairs that will cost an operation: an open day position, or a
-    resting `day_trade` buy (not reduce-only) without one."""
+    resting `day_trade` buy (not reduce-only) without one; with `intraday_enabled` every
+    resting buy is a day trade (01/12), flag or not."""
+    portfolio_id = portfolio.id
     pairs = {(portfolio_id, s) for s in await day_quantities(session, portfolio_id, now)}
+    flagged = true() if portfolio.intraday_enabled else Order.day_trade.is_(True)
     resting = (await session.execute(
         select(Order.portfolio_id, Order.symbol)
         .join(Instrument, Instrument.symbol == Order.symbol)
         .where(Order.portfolio_id == portfolio_id, Order.side == OrderSide.buy,
-               Order.day_trade.is_(True), Order.reduce_only.is_(False),
+               flagged, Order.reduce_only.is_(False),
                Order.status.in_(FILLABLE_STATUSES),
                Instrument.asset_class == AssetClass.us_equity)
     )).all()
@@ -142,7 +145,7 @@ async def own_cap_usage(
     releases nothing."""
     per_day = await _day_trades(session, now, portfolio_id=portfolio.id)
     used = sum(per_day.values())
-    pairs = await _us_pairs(session, await _pending_pairs(session, now, portfolio.id))
+    pairs = await _us_pairs(session, await _pending_pairs(session, now, portfolio))
     pending = len(pairs) - (1 if symbol is not None and (portfolio.id, symbol) in pairs else 0)
     limit = portfolio.max_day_trades_5d
     return DayTradeUsage(

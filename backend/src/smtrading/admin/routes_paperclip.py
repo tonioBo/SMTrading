@@ -41,7 +41,7 @@ from smtrading.paperclip.config import (
 from smtrading.paperclip.models import AgentCostDay
 from smtrading.paperclip.reader import isolation_policies, key_expiring, set_baseline
 from smtrading.paperclip.sessions import load_sessions, sessions_dto
-from smtrading.performance.service import get_performance
+from smtrading.performance.service import return_pcts
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.positions.protection import load_state as load_protection_state
 from smtrading.risk.models import AppSetting
@@ -281,6 +281,7 @@ async def get_agent_costs(session: DbSession, period: str = Query("day")) -> dic
         select(Order.agent_id, func.count()).where(Order.created_at >= since)
         .group_by(Order.agent_id)
     )).all())
+    portfolios_of = await _portfolios(session, [a.id for a in agents], perf_period)
     rows = []
     for a in agents:
         matched = by_agent[a.id]
@@ -294,7 +295,7 @@ async def get_agent_costs(session: DbSession, period: str = Query("day")) -> dic
             "runs": int(sum(m[4] for m in matched)),
             "model": ", ".join(sorted(model_of.get(a.id, set()))) or None,
             "orders": orders.get(str(a.id), 0),
-            "portfolios": await _portfolios(session, a.id, perf_period),
+            "portfolios": portfolios_of.get(a.id, []),
         })
     return to_jsonable({"currency": "USD", "from": from_, "to": to,
                         "last_read_at": state["last_ok_at"], "agents": rows,
@@ -356,18 +357,21 @@ async def _month(session: AsyncSession, today, cfg, state: dict, agents: list[Sm
     return out
 
 
-async def _portfolios(session: AsyncSession, agent_id: uuid.UUID, perf_period) -> list[dict]:
+async def _portfolios(session: AsyncSession, agent_ids: list[uuid.UUID],
+                      perf_period) -> dict[uuid.UUID, list[dict]]:
+    """agent id -> its non-archived portfolios (by name) with the period's return: two
+    queries for every agent (no per-portfolio performance series)."""
     rows = (await session.execute(
-        select(Portfolio.id, Portfolio.name, AgentPortfolio.permission)
+        select(AgentPortfolio.agent_id, Portfolio.id, Portfolio.name, AgentPortfolio.permission)
         .join(AgentPortfolio, AgentPortfolio.portfolio_id == Portfolio.id)
-        .where(AgentPortfolio.agent_id == agent_id,
+        .where(AgentPortfolio.agent_id.in_(agent_ids),
                Portfolio.status != PortfolioStatus.archived)
         .order_by(Portfolio.name)
-    )).all()
-    out = []
-    for pid, name, permission in rows:
-        perf = await get_performance(session, pid, perf_period)
-        out.append({"id": pid, "name": name, "permission": permission,
-                    "return_pct": perf["return_pct"]})
+    )).all() if agent_ids else []
+    returns = await return_pcts(session, [pid for _, pid, _, _ in rows], perf_period)
+    out: dict[uuid.UUID, list[dict]] = {}
+    for agent_id, pid, name, permission in rows:
+        out.setdefault(agent_id, []).append({"id": pid, "name": name, "permission": permission,
+                                             "return_pct": returns[pid]})
     return out
 

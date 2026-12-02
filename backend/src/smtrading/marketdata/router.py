@@ -37,7 +37,7 @@ from smtrading.connectors.service import (
 from smtrading.instruments.market_hours import market_status
 from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.instruments.service import canonical_symbol, get_instrument
-from smtrading.marketdata import quality, quota, serialization
+from smtrading.marketdata import quality, quota, serialization, served
 from smtrading.marketdata.bar_close import bar_is_closed, bars_cache_ttl
 from smtrading.marketdata.cache import (
     CACHE_TTL,
@@ -63,7 +63,10 @@ from smtrading.marketdata.types import (
     ScreenFilter,
     Timeframe,
 )
+from smtrading.neurograph import raccolta
 from smtrading.risk.settings import get_stale_threshold
+from smtrading.storico import runtime as storico
+from smtrading.storico import store as history_store
 
 log = logging.getLogger(__name__)
 
@@ -101,6 +104,15 @@ class _Slot:
     rate_limit: int
     build_error: str | None = None  # "Type: msg" when construction/config failed
     budget: quota.Budget | None = None  # hourly/daily allowance (marketdata.quota)
+    capability: Capability | None = None  # what it is asked for (marketdata.served)
+
+
+# Asset classes served by polling only (no price stream): the poller refreshes them every
+# streaming.OPEN_POLL_EVERY_S, so a cached quote that young counts as fresh for any caller
+# that did not ask for an explicit refresh (max_age_s=0). Otherwise every short-max_age
+# reader (the engine's order/stop checks, every ~1.5 s) refetches from Yahoo one symbol at a
+# time and drains its 60-a-minute bucket.
+POLL_ONLY_FRESH_S: dict[str, int] = {"eu_equity": 30}
 
 
 @dataclass
@@ -273,6 +285,57 @@ async def _closed_bars(
     return [b for b in bars if bar_is_closed(market, tf, b.ts, now)]
 
 
+# the price history (smtrading.storico) keeps these timeframes
+STORED_KINDS = {Timeframe.m1: "1m", Timeframe.d1: "1d"}
+# a provider's answer counts as final only this long after `now`: later bars may still be added or revised (Alpaca's
+# recent minutes, a daily bar settled the next morning)
+HISTORY_SETTLE = {"1m": timedelta(minutes=20), "1d": timedelta(days=3)}
+# the tail asked of the providers starts this much before the end of the coverage (a daily bar stamped at another
+# midnight, a minute late in the provider): the two parts are joined by bar
+TAIL_OVERLAP = {Timeframe.m1: timedelta(minutes=0), Timeframe.d1: timedelta(days=1, hours=2)}
+
+
+@dataclass(frozen=True)
+class HistoryAnswer:
+    symbol: str
+    bars: list[Bar] | None
+    provider: str | None
+    complete: bool
+    rank: datetime
+    errors: dict[str, str] = field(default_factory=dict)
+    unsupported: bool = False
+    skipped: list[str] = field(default_factory=list)
+
+    @property
+    def rate_limited(self) -> bool:
+        return bool(self.skipped) or any(v == RATE_LIMITED for v in self.errors.values())
+
+
+def _keep_bars(symbol: str, kind: str, provider: str, bars: list[Bar], start: datetime, end: datetime,
+               complete: bool) -> None:
+    """Hand a fresh provider answer to the price history: always the bars; the coverage only for a complete
+    answer, up to `now - HISTORY_SETTLE` (never raises)."""
+    try:
+        covered = None
+        stop = min(end, _now() - HISTORY_SETTLE[kind])
+        if complete and start < stop:
+            covered = (start, stop)
+        if bars or covered:
+            storico.offer_bars(symbol, kind, provider, bars, covered)
+    except Exception:
+        log.debug("price history: bars of %s not kept", symbol, exc_info=True)
+
+
+def _join_bars(kind: str, head: list[Bar], tail: list[Bar], start: datetime, end: datetime) -> list[Bar]:
+    """The stored bars and the providers' tail, one bar per minute (1m) or per trading day (1d): the tail wins."""
+    def key(b: Bar):
+        return b.ts if kind == "1m" else history_store.day_of(b.ts)
+
+    joined = {key(b): b for b in head}
+    joined.update((key(b), b) for b in tail)
+    return sorted((b for b in joined.values() if start <= b.ts < end), key=lambda b: b.ts)
+
+
 def _bars_coverage(
     asset_class: AssetClass, tf: Timeframe, start: datetime, end: datetime
 ) -> Callable[[list[Bar]], tuple[bool, datetime]]:
@@ -339,14 +402,15 @@ class MarketDataRouter:
                 overrides = await quota.load_overrides(session)
             budget = quota.budget_of(cls, rate, overrides.get(name))
             if capability not in cls.capabilities:
-                slots.append(_Slot(name, None, rate, budget=budget))
+                slots.append(_Slot(name, None, rate, budget=budget, capability=capability))
                 continue
             try:
                 provider = await self._provider(session, name, cls)
             except Exception as e:  # noqa: BLE001 - bad config/constructor: fall back
-                slots.append(_Slot(name, None, rate, build_error=_describe(e), budget=budget))
+                slots.append(_Slot(name, None, rate, build_error=_describe(e), budget=budget,
+                                   capability=capability))
                 continue
-            slots.append(_Slot(name, provider, rate, budget=budget))
+            slots.append(_Slot(name, provider, rate, budget=budget, capability=capability))
         return await self._demote(slots)
 
     async def _demote(self, slots: list[_Slot]) -> list[_Slot]:
@@ -416,6 +480,15 @@ class MarketDataRouter:
         except Exception:
             log.warning("cache write failed for %s", key, exc_info=True)
 
+    def _tee(self, capability: Capability, provider: str, asset_class: AssetClass,
+             key_args: dict, text: str) -> None:
+        """A copy of a fresh provider result for Neurograph («raccolta», off by default): a
+        background task, never raises, never delays the call."""
+        try:
+            raccolta.tee_soon(self._redis, capability, provider, asset_class, key_args, text)
+        except Exception:
+            log.debug("raccolta tee failed", exc_info=True)
+
     async def _attempt(
         self,
         slot: _Slot,
@@ -467,6 +540,10 @@ class MarketDataRouter:
             await quota.count(self._redis, slot.name, min(max(int(cost), 1), slot.rate_limit))
         return ok
 
+    async def _served(self, slot: _Slot, ok: bool) -> None:
+        """A real call of the provider (the «Fiume dei flussi» pulse, marketdata.served)."""
+        await served.record(self._redis, slot.name, str(slot.capability or ""), ok)
+
     async def _quota_error(self, slot: _Slot, exc: BaseException, text: str) -> None:
         """A 429: the provider is demoted for the rest of its period."""
         if quota.is_quota_error(exc, text):
@@ -492,7 +569,15 @@ class MarketDataRouter:
             timeout = (
                 PROVIDER_TIMEOUT_S if batch is None else _batch_timeout(size)
             )
-            return await asyncio.wait_for(awaitable, timeout)
+            try:
+                result = await asyncio.wait_for(awaitable, timeout)
+            except ProviderUnsupported:
+                raise
+            except Exception:
+                await self._served(slot, False)
+                raise
+            await self._served(slot, True)
+            return result
         except ProviderUnsupported:
             outcome.unsupported = True
             return _MISS
@@ -538,6 +623,7 @@ class MarketDataRouter:
                     log.warning("cache entry %s undecodable", key, exc_info=True)
             best: Any = _MISS
             best_rank: Any = None
+            best_slot = ""
             for slot in await self._plan(asset_class, capability):
                 result = await self._attempt(slot, local, call, memo)
                 if result is _MISS:
@@ -546,12 +632,16 @@ class MarketDataRouter:
                     complete, rank = coverage(result)
                     if not complete:
                         if best is _MISS or rank < best_rank:
-                            best, best_rank = result, rank
+                            best, best_rank, best_slot = result, rank, slot.name
                         continue
-                await self._cache_write(key, dumps(result), ttl)
+                text = dumps(result)
+                await self._cache_write(key, text, ttl)
+                self._tee(capability, slot.name, asset_class, key_args, text)
                 return result, local
             if best is not _MISS:
-                await self._cache_write(key, dumps(best), ttl)
+                text = dumps(best)
+                await self._cache_write(key, text, ttl)
+                self._tee(capability, best_slot, asset_class, key_args, text)
             return best, local
 
         result, shared = await self._single_flight(key, run)
@@ -668,8 +758,12 @@ class MarketDataRouter:
         for the next providers' consensus and, unconfirmed, is returned `suspect`."""
         result: dict[str, Quote] = {}
         now = datetime.now(UTC)
-        for sym in instrs:
-            q = await self._fresh_cached_quote(sym, max_age_s, now)
+        for sym, instr in instrs.items():
+            age = max_age_s
+            if age > 0:
+                ac = getattr(instr.asset_class, "value", instr.asset_class)
+                age = max(age, POLL_ONLY_FRESH_S.get(str(ac), 0))
+            q = await self._fresh_cached_quote(sym, age, now)
             if q is not None:
                 result[sym] = q
 
@@ -689,6 +783,7 @@ class MarketDataRouter:
                 accepted.append(q)
                 events.extend(await self._note_quality(q, instrs[q.symbol], now))
                 await self._store_quote(q)
+                storico.offer_quote(q)  # the price history: no I/O here, never raises
 
             for slot in await self._plan(asset_class, Capability.quote):
                 if not pending:
@@ -814,8 +909,10 @@ class MarketDataRouter:
                             p.get_day_changes(chunk), _batch_timeout(len(chunk)))
                     except Exception as e:  # noqa: BLE001 - this chunk only, next provider
                         log.warning("day changes from %s failed: %s", slot.name, _describe(e))
+                        await self._served(slot, False)
                         await self._quota_error(slot, e, _describe(e))
                         continue
+                    await self._served(slot, True)
                     for sym, _ in chunk:
                         dc = got.get(sym)
                         if dc is None or dc.prev_close <= 0 or sym not in pending:
@@ -869,17 +966,91 @@ class MarketDataRouter:
         if start >= end:  # the whole range sits inside one step: no bar can start in it
             return []
 
+        kind = STORED_KINDS.get(tf)
+        if kind is not None and storico.active():
+            stored = await self._stored_bars(instr, kind, start, end)
+            if stored is not None:
+                head, covered_to = stored
+                if covered_to >= end:
+                    return head  # every closed bar of the range is in the database
+                tail_from = max(start, _floor(covered_to - TAIL_OVERLAP[tf], step))
+                tail = await self._provider_bars(instr, tf, tail_from, end, kind)
+                return _join_bars(kind, head, tail, start, end)
+        return await self._provider_bars(instr, tf, start, end, kind)
+
+    async def _provider_bars(self, instr: _Instr, tf: Timeframe, start: datetime, end: datetime,
+                             kind: str | None) -> list[Bar]:
+        coverage = _bars_coverage(instr.asset_class, tf, start, end)
+
+        async def fetch(p: DataProvider, ps: str) -> list[Bar]:
+            bars = await _closed_bars(p, (instr.symbol, ps, tf, start, end), tf, instr.market)
+            if kind is not None:
+                _keep_bars(instr.symbol, kind, p.name, bars, start, end, coverage(bars)[0])
+            return bars
+
         def call(p: DataProvider):
-            ps = p.map_symbol(instr.symbol, instr.asset_class, instr.override(p.name))
-            return _closed_bars(p, (instr.symbol, ps, tf, start, end), tf, instr.market)
+            # the symbol is mapped here, before the rate limiter (an unsupported one costs no token)
+            return fetch(p, p.map_symbol(instr.symbol, instr.asset_class, instr.override(p.name)))
 
         # a cached list is final up to its fetch: it expires when the next bar closes
         return await self._fetch_one(
             Capability.bars, instr.asset_class,
             {"symbol": instr.symbol, "timeframe": tf, "start": start, "end": end},
             bars_cache_ttl(instr.market, tf, _now()), call, _dumps_list, _loads_list(Bar), {"symbol": instr.symbol},
-            coverage=_bars_coverage(instr.asset_class, tf, start, end),
+            coverage=coverage,
         )
+
+    async def _stored_bars(self, instr: _Instr, kind: str, start: datetime, end: datetime
+                           ) -> tuple[list[Bar], datetime] | None:
+        """(the stored closed bars from `start`, up to where the database covers the range) when the coverage holds
+        `start`; None otherwise or on any database error (the providers answer, as before)."""
+        try:
+            async with self._sm() as session:
+                until = await history_store.covered_until(session, instr.symbol, kind, start)
+                if until is None:
+                    return None
+                return (await history_store.read_bars(session, instr.symbol, kind, start, min(until, end)),
+                        until)
+        except Exception:
+            log.warning("price history unreadable for %s; providers answer", instr.symbol, exc_info=True)
+            return None
+
+    async def history_bars(self, symbol: str, timeframe: Timeframe, start: datetime, end: datetime, *,
+                           allow: Callable[[str, quota.Budget | None], Awaitable[bool]] | None = None
+                           ) -> "HistoryAnswer":
+        """The closed bars of a range straight from the providers, for the price history's backfill and evening
+        refresh: no cache read or write, no copy for Neurograph's «raccolta», the same rate limiter and quota
+        counting. `allow(provider, budget)` may skip a provider (its quota is kept for the day). The first complete
+        answer wins, else the widest; nothing at all -> `bars` None with the errors."""
+        tf = Timeframe(timeframe)
+        start, end = _utc(start, "start"), _utc(end, "end")
+        instr = (await self._resolve([symbol]))[canonical_symbol(symbol)]
+        coverage = _bars_coverage(instr.asset_class, tf, start, end)
+
+        def call(p: DataProvider):
+            ps = p.map_symbol(instr.symbol, instr.asset_class, instr.override(p.name))
+            return _closed_bars(p, (instr.symbol, ps, tf, start, end), tf, instr.market)
+
+        outcome = _Outcome()
+        best: HistoryAnswer | None = None
+        skipped = []
+        for slot in await self._plan(instr.asset_class, Capability.bars):
+            if slot.provider is not None and allow is not None and not await allow(slot.name, slot.budget):
+                skipped.append(slot.name)
+                continue
+            got = await self._attempt(slot, outcome, call)
+            if got is _MISS:
+                continue
+            complete, rank = coverage(got)
+            answer = HistoryAnswer(instr.symbol, got, slot.name, complete, rank, skipped=list(skipped))
+            if complete:
+                return answer
+            if best is None or rank < best.rank:
+                best = answer
+        if best is not None:
+            return best
+        return HistoryAnswer(instr.symbol, None, None, False, end, dict(outcome.errors),
+                             outcome.unsupported, skipped)
 
     @_guard
     async def get_fundamentals(self, symbol: str) -> Fundamentals:

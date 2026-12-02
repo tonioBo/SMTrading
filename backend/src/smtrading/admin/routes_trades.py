@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, Query
 from redis.exceptions import RedisError
 
 from smtrading.admin.auth import DbSession, RedisClient, require_access
-from smtrading.admin.common import Quotes, _invalid
+from smtrading.admin.common import DisplayQuotes, _invalid
 from smtrading.common.config import get_settings
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.mcp.dto import to_jsonable
@@ -89,7 +89,7 @@ def _filters(rows: list[dict]) -> dict[str, Any]:
 
 @router.get("/trades")
 async def list_trades(
-    session: DbSession, redis: RedisClient, qs: Quotes,
+    session: DbSession, redis: RedisClient, qs: DisplayQuotes,
     period: str = Query("all"), portfolio_id: str | None = Query(None),
     strategy: str | None = Query(None), symbol: str | None = Query(None),
     outcome: str | None = Query(None), page: int = Query(1, ge=1),
@@ -133,7 +133,7 @@ async def list_trades(
 
 @router.get("/trades/{trade_key}")
 async def get_trade(trade_key: str, session: DbSession, redis: RedisClient,
-                    qs: Quotes) -> dict[str, Any]:
+                    qs: DisplayQuotes) -> dict[str, Any]:
     detail = await trade_detail(session, qs, trade_key, redis=redis)
     if detail is None:
         raise SMTError(ErrorCode.NOT_FOUND, "operazione non trovata",

@@ -17,11 +17,12 @@ async def test_every_mcp_tool_has_a_destination():
     names = {t.name for t in await build_mcp().list_tools()}
     assert names <= set(TOOL_DEST), sorted(names - set(TOOL_DEST))
     assert set(TOOL_DEST) <= names, sorted(set(TOOL_DEST) - names)  # no stale entry
-    assert set(TOOL_DEST.values()) <= {"eng", "px", "ng", "db", "tg", "ds", "mcp"}
+    assert set(TOOL_DEST.values()) <= {"eng", "px", "ng", "db", "tg", "ds", "sp", "mcp"}
+    assert TOOL_DEST["get_price_history"] == "sp" and TOOL_DEST["get_ticks"] == "sp"
     assert TOOL_DEST["get_forecast"] == "ng" and TOOL_DEST["place_order"] == "eng" and TOOL_DEST["get_bars"] == "px"
     assert TOOL_DEST["send_telegram"] == "tg"
     for tool in ("get_economic_calendar", "get_company_filings", "get_macro", "get_sentiment",
-                 "get_news_world"):
+                 "get_news_world", "get_predictions"):
         assert TOOL_DEST[tool] == "ds", tool  # the free data sources: «Fonti dati»
 
 
@@ -50,11 +51,11 @@ def test_every_broker_kind_has_a_label():
 
 def test_static_nodes():
     assert set(STATIC_NODES) == {"pc", "mcp", "rules", "ng", "eng", "db", "px", "sync", "sim", "tg",
-                                 "tv", "twins", "wake", "ds"}
+                                 "tv", "twins", "wake", "ds", "sp"}
     columns = {k: n["column"] for k, n in STATIC_NODES.items()}
     assert columns == {"pc": 1, "mcp": 2, "rules": 2, "twins": 2, "wake": 2, "ng": 3, "eng": 3,
                        "db": 3,
-                       "px": 3, "ds": 3,
+                       "px": 3, "ds": 3, "sp": 3,
                        "sync": 4, "sim": 4, "tg": 4, "tv": 4}
     kinds = {"agent", "core", "db", "data", "ng", "tg", "tv", "broker"}
     for n in STATIC_NODES.values():
@@ -139,3 +140,11 @@ def test_data_sources_node_is_real():
     assert ("mcp", "ds") in STATIC_LINKS and link_key("ds", "mcp") == "mcp|ds"
     assert [p for p in STATIC_LINKS if "ds" in p] == [("mcp", "ds")]
     assert "ds" in DESTS and "ds" not in ONE_WAY_DESTS
+
+
+def test_the_price_history_node():
+    """«Storico prezzi»: Prezzi writes to it, it sends to Neurograph at night, the MCP reads it."""
+    from smtrading.flow.map import STATIC_LINKS, link_key
+    assert ("px", "sp") in STATIC_LINKS and ("sp", "ng") in STATIC_LINKS
+    assert link_key("mcp", "sp") == "mcp|sp" and link_key("sp", "mcp") == "mcp|sp"
+    assert STATIC_NODES["sp"]["label"] == "Storico prezzi"

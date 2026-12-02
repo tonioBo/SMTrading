@@ -21,6 +21,7 @@ from smtrading.agents.models import McpAuditLog
 from smtrading.common.config import get_settings
 from smtrading.common.crypto import encrypt_json
 from smtrading.common.db import make_engine
+from smtrading.marketdata import served
 from smtrading.telegram.config import TelegramConfig, save_config
 from smtrading.telegram.models import TelegramOutbox
 
@@ -87,6 +88,12 @@ ADMIN_ONLY_READS = {
     ("GET", "/api/tv/admin/screens"),
     # «Neurograph»: the agents' Neurograph tools by hand, admin only
     ("GET", "/api/neurograph-lab/{symbol}"),
+    # «Raccolta per Neurograph»: the setting and its status, admin only
+    ("GET", "/api/neurograph-raccolta"),
+    ("GET", "/api/neurograph-raccolta/stato"),
+    # «Storico dei prezzi»: its state and the send to Neurograph, admin only
+    ("GET", "/api/storico-prezzi/stato"),
+    ("GET", "/api/storico-prezzi/neurograph"),
 }
 # the TV screens: opened by a display link only, never by a portal session (401)
 DISPLAY_LINK_READS = {
@@ -204,6 +211,7 @@ async def env(fresh_db, redis_url, monkeypatch):
         keys = [k async for k in r.scan_iter("ua:anon:*")]
         if keys:
             await r.delete(*keys)
+        await r.delete(served.STREAM)  # the connectors' calls of earlier tests (the river)
     finally:
         await r.aclose()
     engine = make_engine(fresh_db)

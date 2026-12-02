@@ -27,10 +27,13 @@ _dump_running = False
 
 
 def dump_command() -> tuple[list[str], dict[str, str]]:
-    """`pg_dump --format=custom` argv and environment, from the configured database URL."""
+    """`pg_dump --format=custom` argv and environment, from the configured database URL; the price history's
+    ticks without their data, as in the nightly backup (`backup.runner.EXCLUDED_DATA`)."""
+    from smtrading.backup.runner import dump_exclusions
+
     url = make_url(get_settings().database_url)
     argv = [
-        "pg_dump", "--format=custom", "--no-password",
+        "pg_dump", "--format=custom", "--no-password", *dump_exclusions(),
         "-h", url.host or "localhost", "-p", str(url.port or 5432),
         "-U", url.username or "", "-d", url.database or "",
     ]

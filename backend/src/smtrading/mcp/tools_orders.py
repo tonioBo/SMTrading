@@ -13,7 +13,8 @@ preview_order, place_order and place_bracket_order take `day_trade` (default fal
 meant to be closed in the same session, accepted only on a portfolio with
 `intraday_enabled`; anywhere else, or on a sell, INVALID_ORDER (field day_trade) and
 nothing is stored. The engine then applies the day checks (own cap, day leverage, broker
-buying power).
+buying power). 01/12: on a portfolio with `intraday_enabled` the engine treats every buy of
+a stock or ETF as a day trade, false included (the tool descriptions are unchanged).
 """
 
 from typing import Any, Literal

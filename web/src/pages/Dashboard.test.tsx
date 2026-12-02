@@ -5,6 +5,7 @@ import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Dashboard, GoalProgress } from "@/api/types";
 import type { LiveEvent } from "@/lib/ws";
+import { QUOTE_REFETCH_MS } from "@/api/hooks/dashboard";
 import { renderApp } from "@/test/render";
 import { commonHandlers } from "@/test/handlers";
 import { haltFixture } from "@/test/halts";
@@ -368,7 +369,8 @@ describe("Dashboard", () => {
     expect(banner.className).toContain("text-loss");
   });
 
-  it("follows the held symbols and refetches at most once per window while ticks arrive", async () => {
+  it("follows the held symbols and refetches at most once per 15 s while ticks arrive", async () => {
+    expect(QUOTE_REFETCH_MS).toBe(15_000);
     current = { ...dashboard, held_symbols: ["AAPL", "BTC-USD"] };
     renderApp("/");
     await screen.findByText("12.345,60 €");
@@ -378,9 +380,49 @@ describe("Dashboard", () => {
     for (let i = 0; i < 6; i++) tick("AAPL");
     expect(await screen.findByText("13.000,00 €")).toBeInTheDocument(); // leading refetch
     expect(fetches).toBe(before + 1);
-    await waitFor(() => expect(fetches).toBe(before + 2), { timeout: 4500 }); // one trailing
-    await act(() => new Promise((r) => setTimeout(r, 300)));
-    expect(fetches).toBe(before + 2);
+    // ticks keep arriving: no further refetch inside the 15-s window (it was 3 s)
+    for (let i = 0; i < 3; i++) {
+      await act(() => new Promise((r) => setTimeout(r, 1200)));
+      tick("AAPL");
+    }
+    expect(fetches).toBe(before + 1);
+  });
+
+  it("shows the positions and signals cards without waiting for the summary", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    server.use(
+      http.get("*/api/dashboard", async () => {
+        await gate;
+        return HttpResponse.json(current);
+      }),
+    );
+    renderApp("/");
+    expect(await screen.findByText("Posizioni aperte")).toBeInTheDocument();
+    expect(screen.getByText("Segnali più vicini")).toBeInTheDocument();
+    expect(screen.getByTestId("dashboard-summary-loading")).toBeInTheDocument();
+    expect(screen.queryByText("12.345,60 €")).toBeNull();
+    release();
+    expect(await screen.findByText("12.345,60 €")).toBeInTheDocument();
+    expect(screen.queryByTestId("dashboard-summary-loading")).toBeNull();
+  });
+
+  it("does not refetch on ticks or events while the tab is hidden", async () => {
+    current = { ...dashboard, held_symbols: ["AAPL"] };
+    renderApp("/");
+    await screen.findByText("12.345,60 €");
+    const before = fetches;
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      tick("AAPL");
+      emit({ type: "order.filled", symbol: "AAPL" });
+      await act(() => new Promise((r) => setTimeout(r, 200)));
+      expect(fetches).toBe(before);
+    } finally {
+      visibility.mockRestore();
+    }
+    emit({ type: "order.filled", symbol: "AAPL" });
+    await waitFor(() => expect(fetches).toBe(before + 1)); // visible again: events refetch
   });
 
   it("refetches on every relevant event, not on unrelated ones", async () => {

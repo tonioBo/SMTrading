@@ -1,0 +1,196 @@
+{
+ "events": [
+  {
+   "id": "410630",
+   "slug": "japan-recession-in-2026",
+   "title": "Japan recession in 2026?",
+   "endDate": "2027-05-01T03:59:00Z",
+   "active": true,
+   "closed": false,
+   "volume24hr": null,
+   "restricted": true,
+   "markets": [
+    {
+     "id": "2062005",
+     "question": "Japan recession in 2026?",
+     "slug": "japan-recession-in-2026",
+     "outcomes": "[\"Yes\", \"No\"]",
+     "outcomePrices": "[\"0.1\", \"0.9\"]",
+     "bestBid": 0.03,
+     "bestAsk": 0.17,
+     "lastTradePrice": 0.18,
+     "spread": 0.14,
+     "volume24hr": null,
+     "endDate": "2027-05-01T03:59:00Z",
+     "active": true,
+     "closed": false,
+     "groupItemTitle": ""
+    }
+   ]
+  },
+  {
+   "id": "48802",
+   "slug": "us-recession-by-end-of-2026",
+   "title": "US recession by end of 2026?",
+   "endDate": "2026-12-31T00:00:00Z",
+   "active": true,
+   "closed": false,
+   "volume24hr": 9934.153532,
+   "restricted": true,
+   "markets": [
+    {
+     "id": "609655",
+     "question": "US recession by end of 2026?",
+     "slug": "us-recession-by-end-of-2026",
+     "outcomes": "[\"Yes\", \"No\"]",
+     "outcomePrices": "[\"0.0155\", \"0.9845\"]",
+     "bestBid": 0.015,
+     "bestAsk": 0.016,
+     "lastTradePrice": 0.015,
+     "spread": 0.001,
+     "volume24hr": 9934.153532,
+     "endDate": "2027-01-31T00:00:00Z",
+     "active": true,
+     "closed": false,
+     "groupItemTitle": ""
+    }
+   ]
+  },
+  {
+   "id": "812474",
+   "slug": "us-recession-by-end-of-2027-20260807185409760",
+   "title": "US recession by end of 2027?",
+   "endDate": "2027-12-31T23:59:00Z",
+   "active": true,
+   "closed": false,
+   "volume24hr": 870.32,
+   "restricted": true,
+   "markets": [
+    {
+     "id": "3407418",
+     "question": "US recession by end of 2027?",
+     "slug": "us-recession-by-end-of-2027-20260807185409760",
+     "outcomes": "[\"Yes\", \"No\"]",
+     "outcomePrices": "[\"0.355\", \"0.645\"]",
+     "bestBid": 0.35,
+     "bestAsk": 0.36,
+     "lastTradePrice": 0.32,
+     "spread": 0.01,
+     "volume24hr": 870.32,
+     "endDate": "2027-12-31T23:59:00Z",
+     "active": true,
+     "closed": false,
+     "groupItemTitle": null
+    }
+   ]
+  },
+  {
+   "id": "1298065",
+   "slug": "dem-sweep-and-us-recession-by-end-of-2027",
+   "title": "Dem sweep & US recession by end of 2027?",
+   "endDate": "2028-02-01T04:59:00Z",
+   "active": true,
+   "closed": false,
+   "volume24hr": null,
+   "restricted": true,
+   "markets": [
+    {
+     "id": "6556080",
+     "question": "Will the Democrats sweep the House and Senate and the US enter a recession by the end of 2027?",
+     "slug": "us-recession-by-end-of-2027-dem-sweep-yes",
+     "outcomes": "[\"Yes\", \"No\"]",
+     "outcomePrices": "[\"0.32\", \"0.68\"]",
+     "bestBid": 0.271,
+     "bestAsk": 0.369,
+     "lastTradePrice": 0.29,
+     "spread": 0.098,
+     "volume24hr": null,
+     "endDate": "2028-02-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "groupItemTitle": "Dem sweep; Recession"
+    },
+    {
+     "id": "6556081",
+     "question": "Will the Democrats sweep the House and Senate and the US not enter a recession by the end of 2027?",
+     "slug": "us-recession-by-end-of-2027-dem-sweep-no",
+     "outcomes": "[\"Yes\", \"No\"]",
+     "outcomePrices": "[\"0.6835\", \"0.3165\"]",
+     "bestBid": 0.63,
+     "bestAsk": 0.737,
+     "lastTradePrice": 0.694,
+     "spread": 0.107,
+     "volume24hr": null,
+     "endDate": "2028-02-01T04:59:00Z",
+     "active": true,
+     "closed": false,
+     "groupItemTitle": "Dem sweep; No recession"
+    },
+    {
+     "id": "6556082",
+     "question": "Will the Democrats fail to sweep the House and Senate and the US enter a recession by the end of 2027?",
+     "slug": "us-recession-by-end-of-2027-no-dem-sweep-yes",
+     "outcomes": "[\"Yes\", \"No\"]",
+     "outcomePrices": "[\"0\", \"1\"]",
+     "bestBid": null,
+     "bestAsk": 0.001,
+     "lastTradePrice": 0.002,
+     "spread": 0.001,
+     "volume24hr": null,
+     "endDate": "2028-02-01T04:59:00Z",
+     "active": true,
+     "closed": true,
+     "groupItemTitle": "No Dem sweep; Recession"
+    },
+    {
+     "id": "6556083",
+     "question": "Will the Democrats fail to sweep the House and Senate and the US not enter a recession by the end of 2027?",
+     "slug": "us-recession-by-end-of-2027-no-dem-sweep-no",
+     "outcomes": "[\"Yes\", \"No\"]",
+     "outcomePrices": "[\"0\", \"1\"]",
+     "bestBid": null,
+     "bestAsk": 0.001,
+     "lastTradePrice": 0.007,
+     "spread": 0.001,
+     "volume24hr": null,
+     "endDate": "2028-02-01T04:59:00Z",
+     "active": true,
+     "closed": true,
+     "groupItemTitle": "No Dem sweep; No recession"
+    }
+   ]
+  },
+  {
+   "id": "410545",
+   "slug": "uk-recession-in-2026",
+   "title": "UK Recession in 2026?",
+   "endDate": "2027-05-01T03:59:00Z",
+   "active": true,
+   "closed": false,
+   "volume24hr": null,
+   "restricted": true,
+   "markets": [
+    {
+     "id": "2061857",
+     "question": "UK Recession in 2026?",
+     "slug": "uk-recession-in-2026",
+     "outcomes": "[\"Yes\", \"No\"]",
+     "outcomePrices": "[\"0.0395\", \"0.9605\"]",
+     "bestBid": 0.01,
+     "bestAsk": 0.069,
+     "lastTradePrice": 0.05,
+     "spread": 0.059,
+     "volume24hr": null,
+     "endDate": "2027-05-01T03:59:00Z",
+     "active": true,
+     "closed": false,
+     "groupItemTitle": ""
+    }
+   ]
+  }
+ ],
+ "pagination": {
+  "hasMore": false,
+  "totalResults": 5
+ }
+}

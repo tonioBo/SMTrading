@@ -26,6 +26,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import select
 
 from smtrading.admin.auth import DbSession, RedisClient, require_access
+from smtrading.admin.common import page_lock
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.intraday.models import INTRADAY_TIMEFRAMES
 from smtrading.mcp.dto import to_jsonable
@@ -82,14 +83,17 @@ async def cached_signals(redis) -> dict | None:
 
 
 async def signals_body(request: Request, session, redis) -> dict:
-    """The GET /api/signals answer: from the cache, else computed and cached."""
-    try:
-        cached = await redis.get(CACHE_KEY)
-    except RedisError:
-        log.warning("signals cache read failed", exc_info=True)
-        cached = None
-    if cached is not None:
-        return json.loads(cached)
+    """The GET /api/signals answer: from the cache, else computed (once at a time: tabs
+    asking together wait for it, then read it from the cache) and cached."""
+    if (body := await cached_signals(redis)) is not None:
+        return body
+    async with page_lock(CACHE_KEY):
+        if (body := await cached_signals(redis)) is not None:
+            return body
+        return await _compute_signals(request, session, redis)
+
+
+async def _compute_signals(request: Request, session, redis) -> dict:
     router_ = request.app.state.mcp_runtime.router
     if router_ is None:
         raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "dati di mercato non disponibili")

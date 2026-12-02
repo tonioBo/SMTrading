@@ -277,6 +277,22 @@ class AppSettingsIn(BaseModel):
     system_sentinel: SystemSentinelIn | None = None
 
 
+class NeurographRaccoltaIn(BaseModel):
+    """«Raccolta per Neurograph» (neurograph.raccolta); absent fields are left unchanged."""
+
+    on: StrictBool | None = None
+    capacita: list[Annotated[str, Field(max_length=32)]] | None = Field(None, max_length=20)
+    fornitori_esclusi: list[Annotated[str, Field(max_length=64)]] | None = Field(
+        None, max_length=50)
+
+
+class NeurographStoricoIn(BaseModel):
+    """«Storico» for Neurograph (storico.neurograph); absent fields are left unchanged."""
+
+    on: StrictBool | None = None
+    tipi: list[Annotated[str, Field(max_length=16)]] | None = Field(None, max_length=10)
+
+
 class KillSwitchIn(BaseModel):
     on: bool
     cancel_open: bool = False

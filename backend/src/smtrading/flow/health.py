@@ -11,12 +11,16 @@ sconosciuto` with one plain Italian reason, from the health sources SMTrading al
     pc        the Paperclip reader state and the page's own Paperclip read
     agent:*   the agent's status in Paperclip (and its last run failed)
     px        the stream status (`md:stream_status`) and the providers' health checks
+    sp        the «storico prezzi» job (the price history's upkeep, backfill and refresh)
     ds        the free data sources' connectors (on/off, last health: written by every
               real read and by the connector test)
     ng        the last get_forecast that reached Neurograph (or failed reaching it) and
               the last nightly export
     broker:*  the links of that kind: status, ongoing outage, failures counted
     tv        the paired TVs of every user and their last use (no TV is contacted)
+    conn:*    one connector: its last health (`connectors.health_status`, written by every
+              real call and by the connector test): ok, error (errore, its last error),
+              limited (attenzione: quota esaurita), never checked (sconosciuto)
 
 «Salute del sistema» `problema` is `errore` here, `spento` is `sconosciuto`."""
 
@@ -41,6 +45,8 @@ from smtrading.flow.map import (
     agent_key,
     broker_key,
     broker_label,
+    connector_key,
+    connector_label,
     flow_map,
     price_source_label,
 )
@@ -138,6 +144,25 @@ def ds_node(connectors) -> dict[str, str]:
     if not ok:
         return _node(UNKNOWN, "nessuna lettura ancora")
     return _node(OK, "letture regolari: " + ", ".join(sorted(ok)))
+
+
+def connector_node(c, tz: str) -> dict[str, str]:
+    """One connector's own node: its last health, when it was checked, its last error."""
+    when = f" · ultima verifica {_hm(c.last_checked_at, tz)}" if c.last_checked_at else ""
+    if c.health_status == "ok":
+        return _node(OK, f"{connector_label(c.name)} regolare{when}")
+    if c.health_status == "error":
+        return _node(BAD, f"errore: {c.last_error or 'lettura non riuscita'}{when}")
+    if c.health_status == "limited":
+        return _node(WARN, "quota esaurita: usato dopo gli altri fino al rinnovo" + when)
+    return _node(UNKNOWN, "nessuna verifica ancora")
+
+
+async def _connectors(session: AsyncSession, tz: str) -> dict[str, dict[str, str]]:
+    rows = (await session.execute(
+        select(Connector.name, Connector.health_status, Connector.last_error,
+               Connector.last_checked_at).where(Connector.enabled.is_(True)))).all()
+    return {connector_key(c.name): connector_node(c, tz) for c in rows}
 
 
 async def _ds(session: AsyncSession) -> dict[str, str]:
@@ -296,6 +321,7 @@ async def _build(session: AsyncSession, redis, now: datetime) -> dict[str, Any]:
     ng = await _ng(session, tz, now=now, neurograph_url=get_settings().neurograph_url)
     tv = await _tv(session, tz)
     ds = await _ds(session)
+    conns = await _connectors(session, tz)
     await session.rollback()  # no transaction open during the Paperclip read (R9)
     snap = await paperclip_snapshot(cfg)
     try:
@@ -323,8 +349,10 @@ async def _build(session: AsyncSession, redis, now: datetime) -> dict[str, Any]:
         "px": _px(status, sections),
         "ng": ng,
         "ds": ds,
+        "sp": _job(sections, "storico prezzi", "storico dei prezzi"),
         "tv": tv,
         **_agents(snap, agents, cfg, now),
+        **conns,
     }
     by_kind: dict[str, list] = {}
     for b in links:

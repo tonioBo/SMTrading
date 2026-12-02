@@ -1,5 +1,5 @@
 """The data-source tools on the live fixture server (get_economic_calendar,
-get_company_filings, get_macro, get_sentiment, get_news_world): the sources are fakes (an httpx MockTransport serving
+get_company_filings, get_macro, get_sentiment, get_news_world, get_predictions): the sources are fakes (an httpx MockTransport serving
 trimmed copies of the real answers), the connectors real rows, the health written."""
 
 import json
@@ -25,6 +25,8 @@ from smtrading.datasources import (
     fred,
     gateway,
     gdelt,
+    kalshi,
+    polymarket,
     sec_edgar,
 )
 from smtrading.datasources import forexfactory as ff
@@ -35,7 +37,7 @@ FIX = Path(__file__).parents[1] / "fixtures" / "datasources"
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 KEY = "0123456789abcdef0123456789abcdef"
 TOOLS = ("get_economic_calendar", "get_company_filings", "get_macro", "get_sentiment",
-         "get_news_world")
+         "get_news_world", "get_predictions")
 ECB_FILES = {"FM": "ecb_key_rates.csv", "EST": "ecb_estr.csv", "YC": "ecb_yield_curve.csv",
              "IRS": "ecb_long_rates.csv", "HICP": "ecb_hicp.csv"}
 ESTAT_FILES = {"prc_hicp_minr": "eurostat_hicp.json", "namq_10_gdp": "eurostat_gdp.json",
@@ -86,6 +88,17 @@ class Sources:
             mode = request.url.params["mode"]
             name = "gdelt_artlist.json" if mode == "artlist" else "gdelt_timelinetone.json"
             return httpx.Response(200, text=(FIX / name).read_text())
+        if url.startswith(kalshi.EVENTS_URL):
+            if request.url.params["series_ticker"] == "KXFEDDECISION":
+                return httpx.Response(
+                    200, text=(FIX / "kalshi_events_KXFEDDECISION.json").read_text())
+            return httpx.Response(200, json={"events": [], "cursor": ""})
+        if url.startswith(polymarket.EVENTS_URL):
+            return httpx.Response(
+                200, text=(FIX / "polymarket_events_fed-rates.json").read_text())
+        if url.startswith(polymarket.SEARCH_URL):
+            return httpx.Response(
+                200, text=(FIX / "polymarket_search_recession.json").read_text())
         return httpx.Response(404, text="not found")
 
 
@@ -328,3 +341,80 @@ async def test_news_world(env):
                         ({"query": "Apple", "language": "it-IT!"}, "language")):
         err, out = await env["call"]("get_news_world", args)
         assert err and out["code"] == "INVALID_ORDER" and out["details"]["field"] == field, args
+
+
+def _kalshi_requests(env):
+    return [r for r in env["sources"].requests if str(r.url).startswith(kalshi.BASE_URL)]
+
+
+async def test_predictions_kalshi_born_off(env):
+    """Kalshi is born off (its terms): the default answer is Polymarket alone, saying so."""
+    assert (await env["connector"]("kalshi")).enabled is False
+    assert (await env["connector"]("polymarket")).enabled is True
+    err, out = await env["call"]("get_predictions", {"topic": "fed"})
+    assert not err, out
+    assert out["topic"] == "fed" and "Fed" in out["topic_description"]
+    assert out["count"] == len(out["markets"]) == 15
+    assert {m["source"] for m in out["markets"]} == {"Polymarket"}
+    first = out["markets"][0]
+    assert first["probability_pct"] == "93.6" and first["volume_unit"] == "USD"
+    assert first["url"].startswith("https://polymarket.com/event/")
+    by = {s["source"]: s for s in out["sources"]}
+    assert by["Kalshi"]["status"] == "disattivata" and by["Kalshi"]["count"] == 0
+    assert by["Polymarket"]["status"] == "ok" and "Polymarket" in by["Polymarket"]["attribution"]
+    assert "Kalshi" in out["missing"] and "disattivata" in out["missing"]
+    assert out["note"].startswith("probabilità implicite dai prezzi, non previsioni certe")
+    assert _kalshi_requests(env) == []
+    assert (await env["connector"]("polymarket")).health_status == "ok"
+    err, out = await env["call"]("get_predictions", {"topic": "fed", "source": "kalshi"})
+    assert err and out["code"] == "PROVIDER_UNAVAILABLE"
+    assert out["details"] == {"source": "kalshi", "reason": "disabled"}
+
+
+async def test_predictions_both_sources_in_turn(env):
+    await env["set_enabled"]("kalshi", True)
+    err, out = await env["call"]("get_predictions", {"topic": "FED", "source": "both"})
+    assert not err, out
+    assert "missing" not in out and all(s["status"] == "ok" for s in out["sources"])
+    assert [m["source"] for m in out["markets"][:4]] == ["Kalshi", "Polymarket"] * 2
+    k = out["markets"][0]
+    assert k["probability_pct"] == "5.5" and k["volume_unit"] == "contratti"
+    assert k["url"] == "https://kalshi.com/markets/kxfeddecision"
+    assert {s["source"]: s["count"] for s in out["sources"]} == {"Kalshi": 10,
+                                                                 "Polymarket": 15}
+    assert out["count"] == 15
+    assert len(_kalshi_requests(env)) == len(kalshi.TOPICS_SERIES["fed"])
+    for name in ("kalshi", "polymarket"):
+        assert (await env["connector"](name)).health_status == "ok", name
+    err, out = await env["call"]("get_predictions", {"topic": "fed"})
+    assert not err and len(_kalshi_requests(env)) == len(kalshi.TOPICS_SERIES["fed"])  # cache
+
+
+async def test_predictions_one_source_off_or_down(env):
+    await env["set_enabled"]("kalshi", True)
+    await env["set_enabled"]("polymarket", False)
+    err, out = await env["call"]("get_predictions", {"topic": "fed"})
+    assert not err, out
+    assert {m["source"] for m in out["markets"]} == {"Kalshi"}
+    assert "Polymarket" in out["missing"]
+    await env["set_enabled"]("polymarket", True)
+    env["sources"].down.add(kalshi.BASE_URL)
+    err, out = await env["call"]("get_predictions", {"topic": "recessione"})
+    assert not err, out
+    by = {s["source"]: s for s in out["sources"]}
+    assert by["Kalshi"]["status"] == "non disponibile" and "Kalshi" in out["missing"]
+    assert [m["event"] for m in out["markets"]][:2] == ["US recession by end of 2026?",
+                                                        "US recession by end of 2027?"]
+    c = await env["connector"]("kalshi")
+    assert c.health_status == "error" and c.last_error == "HTTP 503"
+    env["sources"].down.add(polymarket.BASE_URL)
+    err, out = await env["call"]("get_predictions", {"topic": "crescita"})
+    assert err and out["code"] == "PROVIDER_UNAVAILABLE"  # both down: an error
+
+
+async def test_predictions_validation(env):
+    for args, field in (({"topic": "meteo"}, "topic"), ({"topic": ""}, "topic"),
+                        ({"topic": "fed", "source": "betfair"}, "source")):
+        err, out = await env["call"]("get_predictions", args)
+        assert err and out["code"] == "INVALID_ORDER" and out["details"]["field"] == field, args
+    assert env["sources"].requests == []

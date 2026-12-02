@@ -38,13 +38,15 @@ async def test_migration_matches_models(migrated_db):
     from alembic.migration import MigrationContext
 
     from smtrading.common.db import Base, make_engine
+    from smtrading.storico.models import include_object
 
     importlib.import_module("smtrading.models")
 
     engine = make_engine(migrated_db)
     async with engine.connect() as conn:
         diff = await conn.run_sync(
-            lambda c: compare_metadata(MigrationContext.configure(c), Base.metadata)
+            lambda c: compare_metadata(MigrationContext.configure(
+                c, opts={"include_object": include_object}), Base.metadata)
         )
     await engine.dispose()
     assert diff == []
@@ -155,6 +157,7 @@ async def test_downgrade_to_0008_and_back(fresh_db):
 
     from smtrading.common.db import Base, make_engine
     from smtrading.seed import run_seed
+    from smtrading.storico.models import include_object
 
     importlib.import_module("smtrading.models")
     engine = make_engine(fresh_db)
@@ -187,7 +190,8 @@ async def test_downgrade_to_0008_and_back(fresh_db):
     engine = make_engine(fresh_db)
     async with engine.connect() as conn:
         diff = await conn.run_sync(
-            lambda c: compare_metadata(MigrationContext.configure(c), Base.metadata)
+            lambda c: compare_metadata(MigrationContext.configure(
+                c, opts={"include_object": include_object}), Base.metadata)
         )
     await engine.dispose()
     assert diff == []
@@ -1055,3 +1059,33 @@ async def test_0057_data_source_connectors_up_down(fresh_db):
     assert await run("select count(*) from connectors where name = 'ecb'") == [(1,)]
     await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
     assert await run(query, n=list(names)) == [(n, True, "unknown") for n in names]
+
+
+async def test_0058_prediction_market_connectors_up_down(fresh_db):
+    """0058: Polymarket on, Kalshi off (its terms: the owner decides); down deletes both
+    (even one switched by hand; the other data sources stay), up restores them as born; an
+    existing row is never overwritten."""
+    import asyncio
+
+    from smtrading.common.db import make_engine
+
+    async def run(sql: str, **kw):
+        engine = make_engine(fresh_db)
+        async with engine.begin() as conn:
+            res = await conn.execute(text(sql), kw)
+            rows = res.all() if res.returns_rows else None
+        await engine.dispose()
+        return rows
+
+    query = ("select name, enabled, health_status from connectors"
+             " where name in ('kalshi', 'polymarket') order by name")
+    born = [("kalshi", False, "unknown"), ("polymarket", True, "unknown")]
+    assert await run(query) == born
+    await run("update connectors set enabled = true where name = 'kalshi'")
+    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0057")
+    assert await run(query) == []
+    assert await run("select count(*) from connectors where name = 'gdelt'") == [(1,)]
+    await run("insert into connectors (name, enabled, health_status)"
+              " values ('polymarket', false, 'ok')")
+    await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
+    assert await run(query) == [("kalshi", False, "unknown"), ("polymarket", False, "ok")]

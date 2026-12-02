@@ -168,15 +168,47 @@ async def test_stop_loss_after_manual_sell_does_not_open_a_short(db_session, qs,
     _, _, sl = await place_bracket_order(
         db_session, qs, _req(p), take_profit=D(250), stop_loss=D(150), now=OPEN
     )
-    # a plain sell (not close_position) leaves the exits open
+    # a plain sell (not close_position) that leaves the position flat
     await place_order(db_session, qs, _req(p, side=OrderSide.sell), now=OPEN)
     assert await _position(db_session, p.id) == 0
     await db_session.refresh(sl)
-    assert sl.status == OrderStatus.pending
+    assert sl.status == OrderStatus.canceled  # drill 2/12: no orphan exit is left
 
-    qs.set_quote("AAPL", D("139.90"), D("140.00"), None)  # the stop fires
-    sl.status = OrderStatus.triggered
-    await db_session.flush()
-    assert await _fill(db_session, qs, sl) is None
-    assert sl.status == OrderStatus.canceled and sl.reject_message == NOTHING_TO_REDUCE
+    qs.set_quote("AAPL", D("139.90"), D("140.00"), None)
+    assert await _fill(db_session, qs, sl) is None  # not fillable any more
     assert await _position(db_session, p.id) == 0
+
+
+async def test_partial_sell_keeps_the_exits_the_last_sell_cancels_them(db_session, qs, p):
+    """A sell that leaves part of the position keeps the exits (clamped at fill, R22);
+    the one that makes it flat cancels them."""
+    _, _, sl = await place_bracket_order(
+        db_session, qs, _req(p), take_profit=D(250), stop_loss=D(150), now=OPEN
+    )
+    await place_order(db_session, qs, _req(p, side=OrderSide.sell, qty=4), now=OPEN)
+    await db_session.refresh(sl)
+    assert sl.status == OrderStatus.pending
+    await place_order(db_session, qs, _req(p, side=OrderSide.sell, qty=6), now=OPEN)
+    await db_session.refresh(sl)
+    assert sl.status == OrderStatus.canceled
+
+
+async def test_plain_sell_to_flat_cancels_exits_before_a_new_entry(db_session, qs, p):
+    """Drill 2/12 (Alpaca AAPL): the exits of a bracket closed by a plain sell must not
+    survive to act on the next position in the symbol; the new bracket's exits stay."""
+    _, tp1, sl1 = await place_bracket_order(
+        db_session, qs, _req(p), take_profit=D(250), stop_loss=D(190), now=OPEN
+    )
+    await place_order(db_session, qs, _req(p, side=OrderSide.sell), now=OPEN)
+    for o in (tp1, sl1):
+        await db_session.refresh(o)
+    assert tp1.status == sl1.status == OrderStatus.canceled
+    reasons = {e["order_id"]: e["reason"] for e in _canceled_events(db_session)}
+    assert reasons[tp1.id] == reasons[sl1.id] == "position_closed"
+
+    _, tp2, sl2 = await place_bracket_order(
+        db_session, qs, _req(p), take_profit=D(250), stop_loss=D(150), now=OPEN
+    )
+    for o in (tp2, sl2):
+        await db_session.refresh(o)
+    assert tp2.status == sl2.status == OrderStatus.pending

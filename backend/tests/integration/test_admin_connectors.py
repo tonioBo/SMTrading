@@ -397,6 +397,7 @@ def test_dump_command_uses_database_url(monkeypatch):
     assert argv[argv.index("-h") + 1] == "db" and argv[argv.index("-p") + 1] == "5433"
     assert argv[argv.index("-U") + 1] == "u" and argv[argv.index("-d") + 1] == "mydb"
     assert env["PGPASSWORD"] == "p@ss" and "p@ss" not in " ".join(argv)
+    assert "--exclude-table-data=public.price_ticks*" in argv  # the ticks: copied apart, monthly
 
 
 async def test_list_backups(admin):
@@ -680,10 +681,14 @@ async def test_data_source_connectors(admin, monkeypatch):
     c = admin.client
     rows = {x["name"]: x for x in (await c.get("/api/connectors")).json()}
     for name in ("forexfactory", "sec_edgar", "fred", "ecb", "eurostat", "feargreed", "finra",
-                 "cftc", "cboe", "gdelt"):
+                 "cftc", "cboe", "gdelt", "polymarket", "kalshi"):
         row = rows[name]
-        assert row["implemented"] and row["data_source"] and row["enabled"], name
+        assert row["implemented"] and row["data_source"], name
+        assert row["enabled"] is (name != "kalshi"), name  # Kalshi born off (its terms)
         assert row["description"] and row["capabilities"] and row["quota"] is not None
+    assert rows["polymarket"]["quota"]["defaults"]["per_min"] == 20
+    assert "Italia" in rows["polymarket"]["description"]
+    assert "spenta" in rows["kalshi"]["description"]
     assert rows["yahoo"]["data_source"] is False
     assert rows["forexfactory"]["quota"]["defaults"]["per_min"] == 1
     assert rows["gdelt"]["quota"]["defaults"]["per_min"] == 8  # one every 5 s is the real cap
@@ -694,6 +699,9 @@ async def test_data_source_connectors(admin, monkeypatch):
     assert r["ok"] is False and "SMT_FRED_API_KEY" in r["error"]
     rows = {x["name"]: x for x in (await c.get("/api/connectors")).json()}
     assert rows["fred"]["health_status"] == "unknown"
+    # the key can be entered in the portal like the other connectors' keys (a secret field)
+    assert "api_key" in rows["fred"]["config_fields"]
+    assert "api_key" in rows["fred"]["secret_keys"]
 
     body = (Path(__file__).parents[1] / "fixtures" / "datasources" / "ecb_estr.csv").read_text()
     seen: list[str] = []

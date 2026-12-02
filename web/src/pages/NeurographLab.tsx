@@ -2,7 +2,7 @@
  * «Neurograph»: the agents' Neurograph tools tried by hand on one instrument (admin only). One chart with every
  * signal: the candles, the forecast's range (q10, median, q90) `horizon` bars ahead, the bracket's entry, stop and
  * target; beside it the numbers of get_forecast and get_bracket_odds as the agents receive them.
- * Risk measures only: the page places no order.
+ * Risk measures only: the page places no order. Below, «Raccolta per Neurograph»: the market data forwarded to Neurograph.
  */
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -11,6 +11,8 @@ import { useBracketOdds, useNeurographLab, type BracketOdds, type Forecast, type
 import { ChartBoundary, PriceChart } from "@/components/charts";
 import type { PriceOverlay } from "@/components/charts/types";
 import { FormField, selectClass } from "@/components/FormField";
+import { NeurographRaccolta } from "@/components/NeurographRaccolta";
+import { StoricoNeurograph } from "@/components/StoricoNeurograph";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -298,6 +300,9 @@ export default function NeurographLab() {
           </CardContent>
         </Card>
       )}
+
+      <NeurographRaccolta />
+      <StoricoNeurograph />
     </div>
   );
 }

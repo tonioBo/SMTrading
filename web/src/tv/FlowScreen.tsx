@@ -44,7 +44,7 @@ export function FlowScreen() {
   const [diary, setDiary] = useState<Line[]>([]);
 
   useEffect(() => {
-    const r = new RiverCanvas(riverRef.current!, timelineRef.current!);
+    const r = new RiverCanvas(riverRef.current!, timelineRef.current!, { tv: true }); // larger connector names
     river.current = r;
     r.onLaunch((e: FlowEvent) => {
       const n = nodes.current.get(e.who);

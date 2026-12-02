@@ -1,5 +1,6 @@
 """The day quantity of a portfolio: the shares bought today by `day_trade` orders that are
-still open (long only; short is out of scope). «Today» is the session of the instrument's
+still open (long only; short is out of scope); on a portfolio with `intraday_enabled` every
+buy of the session counts, flag or not (01/12: the portfolio is intraday-only). «Today» is the session of the instrument's
 market; markets without a calendar (CRYPTO, FX) have no day."""
 import uuid
 from collections import defaultdict
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from smtrading.engine.models import OPEN_STATUSES, Fill, Order, OrderSide, OrderType
 from smtrading.instruments.models import Instrument
 from smtrading.intraday.calendar import session_window
+from smtrading.portfolios.models import Portfolio
 from smtrading.positions.models import Position
 
 
@@ -19,7 +21,9 @@ async def day_quantities(
     session: AsyncSession, portfolio_id: uuid.UUID, now: datetime
 ) -> dict[str, Decimal]:
     """Per symbol: min(long position qty, max(0, bought today by day_trade orders - sold
-    today)); only values > 0."""
+    today)); only values > 0. With `intraday_enabled` every buy of today counts."""
+    every_buy = bool(await session.scalar(
+        select(Portfolio.intraday_enabled).where(Portfolio.id == portfolio_id)))
     held = (await session.execute(
         select(Position.symbol, Position.qty, Instrument.market)
         .join(Instrument, Instrument.symbol == Position.symbol)
@@ -42,7 +46,7 @@ async def day_quantities(
         net: dict[str, Decimal] = defaultdict(Decimal)
         for symbol, side, day_trade, qty in rows:
             if side == OrderSide.buy:
-                if day_trade:
+                if day_trade or every_buy:
                     net[symbol] += qty
             else:
                 net[symbol] -= qty

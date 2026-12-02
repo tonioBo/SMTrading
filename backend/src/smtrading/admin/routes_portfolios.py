@@ -27,7 +27,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.admin.auth import CurrentAdmin, DbSession, RedisClient, require_access
-from smtrading.admin.common import Quotes, _invalid, _transaction
+from smtrading.admin.common import DisplayQuotes, Quotes, _invalid, _transaction
 from smtrading.admin.idempotency import RESET_IN_FLIGHT_TTL_S, Idempotency, idempotent
 from smtrading.admin.portfolio_ops import (
     archive_portfolio,
@@ -89,7 +89,7 @@ from smtrading.portfolios.service import (
 from smtrading.risk.models import RiskProfile
 from smtrading.twins.core import refuse_twin
 from smtrading.valuation.composition import portfolio_composition
-from smtrading.valuation.service import value_portfolio
+from smtrading.valuation.service import held_symbols, value_portfolio
 
 log = logging.getLogger("smtrading.admin.portfolios")
 router = APIRouter(prefix="/api", tags=["portfolios"], dependencies=[Depends(require_access)])
@@ -266,12 +266,14 @@ def _with_name_warning(out: dict[str, Any]) -> dict[str, Any]:
 
 @router.get("/portfolios")
 async def list_portfolios(
-    session: DbSession, redis: RedisClient, qs: Quotes, include_archived: bool = False
+    session: DbSession, redis: RedisClient, qs: DisplayQuotes, include_archived: bool = False
 ) -> list[dict]:
     query = select(Portfolio).order_by(Portfolio.name)
     if not include_archived:
         query = query.where(Portfolio.status != PortfolioStatus.archived)
     portfolios = list(await session.scalars(query))
+    # one quote batch for every portfolio instead of one (or one per symbol) each
+    await qs.prefetch(await held_symbols(session, [p.id for p in portfolios]), set())
     return [await _summary(session, qs, redis, p) for p in portfolios]
 
 
@@ -309,7 +311,7 @@ async def create(
 
 @router.get("/portfolios/{portfolio_id}")
 async def get_portfolio(
-    portfolio_id: UUID, session: DbSession, redis: RedisClient, qs: Quotes
+    portfolio_id: UUID, session: DbSession, redis: RedisClient, qs: DisplayQuotes
 ) -> dict:
     return await _summary(session, qs, redis, await _portfolio(session, portfolio_id))
 
@@ -462,7 +464,7 @@ async def get_tradability(
 
 @router.get("/portfolios/{portfolio_id}/valuation")
 async def get_valuation(
-    portfolio_id: UUID, session: DbSession, redis: RedisClient, qs: Quotes
+    portfolio_id: UUID, session: DbSession, redis: RedisClient, qs: DisplayQuotes
 ) -> dict:
     await _portfolio(session, portfolio_id)
     return valuation_dto(await value_portfolio(session, qs, portfolio_id, redis=redis))
@@ -470,7 +472,7 @@ async def get_valuation(
 
 @router.get("/portfolios/{portfolio_id}/positions")
 async def get_positions(
-    portfolio_id: UUID, session: DbSession, redis: RedisClient, qs: Quotes
+    portfolio_id: UUID, session: DbSession, redis: RedisClient, qs: DisplayQuotes
 ) -> list[dict]:
     await _portfolio(session, portfolio_id)
     v = await value_portfolio(session, qs, portfolio_id, redis=redis)
@@ -482,7 +484,7 @@ async def get_positions(
 
 @router.get("/portfolios/{portfolio_id}/composition")
 async def get_composition(
-    portfolio_id: UUID, session: DbSession, redis: RedisClient, qs: Quotes
+    portfolio_id: UUID, session: DbSession, redis: RedisClient, qs: DisplayQuotes
 ) -> dict:
     """«Composizione»: positions with EUR value/weight/P&L, by asset class, by currency
     (valuation.composition). A position without any quote has nulls, not zeros."""

@@ -41,6 +41,8 @@ export const JOB_LABELS: Record<string, string> = {
   "broker tradability": "Strumenti presso il broker",
   scalper: "Regole automatiche",
   intraday: "Lavoro in giornata",
+  "storico prezzi": "Storico dei prezzi",
+  "neurograph storico": "Neurograph: storico dei prezzi",
 };
 
 export const ASSET_CLASS_LABELS: Record<string, string> = {
