@@ -521,6 +521,17 @@
           "kind": "strumento"
         },
         {
+          "title": "Raccolta per Neurograph",
+          "status": "prossimo",
+          "detail": "SMTrading manda a Neurograph, ogni cinque minuti e a pezzi, una copia dei dati di mercato che ha già scaricato (barre sopra il minuto, notizie, fondamentali, calendari, cambi, fonti libere): nessuna chiamata in più ai fornitori, nessun cambiamento ad agenti e ordini. Parte spenta; si accende dalla pagina Neurograph. Neurograph salva i file e ne tiene una copia nel suo archivio di rete.",
+          "refs": [
+            "docs/superpowers/specs/2026-12-02-raccolta-neurograph-design.md"
+          ],
+          "owner": "entrambi",
+          "date": "2026-12-02",
+          "kind": "strumento"
+        },
+        {
           "title": "Eventi in calendario sulle azioni USA",
           "status": "fatto",
           "detail": "Esperimento di Luca: nelle finestre delle trimestrali la forchetta che tiene conto degli eventi contiene il prezzo il 75% delle volte, contro il 29% di quella senza eventi. Per questo il rischio attorno alle trimestrali è già coperto da get_forecast con gli eventi.",
