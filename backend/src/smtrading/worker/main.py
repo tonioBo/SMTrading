@@ -46,6 +46,8 @@ from smtrading.positions.protection import ProtectionAlarm
 from smtrading.reconciliation.job import ReconciliationJob
 from smtrading.sentinel import errorlog
 from smtrading.sentinel.job import SystemSentinel
+from smtrading.storico import runtime as storico
+from smtrading.storico.jobs import StoricoJob
 from smtrading.telegram.planner import TelegramPlanner
 from smtrading.telegram.preopen import PreopenCheck
 from smtrading.telegram.sender import OutboxSender
@@ -216,6 +218,7 @@ async def run() -> None:
         await _recorder.worker_started()
         async with httpx.AsyncClient() as http:
             router = MarketDataRouter(sessionmaker, redis, http)
+            storico.install(sessionmaker, redis, process="worker")
             gate = StartupGate(http, getattr(settings, "api_health_url", API_HEALTH_URL))
             async with asyncio.TaskGroup() as tg:
                 jobs = [
@@ -305,6 +308,8 @@ async def run() -> None:
                         gate, lambda: NeurographPortfolioJob(sessionmaker, http, router).run()))),
                     tg.create_task(supervise("neurograph raccolta", lambda: gated(
                         gate, lambda: NeurographRaccoltaJob(sessionmaker, http, redis).run()))),
+                    tg.create_task(supervise("storico prezzi", lambda: gated(
+                        gate, lambda: StoricoJob(sessionmaker, router, redis).run()))),
                     tg.create_task(supervise("twins", lambda: gated(
                         gate, lambda: TwinsJob(sessionmaker, router, redis).run()))),
                     tg.create_task(supervise("twins recap", lambda: gated(
@@ -324,6 +329,7 @@ async def run() -> None:
             with contextlib.suppress(NotImplementedError, RuntimeError):
                 loop.remove_signal_handler(sig)
         _recorder = None
+        await storico.uninstall()
         errorlog.uninstall(error_counter)
         await redis.aclose()
         await engine.dispose()
