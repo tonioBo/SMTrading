@@ -104,6 +104,14 @@ class _Slot:
     capability: Capability | None = None  # what it is asked for (marketdata.served)
 
 
+# Asset classes served by polling only (no price stream): the poller refreshes them every
+# streaming.OPEN_POLL_EVERY_S, so a cached quote that young counts as fresh for any caller
+# that did not ask for an explicit refresh (max_age_s=0). Otherwise every short-max_age
+# reader (the engine's order/stop checks, every ~1.5 s) refetches from Yahoo one symbol at a
+# time and drains its 60-a-minute bucket.
+POLL_ONLY_FRESH_S: dict[str, int] = {"eu_equity": 30}
+
+
 @dataclass
 class _Outcome:
     """Accumulates why providers failed, to pick the final error code."""
@@ -682,8 +690,12 @@ class MarketDataRouter:
         for the next providers' consensus and, unconfirmed, is returned `suspect`."""
         result: dict[str, Quote] = {}
         now = datetime.now(UTC)
-        for sym in instrs:
-            q = await self._fresh_cached_quote(sym, max_age_s, now)
+        for sym, instr in instrs.items():
+            age = max_age_s
+            if age > 0:
+                ac = getattr(instr.asset_class, "value", instr.asset_class)
+                age = max(age, POLL_ONLY_FRESH_S.get(str(ac), 0))
+            q = await self._fresh_cached_quote(sym, age, now)
             if q is not None:
                 result[sym] = q
 

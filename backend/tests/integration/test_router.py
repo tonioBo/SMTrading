@@ -1091,3 +1091,28 @@ async def test_extended_quote_none_is_cached_and_no_provider_is_an_error(env, mo
     assert await router.get_extended_quote("AAPL") is None
     assert await router.get_extended_quote("AAPL") is None
     assert calls == ["AAPL"]
+
+
+async def test_poll_only_class_cached_quote_fresh_up_to_poll_interval(env):
+    """eu_equity has no stream: a cached quote up to POLL_ONLY_FRESH_S old serves any caller
+    (the engine's 5-s readers must not refetch from Yahoo every second); older, or an
+    explicit refresh (max_age_s=0), goes to the providers."""
+    from smtrading.marketdata import streaming
+    from smtrading.marketdata.router import POLL_ONLY_FRESH_S
+
+    assert POLL_ONLY_FRESH_S["eu_equity"] == streaming.OPEN_POLL_EVERY_S["eu_equity"] == 30
+    router, sm = env
+    async with sm() as s:
+        s.add(Instrument(symbol="EUNL.DE", name="iShares Core MSCI World",
+                         asset_class=AssetClass.eu_equity, market="XETRA", currency="EUR"))
+        await s.commit()
+    now = datetime.now(UTC)
+    q40 = Quote("EUNL.DE", None, None, Decimal(101), now - timedelta(seconds=40), "yahoo")
+    await write_quote(router._redis, q40, fetched_at=q40.ts)
+    with pytest.raises(SMTError):  # older than 30 s: a fetch (no eu_equity provider here)
+        await router.get_quotes(["EUNL.DE"], max_age_s=5)
+    q20 = Quote("EUNL.DE", None, None, Decimal(100), now - timedelta(seconds=20), "yahoo")
+    await write_quote(router._redis, q20, fetched_at=q20.ts)
+    assert (await router.get_quotes(["EUNL.DE"], max_age_s=5))["EUNL.DE"] == q20
+    with pytest.raises(SMTError):  # an explicit refresh still goes to the providers
+        await router.get_quotes(["EUNL.DE"], max_age_s=0)
