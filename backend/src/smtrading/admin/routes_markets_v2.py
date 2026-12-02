@@ -62,7 +62,7 @@ from smtrading.marketsportal.models import (
     PortalPriceAlert,
 )
 from smtrading.marketsportal.overview import BY_CODE, CHART_RANGES, OverviewService
-from smtrading.marketsportal.screener import PRESETS, row_dto
+from smtrading.marketsportal.screener import PRESET_WHERE, PRESETS, row_dto
 from smtrading.marketsportal.yahoo import PortalYahoo
 from smtrading.mcp.dto import instrument_dto, parse_decimal, to_jsonable
 
@@ -80,7 +80,7 @@ NEWS_RECENT = timedelta(hours=36)
 CALENDAR_KEY = "portal:calendar:v1:"
 CALENDAR_TTL_S = 3600
 MARKET_NEWS = ("SPY", "QQQ", "DIA", "IWM", "ETFMIB.MI", "EXS1.DE")
-SCREEN_UNIVERSES = {"ALL": "Tutto il catalogo", **explore.UNIVERSES}
+SCREEN_UNIVERSES = explore.UNIVERSES  # "ALL" first: the whole catalog
 
 
 @dataclass
@@ -223,25 +223,27 @@ async def screener(session: DbSession, preset: str = "rsi_oversold", universe: s
     code = universe.strip().upper()
     if code not in SCREEN_UNIVERSES:
         raise _invalid("universe", f"universe deve essere uno tra {list(SCREEN_UNIVERSES)}")
-    if code == "ALL":
-        instruments = list(await session.scalars(
-            select(Instrument).where(Instrument.active.is_(True))))
-    else:
-        instruments = await explore.universe_instruments(session, code)
-    by_sym = {i.symbol: i for i in instruments}
-    rows = list(await session.scalars(
-        select(MarketScreenRow).where(MarketScreenRow.symbol.in_(list(by_sym)))))
-    label, match = PRESETS[preset]
-    hits = [row_dto(r, by_sym[r.symbol]) for r in rows if match(r)]
-    hits.sort(key=lambda h: h["symbol"])
-    as_of = max((r.computed_at for r in rows), default=None)
+    # SQL only: the universe and the preset are conditions, the page is LIMITed
+    cond = await explore.universe_condition(session, code)
+    joined = select(MarketScreenRow, Instrument).join(
+        Instrument, Instrument.symbol == MarketScreenRow.symbol).where(cond)
+    match = PRESET_WHERE[preset]
+    hits = (await session.execute(
+        joined.where(match).order_by(Instrument.symbol).limit(limit))).all()
+    matched = await session.scalar(select(func.count()).select_from(
+        joined.where(match).subquery()))
+    computed, as_of = (await session.execute(
+        select(func.count(), func.max(MarketScreenRow.computed_at))
+        .join(Instrument, Instrument.symbol == MarketScreenRow.symbol).where(cond))).one()
+    total = await session.scalar(select(func.count()).select_from(Instrument).where(cond))
+    label = PRESETS[preset][0]
     return to_jsonable({
         "preset": preset, "label": label,
         "presets": [{"code": c, "label": lbl} for c, (lbl, _) in PRESETS.items()],
         "universe": code, "universes": [{"code": c, "label": lbl}
                                         for c, lbl in SCREEN_UNIVERSES.items()],
-        "items": hits[:limit], "matched": len(hits),
-        "computed": len(rows), "total": len(instruments), "as_of": as_of,
+        "items": [row_dto(r, i) for r, i in hits], "matched": int(matched or 0),
+        "computed": int(computed or 0), "total": int(total or 0), "as_of": as_of,
     })
 
 

@@ -12,7 +12,9 @@ read-only tools, `smtrading.datasources`), "mcp" (the call ends at the MCP). Cal
 "tg" are one way (an order, a message); the others answer with data (`… → MCP → Paperclip`).
 Database → Neurograph is the nightly export (not an MCP call); Database → Schermo TV the
 screens sent to a user's smart TV (`smtrading.tv`, not an MCP call); Prezzi → Schermo TV
-the indices, followed titles and sector map of its «Mercati di oggi». Database → Gemelli
+the indices, followed titles and sector map of its «Mercati di oggi» (a universe of more
+than 600 titles: the changes at the last close, from the daily rows in the Database,
+`routes_explore.LIVE_SNAPSHOT_MAX`). Database → Gemelli
 → Motore ordini (→ Simulato) is the path of the twins (`smtrading.twins`): the CEO's
 approved strategies read from the database, the closed daily bars from Prezzi, the
 next-session orders through the engine, filled by the simulated broker. Gemelli → Telegram: their

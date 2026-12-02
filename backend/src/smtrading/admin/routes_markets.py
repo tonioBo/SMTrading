@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import false, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
-from smtrading.admin.auth import CurrentAdmin, DbSession, RedisClient, require_access
+from smtrading.admin.auth import CurrentAdmin, CurrentUser, DbSession, RedisClient, require_access
 from smtrading.admin.common import _invalid, _transaction
 from smtrading.agents.service import write_audit
 from smtrading.common.errors import ErrorCode, SMTError
@@ -36,6 +36,7 @@ from smtrading.marketdata.streaming import (
     tracked_symbols,
     untrack,
 )
+from smtrading.marketsportal.models import MarketScreenRow, PortalFavorite
 from smtrading.mcp.dto import instrument_dto, parse_decimal, parse_enum, quote_dto, to_jsonable
 
 router = APIRouter(prefix="/api", tags=["markets"], dependencies=[Depends(require_access)])
@@ -170,19 +171,26 @@ def _provider_symbols(value: dict[str, str]) -> dict[str, str]:
 
 @router.get("/instruments")
 async def list_instruments(
-    request: Request, session: DbSession, redis: RedisClient,
+    request: Request, session: DbSession, redis: RedisClient, user: CurrentUser,
     query: str | None = None, asset_class: str | None = None,
     market: str | None = None, source: str | None = None, sector: str | None = None,
-    index: str | None = None, quick: str | None = None,
+    index: str | None = None, quick: str | None = None, country: str | None = None,
+    currency: str | None = None, liquidity: str | None = None,
     sort: str = "symbol", dir: str = "asc",
     offset: int = Query(0, ge=0), limit: int = Query(DEFAULT_LIST, ge=1, le=MAX_LIST),
 ) -> dict:
-    """A page of the catalog: {items, total, offset, limit}. Filters: query (symbol or
-    name contains), asset_class, market, source, sector (one of taxonomy.SECTORS, or
-    "Senza settore"), index (an index code), quick (portfolio: open positions, watchlist:
-    in an agent's watchlist, strategy: used by an approved strategy, signal: entry signal
-    now in «Segnali», recent: added in the last 7 days or on demand). Sort: symbol | name
-    | sector | market | asset_class | created_at, dir asc | desc (then by symbol)."""
+    """A page of the catalog: {items, total, offset, limit}; each item has `metrics`, its
+    figures at the last close from the precomputed daily-bar rows (close, chg_1d, chg_1w,
+    chg_1m, chg_ytd, volume, turnover, liquidity band; null when not computed yet):
+    database only, no provider call. Filters: query (symbol or name contains),
+    asset_class, market, source, sector (one of taxonomy.SECTORS, or "Senza settore"),
+    index (an index code), country (explore.COUNTRY_LABELS, from the market), currency,
+    liquidity (explore.LIQUIDITY band), quick (portfolio: open positions, watchlist: in an
+    agent's watchlist, favorites: the user's favourites, followed: followed in real time,
+    strategy: used by an approved strategy, signal: entry signal now in «Segnali», recent:
+    added in the last 7 days or on demand). Sort: symbol | name | sector | market |
+    asset_class | created_at | liquidity | change | chg_1w | chg_1m | chg_ytd | close, dir
+    asc | desc (missing figures last, then by symbol)."""
     conds = []
     ac = parse_enum(AssetClass, asset_class, "asset_class")
     if ac is not None:
@@ -205,8 +213,20 @@ async def list_instruments(
         if index not in INDICES:
             raise _invalid("index", f"index deve essere uno tra {list(INDICES)}")
         conds.append(Instrument.indices.contains([index]))
+    if country:
+        if country not in explore.COUNTRY_LABELS:
+            raise _invalid("country", f"country deve essere uno tra {list(explore.COUNTRY_LABELS)}")
+        conds.append(Instrument.market.in_(explore.country_markets(country)))
+    if currency:
+        if not _CURRENCY.match(currency):
+            raise _invalid("currency", "la valuta deve avere 3 lettere")
+        conds.append(Instrument.currency == currency.upper())
+    if liquidity:
+        if liquidity not in explore.LIQUIDITY:
+            raise _invalid("liquidity", f"liquidity deve essere uno tra {list(explore.LIQUIDITY)}")
+        conds.append(explore.liquidity_condition(liquidity))
     if quick:
-        conds.append(await _quick(request, session, redis, quick))
+        conds.append(await _quick(request, session, redis, quick, user))
     if query and query.strip():
         like = "%" + explore.escape_like(query.strip()) + "%"
         conds.append(
@@ -217,20 +237,29 @@ async def list_instruments(
     if col is None or dir not in ("asc", "desc"):
         raise _invalid("sort", f"sort deve essere uno tra {list(explore.SORTS)}, dir asc o desc")
     order = col.desc().nulls_last() if dir == "desc" else col.asc().nulls_last()
-    total = await session.scalar(select(func.count()).select_from(Instrument).where(*conds))
-    rows = await session.scalars(
-        select(Instrument).where(*conds).order_by(order, Instrument.symbol)
-        .offset(offset).limit(limit)
-    )
-    return {"items": [_dto(i) for i in rows], "total": int(total or 0), "offset": offset,
-            "limit": limit}
+    # the daily-bar row (at most one per symbol): figures, the liquidity filter, the sorts
+    joined = select(Instrument, MarketScreenRow).outerjoin(
+        MarketScreenRow, MarketScreenRow.symbol == Instrument.symbol).where(*conds)
+    total = await session.scalar(select(func.count()).select_from(joined.subquery()))
+    rows = (await session.execute(
+        joined.order_by(order, Instrument.symbol).offset(offset).limit(limit))).all()
+    return {"items": [{**_dto(i), "metrics": to_jsonable(explore.metrics_dto(r))}
+                      for i, r in rows],
+            "total": int(total or 0), "offset": offset, "limit": limit}
 
 
-async def _quick(request: Request, session, redis, quick: str):
+async def _quick(request: Request, session, redis, quick: str, user=None):
     if quick == "portfolio":
         syms = await explore.held_symbols(session)
     elif quick == "watchlist":
         syms = await explore.watchlist_symbols(session)
+    elif quick == "favorites":
+        if user is None:
+            return false()
+        syms = set(await session.scalars(select(PortalFavorite.symbol).where(
+            PortalFavorite.admin_user_id == user.id)))
+    elif quick == "followed":
+        syms = await tracked_symbols(redis)
     elif quick == "strategy":
         syms = await explore.strategy_symbols(session)
     elif quick == "signal":

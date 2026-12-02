@@ -13,11 +13,12 @@ from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal
 from typing import Any
 
-from sqlalchemy import ColumnElement, case, func, literal, or_, select
+from sqlalchemy import ColumnElement, and_, case, false, func, literal, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.instruments.models import AssetClass, Instrument, InstrumentSource
 from smtrading.instruments.taxonomy import INDICES, index_codes_matching
+from smtrading.marketsportal.models import MarketScreenRow
 from smtrading.portfolios.models import live_portfolio_ids
 from smtrading.positions.models import Position
 from smtrading.watch.models import WatchlistItem
@@ -25,16 +26,84 @@ from smtrading.watch.models import WatchlistItem
 MAX_SEARCH = 50
 RECENT_DAYS = 7
 MOVERS = 10
+TILE_MEMBERS = 60  # the members a sector tile lists (a large universe stays a light answer)
 UNSECTORED = "Senza settore"
-# universes of the sector map / movers: the index codes, all crypto, and «mine»
-# (the open positions plus the agents' watchlists)
-UNIVERSES: dict[str, str] = {**INDICES, "CRYPTO": "Crypto", "MINE": "Watchlist e posizioni"}
-QUICK_FILTERS = ("portfolio", "watchlist", "strategy", "signal", "recent")
-SORTS = {
+# universes of the sector map / movers: the whole catalog, the index codes, all crypto,
+# and «mine» (the open positions plus the agents' watchlists)
+UNIVERSES: dict[str, str] = {"ALL": "Tutto il catalogo", **INDICES, "CRYPTO": "Crypto",
+                             "MINE": "Watchlist e posizioni"}
+QUICK_FILTERS = ("portfolio", "watchlist", "favorites", "followed", "strategy", "signal",
+                 "recent")
+# the average value traded a day over the last 20 sessions (last close × average volume,
+# in the instrument's currency: an estimate), from the precomputed daily-bar rows
+TURNOVER = MarketScreenRow.close * func.nullif(MarketScreenRow.avg_volume20, 0)
+# liquidity bands of the list filter: code -> (label, lower bound, upper bound) of TURNOVER
+LIQUIDITY: dict[str, tuple[str, Decimal | None, Decimal | None]] = {
+    "high": ("Alta (oltre 100 milioni al giorno)", Decimal(100_000_000), None),
+    "mid": ("Media (10–100 milioni)", Decimal(10_000_000), Decimal(100_000_000)),
+    "low": ("Bassa (sotto 10 milioni)", None, Decimal(10_000_000)),
+    "none": ("Non disponibile", None, None),
+}
+SORTS: dict[str, Any] = {
     "symbol": Instrument.symbol, "name": Instrument.name, "sector": Instrument.sector,
     "market": Instrument.market, "asset_class": Instrument.asset_class,
     "created_at": Instrument.created_at,
+    # from the daily-bar rows (the last close): instruments without one come last
+    "liquidity": TURNOVER, "change": MarketScreenRow.chg_1d, "chg_1w": MarketScreenRow.chg_1w,
+    "chg_1m": MarketScreenRow.chg_1m, "chg_ytd": MarketScreenRow.chg_ytd,
+    "close": MarketScreenRow.close,
 }
+# the country of an exchange (the list's «Paese» filter); crypto and forex have none
+MARKET_COUNTRY: dict[str, str] = {
+    "NASDAQ": "US", "NYSE": "US", "NYSEARCA": "US", "NYSE_ARCA": "US", "AMEX": "US",
+    "BATS": "US", "MTA": "IT", "XETRA": "DE", "FRANKFURT": "DE", "EURONEXT_PARIS": "FR",
+    "EURONEXT_AMSTERDAM": "NL", "EURONEXT_BRUSSELS": "BE", "EURONEXT_LISBON": "PT",
+    "EURONEXT_DUBLIN": "IE", "LSE": "GB", "SIX": "CH", "BME": "ES", "OMX_STOCKHOLM": "SE",
+    "OMX_HELSINKI": "FI", "OMX_COPENHAGEN": "DK", "OSLO": "NO", "VIENNA": "AT",
+}
+COUNTRY_LABELS: dict[str, str] = {
+    "US": "Stati Uniti", "IT": "Italia", "DE": "Germania", "FR": "Francia",
+    "NL": "Paesi Bassi", "BE": "Belgio", "PT": "Portogallo", "IE": "Irlanda",
+    "GB": "Regno Unito", "CH": "Svizzera", "ES": "Spagna", "SE": "Svezia", "FI": "Finlandia",
+    "DK": "Danimarca", "NO": "Norvegia", "AT": "Austria",
+}
+
+
+def country_markets(country: str) -> list[str]:
+    return [m for m, c in MARKET_COUNTRY.items() if c == country]
+
+
+def liquidity_condition(band: str) -> ColumnElement:
+    """The list filter of a LIQUIDITY band (the query joins the daily-bar rows)."""
+    if band == "none":
+        return TURNOVER.is_(None)
+    _, low, high = LIQUIDITY[band]
+    conds = [TURNOVER.is_not(None)]
+    if low is not None:
+        conds.append(TURNOVER >= low)
+    if high is not None:
+        conds.append(TURNOVER < high)
+    return and_(*conds)
+
+
+def liquidity_band(turnover: Decimal | None) -> str:
+    if turnover is None:
+        return "none"
+    for code, (_, low, high) in LIQUIDITY.items():
+        if code != "none" and (low is None or turnover >= low) and (high is None or turnover < high):
+            return code
+    return "none"
+
+
+def metrics_dto(r: MarketScreenRow | None) -> dict | None:
+    """A list row's figures at the last close (None: not computed yet)."""
+    if r is None:
+        return None
+    turnover = r.close * r.avg_volume20 if r.avg_volume20 else None
+    return {"as_of": r.as_of, "close": r.close, "chg_1d": r.chg_1d, "chg_1w": r.chg_1w,
+            "chg_1m": r.chg_1m, "chg_ytd": r.chg_ytd, "volume": r.volume,
+            "turnover": turnover.quantize(Decimal(1)) if turnover is not None else None,
+            "liquidity": liquidity_band(turnover)}
 
 
 def escape_like(s: str) -> str:
@@ -155,21 +224,26 @@ def recent_condition(now: datetime | None = None) -> ColumnElement:
 # ------------------------------------------------------------------ universes
 
 
-async def universe_instruments(session: AsyncSession, universe: str) -> list[Instrument]:
-    """The active instruments of a universe (UNIVERSES), by symbol."""
-    stmt = select(Instrument).where(Instrument.active.is_(True)).order_by(Instrument.symbol)
-    if universe in INDICES:
-        stmt = stmt.where(Instrument.indices.contains([universe]))
+async def universe_condition(session: AsyncSession, universe: str) -> ColumnElement:
+    """The catalog condition of a universe (UNIVERSES): its active instruments."""
+    if universe == "ALL":
+        cond: ColumnElement = true()
+    elif universe in INDICES:
+        cond = Instrument.indices.contains([universe])
     elif universe == "CRYPTO":
-        stmt = stmt.where(Instrument.asset_class == AssetClass.crypto)
+        cond = Instrument.asset_class == AssetClass.crypto
     elif universe == "MINE":
         syms = await held_symbols(session) | await watchlist_symbols(session)
-        if not syms:
-            return []
-        stmt = stmt.where(Instrument.symbol.in_(syms))
+        cond = Instrument.symbol.in_(sorted(syms)) if syms else false()
     else:
         raise ValueError(universe)
-    return list(await session.scalars(stmt))
+    return and_(Instrument.active.is_(True), cond)
+
+
+async def universe_instruments(session: AsyncSession, universe: str) -> list[Instrument]:
+    """The active instruments of a universe (UNIVERSES), by symbol."""
+    cond = await universe_condition(session, universe)
+    return list(await session.scalars(select(Instrument).where(cond).order_by(Instrument.symbol)))
 
 
 # ------------------------------------------------------------------ aggregation
@@ -189,6 +263,11 @@ def _pct(d: Decimal) -> Decimal:
     return d.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
 
 
+def pct2(d: Any) -> Decimal:
+    """A change in percent to two places (a float or a Decimal)."""
+    return _pct(d if isinstance(d, Decimal) else Decimal(str(d)))
+
+
 def members(instruments: Iterable[Instrument], changes: dict[str, Any]) -> list[Member]:
     """The instruments with a day change (`changes`: symbol -> DayChange)."""
     out = []
@@ -201,9 +280,11 @@ def members(instruments: Iterable[Instrument], changes: dict[str, Any]) -> list[
     return out
 
 
-def sector_tiles(rows: list[Member]) -> list[dict]:
+def sector_tiles(rows: list[Member], max_members: int = TILE_MEMBERS) -> list[dict]:
     """One tile per sector: the simple average day change of its members, how many rose
-    and fell, the members by change (best first). Tiles by member count, then name."""
+    and fell, the members by change (best first; a sector of more than `max_members`
+    lists its best and worst halves only: the count and the average cover all). Tiles by
+    member count, then name."""
     groups: dict[str, list[Member]] = {}
     for m in rows:
         groups.setdefault(m.sector, []).append(m)
@@ -213,10 +294,17 @@ def sector_tiles(rows: list[Member]) -> list[dict]:
         tiles.append({
             "sector": sector, "count": len(ms), "avg_change_pct": _pct(avg),
             "up": sum(m.change_pct > 0 for m in ms), "down": sum(m.change_pct < 0 for m in ms),
-            "members": [_member_dto(m) for m in sorted(ms, key=lambda m: -m.change_pct)],
+            "members": [_member_dto(m) for m in _ends(
+                sorted(ms, key=lambda m: (-m.change_pct, m.symbol)), max_members)],
         })
     tiles.sort(key=lambda t: (-t["count"], t["sector"]))
     return tiles
+
+
+def _ends(ms: list[Member], n: int) -> list[Member]:
+    if len(ms) <= n:
+        return ms
+    return ms[:n - n // 2] + ms[len(ms) - n // 2:]
 
 
 def movers(rows: list[Member], n: int = MOVERS) -> tuple[list[dict], list[dict]]:

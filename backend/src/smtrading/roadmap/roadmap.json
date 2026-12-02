@@ -732,6 +732,17 @@
             "web/src/pages/Dashboard.tsx"
           ],
           "date": "2026-12-02"
+        },
+        {
+          "title": "Pagina Mercati per il catalogo grande",
+          "status": "fatto",
+          "detail": "Richiesta di Matteo del 02/12: con il catalogo che passa da circa 930 a 4–5.000 strumenti la pagina Mercati deve restare veloce e leggibile. Ora è divisa in quattro parti: «Panoramica» (indici del giorno, mappa dei settori, migliori, peggiori e più scambiati), «Esplora» (tutto il catalogo con ricerca, filtri per classe, paese, mercato, settore, indice, valuta, liquidità e scelte rapide come «In portafoglio», «Preferiti», «Seguiti in tempo reale»), «I miei strumenti» e «Orari e chiusure». L'elenco arriva dal server 50 righe alla volta, già filtrato e ordinato (di base per liquidità, cioè per quanto si scambia in media al giorno); per ogni riga mostra prezzo, variazione del giorno, a una settimana, a un mese, da inizio anno e liquidità, con intestazione fissa e numeri all'italiana. Prezzi e variazioni vengono dalle chiusure già salvate nel database; solo le 50 righe visibili chiedono la variazione del giorno, una volta ogni 5 minuti e dalla memoria del server: nessuna raffica di richieste a Yahoo. La mappa di «Tutto il catalogo» e degli universi più grandi di 600 titoli usa le chiusure salvate. Lo schermo della TV «Mercati di oggi» mostra al massimo 12 settori e resta dentro lo schermo. Con 5.000 strumenti simulati lo screener passa da circa mezzo secondo a meno di un decimo, l'elenco resta sotto i 50 millesimi. Da mettere in linea ad agenti fermi.",
+          "refs": [
+            "backend/src/smtrading/admin/routes_markets.py",
+            "backend/src/smtrading/admin/routes_explore.py",
+            "web/src/components/markets/ExploreInstruments.tsx"
+          ],
+          "date": "2026-12-02"
         }
       ]
     },

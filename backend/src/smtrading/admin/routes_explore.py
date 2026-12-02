@@ -5,7 +5,9 @@ map and the movers. Read-only (a viewer can read it).
   the catalog ranked (instruments.explore.search); `match` is the field that matched
   (symbol | name | index | sector | industry).
 - `GET /api/instruments/facets` → {sectors: [{sector, count}], indices: [{code, label,
-  count}], universes: [{code, label}], sector_list, etf_types}.
+  count}], universes: [{code, label}], asset_classes / currencies: [{code, count}],
+  markets: [{code, count, country}], countries: [{code, label, count}], liquidity:
+  [{code, label, count}], total, sector_list, etf_types} (the Markets list's filters).
 - `GET /api/instruments/{symbol}/overview` → {instrument, market_status, positions,
   open_orders, fills, watchlists, strategies, signals}: database only (signals from the
   cached «Segnali» answer, null when there is none; `fills`: our latest FILLS_LIMIT
@@ -16,11 +18,13 @@ map and the movers. Read-only (a viewer can read it).
   nulls its part), cached MARKET_TTL_S.
 - `GET /api/markets/day-changes?symbols=A,B` (at most 100) → {symbol: {last, prev_close,
   change_pct, ts, provider}} for the symbols with a day change (the list page's «Var.»).
-- `GET /api/markets/snapshot?universe=SP500|NDX|FTSEMIB|DAX|CAC40|MDAX|CRYPTO|MINE&period=
-  1d|1w|1m|ytd` → {universe, label, as_of, period, total, covered, sectors: [{sector, count, avg_change_pct, up,
-  down, members}], gainers, losers}: day changes of the universe from the batch calls
-  (MarketDataRouter.get_day_changes), cached SNAPSHOT_TTL_S; computed only when asked.
-  Other periods: the precomputed daily-bar changes (plan 30, market_screen_rows).
+- `GET /api/markets/snapshot?universe=ALL|SP500|NDX|FTSEMIB|DAX|CAC40|MDAX|CRYPTO|MINE&period=
+  1d|1w|1m|ytd` → {universe, label, as_of, period, source, total, covered, sectors: [{sector,
+  count, avg_change_pct, up, down, members}], gainers, losers, active}: day changes of the
+  universe from the batch calls (MarketDataRouter.get_day_changes) for a 1d map of at most
+  LIVE_SNAPSHOT_MAX instruments (`source` live), else the precomputed daily-bar changes
+  (plan 30, market_screen_rows; `source` closes: database only); `active`: the most traded;
+  cached SNAPSHOT_TTL_S; computed only when asked.
 - `GET /api/instruments/{symbol}/bars?timeframe=1d|1h&start=&end=` → {symbol, timeframe,
   bars: [{ts, open, high, low, close, volume}], error}: the closed bars of a window (the
   «Diario operazioni» trade chart), at most BARS_MAX_DAYS[timeframe] days, cached
@@ -33,11 +37,12 @@ import json
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
 from redis.exceptions import RedisError
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 
 from smtrading.activity.models import Decision
 from smtrading.admin.auth import DbSession, RedisClient, require_access
@@ -48,12 +53,13 @@ from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.engine.models import OPEN_STATUSES, Fill, Order
 from smtrading.instruments import explore
 from smtrading.instruments.market_hours import market_status
-from smtrading.instruments.models import Instrument
+from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.instruments.service import canonical_symbol
 from smtrading.instruments.taxonomy import ETF_TYPES, INDICES, SECTORS
 from smtrading.marketdata import indicators
 from smtrading.marketdata.indicators_service import fetch_bars
 from smtrading.marketdata.types import Timeframe
+from smtrading.marketsportal.models import MarketScreenRow
 from smtrading.mcp.dto import instrument_dto, quote_dto, to_jsonable
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.positions.models import Position
@@ -65,7 +71,8 @@ router = APIRouter(prefix="/api", tags=["markets"], dependencies=[Depends(requir
 MARKET_TTL_S = 60
 SNAPSHOT_TTL_S = 300
 PARTIAL_TTL_S = 60
-SNAPSHOT_KEY = "markets:snapshot:v1:"
+SNAPSHOT_KEY = "markets:snapshot:v2:"  # v2: source, active
+LIVE_SNAPSHOT_MAX = 600  # larger universes: the changes at the last close (no provider call)
 MARKET_KEY = "markets:sheet:v2:"  # v2: OHLCV bars
 BARS_KEY = "markets:bars:v1:"
 BARS_MAX_DAYS = {"1h": 60, "1d": 3 * 366}
@@ -131,11 +138,40 @@ async def facets(session: DbSession) -> dict:
         select(func.unnest(Instrument.indices).label("code"), func.count())
         .where(active).group_by("code"))).all()
     by_code = dict(idx)
+
+    async def count_by(col) -> list[tuple[Any, int]]:
+        return [(k, int(n)) for k, n in (await session.execute(
+            select(col, func.count()).where(active).group_by(col)
+            .order_by(func.count().desc(), col))).all() if k is not None]
+
+    classes = await count_by(Instrument.asset_class)
+    markets = await count_by(Instrument.market)
+    currencies = await count_by(Instrument.currency)
+    countries: dict[str, int] = {}
+    for m, n in markets:
+        c = explore.MARKET_COUNTRY.get(m)
+        if c is not None:
+            countries[c] = countries.get(c, 0) + n
+    band = case(*[(explore.liquidity_condition(b), b) for b in explore.LIQUIDITY if b != "none"],
+                else_="none")
+    bands = dict((await session.execute(
+        select(band, func.count()).select_from(Instrument)
+        .outerjoin(MarketScreenRow, MarketScreenRow.symbol == Instrument.symbol)
+        .where(active).group_by(band))).all())
     return {
         "sectors": [{"sector": s, "count": counts[s]} for s in SECTORS if s in counts],
         "indices": [{"code": c, "label": label, "count": by_code.get(c, 0)}
                     for c, label in INDICES.items()],
         "universes": [{"code": c, "label": label} for c, label in explore.UNIVERSES.items()],
+        "asset_classes": [{"code": str(c), "count": n} for c, n in classes],
+        "markets": [{"code": m, "count": n, "country": explore.MARKET_COUNTRY.get(m)}
+                    for m, n in markets],
+        "countries": [{"code": c, "label": explore.COUNTRY_LABELS[c], "count": n}
+                      for c, n in sorted(countries.items(), key=lambda kv: (-kv[1], kv[0]))],
+        "currencies": [{"code": c, "count": n} for c, n in currencies],
+        "liquidity": [{"code": b, "label": label, "count": int(bands.get(b, 0))}
+                      for b, (label, _, _) in explore.LIQUIDITY.items()],
+        "total": sum(n for _, n in classes),
         "sector_list": list(SECTORS),
         "etf_types": list(ETF_TYPES),
     }
@@ -405,25 +441,35 @@ async def snapshot(request: Request, session: DbSession, redis: RedisClient,
 async def universe_snapshot(r, session, redis, code: str, period: str = "1d") -> dict:
     """The sector map and movers of a universe (`r`: the market-data router, None when not
     available), cached SNAPSHOT_TTL_S: the Markets page and the TV «Mercati di oggi»
-    share it."""
+    share it. `source` says where the changes come from: «live» (the day changes, batch
+    calls through the router: its cache and rate limits) only for a 1d map of at most
+    LIVE_SNAPSHOT_MAX instruments; «closes» otherwise (the precomputed daily-bar rows:
+    database only, the change at the last close). `active`: the most traded (value of the
+    last session, from the same rows)."""
     key = SNAPSHOT_KEY + code + ("" if period == "1d" else f":{period}")
     if (hit := await _cache_get(redis, key)) is not None:
         return hit
-    instruments = await explore.universe_instruments(session, code)
+    cond = await explore.universe_condition(session, code)
+    # the columns the map needs only: a whole catalog loads in a few milliseconds
+    instruments = (await session.execute(
+        select(Instrument.symbol, Instrument.name, Instrument.sector, Instrument.currency)
+        .where(cond).order_by(Instrument.symbol))).all()
     as_of: Any = datetime.now(UTC)
-    if period == "1d":
+    live = period == "1d" and len(instruments) <= LIVE_SNAPSHOT_MAX
+    if live:
         if r is None:
             raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "dati di mercato non disponibili")
         changes = await r.get_day_changes([i.symbol for i in instruments]) if instruments else {}
     else:
-        changes, as_of = await _period_changes(session, instruments, SNAPSHOT_PERIODS[period])
+        changes, as_of = await _period_changes(session, cond, SNAPSHOT_PERIODS[period] or "chg_1d")
     rows = explore.members(instruments, changes)
     gainers, losers = explore.movers(rows)
     body = to_jsonable({
         "universe": code, "label": explore.UNIVERSES[code], "as_of": as_of,
-        "period": period,
+        "period": period, "source": "live" if live else "closes",
         "total": len(instruments), "covered": len(rows),
         "sectors": explore.sector_tiles(rows), "gainers": gainers, "losers": losers,
+        "active": await _most_traded(session, cond, changes),
     })
     # partial (a provider down or rate limited): retried sooner
     ttl = SNAPSHOT_TTL_S if len(rows) >= 0.9 * len(instruments) else PARTIAL_TTL_S
@@ -437,15 +483,32 @@ class _Change:
     change_pct: Any
 
 
-async def _period_changes(session, instruments: list[Instrument], column: str):
-    """symbol -> (last close, change over the period) from market_screen_rows, and the
-    latest computation time (None when no row)."""
-    from smtrading.marketsportal.models import MarketScreenRow
+async def _period_changes(session, cond, column: str):
+    """symbol -> (last close, change over the period) from market_screen_rows of the
+    universe (`cond`), and the latest computation time (None when no row)."""
+    col = getattr(MarketScreenRow, column)
+    rows = (await session.execute(
+        select(MarketScreenRow.symbol, MarketScreenRow.close, col, MarketScreenRow.computed_at)
+        .join(Instrument, Instrument.symbol == MarketScreenRow.symbol).where(cond))).all()
+    changes = {s: _Change(close, chg) for s, close, chg, _ in rows if chg is not None}
+    return changes, max((at for *_, at in rows), default=None)
 
-    if not instruments:
-        return {}, None
-    rows = list(await session.scalars(select(MarketScreenRow).where(
-        MarketScreenRow.symbol.in_([i.symbol for i in instruments]))))
-    changes = {r.symbol: _Change(r.close, getattr(r, column)) for r in rows
-               if getattr(r, column) is not None}
-    return changes, max((r.computed_at for r in rows), default=None)
+
+async def _most_traded(session, cond, changes: dict) -> list[dict]:
+    """The MOVERS most traded instruments of the universe by value of their last session
+    (close × volume, in their own currency), with the change shown on the map."""
+    value = MarketScreenRow.close * MarketScreenRow.volume
+    rows = (await session.execute(
+        select(Instrument, MarketScreenRow, value)
+        .join(MarketScreenRow, MarketScreenRow.symbol == Instrument.symbol)
+        .where(cond, MarketScreenRow.volume > 0, Instrument.asset_class != AssetClass.forex)
+        .order_by(value.desc(), Instrument.symbol).limit(explore.MOVERS))).all()
+    out = []
+    for i, row, traded in rows:
+        dc = changes.get(i.symbol)
+        out.append({"symbol": i.symbol, "name": i.name, "sector": i.sector or explore.UNSECTORED,
+                    "currency": i.currency, "last": dc.last if dc is not None else row.close,
+                    "change_pct": explore.pct2(dc.change_pct) if dc is not None
+                    and dc.change_pct is not None else row.chg_1d,
+                    "traded": traded.quantize(Decimal(1)) if traded is not None else None})
+    return out
