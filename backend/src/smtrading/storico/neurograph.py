@@ -1,0 +1,381 @@
+"""«Storico» for Neurograph: the price history kept in SMTrading's database, sent day by day through the standard
+push contract of the nightly export (`neurograph/sender.py`). SMTrading calls Neurograph, never the reverse: there is
+no read access for Neurograph.
+
+    POST {SMT_NEUROGRAPH_EXPORT_URL}/storico/{tipo}/{AAAA-MM-GG}
+    Authorization: Bearer <key>          Content-Type: application/x-ndjson
+    X-SMT-Export-Id: smtrading:storico/{tipo}:{giorno}:{versione}-{parte}     X-SMT-Rows: <rows of the part>
+    X-SMT-Parte: <n, from 1>             X-SMT-Ultima: 1 on the day's last part
+    body: JSON Lines, at most PART_BYTES per part (a day too big for one file goes in parts, in time order)
+
+Kinds (`tipo`): `1d` {simbolo, giorno, t, o, h, l, c, v, fornitore}; `1m` {simbolo, t, o, h, l, c, v, fornitore};
+`prezzi` {simbolo, t, denaro, lettera, ultimo, volume, fornitore}; decimals as strings, `t` ISO UTC. A day is the
+UTC day. 200/201 for every part = the day is `confirmed`; 400 = `rejected` (waits for a fix, one Telegram alert);
+401/403, 5xx, timeout = `failed` (tried again at the next pass; an unreachable Neurograph or a refused key ends the
+pass). A retry sends the same export ids again: always safe. A confirmed day that the backfill or the evening refresh
+changes is marked `stale` and sent again with the next version (Neurograph replaces the day).
+
+Setting `app_settings["neurograph_storico"]` = {"on", "tipi"} (default off, kinds 1d and 1m), from the «Neurograph»
+page. The job runs every CHECK_S in the Rome night window [NIGHT_FROM, NIGHT_TO), with the export key and the setting
+on; each pass sends, per kind, at most DAYS_PER_PASS days, the most recent first, of the days that ended SETTLE ago.
+
+Split with the «raccolta» (`neurograph/raccolta.py`, Luca): the raccolta forwards the raw provider answers the
+moment they arrive (cache misses of the day, every timeframe); the storico sends what the database holds per closed
+day (the consolidated bars and the collected prices, the backfill included). The backfill and the evening refresh
+never go through the raccolta, so the years of history reach Neurograph only here, once.
+"""
+
+import asyncio
+import json
+import logging
+from collections.abc import Callable
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import httpx
+from sqlalchemy import func, select, text
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from smtrading.common.config import get_settings
+from smtrading.common.errors import ErrorCode, SMTError
+from smtrading.common.logsetup import register_secret
+from smtrading.common.money import decimal_to_str
+from smtrading.neurograph.sender import (
+    CONFIRMED,
+    FAILED,
+    REJECTED,
+    TIMEOUT,
+    UNAUTHORIZED,
+    SendResult,
+    _key,
+    _message,
+)
+from smtrading.risk.models import AppSetting
+from smtrading.storico import partitions
+from smtrading.storico.models import StoricoSend
+from smtrading.telegram.outbox import enqueue
+
+log = logging.getLogger("smtrading.neurograph")
+
+SETTINGS_KEY = "neurograph_storico"
+TIPI = ("1d", "1m", "prezzi")
+DEFAULT_TIPI = ("1d", "1m")
+ROME = ZoneInfo("Europe/Rome")
+NIGHT_FROM, NIGHT_TO = time(1, 0), time(7, 0)
+CHECK_S = 300
+DAYS_PER_PASS = {"1d": 60, "1m": 3, "prezzi": 2}
+SETTLE = timedelta(hours=2)
+PART_BYTES = 48 * 1024 * 1024
+FETCH = 20_000
+STATE_KEY = "neurograph:storico:ultimo_invio"
+PAUSE_AFTER_STOP = timedelta(hours=1)
+FIRST_1D = date(2015, 1, 1)
+
+
+# --- setting ------------------------------------------------------------------------------------------------------
+
+
+def default() -> dict[str, Any]:
+    return {"on": False, "tipi": list(DEFAULT_TIPI)}
+
+
+def storico_dto(raw: Any) -> dict[str, Any]:
+    out = default()
+    if isinstance(raw, dict):
+        if isinstance(raw.get("on"), bool):
+            out["on"] = raw["on"]
+        if isinstance(raw.get("tipi"), list):
+            out["tipi"] = [t for t in TIPI if t in raw["tipi"]]
+    return out
+
+
+def clean_storico(body: dict[str, Any], current: Any) -> dict[str, Any]:
+    out = storico_dto(current)
+    if body.get("on") is not None:
+        if not isinstance(body["on"], bool):
+            raise SMTError(ErrorCode.INVALID_ORDER, "storico per Neurograph: on deve essere vero o falso",
+                           {"field": "on"})
+        out["on"] = body["on"]
+    if body.get("tipi") is not None:
+        tipi = body["tipi"]
+        if not isinstance(tipi, list) or not all(isinstance(t, str) for t in tipi):
+            raise SMTError(ErrorCode.INVALID_ORDER, "storico per Neurograph: tipi deve essere una lista",
+                           {"field": "tipi"})
+        unknown = sorted(set(tipi) - set(TIPI))
+        if unknown:
+            raise SMTError(ErrorCode.INVALID_ORDER,
+                           f"storico per Neurograph: tipi sconosciuti {', '.join(unknown)} "
+                           f"(ammessi: {', '.join(TIPI)})", {"field": "tipi"})
+        out["tipi"] = [t for t in TIPI if t in tipi]
+    return out
+
+
+async def load_setting(session: AsyncSession) -> dict[str, Any]:
+    return storico_dto(await session.scalar(select(AppSetting.value).where(AppSetting.key == SETTINGS_KEY)))
+
+
+async def save_setting(session: AsyncSession, value: dict[str, Any]) -> None:
+    stmt = insert(AppSetting).values(key=SETTINGS_KEY, value=value)
+    await session.execute(stmt.on_conflict_do_update(index_elements=["key"], set_={"value": value}))
+
+
+# --- rows ---------------------------------------------------------------------------------------------------------
+
+
+def _n(v: Any) -> str | None:
+    return None if v is None else decimal_to_str(v)
+
+
+def _bounds(day: date) -> tuple[datetime, datetime]:
+    start = datetime.combine(day, time(0), tzinfo=UTC)
+    return start, start + timedelta(days=1)
+
+
+def _query(tipo: str, day: date) -> tuple[str, dict[str, Any]]:
+    a, b = _bounds(day)
+    if tipo == "1d":
+        return ("SELECT symbol, day, ts, open, high, low, close, volume, provider FROM bars_1d WHERE day = :d "
+                "ORDER BY symbol", {"d": day})
+    if tipo == "1m":
+        return ("SELECT symbol, ts, open, high, low, close, volume, provider FROM bars_1m WHERE ts >= :a AND ts < :b "
+                "ORDER BY ts, symbol", {"a": a, "b": b})
+    return ("SELECT symbol, ts, bid, ask, last, volume, provider FROM price_ticks WHERE ts >= :a AND ts < :b "
+            "ORDER BY ts, symbol", {"a": a, "b": b})
+
+
+def row_of(tipo: str, r: Any) -> dict[str, Any]:
+    if tipo == "prezzi":
+        return {"simbolo": r.symbol, "t": r.ts.isoformat(), "denaro": _n(r.bid), "lettera": _n(r.ask),
+                "ultimo": _n(r.last), "volume": _n(r.volume), "fornitore": r.provider}
+    out = {"simbolo": r.symbol}
+    if tipo == "1d":
+        out["giorno"] = r.day.isoformat()
+    out.update({"t": r.ts.isoformat(), "o": _n(r.open), "h": _n(r.high), "l": _n(r.low), "c": _n(r.close),
+                "v": _n(r.volume), "fornitore": r.provider})
+    return out
+
+
+async def has_data(session: AsyncSession, tipo: str, day: date) -> bool:
+    if tipo == "1d":
+        return await session.scalar(text("SELECT 1 FROM bars_1d WHERE day = :d LIMIT 1"), {"d": day}) is not None
+    a, b = _bounds(day)
+    table = "bars_1m" if tipo == "1m" else "price_ticks"
+    return await session.scalar(text(f"SELECT 1 FROM {table} WHERE ts >= :a AND ts < :b LIMIT 1"),
+                                {"a": a, "b": b}) is not None
+
+
+# --- send ---------------------------------------------------------------------------------------------------------
+
+
+def export_id(tipo: str, day: date, version: int, part: int) -> str:
+    return f"smtrading:storico/{tipo}:{day.isoformat()}:{version}-{part}"
+
+
+async def post_part(client: httpx.AsyncClient, url: str, key: str, tipo: str, day: date, version: int, part: int,
+                    last: bool, body: bytes, rows: int) -> SendResult:
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/x-ndjson",
+               "X-SMT-Export-Id": export_id(tipo, day, version, part), "X-SMT-Rows": str(rows),
+               "X-SMT-Parte": str(part)}
+    if last:
+        headers["X-SMT-Ultima"] = "1"
+    target = f"{url.rstrip('/')}/storico/{tipo}/{day.isoformat()}"
+    try:
+        resp = await client.post(target, content=body, headers=headers, timeout=TIMEOUT)
+    except httpx.HTTPError as e:
+        return SendResult(FAILED, f"Neurograph non raggiungibile ({type(e).__name__})", None, rows, stop=True)
+    msg, code = _message(resp), resp.status_code
+    if code in (200, 201):
+        return SendResult(CONFIRMED, msg, code, rows)
+    if code == 400:
+        return SendResult(REJECTED, msg, code, rows)
+    if code in (401, 403):
+        return SendResult(UNAUTHORIZED, msg, code, rows, stop=True)
+    return SendResult(FAILED, msg, code, rows, stop=code in (404, 503))
+
+
+async def send_day(sessionmaker: async_sessionmaker[AsyncSession], client: httpx.AsyncClient, url: str, key: str,
+                   tipo: str, day: date, version: int, *, part_bytes: int = PART_BYTES) -> SendResult:
+    """Stream the day's rows from the database, send them in parts; the result of the day (the first part that is
+    not confirmed, else the last one), with every row counted."""
+    sql, params = _query(tipo, day)
+    total, part, result = 0, 0, None
+    lines: list[bytes] = []
+    size = 0
+
+    async def flush(last: bool) -> SendResult:
+        nonlocal part, lines, size
+        part += 1
+        r = await post_part(client, url, key, tipo, day, version, part, last, b"\n".join(lines), len(lines))
+        lines, size = [], 0
+        return r
+
+    async with sessionmaker() as session:
+        stream = await session.stream(text(sql).execution_options(yield_per=FETCH), params)
+        async for r in stream:
+            line = json.dumps(row_of(tipo, r), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            if lines and size + 1 + len(line) > part_bytes:
+                result = await flush(False)
+                if result.status != CONFIRMED:
+                    return SendResult(result.status, result.message, result.http_status, total, result.stop)
+            lines.append(line)
+            size += len(line) + (1 if len(lines) > 1 else 0)
+            total += 1
+    result = await flush(True)  # the last part (an empty day: one empty part)
+    return SendResult(result.status, result.message, result.http_status, total, result.stop)
+
+
+async def _record(session: AsyncSession, tipo: str, day: date, version: int, r: SendResult) -> None:
+    status = r.status if r.status in (CONFIRMED, REJECTED) else FAILED
+    values = {"version": version, "status": status, "rows": r.rows, "http_status": r.http_status,
+              "message": (r.message or "")[:500] or None, "sent_at": func.clock_timestamp()}
+    stmt = insert(StoricoSend).values(tipo=tipo, giorno=day, attempts=1, **values)
+    await session.execute(stmt.on_conflict_do_update(index_elements=["tipo", "giorno"],
+                                                     set_={**values, "attempts": StoricoSend.attempts + 1}))
+
+
+async def first_day(session: AsyncSession, tipo: str, now: datetime) -> date:
+    """The oldest day that may hold data of `tipo` (the oldest partition of its table)."""
+    if tipo == "1d":
+        return FIRST_1D
+    table = "bars_1m" if tipo == "1m" else "price_ticks"
+    names = sorted(n for n in await partitions.existing(session) if n.startswith(f"{table}_y"))
+    if not names:
+        return now.date()
+    y, m = names[0].rsplit("_y", 1)[1].split("m")
+    return date(int(y), int(m), 1)
+
+
+async def plan(session: AsyncSession, tipo: str, now: datetime, limit: int) -> list[tuple[date, int]]:
+    """(day, version) to send, most recent first: a day never sent (v1, only with data), a failed one (again), a
+    stale one (next version). A rejected day waits."""
+    last = (now - SETTLE).astimezone(UTC).date() - timedelta(days=1)
+    first = await first_day(session, tipo, now)
+    sent = {r.giorno: r for r in (await session.scalars(select(StoricoSend).where(StoricoSend.tipo == tipo))).all()}
+    days_1d: set[date] | None = None
+    if tipo == "1d":
+        days_1d = set((await session.scalars(text("SELECT DISTINCT day FROM bars_1d WHERE day >= :a AND day <= :b"),
+                                             {"a": first, "b": last})).all())
+    out: list[tuple[date, int]] = []
+    day = last
+    while day >= first and len(out) < limit:
+        row = sent.get(day)
+        if row is None:
+            has = (day in days_1d) if days_1d is not None else await has_data(session, tipo, day)
+            if has:
+                out.append((day, 1))
+        elif row.status == FAILED:
+            out.append((day, row.version))
+        elif row.status == "stale":
+            out.append((day, row.version + 1))
+        day -= timedelta(days=1)
+    return out
+
+
+async def _alert_rejected(session: AsyncSession, tipo: str, day: date, version: int, r: SendResult) -> None:
+    text_ = (f"⚠️ Neurograph ha rifiutato lo storico dei prezzi di SMTrading: {tipo} del {day:%d/%m/%Y} "
+             f"(versione {version}).\nMotivo: {r.message}\n"
+             "Da fare: verificare il formato con Neurograph; gli altri giorni e tipi proseguono.")
+    await enqueue(session, source="system", category="system", level="warning", text=text_[:3800])
+
+
+async def run_storico(now: datetime, *, sessionmaker: async_sessionmaker[AsyncSession], http: httpx.AsyncClient,
+                      redis: Any = None, settings: Any = None, days: dict[str, int] | None = None) -> dict | None:
+    """One pass: None outside the night window, without the key or with the setting off; else the days sent."""
+    settings = settings or get_settings()
+    key = _key(settings)
+    local = now.astimezone(ROME)
+    if key is None or not settings.neurograph_export_url or not NIGHT_FROM <= local.time() < NIGHT_TO:
+        return None
+    async with sessionmaker() as session:
+        setting = await load_setting(session)
+    if not setting["on"] or not setting["tipi"]:
+        return None
+    register_secret(key)
+    out: dict[str, list] = {"sent": []}
+    for tipo in setting["tipi"]:
+        async with sessionmaker() as session:
+            todo = await plan(session, tipo, now, (days or DAYS_PER_PASS)[tipo])
+        for day, version in todo:
+            try:
+                r = await send_day(sessionmaker, http, settings.neurograph_export_url, key, tipo, day, version)
+            except Exception as e:
+                log.warning("storico %s %s failed: %s", tipo, day, type(e).__name__, exc_info=True)
+                r = SendResult(FAILED, f"errore interno ({type(e).__name__})", None, 0)
+            async with sessionmaker() as session:
+                await _record(session, tipo, day, version, r)
+                if r.status == REJECTED:
+                    await _alert_rejected(session, tipo, day, version, r)
+                await session.commit()
+            item = {"tipo": tipo, "giorno": day.isoformat(), "versione": version, "esito": r.status,
+                    "http": r.http_status, "righe": r.rows, "messaggio": r.message, "at": now.isoformat()}
+            out["sent"].append(item)
+            log.log(logging.INFO if r.status == CONFIRMED else logging.WARNING,
+                    "storico %s %s v%s: %s (%s, %s rows) %s", tipo, day, version, r.status, r.http_status, r.rows,
+                    r.message)
+            if redis is not None:
+                try:
+                    await redis.set(STATE_KEY, json.dumps(item))
+                except Exception:  # noqa: BLE001
+                    log.debug("storico: last send not stored")
+            if r.stop:
+                out["stop"] = True
+                return out
+    return out
+
+
+class NeurographStoricoJob:
+    def __init__(self, sessionmaker: async_sessionmaker[AsyncSession], http: httpx.AsyncClient, redis: Any, *,
+                 clock: Callable[[], datetime] = lambda: datetime.now(UTC), check_s: float = CHECK_S,
+                 settings: Any = None) -> None:
+        self._sm, self._http, self._redis, self._clock = sessionmaker, http, redis, clock
+        self._check_s, self._settings = check_s, settings
+        self._paused_until: datetime | None = None
+
+    async def tick(self) -> dict | None:
+        """One pass; after a pass stopped by Neurograph (unreachable, key refused, kind unknown) the next ones
+        wait PAUSE_AFTER_STOP."""
+        now = self._clock()
+        if self._paused_until is not None and now < self._paused_until:
+            return None
+        try:
+            out = await run_storico(now, sessionmaker=self._sm, http=self._http, redis=self._redis,
+                                    settings=self._settings)
+        except Exception:
+            log.exception("neurograph storico failed")
+            return None
+        self._paused_until = now + PAUSE_AFTER_STOP if out and out.get("stop") else None
+        return out
+
+    async def run(self) -> None:
+        from smtrading.worker.jobstate import job_tick
+        while True:
+            await self.tick()
+            await job_tick()
+            await asyncio.sleep(self._check_s)
+
+
+async def status(session: AsyncSession, redis: Any = None) -> dict[str, Any]:
+    """Per kind: days confirmed, waiting (failed or stale), rejected, the last day confirmed; and the last send."""
+    rows = (await session.execute(text(
+        "SELECT tipo, status, count(*) AS n, max(giorno) AS last FROM storico_sends GROUP BY tipo, status"))).all()
+    per: dict[str, dict[str, Any]] = {t: {"confermati": 0, "da_rimandare": 0, "rifiutati": 0, "ultimo_giorno": None}
+                                      for t in TIPI}
+    for r in rows:
+        p = per[r.tipo]
+        if r.status == CONFIRMED:
+            p["confermati"] += r.n
+            p["ultimo_giorno"] = r.last.isoformat()
+        elif r.status == REJECTED:
+            p["rifiutati"] += r.n
+        else:
+            p["da_rimandare"] += r.n
+    last = None
+    if redis is not None:
+        try:
+            raw = await redis.get(STATE_KEY)
+            last = json.loads(raw) if raw else None
+        except Exception:  # noqa: BLE001
+            last = None
+    return {"tipi": per, "ultimo_invio": last}

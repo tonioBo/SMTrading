@@ -16,6 +16,8 @@ Read only: one bounded query per source, nothing written, nothing published.
                                           already their `send_telegram` call)
     neurograph_exports  the nightly export  Database → Neurograph («esportazione <tipo>»,
                                           the last attempt of each file)
+    storico_sends    a «storico» day    Storico prezzi → Neurograph («storico <tipo>», the
+                                          last attempt of each day)
     tv_events        a screen sent to a TV  Database → Schermo TV («schermata <nome>»,
                                           «rotazione», «spegnimento»)
     flow:served      a connector's call   <connector> → Prezzi or → Fonti dati («prezzi»,
@@ -30,7 +32,8 @@ calls always (they are real traffic, also on a test portfolio). Of a call's para
 only the symbol (`symbol`, or the first of `symbols`) leaves the database.
 
 Event ids are stable (`mcp:<id>`, `order:<id>:sent`, `order:<id>:rejected`, `fill:<id>`,
-`twin:<id>`, `wake:<id>`, `tg:<id>`, `auto:<id>`, `export:<tipo>:<giorno>:<versione>`, `tv:<id>`,
+`twin:<id>`, `wake:<id>`, `tg:<id>`, `auto:<id>`, `export:<tipo>:<giorno>:<versione>`,
+`storico:<tipo>:<giorno>:<versione>`, `tv:<id>`,
 `conn:<stream id>`): the page polls with a time cursor and drops the ids it has seen.
 
 Replay («moviola», `replay_events`): a closed window `from <= ts <= to` (an MCP call by
@@ -68,6 +71,7 @@ from smtrading.intraday.models import WOKEN, IntradayTrigger
 from smtrading.marketdata import served
 from smtrading.neurograph.models import NeurographExport
 from smtrading.portfolios.models import neurograph_portfolio_ids
+from smtrading.storico.models import StoricoSend
 from smtrading.telegram.models import OutboxStatus, TelegramOutbox
 from smtrading.tv.models import TvEvent
 
@@ -331,8 +335,20 @@ async def _served(redis, since, until, limit) -> list[dict]:
     return out
 
 
+async def _storico(session, since, until, limit) -> list[dict]:
+    """The «storico» days sent to Neurograph (smtrading.storico.neurograph): Storico prezzi → Neurograph, the last
+    attempt of each day."""
+    q = (select(StoricoSend.tipo, StoricoSend.giorno, StoricoSend.version, StoricoSend.status,
+                StoricoSend.sent_at)
+         .where(StoricoSend.sent_at > since, StoricoSend.sent_at <= until)
+         .order_by(StoricoSend.sent_at, StoricoSend.tipo).limit(limit))
+    return [_event(f"storico:{r.tipo}:{r.giorno.isoformat()}:{r.version}", r.sent_at, "export", "sp",
+                   ["sp", "ng"], [f"storico {r.tipo}"], "ok" if r.status == "confirmed" else "error")
+            for r in (await session.execute(q)).all()]
+
+
 _SOURCES = (_mcp, _orders_sent, _orders_rejected, _fills, _auto, _twins, _wakes, _telegram,
-            _exports, _tv)
+            _exports, _storico, _tv)
 
 
 async def collect_events(session: AsyncSession, *, since: datetime, until: datetime,

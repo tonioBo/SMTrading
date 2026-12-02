@@ -286,6 +286,13 @@ class NeurographRaccoltaIn(BaseModel):
         None, max_length=50)
 
 
+class NeurographStoricoIn(BaseModel):
+    """«Storico» for Neurograph (storico.neurograph); absent fields are left unchanged."""
+
+    on: StrictBool | None = None
+    tipi: list[Annotated[str, Field(max_length=16)]] | None = Field(None, max_length=10)
+
+
 class KillSwitchIn(BaseModel):
     on: bool
     cancel_open: bool = False

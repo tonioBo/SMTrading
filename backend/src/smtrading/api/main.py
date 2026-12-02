@@ -48,6 +48,7 @@ from smtrading.admin.routes_risk import emergency_router as risk_emergency_route
 from smtrading.admin.routes_risk import router as risk_router
 from smtrading.admin.routes_roadmap import router as roadmap_router
 from smtrading.admin.routes_signals import router as signals_router
+from smtrading.admin.routes_storico import router as storico_router
 from smtrading.admin.routes_strategies import router as strategies_router
 from smtrading.admin.routes_system import router as system_router
 from smtrading.admin.routes_system_health import router as system_health_router
@@ -276,6 +277,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
     app.include_router(roadmap_router)  # «Roadmap»: portal only, every user, never MCP
     app.include_router(neurograph_lab_router)  # «Neurograph»: the tools by hand, admin only, never MCP
     app.include_router(neurograph_raccolta_router)  # «Raccolta per Neurograph»: admin only, never MCP
+    app.include_router(storico_router)  # «Storico dei prezzi»: admin only, never MCP
     app.include_router(telegram_router)
     app.include_router(paperclip_router)
     app.include_router(tv_router)  # «Schermo TV»: every user's own area, never MCP

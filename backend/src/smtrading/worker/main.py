@@ -48,6 +48,7 @@ from smtrading.sentinel import errorlog
 from smtrading.sentinel.job import SystemSentinel
 from smtrading.storico import runtime as storico
 from smtrading.storico.jobs import StoricoJob
+from smtrading.storico.neurograph import NeurographStoricoJob
 from smtrading.telegram.planner import TelegramPlanner
 from smtrading.telegram.preopen import PreopenCheck
 from smtrading.telegram.sender import OutboxSender
@@ -310,6 +311,8 @@ async def run() -> None:
                         gate, lambda: NeurographRaccoltaJob(sessionmaker, http, redis).run()))),
                     tg.create_task(supervise("storico prezzi", lambda: gated(
                         gate, lambda: StoricoJob(sessionmaker, router, redis).run()))),
+                    tg.create_task(supervise("neurograph storico", lambda: gated(
+                        gate, lambda: NeurographStoricoJob(sessionmaker, http, redis).run()))),
                     tg.create_task(supervise("twins", lambda: gated(
                         gate, lambda: TwinsJob(sessionmaker, router, redis).run()))),
                     tg.create_task(supervise("twins recap", lambda: gated(
