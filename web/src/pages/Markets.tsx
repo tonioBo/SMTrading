@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useStreamStatus } from "@/api/hooks/connectors";
 import {
   useAddMarketClosure,
@@ -12,13 +12,12 @@ import {
   useSetAutoAdd,
   useTrack,
 } from "@/api/hooks/markets";
-import { LIST_PAGE, useFacets, useInstrumentList, usePageDayChanges, usePageQuotes } from "@/api/hooks/marketsExplore";
-import type { InstrumentSort, QuickFilter } from "@/api/marketsTypes";
+import { useFacets } from "@/api/hooks/marketsExplore";
 import { InstantSearch } from "@/components/markets/InstantSearch";
 import { InstrumentSheet } from "@/components/markets/InstrumentSheet";
-import { DEFAULT_UNIVERSES, INDEX_LABELS, QUICK_LABELS, UNSECTORED } from "@/components/markets/labels";
+import { DEFAULT_UNIVERSES } from "@/components/markets/labels";
+import { ExploreInstruments } from "@/components/markets/ExploreInstruments";
 import { MarketOverview } from "@/components/markets/MarketOverview";
-import { FavoriteStar } from "@/components/markets/FavoriteStar";
 import { Favorites } from "@/components/markets/Favorites";
 import { MarketNews } from "@/components/markets/MarketNews";
 import { MarketsToday } from "@/components/markets/MarketsToday";
@@ -26,9 +25,6 @@ import { PriceAlerts } from "@/components/markets/PriceAlerts";
 import { Screener } from "@/components/markets/Screener";
 import { WeekCalendar } from "@/components/markets/WeekCalendar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Pct } from "@/components/Pct";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ASSET_CLASS_LABELS } from "@/lib/labels";
 import { useMarketsPrefs, type MarketsPrefs, type MarketsTab } from "@/lib/marketsPrefs";
 import type { AssetClass, Instrument, InstrumentCreate, MarketClosure, MarketClosureCreate, MarketClosureKind, MarketStatus, Quote, TrackSource } from "@/api/types";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -185,16 +181,7 @@ function AddInstrumentDialog({ markets, onClose }: { markets: string[]; onClose:
   );
 }
 
-// --- instruments ---------------------------------------------------------------------
-
-function useDebounced(value: string, ms: number): string {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return v;
-}
+// --- «Esplora» --------------------------------------------------------------------------
 
 function AutoAddToggle() {
   const setting = useAutoAdd();
@@ -214,22 +201,7 @@ function AutoAddToggle() {
   );
 }
 
-type SortKey = InstrumentSort | "change";
-
-function SortHeader({ label, k, prefs, onSort, className }: { label: string; k: SortKey; prefs: MarketsPrefs; onSort: (k: SortKey) => void; className?: string }) {
-  const active = prefs.sort === k ? prefs.dir : null;
-  return (
-    <TableHead className={className} aria-sort={active ? (active === "asc" ? "ascending" : "descending") : undefined}>
-      <button type="button" onClick={() => onSort(k)} className="inline-flex items-center gap-1 hover:text-fg">
-        {label}
-        {active === "asc" && <ArrowUp className="h-3 w-3" />}
-        {active === "desc" && <ArrowDown className="h-3 w-3" />}
-      </button>
-    </TableHead>
-  );
-}
-
-function InstrumentsSection({
+function ExploreSection({
   sources,
   markets,
   prefs,
@@ -242,56 +214,10 @@ function InstrumentsSection({
   setPrefs: (p: Partial<MarketsPrefs>) => void;
   onOpen: (symbol: string) => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [offset, setOffset] = useState(0);
   const admin = useIsAdmin();
   const [adding, setAdding] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const facets = useFacets();
-  const serverSort: InstrumentSort = prefs.sort === "change" ? "symbol" : prefs.sort;
-  const { data, isLoading, isError } = useInstrumentList({
-    query: useDebounced(query.trim(), 250),
-    asset_class: prefs.asset_class,
-    market: prefs.market,
-    sector: prefs.sector,
-    index: prefs.index,
-    quick: prefs.quick,
-    sort: serverSort,
-    dir: prefs.sort === "change" ? "asc" : prefs.dir,
-    offset,
-  });
-  const symbols = useMemo(() => (data?.items ?? []).map((i) => i.symbol), [data]);
-  const quotes = usePageQuotes(symbols);
-  const changes = usePageDayChanges(symbols);
   const track = useTrack();
-  const total = data?.total ?? 0;
-  const filter = (patch: Partial<MarketsPrefs>) => {
-    setPrefs(patch);
-    setOffset(0);
-  };
-  const onSort = (k: SortKey) =>
-    setPrefs(prefs.sort !== k ? { sort: k, dir: k === "change" ? "desc" : "asc" } : { dir: prefs.dir === "asc" ? "desc" : "asc" });
-
-  const price = (sym: string): string | null => {
-    const q = quotes.data?.[sym];
-    if (q && !("error" in q)) return q.last ?? midPrice(q.bid, q.ask);
-    return changes.data?.[sym]?.last ?? null;
-  };
-  const change = (sym: string): string | null => changes.data?.[sym]?.change_pct ?? null;
-  const rows = useMemo(() => {
-    const items = data?.items ?? [];
-    if (prefs.sort !== "change") return items;
-    const v = (sym: string) => {
-      const c = changes.data?.[sym]?.change_pct;
-      return c == null ? null : Number(c);
-    };
-    return [...items].sort((a, b) => {
-      const x = v(a.symbol);
-      const y = v(b.symbol);
-      if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; // unknown last
-      return prefs.dir === "asc" ? x - y : y - x;
-    });
-  }, [data, changes.data, prefs.sort, prefs.dir]);
 
   function toggle(symbol: string, follow: boolean) {
     setNote(null);
@@ -306,81 +232,18 @@ function InstrumentsSection({
     );
   }
 
-  const filtered = !!(prefs.asset_class || prefs.market || prefs.sector || prefs.index || prefs.quick);
   return (
-    <Card className="mt-6">
-      <CardHeader className="flex-row items-center justify-between space-y-0">
+    <Card>
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <CardTitle>Strumenti</CardTitle>
         <AdminOnly>
-          <Button type="button" size="sm" onClick={() => setAdding(true)} disabled={markets.length === 0}>
+          <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)} disabled={markets.length === 0}>
             <Plus className="mr-1 h-4 w-4" />
             Aggiungi strumento
           </Button>
         </AdminOnly>
       </CardHeader>
       <CardContent className="space-y-3">
-        <AdminFieldset>
-          <AutoAddToggle />
-        </AdminFieldset>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Filtri rapidi">
-          {(Object.keys(QUICK_LABELS) as QuickFilter[]).map((q) => (
-            <Button key={q} type="button" size="sm" variant={prefs.quick === q ? "default" : "outline"} aria-pressed={prefs.quick === q} onClick={() => filter({ quick: prefs.quick === q ? "" : q })}>
-              {QUICK_LABELS[q]}
-            </Button>
-          ))}
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-          <Input
-            aria-label="Cerca strumento"
-            placeholder="Filtra per simbolo o nome"
-            className="sm:col-span-2 lg:col-span-1"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setOffset(0);
-            }}
-          />
-          <select aria-label="Filtra per classe" className={selectClass} value={prefs.asset_class} onChange={(e) => filter({ asset_class: e.target.value as AssetClass | "" })}>
-            <option value="">Tutte le classi</option>
-            {ASSET_CLASSES.map((c) => (
-              <option key={c} value={c}>
-                {ASSET_CLASS_LABELS[c] ?? c}
-              </option>
-            ))}
-          </select>
-          <select aria-label="Filtra per mercato" className={selectClass} value={prefs.market} onChange={(e) => filter({ market: e.target.value })}>
-            <option value="">Tutti i mercati</option>
-            {markets.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
-          <select aria-label="Filtra per settore" className={selectClass} value={prefs.sector} onChange={(e) => filter({ sector: e.target.value })}>
-            <option value="">Tutti i settori</option>
-            {(facets.data?.sectors ?? []).map((x) => (
-              <option key={x.sector} value={x.sector}>
-                {x.sector} ({x.count})
-              </option>
-            ))}
-            <option value={UNSECTORED}>{UNSECTORED}</option>
-          </select>
-          <select aria-label="Filtra per indice" className={selectClass} value={prefs.index} onChange={(e) => filter({ index: e.target.value })}>
-            <option value="">Tutti gli indici</option>
-            {(facets.data?.indices ?? Object.entries(INDEX_LABELS).map(([code, label]) => ({ code, label, count: null }))).map((x) => (
-              <option key={x.code} value={x.code}>
-                {x.label}
-                {x.count != null ? ` (${x.count})` : ""}
-              </option>
-            ))}
-          </select>
-        </div>
-        {filtered && (
-          <Button type="button" size="sm" variant="outline" onClick={() => filter({ asset_class: "", market: "", sector: "", index: "", quick: "" })}>
-            Azzera filtri
-          </Button>
-        )}
-        {isError && <p className="text-loss">Impossibile caricare gli strumenti</p>}
         {track.error && (
           <p role="alert" className="text-sm text-loss">
             {errorMessage(track.error)}
@@ -391,104 +254,34 @@ function InstrumentsSection({
             {note}
           </p>
         )}
-        <Table aria-label="Strumenti" aria-busy={isLoading || undefined}>
-          <TableHeader>
-            <TableRow>
-              <SortHeader label="Simbolo" k="symbol" prefs={prefs} onSort={onSort} />
-              <SortHeader label="Nome" k="name" prefs={prefs} onSort={onSort} />
-              <SortHeader label="Settore" k="sector" prefs={prefs} onSort={onSort} className="hidden md:table-cell" />
-              <SortHeader label="Classe" k="asset_class" prefs={prefs} onSort={onSort} className="hidden lg:table-cell" />
-              <SortHeader label="Mercato" k="market" prefs={prefs} onSort={onSort} className="hidden sm:table-cell" />
-              <TableHead className="text-right">Prezzo</TableHead>
-              <SortHeader label="Var." k="change" prefs={prefs} onSort={onSort} className="text-right" />
-              <SortHeader label="Origine" k="created_at" prefs={prefs} onSort={onSort} className="hidden xl:table-cell" />
-              <TableHead className="hidden xl:table-cell">Seguito da</TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading && !data ? (
-              <TableRow>
-                <TableCell colSpan={10} className="py-8 text-center text-muted">
-                  Caricamento…
-                </TableCell>
-              </TableRow>
-            ) : rows.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={10} className="py-8 text-center text-muted">
-                  Nessuno strumento trovato
-                </TableCell>
-              </TableRow>
-            ) : (
-              rows.map((i) => {
-                const byAdmin = sources[i.symbol]?.includes("admin") ?? false;
-                const p = price(i.symbol);
-                return (
-                  <TableRow key={i.symbol}>
-                    <TableCell>
-                      <span className="flex items-center gap-0.5">
-                        <FavoriteStar symbol={i.symbol} className="-ml-1.5" />
-                        <button type="button" className="num font-medium hover:underline" aria-label={`Scheda ${i.symbol}`} onClick={() => onOpen(i.symbol)}>
-                          {i.symbol}
-                        </button>
-                      </span>
-                    </TableCell>
-                    <TableCell className="max-w-[14rem]">
-                      <span className="block truncate">{i.name}</span>
-                      {i.sector && <span className="block truncate text-xs text-muted md:hidden">{i.sector}</span>}
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell">
-                      <span className="text-xs">{i.sector ?? "—"}</span>
-                      {(i.indices ?? []).length > 0 && <span className="block text-xs text-muted">{(i.indices ?? []).map((c) => INDEX_LABELS[c] ?? c).join(", ")}</span>}
-                    </TableCell>
-                    <TableCell className="hidden lg:table-cell">{ASSET_CLASS_LABELS[i.asset_class] ?? i.asset_class}</TableCell>
-                    <TableCell className="hidden sm:table-cell">{i.market}</TableCell>
-                    <TableCell className="num text-right">{p ? formatQty(p) : "—"}</TableCell>
-                    <TableCell className="text-right">
-                      <Pct value={change(i.symbol)} tone />
-                    </TableCell>
-                    <TableCell className="hidden xl:table-cell">
-                      <span className="text-xs">{instrumentSourceLabel(i)}</span>
-                    </TableCell>
-                    <TableCell className="hidden xl:table-cell">
-                      <span className="text-xs text-muted">{sources[i.symbol]?.length ? sourceLabels(sources[i.symbol]) : "—"}</span>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {admin && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={byAdmin ? "outline" : "default"}
-                          aria-label={`${byAdmin ? "Smetti di seguire" : "Segui"} ${i.symbol}`}
-                          disabled={track.isPending}
-                          onClick={() => toggle(i.symbol, !byAdmin)}
-                        >
-                          {byAdmin ? "Smetti di seguire" : "Segui"}
-                        </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
-        <p className="text-xs text-muted">Prezzi della pagina aggiornati ogni minuto; la variazione è rispetto alla chiusura precedente (ordinata all&apos;interno della pagina).</p>
-        {total > 0 && (
-          <div className="flex items-center justify-between text-sm text-muted">
-            <span>
-              {offset + 1}–{Math.min(offset + LIST_PAGE, total)} di {total}
-            </span>
-            <div className="flex gap-2">
-              <Button type="button" size="sm" variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - LIST_PAGE))}>
-                Precedenti
+        <ExploreInstruments
+          prefs={prefs}
+          setPrefs={setPrefs}
+          onOpen={onOpen}
+          markets={markets}
+          origin={(i) => instrumentSourceLabel(i)}
+          followedBy={(sym) => (sources[sym]?.length ? sourceLabels(sources[sym]) : "—")}
+          action={(i) => {
+            if (!admin) return null;
+            const byAdmin = sources[i.symbol]?.includes("admin") ?? false;
+            return (
+              <Button
+                type="button"
+                size="sm"
+                variant={byAdmin ? "outline" : "ghost"}
+                className="h-7 whitespace-nowrap px-2 text-xs"
+                aria-label={`${byAdmin ? "Smetti di seguire" : "Segui"} ${i.symbol}`}
+                disabled={track.isPending}
+                onClick={() => toggle(i.symbol, !byAdmin)}
+              >
+                {byAdmin ? "Smetti di seguire" : "Segui"}
               </Button>
-              <Button type="button" size="sm" variant="outline" disabled={offset + LIST_PAGE >= total} onClick={() => setOffset(offset + LIST_PAGE)}>
-                Successivi
-              </Button>
-            </div>
-          </div>
-        )}
+            );
+          }}
+        />
+        <AdminFieldset>
+          <AutoAddToggle />
+        </AdminFieldset>
       </CardContent>
       {adding && <AddInstrumentDialog markets={markets} onClose={() => setAdding(false)} />}
     </Card>
@@ -534,7 +327,7 @@ function QuotesSection({ tracked }: { tracked: string[] }) {
   });
   const price = (v: string | null | undefined) => (v ? formatQty(v) : "—");
   return (
-    <Card className="mt-6">
+    <Card>
       <CardHeader>
         <CardTitle>Quote in tempo reale</CardTitle>
       </CardHeader>
@@ -588,7 +381,7 @@ function HoursSection({ rows }: { rows: MarketStatus[] | undefined }) {
     { key: "close", header: "Prossima chiusura", cell: (m) => <span className="num">{m.next_close ? formatDateTime(m.next_close) : "—"}</span> },
   ];
   return (
-    <Card className="mt-6">
+    <Card>
       <CardHeader>
         <CardTitle>Orari dei mercati</CardTitle>
       </CardHeader>
@@ -706,7 +499,7 @@ function ClosuresSection({ markets }: { markets: string[] }) {
     },
   ];
   return (
-    <Card className="mt-6">
+    <Card>
       <CardHeader>
         <CardTitle>Chiusure straordinarie</CardTitle>
       </CardHeader>
@@ -764,7 +557,7 @@ function DailyTools({ tab, onTab, onOpen }: { tab: MarketsTab; onTab: (t: Market
   const tabs = (Object.keys(TAB_LABELS) as MarketsTab[]).filter((t) => t !== "alerts" || admin);
   const current = tabs.includes(tab) ? tab : "favorites";
   return (
-    <Card className="mt-6">
+    <Card>
       <Tabs value={current} onValueChange={(v) => onTab(v as MarketsTab)}>
         <CardHeader className="space-y-0 pb-3">
           <div className="-mx-1 overflow-x-auto px-1">
@@ -801,6 +594,19 @@ function DailyTools({ tab, onTab, onOpen }: { tab: MarketsTab; onTab: (t: Market
   );
 }
 
+/** A section of the page: a heading and its cards. */
+function Section({ title, hint, children, className }: { title: string; hint?: string; children: ReactNode; className?: string }) {
+  return (
+    <section aria-label={title} className={className ?? "mt-8"}>
+      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 className="text-base font-semibold tracking-tight">{title}</h2>
+        {hint && <p className="text-xs text-muted">{hint}</p>}
+      </div>
+      <div className="space-y-6">{children}</div>
+    </section>
+  );
+}
+
 export default function Markets() {
   const stream = useStreamStatus();
   const hours = useMarketsStatus();
@@ -814,30 +620,39 @@ export default function Markets() {
   const universes = facets.data?.universes ?? DEFAULT_UNIVERSES;
   return (
     <div>
-      <PageHeader title="Mercati" />
-      <MarketsToday />
-      <div className="mt-4">
-        <InstantSearch onOpen={setSheet} />
-      </div>
-      <DailyTools tab={prefs.tab} onTab={(tab) => setPrefs({ tab })} onOpen={setSheet} />
-      <Card className="mt-6">
-        <CardHeader className="flex-row items-center justify-between space-y-0">
-          <CardTitle>Mappa dei settori e titoli più mossi</CardTitle>
-          <Button type="button" size="sm" variant="outline" aria-expanded={prefs.mapOpen} onClick={() => setPrefs({ mapOpen: !prefs.mapOpen })}>
-            {prefs.mapOpen ? <ChevronUp className="mr-1 h-4 w-4" /> : <ChevronDown className="mr-1 h-4 w-4" />}
-            {prefs.mapOpen ? "Nascondi" : "Mostra"}
-          </Button>
-        </CardHeader>
-        {prefs.mapOpen && (
-          <CardContent>
-            <MarketOverview universe={prefs.universe} universes={universes} onUniverse={(universe) => setPrefs({ universe })} onOpen={setSheet} />
-          </CardContent>
-        )}
-      </Card>
-      <InstrumentsSection sources={sources} markets={markets} prefs={prefs} setPrefs={setPrefs} onOpen={setSheet} />
-      <QuotesSection tracked={tracked} />
-      <HoursSection rows={hours.data} />
-      <ClosuresSection markets={closureMarkets} />
+      <PageHeader title="Mercati">
+        <div className="w-full sm:w-80 lg:w-96">
+          <InstantSearch onOpen={setSheet} />
+        </div>
+      </PageHeader>
+      <Section title="Panoramica" className="">
+        <MarketsToday />
+        <Card>
+          <CardHeader className="flex-row items-center justify-between space-y-0">
+            <CardTitle>Settori e titoli più mossi</CardTitle>
+            <Button type="button" size="sm" variant="outline" aria-expanded={prefs.mapOpen} onClick={() => setPrefs({ mapOpen: !prefs.mapOpen })}>
+              {prefs.mapOpen ? <ChevronUp className="mr-1 h-4 w-4" /> : <ChevronDown className="mr-1 h-4 w-4" />}
+              {prefs.mapOpen ? "Nascondi" : "Mostra"}
+            </Button>
+          </CardHeader>
+          {prefs.mapOpen && (
+            <CardContent>
+              <MarketOverview universe={prefs.universe} universes={universes} onUniverse={(universe) => setPrefs({ universe })} onOpen={setSheet} />
+            </CardContent>
+          )}
+        </Card>
+      </Section>
+      <Section title="Esplora" hint="Tutto il catalogo: cerca, filtra e ordina; si apre la scheda con un clic sul simbolo">
+        <ExploreSection sources={sources} markets={markets} prefs={prefs} setPrefs={setPrefs} onOpen={setSheet} />
+      </Section>
+      <Section title="I miei strumenti">
+        <DailyTools tab={prefs.tab} onTab={(tab) => setPrefs({ tab })} onOpen={setSheet} />
+        <QuotesSection tracked={tracked} />
+      </Section>
+      <Section title="Orari e chiusure">
+        <HoursSection rows={hours.data} />
+        <ClosuresSection markets={closureMarkets} />
+      </Section>
       <InstrumentSheet symbol={sheet} onClose={() => setSheet(null)} />
     </div>
   );

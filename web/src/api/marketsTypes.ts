@@ -1,5 +1,5 @@
 /** Types of the «Mercati» page (plan 22): search, facets, instrument sheet, sector map. */
-import type { Instrument, Quote } from "@/api/types";
+import type { AssetClass, Instrument, Quote } from "@/api/types";
 
 export type SearchMatch = "symbol" | "name" | "index" | "sector" | "industry";
 
@@ -13,16 +13,52 @@ export interface SearchResponse {
   items: SearchHit[];
 }
 
+export type LiquidityBand = "high" | "mid" | "low" | "none";
+
 export interface Facets {
   sectors: { sector: string; count: number }[];
   indices: { code: string; label: string; count: number }[];
   universes: { code: string; label: string }[];
+  /** the list's filters with their counts (active instruments) */
+  asset_classes?: { code: AssetClass; count: number }[];
+  markets?: { code: string; count: number; country: string | null }[];
+  countries?: { code: string; label: string; count: number }[];
+  currencies?: { code: string; count: number }[];
+  liquidity?: { code: LiquidityBand; label: string; count: number }[];
+  total?: number;
   sector_list: string[];
   etf_types: string[];
 }
 
-export type QuickFilter = "portfolio" | "watchlist" | "strategy" | "signal" | "recent";
-export type InstrumentSort = "symbol" | "name" | "sector" | "market" | "asset_class" | "created_at";
+export type QuickFilter = "portfolio" | "watchlist" | "favorites" | "followed" | "strategy" | "signal" | "recent";
+/** server sorts; liquidity, change (1 day), chg_1w, chg_1m, chg_ytd and close are the
+ * figures at the last close (instruments without them last) */
+export type InstrumentSort = "symbol" | "name" | "sector" | "market" | "asset_class" | "created_at" | "liquidity" | "change" | "chg_1w" | "chg_1m" | "chg_ytd" | "close";
+
+/** An instrument's figures at the last close (precomputed daily bars, database only). */
+export interface InstrumentMetrics {
+  as_of: string;
+  close: string;
+  chg_1d: string | null;
+  chg_1w: string | null;
+  chg_1m: string | null;
+  chg_ytd: string | null;
+  volume: string | null;
+  /** close × average volume of 20 sessions, in the instrument's currency (an estimate) */
+  turnover: string | null;
+  liquidity: LiquidityBand;
+}
+
+export interface InstrumentRow extends Instrument {
+  metrics?: InstrumentMetrics | null;
+}
+
+export interface InstrumentListPage {
+  items: InstrumentRow[];
+  total: number;
+  offset: number;
+  limit: number;
+}
 
 export interface InstrumentOverview {
   instrument: Instrument;
@@ -133,6 +169,10 @@ export interface MarketSnapshot {
   sectors: SectorTile[];
   gainers: Mover[];
   losers: Mover[];
+  /** live: today's changes (batch calls); closes: the changes at the last close (database) */
+  source?: "live" | "closes";
+  /** the most traded of the last session (value: close × volume, own currency) */
+  active?: (Mover & { traded: string | null })[];
 }
 
 export type DayChanges = Record<string, DayChange>;

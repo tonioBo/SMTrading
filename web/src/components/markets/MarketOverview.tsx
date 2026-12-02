@@ -6,7 +6,7 @@ import { SectorTreemap } from "@/components/charts";
 import { Pct } from "@/components/Pct";
 import { selectClass } from "@/components/FormField";
 import { Button } from "@/components/ui/button";
-import { formatClock, formatMoney } from "@/lib/format";
+import { formatClock, formatCompact, formatMoney, formatQty } from "@/lib/format";
 import { FULL_SCALE } from "@/lib/sectorMap";
 import type { SnapshotPeriod } from "@/api/marketsV2Types";
 
@@ -17,20 +17,26 @@ const PERIODS: { code: SnapshotPeriod; label: string; long: string }[] = [
   { code: "ytd", label: "Da inizio anno", long: "da inizio anno" },
 ];
 
-function MoverList({ title, rows, onOpen }: { title: string; rows: Mover[]; onOpen: (s: string) => void }) {
+function MoverList({ title, rows, onOpen, traded = false }: { title: string; rows: (Mover & { traded?: string | null })[]; onOpen: (s: string) => void; traded?: boolean }) {
   return (
-    <div className="min-w-0">
-      <h3 className="mb-2 text-sm font-medium">{title}</h3>
+    <div className="min-w-0 rounded-md border border-border bg-bg/40 p-2">
+      <h3 className="mb-1 px-2 text-sm font-medium">{title}</h3>
       {rows.length === 0 ? (
-        <p className="text-sm text-muted">Nessuno</p>
+        <p className="px-2 py-1 text-sm text-muted">Nessuno</p>
       ) : (
-        <ol className="space-y-1" aria-label={title}>
+        <ol className="space-y-0.5" aria-label={title}>
           {rows.map((m) => (
             <li key={m.symbol}>
               <button type="button" className="flex w-full items-baseline gap-2 rounded px-2 py-1 text-left text-sm hover:bg-card" onClick={() => onOpen(m.symbol)}>
-                <span className="num w-20 shrink-0 font-medium">{m.symbol}</span>
+                <span className="num w-[4.5rem] shrink-0 truncate font-medium">{m.symbol}</span>
                 <span className="min-w-0 flex-1 truncate text-muted">{m.name}</span>
-                <span className="num hidden shrink-0 text-xs text-muted sm:inline">{formatMoney(m.last, m.currency)}</span>
+                {traded && m.traded ? (
+                  <span className="num hidden shrink-0 text-xs text-muted sm:inline" title="Controvalore scambiato nell'ultima seduta">
+                    {formatCompact(m.traded, m.currency)}
+                  </span>
+                ) : (
+                  <span className="num hidden shrink-0 text-xs text-muted sm:inline">{formatMoney(m.last, m.currency)}</span>
+                )}
                 <Pct value={m.change_pct} tone className="w-16 shrink-0 text-right" />
               </button>
             </li>
@@ -155,13 +161,27 @@ export function MarketOverview({
         </div>
         {snap.data && (
           <span className="text-xs text-muted">
-            {period === "1d" ? "Variazione dalla chiusura precedente" : `Variazione ${PERIODS.find((p) => p.code === period)?.long} sulle chiusure giornaliere`}, media semplice per settore · {snap.data.covered} di {snap.data.total} titoli
+            {period !== "1d"
+              ? `Variazione ${PERIODS.find((p) => p.code === period)?.long} sulle chiusure giornaliere`
+              : snap.data.source === "closes"
+                ? "Variazione all'ultima chiusura (universo ampio: dati giornalieri)"
+                : "Variazione dalla chiusura precedente"}
+            , media semplice per settore · {formatQty(String(snap.data.covered))} di {formatQty(String(snap.data.total))} titoli
             {snap.data.as_of ? ` · agg. ${formatClock(snap.data.as_of)}` : ""}
           </span>
         )}
       </div>
       {snap.isError && <p className="text-loss">Impossibile caricare la mappa dei settori</p>}
-      {snap.isLoading && <p className="text-sm text-muted">Caricamento…</p>}
+      {snap.isLoading && (
+        <div aria-label="Caricamento della mappa" className="space-y-3">
+          <div className="h-[260px] animate-pulse rounded-md bg-border/40 sm:h-[340px]" />
+          <div className="grid gap-3 md:grid-cols-3">
+            {[0, 1, 2].map((k) => (
+              <div key={k} className="h-40 animate-pulse rounded-md bg-border/40" />
+            ))}
+          </div>
+        </div>
+      )}
       {snap.data && snap.data.total === 0 && <p className="text-sm text-muted">Nessuno strumento in questo universo</p>}
       {snap.data && snap.data.total > 0 && snap.data.covered === 0 && (
         <p className="text-sm text-muted">{period === "1d" ? "Variazioni non disponibili al momento" : "Variazioni in preparazione: si aggiornano dopo la chiusura dei mercati"}</p>
@@ -173,10 +193,11 @@ export function MarketOverview({
           <TileList snapshot={snap.data} tile={tile} onSector={setSector} onOpen={onOpen} />
         </div>
       )}
-      {snap.data && snap.data.covered > 0 && (
-        <div className="grid gap-4 md:grid-cols-2">
+      {snap.data && (snap.data.covered > 0 || (snap.data.active?.length ?? 0) > 0) && (
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           <MoverList title="Migliori 10" rows={snap.data.gainers} onOpen={onOpen} />
           <MoverList title="Peggiori 10" rows={snap.data.losers} onOpen={onOpen} />
+          {snap.data.active && <MoverList title="Più scambiati" rows={snap.data.active} onOpen={onOpen} traded />}
         </div>
       )}
     </div>

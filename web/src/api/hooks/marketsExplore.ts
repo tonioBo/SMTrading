@@ -1,13 +1,13 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/api/client";
 import { instrumentsKey } from "@/api/hooks/markets";
-import type { DayChanges, Facets, InstrumentBars, InstrumentMarket, InstrumentOverview, InstrumentSort, MarketSnapshot, QuickFilter, SearchResponse } from "@/api/marketsTypes";
-import type { AssetClass, InstrumentsPage, QuotesResponse } from "@/api/types";
+import type { DayChanges, Facets, InstrumentBars, InstrumentListPage, InstrumentMarket, InstrumentOverview, InstrumentSort, LiquidityBand, MarketSnapshot, QuickFilter, SearchResponse } from "@/api/marketsTypes";
+import type { AssetClass, QuotesResponse } from "@/api/types";
 import type { SnapshotPeriod } from "@/api/marketsV2Types";
 
-/** Rows per page of the «Strumenti» list: one batch quote request (at most 50) per page. */
+/** Rows per page of the «Esplora» list: one batch day-change request per page. */
 export const LIST_PAGE = 50;
-/** Prices of the visible page and the sector map are refreshed this often (no streaming). */
+/** Prices of the instrument sheet are refreshed this often (no streaming). */
 export const PAGE_QUOTES_MS = 60_000;
 export const SNAPSHOT_MS = 5 * 60_000;
 
@@ -17,6 +17,9 @@ export interface ListFilter {
   market: string;
   sector: string;
   index: string;
+  country: string;
+  currency: string;
+  liquidity: LiquidityBand | "";
   quick: QuickFilter | "";
   sort: InstrumentSort;
   dir: "asc" | "desc";
@@ -25,16 +28,19 @@ export interface ListFilter {
 
 export function listParams(f: ListFilter): URLSearchParams {
   const p = new URLSearchParams({ offset: String(f.offset), limit: String(LIST_PAGE), sort: f.sort, dir: f.dir });
-  for (const k of ["query", "asset_class", "market", "sector", "index", "quick"] as const) if (f[k]) p.set(k, f[k]);
+  for (const k of ["query", "asset_class", "market", "sector", "index", "country", "currency", "liquidity", "quick"] as const) if (f[k]) p.set(k, f[k]);
   return p;
 }
 
+/** A page of the catalog, filtered and sorted on the server, with each row's figures at
+ * the last close (database only: no provider call). */
 export function useInstrumentList(f: ListFilter) {
   const params = listParams(f);
   return useQuery({
     queryKey: [...instrumentsKey, "list", params.toString()],
-    queryFn: () => apiFetch<InstrumentsPage>(`/api/instruments?${params.toString()}`),
+    queryFn: ({ signal }) => apiFetch<InstrumentListPage>(`/api/instruments?${params.toString()}`, { signal }),
     placeholderData: keepPreviousData,
+    staleTime: 30_000,
   });
 }
 
@@ -54,7 +60,7 @@ export function useFacets() {
   return useQuery({ queryKey: [...instrumentsKey, "facets"], queryFn: () => apiFetch<Facets>("/api/instruments/facets"), staleTime: 5 * 60_000 });
 }
 
-/** One batch quote request for the visible page, cached and refreshed every minute. */
+/** One batch quote request for the given symbols, cached and refreshed every minute. */
 export function usePageQuotes(symbols: string[]) {
   return useQuery({
     queryKey: ["page-quotes", symbols],
@@ -65,14 +71,16 @@ export function usePageQuotes(symbols: string[]) {
   });
 }
 
-/** Day changes of the visible page (batch, cached 5 minutes on the server). */
+/** Today's changes of the visible page only (one batch, each symbol cached 5 minutes on
+ * the server, behind the providers' rate limits), refreshed every 5 minutes. */
 export function usePageDayChanges(symbols: string[]) {
   return useQuery({
     queryKey: ["day-changes", symbols],
-    queryFn: () => apiFetch<DayChanges>(`/api/markets/day-changes?symbols=${encodeURIComponent(symbols.join(","))}`),
+    queryFn: ({ signal }) => apiFetch<DayChanges>(`/api/markets/day-changes?symbols=${encodeURIComponent(symbols.join(","))}`, { signal }),
     enabled: symbols.length > 0,
-    staleTime: PAGE_QUOTES_MS,
+    staleTime: SNAPSHOT_MS,
     refetchInterval: SNAPSHOT_MS,
+    placeholderData: keepPreviousData,
   });
 }
 

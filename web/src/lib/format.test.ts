@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatClock, formatDateTime, formatHolding, formatMoney, formatPct, formatQty, formatSignedMoney, signTone } from "./format";
+import { formatClock, formatCompact, formatDateTime, formatHolding, formatMoney, formatPct, formatPrice, formatQty, formatSignedMoney, signTone } from "./format";
 
 describe("formatMoney", () => {
   it("formats EUR in it-IT with grouping and 2 decimals", () => {
@@ -112,5 +112,21 @@ describe("formatHolding", () => {
     expect(formatHolding(7200)).toBe("2 h");
     expect(formatHolding(2 * 86400 + 7 * 3600 + 120)).toBe("2 g 7 h");
     expect(formatHolding(86400)).toBe("1 g");
+  });
+});
+
+describe("list figures", () => {
+  it("formats prices: 2 decimals from 1 up, 4 significant digits below", () => {
+    expect(formatPrice("1234.5")).toBe("1.234,50");
+    expect(formatPrice("0.00123456")).toBe("0,001235");
+    expect(formatPrice("0")).toBe("0,00");
+  });
+
+  it("formats large amounts in words, it-IT", () => {
+    expect(formatCompact("12345678900", "USD")).toBe("12,3 mld $");
+    expect(formatCompact("35000000", "EUR")).toBe("35 mln €");
+    expect(formatCompact("850000")).toBe("850 mila");
+    expect(formatCompact("1234567000000", "CHF")).toBe("1.235 mld CHF");
+    expect(formatCompact("999")).toBe("999");
   });
 });

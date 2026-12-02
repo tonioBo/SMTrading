@@ -36,6 +36,8 @@ const dayLabel = (iso: string) => {
 
 // 6 rows × 2 columns: leaves room for the 11 sectors of the map on a 16:9 screen
 const FOLLOWED_MAX = 12;
+// 3 rows × 4 columns: the map never pushes the screen past its bottom edge
+export const SECTOR_TILES_MAX = 12;
 
 export function MarketsScreen() {
   const { data, failed } = usePoll<TvMarketsData>(() => "/api/tv-display/markets", MARKETS_MS);
@@ -109,7 +111,7 @@ export function MarketsScreen() {
               <Empty>Mappa dei settori non disponibile</Empty>
             ) : (
               <ul aria-label="Mappa dei settori" className="grid min-h-0 flex-1 auto-rows-fr grid-cols-4 gap-[0.3em]">
-                {data.sectors.tiles.map((t) => (
+                {data.sectors.tiles.slice(0, SECTOR_TILES_MAX).map((t) => (
                   <li
                     key={t.sector}
                     className="flex min-h-0 min-w-0 flex-col justify-center overflow-hidden rounded-[0.4em] px-[0.5em] py-[0.15em] text-white"

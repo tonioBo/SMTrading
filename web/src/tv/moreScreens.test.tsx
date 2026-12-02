@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { TvCampaignChartData, TvMarketsData, TvOrdersData } from "@/api/tvTypes";
-import { CampaignChartScreen, changeBg, MarketsScreen, OrdersScreen } from "@/tv/moreScreens";
+import { CampaignChartScreen, changeBg, MarketsScreen, OrdersScreen, SECTOR_TILES_MAX } from "@/tv/moreScreens";
 
 const NOW = "2026-11-28T14:00:00Z";
 
@@ -90,6 +90,15 @@ describe("«Mercati di oggi»", () => {
     expect(screen.getByText("Indici non disponibili")).toBeInTheDocument();
     expect(screen.getByText(/Nessun titolo in portafoglio/)).toBeInTheDocument();
     expect(screen.getByText("Mappa dei settori non disponibile")).toBeInTheDocument();
+  });
+
+  it("a large map stays within the screen: at most 12 tiles", async () => {
+    const tiles = Array.from({ length: 16 }, (_, i) => ({ sector: `Settore ${i}`, count: 100 - i, avg_change_pct: "0.5", up: 1, down: 1 }));
+    body = markets({ sectors: { universe: "ALL", label: "Tutto il catalogo", as_of: NOW, covered: 1600, total: 1600, tiles } });
+    render(<MarketsScreen />);
+    const map = await screen.findByRole("list", { name: "Mappa dei settori" });
+    expect(within(map).getAllByRole("listitem")).toHaveLength(SECTOR_TILES_MAX);
+    expect(within(map).queryByText("Settore 12")).toBeNull();
   });
 
   it("the tile colour follows the change", () => {
