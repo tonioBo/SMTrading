@@ -222,3 +222,22 @@ async def test_open_positions_route(admin):
     limit = D(t["daily_loss_limit_eur"])  # Default 10% of the equity (1000 minus the fees)
     assert D(t["risk_at_stop_eur"]) == 10 and 99 < limit <= 100
     assert D(t["risk_pct_of_limit"]) == (10 / limit * 100).quantize(D("0.01"))
+
+
+async def test_signals_computed_once_for_tabs_asking_together(admin, monkeypatch):
+    """N tabs on a cold cache: one computation (single flight), the others read it."""
+    from smtrading.admin import routes_signals
+
+    calls = 0
+    real = routes_signals.strategy_signals
+
+    async def slow(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(0.2)
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(routes_signals, "strategy_signals", slow)
+    bodies = await asyncio.gather(*(admin.client.get("/api/signals") for _ in range(4)))
+    assert all(b.status_code == 200 for b in bodies)
+    assert len({b.text for b in bodies}) == 1 and calls == 1

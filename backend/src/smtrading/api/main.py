@@ -64,7 +64,9 @@ from smtrading.common.config import get_settings
 from smtrading.common.db import make_engine
 from smtrading.common.heartbeat import heartbeat_age_s
 from smtrading.common.logsetup import configure_logging
+from smtrading.events import forget_page_caches
 from smtrading.instruments.closures import ClosureRefresher
+from smtrading.instruments.market_hours import warm_calendars
 from smtrading.marketdata.router import MarketDataRouter
 from smtrading.mcp.auth import MCP_PATH, McpAuthMiddleware
 from smtrading.mcp.runtime import McpRuntime, get_runtime, set_runtime
@@ -162,6 +164,14 @@ async def _display_refused(_request, exc: DisplayRefused):
     return refused_response(exc)
 
 
+async def _warm_calendars() -> None:
+    try:
+        await asyncio.to_thread(warm_calendars)
+    except Exception:
+        logging.getLogger("smtrading.api").warning("market calendars not prebuilt",
+                                                   exc_info=True)
+
+
 def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
     """`runtime_factory(sessionmaker, redis)` overrides the MCP runtime (tests inject a
     FakeQuoteSource); by default the MarketDataRouter is the MCP quote source."""
@@ -182,6 +192,9 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
         await _export_agent_docs(sessionmaker)
         # manual market closures: loaded now, then every 60 s (an admin write reloads too)
         closures = asyncio.create_task(ClosureRefresher(sessionmaker).run())
+        # the exchange calendars, built off the event loop before the first page needs them
+        calendars = asyncio.create_task(_warm_calendars())
+        await forget_page_caches(resources.redis)  # bodies of a previous version
         # ERROR/CRITICAL records per logger (uvicorn's too), for the system sentinel
         error_counter = errorlog.install("api", extra_loggers=("uvicorn",))
         error_flush = asyncio.create_task(errorlog.flusher(resources.redis, error_counter))
@@ -200,6 +213,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
                     yield
         finally:
             closures.cancel()
+            calendars.cancel()
             error_flush.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await closures

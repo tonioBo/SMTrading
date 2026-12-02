@@ -10,6 +10,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
+import redis.asyncio as aioredis
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -862,3 +863,77 @@ async def test_tradability_of_a_linked_portfolio(admin, monkeypatch):
     r = await admin.client.get(f"/api/portfolios/{free['id']}/tradability",
                                params={"symbols": ",".join(f"S{i}" for i in range(51))})
     assert r.status_code == 400
+
+
+# --- portal speed: display freshness, one quote batch, the short dashboard cache -------
+
+
+def _spy_quotes(qs, monkeypatch) -> list[tuple[list[str], int]]:
+    calls: list[tuple[list[str], int]] = []
+    real = qs.get_quotes
+
+    async def spy(symbols, *, max_age_s=5):
+        calls.append((list(symbols), max_age_s))
+        return await real(symbols, max_age_s=max_age_s)
+
+    monkeypatch.setattr(qs, "get_quotes", spy)
+    return calls
+
+
+async def test_read_pages_use_display_freshness_and_one_quote_batch(admin, monkeypatch):
+    from smtrading.admin.common import DISPLAY_MAX_AGE_S
+
+    a = await _create(admin.client, "Veloce A")
+    b = await _create(admin.client, "Veloce B")
+    for pid in (a["id"], b["id"]):
+        await admin.client.post(f"/api/portfolios/{pid}/deposit", json={"amount": "100000"})
+    await _fill(admin.sm, admin.qs, a["id"], "AAPL", "buy", "1")
+    await _fill(admin.sm, admin.qs, b["id"], "BTC-USD", "buy", "1")
+    calls = _spy_quotes(admin.qs, monkeypatch)
+
+    r = await admin.client.get("/api/portfolios")
+    assert r.status_code == 200
+    assert calls == [(["AAPL", "BTC-USD"], DISPLAY_MAX_AGE_S)]  # one batch for the list
+    valued = {p["name"]: p["equity_eur"] is not None for p in r.json()}
+    assert valued["Veloce A"] and valued["Veloce B"]
+
+    for path in ("/api/dashboard", "/api/positions/open", f"/api/portfolios/{a['id']}",
+                 f"/api/portfolios/{a['id']}/valuation"):
+        calls.clear()
+        assert (await admin.client.get(path)).status_code == 200, path
+        assert calls and all(age == DISPLAY_MAX_AGE_S for _, age in calls), (path, calls)
+
+    calls.clear()  # an order preview keeps the engine's freshness
+    await admin.client.post(f"/api/portfolios/{a['id']}/orders/preview", json={
+        "symbol": "AAPL", "side": "buy", "type": "market", "qty": "1"})
+    assert calls and all(age == 5 for _, age in calls), calls
+
+
+async def test_dashboard_cached_briefly_and_dropped_on_writes_and_events(admin, monkeypatch):
+    from smtrading.events import publish_event
+
+    pid = (await _create(admin.client, "Cache"))["id"]
+    await admin.client.post(f"/api/portfolios/{pid}/deposit", json={"amount": "1000"})
+    await _fill(admin.sm, admin.qs, pid, "AAPL", "buy", "1")
+    calls = _spy_quotes(admin.qs, monkeypatch)
+    first = (await admin.client.get("/api/dashboard")).json()
+    n = len(calls)
+    assert n >= 1
+    # N tabs at once: one computation
+    bodies = await asyncio.gather(*(admin.client.get("/api/dashboard") for _ in range(5)))
+    assert all(b.json() == first for b in bodies) and len(calls) == n
+
+    # an admin write drops it
+    await admin.client.post(f"/api/portfolios/{pid}/deposit", json={"amount": "10"})
+    second = (await admin.client.get("/api/dashboard")).json()
+    assert len(calls) > n and second["total_equity_eur"] != first["total_equity_eur"]
+
+    # an event from anyone (worker fill, agent order) drops it too
+    n = len(calls)
+    redis = aioredis.from_url(admin.redis_url)
+    try:
+        await publish_event(redis, "order.filled", {"portfolio_id": pid})
+    finally:
+        await redis.aclose()
+    await admin.client.get("/api/dashboard")
+    assert len(calls) > n

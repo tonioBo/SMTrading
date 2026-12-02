@@ -491,7 +491,9 @@ async def test_failed_chunk_backs_off_5_10_20_40_60_then_resets(env, monkeypatch
 
     for _ in range(250):  # 250 s in 1-s steps
         await tick(1)
-    gaps = [b - a for a, b in zip(attempts, attempts[1:], strict=False)]
+    from itertools import pairwise
+
+    gaps = [b - a for a, b in pairwise(attempts)]
     assert gaps[:6] == [5, 10, 20, 40, 60, 60]
     fail[0] = False
     now[0] += timedelta(seconds=60)
@@ -1018,3 +1020,28 @@ async def test_symbol_limit_cap_resets_after_cooldown(env, monkeypatch):
         assert mgr._streams[key].symbols == ["BTC-USD", "ETH-USD"]
     finally:
         await mgr._stop(list(mgr._streams))
+
+
+async def test_display_quotes_read_the_cache_without_provider_calls(env):
+    """The portal's read pages (admin.common.DisplayQuotes) take a quote the poller or a
+    stream wrote within DISPLAY_MAX_AGE_S as is; the engine's freshness (5 s) still
+    fetches; an older cache is refreshed."""
+    from datetime import timedelta
+
+    from smtrading.admin.common import DISPLAY_MAX_AGE_S, display_quotes
+    from smtrading.marketdata.cache import write_quote
+
+    router, redis, _ = env
+    then = datetime.now(UTC) - timedelta(seconds=30)
+    await write_quote(redis, Quote("AAPL", None, None, Decimal(180), then, "fake_poll"),
+                      fetched_at=then)
+    got = await display_quotes(router).get_quotes(["AAPL"])
+    assert got["AAPL"].last == Decimal(180) and FakePoll.polls == []
+    await router.get_quotes(["AAPL"])  # the engine's 5 s: fetched
+    assert FakePoll.polls == [["AAPL"]]
+    older = datetime.now(UTC) - timedelta(seconds=DISPLAY_MAX_AGE_S + 30)
+    await redis.delete("quote:AAPL")
+    await write_quote(redis, Quote("AAPL", None, None, Decimal(170), older, "fake_poll"),
+                      fetched_at=older)
+    got = await display_quotes(router).get_quotes(["AAPL"])
+    assert got["AAPL"].last == Decimal(190) and FakePoll.polls == [["AAPL"]] * 2

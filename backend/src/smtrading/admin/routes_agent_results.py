@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, Query
 from redis.exceptions import RedisError
 
 from smtrading.admin.auth import DbSession, RedisClient, require_access
-from smtrading.admin.common import Quotes, _invalid
+from smtrading.admin.common import DisplayQuotes, _invalid
 from smtrading.mcp.dto import to_jsonable
 from smtrading.performance.agent_results import PERIODS, agent_results
 
@@ -35,7 +35,7 @@ CACHE_TTL_S = 60
 
 
 @router.get("/agent-results")
-async def get_agent_results(session: DbSession, redis: RedisClient, qs: Quotes,
+async def get_agent_results(session: DbSession, redis: RedisClient, qs: DisplayQuotes,
                             period: str = Query("week")) -> dict[str, Any]:
     if period not in PERIODS:
         raise _invalid("period", f"period deve essere uno tra {list(PERIODS)}")

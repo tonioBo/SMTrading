@@ -202,6 +202,20 @@ async def _fetch_quotes(
     return quotes, stale
 
 
+async def held_symbols(session: AsyncSession, portfolio_ids: list[UUID]) -> list[str]:
+    """The symbols with a non-zero position balance in any of the portfolios (one query):
+    what value_portfolio will quote, so a page valuing many portfolios can fetch them in
+    one batch first (MemoQuoteSource.prefetch)."""
+    if not portfolio_ids:
+        return []
+    return sorted(set(await session.scalars(
+        select(Account.asset)
+        .join(AccountBalance, AccountBalance.account_id == Account.id)
+        .where(Account.portfolio_id.in_(portfolio_ids),
+               Account.kind == AccountKind.position, AccountBalance.balance != 0)
+    )))
+
+
 async def value_portfolio(
     session: AsyncSession, qs: QuoteSource, portfolio_id: UUID, *, redis=None
 ) -> PortfolioValuation:
