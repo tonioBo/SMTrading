@@ -21,7 +21,7 @@ Permesso `read`. Tool: `list_portfolios`, `get_portfolio`, `get_positions`,
 `get_trading_halt`, `get_goals`, `preview_order` (non inserisce nulla), `check_tradable`,
 `get_quote`, `get_bars`, `get_indicators`, `get_market_status`, `get_instrument`,
 `search_instruments`, `screen`, `get_fx_rate`, `get_fundamentals`, `get_news`,
-`get_earnings_calendar`, `get_dividends`, `get_economic_calendar`, `get_company_filings`, `get_macro`, `get_sentiment`, `get_news_world`, i tuoi alert e watchlist (`create_alert`, `list_alerts`, `delete_alert`,
+`get_earnings_calendar`, `get_dividends`, `get_economic_calendar`, `get_company_filings`, `get_macro`, `get_sentiment`, `get_news_world`, `get_predictions`, i tuoi alert e watchlist (`create_alert`, `list_alerts`, `delete_alert`,
 `get_triggered_alerts`, `list_watchlists`, `create_watchlist`, `add_to_watchlist`,
 `remove_from_watchlist`, `delete_watchlist`), `get_activity_feed`, `get_decisions`,
 `log_decision`.
@@ -127,7 +127,10 @@ sull'ultima barra chiusa.
   1. Valutala come le notizie; rispondi e **chiudila**. **Per ogni posizione con utili,
      stacco del dividendo o altro evento entro 7 giorni** decidi e scrivi: tenere, ridurre o
      chiudere («CHIUSURA» al RM), stop più stretto («MODIFICA STOP» all'ES); allo stacco il
-     prezzo scende di circa il dividendo e può toccare lo stop.
+     prezzo scende di circa il dividendo e può toccare lo stop. Per le posizioni da tenere fino a fine
+     anno, `get_predictions` `topic: "mercati"`: cosa il mercato già prezza, contesto per rischio e
+     dimensione, mai un segnale d'ordine; cita l'`attribution`. Se `missing` indica una fonte mancante,
+     prosegui con l'altra.
   2. `get_goals`.
   3. **Obbligatorio ogni giorno in cui ricevi l'agenda, anche se non operi:** task
      «BUONGIORNO <AAAA-MM-GG>» al **Notifier** (template sotto): 1–2 notizie chiave con
