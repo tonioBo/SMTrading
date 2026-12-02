@@ -150,6 +150,22 @@ def _terms(base: str) -> re.Pattern[str]:
     return re.compile(rf"(?<!\w)(?:{'|'.join(alts)})(?!\w)")
 
 
+_PHRASE = re.compile(r'"([^"]+)"|(\S+)')
+
+
+def _query_terms(query: str) -> list[re.Pattern[str]]:
+    """One whole-word, any-case pattern per word or "quoted phrase" of a free-text query;
+    GDELT operators (`sourcelang:…`, `-word`) and words under two letters are left out."""
+    out = []
+    for phrase, word in _PHRASE.findall(query):
+        term = " ".join((phrase or word).split()).strip(".,;!?()")
+        if not term or ":" in term or term.startswith("-") or len(term) < 2:
+            continue
+        words = (re.escape(w) for w in term.split())
+        out.append(re.compile(rf"(?<!\w){r'\s+'.join(words)}(?!\w)", re.IGNORECASE))
+    return out
+
+
 @register
 class RssNewsProvider(DataProvider):
     name = "rssnews"
@@ -239,6 +255,25 @@ class RssNewsProvider(DataProvider):
             if matched:
                 out[item.id] = NewsItem(**{**item.__dict__, "symbols": matched})
         return sorted(out.values(), key=lambda n: n.ts, reverse=True)[:limit]
+
+    async def search(self, query: str, limit: int, since: datetime | None = None
+                     ) -> list[NewsItem]:
+        """Items whose headline or summary hold every word of `query` (any case; a phrase in
+        double quotes as a whole), newest first, published at `since` or later. The fallback
+        of `get_news_world` when GDELT does not answer."""
+        terms = _query_terms(query)
+        if not terms:
+            return []
+        out: list[NewsItem] = []
+        seen: set[str] = set()
+        for item in await self._all_feeds():
+            if item.id in seen or (since is not None and item.ts < since):
+                continue
+            seen.add(item.id)
+            text = f"{item.headline}\n{item.summary or ''}"
+            if all(t.search(text) for t in terms):
+                out.append(item)
+        return sorted(out, key=lambda n: n.ts, reverse=True)[:limit]
 
     async def health_check(self) -> None:
         source, url = FEEDS[0]

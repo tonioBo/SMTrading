@@ -10,6 +10,7 @@ not answer → PROVIDER_UNAVAILABLE with a plain Italian message. Answers carry 
 the sources' terms require.
 """
 
+import logging
 import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -26,14 +27,17 @@ from smtrading.datasources import (
     feargreed,
     finra,
     fred,
+    gateway,
     gdelt,
     kalshi,
     polymarket,
     sec_edgar,
 )
 from smtrading.datasources import forexfactory as ff
+from smtrading.datasources.base import cache_json
 from smtrading.datasources.gateway import open_source
 from smtrading.datasources.predictions import TOPICS as PREDICTION_TOPICS
+from smtrading.marketdata.types import Capability
 from smtrading.mcp.runtime import ToolCtx, get_runtime, run_tool
 from smtrading.mcp.tools_market import _date, _int, _invalid, _str
 
@@ -58,6 +62,9 @@ FILINGS_NOTE = ("`facts`: latest values from the structured data of the 10-K/10-
                 "(`quarter`: the latest 3-month period, `year`: the latest fiscal year), null for "
                 "companies without US-GAAP data. Official documents: read them, they are not "
                 "signals by themselves.")
+
+
+log = logging.getLogger(__name__)
 
 
 def _now() -> datetime:
@@ -307,13 +314,81 @@ def _language(v: Any) -> str | None:
     return v.strip().lower()
 
 
+NEWS_RSS_SOURCE = "RSS (CoinDesk, Cointelegraph)"
+NEWS_RSS_NOTE = (
+    "GDELT non disponibile (`gdelt_unavailable`): these are the articles of the free RSS feeds "
+    "already used by SMTrading (CoinDesk, Cointelegraph: mostly crypto and finance news) whose "
+    "title or summary hold every word of the query, newest first; no tone, no language or "
+    "country. Fewer and narrower than GDELT: an empty list means the feeds had nothing on it, "
+    "not that the world had no news. A context, never an order signal by itself. Cached 15 "
+    "minutes.")
+NEWS_RSS_TTL_S = 900
+
+
+class _RssBusy(Exception):
+    pass
+
+
+async def _rss_news(ctx: ToolCtx, q: str, n_days: int, n: int) -> list[dict] | None:
+    """GDELT's fallback: the rssnews connector's feeds searched by words. None when the
+    connector is off, over its rate limit or the feeds do not answer (GDELT's error stands)."""
+    from smtrading.connectors.models import Connector
+    from smtrading.marketdata import quota, served
+    from smtrading.marketdata.providers.rssnews import RssNewsProvider
+    from smtrading.marketdata.ratelimit import acquire
+
+    name = RssNewsProvider.name
+    conn = await ctx.session.get(Connector, name)
+    if conn is None or not conn.enabled:
+        return None
+    since = _now() - timedelta(days=n_days)
+    rate = conn.rate_limit_per_min or RssNewsProvider.default_rate_limit_per_min
+
+    async def load() -> list[dict]:
+        try:
+            admitted = await acquire(ctx.redis, name, rate)
+        except Exception:  # noqa: BLE001 - Redis down: the read goes ahead
+            admitted = True
+        if not admitted:
+            raise _RssBusy
+        await quota.count(ctx.redis, name, 1)
+        try:
+            async with gateway.client_factory() as http:
+                items = await RssNewsProvider({}, http).search(q, n, since)
+        except Exception:
+            await served.record(ctx.redis, name, str(Capability.news), False)
+            raise
+        await served.record(ctx.redis, name, str(Capability.news), True)
+        return [{"title": i.headline, "url": i.url, "domain": i.source, "language": None,
+                 "country": None, "seen_at": i.ts.strftime("%Y-%m-%dT%H:%M:%SZ")}
+                for i in items]
+
+    key = f"ds:gdelt:rss:{n_days}:{n}:{q.lower()}"
+    try:
+        return await cache_json(ctx.redis, key, NEWS_RSS_TTL_S, load)
+    except Exception:
+        log.warning("get_news_world: RSS fallback failed", exc_info=True)
+        return None
+
+
 async def _news_world(ctx: ToolCtx, query: Any, days: Any, limit: Any, language: Any) -> dict:
+    """GDELT; when it does not answer (it throttles whole addresses), the RSS feeds."""
     q = _query(query)
     n_days = _int(days, "days", 3, MAX_DAYS)
     n = _int(limit, "limit", 20, MAX_ARTICLES)
     lang = _language(language)
-    async with open_source(ctx.session, _sessionmaker(), ctx.redis, "gdelt") as src:
-        out = await src.search(q, n_days, n, lang)
+    try:
+        async with open_source(ctx.session, _sessionmaker(), ctx.redis, "gdelt") as src:
+            out = await src.search(q, n_days, n, lang)
+    except SMTError as e:
+        if e.code != ErrorCode.PROVIDER_UNAVAILABLE:
+            raise
+        articles = await _rss_news(ctx, q, n_days, n)
+        if articles is None:
+            raise
+        return {"source": NEWS_RSS_SOURCE, "query": q, "language": lang, "days": n_days,
+                "count": len(articles), "articles": articles, "tone": None,
+                "gdelt_unavailable": e.message, "note": NEWS_RSS_NOTE}
     return {"source": "GDELT", "query": q, "language": lang, "days": n_days,
             "count": len(out["articles"]), **out, "attribution": gdelt.ATTRIBUTION,
             "note": NEWS_WORLD_NOTE}

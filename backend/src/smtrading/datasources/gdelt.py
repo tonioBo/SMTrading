@@ -11,6 +11,13 @@ Terms: **at most one request every 5 seconds** (more answers 429): `MIN_INTERVAL
 requests in each process and a Redis gate shared by the processes (`GATE_KEY`, waiting up to
 `MAX_WAIT_S`), plus the connector's per-minute limit; every search cached `CACHE_TTL_S`.
 GDELT is cited in every answer (`ATTRIBUTION`).
+
+GDELT also throttles whole addresses: since 01/12/2026 it answers 429 even to a single
+request minutes apart. A 429 therefore starts a cooldown (`COOLDOWN_KEY`, `COOLDOWN_S`)
+during which no request is sent at all: the search fails at once with `UNAVAILABLE` (no
+call, so no new health write nor red pulse; the connector stays «limitato» from the 429)
+and `get_news_world` falls back to the RSS feeds. The manual test on «Connettori» ignores
+the cooldown, and an answer ends it.
 """
 
 import asyncio
@@ -29,6 +36,10 @@ MAX_WAIT_S = 20.0
 GATE_KEY = "ds:gdelt:gate"
 CACHE_TTL_S = 900
 BUSY = "GDELT: troppe richieste (al massimo una ogni 5 secondi), riprova tra un minuto"
+COOLDOWN_KEY = "ds:gdelt:cooldown"
+COOLDOWN_S = 900
+UNAVAILABLE = ("GDELT non disponibile: rifiuta le richieste (HTTP 429, limite per indirizzo), "
+               "riprova più tardi")
 
 
 def _ts(v: Any) -> str | None:
@@ -114,11 +125,35 @@ class Gdelt(DataSource):
                 raise SourceError(BUSY)
             await asyncio.sleep(min(0.5, MIN_INTERVAL_S))
 
-    async def _doc(self, params: dict) -> Any:
+    async def cooling_down(self) -> bool:
+        if self.redis is None:
+            return False
+        try:
+            return bool(await self.redis.exists(COOLDOWN_KEY))
+        except Exception:  # noqa: BLE001 - fail open: try GDELT
+            log.warning("gdelt: cooldown unreadable", exc_info=True)
+            return False
+
+    async def _cooldown(self, on: bool) -> None:
+        if self.redis is None:
+            return
+        try:
+            if on:
+                await self.redis.set(COOLDOWN_KEY, "1", ex=COOLDOWN_S)
+            else:
+                await self.redis.delete(COOLDOWN_KEY)
+        except Exception:  # noqa: BLE001 - the next request just tries again
+            log.warning("gdelt: cooldown not stored", exc_info=True)
+
+    async def _doc(self, params: dict, *, probe: bool = False) -> Any:
+        if not probe and await self.cooling_down():
+            raise SourceError(UNAVAILABLE)  # no request: GDELT refused this address lately
         r = await self._get(URL, params={**params, "format": "json"}, allow=(429,))
         if r.status_code == 429:
             self.outcome = (False, "HTTP 429")
-            raise SourceError(BUSY)
+            await self._cooldown(True)
+            raise SourceError(UNAVAILABLE)
+        await self._cooldown(False)
         try:
             return r.json()
         except ValueError:
@@ -158,4 +193,4 @@ class Gdelt(DataSource):
 
     async def health_check(self) -> None:
         await self._doc({"query": "economy", "timespan": "1d", "mode": "artlist",
-                         "maxrecords": 1})
+                         "maxrecords": 1}, probe=True)

@@ -257,3 +257,28 @@ async def test_short_tickers_match_only_uppercase_names_any_case(provider):
     assert [n.headline for n in ada] == ["Funds buy ADA", "SOLANA and cardano rally"]
     btc = await provider.get_news([("BTC-USD", "BTC")], 20)
     assert [n.headline for n in btc] == ["BTCs and ETH"]
+
+
+async def test_search_by_words_and_phrases(provider):
+    """get_news_world's fallback when GDELT does not answer: every word, any case."""
+    from smtrading.marketdata.providers.rssnews import _query_terms
+
+    feed = _feed(
+        _item("ECB holds rates", "https://a.example/1", "Tue, 01 Dec 2026 08:00:00 +0000",
+              "Euro zone inflation cools"),
+        _item("Rates rise in the US", "https://a.example/2", "Tue, 01 Dec 2026 09:00:00 +0000"),
+        _item("ECB old", "https://a.example/3", "Mon, 16 Nov 2026 08:00:00 +0000"),
+    )
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(COINDESK_URL).respond(200, text=feed)
+        mock.get(COINTELEGRAPH_URL).respond(200, text=_feed())
+        hits = await provider.search("ecb", 10)
+        assert [n.url for n in hits] == ["https://a.example/1", "https://a.example/3"]
+        since = datetime(2026, 11, 28, tzinfo=UTC)
+        assert [n.url for n in await provider.search("ecb", 10, since)] == ["https://a.example/1"]
+        assert [n.url for n in await provider.search('"euro zone" rates', 10)] == [
+            "https://a.example/1"]
+        assert [n.url for n in await provider.search("rates", 1)] == ["https://a.example/2"]
+        assert await provider.search("ec", 10) == []  # whole words only
+        assert await provider.search("sourcelang:english", 10) == []
+    assert len(_query_terms('Apple "interest rates" -crypto sourcelang:english')) == 2
