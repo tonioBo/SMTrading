@@ -15,7 +15,10 @@ One owner: a manager streams and polls only while it holds OWNER_KEY in Redis (r
 every reconcile, released on stop), so a second worker or a deploy overlap never opens a
 second socket with the same key; the other one takes over when the owner's lease lapses.
 Polling skips symbols whose market is closed, refreshing them only every
-`closed_poll_every_s`.
+`closed_poll_every_s`. A class's due symbols are polled in chunks of at most
+POLL_CHUNK_SIZE (a provider's token bucket admits a batch all or nothing: a big batch
+could starve forever while single-symbol reads take the tokens); a chunk that fails waits
+before its next poll, 5 -> 10 -> 20 -> 40 -> 60 s (POLL_BACKOFF_*), reset on a success.
 
 Every stream tick passes the router's quote quality guard (marketdata.quality) before it
 is written: a tick that jumps or disagrees with another provider is written marked
@@ -52,7 +55,7 @@ import os
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -83,6 +86,9 @@ CONNECTING = "connecting"
 CONNECTED = "connected"
 BACKOFF = "backoff"
 CLOSED_POLL_EVERY_S = 300
+POLL_CHUNK_SIZE = 5  # symbols per polled batch: well within a provider's token budget
+POLL_BACKOFF_FIRST_S = 5.0
+POLL_BACKOFF_MAX_S = 60.0
 CONFIRM_EVERY_S = 30
 DEFAULT_AUTO_RULES_RESERVE = 10
 CAP_COOLDOWN_S = 1800  # a cap learnt from a «symbol limit» refusal is dropped after this
@@ -253,6 +259,8 @@ class StreamManager:
         self._bars_refused: dict[str, bool] = {}
         self._markets: dict[str, str] = {}  # tracked symbol -> instrument market
         self._last_poll: dict[str, datetime] = {}
+        # symbol -> (not polled before, the wait applied) after its chunk failed
+        self._poll_backoff: dict[str, tuple[datetime, float]] = {}
         self._confirming: dict[str, float] = {}  # symbol -> loop time of the last confirm
         self._confirm_tasks: set[asyncio.Task] = set()
         self._id = uuid.uuid4().hex
@@ -432,12 +440,19 @@ class StreamManager:
                 groups[asset_class] = due
                 for s in due:
                     self._last_poll[s] = now
-        await asyncio.gather(*(self._poll_group(ac, syms) for ac, syms in groups.items()))
+        await asyncio.gather(*(
+            self._poll_group(ac, syms[i:i + POLL_CHUNK_SIZE])
+            for ac, syms in groups.items() for i in range(0, len(syms), POLL_CHUNK_SIZE)
+        ))
 
     # ---------------------------------------------------------------- internals
 
     def _poll_due(self, symbol: str, now: datetime) -> bool:
-        """Open market (or unknown): always. Closed: at most every closed_poll_every_s."""
+        """Open market (or unknown): always. Closed: at most every closed_poll_every_s.
+        Never while the symbol's last failed chunk is backing off."""
+        backoff = self._poll_backoff.get(symbol)
+        if backoff is not None and now < backoff[0]:
+            return False
         market = self._markets.get(symbol)
         if market is not None:
             try:
@@ -454,9 +469,26 @@ class StreamManager:
             # the router writes every fetched quote to the cache (write_quote)
             await self._router.get_quotes(symbols, max_age_s=0)
         except SMTError as e:
-            log.warning("polling %s %s failed: %s", asset_class, symbols, e)
+            wait = self._back_off(symbols)
+            log.warning("polling %s %s failed: %s; next try in %.0f s", asset_class,
+                        symbols, e, wait)
         except Exception:
-            log.warning("polling %s %s failed", asset_class, symbols, exc_info=True)
+            wait = self._back_off(symbols)
+            log.warning("polling %s %s failed; next try in %.0f s", asset_class, symbols,
+                        wait, exc_info=True)
+        else:
+            for s in symbols:
+                self._poll_backoff.pop(s, None)
+
+    def _back_off(self, symbols: list[str]) -> float:
+        """Doubles the chunk's wait (POLL_BACKOFF_FIRST_S .. POLL_BACKOFF_MAX_S)."""
+        previous = max((self._poll_backoff[s][1] for s in symbols if s in self._poll_backoff),
+                       default=0.0)
+        wait = min(previous * 2 if previous else POLL_BACKOFF_FIRST_S, POLL_BACKOFF_MAX_S)
+        until = self._now() + timedelta(seconds=wait)
+        for s in symbols:
+            self._poll_backoff[s] = (until, wait)
+        return wait
 
     def _polling(self) -> dict[AssetClass, list[str]]:
         groups = {ac: list(syms) for ac, syms in self._poll_only.items()}

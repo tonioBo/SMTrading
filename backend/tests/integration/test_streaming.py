@@ -436,6 +436,72 @@ async def test_closed_market_polled_at_most_every_300s(env):
     assert len(FakePoll.polls) == 4
 
 
+async def _add_us(sm, n: int) -> list[str]:
+    symbols = [f"US{i:02d}" for i in range(n)]
+    async with sm() as s:
+        s.add_all([Instrument(symbol=sym, name=sym, asset_class=AssetClass.us_equity,
+                              market="us", currency="USD") for sym in symbols])
+        await s.commit()
+    return symbols
+
+
+async def test_polled_symbols_go_in_small_chunks(env):
+    """A big group is split (a token bucket admits a batch all or nothing)."""
+    from smtrading.marketdata.streaming import POLL_CHUNK_SIZE
+
+    router, redis, sm = env
+    symbols = await _add_us(sm, 13)
+    mgr = StreamManager(router, redis, sm)
+    await track(redis, symbols, source="positions")
+    await mgr.reconcile()
+    await mgr.poll()
+    assert sorted(s for batch in FakePoll.polls for s in batch) == symbols
+    assert len(FakePoll.polls) == 3
+    assert max(len(batch) for batch in FakePoll.polls) <= POLL_CHUNK_SIZE == 5
+
+
+async def test_failed_chunk_backs_off_5_10_20_40_60_then_resets(env, monkeypatch):
+    from datetime import timedelta
+
+    router, redis, sm = env
+    fail = [True]
+    real = FakePoll.get_quotes
+
+    async def flaky(self, items):
+        if fail[0]:
+            type(self).polls.append([s for s, _ in items])
+            raise RuntimeError("rate limited")
+        return await real(self, items)
+
+    monkeypatch.setattr(FakePoll, "get_quotes", flaky)
+    start = datetime(2026, 11, 16, 15, 0, tzinfo=UTC)  # Monday, New York open
+    now = [start]
+    mgr = StreamManager(router, redis, sm, now=lambda: now[0])
+    await track(redis, ["AAPL"], source="positions")
+    await mgr.reconcile()
+
+    attempts: list[float] = []
+
+    async def tick(step_s: float) -> None:
+        before = len(FakePoll.polls)
+        await mgr.poll()
+        if len(FakePoll.polls) > before:
+            attempts.append((now[0] - start).total_seconds())
+        now[0] += timedelta(seconds=step_s)
+
+    for _ in range(250):  # 250 s in 1-s steps
+        await tick(1)
+    gaps = [b - a for a, b in zip(attempts, attempts[1:], strict=False)]
+    assert gaps[:6] == [5, 10, 20, 40, 60, 60]
+    fail[0] = False
+    now[0] += timedelta(seconds=60)
+    await mgr.poll()  # succeeds: the backoff is cleared
+    n = len(FakePoll.polls)
+    now[0] += timedelta(seconds=1)
+    await mgr.poll()
+    assert len(FakePoll.polls) == n + 1  # polled again at the next cycle
+
+
 async def test_asset_class_groups_polled_concurrently(env, monkeypatch):
     router, redis, sm = env
     barrier = asyncio.Barrier(2)  # each group waits for the other: sequential would hang
