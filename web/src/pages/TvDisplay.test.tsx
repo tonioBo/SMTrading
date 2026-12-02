@@ -256,7 +256,7 @@ describe("TvDisplay", () => {
     expect(screen.getByRole("region", { name: "Ultimi avvisi" })).toHaveTextContent("Backup");
   });
 
-  it("the flow screen: the river gets map and events, large counters and diary", async () => {
+  it("the flow screen: the river gets map and events, large counters, no diary", async () => {
     selection = sel({ screen: "flow" });
     renderApp("/tv");
     expect(await screen.findByRole("heading", { name: "Fiume dei flussi" })).toBeInTheDocument();
@@ -265,7 +265,7 @@ describe("TvDisplay", () => {
     expect(within(counters).getByText("140 ms")).toBeInTheDocument();
     expect(river.maps).toBe(1);
     expect(river.pushed).toContain("e1");
-    expect(screen.getByRole("log", { name: "Chiamate in diretta" })).toHaveTextContent("Portfolio Manager get_quote");
+    expect(screen.queryByRole("log", { name: "Chiamate in diretta" })).not.toBeInTheDocument();
   });
 
   it("a link refused at the start: the revoked message, and a code to pair again", async () => {
