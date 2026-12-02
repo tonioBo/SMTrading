@@ -11,13 +11,14 @@
  * a comet (the page opens its story) or on a node (the page may open its lens), health
  * rings around the nodes and a spend badge under the agents.
  *
- * Connectors (01/12): a node with a `hub` (an enabled connector, `conn:<name>`) is a small
- * satellite in a compact grid right under its hub («Prezzi», «Fonti dati»), in a narrow
- * lane next to the column (the links to the next column are still near their own nodes
- * there), coloured by its health, joined to the hub by a thin spoke; its comets are its
- * real calls. The column keeps room for the grid below the hub, so no label is covered;
- * at most SAT_MAX per hub, the rest in a «+N» chip. The TV draws them larger
- * (`{ tv: true }`).
+ * Connectors (01/12, revised 02/12): a node with a `hub` (an enabled connector,
+ * `conn:<name>`) is a satellite of its hub («Prezzi», «Fonti dati»), shown only when it
+ * means something: it served a call in the width window (the summary) or in the last
+ * SAT_ACTIVE_MS of the river's clock, or it is in error or out of quota. At most SAT_MAX
+ * per hub, one name per row, on the hub's freer side, in the room between the hub and its
+ * neighbours (never over a name or the hub's own bands); the others are counted in one
+ * «+N connettori» chip (its hover lists them). The columns keep their spacing. The TV
+ * draws the names larger (`{ tv: true }`).
  */
 import type { FlowEvent, FlowHealthState, FlowMap, FlowSummary } from "@/api/types";
 import { idleJump, SKIP_NOTE_MIN_MS } from "./idle";
@@ -52,34 +53,29 @@ export const SATELLITE_COLORS: Record<FlowHealthState, string> = {
 };
 export const satelliteColor = (state: FlowHealthState | undefined): string => SATELLITE_COLORS[state ?? "sconosciuto"];
 
-/** satellites: dot radius; per hub at most SAT_MAX shown (the rest in a «+N» chip); the
- * lane's share of the space to the next column, its bounds; the grid's top below the hub */
+/** satellites: dot radius, at most SAT_MAX shown per hub, «active» = a call in the last
+ * SAT_ACTIVE_MS (or in the width window) */
 export const SAT_R = 4.5;
-export const SAT_MAX = 10;
-const SAT_LANE_SHARE = 0.42;
-const SAT_LANE_MIN = 80;
-const SAT_LANE_MAX = 300;
-/** when one column of names is too tall: up to 3 columns, each at least SAT_CELL_MIN wide
- * (names cut), at most SAT_CELL_MAX, the lane at most SAT_LANE_WIDE of the gap */
-const SAT_CELL_MIN = 90;
-const SAT_CELL_MAX = 140;
-const SAT_LANE_WIDE = 0.8;
-const SAT_GRID_TOP = 12;
+export const SAT_MAX = 4;
+export const SAT_ACTIVE_MS = 120_000;
 const SAT_FONT_PX = 12;
 const SAT_FONT_TV_PX = 16;
+const SAT_PAD = 4; // clear space kept around a neighbour's name or bands
 
-/** the cells of a hub's satellites in a grid of `cols` columns: at most SAT_MAX cells,
- * the last one a «+N» chip when there are more (`more`: how many it stands for) */
-export function satelliteGrid(n: number, cols: number, maxCells = SAT_MAX): { cells: { col: number; row: number }[]; rows: number; more: number } {
-  const c = Math.max(1, cols);
-  const cap = Math.max(1, Math.min(SAT_MAX, maxCells));
-  const shown = n > cap ? cap - 1 : n;
-  const more = n - shown;
-  const cells = Array.from({ length: shown + (more ? 1 : 0) }, (_, i) => ({ col: i % c, row: Math.floor(i / c) }));
-  return { cells, rows: Math.ceil(cells.length / c), more };
+/** which satellites of a hub to show: those in trouble (errore, attenzione) first, then by
+ * activity (calls), at most `max`; the idle healthy ones never. Returned by name. */
+export function visibleSatellites(
+  sats: { key: string; label: string; state?: FlowHealthState; calls: number; recent: boolean }[],
+  max = SAT_MAX,
+): string[] {
+  const rank = (s: (typeof sats)[number]) => (s.state === "errore" ? 0 : s.state === "attenzione" ? 1 : 2);
+  return sats
+    .filter((s) => rank(s) < 2 || s.calls > 0 || s.recent)
+    .sort((a, b) => rank(a) - rank(b) || b.calls - a.calls || Number(b.recent) - Number(a.recent) || a.label.localeCompare(b.label))
+    .slice(0, Math.max(0, max))
+    .map((s) => s.key)
+    .sort((a, b) => a.localeCompare(b));
 }
-
-type Grid = { cols: number; cellW: number; rowH: number; maxCells: number; nodes: RNode[] };
 
 export interface RiverOptions {
   /** the TV screen: satellites' names in larger type, readable from a few metres */
@@ -147,7 +143,8 @@ const BOTTOM_PAD = 18;
 const FONT = "Inter, system-ui, -apple-system, 'Segoe UI', sans-serif";
 const MONO = "'JetBrains Mono', ui-monospace, Consolas, monospace";
 
-export type HoverTarget = { node?: string; link?: string; x: number; y: number };
+/** what the pointer is on: a node, a link, or a hub's «+N connettori» chip (`chip`: the hub) */
+export type HoverTarget = { node?: string; link?: string; chip?: string; x: number; y: number };
 /** an empty stretch the replay jumped over: from → to (server ms, real times) */
 export type ReplaySkip = { from: number; to: number; seq: number };
 
@@ -168,9 +165,10 @@ interface RNode {
   column: number;
   /** a satellite's hub (a connector beside «Prezzi» or «Fonti dati»), else null */
   hub: string | null;
-  /** a satellite: its name as drawn (cut to its cell), hidden behind the «+N» chip */
-  short?: string;
+  /** a satellite counted in its hub's «+N connettori» chip (not drawn) */
   hidden?: boolean;
+  /** a satellite: drawn left of its hub (its freer side) */
+  onLeft?: boolean;
   col: string;
   x: number;
   y: number;
@@ -276,7 +274,9 @@ export class RiverCanvas {
   private fit = 1; // shrinks the bands when a column would overflow
   private readonly satFont: number;
   /** per hub: the grid below it (room kept in its column) and its «+N» chip */
-  private grids = new Map<string, { h: number; chip: { x: number; y: number; text: string } | null }>();
+  private chips = new Map<string, { x: number; y: number; text: string; left: boolean; members: string[] }>();
+  /** satellites with a call in the last SAT_ACTIVE_MS of the river's clock (stats) */
+  private activeSats = new Set<string>();
   private last = 0;
   private lastStats = -1e9;
   private raf = 0;
@@ -834,14 +834,6 @@ export class RiverCanvas {
     return this.g.measureText(text).width;
   }
 
-  /** `text` cut with «…» to fit `max` px */
-  private fitText(text: string, px: number, max: number): string {
-    if (this.textWidth(text, px) <= max) return text;
-    let t = text;
-    while (t.length > 1 && this.textWidth(`${t}…`, px) > max) t = t.slice(0, -1);
-    return `${t}…`;
-  }
-
   private satellitesOf(): Map<string, RNode[]> {
     const byHub = new Map<string, RNode[]>();
     this.nodes.forEach((n) => {
@@ -850,71 +842,68 @@ export class RiverCanvas {
     return byHub;
   }
 
-  /** where a column's satellite lane starts */
-  private lane(ci: number, m: { left: number; right: number }): [number] {
-    return [this.colX(ci, m) + BW / 2 + 8];
-  }
-
-  /** each hub's grid: one column of names when the column has the height, else 2 or 3
-   * narrower ones (names cut), and if even that is too tall fewer rows (the rest in the
-   * «+N» chip); the height the column keeps free below the hub (`grids`) */
-  private sizeGrids(m: { left: number; right: number }, columns: RNode[][], avail: number): Map<string, Grid> {
-    const out = new Map<string, Grid>();
-    const rowH = this.satFont + 8;
+  /** the satellites shown around each hub, in the room between the hub and its
+   * neighbours in the column, on its freer side; the rest in the hub's chip */
+  private placeSatellites(cols: RNode[][]): void {
+    this.chips = new Map();
+    const rowH = this.satFont + 7;
+    const ext = (n: RNode) => Math.max(n.h / 2, 9);
     const byHub = this.satellitesOf();
-    columns.forEach((col, ci) => {
-      const hubs = col.filter((n) => byHub.has(n.key));
-      if (!hubs.length) return;
-      const x = this.colX(ci, m);
-      const gap = (ci + 1 < COLUMN_HEADS.length ? this.colX(ci + 1, m) : this.W - 8) - x;
-      const base = col.reduce((a, n) => a + n.h, 0) + 14 * (col.length + 1);
-      const height = (rows: number) => SAT_GRID_TOP + rows * rowH;
-      const need = (c: number, caps: Map<string, number>) =>
-        base + hubs.reduce((a, h) => a + height(satelliteGrid(byHub.get(h.key)!.length, c, caps.get(h.key)).rows), 0);
-      const laneOf = (c: number) =>
-        c === 1 ? Math.max(SAT_LANE_MIN, Math.min(SAT_LANE_MAX, gap * SAT_LANE_SHARE)) : Math.min(gap * SAT_LANE_WIDE, c * SAT_CELL_MAX);
-      const options = [1, 2, 3].filter((c) => c === 1 || laneOf(c) / c >= SAT_CELL_MIN);
-      const caps = new Map<string, number>();
-      const cols = options.find((c) => need(c, caps) <= avail) ?? options[options.length - 1];
-      // still too tall: fewer rows, from the longest grid
-      for (let guard = 0; need(cols, caps) > avail && guard < 40; guard++) {
-        const rowsOf = (h: RNode) => satelliteGrid(byHub.get(h.key)!.length, cols, caps.get(h.key)).rows;
-        const tall = hubs.reduce((a, h) => (rowsOf(h) > rowsOf(a) ? h : a));
-        const r = rowsOf(tall);
-        if (r <= 1) break;
-        caps.set(tall.key, (r - 1) * cols);
+    byHub.forEach((sats, hubKey) => {
+      const hub = this.nodes.get(hubKey)!;
+      const col = (cols[hub.column] ?? []).slice().sort((a, b) => a.y - b.y);
+      const i = col.indexOf(hub);
+      const prev = i > 0 ? col[i - 1] : null;
+      const next = i >= 0 && i < col.length - 1 ? col[i + 1] : null;
+      const left = hub.right.length > hub.left.length; // the side with fewer bands
+      // rows clear of the hub's name and bands, and of the neighbours'
+      const off = Math.max(18, hub.h / 2 + SAT_PAD + rowH / 2);
+      // a neighbouring hub with satellites of its own: the room between them is halved
+      const half = (o: RNode) => (hub.y + o.y) / 2;
+      const low = next ? Math.min(next.y - ext(next) - SAT_PAD, byHub.has(next.key) ? half(next) - SAT_PAD / 2 : Infinity) : this.bottom();
+      const high = prev ? Math.max(prev.y + ext(prev) + SAT_PAD, byHub.has(prev.key) ? half(prev) + SAT_PAD / 2 : -Infinity) : TOP;
+      const slots: number[] = [];
+      for (let y = hub.y + off; y + rowH / 2 <= low; y += rowH) slots.push(y);
+      for (let y = hub.y - off; y - rowH / 2 >= high; y -= rowH) slots.push(y);
+      const health = (k: string) => this.health[k]?.state;
+      const calls = (n: RNode) => this.summary?.links[`${n.key}|${hubKey}`]?.calls ?? 0;
+      let shown = visibleSatellites(
+        sats.map((n) => ({ key: n.key, label: n.label, state: health(n.key), calls: calls(n), recent: this.activeSats.has(n.key) })),
+        Math.min(SAT_MAX, slots.length),
+      );
+      if (shown.length < sats.length && shown.length >= slots.length) shown = shown.slice(0, Math.max(0, slots.length - 1));
+      const order = slots.slice(0, shown.length + 1).map((y, k) => ({ y, k })).sort((a, b) => a.y - b.y);
+      const rows = order.map((o) => o.y);
+      const x = left ? hub.x - BW / 2 - 14 : hub.x + 16 + SAT_R;
+      const members: string[] = [];
+      let r = 0;
+      sats.forEach((n) => {
+        n.h = SAT_R * 2;
+        n.onLeft = left;
+        n.hidden = !shown.includes(n.key);
+        if (n.hidden) {
+          members.push(n.key);
+          return;
+        }
+        n.x = x;
+        n.y = rows[r++];
+      });
+      const chipY = rows[r];
+      if (members.length && chipY !== undefined) {
+        this.chips.set(hubKey, { x, y: chipY, text: `+${members.length} connettori`, left, members });
       }
-      const laneW = laneOf(cols);
-      const cellW = laneW / cols;
-      hubs.forEach((h) => {
-        const sats = byHub.get(h.key)!;
-        sats.forEach((n) => (n.short = this.fitText(n.label, this.satFont, cellW - SAT_R * 2 - 12)));
-        const maxCells = caps.get(h.key) ?? SAT_MAX;
-        this.grids.set(h.key, { h: height(satelliteGrid(sats.length, cols, maxCells).rows), chip: null });
-        out.set(h.key, { cols, cellW, rowH, maxCells, nodes: sats });
+      // hidden ones sit on their hub (or its chip): their comets go there
+      sats.forEach((n) => {
+        if (!n.hidden) return;
+        n.x = chipY !== undefined ? x : hub.x;
+        n.y = chipY ?? hub.y;
       });
     });
-    return out;
   }
 
-  /** the satellites in their grids, below their hubs (whose y is now known) */
-  private placeSatellites(sized: Map<string, Grid>, m: { left: number; right: number }): void {
-    sized.forEach(({ cols, cellW, rowH, maxCells, nodes }, hubKey) => {
-      const hub = this.nodes.get(hubKey)!;
-      const [x0] = this.lane(hub.column, m);
-      const top = hub.y + hub.h / 2 + SAT_GRID_TOP + rowH / 2;
-      const { cells, more } = satelliteGrid(nodes.length, cols, maxCells);
-      const at = (i: number) => ({ x: x0 + cells[i].col * cellW + SAT_R, y: top + cells[i].row * rowH });
-      nodes.forEach((n, i) => {
-        const p = at(Math.min(i, cells.length - 1));
-        n.x = p.x;
-        n.y = p.y;
-        n.h = SAT_R * 2;
-        n.hidden = more > 0 && i >= cells.length - 1;
-      });
-      const grid = this.grids.get(hubKey)!;
-      grid.chip = more ? { ...at(cells.length - 1), text: `+${more}` } : null;
-    });
+  /** the connectors counted in a hub's chip (keys), for its hover */
+  chipMembers(hub: string): string[] {
+    return this.chips.get(hub)?.members ?? [];
   }
 
   /** test hooks: the boxes of the column nodes' names and of the satellites (dot and name) */
@@ -933,15 +922,26 @@ export class RiverCanvas {
     const out: Box[] = [];
     this.nodes.forEach((n) => {
       if (!n.hub || n.hidden) return;
-      const w = this.textWidth(n.short ?? n.label, this.satFont);
-      out.push({ key: n.key, x0: n.x - SAT_R, y0: n.y - this.satFont / 2 - 1, x1: n.x + SAT_R + 6 + w, y1: n.y + this.satFont / 2 + 1 });
+      out.push({ key: n.key, ...this.satBox(n.x, n.y, n.label, !!n.onLeft) });
     });
     return out;
   }
 
-  /** test hook: the «+N» chip of a hub, if any */
+  /** the box of a satellite's dot and name (or of a chip), name after the dot, or before
+   * it on the left side */
+  private satBox(x: number, y: number, text: string, left: boolean): Omit<Box, "key"> {
+    const w = this.textWidth(text, this.satFont);
+    const h = this.satFont / 2 + 1;
+    return left ? { x0: x - SAT_R - 6 - w, y0: y - h, x1: x + SAT_R, y1: y + h } : { x0: x - SAT_R, y0: y - h, x1: x + SAT_R + 6 + w, y1: y + h };
+  }
+
+  /** test hooks: a hub's chip text and box, if any */
   chipOf(hub: string): string | null {
-    return this.grids.get(hub)?.chip?.text ?? null;
+    return this.chips.get(hub)?.text ?? null;
+  }
+
+  chipBoxes(): Box[] {
+    return [...this.chips.entries()].map(([k, c]) => ({ key: `chip:${k}`, ...this.satBox(c.x, c.y, c.text, c.left) }));
   }
 
   private margins(cols: RNode[][]): { left: number; right: number } {
@@ -986,10 +986,7 @@ export class RiverCanvas {
     this.nodes.forEach((n) => {
       if (!n.hub) n.h = Math.max(22, sum(n.right), sum(n.left));
     });
-    // a hub keeps the room of its satellites' grid below it
-    this.grids = new Map();
-    const sized = this.sizeGrids(m, cols, avail);
-    const room = (n: RNode) => n.h + (this.grids.get(n.key)?.h ?? 0);
+    const room = (n: RNode) => n.h;
     let overflow = false;
     cols.forEach((c, i) => {
       if (!c.length) return;
@@ -1005,7 +1002,7 @@ export class RiverCanvas {
       });
     });
     this.fit = overflow ? Math.max(0.15, this.fit * 0.97) : Math.min(1, this.fit * 1.01);
-    this.placeSatellites(sized, m);
+    this.placeSatellites(cols);
     // ports, ordered by the other node's height
     this.nodes.forEach((n) => {
       const other = (l: RLink) => this.nodes.get(l.L === n.key ? l.R : l.L)!;
@@ -1028,7 +1025,7 @@ export class RiverCanvas {
         // from the hub's right edge at its centre to the satellite's dot
         const hub = this.nodes.get(l.L)!;
         const sat = this.nodes.get(l.R)!;
-        const yh = hub.y + hub.h / 2 - 2;
+        const yh = sat.y > hub.y ? hub.y + hub.h / 2 - 2 : hub.y - hub.h / 2 + 2;
         l.pL = { y0: yh - 0.5, y1: yh + 0.5 };
         l.pR = { y0: sat.y - 0.5, y1: sat.y + 0.5 };
       }
@@ -1042,7 +1039,7 @@ export class RiverCanvas {
   private ends(l: RLink) {
     const A = this.nodes.get(l.L)!;
     const B = this.nodes.get(l.R)!;
-    if (l.spoke) return { xa: A.x + BW / 2, xb: B.x - SAT_R, a: l._pL!, b: l._pR! };
+    if (l.spoke) return B.onLeft ? { xa: A.x - BW / 2, xb: B.x + SAT_R, a: l._pL!, b: l._pR! } : { xa: A.x + BW / 2, xb: B.x - SAT_R, a: l._pL!, b: l._pR! };
     return { xa: A.x + BW / 2, xb: l.loop ? B.x + BW / 2 : B.x - BW / 2, a: l._pL!, b: l._pR! };
   }
 
@@ -1088,13 +1085,20 @@ export class RiverCanvas {
   }
 
   private labelHit(n: RNode, mx: number, my: number): boolean {
-    if (n.hub) return Math.abs(my - n.y) < this.satFont / 2 + 1 && mx > n.x && mx < n.x + 10 + this.textWidth(n.short ?? n.label, this.satFont);
+    if (n.hub) {
+      const b = this.satBox(n.x, n.y, n.label, !!n.onLeft);
+      return mx >= b.x0 && mx <= b.x1 && my >= b.y0 && my <= b.y1;
+    }
     const w = this.labelWidth(n) + 10;
     const left = n.column === 0;
     return Math.abs(my - n.y) < 12 && (left ? mx < n.x && mx > n.x - 16 - w : mx > n.x && mx < n.x + 16 + w);
   }
 
-  private hitTest(mx: number, my: number): { node?: string; link?: string } {
+  private hitTest(mx: number, my: number): { node?: string; link?: string; chip?: string } {
+    for (const [hub, c] of this.chips) {
+      const b = this.satBox(c.x, c.y, c.text, c.left);
+      if (mx >= b.x0 && mx <= b.x1 && my >= b.y0 && my <= b.y1) return { chip: hub };
+    }
     for (const n of this.nodes.values()) {
       if (n.hub) {
         if (!n.hidden && (Math.hypot(mx - n.x, my - n.y) < SAT_R + 4 || this.labelHit(n, mx, my))) return { node: n.key };
@@ -1125,8 +1129,8 @@ export class RiverCanvas {
       this.hoverNode = node;
       this.refreshFocus();
     }
-    this.cv.style.cursor = h.node || h.link ? "pointer" : "default";
-    this.hoverCb?.(h.node || h.link ? { ...h, x: e.offsetX, y: e.offsetY } : null);
+    this.cv.style.cursor = h.node || h.link || h.chip ? "pointer" : "default";
+    this.hoverCb?.(h.node || h.link || h.chip ? { ...h, x: e.offsetX, y: e.offsetY } : null);
   }
 
   // ------------------------------------------------------------------ frame
@@ -1177,6 +1181,7 @@ export class RiverCanvas {
       const inFocus = fr ? fr.set.has(l.L) && fr.set.has(l.R) : focus ? focus.has(l.key) : true;
       l.glow *= Math.pow(0.15, dt);
       if (l.spoke) {
+        if (R.hidden && l.glow < 0.05) continue; // a counted connector: only its calls show
         g.strokeStyle = hexA(R.col, (inFocus ? 0.22 : 0.05) + l.glow * 0.5 * (inFocus ? 1 : 0.3));
         g.lineWidth = 1 + l.glow;
         g.beginPath();
@@ -1407,6 +1412,11 @@ export class RiverCanvas {
       l.dirF = 0;
       l.dirB = 0;
     });
+    this.activeSats = new Set();
+    for (let i = this.upper(play - SAT_ACTIVE_MS), end = this.upper(play); i < end; i++) {
+      const who = this.recent[i].ev.who;
+      if (this.nodes.get(who)?.hub) this.activeSats.add(who);
+    }
     const from = play - this.win * 60_000;
     for (let i = this.upper(from - 1), end = this.upper(play); i < end; i++) {
       const { t, ev } = this.recent[i];
@@ -1424,7 +1434,7 @@ export class RiverCanvas {
   /** a connector beside its hub: a dot in its health colour (dashed ring: never checked),
    * its short name in small type */
   private drawSatellite(g: CanvasRenderingContext2D, n: RNode, al: number): void {
-    if (n.hidden) return; // behind its hub's «+N» chip
+    if (n.hidden) return; // counted in its hub's chip
     const state = this.health[n.key]?.state;
     const col = satelliteColor(state);
     g.shadowColor = col;
@@ -1435,20 +1445,19 @@ export class RiverCanvas {
     g.fill();
     g.shadowBlur = 0;
     g.font = `500 ${this.satFont}px ${FONT}`;
-    g.textAlign = "left";
+    g.textAlign = n.onLeft ? "right" : "left";
     g.textBaseline = "middle";
     g.fillStyle = hexA(state === "errore" ? "#ff8fa6" : "#a9b5dc", al * (0.8 + n.heat * 0.2));
-    g.fillText(n.short ?? n.label, n.x + SAT_R + 6, n.y);
+    g.fillText(n.label, n.x + (n.onLeft ? -(SAT_R + 6) : SAT_R + 6), n.y);
   }
 
   private drawChips(g: CanvasRenderingContext2D): void {
-    this.grids.forEach((grid) => {
-      if (!grid.chip) return;
-      g.font = `600 ${this.satFont}px ${FONT}`;
-      g.textAlign = "left";
+    this.chips.forEach((c) => {
+      g.font = `500 ${this.satFont}px ${FONT}`;
+      g.textAlign = c.left ? "right" : "left";
       g.textBaseline = "middle";
-      g.fillStyle = "#a9b5dc";
-      g.fillText(grid.chip.text, grid.chip.x - SAT_R, grid.chip.y);
+      g.fillStyle = "#6f80b3";
+      g.fillText(c.text, c.x + (c.left ? SAT_R : -SAT_R), c.y);
     });
   }
 

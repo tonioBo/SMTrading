@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FlowEvent, FlowMap, FlowNode } from "@/api/types";
-import { type Box, RiverCanvas, SAT_MAX, SATELLITE_COLORS, satelliteColor, satelliteGrid } from "./RiverCanvas";
+import type { FlowHealthState, FlowSummary } from "@/api/types";
+import { type Box, RiverCanvas, SAT_MAX, SATELLITE_COLORS, satelliteColor, visibleSatellites } from "./RiverCanvas";
 
 /** jsdom has no 2D context: a stand-in recording the fill styles and texts */
 function recording(fills: string[], texts: string[]): CanvasRenderingContext2D {
@@ -89,106 +90,124 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("satelliteGrid", () => {
-  it("fills rows of the given columns", () => {
-    const g = satelliteGrid(5, 2);
-    expect(g.rows).toBe(3);
-    expect(g.cells[4]).toEqual({ col: 0, row: 2 });
-    expect(g.more).toBe(0);
+const all = (state: FlowHealthState) => Object.fromEntries(SATS.map((n) => [n.key, { state, reason: state }]));
+const summaryOf = (links: Record<string, number>): FlowSummary => ({
+  links: Object.fromEntries(Object.entries(links).map(([k, calls]) => [k, { calls, errors: 0, top_tools: [] }])),
+  nodes: {},
+  head: { calls_per_min: 0, orders_today: 0, errors_window: 0, mcp_latency_ms: null },
+});
+const key = (label: string) => sat("px")(label).key;
+/** the column nodes' bars (with their name's height around the centre) */
+const bars = (r: RiverCanvas): Box[] =>
+  CORE.map((n) => {
+    const p = r.nodePosition(n.key)!;
+    return { key: `bar:${n.key}`, x0: p.x - 9, y0: p.y - 11, x1: p.x + 9, y1: p.y + 11 };
   });
 
-  it("shows at most SAT_MAX cells, the last a «+N» chip", () => {
-    const g = satelliteGrid(SAT_MAX + 3, 3);
-    expect(g.cells).toHaveLength(SAT_MAX);
-    expect(g.more).toBe(4);
-    expect(satelliteGrid(SAT_MAX, 3).more).toBe(0);
-    expect(satelliteGrid(0, 2)).toEqual({ cells: [], rows: 0, more: 0 });
-    const capped = satelliteGrid(10, 2, 4);
-    expect(capped.cells).toHaveLength(4);
-    expect(capped.rows).toBe(2);
-    expect(capped.more).toBe(7);
+describe("visibleSatellites", () => {
+  const s = (k: string, over: Partial<{ state: FlowHealthState; calls: number; recent: boolean }> = {}) => ({ key: k, label: k, calls: 0, recent: false, ...over });
+
+  it("hides the idle healthy connectors", () => {
+    expect(visibleSatellites([s("a", { state: "ok" }), s("b"), s("c", { state: "sconosciuto" })])).toEqual([]);
+  });
+
+  it("shows those that served a call, or are in trouble", () => {
+    expect(visibleSatellites([s("a", { calls: 2 }), s("b", { recent: true }), s("c", { state: "errore" }), s("d", { state: "attenzione" }), s("e", { state: "ok" })])).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("keeps at most SAT_MAX, trouble first, then the busiest", () => {
+    const list = [s("q1", { calls: 1 }), s("q9", { calls: 9 }), s("q5", { calls: 5 }), s("err", { state: "errore" }), s("q3", { calls: 3 }), s("r", { recent: true })];
+    expect(SAT_MAX).toBe(4);
+    expect(visibleSatellites(list)).toEqual(["err", "q3", "q5", "q9"]);
+    expect(visibleSatellites(list, 1)).toEqual(["err"]);
   });
 });
 
 describe("connectors as satellites", () => {
-  it("leaves the other columns where they were", () => {
+  it("leaves every column node where it was before the connectors", () => {
     const r = make();
     r.setMap({ nodes: CORE, links: CORE_LINKS });
     settle(r);
     const before = Object.fromEntries(CORE.map((n) => [n.key, r.nodePosition(n.key)]));
     r.setMap(FULL);
+    r.setHealth(all("errore"));
     settle(r);
-    for (const n of CORE.filter((c) => c.column !== 3)) expect(r.nodePosition(n.key)).toEqual(before[n.key]);
+    for (const n of CORE) expect(r.nodePosition(n.key)).toEqual(before[n.key]);
     expect(r.linkKeys()).toContain("conn:yahoo|px");
+  });
+
+  it("collapses the idle healthy connectors into one chip per hub", () => {
+    const r = make(1920, 1080);
+    r.setMap(FULL);
+    r.setHealth(all("ok"));
+    settle(r);
+    expect(r.satelliteBoxes()).toEqual([]);
+    expect(r.chipOf("px")).toBe(`+${PX.length} connettori`);
+    expect(r.chipOf("ds")).toBe(`+${DS.length} connettori`);
+    expect(r.chipMembers("ds")).toHaveLength(DS.length);
+    expect(texts).toContain(`+${PX.length} connettori`);
+  });
+
+  it("shows the ones in trouble or that served a call, at most four, the rest counted", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const NOW = Date.parse("2026-12-02T10:00:00Z");
+    vi.setSystemTime(NOW);
+    const r = make(1920, 1080);
+    r.setMap(FULL);
+    r.setHealth({ ...all("ok"), [key("Kraken")]: { state: "errore", reason: "HTTP 503" }, [key("CoinGecko")]: { state: "attenzione", reason: "quota" } });
+    r.setSummary(summaryOf({ [`${key("Yahoo")}|px`]: 5 }));
+    const ev: FlowEvent = {
+      id: "conn:1-0",
+      ts: new Date(NOW - 30_000).toISOString(),
+      kind: "conn",
+      who: key("Binance"),
+      path: [key("Binance"), "px"],
+      hops: ["prezzi"],
+      outcome: "ok",
+      latency_ms: null,
+      symbol: null,
+    };
+    r.push([ev], new Date(NOW).toISOString());
+    settle(r);
+    const shown = r.satelliteBoxes().map((b) => b.key).sort();
+    expect(shown).toEqual([key("Binance"), key("CoinGecko"), key("Kraken"), key("Yahoo")].sort());
+    expect(r.chipOf("px")).toBe(`+${PX.length - 4} connettori`);
+    expect(texts).toContain("Kraken"); // full names
   });
 
   for (const [w, h, tv] of [
     [1920, 1080, false],
-    [1920, 1080, true],
+    [1536, 864, true],
     [1280, 720, false],
+    [1536, 560, true],
+    [1280, 480, true],
   ] as const) {
-    it(`never covers a node's name, and keeps to a narrow lane (${w}×${h}${tv ? ", TV" : ""})`, () => {
+    it(`covers no name, no node and no other satellite, inside the canvas (${w}×${h}${tv ? ", TV" : ""})`, () => {
       const r = make(w, h, tv);
       r.setMap(FULL);
+      r.setHealth(all("errore")); // all wanting to be shown: the most crowded case
       settle(r);
-      const labels = r.labelBoxes();
-      const sats = r.satelliteBoxes();
-      expect(sats.length).toBe(PX.length + DS.length);
-      for (const s of sats) for (const l of labels) expect(meets(s, l), `${s.key} covers ${l.key}`).toBe(false);
-      for (let i = 0; i < sats.length; i++) for (let j = i + 1; j < sats.length; j++) expect(meets(sats[i], sats[j]), `${sats[i].key} / ${sats[j].key}`).toBe(false);
-      const px = r.nodePosition("px")!;
-      const next = r.nodePosition("tg")!.x;
+      const sats = [...r.satelliteBoxes(), ...r.chipBoxes()];
+      expect(r.satelliteBoxes().length).toBeLessThanOrEqual(2 * SAT_MAX);
+      const others = [...r.labelBoxes(), ...bars(r)];
       for (const s of sats) {
-        expect(s.x0).toBeGreaterThan(px.x);
-        expect(s.x1).toBeLessThanOrEqual(px.x + (next - px.x) * 0.85);
-        expect(s.y0).toBeGreaterThanOrEqual(0);
-        expect(s.y1).toBeLessThanOrEqual(h);
-      }
-      // each grid right under its hub: the price providers between «Prezzi» and «Fonti dati»
-      const ds = r.nodePosition("ds")!;
-      for (const n of PX.map(sat("px"))) {
-        const y = r.nodePosition(n.key)!.y;
-        expect(y).toBeGreaterThan(px.y);
-        expect(y).toBeLessThan(ds.y);
-      }
-    });
-  }
-
-  // the TV's river area (the counters, timeline and diary take the rest of the 1080)
-  for (const [w, h] of [
-    [1920, 720],
-    [1920, 560],
-    [1280, 480],
-  ] as const) {
-    it(`keeps every shown connector inside a short TV canvas (${w}×${h})`, () => {
-      const r = make(w, h, true);
-      r.setMap(FULL);
-      settle(r);
-      const sats = r.satelliteBoxes();
-      for (const s of sats) {
+        for (const o of others) expect(meets(s, o), `${s.key} covers ${o.key}`).toBe(false);
         expect(s.y0, s.key).toBeGreaterThanOrEqual(0);
         expect(s.y1, s.key).toBeLessThanOrEqual(h);
+        expect(s.x0, s.key).toBeGreaterThanOrEqual(0);
       }
-      for (const s of sats) for (const l of r.labelBoxes()) expect(meets(s, l), `${s.key} covers ${l.key}`).toBe(false);
-      for (let i = 0; i < sats.length; i++) for (let j = i + 1; j < sats.length; j++) expect(meets(sats[i], sats[j])).toBe(false);
-      // every connector is shown or counted in its hub's «+N» chip
-      const chips = ["px", "ds"].reduce((a, k) => a + Number((r.chipOf(k) ?? "+0").slice(1)), 0);
-      expect(sats.length + chips).toBe(PX.length + DS.length);
+      for (let i = 0; i < sats.length; i++) for (let j = i + 1; j < sats.length; j++) expect(meets(sats[i], sats[j]), `${sats[i].key} / ${sats[j].key}`).toBe(false);
+      // every connector is shown or counted in a chip, when its hub has room for one
+      const counted = ["px", "ds"].reduce((a, k) => a + r.chipMembers(k).length, 0);
+      if (r.chipOf("px") && r.chipOf("ds")) expect(r.satelliteBoxes().length + counted).toBe(SATS.length);
     });
   }
-
-  it("goes to two columns when one is too tall, before hiding any", () => {
-    const r = make(1920, 720, true);
-    r.setMap(FULL);
-    settle(r);
-    const xs = new Set(r.satelliteBoxes().map((b) => Math.round(b.x0)));
-    expect(xs.size).toBeGreaterThan(1);
-  });
 
   it("draws the TV names larger", () => {
     const sizeOf = (tv: boolean) => {
       const r = make(1920, 1080, tv);
       r.setMap(FULL);
+      r.setHealth(all("errore"));
       settle(r);
       const b = r.satelliteBoxes()[0];
       r.destroy();
@@ -197,36 +216,21 @@ describe("connectors as satellites", () => {
     expect(sizeOf(true)).toBeGreaterThan(sizeOf(false));
   });
 
-  it("puts the connectors beyond SAT_MAX behind a «+N» chip", () => {
-    const many = Array.from({ length: SAT_MAX + 2 }, (_, i) => sat("ds")(`Fonte ${i}`));
-    const r = make();
-    r.setMap({ nodes: [...CORE, ...many], links: [...CORE_LINKS, ...many.map((n) => [n.key, "ds"] as [string, string])] });
-    settle(r);
-    expect(r.satelliteBoxes()).toHaveLength(SAT_MAX - 1);
-    expect(r.chipOf("ds")).toBe("+3");
-    expect(texts).toContain("+3");
-    expect(r.chipOf("px")).toBeNull();
-  });
-
-  it("colours each connector by its health and writes its short name", () => {
+  it("colours each shown connector by its health", () => {
     const r = make();
     r.setMap(FULL);
-    r.setHealth({
-      "conn:yahoo": { state: "ok", reason: "Yahoo regolare" },
-      "conn:kraken": { state: "errore", reason: "errore: HTTP 503" },
-      "conn:coingecko": { state: "attenzione", reason: "quota esaurita" },
-    });
-    r.drawFrame(1000);
+    r.setHealth({ [key("Kraken")]: { state: "errore", reason: "HTTP 503" }, [key("CoinGecko")]: { state: "attenzione", reason: "quota" }, [key("Yahoo")]: { state: "ok", reason: "ok" } });
+    r.setSummary(summaryOf({ [`${key("Yahoo")}|px`]: 1, [`${key("Alpaca")}|px`]: 1 }));
+    settle(r);
     const rgb = (hex: string) => {
       const n = parseInt(hex.slice(1), 16);
       return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},`;
     };
     for (const st of ["ok", "errore", "attenzione", "sconosciuto"] as const) {
-      expect(fills.some((f) => f.startsWith(rgb(SATELLITE_COLORS[st])))).toBe(true);
+      expect(fills.some((f) => f.startsWith(rgb(SATELLITE_COLORS[st]))), st).toBe(true);
     }
     expect(satelliteColor(undefined)).toBe(SATELLITE_COLORS.sconosciuto);
     expect(texts).toContain("Yahoo");
-    expect(texts.some((t) => t.startsWith("Frankfurter"))).toBe(true);
   });
 
   it("draws a connector's real call as a comet to its hub, and hits the satellite", () => {
@@ -235,7 +239,8 @@ describe("connectors as satellites", () => {
     vi.setSystemTime(new Date(NOW));
     const r = make();
     r.setMap(FULL);
-    r.drawFrame(1000);
+    r.setHealth({ "conn:yahoo": { state: "errore", reason: "x" } });
+    settle(r);
     const ev: FlowEvent = {
       id: "conn:1764583200000-0",
       ts: NOW,
