@@ -88,6 +88,9 @@ ADMIN_ONLY_READS = {
     ("GET", "/api/tv/admin/screens"),
     # «Neurograph»: the agents' Neurograph tools by hand, admin only
     ("GET", "/api/neurograph-lab/{symbol}"),
+    # «Raccolta per Neurograph»: the setting and its status, admin only
+    ("GET", "/api/neurograph-raccolta"),
+    ("GET", "/api/neurograph-raccolta/stato"),
 }
 # the TV screens: opened by a display link only, never by a portal session (401)
 DISPLAY_LINK_READS = {

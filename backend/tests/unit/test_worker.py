@@ -590,7 +590,7 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
     """Protection alarm, goal alerts, plan closer, pre-open check, hand-off watchdog,
     broker reconciliation, the broker tradability refresh, the weekly PDF report, the
     market screener, the personal price alerts, the system sentinel, the intraday job,
-    the nightly export to Neurograph and the twins without agents start only once the
+    the nightly exports to Neurograph and the twins without agents start only once the
     startup gate opens; the other jobs start at once."""
     waits: list[int] = []
     before: list = []
@@ -645,12 +645,13 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
                  "HandoffWatchdog", "ReconciliationJob", "WeeklyReport", "ScreenerJob",
                  "PersonalAlerts", "SystemSentinel",
                  "TradabilityRefresher", "IntradayJob", "NeurographExportJob", "NeurographBarsJob",
-                 "NeurographPortfolioJob", "TwinsJob", "TwinsRecap"):
+                 "NeurographPortfolioJob", "NeurographRaccoltaJob", "TwinsJob", "TwinsRecap"):
         monkeypatch.setattr(worker, name, job(name))
     await asyncio.wait_for(worker.run(), 2)
-    assert before == [[], 17]
+    assert before == [[], 18]
     assert sorted(started) == ["GoalAlerts", "HandoffWatchdog", "IntradayJob", "NeurographBarsJob",
-                               "NeurographExportJob", "NeurographPortfolioJob", "PersonalAlerts", "PlanCloser",
+                               "NeurographExportJob", "NeurographPortfolioJob",
+                               "NeurographRaccoltaJob", "PersonalAlerts", "PlanCloser",
                                "PreopenCheck", "ProtectionAlarm", "ReconciliationJob",
                                "ScreenerJob", "SystemSentinel", "TradabilityRefresher",
                                "TwinsJob", "TwinsRecap", "WeeklyReport"]
