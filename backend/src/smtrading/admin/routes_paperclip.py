@@ -348,7 +348,8 @@ async def _month(session: AsyncSession, today, cfg, state: dict, agents: list[Sm
         shares[key] = shares.get(key, Decimal(0)) + usd
     total = sum(shares.values(), start=Decimal(0))
     out = budget.summary(today, total, budget.resolve_budget(
-        state.get("company_budget_cents"), cfg.monthly_budget_usd))
+        state.get("company_budget_cents"), cfg.monthly_budget_usd),
+        await budget.recent_spend(session, today))
     out["shares"] = [
         {"agent_id": aid, "name": name, "usd": usd.quantize(budget.CENT),
          "pct": budget.pct(usd, total)}

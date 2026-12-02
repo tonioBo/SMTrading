@@ -606,7 +606,8 @@ async def test_budget_alerts_once_per_month_per_threshold(sm):
         await _reader(sm).tick()
     assert await _budget_texts(sm) == [
         "🟠 Costi agenti: spesi 9,00 $ su 10,00 $ del budget mensile (90%).",
-        ("🟠 Costi agenti: a questo ritmo (0,60 $ al giorno) il mese chiude a 18,00 $, "
+        # pace = the last 2 complete days (13-14 Nov: 6 $ / 2): 9 + 3 x 15 days left
+        ("🟠 Costi agenti: a questo ritmo (3,00 $ al giorno) il mese chiude a 54,00 $, "
         "oltre il budget di 10,00 $."),
     ]
     (alert, _) = [a for a in await _alerts(sm) if a.text.startswith("🟠")]
@@ -628,7 +629,7 @@ async def test_budget_alerts_once_per_month_per_threshold(sm):
 
 async def test_budget_projection_waits_for_the_third_day(sm):
     await _configure(sm)
-    runs = [_run("r1", "2026-11-01", "1.1")]  # 1,10 $ in 2 days: projection 16,50 $
+    runs = [_run("r1", "2026-11-01", "1.1")]  # 1,10 $ on day 1: pace 0,55 $ over 1-2 Nov
     with _respx() as router:
         _mock(router, runs=runs, company=_company(budget_cents=1000))
         await _reader(sm, now=datetime(2026, 11, 2, 12, 0, tzinfo=UTC)).tick()
@@ -637,7 +638,7 @@ async def test_budget_projection_waits_for_the_third_day(sm):
         _mock(router, runs=runs, company=_company(budget_cents=1000))
         await _reader(sm, now=datetime(2026, 11, 3, 12, 0, tzinfo=UTC)).tick()
     assert await _budget_texts(sm) == [
-        ("🟠 Costi agenti: a questo ritmo (0,37 $ al giorno) il mese chiude a 11,00 $, "
+        ("🟠 Costi agenti: a questo ritmo (0,55 $ al giorno) il mese chiude a 15,95 $, "
         "oltre il budget di 10,00 $.")]
 
 
@@ -647,12 +648,23 @@ async def test_budget_from_settings_when_company_has_none(sm):
                           agent_map={}, by="test", monthly_budget_usd=Decimal(10))
         await s.commit()
     with _respx() as router:
-        _mock(router, runs=[_run("r1", "2026-11-15", 8)])
+        _mock(router, runs=[_run("r1", "2026-11-14", 8)])
         await _reader(sm).tick()
-    texts = await _budget_texts(sm)  # 8 $ of 10 $, projection 16 $
+    texts = await _budget_texts(sm)  # 8 $ of 10 $; pace 4 $/day -> 68 $
     assert len(texts) == 2
     assert texts[0].startswith("🟠 Costi agenti: spesi 8,00 $ su 10,00 $")
     assert texts[1].startswith("🟠 Costi agenti: a questo ritmo")
+
+
+async def test_budget_projection_follows_the_recent_pace(sm):
+    """An expensive first day then nothing billed (agents moved to the subscription):
+    no projection alert, the recent pace is 0."""
+    await _configure(sm)
+    runs = [_run("r1", "2026-12-01", "9.5")]
+    with _respx() as router:
+        _mock(router, runs=runs, company=_company(budget_cents=2966))
+        await _reader(sm, now=datetime(2026, 12, 4, 12, 0, tzinfo=UTC)).tick()
+    assert not [t for t in await _budget_texts(sm) if "a questo ritmo" in t]
 
 
 async def test_no_budget_no_alerts(sm):

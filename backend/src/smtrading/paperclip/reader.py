@@ -324,7 +324,7 @@ class PaperclipReader:
             return
         spent = sum((usd for _, _, usd in await budget.month_spend(session, today)),
                     start=Decimal(0))
-        s = budget.summary(today, spent, resolved)
+        s = budget.summary(today, spent, resolved, await budget.recent_spend(session, today))
         for threshold, text in budget.due_alerts(s, state.get("budget_alerted")):
             await enqueue(session, source="system", category="system", level="warning",
                           text=text)

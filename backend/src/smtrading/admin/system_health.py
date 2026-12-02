@@ -716,7 +716,8 @@ async def _costs(session: AsyncSession, today: date) -> dict[str, Any]:
     spent = sum((usd for _, _, usd in await budget.month_spend(session, today)),
                 start=Decimal(0))
     month = budget.summary(today, spent, budget.resolve_budget(
-        state.get("company_budget_cents"), cfg.monthly_budget_usd))
+        state.get("company_budget_cents"), cfg.monthly_budget_usd),
+        await budget.recent_spend(session, today))
     return costs_section(today_usd, month)
 
 
