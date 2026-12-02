@@ -117,3 +117,53 @@ async def test_unknown_symbol(admin, neurograph):
     r = await admin.client.get("/api/neurograph-lab/ZZ-UNKNOWN")
     assert r.status_code == 404
     assert not neurograph
+
+
+async def test_tools_exposed_with_their_use(admin):
+    from smtrading.admin.routes_neurograph_lab import TOOL_LABEL_IT, neurograph_tool_names
+    from smtrading.agents.models import McpAuditLog
+    from smtrading.agents.service import create_agent
+
+    now = datetime.now(UTC)
+    async with admin.sm() as s:
+        risk, _ = await create_agent(s, "Risk Manager test")
+        pm, _ = await create_agent(s, "Portfolio Manager test")
+        s.add_all([
+            McpAuditLog(agent_id=risk.id, method="get_short_check", params={}, outcome="ok", latency_ms=5),
+            McpAuditLog(agent_id=risk.id, method="get_short_check", params={}, outcome="PROVIDER_UNAVAILABLE",
+                        latency_ms=5),
+            McpAuditLog(agent_id=pm.id, method="get_short_check", params={}, outcome="ok", latency_ms=5,
+                        created_at=now - timedelta(days=3)),
+            McpAuditLog(agent_id=pm.id, method="get_forecast", params={}, outcome="ok", latency_ms=5,
+                        created_at=now - timedelta(days=10)),
+            McpAuditLog(agent_id=pm.id, method="get_quote", params={}, outcome="ok", latency_ms=5),
+            McpAuditLog(agent_id=None, method="get_short_check", params={}, outcome="ok", latency_ms=5),
+        ])
+        await s.commit()
+    r = await admin.client.get("/api/neurograph-lab/tools")
+    assert r.status_code == 200, r.text
+    b = r.json()
+    names = [t["name"] for t in b["tools"]]
+    assert names == neurograph_tool_names()
+    assert set(names) == {"get_forecast", "get_bracket_odds", "get_regime", "get_market_link", "get_short_check",
+                          "get_trend_status"}  # get_quote and SMTrading's own tools left out
+    by = {t["name"]: t for t in b["tools"]}
+    sc = by["get_short_check"]
+    assert (sc["calls_24h"], sc["calls_7d"], sc["errors_24h"], sc["errors_7d"]) == (2, 3, 1, 1)
+    assert sc["used_by_7d"] == ["Portfolio Manager test", "Risk Manager test"] and sc["last_call"]
+    assert sc["label_it"] == TOOL_LABEL_IT["get_short_check"]
+    fc = by["get_forecast"]  # older than 7 days: not counted, the last call stays
+    assert (fc["calls_24h"], fc["calls_7d"], fc["used_by_7d"]) == (0, 0, [])
+    assert fc["last_call"] is not None and by["get_trend_status"]["last_call"] is None
+    assert {"Portfolio Manager test", "Risk Manager test"} <= set(b["agents"])
+
+
+async def test_tools_admin_only_never_mcp(admin):
+    import httpx
+
+    from smtrading.mcp.server import build_mcp
+
+    async with httpx.AsyncClient(transport=admin.client._transport, base_url="http://test") as anon:
+        assert (await anon.get("/api/neurograph-lab/tools")).status_code in (401, 403)
+    names = [t.name for t in await build_mcp().list_tools()]
+    assert not [n for n in names if "lab" in n or n.endswith("_tools")]

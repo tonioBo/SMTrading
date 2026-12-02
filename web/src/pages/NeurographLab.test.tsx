@@ -13,6 +13,7 @@ vi.mock("@/api/hooks/neurographLab", async (orig) => ({
 }));
 vi.mock("@/components/NeurographRaccolta", () => ({ NeurographRaccolta: () => null }));
 vi.mock("@/components/StoricoNeurograph", () => ({ StoricoNeurograph: () => null }));
+vi.mock("@/components/StrumentiNeurograph", () => ({ StrumentiNeurograph: () => <div data-testid="strumenti" /> }));
 vi.mock("@/components/charts", async (orig) => ({
   ...(await orig<typeof import("@/components/charts")>()),
   PriceChart: ({ overlays, lines }: { overlays: { key: string }[]; lines: { kind: string }[] }) => (
@@ -61,6 +62,7 @@ describe("NeurographLab", () => {
     page("/neurograph");
     expect(screen.getByText("Scegli uno strumento per vedere i segnali.")).toBeInTheDocument();
     expect(hooks.useNeurographLab).toHaveBeenCalledWith("", "1d", 5);
+    expect(screen.getByTestId("strumenti")).toBeInTheDocument(); // the exposed tools, also without a symbol
   });
 
   it("shows the forecast's numbers and its range on the chart", () => {

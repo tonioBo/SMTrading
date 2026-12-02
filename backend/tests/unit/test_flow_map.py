@@ -148,3 +148,10 @@ def test_the_price_history_node():
     assert ("px", "sp") in STATIC_LINKS and ("sp", "ng") in STATIC_LINKS
     assert link_key("mcp", "sp") == "mcp|sp" and link_key("sp", "mcp") == "mcp|sp"
     assert STATIC_NODES["sp"]["label"] == "Storico prezzi"
+
+
+def test_every_neurograph_tool_has_an_italian_label():
+    from smtrading.admin.routes_neurograph_lab import TOOL_LABEL_IT, neurograph_tool_names
+
+    assert set(neurograph_tool_names()) == set(TOOL_LABEL_IT)
+    assert all(TOOL_LABEL_IT.values())
