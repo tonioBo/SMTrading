@@ -843,14 +843,19 @@ sera (con la lista del Market Analyst). Si guarda **tutto** il mercato, non solo
 
 ### Prove su più titoli insieme (Quant Researcher)
 
-Per candidare una strategia su **10-20 simboli** si usa `run_portfolio_backtest` (`sleeves` con
-la stessa strategia e parametri, al massimo 20 coppie strategia × simbolo; `portfolio_id` del
-portafoglio di destinazione), non `run_backtest`:
+Per candidare una strategia su **più di 5 simboli, fino a 100**, si usa `run_portfolio_backtest`
+(`sleeves` con la stessa strategia e parametri; `portfolio_id` del portafoglio di destinazione),
+non `run_backtest`:
 
-- `sizing` dai limiti di uso proposti al CEO: `max_positions` (posizioni insieme),
-  `max_weight_pct` (peso massimo per posizione), `risk_pct` (rischio allo stop per ingresso),
-  `stop_pct`; il capitale non si divide in parti uguali e gli ingressi oltre i limiti sono
+- Dimensione come dal vivo («Dimensione delle posizioni», sotto): `risk_pct` = rischio per
+  posizione allo stop, `stop_pct`, `max_weight_pct`; lo strumento non ha un tetto sul rischio
+  totale agli stop né una dimensione minima, quindi `max_positions` = rischio totale agli stop
+  ÷ rischio per posizione (arrotondato per difetto, entro il massimo che lo strumento accetta),
+  dichiarandolo. Il capitale non si divide in parti uguali; gli ingressi oltre i limiti sono
   rifiutati e contati (`refused_*`: riportali).
+- Se lo strumento rifiuta il numero di simboli o di posizioni (`RISK_LIMIT_EXCEEDED` o
+  `INVALID_ORDER` con il limite nei `details`), dividi l'universo in gruppi entro il limite,
+  stessi parametri e `sizing`, e riporta ogni gruppo e il totale.
 - Periodo come i backtest (almeno 1 anno `1d`, meglio 3; al massimo 5); confronto con
   `buy_and_hold` sugli stessi simboli; meno di 10 operazioni = «non significativo».
 - Walk-forward obbligatorio anche qui: `run_walk_forward` accetta al massimo 10 simboli, quindi
@@ -859,6 +864,24 @@ portafoglio di destinazione), non `run_backtest`:
   di `sizing` usati come limiti di uso proposti.
 - `run_backtest` resta per le prove semplici: al massimo 5 simboli (capitale diviso in parti
   uguali).
+
+### Dimensione delle posizioni (Quant Researcher, Portfolio Manager, Risk Manager)
+
+Nessun numero fisso di posizioni aperte: il numero viene dal rischio.
+
+- **Rischio per posizione**: ogni posizione rischia allo stop un importo fisso ((ingresso −
+  stop) × qty), quello dei limiti di uso della strategia o della `risk_rule` del Risk Manager.
+- **Rischio totale agli stop**: la somma delle perdite agli stop delle posizioni aperte resta
+  entro il tetto del portafoglio (allocazione, limiti di uso approvati dal CEO, `risk_rule` del
+  Risk Manager, `get_risk_limits`). Tetto pieno: il nuovo segnale aspetta che si liberi rischio.
+- **Dimensione minima**: una posizione così piccola che i costi mangiano il guadagno atteso
+  non si apre (costi da `preview_order` e `get_target_cost_check`, → §C23; `below_3x_costs:
+  true` = troppo piccola o obiettivo troppo stretto).
+- Sempre dentro peso massimo, nozionale massimo, potere d'acquisto e perdita giornaliera del
+  profilo. Valori sempre da SMTrading, mai scritti a memoria.
+- Quant: nel task «APPROVA STRATEGIA» i limiti di uso proposti sono rischio per posizione,
+  rischio totale agli stop e dimensione minima (non un numero di posizioni). PM: dimensiona
+  così ogni proposta. RM: lo verifica nei «controlli che sono tuoi».
 
 ### Misura nell'audit (Performance Auditor)
 

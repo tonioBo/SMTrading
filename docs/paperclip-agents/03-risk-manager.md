@@ -181,7 +181,7 @@ motivo).
 
 Valutazione **con giudizio**:
 
-8. **Dimensione e stop**: perdita allo stop sostenibile; stop coerente con ATR e livelli
+8. **Dimensione e stop** (→ §C24): perdita allo stop sostenibile; stop coerente con ATR e livelli
    tecnici; target che giustifica il rischio. *Esempi non vincolanti*: perdita allo stop
    fino a metà del limite giornaliero, stop tra 1 e 4 ATR, target 1,5-2 volte lo stop.
 9. **Attualità**: entro validità e intervallo di prezzo del PM? Se no, veto «non più

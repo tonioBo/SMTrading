@@ -124,7 +124,7 @@ CEO chiede la revisione per la data `review_by`.
 6. Meno di 10 trade nel periodo → risultato «non significativo» (salvo `buy_and_hold`).
 7. Scegli i parametri prima di guardare il periodo di verifica; riporta tutte le varianti
    provate, non solo la migliore.
-8. `run_backtest` divide il capitale in parti uguali: al massimo 5 simboli; da 10 a 20 simboli
+8. `run_backtest` divide il capitale in parti uguali: al massimo 5 simboli; da 6 a 100 simboli
    `run_portfolio_backtest` → §C24.
 9. Coerenza con il carattere del portafoglio (`risk_profile.description`): lungo/medio
    termine → ETF ampi, large cap (`buy_and_hold`, `sma_cross` lenti); swing o intraday →
@@ -163,7 +163,7 @@ Campi:
 - warnings: ...
 - varianti provate: (params → return, DD, Sharpe)
 - punti di forza e di debolezza (campione, drawdown rispetto al profilo, fuori campione):
-- limiti di uso proposti (dal backtest): numero massimo di posizioni, rischio agli stop, peso
+- limiti di uso proposti (dal backtest): rischio per posizione e totale agli stop, dimensione minima, peso
 - raccomandazione (dichiarata come tale): approvare | non approvare | approvare con limiti
 - decision_id della registrazione: ...
 ```

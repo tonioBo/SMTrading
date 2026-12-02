@@ -178,7 +178,7 @@ Un portafoglio con `day_trading` in `get_risk_limits` lavora in giornata (→ §
 5. **Stop e target** (obbligatori, scelti caso per caso): coerenti con ATR, livelli tecnici
    (`get_bars`) e stile; né troppo stretti né troppo larghi. *Esempi non vincolanti*: stop
    2-3 ATR lungo/medio termine, 1,5-2 ATR swing/intraday; target almeno 1,5-2 volte lo stop.
-6. **Dimensione** (in EUR, cambio da `get_fx_rate`): entro `buying_power_eur` (margine per i
+6. **Dimensione** (→ §C24; in EUR, cambio da `get_fx_rate`): entro `buying_power_eur` (margine per i
    costi) e, se fissati, `max_position_pct` × `equity_eur` (meno il già investito) e
    `max_order_notional_eur`; limiti della strategia; senza limiti del profilo un peso coerente
    col rischio per operazione del carattere, che il RM valuta con le sue soglie
