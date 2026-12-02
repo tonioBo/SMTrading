@@ -21,7 +21,7 @@ async def test_every_mcp_tool_has_a_destination():
     assert TOOL_DEST["get_forecast"] == "ng" and TOOL_DEST["place_order"] == "eng" and TOOL_DEST["get_bars"] == "px"
     assert TOOL_DEST["send_telegram"] == "tg"
     for tool in ("get_economic_calendar", "get_company_filings", "get_macro", "get_sentiment",
-                 "get_news_world"):
+                 "get_news_world", "get_predictions"):
         assert TOOL_DEST[tool] == "ds", tool  # the free data sources: «Fonti dati»
 
 

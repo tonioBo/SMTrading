@@ -30,7 +30,7 @@ ALL_TOOLS = {
     "get_dividends", "screen", "get_forecast", "get_bracket_odds", "get_regime",
     # free data sources (read only)
     "get_economic_calendar", "get_company_filings", "get_macro", "get_sentiment",
-    "get_news_world",
+    "get_news_world", "get_predictions",
     # alerts
     "get_triggered_alerts",
     # watchlists and price alerts

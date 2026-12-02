@@ -680,10 +680,14 @@ async def test_data_source_connectors(admin, monkeypatch):
     c = admin.client
     rows = {x["name"]: x for x in (await c.get("/api/connectors")).json()}
     for name in ("forexfactory", "sec_edgar", "fred", "ecb", "eurostat", "feargreed", "finra",
-                 "cftc", "cboe", "gdelt"):
+                 "cftc", "cboe", "gdelt", "polymarket", "kalshi"):
         row = rows[name]
-        assert row["implemented"] and row["data_source"] and row["enabled"], name
+        assert row["implemented"] and row["data_source"], name
+        assert row["enabled"] is (name != "kalshi"), name  # Kalshi born off (its terms)
         assert row["description"] and row["capabilities"] and row["quota"] is not None
+    assert rows["polymarket"]["quota"]["defaults"]["per_min"] == 20
+    assert "Italia" in rows["polymarket"]["description"]
+    assert "spenta" in rows["kalshi"]["description"]
     assert rows["yahoo"]["data_source"] is False
     assert rows["forexfactory"]["quota"]["defaults"]["per_min"] == 1
     assert rows["gdelt"]["quota"]["defaults"]["per_min"] == 8  # one every 5 s is the real cap
