@@ -13,6 +13,9 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 RESTORE_DB = "smtrading_restore_test"
+# the price history's ticks (smtrading.storico) are too big for the nightly dump: their data stays out (the tables
+# are kept, empty), and the closed months are copied apart once a month (`dump_table`)
+EXCLUDED_DATA = ("public.price_ticks*",)
 COUNTED_TABLES = ("portfolios", "orders", "fills")
 DUMP_TIMEOUT_S = 3600
 RESTORE_TIMEOUT_S = 3600
@@ -25,6 +28,7 @@ class BackupError(Exception):
 
 class Runner(Protocol):
     async def dump(self, target: Path) -> None: ...
+    async def dump_table(self, table: str, target: Path) -> None: ...
     async def restore(self, dump: Path, dbname: str) -> None: ...
     async def inspect(self, dbname: str) -> dict[str, Any]: ...
     async def drop(self, dbname: str) -> None: ...
@@ -39,6 +43,10 @@ def pg_args(url: URL) -> tuple[list[str], dict[str, str]]:
     if url.password:
         env["PGPASSWORD"] = url.password
     return argv, env
+
+
+def dump_exclusions() -> list[str]:
+    return [f"--exclude-table-data={t}" for t in EXCLUDED_DATA]
 
 
 def _guard(dbname: str, source: str | None) -> None:
@@ -71,7 +79,14 @@ class PgRunner:
             raise BackupError(f"{argv[0]} uscito con {proc.returncode}: {tail}")
 
     async def dump(self, target: Path) -> None:
-        await self._run(["pg_dump", "--format=custom", "-d", self.url.database or "",
+        await self._run(["pg_dump", "--format=custom", *dump_exclusions(), "-d", self.url.database or "",
+                         "-f", str(target)], DUMP_TIMEOUT_S)
+
+    async def dump_table(self, table: str, target: Path) -> None:
+        """One table (a closed month of ticks), data included."""
+        if not table.replace("_", "").isalnum():
+            raise BackupError(f"nome di tabella non ammesso: {table}")
+        await self._run(["pg_dump", "--format=custom", "-t", f"public.{table}", "-d", self.url.database or "",
                          "-f", str(target)], DUMP_TIMEOUT_S)
 
     def _engine(self, dbname: str):

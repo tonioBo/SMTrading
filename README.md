@@ -702,6 +702,30 @@ modificabile).
 - Paperclip spento o chiave errata: lo stato è nella sezione e c'è un solo avviso dopo 3
   errori consecutivi, niente allarmi a raffica.
 
+### Storico dei prezzi
+
+Ogni prezzo accettato dal router (e ogni prezzo dei flussi in tempo reale), le candele al
+minuto e quelle giornaliere finiscono nel database (`smtrading.storico`, progetto
+`docs/superpowers/specs/2026-12-02-smtrading-storico-prezzi-design.md`):
+
+- **Tabelle:** `price_ticks` e `bars_1m` divise per mese, `bars_1d` per anno; il lavoro
+  «storico prezzi» del worker crea le partizioni dei mesi successivi ogni giorno.
+- **Scrittura:** a blocchi ogni 3 secondi in ogni processo (api, worker, regole
+  automatiche), senza rallentare i prezzi; se il database resta indietro si scartano i
+  più vecchi e si avvisa nei log.
+- **Lettura:** `get_bars` a 1 minuto e giornaliero legge prima dal database le candele
+  chiuse e chiede ai fornitori solo la parte recente; le prove storiche passano da lì.
+- **Recupero del passato:** di notte (00:30–07:30, e tutto il sabato e la domenica), 10
+  anni di giornaliere e 1 anno al minuto, al massimo 60 chiamate ogni 5 minuti e solo
+  con i fornitori sotto metà della quota oraria e un quarto di quella giornaliera; ogni
+  sera dalle 22:30 le giornaliere degli ultimi 7 giorni di tutto il catalogo.
+- **Agenti:** `get_price_history` e `get_ticks` (docs/paperclip-mcp.md).
+- **Neurograph:** invio notturno «storico» spento finché non si accende dalla pagina
+  Neurograph.
+- **Spegnere tutto:** `SMT_STORICO_PREZZI=false` nel `.env` e riavvio dei servizi.
+- Stato in «Salute del sistema», riquadro *Storico dei prezzi*: spazio, righe di oggi,
+  avanzamento del recupero.
+
 ### Backup e ripristino
 
 Il servizio `backup` del compose (stessa immagine del backend, `python -m
@@ -712,6 +736,14 @@ smtrading.backup.main`) lavora da solo finché Docker è acceso:
   `sha256sum`), più `smtrading-AAAAMMGG-HHMM-config.tar.gz` (con la sua `.sha256`): le
   istruzioni degli agenti esportate per Paperclip (`agent-instructions/`), il
   `docker-compose.yml`, il `.env.example` e un `RESTORE.txt`. **Mai** `.env` né chiavi.
+  I dati della tabella dei prezzi raccolti (`price_ticks`, «Storico dei prezzi») restano
+  fuori dalla copia notturna perché troppo grandi: la tabella c'è, vuota.
+- **Copia mensile dei prezzi, il 1° di ogni mese alle 04:30:** ogni mese chiuso dei prezzi
+  raccolti (`price_ticks_yAAAAmMM`) non ancora copiato va in `ticks/` di ogni cartella,
+  `price_ticks_yAAAAmMM.dump` con la sua `.sha256`, una volta sola; la conservazione non li
+  cancella. Ripristino: dopo il dump notturno, `pg_restore --data-only -d smtrading
+  ticks/price_ticks_yAAAAmMM.dump` per ogni mese che serve. Un mese non copiato manda un
+  messaggio Telegram e si riprova il mese dopo.
 - **Destinazioni:** ogni cartella di `BACKUP_DIRS` (percorsi separati da `;`, dentro il
   container), create se mancano. Il compose monta
   `SMT_BACKUP_LOCAL_DIR` (predefinita `/mnt/d/Backups/SMTrading`, cioè
