@@ -460,6 +460,27 @@ async def test_polled_symbols_go_in_small_chunks(env):
     assert max(len(batch) for batch in FakePoll.polls) <= POLL_CHUNK_SIZE == 5
 
 
+async def test_open_market_poll_paced_per_asset_class(env, monkeypatch):
+    """An asset class in OPEN_POLL_EVERY_S is polled at most that often with the market open
+    (eu_equity: 13 symbols every 5 s would overrun Yahoo's 60 tokens a minute)."""
+    from datetime import timedelta
+
+    from smtrading.marketdata import streaming
+
+    assert streaming.OPEN_POLL_EVERY_S["eu_equity"] == 30.0
+    monkeypatch.setattr(streaming, "OPEN_POLL_EVERY_S", {"us_equity": 30.0})
+    router, redis, sm = env
+    start = datetime(2026, 11, 16, 15, 0, tzinfo=UTC)  # Monday, New York open
+    now = [start]
+    mgr = StreamManager(router, redis, sm, now=lambda: now[0])
+    await track(redis, ["AAPL"], source="positions")
+    await mgr.reconcile()
+    for _ in range(65):  # 65 s in 1-s steps
+        await mgr.poll()
+        now[0] += timedelta(seconds=1)
+    assert len(FakePoll.polls) == 3  # at 0, 30 and 60 s
+
+
 async def test_failed_chunk_backs_off_5_10_20_40_60_then_resets(env, monkeypatch):
     from datetime import timedelta
 

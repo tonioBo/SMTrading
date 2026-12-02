@@ -89,6 +89,10 @@ CLOSED_POLL_EVERY_S = 300
 POLL_CHUNK_SIZE = 5  # symbols per polled batch: well within a provider's token budget
 POLL_BACKOFF_FIRST_S = 5.0
 POLL_BACKOFF_MAX_S = 60.0
+# asset classes polled every time with the market open would overrun the only provider that
+# serves them (eu_equity: Yahoo, 60 tokens a minute, ~13 symbols): polled at most this often.
+# Well inside the stale-quote threshold of the checks before an order.
+OPEN_POLL_EVERY_S: dict[str, float] = {"eu_equity": 30.0}
 CONFIRM_EVERY_S = 30
 DEFAULT_AUTO_RULES_RESERVE = 10
 CAP_COOLDOWN_S = 1800  # a cap learnt from a «symbol limit» refusal is dropped after this
@@ -435,7 +439,7 @@ class StreamManager:
         now = self._now()
         groups = {}
         for asset_class, symbols in self._polling().items():
-            due = [s for s in symbols if self._poll_due(s, now)]
+            due = [s for s in symbols if self._poll_due(s, now, asset_class)]
             if due:
                 groups[asset_class] = due
                 for s in due:
@@ -447,9 +451,10 @@ class StreamManager:
 
     # ---------------------------------------------------------------- internals
 
-    def _poll_due(self, symbol: str, now: datetime) -> bool:
-        """Open market (or unknown): always. Closed: at most every closed_poll_every_s.
-        Never while the symbol's last failed chunk is backing off."""
+    def _poll_due(self, symbol: str, now: datetime, asset_class: str | None = None) -> bool:
+        """Open market (or unknown): always, or at most every OPEN_POLL_EVERY_S for its asset
+        class. Closed: at most every closed_poll_every_s. Never while the symbol's last failed
+        chunk is backing off."""
         backoff = self._poll_backoff.get(symbol)
         if backoff is not None and now < backoff[0]:
             return False
@@ -462,6 +467,10 @@ class StreamManager:
             if not is_open:
                 last = self._last_poll.get(symbol)
                 return last is None or (now - last).total_seconds() >= self._closed_poll_every_s
+        every = OPEN_POLL_EVERY_S.get(getattr(asset_class, "value", asset_class) or "")
+        if every:
+            last = self._last_poll.get(symbol)
+            return last is None or (now - last).total_seconds() >= every
         return True
 
     async def _poll_group(self, asset_class: AssetClass, symbols: list[str]) -> None:
