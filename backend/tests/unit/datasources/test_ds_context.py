@@ -136,7 +136,7 @@ async def test_gdelt_tone_rate_limited_keeps_the_articles(fast):
     src = gdelt.Gdelt({}, rec.client(), None)
     out = await src.search("Apple", days=3, limit=5)
     assert len(out["articles"]) == 3 and out["tone"] is None
-    assert "troppe richieste" in out["tone_error"] and src.outcome == (True, None)
+    assert "HTTP 429" in out["tone_error"] and src.outcome == (True, None)
 
 
 async def test_gdelt_refused_and_rate_limited(fast):
@@ -147,4 +147,4 @@ async def test_gdelt_refused_and_rate_limited(fast):
     busy = Recorder({gdelt.URL: (429, "Please limit requests to one every 5 seconds or contact x@y")})
     with pytest.raises(SourceError) as e:
         await gdelt.Gdelt({}, busy.client(), None).search("Apple", days=3, limit=5)
-    assert "troppe richieste" in str(e.value) and "@" not in str(e.value)
+    assert "HTTP 429" in str(e.value) and "@" not in str(e.value)
