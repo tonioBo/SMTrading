@@ -886,6 +886,17 @@
             "docs/readiness/2026-12-campagna-prontezza.md"
           ],
           "owner": "entrambi"
+        },
+        {
+          "title": "Storico dei prezzi nel database",
+          "status": "prossimo",
+          "detail": "Ogni prezzo ricevuto, le candele al minuto e quelle giornaliere conservati nel database (10 anni di giornaliere e 1 anno al minuto recuperati di notte, a mercati chiusi): meno chiamate ai fornitori, prove storiche più rapide, uno strumento per gli agenti e un accesso in sola lettura per Neurograph. Solo uso interno. Progetto scritto, in attesa del via.",
+          "refs": [
+            "docs/superpowers/specs/2026-12-02-smtrading-storico-prezzi-design.md"
+          ],
+          "owner": "matteo",
+          "date": "2026-12-02",
+          "kind": "lavoro"
         }
       ]
     }
