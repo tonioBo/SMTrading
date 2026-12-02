@@ -391,55 +391,65 @@ export default function Dashboard() {
       </PageHeader>
       <HaltBanner />
       {isError && <p className="text-loss">Impossibile caricare la dashboard</p>}
-      {!data ? (
-        !isError && <p className="text-sm text-muted">Caricamento…</p>
-      ) : (
-        <div className="space-y-6">
-          {goals && goals.length > 0 && <GoalsCard goals={goals} />}
-          <EquityHistoryCard />
-          <div className="grid gap-4 lg:grid-cols-2">
-            <OpenPositionsCard />
-            <ClosestSignalsCard />
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <Kpi title="Equity totale">
-              <Money value={data.total_equity_eur} />
-              {(data.excluded_from_goals ?? []).length > 0 && (
-                <p className="mt-1 text-xs font-normal text-muted" data-testid="excluded-from-goals">
-                  di cui fuori dagli obiettivi:{" "}
-                  {data.excluded_from_goals!.map((p) => `${p.name} ${p.equity_eur == null ? "n.d." : formatMoney(p.equity_eur, "EUR")}`).join(", ")}
-                </p>
-              )}
-            </Kpi>
-            <Kpi title="P&L del giorno">
-              <Pnl value={data.day_pnl_eur} pct={data.day_pnl_pct} />
-            </Kpi>
-            <Kpi title="Portafogli">
-              <span className="num">{data.portfolios.length}</span>
-              <ModeCounts counts={data.mode_counts} />
-            </Kpi>
-            <Kpi title="Worker">
-              {(() => {
-                const hb = heartbeatState(data.worker_heartbeat_age_s);
-                return (
-                  <span className="flex items-center gap-2 text-base">
-                    <Dot tone={hb.tone} label={hb.label} />
-                    {hb.label}
-                  </span>
-                );
-              })()}
-            </Kpi>
-          </div>
-          <PortfolioTable portfolios={data.portfolios} />
-          <div className="grid gap-4 lg:grid-cols-2">
-            <LiveFeed />
+      {/* every section loads on its own: the cards with their own query never wait for
+          the summary (the slowest call), which shows a placeholder where it goes */}
+      <div className="space-y-6">
+        {goals && goals.length > 0 && <GoalsCard goals={goals} />}
+        <EquityHistoryCard />
+        <div className="grid gap-4 lg:grid-cols-2">
+          <OpenPositionsCard />
+          <ClosestSignalsCard />
+        </div>
+        {!data ? (
+          !isError && (
+            <p className="text-sm text-muted" data-testid="dashboard-summary-loading">
+              Caricamento…
+            </p>
+          )
+        ) : (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <Kpi title="Equity totale">
+                <Money value={data.total_equity_eur} />
+                {(data.excluded_from_goals ?? []).length > 0 && (
+                  <p className="mt-1 text-xs font-normal text-muted" data-testid="excluded-from-goals">
+                    di cui fuori dagli obiettivi:{" "}
+                    {data.excluded_from_goals!.map((p) => `${p.name} ${p.equity_eur == null ? "n.d." : formatMoney(p.equity_eur, "EUR")}`).join(", ")}
+                  </p>
+                )}
+              </Kpi>
+              <Kpi title="P&L del giorno">
+                <Pnl value={data.day_pnl_eur} pct={data.day_pnl_pct} />
+              </Kpi>
+              <Kpi title="Portafogli">
+                <span className="num">{data.portfolios.length}</span>
+                <ModeCounts counts={data.mode_counts} />
+              </Kpi>
+              <Kpi title="Worker">
+                {(() => {
+                  const hb = heartbeatState(data.worker_heartbeat_age_s);
+                  return (
+                    <span className="flex items-center gap-2 text-base">
+                      <Dot tone={hb.tone} label={hb.label} />
+                      {hb.label}
+                    </span>
+                  );
+                })()}
+              </Kpi>
+            </div>
+            <PortfolioTable portfolios={data.portfolios} />
+          </>
+        )}
+        <div className="grid gap-4 lg:grid-cols-2">
+          <LiveFeed />
+          {data && (
             <div className="space-y-4">
               <ConnectorStatus connectors={data.connectors} />
               <MarginAlerts alerts={data.margin_alerts} names={new Map(data.portfolios.map((p) => [p.id, p.name]))} />
             </div>
-          </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
