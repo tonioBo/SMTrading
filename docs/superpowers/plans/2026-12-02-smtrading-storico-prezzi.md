@@ -100,15 +100,18 @@ MarketDataRouter.fetch_bars_for_history(symbol, tf, start, end, *, skip=callable
   aggiustamento), lo storico giornaliero del simbolo e la sua copertura si cancellano e il recupero lo riprende.
 - **Ruling 6, orari.** Aggiornamento delle giornaliere la sera dalle 22:30 di Roma (dopo la chiusura americana; le borse
   europee sono chiuse da ore, cripto e cambi chiudono il giorno UTC a mezzanotte e passano la notte); recupero dalle 00:30
-  alle 07:30 di Roma. Il recupero usa un fornitore solo se ha usato meno del 50% del suo tetto orario e del 25% di quello
+  alle 07:30 di Roma e per tutto il sabato e la domenica (borse chiuse). Il recupero usa un fornitore solo se ha usato meno del 50% del suo tetto orario e del 25% di quello
   giornaliero, e non chiede mai più di `CALLS_PER_PASS` volte per passata.
 - **Ruling 7, 1 minuto in Europa e sui cambi.** Il recupero al minuto chiede per tutti i simboli attivi; dove il fornitore non
   ha più storia (Yahoo dà solo gli ultimi 30 giorni al minuto) il simbolo è segnato «fine della storia del fornitore».
-- **Ruling 8, invio a Neurograph.** Tipo nell'indirizzo `storico/{tipo}`, quindi `X-SMT-Export-Id` =
-  `smtrading:storico/{tipo}:{giorno}:{versione}`. Righe: `1d` {simbolo, giorno, t, o, h, l, c, v, fornitore}; `1m` {simbolo, t,
+- **Ruling 8, invio a Neurograph.** Tipo nell'indirizzo `storico/{tipo}`. Un giorno troppo grande per un file (i prezzi)
+  va in parti di al massimo 48 MB, in ordine di tempo: `X-SMT-Export-Id` = `smtrading:storico/{tipo}:{giorno}:{versione}-{parte}`,
+  `X-SMT-Parte: n` e `X-SMT-Ultima: 1` sull'ultima; il giorno è confermato quando tutte le parti hanno 200/201. Una
+  risposta 404 (tipo non ancora accettato), 503, un Neurograph irraggiungibile o una chiave rifiutata fermano la passata e
+  le successive aspettano un'ora. Righe: `1d` {simbolo, giorno, t, o, h, l, c, v, fornitore}; `1m` {simbolo, t,
   o, h, l, c, v, fornitore}; `prezzi` {simbolo, t, denaro, lettera, ultimo, volume, fornitore}. File oltre 64 MB: il giorno è
-  rifiutato e segnalato (come l'esportazione notturna). Neurograph deve accettare il nuovo tipo: finché non risponde 200/201
-  il giorno resta da mandare. Divisione con la «raccolta» di Luca: la raccolta copia le risposte fresche del giorno (anche le
+  diviso in parti (sopra). Neurograph deve accettare il nuovo tipo: finché non risponde 200/201 il giorno resta da
+  mandare. Divisione con la «raccolta» di Luca: la raccolta copia le risposte fresche del giorno (anche le
   candele), lo storico manda ciò che è nel database (giorni chiusi e recupero); il recupero non passa dalla raccolta.
 - **Ruling 9, variazioni del giorno.** `get_day_changes` resta com'è in questo giro: il prezzo dell'ultimo momento serve
   comunque dal fornitore; la chiusura salvata si userà quando ci sarà una cache dei prezzi per tutto il catalogo.
