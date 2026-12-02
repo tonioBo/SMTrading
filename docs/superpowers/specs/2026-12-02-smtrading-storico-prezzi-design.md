@@ -21,7 +21,7 @@ Ne seguono tre problemi:
 3. **Chi legge:** solo uso interno.
    - SMTrading: prove storiche e indicatori.
    - Gli agenti, con uno strumento MCP per lo storico.
-   - Neurograph, con un'interfaccia sulla VPN, in sola lettura.
+   - Neurograph, sempre e solo con l'invio standard da SMTrading: nessun accesso diretto al database e nessuna chiamata da Neurograph verso SMTrading (Matteo, 02/12).
    - Nessuna ridistribuzione a terzi: i termini dei fornitori lo vietano.
 
 ## Obiettivi
@@ -47,9 +47,12 @@ Ne seguono tre problemi:
 - **Nuovi strumenti MCP:**
   - `get_price_history(symbol, timeframe 1m|1d, da, a)`, con limite di righe;
   - opzionale `get_ticks(symbol, da, a)`, con finestra massima breve.
-- **Interfaccia per Neurograph sulla VPN**, in sola lettura, con chiave propria:
-  - candele giornaliere e al minuto in blocchi;
-  - SMTrading resta chi decide e non chiama mai Neurograph al contrario.
+- **Neurograph riceve lo storico con il connettore standard degli invii**, lo stesso di esportazione notturna, barre1m, portafoglio e raccolta:
+  - `POST {SMT_NEUROGRAPH_EXPORT_URL}/storico/{tipo}/{giorno}` con `Authorization: Bearer`, `X-SMT-Export-Id`, `X-SMT-Rows` e JSON Lines;
+  - un giorno è segnato come inviato solo dopo la conferma 200 o 201, e un nuovo tentativo è sempre sicuro;
+  - i tipi sono `1d`, `1m` e `prezzi`, e quali mandare si sceglie dalla pagina Neurograph;
+  - l'invio parte di notte; il passato si manda a pezzi, un giorno per volta;
+  - SMTrading resta l'unico che chiama: nessun accesso di Neurograph al database e nessuna interfaccia di lettura per lui.
 - **Spazio e manutenzione:**
   - tabelle divise per mese;
   - stima: prezzi 30-40 GB l'anno, candele al minuto circa 5 GB l'anno, giornaliere trascurabili;
@@ -78,5 +81,5 @@ Ne seguono tre problemi:
 
 - Nomi precisi, dimensione dei blocchi di scrittura, ordine di recupero dei simboli.
 - Quale fornitore usare per simbolo e periodo, nei limiti dei termini.
-- Dove sta l'interfaccia per Neurograph, sulla stessa API con permesso dedicato.
+- Come lo storico si combina con la «raccolta» di Luca, che già manda le barre sopra il minuto scaricate: per esempio la raccolta copre le barre in giornata e lo storico il recupero del passato, senza doppi.
 - Voci di roadmap e glossario, mappa del Fiume con il nuovo nodo «Storico prezzi», istruzioni degli agenti. Le istruzioni degli agenti solo con il sì di Matteo.
