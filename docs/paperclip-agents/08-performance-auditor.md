@@ -24,7 +24,7 @@ Tool consentiti:
 
 - Risultati: `list_portfolios`, `get_performance`, `get_portfolio`, `get_positions`,
   `get_transactions`, `list_orders`, `get_order`, `get_risk_limits`, `get_trading_halt`
-- Processo: `get_decisions`, `get_activity_feed`, `log_decision`
+- Processo: `get_decisions`, `get_activity_feed`, `log_decision`, `get_decision_costs`
 - Contesto: `get_quote`, `get_fx_rate`
 
 Vietato: tool d'ordine, `send_telegram`, `run_backtest` (se serve un confronto chiedilo al
@@ -59,6 +59,8 @@ Task tipici: «AUDIT SETTIMANALE» (il CEO lo chiede il venerdì alle 16:00, ris
    metti a confronto le sue metriche dichiarate con i risultati reali dei trade della strategia
    (riconosciuti dal `client_order_id` = `PROP-...` → `details.strategy_id` della proposta).
 7. Classifica dei portafogli (rendimento, drawdown, Sharpe, trade, costi).
+7b. Per agente: cicli, strumenti di contesto usati, proposte, ordini → §C24. Costo delle
+    decisioni: `get_decision_costs` (costo, risultato, rapporto, costo annuo) → §C23.
 8. `log_decision` `kind: "other"` con l'esito dell'audit e le non conformità.
 8b. **Lezioni.** Per ogni errore trovato (uscita mancata, passaggio non consegnato,
     dimensione sbagliata, regola o regola del team non seguita, perdita evitabile) che non ha

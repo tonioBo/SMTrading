@@ -14,7 +14,7 @@ aggiunto o archiviato dagli amministratori viene visto senza cambiare le istruzi
 | `02-portfolio-manager.md` | Portfolio Manager | read | task + routine oraria |
 | `03-risk-manager.md` | Risk Manager | read | task + routine oraria |
 | `04-execution-supervisor.md` | Execution Supervisor | **trade** (unico) | solo task |
-| `05-market-analyst.md` | Market Analyst | read | solo task |
+| `05-market-analyst.md` | Market Analyst | read | task + routine «Briefing» (08:45 e 15:15) |
 | `06-news-analyst.md` | News Analyst | read | task + routine (08:30 e ogni 2 ore) |
 | `07-quant-researcher.md` | Quant Researcher | read | solo task |
 | `08-performance-auditor.md` | Performance Auditor | read | solo task |
@@ -144,7 +144,7 @@ chi ha solo `read` e i `send_telegram` di chi non ha `notify`.
 ## 3. Routine (cicli programmati)
 
 SMTrading non può svegliare gli agenti: gli alert di prezzo restano in attesa finché qualcuno
-chiama `get_triggered_alerts`. Per questo solo 4 agenti hanno una Routine; gli altri lavorano
+chiama `get_triggered_alerts`. Per questo solo alcuni agenti hanno una Routine; gli altri lavorano
 solo su task. Fuso orario delle Routine: **Europe/Rome**.
 
 | Agente | Routine (titolo) | Cron (Europe/Rome) | Prompt della Routine |
@@ -160,6 +160,8 @@ solo su task. Fuso orario delle Routine: **Europe/Rome**.
 | Portfolio Manager | «Chiusura USA (serale)»: lun-ven 22:15 | `15 22 * * 1-5` | «Esegui il ciclo «Chiusura USA (serale)» delle tue istruzioni.» |
 | News Analyst | «Scansione pre-mercato 08:30» | `30 8 * * 1-5` | «Esegui la scansione pre-mercato delle 08:30.» |
 | News Analyst | «Scansione notizie (ogni 2 ore)»: 10:00-22:00 | `0 10-22/2 * * 1-5` | «Esegui la scansione rapida.» |
+| Market Analyst | «Briefing del mattino (08:45)»: lun-ven 08:45 | `45 8 * * 1-5` | «Prepara il briefing del mattino delle tue istruzioni (§C24) e pubblicalo con log_decision. È contesto per PM e RM, mai un segnale d'ordine. Il lunedì aggiungi la ricerca sistematica.» |
+| Market Analyst | «Briefing apertura USA (15:15)»: lun-ven 15:15 | `15 15 * * 1-5` | «Prepara il briefing del pomeriggio delle tue istruzioni (§C24), prima dell'apertura USA, e pubblicalo con log_decision. È contesto per PM e RM, mai un segnale d'ordine.» |
 | CEO SMTrading | «Richiesta audit settimanale»: venerdì 16:00 | `0 16 * * 5` | «Crea il task AUDIT SETTIMANALE per il Performance Auditor.» |
 | CEO SMTrading | «Revisione settimanale»: venerdì 17:00 | `0 17 * * 5` | «Esegui la revisione settimanale.» |
 
