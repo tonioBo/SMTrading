@@ -1025,6 +1025,19 @@
           "owner": "matteo",
           "date": "2026-12-03",
           "kind": "lavoro"
+        },
+        {
+          "title": "Mai due ingressi per la stessa proposta",
+          "status": "fatto",
+          "detail": "Pronto il 03/12, da mettere in linea ad agenti fermi. La sera del 03/12 l'Execution Supervisor ha mandato due volte la stessa proposta su un portafoglio (la seconda come «reinvio») e ha comprato due volte le stesse azioni Tesla, poi ha venduto il doppio. Ora SMTrading rifiuta l'ingresso di un agente se la stessa proposta, in qualunque versione o reinvio, ha già nello stesso portafoglio un ingresso aperto o eseguito nelle ultime 24 ore: l'agente riceve un errore chiaro che dice quale ordine c'è già e che non deve riprovare. Una nuova versione della proposta passa solo dopo che il vecchio ingresso è stato annullato. Uscite, chiusure e ordini dal portale non cambiano.",
+          "refs": [
+            "backend/src/smtrading/engine/service.py",
+            "docs/paperclip-mcp.md",
+            "docs/paperclip-agents/04-execution-supervisor.md"
+          ],
+          "owner": "matteo",
+          "date": "2026-12-03",
+          "kind": "lavoro"
         }
       ]
     }

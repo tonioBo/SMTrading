@@ -90,6 +90,7 @@ reuse with valid_until given or left out differently is refused.
 
 import dataclasses
 import logging
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
@@ -435,13 +436,67 @@ def _implied_day_trade(req: PlaceOrderRequest, portfolio: Portfolio,
     return dataclasses.replace(req, day_trade=True)
 
 
+# an agent's proposal id (agents' rules §5): PROP-<code>-<YYYYMMDD>-<HHMM>-<n>, re-issued as
+# -v2, -v3 (a new version) or re-sent as -r1, -r2 (after a correction)
+_PROPOSAL_ID = re.compile(r"^(PROP-.+-\d{8}-\d{4}-\d+)((?:-[vr]\d+)*)$")
+_PROPOSAL_WINDOW = timedelta(hours=24)
+_SPENT_STATUSES = (OrderStatus.canceled, OrderStatus.rejected, OrderStatus.expired)
+
+
+def proposal_base(client_order_id: str | None) -> str | None:
+    """The proposal id without its -vN/-rN suffixes; None when it is not a proposal id."""
+    m = _PROPOSAL_ID.match(client_order_id or "")
+    return m.group(1) if m else None
+
+
+async def _check_duplicate_proposal(session: AsyncSession, req: PlaceOrderRequest,
+                                    portfolio_id: UUID, now: datetime) -> None:
+    """03/12 (GIO, TSLA bought twice): an agent's entry (MCP place_order or
+    place_bracket_order, not reduce-only; OCO legs are protections) for a proposal is
+    refused, nothing stored, while the portfolio has another entry of the same proposal
+    (any -vN/-rN, outside an OCO group) on the same side from the last 24 hours that is
+    still open, filled, or canceled/expired after a partial fill. A new version (-vN) or a re-send (-rN) is
+    accepted once the earlier entry was canceled, rejected or expired unfilled. The admin's
+    and the system's orders, exits and closes are never checked. Runs under the portfolio
+    lock, after the idempotency lookup (a replay of the same id still returns its order)."""
+    if req.source != "agent" or req.agent_id is None or req.reduce_only:
+        return
+    base = proposal_base(req.client_order_id)
+    if base is None:
+        return
+    rows = (await session.scalars(
+        select(Order).where(
+            Order.portfolio_id == portfolio_id, Order.parent_id.is_(None),
+            Order.oco_group_id.is_(None),  # neither a bracket exit nor an OCO leg
+            Order.client_order_id.like(base.replace("_", r"\_").replace("%", r"\%") + "%"),
+            Order.side == req.side, Order.reduce_only.is_not(True),
+            Order.created_at >= now - _PROPOSAL_WINDOW,
+        ).order_by(Order.created_at)
+    )).all()
+    for order in rows:
+        if proposal_base(order.client_order_id) != base:
+            continue
+        if order.status in _SPENT_STATUSES and not order.filled_qty:
+            continue
+        raise SMTError(
+            ErrorCode.DUPLICATE_PROPOSAL,
+            f"la proposta {base} ha già un ingresso aperto o eseguito oggi "
+            f"({order.client_order_id} {order.id}, {order.status.value}): annulla quello "
+            "prima, o è un doppio",
+            {"proposal": base, "client_order_id": order.client_order_id,
+             "order_id": str(order.id), "status": order.status.value,
+             "filled_qty": decimal_to_str(order.filled_qty or Decimal(0))},
+        )
+
+
 async def _admit(
     session: AsyncSession, qs: QuoteSource, req: PlaceOrderRequest, now: datetime | None,
-    redis=None, *, check: bool = True,
+    redis=None, *, check: bool = True, entry: bool = True,
 ) -> _Admission:
     """Validated request + locked portfolio + idempotency lookup + risk check (no writes).
 
-    With `check=False` the risk check is left to the caller (`_check_admission`)."""
+    With `check=False` the risk check is left to the caller (`_check_admission`); with
+    `entry=False` (an OCO leg: a protection, never an entry) no proposal guard."""
     now = now or datetime.now(UTC)
     req = _validate_request(req)
     portfolio = await lock_live_portfolio(session, req.portfolio_id)
@@ -469,6 +524,8 @@ async def _admit(
                 )
             adm.existing = existing
             return adm
+        if entry:
+            await _check_duplicate_proposal(session, req, portfolio.id, now)
     _check_day_trade(req, portfolio, instrument)
     adm.req = dataclasses.replace(
         sized, valid_until=_resolve_valid_until(req.valid_until, instrument, now))
@@ -983,8 +1040,8 @@ async def place_oco_order(
         raise _invalid("OCO legs cannot be market orders")
     if a.client_order_id is not None and a.client_order_id == b.client_order_id:
         raise _invalid("OCO legs need distinct client_order_id values")
-    adm_a = await _admit(session, qs, a, now, redis)
-    adm_b = await _admit(session, adm_a.qs, b, now, redis)
+    adm_a = await _admit(session, qs, a, now, redis, entry=False)
+    adm_b = await _admit(session, adm_a.qs, b, now, redis, entry=False)
     if adm_a.instrument.symbol != adm_b.instrument.symbol:
         raise _invalid("OCO legs must be on the same symbol")
     if adm_a.existing is not None or adm_b.existing is not None:

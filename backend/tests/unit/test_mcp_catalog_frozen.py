@@ -47,12 +47,15 @@ risk-budget sizing in run_portfolio_backtest.
 and PM, as its instructions say).
 
 03/12/2026: «Neurograph» is now «Sestante» in the tool descriptions (owner decision 02/12); names and schemas
-unchanged."""
+unchanged.
+
+03/12/2026: changed on purpose: place_order and place_bracket_order describe DUPLICATE_PROPOSAL (an
+agent's second entry for the same proposal is refused, after the GIO incident of 03/12)."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "363f4e0df406ab9b4ec2d9198c814b72d99631d2844479cc1a6f09dfdc0d1a96"
+FROZEN_FINGERPRINT = "af7747f10d5c84c69e5ea54089c067cb0e9154ce497b3c006743fb7cf9ac32b9"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

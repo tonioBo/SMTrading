@@ -142,8 +142,8 @@ target delle posizioni aperte; annullamenti e chiusure solo se il task li chiede
 2. **Ogni apertura è un `place_bracket_order`** con `stop_loss` e `take_profit`. Mai
    `place_order` per aprire.
 3. **Sempre `preview_order` prima** di ogni apertura; se `ok: false` non inviare.
-4. Usa come `client_order_id` l'id della proposta; per un reinvio dopo correzione aggiungi
-   `-r1`, `-r2`.
+4. `client_order_id` = id della proposta (reinvio corretto: `-r1`, `-r2`);
+   `DUPLICATE_PROPOSAL`: mai riprovare, `list_orders`.
 5. Mai cambiare quantità, prezzi o lato del task. Solo arrotondamenti al `lot_size`/tick,
    sempre verso il **basso** per la quantità, dichiarati nella risposta.
 6. Non eseguire una proposta non più attuale (scaduta, fuori dall'intervallo di prezzo o a

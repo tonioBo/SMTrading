@@ -1570,6 +1570,7 @@ Esempio:
 | `RATE_LIMITED` | troppe richieste | Attendi `details.retry_after_s`. |
 | `FORBIDDEN` | permesso mancante | Escalation (configurazione). |
 | `NOT_FOUND` | ordine/portafoglio inesistente | Verifica l'id con `list_orders`/`list_portfolios`. |
+| `DUPLICATE_PROPOSAL` | la stessa proposta (anche `-vN`/`-rN`) ha già un ingresso aperto o eseguito | Mai riprovare né cambiare id: `list_orders`, riporta l'ordine esistente (`details.order_id`, `status`); una nuova versione solo dopo l'annullamento del vecchio ingresso. |
 | `INTERNAL` | errore interno | Controlla con `list_orders` se l'ordine è stato creato **prima** di reinviare (lo stesso `client_order_id` è idempotente). |
 
 Ordine rifiutato dopo l'accettazione (feed `order.rejected`): leggi `reject_code` con

@@ -566,6 +566,7 @@ Un errore e' restituito con `isError: true` e un testo JSON
 - `STALE_QUOTE`: quotazione troppo vecchia.
 - `RISK_LIMIT_EXCEEDED`: limite di rischio superato.
 - `SHORT_NOT_ALLOWED`: vendita allo scoperto non consentita.
+- `DUPLICATE_PROPOSAL`: ingresso di un agente (`place_order` o `place_bracket_order`, non reduce-only) con `client_order_id` = id di proposta `PROP-<codice>-<AAAAMMGG>-<HHMM>-<n>` (anche con `-v2`, `-r1`…) mentre nello stesso portafoglio un altro ingresso della stessa proposta, dello stesso lato e delle ultime 24 ore, e' aperto (`pending`, `queued`, `triggered`, `partially_filled`…), eseguito, o annullato/scaduto dopo un'esecuzione parziale. Nulla viene salvato; `details`: `proposal`, `client_order_id`, `order_id`, `status`, `filled_qty`. Una nuova versione (`-v2`) o un reinvio (`-r1`) passa solo dopo che il vecchio ingresso e' stato annullato, rifiutato o e' scaduto senza esecuzione. Non si applica alle uscite, alle chiusure, alle gambe OCO, agli ordini dell'admin; il reinvio dello stesso `client_order_id` resta idempotente. Mai riprovare: controllare con `list_orders`.
 - `INVALID_ORDER`: argomenti non validi, compresi argomenti mancanti o del tipo sbagliato (il campo e' in `details.field`, un esempio corretto in `details.example` e nel messaggio).
 - `NOT_FOUND`: risorsa inesistente.
 - `FORBIDDEN`: token non valido, portafoglio non assegnato, permesso insufficiente (`notify`, `halt`: `details.needed`) o strumento fuori dal ruolo dell'agente (`details.tool`, `details.role`).

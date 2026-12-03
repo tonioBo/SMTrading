@@ -19,6 +19,8 @@ class ErrorCode(StrEnum):
     NOT_FOUND = "NOT_FOUND"
     FORBIDDEN = "FORBIDDEN"
     RATE_LIMITED = "RATE_LIMITED"
+    # an agent's entry for a proposal (PROP-...) that already has an open or filled entry
+    DUPLICATE_PROPOSAL = "DUPLICATE_PROPOSAL"
     PROVIDER_UNAVAILABLE = "PROVIDER_UNAVAILABLE"
     INSUFFICIENT_FUNDS = "INSUFFICIENT_FUNDS"
     INVALID_AMOUNT = "INVALID_AMOUNT"
