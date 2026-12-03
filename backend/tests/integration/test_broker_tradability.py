@@ -318,6 +318,6 @@ async def test_mcp_check_tradable_preview_and_place(mcp_server, mcp_call, mcp_li
     assert preview["tradable"]["reason"] == "solo con leva presso il broker"
     is_error, err = await call("place_order", order)
     assert is_error and err["code"] == "INVALID_ORDER", err
-    assert err["message"] == "solo con leva presso il broker"
+    assert err["message"].startswith("solo con leva presso il broker")
     is_error, ok = await call("preview_order", {**order, "symbol": "DIA"})
     assert not is_error and ok["tradable"]["tradable"] is True, ok

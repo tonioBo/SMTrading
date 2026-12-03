@@ -132,6 +132,18 @@ const wfDetail: ResearchRun = {
   },
 };
 
+const BATCH_ROW = {
+  rank: 1, variant: 2, strategy: "rsi_reversion", params: { period: 3, buy_below: 20 }, symbols: ["AAPL"],
+  metrics: { total_return_pct: "14", max_drawdown_pct: "6", sharpe: "1.2", trades: 30 },
+  buy_and_hold_return_pct: "10", vs_buy_and_hold_pct: "4", beats_buy_and_hold: true, backtest_id: "b1",
+};
+const batchRun: ResearchRun = {
+  ...RUN_BASE, id: "bt1", kind: "batch", strategy: null, status: "completed",
+  spec: { variants: [{ strategy: "rsi_reversion" }, { strategy: "rsi_reversion" }] },
+  summary: { variants: 2, beat_buy_and_hold: 1, top: [BATCH_ROW] },
+};
+const batchDetail: ResearchRun = { ...batchRun, result: { rows: [BATCH_ROW] } };
+
 let current: StrategiesPerformanceResponse = body;
 const server = setupServer(
   ...commonHandlers,
@@ -141,6 +153,7 @@ const server = setupServer(
   http.get("*/api/strategies/expectations", () => HttpResponse.json(expectations)),
   http.get("*/api/strategies/research", () => HttpResponse.json(research)),
   http.get("*/api/strategies/research/wf1", () => HttpResponse.json(wfDetail)),
+  http.get("*/api/strategies/research/bt1", () => HttpResponse.json(batchDetail)),
 );
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => {
@@ -235,5 +248,20 @@ describe("Strategies", () => {
     expect(w1).toHaveTextContent("8,0%");
     expect(w1).toHaveTextContent("3,5%");
     expect(screen.getByText("parametri migliori instabili (stabilità 50.0000%)")).toBeInTheDocument();
+  });
+
+  it("shows a batch of backtests ranked against buy and hold", async () => {
+    server.use(http.get("*/api/strategies/research", () => HttpResponse.json({ runs: [batchRun] })));
+    renderApp("/strategie");
+    await userEvent.click(await screen.findByRole("tab", { name: "Ricerca" }));
+    const table = await screen.findByRole("table", { name: "Analisi di ricerca" });
+    const [row] = within(table).getAllByRole("row").slice(1);
+    expect(within(row).getByText("Prove in blocco")).toBeInTheDocument();
+    expect(row).toHaveTextContent("2 varianti · 1 meglio di comprare e tenere");
+    await userEvent.click(within(row).getByRole("button", { name: "Dettaglio analisi Prove in blocco rsi_reversion" }));
+    const ranked = await screen.findByRole("table", { name: "Varianti in classifica" });
+    const [first] = within(ranked).getAllByRole("row").slice(1);
+    expect(first).toHaveTextContent("period 3 · buy_below 20");
+    expect(first).toHaveTextContent("4,0%");
   });
 });

@@ -91,6 +91,7 @@ TOOL_DEST: dict[str, str] = {
     # tools_backtest / tools_research
     "run_backtest": _DB, "get_backtest": _DB, "list_backtests": _DB,
     "run_walk_forward": _DB, "run_param_sweep": _DB, "run_portfolio_backtest": _DB,
+    "run_backtest_batch": _DB,
     "get_research": _DB, "list_research": _DB,
     # tools_activity / tools_halt / tools_goals / tools_docs
     "log_decision": _DB, "get_decisions": _DB, "get_activity_feed": _DB,
@@ -148,6 +149,7 @@ TOOL_FAMILY: dict[str, str] = {
     # backtests and research
     "run_backtest": _RES, "get_backtest": _RES, "list_backtests": _RES,
     "run_walk_forward": _RES, "run_param_sweep": _RES, "run_portfolio_backtest": _RES,
+    "run_backtest_batch": _RES,
     "get_research": _RES, "list_research": _RES,
     # decisions, activity, goals, the instructions appendix
     "log_decision": _DEC, "get_decisions": _DEC, "get_activity_feed": _DEC,

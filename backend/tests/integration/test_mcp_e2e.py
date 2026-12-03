@@ -42,7 +42,8 @@ ALL_TOOLS = {
     # backtests
     "run_backtest", "get_backtest", "list_backtests",
     # strategy research
-    "run_walk_forward", "run_param_sweep", "run_portfolio_backtest", "get_research",
+    "run_walk_forward", "run_param_sweep", "run_portfolio_backtest", "run_backtest_batch",
+    "get_research",
     "list_research",
     # decisions, activity feed, Telegram
     "log_decision", "get_decisions", "get_activity_feed", "send_telegram", "get_decision_costs",

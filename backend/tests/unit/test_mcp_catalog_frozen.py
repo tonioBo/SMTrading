@@ -33,12 +33,20 @@ Neurograph (read only).
 
 Branch legame-mercato, 02/12/2026 (asked by Luca, to be merged only with the owners' yes): get_short_check and
 get_trend_status (from Neurograph, read only), get_bracket_odds' optional cost_bp, get_decision_costs and
-get_target_cost_check (read only, never blocking)."""
+get_target_cost_check (read only, never blocking).
+
+02/12/2026: changed on purpose for the agents' tools (owner decision of 02/12): the tools
+per role are part of the fingerprint (`mcp.roles`), run_backtest_batch (Quant), list_orders
+without portfolio_id and the "open" status, get_indicators' tolerant forms, 100 symbols and
+risk-budget sizing in run_portfolio_backtest.
+
+03/12/2026: merged together; Luca's five tools get their roles in `mcp.roles` (and get_predictions for MA, RM
+and PM, as its instructions say)."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "2f91bc81bb306d2305d50179c244fb624419da19cd737f602c7c57a5198c1212"
+FROZEN_FINGERPRINT = "43eebf3437ae0e7f3a765ffbf7499c0ca2811ad3b0bca57c9d8eaa2b19bf67aa"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

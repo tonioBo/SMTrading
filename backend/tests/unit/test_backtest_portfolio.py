@@ -136,7 +136,7 @@ def test_insufficient_data_is_a_warning():
     ([{"strategy": "nope", "symbols": ["A"]}], ErrorCode.INVALID_ORDER),
     ([{"strategy": BH, "symbols": ["A"], "extra": 1}], ErrorCode.INVALID_ORDER),
     ([{"strategy": BH, "symbols": ["A"]}] * 6, ErrorCode.RISK_LIMIT_EXCEEDED),
-    ([{"strategy": BH, "symbols": [f"S{i}" for i in range(11)]}] * 2,
+    ([{"strategy": BH, "symbols": [f"S{i}" for i in range(101)]}] * 2,
      ErrorCode.RISK_LIMIT_EXCEEDED),
 ])
 def test_sleeve_limits(sleeves, code):
@@ -147,7 +147,8 @@ def test_sleeve_limits(sleeves, code):
 
 @pytest.mark.parametrize("sizing", [
     {"risk_pct": 0}, {"risk_pct": 6}, {"stop_pct": 0.1}, {"max_positions": 0},
-    {"max_positions": 21}, {"max_positions": 1.5}, {"max_weight_pct": 101}, {"x": 1},
+    {"max_positions": 201}, {"max_positions": 1.5}, {"risk_eur": 0},
+    {"max_total_risk_pct": 0}, {"min_position_eur": -1}, {"max_cost_pct": 101}, {"max_weight_pct": 101}, {"x": 1},
     {"risk_pct": True}, "big",
 ])
 def test_sizing_limits(sizing):
@@ -157,8 +158,60 @@ def test_sizing_limits(sizing):
 
 
 def test_sizing_defaults():
-    assert validate_sizing(None) == {"risk_pct": D(1), "stop_pct": D(5),
-                                     "max_positions": 10, "max_weight_pct": D(20)}
+    assert validate_sizing(None) == {
+        "risk_pct": D(1), "risk_eur": None, "stop_pct": D(5), "max_positions": None,
+        "max_weight_pct": D(20), "max_total_risk_pct": None, "min_position_eur": None,
+        "max_cost_pct": D(1)}
+    assert validate_sizing({"max_positions": None})["max_positions"] is None
+
+
+def test_100_symbols_are_accepted():
+    """Owner decision of 02/12: candidatures of up to 100 symbols."""
+    syms = [f"S{i}" for i in range(100)]
+    assert len(validate_sleeves([{"strategy": BH, "symbols": syms}])[0]["symbols"]) == 100
+
+
+def test_no_fixed_number_of_positions_by_default():
+    """Without max_positions the number of positions emerges from the risk budget:
+    12 entries of 1% risk at a 5% stop (20% notional each) take what the cash allows."""
+    data = {f"S{i}": bars([100] * 4) for i in range(12)}
+    out = run(data, [{"strategy": BH, "symbols": sorted(data)}],
+              sizing={"max_weight_pct": 5})
+    assert out["metrics"]["refused_max_positions"] == 0
+    assert out["metrics"]["exposure_pct"] == D("60.0000")  # 12 x 5%
+
+
+def test_total_risk_budget_caps_the_risk_at_the_stops():
+    # 1% risk each at a 5% stop, total risk capped at 2.5%: two full entries (2%) and a
+    # third reduced to the 0.5% left; the fourth finds nothing left
+    data = {s: bars([100] * 4) for s in "ABCD"}
+    out = run(data, [{"strategy": BH, "symbols": ["A", "B", "C", "D"]}],
+              sizing={"max_total_risk_pct": D("2.5")})
+    assert out["metrics"]["refused_risk_budget"] == 1
+    assert out["metrics"]["exposure_pct"] == D("50.0000")  # 20 + 20 + 10
+    assert out["sizing"]["max_total_risk_pct"] == D("2.5")
+
+
+def test_risk_eur_is_the_lower_of_the_two():
+    data = {"A": bars([100] * 4)}
+    out = run(data, [{"strategy": BH, "symbols": ["A"]}], sizing={"risk_eur": 50})
+    assert out["metrics"]["exposure_pct"] == D("10.0000")  # 50 / 5% = 1000 notional
+
+
+def test_minimum_position_and_cost_aware_refusal():
+    from dataclasses import replace
+
+    data = {"A": bars([100] * 4)}
+    small = run(data, [{"strategy": BH, "symbols": ["A"]}],
+                sizing={"min_position_eur": 5000})
+    assert small["metrics"]["refused_min_size"] == 1 and small["trades"] == []
+    # a 15 fixed fee each way on a 2000 notional: 1.5% round trip, over the 1% default
+    costly = replace(zero_fee_rule(), fixed=D(15))
+    out = run(data, [{"strategy": BH, "symbols": ["A"]}], fee_rule=costly)
+    assert out["metrics"]["refused_min_size"] == 1
+    ok = run(data, [{"strategy": BH, "symbols": ["A"]}], fee_rule=costly,
+             sizing={"max_cost_pct": 2})
+    assert ok["metrics"]["refused_min_size"] == 0
 
 
 def test_flat_sleeve_has_no_correlation():

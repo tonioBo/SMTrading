@@ -25,10 +25,18 @@ from mcp.types import CallToolResult
 from sqlalchemy import select
 
 from smtrading.activity.models import Decision
-from smtrading.agents.service import require_permission
+from smtrading.agents.service import agent_portfolio_ids, require_permission
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.engine import service as engine
-from smtrading.engine.models import Fill, Order, OrderSide, OrderStatus, OrderType, TimeInForce
+from smtrading.engine.models import (
+    OPEN_STATUSES,
+    Fill,
+    Order,
+    OrderSide,
+    OrderStatus,
+    OrderType,
+    TimeInForce,
+)
 from smtrading.engine.service import PlaceOrderRequest
 from smtrading.mcp.dto import (
     fill_dto,
@@ -159,13 +167,31 @@ def _oco_leg(
     )
 
 
+OPEN_ALIAS = "open"
+
+
 def _parse_statuses(v: str | list[str] | None) -> list[OrderStatus] | None:
+    """Order statuses (case-insensitive); "open" stands for every status not final yet
+    (new, held, queued, pending, triggered, partially_filled)."""
     if v is None:
         return None
     values = [v] if isinstance(v, str) else v
     if not isinstance(values, list) or not values:
         raise _invalid("status", "status must be an order status or a non-empty list of them")
-    return [parse_enum(OrderStatus, s, "status") for s in values]  # type: ignore[misc]
+    out: list[OrderStatus] = []
+    for s in values:
+        if isinstance(s, str) and s.strip().lower() == OPEN_ALIAS:
+            out += sorted(OPEN_STATUSES)
+            continue
+        try:
+            out.append(parse_enum(OrderStatus, s, "status"))  # type: ignore[arg-type]
+        except SMTError:
+            allowed = [m.value for m in OrderStatus]
+            raise SMTError(ErrorCode.INVALID_ORDER,
+                           f"status {s!r} is not an order status: use one of {allowed}, or "
+                           f'"{OPEN_ALIAS}" for every order not final yet',
+                           {"field": "status", "allowed": [*allowed, OPEN_ALIAS]}) from None
+    return list(dict.fromkeys(out))
 
 
 async def _loaded[T: Order | list[Order]](ctx: ToolCtx, result: T) -> T:
@@ -461,18 +487,26 @@ def register(mcp: MCPServer) -> None:
 
     @mcp.tool(structured_output=False)
     async def list_orders(
-        portfolio_id: str, status: str | list[str] | None = None, limit: int | str | None = 100,
+        portfolio_id: str | None = None, status: str | list[str] | None = None,
+        limit: int | str | None = 100,
     ) -> CallToolResult:
-        """The portfolio's orders, newest first. status: one of new, held, queued, pending,
-        triggered, filled, canceled, rejected, expired, or a list of them. limit: 1..500
-        (default 100). Needs read."""
+        """The portfolio's orders, newest first (without portfolio_id: the orders of all
+        your portfolios). status: one of new, held, queued, pending, triggered,
+        partially_filled, filled, canceled, rejected, expired, or a list of them; "open"
+        = every order not final yet. limit: 1..500 (default 100). Needs read."""
         params = {"portfolio_id": portfolio_id, "status": status, "limit": limit}
 
         async def fn(ctx: ToolCtx) -> Any:
             statuses = _parse_statuses(status)
             n = parse_int(limit, "limit", 1, MAX_ORDERS) or 100
-            pid = await _portfolio(ctx, portfolio_id, "read")
-            return await engine.list_orders(ctx.session, pid, status=statuses, limit=n)
+            if portfolio_id is not None:
+                pid = await _portfolio(ctx, portfolio_id, "read")
+                return await engine.list_orders(ctx.session, pid, status=statuses, limit=n)
+            rows: list[Order] = []
+            for pid in await agent_portfolio_ids(ctx.session, ctx.agent_id):
+                rows += await engine.list_orders(ctx.session, pid, status=statuses, limit=n)
+            rows.sort(key=lambda o: (o.created_at, str(o.id)), reverse=True)
+            return rows[:n]
 
         return await run_tool("list_orders", params, fn)
 

@@ -318,8 +318,10 @@ async def test_schema_errors_are_json_invalid_order_and_audited(
     is_error, payload = await mcp_call(mcp_server.url, mcp_server.token, tool, args)
     assert is_error
     assert payload["code"] == "INVALID_ORDER"
-    assert payload["details"] == {"field": field}
-    assert payload["message"].startswith(f"{field}: ")
+    assert payload["details"]["field"] == field
+    assert payload["details"]["example"]["tool"] == tool  # a correct call (mcp.examples)
+    assert payload["message"].startswith(f"{field}: " if args else f"{field} is required")
+    assert f"Example of a correct call: {tool} " in payload["message"]
     rows = await _audit_rows(mcp_server.db_url, tool)
     assert [(r.outcome, r.agent_id, r.params) for r in rows] == [
         ("INVALID_ORDER", mcp_server.agent_id, args)

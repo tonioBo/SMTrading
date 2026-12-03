@@ -38,6 +38,13 @@ const server = setupServer(
   http.get("*/api/kill-switch", () => HttpResponse.json({ on: false })),
   http.get("*/api/agents", () => HttpResponse.json([agent])),
   http.get("*/api/portfolios", () => HttpResponse.json(portfolios)),
+  http.get("*/api/agents/tools-by-role", () =>
+    HttpResponse.json({
+      total_tools: 3,
+      roles: [{ role: "notifier", label: "Notifier", agents: ["Notifier"], tools: ["get_goals", "send_telegram"], hidden: ["place_order"] }],
+      full_catalog_agents: ["Agente di prova"],
+    }),
+  ),
   http.post("*/api/agents", () => HttpResponse.json({ agent: { ...agent, id: "a2", name: "Nuovo" }, token: TOKEN })),
   http.post("*/api/agents/a1/rotate", () => HttpResponse.json({ token: TOKEN })),
   http.patch("*/api/agents/a1", async ({ request }) => {
@@ -73,6 +80,17 @@ afterEach(() => {
 afterAll(() => server.close());
 
 describe("Agents", () => {
+  it("shows the tools each role sees, read only", async () => {
+    renderApp("/agenti");
+    const table = await screen.findByRole("table", { name: "Strumenti per ruolo" });
+    const row = (await within(table).findByText("Notifier", { selector: "td.font-medium" })).closest("tr")!;
+    expect(within(row).getByText("2 di 3")).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { name: "Strumenti di Notifier" }));
+    expect(await within(table).findByText("get_goals · send_telegram")).toBeInTheDocument();
+    expect(within(table).getByText("Non visibili: place_order")).toBeInTheDocument();
+    expect(within(table).getByText("Senza ruolo (tutti gli strumenti)")).toBeInTheDocument();
+  });
+
   it("lists agents with state, last access and portfolios", async () => {
     renderApp("/agenti");
     const table = await screen.findByRole("table", { name: "Agenti" });

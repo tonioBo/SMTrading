@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { errorMessage } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 import { AdminOnly } from "@/components/AdminOnly";
+import { ToolsByRole } from "@/components/ToolsByRole";
 
 /** Shows a token. It lives only in the props of this dialog: closing unmounts it. */
 function TokenDialog({
@@ -267,6 +268,7 @@ export default function Agents() {
           <DataTable aria-label="Agenti" columns={columns} rows={data} rowKey={(a) => a.id} loading={isLoading} empty="Nessun agente" />
         </CardContent>
       </Card>
+      <ToolsByRole />
       {creating && (
         <CreateAgentDialog
           onClose={() => setCreating(false)}

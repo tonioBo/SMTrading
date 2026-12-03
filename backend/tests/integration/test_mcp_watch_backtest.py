@@ -124,7 +124,7 @@ async def test_alert_errors_and_foreign_agent(env):
     assert err and bad["code"] == "INVALID_ORDER" and bad["details"]["field"] == "condition"
     err, bad = await call("create_alert",
                           {"symbol": "ETH-USD", "condition": "change_pct_above", "value": "5"})
-    assert err and bad["code"] == "INVALID_ORDER" and bad["message"] == "quota non disponibile"
+    assert err and bad["code"] == "INVALID_ORDER" and bad["message"].startswith("quota non disponibile")
     err, bad = await call("list_alerts", {"status": "deleted"})
     assert err and bad["code"] == "INVALID_ORDER"
 

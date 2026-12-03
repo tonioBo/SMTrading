@@ -48,6 +48,7 @@ from smtrading.mcp.dto import (
     agent_view,
     to_jsonable,
 )
+from smtrading.mcp.examples import with_example
 from smtrading.risk.settings import get_mcp_hide_mode
 
 log = logging.getLogger("smtrading.mcp")
@@ -177,14 +178,27 @@ async def _audit(
         log.exception("audit commit failed (method=%s)", method)
 
 
-def validation_error(e: pydantic.ValidationError) -> CallToolResult:
+def _invalid_response(method: str | None, code: str, message: str,
+                      details: dict | None) -> CallToolResult:
+    """An error answer; an INVALID_* one also carries the tool's correct example call."""
+    if method is not None and code.startswith("INVALID"):
+        message, details = with_example(method, message, details)
+    return _error(code, message, details)
+
+
+def validation_error(e: pydantic.ValidationError, method: str | None = None
+                     ) -> CallToolResult:
     """INVALID_ORDER for arguments that fail the tool signature's schema: `details.field`
     is the first failing argument; the rejected values are not echoed."""
     errors = e.errors(include_input=False, include_url=False)
-    first = errors[0] if errors else {"loc": (), "msg": "invalid arguments"}
+    first = errors[0] if errors else {"loc": (), "msg": "invalid arguments", "type": ""}
     field = str(first["loc"][0]) if first["loc"] else None
-    message = f"{field}: {first['msg']}" if field else str(first["msg"])
-    return _error(str(ErrorCode.INVALID_ORDER), message, {"field": field} if field else {})
+    if field and first.get("type") == "missing":
+        message = f"{field} is required"
+    else:
+        message = f"{field}: {first['msg']}" if field else str(first["msg"])
+    return _invalid_response(method, str(ErrorCode.INVALID_ORDER), message,
+                             {"field": field} if field else {})
 
 
 async def reject_arguments(
@@ -192,10 +206,21 @@ async def reject_arguments(
 ) -> CallToolResult:
     """The tool-call path for arguments refused before the tool body runs (by the SDK's
     validation of the tool signature): the standard JSON error plus an audit row."""
-    response = validation_error(e)
+    response = validation_error(e, method)
     runtime = get_runtime_or_none()
     if runtime is not None:
         await _audit(runtime, current_agent.get(), method, params, str(ErrorCode.INVALID_ORDER), 0)
+    return response
+
+
+async def reject_error(method: str, params: dict[str, Any], e: SMTError) -> CallToolResult:
+    """A call refused before the tool body runs (a tool outside the agent's role, an
+    argument the tolerance layer could not resolve): the standard JSON error (with the
+    example for INVALID_*) plus an audit row."""
+    response = _invalid_response(method, str(e.code), e.message, e.details)
+    runtime = get_runtime_or_none()
+    if runtime is not None:
+        await _audit(runtime, current_agent.get(), method, params, str(e.code), 0)
     return response
 
 
@@ -216,14 +241,14 @@ async def run_tool(
         response = _text(await _execute(runtime, agent_id, fn, commit_on_error))
     except SMTError as e:
         outcome = str(e.code)
-        response = _error(outcome, e.message, e.details)
+        response = _invalid_response(method, outcome, e.message, e.details)
     except pydantic.ValidationError as e:
         outcome = str(ErrorCode.INVALID_ORDER)
-        response = validation_error(e)
+        response = validation_error(e, method)
     except (ValueError, InvalidOperation) as e:
         log.warning("MCP tool %s: invalid argument: %r", method, e)
         outcome = str(ErrorCode.INVALID_ORDER)
-        response = _error(outcome, "invalid argument")
+        response = _invalid_response(method, outcome, "invalid argument", None)
     except Exception:
         log.exception("MCP tool %s failed", method)
         outcome = "INTERNAL"

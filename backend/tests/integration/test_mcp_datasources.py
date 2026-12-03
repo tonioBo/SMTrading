@@ -236,7 +236,8 @@ async def test_company_filings(env):
 async def test_company_filings_errors(env):
     err, out = await env["call"]("get_company_filings", {"symbol": "ENI.MI"})
     assert err and out["code"] == "SYMBOL_NOT_FOUND"
-    err, out = await env["call"]("get_company_filings", {"symbol": "AAPL", "forms": "8-K"})
+    # a string is now a one-form list (tolerant arguments): a number is still refused
+    err, out = await env["call"]("get_company_filings", {"symbol": "AAPL", "forms": 7})
     assert err and out["code"] == "INVALID_ORDER" and out["details"]["field"] == "forms"
     env["sources"].down.add("https://data.sec.gov/submissions/")
     err, out = await env["call"]("get_company_filings", {"symbol": "AAPL"})

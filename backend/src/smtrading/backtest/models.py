@@ -51,6 +51,7 @@ class ResearchKind(enum.StrEnum):
     walk_forward = "walk_forward"
     param_sweep = "param_sweep"
     portfolio = "portfolio"
+    batch = "batch"  # run_backtest_batch (backtest.batch)
 
 
 class ResearchRun(Base):

@@ -96,6 +96,40 @@ async def list_agents(session: DbSession) -> list[dict]:
     return await _agent_dtos(session, rows)
 
 
+_all_tools: list[str] | None = None
+
+
+async def _registered_tools() -> list[str]:
+    """Every MCP tool, read once per process (the catalog is code)."""
+    global _all_tools
+    if _all_tools is None:
+        from smtrading.mcp.server import build_mcp
+
+        _all_tools = sorted(t.name for t in await build_mcp().list_tools())
+    return _all_tools
+
+
+@router.get("/agents/tools-by-role")
+async def tools_by_role(session: DbSession) -> dict[str, Any]:
+    """The MCP tools each role sees (read only, `mcp.roles` is the source of truth), with
+    the agents of each role; agents with no known role keep the full catalog."""
+    from smtrading.mcp.roles import ROLE_LABELS, ROLE_TOOLS, role_of
+
+    all_tools = await _registered_tools()
+    agents_by_role: dict[str | None, list[str]] = {}
+    for name in await session.scalars(select(Agent.name).order_by(Agent.name)):
+        agents_by_role.setdefault(role_of(name), []).append(name)
+    return {
+        "total_tools": len(all_tools),
+        "roles": [{"role": role, "label": ROLE_LABELS[role],
+                   "agents": agents_by_role.get(role, []),
+                   "tools": sorted(ROLE_TOOLS[role]),
+                   "hidden": [t for t in all_tools if t not in ROLE_TOOLS[role]]}
+                  for role in ROLE_LABELS],
+        "full_catalog_agents": agents_by_role.get(None, []),
+    }
+
+
 @router.post("/agents")
 async def create_agent(body: AgentCreateIn, session: DbSession, redis: RedisClient) -> dict:
     name = _clean_name(body.name)
