@@ -129,6 +129,21 @@ PRESETS: dict[str, tuple[str, Callable[[MarketScreenRow], bool]]] = {
 }
 
 
+_R = MarketScreenRow
+# the same presets as SQL conditions: the database picks the matching rows (a catalog of
+# thousands of instruments is never loaded to be filtered here)
+PRESET_WHERE: dict[str, Any] = {
+    "rsi_oversold": _R.rsi14 < 30,
+    "rsi_overbought": _R.rsi14 > 70,
+    "above_sma200": _R.close > _R.sma200,
+    "below_sma200": _R.close < _R.sma200,
+    "new_high": _R.day_high >= _R.high_52w,
+    "new_low": _R.day_low <= _R.low_52w,
+    "volume_spike": (_R.avg_volume20 > 0) & (_R.volume > 2 * _R.avg_volume20),
+    "near_low": (_R.low_52w > 0) & (_R.close <= _R.low_52w * Decimal("1.05")),
+}
+
+
 def row_dto(r: MarketScreenRow, i: Instrument) -> dict:
     def ratio(a, b, minus_one: bool = True) -> Decimal | None:
         if a is None or b is None or b <= 0:

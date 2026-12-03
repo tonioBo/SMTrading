@@ -13,7 +13,9 @@ one way (a message); the others answer (`… → MCP → Paperclip`), the engine
 Database → Neurograph: the nightly files (decisions, orders, fills, portfolio); Prezzi → Neurograph: the
 minute bars of the Nasdaq-100 and the market data collection (not MCP calls). Portale → Schermo TV: a
 screen sent to a user's smart TV (`smtrading.tv`); Database / Prezzi → Schermo TV: what the TV reads
-for its screens (Prezzi: «Mercati di oggi»). Portale → Motore / Database / Telegram: a person's
+for its screens (Prezzi: the indices, followed titles and sector map of «Mercati di oggi», a universe of
+more than 600 titles: the changes at the last close, from the daily rows in the Database,
+`routes_explore.LIVE_SNAPSHOT_MAX`). Portale → Motore / Database / Telegram: a person's
 action in the portal (the `admin:*` audit rows, a test message). Sorveglianza → Telegram: the
 monitoring jobs' messages (each system message is drawn from the node that sends it:
 `telegram.outbox.ORIGINS`); Sorveglianza → Paperclip: a task opened for an agent (goal alerts,

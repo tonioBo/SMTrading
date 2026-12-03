@@ -16,7 +16,16 @@ vi.mock("@/lib/ws", async (orig) => ({
 
 const base = { market: "NASDAQ", currency: "USD", lot_size: "1", tick_size: "0.01", shortable: true, active: true, provider_symbols: {}, source: "catalog", added_by: null, created_at: null };
 const AAPL = { ...base, symbol: "AAPL", name: "Apple Inc.", asset_class: "us_equity", sector: "Tecnologia", industry: "Consumer Electronics", indices: ["SP500", "NDX"] };
-const MSFT = { ...base, symbol: "MSFT", name: "Microsoft", asset_class: "us_equity", sector: "Tecnologia", industry: "Software", indices: ["SP500", "NDX"] };
+const MSFT = {
+  ...base,
+  symbol: "MSFT",
+  name: "Microsoft",
+  asset_class: "us_equity",
+  sector: "Tecnologia",
+  industry: "Software",
+  indices: ["SP500", "NDX"],
+  metrics: { as_of: "2026-11-18", close: "399", chg_1d: "-1", chg_1w: "3.5", chg_1m: "1", chg_ytd: "12", volume: "100", turnover: "12345678900", liquidity: "high" },
+};
 const ENI = { ...base, symbol: "ENI.MI", name: "Eni S.p.A.", asset_class: "eu_equity", market: "MTA", currency: "EUR", sector: "Energia", industry: "Oil & Gas Integrated", indices: ["FTSEMIB"] };
 const BTC = { ...base, symbol: "BTC-USD", name: "Bitcoin", asset_class: "crypto", market: "CRYPTO", sector: "Crypto", industry: null, indices: [] };
 
@@ -46,6 +55,26 @@ const server = setupServer(
         { code: "SP500", label: "S&P 500" },
         { code: "DAX", label: "DAX 40" },
       ],
+      asset_classes: [{ code: "us_equity", count: 4100 }],
+      markets: [
+        { code: "NASDAQ", count: 1500, country: "US" },
+        { code: "XETRA", count: 600, country: "DE" },
+      ],
+      countries: [
+        { code: "US", label: "Stati Uniti", count: 3600 },
+        { code: "DE", label: "Germania", count: 600 },
+      ],
+      currencies: [
+        { code: "USD", count: 3600 },
+        { code: "EUR", count: 1200 },
+      ],
+      liquidity: [
+        { code: "high", label: "Alta (oltre 100 milioni al giorno)", count: 900 },
+        { code: "mid", label: "Media (10–100 milioni)", count: 2000 },
+        { code: "low", label: "Bassa (sotto 10 milioni)", count: 1800 },
+        { code: "none", label: "Non disponibile", count: 100 },
+      ],
+      total: 4800,
       sector_list: [],
       etf_types: [],
     }),
@@ -93,6 +122,8 @@ const server = setupServer(
       ],
       gainers: [m("NVDA", "Nvidia", "Tecnologia", "2"), m("AAPL", "Apple Inc.", "Tecnologia", "1")],
       losers: [m("XOM", "Exxon", "Energia", "-3.1")],
+      source: universe === "ALL" ? "closes" : "live",
+      active: [{ ...m("NVDA", "Nvidia", "Tecnologia", "2"), traded: "35200000000" }],
     });
   }),
   http.get("*/api/instruments/:symbol/overview", ({ params }) =>
@@ -220,16 +251,67 @@ describe("Markets: search, sheet, filters, sector map", () => {
     expect(within(sheet).getByRole("button", { name: "Orario" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("shows the page's prices from one batch quote request and the day change", async () => {
+  it("shows the page's prices and today's change from one batch request, never quotes", async () => {
     renderApp("/mercati");
     const table = await screen.findByRole("table", { name: "Strumenti" });
     const aapl = (await within(table).findByRole("button", { name: "Scheda AAPL" })).closest("tr")!;
-    expect(await within(aapl).findByText("200,5")).toBeInTheDocument();
+    expect(await within(aapl).findByText("200,00")).toBeInTheDocument();
     expect(await within(aapl).findByText("+5,26%")).toBeInTheDocument();
     const msft = within(table).getByRole("button", { name: "Scheda MSFT" }).closest("tr")!;
-    expect(await within(msft).findByText("400")).toBeInTheDocument(); // quote failed: the day change's price
+    expect(await within(msft).findByText("400,00")).toBeInTheDocument();
     expect(within(msft).getByText("-2,44%")).toBeInTheDocument();
-    expect(quotes).toEqual(["AAPL,MSFT"]);
+    // the figures at the last close: the periods and the liquidity, readable
+    expect(within(msft).getByText("+3,50%")).toBeInTheDocument();
+    expect(within(msft).getByText("+12,00%")).toBeInTheDocument();
+    expect(within(msft).getByText("12,3 mld $")).toBeInTheDocument();
+    expect(quotes).toEqual([]);
+  });
+
+  it("falls back to the last close without today's change, sorted by liquidity by default", async () => {
+    server.use(http.get("*/api/markets/day-changes", () => HttpResponse.json({})));
+    renderApp("/mercati");
+    const table = await screen.findByRole("table", { name: "Strumenti" });
+    const msft = (await within(table).findByRole("button", { name: "Scheda MSFT" })).closest("tr")!;
+    expect(await within(msft).findByText("399,00")).toBeInTheDocument();
+    expect(within(msft).getByText("-1,00%")).toBeInTheDocument();
+    const aapl = within(table).getByRole("button", { name: "Scheda AAPL" }).closest("tr")!;
+    expect(within(aapl).getAllByText("—").length).toBeGreaterThan(0);
+    expect(lists[0]).toContain("sort=liquidity&dir=desc");
+    expect(screen.getByRole("button", { name: "Liquidità" }).closest("th")).toHaveAttribute("aria-sort", "descending");
+    expect(screen.getByText("2 strumenti")).toBeInTheDocument();
+  });
+
+  it("searches the whole catalog on the server and filters by country, currency and liquidity", async () => {
+    const user = userEvent.setup();
+    renderApp("/mercati");
+    await screen.findByRole("table", { name: "Strumenti" });
+    expect(await screen.findByPlaceholderText("Cerca tra 4.800 strumenti per simbolo o nome")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Cerca strumento"), "micro");
+    await waitFor(() => expect(lists.at(-1)).toContain("query=micro"));
+    expect(lists.filter((q) => q.includes("query=m")).length).toBe(1); // debounced
+    await user.selectOptions(screen.getByLabelText("Filtra per paese"), "DE");
+    await user.selectOptions(screen.getByLabelText("Filtra per valuta"), "EUR");
+    await user.selectOptions(screen.getByLabelText("Filtra per liquidità"), "high");
+    await user.click(screen.getByRole("button", { name: "Preferiti" }));
+    await waitFor(() => expect(lists.at(-1)).toContain("quick=favorites"));
+    for (const part of ["country=DE", "currency=EUR", "liquidity=high", "query=micro"]) expect(lists.at(-1)).toContain(part);
+    expect(screen.getByRole("option", { name: "Germania (600)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Xetra (600)" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Azzera filtri (4)" }));
+    // the unfiltered search was asked before: served from the cache, no new request
+    await waitFor(() => expect(screen.getByLabelText("Filtra per paese")).toHaveValue(""));
+    expect(screen.queryByRole("button", { name: /^Azzera filtri/ })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Cerca strumento")).toHaveValue("micro"); // the search stays
+    await user.click(screen.getByRole("button", { name: "Svuota la ricerca" }));
+    expect(screen.getByLabelText("Cerca strumento")).toHaveValue("");
+  });
+
+  it("says when nothing matches", async () => {
+    server.use(http.get("*/api/instruments", () => HttpResponse.json({ items: [], total: 0, offset: 0, limit: 50 })));
+    const user = userEvent.setup();
+    renderApp("/mercati");
+    await user.click(await screen.findByRole("button", { name: "Seguiti in tempo reale" }));
+    expect(await screen.findByText("Nessuno strumento trovato: prova a togliere qualche filtro")).toBeInTheDocument();
   });
 
   it("filters by sector, index and quick filter, sorts, and remembers it all", async () => {
@@ -246,11 +328,11 @@ describe("Markets: search, sheet, filters, sector map", () => {
     await waitFor(() => expect(lists.at(-1)).toContain("sort=name&dir=asc"));
     await user.click(screen.getByRole("button", { name: "Nome" }));
     await waitFor(() => expect(lists.at(-1)).toContain("sort=name&dir=desc"));
-    // sorting by the day change happens within the page: MSFT (-2,44%) first ascending
+    // the day change is a server sort across every page: the largest first, then the smallest
     await user.click(screen.getByRole("button", { name: "Var." }));
+    await waitFor(() => expect(lists.at(-1)).toContain("sort=change&dir=desc"));
     await user.click(screen.getByRole("button", { name: "Var." }));
-    const table = screen.getByRole("table", { name: "Strumenti" });
-    await waitFor(() => expect(within(table).getAllByRole("button", { name: /^Scheda / }).map((b) => b.textContent)).toEqual(["MSFT", "AAPL"]));
+    await waitFor(() => expect(lists.at(-1)).toContain("sort=change&dir=asc"));
     expect(JSON.parse(localStorage.getItem(MARKETS_PREFS_KEY)!)).toMatchObject({ sector: "Energia", index: "FTSEMIB", quick: "portfolio", sort: "change", dir: "asc" });
     first.unmount();
     lists = [];
@@ -258,7 +340,7 @@ describe("Markets: search, sheet, filters, sector map", () => {
     await waitFor(() => expect(lists.length).toBeGreaterThan(0));
     expect(lists[0]).toContain("sector=Energia");
     expect(screen.getByRole("button", { name: "In portafoglio" })).toHaveAttribute("aria-pressed", "true");
-    await user.click(screen.getByRole("button", { name: "Azzera filtri" }));
+    await user.click(screen.getByRole("button", { name: /^Azzera filtri/ }));
     await waitFor(() => expect(lists.at(-1)).not.toContain("sector="));
   });
 
@@ -285,6 +367,8 @@ describe("Markets: search, sheet, filters, sector map", () => {
     expect(screen.getByText(/3 di 4 titoli/)).toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "Migliori 10" })).getAllByRole("listitem")).toHaveLength(2);
     expect(within(screen.getByRole("list", { name: "Peggiori 10" })).getByText("XOM")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Più scambiati" })).getByText("35,2 mld $")).toBeInTheDocument();
+    expect(screen.getByText(/Variazione dalla chiusura precedente/)).toBeInTheDocument();
     // the treemap: a tile per sector sized by its count, coloured by its change
     await screen.findByTestId("sector-treemap");
     await waitFor(() => expect(instances.at(-1)?.option).not.toBeNull());

@@ -89,6 +89,27 @@ export function formatPct(value: string, places = 2): string {
   return `${!r.negative && !isZero ? "+" : ""}${render(r)}%`;
 }
 
+/** A price for a list: 2 decimals from 1 up, 4 significant digits below ("0,001234"). */
+export function formatPrice(value: string): string {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return value;
+  if (Math.abs(n) >= 1 || n === 0) return formatDecimal(value, 2);
+  return formatQty(Number(n.toPrecision(4)).toFixed(8));
+}
+
+/** A large amount in words, it-IT: "1234567" → "1,2 mln", "3,4 mld", "850 mila"; with a
+ * currency its symbol ("1,2 mln $"). */
+export function formatCompact(value: string, currency?: string): string {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return value;
+  const abs = Math.abs(n);
+  const [div, unit] = abs >= 1e9 ? [1e9, " mld"] : abs >= 1e6 ? [1e6, " mln"] : abs >= 1e3 ? [1e3, " mila"] : [1, ""];
+  const v = n / div;
+  const places = Math.abs(v) >= 100 || div === 1 ? 0 : 1;
+  const text = formatDecimal(v.toFixed(places), places).replace(/,0$/, "");
+  return `${text}${unit}${currency ? ` ${SYMBOLS[currency] ?? currency}` : ""}`;
+}
+
 const DATE_TIME = new Intl.DateTimeFormat("it-IT", {
   timeZone: "Europe/Rome",
   year: "numeric",

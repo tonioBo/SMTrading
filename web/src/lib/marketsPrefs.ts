@@ -1,19 +1,24 @@
 /** The «Mercati» page's filters, sort and views, remembered per browser (localStorage,
  * every access wrapped: blocked storage just means defaults). */
 import { useCallback, useState } from "react";
-import type { InstrumentSort, QuickFilter } from "@/api/marketsTypes";
+import type { InstrumentSort, LiquidityBand, QuickFilter } from "@/api/marketsTypes";
 import type { AssetClass } from "@/api/types";
 
-export const MARKETS_PREFS_KEY = "smt-markets-prefs-v1";
+// v2: the large catalog (sorted by liquidity by default, more filters)
+export const MARKETS_PREFS_KEY = "smt-markets-prefs-v2";
 
 export interface MarketsPrefs {
   asset_class: AssetClass | "";
   market: string;
   sector: string;
   index: string;
+  /** a country code (from the market) */
+  country: string;
+  currency: string;
+  liquidity: LiquidityBand | "";
   quick: QuickFilter | "";
-  /** a server sort, or "change": the day change, sorted within the page */
-  sort: InstrumentSort | "change";
+  /** a server sort (the figures at the last close included) */
+  sort: InstrumentSort;
   dir: "asc" | "desc";
   /** universe of the sector map and the movers */
   universe: string;
@@ -31,16 +36,20 @@ export const DEFAULT_PREFS: MarketsPrefs = {
   market: "",
   sector: "",
   index: "",
+  country: "",
+  currency: "",
+  liquidity: "",
   quick: "",
-  sort: "symbol",
-  dir: "asc",
+  sort: "liquidity",
+  dir: "desc",
   universe: "SP500",
   mapOpen: true,
   tab: "favorites",
 };
 
-const SORTS: (InstrumentSort | "change")[] = ["symbol", "name", "sector", "market", "asset_class", "created_at", "change"];
-const QUICK: (QuickFilter | "")[] = ["", "portfolio", "watchlist", "strategy", "signal", "recent"];
+const SORTS: InstrumentSort[] = ["symbol", "name", "sector", "market", "asset_class", "created_at", "liquidity", "change", "chg_1w", "chg_1m", "chg_ytd", "close"];
+const QUICK: (QuickFilter | "")[] = ["", "portfolio", "watchlist", "favorites", "followed", "strategy", "signal", "recent"];
+const BANDS: (LiquidityBand | "")[] = ["", "high", "mid", "low", "none"];
 const CLASSES: (AssetClass | "")[] = ["", "us_equity", "eu_equity", "crypto", "forex"];
 
 /** Stored values, each checked: anything unexpected falls back to its default. */
@@ -59,9 +68,12 @@ export function readPrefs(): MarketsPrefs {
     market: str("market"),
     sector: str("sector"),
     index: str("index"),
+    country: str("country"),
+    currency: str("currency"),
+    liquidity: BANDS.includes(r.liquidity as LiquidityBand) ? (r.liquidity as LiquidityBand | "") : "",
     quick: QUICK.includes(r.quick as QuickFilter) ? (r.quick as QuickFilter | "") : "",
-    sort: SORTS.includes(r.sort as InstrumentSort) ? (r.sort as InstrumentSort) : "symbol",
-    dir: r.dir === "desc" ? "desc" : "asc",
+    sort: SORTS.includes(r.sort as InstrumentSort) ? (r.sort as InstrumentSort) : DEFAULT_PREFS.sort,
+    dir: r.dir === "asc" || r.dir === "desc" ? r.dir : DEFAULT_PREFS.dir,
     universe: str("universe"),
     mapOpen: typeof r.mapOpen === "boolean" ? r.mapOpen : true,
     tab: MARKETS_TABS.includes(r.tab as MarketsTab) ? (r.tab as MarketsTab) : "favorites",

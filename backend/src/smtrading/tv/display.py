@@ -240,6 +240,7 @@ MARKETS_TTL_S = 30
 SECTOR_UNIVERSE = "SP500"  # the map of the Markets page's default universe
 FOLLOWED_UNIVERSE = "MINE"  # held and watched instruments
 FOLLOWED_MAX = 24
+SECTOR_TILES_MAX = 12  # 3 rows of 4 on the TV: a larger taxonomy never overflows the screen
 _markets_cache = TtlCache(MARKETS_TTL_S)
 
 
@@ -289,12 +290,15 @@ def markets_body(overview: dict, sectors: dict | None, followed: dict | None, *,
                  "total": sectors.get("total"),
                  "tiles": [{k: t.get(k) for k in ("sector", "count", "avg_change_pct", "up",
                                                    "down")}
-                           for t in sectors.get("sectors") or []]}
+                           for t in (sectors.get("sectors") or [])[:SECTOR_TILES_MAX]]}
     return {"screen": "markets", "now": now, "open": is_open, "closed_note": closed_note,
             "last_close_at": None if is_open else last, "as_of": overview.get("as_of"),
             "stale": bool(overview.get("stale") or overview.get("error")),
             "indices": indices, "followed": follow,
-            "followed_more": max(0, len(rows) - FOLLOWED_MAX), "sectors": tiles,
+            # a large sector lists its best and worst members only: its count is the total
+            "followed_more": max(0, max(len(rows), sum(int(t.get("count") or 0) for t in
+                                     (followed or {}).get("sectors") or [])) - FOLLOWED_MAX),
+            "sectors": tiles,
             "notes": notes}
 
 

@@ -4,7 +4,7 @@ close, said clearly), the followed titles by change, the sector tiles, the notes
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
-from smtrading.tv.display import FOLLOWED_MAX, markets_body
+from smtrading.tv.display import FOLLOWED_MAX, SECTOR_TILES_MAX, markets_body
 
 ROME = ZoneInfo("Europe/Rome")
 NOW = datetime(2026, 11, 28, 12, tzinfo=UTC)  # a Saturday
@@ -54,3 +54,15 @@ def test_followed_titles_best_first_and_capped_and_tiles_without_members():
                                          "avg_change_pct": "1.00", "up": 1, "down": 0}]
     assert body["stale"] is True and body["notes"] == ["Indici non disponibili in questo momento."]
     assert body["closed_note"] == "Mercati chiusi: valori dell'ultima chiusura"
+
+
+def test_tiles_capped_to_the_screen_and_followed_counted_from_the_tiles():
+    tiles = [{"sector": f"S{i}", "count": 100, "avg_change_pct": "0.5", "up": 1, "down": 1,
+              "members": [{"symbol": f"X{i}-{j}", "name": "n", "last": "1", "currency": "USD",
+                           "change_pct": str(j)} for j in range(60)]} for i in range(16)]
+    snap = {"universe": "ALL", "label": "Tutto il catalogo", "as_of": "x", "covered": 1600,
+            "total": 1600, "sectors": tiles}
+    body = markets_body({"items": []}, snap, snap, now=NOW, zone=ROME)
+    assert len(body["sectors"]["tiles"]) == SECTOR_TILES_MAX == 12
+    # the snapshot lists 60 members a sector, the tiles count 100 each
+    assert body["followed_more"] == 1600 - FOLLOWED_MAX

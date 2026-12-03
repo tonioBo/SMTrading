@@ -26,6 +26,8 @@ export const INDEX_LABELS: Record<string, string> = {
 export const QUICK_LABELS = {
   portfolio: "In portafoglio",
   watchlist: "Nelle watchlist degli agenti",
+  favorites: "Preferiti",
+  followed: "Seguiti in tempo reale",
   strategy: "Usati da strategie",
   signal: "Con segnale attivo",
   recent: "Aggiunti di recente",
@@ -34,6 +36,7 @@ export const QUICK_LABELS = {
 export const UNSECTORED = "Senza settore";
 
 export const DEFAULT_UNIVERSES = [
+  { code: "ALL", label: "Tutto il catalogo" },
   { code: "SP500", label: "S&P 500" },
   { code: "NDX", label: "NASDAQ-100" },
   { code: "FTSEMIB", label: "FTSE MIB" },
@@ -43,3 +46,28 @@ export const DEFAULT_UNIVERSES = [
   { code: "CRYPTO", label: "Crypto" },
   { code: "MINE", label: "Watchlist e posizioni" },
 ];
+
+/** Exchanges by their readable name (unknown codes are shown as they are). */
+export const MARKET_LABELS: Record<string, string> = {
+  NASDAQ: "Nasdaq",
+  NYSE: "NYSE",
+  MTA: "Borsa Italiana",
+  XETRA: "Xetra",
+  EURONEXT_PARIS: "Euronext Parigi",
+  EURONEXT_AMSTERDAM: "Euronext Amsterdam",
+  EURONEXT_BRUSSELS: "Euronext Bruxelles",
+  LSE: "Londra",
+  SIX: "SIX Zurigo",
+  BME: "Madrid",
+  CRYPTO: "Crypto",
+  FX: "Cambi",
+};
+
+export const marketLabel = (code: string) => MARKET_LABELS[code] ?? code.replace(/_/g, " ");
+
+export const LIQUIDITY_LABELS = {
+  high: "Alta",
+  mid: "Media",
+  low: "Bassa",
+  none: "Non disponibile",
+} as const;

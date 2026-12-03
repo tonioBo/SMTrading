@@ -378,7 +378,7 @@ async def test_day_changes_and_snapshot(admin):
     again = (await admin.client.get("/api/markets/snapshot",
                                     params={"universe": "FTSEMIB"})).json()
     assert again == snap
-    ttl = await admin.redis.ttl("markets:snapshot:v1:FTSEMIB")
+    ttl = await admin.redis.ttl("markets:snapshot:v2:FTSEMIB")
     assert 0 < ttl <= 60
 
     await _setup_holdings(admin)
