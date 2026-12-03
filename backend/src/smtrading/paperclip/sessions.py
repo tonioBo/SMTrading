@@ -7,10 +7,15 @@ new or changed SMTrading tool reaches it only with a new session. At every reade
 
 - no stored fingerprint (new install): it is stored, nothing is reset;
 - same fingerprint: nothing to do;
-- another fingerprint, Paperclip configured and enabled: every agent of the company that
+- another fingerprint, Paperclip configured and enabled: first every agent with a role
+  gets its Paperclip tool profile aligned with the role (`paperclip.tool_sync`: catalog
+  refresh of its SMTrading connection, new tools allowed / kept blocked, role tools still
+  not included reported; once per agent and change, a failed sync retried at most
+  `MAX_ATTEMPTS` times while the change is pending); then every agent of the company that
   is not running gets `POST /api/agents/{id}/runtime-state/reset-session`; a running one
   (or one whose status is not known) waits for the next pass. Once every agent is done
-  the fingerprint is stored and one Telegram info message is sent. The running check is
+  the fingerprint is stored and one Telegram info message is sent (plus one warning
+  when some role tools are still not enabled in Paperclip). The running check is
   best effort: the status is read from the agents list just before the resets, so an
   agent that starts a run in between can still be reset mid-run (Paperclip offers no
   conditional reset); its next run starts a new session anyway.
@@ -33,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.paperclip.client import PaperclipClient, PaperclipError
 from smtrading.paperclip.config import PaperclipConfig
+from smtrading.paperclip.tool_sync import sync_tools, sync_warning
 from smtrading.risk.models import AppSetting
 from smtrading.telegram.outbox import enqueue
 
@@ -49,6 +55,10 @@ DEFAULT_SESSIONS: dict[str, Any] = {
     "attempts": {},  # agent id -> failed resets for `pending`
     "given_up": [],  # agent names whose reset failed MAX_ATTEMPTS times
     "waiting": [],  # agent names left for the next pass (running, or the reset failed)
+    "synced": [],  # Paperclip agent ids whose tool profile was synced for `pending`
+    "sync_attempts": {},  # agent id -> failed tool profile syncs for `pending`
+    "tools_missing": {},  # agent name -> role tools not enabled in Paperclip (last sync)
+    "sync_errors": {},  # agent name -> why its tool profile was not synced (last sync)
     "last_error": None,
     "updated_at": None,
 }
@@ -91,6 +101,8 @@ def sessions_dto(state: dict[str, Any] | None) -> dict[str, Any]:
         "refreshed": len(state["done"] or []),
         "waiting": list(state["waiting"] or []),
         "given_up": list(state["given_up"] or []),
+        "tools_missing": dict(state["tools_missing"] or {}),
+        "sync_errors": dict(state["sync_errors"] or {}),
         "last_error": state["last_error"],
         "updated_at": state["updated_at"],
     }
@@ -106,7 +118,7 @@ class SessionRefresher:
                  clock: Callable[[], datetime]) -> None:
         self._sm = sessionmaker
         self._client_factory = client_factory or (
-            lambda cfg: PaperclipClient(cfg, allow_session_reset=True))
+            lambda cfg: PaperclipClient(cfg, allow_session_reset=True, allow_tool_sync=True))
         self._clock = clock
 
     async def refresh(self, cfg: PaperclipConfig, fingerprint: str) -> None:
@@ -122,13 +134,14 @@ class SessionRefresher:
                 if state["pending"] is not None:  # the catalog went back: nothing to do
                     state.update({k: copy.deepcopy(DEFAULT_SESSIONS[k]) for k in
                                   ("pending", "done", "attempts", "given_up", "waiting",
-                                   "last_error")})
+                                   "synced", "sync_attempts", "last_error")})
                     await save_sessions(session, state)
                 return
         if not cfg.enabled or not cfg.complete or cfg.unreadable:
             return  # the change stays pending until Paperclip is configured
         if state["pending"] != fingerprint:  # a new change: start over
-            state.update(pending=fingerprint, done=[], attempts={}, given_up=[])
+            state.update(pending=fingerprint, done=[], attempts={}, given_up=[], synced=[],
+                         sync_attempts={}, tools_missing={}, sync_errors={})
         await self._reset(cfg, state)
 
     async def _reset(self, cfg: PaperclipConfig, state: dict[str, Any]) -> None:
@@ -137,9 +150,12 @@ class SessionRefresher:
         given_up: list[str] = list(state["given_up"])
         waiting: list[str] = []
         errors: list[str] = []
+        sync: dict[str, Any] = {k: copy.deepcopy(state[k]) for k in
+                                ("synced", "sync_attempts", "tools_missing", "sync_errors")}
         try:
             async with self._client_factory(cfg) as client:
                 agents = await client.agents()
+                await self._sync_profiles(client, agents, sync)
                 for agent in agents:
                     aid = str(agent.get("id") or "")
                     if not aid or aid in done or attempts.get(aid, 0) >= MAX_ATTEMPTS:
@@ -162,13 +178,13 @@ class SessionRefresher:
             # the agents could not be listed: nothing was reset in this pass
             log.warning("paperclip session refresh failed: %s", e.message)
             await self._save(state, done=done, attempts=attempts, given_up=given_up,
-                             waiting=list(state["waiting"]),
+                             waiting=list(state["waiting"]), sync=sync,
                              last_error=f"sessioni agenti non aggiornate: {e.message}")
             return
         except Exception:
             # keep the resets already made: they must not be made again on the next pass
             await self._save(state, done=done, attempts=attempts, given_up=given_up,
-                             waiting=list(state["waiting"]),
+                             waiting=list(state["waiting"]), sync=sync,
                              last_error="sessioni agenti non aggiornate: errore interno")
             raise
         last_error = ("sessione non azzerata per " + "; ".join(errors)) if errors else None
@@ -176,21 +192,50 @@ class SessionRefresher:
             log.warning("paperclip session reset failed for %s agent(s)", len(errors))
         finished = not waiting
         await self._save(state, done=done, attempts=attempts, given_up=given_up,
-                         waiting=waiting, last_error=last_error, finished=finished)
+                         waiting=waiting, sync=sync, last_error=last_error,
+                         finished=finished)
+
+    @staticmethod
+    async def _sync_profiles(client: PaperclipClient, agents: list[dict],
+                             sync: dict[str, Any]) -> None:
+        """The agents' tool profiles aligned with their roles, before any reset; `sync`
+        (the state's sync fields) updated in place. Never raises."""
+        synced, attempts = sync["synced"], sync["sync_attempts"]
+        missing, errors = sync["tools_missing"], sync["sync_errors"]
+
+        def skip(aid: str) -> bool:
+            return aid in synced or attempts.get(aid, 0) >= MAX_ATTEMPTS
+
+        for r in await sync_tools(client, agents, skip):
+            if r.error:
+                attempts[r.agent_id] = attempts.get(r.agent_id, 0) + 1
+                errors[r.name] = r.error
+            else:
+                synced.append(r.agent_id)
+                errors.pop(r.name, None)
+            if r.missing:
+                missing[r.name] = r.missing
+            else:
+                missing.pop(r.name, None)
 
     async def _save(self, state: dict[str, Any], *, done: list[str],
                     attempts: dict[str, int], given_up: list[str], waiting: list[str],
-                    last_error: str | None, finished: bool = False) -> None:
+                    sync: dict[str, Any], last_error: str | None,
+                    finished: bool = False) -> None:
         pending = state["pending"]
         async with self._sm() as session, session.begin():
             current = await load_sessions(session, for_update=True) or copy.deepcopy(
                 DEFAULT_SESSIONS)
             current.update(done=done, attempts=attempts, given_up=given_up, waiting=waiting,
                            last_error=last_error, pending=pending,
-                           updated_at=self._clock().isoformat())
+                           updated_at=self._clock().isoformat(), **sync)
             if finished:
                 current.update(fingerprint=pending, pending=None, done=[], attempts={},
-                               waiting=[])
+                               waiting=[], synced=[], sync_attempts={})
+                warning = sync_warning(sync["tools_missing"], sync["sync_errors"])
+                if warning:
+                    await enqueue(session, source="system:sorv", category="system",
+                                  level="warning", text=warning)
                 if done or given_up:
                     await enqueue(session, source="system:sorv", category="system",
                                   level="info", text=done_text(len(done), given_up))

@@ -51,6 +51,7 @@ def _mock(router, policies=None, agents=None):
     router.get(f"{API}/heartbeat-runs").mock(return_value=httpx.Response(200, json=[]))
     router.get(f"{API}/routines").mock(return_value=httpx.Response(200, json=[]))
     router.get(f"{API}/issues").mock(return_value=httpx.Response(200, json=[]))
+    router.get(f"{API}/tools/connections").mock(return_value=httpx.Response(200, json=[]))
     router.get(f"{BASE}/api/cli-auth/me").mock(
         return_value=httpx.Response(200, json={"userId": "u1", "keyId": "k1"}))
     router.get(f"{BASE}/api/board-api-keys").mock(return_value=httpx.Response(200, json=[
@@ -221,7 +222,8 @@ async def test_baseline_reconfirm_audited(admin):
     assert st["enabled"] is True and st["consecutive_errors"] == 0
     # the first pass stored the MCP tool catalog fingerprint: no session refresh pending
     assert st["sessions"] == {"pending": False, "refreshed": 0, "waiting": [],
-                              "given_up": [], "last_error": None,
+                              "given_up": [], "tools_missing": {}, "sync_errors": {},
+                              "last_error": None,
                               "updated_at": st["sessions"]["updated_at"]}
     assert st["protection_error"] is None
     with _respx() as router:

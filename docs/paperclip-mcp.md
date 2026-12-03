@@ -104,6 +104,41 @@ degli agenti aggiornati: sessioni ripartite per N agenti». Alla prima installaz
 l'impronta viene solo memorizzata. Errori e agenti in attesa compaiono nello stato
 Paperclip del portale; un azzeramento che fallisce viene ritentato al massimo 3 volte.
 
+### Nuovi strumenti: profili strumenti degli agenti in Paperclip
+
+Paperclip tiene, per ogni agente, un catalogo degli strumenti del suo collegamento
+SMTrading e un profilo d'accesso (di base: vietato) con le voci del catalogo che l'agente
+puo' usare. Il catalogo si rilegge solo su richiesta: fino al 03/12 era fermo al 20/11 e
+gli strumenti aggiunti dopo erano invisibili agli agenti (0 chiamate). Per questo, quando
+l'impronta del catalogo cambia, **prima** di azzerare le sessioni il worker, per ogni
+agente con un ruolo (gli agenti senza ruolo non vengono toccati):
+
+1. trova il suo profilo legato a un collegamento
+   (`GET /api/companies/{C}/tools/profiles/effective/agents/{agentId}`, `metadata.connectionId`)
+   e rilegge il catalogo del collegamento (`POST /api/tool-connections/{connectionId}/catalog/refresh`,
+   una volta per collegamento e giro);
+2. legge gli strumenti nuovi in attesa (`GET /api/tool-profiles/{profileId}/new-tools`) e
+   li decide in una volta (`POST /api/tool-profiles/{profileId}/new-tools/review`):
+   `allow` per quelli del ruolo (`ROLE_TOOLS`), `keep_blocked` per gli altri;
+3. rilegge il profilo e controlla che ogni strumento del ruolo sia una voce `include`.
+
+Gli strumenti del ruolo ancora non abilitati (per esempio uno gia' bloccato prima, che
+non e' piu' «nuovo») finiscono nel log, nello stato Paperclip del portale, in «Salute del
+sistema» (attenzione) e in un solo avviso Telegram a fine giro, con «Da fare: abilitarli
+nel profilo strumenti dell'agente in Paperclip». E' idempotente (si decidono solo gli
+strumenti in attesa, ogni agente una volta per cambio di catalogo); l'errore di un agente
+non ferma gli altri ne' gli azzeramenti e viene ritentato al massimo 3 volte finche' il
+cambio e' in corso. A mano lo stesso lavoro lo fa lo script di allineamento usato il 03/12.
+
+Ogni 5 minuti il worker legge anche i collegamenti strumenti dell'azienda
+(`GET /api/companies/{C}/tools/connections`): uno con `healthStatus` «error» riceve una
+sola rilettura del catalogo (il 03/12 e' bastata) e un solo avviso Telegram per episodio
+(«errore risolto» se la rilettura lo ha sistemato); finche' resta in errore «Salute del
+sistema» segna problema nella lettura di Paperclip con il testo di `lastError` (solo nel
+portale, mai su Telegram). Le scritture permesse oltre all'azzeramento delle sessioni sono
+solo queste due (rilettura del catalogo, decisione sugli strumenti nuovi); il client le
+rifiuta in ogni altro caso.
+
 ### Strumenti per ruolo
 
 Ogni agente Paperclip vede (`tools/list`) e usa solo gli strumenti del suo ruolo (decisione

@@ -15,7 +15,8 @@ Every section is built from data the system already keeps, nothing is called out
   provider, the symbols whose quotes are unconfirmed right now;
 - provider quotas: per enabled provider, the calls of this minute, hour and UTC day
   against its budgets (marketdata.quota), and whether it is demoted;
-- Paperclip: the reader state (last read, errors, isolation), the agent cycles of the
+- Paperclip: the reader state (last read, errors, isolation, tool connections in error,
+  role tools not enabled in the agents' Paperclip profiles), the agent cycles of the
   day (`paperclip.cycles`) and the hand-off watchdog warnings of the day;
 - Telegram: the outbox (pending, failed in the last 24 h, oldest pending);
 - agent costs: today's billed spend and the month projection (`paperclip.budget`);
@@ -58,10 +59,11 @@ from smtrading.instruments.models import Instrument
 from smtrading.marketdata import quality, quota
 from smtrading.marketdata.cache import read_quote_meta
 from smtrading.marketdata.registry import PROVIDERS
-from smtrading.paperclip import budget, cycles, model_costs
+from smtrading.paperclip import budget, cycles, model_costs, tool_sync
 from smtrading.paperclip.config import load_config as load_paperclip_config
 from smtrading.paperclip.config import load_state as load_paperclip_state
 from smtrading.paperclip.models import AgentCostDay
+from smtrading.paperclip.sessions import load_sessions
 from smtrading.paperclip.watchdog import PREFIX as WATCHDOG_PREFIX
 from smtrading.paperclip.watchdog import STATE_KEY as WATCHDOG_STATE_KEY
 from smtrading.paperclip.watchdog_settings import watchdog_on
@@ -425,7 +427,9 @@ async def quotas(session: AsyncSession, redis, now: datetime) -> dict[str, Any]:
 
 # -- Paperclip --------------------------------------------------------------------------
 
-def paperclip_reader_section(enabled: bool, state: dict[str, Any], now: datetime
+def paperclip_reader_section(enabled: bool, state: dict[str, Any], now: datetime,
+                             connection_errors: list[str] | None = None,
+                             tools_missing: dict[str, list[str]] | None = None
                              ) -> dict[str, Any]:
     if not enabled:
         return _section(OFF, "Lettura di Paperclip disattivata", reader={"enabled": False})
@@ -450,6 +454,14 @@ def paperclip_reader_section(enabled: bool, state: dict[str, Any], now: datetime
     if state.get("isolation") == "changed":
         status = BAD
         reasons.append("regole di isolamento cambiate")
+    if connection_errors:  # the agents do not see the tools of that connection
+        status = BAD
+        reasons.extend(connection_errors)
+    if tools_missing:
+        status = worst([status, WARN])
+        reasons.extend(f"{name}: {len(tools)} strumenti del ruolo non abilitati in Paperclip "
+                       f"({', '.join(tools[:8])}{'…' if len(tools) > 8 else ''})"
+                       for name, tools in sorted(tools_missing.items()))
     summary = "Lettura regolare" if status == OK else reasons[0]
     return _section(status, summary, reasons, reader={
         "enabled": True, "last_ok_at": last_ok, "last_error": state.get("last_error"),
@@ -675,7 +687,10 @@ async def _paperclip(session: AsyncSession, now: datetime, tz: str) -> tuple[dic
     names = {pid: a.get("name") or pid for pid, a in
              ((await model_costs.load_models(session)).get("agents") or {}).items()}
     view = cycles.today_cycles(await cycles.load_cycles(session), now, tz, names)
-    return (paperclip_reader_section(cfg.enabled, state, now),
+    health = await tool_sync.load_health(session)
+    tools_missing = (await load_sessions(session) or {}).get("tools_missing") or {}
+    return (paperclip_reader_section(cfg.enabled, state, now,
+                                     tool_sync.health_reasons(health), tools_missing),
             cycles_section(cfg.enabled, view), cfg.enabled)
 
 

@@ -149,6 +149,7 @@ def _mock(router, *, policies=None, runs=None, agents=None, keys=None, cid=CID,
                    "memberships": [], "source": "board_key", "keyId": "k1"}))
     router.get(f"{BASE}/api/board-api-keys").mock(return_value=httpx.Response(
         200, json=keys if keys is not None else [_key("k1", None)]))
+    router.get(f"{api}/tools/connections").mock(return_value=httpx.Response(200, json=[]))
     return pol
 
 

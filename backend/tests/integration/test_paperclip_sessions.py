@@ -91,13 +91,15 @@ def _respx():
     return respx.mock(assert_all_mocked=True, assert_all_called=False)
 
 
-def _mock(router, agents=None, reset_status=200):
+def _mock(router, agents=None, reset_status=200, connections=None):
     """The reader's GETs answered with nothing interesting, the agents list and the
     reset endpoint (the real answer: the runtime state with `sessionId` null)."""
     router.get(f"{API}/heartbeat-runs").mock(return_value=httpx.Response(200, json=[]))
     router.get(f"{API}/tools/policies").mock(return_value=httpx.Response(200, json=[]))
     router.get(f"{API}/routines").mock(return_value=httpx.Response(200, json=[]))
     router.get(f"{API}/issues").mock(return_value=httpx.Response(200, json=[]))
+    router.get(f"{API}/tools/connections").mock(return_value=httpx.Response(
+        200, json=connections or []))
     router.get(API).mock(return_value=httpx.Response(200, json={"id": CID,
                                                                  "budgetMonthlyCents": 0}))
     router.get(f"{BASE}/api/cli-auth/me").mock(return_value=httpx.Response(200, json={}))
@@ -231,7 +233,8 @@ async def test_change_resets_idle_agents_running_ones_on_a_later_pass(sm):
     assert st["fingerprint"] == "fp-old" and st["pending"] == "fp-new"
     assert st["waiting"] == ["Analyst"] and sorted(st["done"]) == ["a1", "a3"]
     assert sessions_dto(st) == {"pending": True, "refreshed": 2, "waiting": ["Analyst"],
-                                "given_up": [], "last_error": None,
+                                "given_up": [], "tools_missing": {}, "sync_errors": {},
+                                "last_error": None,
                                 "updated_at": NOW.isoformat()}
     assert await _alerts(sm) == []
     # still running: nothing new
