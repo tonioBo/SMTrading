@@ -591,7 +591,7 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
     """Protection alarm, goal alerts, plan closer, pre-open check, hand-off watchdog,
     broker reconciliation, the broker tradability refresh, the weekly PDF report, the
     market screener, the personal price alerts, the system sentinel, the intraday job,
-    the nightly exports to Neurograph and the twins without agents start only once the
+    the nightly exports to Sestante and the twins without agents start only once the
     startup gate opens; the other jobs start at once."""
     waits: list[int] = []
     before: list = []

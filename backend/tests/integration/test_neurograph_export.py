@@ -1,5 +1,5 @@
-"""The nightly export to Neurograph's ingest API (smtrading.neurograph), against a fake
-Neurograph: rows of the three files, the exact request, the nightly rules (once per night,
+"""The nightly export to Sestante's ingest API (smtrading.neurograph), against a fake
+Sestante: rows of the three files, the exact request, the nightly rules (once per night,
 catch-up of missed days in date order, 400 / 401 / 5xx), the campaign-only filter, the key
 that never leaves the request, and the «Fiume dei flussi» export events.
 
@@ -65,7 +65,7 @@ class _SM:
 
 @pytest.fixture
 def ng():
-    """A fake Neurograph ingest API: `answer(kind, day)` -> (status, json body) decides each
+    """A fake Sestante ingest API: `answer(kind, day)` -> (status, json body) decides each
     response (default 201); every request is recorded."""
     state = SimpleNamespace(requests=[], answer=lambda kind, day: (201, {"esito": "ricevuto"}))
 
@@ -357,7 +357,7 @@ def _all(*days):
 
 async def _alerts(db_session) -> list[str]:
     return list(await db_session.scalars(
-        select(TelegramOutbox.text).where(TelegramOutbox.text.like("%Neurograph%"))
+        select(TelegramOutbox.text).where(TelegramOutbox.text.like("%Sestante%"))
         .order_by(TelegramOutbox.id)))
 
 
@@ -527,7 +527,7 @@ async def test_outage_alert_on_the_third_night_once_per_streak(db_session, ng, h
     assert await _alerts(db_session) == []
     await _nightly(db_session, http, night(nights[2]), down)
     [alert] = await _alerts(db_session)
-    assert "da 3 notti" in alert and "Da fare: verificare la ricezione di Neurograph" in alert
+    assert "da 3 notti" in alert and "Da fare: verificare la ricezione del Sestante" in alert
     # night 06-12 covers 06-07..06-11: 15 files, the oldest leaves on 06-13
     assert "15 file in attesa" in alert and "esce dal recupero il 13/06" in alert
     await _nightly(db_session, http, night(nights[3]), down)

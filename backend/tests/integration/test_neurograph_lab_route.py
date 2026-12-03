@@ -1,5 +1,5 @@
-"""`/api/neurograph-lab`: the «Neurograph» page, the agents' Neurograph tools by hand (admin only, never MCP),
-against a fake Neurograph «serie» endpoint."""
+"""`/api/neurograph-lab`: the «Sestante» page, the agents' Sestante tools by hand (admin only, never MCP),
+against a fake Sestante «serie» endpoint."""
 
 # ruff: noqa: F811  (the `admin` fixture of test_admin_markets_explore, imported then requested)
 

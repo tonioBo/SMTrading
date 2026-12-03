@@ -1,4 +1,4 @@
-"""The nightly export to Neurograph's ingest API (contract confirmed by Neurograph).
+"""The nightly export to Sestante's ingest API (contract confirmed by Sestante).
 
     POST {SMT_NEUROGRAPH_EXPORT_URL}/{decisioni|ordini|esecuzioni}/{AAAA-MM-GG}
     Authorization: Bearer <key>          Content-Type: application/x-ndjson
@@ -7,9 +7,9 @@
 
 Answers: 201 first send of a day, 200 «già presente» (version ≤ stored) or «sostituito»
 (higher version): confirmed. 400 (format): that version is not retried, one Telegram
-system alert with Neurograph's message. 401/403 (key): the run stops, one alert per streak
+system alert with Sestante's message. 401/403 (key): the run stops, one alert per streak
 of refused nights. 5xx / timeout / unreachable: retried the next night (an unreachable
-Neurograph or a 503, ingest not configured, also ends the run: every other file would fail
+Sestante or a 503, ingest not configured, also ends the run: every other file would fail
 the same way); at the OUTAGE_ALERT_NIGHTS-th such night in a row, one alert per streak.
 
 `run_nightly` runs once per Rome night, from NIGHT_AT, claimed in `job_runs` (JOB, the Rome
@@ -21,7 +21,7 @@ of each file is `neurograph_exports` (also the «Fiume dei flussi» events), of 
 `neurograph_export_nights`. No key = off.
 
 The key is only ever put in the Authorization header: it is registered for log masking and
-Neurograph's messages are masked before they are stored or sent on Telegram.
+Sestante's messages are masked before they are stored or sent on Telegram.
 """
 
 import json
@@ -63,7 +63,7 @@ class SendResult:
     message: str
     http_status: int | None = None
     rows: int = 0
-    stop: bool = False  # the run should not go on (key refused, Neurograph unreachable)
+    stop: bool = False  # the run should not go on (key refused, Sestante unreachable)
 
 
 def _key(settings) -> str | None:
@@ -82,7 +82,7 @@ def body_of(rows: list[dict]) -> bytes:
 
 
 def _message(resp: httpx.Response) -> str:
-    """Neurograph's answer in a few words (its JSON message, else the text), masked."""
+    """Sestante's answer in a few words (its JSON message, else the text), masked."""
     text = resp.text or ""
     try:
         data: Any = resp.json()
@@ -119,7 +119,7 @@ async def _post(client: httpx.AsyncClient, url: str, key: str, kind: str, day: d
     try:
         resp = await client.post(target, content=body, headers=headers, timeout=TIMEOUT)
     except httpx.HTTPError as e:
-        return SendResult(FAILED, f"Neurograph non raggiungibile ({type(e).__name__})",
+        return SendResult(FAILED, f"Il Sestante non raggiungibile ({type(e).__name__})",
                           None, n, stop=True)
     msg, code = _message(resp), resp.status_code
     if code in (200, 201):
@@ -161,7 +161,7 @@ def _it_day(day: date) -> str:
 
 async def _alert_rejected(session: AsyncSession, kind: str, day: date, version: int,
                           r: SendResult) -> None:
-    text = (f"⚠️ Neurograph ha rifiutato i dati di SMTrading: {kind} del {_it_day(day)} "
+    text = (f"⚠️ Il Sestante ha rifiutato i dati di SMTrading: {kind} del {_it_day(day)} "
             f"(versione {version}).\nMotivo: {r.message}\n"
             "Da fare: correggere il file e rimandare il giorno con una versione più alta "
             "(comando neurograph-export); gli altri giorni e tipi proseguono.")
@@ -170,9 +170,9 @@ async def _alert_rejected(session: AsyncSession, kind: str, day: date, version: 
 
 
 async def _alert_unauthorized(session: AsyncSession, r: SendResult) -> None:
-    text = ("⚠️ Invio notturno dei dati a Neurograph fermo: chiave non accettata "
+    text = ("⚠️ Invio notturno dei dati al Sestante fermo: chiave non accettata "
             f"(risposta {r.http_status}).\n"
-            "Da fare: verificare con Neurograph la chiave SMT_NEUROGRAPH_EXPORT_KEY; "
+            "Da fare: verificare con il Sestante la chiave SMT_NEUROGRAPH_EXPORT_KEY; "
             "la prossima notte l'invio riprova con tutti i giorni mancanti.")
     await enqueue(session, source="system:sorv", category="system", level="warning", text=text)
 
@@ -202,7 +202,7 @@ async def _latest(session: AsyncSession, first: date) -> dict[tuple[str, date], 
 async def _plan(session: AsyncSession, days: list[date]) -> list[tuple[str, date, int]]:
     """(kind, day, version) to send tonight, oldest day first: a file never sent (v1); a
     failed latest version (again); a confirmed `ordini` whose orders changed since (next
-    version, Neurograph replaces the day). A rejected latest version waits for a manual
+    version, Sestante replaces the day). A rejected latest version waits for a manual
     correction (CLI, higher version)."""
     latest = await _latest(session, days[0])
     plan = []
@@ -242,9 +242,9 @@ async def _streak(session: AsyncSession, outcome: str, before: date) -> int:
 async def _alert_outage(session: AsyncSession, nights: int, waiting: int,
                         oldest: date | None, last: str) -> None:
     leaves = f"{leaves_window(oldest):%d/%m}" if oldest is not None else "—"
-    text = (f"⚠️ Invio notturno dei dati a Neurograph non riuscito da {nights} notti "
+    text = (f"⚠️ Invio notturno dei dati al Sestante non riuscito da {nights} notti "
             f"(ultima risposta: {last}).\n"
-            f"Da fare: verificare la ricezione di Neurograph; {waiting} file in attesa, "
+            f"Da fare: verificare la ricezione del Sestante; {waiting} file in attesa, "
             f"il più vecchio esce dal recupero il {leaves}.")
     await enqueue(session, source="system:sorv", category="system", level="warning",
                   text=text[:3800])

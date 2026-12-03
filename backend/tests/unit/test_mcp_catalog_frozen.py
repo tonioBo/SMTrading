@@ -29,10 +29,10 @@ get_predictions (read only, Kalshi and Polymarket).
 descriptions of search_instruments, get_instrument and get_market_status (no tool or schema changed).
 
 Branch legame-mercato (asked by Luca on 01/12/2026, to be merged only with the owners' yes): get_market_link, from
-Neurograph (read only).
+Sestante (read only).
 
 Branch legame-mercato, 02/12/2026 (asked by Luca, to be merged only with the owners' yes): get_short_check and
-get_trend_status (from Neurograph, read only), get_bracket_odds' optional cost_bp, get_decision_costs and
+get_trend_status (from Sestante, read only), get_bracket_odds' optional cost_bp, get_decision_costs and
 get_target_cost_check (read only, never blocking).
 
 02/12/2026: changed on purpose for the agents' tools (owner decision of 02/12): the tools
@@ -41,12 +41,15 @@ without portfolio_id and the "open" status, get_indicators' tolerant forms, 100 
 risk-budget sizing in run_portfolio_backtest.
 
 03/12/2026: merged together; Luca's five tools get their roles in `mcp.roles` (and get_predictions for MA, RM
-and PM, as its instructions say)."""
+and PM, as its instructions say).
+
+03/12/2026: «Neurograph» is now «Sestante» in the tool descriptions (owner decision 02/12); names and schemas
+unchanged."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "f8d43b9999a082d1376d0964be122a54a8352b2a835033f4bdd094447cd8c0a9"
+FROZEN_FINGERPRINT = "8cba1b6604a875a3c69ec7a32d44e0ee15b28c927bef3c6d837c72325f63fbcb"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

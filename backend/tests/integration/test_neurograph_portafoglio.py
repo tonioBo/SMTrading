@@ -1,4 +1,4 @@
-"""The nightly portfolio file for Neurograph (smtrading.neurograph.portafoglio), against a fake Neurograph. Each test works
+"""The nightly portfolio file for Sestante (smtrading.neurograph.portafoglio), against a fake Sestante. Each test works
 in its own rolled-back transaction, on days far from any committed row."""
 # ruff: noqa: F811
 

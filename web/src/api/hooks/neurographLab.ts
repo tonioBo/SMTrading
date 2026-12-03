@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/api/client";
 import type { ApiBar } from "@/lib/priceChart";
 
-/** «Neurograph»: the agents' Neurograph tools by hand (`/api/neurograph-lab`, admin only). The answers are the
+/** «Sestante»: the agents' Sestante tools by hand (`/api/neurograph-lab`, admin only). The answers are the
  * tools' own (get_forecast, get_bracket_odds): risk measures, never an order. */
 
 export interface ForecastEvent {
@@ -102,7 +102,7 @@ export function useNeurographLab(symbol: string, timeframe: "1d" | "1h", horizon
   });
 }
 
-/** one MCP tool that calls Neurograph, with the agents' use of it (`/api/neurograph-lab/tools`) */
+/** one MCP tool that calls Sestante, with the agents' use of it (`/api/neurograph-lab/tools`) */
 export interface ExposedTool {
   name: string;
   label_it: string;

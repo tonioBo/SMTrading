@@ -1,5 +1,5 @@
-"""«Raccolta» for Neurograph (smtrading.neurograph.raccolta and raccolta_job) against an in-memory Redis with streams
-and a fake Neurograph: the tee (off, on, exclusions, bounds, never raises, never blocks), the data sources' secrets,
+"""«Raccolta» for Sestante (smtrading.neurograph.raccolta and raccolta_job) against an in-memory Redis with streams
+and a fake Sestante: the tee (off, on, exclusions, bounds, never raises, never blocks), the data sources' secrets,
 the router hook, and the night job (grouping by UTC day, the request, deletion only once confirmed)."""
 
 import asyncio
@@ -515,7 +515,7 @@ async def test_unreachable_ends_the_pass(monkeypatch):
     r = StreamRedis()
     await _fill(r, [(datetime(2026, 12, 1, 10, tzinfo=UTC), "bars"),
                     (datetime(2026, 12, 2, 10, tzinfo=UTC), "bars")])
-    posts = _poster(monkeypatch, lambda d, p, n: SendResult("failed", "Neurograph non raggiungibile",
+    posts = _poster(monkeypatch, lambda d, p, n: SendResult("failed", "Il Sestante non raggiungibile",
                                                             None, n, stop=True))
     out = await raccolta_job.run_raccolta(NOON, sessionmaker=_sm(SM_ON), http=None, redis=r,
                                           settings=_settings())

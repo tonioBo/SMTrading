@@ -1,4 +1,4 @@
-"""get_market_link on the live fixture server, against a fake Neurograph «serie» endpoint."""
+"""get_market_link on the live fixture server, against a fake Sestante «serie» endpoint."""
 
 import json
 import threading

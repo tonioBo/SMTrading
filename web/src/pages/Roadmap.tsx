@@ -36,8 +36,8 @@ const DOT_TONE: Record<RoadmapStatus, string> = {
 
 const OWNER_LABEL: Record<RoadmapOwner, string> = {
   smtrading: "SMTrading",
-  neurograph: "Luca · Neurograph",
-  entrambi: "SMTrading e Neurograph",
+  neurograph: "Luca · Sestante",
+  entrambi: "SMTrading e il Sestante",
   matteo: "Matteo",
 };
 
@@ -114,7 +114,7 @@ function LiveNumbers({ live, goalLabel }: { live: RoadmapLive; goalLabel: string
           sub={shortDate(live.go_no_go.date, true)}
         />
         <Tile
-          label="Neurograph"
+          label="Sestante"
           value={`${live.neurograph.count} in uso`}
           sub={
             live.neurograph.tools.length ? (

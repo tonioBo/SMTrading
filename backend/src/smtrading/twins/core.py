@@ -9,7 +9,7 @@ from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 
 SOURCE = "gemello"  # orders.source of a twin's orders
-AMBITO = "gemello_senza_agenti"  # the Neurograph export's `ambito` of a twin's rows
+AMBITO = "gemello_senza_agenti"  # the Sestante export's `ambito` of a twin's rows
 NAME_PREFIX = "Gemello · "
 JOB = "twins.evaluate"  # job_runs: one evaluation per (twin, market, day)
 COID_PREFIX = "gemello"
@@ -22,13 +22,13 @@ TWIN_REFUSALS = {
               "a nessun conto",
     "totals": "«{name}» è un gemello senza agenti: resta fuori dai totali",
     "agents": "«{name}» è un gemello senza agenti: nessun agente può accedervi",
-    "export": "«{name}» è un gemello senza agenti: i suoi dati vanno sempre a Neurograph",
+    "export": "«{name}» è un gemello senza agenti: i suoi dati vanno sempre al Sestante",
 }
 
 
 def refuse_twin(portfolio: Portfolio | None, what: str, field: str) -> None:
     """FORBIDDEN when `portfolio` is a twin: it never gets a broker link, never enters
-    the totals, never gets an agent, always goes to Neurograph (`what`: broker | totals |
+    the totals, never gets an agent, always goes to Sestante (`what`: broker | totals |
     agents | export)."""
     if portfolio is not None and portfolio.twin_of_id is not None:
         raise SMTError(ErrorCode.FORBIDDEN, TWIN_REFUSALS[what].format(name=portfolio.name),

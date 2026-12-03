@@ -53,7 +53,7 @@
                              prints one plain line per portfolio, created or already
                              there; run again it creates nothing)
     neurograph-export --day AAAA-MM-GG [--type decisioni|ordini|esecuzioni] [--version N]
-                             (sends that Rome day to Neurograph now, all three types or
+                             (sends that Rome day to Sestante now, all three types or
                              one, version N (default 1; higher = an explicit correction
                              that replaces the day there); one JSON line per file with
                              its result; exit 1 unless every file is confirmed or without
@@ -262,7 +262,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="create the missing twins («Gemelli senza agenti») of the active "
                         "campaigns' portfolios (idempotent; prints what it created)")
     ng = sub.add_parser("neurograph-export",
-                        help="send one Rome day to Neurograph (one-day test or correction)")
+                        help="send one Rome day to Sestante (one-day test or correction)")
     ng.add_argument("--day", required=True, type=_day)
     ng.add_argument("--type", dest="kind", choices=NEUROGRAPH_KINDS)
     ng.add_argument("--version", type=_version, default=1)
@@ -745,7 +745,7 @@ async def run_neurograph_export(
     http: httpx.AsyncClient, settings=None,
 ) -> tuple[int, str]:
     """(exit code, one JSON line per file sent): each file in its own committed transaction;
-    a refused key or an unreachable Neurograph stops the remaining types."""
+    a refused key or an unreachable Sestante stops the remaining types."""
     settings = settings or get_settings()
     secret = settings.neurograph_export_key
     if secret is None or not secret.get_secret_value():

@@ -42,7 +42,7 @@ const ANSWER: LabAnswer = {
   },
 };
 
-function page(url = "/neurograph?simbolo=AAPL&orizzonte=2") {
+function page(url = "/sestante?simbolo=AAPL&orizzonte=2") {
   return render(
     <MemoryRouter initialEntries={[url]}>
       <NeurographLab />
@@ -59,7 +59,7 @@ beforeEach(() => {
 describe("NeurographLab", () => {
   it("asks nothing before a symbol", () => {
     hooks.useNeurographLab.mockReturnValue({ data: undefined, isPending: true, isError: false });
-    page("/neurograph");
+    page("/sestante");
     expect(screen.getByText("Scegli uno strumento per vedere i segnali.")).toBeInTheDocument();
     expect(hooks.useNeurographLab).toHaveBeenCalledWith("", "1d", 5);
     expect(screen.getByTestId("strumenti")).toBeInTheDocument(); // the exposed tools, also without a symbol
@@ -78,13 +78,13 @@ describe("NeurographLab", () => {
     expect(r).toHaveTextContent("−12,3 %".replace("−", "-"));
   });
 
-  it("keeps the bars when Neurograph does not answer", () => {
+  it("keeps the bars when Sestante does not answer", () => {
     hooks.useNeurographLab.mockReturnValue({
-      data: { ...ANSWER, forecast: null, error: { code: "PROVIDER_UNAVAILABLE", message: "Neurograph did not answer" } },
+      data: { ...ANSWER, forecast: null, error: { code: "PROVIDER_UNAVAILABLE", message: "Sestante did not answer" } },
       isPending: false, isError: false,
     });
     page();
-    expect(screen.getByRole("status")).toHaveTextContent("Neurograph non ha risposto");
+    expect(screen.getByRole("status")).toHaveTextContent("Il Sestante non ha risposto");
     expect(screen.getByTestId("chart")).toHaveTextContent("");
   });
 
@@ -103,7 +103,7 @@ describe("NeurographLab", () => {
       },
     });
     rerender(
-      <MemoryRouter initialEntries={["/neurograph?simbolo=AAPL&orizzonte=2"]}>
+      <MemoryRouter initialEntries={["/sestante?simbolo=AAPL&orizzonte=2"]}>
         <NeurographLab />
       </MemoryRouter>,
     );

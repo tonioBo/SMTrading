@@ -53,7 +53,7 @@ describe("StoricoNeurograph", () => {
   it("shows the setting and what was sent, turns it on", async () => {
     const user = userEvent.setup();
     section();
-    const sw = await screen.findByRole("switch", { name: "Storico dei prezzi per Neurograph" });
+    const sw = await screen.findByRole("switch", { name: "Storico dei prezzi per il Sestante" });
     expect(sw).not.toBeChecked();
     expect(screen.getByLabelText("candele giornaliere")).toBeChecked();
     expect(screen.getByLabelText("tutti i prezzi ricevuti (file grandi)")).not.toBeChecked();

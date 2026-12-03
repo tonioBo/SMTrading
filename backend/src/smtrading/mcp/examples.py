@@ -65,7 +65,7 @@ EXAMPLES: dict[str, dict[str, Any]] = {
     "get_sentiment": {"symbol": "AAPL"},
     "get_news_world": {"query": "Federal Reserve", "days": 3},
     "get_predictions": {"topic": "fed rates"},
-    # Neurograph
+    # Sestante
     "get_forecast": {"symbol": "AAPL", "timeframe": "1d"},
     "get_bracket_odds": {"symbol": "AAPL", "side": "buy", "stop": "222", "target": "245"},
     "get_regime": {"symbol": "SPY", "timeframe": "1d"},

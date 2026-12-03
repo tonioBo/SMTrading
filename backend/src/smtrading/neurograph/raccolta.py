@@ -1,10 +1,10 @@
-"""«Raccolta»: the market data SMTrading already fetches, forwarded to Neurograph for its research.
+"""«Raccolta»: the market data SMTrading already fetches, forwarded to Sestante for its research.
 
-Nothing is fetched for Neurograph: the market-data router (a fresh provider result, after its cache write: cache misses
+Nothing is fetched for Sestante: the market-data router (a fresh provider result, after its cache write: cache misses
 only, one record per real provider call) and the free data sources (`datasources.base.DataSource._get`, capability
 "fonti") hand a copy of what they just received to `tee_soon`, which returns at once. A background task appends it to
-the Redis stream STREAM; the job `neurograph.raccolta_job` sends the stream to Neurograph at every pass, in parts
-(kind "mercato"), and deletes what Neurograph confirmed. SMTrading calls Neurograph, never the reverse.
+the Redis stream STREAM; the job `neurograph.raccolta_job` sends the stream to Sestante at every pass, in parts
+(kind "mercato"), and deletes what Sestante confirmed. SMTrading calls Sestante, never the reverse.
 
 The setting is `app_settings["neurograph_raccolta"]` = {"on", "capacita", "fornitori_esclusi"} (default off). The
 router runs in several processes without a database session, so the effective setting is mirrored in Redis (MIRROR):
@@ -43,7 +43,7 @@ SENT_DAY = "neurograph:raccolta:inviati:"  # + YYYY-MM-DD (UTC, of the sending):
 # the router's capabilities (marketdata.types.Capability; "quote" through the router's cache path is only the extended
 # quote: ordinary quotes take another path and are never forwarded) and the data sources
 # "bars" is every timeframe above the minute; "bars1m" the 1-minute bars, off by default: the night job barre1m
-# already sends Neurograph the Nasdaq-100 minutes and its years of backfill would swamp the stream
+# already sends Sestante the Nasdaq-100 minutes and its years of backfill would swamp the stream
 CAPACITA = ("bars", "bars1m", "news", "fundamentals", "calendar", "fx", "quote", "search", "screener",
             "fonti")
 DEFAULT_CAPACITA = ("bars", "news", "fundamentals", "calendar", "fx", "fonti")
@@ -81,7 +81,7 @@ def raccolta_dto(raw: Any) -> dict[str, Any]:
 
 
 def _invalid(message: str) -> SMTError:
-    return SMTError(ErrorCode.INVALID_ORDER, f"raccolta per Neurograph: {message}",
+    return SMTError(ErrorCode.INVALID_ORDER, f"raccolta per il Sestante: {message}",
                     {"field": SETTINGS_KEY})
 
 
@@ -319,7 +319,7 @@ def id_time(entry_id: Any) -> datetime:
 
 
 async def status(redis: Any, now: datetime | None = None) -> dict[str, Any]:
-    """What the «Neurograph» page shows: the stream's length and oldest record, the parts and
+    """What the «Sestante» page shows: the stream's length and oldest record, the parts and
     bytes sent today (UTC), the records not kept by reason, the last part sent, the mirror."""
     now = now or datetime.now(UTC)
     length = int(await redis.xlen(STREAM) or 0)

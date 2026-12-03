@@ -90,7 +90,7 @@ class DataSource:
             self.outcome = (False, f"HTTP {r.status_code}")
             raise SourceError(f"{self.label} ha risposto con un errore (HTTP {r.status_code})")
         self.outcome = (True, None)
-        if r.status_code < 400:  # a copy for Neurograph («raccolta», off by default):
+        if r.status_code < 400:  # a copy for Sestante («raccolta», off by default):
             # a background task; secret query parameters dropped, headers never read
             raccolta.tee_source_soon(self.redis, self.name, url, params, r)
         return r

@@ -206,7 +206,7 @@ async def test_patch_leverage_above_10(admin):
 
 async def test_patch_neurograph_export(admin):
     """`neurograph_export`: the data of a portfolio outside the totals still go to
-    Neurograph (tagged «prova_intraday»); shown in the portfolio and audited."""
+    Sestante (tagged «prova_intraday»); shown in the portfolio and audited."""
     from smtrading.agents.models import McpAuditLog
 
     c = admin.client

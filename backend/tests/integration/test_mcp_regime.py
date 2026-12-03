@@ -1,4 +1,4 @@
-"""get_regime on the live fixture server, against a fake Neurograph «serie» endpoint."""
+"""get_regime on the live fixture server, against a fake Sestante «serie» endpoint."""
 
 import json
 import threading
@@ -106,7 +106,7 @@ async def test_regime(env, neurograph, monkeypatch):
     assert not err, out
     sent = seen[-1]
     assert sent["path"] == "/api/serie/regime" and sent["h"] == 3 and sent["classe"] == "crypto" and len(sent["barre"]) == 300
-    assert sent["chiamante"]["tipo"] == "agente" and sent["chiamante"]["nome"]  # the agent's name, for Neurograph's log
+    assert sent["chiamante"]["tipo"] == "agente" and sent["chiamante"]["nome"]  # the agent's name, for Sestante's log
     assert set(sent["chiamante"]) == {"tipo", "nome"}  # never its id or token
     assert out["volatility"] == {"sigma_pct": 6.1, "recent_pct": 5.2, "percentile": 0.81, "level": "high", "history_bars": 280}
     assert out["movement"]["position_252"] == 0.98 and out["movement"]["return_60_pct"] == 12.5

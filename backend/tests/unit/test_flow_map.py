@@ -145,7 +145,7 @@ def test_data_sources_node_is_real():
 
 
 def test_the_price_history_node():
-    """«Storico prezzi»: Prezzi writes to it, it sends to Neurograph at night, the MCP reads it."""
+    """«Storico prezzi»: Prezzi writes to it, it sends to Sestante at night, the MCP reads it."""
     from smtrading.flow.map import STATIC_LINKS, link_key
     assert ("px", "sp") in STATIC_LINKS and ("sp", "ng") in STATIC_LINKS
     assert link_key("mcp", "sp") == "mcp|sp" and link_key("sp", "mcp") == "mcp|sp"

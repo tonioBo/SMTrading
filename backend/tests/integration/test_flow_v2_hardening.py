@@ -1,4 +1,4 @@
-"""«Fiume dei flussi» v2 review fixes: Neurograph health without false alarms (not
+"""«Fiume dei flussi» v2 review fixes: Sestante health without false alarms (not
 configured, one refusal, two in a row, a failed night), the forecast lookup bounded in time,
 the Paperclip read bounded as a whole, the «oggi» window cached, error texts masked."""
 # ruff: noqa: F811  (the `agent` fixture of test_flow_events, imported then requested)

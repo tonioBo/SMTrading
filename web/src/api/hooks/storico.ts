@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/api/client";
 
 /** «Storico dei prezzi» (`/api/storico-prezzi`, admin only): prices and bars kept in SMTrading's database, the nightly
- * backfill, and the «storico» send to Neurograph (off by default). */
+ * backfill, and the «storico» send to Sestante (off by default). */
 
 export interface StoricoSpace {
   byte: number;

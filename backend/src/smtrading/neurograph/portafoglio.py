@@ -1,4 +1,4 @@
-"""The nightly portfolio file for Neurograph («portafoglio»): what the decision / order / fill files do not say, needed to
+"""The nightly portfolio file for Sestante («portafoglio»): what the decision / order / fill files do not say, needed to
 compare the agents with their twins net of the LLM costs, and to measure the portfolio's risk (stress, concentration).
 
 One file per Rome day, the exported portfolios only (`neurograph_portfolio_ids`, twins included, with the same `ambito`).
@@ -7,7 +7,7 @@ Four kinds of row, told apart by `riga`:
   `versamenti`, the net external flows of the day per currency (deposits less withdrawals): not gains, not losses.
   A portfolio without a snapshot that day has no row.
 - "costo": the cost (USD) of one Paperclip agent on one day, as read by the Paperclip reader. The cost of a day can still
-  grow after midnight: every file carries the COST_DAYS days up to its own and Neurograph keeps the newest.
+  grow after midnight: every file carries the COST_DAYS days up to its own and Sestante keeps the newest.
 - "posizione": an open position AT THE SENDING TIME (`rilevata`), only in the file of yesterday: the table keeps no past.
 - "prezzi": for each fill of the day reported by a broker (its row carries no bid / ask), the 1-minute bars from 2 minutes
   before to 6 after the order reached the broker and the fill: what the execution cost can be measured on. From
@@ -15,7 +15,7 @@ Four kinds of row, told apart by `riga`:
 
 Same contract as the nightly export (sender.py). `run_portafoglio` runs from the worker every CHECK_S, only from SEND_AT to
 SEND_UNTIL (Rome); at most DAYS_PER_PASS days, yesterday first. A day is marked done in `job_runs` (JOB, the day) only once
-Neurograph confirmed it. No key = off. Nothing here places or changes an order.
+Sestante confirmed it. No key = off. Nothing here places or changes an order.
 """
 
 import logging
@@ -180,11 +180,11 @@ async def run_portafoglio(now: datetime, *, sessionmaker: async_sessionmaker[Asy
             out["failed"].append({"day": day.isoformat(), "reason": "file over 64 MB"})
             continue
         r = await _post(http, settings.neurograph_export_url, key, KIND, day, VERSION, body, len(rows))
-        await pulses.add(None, pulses.NG_SEND, KIND, ok=r.status == CONFIRMED)  # Database → Neurograph
+        await pulses.add(None, pulses.NG_SEND, KIND, ok=r.status == CONFIRMED)  # Database → Sestante
         if r.status != CONFIRMED:
             out["failed"].append({"day": day.isoformat(), "reason": f"{r.status} {r.http_status}: {r.message}"})
             log.warning("neurograph portafoglio %s: %s %s %s", day, r.status, r.http_status, r.message)
-            break  # an older Neurograph does not know this file, or is unreachable: the next pass tries again
+            break  # an older Sestante does not know this file, or is unreachable: the next pass tries again
         async with sessionmaker() as session:
             await run_job_once(session, JOB, day.isoformat())
             await session.commit()

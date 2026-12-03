@@ -1,4 +1,4 @@
-"""«Storico» for Neurograph: the standard push contract, day by day, in parts; the setting; the services status."""
+"""«Storico» for Sestante: the standard push contract, day by day, in parts; the setting; the services status."""
 
 # ruff: noqa: F811  (the `admin` fixture of test_admin_markets_explore, imported then requested)
 
@@ -97,7 +97,7 @@ async def test_nightly_send_of_every_kind(env):
     # again: nothing left
     async with httpx.AsyncClient(transport=httpx.MockTransport(fake)) as http:
         assert (await ng.run_storico(NIGHT, sessionmaker=sm, http=http, settings=Settings()))["sent"] == []
-    # the flow: Storico prezzi -> Neurograph
+    # the flow: Storico prezzi -> Sestante
     async with sm() as s:
         events = await collect_events(s, since=NIGHT - timedelta(days=1), until=datetime.now(UTC) + timedelta(1),
                                       limit=50)

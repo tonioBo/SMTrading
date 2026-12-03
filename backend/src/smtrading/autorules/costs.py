@@ -32,7 +32,7 @@ from smtrading.fees.calculator import FeeRuleData
 from smtrading.fees.resolver import load_rules, resolve_rule
 from smtrading.instruments.models import AssetClass
 
-# Owner decision 29/11/2026, from Neurograph's tests: with Alpaca crypto at 0.25% per
+# Owner decision 29/11/2026, from Sestante's tests: with Alpaca crypto at 0.25% per
 # side the default target (+0.5%) never covered the round trip (0.5%). A target must
 # leave room for the costs and for the stops on the way: three times the costs, so that
 # a win pays at least two losing stops' worth of commissions.

@@ -1,4 +1,4 @@
-"""`/api/neurograph-raccolta`: the «Raccolta per Neurograph» setting (stored, mirrored to Redis) and its status."""
+"""`/api/neurograph-raccolta`: the «Raccolta per il Sestante» setting (stored, mirrored to Redis) and its status."""
 
 # ruff: noqa: F811  (the `admin` fixture of test_admin_markets_explore, imported then requested)
 

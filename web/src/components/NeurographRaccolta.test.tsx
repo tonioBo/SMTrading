@@ -47,7 +47,7 @@ describe("NeurographRaccolta", () => {
   it("shows the setting and the status, turns it on", async () => {
     const user = userEvent.setup();
     section();
-    const sw = await screen.findByRole("switch", { name: "Raccolta per Neurograph" });
+    const sw = await screen.findByRole("switch", { name: "Raccolta per il Sestante" });
     expect(sw).not.toBeChecked();
     expect(screen.getByLabelText("barre (orarie, giornaliere…)")).toBeChecked();
     expect(screen.getByLabelText("barre al minuto (le manda già barre1m)")).not.toBeChecked();

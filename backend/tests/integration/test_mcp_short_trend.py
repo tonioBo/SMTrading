@@ -1,4 +1,4 @@
-"""get_short_check and get_trend_status on the live fixture server, against a fake Neurograph «serie» endpoint."""
+"""get_short_check and get_trend_status on the live fixture server, against a fake Sestante «serie» endpoint."""
 
 import json
 import threading
@@ -17,7 +17,7 @@ from smtrading.seed import run_seed
 D = Decimal
 SYM = "AAPL"
 NOW = datetime.now(UTC).replace(second=0, microsecond=0)
-# the shapes of Neurograph's live answers for AAPL on 02/12/2026
+# the shapes of Sestante's live answers for AAPL on 02/12/2026
 SHORT = {"simbolo": SYM, "semaforo": "giallo",
          "pericoli": [{"nome": "volatilita", "acceso": False, "valore": 0.344, "soglia": 0.8, "perche": "T0-bp …"},
                       {"nome": "utili", "acceso": True, "valore": None, "soglia": "15 giorni", "perche": "trimestrale"}],

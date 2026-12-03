@@ -80,7 +80,7 @@ class PortfolioPatchIn(BaseModel):
     status: str | None = None
     # false: left out of the total (goals on the total, dashboard totals)
     in_totals: StrictBool | None = None
-    # true: a portfolio outside the totals still goes to Neurograph's nightly export,
+    # true: a portfolio outside the totals still goes to Sestante's nightly export,
     # tagged «prova_intraday» (e.g. the agents' day-trading portfolio)
     neurograph_export: StrictBool | None = None
     code: str | None = None  # the agents' short code; empty/null clears it
@@ -278,7 +278,7 @@ class AppSettingsIn(BaseModel):
 
 
 class NeurographRaccoltaIn(BaseModel):
-    """«Raccolta per Neurograph» (neurograph.raccolta); absent fields are left unchanged."""
+    """«Raccolta per il Sestante» (neurograph.raccolta); absent fields are left unchanged."""
 
     on: StrictBool | None = None
     capacita: list[Annotated[str, Field(max_length=32)]] | None = Field(None, max_length=20)
@@ -287,7 +287,7 @@ class NeurographRaccoltaIn(BaseModel):
 
 
 class NeurographStoricoIn(BaseModel):
-    """«Storico» for Neurograph (storico.neurograph); absent fields are left unchanged."""
+    """«Storico» for Sestante (storico.neurograph); absent fields are left unchanged."""
 
     on: StrictBool | None = None
     tipi: list[Annotated[str, Field(max_length=16)]] | None = Field(None, max_length=10)

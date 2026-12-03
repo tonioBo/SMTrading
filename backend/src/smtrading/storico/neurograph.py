@@ -1,6 +1,6 @@
-"""«Storico» for Neurograph: the price history kept in SMTrading's database, sent day by day through the standard
-push contract of the nightly export (`neurograph/sender.py`). SMTrading calls Neurograph, never the reverse: there is
-no read access for Neurograph.
+"""«Storico» for Sestante: the price history kept in SMTrading's database, sent day by day through the standard
+push contract of the nightly export (`neurograph/sender.py`). SMTrading calls Sestante, never the reverse: there is
+no read access for Sestante.
 
     POST {SMT_NEUROGRAPH_EXPORT_URL}/storico/{tipo}/{AAAA-MM-GG}
     Authorization: Bearer <key>          Content-Type: application/x-ndjson
@@ -11,18 +11,18 @@ no read access for Neurograph.
 Kinds (`tipo`): `1d` {simbolo, giorno, t, o, h, l, c, v, fornitore}; `1m` {simbolo, t, o, h, l, c, v, fornitore};
 `prezzi` {simbolo, t, denaro, lettera, ultimo, volume, fornitore}; decimals as strings, `t` ISO UTC. A day is the
 UTC day. 200/201 for every part = the day is `confirmed`; 400 = `rejected` (waits for a fix, one Telegram alert);
-401/403, 5xx, timeout = `failed` (tried again at the next pass; an unreachable Neurograph or a refused key ends the
+401/403, 5xx, timeout = `failed` (tried again at the next pass; an unreachable Sestante or a refused key ends the
 pass). A retry sends the same export ids again: always safe. A confirmed day that the backfill or the evening refresh
-changes is marked `stale` and sent again with the next version (Neurograph replaces the day).
+changes is marked `stale` and sent again with the next version (Sestante replaces the day).
 
-Setting `app_settings["neurograph_storico"]` = {"on", "tipi"} (default off, kinds 1d and 1m), from the «Neurograph»
+Setting `app_settings["neurograph_storico"]` = {"on", "tipi"} (default off, kinds 1d and 1m), from the «Sestante»
 page. The job runs every CHECK_S in the Rome night window [NIGHT_FROM, NIGHT_TO), with the export key and the setting
 on; each pass sends, per kind, at most DAYS_PER_PASS days, the most recent first, of the days that ended SETTLE ago.
 
 Split with the «raccolta» (`neurograph/raccolta.py`, Luca): the raccolta forwards the raw provider answers the
 moment they arrive (cache misses of the day, every timeframe); the storico sends what the database holds per closed
 day (the consolidated bars and the collected prices, the backfill included). The backfill and the evening refresh
-never go through the raccolta, so the years of history reach Neurograph only here, once.
+never go through the raccolta, so the years of history reach Sestante only here, once.
 """
 
 import asyncio
@@ -95,18 +95,18 @@ def clean_storico(body: dict[str, Any], current: Any) -> dict[str, Any]:
     out = storico_dto(current)
     if body.get("on") is not None:
         if not isinstance(body["on"], bool):
-            raise SMTError(ErrorCode.INVALID_ORDER, "storico per Neurograph: on deve essere vero o falso",
+            raise SMTError(ErrorCode.INVALID_ORDER, "storico per il Sestante: on deve essere vero o falso",
                            {"field": "on"})
         out["on"] = body["on"]
     if body.get("tipi") is not None:
         tipi = body["tipi"]
         if not isinstance(tipi, list) or not all(isinstance(t, str) for t in tipi):
-            raise SMTError(ErrorCode.INVALID_ORDER, "storico per Neurograph: tipi deve essere una lista",
+            raise SMTError(ErrorCode.INVALID_ORDER, "storico per il Sestante: tipi deve essere una lista",
                            {"field": "tipi"})
         unknown = sorted(set(tipi) - set(TIPI))
         if unknown:
             raise SMTError(ErrorCode.INVALID_ORDER,
-                           f"storico per Neurograph: tipi sconosciuti {', '.join(unknown)} "
+                           f"storico per il Sestante: tipi sconosciuti {', '.join(unknown)} "
                            f"(ammessi: {', '.join(TIPI)})", {"field": "tipi"})
         out["tipi"] = [t for t in TIPI if t in tipi]
     return out
@@ -187,7 +187,7 @@ async def post_part(client: httpx.AsyncClient, url: str, key: str, tipo: str, da
     try:
         resp = await client.post(target, content=body, headers=headers, timeout=TIMEOUT)
     except httpx.HTTPError as e:
-        return SendResult(FAILED, f"Neurograph non raggiungibile ({type(e).__name__})", None, rows, stop=True)
+        return SendResult(FAILED, f"Il Sestante non raggiungibile ({type(e).__name__})", None, rows, stop=True)
     msg, code = _message(resp), resp.status_code
     if code in (200, 201):
         return SendResult(CONFIRMED, msg, code, rows)
@@ -277,9 +277,9 @@ async def plan(session: AsyncSession, tipo: str, now: datetime, limit: int) -> l
 
 
 async def _alert_rejected(session: AsyncSession, tipo: str, day: date, version: int, r: SendResult) -> None:
-    text_ = (f"⚠️ Neurograph ha rifiutato lo storico dei prezzi di SMTrading: {tipo} del {day:%d/%m/%Y} "
+    text_ = (f"⚠️ Il Sestante ha rifiutato lo storico dei prezzi di SMTrading: {tipo} del {day:%d/%m/%Y} "
              f"(versione {version}).\nMotivo: {r.message}\n"
-             "Da fare: verificare il formato con Neurograph; gli altri giorni e tipi proseguono.")
+             "Da fare: verificare il formato con il Sestante; gli altri giorni e tipi proseguono.")
     await enqueue(session, source="system:sorv", category="system", level="warning", text=text_[:3800])
 
 
@@ -337,7 +337,7 @@ class NeurographStoricoJob:
         self._paused_until: datetime | None = None
 
     async def tick(self) -> dict | None:
-        """One pass; after a pass stopped by Neurograph (unreachable, key refused, kind unknown) the next ones
+        """One pass; after a pass stopped by Sestante (unreachable, key refused, kind unknown) the next ones
         wait PAUSE_AFTER_STOP."""
         now = self._clock()
         if self._paused_until is not None and now < self._paused_until:

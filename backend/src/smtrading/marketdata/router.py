@@ -498,7 +498,7 @@ class MarketDataRouter:
 
     def _tee(self, capability: Capability, provider: str, asset_class: AssetClass,
              key_args: dict, text: str) -> None:
-        """A copy of a fresh provider result for Neurograph («raccolta», off by default): a
+        """A copy of a fresh provider result for Sestante («raccolta», off by default): a
         background task, never raises, never delays the call."""
         try:
             raccolta.tee_soon(self._redis, capability, provider, asset_class, key_args, text)
@@ -1043,7 +1043,7 @@ class MarketDataRouter:
                            allow: Callable[[str, quota.Budget | None], Awaitable[bool]] | None = None
                            ) -> "HistoryAnswer":
         """The closed bars of a range straight from the providers, for the price history's backfill and evening
-        refresh: no cache read or write, no copy for Neurograph's «raccolta», the same rate limiter and quota
+        refresh: no cache read or write, no copy for Sestante's «raccolta», the same rate limiter and quota
         counting. `allow(provider, budget)` may skip a provider (its quota is kept for the day). The first complete
         answer wins, else the widest; nothing at all -> `bars` None with the errors."""
         tf = Timeframe(timeframe)

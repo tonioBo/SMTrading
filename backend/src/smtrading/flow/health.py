@@ -14,7 +14,7 @@ sconosciuto` with one plain Italian reason, from the health sources SMTrading al
     sp        the «storico prezzi» job (the price history's upkeep, backfill and refresh)
     ds        the free data sources' connectors (on/off, last health: written by every
               real read and by the connector test)
-    ng        the last call of a Neurograph tool (get_forecast, get_short_check…) that reached Neurograph (or failed reaching it) and
+    ng        the last call of a Sestante tool (get_forecast, get_short_check…) that reached Sestante (or failed reaching it) and
               the last nightly export
     broker:*  the links of that kind: status, ongoing outage, failures counted
     tv        the paired TVs of every user and their last use (no TV is contacted)
@@ -63,8 +63,8 @@ HEALTH_TTL_S = 15
 OK, WARN, BAD, UNKNOWN = "ok", "attenzione", "errore", "sconosciuto"
 _RANK = {OK: 0, UNKNOWN: 1, WARN: 2, BAD: 3}
 _FROM_SYSTEM = {"ok": OK, "attenzione": WARN, "problema": BAD, "spento": UNKNOWN}
-# the agents' tools that call Neurograph (the map's «ng» destination) and the outcomes that say something about
-# Neurograph (others are the agent's)
+# the agents' tools that call Sestante (the map's «ng» destination) and the outcomes that say something about
+# Sestante (others are the agent's)
 NG_TOOLS = tuple(sorted(t for t, d in TOOL_DEST.items() if d == "ng"))
 FORECAST_OUTCOMES = ("ok", "PROVIDER_UNAVAILABLE", "INTERNAL")
 NG_WINDOW = timedelta(days=7)  # the forecast lookup stays on recent rows (index 0051)
@@ -176,12 +176,12 @@ async def _ds(session: AsyncSession) -> dict[str, str]:
 
 async def _ng(session: AsyncSession, tz: str, *, now: datetime,
               neurograph_url: str | None) -> dict[str, str]:
-    """Not configured (`SMT_NEUROGRAPH_URL` empty): «sconosciuto». Of the Neurograph tools'
-    calls of the last NG_WINDOW that say something about Neurograph, the latest: ok, or
+    """Not configured (`SMT_NEUROGRAPH_URL` empty): «sconosciuto». Of the Sestante tools'
+    calls of the last NG_WINDOW that say something about Sestante, the latest: ok, or
     one refusal («attenzione»: PROVIDER_UNAVAILABLE also means too few bars), or
     NG_ERRORS_IN_A_ROW in a row («errore»); a failed nightly export is «errore» too."""
     if not neurograph_url:
-        return _node(UNKNOWN, "Neurograph non configurato")
+        return _node(UNKNOWN, "Il Sestante non configurato")
     since = now - NG_WINDOW
     calls = (await session.execute(
         select(McpAuditLog.outcome, McpAuditLog.created_at)
@@ -212,7 +212,7 @@ async def _ng(session: AsyncSession, tz: str, *, now: datetime,
     if night is not None:
         day = night.night.strftime("%d/%m")
         nodes.append({"ok": _node(OK, f"invio notturno riuscito ({day})"),
-                      "outage": _node(BAD, f"invio notturno non riuscito: Neurograph non "
+                      "outage": _node(BAD, f"invio notturno non riuscito: il Sestante non "
                                            f"raggiungibile ({day})"),
                       "unauthorized": _node(BAD, f"invio notturno non riuscito: chiave "
                                                  f"rifiutata ({day})")

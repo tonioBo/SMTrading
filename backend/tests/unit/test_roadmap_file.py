@@ -172,7 +172,7 @@ def test_glossary_has_the_spec_terms():
     terms = " ".join(g["term"].casefold() for g in load_roadmap()["glossary"])
     for word in ("agent", "paperclip", "mcp", "broker", "conto di prova", "demo", "reale",
                  "backtest", "forchetta di rischio", "scalping", "intraday", "campagna",
-                 "go/no-go", "neurograph"):
+                 "go/no-go", "sestante"):
         assert word in terms, word
 
 

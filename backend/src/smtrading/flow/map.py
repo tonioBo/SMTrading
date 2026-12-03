@@ -1,16 +1,16 @@
 """The node map of the «Fiume dei flussi»: nodes, links, where each MCP tool goes.
 
 Columns, left to right: 0 agents · 1 orchestration (Paperclip) and the portal · 2 MCP door, automatic
-rules, the twins without agents, the day wake and «Sorveglianza» (the monitoring jobs) · 3 engine and data (Neurograph, Motore ordini, Database, Prezzi,
+rules, the twins without agents, the day wake and «Sorveglianza» (the monitoring jobs) · 3 engine and data (Sestante, Motore ordini, Database, Prezzi,
 Fonti dati) · 4 outputs
 (BrokerSync, Simulato, Telegram, Schermo TV) · 5 brokers. Agent nodes are the `agents` rows, broker
 nodes the `broker_links` kinds that exist (one per kind). `kind` is the colour family.
 
-Destinations of an MCP call: "eng" (Motore ordini), "px" (Prezzi), "ng" (Neurograph), "sp" (Storico prezzi),
+Destinations of an MCP call: "eng" (Motore ordini), "px" (Prezzi), "ng" (Sestante), "sp" (Storico prezzi),
 "db" (Database), "tg" (Telegram), "ds" (Fonti dati: the free public sources read by the
 read-only tools, `smtrading.datasources`), "mcp" (the call ends at the MCP). Calls to "tg" are
 one way (a message); the others answer (`… → MCP → Paperclip`), the engine too (an order id, a preview).
-Database → Neurograph: the nightly files (decisions, orders, fills, portfolio); Prezzi → Neurograph: the
+Database → Sestante: the nightly files (decisions, orders, fills, portfolio); Prezzi → Sestante: the
 minute bars of the Nasdaq-100 and the market data collection (not MCP calls). Portale → Schermo TV: a
 screen sent to a user's smart TV (`smtrading.tv`); Database / Prezzi → Schermo TV: what the TV reads
 for its screens (Prezzi: the indices, followed titles and sector map of «Mercati di oggi», a universe of
@@ -33,10 +33,10 @@ in day mode are checked, and a trigger opens a task for its Portfolio Manager (d
 link Paperclip–Sveglia, travelled backwards like an MCP answer) or, without an agent, a
 Telegram message. Prezzi → Storico prezzi: the prices and bars kept in the database (`smtrading.storico`, per
 minute totals of the writes), travelled backwards when the router answers bars from it; Storico prezzi →
-Neurograph: its nightly «storico» files; MCP → Storico prezzi: get_price_history and get_ticks.
+Sestante: its nightly «storico» files; MCP → Storico prezzi: get_price_history and get_ticks.
 
 High-volume flows (a connector's call, the price history's writes and reads, the TV's reads, the
-Neurograph sends that keep no row, the Paperclip tasks and reads) are counted per minute in Redis
+Sestante sends that keep no row, the Paperclip tasks and reads) are counted per minute in Redis
 (`flow.pulses`): one event per minute and kind, with its `count`.
 
 Connectors (01/12): every enabled connector is a small node of its own around its hub, a
@@ -144,7 +144,7 @@ TOOL_FAMILY: dict[str, str] = {
     "get_predictions": _MKT, "get_triggered_alerts": _MKT, "list_watchlists": _MKT,
     "create_watchlist": _MKT, "add_to_watchlist": _MKT, "remove_from_watchlist": _MKT,
     "delete_watchlist": _MKT, "create_alert": _MKT, "list_alerts": _MKT, "delete_alert": _MKT,
-    # risk limits, the trading halt, Neurograph's risk range
+    # risk limits, the trading halt, Sestante's risk range
     "get_risk_limits": _RSK, "set_trading_halt": _RSK, "get_trading_halt": _RSK,
     "get_forecast": _RSK, "get_bracket_odds": _RSK, "get_regime": _RSK, "get_market_link": _RSK,
     "get_short_check": _RSK, "get_trend_status": _RSK, "get_target_cost_check": _RSK,
@@ -216,7 +216,7 @@ STATIC_NODES: dict[str, dict] = {
     "sorv": {"label": "Sorveglianza", "kind": "core", "column": 2,
              "description": "I controlli automatici di SMTrading: sentinella, allarmi, "
                             "avvisi sugli obiettivi e sulle protezioni, riepiloghi, backup, "
-                            "controllo di Paperclip e degli invii a Neurograph; scrivono su "
+                            "controllo di Paperclip e degli invii al Sestante; scrivono su "
                             "Telegram e aprono compiti agli agenti"},
     "mcp": {"label": "MCP SMTrading", "kind": "core", "column": 2,
             "description": f"La porta degli agenti: {len(TOOL_DEST)} strumenti, "
@@ -231,7 +231,7 @@ STATIC_NODES: dict[str, dict] = {
              "description": "A ogni barra chiusa dei portafogli in giornata ricalcola i "
                             "segnali delle strategie approvate; allo scatto apre un compito "
                             "al Portfolio Manager (senza agente: un messaggio Telegram)"},
-    "ng": {"label": "Neurograph", "kind": "ng", "column": 3,
+    "ng": {"label": "Sestante", "kind": "ng", "column": 3,
            "description": "Sulla VPN. Gli strumenti di rischio degli agenti ("
                           + ", ".join(sorted(n for n, d in TOOL_DEST.items() if d == _NG))
                           + ") e i file che SMTrading gli manda: di notte decisioni, ordini, "
@@ -248,7 +248,7 @@ STATIC_NODES: dict[str, dict] = {
                           "il router legge da qui le candele chiuse, gli agenti lo storico (get_price_history, "
                           "get_ticks); di notte il recupero del passato (giornaliere di tutto il catalogo, "
                           "a gruppi dove il fornitore lo permette; il minuto solo per i simboli seguiti) e, "
-                          "se acceso, l'invio a Neurograph"},
+                          "se acceso, l'invio al Sestante"},
     "px": {"label": "Prezzi", "kind": "data", "column": 3,
            "description": "Il router dei dati di mercato: flussi in tempo reale ("
                           + ", ".join(PRICE_SOURCE_LABELS.get(n, n) for n in STREAMING_PROVIDERS)
@@ -312,7 +312,7 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
     # Portfolio Manager (travelling pc|wake backwards) or a Telegram message out
     ("px", "wake"), ("pc", "wake"), ("wake", "tg"),
     # the price history (smtrading.storico): every price and bar the router receives is written to it, and the
-    # router reads the closed bars back; at night its «storico» files go to Neurograph (when on)
+    # router reads the closed bars back; at night its «storico» files go to Sestante (when on)
     ("px", "sp"), ("sp", "ng"),
     # the catalog's monthly liquidity check (smtrading.instruments.liquidity): providers' volumes in, thin
     # instruments switched off in the catalog

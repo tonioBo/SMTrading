@@ -1,5 +1,5 @@
-"""Admin API of «Raccolta per Neurograph» (neurograph.raccolta): the market data SMTrading already fetches, forwarded
-to Neurograph continuously, in parts. Admin only, portal only, never MCP.
+"""Admin API of «Raccolta per il Sestante» (neurograph.raccolta): the market data SMTrading already fetches, forwarded
+to Sestante continuously, in parts. Admin only, portal only, never MCP.
 
     GET /api/neurograph-raccolta        {on, capacita, fornitori_esclusi, capacita_ammesse, chiave}
     PUT /api/neurograph-raccolta        {on?, capacita?, fornitori_esclusi?} -> as GET

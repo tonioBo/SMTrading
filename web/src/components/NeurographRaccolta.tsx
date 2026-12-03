@@ -1,7 +1,7 @@
 /**
- * «Raccolta per Neurograph» (the «Neurograph» page, admin only): the switch, the kinds of data forwarded, the excluded
+ * «Raccolta per il Sestante» (the «Sestante» page, admin only): the switch, the kinds of data forwarded, the excluded
  * providers and the status of the sending (continuous, in parts). Only data SMTrading already fetches is forwarded: nothing is fetched
- * for Neurograph and agents and orders do not change.
+ * for Sestante and agents and orders do not change.
  */
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -61,13 +61,13 @@ export function NeurographRaccolta() {
     <Card data-testid="raccolta">
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center justify-between gap-2">
-          Raccolta per Neurograph
+          Raccolta per il Sestante
           <label className="flex items-center gap-2 text-sm font-normal">
             <Switch
               checked={s.on}
               disabled={save.isPending}
               onCheckedChange={(on) => put({ on }, on ? "Raccolta accesa" : "Raccolta spenta")}
-              aria-label="Raccolta per Neurograph"
+              aria-label="Raccolta per il Sestante"
             />
             {s.on ? "accesa" : "spenta"}
           </label>
@@ -76,12 +76,12 @@ export function NeurographRaccolta() {
       <CardContent className="space-y-4 text-sm">
         <p className="max-w-3xl text-muted">
           Una copia dei dati di mercato che SMTrading scarica già dai suoi connettori (solo le risposte nuove, non quelle
-          dalla cache) va a Neurograph ogni cinque minuti, a pezzi, per le sue ricerche. Si manda tutto, senza limiti di quantità. Non si scarica niente in più e
+          dalla cache) va al Sestante ogni cinque minuti, a pezzi, per le sue ricerche. Si manda tutto, senza limiti di quantità. Non si scarica niente in più e
           agenti e ordini non cambiano. Restano fuori le quote in tempo reale, i flussi in streaming e le chiamate della
           pagina Mercati.
         </p>
         {!s.chiave && (
-          <p className="text-warn" role="status">Manca la chiave di invio a Neurograph: la raccolta resta ferma anche se accesa.</p>
+          <p className="text-warn" role="status">Manca la chiave di invio al Sestante: la raccolta resta ferma anche se accesa.</p>
         )}
         <fieldset className="space-y-2">
           <legend className="text-xs font-medium uppercase tracking-wide text-muted">Dati da mandare</legend>

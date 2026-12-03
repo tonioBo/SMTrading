@@ -1,6 +1,6 @@
-"""The POST to one of Neurograph's «serie» endpoints, shared by get_short_check and get_trend_status.
+"""The POST to one of Sestante's «serie» endpoints, shared by get_short_check and get_trend_status.
 
-Same contract as get_forecast, get_bracket_odds and get_market_link: `SMT_NEUROGRAPH_URL` unset, Neurograph unreachable,
+Same contract as get_forecast, get_bracket_odds and get_market_link: `SMT_NEUROGRAPH_URL` unset, Sestante unreachable,
 a refusal (4xx/5xx) or an answer that is not JSON all answer PROVIDER_UNAVAILABLE.
 """
 
@@ -26,8 +26,8 @@ async def post_neurograph(path: str, payload: dict) -> Any:
         r.raise_for_status()
         return r.json()
     except (httpx.HTTPError, ValueError) as exc:
-        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, f"Neurograph did not answer: {type(exc).__name__}") from exc
+        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, f"Sestante did not answer: {type(exc).__name__}") from exc
 
 
 def unexpected_shape(exc: Exception) -> SMTError:
-    return SMTError(ErrorCode.PROVIDER_UNAVAILABLE, f"Neurograph answered in an unexpected shape: {type(exc).__name__}")
+    return SMTError(ErrorCode.PROVIDER_UNAVAILABLE, f"Sestante answered in an unexpected shape: {type(exc).__name__}")

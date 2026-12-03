@@ -1,4 +1,4 @@
-"""The nightly minute bars for Neurograph («barre1m»): the 1-minute bars of the Nasdaq-100 equities of the catalog
+"""The nightly minute bars for Sestante («barre1m»): the 1-minute bars of the Nasdaq-100 equities of the catalog
 (indices contain NDX), one file per US trading day, from SMTrading's own market-data router (Alpaca).
 
 Two modes, from the Alpaca connector's "historical_feed" (portal, Connettori):
@@ -6,7 +6,7 @@ Two modes, from the Alpaca connector's "historical_feed" (portal, Connettori):
 - unset: JOB, version 1, the IEX feed (the minutes without an IEX trade are missing), only since FIRST_DAY.
 The days done are kept apart, so the days sent from IEX come again, complete, when SIP is turned on.
 
-Neurograph uses them to test the automatic rules on US equities with Alpaca's own prices (its tests on crypto, T0-r6
+Sestante uses them to test the automatic rules on US equities with Alpaca's own prices (its tests on crypto, T0-r6
 and T0-r7, found no edge; on US equities the cost is only the spread). Same contract as the nightly export
 (sender.py): POST {SMT_NEUROGRAPH_EXPORT_URL}/barre1m/{AAAA-MM-GG}, Bearer key, X-SMT-Export-Id, X-SMT-Rows,
 JSON Lines; one row per bar: {"simbolo", "t" (ISO UTC, the bar's start), "o", "h", "l", "c", "v"} (decimal strings).
@@ -15,7 +15,7 @@ JSON Lines; one row per bar: {"simbolo", "t" (ISO UTC, the bar's start), "o", "h
 not compete with the trading day; each pass sends at most DAYS_PER_PASS days: first the last RECENT_DAYS weekdays, newest
 first, then the older ones, oldest first (one place of the pass is kept for them). A day is due only once it ended more
 than CLOSED_AFTER ago: before, Alpaca would still answer with the live feed. A day is marked done in `job_runs` only
-after Neurograph confirmed it (200/201); a failed day is tried again at the next pass. A day with too many failed
+after Sestante confirmed it (200/201); a failed day is tried again at the next pass. A day with too many failed
 symbols (more than MAX_FAILED_SHARE) is not sent. No key = off. Nothing here places or changes an order.
 """
 
@@ -43,7 +43,7 @@ from smtrading.risk.models import JobRun
 log = logging.getLogger("smtrading.neurograph")
 
 JOB, VERSION, FIRST_DAY = "neurograph barre1m", 1, date(2026, 8, 3)
-# Neurograph replaces a day it already holds with a higher version. Alpaca's history starts in 2016 (about 2,800 days:
+# Sestante replaces a day it already holds with a higher version. Alpaca's history starts in 2016 (about 2,800 days:
 # two weeks of nights)
 JOB_FULL, VERSION_FULL, FIRST_DAY_FULL = "neurograph barre1m v2", 2, date(2016, 1, 4)
 KIND = "barre1m"
@@ -139,7 +139,7 @@ async def run_barre(now: datetime, *, sessionmaker: async_sessionmaker[AsyncSess
             out["failed"].append({"day": day.isoformat(), "reason": "file over 64 MB"})
             continue
         r = await _post(http, settings.neurograph_export_url, key, KIND, day, version, body, len(rows))
-        await pulses.add(None, pulses.NG_SEND, KIND, ok=r.status == CONFIRMED)  # Prezzi → Neurograph
+        await pulses.add(None, pulses.NG_SEND, KIND, ok=r.status == CONFIRMED)  # Prezzi → Sestante
         if r.status != CONFIRMED:
             out["failed"].append({"day": day.isoformat(), "reason": f"{r.status} {r.http_status}: {r.message}"})
             if r.stop:

@@ -20,7 +20,7 @@ Luca's tools (branch legame-mercato, merged 03/12, §C23 of the instructions):
 get_short_check (PM, RM), get_trend_status (PM, RM, Market Analyst, Quant),
 get_target_cost_check (PM, RM, Quant), get_market_link (Market Analyst, Quant),
 get_regime also to the PM (§C24, its context without the briefing),
-get_decision_costs (CEO, Performance Auditor). get_bracket_odds stays with the Neurograph
+get_decision_costs (CEO, Performance Auditor). get_bracket_odds stays with the Sestante
 roles (RM, Market Analyst, Quant); get_predictions with MA, RM and PM.
 
 An agent is matched to its role by name (AGENT_ROLES, case-insensitive). An agent with

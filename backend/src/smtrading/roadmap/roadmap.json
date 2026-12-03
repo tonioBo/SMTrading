@@ -1,6 +1,6 @@
 {
   "updated": "2026-11-29",
-  "summary": "Siamo nella campagna di dicembre: tre portafogli di prova lavorano con gli agenti fino al 22/12; il 23/12 si decide «sì/no» sul passaggio al denaro vero. Intanto si prova il lavoro in giornata e Neurograph dà agli agenti la prima misura del rischio.",
+  "summary": "Siamo nella campagna di dicembre: tre portafogli di prova lavorano con gli agenti fino al 22/12; il 23/12 si decide «sì/no» sul passaggio al denaro vero. Intanto si prova il lavoro in giornata e il Sestante dà agli agenti la prima misura del rischio.",
   "campaign": {
     "name": "Campagna di dicembre",
     "start": "2026-11-23",
@@ -435,12 +435,12 @@
         },
         {
           "title": "Agenti più reattivi: briefing, contesto, più occasioni",
-          "status": "prossimo",
-          "detail": "In una settimana gli agenti si sono svegliati spesso ma hanno fatto poco, e non hanno mai usato gli strumenti di contesto (Neurograph, calendario, macro, umore, mercati di previsione). Decisioni di Matteo del 02/12, con la proposta di Luca su short, tendenza e costi: il Market Analyst prepara un briefing nei giorni feriali alle 08:45 e alle 15:15; il Portfolio Manager lo legge nei cicli del mattino e dell'apertura USA e scrive una riga «Contesto»; il Risk Manager usa a ogni proposta le misure di rischio di Neurograph e ne scrive i valori; il Quant Researcher allarga ogni sera simboli e famiglie di strategie, il lunedì guarda tutto il mercato e prova le strategie su molti titoli insieme (fino a 100, con la dimensione di ogni posizione decisa dal rischio allo stop). Il contesto non è mai un segnale d'ordine e i limiti restano quelli di sempre. Il Performance Auditor misura ogni settimana cicli, strumenti usati, proposte e ordini per agente.",
+          "status": "fatto",
+          "detail": "In linea dal 03/12 alle 07:35. In una settimana gli agenti si sono svegliati spesso ma hanno fatto poco, e non hanno mai usato gli strumenti di contesto (Sestante, calendario, macro, umore, mercati di previsione). Decisioni di Matteo del 02/12, con la proposta di Luca su short, tendenza e costi: il Market Analyst prepara un briefing nei giorni feriali alle 08:45 e alle 15:15; il Portfolio Manager lo legge nei cicli del mattino e dell'apertura USA e scrive una riga «Contesto»; il Risk Manager usa a ogni proposta le misure di rischio del Sestante e ne scrive i valori; il Quant Researcher allarga ogni sera simboli e famiglie di strategie, il lunedì guarda tutto il mercato e prova le strategie su molti titoli insieme (fino a 100, con la dimensione di ogni posizione decisa dal rischio allo stop). Il contesto non è mai un segnale d'ordine e i limiti restano quelli di sempre. Il Performance Auditor misura ogni settimana cicli, strumenti usati, proposte e ordini per agente.",
           "refs": [
             "docs/paperclip-agents/10-appendice.md"
           ],
-          "date": "2026-12-02"
+          "date": "2026-12-03"
         }
       ]
     },
@@ -488,7 +488,7 @@
         {
           "title": "Obiettivo delle regole sopra i costi",
           "status": "fatto",
-          "detail": "Suggerito dalle prove di Neurograph e approvato da Matteo il 29/11: con le cripto di Alpaca (0,25% di commissione all'entrata e altrettanto all'uscita) l'obiettivo proposto di +0,5% non copriva mai i costi. Ora una regola automatica il cui obiettivo è sotto tre volte i costi stimati di andata e ritorno viene rifiutata quando si crea, si modifica, si attiva o si riprende, con un messaggio che dice i numeri; le regole esistenti restano come sono, ma non ripartono finché l'obiettivo non viene alzato. Minimo per le cripto di Alpaca +1,5%; per le azioni USA di Alpaca, senza commissioni, nessun minimo. Nel portale il minimo compare accanto all'obiettivo e la prova sullo storico avvisa senza bloccare. Da mettere in linea. In linea dal 29/11: sulle cripto con Alpaca l'obiettivo minimo è +1,50%.",
+          "detail": "Suggerito dalle prove del Sestante e approvato da Matteo il 29/11: con le cripto di Alpaca (0,25% di commissione all'entrata e altrettanto all'uscita) l'obiettivo proposto di +0,5% non copriva mai i costi. Ora una regola automatica il cui obiettivo è sotto tre volte i costi stimati di andata e ritorno viene rifiutata quando si crea, si modifica, si attiva o si riprende, con un messaggio che dice i numeri; le regole esistenti restano come sono, ma non ripartono finché l'obiettivo non viene alzato. Minimo per le cripto di Alpaca +1,5%; per le azioni USA di Alpaca, senza commissioni, nessun minimo. Nel portale il minimo compare accanto all'obiettivo e la prova sullo storico avvisa senza bloccare. Da mettere in linea. In linea dal 29/11: sulle cripto con Alpaca l'obiettivo minimo è +1,50%.",
           "refs": [],
           "date": "2026-11-29"
         },
@@ -505,7 +505,7 @@
         {
           "title": "Gli agenti in giornata su 3.000 $",
           "status": "in_corso",
-          "detail": "Dopo la prova a seduta piena: un portafoglio da 3.000 $ con accesso agli agenti, sullo stesso conto di prova, in modo A, mentre la campagna continua; fuori dai totali e dagli obiettivi della campagna, con i dati a Neurograph segnati «prova_intraday» (decisione del 28/11). 30/11: preparato, da mettere in linea ad agenti fermi. Gli strumenti degli ordini accettano il segno «di giornata» solo sui portafogli in giornata; il quadro dei limiti mostra quante operazioni di giornata restano, la leva di giornata, le posizioni da chiudere e quanto manca alla chiusura. Le istruzioni degli agenti hanno una parte «In giornata», generica: ogni numero lo leggono da SMTrading. Nel portale, per un portafoglio fuori dai totali, la casella «Dati a Neurograph anche fuori dai totali»; nel Fiume dei flussi la «Sveglia in giornata», dai segnali al compito del Portfolio Manager. 01/12: le prove sullo storico sanno chiudere ogni posizione prima della fine della seduta, come fa SMTrading dal vivo, così il Quant può cercare strategie a 15 minuti adatte a un portafoglio in giornata. 01/12: sul portafoglio in giornata ogni acquisto di azioni o ETF è «di giornata» anche senza il segno (gli agenti lo mandavano spento): tetto, leva di giornata e chiusura di sicurezza prima della fine seduta valgono sempre; le posizioni dei giorni prima restano. Da mettere in linea ad agenti fermi.",
+          "detail": "Dopo la prova a seduta piena: un portafoglio da 3.000 $ con accesso agli agenti, sullo stesso conto di prova, in modo A, mentre la campagna continua; fuori dai totali e dagli obiettivi della campagna, con i dati al Sestante segnati «prova_intraday» (decisione del 28/11). 30/11: preparato, da mettere in linea ad agenti fermi. Gli strumenti degli ordini accettano il segno «di giornata» solo sui portafogli in giornata; il quadro dei limiti mostra quante operazioni di giornata restano, la leva di giornata, le posizioni da chiudere e quanto manca alla chiusura. Le istruzioni degli agenti hanno una parte «In giornata», generica: ogni numero lo leggono da SMTrading. Nel portale, per un portafoglio fuori dai totali, la casella «Dati al Sestante anche fuori dai totali»; nel Fiume dei flussi la «Sveglia in giornata», dai segnali al compito del Portfolio Manager. 01/12: le prove sullo storico sanno chiudere ogni posizione prima della fine della seduta, come fa SMTrading dal vivo, così il Quant può cercare strategie a 15 minuti adatte a un portafoglio in giornata. 01/12: sul portafoglio in giornata ogni acquisto di azioni o ETF è «di giornata» anche senza il segno (gli agenti lo mandavano spento): tetto, leva di giornata e chiusura di sicurezza prima della fine seduta valgono sempre; le posizioni dei giorni prima restano. Da mettere in linea ad agenti fermi.",
           "refs": [
             "docs/readiness/2026-12-intraday-prova-alpaca.md"
           ],
@@ -526,11 +526,11 @@
     },
     {
       "id": "neurograph",
-      "title": "Neurograph: misure per gli agenti",
+      "title": "Sestante: misure per gli agenti",
       "status": "in_corso",
       "owner": "neurograph",
       "start": null,
-      "what": "Neurograph è il laboratorio di Luca: studia le serie dei prezzi e dà agli agenti misure, mai ordini. Ogni strumento deve prima battere un metodo semplice sui dati successivi al periodo di studio; solo allora diventa uno strumento MCP di SMTrading, in sola lettura. Durante la campagna arriva al massimo uno strumento nuovo.",
+      "what": "Il Sestante è il laboratorio di Luca: studia le serie dei prezzi e dà agli agenti misure, mai ordini. Ogni strumento deve prima battere un metodo semplice sui dati successivi al periodo di studio; solo allora diventa uno strumento MCP di SMTrading, in sola lettura. Durante la campagna arriva al massimo uno strumento nuovo.",
       "why": "Gli agenti oggi usano stop in percentuale fissa, che ignorano il rumore normale del titolo, e guardano il rischio una posizione alla volta. Misure verificate aiutano a scegliere stop e dimensioni giuste.",
       "items": [
         {
@@ -546,7 +546,7 @@
         {
           "title": "get_forecast in linea",
           "status": "fatto",
-          "detail": "La forchetta di rischio: quanto può muoversi un titolo nei prossimi giorni. La usano Risk Manager, Market Analyst e Quant per stop, dimensioni e livelli di allarme, non come segnale di acquisto o vendita. SMTrading chiama Neurograph sulla rete privata (VPN); se Neurograph non risponde, lo strumento dice «non disponibile» senza bloccare nulla.",
+          "detail": "La forchetta di rischio: quanto può muoversi un titolo nei prossimi giorni. La usano Risk Manager, Market Analyst e Quant per stop, dimensioni e livelli di allarme, non come segnale di acquisto o vendita. SMTrading chiama il Sestante sulla rete privata (VPN); se il Sestante non risponde, lo strumento dice «non disponibile» senza bloccare nulla.",
           "refs": [
             "docs/ideas/2026-11-28-neurograph-strumenti-agenti.md"
           ],
@@ -557,7 +557,7 @@
         {
           "title": "get_forecast con gli eventi in calendario",
           "status": "fatto",
-          "detail": "In linea dal 29/11: la richiesta manda le barre complete (apertura, massimo, minimo, chiusura); Neurograph usa HAR con gli eventi in calendario (utili, banche centrali americana ed europea, inflazione e lavoro USA) per azioni e cambi sul giornaliero e GARCH per le cripto; rifiuta i prezzi «a scatti».",
+          "detail": "In linea dal 29/11: la richiesta manda le barre complete (apertura, massimo, minimo, chiusura); il Sestante usa HAR con gli eventi in calendario (utili, banche centrali americana ed europea, inflazione e lavoro USA) per azioni e cambi sul giornaliero e GARCH per le cripto; rifiuta i prezzi «a scatti».",
           "refs": [
             "docs/superpowers/specs/2026-11-28-smtrading-neurograph-dati-design.md",
             "docs/superpowers/plans/2026-11-28-smtrading-neurograph-dati.md"
@@ -567,9 +567,9 @@
           "kind": "strumento"
         },
         {
-          "title": "Raccolta per Neurograph",
+          "title": "Raccolta per il Sestante",
           "status": "prossimo",
-          "detail": "SMTrading manda a Neurograph, ogni cinque minuti e a pezzi, una copia dei dati di mercato che ha già scaricato (barre sopra il minuto, notizie, fondamentali, calendari, cambi, fonti libere): nessuna chiamata in più ai fornitori, nessun cambiamento ad agenti e ordini. Parte spenta; si accende dalla pagina Neurograph. Neurograph salva i file e ne tiene una copia nel suo archivio di rete.",
+          "detail": "SMTrading manda al Sestante, ogni cinque minuti e a pezzi, una copia dei dati di mercato che ha già scaricato (barre sopra il minuto, notizie, fondamentali, calendari, cambi, fonti libere): nessuna chiamata in più ai fornitori, nessun cambiamento ad agenti e ordini. Parte spenta; si accende dalla pagina Sestante. Il Sestante salva i file e ne tiene una copia nel suo archivio di rete.",
           "refs": [
             "docs/superpowers/specs/2026-12-02-raccolta-neurograph-design.md"
           ],
@@ -612,7 +612,7 @@
           "owner": "smtrading"
         },
         {
-          "title": "Invio notturno dei dati a Neurograph",
+          "title": "Invio notturno dei dati al Sestante",
           "status": "fatto",
           "detail": "Acceso il 28/11: prova con un giorno solo riuscita (anche un file vuoto) e storico inviato dal 23/11. Ogni notte alle 00:30 manda decisioni, ordini ed esecuzioni della campagna; rimanda le giornate cambiate; avvisa dopo 3 notti senza risposta.",
           "refs": [
@@ -640,7 +640,7 @@
         {
           "title": "get_portfolio_risk",
           "status": "futuro",
-          "detail": "Terzo nel piano di Luca (pagina «Neurograph contestuale», 28/11). Correlazioni tra le posizioni e perdita possibile del portafoglio in una giornata storta (VaR ed ES al 95%), con e senza l'ordine proposto. Per il Risk Manager; SMTrading manderà le posizioni a ogni chiamata.",
+          "detail": "Terzo nel piano di Luca (pagina «Sestante contestuale», 28/11). Correlazioni tra le posizioni e perdita possibile del portafoglio in una giornata storta (VaR ed ES al 95%), con e senza l'ordine proposto. Per il Risk Manager; SMTrading manderà le posizioni a ogni chiamata.",
           "refs": [
             "docs/superpowers/specs/2026-11-28-smtrading-neurograph-dati-design.md"
           ],
@@ -648,10 +648,10 @@
           "kind": "strumento"
         },
         {
-          "title": "Pagina «Neurograph» e barre al minuto",
+          "title": "Pagina «Sestante» e barre al minuto",
           "status": "fatto",
           "owner": "neurograph",
-          "detail": "In linea dal 29/11: nel portale la pagina «Neurograph» (solo amministratori) prova a mano i tre strumenti su un titolo, con tutti i segnali su un grafico. Ogni notte (1–7) SMTrading manda a Neurograph le barre da 1 minuto dei titoli del Nasdaq-100, con il recupero dal 3/8/2026: servono a Luca per provare le regole automatiche sulle azioni USA. Dal 30/11 ogni notte partono prima gli ultimi 10 giorni di borsa; lo storico completo dal 2016 arriva solo se nel portale si accende il «Feed dello storico» completo (spento: va deciso con Luca, mai a mercati aperti). Le chiamate a Neurograph portano il nome dell'agente.",
+          "detail": "In linea dal 29/11: nel portale la pagina «Sestante» (solo amministratori) prova a mano i tre strumenti su un titolo, con tutti i segnali su un grafico. Ogni notte (1–7) SMTrading manda al Sestante le barre da 1 minuto dei titoli del Nasdaq-100, con il recupero dal 3/8/2026: servono a Luca per provare le regole automatiche sulle azioni USA. Dal 30/11 ogni notte partono prima gli ultimi 10 giorni di borsa; lo storico completo dal 2016 arriva solo se nel portale si accende il «Feed dello storico» completo (spento: va deciso con Luca, mai a mercati aperti). Le chiamate al Sestante portano il nome dell'agente.",
           "refs": [
             "docs/superpowers/specs/2026-11-28-smtrading-neurograph-dati-design.md"
           ],
@@ -685,7 +685,7 @@
           "title": "Legame col mercato, controlli prima dello short, tendenza e costi",
           "status": "fatto",
           "owner": "entrambi",
-          "detail": "Chiesti da Luca il 01/12 e il 02/12: cinque strumenti nuovi in sola lettura per gli agenti. Da Neurograph: get_market_link (quanto si muove di solito un'azione quando il suo indice fa un certo movimento), get_short_check (i pericoli prima di uno short: volatilità molto alta o trimestrale vicina, con un semaforo) e get_trend_status (dove sta un titolo rispetto alla media a 200 giorni). Da SMTrading: get_decision_costs (quanto costa decidere accanto a quanto hanno reso i portafogli) e get_target_cost_check (il costo di andata e ritorno di un broker confrontato con obiettivo e stop). In più get_bracket_odds accetta il costo per lato. Sono informazioni: non bloccano nulla e non sono segnali d'ordine. Le righe per le istruzioni degli agenti sono una proposta che decidono Matteo e Luca. Nella pagina «Neurograph» del portale la sezione «Strumenti esposti agli agenti» mostra quali strumenti chiamano Neurograph e quanto li usano gli agenti.",
+          "detail": "Chiesti da Luca il 01/12 e il 02/12: cinque strumenti nuovi in sola lettura per gli agenti. Dal Sestante: get_market_link (quanto si muove di solito un'azione quando il suo indice fa un certo movimento), get_short_check (i pericoli prima di uno short: volatilità molto alta o trimestrale vicina, con un semaforo) e get_trend_status (dove sta un titolo rispetto alla media a 200 giorni). Da SMTrading: get_decision_costs (quanto costa decidere accanto a quanto hanno reso i portafogli) e get_target_cost_check (il costo di andata e ritorno di un broker confrontato con obiettivo e stop). In più get_bracket_odds accetta il costo per lato. Sono informazioni: non bloccano nulla e non sono segnali d'ordine. Le righe per le istruzioni degli agenti sono una proposta che decidono Matteo e Luca. Nella pagina «Sestante» del portale la sezione «Strumenti esposti agli agenti» mostra quali strumenti chiamano il Sestante e quanto li usano gli agenti.",
           "refs": [
             "docs/paperclip-agents/PROPOSTA-strumenti-short-tendenza-costi.md",
             "docs/paperclip-mcp.md"
@@ -701,7 +701,7 @@
       "status": "in_corso",
       "owner": "smtrading",
       "start": "2026-11-28",
-      "what": "Due pagine del portale per vedere il sistema senza leggere documenti tecnici. Il Fiume dei flussi disegna dal vivo il percorso reale di chiamate e ordini: agenti, Paperclip, porta MCP, motore, dati, Neurograph, broker e Telegram. La Roadmap, questa pagina, racconta la strada, dove siamo e come si sta andando.",
+      "what": "Due pagine del portale per vedere il sistema senza leggere documenti tecnici. Il Fiume dei flussi disegna dal vivo il percorso reale di chiamate e ordini: agenti, Paperclip, porta MCP, motore, dati, Sestante, broker e Telegram. La Roadmap, questa pagina, racconta la strada, dove siamo e come si sta andando.",
       "why": "Matteo e Luca devono capire in un colpo d'occhio cosa succede e cosa viene dopo. Entrambe le pagine restano vere: ogni lavoro le aggiorna.",
       "items": [
         {
@@ -805,7 +805,7 @@
         {
           "title": "Fiume: ogni flusso come succede davvero",
           "status": "fatto",
-          "detail": "Richiesta di Matteo del 02/12, dopo un controllo del Fiume contro i dati veri. Le chiamate ai fornitori di prezzi, migliaia all'ora, ora si contano minuto per minuto: prima riempivano le finestre e il conteggio di «oggi» mostrava 99 chiamate degli agenti invece di 626. Si vedono i passaggi che mancavano: le scritture nello storico dei prezzi (quanti prezzi e candele ogni minuto) e le candele lette dallo storico, le barre al minuto, il portafoglio e la raccolta mandati a Neurograph, le azioni fatte nel portale (nuovo nodo «Portale»), i compiti che SMTrading apre agli agenti e i costi letti da Paperclip, le letture dello schermo TV, le chiamate a Yahoo della pagina Mercati. I messaggi Telegram di sistema partono dal nodo che li manda (nuovo nodo «Sorveglianza» per sentinella, allarmi, riepiloghi e backup; BrokerSync, Regole automatiche, Portale) e non più tutti dal Motore; quelli della sveglia non si contano due volte. Tolto il collegamento Database → Sveglia, che non si accendeva mai; corrette le descrizioni di Neurograph e Prezzi e la destinazione di alcuni strumenti. Da mettere in linea ad agenti fermi.",
+          "detail": "Richiesta di Matteo del 02/12, dopo un controllo del Fiume contro i dati veri. Le chiamate ai fornitori di prezzi, migliaia all'ora, ora si contano minuto per minuto: prima riempivano le finestre e il conteggio di «oggi» mostrava 99 chiamate degli agenti invece di 626. Si vedono i passaggi che mancavano: le scritture nello storico dei prezzi (quanti prezzi e candele ogni minuto) e le candele lette dallo storico, le barre al minuto, il portafoglio e la raccolta mandati al Sestante, le azioni fatte nel portale (nuovo nodo «Portale»), i compiti che SMTrading apre agli agenti e i costi letti da Paperclip, le letture dello schermo TV, le chiamate a Yahoo della pagina Mercati. I messaggi Telegram di sistema partono dal nodo che li manda (nuovo nodo «Sorveglianza» per sentinella, allarmi, riepiloghi e backup; BrokerSync, Regole automatiche, Portale) e non più tutti dal Motore; quelli della sveglia non si contano due volte. Tolto il collegamento Database → Sveglia, che non si accendeva mai; corrette le descrizioni del Sestante e Prezzi e la destinazione di alcuni strumenti. Da mettere in linea ad agenti fermi.",
           "refs": [
             "backend/src/smtrading/flow/pulses.py",
             "backend/src/smtrading/flow/events.py",
@@ -936,7 +936,7 @@
       "status": "futuro",
       "owner": "entrambi",
       "start": "2026-12-24",
-      "what": "Se la decisione è «sì»: prima il lavoro in giornata con prezzi davvero in tempo reale, poi il passaggio al denaro vero, più avanti le opzioni come progetto separato. Neurograph continua con strumenti nuovi, uno alla volta.",
+      "what": "Se la decisione è «sì»: prima il lavoro in giornata con prezzi davvero in tempo reale, poi il passaggio al denaro vero, più avanti le opzioni come progetto separato. Il Sestante continua con strumenti nuovi, uno alla volta.",
       "why": "Ogni passo aggiunge rischio. Si va avanti solo dopo aver dimostrato che il passo precedente regge.",
       "items": [
         {
@@ -981,7 +981,7 @@
         {
           "title": "Storico dei prezzi nel database",
           "status": "fatto",
-          "detail": "Pronto il 02/12, da mettere in linea ad agenti fermi. Ogni prezzo ricevuto (tolti quelli uguali al precedente), le candele al minuto e quelle giornaliere restano nel database, scritti a blocchi ogni pochi secondi senza rallentare i prezzi. Quando serve una candela chiusa al minuto o giornaliera, SMTrading la legge prima dal database e chiede ai fornitori solo la parte recente: meno chiamate, prove storiche più rapide. Di notte e nel fine settimana, a mercati chiusi e lontano dai limiti dei fornitori, recupera 10 anni di giornaliere e 1 anno al minuto, simbolo per simbolo; ogni sera aggiorna le giornaliere dell'ultima settimana di tutto il catalogo. Gli agenti hanno due strumenti nuovi in sola lettura: lo storico delle candele e i prezzi ricevuti. Neurograph riceve lo storico di notte, un giorno per file, con lo stesso invio degli altri dati: è spento e si accende dalla pagina Neurograph. In «Salute del sistema» lo spazio usato, le righe di oggi e l'avanzamento del recupero; i prezzi restano fuori dalla copia notturna e i mesi chiusi si copiano a parte il primo di ogni mese. Solo uso interno.",
+          "detail": "Pronto il 02/12, da mettere in linea ad agenti fermi. Ogni prezzo ricevuto (tolti quelli uguali al precedente), le candele al minuto e quelle giornaliere restano nel database, scritti a blocchi ogni pochi secondi senza rallentare i prezzi. Quando serve una candela chiusa al minuto o giornaliera, SMTrading la legge prima dal database e chiede ai fornitori solo la parte recente: meno chiamate, prove storiche più rapide. Di notte e nel fine settimana, a mercati chiusi e lontano dai limiti dei fornitori, recupera 10 anni di giornaliere e 1 anno al minuto, simbolo per simbolo; ogni sera aggiorna le giornaliere dell'ultima settimana di tutto il catalogo. Gli agenti hanno due strumenti nuovi in sola lettura: lo storico delle candele e i prezzi ricevuti. Il Sestante riceve lo storico di notte, un giorno per file, con lo stesso invio degli altri dati: è spento e si accende dalla pagina Sestante. In «Salute del sistema» lo spazio usato, le righe di oggi e l'avanzamento del recupero; i prezzi restano fuori dalla copia notturna e i mesi chiusi si copiano a parte il primo di ogni mese. Solo uso interno.",
           "refs": [
             "docs/superpowers/specs/2026-12-02-smtrading-storico-prezzi-design.md",
             "docs/superpowers/plans/2026-12-02-smtrading-storico-prezzi.md"
@@ -1125,12 +1125,12 @@
       "meaning": "Un fondo quotato in borsa che replica un indice o un paniere di titoli."
     },
     {
-      "term": "Neurograph",
-      "meaning": "Il laboratorio di ricerca di Luca: modelli statistici che danno agli agenti misure di rischio, mai ordini."
+      "term": "Sestante",
+      "meaning": "Il laboratorio di Luca che misura rischio, regime e probabilità; dà strumenti agli agenti, mai ordini. Fino al 02/12 si chiamava Neurograph."
     },
     {
       "term": "T0",
-      "meaning": "Il primo test di Neurograph: modelli confrontati sullo storico di 209 simboli."
+      "meaning": "Il primo test del Sestante: modelli confrontati sullo storico di 209 simboli."
     },
     {
       "term": "Foundation models",
@@ -1158,7 +1158,7 @@
     },
     {
       "term": "VPN",
-      "meaning": "Una rete privata cifrata: collega SMTrading a Neurograph senza passare da internet aperto."
+      "meaning": "Una rete privata cifrata: collega SMTrading al Sestante senza passare da internet aperto."
     },
     {
       "term": "Sentinella",
@@ -1202,7 +1202,7 @@
     },
     {
       "term": "Storico dei prezzi",
-      "meaning": "I prezzi e le candele (al minuto e giornaliere) che SMTrading conserva nel suo database: servono alle prove storiche, agli agenti e a Neurograph senza richiederli ogni volta ai fornitori."
+      "meaning": "I prezzi e le candele (al minuto e giornaliere) che SMTrading conserva nel suo database: servono alle prove storiche, agli agenti e al Sestante senza richiederli ogni volta ai fornitori."
     }
   ]
 }

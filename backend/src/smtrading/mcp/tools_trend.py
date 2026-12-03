@@ -1,9 +1,9 @@
-"""get_trend_status: where a symbol stands against its 200-day average, from Neurograph (read only).
+"""get_trend_status: where a symbol stands against its 200-day average, from Sestante (read only).
 
-Any symbol with daily bars (from SMTrading's own router). Neurograph answers whether the last close is above the 200-day
+Any symbol with daily bars (from SMTrading's own router). Sestante answers whether the last close is above the 200-day
 average, how far, since how many days, and how many times the price crossed it in the last year.
 
-Neurograph's tests (T0-bg, T0-bh): being out when the index is below its 200-day average cut the drawdowns of the long
+Sestante's tests (T0-bg, T0-bh): being out when the index is below its 200-day average cut the drawdowns of the long
 bear markets (US since 1930: maximum drawdown -33 % instead of -73 %; confirmed on 17 other markets), but it earns less
 than the market, the advantage since 2010 is about zero and it gives no protection in fast crashes (1987, 2020). Context for
 long positions only, never an order signal, not for shorts (there it works the other way: T0-bp, see get_short_check).
@@ -27,14 +27,14 @@ from smtrading.mcp.tools_market import _router, _str
 
 N_BARS = 500
 MIN_BARS = 220
-NOTE = ("Context for long positions only, never an order signal and not for shorts. Neurograph's tests T0-bg/T0-bh: being "
+NOTE = ("Context for long positions only, never an order signal and not for shorts. Sestante's tests T0-bg/T0-bh: being "
         "out when an index is below its 200-day average cut drawdowns in long bear markets (US since 1930: -33 % instead "
         "of -73 %), but it earned less than the market, about zero advantage since 2010, and no protection in fast "
         "crashes (1987, 2020). Many crosses in the last year: no trend, the rule is often wrong.")
 
 
 def trend_answer(sym: str, out: dict) -> dict:
-    """Neurograph's answer (Italian keys) as the tool's result (English keys); KeyError / TypeError / ValueError on an
+    """Sestante's answer (Italian keys) as the tool's result (English keys); KeyError / TypeError / ValueError on an
     answer of another shape."""
     days = out["giorni_dall_incrocio"]
     return {"symbol": sym, "above_200d": bool(out["sopra"]), "distance_pct": float(out["distanza_pct"]),
@@ -63,10 +63,10 @@ async def _get_trend_status(ctx: ToolCtx, symbol: Any) -> dict:
 def register(mcp: MCPServer) -> None:
     @mcp.tool(structured_output=False)
     async def get_trend_status(symbol: str) -> CallToolResult:
-        """Where a symbol stands against its 200-day average, from Neurograph (500 daily bars, at least 220). Result:
+        """Where a symbol stands against its 200-day average, from Sestante (500 daily bars, at least 220). Result:
         {symbol, above_200d, distance_pct, ma200, days_since_cross (null: no cross seen), days_observed,
-        crosses_last_year, as_of, note_it (Neurograph's own text, Italian), note}. Context for long positions only:
-        in Neurograph's tests T0-bg/T0-bh staying out below the average cut drawdowns in long bear markets but earned
+        crosses_last_year, as_of, note_it (Sestante's own text, Italian), note}. Context for long positions only:
+        in Sestante's tests T0-bg/T0-bh staying out below the average cut drawdowns in long bear markets but earned
         less than the market and did not protect in fast crashes. Never an order signal; not for shorts (use
-        get_short_check). PROVIDER_UNAVAILABLE when Neurograph is not configured or does not answer."""
+        get_short_check). PROVIDER_UNAVAILABLE when Sestante is not configured or does not answer."""
         return await run_tool("get_trend_status", {"symbol": symbol}, lambda ctx: _get_trend_status(ctx, symbol))

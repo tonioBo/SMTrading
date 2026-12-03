@@ -1,6 +1,6 @@
 """get_decision_costs: what deciding costs (the agents' LLM / API cost) next to what the portfolios made, read only.
 
-From SMTrading's own database, the same sources as the nightly «portafoglio» file for Neurograph
+From SMTrading's own database, the same sources as the nightly «portafoglio» file for Sestante
 (`smtrading.neurograph.portafoglio`):
 - the cost: `agent_cost_days` (the «costo» rows), per local day and Paperclip agent, in USD, as read by the Paperclip
   reader. Every agent of the company counts, whatever portfolio is asked: the cost is the team's;

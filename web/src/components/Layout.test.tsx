@@ -85,7 +85,7 @@ describe("Layout", () => {
       "Decisioni e lezioni",
       "Log MCP",
       "Fiume dei flussi",
-      "Neurograph",
+      "Sestante",
       "Salute del sistema",
       "Schermo TV",
       "Broker",
@@ -120,7 +120,7 @@ describe("Layout", () => {
     const links = within(nav).getAllByRole("link").map((a) => a.textContent);
     expect(links).toContain("Roadmap");
     expect(links).toContain("Schermo TV"); // every user has their own TV area
-    for (const hidden of ["Regole automatiche", "Fiume dei flussi", "Neurograph", "Registro attività"]) expect(links).not.toContain(hidden);
+    for (const hidden of ["Regole automatiche", "Fiume dei flussi", "Sestante", "Registro attività"]) expect(links).not.toContain(hidden);
   });
 
   it("opens by itself the closed group of the current page", async () => {

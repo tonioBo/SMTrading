@@ -1,4 +1,4 @@
-"""get_short_check / get_trend_status: Neurograph's answer mapped to the tool's result; get_bracket_odds' cost_bp."""
+"""get_short_check / get_trend_status: Sestante's answer mapped to the tool's result; get_bracket_odds' cost_bp."""
 
 import pytest
 

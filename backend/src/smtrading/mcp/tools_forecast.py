@@ -1,19 +1,19 @@
-"""get_forecast: the risk range of a symbol from Neurograph's «serie» compartment.
+"""get_forecast: the risk range of a symbol from Sestante's «serie» compartment.
 
-The bars come from SMTrading's own router (the same as get_bars); Neurograph only sees the
-closes and answers with the GARCH(1,1)-t range (the model that won Neurograph's T0 test on
+The bars come from SMTrading's own router (the same as get_bars); Sestante only sees the
+closes and answers with the GARCH(1,1)-t range (the model that won Sestante's T0 test on
 209 symbols: the time-series foundation models lost to it). It is a risk measure, not a
 direction: the range is symmetric and no order ever follows from it.
 
-SMTrading sends the symbol, its asset class, the timeframe and the OHLC bars; Neurograph picks the model: on daily
+SMTrading sends the symbol, its asset class, the timeframe and the OHLC bars; Sestante picks the model: on daily
 bars HAR plus the scheduled events in the horizon (earnings, Fed, ECB, US CPI, US jobs report) for equities and forex,
-GARCH for crypto and for other timeframes. Neurograph's test (T0-f, US equities): in the windows that contain an
+GARCH for crypto and for other timeframes. Sestante's test (T0-f, US equities): in the windows that contain an
 earnings release, GARCH's 80 % range held the next-day price 29 % of the time, HAR + events 75 %. The tool's
 description and schema are unchanged (frozen catalog); the answer lists the events in `events`.
 
 `SMT_NEUROGRAPH_URL` (e.g. http://192.168.4.4:18088/api/serie, over the WireGuard VPN) must
 be set; unset or unreachable answers PROVIDER_UNAVAILABLE. The call goes from SMTrading to
-Neurograph, so SMTrading's own MCP stays closed to the network.
+Sestante, so SMTrading's own MCP stays closed to the network.
 """
 
 from typing import Any
@@ -36,7 +36,7 @@ from smtrading.mcp.runtime import ToolCtx, run_tool
 from smtrading.mcp.tools_market import _int, _router, _str, _timeframe
 
 MAX_HORIZON = 20
-N_BARS = 600  # GARCH is fitted on the last closes (Neurograph uses at most 2000)
+N_BARS = 600  # GARCH is fitted on the last closes (Sestante uses at most 2000)
 MIN_BARS = 101
 TIMEOUT_S = 20.0
 
@@ -56,15 +56,16 @@ def _pct(x: float) -> str:
 def neurograph_base() -> str:
     base = get_settings().neurograph_url
     if not base:
-        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "Neurograph is not configured (SMT_NEUROGRAPH_URL)")
+        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "Sestante is not configured (SMT_NEUROGRAPH_URL)")
     return base
 
 
 async def neurograph_caller(session: AsyncSession) -> dict:
-    """Who is calling, for Neurograph's call log: the agent's name (never its id or token), or the portal's page
+    """Who is calling, for Sestante's call log: the agent's name (never its id or token), or the portal's page
     when there is no agent in the request."""
     agent_id = current_agent.get()
     if agent_id is None:
+        # the name Luca's call log knows the page by: kept from before the «Sestante» rename
         return {"tipo": "pagina", "nome": "Pagina Neurograph"}
     agent = await session.get(Agent, agent_id)
     return {"tipo": "agente", "nome": agent.name if agent else ""}
@@ -88,7 +89,7 @@ async def _get_forecast(ctx: ToolCtx, symbol: Any, timeframe: Any, horizon: Any)
 
 
 async def forecast_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: int, bars: list[Bar]) -> dict:
-    """The answer of get_forecast from bars already fetched (the tool and the portal's «Neurograph» page)."""
+    """The answer of get_forecast from bars already fetched (the tool and the portal's «Sestante» page)."""
     base = neurograph_base()
     check_bars(sym, bars, "a forecast")
     instr = await session.get(Instrument, canonical_symbol(sym))
@@ -102,7 +103,7 @@ async def forecast_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: 
         r.raise_for_status()
         out = r.json()
     except (httpx.HTTPError, ValueError) as exc:
-        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, f"Neurograph did not answer: {type(exc).__name__}") from exc
+        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, f"Sestante did not answer: {type(exc).__name__}") from exc
     try:
         q = out["quantili"]
         last = float(out["ultimo"])
@@ -118,7 +119,7 @@ async def forecast_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: 
         events = _events(out)
     except (KeyError, TypeError, ValueError, IndexError) as exc:  # an answer of an unexpected shape
         raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE,
-                       f"Neurograph answered in an unexpected shape: {type(exc).__name__}") from exc
+                       f"Sestante answered in an unexpected shape: {type(exc).__name__}") from exc
     return {
         "symbol": sym, "timeframe": tf.value, "horizon": h, "model": model,
         "as_of": bars[-1].ts, "last_close": f"{last:.6g}", "bars_used": bars_used,
@@ -138,12 +139,12 @@ async def forecast_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: 
 def register(mcp: MCPServer) -> None:
     @mcp.tool(structured_output=False)
     async def get_forecast(symbol: str, timeframe: str = "1d", horizon: int | str | None = 5) -> CallToolResult:
-        """Risk range of a symbol `horizon` bars ahead (1-20, default 5), from Neurograph's
+        """Risk range of a symbol `horizon` bars ahead (1-20, default 5), from Sestante's
         GARCH(1,1)-t on the symbol's closed bars (timeframe 1d or 1h recommended). Result:
         {symbol, timeframe, horizon, model, as_of, last_close, sigma_pct, range80_pct: [low%,
         high%], range80_price, steps: [{step, price: {q10..q90}}], note}. A risk measure for
         sizing, stops and alert levels: symmetric, no direction, never an order signal.
-        PROVIDER_UNAVAILABLE when Neurograph is not configured or does not answer."""
+        PROVIDER_UNAVAILABLE when Sestante is not configured or does not answer."""
         params = {"symbol": symbol, "timeframe": timeframe, "horizon": horizon}
         return await run_tool("get_forecast", params,
                               lambda ctx: _get_forecast(ctx, symbol, timeframe, horizon))

@@ -36,7 +36,7 @@ function sized(w: number, h: number) {
 const CORE: FlowNode[] = [
   { key: "pc", label: "Paperclip", kind: "agent", column: 1, description: "" },
   { key: "mcp", label: "MCP SMTrading", kind: "core", column: 2, description: "" },
-  { key: "ng", label: "Neurograph", kind: "ng", column: 3, description: "" },
+  { key: "ng", label: "Sestante", kind: "ng", column: 3, description: "" },
   { key: "eng", label: "Motore ordini", kind: "core", column: 3, description: "" },
   { key: "db", label: "Database", kind: "db", column: 3, description: "" },
   { key: "px", label: "Prezzi", kind: "data", column: 3, description: "" },
