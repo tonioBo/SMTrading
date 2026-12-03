@@ -2,7 +2,7 @@
 
 `live_pre_trade` is run by `risk.checks.pre_trade_check` for such a portfolio, before the
 existing risk limits (order notional, position weight, buying power), and BrokerSync
-repeats the cash cap and the fuse right before sending (with a fresh broker snapshot):
+repeats the cash cap right before sending (with a fresh broker snapshot):
 
 - link not `armed`/`dry_run` -> LIVE_NOT_ARMED;
 - kill switch on -> KILL_SWITCH_ACTIVE for every order, also a reducing one (stricter
@@ -23,12 +23,8 @@ repeats the cash cap and the fuse right before sending (with a fresh broker snap
   counted twice. An account in another currency than the portfolio's (allowed since
   plan 9, replacing R8.5) counts at the worse of the current rate and the link's
   reference rate (`BrokerLink.fx_ref_rates`), less FX_SAFETY_PCT (`broker_cash_in_base`);
-- fuse (Ruling R8.1), per link: the lowest `profile.max_live_orders_per_hour` (default
-  30) of the link's portfolios, orders already sent to the broker by any portfolio of
-  the link in the last 3600 s -> RISK_LIMIT_EXCEEDED and every portfolio of the link
-  goes reduce-only (`trip_reduce_only(cause="fuse")`). A reduce-only order is
-  not refused by the fuse (an exit must never be blocked; it still trips it); a
-  live-flatten order neither (the admin's emergency close, counted only).
+- no cap on the number of real orders (the R8.1 fuse, `max_live_orders_per_hour`, was
+  removed on 03/12/2026, owner decision: no limits on the number of operations).
 
 "Ahead of" an order (aggregate checks): every other open order of the portfolio already
 claimed or sent to the broker, and the never-sent ones created before it (BrokerSync
@@ -41,12 +37,12 @@ rates a MemoQuoteSource prefetched for the portfolio (prefetch_portfolio).
 """
 
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime
 from decimal import ROUND_UP, Decimal, InvalidOperation, localcontext
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.brokers.live import LIVE_KINDS
@@ -69,7 +65,6 @@ from smtrading.instruments.market_hours import previous_session_open
 from smtrading.instruments.models import Instrument
 from smtrading.ledger.models import Account, AccountBalance, AccountKind
 from smtrading.portfolios.models import Portfolio
-from smtrading.risk.profiles import effective_risk_profile
 from smtrading.risk.settings import is_kill_switch_on
 
 log = logging.getLogger(__name__)
@@ -77,8 +72,6 @@ log = logging.getLogger(__name__)
 LIVE_CASH_MARGIN_PCT = Decimal(2)
 FX_SAFETY_PCT = Decimal("0.01")  # off the broker's cash held in another currency
 SNAPSHOT_MAX_AGE_S = 60
-FUSE_WINDOW = timedelta(seconds=3600)
-DEFAULT_MAX_LIVE_ORDERS_PER_HOUR = 30
 SENDABLE_STATES = frozenset({LiveState.armed, LiveState.dry_run})
 EUR = "EUR"
 _PREC = 60
@@ -86,7 +79,6 @@ _PREC = 60
 NOT_ARMED_MESSAGE = "portafoglio reale sospeso: denaro reale non attivo"
 KILL_SWITCH_MESSAGE = "kill switch attivo: nessun ordine reale (solo «Chiudi tutte le posizioni reali»)"
 SHORT_MESSAGE = "vendita oltre la posizione: niente vendite allo scoperto con denaro reale"
-FUSE_MESSAGE = "fusibile: troppi ordini reali nell'ultima ora"
 
 
 def live_cash_needed(estimate: Decimal, fees: Decimal) -> Decimal:
@@ -442,61 +434,6 @@ async def check_no_short(session: AsyncSession, *, portfolio: Portfolio, symbol:
             "open_sells": None if others is None else str(others)})
 
 
-async def max_live_orders_per_hour(session: AsyncSession, link_id: UUID) -> int:
-    """The fuse limit of a link: the lowest `max_live_orders_per_hour` of its portfolios'
-    profiles (a profile without one counts DEFAULT_MAX_LIVE_ORDERS_PER_HOUR)."""
-    limits = [DEFAULT_MAX_LIVE_ORDERS_PER_HOUR]
-    portfolios = list(await session.scalars(
-        select(Portfolio).where(Portfolio.broker_link_id == link_id)))
-    if portfolios:
-        limits = []
-        for p in portfolios:
-            profile = await effective_risk_profile(session, p)
-            value = profile.max_live_orders_per_hour if profile is not None else None
-            limits.append(int(value) if value else DEFAULT_MAX_LIVE_ORDERS_PER_HOUR)
-    return min(limits)
-
-
-async def live_orders_sent(session: AsyncSession, link_id: UUID, now: datetime, *,
-                           exclude: UUID | None = None) -> int:
-    """Orders routed to the link (every portfolio) sent to the broker in the sliding hour
-    before `now`."""
-    query = select(func.count(Order.id)).where(
-        Order.broker_link_id == link_id, Order.broker_sent_at.is_not(None),
-        Order.broker_sent_at >= now - FUSE_WINDOW,
-    )
-    if exclude is not None:
-        query = query.where(Order.id != exclude)
-    return int(await session.scalar(query) or 0)
-
-
-async def check_live_fuse(session: AsyncSession, *, portfolio: Portfolio, link: BrokerLink,
-                          now: datetime, reduce_only: bool, live_flatten: bool,
-                          trip: bool = True, exclude: UUID | None = None) -> None:
-    """Ruling R8.1, per link (see the module docstring): a trip puts the portfolio in
-    reduce-only at once and the link's other portfolios right after the commit
-    (events.queue_live_trip: own transaction, link lock first, R8.9). Until then, any of
-    them sending an order meets the same link-wide count and is tripped itself."""
-    if live_flatten:
-        return
-    limit = await max_live_orders_per_hour(session, link.id)
-    sent = await live_orders_sent(session, link.id, now, exclude=exclude)
-    if sent < limit:
-        return
-    if trip:
-        from smtrading.brokers.live.protect import trip_reduce_only
-        from smtrading.events import queue_live_trip
-
-        details = {"sent_last_hour": sent, "limit": limit, "link_id": link.id}
-        # the caller holds this portfolio's lock: it is tripped in place; the link's other
-        # portfolios after the commit, link lock first (R8.9), never under this lock
-        await trip_reduce_only(session, portfolio.id, cause="fuse", details=details)
-        queue_live_trip(session, link.id, portfolio.id, "fuse", details)
-    if not reduce_only:
-        raise SMTError(ErrorCode.RISK_LIMIT_EXCEEDED, FUSE_MESSAGE,
-                       {"sent_last_hour": sent, "limit": limit})
-
-
 async def check_live_cash(session: AsyncSession, qs: QuoteSource, *, portfolio: Portfolio,
                           link: BrokerLink, est_value: Decimal, est_fees: Decimal,
                           now: datetime, exclude: UUID | None = None,
@@ -550,8 +487,8 @@ async def live_pre_trade(
 ) -> None:
     """Raises SMTError when a real order must be refused (module docstring). `est_value`
     and `est_fees` are in the portfolio's base currency; `qty` is the order quantity (from
-    the price estimate for a notional order). `trip=False` (a preview, a modify) never
-    puts the portfolio in reduce-only; `exclude_order` is not counted by the fuse."""
+    the price estimate for a notional order). `trip` is kept for the callers (nothing trips
+    since the fuse was removed, 03/12/2026); `exclude_order` is not counted."""
     await check_live_state(session, link, live_flatten=live_flatten)
     if side == OrderSide.sell and not reduce_only:
         await check_no_short(session, portfolio=portfolio, symbol=instrument.symbol, qty=qty,
@@ -560,6 +497,4 @@ async def live_pre_trade(
         await check_live_cash(session, qs, portfolio=portfolio, link=link,
                               est_value=est_value, est_fees=est_fees, now=now,
                               exclude=exclude_order)
-    await check_live_fuse(session, portfolio=portfolio, link=link, now=now,
-                          reduce_only=reduce_only,
-                          live_flatten=live_flatten, trip=trip, exclude=exclude_order)
+

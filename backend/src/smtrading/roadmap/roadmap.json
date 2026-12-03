@@ -537,6 +537,13 @@
           "date": "2026-12-03"
         },
         {
+          "title": "Via anche gli ultimi tetti al numero di operazioni",
+          "status": "fatto",
+          "detail": "Decisione di Matteo del 03/12, sera. Tolti anche il «fusibile» degli ordini reali (al massimo N ordini all'ora per portafoglio, oltre il portafoglio passava in sola riduzione), il tetto alle posizioni aperte insieme delle regole automatiche (una regola tiene comunque una posizione alla volta: è il suo modo di lavorare) e i tetti del portale: quotazioni per pagina, simboli seguiti in tempo reale, simboli e giorni della prova delle regole sullo storico. Il portale chiede i prezzi a blocchi, così resta veloce; una seconda prova sullo storico aspetta il suo turno invece di essere rifiutata. Restano i limiti di rischio sul capitale e i controlli contro i doppioni (un Buongiorno al giorno, un solo segnale aperto per titolo, proposte duplicate).",
+          "refs": [],
+          "date": "2026-12-03"
+        },
+        {
           "title": "Regole automatiche da usare davvero",
           "status": "futuro",
           "owner": "neurograph",

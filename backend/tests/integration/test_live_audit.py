@@ -79,23 +79,6 @@ async def test_live_audit_details_redacted(db_session, live_link):
     assert "CANARY" not in str(stored)
 
 
-async def test_risk_profile_live_fuse_default_30(db_session):
-    from smtrading.risk.models import RiskProfile
-
-    p = RiskProfile(name=f"rp-{uuid.uuid4().hex[:6]}")
-    db_session.add(p)
-    await db_session.flush()
-    await db_session.refresh(p)
-    assert p.max_live_orders_per_hour == 30
-    for bad in (0, 1001):
-        with pytest.raises(DBAPIError, match="ck_risk_profiles_max_live_orders_per_hour"):
-            async with db_session.begin_nested():
-                await db_session.execute(
-                    text("update risk_profiles set max_live_orders_per_hour = :v where id = :i"),
-                    {"v": bad, "i": p.id},
-                )
-
-
 async def test_order_live_flatten_default_false(db_session, portfolio):
     from smtrading.seed import run_seed
 

@@ -112,7 +112,8 @@ knows which order requests passed the gate (they reached its inner transport):
   other open buys ahead of it taken off, risk.live_checks) with a broker snapshot of at
   most SNAPSHOT_MAX_AGE_S not marked stale (read again with `get_account`, GET only,
   outside any transaction, at most once every ACCOUNT_READ_MIN_INTERVAL; the order waits
-  meanwhile) and the fuse; a refusal rejects the order. Every quote and FX rate the
+  meanwhile) (no cap on the number of real orders since 03/12/2026); a refusal rejects
+  the order. Every quote and FX rate the
   checks need is prefetched into a frozen memo before the lock (no network I/O under it);
   a miss, or a quote outage, makes the order wait like a stale snapshot. An order still
   waiting after LIVE_WAIT_MAX (account unreadable, another account behind the keys, no
@@ -249,7 +250,6 @@ from smtrading.risk.live_checks import (
     EUR,
     SENDABLE_STATES,
     check_live_cash,
-    check_live_fuse,
     check_live_state,
     check_no_short,
     estimate_buy,
@@ -1395,9 +1395,6 @@ class BrokerSync:
                         log.warning("order %s waits: %s", order.id, e.message)
                         return _WAIT
                     raise
-            await check_live_fuse(session, portfolio=portfolio, link=link, now=now,
-                                  reduce_only=order.reduce_only,
-                                  live_flatten=order.live_flatten, exclude=order.id)
         except SMTError as e:
             return e
         return None

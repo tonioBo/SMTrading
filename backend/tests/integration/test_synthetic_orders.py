@@ -817,7 +817,7 @@ async def test_live_cash_estimate_of_a_triggered_stop_buy_uses_the_ask(maker, mo
         seen.append((order.type, order.stop_price))
         return D(1), D(0)
 
-    for name in ("check_live_state", "check_live_cash", "check_live_fuse"):
+    for name in ("check_live_state", "check_live_cash"):
         monkeypatch.setattr(sync_mod, name, nothing)
     monkeypatch.setattr(sync_mod, "snapshot_fresh", lambda link, now: True)
     monkeypatch.setattr(sync_mod, "estimate_buy", estimate)

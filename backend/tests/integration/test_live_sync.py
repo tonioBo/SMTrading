@@ -350,22 +350,26 @@ async def test_cash_recheck_before_send_with_fresh_snapshot(maker, redis, qs):
         assert "acct-1" not in str(link.last_account_snapshot)
 
 
-async def test_fuse_recheck_before_send(maker, redis, qs):
+async def test_no_order_fuse_before_send(maker, redis, qs):
+    """03/12/2026 (owner decision): no cap on real orders per hour; many orders sent in
+    the last hour never refuse the next one nor trip reduce-only."""
     pid, link_id = await _live(maker)
     oid = await _place(maker, redis, qs, pid)
-    async with maker() as s:  # 30 real orders sent meanwhile
-        for _ in range(30):
+    async with maker() as s:  # 40 real orders sent meanwhile
+        for _ in range(40):
             s.add(Order(portfolio_id=pid, symbol="AAPL", side=OrderSide.buy,
                         type=OrderType.market, qty=D(1), status=OrderStatus.filled,
                         broker_link_id=link_id, broker_sent_at=OPEN - timedelta(minutes=1)))
         await s.commit()
-    with _mock(called=False):
+    with _mock() as mock:
+        post = mock.post(f"{ALPACA}/v2/orders").mock(
+            return_value=httpx.Response(200, json=_alpaca_order()))
         await _sync(maker, redis, qs).tick()
+    assert post.call_count == 1
     o = await _order(maker, oid)
-    assert o.status == OrderStatus.rejected and o.reject_code == ErrorCode.RISK_LIMIT_EXCEEDED
-    assert await _types(maker, oid) == ["live.order.rejected"]
+    assert o.status != OrderStatus.rejected and o.broker_order_id == "bo-1"
     async with maker() as s:
-        assert (await s.get(Portfolio, pid)).reduce_only_reason == "live_fuse"
+        assert (await s.get(Portfolio, pid)).reduce_only_reason is None
 
 
 async def test_cancel_of_sent_order_records_canceled(maker, redis, qs):

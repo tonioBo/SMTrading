@@ -211,7 +211,7 @@ class RiskProfileCreateIn(BaseModel):
     allowed_markets: list[str] = []
     short_allowed: bool = True
     description: str | None = None
-    max_live_orders_per_hour: StrictInt | None = None  # R8.1 fuse; None: the default (30)
+    # max_live_orders_per_hour (the R8.1 fuse) removed 03/12/2026: ignored if sent
 
 
 class RiskProfilePatchIn(BaseModel):
@@ -227,7 +227,6 @@ class RiskProfilePatchIn(BaseModel):
     allowed_markets: list[str] | None = None
     short_allowed: bool | None = None
     description: str | None = None
-    max_live_orders_per_hour: StrictInt | None = None
     day_close_limit_margin_pct: Num | None = None  # 0 < x <= 5
 
 

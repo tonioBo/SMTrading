@@ -463,8 +463,6 @@ export interface RiskProfile {
   allowed_markets: string[];
   short_allowed: boolean;
   description: string | null;
-  /** fuse (Ruling R8.1): real orders sent per hour at most, 1-1000, default 30 */
-  max_live_orders_per_hour?: number;
   /** safety close at the end of the session: limit margin in percent, 0 < x <= 5 (default 0.5) */
   day_close_limit_margin_pct?: string;
   /** live portfolios using it (list only; Default also counts those without a profile) */
@@ -676,7 +674,6 @@ export interface RiskProfileInput {
   allowed_markets: string[];
   short_allowed: boolean;
   description: string | null;
-  max_live_orders_per_hour?: number;
   day_close_limit_margin_pct?: string;
 }
 

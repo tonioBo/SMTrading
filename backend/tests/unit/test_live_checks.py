@@ -1,5 +1,5 @@
-"""Pre-trade checks of a real-money portfolio (risk.live_checks): cash cap, fuse (R8.1),
-no short, strict kill switch (R8.2). Pure where possible; the rest on a fresh database.
+"""Pre-trade checks of a real-money portfolio (risk.live_checks): cash cap (no fuse since
+03/12/2026), no short, strict kill switch (R8.2). Pure where possible; the rest on a fresh database.
 Nothing here talks to a broker."""
 
 import uuid
@@ -25,7 +25,6 @@ from smtrading.risk.live_checks import (
     live_pre_trade,
     snapshot_cash,
 )
-from smtrading.risk.models import RiskProfile
 from smtrading.risk.settings import set_kill_switch
 from smtrading.seed import run_seed
 
@@ -79,18 +78,12 @@ def qs():
 
 
 async def _portfolio(maker, qs, *, state="armed", cash=1000, held=0, snapshot=None,
-                     snapshot_age_s=0, profile_limit=None, base="EUR"
+                     snapshot_age_s=0, base="EUR"
                      ) -> tuple[uuid.UUID, uuid.UUID]:
     """A EUR portfolio linked to an alpaca_live link in `state`; `held` AAPL bought on
     the simulator first (then the link is set directly)."""
     async with maker() as s:
         risk_id = None
-        if profile_limit is not None:
-            profile = RiskProfile(name=f"R-{uuid.uuid4().hex[:6]}", short_allowed=False,
-                                  max_live_orders_per_hour=profile_limit)
-            s.add(profile)
-            await s.flush()
-            risk_id = profile.id
         p = await create_portfolio(s, name=f"P-{uuid.uuid4().hex[:8]}",
                                    initial_cash=D(cash), risk_profile_id=risk_id,
                                    base_currency=base)
@@ -279,39 +272,13 @@ async def _status(maker, pid) -> tuple[str, str | None]:
         return p.status, p.reduce_only_reason
 
 
-@pytest.mark.parametrize(("limit", "n"), [(None, 30), (5, 5)])
-async def test_fuse_31st_order_trips_reduce_only(maker, qs, limit, n):
-    """Default 30 real orders sent per sliding hour; a profile at 5: the sixth is refused."""
-    pid, link_id = await _portfolio(maker, qs, profile_limit=limit)
-    await _sent_orders(maker, pid, link_id, n - 1)
-    await _sent_orders(maker, pid, link_id, 3, ago=timedelta(minutes=61))  # out of the hour
-    await _check(maker, qs, pid)  # n - 1 sent: still allowed
+async def test_no_order_fuse(maker, qs):
+    """03/12/2026 (owner decision): no cap on real orders sent per hour; no refusal, no
+    reduce-only."""
+    pid, link_id = await _portfolio(maker, qs)
+    await _sent_orders(maker, pid, link_id, 45)
+    await _check(maker, qs, pid)
     assert await _status(maker, pid) == (PortfolioStatus.active, None)
-    await _sent_orders(maker, pid, link_id, 1)
-    with pytest.raises(SMTError) as e:
-        await _check(maker, qs, pid)
-    assert e.value.code == ErrorCode.RISK_LIMIT_EXCEEDED
-    assert "fusibile" in e.value.message
-    assert await _status(maker, pid) == (PortfolioStatus.reduce_only, "live_fuse")
-    # an exit is never refused by the fuse; a flatten order neither
-    await _check(maker, qs, pid, side=OrderSide.sell, qty=D(1), reduce_only=True)
-    await _check(maker, qs, pid, side=OrderSide.sell, qty=D(1), reduce_only=True,
-                 live_flatten=True)
-
-
-async def test_fuse_rejection_is_stored_with_the_trip(maker, qs):
-    """Through place_order: the refused order is stored as rejected and the trip is kept
-    (callers commit on a persisted rejection)."""
-    pid, link_id = await _portfolio(maker, qs, profile_limit=2)
-    await _sent_orders(maker, pid, link_id, 2)
-    async with maker() as s:
-        with pytest.raises(SMTError) as e:
-            await place_order(s, qs, PlaceOrderRequest(
-                portfolio_id=pid, symbol="AAPL", side=OrderSide.buy,
-                type=OrderType.market, qty=D(1)), now=NOW)
-        assert e.value.code == ErrorCode.RISK_LIMIT_EXCEEDED and e.value.persisted
-        await s.commit()
-    assert await _status(maker, pid) == (PortfolioStatus.reduce_only, "live_fuse")
 
 
 # -- fix round T5-T7: aggregate checks, one estimate ------------------------------------

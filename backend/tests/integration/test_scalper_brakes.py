@@ -459,26 +459,16 @@ async def test_no_cap_on_the_number_of_trades(sm, redis, qs):
     assert await checker.blocked(rule, NOW) is None
 
 
-async def test_max_open_positions_portfolio(sm, redis, qs):
+async def test_no_cap_on_positions_a_rule_holds_one(sm, redis, qs):
+    """03/12/2026 (owner decision): no cap on the positions of the portfolio (an old
+    `max_open_positions` key is ignored); a rule still holds one position at a time."""
     p = await _portfolio(sm, brakes={"max_open_positions": 1})
     one = await _rule(sm, p, "AAPL")
     two = await _rule(sm, p, "MSFT")
     checker = BrakeChecker(sm, qs, clock=Clock(NOW), redis=redis)
+    await _trade(sm, one, at=NOW - timedelta(minutes=1), status=OPEN)
     assert await checker.blocked(two, NOW) is None
-    first = await _trade(sm, one, at=NOW - timedelta(minutes=1), status=OPEN)
-    await _ready(redis, "MSFT")
-    q = await _quote(redis, "MSFT")
-    assert await Executor(sm, redis, qs, clock=Clock(NOW)).enter(
-        two, _runner(two), Entry(q.ts, q.ask, {}), q) is None
-    assert await _orders(sm, two) == []
-    assert await _counted(redis, two) == {BRAKED: 1}
-    assert (await _status(sm, two))[0] == ACTIVE
-    async with sm() as s:
-        row = await s.get(AutoTrade, first.id)
-        row.status, row.net_result, row.net_currency = CLOSED, D(1), "EUR"
-        row.exit_filled_at = NOW
-        await s.commit()
-    assert await checker.blocked(two, NOW) is None
+    assert await checker.blocked(one, NOW) == BRAKED
 
 
 async def test_resume_after_brake_is_manual(sm, redis, qs, router):

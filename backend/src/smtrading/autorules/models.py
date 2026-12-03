@@ -209,27 +209,27 @@ class Brakes:
     max_loss_day: Decimal | None  # in the portfolio's currency
     max_loss_day_pct: Decimal | None
     max_consecutive_losses: int | None
-    max_open_positions: int | None
 
 
 # the spec gives no numbers: the plan's choices
-RULE_BRAKE_DEFAULTS = Brakes(None, D(1), 3, 1)
-PORTFOLIO_BRAKE_DEFAULTS = Brakes(None, D(2), 5, 5)
-# the caps on the number of trades per hour / per day, removed on 03/12/2026 (owner
-# decision: no cap on the number of operations): still in stored brakes, ignored
-REMOVED_BRAKES = frozenset({"max_trades_hour", "max_trades_day"})
+RULE_BRAKE_DEFAULTS = Brakes(None, D(1), 3)
+PORTFOLIO_BRAKE_DEFAULTS = Brakes(None, D(2), 5)
+# the caps on the number of trades per hour / per day and on the positions held at once,
+# removed on 03/12/2026 (owner decision: no cap on the number of operations): still in
+# stored brakes, ignored. A rule still holds one position at a time (its design: it owns
+# its symbol), not a brake.
+REMOVED_BRAKES = frozenset({"max_trades_hour", "max_trades_day", "max_open_positions"})
 
 _BRAKE_BOUNDS: dict[str, Bound] = {
     "max_loss_day": Bound(None, None, None, "opt_dec"),  # > 0
     "max_loss_day_pct": Bound(D(0), D(50), None, "opt_dec"),  # (0, 50]
     "max_consecutive_losses": Bound(1, 20, None, "int"),
-    "max_open_positions": Bound(1, 30, None, "int"),
 }
 
 
 def validate_brakes(d: dict, *, level: Literal["rule", "portfolio"]) -> Brakes:
     """The brakes of a rule or a portfolio: missing keys take the level's default, None
-    switches a brake off; a rule holds at most one position."""
+    switches a brake off; removed brakes (REMOVED_BRAKES) are ignored."""
     defaults = RULE_BRAKE_DEFAULTS if level == "rule" else PORTFOLIO_BRAKE_DEFAULTS
     d = {k: v for k, v in d.items() if k not in REMOVED_BRAKES}
     for k in d:
@@ -248,6 +248,4 @@ def validate_brakes(d: dict, *, level: Literal["rule", "portfolio"]) -> Brakes:
         if k in ("max_loss_day", "max_loss_day_pct") and not val > 0:  # type: ignore[operator]
             raise _invalid(f"freno {k}: deve essere maggiore di 0", k)
         values[k] = val
-    if level == "rule":
-        values["max_open_positions"] = 1
     return Brakes(**values)

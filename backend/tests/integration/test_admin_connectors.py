@@ -300,8 +300,9 @@ async def test_quotes_and_market_status(admin):
     assert r.status_code == 200, r.text
     assert r.json()["AAPL"]["last"] == "200.05" and r.json()["BTC-USD"]["bid"] == "50000"
     assert (await c.get("/api/quotes", params={"symbols": ""})).status_code == 400
-    many = ",".join(f"S{i}" for i in range(51))
-    assert (await c.get("/api/quotes", params={"symbols": many})).status_code == 400
+    many = ",".join(f"S{i}" for i in range(120))  # any number, in batches (03/12/2026)
+    r = await c.get("/api/quotes", params={"symbols": many})
+    assert r.status_code == 200 and len(r.json()) == 120
     r = await c.get("/api/quotes", params={"symbols": "AAPL,ZZZZ"})  # per-symbol fallback
     assert r.status_code == 200 and r.json()["AAPL"]["last"] == "200.05"
     assert "error" in r.json()["ZZZZ"]

@@ -17,7 +17,7 @@ export function Favorites({ onOpen }: { onOpen: (symbol: string) => void }) {
   const favs = useFavorites();
   const reorder = useReorderFavorites();
   const items = useMemo(() => favs.data?.items ?? [], [favs.data]);
-  const symbols = useMemo(() => items.slice(0, 50).map((f) => f.symbol), [items]);
+  const symbols = useMemo(() => items.map((f) => f.symbol), [items]);
   const quotes = usePageQuotes(symbols);
   const changes = usePageDayChanges(symbols);
   const price = (sym: string): string | null => {

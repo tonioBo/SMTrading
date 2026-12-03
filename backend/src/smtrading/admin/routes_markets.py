@@ -41,8 +41,7 @@ from smtrading.mcp.dto import instrument_dto, parse_decimal, parse_enum, quote_d
 
 router = APIRouter(prefix="/api", tags=["markets"], dependencies=[Depends(require_access)])
 
-MAX_TRACK_SYMBOLS = 100
-MAX_QUOTE_SYMBOLS = 50
+QUOTE_BATCH = 50  # symbols per router request of GET /api/quotes (any number per call)
 MAX_LIST = 500
 DEFAULT_LIST = 100
 MAX_NAME_LEN = 256
@@ -119,8 +118,8 @@ async def stream_status(redis: RedisClient) -> dict:
 
 async def _clean_symbols(body: SymbolsIn) -> list[str]:
     syms = list(dict.fromkeys(canonical_symbol(s) for s in body.symbols))
-    if not syms or len(syms) > MAX_TRACK_SYMBOLS:
-        raise _invalid("symbols", f"indicare da 1 a {MAX_TRACK_SYMBOLS} simboli")
+    if not syms:  # no cap on their number (03/12/2026)
+        raise _invalid("symbols", "indicare almeno un simbolo")
     if any(not _SYMBOL.match(s) for s in syms):
         raise _invalid("symbols", "simbolo non valido")
     return syms
@@ -361,28 +360,29 @@ async def patch_instrument(
 
 @router.get("/quotes")
 async def get_quotes(request: Request, session: DbSession, symbols: str) -> dict:
-    """`symbols=A,B` (at most 50): one batch via the router, then per-symbol on failure.
+    """`symbols=A,B` (any number, 03/12/2026): batches of QUOTE_BATCH via the router, then
+    per-symbol on a failing batch.
     A quoted US equity also has `extended` (marketdata.extended: the latest pre-market /
     after-hours price while the regular session is closed, else null; information only)."""
     syms = list(dict.fromkeys(canonical_symbol(s) for s in symbols.split(",") if s.strip()))
-    if not syms or len(syms) > MAX_QUOTE_SYMBOLS:
-        raise _invalid("symbols", f"indicare da 1 a {MAX_QUOTE_SYMBOLS} simboli")
+    if not syms:
+        raise _invalid("symbols", "indicare almeno un simbolo")
     router_ = request.app.state.mcp_runtime.router
     if router_ is None:
         raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "dati di mercato non disponibili")
-    try:
-        found = dict(await router_.get_quotes(syms))
-    except SMTError:
-        found = None  # all-or-error batch: isolate the failing symbols
-
     async def one(sym: str) -> Any:
         try:
             return (await router_.get_quotes([sym]))[sym]
         except SMTError as e:
             return {"error": str(e.code)}
 
-    if found is None:
-        found = dict(zip(syms, await asyncio.gather(*(one(s) for s in syms)), strict=True))
+    found: dict[str, Any] = {}
+    for i in range(0, len(syms), QUOTE_BATCH):
+        block = syms[i:i + QUOTE_BATCH]
+        try:
+            found.update(await router_.get_quotes(block))
+        except SMTError:  # all-or-error batch: isolate the failing symbols
+            found.update(zip(block, await asyncio.gather(*(one(s) for s in block)), strict=True))
     quoted = [s for s in found if not isinstance(found[s], dict)]
     instrs = list(await session.scalars(
         select(Instrument).where(Instrument.symbol.in_(quoted)))) if quoted else []

@@ -5,7 +5,7 @@ guard. Never reaches the network: the broker is the in-memory FakeLiveBroker beh
 live gate. Canary keys only. The helpers and fixtures come from test_live_service."""
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import httpx
@@ -57,10 +57,9 @@ from smtrading.common.crypto import encrypt_json
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.engine.models import BrokerState, Order, OrderSide, OrderStatus, OrderType
 from smtrading.engine.quotesource import FakeQuoteSource
-from smtrading.events import dispatch_post_commit
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.portfolios.service import create_portfolio, get_cash_balances
-from smtrading.risk.live_checks import check_live_cash, check_live_fuse, check_no_short
+from smtrading.risk.live_checks import check_live_cash, check_no_short
 from smtrading.risk.settings import set_kill_switch
 
 D = Decimal
@@ -368,43 +367,6 @@ async def test_sell_limited_to_own_holdings(sm):
 
 # -- the fuse --------------------------------------------------------------------------
 
-async def test_fuse_counts_link_orders_and_trips_all(sm):
-    link_id, (a, b) = await _multi(sm, ("500", "400"))
-    now = datetime.now(UTC)
-    async with sm() as s:
-        for pid, limit in ((a, 5), (b, 3)):
-            p = await s.get(Portfolio, pid)
-            p.risk_profile_id = await _profile_id(s, limit)
-        for pid in (a, a, b):
-            await _order(s, pid, link_id, broker_status="new", broker_order_id=uuid.uuid4().hex,
-                         broker_sent_at=now - timedelta(minutes=5))
-        await s.commit()
-    async with sm() as s:
-        with pytest.raises(SMTError) as e:
-            await check_live_fuse(s, portfolio=await s.get(Portfolio, b),
-                                  link=await s.get(BrokerLink, link_id), now=now,
-                                  reduce_only=False, live_flatten=False)
-        assert e.value.code == ErrorCode.RISK_LIMIT_EXCEEDED
-        assert e.value.details == {"sent_last_hour": 3, "limit": 3}
-        await s.commit()
-        # B (holding its lock) is tripped in place; A after the commit, link lock first
-        assert await _status(sm, b) == PortfolioStatus.reduce_only
-        assert await _status(sm, a) == PortfolioStatus.active
-        await dispatch_post_commit(s, None)
-    assert await _status(sm, a) == PortfolioStatus.reduce_only
-
-
-async def _profile_id(s, limit: int) -> uuid.UUID:
-    from smtrading.risk.models import RiskProfile
-
-    p = RiskProfile(name=f"F-{uuid.uuid4().hex[:6]}", max_order_notional_eur=D(500),
-                    max_daily_loss_pct=D(5), short_allowed=False,
-                    max_live_orders_per_hour=limit)
-    s.add(p)
-    await s.flush()
-    return p.id
-
-
 # -- the gate, disarm, dry run, kill switch -----------------------------------------------
 
 def _client(sm, link_id, fake):
@@ -667,40 +629,6 @@ async def test_arm_records_every_linked_portfolio(sm, redis, fake):
 
 
 # -- review fixes: FX prefetch, lock order, gate cases ------------------------------------
-
-async def test_concurrent_fuse_trips_do_not_deadlock(committed):
-    """A and B both meet the link-wide fuse at once, each holding its own portfolio lock:
-    each trips itself in place and the other after its commit (link lock first), so
-    neither waits on the other's portfolio lock."""
-    import asyncio
-
-    from smtrading.portfolios.locks import lock_portfolio
-
-    sm = committed
-    link_id, (a, b) = await _multi(sm, ("500", "400"))
-    now = datetime.now(UTC)
-    async with sm() as s:
-        for pid in (a, b):
-            (await s.get(Portfolio, pid)).risk_profile_id = await _profile_id(s, 2)
-        for pid in (a, b):
-            await _order(s, pid, link_id, broker_status="new", broker_order_id=uuid.uuid4().hex,
-                         broker_sent_at=now - timedelta(minutes=5))
-        await s.commit()
-
-    async def fuse(pid):
-        async with sm() as s:
-            portfolio = await lock_portfolio(s, pid)
-            await asyncio.sleep(0.2)  # both hold their portfolio lock now
-            with pytest.raises(SMTError):
-                await check_live_fuse(s, portfolio=portfolio,
-                                      link=await s.get(BrokerLink, link_id), now=now,
-                                      reduce_only=False, live_flatten=False)
-            await s.commit()
-            await dispatch_post_commit(s, None)
-
-    await asyncio.wait_for(asyncio.gather(fuse(a), fuse(b)), 20)
-    assert {await _status(sm, p) for p in (a, b)} == {PortfolioStatus.reduce_only}
-
 
 async def _eur_on_usd(sm) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
     """A (USD 500) and B (EUR 200 = 252.53 USD) on the 1000 USD account."""

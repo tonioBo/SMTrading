@@ -32,7 +32,7 @@ function NotifyPermission({ agent }: { agent: Agent }) {
           />
           <Label htmlFor={id}>Può inviare su Telegram (notify)</Label>
         </div>
-        <p className="text-xs text-muted">I messaggi dell&apos;agente passano dalla coda della pagina Notifiche (al massimo 20 al minuto).</p>
+        <p className="text-xs text-muted">I messaggi dell&apos;agente passano dalla coda della pagina Notifiche.</p>
         {setNotify.error && (
           <p role="alert" className="text-loss">
             {errorMessage(setNotify.error)}

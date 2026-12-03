@@ -436,12 +436,6 @@ def _alpaca_bars(day: datetime, n: int = 40) -> list[dict]:
 async def test_backtest_endpoint_limits(env):
     body = {"symbol": SYMBOL, "model": "breakout", "params": {"lookback_min": 10},
             "qty": "10", "from": "2026-10-01", "to": "2026-10-31", "fee_rule": "zero"}
-    r = await env.client.post("/api/auto-rules/backtest", json=body)
-    _refused(r, code="RISK_LIMIT_EXCEEDED", text="30 giorni")
-    r = await env.client.post("/api/auto-rules/backtest", json={
-        **body, "symbol": None, "symbols": ["AAPL", "MSFT", "NVDA", "AMZN", "META", "TSLA"],
-        "from": "2026-11-02", "to": "2026-11-03"})
-    _refused(r, code="RISK_LIMIT_EXCEEDED", text="5 simboli")
     r = await env.client.post("/api/auto-rules/backtest", json={
         **body, "from": "2026-11-02", "to": "2026-11-03", "fee_rule": "broker"})
     _refused(r, text="portafoglio o il collegamento")
@@ -511,10 +505,12 @@ async def test_backtest_does_not_block_the_loop_and_runs_one_at_a_time(env, monk
         # answered while the replay runs (503 here: no worker heartbeat in the test)
         assert health.status_code in (200, 503) and _time.monotonic() - t0 < 0.8
         assert not long.done()
-        busy = await env.client.post("/api/auto-rules/backtest", json=body)
-        _refused(busy, code="RATE_LIMITED", text="già in corso")
+        # a second one waits for its turn (never refused, 03/12/2026)
+        second = asyncio.create_task(env.client.post("/api/auto-rules/backtest", json=body))
         r = await long
         assert r.status_code == 200, r.text
+        r2 = await second
+        assert r2.status_code == 200, r2.text
         assert r.json()["trades_total"] == 3 and r.json()["truncated"] is False
         # the slot is free again
         r = await env.client.post("/api/auto-rules/backtest", json=body)
@@ -711,7 +707,7 @@ async def test_portfolio_brakes_patch(env):
         "auto_brakes": {"max_trades_hour": 30, "max_loss_day": "250", "max_open_positions": 3}})
     assert r.status_code == 200, r.text
     brakes = r.json()["auto_brakes"]
-    assert brakes["max_loss_day"] == "250" and brakes["max_open_positions"] == 3
+    assert brakes["max_loss_day"] == "250" and "max_open_positions" not in brakes
     # no cap on the number of trades (03/12/2026): an old client's key is dropped
     assert "max_trades_hour" not in brakes and "max_trades_day" not in brakes
     async with env.sm() as s:

@@ -365,15 +365,14 @@ README).
   ordini reduce-only; passano solo le cancellazioni (`cancel_order`, `cancel_all_orders`) e
   gli ordini di «Chiudi tutte le posizioni reali» dell'admin.
 - Controlli in piu' prima dell'invio: niente vendite allo scoperto (`SHORT_NOT_ALLOWED`);
-  tetto di liquidita' (`LIVE_CASH_LIMIT`, vedi sotto); fusibile di frequenza (al massimo
-  `max_live_orders_per_hour` ordini inviati per portafoglio in un'ora, default 30): superato
-  → `RISK_LIMIT_EXCEEDED` e il portafoglio passa in reduce-only.
+  tetto di liquidita' (`LIVE_CASH_LIMIT`, vedi sotto). Nessun tetto al numero di ordini
+  reali (il fusibile di frequenza e' stato tolto il 03/12/2026, decisione di Matteo).
 - Piu' portafogli possono condividere un conto reale, ognuno con la sua quota di contante:
   per l'agente non cambia nulla (vede solo i suoi portafogli; un acquisto deve stare nel
   contante del suo portafoglio, altrimenti `LIVE_CASH_LIMIT`). Disattivazione, prova a
-  secco, kill switch e fusibile valgono per tutto il collegamento.
+  secco e kill switch valgono per tutto il collegamento.
 - Un'anomalia della sorveglianza (conto cambiato, differenze di riconciliazione, esito
-  sconosciuto di un ordine, fusibile) mette il portafoglio in reduce-only: l'agente riceve
+  sconosciuto di un ordine) mette il portafoglio in reduce-only: l'agente riceve
   `REDUCE_ONLY` sulle aperture finche' l'admin non riprende con il TOTP.
 
 ### Strumenti: catalogo e aggiunta automatica

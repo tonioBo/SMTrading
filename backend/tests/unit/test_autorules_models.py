@@ -190,9 +190,8 @@ def test_validate_params_defaults_and_bounds():
 def test_validate_brakes_levels():
     assert validate_brakes({}, level="rule") == RULE_BRAKE_DEFAULTS
     assert validate_brakes({}, level="portfolio") == PORTFOLIO_BRAKE_DEFAULTS
-    assert validate_brakes({"max_open_positions": 3}, level="rule").max_open_positions == 1
     b = validate_brakes({"max_open_positions": 3, "max_loss_day": "50"}, level="portfolio")
-    assert b.max_open_positions == 3 and b.max_loss_day == D(50)
+    assert b.max_loss_day == D(50) and not hasattr(b, "max_open_positions")  # ignored
     assert validate_brakes({"max_consecutive_losses": None}, level="rule").max_consecutive_losses is None
     # the trade-count brakes are gone (03/12/2026): an old key is ignored, never refused
     old = validate_brakes({"max_trades_hour": 121, "max_trades_day": 0}, level="portfolio")
@@ -204,8 +203,6 @@ def test_validate_brakes_levels():
                 {"max_consecutive_losses": 21}, {"foo": 1}):
         with pytest.raises(SMTError):
             validate_brakes(bad, level="portfolio")
-    with pytest.raises(SMTError):
-        validate_brakes({"max_open_positions": 31}, level="portfolio")
 
 
 def test_model_catalog_lists_three_models():

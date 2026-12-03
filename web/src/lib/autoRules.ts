@@ -112,20 +112,17 @@ export interface BrakeSpec {
   hi: number | null;
 }
 
-/** The brakes of a rule; the portfolio adds the cap on open positions. */
+/** The brakes of a rule and of a portfolio (no caps on trades or positions since 03/12/2026). */
 export const RULE_BRAKES: BrakeSpec[] = [
   { key: "max_loss_day", label: "Perdita massima del giorno (importo)", help: "nella valuta del portafoglio, maggiore di 0", kind: "dec", lo: 0, hi: null },
   { key: "max_loss_day_pct", label: "Perdita massima del giorno (%)", help: "oltre 0, fino a 50", kind: "dec", lo: 0, hi: 50 },
   { key: "max_consecutive_losses", label: "Perdite di fila", help: "da 1 a 20", kind: "int", lo: 1, hi: 20 },
 ];
-export const PORTFOLIO_BRAKES: BrakeSpec[] = [
-  ...RULE_BRAKES,
-  { key: "max_open_positions", label: "Posizioni aperte insieme", help: "da 1 a 30", kind: "int", lo: 1, hi: 30 },
-];
+export const PORTFOLIO_BRAKES: BrakeSpec[] = RULE_BRAKES;
 
 /** The brakes a new rule / a portfolio starts with (the server's defaults). */
 export const RULE_BRAKE_DEFAULTS: Record<string, string> = { max_loss_day: "", max_loss_day_pct: "1", max_consecutive_losses: "3" };
-export const PORTFOLIO_BRAKE_DEFAULTS: Record<string, string> = { max_loss_day: "", max_loss_day_pct: "2", max_consecutive_losses: "5", max_open_positions: "5" };
+export const PORTFOLIO_BRAKE_DEFAULTS: Record<string, string> = { max_loss_day: "", max_loss_day_pct: "2", max_consecutive_losses: "5" };
 
 export const BRAKES_HELP = "Lasciato vuoto, il freno è spento.";
 

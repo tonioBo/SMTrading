@@ -131,7 +131,7 @@ describe("PortfolioSettings: lavoro in giornata", () => {
   });
 
   it("shows the automatic rules' brakes only with the switch on, and saves them as numeric strings (blank = off)", async () => {
-    const on = { ...portfolio, auto_rules_enabled: true, auto_brakes: { max_loss_day: null, max_loss_day_pct: "2", max_consecutive_losses: 5, max_open_positions: 5 } } as unknown as Portfolio;
+    const on = { ...portfolio, auto_rules_enabled: true, auto_brakes: { max_loss_day: null, max_loss_day_pct: "2", max_consecutive_losses: 5 } } as unknown as Portfolio;
     const { user } = setup(on);
     const section = await screen.findByRole("form", { name: "Freni delle regole automatiche" });
     expect(screen.getByText("Freni delle regole automatiche", { selector: "h3" })).toBeInTheDocument();
@@ -139,10 +139,10 @@ describe("PortfolioSettings: lavoro in giornata", () => {
     expect(pct).toHaveValue("2");
     await user.clear(pct);
     await user.type(pct, "1,5");
-    await user.clear(within(section).getByLabelText("Posizioni aperte insieme"));
+    expect(within(section).queryByLabelText("Posizioni aperte insieme")).not.toBeInTheDocument();
     await user.click(within(section).getByRole("button", { name: "Salva i freni" }));
     await waitFor(() =>
-      expect(patches).toEqual([{ auto_brakes: { max_loss_day: null, max_loss_day_pct: "1.5", max_consecutive_losses: 5, max_open_positions: null } }]),
+      expect(patches).toEqual([{ auto_brakes: { max_loss_day: null, max_loss_day_pct: "1.5", max_consecutive_losses: 5 } }]),
     );
   });
 

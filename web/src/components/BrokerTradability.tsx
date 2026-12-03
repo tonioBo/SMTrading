@@ -7,15 +7,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { errorMessage } from "@/lib/errors";
 
-const MAX_SYMBOLS = 50;
-
-/** «A, b ,c» → ["A", "B", "C"] (no duplicates, at most 50). */
+/** «A, b ,c» → ["A", "B", "C"] (no duplicates, any number). */
 function parseSymbols(text: string): string[] {
   const out = text
     .split(/[\s,;]+/)
     .map((s) => s.trim().toUpperCase())
     .filter(Boolean);
-  return [...new Set(out)].slice(0, MAX_SYMBOLS);
+  return [...new Set(out)];
 }
 
 function yesNo(v: boolean | null): string {
@@ -89,7 +87,7 @@ export function BrokerTradability({ portfolioId }: { portfolioId: string }) {
                 title={u.symbols.join(", ")}
                 onClick={() => {
                   setText(u.symbols.join(", "));
-                  run(u.symbols.slice(0, MAX_SYMBOLS));
+                  run(u.symbols);
                 }}
               >
                 {u.name ? `${u.ref} · ${u.name}` : u.ref}

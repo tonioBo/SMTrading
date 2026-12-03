@@ -613,23 +613,17 @@ async def test_portfolio_dto_mode_reale_and_live_state(admin):
     assert (await c.get("/api/dashboard/modes")).json()["reale"] == 0
 
 
-async def test_risk_profile_fuse_editable_range(admin):
+async def test_risk_profile_has_no_order_fuse(admin):
+    """03/12/2026 (owner decision): no cap on real orders per hour; an old client's
+    `max_live_orders_per_hour` is ignored."""
     c = admin.client
     pid = await _profile(c)
     profile = next(p for p in (await c.get("/api/risk-profiles")).json() if p["id"] == pid)
-    assert profile["max_live_orders_per_hour"] == 30  # R8.1 default
+    assert "max_live_orders_per_hour" not in profile
     r = await c.patch(f"/api/risk-profiles/{pid}", json={"max_live_orders_per_hour": 5})
-    assert r.status_code == 200 and r.json()["max_live_orders_per_hour"] == 5
-    for bad in (0, 1001, -1, "x", None):
-        r = await c.patch(f"/api/risk-profiles/{pid}", json={"max_live_orders_per_hour": bad})
-        assert r.status_code == 400, bad
-    for edge in (1, 1000):
-        r = await c.patch(f"/api/risk-profiles/{pid}", json={"max_live_orders_per_hour": edge})
-        assert r.status_code == 200 and r.json()["max_live_orders_per_hour"] == edge
-    r = await c.post("/api/risk-profiles", json={"name": "Fuse", "max_live_orders_per_hour": 7})
-    assert r.status_code == 200 and r.json()["max_live_orders_per_hour"] == 7
-    r = await c.post("/api/risk-profiles", json={"name": "Bad", "max_live_orders_per_hour": 0})
-    assert r.status_code == 400
+    assert r.status_code == 200 and "max_live_orders_per_hour" not in r.json()
+    r = await c.post("/api/risk-profiles", json={"name": "Fuse", "max_live_orders_per_hour": 0})
+    assert r.status_code == 200 and "max_live_orders_per_hour" not in r.json()
 
 
 async def _cli(admin, *argv):

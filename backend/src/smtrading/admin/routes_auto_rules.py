@@ -78,9 +78,7 @@ router = APIRouter(prefix="/api", tags=["auto-rules"], dependencies=[Depends(req
 STREAM_IT = {"stream": "con flusso", "polling": "in polling", "none": "senza flusso"}
 DEFAULT_TRADE_LIMIT, MAX_TRADE_LIMIT = 100, 500
 DEFAULT_RESULT_DAYS, MAX_RESULT_DAYS = 30, 92
-BACKTEST_MAX_DAYS, BACKTEST_MAX_SYMBOLS = 30, 5
 MAX_RETURNED_TRADES = 500  # the newest ones; the totals count them all
-BACKTEST_BUSY = "una prova sullo storico è già in corso: riprova tra poco"
 # one backtest at a time per API worker (the replay is CPU work, run in a thread)
 _backtest_slot = asyncio.Semaphore(1)
 MAX_SPREAD_PCT, MAX_DELAY_S = Decimal(5), 60
@@ -492,10 +490,6 @@ NO_PRESET = "nessun listino commissioni per il broker di questo collegamento"
 NO_FEE_RULE = "nessuna regola di commissione del portafoglio per {cls} ({side})"
 
 
-def _limit(message: str, **details: Any) -> SMTError:
-    return SMTError(ErrorCode.RISK_LIMIT_EXCEEDED, message, details)
-
-
 def _backtest_symbols(body: AutoBacktestIn) -> list[str]:
     if (body.symbol is None) == (body.symbols is None):
         raise _invalid("symbol", "indica il simbolo oppure l'elenco dei simboli")
@@ -503,10 +497,7 @@ def _backtest_symbols(body: AutoBacktestIn) -> list[str]:
     symbols = list(dict.fromkeys(canonical_symbol(s) for s in raw if s.strip()))
     if not symbols:
         raise _invalid("symbols", "indica almeno un simbolo")
-    if len(symbols) > BACKTEST_MAX_SYMBOLS:
-        raise _limit(f"al massimo {BACKTEST_MAX_SYMBOLS} simboli per prova",
-                     limit_symbols=BACKTEST_MAX_SYMBOLS, symbols=len(symbols))
-    return symbols
+    return symbols  # no cap on their number (03/12/2026)
 
 
 def _backtest_span(body: AutoBacktestIn) -> tuple[datetime, datetime]:
@@ -514,10 +505,7 @@ def _backtest_span(body: AutoBacktestIn) -> tuple[datetime, datetime]:
     end = min(_when(body.to, "to", end=True), datetime.now(UTC))
     if start >= end:
         raise _invalid("to", "to deve essere dopo from (e non nel futuro)")
-    if end - start > timedelta(days=BACKTEST_MAX_DAYS):
-        raise _limit(f"al massimo {BACKTEST_MAX_DAYS} giorni di storico al minuto per prova",
-                     limit_days=BACKTEST_MAX_DAYS)
-    return start, end
+    return start, end  # no cap on the span (03/12/2026)
 
 
 def _preset_rule(link: BrokerLink, instr: Instrument) -> FeeRuleData:
@@ -622,13 +610,11 @@ def _result_dto(results: dict[str, ReplayResult], start: datetime, end: datetime
 @router.post("/auto-rules/backtest")
 async def backtest(body: AutoBacktestIn, request: Request, session: DbSession) -> dict:
     """The replay (autorules.replay) of a model on one-minute bars (MarketDataRouter,
-    shared cache and rate limit): at most BACKTEST_MAX_DAYS days and BACKTEST_MAX_SYMBOLS
-    symbols (RISK_LIMIT_EXCEEDED beyond). The reads come first, then the transaction is
-    closed: no transaction is open during the history fetch. The replay and the result run
-    in a worker thread (the event loop keeps serving), one backtest at a time per worker:
-    another one meanwhile is refused (RATE_LIMITED)."""
-    if _backtest_slot.locked():
-        raise SMTError(ErrorCode.RATE_LIMITED, BACKTEST_BUSY)
+    shared cache and rate limit): any number of symbols and days (no caps since
+    03/12/2026). The reads come first, then the transaction is closed: no transaction is
+    open during the history fetch. The replay and the result run in a worker thread (the
+    event loop keeps serving), one backtest at a time per worker: another one waits for
+    its turn (never refused)."""
     async with _backtest_slot:
         return await _backtest(body, request, session)
 

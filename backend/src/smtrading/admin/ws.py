@@ -11,8 +11,8 @@
   Redis has confirmed every channel of the request) and
   `{"type":"error","code","message"}` for a malformed client message (or a binary frame).
 - Client → server: `{"type":"subscribe_quotes","symbols":[...]}` /
-  `{"type":"unsubscribe_quotes","symbols":[...]}`; symbols are canonicalized, at most
-  `MAX_SYMBOLS` subscribed per client.
+  `{"type":"unsubscribe_quotes","symbols":[...]}`; symbols are canonicalized, any number
+  per client (no cap since 03/12/2026).
 
 Events of archived portfolios (Task 13: payload `portfolio_id` archived) are not relayed;
 `portfolio.archived` / `portfolio.unarchived` themselves are, and update the relay's set
@@ -50,7 +50,6 @@ CLOSE_UNAUTHENTICATED = 4401
 CLOSE_FORBIDDEN_ORIGIN = 4403
 CLOSE_INTERNAL_ERROR = 1011
 PING_INTERVAL_S = 25.0
-MAX_SYMBOLS = 200
 MAX_SYMBOL_LEN = 64
 TICKS_PREFIX = "ticks:"
 _POLL_TIMEOUT_S = 0.1  # bounds the delay before a queued (un)subscription is applied
@@ -217,11 +216,7 @@ class _Relay:
                 await self.send(_error("symbols deve essere una lista di simboli"))
                 continue
             if kind == "subscribe_quotes":
-                new = [s for s in symbols if s not in self.symbols]
-                if len(self.symbols) + len(new) > MAX_SYMBOLS:
-                    await self.send(_error(f"al massimo {MAX_SYMBOLS} simboli per connessione"))
-                    continue
-                self.symbols.update(new)
+                self.symbols.update(symbols)
                 await self.commands.put(("subscribe", symbols))
             else:
                 self.symbols.difference_update(symbols)

@@ -123,7 +123,7 @@ export function AutoRuleBacktest({ rules }: { rules: AutoRule[] }) {
   if (rules.length === 0) return <p className="text-sm text-muted">Crea prima una regola: la prova usa il suo modello e i suoi parametri.</p>;
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted">Rifà sullo storico al minuto le entrate e le uscite della regola scelta, con commissioni, forbice e ritardo. Al massimo 30 giorni.</p>
+      <p className="text-sm text-muted">Rifà sullo storico al minuto le entrate e le uscite della regola scelta, con commissioni, forbice e ritardo.</p>
       <form onSubmit={submit} noValidate aria-label="Prova sullo storico" className="grid gap-3 sm:grid-cols-3">
         <FormField label="Regola">
           <select className={selectClass} value={rule?.id ?? ""} onChange={(e) => setRuleId(e.target.value)}>

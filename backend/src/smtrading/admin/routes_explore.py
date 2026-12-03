@@ -16,7 +16,7 @@ map and the movers. Read-only (a viewer can read it).
   [{ts, open, high, low, close, volume}], indicators: {rsi14, sma20, sma50, atr14, close}, news, next_earnings,
   next_dividend, errors: {part: code}}: each part independent (a failing provider only
   nulls its part), cached MARKET_TTL_S.
-- `GET /api/markets/day-changes?symbols=A,B` (at most 100) → {symbol: {last, prev_close,
+- `GET /api/markets/day-changes?symbols=A,B` (any number; the router asks in chunks) → {symbol: {last, prev_close,
   change_pct, ts, provider}} for the symbols with a day change (the list page's «Var.»).
 - `GET /api/markets/snapshot?universe=ALL|SP500|NDX|FTSEMIB|DAX|CAC40|MDAX|CRYPTO|MINE&period=
   1d|1w|1m|ytd` → {universe, label, as_of, period, source, total, covered, sectors: [{sector,
@@ -404,7 +404,6 @@ async def bars(
 # ------------------------------------------------------------------ sector map and movers
 
 
-MAX_DAY_CHANGES = 100
 
 
 def _day_change_dto(dc) -> dict:
@@ -415,8 +414,8 @@ def _day_change_dto(dc) -> dict:
 @router.get("/markets/day-changes")
 async def day_changes(request: Request, symbols: str) -> dict:
     syms = list(dict.fromkeys(canonical_symbol(s) for s in symbols.split(",") if s.strip()))
-    if not syms or len(syms) > MAX_DAY_CHANGES:
-        raise _invalid("symbols", f"indicare da 1 a {MAX_DAY_CHANGES} simboli")
+    if not syms:  # no cap on their number (03/12/2026)
+        raise _invalid("symbols", "indicare almeno un simbolo")
     got = await _router(request).get_day_changes(syms)
     return to_jsonable({s: _day_change_dto(dc) for s, dc in got.items()})
 

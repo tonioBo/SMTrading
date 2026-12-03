@@ -352,9 +352,9 @@ async def test_active_rules_single_query(db_session, seeded):
     assert (a.version, a.portfolio_id, a.symbol, a.model) == (1, on.id, "AAPL", "breakout")
     assert a.params["lookback_min"] == 20 and a.params["stop_pct"] == D("0.3")
     assert (a.qty, a.notional) == (D(1), None)
-    assert a.brakes.max_consecutive_losses == 5 and a.brakes.max_open_positions == 1
+    assert a.brakes.max_consecutive_losses == 5
     assert a.portfolio_brakes.max_consecutive_losses == 7
-    assert a.portfolio_brakes.max_open_positions == PORTFOLIO_BRAKE_DEFAULTS.max_open_positions
+    assert a.portfolio_brakes.max_loss_day_pct == PORTFOLIO_BRAKE_DEFAULTS.max_loss_day_pct
     assert (a.market, a.asset_class, a.tick_size) == ("NASDAQ", "us_equity", D("0.0001"))
     assert (a.day_close_minutes, a.base_currency) == (10, "EUR")
 

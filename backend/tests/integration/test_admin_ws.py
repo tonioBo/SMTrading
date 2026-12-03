@@ -176,12 +176,9 @@ async def test_ws_rejects_malformed_messages_and_symbol_overflow(server):
         assert (await _recv(ws))["type"] == "error"
         await ws.send(json.dumps({"type": "subscribe_quotes", "symbols": [1]}))
         assert (await _recv(ws))["type"] == "error"
-        too_many = [f"S{i}" for i in range(201)]
-        await ws.send(json.dumps({"type": "subscribe_quotes", "symbols": too_many}))
-        err = await _recv(ws)
-        assert err["type"] == "error" and "200" in err["message"]
-        await ws.send(json.dumps({"type": "subscribe_quotes", "symbols": too_many[:200]}))
-        assert len((await _recv(ws))["symbols"]) == 200
+        many = [f"S{i}" for i in range(250)]  # no cap per connection (03/12/2026)
+        await ws.send(json.dumps({"type": "subscribe_quotes", "symbols": many}))
+        assert len((await _recv(ws))["symbols"]) == 250
 
 
 async def test_ws_binary_frame_gets_error(server):
