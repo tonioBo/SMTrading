@@ -431,3 +431,70 @@ def test_tools_missing_warn_on_system_health():
     assert s["status"] == "attenzione"
     assert s["reasons"] == [("Notifier: 1 strumenti del ruolo non abilitati in Paperclip "
                             "(get_trading_halt)")]
+
+
+async def test_api_not_ready_postpones_the_sync_and_the_resets(monkeypatch):
+    """03/12: right after a deploy SMTrading's API answered 502 and Paperclip put every
+    agent's connection in «error»: with the API not ready nothing is synced or reset."""
+    from datetime import UTC, datetime
+
+    from smtrading.paperclip import sessions
+
+    calls = []
+
+    class NoClient:
+        def __init__(self, *a, **k):
+            calls.append("client")
+
+    async def not_ready() -> bool:
+        return False
+
+    class FakeSM:
+        def __call__(self):
+            raise AssertionError("no database access expected before the state read")
+
+    refresher = sessions.SessionRefresher(FakeSM(), client_factory=NoClient,
+                                          clock=lambda: datetime.now(UTC), ready=not_ready)
+    state = {"fingerprint": "old", "pending": None}
+
+    async def load(session, for_update=False):
+        return dict(state, done=[], attempts={}, given_up=[], waiting=[], synced=[],
+                    sync_attempts={}, tools_missing={}, sync_errors={}, last_error=None)
+
+    class Ctx:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def begin(self):
+            return Ctx()
+
+    monkeypatch.setattr(sessions, "load_sessions", load)
+    refresher._sm = lambda: Ctx()
+
+    class Cfg:
+        enabled, complete, unreadable = True, True, False
+
+    await refresher.refresh(Cfg(), "new")
+    assert calls == []
+
+
+async def test_api_ready_probe(monkeypatch):
+    import respx
+    from httpx import Response
+
+    from smtrading.paperclip import sessions
+
+    monkeypatch.setattr(sessions.asyncio, "sleep", _no_sleep)
+    with respx.mock(assert_all_called=False) as router:
+        router.get("http://api:8000/api/health").mock(return_value=Response(502))
+        assert await sessions.api_ready() is False
+    with respx.mock(assert_all_called=False) as router:
+        router.get("http://api:8000/api/health").mock(return_value=Response(200))
+        assert await sessions.api_ready() is True
+
+
+async def _no_sleep(_s):
+    return None

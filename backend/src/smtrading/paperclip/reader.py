@@ -174,19 +174,27 @@ def key_expiring(state: dict, now: datetime) -> bool:
 
 # -- the job ----------------------------------------------------------------------------
 
+async def _always_ready() -> bool:
+    return True
+
+
 class PaperclipReader:
     def __init__(self, sessionmaker: async_sessionmaker, *,
                  client_factory: ClientFactory | None = None,
                  clock: Callable[[], datetime] | None = None, interval_s: float = 300,
                  fingerprint: Callable[[], Awaitable[str]] | None = None,
-                 session_client_factory: SessionClientFactory | None = None) -> None:
+                 session_client_factory: SessionClientFactory | None = None,
+                 api_ready: Callable[[], Awaitable[bool]] | None = None) -> None:
         self._sm = sessionmaker
         self._client_factory = client_factory or (lambda cfg: PaperclipClient(cfg))
         self._clock = clock or (lambda: datetime.now(UTC))
         self._interval_s = interval_s
         self._fingerprint = fingerprint or tool_catalog_fingerprint
+        # an injected fingerprint is a test harness: no probe of the real API
+        ready = api_ready or (_always_ready if fingerprint is not None else None)
         self._sessions = SessionRefresher(sessionmaker, client_factory=session_client_factory,
-                                          clock=self._clock)
+                                          clock=self._clock,
+                                          **({"ready": ready} if ready else {}))
         self._health = ConnectionHealth(sessionmaker, clock=self._clock, client_factory=(
             session_client_factory or (lambda cfg: PaperclipClient(cfg, allow_tool_sync=True))))
 

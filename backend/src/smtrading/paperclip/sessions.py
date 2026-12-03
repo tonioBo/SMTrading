@@ -26,12 +26,15 @@ resets them again; a reset that fails is retried on the next passes, at most
 it every 5 minutes). Failures are logged and shown in the Paperclip status; they never
 reach the reader's error count. Every request is made outside any transaction (R9)."""
 
+import asyncio
 import copy
 import logging
-from collections.abc import Callable
+import os
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -112,10 +115,32 @@ def _name(agent: dict) -> str:
     return str(agent.get("name") or agent.get("id"))
 
 
+# SMTrading's own API, as Paperclip reaches it: the tool sync refreshes the agents' catalogs
+# from it, so it must answer first (03/12: a sync right after a deploy met 502s and Paperclip
+# put every agent's connection in «error»)
+API_HEALTH_URL = os.environ.get("SMT_INTERNAL_API_HEALTH_URL", "http://api:8000/api/health")
+
+
+async def api_ready(url: str = API_HEALTH_URL) -> bool:
+    """True when SMTrading's API answers 200 twice, 3 s apart."""
+    try:
+        async with httpx.AsyncClient(timeout=5) as http:
+            for i in range(2):
+                if i:
+                    await asyncio.sleep(3)
+                if (await http.get(url)).status_code != 200:
+                    return False
+        return True
+    except Exception:  # noqa: BLE001 - not ready
+        return False
+
+
 class SessionRefresher:
     def __init__(self, sessionmaker: async_sessionmaker, *,
                  client_factory: SessionClientFactory | None = None,
-                 clock: Callable[[], datetime]) -> None:
+                 clock: Callable[[], datetime],
+                 ready: Callable[[], Awaitable[bool]] = api_ready) -> None:
+        self._ready = ready
         self._sm = sessionmaker
         self._client_factory = client_factory or (
             lambda cfg: PaperclipClient(cfg, allow_session_reset=True, allow_tool_sync=True))
@@ -139,6 +164,9 @@ class SessionRefresher:
                 return
         if not cfg.enabled or not cfg.complete or cfg.unreadable:
             return  # the change stays pending until Paperclip is configured
+        if not await self._ready():
+            log.info("mcp tool catalog changed: SMTrading's API not ready yet, sync postponed")
+            return  # the change stays pending: the next pass tries again
         if state["pending"] != fingerprint:  # a new change: start over
             state.update(pending=fingerprint, done=[], attempts={}, given_up=[], synced=[],
                          sync_attempts={}, tools_missing={}, sync_errors={})
