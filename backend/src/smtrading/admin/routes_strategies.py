@@ -18,6 +18,13 @@ trades, open_trades, closed_trades, wins, win_rate_pct, avg_trade_pct, pnl_eur,
 max_drawdown_pct, max_drawdown_eur, trades_per_month, days}, verdict, reasons}]}
 (performance.expectations: «previsto contro reale»), cached like the results.
 
+`GET /api/strategies/approved` → {as_of, portfolios: [{portfolio_id, portfolio_name,
+portfolio_code, allocation: {ref, decision_id, at, approver, subject, summary} | null,
+strategies: [{ref, name, status, type, params, timeframe, symbols, limits, summary, reason,
+approved_at, updated_at, approver, decision_id, allocation}]}]} (strategies.approved: every
+approved strategy, also the ones that never traded; `allocation` the share in the
+portfolio's latest allocation, null when not named), cached like the results.
+
 `GET /api/strategies/research?kind=&limit=` → {runs: [run]}: the agents' research runs
 (walk-forward, parameter sweep, portfolio backtest), newest first, each with `summary`
 instead of the result (`research_runner.run_view`); kind walk_forward | param_sweep |
@@ -43,12 +50,14 @@ from smtrading.backtest.research_runner import run_view
 from smtrading.mcp.dto import to_jsonable
 from smtrading.performance.expectations import MIN_TRADES, strategy_expectations
 from smtrading.performance.strategies import strategy_performance
+from smtrading.strategies.approved import approved_by_portfolio
 
 log = logging.getLogger("smtrading.admin.strategies")
 router = APIRouter(prefix="/api", tags=["strategies"], dependencies=[Depends(require_access)])
 
 CACHE_KEY = "strategies:performance:v1"
 EXPECTATIONS_KEY = "strategies:expectations:v1"
+APPROVED_KEY = "strategies:approved:v1"
 CACHE_TTL_S = 60
 
 
@@ -86,6 +95,24 @@ async def expectations(session: DbSession, redis: RedisClient, qs: DisplayQuotes
         await redis.set(EXPECTATIONS_KEY, json.dumps(body), ex=CACHE_TTL_S)
     except RedisError:
         log.warning("strategy expectations cache write failed", exc_info=True)
+    return body
+
+
+@router.get("/strategies/approved")
+async def approved(session: DbSession, redis: RedisClient) -> dict[str, Any]:
+    try:
+        cached = await redis.get(APPROVED_KEY)
+    except RedisError:
+        log.warning("approved strategies cache read failed", exc_info=True)
+        cached = None
+    if cached is not None:
+        return json.loads(cached)
+    groups = await approved_by_portfolio(session)
+    body = to_jsonable({"as_of": datetime.now(UTC), "portfolios": groups})
+    try:
+        await redis.set(APPROVED_KEY, json.dumps(body), ex=CACHE_TTL_S)
+    except RedisError:
+        log.warning("approved strategies cache write failed", exc_info=True)
     return body
 
 

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { ResearchRun, ResearchRunsResponse, StrategiesPerformanceResponse, StrategyExpectationsResponse } from "@/api/types";
+import type { ResearchRun, ResearchRunsResponse, StrategiesApprovedResponse, StrategiesPerformanceResponse, StrategyExpectationsResponse } from "@/api/types";
 import { renderApp } from "@/test/render";
 import { commonHandlers } from "@/test/handlers";
 
@@ -144,12 +144,39 @@ const batchRun: ResearchRun = {
 };
 const batchDetail: ResearchRun = { ...batchRun, result: { rows: [BATCH_ROW] } };
 
+const approved: StrategiesApprovedResponse = {
+  as_of: "2026-11-16T21:00:00Z",
+  portfolios: [
+    {
+      portfolio_id: "p-agg", portfolio_name: "Portafoglio Aggressivo", portfolio_code: "AGG",
+      allocation: { ref: "ALLOC-AGG-1", decision_id: 9, at: "2026-11-16T10:00:00Z", approver: "CEO SMTrading", subject: "Allocazione AGG", summary: "STR-103 60%, STR-104 40%" },
+      strategies: [
+        {
+          ref: "STR-103", name: "Approvata con limiti STR-103 rsi_reversion", status: "approvata", type: "rsi_reversion",
+          params: { period: 3, buy_below: 20 }, timeframe: "1d", symbols: ["AMZN", "QQQ"], limits: { stop_pct: 5 },
+          summary: "STR-103 approvata", reason: null, approved_at: "2026-11-12T10:00:00Z", updated_at: "2026-11-12T10:00:00Z",
+          approver: "CEO SMTrading", decision_id: 5, allocation: "60%",
+        },
+        {
+          ref: "STR-104", name: "Donchian su ETF", status: "modificata", type: "donchian",
+          params: { entry: 20, exit: 15 }, timeframe: "1d", symbols: ["VTI", "GLD"],
+          limits: { max_positions: 2, long_only: true, exit: "a segnale" },
+          summary: "STR-104 stop al 4%", reason: "stop più stretto", approved_at: "2026-11-14T10:00:00Z", updated_at: "2026-11-15T10:00:00Z",
+          approver: "CEO SMTrading", decision_id: 7, allocation: null,
+        },
+      ],
+    },
+  ],
+};
+
 let current: StrategiesPerformanceResponse = body;
+let currentApproved: StrategiesApprovedResponse = approved;
 const server = setupServer(
   ...commonHandlers,
   http.get("*/api/auth/me", () => HttpResponse.json({ email: "v@example.com", role: "viewer", totp_enabled: false })),
   http.get("*/api/kill-switch", () => HttpResponse.json({ on: false })),
   http.get("*/api/strategies/performance", () => HttpResponse.json(current)),
+  http.get("*/api/strategies/approved", () => HttpResponse.json(currentApproved)),
   http.get("*/api/strategies/expectations", () => HttpResponse.json(expectations)),
   http.get("*/api/strategies/research", () => HttpResponse.json(research)),
   http.get("*/api/strategies/research/wf1", () => HttpResponse.json(wfDetail)),
@@ -159,6 +186,7 @@ beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => {
   server.resetHandlers();
   current = body;
+  currentApproved = approved;
 });
 afterAll(() => server.close());
 
@@ -198,6 +226,38 @@ describe("Strategies", () => {
     expect(within(closed).getByText("515,50 $")).toBeInTheDocument();
     expect(within(closed).getByText("+12,32 €")).toBeInTheDocument();
     expect(within(closed).getByText("14/11/2026 16:00:00")).toBeInTheDocument();
+  });
+
+  it("lists the approved strategies, waiting ones first, with limits and allocation", async () => {
+    renderApp("/strategie");
+    expect(await screen.findByRole("heading", { name: "Approvate, in attesa del primo segnale (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Approvate che hanno già operato (1)" })).toBeInTheDocument();
+    const waiting = screen.getByRole("article", { name: "STR-104 Portafoglio Aggressivo" });
+    expect(within(waiting).getByText("in attesa del primo segnale")).toBeInTheDocument();
+    expect(within(waiting).getByText("modificata")).toBeInTheDocument();
+    expect(within(waiting).getByText("canale di Donchian")).toBeInTheDocument();
+    expect(within(waiting).getByText("entry 20 · exit 15")).toBeInTheDocument();
+    expect(within(waiting).getByText("GLD")).toBeInTheDocument();
+    expect(within(waiting).getByText("non indicata nell'ultima allocazione")).toBeInTheDocument();
+    expect(within(waiting).getByText(/da CEO SMTrading/)).toBeInTheDocument();
+    expect(within(waiting).getByText(/aggiornata 15\/11\/2026/)).toBeInTheDocument();
+    const limits = within(waiting).getByRole("list", { name: "Limiti STR-104" });
+    expect(within(limits).getByText("sì")).toBeInTheDocument();
+    expect(within(limits).getByText("a segnale")).toBeInTheDocument();
+    expect(within(waiting).getByText("Motivo: stop più stretto")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Portafoglio Aggressivo (AGG)" })[0]).toHaveAttribute("href", "/portafogli/p-agg");
+    expect(screen.getAllByText(/Ultima allocazione: Allocazione AGG/)[0]).toBeInTheDocument();
+    const done = screen.getByRole("article", { name: "STR-103 Portafoglio Aggressivo" });
+    expect(within(done).getByText("60%")).toBeInTheDocument();
+    await userEvent.click(within(done).getByRole("button", { name: /ha operato · 2 operazioni · vedi risultati/ }));
+    expect(screen.getByRole("button", { name: "Dettaglio STR-103 Portafoglio Aggressivo" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("table", { name: "Operazioni STR-103 Portafoglio Aggressivo" })).toBeInTheDocument();
+  });
+
+  it("says so when no strategy is approved", async () => {
+    currentApproved = { as_of: approved.as_of, portfolios: [] };
+    renderApp("/strategie");
+    expect(await screen.findByText("Nessuna strategia approvata")).toBeInTheDocument();
   });
 
   it("says so when nothing was executed", async () => {

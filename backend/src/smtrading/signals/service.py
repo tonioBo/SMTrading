@@ -154,6 +154,10 @@ class _Chosen:
     portfolio_id: uuid.UUID | None
     subject: str | None
     summary: str
+    # the decision that made it what it is now (the latest approvata / modificata) and
+    # when the approval started (the approvata a modificata merges over)
+    decision: Decision | None = None
+    approved_at: datetime | None = None
 
 
 @dataclass
@@ -165,6 +169,11 @@ class _Approved:
     timeframe: str | None
     symbols: list[str]
     portfolios: list[Portfolio]
+    # the effective details (a modificata merged over its approval), the latest approving
+    # decision and when the approval started (the «Strategie» page's approved list)
+    details: dict = field(default_factory=dict)
+    decision: Decision | None = None
+    approved_at: datetime | None = None
 
 
 Approved = _Approved  # public alias (the intraday selector's type)
@@ -225,13 +234,15 @@ async def _choose(session: AsyncSession) -> tuple[dict[str, _Chosen], dict[str, 
         details = d.details or {}
         symbols = [s for s in (d.symbols or []) if isinstance(s, str)]
         if prev is None:
-            chosen[ref] = _Chosen(dict(details), symbols, d.portfolio_id, d.subject, d.summary)
+            chosen[ref] = _Chosen(dict(details), symbols, d.portfolio_id, d.subject, d.summary,
+                                  d, d.created_at)
         else:
             chosen[ref] = _Chosen(
                 {**prev.details, **{k: v for k, v in details.items()
                                     if v not in (None, "", [], {})}},
                 symbols or prev.symbols, d.portfolio_id or prev.portfolio_id,
                 _text(d.subject) or prev.subject, prev.summary,  # the name stays
+                d, prev.approved_at,
             )
     return chosen, states
 
@@ -296,6 +307,7 @@ async def _approved(session: AsyncSession) -> list[_Approved]:
                                    q.get("timeframe"))),
             symbols=list(dict.fromkeys(canonical_symbol(s) for s in symbols)),
             portfolios=[p for p in portfolios if p.status != PortfolioStatus.archived],
+            details=det, decision=d.decision, approved_at=d.approved_at,
         ))
     return out
 

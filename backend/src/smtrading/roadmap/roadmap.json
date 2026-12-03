@@ -451,6 +451,16 @@
             "backend/src/smtrading/datasources/warm.py"
           ],
           "date": "2026-12-03"
+        },
+        {
+          "title": "Strategie approvate anche prima della prima operazione",
+          "status": "fatto",
+          "detail": "Richiesta di Matteo del 03/12, pronto da mettere in linea ad agenti fermi. La pagina «Strategie» mostrava solo le strategie che avevano già operato. Ora in cima c'è l'elenco di tutte le strategie approvate dal CEO, portafoglio per portafoglio: prima quelle «in attesa del primo segnale», poi quelle che hanno già operato, con un collegamento ai loro risultati. Per ognuna: famiglia e parametri, intervallo delle candele, simboli, i limiti come li ha scritti il CEO, data e autore dell'approvazione, la quota nell'ultima allocazione del portafoglio. Le strategie sospese, revocate o respinte non compaiono. Si legge con le stesse regole della pagina «Segnali», così le due pagine dicono sempre la stessa cosa.",
+          "refs": [
+            "backend/src/smtrading/strategies/approved.py",
+            "web/src/components/ApprovedStrategies.tsx"
+          ],
+          "date": "2026-12-03"
         }
       ]
     },

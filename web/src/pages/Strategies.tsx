@@ -2,6 +2,7 @@ import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 import { useStrategiesPerformance } from "@/api/hooks/strategies";
 import type { StrategyPerformance, StrategyTrade } from "@/api/types";
+import { ApprovedStrategies } from "@/components/ApprovedStrategies";
 import { Money } from "@/components/Money";
 import { PageHeader } from "@/components/PageHeader";
 import { Pnl } from "@/components/Pnl";
@@ -26,6 +27,11 @@ const STATUS_TONE: Record<string, StatusTone> = {
 
 function rowKey(s: StrategyPerformance): string {
   return `${s.ref ?? "none"}:${s.portfolio_id}`;
+}
+
+/** The DOM id of a results row (the «Approvate» cards scroll to it). */
+function resultsRowId(s: StrategyPerformance): string {
+  return `risultati-${rowKey(s)}`;
 }
 
 function price(v: string | null, currency: string): string {
@@ -81,7 +87,7 @@ function StrategyRow({ s, open, onToggle }: { s: StrategyPerformance; open: bool
   const title = s.ref ?? NO_STRATEGY;
   return (
     <Fragment>
-      <TableRow>
+      <TableRow id={resultsRowId(s)} className="scroll-mt-20">
         <TableCell>
           <div className="num font-semibold">{title}</div>
           {s.name && <div className="text-xs text-muted">{s.name}</div>}
@@ -130,6 +136,10 @@ export default function Strategies() {
       else next.add(key);
       return next;
     });
+  const showResults = (row: StrategyPerformance) => {
+    setOpen((prev) => new Set(prev).add(rowKey(row)));
+    window.setTimeout(() => document.getElementById(resultsRowId(row))?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 0);
+  };
   return (
     <div>
       <PageHeader title="Strategie">
@@ -142,6 +152,7 @@ export default function Strategies() {
           <TabsTrigger value="research">Ricerca</TabsTrigger>
         </TabsList>
         <TabsContent value="results">
+          <ApprovedStrategies results={rows} onShowResults={showResults} />
           {isError && <p className="text-loss">Impossibile caricare i risultati delle strategie</p>}
           {isLoading ? (
             <p className="text-sm text-muted">Caricamento…</p>

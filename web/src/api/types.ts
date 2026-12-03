@@ -1698,6 +1698,51 @@ export interface StrategiesPerformanceResponse {
   strategies: StrategyPerformance[];
 }
 
+/** GET /api/strategies/approved: every approved strategy per portfolio, also the ones
+ * that never traded (the «Strategie» page, «Approvate»). */
+export interface ApprovedAllocation {
+  ref: string | null;
+  decision_id: number;
+  at: string;
+  approver: string | null;
+  subject: string | null;
+  summary: string;
+}
+
+export interface ApprovedStrategy {
+  ref: string;
+  name: string;
+  status: string;
+  type: string | null;
+  params: Record<string, unknown> | null;
+  timeframe: string | null;
+  symbols: string[];
+  /** as the CEO wrote it: usually an object, sometimes a text */
+  limits: unknown;
+  summary: string | null;
+  reason: string | null;
+  approved_at: string | null;
+  updated_at: string | null;
+  approver: string | null;
+  decision_id: number | null;
+  /** the share in the portfolio's latest allocation, null when it does not name it */
+  allocation: string | null;
+}
+
+export interface ApprovedPortfolio {
+  /** null: a strategy without a portfolio */
+  portfolio_id: string | null;
+  portfolio_name: string | null;
+  portfolio_code: string | null;
+  allocation: ApprovedAllocation | null;
+  strategies: ApprovedStrategy[];
+}
+
+export interface StrategiesApprovedResponse {
+  as_of: string;
+  portfolios: ApprovedPortfolio[];
+}
+
 // --- «Risultati agenti» (GET /api/agent-results?period=…) ---
 
 export type AgentResultsPeriod = "week" | "1m" | "3m" | "all";
