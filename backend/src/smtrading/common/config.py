@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     # «Storico dei prezzi» (smtrading.storico): quotes and bars kept in the database, the router's
     # bars read from it first, the nightly backfill; false = everything as before
     storico_prezzi: bool = True
+    # the feed of Alpaca's US stock bars for the price history's backfill and evening refresh: "sip" (all US
+    # exchanges, free for bars older than 15 minutes; IEX again if the data plan refuses it) or "iex". Its own:
+    # the Alpaca connector's "historical_feed" (Sestante «barre1m») is not touched
+    storico_feed: str = "sip"
 
 
 @lru_cache

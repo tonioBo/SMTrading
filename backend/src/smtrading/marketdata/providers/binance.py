@@ -10,6 +10,7 @@ from smtrading.marketdata.provider import DataProvider
 from smtrading.marketdata.registry import register
 from smtrading.marketdata.types import Bar, Capability, Quote, Timeframe
 from smtrading.marketdata.wscoalesce import PING_TIMEOUT_S, coalesced
+from smtrading.storico import context as history_ctx
 
 BASE_URL = "https://api.binance.com/api/v3"
 WS_URL = "wss://stream.binance.com:9443/stream"
@@ -101,6 +102,7 @@ class BinanceProvider(DataProvider):
         cursor = int(start.timestamp() * 1000)
         end_ms = int(end.timestamp() * 1000)
         while cursor <= end_ms:
+            history_ctx.hit(self.name)  # a page of a price-history pass (no-op otherwise)
             rows = await self._get(
                 "/klines",
                 {
