@@ -34,7 +34,7 @@ from smtrading.paperclip.models import AgentCostDay
 
 SPENT_ALERT_PCT = Decimal(80)
 PROJECTION_MIN_DAYS = 3
-RECENT_DAYS = 2
+RECENT_DAYS = 1
 CENT = Decimal("0.01")
 
 
