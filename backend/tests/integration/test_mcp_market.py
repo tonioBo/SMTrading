@@ -83,7 +83,8 @@ async def test_search_merges_local_and_provider(env):
     assert not err and rows == []
 
     err, rows = await env["call"]("search_instruments", {"query": "%"})
-    assert not err and rows == []  # wildcard is escaped
+    # wildcard is escaped: only a literal «%» matches (V80A.DE «… 80% Equity …» in the enlarged catalog)
+    assert not err and all("%" in r["name"] or "%" in r["symbol"] for r in rows)
 
 
 async def test_get_instrument(env):
