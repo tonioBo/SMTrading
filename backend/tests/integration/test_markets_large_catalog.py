@@ -94,7 +94,13 @@ async def test_list_pages_filters_sorts_the_large_catalog_without_providers(larg
     assert all(D(i["metrics"]["chg_ytd"]) <= 76 for i in ytd["items"])
     # filters: country (from the market), currency, liquidity band, together with a search
     de = await _list(large, country="DE", limit=5)
-    assert de["total"] > 1300 and all(i["market"] == "XETRA" for i in de["items"])
+    from sqlalchemy import func
+
+    from smtrading.instruments.models import Instrument
+    async with large.sm() as s:  # the seed catalog's XETRA titles plus the simulated ones
+        xetra = await s.scalar(select(func.count()).select_from(Instrument).where(
+            Instrument.market == "XETRA", Instrument.active.is_(True)))
+    assert de["total"] == xetra > 0 and all(i["market"] == "XETRA" for i in de["items"])
     eur = await _list(large, currency="eur", asset_class="eu_equity", limit=5)
     assert eur["total"] >= de["total"] and all(i["currency"] == "EUR" for i in eur["items"])
     high = await _list(large, liquidity="high", limit=500)
@@ -174,7 +180,7 @@ async def test_small_universe_stays_live(large):
     assert any(m["symbol"] == "MSFT" for t in snap["sectors"] for m in t["members"])
     active = {a["symbol"]: a for a in snap["active"]}
     if "MSFT" in active:  # the live change wins over the last close
-        assert active["MSFT"]["change_pct"] == "2.50"
+        assert D(active["MSFT"]["change_pct"]) == D("2.5")
 
 
 async def test_screener_in_sql_matches_the_presets(large):

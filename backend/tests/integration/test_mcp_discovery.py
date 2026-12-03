@@ -94,7 +94,8 @@ async def test_search_returns_catalog_and_provider_candidates(env):
     err, rows = await env["call"]("search_instruments", {"query": "zeta"})
     assert not err
     by = {r["symbol"]: r for r in rows}
-    assert set(by) == {"ZZC-USD", "ZZNEW"}  # OTC and LSE are not addable
+    # OTC and LSE are not addable; ZETA (Zeta Global) is in the enlarged catalog
+    assert set(by) - {"ZETA"} == {"ZZC-USD", "ZZNEW"}
     assert by["ZZNEW"]["in_catalogo"] is False and by["ZZNEW"]["aggiungibile"] is True
     assert by["ZZNEW"]["market"] == "NASDAQ"
     assert await env["instrument"]("ZZNEW") is None  # a search creates nothing
@@ -103,13 +104,13 @@ async def test_search_returns_catalog_and_provider_candidates(env):
     err, rows = await env["call"]("search_instruments", {"query": "zeta"})
     by = {r["symbol"]: r for r in rows}
     assert by["ZZNEW"]["in_catalogo"] is True and by["ZZNEW"]["provider"] == "local"
-    assert rows[0]["symbol"] == "ZZNEW"  # catalog rows first
+    assert {r["symbol"] for r in rows[:2]} == {"ZETA", "ZZNEW"}  # catalog rows first
 
     err, rows = await env["call"]("search_instruments", {"query": "zeta", "market": "CRYPTO"})
     assert [r["symbol"] for r in rows] == ["ZZC-USD"]
     err, rows = await env["call"](
         "search_instruments", {"query": "zeta", "include_provider": False})
-    assert [r["symbol"] for r in rows] == ["ZZNEW"]
+    assert sorted(r["symbol"] for r in rows) == ["ZETA", "ZZNEW"]
     err, rows = await env["call"]("search_instruments", {"query": "apple"})
     assert rows[0]["symbol"] == "AAPL" and rows[0]["in_catalogo"] is True
     err, out = await env["call"]("search_instruments", {"query": "zz", "market": "LSE"})
