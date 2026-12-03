@@ -10,15 +10,22 @@ Every PASS_S, while the markets are closed (Rome time):
 - from EVENING_FROM: the evening refresh of the daily bars of the whole catalog (`backfill.refresh_pass`), once per
   Rome day, carried on through the night until done;
 - in the night window [NIGHT_FROM, NIGHT_TO), and all Saturday and Sunday: the backfill (`backfill.backfill_pass`).
-Both share CALLS_PER_PASS provider calls per pass (the refresh first). Nothing runs with SMT_STORICO_PREZZI=false.
-Nothing here places or changes an order.
+Both share the pass's provider requests (the refresh first): CALLS_PER_PASS in the evening, NIGHT_CALLS_PER_PASS in
+the night window and at weekends, every page counted, at most PACE_PER_MIN a minute (Alpaca allows 200) and no
+longer than PASS_MAX_S (`storico.context`). Alpaca's US stock bars come from the feed `SMT_STORICO_FEED` (default
+"sip", the consolidated feed: every exchange's volume; IEX again, with a warning, if the data plan refuses it), not
+from the connector's "historical_feed" (which decides what the Sestante «barre1m» job sends). Nothing runs with
+SMT_STORICO_PREZZI=false. Nothing here places or changes an order.
 
-Sizing with the enlarged catalog (02/12/2026, about 3,300 US, 1,400 European, 100 crypto, 28 forex): a pass is at
-most 60 calls, 720 an hour. The evening refresh needs about 1,600 (US in 17 requests of 200 symbols, Europe one
-by one on Yahoo, under its 50% share of 2,000 an hour, crypto on Binance): about 2 h 15 from 22:30. The 10-year
-daily backfill needs about 1,700 (US in about 170 requests of 20 symbols) in the 7 hours of a weekday night (about
-5,000 calls, less the refresh): one night, two at most; the minute history then only for the symbols the stream
-follows (about 40 today, 53 weekly chunks each: one more night)."""
+Sizing (03/12/2026, catalog of about 3,300 US, 1,400 European, 100 crypto, 28 forex; owner decision of 03/12): a night
+pass is at most 300 requests, in practice about 150-250 (pages of about 1 MB take time), about 2,500 an hour:
+about 17,000 in a weekday night, about 60,000 in a weekend day. The work: about 37,000 Alpaca pages for a year of
+consolidated minutes of the US catalog (about 375 million bars), about 52,000 Binance pages for a year of crypto
+minutes, about 3,000 for the 5 years of the followed symbols, about 7,000 Yahoo calls for the European month of
+minutes, about 5,000 for the deeper daily history: about 105,000 requests, so three to four nights with a weekend.
+Disk: about 70 GB more (about 140 bytes per minute bar with its index: 55 GB the US year, 8 GB crypto, 5 GB the
+followed symbols' older years, 2 GB Europe; the daily bars of up to 40 years about 3 GB), in the monthly partitions
+of bars_1m."""
 
 import asyncio
 import logging
@@ -31,7 +38,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.common.config import get_settings
-from smtrading.storico import backfill, partitions
+from smtrading.storico import backfill, context, partitions
 from smtrading.storico.store import TICKS
 from smtrading.storico.writer import count_rows
 
@@ -41,6 +48,9 @@ ROME = ZoneInfo("Europe/Rome")
 CHECK_S = 60
 PASS_S = 300
 CALLS_PER_PASS = 60
+NIGHT_CALLS_PER_PASS = 300  # in the night window and at weekends (owner decision of 03/12/2026)
+PACE_PER_MIN = 150  # Alpaca: 200 a minute, the rest for the live requests
+PASS_MAX_S = 240
 EVENING_FROM = time(22, 30)
 NIGHT_FROM, NIGHT_TO = time(0, 30), time(7, 30)
 MINUTE_LAG = timedelta(minutes=2)
@@ -102,12 +112,25 @@ def refresh_day(local: datetime) -> date:
 class StoricoJob:
     def __init__(self, sessionmaker: async_sessionmaker[AsyncSession], router: Any, redis: Any, *,
                  clock: Callable[[], datetime] = lambda: datetime.now(UTC), check_s: float = CHECK_S,
-                 pass_s: float = PASS_S, calls: int = CALLS_PER_PASS, settings: Any = None) -> None:
+                 pass_s: float = PASS_S, calls: int = CALLS_PER_PASS, night_calls: int = NIGHT_CALLS_PER_PASS,
+                 pace: int | None = PACE_PER_MIN, max_s: float | None = PASS_MAX_S, settings: Any = None) -> None:
         self._sm, self._router, self._redis, self._clock = sessionmaker, router, redis, clock
-        self._check_s, self._pass_s, self._calls = check_s, pass_s, calls
+        self._check_s, self._pass_s, self._calls, self._night_calls = check_s, pass_s, calls, night_calls
+        self._pace, self._max_s = pace, max_s
         self._settings = settings
         self._partitions_on: date | None = None
         self._last_pass: datetime | None = None
+
+    def calls_for(self, local: datetime) -> int:
+        """The requests of a pass: more in the night window and at weekends, the evening ones unchanged."""
+        return self._night_calls if night(local) else self._calls
+
+    def feed(self) -> str:
+        try:
+            value = str(getattr(self._settings or get_settings(), "storico_feed", context.SIP) or "").lower()
+        except Exception:  # noqa: BLE001
+            value = context.SIP
+        return value if value in context.FEEDS else context.SIP
 
     def enabled(self) -> bool:
         try:
@@ -146,17 +169,24 @@ class StoricoJob:
         local = now.astimezone(ROME)
         out: dict[str, Any] = {}
         result = backfill.PassResult()
-        if evening(local):
-            day = refresh_day(local)
-            await backfill.refresh_pass(self._sm, self._router, now, day, calls=self._calls,
-                                        redis=self._redis, out=result)
-            out["aggiornamento_serale"] = day.isoformat()
-        if night(local) and result.calls < self._calls:
-            await backfill.backfill_pass(self._sm, self._router, now, calls=self._calls, redis=self._redis,
-                                         out=result)
-            out["recupero"] = True
+        calls = self.calls_for(local)
+        ctx = context.HistoryContext(feed=self.feed(), per_min=self._pace, max_s=self._max_s)
+        with context.use(ctx):
+            if evening(local):
+                day = refresh_day(local)
+                await backfill.refresh_pass(self._sm, self._router, now, day, calls=calls,
+                                            redis=self._redis, out=result)
+                out["aggiornamento_serale"] = day.isoformat()
+            if night(local) and result.calls < calls and not ctx.expired():
+                await backfill.backfill_pass(self._sm, self._router, now, calls=calls, redis=self._redis,
+                                             out=result)
+                out["recupero"] = True
         if result.calls:
             out["passata"] = result.as_dict()
+            out["chiamate_max"] = calls
+            out["flusso"] = context.IEX if ctx.feed_refused else ctx.feed
+            if ctx.feed_refused:
+                out["flusso_nota"] = f"{ctx.feed} rifiutato da Alpaca, usato iex: {ctx.feed_refused}"[:300]
             log.info("storico pass: %s", out)
             await self._remember(now, out)
         return out

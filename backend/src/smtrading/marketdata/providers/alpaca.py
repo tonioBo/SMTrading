@@ -1,4 +1,5 @@
 import json
+import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -11,6 +12,9 @@ from smtrading.marketdata.provider import DataProvider, StreamRefused, StreamSym
 from smtrading.marketdata.registry import register
 from smtrading.marketdata.types import Bar, Capability, DayChange, NewsItem, Quote, Timeframe
 from smtrading.marketdata.wscoalesce import PING_TIMEOUT_S, coalesced
+from smtrading.storico import context as history_ctx
+
+log = logging.getLogger("smtrading.marketdata.alpaca")
 
 BASE_URL = "https://data.alpaca.markets"
 WS_BASE = "wss://stream.data.alpaca.markets"
@@ -26,6 +30,13 @@ CONNECTION_LIMIT = 406
 # the free data plan also caps the subscriptions of a socket: 405 «symbol limit exceeded»
 SYMBOL_LIMIT = 405
 CONNECTION_LIMIT_RETRY_S = 180
+# a feed the data plan does not serve for a request: 403 «subscription does not permit querying recent SIP data», 422
+FEED_REFUSED = (403, 422)
+
+
+class FeedRefused(RuntimeError):
+    """The feed asked for is not served (the price history then falls back to IEX)."""
+
 
 TIMEFRAMES = {
     Timeframe.m1: "1Min",
@@ -174,7 +185,13 @@ class AlpacaProvider(DataProvider):
         return historical_feed(self.config)
 
     def _bars_feed(self, end: datetime) -> str:
-        if self.historical_feed and end <= datetime.now(UTC) - HISTORICAL_DELAY:
+        """The feed of a stock bars request: the price history's own (`storico.context`, e.g. "sip") for its passes,
+        else the connector's `historical_feed`; either only for bars that end more than HISTORICAL_DELAY ago."""
+        old = end <= datetime.now(UTC) - HISTORICAL_DELAY
+        ctx = history_ctx.current()
+        if ctx is not None and ctx.feed and not ctx.feed_refused:
+            return ctx.feed if old or ctx.feed == DEFAULT_FEED else self.feed
+        if self.historical_feed and old:
             return self.historical_feed
         return self.feed
 
@@ -184,13 +201,15 @@ class AlpacaProvider(DataProvider):
             raise self._unsupported("request without API keys")
         return key_id, secret
 
-    async def _get(self, path: str, params: dict) -> dict:
+    async def _get(self, path: str, params: dict, *, refused: tuple[int, ...] = ()) -> dict:
         key_id, secret = self._credentials()
         resp = await self.http.get(
             f"{BASE_URL}{path}",
             params=params,
             headers={"APCA-API-KEY-ID": key_id, "APCA-API-SECRET-KEY": secret},
         )
+        if resp.status_code in refused:
+            raise FeedRefused(f"{params.get('feed')} {resp.status_code}: {resp.text[:200]}")
         if resp.status_code in (401, 403):
             raise RuntimeError(INVALID_KEY)
         resp.raise_for_status()
@@ -295,8 +314,11 @@ class AlpacaProvider(DataProvider):
         self, by_ps: dict[str, str], timeframe: Timeframe, start: datetime, end: datetime,
         feed: str | None = None,
     ) -> dict[str, list[Bar]]:
-        """{canonical: bars} of provider symbols (all stocks or all crypto pairs), every page."""
+        """{canonical: bars} of provider symbols (all stocks or all crypto pairs), every page (`next_page_token`).
+        In a price-history pass (`storico.context`) every page is counted, and a feed of its own refused by the
+        data plan (403/422) is logged and replaced by IEX for the rest of the pass (the request starts again)."""
         crypto = _is_crypto(next(iter(by_ps)))
+        ctx = history_ctx.current()
         path = "/v1beta3/crypto/us/bars" if crypto else "/v2/stocks/bars"
         params: dict = {
             "symbols": ",".join(by_ps),
@@ -307,9 +329,20 @@ class AlpacaProvider(DataProvider):
         }
         if not crypto:
             params["feed"] = feed or self._bars_feed(end)
+        own = feed is None and ctx is not None and not crypto and params.get("feed") == ctx.feed \
+            and ctx.feed != DEFAULT_FEED
         out: dict[str, list[Bar]] = {}
         while True:
-            data = await self._get(path, params)
+            if ctx is not None:
+                ctx.hit(self.name)
+            try:
+                data = await self._get(path, params, refused=FEED_REFUSED if own else ())
+            except FeedRefused as e:
+                assert ctx is not None  # `own`
+                ctx.feed_refused = str(e)
+                log.warning("storico: alpaca refused the %s feed (%s): IEX for the rest of the pass",
+                            ctx.feed, e)
+                return await self._bars(by_ps, timeframe, start, end, feed=DEFAULT_FEED)
             for ps, rows in (data.get("bars") or {}).items():
                 if ps not in by_ps:
                     continue

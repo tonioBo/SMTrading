@@ -1,28 +1,42 @@
 """The price history's backfill and evening refresh: provider bars fetched while the markets are closed, within the
 providers' limits, resumable symbol by symbol.
 
-Backfill (`backfill_pass`): every active instrument gets a `price_backfill` row for 1d, back to YEARS_1D years; only
-the symbols followed by the price stream (`md:tracked`: positions, orders, watchlists, rules...) get one for 1m, back
-to DAYS_1M days (a 1m row of a symbol no longer followed waits, pending, until it is followed again). A step asks the
-router (`history_bars`: no cache, no «raccolta» copy, the same rate limiter and quota counting) for one chunk before
-the row's cursor (1d: the whole span at once; 1m: CHUNK_1M), from the most recent backwards, writes the bars and the
-coverage, and moves the cursor. First the daily rows never started go in batches of BATCH_1D symbols
-(`history_bars_many`: one request for many symbols where the first provider takes them, e.g. Alpaca; the symbols it
-does not answer completely go on one by one); then rows are taken round-robin (fewest calls first, daily bars before
-minute bars), at most `calls` per pass (a batch request counts as one). A provider is used only while it has used less than
-HOUR_SHARE of its hourly budget and DAY_SHARE of its daily one (`allow`). The row is done when the cursor reaches the
-target, or when the provider's history ends: an answer that starts late (coverage from its first bar), or
-MAX_EMPTY_1M empty minute chunks in a row; a symbol no provider supports is done with a note. Errors leave the row
-pending with the last error as note (retried in a later pass, after the others).
+Backfill (`backfill_pass`): every active instrument gets a `price_backfill` row for 1d, back to YEARS_1D years (in
+practice to the first bar a provider has: the row ends at the first empty or late-starting answer), and one for 1m,
+back to DAYS_1M_TRACKED days for the symbols followed by the price stream (`md:tracked`: positions, orders,
+watchlists, rules...) and DAYS_1M for the others. A target made deeper (these constants raised, a symbol followed
+later) reopens the rows that had reached the old one (`_deepen`); a row ended by the provider's history stays done.
+A step asks the router (`history_bars`: no cache, no «raccolta» copy, the same rate limiter and quota counting) for
+one chunk before the row's cursor (1d: the whole span at once; 1m: CHUNK_1M), from the most recent backwards, writes
+the bars and the coverage, and moves the cursor. Order of a pass:
+1. the daily rows never started, BATCH_1D symbols of one class per request (`history_bars_many`: one request for
+   many symbols where the first provider takes them, e.g. Alpaca), for the last BATCH_YEARS_1D years (Alpaca's
+   consolidated history starts in 2016): the older part and the symbols not answered completely go on one by one;
+2. the minute rows, BATCH_1M symbols per request where their chunks line up (same class, same cursor and target);
+3. one by one (`due_rows`): daily rows first, then minute rows; within a kind the followed symbols first, then the
+   rows without an error, then by liquidity (average daily traded value of the stored daily bars of the last
+   LIQ_DAYS days), then the fewest calls. A row whose providers are all skipped for their quota share waits for a
+   later pass and the pass goes on with the others.
+A pass makes at most `calls` HTTP requests (every page of a paged answer counts, `storico.context`; the pages beyond
+the first are added to the provider's quota counters too), at most `context.per_min` a minute, for at most
+`context.max_s` seconds. A provider is used only while it has used less than HOUR_SHARE of its hourly budget and
+DAY_SHARE of its daily one (`allow`). The minutes of a provider that keeps only recent ones (MINUTE_DEPTH: Yahoo,
+about 30 days) stop at its limit, written in the row's note. The row is done when the cursor reaches the target, or
+when the provider's history ends: an answer that starts late (coverage from its first bar), or MAX_EMPTY_1M empty
+minute chunks in a row; a symbol no provider supports is done with a note. Errors leave the row pending with the last
+error as note (retried in a later pass, after the others). Between steps the pass gives way to this process's live
+writes (`_yield_live`), and its transactions do not wait for the disk flush (`store.relaxed`).
 
 Evening refresh (`refresh_pass`): once per Rome day, the last REFRESH_DAYS daily bars of every active instrument (the
-day just closed, late corrections), in batches of BATCH_REFRESH symbols where the first provider takes many at once,
-one by one otherwise. A stored close that differs by more than ADJUST_SHARE from the new one (a split
-or an adjusted history) drops the symbol's daily history and restarts its backfill.
+day just closed, late corrections), up to END_LAG ago (the consolidated feed is free for bars 15 minutes old), in
+batches of BATCH_REFRESH symbols where the first provider takes many at once, one by one otherwise. A stored close
+that differs by more than ADJUST_SHARE from the new one (a split or an adjusted history) drops the symbol's daily
+history and restarts its backfill.
 
 Days whose bars change here are marked `stale` in `storico_sends` (sent again to Sestante with a higher version).
 Nothing here places or changes an order."""
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -30,35 +44,49 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, or_, select, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.instruments.models import Instrument
 from smtrading.marketdata import quota
 from smtrading.marketdata.types import Timeframe
-from smtrading.storico import store
+from smtrading.storico import context, store
 from smtrading.storico.models import PriceBackfill
 from smtrading.storico.writer import count_rows
 
 log = logging.getLogger("smtrading.storico")
 
-YEARS_1D = 10
+YEARS_1D = 40  # «as far back as there is»: each row ends at the first bar a provider has
+BATCH_YEARS_1D = 10  # the batch of the daily rows never started asks the recent years (the rest one by one)
 DAYS_1M = 365
+DAYS_1M_TRACKED = 5 * 365  # the symbols the price stream follows
+DEEPER = timedelta(days=30)  # a target older than a row's by this much reopens it (`_deepen`)
 CHUNK_1M = timedelta(days=7)
 MAX_EMPTY_1M = 3
+MINUTE_DEPTH = {"yahoo": timedelta(days=29)}  # providers that keep only the recent minutes (Yahoo: 30 days)
 REFRESH_DAYS = 7
+END_LAG = timedelta(minutes=16)  # the evening refresh ends this long ago (the consolidated feed's free delay)
 ADJUST_SHARE = Decimal("0.02")
 HOUR_SHARE = 0.5
 DAY_SHARE = 0.25
 NOTE_MAX = 300
 BATCH_1D = 20  # symbols per batch request of the daily backfill (10 years: about 2,500 bars each)
+BATCH_1M = 16  # symbols per batch request of the minute backfill (a week: up to ~5,000 bars each, paged)
+BATCH_SCAN = 400  # minute rows looked at for the batches of a pass
+BATCH_MISSES = 2  # minute batches answering nothing before the batches of the pass stop (provider trouble)
 BATCH_REFRESH = 200  # symbols per batch request of the evening refresh (REFRESH_DAYS bars each)
+LIQ_DAYS = 30
+YIELD_QUEUE = 20_000  # rows waiting in this process's live writers: the backfill waits a little
+YIELD_S, YIELD_MAX = 1.0, 5
+SKIP_MAX = 2_000  # rows skipped for their providers' quota in one pass before it stops
 TF = {"1d": Timeframe.d1, "1m": Timeframe.m1}
 
 
-def target_of(kind: str, now: datetime) -> datetime:
-    return _day_start(now) - (timedelta(days=round(365.25 * YEARS_1D)) if kind == "1d" else timedelta(days=DAYS_1M))
+def target_of(kind: str, now: datetime, followed: bool = False) -> datetime:
+    if kind == "1d":
+        return _day_start(now) - timedelta(days=round(365.25 * YEARS_1D))
+    return _day_start(now) - timedelta(days=DAYS_1M_TRACKED if followed else DAYS_1M)
 
 
 def _day_start(now: datetime) -> datetime:
@@ -92,30 +120,74 @@ async def mark_stale(session: AsyncSession, kind: str, lo: datetime, hi: datetim
         "AND status = 'confirmed'"), {"k": kind, "a": lo.date(), "b": hi.date()})
 
 
-async def minute_symbols(redis: Any) -> set[str] | None:
-    """The symbols whose 1-minute history is kept up: those the price stream follows (`md:tracked`). None (every
-    symbol) without Redis (CLI, tests); an unreadable set is empty (no minute backfill this pass)."""
+async def followed_symbols(redis: Any) -> set[str]:
+    """The symbols the price stream follows (`md:tracked`): their minutes come first and go deeper. Empty without
+    Redis (CLI, tests) or when unreadable."""
     if redis is None:
-        return None
+        return set()
     from smtrading.marketdata.streaming import tracked_symbols
     try:
-        return await tracked_symbols(redis)
+        return set(await tracked_symbols(redis))
     except Exception:
-        log.warning("storico: tracked symbols unreadable, no minute backfill now", exc_info=True)
+        log.warning("storico: tracked symbols unreadable, no priority now", exc_info=True)
         return set()
 
 
-async def seed(session: AsyncSession, now: datetime, minute: set[str] | None = None) -> int:
-    """A 1d backfill row per active instrument, a 1m row per active instrument of `minute` (None: all), new
-    instruments included. Returns the rows added."""
+async def seed(session: AsyncSession, now: datetime, followed: set[str] | None = None) -> int:
+    """A 1d and a 1m backfill row per active instrument (new instruments included), then the deeper targets
+    (`_deepen`). Returns the rows added."""
+    followed = followed or set()
     syms = (await session.scalars(select(Instrument.symbol).where(Instrument.active.is_(True)))).all()
-    rows = [{"symbol": s, "kind": k, "target_ts": target_of(k, now)} for s in syms for k in store.KINDS
-            if k == "1d" or minute is None or s in minute]
+    rows = [{"symbol": s, "kind": k, "target_ts": target_of(k, now, s in followed)} for s in syms
+            for k in store.KINDS]
     added = 0
     for i in range(0, len(rows), 1000):
         result = await session.execute(insert(PriceBackfill).values(rows[i:i + 1000]).on_conflict_do_nothing())
         added += int(getattr(result, "rowcount", 0) or 0)
+    await _deepen(session, now, followed)
     return added
+
+
+_DEEPEN = """
+UPDATE price_backfill SET target_ts = :t, note = CASE WHEN status = 'done' THEN NULL ELSE note END,
+    status = 'pending'
+WHERE kind = :k AND target_ts > :limit {only}
+  AND (status = 'pending' OR (cursor_ts IS NOT NULL AND cursor_ts <= target_ts))
+"""
+
+
+async def _deepen(session: AsyncSession, now: datetime, followed: set[str]) -> None:
+    """Rows whose target is shallower than today's by more than DEEPER get today's: a pending row simply goes on, a
+    row done at its old target (not at the end of the provider's history) starts again from where it stopped."""
+    t = target_of("1d", now)
+    await session.execute(text(_DEEPEN.format(only="")), {"t": t, "k": "1d", "limit": t + DEEPER})
+    if followed:
+        t = target_of("1m", now, True)
+        await session.execute(text(_DEEPEN.format(only="AND symbol = ANY(:s)")),
+                              {"t": t, "k": "1m", "limit": t + DEEPER, "s": sorted(followed)})
+
+
+_DUE = """
+SELECT b.symbol, b.kind, i.asset_class, b.cursor_ts, b.target_ts, b.provider
+FROM price_backfill b
+JOIN instruments i ON i.symbol = b.symbol AND i.active
+LEFT JOIN (SELECT symbol, avg(close * COALESCE(volume, 0)) AS liq FROM bars_1d WHERE day >= :since
+           GROUP BY symbol) l ON l.symbol = b.symbol
+WHERE b.status = 'pending' {kind}
+ORDER BY b.kind, (b.symbol = ANY(:followed)) DESC, (b.note IS NOT NULL), l.liq DESC NULLS LAST, b.calls, b.symbol
+LIMIT :n
+"""
+
+
+async def due_rows(session: AsyncSession, now: datetime, followed: set[str], limit: int,
+                   kind: str | None = None) -> list[Any]:
+    """The pending rows of active instruments in the order of the pass (see the module docstring)."""
+    params: dict[str, Any] = {"since": (now - timedelta(days=LIQ_DAYS)).date(), "followed": sorted(followed),
+                              "n": int(limit)}
+    where = ""
+    if kind is not None:
+        where, params["k"] = "AND b.kind = :k", kind
+    return list((await session.execute(text(_DUE.format(kind=where)), params)).all())
 
 
 @dataclass
@@ -135,18 +207,71 @@ def _note(text_: str) -> str:
     return text_[:NOTE_MAX]
 
 
+async def _yield_live() -> None:
+    """Let the live writes of this process go first: wait a little while its writers have a long queue."""
+    from smtrading.storico import runtime
+    rt = runtime.current()
+    for _ in range(YIELD_MAX):
+        if rt is None or rt.ticks.queued() + rt.bars.queued() < YIELD_QUEUE:
+            break
+        await asyncio.sleep(YIELD_S)
+    await asyncio.sleep(0)
+
+
+def _room(out: PassResult, calls: int) -> bool:
+    ctx = context.current()
+    return out.calls < calls and not (ctx is not None and ctx.expired())
+
+
+async def _charge(out: PassResult, counted: int, redis: Any) -> None:
+    """Account the requests of a router call: `counted` as the router counted them, or the HTTP requests the
+    providers made (pages) when more; the pages beyond the first go to the providers' quota counters too."""
+    ctx = context.current()
+    total = counted
+    if ctx is not None:
+        by = ctx.take()
+        total = max(counted, sum(by.values()))
+        if redis is not None:
+            for provider, n in by.items():
+                if n > 1:
+                    await quota.count(redis, provider, n - 1)
+        await ctx.pace(total)
+    out.calls += total
+    await _yield_live()
+
+
+def _skipped(ans: Any) -> bool:
+    """No provider was asked: every one was skipped for its quota share."""
+    return ans is not None and ans.bars is None and bool(ans.skipped) and not ans.errors
+
+
+def _depth_note(provider: str, depth: timedelta) -> str:
+    return _note(f"{provider} dà i minuti solo degli ultimi {depth.days + 1} giorni: più indietro non c'è")
+
+
 async def _step(session: AsyncSession, router: Any, row: PriceBackfill, now: datetime, allow, out: PassResult,
-                redis: Any, ans: Any = None) -> None:
-    """One backfill step of `row`; `ans` is the batch answer of its chunk when there is one (no call then)."""
+                redis: Any, ans: Any = None, lo: datetime | None = None) -> Any:
+    """One backfill step of `row`; `ans` is the batch answer of its chunk [lo, cursor) when there is one (no call
+    then). Returns the answer (None: nothing asked)."""
+    await store.relaxed(session)
     kind = row.kind
     hi = row.cursor_ts or _day_start(now)
-    lo = row.target_ts if kind == "1d" else max(row.target_ts, hi - CHUNK_1M)
+    if lo is None:
+        lo = row.target_ts if kind == "1d" else max(row.target_ts, hi - CHUNK_1M)
+    depth = MINUTE_DEPTH.get(row.provider or "") if kind == "1m" else None
+    floor = _day_start(now) - depth if depth is not None else None
     if hi <= row.target_ts:
         row.status = "done"
-        return
+        return None
+    if floor is not None and depth is not None:
+        if hi <= floor:  # the provider keeps no older minutes: done, not asked again and again
+            row.status, row.note = "done", _depth_note(row.provider or "", depth)
+            out.done += 1
+            return None
+        lo = max(lo, floor)
     if ans is None:
         ans = await router.history_bars(row.symbol, TF[kind], lo, hi, allow=allow)
-        out.calls += 1
+        await _charge(out, 0 if _skipped(ans) else 1, redis)
     row.calls += 1
     row.updated_at = now
     if ans.bars is None:
@@ -156,7 +281,7 @@ async def _step(session: AsyncSession, router: Any, row: PriceBackfill, now: dat
         elif ans.errors and not ans.rate_limited:
             row.note = _note("; ".join(f"{k}: {v}" for k, v in sorted(ans.errors.items())))
             out.errors += 1
-        return
+        return ans
     bars = [b for b in ans.bars if lo <= b.ts < hi]
     row.provider = ans.provider
     if bars:
@@ -165,34 +290,58 @@ async def _step(session: AsyncSession, router: Any, row: PriceBackfill, now: dat
         out.bars += n
         await count_rows(redis, kind, n)
         await mark_stale(session, kind, lo, hi)
+    limit = MINUTE_DEPTH.get(ans.provider or "") if kind == "1m" else None
     if ans.complete:
         await store.add_coverage(session, row.symbol, kind, lo, hi)
         row.cursor_ts, row.empty_chunks = lo, 0
         if lo <= row.target_ts:
             row.status, row.note = "done", None
             out.done += 1
-        return
+        elif limit is not None and lo <= _day_start(now) - limit:
+            row.status, row.note = "done", _depth_note(ans.provider or "", limit)
+            out.done += 1
+        return ans
     if bars:  # the provider's history starts inside the chunk
         first = min(b.ts for b in bars)
         await store.add_coverage(session, row.symbol, kind, first, hi)
         row.cursor_ts, row.status = first, "done"
-        row.note = _note(f"storia del fornitore {ans.provider} dal {first:%d/%m/%Y}")
+        row.note = (_depth_note(ans.provider or "", limit) if limit is not None
+                    else _note(f"storia del fornitore {ans.provider} dal {first:%d/%m/%Y}"))
         out.done += 1
-        return
+        return ans
     row.empty_chunks += 1  # nothing in the chunk: a holiday, or the end of the provider's history
     row.cursor_ts = lo
     if kind == "1d" or row.empty_chunks >= MAX_EMPTY_1M:
         row.status = "done"
         row.note = _note(f"fine della storia del fornitore ({ans.provider})")
         out.done += 1
+    return ans
+
+
+async def _apply_batch(sessionmaker: async_sessionmaker[AsyncSession], router: Any, now: datetime, allow,
+                       out: PassResult, redis: Any, kind: str, answers: dict, hi: datetime, lo: datetime,
+                       fresh: bool) -> None:
+    """The complete answers of a batch request, row by row, if the row still waits for that chunk."""
+    for sym, ans in answers.items():
+        try:
+            async with sessionmaker() as session:
+                row = await session.get(PriceBackfill, (sym, kind), with_for_update=True)
+                if row is None or row.status != "pending" or (row.cursor_ts or _day_start(now)) != hi \
+                        or (fresh and row.cursor_ts is not None):
+                    continue
+                await _step(session, router, row, now, allow, out, redis, ans=ans, lo=lo)
+                await session.commit()
+        except Exception as e:
+            log.warning("storico backfill %s %s (batch) failed: %s", sym, kind, type(e).__name__, exc_info=True)
+            out.errors += 1
 
 
 async def _batch_daily(sessionmaker: async_sessionmaker[AsyncSession], router: Any, now: datetime, allow,
                        out: PassResult, calls: int, redis: Any) -> None:
-    """The daily rows never started, BATCH_1D symbols of one asset class per request (`history_bars_many`), while
-    calls are left. The symbols without a complete answer keep their row pending for the one-by-one steps; a class
-    whose first provider takes no batch is left to them at once, and a batch that brings nothing ends the batches
-    of the pass (provider trouble)."""
+    """The daily rows never started, BATCH_1D symbols of one asset class per request (`history_bars_many`), for the
+    last BATCH_YEARS_1D years, while calls are left. The symbols without a complete answer keep their row pending
+    for the one-by-one steps; a class whose first provider takes no batch is left to them at once, and a batch that
+    brings nothing ends the batches of the pass (provider trouble)."""
     many = getattr(router, "history_bars_many", None)
     if many is None:
         return
@@ -204,30 +353,65 @@ async def _batch_daily(sessionmaker: async_sessionmaker[AsyncSession], router: A
                    PriceBackfill.cursor_ts.is_(None), PriceBackfill.calls == 0, Instrument.active.is_(True))
             .order_by(Instrument.asset_class, PriceBackfill.symbol))).all()
     hi = _day_start(now)
+    lo = max(target_of("1d", now), hi - timedelta(days=round(365.25 * BATCH_YEARS_1D)))
     for chunk in _chunks(todo, BATCH_1D):
-        if out.calls >= calls:
+        if not _room(out, calls):
             return
         try:
-            answers, requests = await many(chunk, TF["1d"], target_of("1d", now), hi, allow=allow)
+            answers, requests = await many(chunk, TF["1d"], lo, hi, allow=allow)
         except Exception as e:
             log.warning("storico batch backfill failed: %s", type(e).__name__, exc_info=True)
-            out.calls += 1
+            await _charge(out, 1, redis)
             out.errors += 1
             return
-        out.calls += requests
+        await _charge(out, requests, redis)
         if requests and not answers:
             return
-        for sym, ans in answers.items():
+        await _apply_batch(sessionmaker, router, now, allow, out, redis, "1d", answers, hi, lo, fresh=True)
+
+
+async def _batch_minutes(sessionmaker: async_sessionmaker[AsyncSession], router: Any, now: datetime, allow,
+                         out: PassResult, calls: int, redis: Any, followed: set[str]) -> None:
+    """The first BATCH_SCAN minute rows of the pass's order, grouped by the chunk they wait for (asset class,
+    cursor, target: rows started together move together), BATCH_1M symbols per request (`history_bars_many`;
+    Alpaca pages a request of many symbols, every page counted). A group of one, a provider with a minutes limit
+    (MINUTE_DEPTH) and the symbols not answered completely go one by one."""
+    many = getattr(router, "history_bars_many", None)
+    if many is None:
+        return
+    async with sessionmaker() as session:
+        due = await due_rows(session, now, followed, BATCH_SCAN, kind="1m")
+    groups: dict[tuple, list[str]] = {}
+    for r in due:
+        hi = r.cursor_ts or _day_start(now)
+        if hi <= r.target_ts or (r.provider or "") in MINUTE_DEPTH:
+            continue
+        lo = max(r.target_ts, hi - CHUNK_1M)
+        groups.setdefault((str(r.asset_class), hi, lo), []).append(r.symbol)
+    misses = 0
+    for (_, hi, lo), syms in groups.items():
+        if len(syms) < 2:
+            continue
+        for i in range(0, len(syms), BATCH_1M):
+            if not _room(out, calls):
+                return
+            chunk = syms[i:i + BATCH_1M]
             try:
-                async with sessionmaker() as session:
-                    row = await session.get(PriceBackfill, (sym, "1d"), with_for_update=True)
-                    if row is None or row.status != "pending" or row.cursor_ts is not None:
-                        continue
-                    await _step(session, router, row, now, allow, out, redis, ans=ans)
-                    await session.commit()
+                answers, requests = await many(chunk, TF["1m"], lo, hi, allow=allow)
             except Exception as e:
-                log.warning("storico backfill %s 1d (batch) failed: %s", sym, type(e).__name__, exc_info=True)
+                log.warning("storico batch minutes failed: %s", type(e).__name__, exc_info=True)
+                await _charge(out, 1, redis)
                 out.errors += 1
+                return
+            await _charge(out, requests, redis)
+            if not requests:
+                break  # no batch provider for this class: one by one
+            if not answers:
+                misses += 1
+                if misses >= BATCH_MISSES:
+                    return
+                continue
+            await _apply_batch(sessionmaker, router, now, allow, out, redis, "1m", answers, hi, lo, fresh=False)
 
 
 def _chunks(rows: list, size: int) -> list[list[str]]:
@@ -244,37 +428,40 @@ async def backfill_pass(sessionmaker: async_sessionmaker[AsyncSession], router: 
                         calls: int, redis: Any = None, out: PassResult | None = None) -> PassResult:
     out = out or PassResult()
     allow = make_allow(redis)
-    minute = await minute_symbols(redis)
+    followed = await followed_symbols(redis)
     async with sessionmaker() as session:
-        await seed(session, now, minute)
+        await seed(session, now, followed)
         await session.commit()
     await _batch_daily(sessionmaker, router, now, allow, out, calls, redis)
-    while out.calls < calls:
+    await _batch_minutes(sessionmaker, router, now, allow, out, calls, redis, followed)
+    skip: set[tuple[str, str]] = set()
+    while _room(out, calls) and len(skip) < SKIP_MAX:
         async with sessionmaker() as session:
-            due = select(PriceBackfill.symbol, PriceBackfill.kind).where(PriceBackfill.status == "pending")
-            if minute is not None:
-                due = due.where(or_(PriceBackfill.kind == "1d", PriceBackfill.symbol.in_(sorted(minute))))
-            ids = (await session.execute(
-                due.order_by(PriceBackfill.kind, PriceBackfill.calls, PriceBackfill.symbol)
-                .limit(min(50, calls - out.calls)))).all()
+            ids = [(r.symbol, r.kind) for r in
+                   await due_rows(session, now, followed, len(skip) + min(50, calls - out.calls))]
+        ids = [i for i in ids if i not in skip]
+        if any(k == "1d" for _, k in ids):  # the daily rows first: the minutes' order reads their liquidity
+            ids = [i for i in ids if i[1] == "1d"]
         if not ids:
             break
-        before = out.calls
+        before, skipped_before = out.calls, len(skip)
         for sym, kind in ids:
-            if out.calls >= calls:
+            if not _room(out, calls):
                 break
             try:
                 async with sessionmaker() as session:
                     row = await session.get(PriceBackfill, (sym, kind), with_for_update=True)
                     if row is None or row.status != "pending":
                         continue
-                    await _step(session, router, row, now, allow, out, redis)
+                    ans = await _step(session, router, row, now, allow, out, redis)
                     await session.commit()
+                if _skipped(ans) or (ans is not None and ans.bars is None and ans.rate_limited):
+                    skip.add((sym, kind))  # its providers are kept for the day: a later pass
             except Exception as e:
                 log.warning("storico backfill %s %s failed: %s", sym, kind, type(e).__name__, exc_info=True)
                 out.errors += 1
-                out.calls += 1
-        if out.calls == before:  # every row was skipped: nothing more to do now
+                await _charge(out, 1, redis)
+        if out.calls == before and len(skip) == skipped_before:  # nothing asked, nothing skipped: done for now
             break
     return out
 
@@ -283,13 +470,18 @@ def _refresh_from(now: datetime) -> datetime:
     return _day_start(now) - timedelta(days=REFRESH_DAYS)
 
 
+def _refresh_to(now: datetime) -> datetime:
+    return now - END_LAG
+
+
 async def _refresh_one(session: AsyncSession, router: Any, row: PriceBackfill, now: datetime, today: date, allow,
                        out: PassResult, redis: Any, ans: Any = None) -> None:
     """The evening refresh of one symbol; `ans` is its batch answer when there is one (no call then)."""
+    await store.relaxed(session)
     lo = _refresh_from(now)
     if ans is None:
-        ans = await router.history_bars(row.symbol, Timeframe.d1, lo, now, allow=allow)
-        out.calls += 1
+        ans = await router.history_bars(row.symbol, Timeframe.d1, lo, _refresh_to(now), allow=allow)
+        await _charge(out, 0 if _skipped(ans) else 1, redis)
     if ans.bars is None:
         if not ans.rate_limited:
             row.refreshed_on = today  # unsupported or failing tonight: tomorrow again
@@ -320,11 +512,12 @@ async def _refresh_one(session: AsyncSession, router: Any, row: PriceBackfill, n
 
 async def refresh_pass(sessionmaker: async_sessionmaker[AsyncSession], router: Any, now: datetime, today: date, *,
                        calls: int, redis: Any = None, out: PassResult | None = None) -> PassResult:
-    """The evening refresh of the daily bars, at most `calls` provider calls (a batch request counts as one)."""
+    """The evening refresh of the daily bars, at most `calls` provider requests (a batch request counts as one,
+    every page of it too)."""
     out = out or PassResult()
     allow = make_allow(redis)
     async with sessionmaker() as session:
-        await seed(session, now, await minute_symbols(redis))
+        await seed(session, now, await followed_symbols(redis))
         await session.commit()
     await _refresh_batches(sessionmaker, router, now, today, allow, out, calls, redis)
     async with sessionmaker() as session:
@@ -333,7 +526,7 @@ async def refresh_pass(sessionmaker: async_sessionmaker[AsyncSession], router: A
             .where((PriceBackfill.refreshed_on.is_(None)) | (PriceBackfill.refreshed_on < today))
             .order_by(PriceBackfill.symbol).limit(max(calls - out.calls, 0)))).all()
     for sym in syms:
-        if out.calls >= calls:
+        if not _room(out, calls):
             break
         try:
             async with sessionmaker() as session:
@@ -345,7 +538,7 @@ async def refresh_pass(sessionmaker: async_sessionmaker[AsyncSession], router: A
         except Exception as e:
             log.warning("storico refresh %s failed: %s", sym, type(e).__name__, exc_info=True)
             out.errors += 1
-            out.calls += 1
+            await _charge(out, 1, redis)
     return out
 
 
@@ -364,16 +557,16 @@ async def _refresh_batches(sessionmaker: async_sessionmaker[AsyncSession], route
             .where((PriceBackfill.refreshed_on.is_(None)) | (PriceBackfill.refreshed_on < today))
             .order_by(Instrument.asset_class, PriceBackfill.symbol))).all()
     for chunk in _chunks(todo, BATCH_REFRESH):
-        if out.calls >= calls:
+        if not _room(out, calls):
             return
         try:
-            answers, requests = await many(chunk, Timeframe.d1, _refresh_from(now), now, allow=allow)
+            answers, requests = await many(chunk, Timeframe.d1, _refresh_from(now), _refresh_to(now), allow=allow)
         except Exception as e:
             log.warning("storico batch refresh failed: %s", type(e).__name__, exc_info=True)
-            out.calls += 1
+            await _charge(out, 1, redis)
             out.errors += 1
             return
-        out.calls += requests
+        await _charge(out, requests, redis)
         if requests and not answers:
             return
         for sym, ans in answers.items():

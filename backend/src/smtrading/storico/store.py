@@ -6,7 +6,11 @@ advisory lock. `covered_until(start)` is the end of the interval holding `start`
 
 Bars: `bars_1m` keyed by (symbol, ts), `bars_1d` by (symbol, day) with day = UTC date of (ts + 12 h) (`day_of`). A
 provider's bars overwrite what is stored (its latest answer wins, a tick-built bar included); tick-built bars
-(`provider = TICKS`) never overwrite. Rows repeated in one batch: the last one counts."""
+(`provider = TICKS`) never overwrite. Rows repeated in one batch: the last one counts. A large batch of minute bars
+(COPY_MIN rows or more: the backfill's pages) goes through COPY into a session temporary table and one upsert from
+it (`_copy_1m`), much cheaper than the parameters of an `unnest`; `relaxed(session)` lets a backfill transaction
+commit without waiting for the disk flush (`synchronous_commit = off`: a crash may lose its last bars, which the
+backfill fetches again; the live writes keep their durability)."""
 
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -59,6 +63,39 @@ ON CONFLICT (symbol, day) DO UPDATE SET ts = excluded.ts, open = excluded.open, 
 """
 
 
+COPY_MIN = 2_000
+_COPY_TABLE = "storico_bars_1m_in"
+_COPY_COLS = ("symbol", "ts", "open", "high", "low", "close", "volume", "provider")
+_COPY_UPSERT = f"""
+INSERT INTO bars_1m (symbol, ts, open, high, low, close, volume, provider)
+SELECT symbol, ts, open, high, low, close, volume, provider FROM {_COPY_TABLE}
+ON CONFLICT (symbol, ts) DO UPDATE SET open = excluded.open, high = excluded.high, low = excluded.low,
+    close = excluded.close, volume = excluded.volume, provider = excluded.provider
+"""
+
+
+async def relaxed(session: AsyncSession) -> None:
+    """This transaction commits without waiting for the disk flush (the backfill's writes)."""
+    await session.execute(text("SET LOCAL synchronous_commit = off"))
+
+
+async def _copy_1m(session: AsyncSession, rows: list[BarRow]) -> int | None:
+    """COPY the rows into a temporary table, then one upsert. None when the driver has no COPY (not asyncpg)."""
+    conn = await session.connection()
+    raw = await conn.get_raw_connection()
+    driver = getattr(raw, "driver_connection", None)
+    if driver is None or not hasattr(driver, "copy_records_to_table"):
+        return None
+    await session.execute(text(
+        f"CREATE TEMP TABLE IF NOT EXISTS {_COPY_TABLE} (symbol varchar, ts timestamptz, open numeric, "
+        "high numeric, low numeric, close numeric, volume numeric, provider varchar) ON COMMIT DELETE ROWS"))
+    await session.execute(text(f"TRUNCATE {_COPY_TABLE}"))
+    await driver.copy_records_to_table(_COPY_TABLE, records=rows, columns=list(_COPY_COLS))
+    result = await session.execute(text(_COPY_UPSERT))
+    await session.execute(text(f"TRUNCATE {_COPY_TABLE}"))
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
 async def write_bars(session: AsyncSession, kind: str, rows: list[BarRow]) -> int:
     """Upsert provider bars (not committed). Returns the rows written."""
     _check(kind)
@@ -68,6 +105,10 @@ async def write_bars(session: AsyncSession, kind: str, rows: list[BarRow]) -> in
     for r in rows:
         keyed[(r[0], r[1] if kind == "1m" else day_of(r[1]))] = r
     uniq = list(keyed.values())
+    if kind == "1m" and len(uniq) >= COPY_MIN:
+        n = await _copy_1m(session, uniq)
+        if n is not None:
+            return n
     params: dict[str, Any] = {
         "symbol": [r[0] for r in uniq], "ts": [r[1] for r in uniq], "o": [r[2] for r in uniq],
         "h": [r[3] for r in uniq], "l": [r[4] for r in uniq], "c": [r[5] for r in uniq],

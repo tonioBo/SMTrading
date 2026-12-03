@@ -1,5 +1,6 @@
 """What the portal shows of the price history («Salute del sistema»): the space of the three tables, the rows written
-today, the backfill per kind, the evening refresh, the writers of each process and the job's last pass."""
+today, the backfill per kind and its targets (years of daily bars, days of minutes, the feed of the US bars), the
+evening refresh, the writers of each process and the job's last pass."""
 
 import json
 import logging
@@ -11,7 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.common.config import get_settings
-from smtrading.storico import jobs, runtime, writer
+from smtrading.storico import backfill, jobs, runtime, writer
 
 log = logging.getLogger("smtrading.storico")
 
@@ -81,6 +82,9 @@ async def storico_status(session: AsyncSession, redis: Any = None, now: datetime
         "righe_oggi": {"prezzi": 0, "1m": 0, "1d": 0},
         "scrittura": [],
         "ultima_passata": None,
+        "obiettivi": {"anni_1d": backfill.YEARS_1D, "giorni_1m": backfill.DAYS_1M,
+                      "giorni_1m_seguiti": backfill.DAYS_1M_TRACKED,
+                      "flusso": str(getattr(settings, "storico_feed", "sip") or "sip").lower()},
     }
     if redis is not None:
         try:
