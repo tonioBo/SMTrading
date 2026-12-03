@@ -102,6 +102,7 @@ async def env(fresh_db, redis_url, monkeypatch):
 
             ns = NS()
             ns.client, ns.sm, ns.redis, ns.email, ns.viewer = client, sm, redis, email, viewer
+            ns.qs = qs
             yield ns
     finally:
         for c in viewers:
@@ -839,6 +840,29 @@ async def test_mcp_unchanged_after_routes():
 
     mcp = build_mcp()
     assert await catalog_fingerprint(mcp) == (
-        "66360af505c74d9e1d8f2a41c67249c9a56aae5eca3db029c3d401c7a030ae68")
+        "2f91bc81bb306d2305d50179c244fb624419da19cd737f602c7c57a5198c1212")
     names = [t.name for t in await mcp.list_tools()]
     assert not [n for n in names if "auto" in n or "rule" in n]
+
+
+async def test_cost_check_is_information_only(env):
+    """The `cost_check` field (commissions + spread) on the preview and the creation: it never refuses."""
+    pid = await _portfolio(env)
+    await _fee(env, pid, pct="0.1")  # round trip 0.2%: the guard asks for at least +0.6%
+    env.qs.set_quote(SYMBOL, D("99.95"), D("100.05"), D(100))  # spread 0.1%
+    r = await env.client.get("/api/auto-rules/costs", params={
+        "portfolio_id": pid, "symbol": SYMBOL, "target_pct": "0.65", "stop_pct": "0.4"})
+    assert r.status_code == 200, r.text
+    got = r.json()
+    check = got.pop("cost_check")
+    assert got == {"round_trip_cost_pct": "0.20", "min_target_pct": "0.60", "multiple": "3", "fixed_included": True}
+    assert check["round_trip_cost_pct"] == "0.3000" and check["spread_source"] == "quote"
+    assert check["target_over_cost"] == "2.17" and check["stop_over_cost"] == "1.33" and check["below_3x_costs"] is True
+    # bad optional inputs never refuse the preview
+    r = await env.client.get("/api/auto-rules/costs", params={
+        "portfolio_id": pid, "symbol": SYMBOL, "target_pct": "abc"})
+    assert r.status_code == 200 and r.json()["cost_check"] is None
+    # created although below three times commissions + spread: the guard counts the commissions only, as before
+    rule = await _create(env, pid, params={"lookback_min": 10, "stop_pct": "0.4", "target_pct": "0.65"})
+    assert rule["cost_check"]["below_3x_costs"] is True and rule["cost_check"]["round_trip_cost_pct"] == "0.3000"
+

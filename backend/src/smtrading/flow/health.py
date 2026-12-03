@@ -14,7 +14,7 @@ sconosciuto` with one plain Italian reason, from the health sources SMTrading al
     sp        the «storico prezzi» job (the price history's upkeep, backfill and refresh)
     ds        the free data sources' connectors (on/off, last health: written by every
               real read and by the connector test)
-    ng        the last get_forecast that reached Neurograph (or failed reaching it) and
+    ng        the last call of a Neurograph tool (get_forecast, get_short_check…) that reached Neurograph (or failed reaching it) and
               the last nightly export
     broker:*  the links of that kind: status, ongoing outage, failures counted
     tv        the paired TVs of every user and their last use (no TV is contacted)
@@ -42,6 +42,7 @@ from smtrading.flow.agents import AGENT_STATUS_IT, RUN_ERRORS, paperclip_snapsho
 from smtrading.flow.cache import TtlCache
 from smtrading.flow.map import (
     DATA_SOURCE_LABELS,
+    TOOL_DEST,
     agent_key,
     broker_key,
     broker_label,
@@ -62,7 +63,9 @@ HEALTH_TTL_S = 15
 OK, WARN, BAD, UNKNOWN = "ok", "attenzione", "errore", "sconosciuto"
 _RANK = {OK: 0, UNKNOWN: 1, WARN: 2, BAD: 3}
 _FROM_SYSTEM = {"ok": OK, "attenzione": WARN, "problema": BAD, "spento": UNKNOWN}
-# get_forecast outcomes that say something about Neurograph (others are the agent's)
+# the agents' tools that call Neurograph (the map's «ng» destination) and the outcomes that say something about
+# Neurograph (others are the agent's)
+NG_TOOLS = tuple(sorted(t for t, d in TOOL_DEST.items() if d == "ng"))
 FORECAST_OUTCOMES = ("ok", "PROVIDER_UNAVAILABLE", "INTERNAL")
 NG_WINDOW = timedelta(days=7)  # the forecast lookup stays on recent rows (index 0051)
 NG_ERRORS_IN_A_ROW = 2
@@ -173,7 +176,7 @@ async def _ds(session: AsyncSession) -> dict[str, str]:
 
 async def _ng(session: AsyncSession, tz: str, *, now: datetime,
               neurograph_url: str | None) -> dict[str, str]:
-    """Not configured (`SMT_NEUROGRAPH_URL` empty): «sconosciuto». Of the get_forecast
+    """Not configured (`SMT_NEUROGRAPH_URL` empty): «sconosciuto». Of the Neurograph tools'
     calls of the last NG_WINDOW that say something about Neurograph, the latest: ok, or
     one refusal («attenzione»: PROVIDER_UNAVAILABLE also means too few bars), or
     NG_ERRORS_IN_A_ROW in a row («errore»); a failed nightly export is «errore» too."""
@@ -182,7 +185,7 @@ async def _ng(session: AsyncSession, tz: str, *, now: datetime,
     since = now - NG_WINDOW
     calls = (await session.execute(
         select(McpAuditLog.outcome, McpAuditLog.created_at)
-        .where(McpAuditLog.method == "get_forecast", McpAuditLog.created_at > since,
+        .where(McpAuditLog.method.in_(NG_TOOLS), McpAuditLog.created_at > since,
                McpAuditLog.created_at <= now, McpAuditLog.outcome.in_(FORECAST_OUTCOMES))
         .order_by(McpAuditLog.created_at.desc()).limit(NG_ERRORS_IN_A_ROW))).all()
     night = (await session.execute(

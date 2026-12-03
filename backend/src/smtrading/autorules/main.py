@@ -19,6 +19,7 @@ from smtrading.autorules.service import SCALPER_JOB, Scalper
 from smtrading.common.config import get_settings
 from smtrading.common.db import make_engine
 from smtrading.common.logsetup import configure_logging
+from smtrading.flow import pulses as flow_pulses
 from smtrading.marketdata.router import MarketDataRouter
 from smtrading.storico import runtime as storico
 from smtrading.worker.jobstate import JobRecorder
@@ -62,6 +63,7 @@ async def run() -> None:
         async with httpx.AsyncClient() as http:
             router = MarketDataRouter(sessionmaker, redis, http)
             storico.install(sessionmaker, redis, process="scalper", settings=settings)
+            flow_pulses.install(redis)  # the per-minute totals of the river (flow.pulses)
             gate = StartupGate(http, getattr(settings, "api_health_url", API_HEALTH_URL))
             await serve(stop, recorder, lambda: gated(
                 gate, lambda: Scalper(sessionmaker, redis, router).run()))

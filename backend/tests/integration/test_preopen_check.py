@@ -179,7 +179,7 @@ async def test_ready_at_0845_once(env):
         clock.t = rome(MON, 9)
         await _check(env, qs, clock).tick()  # a restart: a new instance
     [msg] = await _outbox(sm)
-    assert (msg.category, msg.level, msg.source) == ("system", "info", "system")
+    assert (msg.category, msg.level, msg.source) == ("system", "info", "system:sorv")
     lines = msg.text.split("\n")
     assert lines[0] == "✅ Pronti per l'apertura — 15/03/2027", msg.text
     assert "Sistema: servizi attivi; database e Redis ok" in lines

@@ -251,7 +251,7 @@ async def test_consecutive_losses_brake(sm, redis, qs):
     third = await _close(sm, checker, rule, "-5", at=NOW - timedelta(minutes=10))
     assert await _status(sm, rule) == (RULE_BRAKED, "3 perdite di fila")
     [(source, category, level, text)] = await _notices(sm)
-    assert (source, category, level) == ("system", "system", "warning")
+    assert (source, category, level) == ("system:rules", "system", "warning")
     assert text == (f"{NOTICE} · {p.name} · AAPL (breakout v1): 3 perdite di fila. "
                     "Riattivala a mano dal portale quando vuoi.")
     await checker.after_close(third, NOW)  # seen again: no second notice
@@ -417,7 +417,7 @@ async def test_pending_judgement_logs_and_notifies_once(sm, redis, qs, monkeypat
 
     assert len(logged()) == 1
     [(source, category, level, text)] = await _notices(sm, "Regole automatiche")
-    assert (source, category, level) == ("system", "system", "warning")
+    assert (source, category, level) == ("system:rules", "system", "warning")
     assert text.startswith(f"Regole automatiche · {p.name}: ")
     assert await checker.blocked(rule, NOW + timedelta(minutes=11)) == BRAKED
     assert len(logged()) == 2  # again after the interval

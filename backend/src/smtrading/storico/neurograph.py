@@ -280,7 +280,7 @@ async def _alert_rejected(session: AsyncSession, tipo: str, day: date, version: 
     text_ = (f"⚠️ Neurograph ha rifiutato lo storico dei prezzi di SMTrading: {tipo} del {day:%d/%m/%Y} "
              f"(versione {version}).\nMotivo: {r.message}\n"
              "Da fare: verificare il formato con Neurograph; gli altri giorni e tipi proseguono.")
-    await enqueue(session, source="system", category="system", level="warning", text=text_[:3800])
+    await enqueue(session, source="system:sorv", category="system", level="warning", text=text_[:3800])
 
 
 async def run_storico(now: datetime, *, sessionmaker: async_sessionmaker[AsyncSession], http: httpx.AsyncClient,

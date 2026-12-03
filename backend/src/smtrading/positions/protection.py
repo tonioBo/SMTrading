@@ -72,6 +72,7 @@ from smtrading.engine.models import (
     OrderType,
     TimeInForce,
 )
+from smtrading.flow import pulses
 from smtrading.instruments.market_hours import CALENDARS, local_date, market_status, session_on
 from smtrading.instruments.models import Instrument
 from smtrading.paperclip.client import PaperclipError
@@ -443,7 +444,7 @@ class ProtectionAlarm:
             for key, (f, p) in current.items():
                 if key in opened:
                     continue
-                await enqueue(session, source="system", category="system", level="warning",
+                await enqueue(session, source="system:eng", category="system", level="warning",
                               text=telegram_text(
                                   f.position, p,
                                   owner_only=f.position.portfolio_id not in reachable))
@@ -502,6 +503,7 @@ class ProtectionAlarm:
                             title=title,
                             description=issue_description(finding, self._zone),
                             assignee_agent_id=assignee)
+                        await pulses.add(None, pulses.PC_TASK, "protection")  # Sorveglianza → Paperclip
                     except PaperclipError as e:
                         error = e.message
                         results[pos_key] = None

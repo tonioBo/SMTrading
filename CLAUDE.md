@@ -2,7 +2,7 @@
 
 ## Neurograph
 
-Gli strumenti `get_forecast`, `get_bracket_odds` e `get_regime` li calcola Neurograph, un altro progetto su un altro PC
+Gli strumenti `get_forecast`, `get_bracket_odds`, `get_regime`, `get_market_link`, `get_short_check` e `get_trend_status` li calcola Neurograph, un altro progetto su un altro PC
 (sulla VPN WireGuard). Prima di lavorare su questi strumenti, sull'invio notturno (`backend/src/smtrading/neurograph/`) o sulle
 istruzioni degli agenti che li usano, leggi:
 

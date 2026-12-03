@@ -150,10 +150,10 @@ async def test_add_pair_and_send_wakes_the_tv_and_opens_the_link(env, tv, caplog
     texts.append(caplog.text)
     assert not [t for t in texts if token in t]
 
-    # the «Fiume dei flussi»: Database → Schermo TV, and the node's health
+    # the «Fiume dei flussi»: Portale → Schermo TV (a person sent it), and the node's health
     ev = (await c.get("/api/flow/events")).json()["events"]
     [e] = [e for e in ev if e["kind"] == "tv"]
-    assert e["path"] == ["db", "tv"] and e["hops"] == ["schermata Salute e avvisi"]
+    assert e["path"] == ["portal", "tv"] and e["hops"] == ["schermata Salute e avvisi"]
     assert e["outcome"] == "ok"
     nodes = {n["key"]: n for n in (await c.get("/api/flow/map")).json()["nodes"]}
     assert nodes["tv"]["label"] == "Schermo TV"

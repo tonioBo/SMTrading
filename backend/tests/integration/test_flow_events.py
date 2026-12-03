@@ -129,7 +129,7 @@ async def test_mcp_paths_by_destination(db_session, agent):
     await _mcp(db_session, agent, "unknown_tool", at=T + 3 * S)
     events = await flow_events(db_session, after=None, limit=500, now=T + 5 * S)
     by_method = {e["hops"][0]: e for e in events}
-    assert by_method["place_order"]["path"] == [a, "pc", "mcp", "eng"]
+    assert by_method["place_order"]["path"] == [a, "pc", "mcp", "eng", "mcp", "pc"]  # the engine answers
     assert by_method["send_telegram"]["path"] == [a, "pc", "mcp", "tg"]
     assert by_method["send_telegram"]["symbol"] is None
     assert "segreto" not in repr(events)
@@ -141,11 +141,21 @@ async def test_mcp_paths_by_destination(db_session, agent):
         assert len(e["hops"]) == len(e["path"]) - 1
 
 
-async def test_admin_rows_are_not_events(db_session, agent):
-    await _mcp(db_session, agent, "admin:order.place")
-    await _mcp(db_session, None, "admin:agent.notify")
+async def test_admin_rows_are_portal_actions_not_mcp_calls(db_session, agent):
+    """A person's action in the portal (`admin:*`) starts at «Portale»: an order goes to the engine, a
+    setting to the database; the TV's commands and the test message are drawn elsewhere, the command
+    line not at all."""
+    order = await _mcp(db_session, agent, "admin:order.place")
+    notify = await _mcp(db_session, None, "admin:agent.notify", outcome="INVALID")
+    await _mcp(db_session, None, "admin:tv.display")
+    await _mcp(db_session, None, "admin:telegram.test")
+    await _mcp(db_session, None, "admin:cli")
     await _mcp(db_session, None, "get_quote")  # no agent: not an agent's call
-    assert await flow_events(db_session, after=None, limit=500, now=T + 5 * S) == []
+    events = await flow_events(db_session, after=None, limit=500, now=T + 5 * S)
+    assert [(e["id"], e["kind"], e["path"], e["outcome"]) for e in events] == [
+        (f"portal:{order.id}", "portal", ["portal", "eng"], "ok"),
+        (f"portal:{notify.id}", "portal", ["portal", "db"], "error")]
+    assert events[0]["hops"] == ["ordine dal portale"] and events[0]["who"] == "portal"
 
 
 async def test_error_outcome_marks_the_event(db_session, agent):
@@ -248,8 +258,22 @@ async def test_telegram_agent_rows_not_counted_twice(db_session, agent):
     events = await flow_events(db_session, after=None, limit=500, now=T + 5 * S)
     assert len(events) == 2
     e = next(x for x in events if x["id"] == f"tg:{mine.id}")
-    assert e["path"] == ["eng", "tg"] and e["hops"] == ["avviso"] and e["who"] == "eng"
+    assert e["path"] == ["sorv", "tg"] and e["hops"] == ["avviso"] and e["who"] == "sorv"
     assert e["kind"] == "telegram" and e["ts"] == T + S
+
+
+async def test_system_messages_start_at_the_node_that_sends_them(db_session):
+    """The origin in `source` ("system:<origin>"): Sorveglianza, BrokerSync, Motore, Regole, Portale;
+    the wake's messages are its wake events already (not drawn twice)."""
+    rows = {o: TelegramOutbox(source=f"system:{o}", category="system", level="info", text="t",
+                              status="sent", sent_at=T + S, created_at=T)
+            for o in ("sorv", "sync", "eng", "rules", "portal", "wake")}
+    db_session.add_all(rows.values())
+    await db_session.flush()
+    events = {e["id"]: e for e in await flow_events(db_session, after=None, limit=500, now=T + 5 * S)}
+    for o in ("sorv", "sync", "eng", "rules", "portal"):
+        assert events[f"tg:{rows[o].id}"]["path"] == [o, "tg"], o
+    assert f"tg:{rows['wake'].id}" not in events
 
 
 async def test_twins_recap_travels_twins_to_telegram(db_session):

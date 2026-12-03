@@ -35,7 +35,7 @@ class TelegramOutbox(Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
-    source: Mapped[str] = mapped_column(String(64))  # "system" | "agent:<uuid>"
+    source: Mapped[str] = mapped_column(String(64))  # "system:<origin>" (a flow node: telegram.outbox.ORIGINS) | "agent:<uuid>"
     category: Mapped[str] = mapped_column(String(16))  # event|digest|daily|weekly|agent|test|live|system|twins
     level: Mapped[str] = mapped_column(String(16))
     text: Mapped[str] = mapped_column(Text)  # the caption of a document row

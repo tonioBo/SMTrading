@@ -205,7 +205,7 @@ async def test_failed_backup_is_recorded_and_alerted(admin, tmp_path, dests):
     for d in dests:  # no partial file is left behind
         assert [p.name for p in d.iterdir()] == []
     [msg] = await _outbox(admin.sm)
-    assert (msg.category, msg.level, msg.source) == ("system", "warning", "system")
+    assert (msg.category, msg.level, msg.source) == ("system", "warning", "system:sorv")
     assert msg.text == "💾 Backup non riuscito: pg_dump uscito con 1: connection refused"
     section = await _health_backup(admin)
     assert section["status"] == "problema"

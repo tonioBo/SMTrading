@@ -1,5 +1,11 @@
 """The Telegram outbox: rows are written in the caller's transaction and sent by the
-worker's OutboxSender."""
+worker's OutboxSender.
+
+`source`: "agent:<uuid>" for an agent's message, "system:<origin>" for SMTrading's own, the origin being the
+«Fiume dei flussi» node that sends it (ORIGINS): `sorv` the monitoring jobs (sentinel, alarms, goal alerts,
+summaries, backups, Paperclip watchdog, Neurograph sends), `sync` the broker side, `eng` messages about an order
+(the activity feed's fills and orders, protections, the day and plan closes), `rules` the automatic rules, `wake`
+the day wake without an agent, `portal` a portal action. A plain "system" (older rows) is read as `sorv`."""
 
 import uuid
 from datetime import timedelta
@@ -19,6 +25,18 @@ LIVE_CATEGORY = "live"  # real-money messages: never stale-skipped (Ruling R8.4)
 MAX_DOCUMENT_BYTES = 20 * 1024 * 1024  # a document row: at most 20 MB
 CAPTION_MAX_LEN = 1024  # Telegram's limit of a caption, in UTF-16 units
 DOCUMENT_NAME_MAX = 128
+SYSTEM = "system"
+ORIGINS = ("sorv", "sync", "eng", "rules", "wake", "portal")
+
+
+def is_system(source: str | None) -> bool:
+    return source == SYSTEM or (source or "").startswith(SYSTEM + ":")
+
+
+def system_origin(source: str | None) -> str:
+    """The flow node of a system message (`sorv` when unknown or untagged)."""
+    origin = (source or "").removeprefix(SYSTEM + ":")
+    return origin if origin in ORIGINS else "sorv"
 
 
 async def enqueue(session: AsyncSession, *, source: str, category: str, level: str,

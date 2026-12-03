@@ -31,6 +31,7 @@ from sqlalchemy.orm import aliased
 from smtrading.common.config import get_settings
 from smtrading.common.logsetup import register_secret
 from smtrading.engine.models import Fill, Order
+from smtrading.flow import pulses
 from smtrading.instruments.models import Instrument
 from smtrading.jobs.runs import run_job_once
 from smtrading.ledger.models import Account, AccountKind, Journal, JournalLine, JournalType
@@ -179,6 +180,7 @@ async def run_portafoglio(now: datetime, *, sessionmaker: async_sessionmaker[Asy
             out["failed"].append({"day": day.isoformat(), "reason": "file over 64 MB"})
             continue
         r = await _post(http, settings.neurograph_export_url, key, KIND, day, VERSION, body, len(rows))
+        await pulses.add(None, pulses.NG_SEND, KIND, ok=r.status == CONFIRMED)  # Database → Neurograph
         if r.status != CONFIRMED:
             out["failed"].append({"day": day.isoformat(), "reason": f"{r.status} {r.http_status}: {r.message}"})
             log.warning("neurograph portafoglio %s: %s %s %s", day, r.status, r.http_status, r.message)

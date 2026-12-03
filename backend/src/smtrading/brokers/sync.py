@@ -2127,7 +2127,7 @@ async def reconcile(
             owner_only = [pid for pid in involved if pid not in reachable]
             # the owner's alone (no agent sees them): one message per link
             if any(previous.get(pid) != diffs for pid in owner_only):
-                await enqueue(session, source="system", category="system", level="warning",
+                await enqueue(session, source="system:sync", category="system", level="warning",
                               text=await _owner_diff_text(
                                   session, owner_only, diffs,
                                   link_name if len(portfolio_ids) > 1 else None))

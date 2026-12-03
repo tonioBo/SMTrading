@@ -1,4 +1,4 @@
-"""The evening summary of mode B (Telegram, `source="system"`, never the activity feed):
+"""The evening summary of mode B (Telegram, `source="system:rules"`, never the activity feed):
 per portfolio with rules, once a day (`job_runs`), at the later of the NYSE close + 10
 minutes and 22:30 in the portfolio's time zone on a session day, at 22:30 on the others.
 
@@ -172,7 +172,7 @@ async def send_due_summaries(sessionmaker, redis, now: datetime, *,
             if text is not None:
                 async with sessionmaker() as s, s.begin():
                     if await run_job_once(s, SUMMARY_JOB, key):
-                        await enqueue(s, source="system", category="system", level="info",
+                        await enqueue(s, source="system:rules", category="system", level="info",
                                       text=text)
                         sent += 1
             checked.add(key)

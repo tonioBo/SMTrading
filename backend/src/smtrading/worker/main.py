@@ -24,6 +24,7 @@ from smtrading.common.db import make_engine
 from smtrading.common.heartbeat import write_heartbeat
 from smtrading.common.logsetup import configure_logging
 from smtrading.engine.processor import OrderProcessor
+from smtrading.flow import pulses as flow_pulses
 from smtrading.goals.alerts import GoalAlerts
 from smtrading.goals.plan_closer import PlanCloser
 from smtrading.instruments.closures import ClosureRefresher
@@ -221,6 +222,7 @@ async def run() -> None:
         async with httpx.AsyncClient() as http:
             router = MarketDataRouter(sessionmaker, redis, http)
             storico.install(sessionmaker, redis, process="worker", settings=settings)
+            flow_pulses.install(redis)  # the per-minute totals of the river (flow.pulses)
             gate = StartupGate(http, getattr(settings, "api_health_url", API_HEALTH_URL))
             async with asyncio.TaskGroup() as tg:
                 jobs = [

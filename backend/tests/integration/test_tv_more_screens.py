@@ -197,6 +197,24 @@ async def test_orders_empty(env):
     assert body["notes"] == ["Nessuna decisione e nessun ordine finora."]
 
 
+async def test_every_screen_read_counts_on_the_river(env):
+    """Database → Schermo TV on the «Fiume dei flussi»: each screen the TV reads (flow.pulses)."""
+    from redis.asyncio import Redis
+
+    from smtrading.flow import pulses
+
+    r = Redis.from_url(env.redis_url, decode_responses=True)
+    try:
+        await pulses.clear(r)
+        _, _, _, _, v = await _links(env)
+        for screen in ("orders", "orders", "campaign"):
+            assert (await v.get(f"/api/tv-display/{screen}")).status_code == 200
+        assert await pulses.counted(r, pulses.TV_READ) == [("campaign", "ok", 1), ("orders", "ok", 2)]
+    finally:
+        await pulses.clear(r)
+        await r.aclose()
+
+
 # -- «Andamento della campagna» ----------------------------------------------------------
 
 

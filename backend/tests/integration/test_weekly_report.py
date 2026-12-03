@@ -157,7 +157,7 @@ async def test_friday_report_is_queued_once_and_sent_as_a_document(maker):
     await _job(maker, clock).tick()
     [row] = await _rows(maker)
     assert (row.category, row.status, row.source, row.document_name) == (
-        "weekly", "pending", "system", "resoconto-settimanale-2027-03-08-2027-03-12.pdf")
+        "weekly", "pending", "system:sorv", "resoconto-settimanale-2027-03-08-2027-03-12.pdf")
     assert row.text.split("\n") == [
         "📄 Resoconto settimanale — 08/03–12/03/2027",
         "P&L totale: +30,00 € (+3,00%)",

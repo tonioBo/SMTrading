@@ -102,6 +102,34 @@ export function useNeurographLab(symbol: string, timeframe: "1d" | "1h", horizon
   });
 }
 
+/** one MCP tool that calls Neurograph, with the agents' use of it (`/api/neurograph-lab/tools`) */
+export interface ExposedTool {
+  name: string;
+  label_it: string;
+  calls_24h: number;
+  calls_7d: number;
+  errors_24h: number;
+  errors_7d: number;
+  last_call: string | null;
+  used_by_7d: string[];
+}
+
+export interface ExposedTools {
+  tools: ExposedTool[];
+  /** the active agents: every one can call these tools */
+  agents: string[];
+  at: string;
+}
+
+export function useNeurographTools() {
+  return useQuery({
+    queryKey: ["neurograph-lab", "tools"],
+    queryFn: () => apiFetch<ExposedTools>("/api/neurograph-lab/tools"),
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+  });
+}
+
 export function useBracketOdds(symbol: string) {
   return useMutation({
     mutationFn: (body: BracketIn) =>

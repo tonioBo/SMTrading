@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.common.config import get_settings
 from smtrading.engine.models import Order
-from smtrading.flow.events import collect_events
+from smtrading.flow.events import collect_window
 from smtrading.flow.map import destination, families, family, link_key
 from smtrading.portfolios.models import total_portfolio_ids
 
@@ -44,9 +44,12 @@ Window = int | str
 # the name of a non-MCP event on its links
 _KIND_LABEL = {"order_sent": "ordine inviato", "order_rejected": "ordine rifiutato",
                "fill": "esecuzione", "auto": "regola automatica",
-               "twin": "gemello senza agenti", "wake": "sveglia in giornata"}
+               "twin": "gemello senza agenti", "wake": "sveglia in giornata",
+               "storico_w": "scrittura nello storico"}
 # the kinds whose first hop label is what travelled (a tool, a category, what a connector gave)
-_HOP_KINDS = ("mcp", "telegram", "export", "tv", "conn")
+_HOP_KINDS = ("mcp", "telegram", "export", "tv", "conn", "portal", "storico_r", "ng_send", "pc_task",
+              "pc_read", "tv_read")
+PULSE_LIMIT = 60_000  # the per-minute totals read for a window (a whole day: 1440 minutes × their kinds)
 
 
 def _tool(event: dict) -> str:
@@ -100,7 +103,8 @@ async def flow_summary(session: AsyncSession, *, now: datetime, window: Window |
     tz = tz or get_settings().tz
     since, window_min, limit = window_bounds(window if window is not None else window_min,
                                              now, tz)
-    read = await collect_events(session, since=since, until=now, limit=limit, redis=redis)
+    read, truncated = await collect_window(session, since=since, until=now, limit=limit, redis=redis,
+                                           pulse_limit=PULSE_LIMIT)
     events = _merge(read, extra)
     calls: Counter[str] = Counter()
     errors: Counter[str] = Counter()
@@ -110,15 +114,16 @@ async def flow_summary(session: AsyncSession, *, now: datetime, window: Window |
     errors_window = 0
     for e in events:
         tool, failed = _tool(e), e["outcome"] == "error"
-        errors_window += failed
+        n = e.get("count", 1)  # a per-minute total counts its events
+        errors_window += failed * n
         if e["kind"] == "mcp":
             mcp_latencies.append(e["latency_ms"] or 0)
         for key in {link_key(a, b) for a, b in zip(e["path"], e["path"][1:], strict=False)}:
-            calls[key] += 1
-            errors[key] += failed
-            tools[key][tool] += 1
+            calls[key] += n
+            errors[key] += failed * n
+            tools[key][tool] += n
         for node in set(e["path"]):
-            touches[node] += 1
+            touches[node] += n
     return {
         "links": {k: {"calls": n, "errors": errors[k],
                       "top_tools": [{"tool": t, "calls": c}
@@ -131,7 +136,7 @@ async def flow_summary(session: AsyncSession, *, now: datetime, window: Window |
             "errors_window": errors_window,
             "mcp_latency_ms": (round(sum(mcp_latencies) / len(mcp_latencies))
                                if mcp_latencies else None),
-            "truncated": len(read) >= limit,
+            "truncated": truncated,
         },
     }
 
@@ -143,8 +148,9 @@ class _Stat:
         self.calls = self.errors = self.ms = self.timed = 0
 
     def add(self, event: dict) -> None:
-        self.calls += 1
-        self.errors += event["outcome"] == "error"
+        n = event.get("count", 1)
+        self.calls += n
+        self.errors += (event["outcome"] == "error") * n
         if event["kind"] == "mcp":
             self.ms += event["latency_ms"] or 0
             self.timed += 1
@@ -163,7 +169,8 @@ async def flow_tools(session: AsyncSession, *, window: Window, now: datetime,
     read (`resource:<uri>`) counts in its family after the catalog tools."""
     tz = tz or get_settings().tz
     since, _, limit = window_bounds(window, now, tz)
-    read = await collect_events(session, since=since, until=now, limit=limit, redis=redis)
+    read, truncated = await collect_window(session, since=since, until=now, limit=limit, redis=redis,
+                                           pulse_limit=PULSE_LIMIT)
     events = _merge(read, extra)
     by_tool: dict[str, _Stat] = defaultdict(_Stat)
     by_link: dict[str, dict[str, _Stat]] = defaultdict(lambda: defaultdict(_Stat))
@@ -185,4 +192,4 @@ async def flow_tools(session: AsyncSession, *, window: Window, now: datetime,
                        key=lambda d: (-d["calls"], d["tool"]))
              for k, tools in by_link.items()}
     return {"window": window, "families": fams, "other": other, "links": links,
-            "truncated": len(read) >= limit}
+            "truncated": truncated}

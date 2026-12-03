@@ -21,7 +21,7 @@ from smtrading.agents.models import McpAuditLog
 from smtrading.common.config import get_settings
 from smtrading.common.crypto import encrypt_json
 from smtrading.common.db import make_engine
-from smtrading.marketdata import served
+from smtrading.flow import pulses
 from smtrading.telegram.config import TelegramConfig, save_config
 from smtrading.telegram.models import TelegramOutbox
 
@@ -88,6 +88,7 @@ ADMIN_ONLY_READS = {
     ("GET", "/api/tv/admin/screens"),
     # «Neurograph»: the agents' Neurograph tools by hand, admin only
     ("GET", "/api/neurograph-lab/{symbol}"),
+    ("GET", "/api/neurograph-lab/tools"),  # the tools that call Neurograph and their use
     # «Raccolta per Neurograph»: the setting and its status, admin only
     ("GET", "/api/neurograph-raccolta"),
     ("GET", "/api/neurograph-raccolta/stato"),
@@ -211,7 +212,7 @@ async def env(fresh_db, redis_url, monkeypatch):
         keys = [k async for k in r.scan_iter("ua:anon:*")]
         if keys:
             await r.delete(*keys)
-        await r.delete(served.STREAM)  # the connectors' calls of earlier tests (the river)
+        await pulses.clear(r)  # the per-minute totals of earlier tests (the river)
     finally:
         await r.aclose()
     engine = make_engine(fresh_db)
@@ -238,7 +239,7 @@ async def _telegram(sm) -> None:
 async def _outbox_texts(sm) -> list[str]:
     async with sm() as s:
         return list(await s.scalars(select(TelegramOutbox.text).where(
-            TelegramOutbox.source == "system").order_by(TelegramOutbox.id)))
+            TelegramOutbox.source == "system:portal").order_by(TelegramOutbox.id)))
 
 
 async def _audit(sm, prefix="admin:user.") -> list[McpAuditLog]:

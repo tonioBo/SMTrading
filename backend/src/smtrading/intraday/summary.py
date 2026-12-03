@@ -1,4 +1,4 @@
-"""The end-of-day summary of mode A (Telegram, `source="system"`): the triggers of a
+"""The end-of-day summary of mode A (Telegram, `source="system:sorv"`): the triggers of a
 portfolio's session by outcome, and its own day trades in the window."""
 from datetime import date, datetime, time, timedelta
 

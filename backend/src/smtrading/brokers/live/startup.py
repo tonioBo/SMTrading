@@ -47,7 +47,7 @@ async def warn_if_fake_broker(sessionmaker: async_sessionmaker[AsyncSession], *,
     _warned.add(process)
     try:
         async with sessionmaker() as session:
-            await enqueue(session, source="system", category=LIVE_CATEGORY,
+            await enqueue(session, source="system:sync", category=LIVE_CATEGORY,
                           level=str(ActivityLevel.critical),
                           text=FAKE_BROKER_TEXT.format(process=process))
             await session.commit()

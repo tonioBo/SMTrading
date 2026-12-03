@@ -31,6 +31,8 @@ user sees in the portal, nothing else. A missing, revoked or foreign link is 401
                                            that has some)
     GET /api/tv-display/campaign_chart     «Andamento della campagna»: the total value day
                                            by day, each portfolio, the goal
+
+Every screen read counts on the «Fiume dei flussi» (`flow.pulses`, Database or Prezzi → Schermo TV).
 """
 
 from datetime import UTC, datetime, timedelta
@@ -43,6 +45,7 @@ from pydantic import BaseModel, Field
 from smtrading.admin.auth import ENTRY_HEADER, DbSession, RedisClient
 from smtrading.admin.models import AdminUser
 from smtrading.common.errors import ErrorCode
+from smtrading.flow import pulses
 from smtrading.flow.health import flow_health
 from smtrading.mcp.dto import to_jsonable
 from smtrading.tv import codes, display, link, sounds
@@ -185,18 +188,21 @@ async def flow(owner: Owner, session: DbSession, redis: RedisClient,
     if not user.is_admin:
         return refused_response(DisplayRefused(403, "il Fiume dei flussi è solo per gli "
                                               "amministratori"))
+    await pulses.add(redis, pulses.TV_READ, "flow")
     return to_jsonable(await display.flow_screen(session, redis, after=_time(after),
                                                  now=datetime.now(UTC)))
 
 
 @router.get("/campaign")
-async def campaign(owner: Owner, session: DbSession) -> dict:
+async def campaign(owner: Owner, session: DbSession, redis: RedisClient) -> dict:
+    await pulses.add(redis, pulses.TV_READ, "campaign")
     return to_jsonable(await display.campaign_screen(session, now=datetime.now(UTC)))
 
 
 @router.get("/health")
 async def health(owner: Owner, session: DbSession, redis: RedisClient) -> dict:
     _, user = owner
+    await pulses.add(redis, pulses.TV_READ, "health")
     return to_jsonable(await display.health_screen(session, redis, now=datetime.now(UTC),
                                                    with_nodes=user.is_admin))
 
@@ -207,16 +213,19 @@ async def markets(owner: Owner, request: Request, session: DbSession,
     from smtrading.admin.routes_markets_v2 import services
 
     runtime = getattr(request.app.state, "mcp_runtime", None)
+    await pulses.add(redis, pulses.TV_READ, "markets")
     return to_jsonable(await display.markets_screen(
         session, redis, services(request).overview, getattr(runtime, "router", None),
         now=datetime.now(UTC)))
 
 
 @router.get("/orders")
-async def orders(owner: Owner, session: DbSession) -> dict:
+async def orders(owner: Owner, session: DbSession, redis: RedisClient) -> dict:
+    await pulses.add(redis, pulses.TV_READ, "orders")
     return to_jsonable(await display.orders_screen(session, now=datetime.now(UTC)))
 
 
 @router.get("/campaign_chart")
-async def campaign_chart(owner: Owner, session: DbSession) -> dict:
+async def campaign_chart(owner: Owner, session: DbSession, redis: RedisClient) -> dict:
+    await pulses.add(redis, pulses.TV_READ, "campaign_chart")
     return to_jsonable(await display.campaign_chart_screen(session, now=datetime.now(UTC)))

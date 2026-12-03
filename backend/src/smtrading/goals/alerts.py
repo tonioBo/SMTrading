@@ -47,6 +47,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.common.config import get_settings
+from smtrading.flow import pulses
 from smtrading.goals.benchmark import BenchmarkSampler
 from smtrading.goals.models import Goal, GoalAlert
 from smtrading.goals.progress import (
@@ -314,7 +315,7 @@ class GoalAlerts:
                     row.alerted, row.near_sent, row.sent, row.issues = None, False, {}, {}
                 issues = copy.deepcopy(row.issues or {})
                 for event in step(row, p, today):
-                    await enqueue(session, source="system", category="system",
+                    await enqueue(session, source="system:sorv", category="system",
                                   level="info" if event in (BACK_EV, BELOW_EV, WITHIN_EV)
                                   else "warning", text=alert_text(event, p))
                     roles = ISSUES.get(event, ())
@@ -377,6 +378,8 @@ class GoalAlerts:
                             assignee_agent_id=assignee,
                             priority=entry.get("priority") or "high")
                         results[(goal_id, start, key)] = ("created", ident)
+                        if not found:  # Sorveglianza → Paperclip on the river
+                            await pulses.add(None, pulses.PC_TASK, "goals")
                     except PaperclipError as e:
                         log.warning("goal issue not created in Paperclip: %s", e.message)
                         results[(goal_id, start, key)] = (

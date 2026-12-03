@@ -52,7 +52,7 @@ async def test_flow_map_from_db(fresh_db):
                  ["mcp", "ds"],
                  ["eng", "sync"], ["eng", "sim"], ["eng", "tg"], ["px", "rules"],
                  ["rules", "eng"], ["db", "twins"], ["px", "twins"], ["twins", "eng"],
-                 ["db", "wake"], ["px", "wake"], ["pc", "wake"], ["wake", "tg"]):
+                 ["px", "wake"], ["sorv", "tg"], ["portal", "eng"], ["px", "ng"], ["pc", "wake"], ["wake", "tg"]):
         assert pair in links, pair
     assert len(links) == len({tuple(p) for p in links})
     keys = set(nodes)

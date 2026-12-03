@@ -132,6 +132,7 @@ function lastSession(now: number): Range {
 /** the tool an event is counted under (as the backend's summary) */
 function toolOf(e: FlowEvent): string {
   if (e.kind === "order_sent") return e.hops[1] ?? e.hops[0] ?? e.kind;
+  if (e.kind === "storico_w") return "scrittura nello storico"; // its label carries the counts
   return e.hops[0] ?? e.kind;
 }
 
@@ -160,7 +161,8 @@ export class SummaryTally {
   add(events: FlowEvent[]): void {
     for (const e of events) {
       const bad = e.outcome === "error";
-      if (bad) this.errors++;
+      const n = e.count ?? 1; // a per-minute total counts its events
+      if (bad) this.errors += n;
       if (e.kind === "mcp") {
         this.mcp++;
         this.mcpMs += e.latency_ms ?? 0;
@@ -175,11 +177,11 @@ export class SummaryTally {
       for (const k of keys) {
         let l = this.links.get(k);
         if (!l) this.links.set(k, (l = { calls: 0, errors: 0, tools: new Map() }));
-        l.calls++;
-        if (bad) l.errors++;
-        l.tools.set(tool, (l.tools.get(tool) ?? 0) + 1);
+        l.calls += n;
+        if (bad) l.errors += n;
+        l.tools.set(tool, (l.tools.get(tool) ?? 0) + n);
       }
-      for (const n of new Set(e.path)) this.touches.set(n, (this.touches.get(n) ?? 0) + 1);
+      for (const k of new Set(e.path)) this.touches.set(k, (this.touches.get(k) ?? 0) + n);
     }
   }
 

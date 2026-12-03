@@ -109,6 +109,22 @@ describe("summarizeEvents", () => {
     expect(s.head).toEqual({ calls_per_min: 0.3, orders_today: 1, errors_window: 1, mcp_latency_ms: 400 });
   });
 
+  it("counts a per-minute total as the events it stands for", () => {
+    const s = summarizeEvents(
+      [
+        ev({ id: "pulse:1:conn:yahoo:quote:ok", kind: "conn", who: "conn:yahoo", path: ["conn:yahoo", "px"], hops: ["prezzi"], latency_ms: null, count: 42 }),
+        ev({ id: "pulse:1:storico_w:ok", kind: "storico_w", who: "px", path: ["px", "sp"], hops: ["storico: 900 prezzi"], latency_ms: null, count: 5 }),
+        ev({ id: "pulse:1:storico_w:error", kind: "storico_w", who: "px", path: ["px", "sp"], hops: ["storico: 3 prezzi"], outcome: "error", latency_ms: null, count: 1 }),
+      ],
+      1,
+      [["conn:yahoo", "px"], ["px", "sp"]],
+    );
+    expect(s.links["conn:yahoo|px"]).toEqual({ calls: 42, errors: 0, top_tools: [{ tool: "prezzi", calls: 42 }] });
+    expect(s.links["px|sp"]).toEqual({ calls: 6, errors: 1, top_tools: [{ tool: "scrittura nello storico", calls: 6 }] });
+    expect(s.head.errors_window).toBe(1);
+    expect(s.head.calls_per_min).toBe(0); // no agent's call
+  });
+
   it("has no traffic and no mean time on an empty window", () => {
     const s = summarizeEvents([], 60, links);
     expect(s.links).toEqual({});

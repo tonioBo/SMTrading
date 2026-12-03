@@ -26,12 +26,19 @@ get_predictions (read only, Kalshi and Polymarket).
 
 02/12/2026: changed on purpose for «Catalogo più grande» (owner decision of 02/12): the new European markets
 (Amsterdam, Brussels, Lisbon, Dublin, Madrid, SIX, Stockholm, Copenhagen, Helsinki, Oslo, Vienna) in the
-descriptions of search_instruments, get_instrument and get_market_status (no tool or schema changed)."""
+descriptions of search_instruments, get_instrument and get_market_status (no tool or schema changed).
+
+Branch legame-mercato (asked by Luca on 01/12/2026, to be merged only with the owners' yes): get_market_link, from
+Neurograph (read only).
+
+Branch legame-mercato, 02/12/2026 (asked by Luca, to be merged only with the owners' yes): get_short_check and
+get_trend_status (from Neurograph, read only), get_bracket_odds' optional cost_bp, get_decision_costs and
+get_target_cost_check (read only, never blocking)."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "66360af505c74d9e1d8f2a41c67249c9a56aae5eca3db029c3d401c7a030ae68"
+FROZEN_FINGERPRINT = "2f91bc81bb306d2305d50179c244fb624419da19cd737f602c7c57a5198c1212"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

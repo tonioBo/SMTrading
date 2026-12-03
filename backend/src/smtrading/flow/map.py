@@ -1,35 +1,46 @@
 """The node map of the «Fiume dei flussi»: nodes, links, where each MCP tool goes.
 
-Columns, left to right: 0 agents · 1 orchestration (Paperclip) · 2 MCP door, automatic
-rules, the twins without agents and the day wake · 3 engine and data (Neurograph, Motore ordini, Database, Prezzi,
+Columns, left to right: 0 agents · 1 orchestration (Paperclip) and the portal · 2 MCP door, automatic
+rules, the twins without agents, the day wake and «Sorveglianza» (the monitoring jobs) · 3 engine and data (Neurograph, Motore ordini, Database, Prezzi,
 Fonti dati) · 4 outputs
 (BrokerSync, Simulato, Telegram, Schermo TV) · 5 brokers. Agent nodes are the `agents` rows, broker
 nodes the `broker_links` kinds that exist (one per kind). `kind` is the colour family.
 
 Destinations of an MCP call: "eng" (Motore ordini), "px" (Prezzi), "ng" (Neurograph), "sp" (Storico prezzi),
 "db" (Database), "tg" (Telegram), "ds" (Fonti dati: the free public sources read by the
-read-only tools, `smtrading.datasources`), "mcp" (the call ends at the MCP). Calls to "eng" and
-"tg" are one way (an order, a message); the others answer with data (`… → MCP → Paperclip`).
-Database → Neurograph is the nightly export (not an MCP call); Database → Schermo TV the
-screens sent to a user's smart TV (`smtrading.tv`, not an MCP call); Prezzi → Schermo TV
-the indices, followed titles and sector map of its «Mercati di oggi». Database → Gemelli
+read-only tools, `smtrading.datasources`), "mcp" (the call ends at the MCP). Calls to "tg" are
+one way (a message); the others answer (`… → MCP → Paperclip`), the engine too (an order id, a preview).
+Database → Neurograph: the nightly files (decisions, orders, fills, portfolio); Prezzi → Neurograph: the
+minute bars of the Nasdaq-100 and the market data collection (not MCP calls). Portale → Schermo TV: a
+screen sent to a user's smart TV (`smtrading.tv`); Database / Prezzi → Schermo TV: what the TV reads
+for its screens (Prezzi: «Mercati di oggi»). Portale → Motore / Database / Telegram: a person's
+action in the portal (the `admin:*` audit rows, a test message). Sorveglianza → Telegram: the
+monitoring jobs' messages (each system message is drawn from the node that sends it:
+`telegram.outbox.ORIGINS`); Sorveglianza → Paperclip: a task opened for an agent (goal alerts,
+protections); Sorveglianza → Motore: the system's own orders (day close, plan close); Paperclip →
+Database: what the Paperclip reader keeps (costs, runs, routines). Database → Gemelli
 → Motore ordini (→ Simulato) is the path of the twins (`smtrading.twins`): the CEO's
 approved strategies read from the database, the closed daily bars from Prezzi, the
 next-session orders through the engine, filled by the simulated broker. Gemelli → Telegram: their
 evening recap, once per trading day after the last close (`smtrading.twins.recap`).
 Agent ↔ agent: the exchanges between agents in Paperclip (a task opened for another agent,
 a comment to it, a handoff; `smtrading.flow.exchanges`), one link per pair that talked
-lately, drawn as an arc on the agents' column. Database/Prezzi → Sveglia in giornata → Paperclip (or Telegram) is the day wake
+lately, drawn as an arc on the agents' column. Prezzi → Sveglia in giornata → Paperclip (or Telegram) is the day wake
 (`smtrading.intraday.wake`): at each closed bar the approved day strategies of a portfolio
 in day mode are checked, and a trigger opens a task for its Portfolio Manager (drawn on the
 link Paperclip–Sveglia, travelled backwards like an MCP answer) or, without an agent, a
-Telegram message. Prezzi → Storico prezzi: the prices and bars kept in the database (`smtrading.storico`); Storico
-prezzi → Neurograph: its nightly «storico» files; MCP → Storico prezzi: get_price_history and get_ticks.
+Telegram message. Prezzi → Storico prezzi: the prices and bars kept in the database (`smtrading.storico`, per
+minute totals of the writes), travelled backwards when the router answers bars from it; Storico prezzi →
+Neurograph: its nightly «storico» files; MCP → Storico prezzi: get_price_history and get_ticks.
+
+High-volume flows (a connector's call, the price history's writes and reads, the TV's reads, the
+Neurograph sends that keep no row, the Paperclip tasks and reads) are counted per minute in Redis
+(`flow.pulses`): one event per minute and kind, with its `count`.
 
 Connectors (01/12): every enabled connector is a small node of its own around its hub, a
 market-data provider around «Prezzi», a free data source around «Fonti dati»
 (`conn:<name>`, `hub`), linked to it; a pulse travels the link when that connector really
-served a call (`marketdata.served`).
+served calls in that minute (`marketdata.served`).
 
 The lens (v2): every MCP tool and resource belongs to one family (`TOOL_FAMILY`,
 `RESOURCE_FAMILY`), every market-data provider of the router has a display name
@@ -50,7 +61,7 @@ from smtrading.instruments.market_hours import local_date, session_on
 from smtrading.marketdata.registry import PROVIDERS
 
 DESTS = ("eng", "px", "ng", "db", "tg", "ds", "sp", "mcp")
-ONE_WAY_DESTS = frozenset({"eng", "tg"})
+ONE_WAY_DESTS = frozenset({"tg"})  # the engine answers (an order id, a preview)
 
 _ENG, _PX, _NG, _DB, _TG, _DS, _SP = "eng", "px", "ng", "db", "tg", "ds", "sp"
 
@@ -61,14 +72,16 @@ TOOL_DEST: dict[str, str] = {
     "get_transactions": _DB, "get_performance": _DB, "get_risk_limits": _DB,
     # tools_orders: the order engine (risk checks, cash, orders); plain reads of the
     # orders table answer from the database
-    "check_tradable": _ENG, "preview_order": _ENG, "place_order": _ENG,
+    "check_tradable": _DB,  # the broker tradability kept by BrokerSync (brokers.tradability)
+    "preview_order": _ENG, "place_order": _ENG,
     "place_bracket_order": _ENG, "place_oco_order": _ENG, "modify_order": _ENG,
     "cancel_order": _ENG, "cancel_all_orders": _ENG, "close_position": _ENG,
     "close_all_positions": _ENG,
     "get_order": _DB, "list_orders": _DB,
     # tools_market: market data, news, instruments
     "search_instruments": _PX, "get_instrument": _PX, "get_quote": _PX, "get_bars": _PX,
-    "get_market_status": _PX, "get_indicators": _PX, "get_fx_rate": _PX, "get_news": _PX,
+    "get_market_status": "mcp",  # computed by the MCP from the market calendar
+    "get_indicators": _PX, "get_fx_rate": _PX, "get_news": _PX,
     "get_fundamentals": _PX, "get_earnings_calendar": _PX, "get_dividends": _PX,
     "screen": _PX,
     # tools_alerts / tools_watch: watchlists and alerts kept in the database
@@ -83,9 +96,12 @@ TOOL_DEST: dict[str, str] = {
     "log_decision": _DB, "get_decisions": _DB, "get_activity_feed": _DB,
     "set_trading_halt": _DB, "get_trading_halt": _DB, "get_goals": _DB,
     "get_instructions_appendix": _DB,
-    # tools_telegram / tools_forecast / tools_bracket / tools_regime
+    # tools_telegram / tools_forecast / tools_bracket / tools_regime / tools_market_link / tools_short / tools_trend
     "send_telegram": _TG,
-    "get_forecast": _NG, "get_bracket_odds": _NG, "get_regime": _NG,
+    "get_forecast": _NG, "get_bracket_odds": _NG, "get_regime": _NG, "get_market_link": _NG,
+    "get_short_check": _NG, "get_trend_status": _NG,
+    # tools_decision_costs (the database) / tools_target_cost (the broker fee presets and a quote)
+    "get_decision_costs": _DB, "get_target_cost_check": _PX,
     # tools_storico: the price history kept in SMTrading's own database
     "get_price_history": _SP, "get_ticks": _SP,
     # tools_datasources: the free public data sources (read only)
@@ -127,14 +143,15 @@ TOOL_FAMILY: dict[str, str] = {
     "delete_watchlist": _MKT, "create_alert": _MKT, "list_alerts": _MKT, "delete_alert": _MKT,
     # risk limits, the trading halt, Neurograph's risk range
     "get_risk_limits": _RSK, "set_trading_halt": _RSK, "get_trading_halt": _RSK,
-    "get_forecast": _RSK, "get_bracket_odds": _RSK, "get_regime": _RSK,
+    "get_forecast": _RSK, "get_bracket_odds": _RSK, "get_regime": _RSK, "get_market_link": _RSK,
+    "get_short_check": _RSK, "get_trend_status": _RSK, "get_target_cost_check": _RSK,
     # backtests and research
     "run_backtest": _RES, "get_backtest": _RES, "list_backtests": _RES,
     "run_walk_forward": _RES, "run_param_sweep": _RES, "run_portfolio_backtest": _RES,
     "get_research": _RES, "list_research": _RES,
     # decisions, activity, goals, the instructions appendix
     "log_decision": _DEC, "get_decisions": _DEC, "get_activity_feed": _DEC,
-    "get_goals": _DEC, "get_instructions_appendix": _DEC,
+    "get_goals": _DEC, "get_instructions_appendix": _DEC, "get_decision_costs": _DEC,
     # messages
     "send_telegram": _MSG,
 }
@@ -159,6 +176,10 @@ DATA_SOURCE_LABELS: dict[str, str] = {
     "cboe": "Cboe", "gdelt": "GDELT", "kalshi": "Kalshi", "polymarket": "Polymarket",
 }
 
+# the providers with a real-time stream (a `stream` of their own): the «Prezzi» node's description
+STREAMING_PROVIDERS = tuple(sorted((n for n, cls in PROVIDERS.items() if "stream" in vars(cls)),
+                                   key=lambda n: PRICE_SOURCE_LABELS.get(n, n).casefold()))
+
 # the connectors' own nodes: `conn:<name>` around their hub
 CONNECTOR_PREFIX = "conn:"
 CONNECTOR_HUBS = frozenset({_PX, _DS})
@@ -169,7 +190,8 @@ CAPABILITY_IT: dict[str, str] = {
     "search": "ricerca titoli", "screener": "filtro titoli",
 }
 # what a call gave, on the pulse (`marketdata.served`: a capability, or a data source's read)
-SERVED_IT: dict[str, str] = {**CAPABILITY_IT, "stream": "flusso", "read": "lettura"}
+SERVED_IT: dict[str, str] = {**CAPABILITY_IT, "stream": "flusso", "read": "lettura",
+                          "spark": "andamenti", "chart": "grafico"}  # the portal's Yahoo calls
 _CAPABILITY_ORDER = tuple(CAPABILITY_IT)
 
 BROKER_LABELS: dict[str, str] = {
@@ -184,6 +206,14 @@ BROKER_LABELS: dict[str, str] = {
 STATIC_NODES: dict[str, dict] = {
     "pc": {"label": "Paperclip", "kind": "agent", "column": 1,
            "description": "Orchestratore: sveglia gli agenti, task e sessioni"},
+    "portal": {"label": "Portale", "kind": "core", "column": 1,
+               "description": "Le azioni delle persone nel portale: ordini, impostazioni, "
+                              "portafogli, comandi alla TV, messaggi di prova"},
+    "sorv": {"label": "Sorveglianza", "kind": "core", "column": 2,
+             "description": "I controlli automatici di SMTrading: sentinella, allarmi, "
+                            "avvisi sugli obiettivi e sulle protezioni, riepiloghi, backup, "
+                            "controllo di Paperclip e degli invii a Neurograph; scrivono su "
+                            "Telegram e aprono compiti agli agenti"},
     "mcp": {"label": "MCP SMTrading", "kind": "core", "column": 2,
             "description": f"La porta degli agenti: {len(TOOL_DEST)} strumenti, "
                            "ogni chiamata registrata"},
@@ -198,8 +228,12 @@ STATIC_NODES: dict[str, dict] = {
                             "segnali delle strategie approvate; allo scatto apre un compito "
                             "al Portfolio Manager (senza agente: un messaggio Telegram)"},
     "ng": {"label": "Neurograph", "kind": "ng", "column": 3,
-           "description": "Forchetta di rischio GARCH (get_forecast) e ricezione notturna "
-                          "di decisioni, ordini ed esecuzioni, sulla VPN"},
+           "description": "Sulla VPN. Gli strumenti di rischio degli agenti ("
+                          + ", ".join(sorted(n for n, d in TOOL_DEST.items() if d == _NG))
+                          + ") e i file che SMTrading gli manda: di notte decisioni, ordini, "
+                          "esecuzioni e portafoglio, le barre al minuto del Nasdaq-100, lo "
+                          "storico dei prezzi (se acceso) e la raccolta dei dati di mercato "
+                          "(se accesa)"},
     "eng": {"label": "Motore ordini", "kind": "core", "column": 3,
             "description": "Controlli di rischio, prenotazione cassa, ordini e protezioni"},
     "db": {"label": "Database", "kind": "db", "column": 3,
@@ -212,7 +246,9 @@ STATIC_NODES: dict[str, dict] = {
                           "a gruppi dove il fornitore lo permette; il minuto solo per i simboli seguiti) e, "
                           "se acceso, l'invio a Neurograph"},
     "px": {"label": "Prezzi", "kind": "data", "column": 3,
-           "description": "Flussi in tempo reale Alpaca e Kraken, Yahoo, eToro"},
+           "description": "Il router dei dati di mercato: flussi in tempo reale ("
+                          + ", ".join(PRICE_SOURCE_LABELS.get(n, n) for n in STREAMING_PROVIDERS)
+                          + ") e richieste ai fornitori; ogni fornitore è un satellite"},
     "ds": {"label": "Fonti dati", "kind": "data", "column": 3,
            "description": "Fonti pubbliche gratuite, in sola lettura e in cache: calendario "
                           "economico (ForexFactory), documenti delle società USA (SEC EDGAR), "
@@ -252,9 +288,17 @@ AGENT_DEFAULT_DESCRIPTION = "Agente"
 STATIC_LINKS: tuple[tuple[str, str], ...] = (
     ("pc", "mcp"),
     *(("mcp", d) for d in DESTS if d != "mcp"),
-    ("eng", "sync"), ("eng", "sim"), ("eng", "tg"), ("px", "rules"), ("rules", "eng"),
-    ("db", "ng"),  # the nightly export of decisions, orders and fills (smtrading.neurograph)
-    ("db", "tv"),  # the screens sent to a user's smart TV (smtrading.tv)
+    ("eng", "sync"), ("eng", "sim"), ("px", "rules"), ("rules", "eng"),
+    # system messages on Telegram, by the node that sends them (telegram.outbox.ORIGINS)
+    ("eng", "tg"), ("sorv", "tg"), ("sync", "tg"), ("rules", "tg"), ("portal", "tg"),
+    ("sorv", "pc"),  # a task SMTrading opens for an agent (goal alerts, protections)
+    ("pc", "db"),  # what the Paperclip reader keeps: costs, runs, routines
+    ("sorv", "eng"),  # the system's own orders: the day close and the plan close
+    # the portal's actions: orders, settings, a screen sent to a TV
+    ("portal", "eng"), ("portal", "db"), ("portal", "tv"),
+    ("db", "ng"),  # the nightly files: decisions, orders, fills, portfolio (smtrading.neurograph)
+    ("px", "ng"),  # the minute bars of the Nasdaq-100 and the market data collection (raccolta)
+    ("db", "tv"),  # the TV screens read from the database (campaign, orders, health, the river)
     ("px", "tv"),  # the TV «Mercati di oggi»: indices, followed titles, sector map
     # the twins without agents (smtrading.twins): approved strategies and daily bars in,
     # next-session orders out to the engine (then Motore → Simulato)
@@ -262,7 +306,7 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
     ("twins", "tg"),  # their evening recap on Telegram (smtrading.twins.recap)
     # the day wake (smtrading.intraday.wake): strategies and closed bars in, a task to the
     # Portfolio Manager (travelling pc|wake backwards) or a Telegram message out
-    ("db", "wake"), ("px", "wake"), ("pc", "wake"), ("wake", "tg"),
+    ("px", "wake"), ("pc", "wake"), ("wake", "tg"),
     # the price history (smtrading.storico): every price and bar the router receives is written to it, and the
     # router reads the closed bars back; at night its «storico» files go to Neurograph (when on)
     ("px", "sp"), ("sp", "ng"),

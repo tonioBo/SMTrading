@@ -67,6 +67,7 @@ from smtrading.common.db import make_engine
 from smtrading.common.heartbeat import heartbeat_age_s
 from smtrading.common.logsetup import configure_logging
 from smtrading.events import forget_page_caches
+from smtrading.flow import pulses as flow_pulses
 from smtrading.instruments.closures import ClosureRefresher
 from smtrading.instruments.market_hours import warm_calendars
 from smtrading.marketdata.router import MarketDataRouter
@@ -211,6 +212,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
                     storico.install(sessionmaker, resources.redis, process="api")
                 set_runtime(runtime)
                 app.state.mcp_runtime = runtime
+                flow_pulses.install(resources.redis)  # the per-minute totals of the river (flow.pulses)
                 app.state.sessionmaker = sessionmaker
                 app.state.redis = resources.redis
                 async with mcp.session_manager.run():

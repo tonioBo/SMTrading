@@ -251,7 +251,7 @@ class PlanCloser:
                      "period_end": period.end, "symbols": symbols}),
                     portfolio_id=pid, agent_id=None)
                 everything += symbols
-        await enqueue(session, source="system", category=CATEGORY, level="info",
+        await enqueue(session, source="system:eng", category=CATEGORY, level="info",
                       text="🏁 " + ended_summary(goal.name, period.start, period.end,
                                                  sorted(set(everything))))
 
@@ -329,7 +329,7 @@ class PlanCloser:
             portfolio_id=row.portfolio_id, agent_id=None)
         name = await session.scalar(select(Portfolio.name)
                                     .where(Portfolio.id == row.portfolio_id))
-        await enqueue(session, source="system", category=CATEGORY, level="info",
+        await enqueue(session, source="system:eng", category=CATEGORY, level="info",
                       text=f"🔒 {closed_summary(goal.name, row.symbol)} · {name}")
 
     async def _note(self, row_id: int, error: str, now: datetime, *, notify: bool) -> None:
@@ -351,7 +351,7 @@ class PlanCloser:
         if row.attempts == FAIL_NOTICE_AT:
             name = await session.scalar(select(Portfolio.name)
                                         .where(Portfolio.id == row.portfolio_id))
-            await enqueue(session, source="system", category=CATEGORY, level="warning",
+            await enqueue(session, source="system:eng", category=CATEGORY, level="warning",
                           text=(f"⚠️ Piano «{goal.name}»: chiusura di {row.symbol} · "
                                 f"{name} non riuscita ({error[:120]}); nuovo tentativo "
                                 f"a ogni passaggio"))

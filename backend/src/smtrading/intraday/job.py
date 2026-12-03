@@ -185,6 +185,6 @@ class IntradayJob:
                 if not await job_done(session, SUMMARY_JOB, key):
                     text = await day_summary_text(session, p, day)
                     if text is not None and await run_job_once(session, SUMMARY_JOB, key):
-                        await enqueue(session, source="system", category="system",
+                        await enqueue(session, source="system:sorv", category="system",
                                       level="info", text=text)
             self._summaries_checked.add(key)

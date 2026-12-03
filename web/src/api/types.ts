@@ -2782,6 +2782,8 @@ export interface FlowEvent {
   symbol: string | null;
   /** a fill's order (its story opens from the fill) */
   order_id?: string | null;
+  /** a per-minute total (connectors' calls, the price history's writes…): the events it stands for */
+  count?: number;
 }
 
 export interface FlowEventsResponse {

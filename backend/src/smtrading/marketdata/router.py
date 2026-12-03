@@ -34,6 +34,7 @@ from smtrading.connectors.service import (
     list_connectors,
     record_health,
 )
+from smtrading.flow import pulses
 from smtrading.instruments.market_hours import market_status
 from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.instruments.service import canonical_symbol, get_instrument
@@ -992,6 +993,8 @@ class MarketDataRouter:
             stored = await self._stored_bars(instr, kind, start, end)
             if stored is not None:
                 head, covered_to = stored
+                if head:  # bars read back from the price history: Storico prezzi → Prezzi on the river
+                    await pulses.add(self._redis, pulses.STORICO_R, kind)
                 if covered_to >= end:
                     return head  # every closed bar of the range is in the database
                 tail_from = max(start, _floor(covered_to - TAIL_OVERLAP[tf], step))

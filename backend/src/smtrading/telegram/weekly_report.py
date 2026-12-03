@@ -206,13 +206,13 @@ class WeeklyReport:
             if await run_job_once(session, JOB, key):  # else another worker sent it
                 if len(body) <= MAX_DOCUMENT_BYTES:
                     await enqueue_document(
-                        session, source="system", category=CATEGORY,
+                        session, source="system:sorv", category=CATEGORY,
                         level=ActivityLevel.info, caption=text,
                         filename=filename(data["from"], data["to"]), content=body, cfg=cfg)
                 else:
                     log.warning("%s: PDF of %s bytes over the Telegram limit", JOB, len(body))
                     await enqueue(
-                        session, source="system", category=CATEGORY,
+                        session, source="system:sorv", category=CATEGORY,
                         level=ActivityLevel.info, cfg=cfg,
                         text=text + f"\n\nIl PDF ({len(body) / 1024 / 1024:.1f} MB) supera il "
                         "limite di 20 MB: scaricalo dal pulsante «Resoconto» del portale.")

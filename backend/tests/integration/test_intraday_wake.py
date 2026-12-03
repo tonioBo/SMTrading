@@ -266,7 +266,7 @@ async def test_portfolio_without_agents_goes_to_telegram(env):
     [row] = await _rows(env)
     assert row.outcome == TELEGRAM
     [msg] = await _outbox(env)
-    assert (msg.source, msg.category) == ("system", "system")
+    assert (msg.source, msg.category) == ("system:wake", "system")
     assert msg.text.startswith("SEGNALE · ZZT · AAPL · entrata")
     assert "Strat Prova Q" in msg.text
 

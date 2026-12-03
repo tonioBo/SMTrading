@@ -42,6 +42,7 @@ from smtrading.admin.schemas import (
     AutoRulePauseIn,
 )
 from smtrading.agents.service import write_audit
+from smtrading.autorules import cost_check as rule_cost_check
 from smtrading.autorules import costs
 from smtrading.autorules import rules as service
 from smtrading.autorules.brakes import day_start
@@ -231,13 +232,40 @@ async def list_rules(session: DbSession, redis: RedisClient,
     return await _rule_dtos(session, redis, portfolio_id=portfolio_id)
 
 
+def _positive_or_none(value: Any) -> Decimal | None:
+    """A positive decimal, else None: the cost check's optional inputs never refuse a request."""
+    try:
+        d = Decimal(str(value).strip()) if value is not None else None
+    except InvalidOperation:
+        return None
+    return d if d is not None and d.is_finite() and d > 0 else None
+
+
+async def _cost_check(quotes: Any, instr: Instrument, est: costs.CostEstimate | None,
+                      target: Any, stop: Any) -> dict | None:
+    """The non-blocking `cost_check` (commissions + spread, `autorules.cost_check`); None when there is no commission
+    estimate or no target, or when anything fails: it never changes the answer it is added to."""
+    target_pct, stop_pct = _positive_or_none(target), _positive_or_none(stop)
+    if est is None or target_pct is None:
+        return None
+    try:
+        spread, source = await rule_cost_check.quote_spread(quotes, instr.symbol, instr.asset_class)
+        return rule_cost_check.cost_check(est.cost_pct, spread, source, target_pct, stop_pct)
+    except Exception:  # noqa: BLE001 - information only
+        return None
+
+
 @router.get("/auto-rules/costs")
 async def rule_costs(request: Request, session: DbSession, portfolio_id: uuid.UUID,
-                     symbol: str, notional: str | None = None) -> dict:
+                     symbol: str, notional: str | None = None, target_pct: str | None = None,
+                     stop_pct: str | None = None) -> dict:
     """The cost guard's numbers for a rule on (portfolio, symbol) with an amount per
     operation (`notional`, optional: without it only the percent part of the fees counts):
     {round_trip_cost_pct, min_target_pct, multiple, fixed_included}, null when there is
-    no estimate (unknown symbol or portfolio, no applicable fee rule)."""
+    no estimate (unknown symbol or portfolio, no applicable fee rule). With `target_pct`
+    (and optionally `stop_pct`) also `cost_check`, the non-blocking check with the spread
+    (`autorules.cost_check`; null when there is no estimate); without it the answer is
+    unchanged."""
     amount = _dec(notional, "notional")
     instr = await session.get(Instrument, canonical_symbol(symbol)) if symbol.strip() else None
     est = None
@@ -248,7 +276,10 @@ async def rule_costs(request: Request, session: DbSession, portfolio_id: uuid.UU
             currency=instr.currency,
             notional=amount if amount is not None and amount > 0 else None,
             fx=get_quotes(request).get_fx_rate)
-    return costs.estimate_dto(est)
+    out = costs.estimate_dto(est)
+    if target_pct is not None and instr is not None:
+        out["cost_check"] = await _cost_check(get_quotes(request), instr, est, target_pct, stop_pct)
+    return out
 
 
 def _median(values: list[int]) -> Decimal | None:
@@ -367,7 +398,27 @@ async def create(body: AutoRuleCreateIn, request: Request, admin: CurrentAdmin,
             params=params, qty=_dec(body.qty, "qty"), notional=_dec(body.notional, "notional"),
             brakes=brakes, by=by, fx=get_quotes(request).get_fx_rate)
         await _audit(session, "create", rule, by)
-    return await _one(session, redis, rule.id)
+    out = await _one(session, redis, rule.id)
+    out["cost_check"] = await _created_cost_check(request, session, out)
+    return out
+
+
+async def _created_cost_check(request: Request, session: AsyncSession, rule: dict) -> dict | None:
+    """The created rule's non-blocking `cost_check` (after the commit: it can never refuse or change the creation)."""
+    try:
+        instr = await session.get(Instrument, canonical_symbol(rule["symbol"]))
+        if instr is None:
+            return None
+        notional = rule.get("notional")
+        quotes = get_quotes(request)
+        est = await costs.portfolio_estimate(
+            session, portfolio_id=rule["portfolio_id"], asset_class=instr.asset_class,
+            currency=instr.currency, notional=Decimal(str(notional)) if notional is not None else None,
+            fx=quotes.get_fx_rate)
+        params = rule.get("params") or {}
+        return await _cost_check(quotes, instr, est, params.get("target_pct"), params.get("stop_pct"))
+    except Exception:  # noqa: BLE001 - information only
+        return None
 
 
 @router.patch("/auto-rules/{rule_id}")

@@ -11,7 +11,8 @@ backlog. The task ends when the queue is empty and the next offer starts it agai
 `BarWriter.offer(symbol, kind, provider, bars, covered)`: the same for bars (the router's provider answers and the
 stream's minute bars), each item with the coverage it brings; one transaction per flush.
 
-Rows written per UTC day are counted in Redis (`DAY_KEY` + date: hash ticks, 1m, 1d) for the services page."""
+Rows written per UTC day are counted in Redis (`DAY_KEY` + date: hash ticks, 1m, 1d) for the services page; every
+flush that wrote something, failed or follows dropped rows counts on the «Fiume dei flussi» (`record_flush`)."""
 
 import asyncio
 import contextlib
@@ -24,6 +25,7 @@ from typing import Any
 
 from sqlalchemy import text
 
+from smtrading.flow import pulses
 from smtrading.marketdata.types import Bar, Quote
 from smtrading.storico import store
 
@@ -68,6 +70,21 @@ async def count_rows(redis: Any, what: str, n: int, now: datetime | None = None)
         await asyncio.wait_for(redis.expire(key, DAY_KEY_TTL_S), REDIS_TIMEOUT_S)
     except Exception:  # noqa: BLE001  a counter only
         log.debug("storico: row counter not updated")
+
+
+
+
+
+async def record_flush(redis: Any, *, ticks: int = 0, bars: int = 0, ok: bool = True) -> None:
+    """One flush on the river: the rows it wrote, and whether it failed or follows dropped rows. Nothing written
+    and nothing lost: not counted."""
+    if redis is None or (ok and ticks <= 0 and bars <= 0):
+        return
+    await pulses.add(redis, pulses.STORICO_W, "flush", ok=ok)
+    if ticks > 0:
+        await pulses.add(redis, pulses.STORICO_W, "prezzi", ok=ok, n=ticks)
+    if bars > 0:
+        await pulses.add(redis, pulses.STORICO_W, "candele", ok=ok, n=bars)
 
 
 class _Background:
@@ -133,6 +150,7 @@ class TickWriter(_Background):
         self._q: deque[tuple] = deque()
         self._last: dict[str, tuple] = {}
         self.kept = self.deduped = self.dropped = self.written = self.errors = 0
+        self._dropped_seen = 0  # `dropped` at the last flush (a pulse on the river says rows were lost)
         self._warn = _Warn()
 
     def pending(self) -> bool:
@@ -162,7 +180,7 @@ class TickWriter(_Background):
             self._warn("storico: tick of %s not kept", getattr(q, "symbol", "?"))
 
     async def _flush(self) -> int:
-        total = 0
+        total = failed = 0
         while self._q:
             n = min(len(self._q), self._batch)
             rows = [self._q.popleft() for _ in range(n)]
@@ -176,11 +194,14 @@ class TickWriter(_Background):
                 written = int(getattr(result, "rowcount", 0) or 0)
             except Exception as e:  # noqa: BLE001  dropped, counted
                 self.errors += 1
+                failed += 1
                 self._warn("storico: %s ticks not written (%s)", len(rows), type(e).__name__)
                 continue
             self.written += written
             total += written
             await count_rows(self._redis, "ticks", written)
+        dropped, self._dropped_seen = self.dropped - self._dropped_seen, self.dropped
+        await record_flush(self._redis, ticks=total, ok=not failed and not dropped)
         return total
 
     def stats(self) -> dict[str, int]:
@@ -195,6 +216,7 @@ class BarWriter(_Background):
         self._sm, self._redis, self._max = sessionmaker, redis, max_items
         self._q: deque[tuple] = deque()
         self.dropped = self.written = self.errors = 0
+        self._dropped_seen = 0
         self._warn = _Warn()
 
     def pending(self) -> bool:
@@ -238,10 +260,14 @@ class BarWriter(_Background):
         except Exception as e:  # noqa: BLE001  dropped, counted
             self.errors += 1
             self._warn("storico: %s bar answers not written (%s)", len(items), type(e).__name__)
+            self._dropped_seen = self.dropped
+            await record_flush(self._redis, ok=False)
             return 0
         for kind, n in written.items():
             await count_rows(self._redis, kind, n)
         self.written += sum(written.values())
+        dropped, self._dropped_seen = self.dropped - self._dropped_seen, self.dropped
+        await record_flush(self._redis, bars=sum(written.values()), ok=not dropped)
         return sum(written.values())
 
     def stats(self) -> dict[str, int]:

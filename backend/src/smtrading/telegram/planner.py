@@ -260,7 +260,7 @@ class TelegramPlanner:
 
     async def _plan_live(self, session: AsyncSession, cfg: TelegramConfig, a: Activity,
                          names: Names) -> None:
-        msg = await enqueue(session, source="system", category=LIVE_CATEGORY, level=a.level,
+        msg = await enqueue(session, source="system:eng", category=LIVE_CATEGORY, level=a.level,
                             text=render_live_activity(a, names, self._tz,
                                                      await self._fill_lines(session, a)),
                             cfg=cfg)
@@ -274,7 +274,7 @@ class TelegramPlanner:
         elif quiet and a.level != ActivityLevel.critical:
             a.telegram = TelegramState.digest
         else:
-            msg = await enqueue(session, source="system", category="event", level=a.level,
+            msg = await enqueue(session, source="system:eng", category="event", level=a.level,
                                 text=render_activity(a, names, self._tz,
                                                      await self._fill_lines(session, a)),
                                 cfg=cfg)

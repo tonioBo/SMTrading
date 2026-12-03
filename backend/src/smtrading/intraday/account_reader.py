@@ -110,7 +110,7 @@ async def _alert_blocked(sessionmaker: async_sessionmaker, link_id: uuid.UUID, s
         day = local_date(DAY_TRADE_MARKET, now)
         if await run_job_once(s, "intraday_account_blocked", f"{link_id}:{day}"):
             await enqueue(
-                s, source="system", category="system", level="warning",
+                s, source="system:sync", category="system", level="warning",
                 text=(f"Conto {link.name} bloccato dal broker ({' e '.join(what)}): nessun "
                       "nuovo ordine passerà finché il broker non lo sblocca"))
         await s.commit()
