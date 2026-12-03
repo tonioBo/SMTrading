@@ -27,7 +27,7 @@ Nessuna azione dalla pagina.
 
 1. **In testa: «dove siamo» in una frase** e pochi numeri vivi: giorno della campagna (es. «giorno 6 di 30»),
    valore totale dei portafogli della campagna contro il traguardo dell'obiettivo, esercitazioni fatte su
-   previste, giorni alla decisione «sì/no» del 23/12, strumenti di Neurograph in uso.
+   previste, giorni alla decisione «sì/no» del 23/12, strumenti di Neurograph (oggi Sestante) in uso.
 2. **La strada**, una linea del tempo verticale per tappe (`fatto` · `in corso` · `prossimo` · `futuro`), con
    un segno «sei qui». Ogni tappa ha: titolo, **cosa vuol dire** (2-4 frasi semplici), **perché conta**, date,
    chi la fa (SMTrading · Luca/Neurograph · entrambi · Matteo), e aprendola i **dettagli**: le voci di lavoro

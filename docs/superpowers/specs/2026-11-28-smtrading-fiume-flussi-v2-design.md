@@ -39,7 +39,7 @@ la vista generale resta pulita (stesse colonne e nodi); pagina solo amministrato
 
 - Ogni nodo ha uno stato `ok | attenzione | errore | sconosciuto` mostrato come anello colorato con la
   spiegazione nella scheda: flusso prezzi (connesso/in collegamento/rifiutato, dallo stato dei flussi),
-  collegamenti broker (stato del collegamento e interruzioni registrate), Neurograph (ultima risposta riuscita o
+  collegamenti broker (stato del collegamento e interruzioni registrate), Neurograph (oggi Sestante) (ultima risposta riuscita o
   fallita di get_forecast e dell'invio notturno), agenti (stato in Paperclip), Telegram (coda in uscita
   bloccata), database e servizi (salute del sistema già esistente).
 - Dati: `GET /api/flow/health` (cache 15 s), ricavata dalle fonti di salute già esistenti.

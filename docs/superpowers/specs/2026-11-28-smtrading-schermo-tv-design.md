@@ -37,7 +37,7 @@ ricerca sulla rete locale avviata dal portale.
 - **Fiume dei flussi**: il fiume a tutto schermo, contatori e diario grandi, niente menu né comandi.
 - **Campagna e portafogli**: giorno della campagna, valore totale e andamento verso l'obiettivo, per portafoglio
   valore e variazione del giorno, posizioni aperte con stop, ultimi ordini eseguiti.
-- **Salute e avvisi**: stato di servizi, flussi prezzi, broker, Neurograph, agenti (dalla salute già esistente e
+- **Salute e avvisi**: stato di servizi, flussi prezzi, broker, Neurograph (oggi Sestante), agenti (dalla salute già esistente e
   da quella del Fiume v2), ultimi avvisi di sistema (solo titolo e ora, nessun testo sensibile).
 - **Rotazione** tra le tre.
 

@@ -720,8 +720,8 @@ minuto e quelle giornaliere finiscono nel database (`smtrading.storico`, progett
   con i fornitori sotto metà della quota oraria e un quarto di quella giornaliera; ogni
   sera dalle 22:30 le giornaliere degli ultimi 7 giorni di tutto il catalogo.
 - **Agenti:** `get_price_history` e `get_ticks` (docs/paperclip-mcp.md).
-- **Neurograph:** invio notturno «storico» spento finché non si accende dalla pagina
-  Neurograph.
+- **Sestante:** invio notturno «storico» spento finché non si accende dalla pagina
+  Sestante.
 - **Spegnere tutto:** `SMT_STORICO_PREZZI=false` nel `.env` e riavvio dei servizi.
 - Stato in «Salute del sistema», riquadro *Storico dei prezzi*: spazio, righe di oggi,
   avanzamento del recupero.

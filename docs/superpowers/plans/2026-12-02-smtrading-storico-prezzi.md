@@ -16,7 +16,7 @@ Un pacchetto nuovo, `backend/src/smtrading/storico/`:
 | `store.py` | SQL: scrittura candele, copertura (intervalli completi per simbolo e periodo), lettura candele e prezzi |
 | `jobs.py` | lavoro del worker «storico prezzi»: partizioni avanti, candele al minuto dai prezzi, aggiornamento serale delle giornaliere, recupero notturno |
 | `backfill.py` | il recupero del passato: piano per simbolo, passi, tetto di chiamate, stato |
-| `neurograph.py` | l'invio «storico» a Neurograph (stesso contratto di `neurograph/sender.py`) e la sua impostazione |
+| `neurograph.py` | l'invio «storico» a Neurograph (oggi Sestante) (stesso contratto di `neurograph/sender.py`) e la sua impostazione |
 | `status.py` | quello che mostrano le pagine: spazio, righe di oggi, avanzamento del recupero, invio |
 
 Interfacce principali:

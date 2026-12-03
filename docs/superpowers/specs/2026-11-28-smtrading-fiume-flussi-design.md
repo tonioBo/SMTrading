@@ -5,7 +5,7 @@ Data: 28/11/2026 · Richiesta di Matteo · Stato: da approvare
 ## Perché
 
 Matteo vuole **capire come funziona** SMTrading guardandolo lavorare: chi parla con chi (agenti, Paperclip, MCP,
-motore ordini, BrokerSync, broker, prezzi, Neurograph, database, Telegram) e quanto traffico passa su ogni
+motore ordini, BrokerSync, broker, prezzi, Neurograph (oggi Sestante), database, Telegram) e quanto traffico passa su ogni
 collegamento, con i flussi veri in tempo (quasi) reale. Scopo scelto: «capire come funziona», non sala di
 controllo per gli allarmi. Deve essere «molto bello da vedere».
 
