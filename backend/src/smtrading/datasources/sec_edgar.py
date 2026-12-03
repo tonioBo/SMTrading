@@ -18,7 +18,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, ClassVar
 
-from smtrading.datasources.base import DataSource, cache_json, register
+from smtrading.datasources.base import DataSource, cache_json, first_error, register
 
 USER_AGENT = "SMTrading research bot (contact via project)"
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
@@ -290,10 +290,13 @@ class SecEdgar(DataSource):
 
     async def company(self, symbol: str, forms: tuple[str, ...], limit: int) -> dict:
         ticker, cik, name = await self.lookup(symbol)
-        rows = await self.filings(cik)
+        # filings and facts together (`_pace` still spaces the two requests)
+        results = await asyncio.gather(self.filings(cik), self.facts(cik),
+                                       return_exceptions=True)
+        first_error(results)
+        rows, facts = results
         return {"symbol": ticker, "cik": cik, "name": name,
-                "filings": pick_filings(rows, forms, limit),
-                "facts": await self.facts(cik)}
+                "filings": pick_filings(rows, forms, limit), "facts": facts}
 
     async def health_check(self) -> None:
         await self._json(HEALTH_URL)

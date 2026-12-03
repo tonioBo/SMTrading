@@ -43,6 +43,7 @@ export const JOB_LABELS: Record<string, string> = {
   intraday: "Lavoro in giornata",
   "storico prezzi": "Storico dei prezzi",
   "neurograph storico": "Neurograph: storico dei prezzi",
+  "data source warm-up": "Preriscaldamento fonti dati",
 };
 
 export const ASSET_CLASS_LABELS: Record<string, string> = {

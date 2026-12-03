@@ -2,7 +2,9 @@
 get_company_filings, get_macro, get_sentiment, get_news_world, get_predictions): the sources are fakes (an httpx MockTransport serving
 trimmed copies of the real answers), the connectors real rows, the health written."""
 
+import asyncio
 import json
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -267,6 +269,35 @@ async def test_macro_without_fred_key(env):
     assert (await env["connector"]("fred")).health_status == "unknown"  # never «error»
     err, out = await env["call"]("get_macro", {"region": "asia"})
     assert err and out["code"] == "INVALID_ORDER"
+
+
+async def test_macro_slow_source_is_lento_not_a_timeout(env, monkeypatch):
+    """03/12/2026: a cold get_macro took 27.6 s and Paperclip dropped the agent's whole MCP
+    connection. A source slower than the cap is «lento» and fills the cache meanwhile."""
+    monkeypatch.setattr(tools_datasources, "SECTION_CAP_S", 0.5)
+    sources = env["sources"]
+
+    async def slow(request):
+        if str(request.url).startswith(eurostat.BASE_URL):
+            await asyncio.sleep(2.0)
+        return sources.handler(request)
+
+    monkeypatch.setattr(gateway, "client_factory",
+                        lambda: httpx.AsyncClient(transport=httpx.MockTransport(slow)))
+    t0 = time.monotonic()
+    err, out = await env["call"]("get_macro", {"region": "euro"})
+    assert time.monotonic() - t0 < 1.8, "waited for the slow source"
+    assert not err, out
+    by = {s["source"]: s for s in out["sections"]}
+    assert by["BCE"]["status"] == "ok" and by["BCE"]["series"]
+    assert by["Eurostat"]["status"] == "lento: riprova tra poco"
+    assert "riprova tra poco" in by["Eurostat"]["message"] and by["Eurostat"]["series"] == []
+    await asyncio.sleep(2.5)  # the read went on in the background
+    err, out = await env["call"]("get_macro", {"region": "euro"})
+    assert not err and [s["status"] for s in out["sections"]] == ["ok", "ok"]
+    estat = [r for r in sources.requests if str(r.url).startswith(eurostat.BASE_URL)]
+    assert len(estat) == len(eurostat.INDICATORS)  # read once, then the cache
+    assert (await env["connector"]("eurostat")).health_status == "ok"
 
 
 async def test_macro_with_fred_key_never_shows_it(env, monkeypatch):

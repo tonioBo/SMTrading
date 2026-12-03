@@ -23,6 +23,7 @@ from smtrading.common.config import get_settings
 from smtrading.common.db import make_engine
 from smtrading.common.heartbeat import write_heartbeat
 from smtrading.common.logsetup import configure_logging
+from smtrading.datasources.warm import DataSourceWarmer
 from smtrading.engine.processor import OrderProcessor
 from smtrading.flow import pulses as flow_pulses
 from smtrading.goals.alerts import GoalAlerts
@@ -276,6 +277,8 @@ async def run() -> None:
                     tg.create_task(supervise("telegram summaries",
                                              lambda: SummaryScheduler(sessionmaker, qs=router,
                                                                       redis=redis).run())),
+                    tg.create_task(supervise("data source warm-up",
+                                             lambda: DataSourceWarmer(sessionmaker, redis).run())),
                     tg.create_task(supervise("paperclip reader",
                                              lambda: PaperclipReader(sessionmaker).run())),
                     tg.create_task(supervise("protection alarm", lambda: gated(

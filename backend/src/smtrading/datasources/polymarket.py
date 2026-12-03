@@ -26,7 +26,13 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from smtrading.datasources.base import DataSource, cache_json, register
+from smtrading.datasources.base import (
+    DataSource,
+    cache_json,
+    first_error,
+    gather_limited,
+    register,
+)
 from smtrading.datasources.predictions import dec, implied, item, rank
 
 BASE_URL = "https://gamma-api.polymarket.com"
@@ -138,22 +144,26 @@ class Polymarket(DataSource):
     attribution = ATTRIBUTION
 
     async def _read(self, topic: Topic) -> list[dict]:
+        # the tags and searches of the topic read together (cold ≈ the slowest request)
+        reads = [("tag", t) for t in topic.tags] + [("search", q) for q in topic.searches]
+
+        async def one(r: tuple[str, str]) -> Any:
+            kind, v = r
+            if kind == "tag":
+                return await self._json(EVENTS_URL, params={
+                    "tag_slug": v, "active": "true", "closed": "false",
+                    "order": "volume24hr", "ascending": "false", "limit": EVENTS_PER_READ})
+            return await self._json(SEARCH_URL, params={
+                "q": v, "events_status": "active", "limit_per_type": EVENTS_PER_READ})
+
+        results = await gather_limited(reads, one)
+        first_error(results)
         out: list[dict] = []
-        for tag in topic.tags:
-            raw = await self._json(EVENTS_URL, params={
-                "tag_slug": tag, "active": "true", "closed": "false", "order": "volume24hr",
-                "ascending": "false", "limit": EVENTS_PER_READ})
+        for (kind, v), raw in zip(reads, results, strict=True):
             try:
                 out += parse_events(raw, topic)
             except ValueError:
-                raise self.unexpected(f"eventi {tag}") from None
-        for q in topic.searches:
-            raw = await self._json(SEARCH_URL, params={
-                "q": q, "events_status": "active", "limit_per_type": EVENTS_PER_READ})
-            try:
-                out += parse_events(raw, topic)
-            except ValueError:
-                raise self.unexpected("ricerca") from None
+                raise self.unexpected(f"eventi {v}" if kind == "tag" else "ricerca") from None
         seen: set[tuple[str, str]] = set()
         unique = []
         for it in out:  # an event can come from a tag and a search

@@ -6,7 +6,7 @@ import httpx
 import pytest
 from ds_fakes import MemRedis, Recorder, fixture_json, fixture_text
 
-from smtrading.datasources import ecb, fred
+from smtrading.datasources import base, ecb, fred
 from smtrading.datasources.base import DATA_SOURCES, NotConfigured, SourceError, series_item
 
 KEY = "abcdef0123456789abcdef0123456789"
@@ -78,7 +78,8 @@ async def test_fred_bad_key_stops_and_never_shows_the_key():
     src = fred.Fred({"api_key": KEY}, rec.client(), MemRedis())
     with pytest.raises(SourceError) as e:
         await src.snapshot()
-    assert len(rec.requests) == 1  # a key problem: no point asking the other series
+    # a key problem: no point asking the other series (only those already in flight)
+    assert len(rec.requests) <= base.CONCURRENCY
     assert KEY not in str(e.value) and "400" in str(e.value)
     assert KEY not in str(src.outcome)
 
