@@ -1,5 +1,6 @@
 """The curated instrument catalog: one CSV per area (us, eu, crypto, forex) next to this file.
 
+A file may open with comment lines ("# ..."): where its rows come from and when they were checked.
 Columns: symbol, name, market, asset_class, currency, lot_size, tick_size, shortable,
 provider_symbols ("provider=symbol;provider=symbol", may be empty), sector (one of
 `taxonomy.SECTORS`, may be empty), industry (may be empty), indices (index codes of
@@ -119,20 +120,41 @@ def parse_row(raw: dict[str, str], where: str) -> CatalogRow:
     )
 
 
+def read_file(path: Path) -> tuple[list[str], list[dict[str, str]], int]:
+    """(the leading "#" comment lines, the raw rows, the line number of the header) of a catalog CSV.
+    Raises ValueError on wrong columns."""
+    with path.open(newline="", encoding="utf-8") as f:
+        lines = f.read().splitlines(keepends=True)
+    comments = []
+    while lines and lines[0].startswith("#"):
+        comments.append(lines.pop(0).rstrip("\r\n"))
+    reader = csv.DictReader(lines)
+    if tuple(reader.fieldnames or ()) != COLUMNS:
+        raise ValueError(f"{path.name}: columns must be {','.join(COLUMNS)}")
+    return comments, list(reader), len(comments) + 1
+
+
+def write_file(path: Path, comments: list[str], rows: list[dict[str, str]]) -> None:
+    """A catalog CSV: the comment lines, the header, the rows (scripts/ rewrite the files with it)."""
+    with path.open("w", newline="", encoding="utf-8") as f:
+        for c in comments:
+            f.write(c + "\n")
+        w = csv.DictWriter(f, fieldnames=COLUMNS, lineterminator="\n", extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+
+
 @cache
 def load_catalog(directory: Path = CATALOG_DIR) -> tuple[CatalogRow, ...]:
     """Every catalog row, validated. Raises ValueError on a malformed file or a duplicate."""
     rows: dict[str, CatalogRow] = {}
     for path in sorted(directory.glob("*.csv")):
-        with path.open(newline="", encoding="utf-8") as f:
-            reader = csv.DictReader(f)
-            if tuple(reader.fieldnames or ()) != COLUMNS:
-                raise ValueError(f"{path.name}: columns must be {','.join(COLUMNS)}")
-            for line, raw in enumerate(reader, start=2):
-                row = parse_row(raw, f"{path.name}:{line}")
-                if row.symbol in rows:
-                    raise ValueError(f"{path.name}:{line}: duplicate symbol {row.symbol}")
-                rows[row.symbol] = row
+        _comments, raws, header = read_file(path)
+        for line, raw in enumerate(raws, start=header + 1):
+            row = parse_row(raw, f"{path.name}:{line}")
+            if row.symbol in rows:
+                raise ValueError(f"{path.name}:{line}: duplicate symbol {row.symbol}")
+            rows[row.symbol] = row
     return tuple(rows.values())
 
 

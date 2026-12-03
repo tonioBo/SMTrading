@@ -267,36 +267,69 @@ class AlpacaProvider(DataProvider):
     async def get_bars(
         self, symbol: str, provider_symbol: str, timeframe: Timeframe, start: datetime, end: datetime
     ) -> list[Bar]:
-        crypto = _is_crypto(provider_symbol)
+        got = await self._bars({provider_symbol: symbol}, timeframe, start, end)
+        return got.get(symbol, [])
+
+    # symbols per bars request: the stock and crypto bars endpoints take a comma separated list
+    # (one page holds BARS_PAGE_LIMIT bars of all of them together)
+    bars_batch = 200
+
+    async def get_bars_many(
+        self, items: list[tuple[str, str]], timeframe: Timeframe, start: datetime, end: datetime
+    ) -> dict[str, list[Bar]]:
+        out: dict[str, list[Bar]] = {}
+        for crypto in (False, True):
+            group = {ps: sym for sym, ps in items if _is_crypto(ps) == crypto}
+            if group:
+                out.update(await self._bars(group, timeframe, start, end))
+        return out
+
+    async def daily_bars_sip(
+        self, by_ps: dict[str, str], start: datetime, end: datetime
+    ) -> dict[str, list[Bar]]:
+        """Daily stock bars of the consolidated feed (SIP: every exchange's volume, free once 15
+        minutes old), for the catalog's liquidity check; {provider symbol: canonical} in."""
+        return await self._bars(by_ps, Timeframe.d1, start, end, feed="sip")
+
+    async def _bars(
+        self, by_ps: dict[str, str], timeframe: Timeframe, start: datetime, end: datetime,
+        feed: str | None = None,
+    ) -> dict[str, list[Bar]]:
+        """{canonical: bars} of provider symbols (all stocks or all crypto pairs), every page."""
+        crypto = _is_crypto(next(iter(by_ps)))
         path = "/v1beta3/crypto/us/bars" if crypto else "/v2/stocks/bars"
         params: dict = {
-            "symbols": provider_symbol,
+            "symbols": ",".join(by_ps),
             "timeframe": TIMEFRAMES[timeframe],
             "start": start.astimezone(UTC).isoformat().replace("+00:00", "Z"),
             "end": end.astimezone(UTC).isoformat().replace("+00:00", "Z"),
             "limit": BARS_PAGE_LIMIT,
         }
         if not crypto:
-            params["feed"] = self._bars_feed(end)
-        bars: list[Bar] = []
+            params["feed"] = feed or self._bars_feed(end)
+        out: dict[str, list[Bar]] = {}
         while True:
             data = await self._get(path, params)
-            for r in (data.get("bars") or {}).get(provider_symbol) or []:
-                if _ts(r["t"]) is None:
+            for ps, rows in (data.get("bars") or {}).items():
+                if ps not in by_ps:
                     continue
-                bars.append(
-                    Bar(
-                        ts=_ts(r["t"]),
-                        open=_dec(r["o"]),
-                        high=_dec(r["h"]),
-                        low=_dec(r["l"]),
-                        close=_dec(r["c"]),
-                        volume=_dec(r["v"]) or Decimal(0),
+                bars = out.setdefault(by_ps[ps], [])
+                for r in rows or []:
+                    if _ts(r["t"]) is None:
+                        continue
+                    bars.append(
+                        Bar(
+                            ts=_ts(r["t"]),
+                            open=_dec(r["o"]),
+                            high=_dec(r["h"]),
+                            low=_dec(r["l"]),
+                            close=_dec(r["c"]),
+                            volume=_dec(r["v"]) or Decimal(0),
+                        )
                     )
-                )
             token = data.get("next_page_token")
             if not token:
-                return bars
+                return out
             params = {**params, "page_token": token}
 
     async def get_news(self, symbols: list[tuple[str, str]], limit: int) -> list[NewsItem]:

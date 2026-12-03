@@ -20,7 +20,6 @@ appended to the cache. Without --write it only prints the coverage.
 """
 
 import argparse
-import csv
 import json
 import re
 import sys
@@ -28,7 +27,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from smtrading.instruments.catalog import CATALOG_DIR, COLUMNS
+from smtrading.instruments.catalog import CATALOG_DIR, read_file, write_file
 from smtrading.instruments.taxonomy import italian_sector
 
 # Yahoo has no profile for these (checked 2026-11-19; Finnhub's profile is US-only on our
@@ -137,8 +136,12 @@ def enrich(row: dict, tags: dict, gics: dict, y: dict) -> dict:
         sector = sector or italian_sector(info.get("sector"))
         industry = info.get("industry") or (g[1] if g else None)
     return {**row, "sector": sector or "", "industry": (industry or "")[:128],
-            "indices": ";".join(c for c in ("SP500", "NDX", "FTSEMIB", "DAX", "CAC40", "MDAX")
-                                if c in tags.get(sym, ()))}
+            "indices": ";".join([c for c in _OWN_INDICES if c in tags.get(sym, ())] + [
+                c for c in (row.get("indices") or "").split(";") if c and c not in _OWN_INDICES])}
+
+
+# the index codes read from the --wiki pages; the others (the 2026-12 enlargement, see the CSV comments) are kept
+_OWN_INDICES = ("SP500", "NDX", "FTSEMIB", "DAX", "CAC40", "MDAX")
 
 
 def main() -> None:
@@ -148,11 +151,10 @@ def main() -> None:
     ap.add_argument("--write", action="store_true")
     args = ap.parse_args()
     tags, gics = wiki(args.wiki)
-    files = {p: list(csv.DictReader(p.open(newline="", encoding="utf-8")))
-             for p in sorted(CATALOG_DIR.glob("*.csv"))}
-    y = yahoo([r for rows in files.values() for r in rows], args.yahoo_cache)
+    files = {p: read_file(p)[:2] for p in sorted(CATALOG_DIR.glob("*.csv"))}
+    y = yahoo([r for _c, rows in files.values() for r in rows], args.yahoo_cache)
     stats: Counter = Counter()
-    for path, rows in files.items():
+    for path, (comments, rows) in files.items():
         out = [enrich(r, tags, gics, y) for r in rows]
         for r in out:
             stats["rows"] += 1
@@ -163,10 +165,7 @@ def main() -> None:
             if r["asset_class"].endswith("equity") and not r["sector"]:
                 print("no sector:", r["symbol"], r["name"], file=sys.stderr)
         if args.write:
-            with path.open("w", newline="", encoding="utf-8") as f:
-                w = csv.DictWriter(f, fieldnames=COLUMNS, lineterminator="\n")
-                w.writeheader()
-                w.writerows(out)
+            write_file(path, comments, out)
     print(dict(stats))
 
 

@@ -1,5 +1,5 @@
 """«Calendario della settimana» (plan 30): the earnings and ex-dividend dates of the
-catalog's equities this week and next (from the cached fundamentals: Yahoo v7 quote),
+catalog's index stocks and of the equities held or watched, this week and next (from the cached fundamentals: Yahoo v7 quote),
 the instruments held in the active portfolios highlighted, plus the central banks'
 meetings.
 
@@ -12,12 +12,13 @@ and payroll dates are not shown (no free source).
 from collections import defaultdict
 from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.positions.models import Position
+from smtrading.watch.models import WatchlistItem
 
 MACRO_AS_OF = "2026-11-21"
 MACRO_SOURCES = {
@@ -53,9 +54,16 @@ def window(today: date) -> tuple[date, date]:
 
 
 async def equities(session: AsyncSession) -> list[Instrument]:
+    """The active stocks of an index (S&P 500/400/600, Nasdaq-100, the European ones), plus every
+    equity or ETF held or in a watchlist: since «Catalogo più grande» (about 4,700 equities) the
+    whole catalog would take about 95 Yahoo requests at the first opening of the day."""
+    held_or_watched = select(Position.symbol).where(Position.qty != 0).union(
+        select(WatchlistItem.symbol))
     return list(await session.scalars(
         select(Instrument).where(Instrument.active.is_(True),
-                                 Instrument.asset_class.in_(EQUITY_CLASSES))
+                                 Instrument.asset_class.in_(EQUITY_CLASSES),
+                                 or_(func.cardinality(Instrument.indices) > 0,
+                                     Instrument.symbol.in_(held_or_watched)))
         .order_by(Instrument.symbol)))
 
 

@@ -13,14 +13,19 @@ Keyless providers only: configuration (API keys) is not read.
 
 import argparse
 import asyncio
-import csv
 import sys
 from collections import Counter
 
 import httpx
 
 import smtrading.marketdata.providers  # noqa: F401  (registers the providers)
-from smtrading.instruments.catalog import CATALOG_DIR, COLUMNS, CatalogRow, load_catalog
+from smtrading.instruments.catalog import (
+    CATALOG_DIR,
+    CatalogRow,
+    load_catalog,
+    read_file,
+    write_file,
+)
 from smtrading.marketdata.provider import ProviderUnsupported
 from smtrading.marketdata.registry import PROVIDERS
 
@@ -84,12 +89,8 @@ async def main() -> int:
         print(f"  UNRESOLVED {s}: {v}")
     if args.drop and bad:
         for path in sorted(CATALOG_DIR.glob("*.csv")):
-            with path.open(newline="", encoding="utf-8") as f:
-                kept = [r for r in csv.DictReader(f) if r["symbol"] not in bad]
-            with path.open("w", newline="", encoding="utf-8") as f:
-                w = csv.DictWriter(f, fieldnames=COLUMNS, lineterminator="\n")
-                w.writeheader()
-                w.writerows(kept)
+            comments, rows, _ = read_file(path)
+            write_file(path, comments, [r for r in rows if r["symbol"] not in bad])
         print(f"dropped {len(bad)} rows")
     return 1 if bad else 0
 

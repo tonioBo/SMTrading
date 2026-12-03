@@ -108,13 +108,15 @@ JOB_INTERVALS: dict[str, float] = {
     "twins": 300,
     # the twins' evening recap on Telegram: a pass every twins.recap.TICK_S
     "twins recap": 60,
+    # the catalog's monthly liquidity check: a pass every instruments.liquidity.CHECK_S (idle but on its day)
+    "catalog liquidity": 3600,
 }
 SCALPER = "scalper"
 LATE_FACTOR = 3  # a pass later than 3 intervals is late
 GATED_JOBS = ("protection alarm", "goal alerts", "plan closer", "pre-open check",
               "hand-off watchdog", "weekly report", "system sentinel",
               "broker tradability", "scalper", "intraday", "neurograph export", "neurograph barre1m",
-              "neurograph portafoglio", "twins", "twins recap")
+              "neurograph portafoglio", "twins", "twins recap", "catalog liquidity")
 GATE_GRACE_S = 15 * 60  # the gated jobs may wait for the startup gate this long
 CONNECTOR_CHECK_LATE_S = 15 * 60
 PAPERCLIP_LATE_S = 15 * 60

@@ -318,3 +318,30 @@ async def test_metadata_backfill_fills_only_nulls(db_session):
     ivv = await db_session.get(Instrument, "IVV")
     assert (ivv.sector, ivv.industry, ivv.indices) == ("ETF", "Azionario", [])
     assert aapl.created_at is not None  # new rows get a creation time
+
+
+async def test_seed_of_the_enlarged_catalog_is_additive_and_idempotent(db_session):
+    """«Catalogo più grande»: a second seed adds nothing; the counts per class are the CSVs'; a row an
+    install already has (an agent's on-demand instrument, an admin deactivation) is never touched."""
+    from collections import Counter
+
+    from sqlalchemy import func
+
+    from smtrading.instruments.catalog import load_catalog, seed_catalog
+    from smtrading.instruments.models import Instrument, InstrumentSource
+
+    db_session.add(Instrument(symbol="ASML.AS", name="Mine", asset_class=AssetClass.eu_equity,
+                              market="EURONEXT_AMSTERDAM", currency="EUR", source=InstrumentSource.auto,
+                              active=False))
+    await db_session.flush()
+    await run_seed(db_session)
+    assert await seed_catalog(db_session) == 0
+    rows = load_catalog()
+    stored = dict((await db_session.execute(
+        select(Instrument.asset_class, func.count()).where(
+            Instrument.symbol.in_([r.symbol for r in rows])).group_by(Instrument.asset_class))).all())
+    assert stored == Counter(r.asset_class for r in rows)
+    asml = await db_session.get(Instrument, "ASML.AS")
+    assert (asml.name, asml.source, asml.active) == ("Mine", InstrumentSource.auto, False)
+    nesn = await db_session.get(Instrument, "NESN.SW")
+    assert (nesn.market, nesn.currency, nesn.active) == ("SIX", "CHF", True)

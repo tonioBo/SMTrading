@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from smtrading.common.db import make_engine
 from smtrading.instruments.models import AssetClass, Instrument
-from smtrading.marketdata import quota
+from smtrading.marketdata import quota, streaming
 from smtrading.marketdata.router import HistoryAnswer
 from smtrading.marketdata.types import Bar, Timeframe
 from smtrading.storico import backfill, jobs, store
@@ -58,6 +58,7 @@ async def env(fresh_db, redis_url):
         await s.commit()
     redis = aioredis.from_url(redis_url, decode_responses=True)
     await redis.flushdb()
+    await streaming.track(redis, ["AAPL", "MSFT"], source="watchlists")  # followed: their minute history too
     yield sm, redis
     await redis.aclose()
     await engine.dispose()
@@ -121,7 +122,7 @@ async def test_quota_share_and_errors_leave_rows_pending(env, monkeypatch):
     router = FakeRouter(daily)
     res = await backfill.backfill_pass(sm, router, datetime.now(UTC), calls=5, redis=redis)
     assert res.bars == 0 and all(r.status == "pending" for r in (await _rows(sm)).values())
-    await redis.flushdb()
+    await redis.delete(*await redis.keys("quota:*"), *await redis.keys("rl:*"))
 
     def boom(symbol, tf, start, end):
         return HistoryAnswer(symbol, None, None, False, end, {"fake": "RuntimeError: down"})
@@ -216,3 +217,73 @@ async def test_job_pass_outside_the_windows_calls_nobody(env):
     class Off:
         storico_prezzi = False
     assert await jobs.StoricoJob(sm, router, redis, clock=lambda: NOW, settings=Off()).tick() == {}
+
+
+async def test_minute_history_only_for_followed_symbols(env):
+    """«Catalogo più grande»: the 1-minute backfill only for the symbols the price stream follows; a 1m row of a
+    symbol no longer followed waits."""
+    sm, redis = env
+    await streaming.untrack(redis, ["MSFT"], source="watchlists")
+    calls = []
+
+    def script(symbol, tf, start, end):
+        calls.append((symbol, tf))
+        return daily(symbol, tf, start, end) if tf == Timeframe.d1 else HistoryAnswer(symbol, [], "fake", False, end)
+
+    await backfill.backfill_pass(sm, FakeRouter(script), NOW, calls=10, redis=redis)
+    rows = await _rows(sm)
+    assert ("AAPL", "1m") in rows and ("MSFT", "1m") not in rows
+    assert ("MSFT", Timeframe.m1) not in calls and ("AAPL", Timeframe.m1) in calls
+    await streaming.track(redis, ["MSFT"], source="watchlists")
+    await streaming.untrack(redis, ["AAPL"], source="watchlists")
+    calls.clear()
+    await backfill.backfill_pass(sm, FakeRouter(script), NOW, calls=10, redis=redis)
+    assert ("MSFT", "1m") in await _rows(sm)
+    assert ("AAPL", Timeframe.m1) not in calls  # pending, waiting to be followed again
+
+
+class BatchRouter(FakeRouter):
+    """A first provider that takes many symbols at once (Alpaca): `history_bars_many` answers `batch_symbols`
+    completely, the others not at all."""
+
+    def __init__(self, script, batch_symbols):
+        super().__init__(script)
+        self.batch_symbols, self.many_calls = set(batch_symbols), []
+
+    async def history_bars_many(self, symbols, tf, start, end, *, allow=None):
+        self.many_calls.append((tuple(symbols), tf, start, end))
+        out = {s: self.script(s, tf, start, end) for s in symbols if s in self.batch_symbols}
+        return out, 1
+
+
+async def test_daily_backfill_and_evening_refresh_in_batches(env):
+    sm, redis = env
+    async with sm() as s:
+        for sym in ("NVDA", "AMD"):
+            s.add(Instrument(symbol=sym, name=sym, asset_class=AssetClass.us_equity, market="NASDAQ",
+                             currency="USD"))
+        await s.commit()
+
+    def script(symbol, tf, start, end):
+        return daily(symbol, tf, start, end) if tf == Timeframe.d1 else HistoryAnswer(symbol, [], "fake", False, end)
+
+    router = BatchRouter(script, {"AAPL", "AMD", "MSFT"})  # NVDA: not in the batch answer
+    res = await backfill.backfill_pass(sm, router, NOW, calls=3, redis=redis)
+    assert len(router.many_calls) == 1 and set(router.many_calls[0][0]) == {"AAPL", "AMD", "MSFT", "NVDA"}
+    assert router.many_calls[0][2] == backfill.target_of("1d", NOW)
+    rows = await _rows(sm)
+    assert all(rows[(s, "1d")].status == "done" for s in ("AAPL", "AMD", "MSFT"))
+    assert rows[("NVDA", "1d")].status == "done"  # then one by one: the first single call of the pass
+    assert [c[0] for c in router.calls] == ["NVDA", "AAPL"]  # NVDA's daily history, then AAPL's first minutes
+    assert res.calls == 3 and res.done == 4
+    async with sm() as s:
+        assert await s.scalar(text("SELECT count(DISTINCT symbol) FROM bars_1d")) == 4
+
+    today = date(2026, 12, 1)
+    router = BatchRouter(script, {"AAPL", "AMD", "MSFT"})
+    res = await backfill.refresh_pass(sm, router, NOW, today, calls=10, redis=redis)
+    assert len(router.many_calls) == 1 and res.refreshed == 4
+    assert [c[0] for c in router.calls] == ["NVDA"]  # left out of the batch: one by one
+    assert res.calls == 2
+    async with sm() as s:
+        assert await backfill.refresh_left(s, today) == 0

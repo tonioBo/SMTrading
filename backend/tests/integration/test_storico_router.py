@@ -156,3 +156,33 @@ async def test_history_bars_skip_cache_and_providers_not_allowed(hist):
     FakeA.mode = FakeB.mode = "error"
     bad = await router.history_bars("BTC-USD", Timeframe.d1, start, end)
     assert bad.bars is None and set(bad.errors) == {"fake_a", "fake_b"}
+
+
+async def test_history_bars_many_one_request_for_the_first_provider(hist, monkeypatch):
+    """«Catalogo più grande»: the bars of many symbols in one request when the first provider of the class takes
+    them (Alpaca's multi-symbol bars); only complete answers come back, with the requests made."""
+    router, _sm, _rt = hist
+    end = datetime(2026, 11, 1, tzinfo=UTC)
+    start = end - timedelta(days=3)
+    asked = []
+
+    async def many(self, items, tf, a, b):
+        asked.append([s for s, _ in items])
+        return {"BTC-USD": [bar(a), bar(a + timedelta(days=1))], "ETH-USD": [bar(b - timedelta(hours=1))]}
+
+    monkeypatch.setattr(FakeA, "bars_batch", 50, raising=False)
+    monkeypatch.setattr(FakeA, "get_bars_many", many, raising=False)
+    answers, requests = await router.history_bars_many(["BTC-USD", "ETH-USD"], Timeframe.d1, start, end)
+    assert requests == 1 and asked == [["BTC-USD", "ETH-USD"]]
+    assert set(answers) == {"BTC-USD"}  # ETH's history starts late: one by one later
+    assert answers["BTC-USD"].provider == "fake_a" and answers["BTC-USD"].complete
+    assert len(answers["BTC-USD"].bars) == 2 and FakeA.calls == [] and FakeB.calls == []
+
+    async def no_a(name, budget):
+        return name != "fake_a"
+
+    # the first provider saved for later: no batch at all (the second is a one-by-one fallback)
+    assert await router.history_bars_many(["BTC-USD"], Timeframe.d1, start, end, allow=no_a) == ({}, 0)
+    monkeypatch.setattr(FakeA, "bars_batch", 0)
+    assert await router.history_bars_many(["BTC-USD"], Timeframe.d1, start, end) == ({}, 0)
+    assert len(asked) == 1

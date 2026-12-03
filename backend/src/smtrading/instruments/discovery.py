@@ -6,8 +6,9 @@ Otherwise it classifies the symbol, asks the market data router for its metadata
 and a live quote with a positive price, and creates the instrument with the catalog's
 tick/lot defaults, `source=auto`, an audit row and an `instrument.added` notification.
 
-Supported: NASDAQ/NYSE in USD, MTA (.MI) / XETRA (.DE) / EURONEXT_PARIS (.PA) in EUR,
-crypto `XXX-USD`, forex `XXXYYY`. Anything else (OTC, LSE/GBX, funds, other exchanges)
+Supported: NASDAQ/NYSE in USD, the European exchanges of `market_hours.EU_SUFFIXES` (.MI,
+.DE, .PA, .AS, .BR, .LS, .IR, .MC, .HE, .VI in EUR; .SW in CHF, .ST in SEK, .CO in DKK, .OL in
+NOK), crypto `XXX-USD`, forex `XXXYYY`. Anything else (OTC, LSE/GBX, funds, other exchanges)
 is refused with INVALID_ORDER "Strumento non supportato: <motivo>"; a symbol no provider
 knows is SYMBOL_NOT_FOUND, a provider outage PROVIDER_UNAVAILABLE.
 
@@ -28,6 +29,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.common.errors import ErrorCode, SMTError
+from smtrading.instruments.market_hours import EU_SUFFIXES
 from smtrading.instruments.models import AssetClass, Instrument, InstrumentSource
 from smtrading.instruments.service import canonical_symbol
 from smtrading.marketdata.types import InstrumentHit, Quote
@@ -42,7 +44,6 @@ DAILY_ATTEMPTS = 200
 COUNTER_TTL_S = 2 * 86400
 SEARCH_LIMIT = 10
 
-_EU_SUFFIX = {"MI": "MTA", "DE": "XETRA", "PA": "EURONEXT_PARIS"}
 _FX_CURRENCIES = frozenset({
     "EUR", "USD", "GBP", "JPY", "CHF", "AUD", "NZD", "CAD", "SEK", "NOK", "DKK", "PLN",
     "CZK", "HUF", "TRY", "ZAR", "MXN", "SGD", "HKD", "CNH", "CNY", "ILS", "INR", "BRL",
@@ -138,10 +139,11 @@ def classify_symbol(raw: str) -> Shape:
             raise Unsupported("solo coppie crypto in USD (es. BTC-USD)")
         return Shape(symbol, AssetClass.crypto, "CRYPTO", "USD")
     if m := _SUFFIXED.match(symbol):
-        market = _EU_SUFFIX.get(m.group(2))
-        if market is None:
-            raise Unsupported(f"borsa .{m.group(2)} non supportata (solo .MI, .DE, .PA)")
-        return Shape(symbol, AssetClass.eu_equity, market, "EUR")
+        listing = EU_SUFFIXES.get(m.group(2))
+        if listing is None:
+            known = ", ".join(f".{s}" for s in EU_SUFFIXES)
+            raise Unsupported(f"borsa .{m.group(2)} non supportata (solo {known})")
+        return Shape(symbol, AssetClass.eu_equity, listing[0], listing[1])
     if _US.match(symbol):
         return Shape(symbol, AssetClass.us_equity, None, "USD")
     raise Unrecognized("simbolo non riconosciuto")

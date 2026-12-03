@@ -27,6 +27,7 @@ from smtrading.engine.processor import OrderProcessor
 from smtrading.goals.alerts import GoalAlerts
 from smtrading.goals.plan_closer import PlanCloser
 from smtrading.instruments.closures import ClosureRefresher
+from smtrading.instruments.liquidity import LiquidityJob
 from smtrading.intraday.job import IntradayJob
 from smtrading.jobs.scheduler import JobScheduler
 from smtrading.marketdata.router import MarketDataRouter
@@ -311,6 +312,8 @@ async def run() -> None:
                         gate, lambda: NeurographRaccoltaJob(sessionmaker, http, redis).run()))),
                     tg.create_task(supervise("storico prezzi", lambda: gated(
                         gate, lambda: StoricoJob(sessionmaker, router, redis).run()))),
+                    tg.create_task(supervise("catalog liquidity", lambda: gated(
+                        gate, lambda: LiquidityJob(sessionmaker, redis, http).run()))),
                     tg.create_task(supervise("neurograph storico", lambda: gated(
                         gate, lambda: NeurographStoricoJob(sessionmaker, http, redis).run()))),
                     tg.create_task(supervise("twins", lambda: gated(

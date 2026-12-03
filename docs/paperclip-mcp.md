@@ -198,7 +198,9 @@ Gli agenti non possono creare portafogli, depositare, prelevare o modificare i l
 - `get_price_history`: lo storico dei prezzi conservato nel database di SMTrading, senza chiamare i fornitori (quello che non c'e' nel database non c'e'): candele `1m` o `1d` (`timeframe`), dalla piu' vecchia, al massimo `limit` righe (predefinito 1000, massimo 5000; `truncated: true` se ce ne sono altre). Predefiniti: `to_ts` = adesso, `from_ts` = un giorno prima (1m) o 365 giorni prima (1d). Ogni candela: `ts`, `open`, `high`, `low`, `close`, `volume`, `provider` (con `1d` anche `day`, il giorno di borsa). Le candele con `provider: "ticks"` sono costruite dai prezzi raccolti (senza volume). Lo storico arriva fino a 10 anni di giornaliere e 1 anno al minuto, recuperati di notte. Sola lettura.
 - `get_ticks`: ogni prezzo ricevuto da SMTrading per un simbolo (`bid`, `ask`, `last`, `volume` se c'e', `provider`), dal database, dal piu' vecchio; un prezzo uguale al precedente non si conserva. Finestra al massimo 60 minuti (predefinita: gli ultimi 15), al massimo `limit` righe (predefinito 1000, massimo 5000; `truncated`). Sola lettura.
 - `get_market_status`: apertura/chiusura e prossimi orari di uno o tutti i mercati
-  (`NASDAQ`, `NYSE`, `MTA`, `XETRA`, `EURONEXT_PARIS`, `CRYPTO`, `FX` e `LSE`). Le chiusure
+  (`NASDAQ`, `NYSE`, `MTA`, `XETRA`, `EURONEXT_PARIS`, `EURONEXT_AMSTERDAM`, `EURONEXT_BRUSSELS`,
+  `EURONEXT_LISBON`, `EURONEXT_DUBLIN`, `MADRID`, `SIX`, `STOCKHOLM`, `COPENHAGEN`, `HELSINKI`, `OSLO`,
+  `VIENNA`, `CRYPTO`, `FX` e `LSE`). Le chiusure
   straordinarie decise dall'admin (pagina *Mercati*: giorno chiuso o chiusura anticipata)
   hanno la precedenza sul calendario e sono gia' comprese negli orari. `LSE` (Londra) c'e'
   **solo per gli orari**: i titoli londinesi non sono negoziabili (non entrano in catalogo).
@@ -286,7 +288,7 @@ README).
 
 ### Strumenti: catalogo e aggiunta automatica
 
-Il catalogo contiene circa 900 strumenti verificati: azioni ed ETF USA (S&P 500, Nasdaq-100, ETF settoriali, obbligazionari, materie prime, internazionali, a leva e inversi), Europa (FTSE MIB `.MI`, DAX e principali MDAX `.DE`, CAC 40 `.PA`, ETF UCITS su Xetra, Borsa Italiana e Parigi in EUR), le circa 65 crypto principali in USD (`BTC-USD`, ..., niente stablecoin) e le coppie forex maggiori e incrociate (`EURUSD`, ...). Mercati: `NASDAQ`, `NYSE`, `MTA`, `XETRA`, `EURONEXT_PARIS`, `CRYPTO`, `FX`.
+Il catalogo contiene circa 4.900 strumenti verificati (02/12/2026): circa 3.300 azioni ed ETF USA (ogni titolo di NYSE, NASDAQ, NYSE Arca/American e Cboe che Alpaca tratta, con prezzo di almeno 5 USD e almeno 10 milioni di USD scambiati al giorno; S&P 500, MidCap 400 e SmallCap 600 con i loro codici indice), circa 1.400 azioni ed ETF europei (le azioni liquide, almeno 1 milione di EUR al giorno, di Xetra `.DE`, Borsa Italiana `.MI`, Parigi `.PA`, Amsterdam `.AS`, Bruxelles `.BR`, Lisbona `.LS`, Dublino `.IR`, Madrid `.MC`, Zurigo `.SW` in CHF, Stoccolma `.ST` in SEK, Copenaghen `.CO` in DKK, Helsinki `.HE`, Oslo `.OL` in NOK, Vienna `.VI`; gli ETF UCITS piu' scambiati su Xetra), circa 100 crypto in USD (quelle scambiate sia su Binance sia su Kraken, niente stablecoin) e le coppie forex maggiori e incrociate (`EURUSD`, ...). Londra (`.L`, in pence) non c'e'. Una volta al mese gli strumenti diventati poco scambiati vengono disattivati (mai quelli in uso). Mercati: `NASDAQ`, `NYSE`, `MTA`, `XETRA`, `EURONEXT_PARIS`, `EURONEXT_AMSTERDAM`, `EURONEXT_BRUSSELS`, `EURONEXT_LISBON`, `EURONEXT_DUBLIN`, `MADRID`, `SIX`, `STOCKHOLM`, `COPENHAGEN`, `HELSINKI`, `OSLO`, `VIENNA`, `CRYPTO`, `FX`.
 
 Quando un agente usa un simbolo che non e' in catalogo (`get_instrument`, `get_quote`, `get_bars`, `get_indicators`, `preview_order`, `place_order` e varianti, `create_alert`, `add_to_watchlist`, `run_backtest`), la piattaforma prova ad aggiungerlo:
 
