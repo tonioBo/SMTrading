@@ -46,7 +46,7 @@ and PM, as its instructions say)."""
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "43eebf3437ae0e7f3a765ffbf7499c0ca2811ad3b0bca57c9d8eaa2b19bf67aa"
+FROZEN_FINGERPRINT = "f8d43b9999a082d1376d0964be122a54a8352b2a835033f4bdd094447cd8c0a9"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

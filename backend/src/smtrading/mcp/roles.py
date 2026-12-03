@@ -19,6 +19,7 @@ that read bars (PM, RM, Market Analyst, Quant; the CEO keeps get_bars only).
 Luca's tools (branch legame-mercato, merged 03/12, §C23 of the instructions):
 get_short_check (PM, RM), get_trend_status (PM, RM, Market Analyst, Quant),
 get_target_cost_check (PM, RM, Quant), get_market_link (Market Analyst, Quant),
+get_regime also to the PM (§C24, its context without the briefing),
 get_decision_costs (CEO, Performance Auditor). get_bracket_odds stays with the Neurograph
 roles (RM, Market Analyst, Quant); get_predictions with MA, RM and PM.
 
@@ -84,6 +85,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_company_filings", "get_macro", "get_sentiment", "get_news_world",
         "get_predictions",
         "get_short_check", "get_trend_status", "get_target_cost_check",
+        "get_regime",  # §C24: the PM's context when the Market Analyst's briefing is missing
     },
     "risk_manager": COMMON | _ALERTS | _NEUROGRAPH | _STORICO | {
         "get_positions", "list_orders", "get_order", "get_transactions", "get_performance",

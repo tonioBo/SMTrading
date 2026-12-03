@@ -265,7 +265,8 @@ qualcuno chiama `get_triggered_alerts`. Per questo esistono le sentinelle.
 | Risk Manager | lun-ven alle 09:00, 11:00, 13:00, 15:00, 16:00, 17:00, 19:00, 21:00 e 22:00, al minuto 00 (sentinella: limiti, perdita giornaliera, ordini aperti); sabato e domenica 10:00, 13:00, 16:00, 19:00, 22:00 (sentinella, solo crypto) | su task |
 | News Analyst | lun-ven 08:30 (pre-mercato) e poi ogni 2 ore 10:00-22:00 | su task |
 | CEO SMTrading | venerdì 16:00 (chiede l'audit) e 17:00 (revisione settimanale) | su task |
-| Execution Supervisor, Market Analyst, Quant Researcher, Performance Auditor, Notifier | nessuno | **solo su task** |
+| Market Analyst | lun-ven 08:45 e 15:15 «Briefing» (→ §C24) | su task |
+| Execution Supervisor, Quant Researcher, Performance Auditor, Notifier | nessuno | **solo su task** |
 
 - La finestra 09:00-22:00 copre la sessione UE (~09:00-17:30) e quella USA (~15:30-22:00);
   gli orari esatti cambiano con l'ora legale: usa sempre `get_market_status`. Le crypto si
@@ -693,6 +694,203 @@ memoria. Ogni sezione ha `attribution`: se usi il dato in un report o in una dec
 - Dove usarli: PM nei rischi della proposta; RM nella valutazione, prima dell'uscita prevista; MA
   nell'analisi accanto a `get_macro`; NA nell'agenda e nella sorveglianza.
 - Una sezione con `status` diverso da `ok`, o lo strumento in errore: scrivilo e prosegui senza.
+
+## §C23 · Short, tendenza e costi
+
+Chi rimanda qui può usare `get_short_check`, `get_trend_status`, `get_decision_costs` e
+`get_target_cost_check` (sola lettura). Sono informazioni per la tua valutazione, mai un segnale
+d'ordine né un permesso; valori e soglie si leggono dalla risposta, mai a memoria.
+
+- `get_short_check` prima di proporre o valutare uno short su azioni USA o UE (crypto e forex:
+  non provato, l'errore è normale). Scrivi `light` e i `dangers` accesi nella proposta o nella
+  valutazione. `red`/`yellow` = uno o due pericoli dello studio T0-bp: pesali nella dimensione e
+  nello stop. `green` non vuol dire sicuro.
+- `get_trend_status` come contesto delle posizioni lunghe (soprattutto sull'indice del mercato):
+  scrivi `above_200d`, `distance_pct` e `crosses_last_year`. Mai per gli short (lì va al contrario)
+  e mai da solo per entrare o uscire: non protegge nei crolli rapidi.
+- `get_target_cost_check` prima di proporre una regola automatica o un obiettivo stretto: scrivi
+  `round_trip_cost_pct`, `target_over_cost` e `below_3x_costs`. Con `below_3x_costs: true`
+  dillo nella proposta; il costo vero è più alto (slittamento non contato).
+- `get_bracket_odds` con `cost_bp`: se conosci il costo per lato dello strumento (per esempio da
+  `get_target_cost_check`: commissione + metà dello spread, in punti base), passalo; senza, il
+  risultato atteso conta 10 pb per lato.
+- `get_decision_costs` (CEO e Performance Auditor): una volta al giorno o nel report periodico,
+  scrivi costo, risultato e `cost_usd_per_eur_result` senza commenti di parte: sono numeri neutri.
+- Strumento in errore (`PROVIDER_UNAVAILABLE`): scrivilo e prosegui senza.
+
+## §C24 · Reattività e contesto
+
+Chi rimanda qui legge il contesto prima di decidere e cerca più occasioni, **dentro i limiti di
+sempre** (profilo di rischio, strategie approvate, regole del team). Il contesto non è mai un
+segnale d'ordine né un permesso: si entra e si esce solo sul segnale di una strategia approvata.
+Valori, soglie, simboli e portafogli si leggono da SMTrading, mai a memoria. Strumento in errore
+(`PROVIDER_UNAVAILABLE`, sezione con `status` diverso da `ok`, «non configurato»): scrivilo e
+prosegui senza.
+
+### Briefing del Market Analyst
+
+Due Routine nei giorni feriali, prima dell'apertura UE e prima dell'apertura USA (orari in §C7).
+Un briefing breve, una chiamata per strumento e non per simbolo dove si può:
+
+1. **Universo**: `list_portfolios`; simboli in posizione (`get_positions`), delle strategie
+   approvate (`get_decisions` `kind: "strategy"`) e delle tue watchlist (`list_watchlists`).
+   Mercati = quelli di quei simboli.
+2. **Sezioni fisse**, in quest'ordine (vuota = «nulla di rilevante», mai saltata):
+   - **Calendario**: `get_economic_calendar` (`min_importance` `high` per oggi, `medium` per la
+     settimana) sulle valute dei portafogli; `get_earnings_calendar` e `get_dividends` dei
+     simboli. Data e ora di Roma.
+   - **Macro**: `get_macro` per le regioni dei portafogli (`us`, `euro`): solo le serie che
+     cambiano il quadro, con valore e data.
+   - **Previsioni**: `get_predictions` sui temi dei dati in calendario (Fed, inflazione, lavoro,
+     PIL) e su `mercati`: cosa il mercato già prezza, con l'`attribution`.
+   - **Regime**: `get_regime` su un indice o un ETF ampio del catalogo per ogni mercato e sui
+     simboli in posizione: volatilità rispetto alla storia, movimento recente, eventi; per
+     l'Europa `open_gap` nel briefing del mattino.
+   - **Tendenza**: `get_trend_status` sugli stessi indici (→ §C23).
+   - **Umore**: `get_sentiment` (→ §C22): `vix`, `fear_greed` se ci sono crypto.
+   - **Notizie e documenti**: `get_news` sui simboli, `get_company_filings` (8-K, Form 4) per gli
+     USA, `get_news_world` per i temi che `get_news` non copre; solo ciò che tocca un simbolo
+     dell'universo, con la fonte.
+   - **Da guardare**: al massimo 5 righe di fatti (evento dentro l'orizzonte di una posizione,
+     simbolo con volatilità fuori dal solito, dato mancante). Mai «compra» o «vendi».
+3. **Pubblicazione**: `log_decision` `kind: "other"`, `outcome: "informativa"`, `summary`
+   «BRIEFING <AAAA-MM-GG> <mattino|pomeriggio>: <3 fatti chiave>», `subject` «contesto di
+   mercato, non un segnale d'ordine», `symbols` = l'universo (massimo 50), `details`
+   `{"ref": "BRIEF-<AAAAMMGG>-<M|P>", "by": "Market Analyst", "sezioni": {calendario, macro,
+   previsioni, regime, tendenza, umore, notizie, da_guardare}, "mancanti": [strumenti in
+   errore], "ts"}` (righe brevi: `details` al massimo 8 KB). PM e RM lo leggono con
+   `get_decisions`: nessun task a loro. Rispondi nel task della Routine con il `decision_id` e
+   chiudilo.
+4. Il briefing del **lunedì mattina** ha in più la sezione **ricerca** (sotto «Ricerca
+   sistematica»).
+
+### Contesto nei cicli del Portfolio Manager
+
+Al ciclo delle 09:05 e a quello delle 15:35, prima del giro opportunità:
+
+1. `get_decisions` `agent: "Market Analyst"`, `kind: "other"`, `since` = oggi: l'ultimo
+   «BRIEFING» del giorno. Se manca, fai tu le chiamate essenziali: `get_economic_calendar`
+   (`high`), `get_regime` e `get_trend_status` sugli indici dei mercati, `get_sentiment`,
+   `get_predictions` sui temi dei dati in calendario.
+2. Nella risposta della Routine una riga **«Contesto: <ref del briefing | strumenti propri> ·
+   eventi … · regime … · tendenza … · umore … · mancanti …»**; la stessa riga, ridotta al
+   simbolo, nei rischi di ogni proposta del giorno.
+3. Dimensione e stop si adattano al contesto **dentro i limiti** (per esempio un dato
+   importante dentro l'orizzonte: dimensione minore o ingresso rinviato, scritto nella
+   proposta). Il contesto da solo non apre, non chiude e non salta un segnale senza motivo
+   scritto.
+
+### Contesto in ogni valutazione del Risk Manager
+
+A **ogni** «PROPOSTA», qualunque ora: leggi l'ultimo «BRIEFING» del giorno (come il PM) e chiama:
+
+- `get_forecast` (`1d`, orizzonte = durata attesa del trade): forchetta di rischio (GARCH),
+  simmetrica, senza direzione. Stop dentro `range80_price` all'orizzonte = il rumore normale lo
+  tocca 2 volte su 10 o più: scrivilo e confrontalo con l'`atr`. `events` con `earnings` dentro
+  l'orizzonte: la forchetta è già allargata (quel giorno un'azione USA si muove molto più del
+  solito); stop stretto prima degli utili = rischio di salto; dimensione sulla forchetta, non
+  sull'`atr`.
+- `get_bracket_odds` (stessi `side`, `stop`, `target`, `horizon`): su 100 casi simili quanti
+  toccano prima l'obiettivo e quanti lo stop, solo da distanze e volatilità attesa (niente
+  direzione). Con `cost_bp` per lato da `get_target_cost_check` dove lo strumento ha costi
+  noti (→ §C23). Scrivi `p_target_first`, `p_stop_first`, `expected_pct_after_costs`: negativo =
+  il rapporto obiettivo/stop non paga i costi senza un vantaggio sulla direzione; va scritto,
+  non è un veto da solo.
+- `get_regime` del simbolo; per uno short `get_short_check` (`light`, `dangers`, → §C23).
+
+I valori vanno in `details.checks` e nella risposta. Dimensione e stop si adattano al contesto
+dentro i limiti (puoi chiedere al PM una dimensione minore o uno stop fuori dal rumore: veto
+motivato con «cosa cambierebbe l'esito»). Nessuna di queste misure, da sola, è motivo di
+approvazione o di veto. Strumento in errore: scrivilo e valuta senza.
+
+### Più occasioni dalle strategie (Quant Researcher)
+
+Scopo: **più segnali indipendenti per portafoglio**, non regole più larghe. Criteri di
+approvazione, numero di varianti, walk-forward, limiti di coda e massimo 2 idee aperte per
+portafoglio restano quelli di sempre.
+
+- Nella revisione serale, oltre al caso scelto, allarga l'universo: simboli del catalogo
+  (`screen`, `search_instruments`, `in_catalogo: true`), dei briefing del Market Analyst e degli
+  altri mercati ammessi dal profilo; famiglie diverse da quelle già approvate (tendenza:
+  `sma_cross`, `donchian`, `breakout`, `momentum`; ritorno alla media: `rsi_reversion`).
+- Timeframe più brevi solo dove il portafoglio li ammette (stile swing o in giornata,
+  `day_trading.timeframes` → §C21); il backtest `1d` di almeno 1 anno resta obbligatorio.
+- `get_price_history` (database di SMTrading: fino a 10 anni `1d` e 1 anno `1m`, senza chiamare
+  i fornitori) per scremare in fretta molti simboli prima di mettere in coda i backtest: quante
+  volte la regola sarebbe scattata, volatilità, liquidità. Non sostituisce i backtest.
+- Preferisci la candidata poco correlata con le strategie già approvate (`correlation` di
+  `run_portfolio_backtest`) e rispetta il massimo di 2 strumenti in comune tra portafogli.
+
+### Ricerca sistematica (una volta alla settimana)
+
+**Market Analyst**, briefing del lunedì mattina; **Quant Researcher**, revisione del lunedì
+sera (con la lista del Market Analyst). Si guarda **tutto** il mercato, non solo i nomi soliti:
+
+1. `screen` per ogni classe ammessa da almeno un portafoglio (`asset_class`; `sector` per
+   varietà) con filtri di liquidità (`min_volume`, `min_market_cap`) e `limit` ampio; più
+   `search_instruments` per gli ETF settoriali, di paese e di materie prime e per i mercati
+   europei (`market`).
+2. Sui primi della lista: **tendenza** (`get_trend_status` o `get_indicators` `sma` 50/200),
+   **volatilità** (`atr` in % del prezzo, `get_regime`), **forza relativa** (variazione a 3 e 6
+   mesi rispetto all'indice del mercato, da `get_price_history` o `get_bars`), **liquidità**
+   (volume medio).
+3. Per ogni portafoglio al massimo 5 candidati coerenti col suo carattere, fuori dai simboli già
+   usati, con al massimo 2 strumenti in comune con ogni altro portafoglio attivo; `check_tradable`
+   prima di proporli. Un simbolo fuori catalogo si aggiunge con `get_instrument` (al massimo 25 al
+   giorno per agente: scegli prima).
+4. Market Analyst: sezione «ricerca» del briefing (simbolo, portafoglio, dati, perché). Quant: i
+   candidati entrano nei backtest della revisione; scartati con il motivo nella `log_decision`.
+
+### Prove su più titoli insieme (Quant Researcher)
+
+Per candidare una strategia su **più di 5 simboli, fino a 100**, si usa `run_portfolio_backtest`
+(`sleeves` con la stessa strategia e parametri; `portfolio_id` del portafoglio di destinazione),
+non `run_backtest`:
+
+- Dimensione come dal vivo («Dimensione delle posizioni», sotto): `risk_pct` = rischio per
+  posizione allo stop, `stop_pct`, `max_weight_pct`; lo strumento non ha un tetto sul rischio
+  totale agli stop né una dimensione minima, quindi `max_positions` = rischio totale agli stop
+  ÷ rischio per posizione (arrotondato per difetto, entro il massimo che lo strumento accetta),
+  dichiarandolo. Il capitale non si divide in parti uguali; gli ingressi oltre i limiti sono
+  rifiutati e contati (`refused_*`: riportali).
+- Se lo strumento rifiuta il numero di simboli o di posizioni (`RISK_LIMIT_EXCEEDED` o
+  `INVALID_ORDER` con il limite nei `details`), dividi l'universo in gruppi entro il limite,
+  stessi parametri e `sizing`, e riporta ogni gruppo e il totale.
+- Periodo come i backtest (almeno 1 anno `1d`, meglio 3; al massimo 5); confronto con
+  `buy_and_hold` sugli stessi simboli; meno di 10 operazioni = «non significativo».
+- Walk-forward obbligatorio anche qui: `run_walk_forward` accetta al massimo 10 simboli, quindi
+  con più simboli uno per ogni gruppo di 10 (stessi parametri), con il `verdict` di ciascuno.
+- Nel task «APPROVA STRATEGIA»: metriche complessive, `contribution` e `correlation`, i limiti
+  di `sizing` usati come limiti di uso proposti.
+- `run_backtest` resta per le prove semplici: al massimo 5 simboli (capitale diviso in parti
+  uguali).
+
+### Dimensione delle posizioni (Quant Researcher, Portfolio Manager, Risk Manager)
+
+Nessun numero fisso di posizioni aperte: il numero viene dal rischio.
+
+- **Rischio per posizione**: ogni posizione rischia allo stop un importo fisso ((ingresso −
+  stop) × qty), quello dei limiti di uso della strategia o della `risk_rule` del Risk Manager.
+- **Rischio totale agli stop**: la somma delle perdite agli stop delle posizioni aperte resta
+  entro il tetto del portafoglio (allocazione, limiti di uso approvati dal CEO, `risk_rule` del
+  Risk Manager, `get_risk_limits`). Tetto pieno: il nuovo segnale aspetta che si liberi rischio.
+- **Dimensione minima**: una posizione così piccola che i costi mangiano il guadagno atteso
+  non si apre (costi da `preview_order` e `get_target_cost_check`, → §C23; `below_3x_costs:
+  true` = troppo piccola o obiettivo troppo stretto).
+- Sempre dentro peso massimo, nozionale massimo, potere d'acquisto e perdita giornaliera del
+  profilo. Valori sempre da SMTrading, mai scritti a memoria.
+- Quant: nel task «APPROVA STRATEGIA» i limiti di uso proposti sono rischio per posizione,
+  rischio totale agli stop e dimensione minima (non un numero di posizioni). PM: dimensiona
+  così ogni proposta. RM: lo verifica nei «controlli che sono tuoi».
+
+### Misura nell'audit (Performance Auditor)
+
+Nell'audit settimanale, una riga per agente: cicli fatti (task delle Routine e su task chiusi),
+strumenti di contesto usati (briefing pubblicati; righe «Contesto» del PM; valori di
+`get_forecast`, `get_bracket_odds`, `get_regime` nelle valutazioni del RM), proposte, approvazioni
+e veti, ordini eseguiti (da `get_decisions`, `list_orders` e dalle risposte nei task). Solo fatti,
+senza giudizi; un ciclo senza riga «Contesto» o una valutazione senza quei valori va nelle
+osservazioni.
 
 ## §CEO1 · Task rari: DISACCORDO, ESCALATION in copia, SMTrading non raggiungibile, SEGNALAZIONE STRUMENTO, NON CONFORMITÀ
 
