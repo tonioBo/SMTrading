@@ -2,8 +2,8 @@
 remove_from_watchlist, delete_watchlist, create_alert, list_alerts, delete_alert.
 
 They act on the calling agent's own watchlists and alerts (another agent's are FORBIDDEN)
-and need no portfolio permission. Limits: 20 watchlists, 200 symbols per watchlist and
-100 active alerts per agent (RISK_LIMIT_EXCEEDED). A triggered alert is delivered as a
+and need no portfolio permission. No caps on watchlists, symbols or active alerts
+(03/12/2026). A triggered alert is delivered as a
 `price_alert` notification by get_triggered_alerts.
 """
 
@@ -35,8 +35,6 @@ def _required_uuid(v: Any, field: str):
 def _symbols(v: Any) -> list[str]:
     if not isinstance(v, list) or not v:
         raise _invalid("symbols", "symbols must be a non-empty list of symbols")
-    if len(v) > watch.MAX_WATCHLIST_SYMBOLS:
-        raise _invalid("symbols", f"at most {watch.MAX_WATCHLIST_SYMBOLS} symbols per call")
     return v
 
 
@@ -58,7 +56,7 @@ def register(mcp: MCPServer) -> None:
 
     @mcp.tool(structured_output=False)
     async def create_watchlist(name: str) -> CallToolResult:
-        """Create an empty watchlist (unique name per agent, at most 20 per agent):
+        """Create an empty watchlist (unique name per agent):
         {id, name, symbols, created_at}."""
         return await run_tool(
             "create_watchlist", {"name": name},
@@ -67,7 +65,7 @@ def register(mcp: MCPServer) -> None:
 
     @mcp.tool(structured_output=False)
     async def add_to_watchlist(watchlist_id: str, symbols: list[str]) -> CallToolResult:
-        """Add symbols (catalog instruments) to a watchlist, at most 200 per watchlist;
+        """Add symbols (catalog instruments) to a watchlist;
         their quotes start streaming. Returns the watchlist."""
         params = {"watchlist_id": watchlist_id, "symbols": symbols}
 
@@ -109,7 +107,7 @@ def register(mcp: MCPServer) -> None:
     async def create_alert(
         symbol: str, condition: str, value: Num, note: str | None = None
     ) -> CallToolResult:
-        """Create a price alert (at most 100 active per agent). condition: price_above |
+        """Create a price alert. condition: price_above |
         price_below (value = price) | change_pct_above | change_pct_below (value = percent
         change from the price at creation, e.g. -5). The price is last, else the bid/ask
         mid. It fires once and appears in get_triggered_alerts as kind "price_alert".

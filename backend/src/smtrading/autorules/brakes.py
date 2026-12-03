@@ -1,8 +1,8 @@
 """The brakes of mode B, per rule (`auto_rule_versions.brakes`) and per portfolio
 (`portfolios.auto_brakes`, `validate_brakes(level="portfolio")`).
 
-- Caps, checked before every entry (`blocked`): trades per hour (the last 60 minutes) and
-  per day, open positions (trades `sent` or `open`), for the rule and for the portfolio.
+- Caps, checked before every entry (`blocked`): open positions (trades `sent` or `open`),
+  for the rule and for the portfolio (no cap on trades per hour or day since 03/12/2026).
   A cap reached blocks the entry (`braked`, counted by the executor) and changes no
   status: the rule enters again once under the cap.
 - Brakes that stop, judged after every closed trade (`after_close`) on the closed trades
@@ -38,7 +38,7 @@ from datetime import datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 
 from smtrading.autorules.guards import BRAKED as BLOCKED_BRAKED
 from smtrading.autorules.models import Brakes, validate_brakes
@@ -68,8 +68,6 @@ log = logging.getLogger(__name__)
 BRAKE_JOB = "autorules_brake"
 PENDING_JOB = "autorules_brake_pending"
 FAILURE_LOG_EVERY = timedelta(minutes=10)
-HOUR = timedelta(hours=1)
-COUNTED = (SENT, OPEN, CLOSED)  # a trade that reached the market (not refused, canceled)
 BUSY = (SENT, OPEN)
 EUR = "EUR"
 
@@ -213,30 +211,21 @@ class BrakeChecker:
                 return None  # gone: the send-time check says so
             if row.status == BRAKED:
                 return BLOCKED_BRAKED
-            start, hour = day_start(row.timezone, now), now - HOUR
+            # no cap on the number of trades per hour or day (removed 03/12/2026): only
+            # the positions held at once
             mine = AutoTrade.rule_id == rule.rule_id
-            counted = AutoTrade.status.in_(COUNTED)
             busy = AutoTrade.status.in_(BUSY)
 
             def n(cond):
                 return func.count().filter(cond)
 
             counts = (await s.execute(
-                select(n(mine & counted & (AutoTrade.trigger_at >= hour)),
-                       n(mine & counted & (AutoTrade.trigger_at >= start)),
-                       n(mine & busy),
-                       n(counted & (AutoTrade.trigger_at >= hour)),
-                       n(counted & (AutoTrade.trigger_at >= start)),
-                       n(busy))
-                .where(AutoTrade.portfolio_id == rule.portfolio_id,
-                       or_(AutoTrade.trigger_at >= min(start, hour), busy)))).one()
-        for brakes, (per_hour, per_day, held) in (
-                (rule.brakes, counts[:3]), (rule.portfolio_brakes, counts[3:])):
-            for cap, value in ((brakes.max_trades_hour, per_hour),
-                               (brakes.max_trades_day, per_day),
-                               (brakes.max_open_positions, held)):
-                if cap is not None and value >= cap:
-                    return BLOCKED_BRAKED
+                select(n(mine & busy), n(busy))
+                .where(AutoTrade.portfolio_id == rule.portfolio_id, busy))).one()
+        for brakes, held in ((rule.brakes, counts[0]), (rule.portfolio_brakes, counts[1])):
+            cap = brakes.max_open_positions
+            if cap is not None and held >= cap:
+                return BLOCKED_BRAKED
         return None
 
     # --- after a close -------------------------------------------------------------

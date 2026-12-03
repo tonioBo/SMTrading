@@ -12,7 +12,6 @@ from smtrading.agents.service import create_agent
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.instruments import discovery
 from smtrading.instruments.discovery import (
-    DAILY_LIMIT,
     Unsupported,
     classify_hit,
     classify_symbol,
@@ -204,16 +203,13 @@ async def test_toggle_off(db_session, router):
     assert (await _add(db_session, router, "ZZNQ")).symbol == "ZZNQ"
 
 
-async def test_daily_limit_per_agent(db_session, router, agent, redis):
-    await redis.set(discovery._counter_key(agent.id), DAILY_LIMIT - 1)
+async def test_no_daily_cap_per_agent(db_session, router, agent, redis):
+    """03/12/2026 (owner decision): no cap on the additions per agent; they are still
+    counted as information."""
+    await redis.set(discovery._counter_key(agent.id), 500)
     assert (await _add(db_session, router, "ZZNQ", agent, redis)).symbol == "ZZNQ"
-    with pytest.raises(SMTError) as ei:
-        await _add(db_session, router, "ZZNY", agent, redis)
-    assert ei.value.code == ErrorCode.RISK_LIMIT_EXCEEDED
-    assert await discovery.auto_adds_today(redis, agent.id) == DAILY_LIMIT
-    assert await db_session.get(Instrument, "ZZNY") is None
-    other, _ = await create_agent(db_session, "disc-other")
-    assert (await _add(db_session, router, "ZZNY", other, redis)).symbol == "ZZNY"
+    assert (await _add(db_session, router, "ZZNY", agent, redis)).symbol == "ZZNY"
+    assert await discovery.auto_adds_today(redis, agent.id) == 502
 
 
 def test_classify_hit_for_search():
@@ -224,8 +220,8 @@ def test_classify_hit_for_search():
     assert classify_symbol("BRK-B").asset_class == AssetClass.us_equity
 
 
-async def test_failed_attempts_are_capped(db_session, router, agent, redis):
-    """M13a: failures give the daily slot back, but attempts are capped too (RATE_LIMITED)."""
+async def test_failed_attempts_are_not_capped(db_session, router, agent, redis):
+    """A failure gives its count back; no cap on the attempts (03/12/2026)."""
     calls = []
 
     async def down(*a, **k):
@@ -233,13 +229,9 @@ async def test_failed_attempts_are_capped(db_session, router, agent, redis):
         raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "down", {"errors": {"yahoo": "Timeout"}})
 
     router.probe_quote = down
-    await redis.set(discovery._attempts_key(agent.id), discovery.DAILY_ATTEMPTS - 1)
-    with pytest.raises(SMTError) as ei:
-        await _add(db_session, router, "ZZNQ", agent, redis)
-    assert ei.value.code == ErrorCode.PROVIDER_UNAVAILABLE
-    assert len(calls) == 1
-    with pytest.raises(SMTError) as ei:
-        await _add(db_session, router, "ZZNY", agent, redis)
-    assert ei.value.code == ErrorCode.RATE_LIMITED
-    assert len(calls) == 1  # no provider call once capped
+    for _ in range(3):
+        with pytest.raises(SMTError) as ei:
+            await _add(db_session, router, "ZZNQ", agent, redis)
+        assert ei.value.code == ErrorCode.PROVIDER_UNAVAILABLE
+    assert len(calls) == 3
     assert await discovery.auto_adds_today(redis, agent.id) == 0

@@ -5,6 +5,7 @@ Solo documentazione: nessun codice. Si esegue quando c'è una seduta USA piena e
 ## Dati di partenza
 
 - Collegamento broker già esistente: «Alpaca Intraday e Scraping», id `76bb07ff-353c-427d-8020-0c2ac50c7f05`, tipo `alpaca_paper`, patrimonio 30.000 $, moltiplicatore 2, vuoto, cripto abilitate. **Non scrivere mai chiavi o segreti** in questo documento, nei messaggi o nei registri. Non è il collegamento del Portafoglio Alpaca della campagna.
+- **Nota del 03/12/2026:** il tetto `max_day_trades_5d` (e il codice `DAY_TRADE_LIMIT`) è stato tolto il 03/12/2026, decisione di Matteo: nessun tetto alle operazioni di giornata, il conteggio resta solo come informazione (migrazione 0061). I passi della prova sul tetto non si eseguono più.
 - La regola PDT non esiste più (abolita il 4/6/2026): la prova verifica il **tetto proprio** `max_day_trades_5d`, la **leva di giornata** (leva del portafoglio 2, solo in prova) e i **rifiuti di potere d'acquisto** del broker. Nessuna regola dei 25.000 $, nessun confronto con `daytrade_count`.
 - Un modo per portafoglio: due portafogli di prova **nascosti** sul collegamento (Prova A modo A, Prova B modo B), `in_totals=false`, nessun accesso agli agenti (nessuna riga `agent_portfolios`), fuori da ogni campagna.
 - Prova A non ha agenti: gli scatti non svegliano nessuno e producono l'esito su Telegram («system»).

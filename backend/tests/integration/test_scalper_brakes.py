@@ -448,34 +448,15 @@ async def test_brake_check_failure_blocks_entries(sm, redis, qs, monkeypatch):
 
 # --- the caps -------------------------------------------------------------------------
 
-async def test_trade_caps_block_without_braking(sm, redis, qs):
-    p = await _portfolio(sm)
-    rule = await _rule(sm, p, brakes={"max_trades_hour": 2})
-    await _trade(sm, rule, net="1", at=NOW - timedelta(minutes=30))
-    await _trade(sm, rule, net="1", at=NOW - timedelta(minutes=20))
-    await _ready(redis, "AAPL")
-    q = await _quote(redis)
-    assert await Executor(sm, redis, qs, clock=Clock(NOW)).enter(
-        rule, _runner(rule), Entry(q.ts, q.ask, {}), q) is None
-    assert await _orders(sm, rule) == []
-    assert await _counted(redis, rule) == {BRAKED: 1}
-    assert (await _status(sm, rule))[0] == ACTIVE
-    assert await _notices(sm) == []
+async def test_no_cap_on_the_number_of_trades(sm, redis, qs):
+    """03/12/2026 (owner decision): no cap on trades per hour or per day, for the rule or
+    the portfolio; an old brake key is ignored."""
+    p = await _portfolio(sm, brakes={"max_trades_day": 1})
+    rule = await _rule(sm, p, brakes={"max_trades_hour": 1})
+    for minutes in (50, 40, 30, 20, 10):
+        await _trade(sm, rule, net="1", at=NOW - timedelta(minutes=minutes))
     checker = BrakeChecker(sm, qs, clock=Clock(NOW), redis=redis)
-    assert await checker.blocked(rule, NOW + timedelta(minutes=29)) == BRAKED
-    assert await checker.blocked(rule, NOW + timedelta(minutes=31)) is None
-
-
-async def test_trades_per_day_cap_portfolio(sm, redis, qs):
-    p = await _portfolio(sm, brakes={"max_trades_day": 2})
-    one = await _rule(sm, p, "AAPL")
-    two = await _rule(sm, p, "MSFT")
-    await _trade(sm, one, net="1", at=NOW - timedelta(hours=5))
-    checker = BrakeChecker(sm, qs, clock=Clock(NOW), redis=redis)
-    assert await checker.blocked(two, NOW) is None
-    await _trade(sm, one, net="1", at=NOW - timedelta(hours=4))
-    assert await checker.blocked(two, NOW) == BRAKED
-    assert await checker.blocked(two, datetime(2026, 11, 25, 23, 1, tzinfo=UTC)) is None
+    assert await checker.blocked(rule, NOW) is None
 
 
 async def test_max_open_positions_portfolio(sm, redis, qs):

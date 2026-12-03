@@ -1,6 +1,6 @@
 import hashlib
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from decimal import Decimal as D
 
 import pytest
@@ -14,7 +14,7 @@ from smtrading.engine.models import (
     OrderType,
 )
 from smtrading.intraday.day_positions import day_quantities
-from smtrading.intraday.day_trades import own_cap_usage
+from smtrading.intraday.day_trades import day_trade_usage
 from smtrading.ledger.models import Journal, JournalType
 from smtrading.portfolios.service import create_portfolio
 from smtrading.positions.models import Position
@@ -110,21 +110,21 @@ async def test_day_quantities_capped_by_position(db_session, seeded):
 
 async def test_own_usage_window_with_holiday(db_session, seeded):
     link = await _link(db_session)
-    p = await _pf(db_session, link, intraday_enabled=True, max_day_trades_5d=3)
+    p = await _pf(db_session, link, intraday_enabled=True)
     mon23 = datetime(2026, 11, 23, 16, 0, tzinfo=UTC)
     mon30 = datetime(2026, 11, 30, 16, 0, tzinfo=UTC)
     await _round_trip(db_session, p, mon23)
     await _round_trip(db_session, p, mon30)
-    u = await own_cap_usage(db_session, p, mon30)
-    assert u.used == 2 and u.frees_on == date(2026, 12, 1)
-    u = await own_cap_usage(db_session, p, datetime(2026, 12, 1, 16, 0, tzinfo=UTC))
+    u = await day_trade_usage(db_session, p, mon30)
+    assert u.used == 2
+    u = await day_trade_usage(db_session, p, datetime(2026, 12, 1, 16, 0, tzinfo=UTC))
     assert u.used == 1
 
 
 async def test_own_usage_pending_counts_open_day_positions_and_resting_entries(
         db_session, seeded):
     link = await _link(db_session)
-    p = await _pf(db_session, link, intraday_enabled=True, max_day_trades_5d=3)
+    p = await _pf(db_session, link, intraday_enabled=True)
     await _order(db_session, p, OrderSide.buy, 10, WED, day_trade=True)
     await _pos(db_session, p, 10)  # AAPL: open day position
     await _order(db_session, p, OrderSide.buy, 5, WED, symbol="MSFT", day_trade=True,
@@ -133,41 +133,26 @@ async def test_own_usage_pending_counts_open_day_positions_and_resting_entries(
                  status=OrderStatus.queued, fill=False)  # 01/12: implied day trade
     await _order(db_session, p, OrderSide.sell, 5, WED, symbol="TSLA",
                  status=OrderStatus.queued, fill=False)  # a sell: ignored
-    u = await own_cap_usage(db_session, p, WED)
-    assert (u.used, u.pending, u.remaining) == (0, 3, 0)
+    u = await day_trade_usage(db_session, p, WED)
+    assert (u.used, u.pending) == (0, 3)
 
 
-async def test_own_cap_usage_reaches_zero(db_session, seeded):
-    p = await _pf(db_session, intraday_enabled=True, max_day_trades_5d=1)
-    await _round_trip(db_session, p, WED)
-    u = await own_cap_usage(db_session, p, WED, "AAPL")
-    assert u.remaining == 0 and u.limit == 1
-
-
-async def test_own_usage_without_cap(db_session, seeded):
+async def test_own_usage_is_information_only(db_session, seeded):
+    """03/12: no cap; the count stays as information."""
     p = await _pf(db_session, intraday_enabled=True)
     await _round_trip(db_session, p, WED)
-    u = await own_cap_usage(db_session, p, WED, "AAPL")
-    assert u.limit is None and u.remaining is None
-    assert u.used == 1  # the count is there without a cap too
+    u = await day_trade_usage(db_session, p, WED)
+    assert (u.used, u.pending) == (1, 0)
+    assert not hasattr(u, "remaining") and not hasattr(u, "limit")
 
 
-async def test_own_cap_ignores_other_portfolios_of_link(db_session, seeded):
+async def test_own_usage_ignores_other_portfolios_of_link(db_session, seeded):
     link = await _link(db_session)
-    mine = await _pf(db_session, link, intraday_enabled=True, max_day_trades_5d=1)
+    mine = await _pf(db_session, link, intraday_enabled=True)
     other = await _pf(db_session, link, auto_rules_enabled=True)
     await _round_trip(db_session, other, WED)
-    u = await own_cap_usage(db_session, mine, WED, "AAPL")
-    assert u.remaining == 1 and u.used == 0
-
-
-async def test_own_usage_same_symbol_adds_nothing(db_session, seeded):
-    p = await _pf(db_session, intraday_enabled=True, max_day_trades_5d=1)
-    await _order(db_session, p, OrderSide.buy, 10, WED, day_trade=True)
-    await _pos(db_session, p, 10)
-    assert (await own_cap_usage(db_session, p, WED, "AAPL")).remaining == 1
-    assert (await own_cap_usage(db_session, p, WED, "MSFT")).remaining == 0
-    assert (await own_cap_usage(db_session, p, WED)).remaining == 0  # portal: nothing released
+    u = await day_trade_usage(db_session, mine, WED)
+    assert u.used == 0
 
 
 async def test_day_quantities_intraday_counts_every_buy_of_the_session(db_session, seeded):
@@ -191,10 +176,10 @@ async def test_own_usage_intraday_counts_unflagged_entries(db_session, seeded):
     """01/12: the day budget counts an unflagged open day position and resting buy on an
     intraday_enabled portfolio (implied day trades)."""
     link = await _link(db_session)
-    p = await _pf(db_session, link, intraday_enabled=True, max_day_trades_5d=3)
+    p = await _pf(db_session, link, intraday_enabled=True)
     await _order(db_session, p, OrderSide.buy, 10, WED, day_trade=False)
     await _pos(db_session, p, 10)
     await _order(db_session, p, OrderSide.buy, 5, WED, symbol="NVDA", day_trade=False,
                  status=OrderStatus.queued, fill=False)
-    u = await own_cap_usage(db_session, p, WED)
-    assert (u.used, u.pending, u.remaining) == (0, 2, 1)
+    u = await day_trade_usage(db_session, p, WED)
+    assert (u.used, u.pending) == (0, 2)

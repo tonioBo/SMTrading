@@ -68,7 +68,10 @@ class PortfolioCreateIn(BaseModel):
 
 
 class PortfolioPatchIn(BaseModel):
-    """Only the fields present in the request are changed (`model_fields_set`)."""
+    """Only the fields present in the request are changed (`model_fields_set`). Unknown
+    fields are ignored: `max_day_trades_5d`, `intraday_max_wakes_per_hour` and
+    `intraday_max_wakes_day` (caps removed on 03/12/2026) sent by an old client are dropped
+    without an error."""
 
     name: str | None = None
     leverage: Num | None = None
@@ -90,9 +93,6 @@ class PortfolioPatchIn(BaseModel):
     intraday_timeframes: list[str] | None = None
     intraday_wake_agent_id: uuid.UUID | None = None  # null: nobody is woken
     day_close_minutes: StrictInt | None = None
-    max_day_trades_5d: StrictInt | None = None  # null: no cap
-    intraday_max_wakes_per_hour: StrictInt | None = None
-    intraday_max_wakes_day: StrictInt | None = None  # null: no daily cap
     # mode B: the portfolio's brakes (autorules.models.validate_brakes, level "portfolio");
     # decimals as strings, null or {}: the defaults
     auto_brakes: dict[str, Any] | None = None

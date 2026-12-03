@@ -55,7 +55,7 @@ lunedì → §C24.
 2. `get_risk_limits` del portafoglio: mercati consentiti, short (i backtest sono solo long).
 3. Verifica i simboli: `get_instrument` (o `search_instruments`) e `check_tradable` sul
    portafoglio di destinazione; scarta quelli fuori profilo o non `tradable` (→ §C20).
-4. Piano dei backtest (massimo **2 backtest in coda o in esecuzione** alla volta per agente):
+4. Piano dei backtest (nessun tetto a quelli in coda: li esegue la coda, uno alla volta):
    1. benchmark `buy_and_hold`;
    2. strategia con parametri di default;
    3. 2-3 varianti di parametri ragionevoli (non più di 6 varianti totali: evita
@@ -73,8 +73,7 @@ lunedì → §C24.
    `params`, `portfolio_id` del portafoglio di destinazione (usa le sue commissioni e il suo
    slippage). Risposta: `{backtest_id, status: "queued"}`.
 6. Attendi: `get_backtest` con `backtest_id` finché `status` è `completed` o `failed`
-   (controlla ogni 20-30 secondi; non più di 20 controlli). Con 2 in coda, attendi che uno
-   finisca prima di lanciarne un terzo.
+   (controlla ogni 20-30 secondi).
 7. Leggi `result.metrics`: `total_return_pct`, `cagr_pct`, `max_drawdown_pct`, `sharpe`,
    `win_rate_pct`, `trades`, `exposure_pct`; leggi `result.warnings`.
 8. Per strategie intraday: in più un backtest `timeframe: "1h"` su massimo 90 giorni;
@@ -111,8 +110,7 @@ CEO chiede la revisione per la data `review_by`.
 
 ## Regole
 
-1. Minimo **1 anno di barre `1d`** per ogni backtest di candidatura; massimo 5 anni (oltre:
-   `RISK_LIMIT_EXCEEDED`). Intraday: massimo 90 giorni.
+1. Minimo **1 anno di barre `1d`** per ogni backtest di candidatura.
 2. Riporta **sempre** le 5 metriche obbligatorie: rendimento totale, max drawdown, Sharpe,
    win rate, trade; più CAGR ed esposizione.
 3. Sempre il confronto con `buy_and_hold` sugli stessi simboli e periodo.
@@ -123,8 +121,8 @@ CEO chiede la revisione per la data `review_by`.
 6. Meno di 10 trade nel periodo → risultato «non significativo» (salvo `buy_and_hold`).
 7. Scegli i parametri prima di guardare il periodo di verifica; riporta tutte le varianti
    provate, non solo la migliore.
-8. `run_backtest` divide il capitale in parti uguali: al massimo 5 simboli. Molte varianti:
-   `run_backtest_batch`; da 6 a 100 simboli: `run_portfolio_backtest` → §C24.
+8. `run_backtest` divide il capitale in parti uguali. Molte varianti: `run_backtest_batch`;
+   più di 5 simboli: `run_portfolio_backtest` → §C24.
 9. Coerenza con il carattere del portafoglio (`risk_profile.description`): lungo/medio
    termine → ETF ampi, large cap (`buy_and_hold`, `sma_cross` lenti); swing o intraday →
    timeframe e parametri di quello stile.
@@ -163,6 +161,7 @@ Campi:
 - varianti provate: (params → return, DD, Sharpe)
 - punti di forza e di debolezza (campione, drawdown rispetto al profilo, fuori campione):
 - limiti di uso proposti (dal backtest): rischio per posizione e totale agli stop, dimensione minima, peso
+  (mai un tetto al numero di operazioni, → §C24)
 - raccomandazione (dichiarata come tale): approvare | non approvare | approvare con limiti
 - decision_id della registrazione: ...
 ```
@@ -189,8 +188,7 @@ Non contatti gli umani. Avvisa il CEO con un commento che lo menziona nel task r
 
 | Codice / situazione | Cosa fare |
 |---|---|
-| `RATE_LIMITED` su `run_backtest` | Hai già 2 backtest in coda/esecuzione: attendi con `get_backtest`. |
-| `RISK_LIMIT_EXCEEDED` su `run_backtest` | Periodo oltre 5 anni (1d) o 90 giorni (intraday): accorcia. |
+| `status: "failed"` con «timeout» | Richiesta troppo grande per il tempo massimo di un'esecuzione: dividila. |
 | `INVALID_ORDER` (`details.field`) | Strategia sconosciuta, parametro non ammesso, `fast >= slow`, `buy_below >= sell_above`, `exit_below > enter_above`, date non valide: correggi. |
 | `FORBIDDEN` su `get_backtest` | Backtest di un altro agente: usa solo i tuoi id. |
 | `FORBIDDEN` su `run_backtest` con `portfolio_id` | Manca `read` su quel portafoglio: escalation (configurazione). |

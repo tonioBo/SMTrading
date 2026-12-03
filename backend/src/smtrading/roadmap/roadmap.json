@@ -523,6 +523,20 @@
           "date": "2026-11-30"
         },
         {
+          "title": "Nessun tetto alle operazioni in giornata",
+          "status": "fatto",
+          "detail": "Decisione di Matteo del 03/12. Il tetto per portafoglio alle operazioni aperte e chiuse nella stessa seduta (quante in 5 sedute) non esiste più da nessuna parte: copiava una vecchia regola americana per i conti sotto i 25.000 $, abolita il 4/6/2026. Nessun ordine viene più rifiutato per il numero di operazioni; il conteggio resta solo come informazione, per gli agenti e nella pagina Posizioni. Restano la leva di giornata, il potere d'acquisto del broker e la chiusura di sicurezza a fine seduta.",
+          "refs": [],
+          "date": "2026-12-03"
+        },
+        {
+          "title": "Nessun limite all'attività degli agenti",
+          "status": "fatto",
+          "detail": "Decisione di Matteo del 03/12, subito dopo. Tolti tutti i tetti al numero di operazioni e all'attività degli agenti: sveglie in giornata (all'ora e al giorno), operazioni all'ora e al giorno delle regole automatiche, backtest e analisi in coda per agente, simboli, combinazioni e periodo delle prove, liste di titoli seguiti e avvisi di prezzo, messaggi Telegram degli agenti, strumenti nuovi aggiunti al giorno, quotazioni per richiesta. Nelle istruzioni: nessuna strategia porta un tetto al numero di operazioni o un budget proprio. Restano tutti i limiti di rischio sul capitale: perdita giornaliera, rischio agli stop, leva, peso massimo, stop obbligatori, profili di rischio, approvazioni del team. Le prove hanno solo un tempo massimo per esecuzione, come protezione tecnica.",
+          "refs": [],
+          "date": "2026-12-03"
+        },
+        {
           "title": "Regole automatiche da usare davvero",
           "status": "futuro",
           "owner": "neurograph",

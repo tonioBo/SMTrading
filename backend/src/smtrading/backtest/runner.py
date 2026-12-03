@@ -3,14 +3,14 @@
 A backtest is a pure simulation: it reads bars (MarketDataRouter) and the fee schedule
 (read-only) and never touches the ledger, portfolios, orders or brokers.
 
-Limits per agent: at most MAX_ACTIVE backtests queued or running (RATE_LIMITED), at most
-MAX_DAILY_SPAN_DAYS for daily-or-slower bars and MAX_INTRADAY_SPAN_DAYS for intraday ones,
-at most MAX_SYMBOLS symbols (RISK_LIMIT_EXCEEDED).
+No limits per agent on the backtests queued, the symbols or the period (removed on
+03/12/2026, owner decision: no limits on the agents' activity). The only bound is
+technical: each run gets at most TIMEOUT_S, then it is `failed` («timeout»).
 
-BacktestRunner.run: every `poll_s` (2s) it moves `queued` backtests to `running` (FOR
-UPDATE SKIP LOCKED, only while the agent has fewer than MAX_ACTIVE running), runs each
-engine in a thread under a timeout, and stores `completed` with the result or `failed`
-with the error. At start, `running` backtests older than 10 minutes go back to `queued`.
+BacktestRunner.run: every `poll_s` (2s) it moves the oldest `queued` backtest to
+`running` (FOR UPDATE SKIP LOCKED, one at a time, first come first served), runs each
+engine in a thread under the timeout, and stores `completed` with the result or `failed`
+with the error. `running` backtests older than the timeout plus a margin go back to `queued`.
 
 Session-close exit (`close_at_session_end`, `backtest.session_close`): explicit, else on
 when the request's portfolio is intraday (`intraday_enabled`), else off; stored in the
@@ -27,10 +27,9 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from smtrading.agents.models import Agent
 from smtrading.backtest import strategies
 from smtrading.backtest.engine import run_backtest
 from smtrading.backtest.models import Backtest, BacktestStatus
@@ -47,15 +46,11 @@ from smtrading.portfolios.models import DEFAULT_DAY_CLOSE_MINUTES, Portfolio
 
 log = logging.getLogger("smtrading.backtest.runner")
 
-MAX_ACTIVE = 2
-MAX_SYMBOLS = 10
-MAX_DAILY_SPAN_DAYS = 5 * 366
-MAX_INTRADAY_SPAN_DAYS = 90
 MAX_TRADES_STORED = 1000
 DEFAULT_SLIPPAGE_BPS = 5
 STALE_MARGIN_S = 60.0
 REQUEUE_EVERY_S = 60.0
-TIMEOUT_S = 300.0
+TIMEOUT_S = 900.0  # technical bound of one run (the only one): generous, no runaway
 _DAILY = (Timeframe.d1, Timeframe.w1)
 
 
@@ -118,9 +113,7 @@ async def enqueue_backtest(
         raise _invalid("slippage_bps", "slippage_bps must be an integer 0-1000")
     norm = strategies.validate_params(strategy, params)
     tf, names = await check_request(session, agent_id, symbols=symbols, timeframe=timeframe,
-                                    start=start, end=end, initial_cash=initial_cash,
-                                    max_symbols=MAX_SYMBOLS, model=Backtest,
-                                    max_active=MAX_ACTIVE, what="backtests")
+                                    start=start, end=end, initial_cash=initial_cash)
     bt = Backtest(
         agent_id=agent_id, strategy=strategy, symbols=names, timeframe=tf.value,
         start=start, end=end, initial_cash=initial_cash, params={**to_jsonable(norm), **({} if slip is None else {"slippage_bps": slip}),
@@ -132,56 +125,32 @@ async def enqueue_backtest(
     return bt
 
 
-def check_symbols(symbols: Any, max_symbols: int) -> list[str]:
-    """Canonical, deduplicated, sorted; INVALID_ORDER / RISK_LIMIT_EXCEEDED."""
+def check_symbols(symbols: Any, max_symbols: int | None = None) -> list[str]:
+    """Canonical, deduplicated, sorted; INVALID_ORDER. No cap on their number since
+    03/12/2026 (`max_symbols` is accepted and ignored)."""
     if not isinstance(symbols, list) or not symbols or not all(
             isinstance(s, str) and s.strip() for s in symbols):
         raise _invalid("symbols", "symbols must be a non-empty list of symbols")
-    names = sorted({canonical_symbol(s) for s in symbols})
-    if len(names) > max_symbols:
-        raise SMTError(ErrorCode.RISK_LIMIT_EXCEEDED, f"at most {max_symbols} symbols",
-                       {"limit": max_symbols})
-    return names
+    return sorted({canonical_symbol(s) for s in symbols})
 
 
 async def check_request(
     session: AsyncSession, agent_id: UUID, *, symbols: list[str], timeframe: str,
-    start: datetime, end: datetime, initial_cash: Decimal, max_symbols: int,
-    model: Any, max_active: int, what: str,
+    start: datetime, end: datetime, initial_cash: Decimal, **_ignored: Any,
 ) -> tuple[Timeframe, list[str]]:
-    """The checks every queued run shares: timeframe, symbols (canonical, at most
-    max_symbols), period and its span limit, cash, instruments, and at most max_active
-    `model` rows of the agent queued or running (the agent row is locked so concurrent
-    enqueues cannot overshoot it)."""
+    """The checks every queued run shares: timeframe, symbols (canonical), period, cash and
+    instruments. No cap per agent on the runs queued, the symbols or the span of the period
+    (removed on 03/12/2026)."""
     tf = parse_enum(Timeframe, timeframe, "timeframe")  # case-insensitive ("1D")
     if tf is None:
         raise _invalid("timeframe", f"timeframe must be one of {[t.value for t in Timeframe]}")
-    names = check_symbols(symbols, max_symbols)
+    names = check_symbols(symbols)
     if start >= end:
         raise _invalid("from_date", "from_date must be before to_date")
     if initial_cash <= 0:
         raise _invalid("initial_cash", "initial_cash must be positive")
-    limit_days = MAX_DAILY_SPAN_DAYS if tf in _DAILY else MAX_INTRADAY_SPAN_DAYS
-    if end - start > timedelta(days=limit_days):
-        raise SMTError(
-            ErrorCode.RISK_LIMIT_EXCEEDED,
-            f"range too long for {tf.value} bars: at most {limit_days} days",
-            {"limit_days": limit_days, "timeframe": tf.value},
-        )
     for name in names:
         await get_instrument(session, name)
-    # serialise this agent's enqueues so the active count cannot be overshot
-    await session.execute(select(Agent.id).where(Agent.id == agent_id).with_for_update())
-    active = await session.scalar(
-        select(func.count()).select_from(model).where(
-            model.agent_id == agent_id,
-            model.status.in_([BacktestStatus.queued, BacktestStatus.running]),
-        )
-    )
-    if (active or 0) >= max_active:
-        raise SMTError(ErrorCode.RATE_LIMITED,
-                       f"at most {max_active} {what} queued or running per agent",
-                       {"limit": max_active})
     return tf, names
 
 
@@ -244,18 +213,9 @@ class BacktestRunner:
         async with self._sm() as s:
             rows = (await s.execute(
                 select(m).where(m.status == BacktestStatus.queued)
-                .order_by(m.created_at).limit(20).with_for_update(skip_locked=True)
+                .order_by(m.created_at).limit(1).with_for_update(skip_locked=True)
             )).scalars().all()
-            running: dict[UUID | None, int] = {
-                a: n for a, n in (await s.execute(
-                    select(m.agent_id, func.count()).where(
-                        m.status == BacktestStatus.running
-                    ).group_by(m.agent_id)
-                )).all()
-            }
             for bt in rows:
-                if running.get(bt.agent_id, 0) >= MAX_ACTIVE:
-                    continue
                 bt.status = BacktestStatus.running
                 bt.started_at = datetime.now(UTC)  # execution starts right after the claim
                 claimed.append(bt.id)

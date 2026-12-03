@@ -41,7 +41,6 @@ from smtrading.portfolios.models import Portfolio
 
 ACTIVITY_KEYS = "smt_activity_keys"
 FEED_SETTLE_S = 3
-MAX_SYMBOLS = 50
 MAX_SYMBOL_LEN = 32
 MAX_DETAILS_BYTES = 8192
 MAX_REASON = 300
@@ -152,8 +151,8 @@ def _invalid(field: str, message: str) -> SMTError:
 def _clean_symbols(symbols: Any) -> list[str]:
     if symbols is None:
         return []
-    if not isinstance(symbols, list) or len(symbols) > MAX_SYMBOLS:
-        raise _invalid("symbols", f"symbols must be a list of at most {MAX_SYMBOLS} symbols")
+    if not isinstance(symbols, list):  # no cap on their number (03/12/2026)
+        raise _invalid("symbols", "symbols must be a list of symbols")
     out: list[str] = []
     for s in symbols:
         if not isinstance(s, str) or not s.strip() or len(s.strip()) > MAX_SYMBOL_LEN:

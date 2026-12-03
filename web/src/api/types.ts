@@ -201,11 +201,6 @@ export interface Portfolio {
   /** the agent woken by a trigger, null: nobody (logged and notified only) */
   intraday_wake_agent_id?: string | null;
   day_close_minutes?: number;
-  /** day-trade cap over 5 sessions, null: no cap */
-  max_day_trades_5d?: number | null;
-  intraday_max_wakes_per_hour?: number;
-  /** most agent wakes per Rome day, null: no daily cap */
-  intraday_max_wakes_day?: number | null;
   /** brakes of the automatic rules, per portfolio (null = brake off) */
   auto_brakes?: Record<string, string | number | null>;
 }
@@ -239,9 +234,6 @@ export interface PortfolioPatch {
   intraday_timeframes?: string[];
   intraday_wake_agent_id?: string | null;
   day_close_minutes?: number;
-  max_day_trades_5d?: number | null;
-  intraday_max_wakes_per_hour?: number;
-  intraday_max_wakes_day?: number | null;
   auto_brakes?: Record<string, string | number | null>;
 }
 
@@ -844,7 +836,6 @@ export interface InstrumentsPage {
 
 export interface AutoAddSetting {
   on: boolean;
-  daily_limit: number;
 }
 
 export interface Instrument {
@@ -2575,7 +2566,7 @@ export interface IntradayTrigger {
   error: string | null;
 }
 
-/** A portfolio of a broker link, with its day-trade switches and cap usage. */
+/** A portfolio of a broker link, with its day-trade switches and day trades (information only). */
 export interface IntradayAccountPortfolio {
   portfolio_id: string;
   portfolio_name: string;
@@ -2584,13 +2575,10 @@ export interface IntradayAccountPortfolio {
   leverage: string;
   /** the leverage a day-trade entry may use */
   day_leverage: string;
-  max_day_trades_5d: number | null;
-  /** the cap usage: null when the portfolio is not in day mode */
+  /** day trades over the last 5 sessions and those under way (information only, no cap);
+   * null when the portfolio is not in day mode */
   used: number | null;
   pending: number | null;
-  remaining: number | null;
-  /** yyyy-mm-dd of the next session when a slot frees up */
-  frees_on: string | null;
 }
 
 /** The broker account state last read for a link (nothing here identifies the account). */

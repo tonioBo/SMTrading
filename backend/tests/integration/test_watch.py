@@ -136,18 +136,12 @@ async def test_watchlist_errors_and_limits(maker, redis, monkeypatch):
             await watch.add_to_watchlist(s, aid, wl["id"], ["NOPE-XYZ"])
         assert e.value.code == ErrorCode.SYMBOL_NOT_FOUND
 
-    monkeypatch.setattr(watch, "MAX_WATCHLIST_SYMBOLS", 1)
-    await _commit(maker, redis, lambda s: watch.add_to_watchlist(s, aid, wl["id"], ["AAPL"]))
-    async with maker() as s:
-        with pytest.raises(SMTError) as e:
-            await watch.add_to_watchlist(s, aid, wl["id"], ["BTC-USD"])
-        assert e.value.code == ErrorCode.RISK_LIMIT_EXCEEDED
-
-    monkeypatch.setattr(watch, "MAX_WATCHLISTS", 1)
-    async with maker() as s:
-        with pytest.raises(SMTError) as e:
-            await watch.create_watchlist(s, aid, "second")
-        assert e.value.code == ErrorCode.RISK_LIMIT_EXCEEDED
+    # 03/12/2026 (owner decision): no cap on watchlists or their symbols
+    await _commit(maker, redis, lambda s: watch.add_to_watchlist(
+        s, aid, wl["id"], ["AAPL", "BTC-USD"]))
+    for i in range(25):
+        await _commit(maker, redis, lambda s, i=i: watch.create_watchlist(s, aid, f"wl{i}"))
+    assert not hasattr(watch, "MAX_WATCHLISTS") and not hasattr(watch, "MAX_WATCHLIST_SYMBOLS")
 
 
 # -- alerts ----------------------------------------------------------------------------
@@ -194,23 +188,14 @@ async def test_alert_of_another_agent_is_forbidden(maker, redis, qs):
         assert await watch.list_alerts(s, aid) == []
 
 
-async def test_active_alert_limit(maker, redis, qs, monkeypatch):
+async def test_no_cap_on_active_alerts(maker, redis, qs):
+    """03/12/2026 (owner decision): no cap on an agent's active alerts."""
     aid = await _agent(maker)
-    assert watch.MAX_ACTIVE_ALERTS == 100
-    for i in range(100):
+    for i in range(120):
         await _commit(maker, redis, lambda s, i=i: watch.create_alert(
             s, qs, aid, SYM, AlertCondition.price_above, D(200 + i)))
     async with maker() as s:
-        with pytest.raises(SMTError) as e:
-            await watch.create_alert(s, qs, aid, SYM, AlertCondition.price_above, D(999))
-        assert e.value.code == ErrorCode.RISK_LIMIT_EXCEEDED
-
-    # a deleted alert frees a slot
-    async with maker() as s:
-        first = (await watch.list_alerts(s, aid, status="active"))[0]
-    await _commit(maker, redis, lambda s: watch.delete_alert(s, aid, first.id))
-    await _commit(maker, redis, lambda s: watch.create_alert(
-        s, qs, aid, SYM, AlertCondition.price_above, D(999)))
+        assert len(await watch.list_alerts(s, aid, status="active")) == 120
 
 
 # -- evaluator -------------------------------------------------------------------------

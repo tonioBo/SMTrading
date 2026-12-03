@@ -109,36 +109,22 @@ async def _preview(db_session, qs, req):
     return await preview_order(db_session, qs, req, now=WED)
 
 
-async def _capped(db_session, cap=1, acct=_FRESH, **kw):
-    """A portfolio on an alpaca_paper link with its own cap used up (1 operation Mon 23)."""
-    link = await _link(db_session, acct)
-    p = await _pf(db_session, link, max_day_trades_5d=cap, **kw)
-    await _round_trips(db_session, p, cap)
-    return link, p
-
-
-async def test_own_cap_entry_refused(db_session, seeded, qs):
-    _, p = await _capped(db_session, intraday_enabled=True)
-    r = await _preview(db_session, qs, _req(p, day_trade=True))
-    assert not r.ok and r.code == ErrorCode.DAY_TRADE_LIMIT
-    assert r.details == {"used": 1, "limit": 1, "remaining": 0, "frees_on": "2026-12-01"}
-    assert "Tetto operazioni di giornata" in r.message
-    assert "il 01/12" in r.message  # Mon 23 + 5 sessions (Thanksgiving)
-    with pytest.raises(SMTError) as e:
-        await place_order(db_session, qs, _req(p, day_trade=True), now=WED)
-    assert e.value.code == ErrorCode.DAY_TRADE_LIMIT
-    # the refusal's reason reaches the activity feed (and Telegram), as a broker's does
-    from smtrading.activity.models import Activity
-    row = await db_session.scalar(select(Activity).where(
-        Activity.portfolio_id == p.id, Activity.type == "order.rejected"))
-    assert row.summary.startswith("Ordine rifiutato: AAPL: Tetto operazioni di giornata")
-    assert "il 01/12" in row.summary and row.data["code"] == "DAY_TRADE_LIMIT"
-
-
-async def test_auto_rules_portfolio_cap_refused(db_session, seeded, qs):
-    _, p = await _capped(db_session, auto_rules_enabled=True)
-    r = await _preview(db_session, qs, _req(p, day_trade=True))
-    assert not r.ok and r.code == ErrorCode.DAY_TRADE_LIMIT
+async def test_no_day_trade_cap(db_session, seeded, qs):
+    """03/12/2026 (owner decision): no cap on the number of day trades, in either mode;
+    many operations in the window and open day positions never refuse an entry."""
+    link = await _link(db_session)
+    for kw in ({"intraday_enabled": True}, {"auto_rules_enabled": True}):
+        p = await _pf(db_session, link, **kw)
+        await _round_trips(db_session, p, 12)
+        await _order(db_session, p, OrderSide.buy, 1, WED, symbol="MSFT", day_trade=True)
+        db_session.add(Position(portfolio_id=p.id, symbol="MSFT", qty=D(1)))
+        await db_session.flush()
+        r = await _preview(db_session, qs, _req(p, symbol="AAPL", day_trade=True))
+        assert r.ok, r.message
+    o = await place_order(db_session, qs, _req(p, day_trade=True), now=WED)
+    assert o.status != OrderStatus.rejected
+    assert "DAY_TRADE_LIMIT" not in ErrorCode.__members__
+    assert await _outbox(db_session) == []
 
 
 async def test_link_has_no_shared_budget(db_session, seeded, qs):
@@ -149,20 +135,6 @@ async def test_link_has_no_shared_budget(db_session, seeded, qs):
     await _round_trips(db_session, b, 3)
     for p in (a, b):  # the «fourth operation» no longer exists
         assert (await _preview(db_session, qs, _req(p, day_trade=True))).ok
-
-
-async def test_entry_refused_when_pending_fill_the_cap(db_session, seeded, qs):
-    link = await _link(db_session)
-    p = await _pf(db_session, link, intraday_enabled=True, max_day_trades_5d=3)
-    await _round_trips(db_session, p, 2)
-    await _order(db_session, p, OrderSide.buy, 1, WED, symbol="MSFT", day_trade=True)
-    db_session.add(Position(portfolio_id=p.id, symbol="MSFT", qty=D(1)))
-    await db_session.flush()
-    r = await _preview(db_session, qs, _req(p, symbol="AAPL", day_trade=True))
-    assert not r.ok and r.code == ErrorCode.DAY_TRADE_LIMIT
-    assert "più 1 già aperte" in r.message
-    r = await _preview(db_session, qs, _req(p, symbol="MSFT", day_trade=True))
-    assert r.ok
 
 
 async def test_buying_power_refusal(db_session, seeded, qs):
@@ -224,26 +196,6 @@ async def test_agent_day_trade_rechecked_under_the_lock(db_session, seeded, qs):
     assert (await _preview(db_session, qs, _req(p, day_trade=True))).ok  # no agent: portal
 
 
-async def test_modify_keeps_the_day_checks(db_session, seeded, qs, monkeypatch):
-    """modify_order rebuilds the request with the order's day_trade: the own cap still
-    applies to a changed resting day-trade buy."""
-    from smtrading.engine import service as svc
-
-    p = await _pf(db_session, await _link(db_session), intraday_enabled=True,
-                  max_day_trades_5d=1)
-    o = await place_order(db_session, qs, _req(p, day_trade=True, type=OrderType.limit,
-                                                limit_price=D(150)), now=WED)
-    assert o.day_trade is True and o.status in (OrderStatus.pending, OrderStatus.queued)
-    await _round_trips(db_session, p, 1, symbol="NVDA")  # the cap is now used up
-    with pytest.raises(SMTError) as e:
-        await svc.modify_order(db_session, qs, o.id, qty=D(2), now=WED)
-    assert e.value.code == ErrorCode.DAY_TRADE_LIMIT
-    p.max_day_trades_5d = None
-    await db_session.flush()
-    o = await svc.modify_order(db_session, qs, o.id, qty=D(2), now=WED)
-    assert o.qty == D(2) and o.day_trade is True
-
-
 async def _levered(db_session, leverage, kind="alpaca_paper", **kw):
     """10,000 EUR of equity, no position, `leverage` written in the database."""
     link = await _link(db_session, kind=kind)
@@ -284,6 +236,24 @@ async def test_live_link_day_leverage_one(db_session, seeded, qs, monkeypatch):
     assert not r.ok and r.details == {"reason": "day_trade_leverage", "leverage": "1"}
 
 
+async def test_modify_keeps_the_day_checks(db_session, seeded, qs):
+    """modify_order rebuilds the request with the order's day_trade: the day leverage
+    still applies to a changed resting day-trade buy."""
+    from smtrading.engine import service as svc
+
+    p = await _levered(db_session, 3)
+    o = await place_order(db_session, qs, _req(p, qty=D(118), day_trade=True,
+                                                type=OrderType.limit, limit_price=D(199)),
+                          now=WED)
+    assert o.day_trade is True and o.status in (OrderStatus.pending, OrderStatus.queued)
+    with pytest.raises(SMTError) as e:
+        await svc.modify_order(db_session, qs, o.id, qty=D(156), now=WED)
+    assert e.value.code == ErrorCode.INSUFFICIENT_BUYING_POWER
+    assert "leva ammessa per le operazioni di giornata (2)" in e.value.message
+    o = await svc.modify_order(db_session, qs, o.id, qty=D(117), now=WED)
+    assert o.qty == D(117) and o.day_trade is True
+
+
 async def test_leverage_two_paper_allowed(db_session, seeded, qs):
     p = await _levered(db_session, 2)
     assert (await _preview(db_session, qs, _req(p, qty=D(118), day_trade=True))).ok
@@ -299,7 +269,7 @@ async def test_stale_or_missing_account_state_no_refusal(db_session, seeded, qs)
 
 async def test_sells_never_refused(db_session, seeded, qs):
     link = await _link(db_session, account(bp="0"))
-    p = await _pf(db_session, max_day_trades_5d=0)
+    p = await _pf(db_session)
     held = await place_order(db_session, qs, _req(p, qty=D(5)), now=WED)  # a local fill
     assert held.status == OrderStatus.filled
     p.broker_link_id, p.intraday_enabled = link.id, True
@@ -312,19 +282,14 @@ async def test_sells_never_refused(db_session, seeded, qs):
 async def test_non_day_trade_buy_not_checked(db_session, seeded, qs):
     """Mode B alone: an unflagged buy is not a day trade (no day checks)."""
     link = await _link(db_session, account(bp="0"))
-    p = await _pf(db_session, link, auto_rules_enabled=True, max_day_trades_5d=0)
+    p = await _pf(db_session, link, auto_rules_enabled=True)
     assert (await _preview(db_session, qs, _req(p, day_trade=False))).ok
 
 
 async def test_intraday_buy_is_an_implied_day_trade(db_session, seeded, qs):
     """01/12: on intraday_enabled every buy of a stock is a day trade, flag or not: the
     day checks run and the stored order carries day_trade=true."""
-    _, p = await _capped(db_session, intraday_enabled=True)
-    for req in (_req(p, day_trade=False), _req(p, day_trade=False, agent_id="a1")):
-        r = await _preview(db_session, qs, req)
-        assert not r.ok and r.code == ErrorCode.DAY_TRADE_LIMIT
-    p.max_day_trades_5d = None
-    await db_session.flush()
+    p = await _pf(db_session, await _link(db_session), intraday_enabled=True)
     o = await place_order(db_session, qs, _req(p, day_trade=False), now=WED)
     assert o.day_trade is True
     sell = await place_order(db_session, qs, _req(p, side=OrderSide.sell, reduce_only=True),
@@ -363,7 +328,7 @@ async def test_off_portfolio_never_refused(db_session, seeded, qs):
     link = await _link(db_session, account(bp="0"))
     on = await _pf(db_session, link, intraday_enabled=True)
     await _round_trips(db_session, on, 3)
-    off = await _pf(db_session, link, max_day_trades_5d=0)  # both switches off
+    off = await _pf(db_session, link)  # both switches off
     engine = db_session.bind.sync_engine
     with _Count(engine) as plain:
         assert (await _preview(db_session, qs, _req(off, day_trade=False))).ok
@@ -397,15 +362,8 @@ async def test_no_outbox_on_day_trade_sells(db_session, seeded, qs, monkeypatch)
     assert await _outbox(db_session) == []  # the sell warning is gone
 
 
-async def test_preview_reports_day_trade_limit(db_session, seeded, qs):
-    _, p = await _capped(db_session, intraday_enabled=True)
-    r = await _preview(db_session, qs, _req(p, day_trade=True))
-    assert r.ok is False and r.code == "DAY_TRADE_LIMIT"
-    assert await _outbox(db_session) == []
-
-
 # automatic entries (auto_rule_id): step 10's leverage and broker buying power apply to
-# every buy entry, crypto included (not flagged day_trade); the own cap stays day_trade only
+# every buy entry, crypto included (not flagged day_trade)
 
 AUTO_BY = "admin@example.com"
 
@@ -471,13 +429,4 @@ async def test_live_crypto_auto_entry_capped_at_leverage_one(db_session, seeded,
     assert not r.ok and r.code == ErrorCode.INSUFFICIENT_BUYING_POWER
     assert r.details == {"reason": "day_trade_leverage", "leverage": "1"}
     assert (await _preview(db_session, qs, _req(p, symbol="BTC-USD", qty=D(12),
-                                                auto_rule_id=rule.id))).ok
-
-
-async def test_crypto_auto_entry_skips_the_own_day_trade_cap(db_session, seeded, qs):
-    link = await _link(db_session)
-    p = await _pf(db_session, link, auto_rules_enabled=True, max_day_trades_5d=1)
-    await _round_trips(db_session, p, 1)
-    rule = await _auto_rule(db_session, p)
-    assert (await _preview(db_session, qs, _req(p, symbol="BTC-USD", qty=D(1),
                                                 auto_rule_id=rule.id))).ok

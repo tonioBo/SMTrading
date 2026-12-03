@@ -193,12 +193,15 @@ def test_validate_brakes_levels():
     assert validate_brakes({"max_open_positions": 3}, level="rule").max_open_positions == 1
     b = validate_brakes({"max_open_positions": 3, "max_loss_day": "50"}, level="portfolio")
     assert b.max_open_positions == 3 and b.max_loss_day == D(50)
-    assert validate_brakes({"max_trades_hour": None}, level="rule").max_trades_hour is None
+    assert validate_brakes({"max_consecutive_losses": None}, level="rule").max_consecutive_losses is None
+    # the trade-count brakes are gone (03/12/2026): an old key is ignored, never refused
+    old = validate_brakes({"max_trades_hour": 121, "max_trades_day": 0}, level="portfolio")
+    assert old == PORTFOLIO_BRAKE_DEFAULTS and not hasattr(old, "max_trades_hour")
     with pytest.raises(SMTError) as e:
         validate_brakes({"max_loss_day_pct": 60}, level="portfolio")
     assert e.value.code == ErrorCode.INVALID_ORDER and "max_loss_day_pct" in e.value.message
-    for bad in ({"max_loss_day": 0}, {"max_loss_day_pct": 0}, {"max_trades_hour": 121},
-                {"max_trades_day": 0}, {"max_consecutive_losses": 21}, {"foo": 1}):
+    for bad in ({"max_loss_day": 0}, {"max_loss_day_pct": 0},
+                {"max_consecutive_losses": 21}, {"foo": 1}):
         with pytest.raises(SMTError):
             validate_brakes(bad, level="portfolio")
     with pytest.raises(SMTError):

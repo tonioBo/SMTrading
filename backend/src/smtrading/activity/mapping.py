@@ -42,7 +42,6 @@ def _truncate(text: str) -> str:
 # the reason of a refusal that came without a message, from its code
 REJECT_CODE_TEXTS = {
     "INSUFFICIENT_BUYING_POWER": "potere d'acquisto insufficiente",
-    "DAY_TRADE_LIMIT": "tetto operazioni di giornata raggiunto",
     "RISK_LIMIT_EXCEEDED": "limite di rischio superato",
     "SHORT_NOT_ALLOWED": "vendita allo scoperto non ammessa",
     "REDUCE_ONLY": "portafoglio in sola riduzione",

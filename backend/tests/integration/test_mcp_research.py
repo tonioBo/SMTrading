@@ -174,23 +174,10 @@ async def test_portfolio_backtest_uses_the_risk_profile_breaker(env):
     ("run_walk_forward", {**WF, "windows": 1}, "INVALID_ORDER", "windows"),
     ("run_walk_forward", {**WF, "mode": "sideways"}, "INVALID_ORDER", "mode"),
     ("run_walk_forward", {**WF, "metric": "luck"}, "INVALID_ORDER", "metric"),
-    ("run_walk_forward", {**WF, "grid": {"fast": list(range(1, 11)),
-                                         "slow": list(range(30, 36))}},
-     "RISK_LIMIT_EXCEEDED", None),
-    ("run_walk_forward", {**WF, "symbols": [f"S{i}" for i in range(11)]},
-     "RISK_LIMIT_EXCEEDED", None),
-    ("run_walk_forward", {**WF, "to_date": "2031-01-01"}, "RISK_LIMIT_EXCEEDED", None),
     ("run_param_sweep", {**SWEEP, "grid": {}}, "INVALID_ORDER", "grid"),
     ("run_param_sweep", {**SWEEP, "sort": "best"}, "INVALID_ORDER", "sort"),
-    ("run_param_sweep", {**SWEEP, "grid": {"fast": list(range(1, 21)),
-                                           "slow": list(range(30, 41))}},
-     "RISK_LIMIT_EXCEEDED", None),
-    ("run_param_sweep", {**SWEEP, "symbols": [f"S{i}" for i in range(21)]},
-     "RISK_LIMIT_EXCEEDED", None),
     ("run_param_sweep", {**SWEEP, "slippage_bps": 5000}, "INVALID_ORDER", "slippage_bps"),
     ("run_portfolio_backtest", {**PF, "sleeves": []}, "INVALID_ORDER", "sleeves"),
-    ("run_portfolio_backtest", {**PF, "sleeves": PF["sleeves"] * 3}, "RISK_LIMIT_EXCEEDED",
-     None),
     ("run_portfolio_backtest", {**PF, "sizing": {"risk_pct": 9}}, "INVALID_ORDER",
      "sizing.risk_pct"),
     ("run_portfolio_backtest", {**PF, "max_daily_loss_pct": -1}, "INVALID_ORDER",
@@ -211,18 +198,22 @@ async def test_argument_errors_and_limits(env, tool, args, code, field):
     _clean(bad)
 
 
-async def test_rate_limit_counts_research_runs_apart_from_backtests(env):
+async def test_no_caps_on_research_runs(env):
+    """03/12/2026 (owner decision): no cap per agent on queued runs, grid combinations or
+    sleeves: everything is queued."""
     call, server = env["call"], env["server"]
-    for args in (WF, SWEEP):
-        err, out = await call("run_walk_forward" if args is WF else "run_param_sweep", args)
-        assert not err, out
-    err, bad = await call("run_portfolio_backtest", PF)
-    assert err and bad["code"] == "RATE_LIMITED"
+    big_grid = {"fast": list(range(1, 21)), "slow": list(range(30, 41))}  # 220 combinations
+    for tool, args in (("run_walk_forward", {**WF, "grid": big_grid}),
+                       ("run_param_sweep", {**SWEEP, "grid": big_grid}),
+                       ("run_portfolio_backtest", {**PF, "sleeves": PF["sleeves"] * 3}),
+                       ("run_walk_forward", WF), ("run_param_sweep", SWEEP)):
+        err, out = await call(tool, args)
+        assert not err and out["status"] == "queued", out
     err, out = await call("run_backtest", {**BASE, "strategy": "buy_and_hold"})
     assert not err and out["status"] == "queued"
     engine = make_engine(server.db_url)
     async with AsyncSession(engine, expire_on_commit=False) as s:
-        assert len((await s.scalars(select(ResearchRun))).all()) == 2
+        assert len((await s.scalars(select(ResearchRun))).all()) == 5
     await engine.dispose()
 
 

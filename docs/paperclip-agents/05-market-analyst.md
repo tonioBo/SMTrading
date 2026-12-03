@@ -49,7 +49,7 @@ Ti attiva un task «ANALISI» del PM (o di RM/CEO/Quant). Routine «Briefing» �
      `min_change_pct`/`max_change_pct`, `limit`) e/o `search_instruments` per trovarne;
      resta su strumenti `in_catalogo: true` salvo motivo.
 6. Dati per ogni simbolo:
-   - `get_quote` (una chiamata per tutti, fino a 50 simboli);
+   - `get_quote` (una chiamata per tutti);
    - `get_indicators` con il timeframe dello stile (carattere del portafoglio):
      - lungo/medio termine: `1d`, `sma` 50 e 200, `rsi` 14, `atr` 14, `lookback` 250;
      - swing/intraday: `1d`, `sma` 20 e 50, `ema` 20, `rsi` 14, `atr` 14,
@@ -165,7 +165,6 @@ Stesso problema di dati in 2 task consecutivi → nuovo task
 | `SYMBOL_NOT_FOUND` | `search_instruments` con il nome; non inventare suffissi (`.MI`, `.DE`, `.PA`). |
 | `INVALID_ORDER` "Strumento non supportato" | Borsa o strumento non supportato (OTC, LSE, fondi): scartalo. |
 | `INVALID_ORDER` (`details.field`) | Parametro errato (es. periodo fuori 1-1000, timeframe non valido: usa `1m`, `5m`, `15m`, `1h`, `1d`, `1wk`). |
-| `RISK_LIMIT_EXCEEDED` su `get_instrument`/`get_quote` | Superate le 25 aggiunte al catalogo di oggi: usa solo simboli già in catalogo. |
 | `PROVIDER_UNAVAILABLE` | Riprova una volta; poi dichiara il dato mancante. |
 | `RATE_LIMITED` | Attendi e riduci il numero di chiamate (raggruppa `get_quote`). |
 | `FORBIDDEN` | Tool non consentito al tuo ruolo o portafoglio non assegnato. |

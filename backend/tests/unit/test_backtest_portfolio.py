@@ -135,9 +135,6 @@ def test_insufficient_data_is_a_warning():
     ([{"strategy": BH}], ErrorCode.INVALID_ORDER),
     ([{"strategy": "nope", "symbols": ["A"]}], ErrorCode.INVALID_ORDER),
     ([{"strategy": BH, "symbols": ["A"], "extra": 1}], ErrorCode.INVALID_ORDER),
-    ([{"strategy": BH, "symbols": ["A"]}] * 6, ErrorCode.RISK_LIMIT_EXCEEDED),
-    ([{"strategy": BH, "symbols": [f"S{i}" for i in range(101)]}] * 2,
-     ErrorCode.RISK_LIMIT_EXCEEDED),
 ])
 def test_sleeve_limits(sleeves, code):
     with pytest.raises(SMTError) as e:
@@ -145,9 +142,15 @@ def test_sleeve_limits(sleeves, code):
     assert e.value.code == code
 
 
+def test_no_cap_on_sleeves_or_symbols():
+    """03/12/2026 (owner decision): no cap on sleeves, symbols or pairs."""
+    many = [{"strategy": BH, "symbols": [f"S{i}" for i in range(150)]}] * 8
+    assert len(validate_sleeves(many)) == 8
+
+
 @pytest.mark.parametrize("sizing", [
     {"risk_pct": 0}, {"risk_pct": 6}, {"stop_pct": 0.1}, {"max_positions": 0},
-    {"max_positions": 201}, {"max_positions": 1.5}, {"risk_eur": 0},
+    {"max_positions": 1.5}, {"risk_eur": 0},
     {"max_total_risk_pct": 0}, {"min_position_eur": -1}, {"max_cost_pct": 101}, {"max_weight_pct": 101}, {"x": 1},
     {"risk_pct": True}, "big",
 ])

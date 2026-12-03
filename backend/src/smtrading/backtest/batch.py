@@ -7,13 +7,11 @@ period. Pure (no I/O).
 Variants come from a parameter grid (`research.expand_grid`) times the symbols (each
 symbol on its own with `per_symbol`, else all of them together with the cash split
 equally, as run_backtest does), and/or from a list of explicit {strategy, params,
-symbols}. Duplicates are dropped. Limits (RISK_LIMIT_EXCEEDED): MAX_VARIANTS variants,
-MAX_SYMBOLS distinct symbols and MAX_SYMBOL_RUNS symbol runs (the sum of every variant's
-symbols, the work the run does); the research runner keeps them within its timeout and
-at most 2 research runs per agent queued or running.
+symbols}. Duplicates are dropped. No cap on variants, symbols or symbol runs since
+03/12/2026 (owner decision): only the research runner's timeout bounds a run.
 
-Why a research kind and not N queued backtests: the backtests' queue allows 2 per agent
-and runs them one by one with a fetch of the bars each; a batch fetches every symbol's
+Why a research kind and not N queued backtests: the backtests' queue runs them one by one
+with a fetch of the bars each; a batch fetches every symbol's
 bars once (the price history database first, through the router) and runs the variants
 on them in one thread. Like run_param_sweep, but over any mix of strategies and symbol
 sets, with the buy-and-hold comparison; the best MAX_DETAILED variants are also stored
@@ -33,9 +31,6 @@ from smtrading.fees.calculator import FeeRuleData
 from smtrading.instruments.service import canonical_symbol
 from smtrading.marketdata.types import Bar
 
-MAX_VARIANTS = 200
-MAX_SYMBOLS = 100
-MAX_SYMBOL_RUNS = 2000
 MAX_DETAILED = 10
 MAX_TRADES_STORED = 1000
 BENCHMARK = "buy_and_hold"
@@ -70,8 +65,7 @@ def expand(*, strategy: Any, params: Any, grid: Any, symbols: Any, per_symbol: A
             raise _invalid("symbols", "symbols is required with strategy")
         if params is not None and not isinstance(params, dict):
             raise _invalid("params", "params must be an object")
-        combos, _, _ = research.expand_grid(strategy, params, grid or {},
-                                            limit=MAX_VARIANTS)
+        combos, _, _ = research.expand_grid(strategy, params, grid or {})
         sets = [[s] for s in default_syms] if per_symbol else [default_syms]
         out += [{"strategy": strategy, "params": c, "symbols": syms}
                 for c in combos for syms in sets]
@@ -94,7 +88,7 @@ def expand(*, strategy: Any, params: Any, grid: Any, symbols: Any, per_symbol: A
 
 
 def validate_variants(variants: Any) -> list[dict]:
-    """Normalised, deduplicated variants within the limits."""
+    """Normalised, deduplicated variants (no cap on their number)."""
     if not isinstance(variants, list) or not variants:
         raise _invalid("variants", "no variant to run")
     out: list[dict] = []
@@ -111,21 +105,6 @@ def validate_variants(variants: Any) -> list[dict]:
             continue
         seen.add(key)
         out.append({"strategy": v["strategy"], "params": params, "symbols": syms})
-    if len(out) > MAX_VARIANTS:
-        raise SMTError(ErrorCode.RISK_LIMIT_EXCEEDED,
-                       f"at most {MAX_VARIANTS} variants (got {len(out)})",
-                       {"limit": MAX_VARIANTS, "variants": len(out)})
-    distinct = {s for v in out for s in v["symbols"]}
-    if len(distinct) > MAX_SYMBOLS:
-        raise SMTError(ErrorCode.RISK_LIMIT_EXCEEDED,
-                       f"at most {MAX_SYMBOLS} symbols (got {len(distinct)})",
-                       {"limit": MAX_SYMBOLS})
-    runs = sum(len(v["symbols"]) for v in out)
-    if runs > MAX_SYMBOL_RUNS:
-        raise SMTError(ErrorCode.RISK_LIMIT_EXCEEDED,
-                       f"at most {MAX_SYMBOL_RUNS} symbol runs (variants x their symbols; "
-                       f"got {runs}): fewer variants or symbols per call",
-                       {"limit": MAX_SYMBOL_RUNS, "symbol_runs": runs})
     return out
 
 
@@ -203,9 +182,6 @@ def run_batch(
 
 __all__ = [
     "MAX_DETAILED",
-    "MAX_SYMBOLS",
-    "MAX_SYMBOL_RUNS",
-    "MAX_VARIANTS",
     "expand",
     "run_batch",
     "validate_variants",

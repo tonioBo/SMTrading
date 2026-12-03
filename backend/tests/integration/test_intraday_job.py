@@ -122,13 +122,12 @@ async def env(fresh_db, redis_url, monkeypatch):
     await engine.dispose()
 
 
-async def _portfolio(sm, *, intraday=False, auto=False, cap=None) -> uuid.UUID:
+async def _portfolio(sm, *, intraday=False, auto=False) -> uuid.UUID:
     async with sm() as s:
         p = await create_portfolio(s, name=f"Fittizio {uuid.uuid4().hex[:5]}",
                                    initial_cash=D(10000))
         p.intraday_enabled = intraday
         p.auto_rules_enabled = auto
-        p.max_day_trades_5d = cap
         discard_post_commit(s)
         await s.commit()
         return p.id
@@ -309,7 +308,7 @@ async def test_summary_once_after_close(env, monkeypatch):
 
 
 _COUNTS = re.compile(
-    r"(\d+) scatti — (\d+) sveglie, (\d+) solo Telegram, (\d+) saltati per tetto, "
+    r"(\d+) scatti — (\d+) sveglie, (\d+) solo Telegram, "
     r"(\d+) con compito già aperto, (\d+) senza agente, (\d+) dopo l'orario, "
     r"(\d+) non riusciti")
 
@@ -317,30 +316,31 @@ _COUNTS = re.compile(
 async def test_summary_counts_add_up(env):
     sm, _ = env
     pid = await _portfolio(sm, intraday=True)
-    await _triggers(sm, pid, [WOKEN, TELEGRAM, CAPPED, ISSUE_OPEN, NO_AGENT, LATE, FAILED])
+    await _triggers(sm, pid, [WOKEN, TELEGRAM, ISSUE_OPEN, NO_AGENT, LATE, FAILED])
     await _triggers(sm, pid, [WOKEN], bar=BAR - timedelta(days=1))  # another session
     async with sm() as s:
         p = await s.get(Portfolio, pid)
         text = await day_summary_text(s, p, DAY)
-    assert "7 scatti" in text and "1 solo Telegram" in text
+    assert "6 scatti" in text and "1 solo Telegram" in text
     n, *parts = map(int, _COUNTS.search(text).groups())
-    assert n == 7 and parts == [1] * 7 and sum(parts) == n
+    assert n == 6 and parts == [1] * 6 and sum(parts) == n
+    assert "tetto" not in text  # no wake cap since 03/12/2026
     assert f"· {p.name} · 01/12:" in text
     assert "operazioni di giornata 0" in text
     assert "PDT" not in text and "USA" not in text
 
 
-async def test_summary_pending_counts_as_failed_and_shows_the_cap(env):
+async def test_summary_pending_counts_as_failed(env):
     sm, _ = env
-    pid = await _portfolio(sm, intraday=True, cap=3)
+    pid = await _portfolio(sm, intraday=True)
     await _triggers(sm, pid, [PENDING, FAILED, WOKEN])
     async with sm() as s:
         p = await s.get(Portfolio, pid)
         text = await day_summary_text(s, p, DAY)
         assert await day_summary_text(s, p, DAY + timedelta(days=1)) is None
     n, *parts = map(int, _COUNTS.search(text).groups())
-    assert n == 3 and parts[0] == 1 and parts[6] == 2
-    assert "operazioni di giornata 0/3" in text
+    assert n == 3 and parts[0] == 1 and parts[5] == 2
+    assert text.endswith("operazioni di giornata 0")  # information only, no cap
 
 
 async def test_a_failing_step_is_logged_and_the_others_run(env, monkeypatch, caplog):

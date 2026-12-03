@@ -27,8 +27,8 @@ from smtrading.intraday.day_positions import day_quantities
 from smtrading.intraday.day_trades import (
     DAY_TRADE_MARKET,
     day_trade_leverage,
+    day_trade_usage,
     fresh_buying_power,
-    own_cap_usage,
 )
 from smtrading.ledger.models import JournalType
 from smtrading.marketdata.extended import extended_hours
@@ -214,23 +214,20 @@ def _profile_dto(profile: RiskProfile | None) -> dict | None:
 
 
 async def _day_trading(ctx: ToolCtx, portfolio: Portfolio, now: datetime) -> dict:
-    """The day budget of a portfolio in day mode: its own cap over the last sessions
-    (used, pending: open day positions and resting day buys, available), the day leverage,
+    """The day budget of a portfolio in day mode: its day trades over the last sessions
+    as information (used, pending: open day positions and resting day buys), the day leverage,
     the open day positions, the broker's buying power (fresh read only) and the clock of
     today's session of the day-trade market (null outside a session)."""
     link = (await ctx.session.get(BrokerLink, portfolio.broker_link_id)
             if portfolio.broker_link_id is not None else None)
-    usage = await own_cap_usage(ctx.session, portfolio, now)
+    usage = await day_trade_usage(ctx.session, portfolio, now)
     bp = fresh_buying_power(link, now)
     window = session_window(DAY_TRADE_MARKET, now)
     open_now = window is not None and window[0] <= now < window[1]
     return {
         "timeframes": portfolio.intraday_timeframes,
-        "max_day_trades_5d": usage.limit,
         "used_5d": usage.used,
         "pending": usage.pending,
-        "available": usage.remaining,
-        "frees_on": usage.frees_on,
         "day_leverage": day_trade_leverage(portfolio, link),
         "day_positions": await day_quantities(ctx.session, portfolio.id, now),
         "broker_buying_power_usd": bp,
@@ -375,10 +372,8 @@ def register(mcp: MCPServer) -> None:
         margin_level}, distance_to_maintenance_eur, daily_loss {day_open_equity_eur,
         current_eur (net of deposits/withdrawals), limit_eur} and the global kill_switch.
         Only for a portfolio in day mode, day_trading: {timeframes (the bars of its day
-        strategies), max_day_trades_5d (its cap of day trades over the last 5 sessions,
-        null: none), used_5d, pending (open day positions and resting day buys, each will
-        cost one), available (null without a cap), frees_on (when the oldest one frees),
-        day_leverage (the most a day buy may use), day_positions ({symbol: qty} bought
+        strategies), used_5d (its day trades over the last 5 sessions, information only:
+        there is no cap), pending (open day positions and resting day buys), day_leverage (the most a day buy may use), day_positions ({symbol: qty} bought
         today with day_trade and still open: close them before the session ends),
         broker_buying_power_usd (null if not read recently), market, session_close,
         minutes_to_close (null with the market closed), safety_close_minutes (SMTrading

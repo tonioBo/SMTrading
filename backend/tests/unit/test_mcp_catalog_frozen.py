@@ -50,12 +50,18 @@ and PM, as its instructions say).
 unchanged.
 
 03/12/2026: changed on purpose: place_order and place_bracket_order describe DUPLICATE_PROPOSAL (an
-agent's second entry for the same proposal is refused, after the GIO incident of 03/12)."""
+agent's second entry for the same proposal is refused, after the GIO incident of 03/12).
+
+03/12/2026: changed on purpose: no cap on day trades any more (owner decision of 03/12). get_risk_limits'
+day_trading loses max_day_trades_5d, available and frees_on (used_5d stays, as information); place_order,
+place_bracket_order and preview_order no longer mention DAY_TRADE_LIMIT; schemas unchanged. Same day, owner's
+widened decision (no limits on the agents' activity): the descriptions of run_backtest, the research tools,
+get_quote, get_instrument, send_telegram, the watchlist and alert tools lose their caps."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "af7747f10d5c84c69e5ea54089c067cb0e9154ce497b3c006743fb7cf9ac32b9"
+FROZEN_FINGERPRINT = "3edb3b39fee7ae6ffd23abd5057fb7cc0a0eefda11b73a2ab986b6bd82ff3d1b"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

@@ -861,8 +861,8 @@ async def test_tradability_of_a_linked_portfolio(admin, monkeypatch):
                                params={"symbols": "SPY"})
     assert r.json()["linked"] is False and r.json()["items"][0]["tradable"] is True
     r = await admin.client.get(f"/api/portfolios/{free['id']}/tradability",
-                               params={"symbols": ",".join(f"S{i}" for i in range(51))})
-    assert r.status_code == 400
+                               params={"symbols": ",".join(f"S{i}" for i in range(60))})
+    assert r.status_code == 200 and len(r.json()["items"]) == 60  # no cap (03/12/2026)
 
 
 # --- portal speed: display freshness, one quote batch, the short dashboard cache -------

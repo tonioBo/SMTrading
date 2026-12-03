@@ -30,11 +30,11 @@ const server = setupServer(
       tracked_sources: { AAPL: ["admin", "watchlists"], SPY: ["watchlists"] },
     }),
   ),
-  http.get("*/api/instruments/auto-add", () => HttpResponse.json({ on: true, daily_limit: 25 })),
+  http.get("*/api/instruments/auto-add", () => HttpResponse.json({ on: true })),
   http.put("*/api/instruments/auto-add", async ({ request }) => {
     const body = (await request.json()) as { on: boolean };
     autoAdd.push(body);
-    return HttpResponse.json({ ...body, daily_limit: 25 });
+    return HttpResponse.json({ ...body });
   }),
   http.get("*/api/markets/status", () =>
     HttpResponse.json([

@@ -48,7 +48,7 @@ from smtrading.portfolios.models import live_portfolio_ids
 from smtrading.positions.models import Position
 from smtrading.risk.settings import get_stale_threshold
 
-MAX_QUOTE_SYMBOLS = 50
+QUOTE_BATCH = 50  # symbols per provider request of get_quote (any number per call)
 MAX_BARS = 1000
 MAX_LOOKBACK = 1000
 MAX_PERIOD = 1000
@@ -105,11 +105,10 @@ def _timeframe(v: Any) -> Timeframe:
     return tf
 
 
-def _symbols(v: Any, field: str = "symbols", *, maximum: int = MAX_QUOTE_SYMBOLS) -> list[str]:
+def _symbols(v: Any, field: str = "symbols") -> list[str]:
+    """A non-empty list of symbols, deduplicated; no cap on their number (03/12/2026)."""
     if not isinstance(v, list) or not v:
         raise _invalid(field, f"{field} must be a non-empty list of symbols")
-    if len(v) > maximum:
-        raise _invalid(field, f"at most {maximum} symbols per call")
     return list(dict.fromkeys(_str(s, field) for s in v))
 
 
@@ -214,17 +213,19 @@ async def _get_quote(ctx: ToolCtx, symbols: Any) -> dict:
             refused[sym] = {"error": str(e.code), "message": e.message}
     todo = [s for s in syms if s not in refused]
     found: dict[str, Any] = {}
-    if todo:
-        try:
-            found = dict(await router.get_quotes(todo))
-        except SMTError:  # all-or-error batch: isolate the failing symbols
-            async def one(sym: str):
-                try:
-                    return (await router.get_quotes([sym]))[sym]
-                except SMTError as e:
-                    return {"error": str(e.code)}
 
-            found = dict(zip(todo, await asyncio.gather(*(one(s) for s in todo)), strict=True))
+    async def one(sym: str):
+        try:
+            return (await router.get_quotes([sym]))[sym]
+        except SMTError as e:
+            return {"error": str(e.code)}
+
+    for i in range(0, len(todo), QUOTE_BATCH):  # any number of symbols, in blocks
+        block = todo[i:i + QUOTE_BATCH]
+        try:
+            found.update(await router.get_quotes(block))
+        except SMTError:  # all-or-error batch: isolate the failing symbols
+            found.update(zip(block, await asyncio.gather(*(one(s) for s in block)), strict=True))
     quoted = {canonical_symbol(s) for s in todo if not isinstance(found[s], dict)}
     instrs = list(await ctx.session.scalars(
         select(Instrument).where(Instrument.symbol.in_(quoted)))) if quoted else []
@@ -449,14 +450,14 @@ def register(mcp: MCPServer) -> None:
         current status of its market. A symbol not in the catalog is added on demand when
         a provider quotes it on a supported market (NASDAQ/NYSE in USD; .MI/.DE/.PA/.AS/
         .BR/.LS/.IR/.MC/.HE/.VI in EUR, .SW in CHF, .ST in SEK, .CO in DKK, .OL in NOK;
-        crypto XXX-USD, forex XXXYYY), at most 25 per agent per day; otherwise
+        crypto XXX-USD, forex XXXYYY); otherwise
         INVALID_ORDER "Strumento non supportato: ..." or SYMBOL_NOT_FOUND."""
         return await run_tool("get_instrument", {"symbol": symbol},
                               lambda ctx: _get_instrument(ctx, symbol))
 
     @mcp.tool(structured_output=False)
     async def get_quote(symbols: list[str]) -> CallToolResult:
-        """Latest quotes for up to 50 symbols: {symbol: {bid, ask, last, ts, provider}} or
+        """Latest quotes for any number of symbols (asked in blocks): {symbol: {bid, ask, last, ts, provider}} or
         {symbol: {"error": code}} for a symbol that failed. Prices are returned as strings
         for exact precision.
         US equities also have `extended`: while the regular session is closed, the latest

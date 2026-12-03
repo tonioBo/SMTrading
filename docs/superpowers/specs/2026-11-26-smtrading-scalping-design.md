@@ -62,6 +62,7 @@ ritardi e risultati veri; mercato e conto reale li decide Matteo dopo aver visto
   `intraday_timeframes`, `intraday_wake_agent_id`, `intraday_max_wakes_per_hour`, `day_close_minutes`,
   `max_day_trades_5d`) più **`auto_rules_enabled`** (default false) = interruttore del modo B.
   I due interruttori sono indipendenti; `day_close_minutes` e `max_day_trades_5d` valgono per entrambi.
+  **Nota del 03/12/2026:** il tetto `max_day_trades_5d` (e il codice `DAY_TRADE_LIMIT`) è stato tolto il 03/12/2026, decisione di Matteo: nessun tetto alle operazioni di giornata, il conteggio resta solo come informazione (migrazione 0061).
 - `orders.day_trade`; posizioni di giornata; **rete di fine seduta** (azioni) solo a mercato aperto,
   limite all'ultimo scambio meno margine con forbice larga, `tif=day`, avviso Telegram.
 - **PDT** per collegamento: le entrate automatiche e manuali `day_trade` sono rifiutate a budget

@@ -23,7 +23,7 @@ from smtrading.instruments.closures import (
     delete_closure,
     refresh_closures,
 )
-from smtrading.instruments.discovery import DAILY_LIMIT, auto_add_enabled, set_auto_add
+from smtrading.instruments.discovery import auto_add_enabled, set_auto_add
 from smtrading.instruments.market_hours import MARKETS, all_market_status
 from smtrading.instruments.models import AssetClass, Instrument, InstrumentSource
 from smtrading.instruments.service import canonical_symbol
@@ -275,15 +275,16 @@ async def _quick(request: Request, session, redis, quick: str, user=None):
 
 @router.get("/instruments/auto-add")
 async def get_auto_add(session: DbSession) -> dict:
-    """Automatic on-demand instruments for agents (instruments.discovery)."""
-    return {"on": await auto_add_enabled(session), "daily_limit": DAILY_LIMIT}
+    """Automatic on-demand instruments for agents (instruments.discovery); no daily cap per
+    agent since 03/12/2026."""
+    return {"on": await auto_add_enabled(session)}
 
 
 @router.put("/instruments/auto-add")
 async def put_auto_add(body: AutoAddIn, session: DbSession, redis: RedisClient) -> dict:
     async with _transaction(session, redis):
         await set_auto_add(session, body.on)
-    return {"on": body.on, "daily_limit": DAILY_LIMIT}
+    return {"on": body.on}
 
 
 @router.post("/instruments")

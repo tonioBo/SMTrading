@@ -76,13 +76,10 @@ async def test_batch_limits_and_errors(env):  # noqa: F811
         **BASE, "symbols": [SYM], "variants": [{"strategy": "sma_cross",
                                                 "params": {"fast": 50, "slow": 10}}]})
     assert err and bad["code"] == "INVALID_ORDER", bad
-    err, bad = await call("run_backtest_batch", {   # 400 combinations x 1 symbol
+    err, out = await call("run_backtest_batch", {   # 400 combinations: no cap (03/12/2026)
         **BASE, "strategy": "rsi_reversion", "symbols": [SYM],
         "grid": {"period": list(range(2, 22)), "buy_below": list(range(10, 30))}})
-    assert err and bad["code"] == "RISK_LIMIT_EXCEEDED", bad
-    err, bad = await call("run_backtest_batch", {
-        **BASE, "strategy": "buy_and_hold", "symbols": [f"Q{i}" for i in range(101)]})
-    assert err and bad["code"] == "RISK_LIMIT_EXCEEDED", bad
+    assert not err and out["status"] == "queued", out
 
 
 async def test_batch_reads_run_flags_written_in_params(env):  # noqa: F811
@@ -129,9 +126,9 @@ async def test_portfolio_backtest_with_100_symbols_and_the_goal_risk_cap(env):  
     assert res["sizing"]["max_positions"] is None
     assert res["metrics"]["refused_max_positions"] == 0
     assert res["metrics"]["refused_risk_budget"] > 0  # the 4% budget binds with 100 names
-    err, bad = await call("run_portfolio_backtest", {
+    err, out = await call("run_portfolio_backtest", {  # 101 symbols: no cap (03/12/2026)
         **args, "sleeves": [{"strategy": "momentum", "symbols": [*EXTRA, SYM]}]})
-    assert err and bad["code"] == "RISK_LIMIT_EXCEEDED", bad
+    assert not err and out["status"] == "queued", out
 
 
 @pytest.mark.parametrize("n", [100])

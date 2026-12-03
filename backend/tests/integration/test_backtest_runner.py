@@ -111,16 +111,14 @@ async def test_limits(maker):
             await _enqueue(maker, agent, **kw)
         return e.value.code
 
-    assert await code(end=T0 + timedelta(days=6 * 366)) == ErrorCode.RISK_LIMIT_EXCEEDED
-    assert await code(timeframe="1h", end=T0 + timedelta(days=91)) == ErrorCode.RISK_LIMIT_EXCEEDED
     assert await code(symbols=["NOPE"]) == ErrorCode.SYMBOL_NOT_FOUND
     assert await code(strategy="sma_cross", params={"fast": 9, "slow": 3}) \
         == ErrorCode.INVALID_ORDER
-    await _enqueue(maker, agent, timeframe="1h", end=T0 + timedelta(days=90))
-    await _enqueue(maker, agent, end=T0 + timedelta(days=5 * 366))
-    assert await code() == ErrorCode.RATE_LIMITED
-    other = await _agent(maker, "b")
-    await _enqueue(maker, other)  # limits are per agent
+    # 03/12/2026 (owner decision): no cap per agent on queued backtests or on the period
+    await _enqueue(maker, agent, timeframe="1h", end=T0 + timedelta(days=400))
+    await _enqueue(maker, agent, end=T0 + timedelta(days=10 * 366))
+    for _ in range(5):
+        await _enqueue(maker, agent)
 
 
 async def test_runner_respects_running_cap_and_requeues_stale(maker):
@@ -148,7 +146,7 @@ async def test_stale_requeue_is_periodic_without_restart(maker):
     async with maker() as s:
         bt = await s.get(Backtest, bid)
         bt.status = BacktestStatus.running
-        bt.started_at = datetime.now(UTC) - timedelta(minutes=7)  # past timeout + margin
+        bt.started_at = datetime.now(UTC) - timedelta(minutes=20)  # past timeout + margin
         await s.commit()
     runner = BacktestRunner(maker, md, poll_s=0.02, requeue_every_s=0.05)
     task = asyncio.create_task(runner.run())

@@ -15,7 +15,6 @@ from smtrading.agents.service import create_agent
 from smtrading.backtest.runner import enqueue_backtest
 from smtrading.backtest.strategies import min_bars, validate_params
 from smtrading.common.db import make_engine
-from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.connectors.models import Connector, ProviderPriority
 from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.marketdata.indicators_service import fetch_bars
@@ -166,11 +165,10 @@ async def test_backtest_15m_60_days_accepted(maker):
         bt = await enqueue_backtest(s, agent.id, end=t0 + timedelta(days=60), **args)
         await s.commit()
     assert bt.id is not None
-    async with maker() as s:
-        with pytest.raises(SMTError) as e:
-            await enqueue_backtest(s, agent.id, end=t0 + timedelta(days=91), **args)
-    assert e.value.code == ErrorCode.RISK_LIMIT_EXCEEDED
-    assert e.value.details["limit_days"] == 90 and e.value.details["timeframe"] == "15m"
+    async with maker() as s:  # no cap on the period since 03/12/2026
+        longer = await enqueue_backtest(s, agent.id, end=t0 + timedelta(days=200), **args)
+        await s.commit()
+    assert longer.id is not None
 
 
 # ---------------------------------------------------------------- the watch fetch

@@ -191,18 +191,14 @@ async def test_backtest_tool_errors(env):
     assert err and bad["code"] == "INVALID_ORDER"
     err, bad = await call("run_backtest", {**BT_ARGS, "from_date": "yesterday"})
     assert err and bad["code"] == "INVALID_ORDER" and bad["details"]["field"] == "from_date"
-    err, bad = await call("run_backtest", {**BT_ARGS, "to_date": "2031-01-01"})
-    assert err and bad["code"] == "RISK_LIMIT_EXCEEDED"
     err, bad = await call("run_backtest", {**BT_ARGS, "portfolio_id": "5f0e7c1e-0000-4000-8000-"
                                            "000000000000"})
     assert err and bad["code"] == "FORBIDDEN"
     err, bad = await call("get_backtest", {"backtest_id": "x"})
     assert err and bad["details"]["field"] == "backtest_id"
-    for _ in range(2):
-        err, _ = await call("run_backtest", BT_ARGS)
-        assert not err
-    err, bad = await call("run_backtest", BT_ARGS)
-    assert err and bad["code"] == "RATE_LIMITED"
+    for _ in range(4):  # no cap per agent on queued backtests (03/12/2026)
+        err, out = await call("run_backtest", BT_ARGS)
+        assert not err and out["status"] == "queued", out
 
 
 async def test_backtest_new_strategies_and_filters(env):

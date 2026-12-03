@@ -15,7 +15,7 @@ from decimal import Decimal as D
 import httpx
 import pytest
 import redis.asyncio as aioredis
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from smtrading.autorules import rules
@@ -582,8 +582,6 @@ async def test_time_exit_never_refused_by_day_trade_checks(maker, redis, qs, bro
     row, runner = await _open(maker, redis, qs, broker, rule)
     at = row.filled_at + timedelta(seconds=60)
     async with maker() as s:
-        await s.execute(update(Portfolio).where(Portfolio.id == rule.portfolio_id)
-                        .values(max_day_trades_5d=0))
         p = await s.get(Portfolio, rule.portfolio_id)
         link = await s.get(BrokerLink, p.broker_link_id)
         link.pdt_state, link.pdt_state_at = account(bp="0", at=at - timedelta(seconds=5))

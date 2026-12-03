@@ -6,9 +6,8 @@ are the backtests' ones.
 
 Parameter grid (`grid`: {param: [values]}, over the strategy's fixed `params`): every
 combination of the values, normalised like `strategies.validate_params`; combinations it
-refuses (e.g. fast >= slow) are skipped and counted. At most MAX_VALUES_PER_PARAM values
-per parameter; the number of combinations before skipping is bounded by the caller's
-limit (RISK_LIMIT_EXCEEDED).
+refuses (e.g. fast >= slow) are skipped and counted. No cap on the values per parameter
+or on the combinations since 03/12/2026 (owner decision).
 
 Metrics to rank by (METRICS): sharpe (default), total_return_pct, cagr_pct,
 win_rate_pct (higher is better) and max_drawdown_pct (lower is better). Ties keep the
@@ -57,7 +56,6 @@ from smtrading.marketdata.types import Bar
 
 METRICS = ("sharpe", "total_return_pct", "cagr_pct", "max_drawdown_pct", "win_rate_pct")
 LOWER_IS_BETTER = frozenset({"max_drawdown_pct"})
-MAX_VALUES_PER_PARAM = 20
 MIN_WINDOWS, MAX_WINDOWS = 2, 10
 MIN_IS_PCT, MAX_IS_PCT = 50, 90
 MIN_OOS_TRADES = 10
@@ -93,25 +91,18 @@ def grid_size(grid: Any) -> int:
     for name, values in grid.items():
         if not isinstance(values, list) or not values:
             raise _invalid("grid", f"grid.{name} must be a non-empty list of values")
-        if len(values) > MAX_VALUES_PER_PARAM:
-            raise SMTError(ErrorCode.RISK_LIMIT_EXCEEDED,
-                           f"grid.{name}: at most {MAX_VALUES_PER_PARAM} values",
-                           {"limit": MAX_VALUES_PER_PARAM})
         n *= len(values)
     return n
 
 
-def expand_grid(strategy: str, params: dict | None, grid: dict, *, limit: int
+def expand_grid(strategy: str, params: dict | None, grid: dict, *, limit: int | None = None
                 ) -> tuple[list[dict], dict[str, list], int]:
     """(valid normalised combinations in grid order, the varying values per parameter,
-    how many combinations validate_params refused). RISK_LIMIT_EXCEEDED over `limit`."""
+    how many combinations validate_params refused). No cap on the combinations since
+    03/12/2026 (owner decision); `limit` is accepted and ignored (old callers)."""
     base = dict(params or {})
     strategies.validate_params(strategy, base)
-    n = grid_size(grid)
-    if n > limit:
-        raise SMTError(ErrorCode.RISK_LIMIT_EXCEEDED,
-                       f"at most {limit} parameter combinations (grid has {n})",
-                       {"limit": limit, "combinations": n})
+    grid_size(grid)
     axes: dict[str, list] = {}
     for name in sorted(grid):
         values: list = []
@@ -212,7 +203,7 @@ def run_walk_forward(
     bars_by_symbol: dict[str, list[Bar]], strategy: str, params: dict | None, grid: dict,
     *, windows: int, is_pct: int, mode: str, metric: str, initial_cash: Decimal,
     fee_rule: FeeRuleData | Mapping[str, FeeRuleData], slippage_bps: int,
-    lot_by_symbol: dict[str, Decimal], max_combinations: int,
+    lot_by_symbol: dict[str, Decimal], max_combinations: int | None = None,
     session_close: SessionClose | None = None,
 ) -> dict:
     check_metric(metric)
@@ -319,7 +310,7 @@ def run_param_sweep(
     bars_by_symbol: dict[str, list[Bar]], strategy: str, params: dict | None, grid: dict,
     *, metric: str, sort: str, initial_cash: Decimal,
     fee_rule: FeeRuleData | Mapping[str, FeeRuleData], slippage_bps: int,
-    lot_by_symbol: dict[str, Decimal], max_combinations: int,
+    lot_by_symbol: dict[str, Decimal], max_combinations: int | None = None,
     session_close: SessionClose | None = None,
 ) -> dict:
     check_metric(metric)

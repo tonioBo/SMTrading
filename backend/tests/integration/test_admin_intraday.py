@@ -218,46 +218,36 @@ async def test_patch_intraday_fields_admin_only(admin):
     assert (got["intraday_enabled"], got["auto_rules_enabled"]) == (False, False)
     assert got["intraday_timeframes"] == ["15m", "1h"]
     assert got["intraday_wake_agent_id"] is None and got["day_close_minutes"] == 10
-    assert got["max_day_trades_5d"] is None and got["intraday_max_wakes_per_hour"] == 6
+    for gone in ("max_day_trades_5d", "intraday_max_wakes_per_hour", "intraday_max_wakes_day"):
+        assert gone not in got  # the caps are gone (03/12/2026)
 
     r = await admin.client.patch(f"/api/portfolios/{pid}", json={
-        "intraday_enabled": True, "intraday_timeframes": ["5m"], "day_close_minutes": 15,
-        "max_day_trades_5d": 3, "intraday_max_wakes_per_hour": 4})
+        "intraday_enabled": True, "intraday_timeframes": ["5m"], "day_close_minutes": 15})
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["intraday_enabled"] is True and body["intraday_timeframes"] == ["5m"]
-    assert (body["day_close_minutes"], body["max_day_trades_5d"],
-            body["intraday_max_wakes_per_hour"]) == (15, 3, 4)
-    r = await admin.client.patch(f"/api/portfolios/{pid}", json={"max_day_trades_5d": None})
-    assert r.status_code == 200 and r.json()["max_day_trades_5d"] is None
+    assert body["day_close_minutes"] == 15
 
 
-async def test_patch_daily_wake_cap(admin):
-    """`intraday_max_wakes_day`: null (default) = no daily cap; 1..500; audited."""
+@pytest.mark.parametrize("field", [
+    "max_day_trades_5d", "intraday_max_wakes_per_hour", "intraday_max_wakes_day"])
+async def test_patch_ignores_the_removed_caps(admin, field):
+    """An old client still sending a removed cap (03/12/2026): ignored, no error, nothing
+    stored or audited for it."""
     pid = await _portfolio(admin)
-    got = (await admin.client.get(f"/api/portfolios/{pid}")).json()
-    assert got["intraday_max_wakes_day"] is None
-    for bad in (0, 501):
+    for value in (3, None, -1):
         r = await admin.client.patch(f"/api/portfolios/{pid}",
-                                     json={"intraday_max_wakes_day": bad})
-        assert r.status_code == 400
-        assert r.json()["details"]["field"] == "intraday_max_wakes_day"
-    r = await admin.client.patch(f"/api/portfolios/{pid}", json={"intraday_max_wakes_day": 12})
-    assert r.status_code == 200 and r.json()["intraday_max_wakes_day"] == 12, r.text
-    r = await admin.client.patch(f"/api/portfolios/{pid}",
-                                 json={"intraday_max_wakes_day": None})
-    assert r.status_code == 200 and r.json()["intraday_max_wakes_day"] is None
+                                     json={field: value, "day_close_minutes": 12})
+        assert r.status_code == 200, r.text
+        assert field not in r.json() and r.json()["day_close_minutes"] == 12
     audits = await _audits(admin, "admin:portfolio.intraday")
-    assert [a.params["changes"] for a in audits][-2:] == [
-        {"intraday_max_wakes_day": 12}, {"intraday_max_wakes_day": None}]
+    assert all(field not in a.params["changes"] for a in audits)
 
 
 @pytest.mark.parametrize("body", [
     {"intraday_timeframes": ["1d"]}, {"intraday_timeframes": []},
     {"intraday_timeframes": ["5m", "5m"]}, {"intraday_timeframes": None},
     {"day_close_minutes": 1}, {"day_close_minutes": 61}, {"day_close_minutes": None},
-    {"max_day_trades_5d": -1}, {"max_day_trades_5d": 101},
-    {"intraday_max_wakes_per_hour": 0}, {"intraday_max_wakes_per_hour": 61},
     {"intraday_enabled": None}, {"auto_rules_enabled": None},
 ])
 async def test_patch_rejects_bad_timeframes(admin, body):
@@ -593,7 +583,7 @@ async def test_accounts_endpoint_shape(admin):
     from smtrading.portfolios.models import PortfolioStatus
 
     day = await _portfolio(admin, link_kind="alpaca_paper", intraday_enabled=True,
-                           leverage=D(3), max_day_trades_5d=5)
+                           leverage=D(3))
     link = await _link_of(admin, day)
     off = await _portfolio(admin, leverage=D(2))
     real = await _portfolio(admin, link_kind="alpaca_live", auto_rules_enabled=True,
@@ -631,8 +621,7 @@ async def test_accounts_endpoint_shape(admin):
                  "trading_blocked", "account_blocked", "read_at", "fresh", "margin",
                  "portfolios"}
     pf_keys = {"portfolio_id", "portfolio_name", "intraday_enabled", "auto_rules_enabled",
-               "leverage", "day_leverage", "max_day_trades_5d", "used", "pending",
-               "remaining", "frees_on"}
+               "leverage", "day_leverage", "used", "pending"}
     paper = rows[link.name]
     assert set(paper) == link_keys
     assert (paper["link_id"], paper["kind"]) == (str(link.id), "alpaca_paper")
@@ -645,11 +634,10 @@ async def test_accounts_endpoint_shape(admin):
     assert all(set(x) == pf_keys for x in paper["portfolios"])
     d = by_pf[day]
     assert d["intraday_enabled"] is True and d["auto_rules_enabled"] is False
-    assert (d["leverage"], d["day_leverage"], d["max_day_trades_5d"]) == ("3", "2", 5)
-    assert d["used"] == 1 and d["pending"] == 0 and d["remaining"] == 4
-    assert d["frees_on"] is not None
+    assert (d["leverage"], d["day_leverage"]) == ("3", "2")
+    assert d["used"] == 1 and d["pending"] == 0
     o = by_pf[off]
-    assert (o["used"], o["pending"], o["remaining"], o["frees_on"]) == (None,) * 4
+    assert (o["used"], o["pending"]) == (None,) * 2
     assert o["day_leverage"] == "2"
 
     live = rows[real_link.name]
@@ -657,7 +645,7 @@ async def test_accounts_endpoint_shape(admin):
     assert live["fresh"] is False and live["margin"] is False
     assert live["buying_power"] is None and live["read_at"] is None
     (rp,) = live["portfolios"]
-    assert rp["day_leverage"] == "1" and rp["used"] == 0 and rp["remaining"] is None
+    assert rp["day_leverage"] == "1" and rp["used"] == 0
 
 
 # --- open positions ------------------------------------------------------------------------
