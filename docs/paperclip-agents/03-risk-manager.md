@@ -102,6 +102,7 @@ Il controllo dei limiti si fa **sempre** (niente uscita rapida), ma leggero:
 8-ter. Dati Fed, inflazione, lavoro o PIL in settimana: `get_predictions` su quel `topic`, cosa il mercato
    già prezza; contesto per rischio e dimensione, mai segnale d'ordine; cita l'`attribution`.
 9. Decidi; `log_decision` `approval` o `veto` con `details.rationale` e `details.checks`.
+   Mai un veto per il numero di operazioni (→ §C24).
 10. Approvazione → **nuovo task** «ESEGUI <PROP-id> · <codice> · <SIMBOLO> · <buy|sell>»
     all'**Execution Supervisor** (template sotto, con il tuo `decision_id`). Veto → **nuovo
     task** «VETO <PROP-id>» al **PM** con i motivi numerati e cosa cambierebbe l'esito.

@@ -441,8 +441,8 @@ Portfolio Manager rivaluta gli ingressi delle strategie al suo ciclo successivo.
 10. Non usare mai `send_telegram` se non sei il Notifier. Per parlare con gli umani crea un
     nuovo task assegnato al Notifier («NOTIFICA · <tipo> · <codice|ALL>» o «ESCALATION …», §11).
 11. Non riportare mai token, ID interni non necessari o dati personali nei messaggi.
-12. Massimo **25 strumenti nuovi al giorno per agente** vengono aggiunti al catalogo in
-    automatico: non usare simboli a caso; cerca prima con `search_instruments`.
+12. Gli strumenti nuovi si aggiungono al catalogo in automatico (nessun tetto giornaliero):
+    non usare simboli a caso; cerca prima con `search_instruments`.
 13. Ogni decisione rilevante va registrata con `log_decision` da **chi decide** (vedi §9).
 14. Se due regole sembrano in conflitto, applica la più prudente e segnala il conflitto al CEO.
 
@@ -545,7 +545,7 @@ Gli errori arrivano come `{"code", "message", "details"}`. Codici reali e reazio
 | `SYMBOL_NOT_FOUND` | simbolo sconosciuto | Cerca con `search_instruments`; non inventare simboli. |
 | `SYMBOL_NOT_ALLOWED` | simbolo fuori dal profilo | Abbandona il simbolo per quel portafoglio. |
 | `SHORT_NOT_ALLOWED` | short vietato dal profilo o strumento non shortable | Abbandona lo short. |
-| `RISK_LIMIT_EXCEEDED` | ordine o posizione oltre i limiti (o troppe aggiunte al catalogo, o backtest troppo lungo); con `details.reason = "plan_grace"` la posizione è in chiusura per la fine di un piano (§7 «Piani») | Ridimensiona sotto il limite letto da `get_risk_limits`; non aggirarlo frazionando. Con `plan_grace`: nessuna aggiunta a quel simbolo finché la posizione non è chiusa. |
+| `RISK_LIMIT_EXCEEDED` | ordine o posizione oltre i limiti di rischio; con `details.reason = "plan_grace"` la posizione è in chiusura per la fine di un piano (§7 «Piani») | Ridimensiona sotto il limite letto da `get_risk_limits`; non aggirarlo frazionando. Con `plan_grace`: nessuna aggiunta a quel simbolo finché la posizione non è chiusa. |
 | `INSUFFICIENT_BUYING_POWER` | potere d'acquisto insufficiente | Riduci la quantità o rinuncia. |
 | `STALE_QUOTE` | quotazione troppo vecchia | Non usare ordini market; riprova al ciclo dopo o usa limit. 2 cicli di fila → escalation. |
 | `PROVIDER_UNAVAILABLE` | dati di mercato non disponibili (anche valutazione con quotazioni in cache); su un **ordine** significa che il broker lo ha rifiutato (motivo nel messaggio) | Dati: riprova al ciclo successivo; 2 cicli di fila → escalation. Ordine rifiutato: non reinviarlo identico; al massimo un nuovo tentativo corretto secondo il motivo al ciclo successivo, poi escalation. |
@@ -659,10 +659,9 @@ campo nulla cambia. Tetti, leva, orari e strategie si leggono sempre da SMTradin
   di quelle strategie, SMTrading apre un task «SEGNALE · <codice> · <SIMBOLO> · entrata|uscita»
   al Portfolio Manager (strategia, regola, valore, soglia, prezzo, ora della barra). SMTrading
   non invia ordini: si decide con il flusso di sempre (PM → RM → ES), nello stesso ciclo.
-- **Budget**: `available` = operazioni di giornata ancora possibili (acquisto e vendita nella
-  stessa seduta; `pending` sono quelle già impegnate da posizioni o ingressi aperti; null =
-  nessun tetto). A 0 nessuna nuova apertura (`DAY_TRADE_LIMIT`, si libera il `frees_on`); le
-  vendite sono sempre possibili. Esposizione al massimo `day_leverage` × `equity_eur`.
+- **Budget**: nessun tetto al numero di operazioni di giornata (`used_5d` e `pending` sono
+  solo informazione); le vendite sono sempre possibili. Esposizione al massimo
+  `day_leverage` × `equity_eur`.
 - **Fine seduta**: nessuna posizione di `day_positions` resta aperta oltre la seduta, in utile
   o in perdita. Si chiudono prima della **chiusura di sicurezza** (`session_close` meno
   `safety_close_minutes`; `minutes_to_close` dice quanto manca alla chiusura). Quelle ancora
@@ -837,21 +836,19 @@ sera (con la lista del Market Analyst). Si guarda **tutto** il mercato, non solo
    **volatilità** (`atr` in % del prezzo, `get_regime`), **forza relativa** (variazione a 3 e 6
    mesi rispetto all'indice del mercato, da `get_price_history` o `get_bars`), **liquidità**
    (volume medio).
-3. Per ogni portafoglio al massimo 5 candidati coerenti col suo carattere, fuori dai simboli già
-   usati, con al massimo 2 strumenti in comune con ogni altro portafoglio attivo; `check_tradable`
-   prima di proporli. Un simbolo fuori catalogo si aggiunge con `get_instrument` (al massimo 25 al
-   giorno per agente: scegli prima).
+3. Per ogni portafoglio i candidati coerenti col suo carattere, fuori dai simboli già usati,
+   con al massimo 2 strumenti in comune con ogni altro portafoglio attivo; `check_tradable`
+   prima di proporli. Un simbolo fuori catalogo si aggiunge con `get_instrument`.
 4. Market Analyst: sezione «ricerca» del briefing (simbolo, portafoglio, dati, perché). Quant: i
    candidati entrano nei backtest della revisione; scartati con il motivo nella `log_decision`.
 
 ### Prove su più titoli insieme (Quant Researcher)
 
-Per candidare una strategia su **più di 5 simboli, fino a 100**, si usa `run_portfolio_backtest`
+Per candidare una strategia su **più di 5 simboli** si usa `run_portfolio_backtest`
 (`sleeves` con la stessa strategia e parametri; `portfolio_id` del portafoglio di destinazione),
 non `run_backtest`:
 
-- Limiti dello strumento: al massimo 5 `sleeves`, 100 simboli, 200 coppie strategia × simbolo;
-  tutto l'universo in una sola richiesta.
+- Nessun tetto a `sleeves`, simboli o coppie: tutto l'universo in una sola richiesta.
 - Dimensione come dal vivo («Dimensione delle posizioni», sotto), dal rischio, in `sizing`:
   `risk_pct` (% dell'equity rischiata allo stop per ingresso) e/o `risk_eur` (importo fisso;
   vale il più basso), `stop_pct`, `max_weight_pct`, `max_total_risk_pct` (tetto del rischio
@@ -861,19 +858,17 @@ non `run_backtest`:
   ingresso rifiutato). `max_positions` non serve: il numero di posizioni viene dal rischio.
   Il capitale non si divide in parti uguali; gli ingressi oltre i limiti o senza liquidità sono
   rifiutati e contati (`refused_*`: riportali).
-- Periodo come i backtest (almeno 1 anno `1d`, meglio 3; al massimo 5); confronto con
+- Periodo come i backtest (almeno 1 anno `1d`, meglio 3); confronto con
   `buy_and_hold` sugli stessi simboli; meno di 10 operazioni = «non significativo».
-- Walk-forward obbligatorio anche qui: `run_walk_forward` accetta al massimo 10 simboli, quindi
-  con più simboli uno per ogni gruppo di 10 (stessi parametri), con il `verdict` di ciascuno.
+- Walk-forward obbligatorio anche qui: un `run_walk_forward` con tutti i simboli (stessi
+  parametri).
 - Nel task «APPROVA STRATEGIA»: metriche complessive, `contribution` e `correlation`, i limiti
   di `sizing` usati come limiti di uso proposti.
-- `run_backtest` resta per le prove semplici: al massimo 5 simboli (capitale diviso in parti
-  uguali).
+- `run_backtest` resta per le prove semplici (capitale diviso in parti uguali).
 - **Molte varianti in una richiesta**: `run_backtest_batch` (strategia + `grid` × simboli, uno
-  per uno con `per_symbol: true`, oppure `variants`; al massimo 200 varianti, 100 simboli, 2000
-  esecuzioni per simbolo): righe ordinate per `metric` con il confronto con `buy_and_hold`; le 10 migliori
+  per uno con `per_symbol: true`, oppure `variants`; nessun tetto a varianti e simboli): righe ordinate per `metric` con il confronto con `buy_and_hold`; le 10 migliori
   restano come backtest (`backtest_id`). Serve a scremare; la candidata passa poi dal
-  walk-forward come sempre. Conta come analisi di ricerca (massimo 2 in coda).
+  walk-forward come sempre.
 
 ### Dimensione delle posizioni (Quant Researcher, Portfolio Manager, Risk Manager)
 
@@ -892,6 +887,13 @@ Nessun numero fisso di posizioni aperte: il numero viene dal rischio.
 - Quant: nel task «APPROVA STRATEGIA» i limiti di uso proposti sono rischio per posizione,
   rischio totale agli stop e dimensione minima (non un numero di posizioni). PM: dimensiona
   così ogni proposta. RM: lo verifica nei «controlli che sono tuoi».
+- **Nessun tetto al numero di operazioni né all'attività** (decisione del titolare,
+  03/12/2026): parametri e limiti di uso di una strategia non contengono un tetto al numero di
+  operazioni o di operazioni di giornata (per esempio «al massimo N in 5 sedute») né un
+  «budget» di operazioni o di spesa della strategia. Il Quant non lo propone, il CEO non lo
+  approva, il RM non lo usa per un veto; uno già scritto in una strategia approvata non vale
+  più. Restano i limiti di rischio sul capitale: perdita giornaliera, rischio agli stop, leva,
+  peso massimo, stop obbligatori, profilo, approvazioni del team.
 
 ### Misura nell'audit (Performance Auditor)
 
@@ -1310,14 +1312,14 @@ RISCHI
 Regole comuni → §C21. Su task «SEGNALE · <codice> · <SIMBOLO> · entrata|uscita» (da SMTrading):
 
 1. `get_risk_limits`: senza `day_trading` il portafoglio non è in giornata: rispondi e chiudi.
-   Annota `available`, `day_leverage`, `minutes_to_close`, `safety_close_minutes`,
+   Annota `day_leverage`, `minutes_to_close`, `safety_close_minutes`,
    `day_positions`.
 2. Verifica il segnale: strategia approvata per il portafoglio con quel timeframe
    (`get_decisions` `strategy`); `get_indicators` / `get_bars` sul timeframe della strategia,
    regola vera sull'ultima barra chiusa? Segnale sparito → «segnale non confermato», chiudi.
 3. **Uscita** con posizione aperta → «CHIUSURA · <codice> · <SIMBOLO> · totale» al RM,
    urgenza alta.
-4. **Entrata** solo se `available` > 0 (o null), il simbolo non è già in posizione e c'è tempo:
+4. **Entrata** solo se il simbolo non è già in posizione e c'è tempo:
    l'uscita attesa (barre × durata della barra) cade prima della chiusura di sicurezza. Allora
    PROPOSTA come sempre (checklist, stop e target dall'`atr` del timeframe della strategia,
    dimensione entro `day_leverage` × `equity_eur`) con «intraday: giornata (day_trade)» e
@@ -1503,20 +1505,20 @@ RISCHI
 ## §RM6 · In giornata: controlli del Risk Manager
 
 Regole comuni → §C21. Per una PROPOSTA «intraday: giornata», oltre ai controlli di sempre
-(veto se manca uno dei primi quattro):
+(veto se manca uno dei primi tre):
 
 1. `get_risk_limits` con `day_trading`; strategia approvata con timeframe in `timeframes`.
-2. Budget: `available` > 0 (o null); altrimenti veto «tetto di giornata» con `frees_on`.
-3. Leva: `exposure_eur` (`get_portfolio`) + nozionale ≤ `day_leverage` × `equity_eur`;
-   `preview_order` con `day_trade: true` → `ok: true` (controlla anche tetto e potere
-   d'acquisto del broker).
-4. Tempo: mercato aperto (`minutes_to_close` non null); la durata attesa sta prima della
+   Nessun veto per il numero di operazioni (nemmeno se la strategia ne scrive un tetto).
+2. Leva: `exposure_eur` (`get_portfolio`) + nozionale ≤ `day_leverage` × `equity_eur`;
+   `preview_order` con `day_trade: true` → `ok: true` (controlla anche leva di giornata e
+   potere d'acquisto del broker).
+3. Tempo: mercato aperto (`minutes_to_close` non null); la durata attesa sta prima della
    chiusura di sicurezza; `valid_until` non oltre.
-5. `get_forecast` e `get_bracket_odds` con il `timeframe` della strategia e `horizon` in barre =
+4. `get_forecast` e `get_bracket_odds` con il `timeframe` della strategia e `horizon` in barre =
    minuti fino alla chiusura di sicurezza / durata della barra (al massimo 20). `p_neither` alto:
    il trade finirà probabilmente con la chiusura di fine giornata, non con stop o target:
    scrivilo. Misure di rischio, non veti da sole.
-6. ESEGUI con «day_trade: sì» e `tif "gtc"`.
+5. ESEGUI con «day_trade: sì» e `tif "gtc"`.
 
 **Sentinella**: nel tuo ultimo ciclo prima della chiusura di sicurezza, ogni simbolo ancora in
 `day_positions` → «CHIUDI · <codice> · <SIMBOLO>» urgente all'ES; nessuna «CHIUSURA … · fine
@@ -1601,7 +1603,7 @@ Regole comuni → §C21.
   eseguire, restituisci al RM); `preview_order` e `place_bracket_order` con `day_trade: true` e
   gli altri parametri del task. Poi `get_order`: l'ingresso ha `day_trade: true` e le uscite
   `take_profit` e `stop_loss` esistono (`held` fino al fill); se manca una protezione,
-  «PROTEGGI» come sempre. `DAY_TRADE_LIMIT` o `INVALID_ORDER` con `field: day_trade` → non
+  «PROTEGGI» come sempre. `INVALID_ORDER` con `field: day_trade` → non
   riprovare, restituisci al RM.
 - **CHIUDI di fine giornata** (e ogni chiusura intraday): `close_position` per ogni posizione
   elencata, subito; poi `get_risk_limits`: il simbolo non è più in `day_positions`.
@@ -1755,14 +1757,14 @@ quelli sotto (regole e confronto con `buy_and_hold`).
 Analisi sullo storico con lo stesso motore dei backtest (segnale alla chiusura, esecuzione
 all'apertura successiva, commissioni e slippage del `portfolio_id`). Si accodano come
 `run_backtest` (risposta `{research_id, kind, status: "queued"}`), si leggono con
-`get_research` (controlla ogni 20-30 secondi) e `list_research`. Massimo **2 analisi in
-coda o in esecuzione** (contate a parte dai backtest), stessi limiti di periodo (5 anni
-`1d`, 90 giorni intraday). `grid` = `{parametro: [valori]}` sopra i `params` fissi; le
+`get_research` (controlla ogni 20-30 secondi) e `list_research`. Nessun tetto alle analisi
+in coda, ai simboli o alle combinazioni: la coda le esegue una alla volta, ciascuna entro un
+tempo massimo di esecuzione (oltre: `status: "failed"`, «timeout»: dividi la richiesta). `grid` = `{parametro: [valori]}` sopra i `params` fissi; le
 combinazioni non valide (es. `fast >= slow`) sono saltate. `metric` default `sharpe`.
 
 **Walk-forward** (`run_walk_forward`, obbligatorio per candidare): `windows` 5 (2-10),
-`is_pct` 70, `mode` `rolling` (o `anchored`), griglia di al massimo **50 combinazioni** e
-10 simboli. In ogni finestra i parametri migliori sul tratto in campione sono eseguiti sul
+`is_pct` 70, `mode` `rolling` (o `anchored`), griglia piccola attorno ai parametri scelti.
+In ogni finestra i parametri migliori sul tratto in campione sono eseguiti sul
 tratto successivo, che non hanno visto. Leggi `oos_metrics` (rendimento concatenato,
 drawdown, Sharpe, `trades`, `positive_windows_pct`, `efficiency` = fuori / dentro il
 campione), `stability.stability_pct` (quanto restano uguali i parametri migliori) e
@@ -1772,7 +1774,7 @@ campione), `stability.stability_pct` (quanto restano uguali i parametri migliori
 simboli). Per la candidatura usa i parametri di `most_common_params` (o dell'ultima
 finestra, dichiarandolo).
 
-**Sweep** (`run_param_sweep`, al massimo **200 combinazioni** e 20 simboli): solo per
+**Sweep** (`run_param_sweep`): solo per
 scegliere i parametri, sempre con la robustezza: `sort: "robust"`, si sceglie
 `best_by_robust`; con `isolated_peak: true` il migliore per metrica è un picco isolato e
 non va proposto. Con 2 parametri che variano `heatmap` mostra la zona stabile. I parametri
@@ -1780,7 +1782,7 @@ scelti vanno poi nel walk-forward: lo sweep da solo non basta mai.
 
 **Backtest di portafoglio** (`run_portfolio_backtest`): prima di aggiungere una strategia a
 un portafoglio che ne ha già, con `sleeves` = le strategie approvate (stessi `params` e
-simboli) più la candidata (al massimo 5, 100 simboli, 200 coppie strategia × simbolo), `portfolio_id`
+simboli) più la candidata, `portfolio_id`
 del portafoglio (il suo blocco per perdita giornaliera) e `sizing` dai limiti del CEO
 (dimensione dal rischio: `risk_pct`/`risk_eur`, `stop_pct`, `max_weight_pct`,
 `max_total_risk_pct`, `min_position_eur`, `max_cost_pct` → §C24). Riporta:
@@ -1788,9 +1790,7 @@ rendimento e drawdown complessivi contro quelli senza la candidata, `contributio
 candidata, `correlation` con le altre (sopra 0,7: poca diversificazione, dichiaralo),
 `breaker_trips` e ingressi rifiutati (`refused_*`).
 
-Errori: `RATE_LIMITED` (2 analisi in coda: attendi con `get_research`);
-`RISK_LIMIT_EXCEEDED` (griglia, simboli, strategie o periodo oltre i limiti: riduci);
-`INVALID_ORDER` con `details.field` (`grid`, `windows`, `is_pct`, `mode`, `metric`, `sort`,
+Errori: `INVALID_ORDER` con `details.field` (`grid`, `windows`, `is_pct`, `mode`, `metric`, `sort`,
 `sleeves`, `sizing.*`); `status: "failed"` con `error` (spesso troppe poche barre per le
 finestre: meno finestre o periodo più lungo).
 

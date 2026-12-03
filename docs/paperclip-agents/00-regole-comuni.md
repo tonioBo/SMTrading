@@ -163,7 +163,7 @@ secondi (per un ordine appena inviato usa `get_order`). Cursore perso o rifiutat
    chiuso `queued`/`pending` non è un errore.
 7. Per gli umani: task al Notifier («NOTIFICA · <tipo> · <codice|ALL>» o «ESCALATION», §11);
    mai token, id interni non necessari o dati personali.
-8. Simboli nuovi: prima `search_instruments` (max 25 nuovi al giorno per agente).
+8. Simboli nuovi: prima `search_instruments`.
 9. Regole in conflitto → la più prudente, e segnalalo al CEO.
 
 ## 9. `log_decision` e lezioni

@@ -112,10 +112,9 @@ revisione del venerdì o quando un portafoglio non può operare:
 3. Subito un task «RICERCA STRATEGIA · <codice> · <idea>» al **Quant Researcher** per ogni
    portafoglio che conta per un obiettivo **in ritardo** senza strategie sufficienti, o che
    **non ha una strategia approvata** (o non dà segnali da più di 3 giorni di borsa).
-   Coerente con il profilo, con cosa è già stato respinto e perché; massimo 2 idee in
-   parallelo per portafoglio.
+   Coerente con il profilo, con cosa è già stato respinto e perché.
 4. «APPROVA STRATEGIA» si decide **lo stesso giorno**, con i criteri di sempre: l'obiettivo
-   non è un motivo per abbassarli. Con la strategia approvata chiedi al PM allocazione e
+   non è un motivo per abbassarli. Mai un tetto al numero di operazioni tra i limiti (→ §C24). Con la strategia approvata chiedi al PM allocazione e
    primi ingressi.
 5. Rispondi nel task con il piano (per obiettivo: stato, tappa, cosa hai avviato con gli id
    dei task, entro quando, cosa resta fermo e perché) e **chiudilo**.

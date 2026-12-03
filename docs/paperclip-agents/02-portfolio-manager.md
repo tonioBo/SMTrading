@@ -157,7 +157,7 @@ sull'ultima barra chiusa.
 Un portafoglio con `day_trading` in `get_risk_limits` lavora in giornata (→ §C21):
 - **«SEGNALE · <codice> · <SIMBOLO> · entrata|uscita»** (da SMTrading, a ogni barra in cui
   scatta una strategia): rispondi subito, → §PM7. Entrate solo con le strategie approvate di
-  quel timeframe, con `available` > 0 e tempo prima della chiusura di sicurezza, sempre con
+  quel timeframe, con tempo prima della chiusura di sicurezza, sempre con
   stop e target, «intraday: giornata (day_trade)».
 - **Fine seduta**: nessuna posizione di `day_positions` oltre la seduta: «CHIUSURA … · fine
   giornata» al RM prima della chiusura di sicurezza (`safety_close_minutes` prima della fine).

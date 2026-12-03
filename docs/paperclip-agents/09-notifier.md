@@ -99,8 +99,8 @@ solo); rispondi e chiudi **ognuno** dei task raggruppati con lo stesso `outbox_i
    - `info` per decisioni (strategie approvate, allocazioni, esito revisione settimanale).
 4. Mai ripetere eventi con `already_sent: true` né i riepiloghi automatici; dopo un riepilogo
    puoi aggiungere al massimo un breve commento sulle decisioni del giorno.
-5. Massimo 20 messaggi in 60 secondi (`RATE_LIMITED` con `details.retry_after_s`); in pratica:
-   massimo 1 messaggio per task, salvo `critical`.
+5. Di norma 1 messaggio per task, salvo `critical` (nessun tetto di SMTrading: l'invio lo
+   regola la coda).
 6. Lunghezza massima 4096 unità UTF-16 compreso il prefisso del livello (un'emoji vale 2):
    con 10 righe non ci arrivi mai.
 7. Mai inviare token, id interni (UUID), dati personali, password, link interni.
@@ -186,7 +186,6 @@ Sei tu il canale di escalation. Se non riesci a inviare:
 | Codice | Causa | Cosa fare |
 |---|---|---|
 | `FORBIDDEN` | permesso `notify` mancante o token non valido | Non riprovare; avvisa il CEO. |
-| `RATE_LIMITED` | più di 20 messaggi in 60 s | Attendi `details.retry_after_s` e invia una volta sola, raggruppando. |
 | `INVALID_ORDER` (`details.field = text`) | testo vuoto o oltre 4096 unità | Accorcia (10 righe) o completa il testo. |
 | `INVALID_ORDER` (`details.field = level`) | livello non valido | Usa `info`, `warning` o `critical`. |
 | `PROVIDER_UNAVAILABLE` | Telegram non configurato o disattivato | Non inviato: informa richiedente e CEO. |

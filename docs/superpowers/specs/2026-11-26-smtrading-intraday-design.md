@@ -80,7 +80,9 @@ anche i portafogli della campagna. Quindi nuovi campi su `portfolios`, tutti opz
   scatti solo registrati e avviso «system».
 - `day_close_minutes` — minuti prima della fine seduta per la chiusura di sicurezza (default 10).
 - `max_day_trades_5d` — tetto proprio di operazioni di giornata su 5 sedute (facoltativo, oltre la regola USA).
+  **Nota del 03/12/2026:** il tetto `max_day_trades_5d` (e il codice `DAY_TRADE_LIMIT`) è stato tolto il 03/12/2026, decisione di Matteo: nessun tetto alle operazioni di giornata, il conteggio resta solo come informazione (migrazione 0061).
 - `intraday_max_wakes_per_hour` (default 6).
+  **Nota del 03/12/2026:** tolto il 03/12/2026, decisione di Matteo (nessun limite all'attività degli agenti), con `intraday_max_wakes_day` e i freni `max_trades_hour`/`max_trades_day` delle regole automatiche (migrazione 0062).
 Il portale li mostra e modifica nella pagina del portafoglio (solo admin).
 
 ### Sorveglianza dei segnali (job del worker)
