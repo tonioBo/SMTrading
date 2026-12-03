@@ -28,6 +28,9 @@ get_predictions (read only, Kalshi and Polymarket).
 (Amsterdam, Brussels, Lisbon, Dublin, Madrid, SIX, Stockholm, Copenhagen, Helsinki, Oslo, Vienna) in the
 descriptions of search_instruments, get_instrument and get_market_status (no tool or schema changed).
 
+03/12/2026: changed on purpose: get_sentiment and get_news_world given to the Market Analyst
+(its briefing in §C24 needs them; the 03/12 morning briefing reported them missing).
+
 Branch legame-mercato (asked by Luca on 01/12/2026, to be merged only with the owners' yes): get_market_link, from
 Neurograph (read only).
 
@@ -46,7 +49,7 @@ and PM, as its instructions say)."""
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "f8d43b9999a082d1376d0964be122a54a8352b2a835033f4bdd094447cd8c0a9"
+FROZEN_FINGERPRINT = "34e665cf5ab7a0460e94c80e7d91270c194b4cdf313a20687b36b8c974815ffe"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

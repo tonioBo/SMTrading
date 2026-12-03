@@ -102,7 +102,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "search_instruments", "screen", "get_fundamentals", "get_earnings_calendar",
         "get_dividends", "get_news", "get_economic_calendar", "get_company_filings",
         "get_macro", "get_predictions", "get_positions",
-        "get_trend_status", "get_market_link",
+        "get_trend_status", "get_market_link", "get_sentiment", "get_news_world",
     },
     "news_analyst": COMMON | {
         "get_news", "get_earnings_calendar", "get_dividends", "get_fundamentals",
