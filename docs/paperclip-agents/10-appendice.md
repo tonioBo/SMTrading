@@ -697,8 +697,8 @@ memoria. Ogni sezione ha `attribution`: se usi il dato in un report o in una dec
 
 ## §C23 · Short, tendenza e costi
 
-Chi rimanda qui può usare `get_short_check`, `get_trend_status`, `get_decision_costs` e
-`get_target_cost_check` (sola lettura). Sono informazioni per la tua valutazione, mai un segnale
+Chi rimanda qui può usare `get_short_check`, `get_trend_status`, `get_market_link`,
+`get_decision_costs` e `get_target_cost_check` (sola lettura). Sono informazioni per la tua valutazione, mai un segnale
 d'ordine né un permesso; valori e soglie si leggono dalla risposta, mai a memoria.
 
 - `get_short_check` prima di proporre o valutare uno short su azioni USA o UE (crypto e forex:
@@ -714,6 +714,9 @@ d'ordine né un permesso; valori e soglie si leggono dalla risposta, mai a memor
 - `get_bracket_odds` con `cost_bp`: se conosci il costo per lato dello strumento (per esempio da
   `get_target_cost_check`: commissione + metà dello spread, in punti base), passalo; senza, il
   risultato atteso conta 10 pb per lato.
+- `get_market_link` (Market Analyst e Quant): quanto si muove di solito un'azione USA o UE in un
+  giorno in cui il suo indice si muove di `index_move_pct` (es. `-2`): `expected_pct`,
+  `range80_pct`, `beta`. Condizionale, mai una previsione dell'indice né una direzione.
 - `get_decision_costs` (CEO e Performance Auditor): una volta al giorno o nel report periodico,
   scrivi costo, risultato e `cost_usd_per_eur_result` senza commenti di parte: sono numeri neutri.
 - Strumento in errore (`PROVIDER_UNAVAILABLE`): scrivilo e prosegui senza.
@@ -847,15 +850,17 @@ Per candidare una strategia su **più di 5 simboli, fino a 100**, si usa `run_po
 (`sleeves` con la stessa strategia e parametri; `portfolio_id` del portafoglio di destinazione),
 non `run_backtest`:
 
-- Dimensione come dal vivo («Dimensione delle posizioni», sotto): `risk_pct` = rischio per
-  posizione allo stop, `stop_pct`, `max_weight_pct`; lo strumento non ha un tetto sul rischio
-  totale agli stop né una dimensione minima, quindi `max_positions` = rischio totale agli stop
-  ÷ rischio per posizione (arrotondato per difetto, entro il massimo che lo strumento accetta),
-  dichiarandolo. Il capitale non si divide in parti uguali; gli ingressi oltre i limiti sono
+- Limiti dello strumento: al massimo 5 `sleeves`, 100 simboli, 200 coppie strategia × simbolo;
+  tutto l'universo in una sola richiesta.
+- Dimensione come dal vivo («Dimensione delle posizioni», sotto), dal rischio, in `sizing`:
+  `risk_pct` (% dell'equity rischiata allo stop per ingresso) e/o `risk_eur` (importo fisso;
+  vale il più basso), `stop_pct`, `max_weight_pct`, `max_total_risk_pct` (tetto del rischio
+  totale agli stop delle posizioni aperte; senza, con `portfolio_id` vale il `max_loss` più
+  stretto del portafoglio: un ingresso si riduce al rischio rimasto), `min_position_eur`
+  (dimensione minima) e `max_cost_pct` (costi andata e ritorno oltre questa % della posizione:
+  ingresso rifiutato). `max_positions` non serve: il numero di posizioni viene dal rischio.
+  Il capitale non si divide in parti uguali; gli ingressi oltre i limiti o senza liquidità sono
   rifiutati e contati (`refused_*`: riportali).
-- Se lo strumento rifiuta il numero di simboli o di posizioni (`RISK_LIMIT_EXCEEDED` o
-  `INVALID_ORDER` con il limite nei `details`), dividi l'universo in gruppi entro il limite,
-  stessi parametri e `sizing`, e riporta ogni gruppo e il totale.
 - Periodo come i backtest (almeno 1 anno `1d`, meglio 3; al massimo 5); confronto con
   `buy_and_hold` sugli stessi simboli; meno di 10 operazioni = «non significativo».
 - Walk-forward obbligatorio anche qui: `run_walk_forward` accetta al massimo 10 simboli, quindi
@@ -864,6 +869,11 @@ non `run_backtest`:
   di `sizing` usati come limiti di uso proposti.
 - `run_backtest` resta per le prove semplici: al massimo 5 simboli (capitale diviso in parti
   uguali).
+- **Molte varianti in una richiesta**: `run_backtest_batch` (strategia + `grid` × simboli, uno
+  per uno con `per_symbol: true`, oppure `variants`; al massimo 200 varianti, 100 simboli, 2000
+  esecuzioni per simbolo): righe ordinate per `metric` con il confronto con `buy_and_hold`; le 10 migliori
+  restano come backtest (`backtest_id`). Serve a scremare; la candidata passa poi dal
+  walk-forward come sempre. Conta come analisi di ricerca (massimo 2 in coda).
 
 ### Dimensione delle posizioni (Quant Researcher, Portfolio Manager, Risk Manager)
 
@@ -1770,9 +1780,10 @@ scelti vanno poi nel walk-forward: lo sweep da solo non basta mai.
 
 **Backtest di portafoglio** (`run_portfolio_backtest`): prima di aggiungere una strategia a
 un portafoglio che ne ha già, con `sleeves` = le strategie approvate (stessi `params` e
-simboli) più la candidata (al massimo 5, 20 coppie strategia × simbolo), `portfolio_id`
+simboli) più la candidata (al massimo 5, 100 simboli, 200 coppie strategia × simbolo), `portfolio_id`
 del portafoglio (il suo blocco per perdita giornaliera) e `sizing` dai limiti del CEO
-(`risk_pct` rischio allo stop, `stop_pct`, `max_positions`, `max_weight_pct`). Riporta:
+(dimensione dal rischio: `risk_pct`/`risk_eur`, `stop_pct`, `max_weight_pct`,
+`max_total_risk_pct`, `min_position_eur`, `max_cost_pct` → §C24). Riporta:
 rendimento e drawdown complessivi contro quelli senza la candidata, `contribution` della
 candidata, `correlation` con le altre (sopra 0,7: poca diversificazione, dichiaralo),
 `breaker_trips` e ingressi rifiutati (`refused_*`).

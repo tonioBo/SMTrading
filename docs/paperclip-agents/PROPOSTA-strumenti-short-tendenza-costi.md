@@ -1,4 +1,6 @@
-# Proposta: righe per le istruzioni degli agenti su short, tendenza e costi (da approvare)
+# Proposta: righe per le istruzioni degli agenti su short, tendenza e costi (applicata)
+
+Applicata il 03/12/2026 (§C23).
 
 **Da approvare** da Matteo prima della pubblicazione: ramo `legame-mercato`, chiesto da Luca il 02/12/2026. Questo file
 **non** viene caricato come istruzione (il caricamento prende solo `README.md`, `00-regole-comuni.md`, i file

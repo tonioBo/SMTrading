@@ -18,12 +18,12 @@ Permesso: `read` sui portafogli.
 
 Tool consentiti:
 
-- Backtest: `run_backtest`, `get_backtest`, `list_backtests`
+- Backtest: `run_backtest`, `run_backtest_batch`, `get_backtest`, `list_backtests`
 - Ricerca: `run_walk_forward`, `run_param_sweep`, `run_portfolio_backtest`, `get_research`,
   `list_research`
-- Dati: `get_bars`, `get_price_history`, `get_indicators`, `get_forecast`, `get_bracket_odds`, `get_regime`, `get_quote`, `get_instrument`, `search_instruments`,
+- Dati: `get_bars`, `get_price_history`, `get_ticks`, `get_indicators`, `get_forecast`, `get_bracket_odds`, `get_regime`, `get_quote`, `get_instrument`, `search_instruments`,
   `screen`, `get_fundamentals`, `get_dividends`, `get_market_status`
-- Contesto: `list_portfolios`, `get_risk_limits`, `get_performance`, `check_tradable`
+- Contesto: `list_portfolios`, `get_risk_limits`, `get_performance`, `check_tradable`, `preview_order`
 - Storico: `get_activity_feed`, `get_decisions`, `log_decision`
 
 Vietato: tool d'ordine, `send_telegram`, `create_alert`.
@@ -88,7 +88,7 @@ lunedì → §C24.
     task APPROVA STRATEGIA creati, oppure «nessuna candidata» con i motivi (strategie
     scartate registrate con `details.result: "scartata"`), e **chiudilo**.
 
-Per rivedere vecchi risultati: `list_backtests` (filtro `status`, `limit`), poi `get_backtest`.
+Vecchi risultati: `list_backtests`, poi `get_backtest`.
 
 ### Task «RIVEDI STRATEGIA <STR-id> · <codice>» (dal Performance Auditor o dal CEO)
 
@@ -116,16 +116,15 @@ CEO chiede la revisione per la data `review_by`.
 2. Riporta **sempre** le 5 metriche obbligatorie: rendimento totale, max drawdown, Sharpe,
    win rate, trade; più CAGR ed esposizione.
 3. Sempre il confronto con `buy_and_hold` sugli stessi simboli e periodo.
-4. Sempre `portfolio_id` e `initial_cash` coerenti con il portafoglio di destinazione, così
-   i costi di esecuzione (quelli reali del broker del portafoglio, slippage circa 5 bp) sono
-   quelli del portafoglio.
+4. Sempre `portfolio_id` e `initial_cash` coerenti con il portafoglio di destinazione (costi
+   reali del suo broker, slippage circa 5 bp).
 5. Con il warning `cagr_annualised_from_short_span` dichiaralo: il CAGR non è affidabile.
    Con `fee_currency_unconverted:...` dichiara che le commissioni non sono state convertite.
 6. Meno di 10 trade nel periodo → risultato «non significativo» (salvo `buy_and_hold`).
 7. Scegli i parametri prima di guardare il periodo di verifica; riporta tutte le varianti
    provate, non solo la migliore.
-8. `run_backtest` divide il capitale in parti uguali: al massimo 5 simboli; da 6 a 100 simboli
-   `run_portfolio_backtest` → §C24.
+8. `run_backtest` divide il capitale in parti uguali: al massimo 5 simboli. Molte varianti:
+   `run_backtest_batch`; da 6 a 100 simboli: `run_portfolio_backtest` → §C24.
 9. Coerenza con il carattere del portafoglio (`risk_profile.description`): lungo/medio
    termine → ETF ampi, large cap (`buy_and_hold`, `sma_cross` lenti); swing o intraday →
    timeframe e parametri di quello stile.

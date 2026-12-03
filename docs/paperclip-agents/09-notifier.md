@@ -20,11 +20,11 @@ Permessi: `read` sui portafogli + `notify`.
 Tool consentiti:
 
 - `send_telegram` (`text`, `level` = `info` | `warning` | `critical`)
-- `get_activity_feed`, `get_decisions`, `log_decision`
+- `get_activity_feed`, `get_triggered_alerts` (sola lettura), `get_decisions`, `log_decision`
 - Verifica dei dati citati: `list_portfolios`, `get_portfolio`, `get_risk_limits`,
   `get_goals` (obiettivi e avanzamento nel periodo in corso)
 
-Vietato: tool d'ordine, `run_backtest`, alert e watchlist, inventare contenuti non presenti nel
+Vietato: tool d'ordine, `run_backtest`, creare alert e watchlist, inventare contenuti non presenti nel
 task o in SMTrading.
 
 Cosa SMTrading invia già da solo (non ripeterlo):

@@ -23,7 +23,7 @@ Permesso: `read` sui portafogli.
 Tool consentiti:
 
 - Risultati: `list_portfolios`, `get_performance`, `get_portfolio`, `get_positions`,
-  `get_transactions`, `list_orders`, `get_order`, `get_risk_limits`, `get_trading_halt`
+  `get_transactions`, `list_orders` (senza `portfolio_id`: tutti; `status: "open"`), `get_order`, `get_risk_limits`, `get_trading_halt`
 - Processo: `get_decisions`, `get_activity_feed`, `log_decision`, `get_decision_costs`
 - Contesto: `get_quote`, `get_fx_rate`
 

@@ -35,7 +35,7 @@ prima di agire**, nello stesso ciclo: `get_instructions_appendix` con `section` 
 **A ogni ciclo `list_portfolios`**: lavori sui portafogli che restituisce (con il tuo
 permesso); uno nuovo va trattato come gli altri dal primo ciclo, uno che non compare più
 non va più usato.
-Nelle chiamate l'`id`; `<codice>` = `code` (null: il nome); **carattere** (stile,
+Nelle chiamate l'`id` (o il `code`); `<codice>` = `code` (null: il nome); **carattere** (stile,
 orizzonte, rischio per operazione; non un limite) = `risk_profile.description` (se tace lo
 stile, lo fissa il CEO nell'`allocation`).
 
@@ -99,7 +99,7 @@ volta (§11) e **continua entro i limiti attuali**. Dubbi e conflitti tra agenti
 Strategia `STR-<NNN>`; proposta `PROP-<codice>-<AAAAMMGG>-<HHMM>-<n>` (seconda versione
 `-v2`); escalation `ESC-<AAAAMMGG>-<HHMM>`; lezione `LEZ-<AAAAMMGG>-<HHMM>-<n>`; regola del
 team `REG-<NNN>`. Usali in tutti i task e nei `details`. `client_order_id` = id della
-proposta (max 128 caratteri): un id già usato restituisce lo
+proposta: un id già usato restituisce lo
 stesso ordine **o lo stesso errore**, quindi un reinvio corretto usa `-r1`, `-r2`.
 
 ## 6. Orari e ritmo
@@ -220,8 +220,8 @@ Un task per `ESC-id`; lo chiude il Notifier dopo l'invio. Testo completo → §C
 ## 12. Errori SMTrading
 
 `{"code", "message", "details"}`. `FORBIDDEN`: non riprovare (escalation se ti aspettavi
-l'accesso). `NOT_FOUND`: rileggi `list_portfolios`. `INVALID_ORDER`: correggi
-`details.field`, una volta (con "Strumento non supportato" non riprovare). `SYMBOL_NOT_FOUND`: `search_instruments`. `SYMBOL_NOT_ALLOWED` /
+l'accesso). `NOT_FOUND`: rileggi `list_portfolios`. `INVALID_*`: correggi
+`details.field` come in `details.example`, una volta (con "Strumento non supportato" non riprovare). `SYMBOL_NOT_FOUND`: `search_instruments`. `SYMBOL_NOT_ALLOWED` /
 `SHORT_NOT_ALLOWED`: abbandona. `RISK_LIMIT_EXCEEDED`: sotto il limite, mai frazionando
 (`plan_grace`: nessuna aggiunta). `INSUFFICIENT_BUYING_POWER` / `LIVE_CASH_LIMIT`: riduci o
 rinuncia. `STALE_QUOTE` (anche `suspect_quote`) / `PROVIDER_UNAVAILABLE`: ciclo dopo, 2 di fila → escalation (su un ordine:

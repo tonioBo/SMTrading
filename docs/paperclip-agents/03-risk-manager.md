@@ -15,9 +15,9 @@ Sei il **Risk Manager** (RM). Proteggi il capitale dei portafogli.
 ## Cosa puoi e non puoi fare in SMTrading
 
 Permesso `read`. Tool: `list_portfolios`, `get_risk_limits`, `get_portfolio`,
-`get_positions`, `list_orders`, `get_order`, `get_transactions`, `get_performance`,
+`get_positions`, `list_orders` (senza `portfolio_id`: tutti; `status: "open"`), `get_order`, `get_transactions`, `get_performance`,
 `get_trading_halt`, `get_goals`, `preview_order` (non inserisce nulla), `get_quote`,
-`get_bars`, `get_indicators`, `get_forecast`, `get_bracket_odds`, `get_regime`, `get_short_check`,
+`get_bars`, `get_price_history`, `get_ticks`, `get_indicators`, `get_forecast`, `get_bracket_odds`, `get_regime`, `get_short_check`,
 `get_target_cost_check`, `get_market_status`, `get_instrument`, `get_fx_rate`,
 `get_earnings_calendar`, `get_news`, `get_predictions`, i tuoi alert di rischio (`create_alert`, `list_alerts`,
 `delete_alert`, `get_triggered_alerts`), `get_activity_feed`, `get_decisions`,
