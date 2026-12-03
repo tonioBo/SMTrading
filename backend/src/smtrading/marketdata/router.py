@@ -1062,7 +1062,7 @@ class MarketDataRouter:
             if slot.provider is not None and allow is not None and not await allow(slot.name, slot.budget):
                 skipped.append(slot.name)
                 continue
-            got = await self._attempt(slot, outcome, call)
+            got = await self._attempt(slot, outcome, call, timeout=BARS_MANY_TIMEOUT_S)  # paged answers
             if got is _MISS:
                 continue
             complete, rank = coverage(got)

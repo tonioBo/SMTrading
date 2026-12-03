@@ -2,13 +2,25 @@
  * «Storico dei prezzi» in «Salute del sistema»: the space of the three tables, the rows written today, the backfill of
  * the past (daily and minute bars) and the evening refresh of the daily bars, and the writers of each process.
  */
-import { useStoricoStatus, type StoricoBackfillKind } from "@/api/hooks/storico";
+import { useStoricoStatus, type StoricoBackfillKind, type StoricoStatus } from "@/api/hooks/storico";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatBytes, formatDateTime } from "@/lib/format";
 
 const TABLE_LABEL = { price_ticks: "Prezzi ricevuti", bars_1m: "Candele al minuto", bars_1d: "Candele giornaliere" } as const;
-const KIND_LABEL = { "1d": "Giornaliere (10 anni)", "1m": "Al minuto (1 anno)" } as const;
+const years = (days: number) => {
+  const y = Math.round(days / 365);
+  return y === 1 ? "1 anno" : `${y} anni`;
+};
+/** The labels of the two backfills, with their targets when the server says them. */
+function kindLabels(o: StoricoStatus["obiettivi"]) {
+  if (!o) return { "1d": "Giornaliere", "1m": "Al minuto" };
+  return {
+    "1d": `Giornaliere (fin dove c'è, al massimo ${o.anni_1d} anni)`,
+    "1m": `Al minuto (${years(o.giorni_1m)} per tutto il catalogo, ${years(o.giorni_1m_seguiti)} per i titoli seguiti)`,
+  };
+}
+const FEED_LABEL: Record<string, string> = { sip: "tutte le borse (flusso completo)", iex: "solo IEX" };
 
 const n = (v: number) => v.toLocaleString("it-IT");
 /** Bytes, in GB from 1 GB up (the tables grow by tens of GB a year). */
@@ -29,6 +41,8 @@ function Backfill({ label, k }: { label: string; k: StoricoBackfillKind }) {
 
 export function StoricoPrezziCard() {
   const { data, isError } = useStoricoStatus();
+  const labels = kindLabels(data?.obiettivi);
+  const feed = data?.ultima_passata?.flusso ?? data?.obiettivi?.flusso;
   return (
     <Card role="region" aria-label="Storico dei prezzi">
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-2">
@@ -55,9 +69,15 @@ export function StoricoPrezziCard() {
             <div>
               <p className="text-xs font-medium uppercase tracking-wide text-muted">Recupero del passato (di notte)</p>
               <ul className="space-y-0.5" aria-label="Recupero">
-                <Backfill label={KIND_LABEL["1d"]} k={data.recupero["1d"]} />
-                <Backfill label={KIND_LABEL["1m"]} k={data.recupero["1m"]} />
+                <Backfill label={labels["1d"]} k={data.recupero["1d"]} />
+                <Backfill label={labels["1m"]} k={data.recupero["1m"]} />
               </ul>
+              {feed && (
+                <p className="text-xs text-muted">
+                  Candele delle azioni USA: {FEED_LABEL[feed] ?? feed}
+                  {data.ultima_passata?.flusso_nota && <> · {String(data.ultima_passata.flusso_nota)}</>}
+                </p>
+              )}
             </div>
             <p>
               Aggiornamento serale delle giornaliere ({date(data.aggiornamento_serale.giorno)}): {n(data.aggiornamento_serale.aggiornati)} di{" "}

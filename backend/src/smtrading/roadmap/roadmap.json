@@ -1029,6 +1029,19 @@
           "kind": "lavoro"
         },
         {
+          "title": "Storico dei prezzi più completo",
+          "status": "fatto",
+          "detail": "Decisione di Matteo del 03/12, pronto da mettere in linea ad agenti fermi. Lo storico chiede ad Alpaca le candele delle azioni americane di tutte le borse, con i volumi veri, invece che di una sola borsa; se Alpaca non le concede torna da solo a quelle di prima e lo scrive. Le barre al minuto mandate al Sestante non cambiano: quella scelta resta a Luca. Di notte e nel fine settimana il recupero fa fino a 300 richieste ogni 5 minuti invece di 60, sempre dentro i limiti di ogni fornitore e chiedendo insieme i simboli che aspettano la stessa settimana. Le candele al minuto arrivano per tutto il catalogo: un anno per tutti, 5 anni per i titoli seguiti, che passano per primi, poi gli altri dal più scambiato; per le azioni europee Yahoo ne tiene solo 30 giorni e lì ci si ferma. Le giornaliere vanno indietro fin dove un fornitore le ha, al massimo 40 anni. Servono circa 70 gigabyte di spazio in più e tre o quattro notti, con un fine settimana, per finire. In «Salute del sistema» il riquadro dello storico mostra gli obiettivi e da quale flusso arrivano le candele americane.",
+          "refs": [
+            "docs/superpowers/plans/2026-12-02-smtrading-storico-prezzi.md",
+            "backend/src/smtrading/storico/backfill.py",
+            "backend/src/smtrading/storico/jobs.py"
+          ],
+          "owner": "matteo",
+          "date": "2026-12-03",
+          "kind": "lavoro"
+        },
+        {
           "title": "Strumenti nuovi visibili agli agenti",
           "status": "fatto",
           "detail": "Pronto il 03/12, da mettere in linea ad agenti fermi. Paperclip tiene per ogni agente l'elenco degli strumenti di SMTrading e quali può usare, ma lo rilegge solo su richiesta: era fermo al 20/11, così gli strumenti aggiunti dopo non arrivavano agli agenti. Ora, a ogni nuova versione degli strumenti, SMTrading fa rileggere l'elenco a Paperclip, abilita per ogni agente gli strumenti nuovi del suo ruolo e lascia bloccati gli altri, poi controlla che l'agente abbia davvero tutti gli strumenti del ruolo: quelli che mancano compaiono in «Salute del sistema» e in un avviso Telegram. Se un collegamento degli strumenti va in errore in Paperclip, SMTrading prova una volta a sistemarlo rileggendo l'elenco, manda un avviso e lo segnala in «Salute del sistema» finché non torna a posto.",

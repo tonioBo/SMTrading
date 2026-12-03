@@ -26,7 +26,8 @@ const STATUS: StoricoStatus = {
   aggiornamento_serale: { giorno: "2026-12-01", aggiornati: 899, simboli: 900 },
   righe_oggi: { prezzi: 123456, "1m": 7890, "1d": 900 },
   scrittura: [{ processo: "worker", prezzi: { in_coda: 12, tenuti: 1, uguali: 1, scartati: 0, scritti: 100000, errori: 0 }, candele: { in_coda: 0, scartati: 0, scritti: 50, errori: 0 }, at: "2026-12-02T10:00:00Z" }],
-  ultima_passata: { at: "2026-12-02T05:00:00+00:00" },
+  ultima_passata: { at: "2026-12-02T05:00:00+00:00", flusso: "sip" },
+  obiettivi: { anni_1d: 40, giorni_1m: 365, giorni_1m_seguiti: 1825, flusso: "sip" },
 };
 
 const server = setupServer(http.get("*/api/storico-prezzi/stato", () => HttpResponse.json(STATUS)));
@@ -46,10 +47,11 @@ describe("StoricoPrezziCard", () => {
     expect(space).toHaveTextContent("Prezzi ricevuti: 3 GB, circa 12.000.000 righe");
     expect(card).toHaveTextContent("Scritte oggi: 123.456 prezzi, 7890 candele al minuto, 900 giornaliere");
     const rec = within(card).getByRole("list", { name: "Recupero" });
-    expect(rec).toHaveTextContent("Giornaliere (10 anni): 50% dei simboli · 450 fatti, 450 da fare");
-    expect(rec).toHaveTextContent("Al minuto (1 anno): 1% dei simboli · 9 fatti, 880 da fare, 11 in errore");
+    expect(rec).toHaveTextContent("Giornaliere (fin dove c'è, al massimo 40 anni): 50% dei simboli · 450 fatti, 450 da fare");
+    expect(rec).toHaveTextContent("Al minuto (1 anno per tutto il catalogo, 5 anni per i titoli seguiti): 1% dei simboli · 9 fatti, 880 da fare, 11 in errore");
     expect(rec).toHaveTextContent("arrivato al 01/10/2026 · 3 con una nota");
     expect(card).toHaveTextContent("Aggiornamento serale delle giornaliere (01/12/2026): 899 di 900 simboli");
     expect(card).toHaveTextContent("worker 100.000 prezzi scritti, 12 in coda");
+    expect(card).toHaveTextContent("Candele delle azioni USA: tutte le borse (flusso completo)");
   });
 });

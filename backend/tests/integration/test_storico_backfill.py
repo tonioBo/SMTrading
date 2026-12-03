@@ -210,36 +210,14 @@ async def test_job_pass_outside_the_windows_calls_nobody(env):
     job = jobs.StoricoJob(sm, router, redis, clock=lambda: noon, settings=On())
     out = await job.tick()
     assert router.calls == [] and "passata" not in out
-    night = jobs.StoricoJob(sm, router, redis, clock=lambda: NOW, calls=3, settings=On())
+    night = jobs.StoricoJob(sm, router, redis, clock=lambda: NOW, calls=2, night_calls=3, pace=None, settings=On())
     out = await night.tick()
     assert out["passata"]["calls"] == 3 and out["recupero"] and out["aggiornamento_serale"] == "2026-12-01"
+    assert out["chiamate_max"] == 3 and out["flusso"] == "sip"
 
     class Off:
         storico_prezzi = False
     assert await jobs.StoricoJob(sm, router, redis, clock=lambda: NOW, settings=Off()).tick() == {}
-
-
-async def test_minute_history_only_for_followed_symbols(env):
-    """«Catalogo più grande»: the 1-minute backfill only for the symbols the price stream follows; a 1m row of a
-    symbol no longer followed waits."""
-    sm, redis = env
-    await streaming.untrack(redis, ["MSFT"], source="watchlists")
-    calls = []
-
-    def script(symbol, tf, start, end):
-        calls.append((symbol, tf))
-        return daily(symbol, tf, start, end) if tf == Timeframe.d1 else HistoryAnswer(symbol, [], "fake", False, end)
-
-    await backfill.backfill_pass(sm, FakeRouter(script), NOW, calls=10, redis=redis)
-    rows = await _rows(sm)
-    assert ("AAPL", "1m") in rows and ("MSFT", "1m") not in rows
-    assert ("MSFT", Timeframe.m1) not in calls and ("AAPL", Timeframe.m1) in calls
-    await streaming.track(redis, ["MSFT"], source="watchlists")
-    await streaming.untrack(redis, ["AAPL"], source="watchlists")
-    calls.clear()
-    await backfill.backfill_pass(sm, FakeRouter(script), NOW, calls=10, redis=redis)
-    assert ("MSFT", "1m") in await _rows(sm)
-    assert ("AAPL", Timeframe.m1) not in calls  # pending, waiting to be followed again
 
 
 class BatchRouter(FakeRouter):
@@ -253,7 +231,7 @@ class BatchRouter(FakeRouter):
     async def history_bars_many(self, symbols, tf, start, end, *, allow=None):
         self.many_calls.append((tuple(symbols), tf, start, end))
         out = {s: self.script(s, tf, start, end) for s in symbols if s in self.batch_symbols}
-        return out, 1
+        return {s: a for s, a in out.items() if a.complete}, 1  # the router keeps only the complete answers
 
 
 async def test_daily_backfill_and_evening_refresh_in_batches(env):
@@ -268,14 +246,20 @@ async def test_daily_backfill_and_evening_refresh_in_batches(env):
         return daily(symbol, tf, start, end) if tf == Timeframe.d1 else HistoryAnswer(symbol, [], "fake", False, end)
 
     router = BatchRouter(script, {"AAPL", "AMD", "MSFT"})  # NVDA: not in the batch answer
-    res = await backfill.backfill_pass(sm, router, NOW, calls=3, redis=redis)
+    res = await backfill.backfill_pass(sm, router, NOW, calls=1, redis=redis)
     assert len(router.many_calls) == 1 and set(router.many_calls[0][0]) == {"AAPL", "AMD", "MSFT", "NVDA"}
-    assert router.many_calls[0][2] == backfill.target_of("1d", NOW)
+    ten_years = NOW.replace(hour=0) - timedelta(days=round(365.25 * backfill.BATCH_YEARS_1D))
+    assert router.many_calls[0][2] == ten_years  # the batch: the recent years only
     rows = await _rows(sm)
-    assert all(rows[(s, "1d")].status == "done" for s in ("AAPL", "AMD", "MSFT"))
-    assert rows[("NVDA", "1d")].status == "done"  # then one by one: the first single call of the pass
-    assert [c[0] for c in router.calls] == ["NVDA", "AAPL"]  # NVDA's daily history, then AAPL's first minutes
-    assert res.calls == 3 and res.done == 4
+    assert rows[("AAPL", "1d")].cursor_ts == ten_years and rows[("AAPL", "1d")].status == "pending"
+    assert rows[("NVDA", "1d")].cursor_ts is None and res.calls == 1 and router.calls == []
+
+    res = await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)
+    rows = await _rows(sm)
+    assert all(rows[(s, "1d")].status == "done" for s in ("AAPL", "AMD", "MSFT", "NVDA"))
+    older = [c for c in router.calls if c[0] == "AAPL" and c[1] == Timeframe.d1]
+    assert older == [("AAPL", Timeframe.d1, backfill.target_of("1d", NOW), ten_years)]  # then the older years
+    assert ("NVDA", Timeframe.d1, backfill.target_of("1d", NOW), NOW.replace(hour=0)) in router.calls
     async with sm() as s:
         assert await s.scalar(text("SELECT count(DISTINCT symbol) FROM bars_1d")) == 4
 
@@ -283,7 +267,207 @@ async def test_daily_backfill_and_evening_refresh_in_batches(env):
     router = BatchRouter(script, {"AAPL", "AMD", "MSFT"})
     res = await backfill.refresh_pass(sm, router, NOW, today, calls=10, redis=redis)
     assert len(router.many_calls) == 1 and res.refreshed == 4
+    assert router.many_calls[0][3] == NOW - backfill.END_LAG  # the consolidated feed: 15 minutes old at least
     assert [c[0] for c in router.calls] == ["NVDA"]  # left out of the batch: one by one
     assert res.calls == 2
     async with sm() as s:
         assert await backfill.refresh_left(s, today) == 0
+
+
+# 03/12/2026: SIP feed, faster nights, minutes of the whole catalog, deeper history
+
+
+def test_pass_caps_by_time_window():
+    class On:
+        storico_prezzi = True
+        storico_feed = "SIP"
+    job = jobs.StoricoJob(None, None, None, settings=On())
+    rome = jobs.ROME
+    assert job.calls_for(datetime(2026, 12, 2, 2, 0, tzinfo=rome)) == jobs.NIGHT_CALLS_PER_PASS == 300
+    assert job.calls_for(datetime(2026, 12, 5, 15, 0, tzinfo=rome)) == 300  # Saturday afternoon
+    assert job.calls_for(datetime(2026, 12, 2, 23, 0, tzinfo=rome)) == jobs.CALLS_PER_PASS == 60  # the evening
+    assert job.calls_for(datetime(2026, 12, 2, 7, 45, tzinfo=rome)) == 60
+    assert job.feed() == "sip"
+    On.storico_feed = "iex"
+    assert job.feed() == "iex"
+    On.storico_feed = "boh"
+    assert job.feed() == "sip"
+
+
+async def test_minutes_of_the_whole_catalog_followed_first_then_by_liquidity(env):
+    """Every active instrument has a minute row; the followed ones (5 years) come first, then the others (1 year)
+    by the traded value of their stored daily bars."""
+    sm, redis = env
+    async with sm() as s:
+        for sym in ("NVDA", "AMD"):
+            s.add(Instrument(symbol=sym, name=sym, asset_class=AssetClass.us_equity, market="NASDAQ",
+                             currency="USD"))
+        await s.commit()
+    await streaming.untrack(redis, ["MSFT"], source="watchlists")  # followed: AAPL only
+    price = {"AAPL": "1", "MSFT": "200", "NVDA": "300", "AMD": "100"}
+    minute_calls = []
+
+    def script(symbol, tf, start, end):
+        if tf == Timeframe.d1:
+            ans = daily(symbol, tf, start, end)
+            return HistoryAnswer(symbol, [bar(b.ts, price[symbol]) for b in ans.bars], "fake", True, start)
+        minute_calls.append(symbol)
+        return HistoryAnswer(symbol, [], "fake", False, end)  # nothing: done after MAX_EMPTY_1M chunks
+
+    await backfill.backfill_pass(sm, FakeRouter(script), NOW, calls=40, redis=redis)
+    rows = await _rows(sm)
+    assert {s for s, k in rows if k == "1m"} == {"AAPL", "MSFT", "NVDA", "AMD"}
+    assert rows[("AAPL", "1m")].target_ts == NOW.replace(hour=0) - timedelta(days=5 * 365)
+    assert rows[("MSFT", "1m")].target_ts == NOW.replace(hour=0) - timedelta(days=365)
+    order = list(dict.fromkeys(minute_calls))
+    assert order == ["AAPL", "NVDA", "MSFT", "AMD"]
+    assert minute_calls[0] == "AAPL"
+
+
+async def test_minute_batches_follow_the_priority(env):
+    sm, redis = env
+    async with sm() as s:
+        s.add(Instrument(symbol="BTC-USD", name="BTC", asset_class=AssetClass.crypto, market="CRYPTO",
+                         currency="USD"))
+        await s.commit()
+    day0 = NOW.replace(hour=0)
+
+    def script(symbol, tf, start, end):
+        if tf == Timeframe.d1:
+            return daily(symbol, tf, start, end)
+        return HistoryAnswer(symbol, [bar(start + timedelta(minutes=i)) for i in range(0, 600, 30)], "fake",
+                             True, start)
+
+    router = BatchRouter(script, {"AAPL", "MSFT"})
+    await backfill.backfill_pass(sm, router, NOW, calls=4, redis=redis)
+    minute = [c for c in router.many_calls if c[1] == Timeframe.m1]
+    assert minute[0] == (("AAPL", "MSFT"), Timeframe.m1, day0 - backfill.CHUNK_1M, day0)  # BTC: alone in its class
+    rows = await _rows(sm)
+    assert rows[("AAPL", "1m")].cursor_ts == day0 - backfill.CHUNK_1M == rows[("MSFT", "1m")].cursor_ts
+
+
+async def test_deeper_targets_reopen_rows_that_reached_the_old_one(env):
+    sm, _ = env
+    old_target = NOW.replace(hour=0) - timedelta(days=3653)
+    async with sm() as s:
+        await backfill.seed(s, NOW, {"AAPL"})
+        await s.execute(text("UPDATE price_backfill SET target_ts = :t, cursor_ts = :t, status = 'done' "
+                             "WHERE kind = '1d'"), {"t": old_target})
+        await s.execute(text("UPDATE price_backfill SET note = 'storia del fornitore fake dal 01/01/2019', "
+                             "cursor_ts = :c WHERE symbol = 'MSFT' AND kind = '1d'"),
+                        {"c": datetime(2019, 1, 1, tzinfo=UTC)})
+        await s.execute(text("UPDATE price_backfill SET target_ts = :t, cursor_ts = :t, status = 'done' "
+                             "WHERE kind = '1m'"), {"t": NOW.replace(hour=0) - timedelta(days=365)})
+        await s.commit()
+    async with sm() as s:
+        await backfill.seed(s, NOW, {"AAPL"})
+        await s.commit()
+    rows = await _rows(sm)
+    aapl = rows[("AAPL", "1d")]
+    assert aapl.status == "pending" and aapl.target_ts == backfill.target_of("1d", NOW)
+    assert aapl.cursor_ts == old_target  # it goes on from where it stopped
+    assert rows[("MSFT", "1d")].status == "done"  # the provider's history ended there: not again
+    assert rows[("AAPL", "1m")].status == "pending"  # followed: 5 years now
+    assert rows[("MSFT", "1m")].status == "done"
+
+
+async def test_daily_history_ends_at_the_first_bar_a_provider_has(env):
+    sm, redis = env
+    first = datetime(1990, 3, 1, tzinfo=UTC)
+
+    def script(symbol, tf, start, end):
+        if tf == Timeframe.d1:
+            ans = daily(symbol, tf, max(start, first), end)
+            return HistoryAnswer(symbol, ans.bars, "fake", start >= first, ans.bars[0].ts)
+        return HistoryAnswer(symbol, [], "fake", False, end)
+
+    router = FakeRouter(script)
+    await backfill.backfill_pass(sm, router, NOW, calls=2, redis=redis)
+    rows = await _rows(sm)
+    aapl = rows[("AAPL", "1d")]
+    assert backfill.target_of("1d", NOW) < datetime(1987, 1, 1, tzinfo=UTC)
+    assert aapl.status == "done" and "dal 01/03/1990" in aapl.note
+    assert len([c for c in router.calls if c[0] == "AAPL" and c[1] == Timeframe.d1]) == 1
+
+
+async def test_yahoo_minutes_stop_at_its_limit_without_looping(env):
+    sm, redis = env
+    calls = []
+
+    def script(symbol, tf, start, end):
+        if tf == Timeframe.d1:
+            return daily(symbol, tf, start, end)
+        calls.append((symbol, start, end))
+        return HistoryAnswer(symbol, [bar(start + timedelta(hours=10))], "yahoo", True, start)
+
+    await backfill.backfill_pass(sm, FakeRouter(script), NOW, calls=40, redis=redis)
+    rows = await _rows(sm)
+    aapl = rows[("AAPL", "1m")]
+    assert aapl.status == "done" and "yahoo dà i minuti solo degli ultimi 30 giorni" in aapl.note
+    mine = [c for c in calls if c[0] == "AAPL"]
+    assert len(mine) == 5  # 29 days in chunks of 7: no call beyond the limit
+    assert min(c[1] for c in mine) == NOW.replace(hour=0) - backfill.MINUTE_DEPTH["yahoo"]
+
+
+async def test_pages_count_and_a_skipped_provider_does_not_stop_the_pass(env):
+    """A router call that makes 3 HTTP requests (pages) costs 3 of the pass and 2 more in the quota counters; a row
+    whose providers are all skipped waits while the others go on."""
+    from smtrading.storico import context
+
+    sm, redis = env
+
+    class PagedRouter(FakeRouter):
+        async def history_bars(self, symbol, tf, start, end, *, allow=None):
+            self.calls.append((symbol, tf, start, end))
+            if symbol == "AAPL":
+                return HistoryAnswer(symbol, None, None, False, end, skipped=["yahoo"])
+            context.hit("alpaca", 3)
+            return self.script(symbol, tf, start, end)
+
+    router = PagedRouter(daily)
+    with context.use(context.HistoryContext()):
+        res = await backfill.backfill_pass(sm, router, NOW, calls=6, redis=redis)
+    assert res.calls == 6
+    assert ("MSFT", Timeframe.d1) in [(c[0], c[1]) for c in router.calls]
+    assert ("MSFT", Timeframe.m1) in [(c[0], c[1]) for c in router.calls]  # after the skipped AAPL rows
+    rows = await _rows(sm)
+    assert rows[("AAPL", "1d")].status == "pending" and rows[("AAPL", "1d")].note is None
+    usage = (await quota.usage(redis, ["alpaca"]))["alpaca"]
+    assert usage.hour == 4  # two calls, two extra pages each (the router counted the first)
+
+
+async def test_a_pass_ends_at_its_deadline(env):
+    from smtrading.storico import context
+
+    sm, redis = env
+    t = [0.0]
+
+    class SlowRouter(FakeRouter):
+        async def history_bars(self, symbol, tf, start, end, *, allow=None):
+            t[0] += 100
+            return await super().history_bars(symbol, tf, start, end, allow=allow)
+
+    router = SlowRouter(daily)
+    with context.use(context.HistoryContext(max_s=150, clock=lambda: t[0])):
+        res = await backfill.backfill_pass(sm, router, NOW, calls=50, redis=redis)
+    assert res.calls == 2 and len(router.calls) == 2
+
+
+async def test_large_minute_batches_go_through_copy(env):
+    sm, _ = env
+    t0 = datetime(2026, 11, 2, tzinfo=UTC)
+    rows = [("AAPL", t0 + timedelta(minutes=i), D(1), D(2), D("0.5"), D(i), D(7), "alpaca")
+            for i in range(store.COPY_MIN + 10)]
+    async with sm() as s:
+        await s.execute(text("INSERT INTO bars_1m (symbol, ts, open, high, low, close, volume, provider) "
+                             "VALUES ('AAPL', :t, 9, 9, 9, 9, NULL, 'ticks')"), {"t": t0})
+        await store.relaxed(s)
+        assert await store.write_bars(s, "1m", rows) == len(rows)
+        await s.commit()
+    async with sm() as s:
+        assert await store.write_bars(s, "1m", rows[:store.COPY_MIN]) == store.COPY_MIN  # again: upserted
+        await s.commit()
+        n, first = (await s.execute(text(
+            "SELECT count(*), min(provider) FROM bars_1m WHERE symbol = 'AAPL'"))).one()
+        last = await s.scalar(text("SELECT close FROM bars_1m WHERE symbol = 'AAPL' ORDER BY ts DESC LIMIT 1"))
+    assert n == len(rows) and first == "alpaca" and last == D(len(rows) - 1)

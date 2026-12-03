@@ -39,7 +39,10 @@ export interface StoricoStatus {
   aggiornamento_serale: { giorno: string; aggiornati: number; simboli: number };
   righe_oggi: { prezzi: number; "1m": number; "1d": number };
   scrittura: StoricoWriterStats[];
-  ultima_passata: { at: string; [k: string]: unknown } | null;
+  ultima_passata: { at: string; flusso?: string; flusso_nota?: string; [k: string]: unknown } | null;
+  /** how far back the backfill goes: years of daily bars (as far as a provider has them), days of minutes (more for
+   * the symbols the price stream follows), and the feed of the US bars ("sip": every exchange) */
+  obiettivi?: { anni_1d: number; giorni_1m: number; giorni_1m_seguiti: number; flusso: string };
 }
 
 export interface StoricoSendKind {

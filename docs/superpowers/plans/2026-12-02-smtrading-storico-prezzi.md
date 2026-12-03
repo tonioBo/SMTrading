@@ -118,3 +118,35 @@ MarketDataRouter.fetch_bars_for_history(symbol, tf, start, end, *, skip=callable
 - **Ruling 10, interruttore.** Raccolta nel database e letture accese per impostazione (`SMT_STORICO_PREZZI=true`); spegnendo
   la variabile tutto torna come prima (nessuna scrittura, nessuna lettura, recupero fermo). Invio a Neurograph spento finché
   non si accende dalla pagina.
+
+## Ampliamento del 03/12/2026 (decisione di Matteo, ore 22:20)
+
+- **Flusso completo per le azioni USA.** Il recupero e l'aggiornamento serale chiedono ad Alpaca le candele del flusso
+  consolidato (`feed=sip`: tutte le borse, volumi veri; gratuito per le candele di almeno 15 minuti prima), con
+  un'impostazione propria `SMT_STORICO_FEED` (predefinita `sip`, oppure `iex`). L'impostazione «Feed dello storico» del
+  connettore Alpaca, che decide cosa manda di notte il lavoro «barre1m» al Sestante, non cambia (decisione di Luca). Se
+  Alpaca rifiuta il flusso completo (403/422) la passata torna a IEX e lo scrive nel registro e nell'ultima passata.
+  L'aggiornamento serale finisce 16 minuti prima di adesso; le giornaliere già salvate con IEX non si riscaricano (si
+  rimanderebbero al Sestante anni di file): i volumi completi valgono dalle prossime sere e per tutto ciò che il recupero
+  scarica da ora.
+- **Notti più veloci.** Nella finestra di notte (00:30-07:30 di Roma) e nel fine settimana fino a 300 richieste per
+  passata di 5 minuti (la sera restano 60), ogni pagina di una risposta conta come una richiesta, al massimo 150 al minuto
+  (Alpaca ne permette 200) e una passata dura al massimo 4 minuti. Le quote dei fornitori (50% del tetto orario, 25% di
+  quello giornaliero) restano; le pagine oltre la prima si aggiungono ai contatori del fornitore. Le candele al minuto di
+  più simboli che aspettano la stessa settimana si chiedono insieme (16 per richiesta, Alpaca le dà a pagine).
+- **Minuti di tutto il catalogo.** Ogni strumento attivo ha il recupero al minuto: un anno per tutti, 5 anni per i titoli
+  seguiti dal flusso dei prezzi, che passano per primi; poi gli altri dal più scambiato (valore medio scambiato delle
+  giornaliere salvate dell'ultimo mese). Cripto da Binance (Kraken dà solo le ultime 12 ore); azioni europee da Yahoo, che
+  tiene solo gli ultimi 30 giorni al minuto: lì il simbolo si ferma con la nota del limite, senza ripetere le richieste.
+- **Più anni di giornaliere.** Fino a 40 anni: ogni simbolo si ferma alla prima candela che un fornitore ha (risposta
+  vuota o che parte dopo). Le righe che avevano finito i 10 anni ripartono da dove erano arrivate; quelle finite perché il
+  fornitore non aveva di più restano finite. Il gruppo iniziale chiede gli ultimi 10 anni (Alpaca parte dal 2016), il
+  resto un simbolo alla volta.
+- **Scritture.** I blocchi grandi di candele al minuto (da 2.000 righe) passano con COPY in una tabella temporanea e una
+  sola scrittura; le transazioni del recupero non aspettano il disco e il recupero aspetta se le code di scrittura dei
+  prezzi in diretta si allungano.
+- **Spazio e tempi stimati.** Circa 70 GB in più (circa 140 byte per candela al minuto con l'indice): 55 GB l'anno al
+  minuto delle azioni USA (circa 375 milioni di candele), 8 GB le cripto, 5 GB gli anni in più dei titoli seguiti, 2 GB
+  l'Europa, circa 3 GB le giornaliere fino a 40 anni; nelle partizioni mensili di `bars_1m`. Circa 105.000 richieste in
+  tutto (37.000 pagine Alpaca, 52.000 Binance, 7.000 Yahoo, il resto giornaliere e titoli seguiti): con circa 17.000 in
+  una notte feriale e 60.000 in un giorno di fine settimana, tre o quattro notti con un fine settimana.
