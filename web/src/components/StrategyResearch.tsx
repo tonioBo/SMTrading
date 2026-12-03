@@ -15,6 +15,7 @@ const KIND_LABELS: Record<ResearchKind, string> = {
   walk_forward: "Walk-forward",
   param_sweep: "Sweep parametri",
   portfolio: "Portafoglio di strategie",
+  batch: "Prove in blocco",
 };
 const STATUS: Record<ResearchStatus, [string, StatusTone]> = {
   queued: ["in coda", "neutral"],
@@ -43,6 +44,10 @@ function params(p: Record<string, ParamValue> | undefined): string {
 }
 
 function strategyOf(r: ResearchRun): string {
+  if (r.kind === "batch") {
+    const names = new Set(((r.spec.variants as { strategy: string }[] | undefined) ?? []).map((v) => v.strategy));
+    return [...names].join(" + ") || "—";
+  }
   if (r.kind !== "portfolio") return r.strategy ?? "—";
   return (r.spec.sleeves ?? []).map((s) => s.strategy).join(" + ") || "—";
 }
@@ -59,6 +64,15 @@ function Outcome({ r }: { r: ResearchRun }) {
         <div className="num mt-1 text-xs text-muted">{`fuori campione ${pct(s.oos_metrics?.total_return_pct)} · DD ${pct(s.oos_metrics?.max_drawdown_pct)} · stabilità ${pct(s.stability_pct, 0)}`}</div>
       </div>
     );
+  if (r.kind === "batch") {
+    const best = s.top?.[0];
+    return (
+      <div className="text-xs">
+        <div>{`${s.variants ?? 0} varianti · ${s.beat_buy_and_hold ?? 0} meglio di comprare e tenere`}</div>
+        {best && <div className="num text-muted">{`migliore: ${best.strategy} ${params(best.params)} su ${best.symbols.join(", ")} · Sharpe ${num(best.metrics.sharpe)}`}</div>}
+      </div>
+    );
+  }
   if (r.kind === "param_sweep")
     return (
       <div className="text-xs">
@@ -145,7 +159,36 @@ function Detail({ id }: { id: string }) {
           <Curve id={run.id} points={res.oos_equity ?? []} daily={daily} label="Equity fuori campione" />
         </>
       )}
-      {res.rows && (
+      {res.rows && run.kind === "batch" && (
+        <Table aria-label="Varianti in classifica">
+          <TableHeader>
+            <TableRow>
+              <TableHead>#</TableHead>
+              <TableHead>Strategia</TableHead>
+              <TableHead>Parametri</TableHead>
+              <TableHead>Simboli</TableHead>
+              <TableHead className="text-right">Rendimento</TableHead>
+              <TableHead className="text-right">Max DD</TableHead>
+              <TableHead className="text-right">Sharpe</TableHead>
+              <TableHead className="text-right">Operazioni</TableHead>
+              <TableHead className="text-right">Contro comprare e tenere</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {res.rows.slice(0, 20).map((r) => (
+              <TableRow key={r.rank}>
+                <TableCell className="num">{r.rank}</TableCell>
+                <TableCell className="text-xs">{r.strategy}</TableCell>
+                <TableCell className="text-xs">{params(r.params)}</TableCell>
+                <TableCell className="text-xs">{(r.symbols ?? []).join(", ")}</TableCell>
+                <MetricCells m={r.metrics} />
+                <TableCell className={`num text-right ${r.beats_buy_and_hold ? "text-gain" : "text-loss"}`}>{pct(r.vs_buy_and_hold_pct)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      {res.rows && run.kind !== "batch" && (
         <>
           {res.heatmap && (
             <Table aria-label="Mappa dei parametri">

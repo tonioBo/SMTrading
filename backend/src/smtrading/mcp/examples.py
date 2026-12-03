@@ -1,0 +1,134 @@
+"""A correct example call per MCP tool, added to every INVALID_* error the agents get
+(`with_example`): the error says which field and why, the example shows the right form.
+
+Placeholders in angle brackets stand for values the agent reads elsewhere (an id from
+list_portfolios, an order id from list_orders...). Guard: tests/unit/test_mcp_examples.py
+(every registered tool has an example; its arguments are the tool's own, the required ones
+included)."""
+
+import json
+from typing import Any
+
+PID = "<portfolio_id or portfolio code from list_portfolios>"
+
+EXAMPLES: dict[str, dict[str, Any]] = {
+    # portfolios
+    "list_portfolios": {},
+    "get_portfolio": {"portfolio_id": PID},
+    "get_positions": {"portfolio_id": PID},
+    "get_risk_limits": {"portfolio_id": PID},
+    "get_performance": {"portfolio_id": PID, "period": "1m"},
+    "get_transactions": {"portfolio_id": PID, "limit": 50},
+    "get_goals": {},
+    # orders
+    "check_tradable": {"portfolio_id": PID, "symbols": ["AAPL", "MSFT"]},
+    "preview_order": {"portfolio_id": PID, "symbol": "AAPL", "side": "buy", "type": "limit",
+                      "qty": "2", "limit_price": "230.50"},
+    "place_order": {"portfolio_id": PID, "symbol": "AAPL", "side": "sell", "type": "limit",
+                    "qty": "1", "limit_price": "240", "tif": "gtc"},
+    "place_bracket_order": {"portfolio_id": PID, "symbol": "AAPL", "side": "buy",
+                            "type": "limit", "qty": "2", "limit_price": "230.50",
+                            "stop_loss": "222", "take_profit": "245", "tif": "gtc",
+                            "valid_until": "close"},
+    "place_oco_order": {"portfolio_id": PID, "symbol": "AAPL", "side": "sell", "qty": "2",
+                        "a": {"type": "limit", "limit_price": "245"},
+                        "b": {"type": "stop", "stop_price": "222"}},
+    "modify_order": {"order_id": "<order id from list_orders>", "limit_price": "231"},
+    "cancel_order": {"order_id": "<order id from list_orders>"},
+    "cancel_all_orders": {"portfolio_id": PID},
+    "close_position": {"portfolio_id": PID, "symbol": "AAPL"},
+    "close_all_positions": {"portfolio_id": PID},
+    "get_order": {"order_id": "<order id from list_orders>"},
+    "list_orders": {"portfolio_id": PID, "status": ["open"], "limit": 50},
+    # market data
+    "search_instruments": {"query": "apple", "limit": 10},
+    "get_instrument": {"symbol": "AAPL"},
+    "get_quote": {"symbols": ["AAPL", "MSFT"]},
+    "get_bars": {"symbol": "AAPL", "timeframe": "1d", "limit": 200},
+    "get_market_status": {"market": "NASDAQ"},
+    "get_indicators": {"symbol": "AAPL", "timeframe": "1d", "lookback": 100,
+                       "indicators": [{"name": "rsi", "params": {"period": 14}},
+                                      {"name": "sma", "params": {"period": 200}}]},
+    "get_fx_rate": {"base": "EUR", "quote": "USD"},
+    "get_news": {"symbols": ["AAPL"], "limit": 10},
+    "get_fundamentals": {"symbol": "AAPL"},
+    "get_earnings_calendar": {"from_date": "2026-12-01", "to_date": "2026-12-31",
+                              "symbols": ["AAPL"]},
+    "get_dividends": {"symbol": "AAPL"},
+    "screen": {"asset_class": "us_equity", "min_market_cap": "10000000000", "limit": 25},
+    "get_price_history": {"symbol": "AAPL", "timeframe": "1d", "limit": 500},
+    "get_ticks": {"symbol": "AAPL", "limit": 100},
+    # free data sources
+    "get_economic_calendar": {"currency": "USD", "min_importance": "high"},
+    "get_company_filings": {"symbol": "AAPL", "limit": 10},
+    "get_macro": {"region": "us"},
+    "get_sentiment": {"symbol": "AAPL"},
+    "get_news_world": {"query": "Federal Reserve", "days": 3},
+    "get_predictions": {"topic": "fed rates"},
+    # Neurograph
+    "get_forecast": {"symbol": "AAPL", "timeframe": "1d"},
+    "get_bracket_odds": {"symbol": "AAPL", "side": "buy", "stop": "222", "target": "245"},
+    "get_regime": {"symbol": "SPY", "timeframe": "1d"},
+    # alerts and watchlists
+    "create_alert": {"symbol": "AAPL", "condition": "price_below", "value": "220"},
+    "list_alerts": {},
+    "delete_alert": {"alert_id": "<alert id from list_alerts>"},
+    "get_triggered_alerts": {"limit": 50},
+    "list_watchlists": {},
+    "create_watchlist": {"name": "candidati"},
+    "add_to_watchlist": {"watchlist_id": "<watchlist id>", "symbols": ["AAPL"]},
+    "remove_from_watchlist": {"watchlist_id": "<watchlist id>", "symbols": ["AAPL"]},
+    "delete_watchlist": {"watchlist_id": "<watchlist id>"},
+    # backtests and research
+    "run_backtest": {"strategy": "rsi_reversion", "symbols": ["AAPL"],
+                     "from_date": "2023-12-01", "to_date": "2026-11-30",
+                     "params": {"period": 3, "buy_below": 20, "sell_above": 70},
+                     "initial_cash": "10000"},
+    "get_backtest": {"backtest_id": "<backtest_id from run_backtest>"},
+    "list_backtests": {"status": "completed", "limit": 20},
+    "run_walk_forward": {"strategy": "sma_cross", "symbols": ["AAPL"],
+                         "from_date": "2023-12-01", "to_date": "2026-11-30",
+                         "grid": {"fast": [10, 20], "slow": [50, 100]}, "windows": 5},
+    "run_param_sweep": {"strategy": "rsi_reversion", "symbols": ["AAPL", "MSFT"],
+                        "from_date": "2023-12-01", "to_date": "2026-11-30",
+                        "grid": {"period": [2, 3, 4], "buy_below": [10, 20, 30]},
+                        "sort": "robust"},
+    "run_portfolio_backtest": {"sleeves": [{"strategy": "momentum",
+                                            "params": {"lookback": 63},
+                                            "symbols": ["AAPL", "MSFT", "NVDA"]}],
+                               "from_date": "2023-12-01", "to_date": "2026-11-30",
+                               "sizing": {"risk_pct": 1, "stop_pct": 5}},
+    "run_backtest_batch": {"strategy": "rsi_reversion", "symbols": ["AAPL", "MSFT"],
+                           "grid": {"period": [2, 3], "buy_below": [10, 20]},
+                           "from_date": "2023-12-01", "to_date": "2026-11-30"},
+    "get_research": {"research_id": "<research_id from run_*>"},
+    "list_research": {"kind": "param_sweep", "limit": 20},
+    # decisions, activity, halt, instructions, messages
+    "log_decision": {"kind": "other", "summary": "Uscita AAPL su GIO: RSI sopra 60",
+                     "portfolio_id": PID, "symbols": ["AAPL"]},
+    "get_decisions": {"portfolio_id": PID, "limit": 50},
+    "get_activity_feed": {"after_id": 0, "limit": 50},
+    "set_trading_halt": {"active": True, "reason": "mercato in caduta", "scope": "global"},
+    "get_trading_halt": {"portfolio_id": PID},
+    "get_instructions_appendix": {"section": "C8"},
+    "send_telegram": {"text": "Riepilogo pronto", "level": "info"},
+}
+
+
+def example_call(tool: str) -> str | None:
+    """`tool {json}` for the error text, None for a tool without an example."""
+    args = EXAMPLES.get(tool)
+    if args is None:
+        return None
+    return f"{tool} {json.dumps(args, ensure_ascii=False)}"
+
+
+def with_example(tool: str, message: str, details: dict | None) -> tuple[str, dict]:
+    """An INVALID_* error with the tool's correct example call (message and
+    details.example); the message already names the field and why."""
+    call = example_call(tool)
+    details = dict(details or {})
+    if call is None or "example" in details:
+        return message, details
+    details["example"] = {"tool": tool, "arguments": EXAMPLES[tool]}
+    return f"{message}. Example of a correct call: {call}", details

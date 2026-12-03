@@ -514,6 +514,22 @@ export interface AgentAlert {
   triggered_price: string | null;
 }
 
+/** GET /api/agents/tools-by-role: the MCP tools each agent role sees (read only). */
+export interface RoleTools {
+  role: string;
+  label: string;
+  agents: string[];
+  tools: string[];
+  hidden: string[];
+}
+
+export interface ToolsByRole {
+  total_tools: number;
+  roles: RoleTools[];
+  /** agents with no known role: they keep the full catalog */
+  full_catalog_agents: string[];
+}
+
 export interface Agent {
   id: string;
   name: string;
@@ -2425,7 +2441,7 @@ export interface ModelCompare {
 }
 
 /** GET /api/strategies/research: the agents' research runs (walk-forward, sweep, portfolio). */
-export type ResearchKind = "walk_forward" | "param_sweep" | "portfolio";
+export type ResearchKind = "walk_forward" | "param_sweep" | "portfolio" | "batch";
 export type ResearchStatus = "queued" | "running" | "completed" | "failed";
 export type WalkForwardVerdict = "solida" | "fragile" | "da scartare" | "dati insufficienti";
 export type ParamValue = number | string;
@@ -2451,6 +2467,24 @@ export interface ResearchSummary {
   best_by_robust?: Record<string, ParamValue>;
   isolated_peak?: boolean;
   metrics?: ResearchMetrics;
+  // batch
+  variants?: number;
+  beat_buy_and_hold?: number;
+  top?: BatchRow[];
+}
+
+/** One variant of a batch of backtests (run_backtest_batch), ranked. */
+export interface BatchRow {
+  rank: number;
+  variant: number;
+  strategy: string;
+  params: Record<string, ParamValue>;
+  symbols: string[];
+  metrics: ResearchMetrics;
+  buy_and_hold_return_pct: string;
+  vs_buy_and_hold_pct: string;
+  beats_buy_and_hold: boolean;
+  backtest_id?: string | null;
 }
 
 export interface ResearchRun {
@@ -2496,7 +2530,8 @@ export interface ResearchResult {
   reasons?: string[];
   oos_equity?: ResearchEquityPoint[];
   // sweep
-  rows?: { rank: number; params: Record<string, ParamValue>; metrics: ResearchMetrics; robust: string; neighbour_median: string | null }[];
+  // sweep and batch (a batch row also has the BatchRow fields)
+  rows?: ({ rank: number; params: Record<string, ParamValue>; metrics: ResearchMetrics; robust?: string; neighbour_median?: string | null } & Partial<Omit<BatchRow, "rank" | "params" | "metrics">>)[];
   metric?: string;
   heatmap?: { x_param: string; y_param: string; x_values: ParamValue[]; y_values: ParamValue[]; metric: string; z: (string | null)[][] } | null;
   // portfolio

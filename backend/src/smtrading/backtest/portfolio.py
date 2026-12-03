@@ -9,10 +9,19 @@ sleeves may hold the same symbol.
 Bar by bar on the common timeline (every symbol's timestamps), in this order:
 1. exits on a sell signal, at the open;
 2. entries on a buy signal (sleeve order, then symbol), refused (and counted) while
-   `max_positions` positions are open, while the daily-loss breaker is tripped, or when
-   the cash buys no lot. Size: `risk_pct` % of the equity (cash + positions at their last
-   close) risked at a stop `stop_pct` % under the entry price, so a notional of equity ×
-   risk_pct / stop_pct, capped at `max_weight_pct` % of the equity and at the cash;
+   the daily-loss breaker is tripped, while `max_positions` positions are open (optional:
+   by default there is no fixed number, it emerges from the risk budget), when the total
+   risk budget is used up, when the size falls under the minimum position, or when the
+   cash buys no lot. Size by risk (owner decision of 02/12): each position risks
+   `risk_pct` % of the equity (cash + positions at their last close), or `risk_eur` (the
+   lower of the two when both are set), at a stop `stop_pct` % under the entry price, so
+   a notional of risk / stop_pct, capped at `max_weight_pct` % of the equity and at the
+   cash. Total risk at the stops (sum of qty x (entry - stop) over the open positions) is
+   capped at `max_total_risk_pct` % of the equity when set (the research runner passes
+   the portfolio's cap): an entry is reduced to the budget left, refused when nothing is
+   left (`refused_risk_budget`). Minimum position (cost-aware): a notional under
+   `min_position_eur`, or whose round-trip fees exceed `max_cost_pct` % of it (default
+   1), is refused (`refused_min_size`);
 3. stops: a position whose bar trades at or below its stop exits at the stop (at the
    open when the bar opens below it), the entry bar included;
 4. the close marks the positions; the breaker compares the equity with the one at the
@@ -55,13 +64,20 @@ from smtrading.fees.calculator import FeeRuleData
 from smtrading.marketdata.types import Bar
 
 MAX_SLEEVES = 5
-MAX_PAIRS = 20
+MAX_SYMBOLS = 100  # owner decision of 02/12: candidatures of up to 100 symbols
+MAX_PAIRS = 200  # strategy x symbol pairs (two sleeves may share a symbol)
 MAX_TRADES = 1000
-DEFAULT_SIZING = {"risk_pct": Decimal(1), "stop_pct": Decimal(5), "max_positions": 10,
-                  "max_weight_pct": Decimal(20)}
+DEFAULT_SIZING = {"risk_pct": Decimal(1), "risk_eur": None, "stop_pct": Decimal(5),
+                  "max_positions": None, "max_weight_pct": Decimal(20),
+                  "max_total_risk_pct": None, "min_position_eur": None,
+                  "max_cost_pct": Decimal(1)}
 _BOUNDS = {"risk_pct": (Decimal("0.01"), Decimal(5)),
+           "risk_eur": (Decimal("0.01"), None),
            "stop_pct": (Decimal("0.5"), Decimal(50)),
-           "max_weight_pct": (Decimal(1), Decimal(100))}
+           "max_weight_pct": (Decimal(1), Decimal(100)),
+           "max_total_risk_pct": (Decimal("0.01"), Decimal(100)),
+           "min_position_eur": (Decimal(0), None),
+           "max_cost_pct": (Decimal(0), Decimal(100))}
 _BPS = Decimal(10_000)
 
 
@@ -109,6 +125,8 @@ def validate_sizing(sizing: Any) -> dict[str, Any]:
         raise _invalid("sizing", f"unknown sizing fields: {sorted(unknown)}")
     out = dict(DEFAULT_SIZING)
     for k, v in sizing.items():
+        if v is None and DEFAULT_SIZING[k] is None:  # optional, explicitly off
+            continue
         if isinstance(v, bool) or not isinstance(v, int | float | str | Decimal):
             raise _invalid(f"sizing.{k}", f"{k} must be a number")
         try:
@@ -122,8 +140,9 @@ def validate_sizing(sizing: Any) -> dict[str, Any]:
             out[k] = int(d)
         else:
             lo, hi = _BOUNDS[k]
-            if not d.is_finite() or not lo <= d <= hi:
-                raise _invalid(f"sizing.{k}", f"{k} must be between {lo} and {hi}")
+            if not d.is_finite() or d < lo or (hi is not None and d > hi):
+                raise _invalid(f"sizing.{k}", f"{k} must be between {lo} and {hi}"
+                               if hi is not None else f"{k} must be at least {lo}")
             out[k] = d
     return out
 
@@ -155,6 +174,9 @@ def run_portfolio_backtest(
     slip = Decimal(slippage_bps) / _BPS
     risk, stop_pct = size["risk_pct"] / 100, size["stop_pct"] / 100
     weight = size["max_weight_pct"] / 100
+    total_risk = (size["max_total_risk_pct"] / 100
+                  if size["max_total_risk_pct"] is not None else None)
+    cost_cap = size["max_cost_pct"] / 100
     bars = {s: sorted(b, key=lambda x: x.ts) for s, b in bars_by_symbol.items()}
     at: dict[str, dict[datetime, int]] = {
         s: {b.ts: i for i, b in enumerate(bs)} for s, bs in bars.items()}
@@ -184,7 +206,8 @@ def run_portfolio_backtest(
     closed = [[0, 0] for _ in sleeves]  # trades, wins
     trades: list[dict] = []
     counts = {"stops": 0, "breaker_trips": 0, "refused_max_positions": 0,
-              "refused_breaker": 0, "refused_cash": 0,
+              "refused_breaker": 0, "refused_cash": 0, "refused_risk_budget": 0,
+              "refused_min_size": 0,
               **({} if session_close is None else {"session_closes": 0})}
     breaker_events: list[dict] = []
     curve: list[tuple[datetime, Decimal]] = []
@@ -238,21 +261,36 @@ def run_portfolio_backtest(
             if blocked_day == day or blocked_index == t:
                 counts["refused_breaker"] += 1
                 continue
-            if len(pos) >= size["max_positions"]:
+            if size["max_positions"] is not None and len(pos) >= size["max_positions"]:
                 counts["refused_max_positions"] += 1
                 continue
             sym = pair[1]
             bar = bars[sym][i]
             equity = marked()
             price = bar.open * (1 + slip)
-            budget = min(equity * risk / stop_pct, equity * weight, cash)
-            lots = _affordable_lots(budget, price, lot_by_symbol.get(sym, Decimal(1)),
-                                    rule(sym))
+            at_risk = equity * risk
+            if size["risk_eur"] is not None:
+                at_risk = min(at_risk, size["risk_eur"])
+            if total_risk is not None:
+                left = equity * total_risk - sum(
+                    (p["qty"] * (p["price"] - p["stop"]) for p in pos.values()), Decimal(0))
+                if left <= 0:
+                    counts["refused_risk_budget"] += 1
+                    continue
+                at_risk = min(at_risk, left)
+            budget = min(at_risk / stop_pct, equity * weight, cash)
+            lot = lot_by_symbol.get(sym, Decimal(1))
+            lots = _affordable_lots(budget, price, lot, rule(sym))
             if lots <= 0:
-                counts["refused_cash"] += 1
+                counts["refused_cash" if budget >= cash else "refused_min_size"] += 1
                 continue
-            qty = lots * lot_by_symbol.get(sym, Decimal(1))
+            qty = lots * lot
             fee = _fee(rule(sym), qty * price)
+            if ((size["min_position_eur"] is not None
+                 and qty * price < size["min_position_eur"])
+                    or 2 * fee > qty * price * cost_cap):
+                counts["refused_min_size"] += 1
+                continue
             cash -= qty * price + fee
             fees[pair[0]] += fee
             pos[pair] = {"qty": qty, "price": price, "fee": fee, "ts": ts,
@@ -350,5 +388,5 @@ def run_portfolio_backtest(
     }
 
 
-__all__ = ["MAX_PAIRS", "MAX_SLEEVES", "run_portfolio_backtest", "validate_sizing",
+__all__ = ["MAX_PAIRS", "MAX_SLEEVES", "MAX_SYMBOLS", "run_portfolio_backtest", "validate_sizing",
            "validate_sleeves"]

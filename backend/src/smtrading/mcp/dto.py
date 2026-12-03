@@ -390,16 +390,28 @@ def _invalid(field: str, message: str, **extra: Any) -> SMTError:
     return SMTError(ErrorCode.INVALID_ORDER, message, {"field": field, **extra})
 
 
+def _unquote(v: str) -> str:
+    """A number written with quotes inside the string ('"10000"'), a common slip of the
+    agents: the quotes are dropped."""
+    t = v.strip()
+    while len(t) >= 2 and t[0] == t[-1] and t[0] in "\"'":
+        t = t[1:-1].strip()
+    return t
+
+
 def parse_decimal(v: str | float | None, field: str) -> Decimal | None:
-    """None -> None; floats go through str() (0.1 -> Decimal('0.1')); finite only."""
+    """None -> None; floats go through str() (0.1 -> Decimal('0.1')); finite only. A
+    numeric string may carry its own quotes ('"10000"')."""
     if v is None:
         return None
     if isinstance(v, bool) or not isinstance(v, str | int | float):
-        raise _invalid(field, f"{field} must be a decimal number")
+        raise _invalid(field, f"{field} must be a decimal number (e.g. \"10000\" or 10000)")
     try:
-        d = Decimal(str(v).strip()) if not isinstance(v, int) else Decimal(v)
+        d = (Decimal(_unquote(v)) if isinstance(v, str)
+             else Decimal(str(v)) if not isinstance(v, int) else Decimal(v))
     except InvalidOperation:
-        raise _invalid(field, f"{field} must be a decimal number") from None
+        raise _invalid(field, f"{field} must be a decimal number (e.g. \"10000\" or 10000)"
+                       ) from None
     if not d.is_finite():
         raise _invalid(field, f"{field} must be finite")
     return d
@@ -409,17 +421,26 @@ def parse_uuid(v: str | None, field: str) -> uuid.UUID | None:
     if v is None:
         return None
     try:
-        return uuid.UUID(str(v))
+        return uuid.UUID(str(v).strip())
     except ValueError:
-        raise _invalid(field, f"{field} must be a UUID") from None
+        hint = (" (for portfolio_id: the id from list_portfolios, or the portfolio's code "
+                "like AGG)" if field == "portfolio_id" else "")
+        raise _invalid(field, f"{field} must be a UUID{hint}") from None
 
 
 def parse_enum[E: Enum](cls: type[E], v: str | None, field: str) -> E | None:
+    """The member whose value is `v`, case-insensitively and without surrounding blanks
+    (the values are distinct in lower case: never ambiguous)."""
     if v is None:
         return None
     try:
         return cls(v)
     except ValueError:
+        if isinstance(v, str):
+            want = v.strip().lower()
+            for m in cls:
+                if str(m.value).lower() == want:
+                    return m
         allowed = [m.value for m in cls]
         raise _invalid(field, f"{field} must be one of {allowed}", allowed=allowed) from None
 

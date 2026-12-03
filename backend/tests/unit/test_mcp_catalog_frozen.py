@@ -22,12 +22,17 @@ get_sentiment and get_news_world (read only), get_macro's euro part with Eurosta
 get_predictions (read only, Kalshi and Polymarket).
 
 02/12/2026: changed on purpose for the price history (owner decision of 02/12, spec
-2026-12-02-smtrading-storico-prezzi-design): get_price_history and get_ticks (read only)."""
+2026-12-02-smtrading-storico-prezzi-design): get_price_history and get_ticks (read only).
+
+02/12/2026: changed on purpose for the agents' tools (owner decision of 02/12): the tools
+per role are part of the fingerprint (`mcp.roles`), run_backtest_batch (Quant), list_orders
+without portfolio_id and the "open" status, get_indicators' tolerant forms, 100 symbols and
+risk-budget sizing in run_portfolio_backtest."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "fa41973b90cf429e88a3b16fe0ad51e3ee3db4320d83dfa3b66879ee686405e1"
+FROZEN_FINGERPRINT = "716fdb8b7162b70d8927301ff7527b711b51985ac77ef34ac1d4dd2ed862c73c"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

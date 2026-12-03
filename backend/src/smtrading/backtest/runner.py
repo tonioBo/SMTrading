@@ -42,7 +42,7 @@ from smtrading.fees.resolver import load_rules, resolve_rule
 from smtrading.instruments.service import canonical_symbol, get_instrument
 from smtrading.marketdata.bar_close import TIMEFRAME_DURATION
 from smtrading.marketdata.types import Timeframe
-from smtrading.mcp.dto import to_jsonable
+from smtrading.mcp.dto import parse_enum, to_jsonable
 from smtrading.portfolios.models import DEFAULT_DAY_CLOSE_MINUTES, Portfolio
 
 log = logging.getLogger("smtrading.backtest.runner")
@@ -153,11 +153,9 @@ async def check_request(
     max_symbols), period and its span limit, cash, instruments, and at most max_active
     `model` rows of the agent queued or running (the agent row is locked so concurrent
     enqueues cannot overshoot it)."""
-    try:
-        tf = Timeframe(timeframe)
-    except ValueError:
-        raise _invalid("timeframe", f"timeframe must be one of {[t.value for t in Timeframe]}"
-                       ) from None
+    tf = parse_enum(Timeframe, timeframe, "timeframe")  # case-insensitive ("1D")
+    if tf is None:
+        raise _invalid("timeframe", f"timeframe must be one of {[t.value for t in Timeframe]}")
     names = check_symbols(symbols, max_symbols)
     if start >= end:
         raise _invalid("from_date", "from_date must be before to_date")

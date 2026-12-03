@@ -10,12 +10,17 @@ import type {
   AgentWatchlist,
   McpAuditEntry,
   McpAuditFilters,
+  ToolsByRole,
 } from "@/api/types";
 
 export const agentsKey = ["agents"] as const;
 
 export function useAgents() {
   return useQuery({ queryKey: agentsKey, queryFn: () => apiFetch<Agent[]>("/api/agents") });
+}
+
+export function useToolsByRole() {
+  return useQuery({ queryKey: ["agents", "tools-by-role"], queryFn: () => apiFetch<ToolsByRole>("/api/agents/tools-by-role") });
 }
 
 /**

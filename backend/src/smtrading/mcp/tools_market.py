@@ -7,6 +7,7 @@ Every tool needs a valid agent (run_tool) but no portfolio permission. Data come
 """
 
 import asyncio
+import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -265,24 +266,76 @@ def _market_status(market: Any) -> Any:
     return market_status(mk, now)
 
 
+_NAMED_PERIOD = re.compile(r"^([a-z]+)_?(\d+)$")
+
+
+def _spec_item(item: Any) -> dict:
+    """One indicator in its canonical form {name, params}. Also accepted (the agents'
+    common forms): the flat form {"name": "rsi", "period": 14} (the keys other than name
+    go into params), a bare name "rsi" and a name with its period "sma_200" / "sma200"."""
+    if isinstance(item, str):
+        name = item.strip().lower()
+        m = _NAMED_PERIOD.match(name)
+        return {"name": m[1], "params": {"period": int(m[2])}} if m else {"name": name, "params": {}}
+    if not isinstance(item, dict):
+        raise _invalid("indicators", "each indicator must be {name, params?}, e.g. "
+                       '{"name": "sma", "params": {"period": 200}}')
+    params = item.get("params") or {}
+    if not isinstance(params, dict):
+        raise _invalid("indicators", "indicator params must be an object, e.g. "
+                       '{"period": 14}')
+    flat = {k: v for k, v in item.items() if k not in ("name", "params")}
+    clash = {k for k in flat if k in params and params[k] != flat[k]}
+    if clash:
+        raise _invalid("indicators", f"{sorted(clash)} given both flat and in params with "
+                       "different values: give them once, in params")
+    name = item.get("name")
+    return {"name": name.strip().lower() if isinstance(name, str) else name,
+            "params": {**params, **flat}}
+
+
 def _specs(indicators: Any) -> list[IndicatorSpec]:
+    if isinstance(indicators, dict):  # a single indicator
+        indicators = [indicators]
     if not isinstance(indicators, list) or not indicators:
-        raise _invalid("indicators", "indicators must be a non-empty list of {name, params}")
+        raise _invalid("indicators", "indicators must be a non-empty list of {name, params}, "
+                       'e.g. [{"name": "rsi", "params": {"period": 14}}]')
     specs = []
-    for item in indicators:
-        if not isinstance(item, dict) or set(item) - {"name", "params"}:
-            raise _invalid("indicators", "each indicator must be {name, params?}")
-        params = item.get("params") or {}
-        if not isinstance(params, dict):
-            raise _invalid("indicators", "indicator params must be an object")
+    for item in map(_spec_item, indicators):
+        params = dict(item["params"])
         for key in _PERIOD_PARAMS & set(params):
             v = params[key]
+            if isinstance(v, str) and v.strip().isdigit():
+                v = params[key] = int(v.strip())  # a number written as a string
             if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= MAX_PERIOD:
                 raise _invalid(
                     "indicators.params", f"{key} must be an integer between 1 and {MAX_PERIOD}"
                 )
         specs.append(IndicatorSpec(_str(item.get("name"), "indicators.name"), params))  # type: ignore[arg-type]
     return specs
+
+
+def _longest(specs: list[IndicatorSpec]) -> int:
+    return max((v for s in specs for k, v in s.params.items() if k in _PERIOD_PARAMS),
+               default=0)
+
+
+def _lookback_notes(out: dict, specs: list[IndicatorSpec], lookback: int,
+                    n_bars: int) -> dict:
+    """Say how the bars were extended for the longest period, and which series end
+    without a value because the history is too short."""
+    longest = _longest(specs)
+    notes = []
+    if longest > lookback:
+        notes.append(f"lookback {lookback} is shorter than the longest period ({longest}): "
+                     f"the indicators were computed on {n_bars} bars (warm-up extended "
+                     f"automatically); the last {lookback} values are returned")
+    for spec in out.get("specs", []):
+        series = out.get(spec["key"])
+        last = (next(iter(series.values()), None) if isinstance(series, dict) else series)
+        if isinstance(last, list) and last and last[-1] is None:
+            notes.append(f"{spec['key']}: no value yet, only {n_bars} bars of history")
+    return {**out, "notes": notes} if notes else out
 
 
 async def _get_indicators(
@@ -298,7 +351,7 @@ async def _get_indicators(
     await ensure_instrument(ctx, sym)
     router = _router(ctx)
     bars = await indicator_bars(router, sym, tf, specs, n)
-    out = indicators_from_bars(bars, sym, tf, specs, n)
+    out = _lookback_notes(indicators_from_bars(bars, sym, tf, specs, n), specs, n, len(bars))
     if not include_forming:
         return out
     instr = await ctx.session.get(Instrument, canonical_symbol(sym))
@@ -310,6 +363,8 @@ async def _get_indicators(
         return {**out, "provisional": False, "provisional_reason": forming.skipped}
     closed = {k: out[k] for k in ("ts", *(s["key"] for s in out["specs"]))}
     now = indicators_from_bars([*bars, forming.bar], sym, tf, specs, n)
+    if "notes" in out:
+        now["notes"] = out["notes"]
     return {**now, "provisional": True, "as_of": forming.quote_ts, "closed": closed}
 
 
@@ -433,12 +488,14 @@ def register(mcp: MCPServer) -> None:
 
     @mcp.tool(structured_output=False)
     async def get_indicators(
-        symbol: str, timeframe: str, indicators: list[dict], lookback: int | str | None = 100,
+        symbol: str, timeframe: str, indicators: list[dict | str], lookback: int | str | None = 100,
         include_forming: bool = False,
     ) -> CallToolResult:
         """Technical indicators over the last `lookback` bars. indicators is a list of
         {name, params}: sma/ema/rsi/atr/bollinger take {period} (bollinger also k), macd
-        {fast, slow, signal}, vwap {}; periods are integers 1-1000. Result: {symbol,
+        {fast, slow, signal}, vwap {}; periods are integers 1-1000. Also accepted:
+        {"name": "rsi", "period": 14} and "sma_200". The warm-up bars a period needs are
+        added automatically (a period longer than lookback is fine: `notes` says so). Result: {symbol,
         timeframe, ts, specs: [{key, name, params}], <key>: values}; the key is the name,
         or name_<param values> (e.g. sma_50) when a name is asked more than once. Values
         are returned as strings for exact precision.

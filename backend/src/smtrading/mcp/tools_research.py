@@ -1,5 +1,6 @@
-"""Strategy research tools: run_walk_forward, run_param_sweep, run_portfolio_backtest
-(queued like run_backtest, run by the worker), get_research, list_research.
+"""Strategy research tools: run_walk_forward, run_param_sweep, run_portfolio_backtest,
+run_backtest_batch (queued like run_backtest, run by the worker), get_research,
+list_research.
 
 Runs only read historical bars and the fee schedule: no portfolio, order or broker is
 touched. With portfolio_id the portfolio's fees and slippage apply (and, for the
@@ -17,6 +18,7 @@ from sqlalchemy import or_, select
 
 from smtrading.agents.models import Agent
 from smtrading.agents.service import agent_portfolio_ids, get_permission, require_permission
+from smtrading.backtest import batch as bb
 from smtrading.backtest import research_runner as rr
 from smtrading.backtest.models import ResearchKind, ResearchRun
 from smtrading.backtest.research_runner import run_view
@@ -55,9 +57,31 @@ async def _common(ctx: ToolCtx, symbols: Any, from_date: Any, to_date: Any,
 
 
 def _int_arg(v: Any, field: str) -> int:
+    if isinstance(v, str) and v.strip().lstrip("-").isdigit():
+        return int(v.strip())  # a number written as a string
     if isinstance(v, bool) or not isinstance(v, int):
         raise _invalid(field, f"{field} must be an integer")
     return v
+
+
+_RUN_FLAGS = ("close_at_session_end", "slippage_bps")
+
+
+def lift_run_flags(params: Any, **top: Any) -> tuple[Any, dict[str, Any]]:
+    """`close_at_session_end` / `slippage_bps` written inside `params` (a common slip:
+    they are run settings, not strategy params) are moved to the top level when the top
+    level leaves them unset; set in both places with different values: INVALID_ORDER."""
+    if not isinstance(params, dict) or not set(_RUN_FLAGS) & set(params):
+        return params, top
+    params = dict(params)
+    for k in _RUN_FLAGS:
+        if k in params:
+            v = params.pop(k)
+            if top.get(k) is not None and top[k] != v:
+                raise _invalid(k, f"{k} is given both at the top level and in params with "
+                               "different values: give it once, at the top level")
+            top[k] = v
+    return params, top
 
 
 def _queued(run: ResearchRun) -> dict[str, Any]:
@@ -110,16 +134,18 @@ def register(mcp: MCPServer) -> None:
         async def fn(ctx: ToolCtx) -> Any:
             if not isinstance(strategy, str):
                 raise _invalid("strategy", "strategy must be a string")
+            fixed, top = lift_run_flags(params, slippage_bps=slippage_bps,
+                                        close_at_session_end=close_at_session_end)
             start, end, cash, pid = await _common(ctx, symbols, from_date, to_date,
                                                   initial_cash, portfolio_id, timeframe,
                                                   rr.MAX_WF_SYMBOLS)
             run = await rr.enqueue_walk_forward(
                 ctx.session, ctx.agent_id, strategy=strategy, symbols=symbols,
-                timeframe=timeframe, start=start, end=end, initial_cash=cash, params=params,
+                timeframe=timeframe, start=start, end=end, initial_cash=cash, params=fixed,
                 grid=grid, windows=_int_arg(windows, "windows"),
                 is_pct=_int_arg(is_pct, "is_pct"), mode=mode, metric=metric,
-                slippage_bps=slippage_bps, portfolio_id=pid,
-                close_at_session_end=close_at_session_end)
+                slippage_bps=top["slippage_bps"], portfolio_id=pid,
+                close_at_session_end=top["close_at_session_end"])
             return _queued(run)
 
         return await run_tool("run_walk_forward", args, fn)
@@ -154,14 +180,16 @@ def register(mcp: MCPServer) -> None:
         async def fn(ctx: ToolCtx) -> Any:
             if not isinstance(strategy, str):
                 raise _invalid("strategy", "strategy must be a string")
+            fixed, top = lift_run_flags(params, slippage_bps=slippage_bps,
+                                        close_at_session_end=close_at_session_end)
             start, end, cash, pid = await _common(ctx, symbols, from_date, to_date,
                                                   initial_cash, portfolio_id, timeframe,
                                                   rr.MAX_SWEEP_SYMBOLS)
             run = await rr.enqueue_param_sweep(
                 ctx.session, ctx.agent_id, strategy=strategy, symbols=symbols,
-                timeframe=timeframe, start=start, end=end, initial_cash=cash, params=params,
-                grid=grid, metric=metric, sort=sort, slippage_bps=slippage_bps,
-                portfolio_id=pid, close_at_session_end=close_at_session_end)
+                timeframe=timeframe, start=start, end=end, initial_cash=cash, params=fixed,
+                grid=grid, metric=metric, sort=sort, slippage_bps=top["slippage_bps"],
+                portfolio_id=pid, close_at_session_end=top["close_at_session_end"])
             return _queued(run)
 
         return await run_tool("run_param_sweep", args, fn)
@@ -175,11 +203,17 @@ def register(mcp: MCPServer) -> None:
     ) -> CallToolResult:
         """Queue a backtest of several long-only strategies sharing one capital (no
         orders): {research_id, kind, status: "queued"}; poll get_research. sleeves: [{strategy,
-        params, symbols}] (at most 5, at most 20 strategy x symbol pairs; strategies and
-        params as run_backtest). sizing: risk_pct (1: % of equity risked per entry at the
-        stop), stop_pct (5: stop under the entry price, also enforced), max_positions
-        (10, across sleeves), max_weight_pct (20: cap per position, % of equity); entries
-        over a limit or without cash are refused and counted. Daily-loss breaker:
+        params, symbols}] (at most 5 sleeves, 100 symbols, 200 strategy x symbol pairs;
+        strategies and params as run_backtest). sizing by risk: risk_pct (1: % of equity
+        risked per entry at the stop) and/or risk_eur (a fixed amount; the lower wins),
+        stop_pct (5: stop under the entry price, also enforced), max_weight_pct (20: cap
+        per position, % of equity), max_total_risk_pct (total risk at the stops of the
+        open positions, % of equity; default: the portfolio's tightest max_loss goal with
+        portfolio_id, else off; an entry is reduced to the budget left), min_position_eur
+        (optional) and max_cost_pct (1: round-trip fees over this % of the position
+        refuse it), max_positions (optional, default none: the number of positions
+        emerges from the risk budget); entries over a limit or without cash are refused
+        and counted (refused_*). Daily-loss breaker:
         max_daily_loss_pct / max_daily_loss_eur, else the risk profile of portfolio_id
         (read permission), else off; once the day's loss reaches it no new entries for
         the rest of the day and on the next bar. Costs, execution and close_at_session_end
@@ -198,11 +232,12 @@ def register(mcp: MCPServer) -> None:
         async def fn(ctx: ToolCtx) -> Any:
             if not isinstance(sleeves, list):
                 raise _invalid("sleeves", "sleeves must be a list of {strategy, params, symbols}")
-            syms = [x for s in sleeves if isinstance(s, dict)
-                    for x in (s.get("symbols") if isinstance(s.get("symbols"), list) else [])]
+            syms = list(dict.fromkeys(
+                x for s in sleeves if isinstance(s, dict)
+                for x in (s.get("symbols") if isinstance(s.get("symbols"), list) else [])))
             start, end, cash, pid = await _common(ctx, syms, from_date, to_date,
                                                   initial_cash, portfolio_id, timeframe,
-                                                  rr.pf.MAX_PAIRS)
+                                                  rr.pf.MAX_SYMBOLS)
             run = await rr.enqueue_portfolio_backtest(
                 ctx.session, ctx.agent_id, sleeves=sleeves, timeframe=timeframe,
                 start=start, end=end, initial_cash=cash, sizing=sizing,
@@ -214,9 +249,59 @@ def register(mcp: MCPServer) -> None:
         return await run_tool("run_portfolio_backtest", args, fn)
 
     @mcp.tool(structured_output=False)
+    async def run_backtest_batch(
+        from_date: str, to_date: str, strategy: str | None = None,
+        symbols: list[str] | None = None, grid: dict | None = None,
+        params: dict | None = None, per_symbol: bool = True,
+        variants: list[dict] | None = None, metric: str = "sharpe",
+        timeframe: str = "1d", initial_cash: Num = "10000", portfolio_id: str | None = None,
+        slippage_bps: int | None = None, close_at_session_end: bool | None = None,
+    ) -> CallToolResult:
+        """Queue many backtests in one call (pure simulation, no orders): {research_id,
+        kind: "batch", status: "queued"}; poll get_research. Variants: strategy + grid
+        ({param: [values]} over the fixed params; empty: params only) x symbols (each
+        symbol on its own with per_symbol true, the default; all together with the cash
+        split equally with false), and/or variants: [{strategy, params, symbols}]
+        (symbols default to the top-level ones). Each variant is a run_backtest (same
+        strategies, params, costs, execution, close_at_session_end) on bars fetched once
+        per symbol (the price history database first). Result: rows ranked by `metric`
+        (sharpe default; total_return_pct, cagr_pct, win_rate_pct, max_drawdown_pct lower
+        is better): [{rank, variant, strategy, params, symbols, metrics,
+        buy_and_hold_return_pct, vs_buy_and_hold_pct (return minus buy and hold on the
+        same symbols and period), beats_buy_and_hold, backtest_id}], beat_buy_and_hold
+        (count), baselines; the best 10 are also stored as completed backtests
+        (backtest_id: get_backtest shows equity curve and trades). Limits: 200 variants,
+        100 symbols, 2000 symbol runs (variants x their symbols), 2 research runs
+        queued/running per agent, 5 years of daily or 90 days of intraday bars."""
+        args = {"from_date": from_date, "to_date": to_date, "strategy": strategy,
+                "symbols": symbols, "grid": grid, "params": params, "per_symbol": per_symbol,
+                "variants": variants, "metric": metric, "timeframe": timeframe,
+                "initial_cash": initial_cash, "portfolio_id": portfolio_id,
+                "slippage_bps": slippage_bps, "close_at_session_end": close_at_session_end}
+
+        async def fn(ctx: ToolCtx) -> Any:
+            fixed, top = lift_run_flags(params, slippage_bps=slippage_bps,
+                                        close_at_session_end=close_at_session_end)
+            expanded = bb.validate_variants(bb.expand(
+                strategy=strategy, params=fixed, grid=grid, symbols=symbols,
+                per_symbol=per_symbol, variants=variants))
+            syms = list(dict.fromkeys(x for v in expanded for x in v["symbols"]))
+            start, end, cash, pid = await _common(ctx, syms, from_date, to_date,
+                                                  initial_cash, portfolio_id, timeframe,
+                                                  bb.MAX_SYMBOLS)
+            run = await rr.enqueue_batch(
+                ctx.session, ctx.agent_id, variants=expanded, timeframe=timeframe,
+                start=start, end=end, initial_cash=cash, metric=metric,
+                slippage_bps=top["slippage_bps"], portfolio_id=pid,
+                close_at_session_end=top["close_at_session_end"])
+            return _queued(run)
+
+        return await run_tool("run_backtest_batch", args, fn)
+
+    @mcp.tool(structured_output=False)
     async def get_research(research_id: str) -> CallToolResult:
         """Status and full result of a research run (run_walk_forward, run_param_sweep,
-        run_portfolio_backtest): the agent's own, or one on a portfolio the agent can
+        run_portfolio_backtest, run_backtest_batch): the agent's own, or one on a portfolio the agent can
         read (else FORBIDDEN). Read-only. A failed run has `error`."""
 
         async def fn(ctx: ToolCtx) -> Any:
@@ -238,8 +323,8 @@ def register(mcp: MCPServer) -> None:
                             limit: int = 20) -> CallToolResult:
         """Research runs the agent can read (its own and those on its portfolios), newest
         first, with a summary instead of the full result (use get_research): walk-forward
-        verdict and oos_metrics, sweep best params, portfolio metrics. kind: walk_forward
-        | param_sweep | portfolio; status: queued | running | completed | failed; limit
+        verdict and oos_metrics, sweep best params, portfolio metrics, batch top 3. kind:
+        walk_forward | param_sweep | portfolio | batch; status: queued | running | completed | failed; limit
         1-100 (default 20). Read-only."""
 
         async def fn(ctx: ToolCtx) -> Any:

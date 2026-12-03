@@ -1,0 +1,190 @@
+"""Tools per role: each Paperclip agent sees (tools/list) and calls only the tools of its
+role (owner decision of 02/12, «Strumenti per ruolo»).
+
+ROLE_TOOLS is the single source of truth. It was built from the agents' instructions
+(docs/paperclip-agents/0x-*.md: the «Tool:» lists, minus the «Vietato» ones), plus
+COMMON (what the common rules, 00-regole-comuni.md, ask every agent to read at every
+cycle), plus the tools each agent used in the 14 days to 02/12 (mcp_audit_log) when its
+role forbids none of them, so nobody loses a tool used today:
+
+- CEO: get_bars, get_instrument (not in its list, not forbidden);
+- Quant Researcher: preview_order (not in its list, not forbidden);
+- Market Analyst, News Analyst, Notifier: get_trading_halt / get_triggered_alerts come
+  with COMMON.
+
+New tools: run_backtest_batch (Quant, by its definition: same permission as
+run_backtest); get_price_history and get_ticks (the price history, 02/12) go to the roles
+that read bars (PM, RM, Market Analyst, Quant; the CEO keeps get_bars only).
+
+An agent is matched to its role by name (AGENT_ROLES, case-insensitive). An agent with
+another name (the demo agent, a test agent, a new agent not yet mapped) keeps the full
+catalog, as before this change; the portal shows it. Admin and portal never go through
+the MCP server, so they are not concerned.
+
+A call to a tool outside the role answers FORBIDDEN «tool not available to your role»
+(audited like every call). The catalog fingerprint (`catalog.py`) covers ROLE_TOOLS too:
+a change of the map refreshes the agents' Paperclip sessions like a new tool does.
+
+Guard: tests/unit/test_mcp_roles.py (every registered tool is in some role or in
+NO_ROLE; every role tool exists; no role gets a tool its instructions forbid).
+"""
+
+import time
+from uuid import UUID
+
+COMMON = frozenset({
+    "get_instructions_appendix", "list_portfolios", "get_portfolio", "get_risk_limits",
+    "get_goals", "get_trading_halt", "get_market_status", "get_activity_feed",
+    "get_triggered_alerts", "get_decisions", "log_decision",
+})
+
+_ORDERS = frozenset({
+    "place_order", "place_bracket_order", "place_oco_order", "modify_order", "cancel_order",
+    "cancel_all_orders", "close_position", "close_all_positions",
+})
+_ALERTS = frozenset({"create_alert", "list_alerts", "delete_alert"})
+_WATCH = frozenset({"list_watchlists", "create_watchlist", "add_to_watchlist",
+                    "remove_from_watchlist", "delete_watchlist"})
+_STORICO = frozenset({"get_price_history", "get_ticks"})
+_NEUROGRAPH = frozenset({"get_forecast", "get_bracket_odds", "get_regime"})
+_RESEARCH_RUNS = frozenset({"run_backtest", "run_walk_forward", "run_param_sweep",
+                            "run_portfolio_backtest", "run_backtest_batch"})
+
+ROLE_LABELS: dict[str, str] = {
+    "ceo": "CEO",
+    "portfolio_manager": "Portfolio Manager",
+    "risk_manager": "Risk Manager",
+    "execution_supervisor": "Execution Supervisor",
+    "market_analyst": "Market Analyst",
+    "news_analyst": "News Analyst",
+    "quant_researcher": "Quant Researcher",
+    "performance_auditor": "Performance Auditor",
+    "notifier": "Notifier",
+}
+
+ROLE_TOOLS: dict[str, frozenset[str]] = {
+    "ceo": COMMON | {
+        "get_positions", "get_performance", "get_transactions", "list_orders", "get_order",
+        "get_quote", "set_trading_halt", "check_tradable", "get_research", "list_research",
+        "get_backtest",
+        "get_bars", "get_instrument",  # used in the 14 days to 02/12
+    },
+    "portfolio_manager": COMMON | _ALERTS | _WATCH | _STORICO | {
+        "get_positions", "get_performance", "get_transactions", "list_orders", "get_order",
+        "preview_order", "check_tradable", "get_quote", "get_bars", "get_indicators",
+        "get_instrument", "search_instruments", "screen", "get_fx_rate", "get_fundamentals",
+        "get_news", "get_earnings_calendar", "get_dividends", "get_economic_calendar",
+        "get_company_filings", "get_macro", "get_sentiment", "get_news_world",
+        "get_predictions",
+    },
+    "risk_manager": COMMON | _ALERTS | _NEUROGRAPH | _STORICO | {
+        "get_positions", "list_orders", "get_order", "get_transactions", "get_performance",
+        "preview_order", "get_quote", "get_bars", "get_indicators", "get_instrument",
+        "get_fx_rate", "get_earnings_calendar", "get_news", "get_predictions",
+    },
+    "execution_supervisor": COMMON | _ORDERS | {
+        "preview_order", "get_order", "list_orders", "get_positions", "get_transactions",
+        "get_quote", "get_instrument", "get_indicators",
+    },
+    "market_analyst": COMMON | _WATCH | _NEUROGRAPH | _STORICO | {
+        "get_quote", "get_bars", "get_indicators", "get_fx_rate", "get_instrument",
+        "search_instruments", "screen", "get_fundamentals", "get_earnings_calendar",
+        "get_dividends", "get_news", "get_economic_calendar", "get_company_filings",
+        "get_macro", "get_predictions", "get_positions",
+    },
+    "news_analyst": COMMON | {
+        "get_news", "get_earnings_calendar", "get_dividends", "get_fundamentals",
+        "get_news_world", "get_sentiment", "get_positions", "list_watchlists", "get_quote",
+        "get_instrument", "search_instruments",
+    },
+    "quant_researcher": COMMON | _RESEARCH_RUNS | _NEUROGRAPH | _STORICO | {
+        "get_backtest", "list_backtests", "get_research", "list_research", "get_bars",
+        "get_indicators", "get_quote", "get_instrument", "search_instruments", "screen",
+        "get_fundamentals", "get_dividends", "get_performance", "check_tradable",
+        "preview_order",  # used in the 14 days to 02/12
+    },
+    "performance_auditor": COMMON | {
+        "get_performance", "get_positions", "get_transactions", "list_orders", "get_order",
+        "get_quote", "get_fx_rate",
+    },
+    "notifier": COMMON | {"send_telegram"},
+}
+
+# what each role's instructions forbid («Vietato»), for the guard test
+FORBIDDEN: dict[str, frozenset[str]] = {
+    "ceo": _ORDERS | _RESEARCH_RUNS | _ALERTS | _WATCH | {"send_telegram"},
+    "portfolio_manager": _ORDERS | {"send_telegram", "run_backtest"},
+    "risk_manager": _ORDERS | {"send_telegram", "run_backtest"},
+    "execution_supervisor": {"send_telegram", "run_backtest", "create_alert",
+                             "create_watchlist"},
+    "market_analyst": _ORDERS | {"preview_order", "send_telegram", "run_backtest",
+                                 "create_alert"},
+    "news_analyst": _ORDERS | {"send_telegram", "run_backtest", "create_alert"},
+    "quant_researcher": _ORDERS | {"send_telegram", "create_alert"},
+    "performance_auditor": _ORDERS | {"send_telegram", "run_backtest", "create_alert"},
+    "notifier": _ORDERS | _ALERTS | _WATCH | {"run_backtest"},
+}
+
+# registered tools no role gets (none today; a tool for the portal only would go here)
+NO_ROLE: frozenset[str] = frozenset()
+
+# the agents' names in SMTrading (lower case) -> role
+AGENT_ROLES: dict[str, str] = {
+    "ceo smtrading": "ceo",
+    "ceo": "ceo",
+    "portfolio manager": "portfolio_manager",
+    "risk manager": "risk_manager",
+    "execution supervisor": "execution_supervisor",
+    "market analyst": "market_analyst",
+    "news analyst": "news_analyst",
+    "quant researcher": "quant_researcher",
+    "performance auditor": "performance_auditor",
+    "notifier": "notifier",
+}
+
+
+def role_of(agent_name: str | None) -> str | None:
+    """The role of an agent by its name; None (full catalog) for any other name."""
+    if not agent_name:
+        return None
+    return AGENT_ROLES.get(" ".join(agent_name.split()).lower())
+
+
+def allowed(role: str | None, tool: str) -> bool:
+    return role is None or tool in ROLE_TOOLS[role]
+
+
+def roles_map() -> dict[str, list[str]]:
+    """ROLE_TOOLS as sorted lists (the fingerprint and the portal)."""
+    return {r: sorted(t) for r, t in sorted(ROLE_TOOLS.items())}
+
+
+_TTL_S = 60.0
+_names: dict[UUID, tuple[float, str | None]] = {}
+
+
+async def agent_role(agent_id: UUID | None) -> str | None:
+    """The role of the calling agent (its name read from the database, cached a minute);
+    None without an agent, a runtime or a known role."""
+    if agent_id is None:
+        return None
+    hit = _names.get(agent_id)
+    now = time.monotonic()
+    if hit is None or now - hit[0] > _TTL_S:
+        from sqlalchemy import select
+
+        from smtrading.agents.models import Agent
+        from smtrading.mcp.runtime import get_runtime_or_none
+
+        runtime = get_runtime_or_none()
+        if runtime is None:
+            return None
+        async with runtime.sessionmaker() as s:
+            name = await s.scalar(select(Agent.name).where(Agent.id == agent_id))
+        hit = (now, name)
+        _names[agent_id] = hit
+    return role_of(hit[1])
+
+
+def clear_cache() -> None:
+    _names.clear()

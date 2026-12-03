@@ -104,6 +104,56 @@ degli agenti aggiornati: sessioni ripartite per N agenti». Alla prima installaz
 l'impronta viene solo memorizzata. Errori e agenti in attesa compaiono nello stato
 Paperclip del portale; un azzeramento che fallisce viene ritentato al massimo 3 volte.
 
+### Strumenti per ruolo
+
+Ogni agente Paperclip vede (`tools/list`) e usa solo gli strumenti del suo ruolo (decisione
+del 02/12). L'elenco per ruolo ha una sola fonte, `backend/src/smtrading/mcp/roles.py`
+(`ROLE_TOOLS`), costruita dagli elenchi «Tool:» delle istruzioni (meno i «Vietato»), dagli
+strumenti che le regole comuni chiedono a tutti (`get_instructions_appendix`,
+`list_portfolios`, `get_portfolio`, `get_risk_limits`, `get_goals`, `get_trading_halt`,
+`get_market_status`, `get_activity_feed`, `get_triggered_alerts`, `get_decisions`,
+`log_decision`) e da quelli usati davvero nei 14 giorni al 02/12 quando il ruolo non li
+vieta (CEO: `get_bars`, `get_instrument`; Quant: `preview_order`). L'agente e' riconosciuto
+dal nome (`CEO SMTrading`, `Portfolio Manager`, `Risk Manager`, `Execution Supervisor`,
+`Market Analyst`, `News Analyst`, `Quant Researcher`, `Performance Auditor`, `Notifier`;
+maiuscole indifferenti): un agente con un altro nome (l'agente demo, uno di prova) vede
+tutti gli strumenti, come prima. Chiamare uno strumento fuori dal ruolo da'
+`FORBIDDEN` «<strumento> is not available to your role (<ruolo>)» con
+`details: {tool, role}`, registrato nell'audit. Portale e amministratori non passano dal
+server MCP: nulla cambia per loro. La pagina *Agenti* del portale mostra, in sola lettura,
+gli strumenti di ogni ruolo e gli agenti senza ruolo. L'impronta del catalogo comprende
+anche la mappa dei ruoli (un'impronta sola per tutti: un cambio della mappa fa ripartire le
+sessioni come un nuovo strumento). Un nuovo strumento va aggiunto a un ruolo in `roles.py`
+(lo controlla `tests/unit/test_mcp_roles.py`) e ha un esempio in `mcp/examples.py`.
+
+### Argomenti tolleranti ed errori con l'esempio
+
+SMTrading accetta le forme equivalenti che gli agenti scrivono piu' spesso (decisione del
+02/12), senza allentare i controlli di rischio ne' la validazione degli ordini (un valore
+ambiguo resta rifiutato):
+
+- un simbolo solo, `symbol`, dove lo strumento vuole `symbols` (diventa `[symbol]`), `symbols` con un solo
+  simbolo dove vuole `symbol`; una stringa dove serve un elenco (`"AAPL, MSFT"`);
+- il nome `portfolio` o `portfolio_code` al posto di `portfolio_id`; in `portfolio_id` anche il
+  **codice** del portafoglio (`AGG`, maiuscole indifferenti) o il nome esatto, se
+  corrisponde a uno solo dei portafogli dell'agente; altrimenti `INVALID_ORDER` con
+  l'elenco dei suoi portafogli (`codice = id`, anche in `details.your_portfolios`);
+- numeri scritti come stringhe, anche con le virgolette dentro (`"\"10000\""`); valori a
+  scelta senza badare alle maiuscole (`"BUY"`, `"1D"`, `"Market"`);
+- `get_indicators`: anche la forma piatta `{"name": "rsi", "period": 14}` e i nomi
+  `"rsi"` / `"sma_200"`; le barre di riscaldamento che un periodo richiede sono aggiunte da
+  sole (un periodo piu' lungo di `lookback` va bene: `notes` lo dice, e dice quando lo
+  storico e' troppo corto per un valore);
+- `list_orders` senza `portfolio_id` (gli ordini di tutti i portafogli dell'agente) e lo
+  stato `"open"` (tutti gli ordini non ancora conclusi);
+- le impostazioni `close_at_session_end` e `slippage_bps` scritte dentro `params` negli strumenti di
+  ricerca: spostati al livello principale.
+
+Ogni errore `INVALID_*` dice il campo (`details.field`), il motivo e un esempio di chiamata
+corretta, nel messaggio («Example of a correct call: get_quote {"symbols": ["AAPL",
+"MSFT"]}») e in `details.example` (`{tool, arguments}`); un argomento mancante dice
+«<campo> is required».
+
 ## 4. Metodi
 
 Portafogli collegati a un broker paper/demo (pagina *Broker*): per l'agente gli ordini
@@ -176,7 +226,7 @@ Gli agenti non possono creare portafogli, depositare, prelevare o modificare i l
 - `cancel_order`: annulla un ordine aperto.
 - `cancel_all_orders`: annulla tutti gli ordini aperti del portafoglio (opzionalmente di un solo simbolo).
 - `get_order`: un ordine con i suoi fill.
-- `list_orders`: ordini del portafoglio, dal piu' recente, filtrabili per stato.
+- `list_orders`: ordini del portafoglio, dal piu' recente, filtrabili per stato (`"open"` = non ancora conclusi); senza `portfolio_id` quelli di tutti i portafogli dell'agente.
 - `close_position`: chiude una posizione (o parte di essa) con un ordine market reduce-only.
 - `close_all_positions`: chiude tutte le posizioni aperte con ordini market reduce-only.
 - Campo facoltativo `decision_id` degli strumenti che creano ordini (`place_order`,
@@ -302,7 +352,7 @@ Simulazione pura di una strategia solo long su barre storiche: non tocca portafo
 
 - `run_backtest`: mette in coda un backtest e risponde `{backtest_id, status: "queued"}`. Parametri: `strategy` (`sma_cross` con `fast=20`, `slow=50`; `rsi_reversion` con `period=14`, `buy_below=30`, `sell_above=70` e filtro di tendenza facoltativo `sma_filter=n` (compra solo con chiusura sopra la SMA n); `breakout` con `lookback=20`, `exit_lookback=10`; `momentum` con `lookback=63`, `skip=0`, `enter_above=0`, `exit_below=0` (ROC in % della chiusura di `skip` barre fa rispetto a `lookback` barre prima: compra sopra `enter_above`, vende sotto `exit_below`, `exit_below` <= `enter_above`, valori da -100 a 1000); `donchian` con `entry=20`, `exit=10` (compra sopra il massimo delle `entry` barre precedenti, vende sotto il minimo delle `exit` precedenti) e stop facoltativo `atr_stop=k` (vende anche sotto il massimo delle ultime `entry` barre meno k × ATR); `buy_and_hold`; tutte tranne `buy_and_hold` accettano il filtro di volatilita' `max_atr_pct` (salta gli ingressi con ATR sopra quella % della chiusura) e `atr_period` (default 14); i filtri facoltativi valgono 0 = spento), `symbols`, `from_date`, `to_date`, `timeframe` (default `1d`), `initial_cash` (default `10000`, diviso in parti uguali tra i simboli), `params`, `portfolio_id` (opzionale, serve `read`: ne usa le commissioni e lo slippage, altrimenti la regola globale), `slippage_bps` (opzionale; precedenza: parametro, portafoglio, 5 bps). La commissione e' risolta per ogni simbolo (classe di attivita'); la parte fissa e i limiti min/max sono convertiti dalla valuta della regola a quella dello strumento al cambio dell'inizio del backtest, e `fx_pct` si somma alla percentuale per le operazioni in valuta diversa; senza cambio disponibile resta la regola cosi' com'e' con il warning `fee_currency_unconverted:EUR->USD`. Con un periodo inferiore a un anno il CAGR e' annualizzato da un periodo breve (warning `cagr_annualised_from_short_span`). I segnali si eseguono all'apertura della barra successiva con slippage. Chiusura a fine seduta `close_at_session_end` (barre intraday su mercati con calendario; default: vero se `portfolio_id` e' un portafoglio in giornata, altrimenti falso): ogni posizione aperta si chiude alla chiusura dell'ultima barra che finisce entro la fine della seduta meno i minuti della chiusura di sicurezza del portafoglio (`day_close_minutes`, altrimenti il default dei portafogli), mezze giornate e festivi compresi, e dopo quel momento nella stessa seduta non si apre nulla, come fa SMTrading dal vivo per i portafogli in giornata; queste uscite hanno `exit: "session_close"` e sono contate in `metrics.session_closes` (con `session_close_minutes` nel risultato); con barre giornaliere e' ignorata (warning `session_close_needs_intraday_bars`), su mercati senza seduta (crypto, FX) pure (warning `session_close_not_applicable:SIMBOLO`). Al massimo 2 backtest in coda o in esecuzione per agente (`RATE_LIMITED`), al massimo 5 anni di barre giornaliere o 90 giorni di barre intraday (`RISK_LIMIT_EXCEEDED`).
 - `get_backtest`: stato e risultato di un backtest dell'agente (di un altro agente: `FORBIDDEN`). Il `result` contiene `metrics` (`total_return_pct`, `cagr_pct`, `max_drawdown_pct`, `sharpe`, `win_rate_pct`, `trades`, `exposure_pct`), `equity` (al massimo 1000 punti) e `trades`; un backtest fallito ha `error`.
-- `list_backtests`: i backtest dell'agente, dal piu' recente, senza curva e operazioni; filtro `status`, `limit` 1-100.
+- `list_backtests`: i backtest dell'agente, dal piu' recente, senza curva e operazioni; filtro `status`, `limit` 1-100 (comprende i 10 migliori di ogni prova in blocco, vedi `run_backtest_batch`).
 
 ### Ricerca sulle strategie (Quant; lettura anche per il CEO)
 
@@ -310,9 +360,10 @@ Analisi sullo storico costruite sul motore dei backtest (stessa esecuzione all'a
 
 - `run_walk_forward`: il periodo e' diviso in `windows` (2-10, default 5) coppie in campione / fuori campione; i tratti fuori campione si susseguono fino a `to_date`, il tratto in campione e' `is_pct` % della finestra (50-90, default 70); `mode` `rolling` (default, il campione scorre) o `anchored` (parte sempre da `from_date`). In ogni finestra la combinazione migliore di `grid` sul campione e' eseguita sul tratto fuori campione, che non ha mai visto (le barre del campione servono solo a scaldare gli indicatori). Risultato: `windows` (per finestra: date, `best_params`, `is_metrics`, `oos_metrics`), `oos_metrics` aggregate (tratti fuori campione concatenati: `total_return_pct`, `max_drawdown_pct`, `sharpe`, `trades`, `win_rate_pct`, `positive_windows_pct`, `mean_is_return_pct`, `mean_oos_return_pct`, `efficiency` = rendimento medio fuori / dentro il campione), `stability` (`param_changes`, `stability_pct`, `most_common_params`), `verdict` (`solida`, `fragile`, `da scartare`, `dati insufficienti` con meno di 10 operazioni fuori campione) con `reasons`, `oos_equity`. Limiti: 10 simboli, 50 combinazioni (`RISK_LIMIT_EXCEEDED`).
 - `run_param_sweep`: ogni combinazione di `grid` sull'intero periodo. Risultato: `rows` ordinate per `metric` (o con `sort: "robust"` per `robust`, la mediana della metrica sulla combinazione e le vicine nella griglia, un passo in ogni parametro), con `neighbours` e `neighbour_median`; `best_by_metric`, `best_by_robust`, `isolated_peak` (la migliore per metrica non e' la piu' robusta); `heatmap` (`x_param`, `y_param`, `x_values`, `y_values`, `z`) con esattamente 2 parametri che variano. Limiti: 200 combinazioni, 20 simboli.
-- `run_portfolio_backtest`: piu' strategie che condividono un capitale. `sleeves`: `[{strategy, params, symbols}]` (al massimo 5, al massimo 20 coppie strategia × simbolo). `sizing`: `risk_pct` (1: % dell'equity rischiata allo stop per ingresso), `stop_pct` (5: stop sotto il prezzo d'ingresso, applicato), `max_positions` (10, in totale), `max_weight_pct` (20: tetto per posizione); gli ingressi oltre un limite o senza liquidita' sono rifiutati e contati. Blocco per perdita giornaliera: `max_daily_loss_pct` / `max_daily_loss_eur`, altrimenti quelli del profilo di rischio di `portfolio_id`, altrimenti spento; raggiunto, niente nuovi ingressi per il resto del giorno e alla barra successiva. Risultato: `metrics` (quelle di `run_backtest` piu' `stops`, `breaker_trips`, `refused_*`), `equity` con `drawdown_pct`, `contribution` per strategia (`pnl`, `contribution_pct`, `trades`, `win_rate_pct`, `fees`), `correlation` (`labels`, `matrix`) dei rendimenti giornalieri delle strategie, `breaker_events`, `trades`, `daily_loss_source`.
+- `run_portfolio_backtest`: piu' strategie che condividono un capitale. `sleeves`: `[{strategy, params, symbols}]` (al massimo 5, fino a 100 simboli e 200 coppie strategia × simbolo: candidature fino a 100 titoli, decisione del 02/12). `sizing` a budget di rischio (decisione del 02/12): `risk_pct` (1: % dell'equity rischiata allo stop per ingresso) e/o `risk_eur` (importo fisso; vale il minore), `stop_pct` (5: stop sotto il prezzo d'ingresso, applicato), `max_weight_pct` (20: tetto per posizione), `max_total_risk_pct` (rischio totale agli stop delle posizioni aperte, % dell'equity; default: il limite `max_loss` piu' stretto tra gli obiettivi attivi di `portfolio_id`, altrimenti spento; un ingresso e' ridotto al budget rimasto, `total_risk_source` dice da dove viene), `min_position_eur` (facoltativo) e `max_cost_pct` (1: se le commissioni di andata e ritorno superano questa % della posizione l'ingresso e' rifiutato), `max_positions` (facoltativo, di default nessuno: il numero di posizioni nasce dal budget di rischio); gli ingressi oltre un limite o senza liquidita' sono rifiutati e contati (`refused_max_positions`, `refused_risk_budget`, `refused_min_size`, `refused_cash`, `refused_breaker`). Blocco per perdita giornaliera: `max_daily_loss_pct` / `max_daily_loss_eur`, altrimenti quelli del profilo di rischio di `portfolio_id`, altrimenti spento; raggiunto, niente nuovi ingressi per il resto del giorno e alla barra successiva. Risultato: `metrics` (quelle di `run_backtest` piu' `stops`, `breaker_trips`, `refused_*`), `equity` con `drawdown_pct`, `contribution` per strategia (`pnl`, `contribution_pct`, `trades`, `win_rate_pct`, `fees`), `correlation` (`labels`, `matrix`) dei rendimenti giornalieri delle strategie, `breaker_events`, `trades`, `daily_loss_source`.
+- `run_backtest_batch` (prove di backtest in blocco, Quant): tante varianti in una chiamata. Da `strategy` + `grid` (sopra i `params` fissi) × `symbols` (ogni simbolo da solo con `per_symbol: true`, il default; tutti insieme con il capitale diviso con `false`) e/o da `variants: [{strategy, params, symbols}]` (senza `symbols` valgono quelli principali); doppioni tolti. Ogni variante e' un `run_backtest` (stesse strategie, costi, esecuzione, `close_at_session_end`) sulle barre scaricate una volta per simbolo (prima dallo storico prezzi nel database). Risultato: `rows` in classifica per `metric` (`{rank, variant, strategy, params, symbols, metrics, buy_and_hold_return_pct, vs_buy_and_hold_pct, beats_buy_and_hold, backtest_id}`: il confronto e' con «compra e tieni» sugli stessi simboli e periodo), `beat_buy_and_hold`, `baselines`; le 10 migliori diventano anche backtest completati dell'agente (`backtest_id`, leggibili con `get_backtest`). E' un'analisi di ricerca (non N backtest in coda: la coda dei backtest ne tiene 2 per agente e riscarica le barre per ognuno). Limiti: 200 varianti, 100 simboli, 2000 «simboli-prova» (varianti × loro simboli), le 2 analisi per agente. Stesso permesso di `run_backtest`.
 - `get_research`: stato e risultato completo di un'analisi; leggibile da chi l'ha lanciata e da chi ha `read` sul suo portafoglio (cosi' il CEO legge quelle del Quant); altrimenti `FORBIDDEN`. Un'analisi fallita ha `error`.
-- `list_research`: le analisi leggibili dall'agente, dalla piu' recente, con un riepilogo (`summary`) al posto del risultato; filtri `kind` (`walk_forward`, `param_sweep`, `portfolio`), `status`, `limit` 1-100.
+- `list_research`: le analisi leggibili dall'agente, dalla piu' recente, con un riepilogo (`summary`) al posto del risultato; filtri `kind` (`walk_forward`, `param_sweep`, `portfolio`, `batch`), `status`, `limit` 1-100.
 
 ### Blocco aperture (CEO)
 
@@ -444,7 +495,8 @@ Per ogni richiesta:
 
 `get_indicators` restituisce `specs: [{key, name, params}]` e i valori sotto `key`: il nome
 dell'indicatore, oppure `nome_<parametri>` (es. `sma_20`, `sma_50`) quando lo stesso
-indicatore e' richiesto piu' volte. I periodi sono interi tra 1 e 1000.
+indicatore e' richiesto piu' volte. I periodi sono interi tra 1 e 1000. Forme accettate e
+barre di riscaldamento: vedi «Argomenti tolleranti».
 
 ### Formato dei numeri
 
@@ -472,9 +524,9 @@ Un errore e' restituito con `isError: true` e un testo JSON
 - `STALE_QUOTE`: quotazione troppo vecchia.
 - `RISK_LIMIT_EXCEEDED`: limite di rischio superato.
 - `SHORT_NOT_ALLOWED`: vendita allo scoperto non consentita.
-- `INVALID_ORDER`: argomenti non validi, compresi argomenti mancanti o del tipo sbagliato (il campo e' in `details.field`).
+- `INVALID_ORDER`: argomenti non validi, compresi argomenti mancanti o del tipo sbagliato (il campo e' in `details.field`, un esempio corretto in `details.example` e nel messaggio).
 - `NOT_FOUND`: risorsa inesistente.
-- `FORBIDDEN`: token non valido, portafoglio non assegnato o permesso insufficiente (`notify`, `halt`: `details.needed`).
+- `FORBIDDEN`: token non valido, portafoglio non assegnato, permesso insufficiente (`notify`, `halt`: `details.needed`) o strumento fuori dal ruolo dell'agente (`details.tool`, `details.role`).
 - `RATE_LIMITED`: troppe richieste.
 - `PROVIDER_UNAVAILABLE`: dati di mercato non disponibili, oppure ordine rifiutato dal broker
   (`reject_code`, con il messaggio del broker o `"rejected by the broker"`).

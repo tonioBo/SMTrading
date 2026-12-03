@@ -395,6 +395,36 @@
             "docs/superpowers/plans/2026-11-29-smtrading-gemelli-senza-agenti.md"
           ],
           "date": "2026-11-29"
+        },
+        {
+          "title": "Strumenti degli agenti più tolleranti",
+          "status": "fatto",
+          "detail": "Decisione di Matteo del 02/12. Gli agenti sbagliavano spesso la forma di una richiesta e la ripetevano: un simbolo solo dove ne serve un elenco, il lungo identificativo del portafoglio ricopiato male, gli indicatori scritti «in piano», numeri tra virgolette, la lista degli ordini senza portafoglio. Ora SMTrading accetta queste forme equivalenti: anche il codice del portafoglio (AGG) al posto dell'identificativo, se corrisponde a uno solo dei portafogli dell'agente; gli indicatori in tutte le forme usate; le barre di riscaldamento di un indicatore lungo (media a 200 giorni) aggiunte da sole, con una nota nella risposta. Ogni richiesta sbagliata riceve il nome del campo, il motivo e un esempio di richiesta corretta. I controlli di rischio e quelli sugli ordini non cambiano: un ordine ambiguo resta rifiutato. Le prove usano le richieste sbagliate vere degli ultimi 14 giorni. Da mettere in linea ad agenti fermi.",
+          "refs": [
+            "backend/src/smtrading/mcp/tolerance.py",
+            "backend/src/smtrading/mcp/examples.py"
+          ],
+          "date": "2026-12-02"
+        },
+        {
+          "title": "Prove di backtest in blocco per il Quant",
+          "status": "fatto",
+          "detail": "Decisione di Matteo del 02/12. Il Quant può provare in una sola richiesta fino a 200 varianti (una griglia di parametri per ogni simbolo, oppure un elenco di strategie), su fino a 100 titoli, con le barre lette una volta sola dallo storico prezzi. La risposta è una classifica compatta con i numeri chiave di ogni variante e il confronto con «compra e tieni» sugli stessi titoli; le 10 migliori restano consultabili nel dettaglio. Il portafoglio di strategie accetta ora candidature fino a 100 titoli e dimensiona le posizioni con un budget di rischio: ogni posizione rischia una quota fissa fino al suo stop, il rischio totale agli stop ha un tetto (di default il limite di perdita più stretto tra gli obiettivi del portafoglio), le posizioni troppo piccole per i costi sono scartate, e il numero di posizioni non è più fisso ma nasce dal budget. La pagina Strategie mostra le prove in blocco. Da mettere in linea ad agenti fermi.",
+          "refs": [
+            "backend/src/smtrading/backtest/batch.py",
+            "backend/src/smtrading/backtest/portfolio.py"
+          ],
+          "date": "2026-12-02"
+        },
+        {
+          "title": "Ogni agente vede solo i suoi strumenti",
+          "status": "fatto",
+          "detail": "Decisione di Matteo del 02/12. Ogni agente riceve solo gli strumenti del suo ruolo, presi dalle sue istruzioni, più quelli comuni a tutti e quelli che ha usato davvero negli ultimi 14 giorni (se il ruolo non li vieta): nessuno perde uno strumento che usa oggi. Se un agente chiama uno strumento non suo riceve un rifiuto chiaro. Un agente con un nome non riconosciuto continua a vedere tutto. Nella pagina Agenti del portale c'è l'elenco, in sola lettura, degli strumenti di ogni ruolo. Quando l'elenco cambia, le sessioni degli agenti ripartono da sole come per un nuovo strumento. Da mettere in linea ad agenti fermi.",
+          "refs": [
+            "backend/src/smtrading/mcp/roles.py",
+            "web/src/components/ToolsByRole.tsx"
+          ],
+          "date": "2026-12-02"
         }
       ]
     },

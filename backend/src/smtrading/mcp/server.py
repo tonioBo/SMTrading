@@ -8,6 +8,7 @@ from mcp.server.streamable_http_manager import StreamableHTTPASGIApp
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import ValidationError
 
+from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.mcp import (
     resources,
     tools_activity,
@@ -28,7 +29,10 @@ from smtrading.mcp import (
     tools_telegram,
     tools_watch,
 )
-from smtrading.mcp.runtime import reject_arguments
+from smtrading.mcp.auth import current_agent
+from smtrading.mcp.roles import ROLE_LABELS, agent_role, allowed
+from smtrading.mcp.runtime import get_runtime_or_none, reject_arguments, reject_error
+from smtrading.mcp.tolerance import normalize
 
 SERVER_NAME = "SMTrading"
 _TOOL_MODULES = (
@@ -44,18 +48,49 @@ _AUDIT_PARAMS = {
 
 
 class SMTradingServer(MCPServer):
-    """MCPServer whose argument-schema failures (missing argument, wrong type) answer like
-    every other tool error: INVALID_ORDER JSON with `details.field`, audited."""
+    """MCPServer with:
+
+    - tools per role (`mcp.roles`): an agent with a known role lists and calls only its
+      role's tools; a call to another registered tool answers FORBIDDEN, audited;
+    - tolerant arguments (`mcp.tolerance`): common equivalent forms rewritten before the
+      schema check;
+    - argument-schema failures (missing argument, wrong type) answered like every other
+      tool error: INVALID_ORDER JSON with `details.field` and a correct example call,
+      audited."""
+
+    async def list_tools(self):
+        tools = await super().list_tools()
+        role = await agent_role(current_agent.get())
+        return tools if role is None else [t for t in tools if allowed(role, t.name)]
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context=None):
+        reduce = _AUDIT_PARAMS.get(name)
+
+        def audited(args: dict[str, Any]) -> dict[str, Any]:
+            return reduce(args) if reduce else args
+
+        tool = self._tool_manager.get_tool(name)
+        if tool is not None:
+            agent_id = current_agent.get()
+            role = await agent_role(agent_id)
+            if not allowed(role, name):
+                return await reject_error(name, audited(arguments), SMTError(
+                    ErrorCode.FORBIDDEN,
+                    f"{name} is not available to your role ({ROLE_LABELS[role]}): use only "
+                    "the tools you are given (tools/list); if you need it, ask the agent "
+                    "whose role has it", {"tool": name, "role": role}))
+            runtime = get_runtime_or_none()
+            try:
+                arguments = await normalize(arguments, tool.parameters, agent_id,
+                                            runtime.sessionmaker if runtime else None)
+            except SMTError as e:
+                return await reject_error(name, audited(arguments), e)
         try:
             return await super().call_tool(name, arguments, context)
         except ToolError as e:
             if isinstance(e, UnexpectedToolError) or not isinstance(e.__cause__, ValidationError):
                 raise
-            reduce = _AUDIT_PARAMS.get(name)
-            params = reduce(arguments) if reduce else arguments
-            return await reject_arguments(name, params, e.__cause__)
+            return await reject_arguments(name, audited(arguments), e.__cause__)
 
 
 def build_mcp() -> MCPServer:
