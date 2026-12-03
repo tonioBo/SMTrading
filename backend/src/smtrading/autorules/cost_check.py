@@ -21,6 +21,7 @@ from typing import Any
 
 from smtrading.autorules.costs import MIN_TARGET_COST_MULTIPLE
 from smtrading.instruments.models import AssetClass
+from smtrading.marketdata import quality
 from smtrading.marketdata.types import Quote
 
 log = logging.getLogger(__name__)
@@ -45,9 +46,11 @@ NOTE = ("Information only, it never blocks a rule. round_trip_cost_pct = commiss
 
 
 def spread_pct(quote: Quote | None, asset_class: AssetClass) -> tuple[Decimal, str]:
-    """(full spread in % of the mid, "quote" | "default")."""
+    """(full spread in % of the mid, "quote" | "default"). A quote wider than the quality
+    guard's MAX_SPREAD (the free Alpaca feed outside the session: 7 % on AAPL seen 03/12) is
+    not a cost anyone pays: the default then, like the checks' price (quality.price_of)."""
     if quote is not None and not quote.suspect and quote.bid is not None and quote.ask is not None \
-            and quote.bid > 0 and quote.ask >= quote.bid:
+            and quote.bid > 0 and quote.ask >= quote.bid and not quality.is_wide(quote):
         with localcontext() as c:
             c.prec = _PREC
             mid = (quote.bid + quote.ask) / 2

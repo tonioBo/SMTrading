@@ -43,7 +43,8 @@ def test_spread_from_quote():
 
 
 @pytest.mark.parametrize("quote", [None, _q(None, "100"), _q("100", None), _q("101", "100"), _q("0", "1"),
-                                   _q("99", "100", suspect="jump")])
+                                   _q("99", "100", suspect="jump"),
+                                   _q("232.9", "249.6")])  # 03/12: AAPL ~7 % on the free feed off-hours
 def test_default_spread_without_a_usable_quote(quote):
     assert spread_pct(quote, AssetClass.crypto) == (DEFAULT_SPREAD_PCT[AssetClass.crypto], "default")
 
