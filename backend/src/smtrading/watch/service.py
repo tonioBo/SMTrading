@@ -1,8 +1,7 @@
 """Watchlists and price alerts of an agent.
 
-Limits (per agent): MAX_WATCHLISTS watchlists, MAX_WATCHLIST_SYMBOLS symbols per watchlist,
-MAX_ACTIVE_ALERTS active alerts; beyond them RISK_LIMIT_EXCEEDED. The agent row is locked
-FOR UPDATE before a limit is checked, so concurrent calls of one agent cannot overshoot.
+No caps per agent on watchlists, their symbols or active alerts (removed on 03/12/2026,
+owner decision: no limits on the agents' activity).
 
 Symbols must be active instruments (canonical form). Streaming: a symbol added to a
 watchlist is tracked with source "watchlists" and untracked once no watchlist holds it;
@@ -17,7 +16,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.agents.models import Agent
@@ -28,9 +27,6 @@ from smtrading.instruments.service import canonical_symbol, get_instrument
 from smtrading.marketdata.types import Quote
 from smtrading.watch.models import Alert, AlertCondition, Watchlist, WatchlistItem
 
-MAX_WATCHLISTS = 20
-MAX_WATCHLIST_SYMBOLS = 200
-MAX_ACTIVE_ALERTS = 100
 MAX_NAME_LEN = 128
 MAX_NOTE_LEN = 512
 
@@ -44,10 +40,6 @@ _PRICE_CONDITIONS = (AlertCondition.price_above, AlertCondition.price_below)
 
 def _invalid(field: str, message: str) -> SMTError:
     return SMTError(ErrorCode.INVALID_ORDER, message, {"field": field})
-
-
-def _limit(message: str, limit: int) -> SMTError:
-    return SMTError(ErrorCode.RISK_LIMIT_EXCEEDED, message, {"limit": limit})
 
 
 def reference_price(quote: Quote) -> Decimal | None:
@@ -121,12 +113,7 @@ async def create_watchlist(session: AsyncSession, agent_id: UUID, name: str) -> 
     name = name.strip()
     if len(name) > MAX_NAME_LEN:
         raise _invalid("name", f"name must be at most {MAX_NAME_LEN} characters")
-    await _lock_agent(session, agent_id)
-    count = await session.scalar(
-        select(func.count()).select_from(Watchlist).where(Watchlist.agent_id == agent_id)
-    )
-    if count >= MAX_WATCHLISTS:
-        raise _limit(f"at most {MAX_WATCHLISTS} watchlists per agent", MAX_WATCHLISTS)
+    await _lock_agent(session, agent_id)  # one name per agent, even with concurrent calls
     exists = await session.scalar(
         select(Watchlist.id).where(Watchlist.agent_id == agent_id, Watchlist.name == name)
     )
@@ -146,9 +133,6 @@ async def add_to_watchlist(
     wanted = await _symbols(session, symbols)
     present = set(await _items(session, wl.id))
     new = [s for s in wanted if s not in present]
-    if len(present) + len(new) > MAX_WATCHLIST_SYMBOLS:
-        raise _limit(f"at most {MAX_WATCHLIST_SYMBOLS} symbols per watchlist",
-                     MAX_WATCHLIST_SYMBOLS)
     session.add_all(WatchlistItem(watchlist_id=wl.id, symbol=s) for s in new)
     await session.flush()
     for symbol in wanted:
@@ -219,13 +203,6 @@ async def create_alert(
     ref_price = None
     if condition not in _PRICE_CONDITIONS:
         ref_price = await _current_price(qs, instrument.symbol)
-    await _lock_agent(session, agent_id)
-    active = await session.scalar(
-        select(func.count()).select_from(Alert)
-        .where(Alert.agent_id == agent_id, Alert.status == ACTIVE)
-    )
-    if active >= MAX_ACTIVE_ALERTS:
-        raise _limit(f"at most {MAX_ACTIVE_ALERTS} active alerts per agent", MAX_ACTIVE_ALERTS)
     alert = Alert(
         agent_id=agent_id, symbol=instrument.symbol, condition=condition, value=value,
         ref_price=ref_price, status=ACTIVE, note=note,

@@ -15,7 +15,7 @@ const portfolio = {
   id: "p1", name: "Alfa", base_currency: "EUR", leverage: "1", maintenance_margin_pct: "25", warning_margin_pct: "35",
   slippage_bps: 5, status: "active", mode: "paper", timezone: "Europe/Rome", risk_profile_id: null, in_totals: true,
   intraday_enabled: false, auto_rules_enabled: false, intraday_timeframes: ["15m", "1h"], intraday_wake_agent_id: null,
-  day_close_minutes: 10, max_day_trades_5d: null, intraday_max_wakes_per_hour: 6,
+  day_close_minutes: 10,
 } as unknown as Portfolio;
 
 const agent = (id: string, name: string, permission: "trade" | "read", active = true) =>
@@ -118,23 +118,20 @@ describe("PortfolioSettings: lavoro in giornata", () => {
     expect(within(select).getByRole("option", { name: "nessuno: solo registrati e avviso" })).toBeInTheDocument();
     await user.selectOptions(select, "a1");
     await user.click(screen.getByRole("checkbox", { name: "5m" }));
-    await user.type(screen.getByLabelText("Tetto operazioni di giornata su 5 sedute"), "3");
+    expect(screen.queryByLabelText(/Tetto operazioni di giornata/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Salva lavoro in giornata" }));
-    await waitFor(() =>
-      expect(patches).toEqual([{ intraday_timeframes: ["5m", "15m", "1h"], intraday_wake_agent_id: "a1", max_day_trades_5d: 3 }]),
-    );
+    await waitFor(() => expect(patches).toEqual([{ intraday_timeframes: ["5m", "15m", "1h"], intraday_wake_agent_id: "a1" }]));
   });
 
-  it("saves the daily wake cap (blank = no cap)", async () => {
-    const { user } = setup();
-    const box = await screen.findByLabelText("Sveglie massime al giorno");
-    await user.type(box, "12");
-    await user.click(screen.getByRole("button", { name: "Salva lavoro in giornata" }));
-    await waitFor(() => expect(patches).toEqual([{ intraday_max_wakes_day: 12 }]));
+  it("has no cap on the number of wakes or of day trades (03/12/2026)", async () => {
+    setup();
+    await screen.findByLabelText("Agente da svegliare");
+    expect(screen.queryByLabelText(/Sveglie massime/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Tetto operazioni/)).not.toBeInTheDocument();
   });
 
   it("shows the automatic rules' brakes only with the switch on, and saves them as numeric strings (blank = off)", async () => {
-    const on = { ...portfolio, auto_rules_enabled: true, auto_brakes: { max_trades_hour: 60, max_trades_day: 300, max_loss_day: null, max_loss_day_pct: "2", max_consecutive_losses: 5, max_open_positions: 5 } } as unknown as Portfolio;
+    const on = { ...portfolio, auto_rules_enabled: true, auto_brakes: { max_loss_day: null, max_loss_day_pct: "2", max_consecutive_losses: 5, max_open_positions: 5 } } as unknown as Portfolio;
     const { user } = setup(on);
     const section = await screen.findByRole("form", { name: "Freni delle regole automatiche" });
     expect(screen.getByText("Freni delle regole automatiche", { selector: "h3" })).toBeInTheDocument();
@@ -145,7 +142,7 @@ describe("PortfolioSettings: lavoro in giornata", () => {
     await user.clear(within(section).getByLabelText("Posizioni aperte insieme"));
     await user.click(within(section).getByRole("button", { name: "Salva i freni" }));
     await waitFor(() =>
-      expect(patches).toEqual([{ auto_brakes: { max_trades_hour: 60, max_trades_day: 300, max_loss_day: null, max_loss_day_pct: "1.5", max_consecutive_losses: 5, max_open_positions: null } }]),
+      expect(patches).toEqual([{ auto_brakes: { max_loss_day: null, max_loss_day_pct: "1.5", max_consecutive_losses: 5, max_open_positions: null } }]),
     );
   });
 
@@ -153,11 +150,12 @@ describe("PortfolioSettings: lavoro in giornata", () => {
     const on = { ...portfolio, auto_rules_enabled: true } as unknown as Portfolio;
     const { user } = setup(on);
     const section = await screen.findByRole("form", { name: "Freni delle regole automatiche" });
-    const hour = within(section).getByLabelText("Operazioni all'ora");
-    await user.clear(hour);
-    await user.type(hour, "500");
+    expect(within(section).queryByLabelText("Operazioni all'ora")).not.toBeInTheDocument();
+    const losses = within(section).getByLabelText("Perdite di fila");
+    await user.clear(losses);
+    await user.type(losses, "500");
     await user.click(within(section).getByRole("button", { name: "Salva i freni" }));
-    expect(await within(section).findByText(/Operazioni all'ora: un numero intero/)).toBeInTheDocument();
+    expect(await within(section).findByText(/Perdite di fila: un numero intero/)).toBeInTheDocument();
     expect(patches).toEqual([]);
   });
 

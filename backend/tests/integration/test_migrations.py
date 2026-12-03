@@ -1002,8 +1002,8 @@ async def test_0054_portfolio_twins_up_down(fresh_db):
 
 
 async def test_0055_intraday_max_wakes_day_up_down(fresh_db):
-    """0055: `portfolios.intraday_max_wakes_day` (null or 1..500); down drops it, up
-    restores it null."""
+    """0055: `portfolios.intraday_max_wakes_day` (null or 1..500); down drops it. Checked
+    at 0061 (0062 drops the column again, 03/12/2026)."""
     import asyncio
 
     from smtrading.common.db import make_engine
@@ -1021,6 +1021,7 @@ async def test_0055_intraday_max_wakes_day_up_down(fresh_db):
               " intraday_max_wakes_day)"
               " values (gen_random_uuid(), :n, 'EUR', 1, 50, 75, 0, 'active', 'Europe/Rome',"
               " :cap)")
+    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0061")
     await run(insert, n="w12", cap=12)
     await run(insert, n="wnull", cap=None)
     with pytest.raises(DBAPIError):
@@ -1028,9 +1029,45 @@ async def test_0055_intraday_max_wakes_day_up_down(fresh_db):
     await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0054")
     assert await run("select count(*) from information_schema.columns where table_name ="
                      " 'portfolios' and column_name = 'intraday_max_wakes_day'") == [(0,)]
-    await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
+    await asyncio.to_thread(_alembic, fresh_db, "upgrade", "0061")
     assert await run("select name, intraday_max_wakes_day from portfolios where name like 'w%'"
                      " order by name") == [("w12", None), ("wnull", None)]
+    await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
+
+
+async def test_0061_0062_no_caps_up_down(fresh_db):
+    """0061/0062 (owner decisions of 03/12/2026): the day-trade cap, the wake caps and the
+    trade-count brakes go away; down restores the columns (no cap / old defaults)."""
+    import asyncio
+
+    from smtrading.common.db import make_engine
+
+    async def run(sql: str, **kw):
+        engine = make_engine(fresh_db)
+        async with engine.begin() as conn:
+            res = await conn.execute(text(sql), kw)
+            rows = res.all() if res.returns_rows else None
+        await engine.dispose()
+        return rows
+
+    cols = ("select column_name from information_schema.columns where table_name = 'portfolios'"
+            " and column_name in ('max_day_trades_5d', 'intraday_max_wakes_per_hour',"
+            " 'intraday_max_wakes_day') order by column_name")
+    assert await run(cols) == []
+    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0060")
+    assert [r[0] for r in await run(cols)] == [
+        "intraday_max_wakes_day", "intraday_max_wakes_per_hour", "max_day_trades_5d"]
+    await run("insert into portfolios (id, name, base_currency, leverage,"
+              " maintenance_margin_pct, warning_margin_pct, slippage_bps, status, timezone,"
+              " max_day_trades_5d, auto_brakes)"
+              " values (gen_random_uuid(), 'cap', 'EUR', 1, 50, 75, 0, 'active', 'Europe/Rome',"
+              " 3, '{\"max_trades_hour\": 5, \"max_trades_day\": 9, \"max_open_positions\": 2}')")
+    assert await run("select intraday_max_wakes_per_hour from portfolios where name = 'cap'") \
+        == [(6,)]
+    await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
+    assert await run(cols) == []
+    assert await run("select auto_brakes from portfolios where name = 'cap'") == [
+        ({"max_open_positions": 2},)]
 
 
 async def test_0057_data_source_connectors_up_down(fresh_db):

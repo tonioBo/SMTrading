@@ -206,8 +206,6 @@ def model_catalog() -> list[dict]:
 
 @dataclass(frozen=True)
 class Brakes:
-    max_trades_hour: int | None
-    max_trades_day: int | None
     max_loss_day: Decimal | None  # in the portfolio's currency
     max_loss_day_pct: Decimal | None
     max_consecutive_losses: int | None
@@ -215,12 +213,13 @@ class Brakes:
 
 
 # the spec gives no numbers: the plan's choices
-RULE_BRAKE_DEFAULTS = Brakes(20, 100, None, D(1), 3, 1)
-PORTFOLIO_BRAKE_DEFAULTS = Brakes(60, 300, None, D(2), 5, 5)
+RULE_BRAKE_DEFAULTS = Brakes(None, D(1), 3, 1)
+PORTFOLIO_BRAKE_DEFAULTS = Brakes(None, D(2), 5, 5)
+# the caps on the number of trades per hour / per day, removed on 03/12/2026 (owner
+# decision: no cap on the number of operations): still in stored brakes, ignored
+REMOVED_BRAKES = frozenset({"max_trades_hour", "max_trades_day"})
 
 _BRAKE_BOUNDS: dict[str, Bound] = {
-    "max_trades_hour": Bound(1, 120, None, "int"),
-    "max_trades_day": Bound(1, 1000, None, "int"),
     "max_loss_day": Bound(None, None, None, "opt_dec"),  # > 0
     "max_loss_day_pct": Bound(D(0), D(50), None, "opt_dec"),  # (0, 50]
     "max_consecutive_losses": Bound(1, 20, None, "int"),
@@ -232,6 +231,7 @@ def validate_brakes(d: dict, *, level: Literal["rule", "portfolio"]) -> Brakes:
     """The brakes of a rule or a portfolio: missing keys take the level's default, None
     switches a brake off; a rule holds at most one position."""
     defaults = RULE_BRAKE_DEFAULTS if level == "rule" else PORTFOLIO_BRAKE_DEFAULTS
+    d = {k: v for k, v in d.items() if k not in REMOVED_BRAKES}
     for k in d:
         if k not in _BRAKE_BOUNDS:
             raise _invalid(f"freno sconosciuto: {k}", k)

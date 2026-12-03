@@ -191,7 +191,6 @@ function AutoAddToggle() {
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <Switch id="auto-add" aria-label="Aggiunta automatica degli strumenti" checked={setting.data.on} disabled={set.isPending} onCheckedChange={(on) => set.mutate(on)} />
       <label htmlFor="auto-add">Aggiunta automatica degli strumenti richiesti dagli agenti</label>
-      <span className="text-xs text-muted">(max {setting.data.daily_limit} al giorno per agente)</span>
       {set.error && (
         <span role="alert" className="text-loss">
           {errorMessage(set.error)}

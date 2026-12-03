@@ -12,8 +12,8 @@ decisions (log_decision), stored in `orders.decision_id`; any other id is INVALI
 preview_order, place_order and place_bracket_order take `day_trade` (default false): a buy
 meant to be closed in the same session, accepted only on a portfolio with
 `intraday_enabled`; anywhere else, or on a sell, INVALID_ORDER (field day_trade) and
-nothing is stored. The engine then applies the day checks (own cap, day leverage, broker
-buying power). 01/12: on a portfolio with `intraday_enabled` the engine treats every buy of
+nothing is stored. The engine then applies the day checks (day leverage, broker
+buying power; no cap on the number of day trades). 01/12: on a portfolio with `intraday_enabled` the engine treats every buy of
 a stock or ETF as a day trade, false included (the tool descriptions are unchanged).
 """
 
@@ -220,15 +220,11 @@ async def _tradable(ctx: ToolCtx, pid: UUID, symbols: list[str]) -> dict[str, di
 
 
 def _symbols(v: Any) -> list[str]:
-    from smtrading.brokers.tradability import MAX_SYMBOLS
-
     values = [v] if isinstance(v, str) else v
     if (not isinstance(values, list) or not values
             or not all(isinstance(x, str) and x.strip() for x in values)):
         raise _invalid("symbols", "symbols must be a non-empty list of symbols")
-    if len(values) > MAX_SYMBOLS:
-        raise _invalid("symbols", f"at most {MAX_SYMBOLS} symbols per call")
-    return [x.strip() for x in values]
+    return [x.strip() for x in values]  # no cap on their number (03/12/2026)
 
 
 def register(mcp: MCPServer) -> None:
@@ -272,8 +268,7 @@ def register(mcp: MCPServer) -> None:
         within the same session (stocks and ETFs only, not crypto or FX); accepted only on a
         portfolio whose get_risk_limits shows
         day_trading, never on a sell (otherwise INVALID_ORDER, field day_trade). Such a
-        buy also needs a free day trade (DAY_TRADE_LIMIT) and stays within the day
-        leverage."""
+        buy stays within the day leverage (no cap on the number of day trades)."""
         params = {
             "portfolio_id": portfolio_id, "symbol": symbol, "side": side, "type": type,
             "qty": qty, "notional": notional, "limit_price": limit_price,
@@ -319,8 +314,7 @@ def register(mcp: MCPServer) -> None:
         within the same session (stocks and ETFs only, not crypto or FX); accepted only on a
         portfolio whose get_risk_limits shows
         day_trading, never on a sell (otherwise INVALID_ORDER, field day_trade). Such a
-        buy also needs a free day trade (DAY_TRADE_LIMIT) and stays within the day
-        leverage."""
+        buy stays within the day leverage (no cap on the number of day trades)."""
         params = {
             "portfolio_id": portfolio_id, "symbol": symbol, "side": side, "type": type,
             "qty": qty, "notional": notional, "limit_price": limit_price,
@@ -363,8 +357,7 @@ def register(mcp: MCPServer) -> None:
         within the same session (stocks and ETFs only, not crypto or FX); accepted only on a
         portfolio whose get_risk_limits shows
         day_trading, never on a sell (otherwise INVALID_ORDER, field day_trade). Such a
-        buy also needs a free day trade (DAY_TRADE_LIMIT) and stays within the day
-        leverage."""
+        buy stays within the day leverage (no cap on the number of day trades)."""
         params = {
             "portfolio_id": portfolio_id, "symbol": symbol, "side": side, "qty": qty,
             "take_profit": take_profit, "stop_loss": stop_loss, "type": type,

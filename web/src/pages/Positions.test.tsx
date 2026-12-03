@@ -184,19 +184,19 @@ describe("Positions", () => {
   describe("lavoro in giornata", () => {
     const portfolioRow = {
       portfolio_id: "p1", portfolio_name: "Portafoglio Aggressivo", intraday_enabled: true, auto_rules_enabled: false,
-      leverage: "2", day_leverage: "2", max_day_trades_5d: 3, used: 2, pending: 0, remaining: 1, frees_on: "2026-12-01",
+      leverage: "2", day_leverage: "2", used: 2, pending: 1,
     };
     const account = (over: Partial<IntradayAccount> = {}): IntradayAccount => ({
       link_id: "l1", link_name: "Alpaca prova", kind: "alpaca_paper", buying_power: "25000", multiplier: "2", equity: "12000",
       trading_blocked: false, account_blocked: false, read_at: "2026-11-27T09:30:00Z", fresh: true, margin: true,
       portfolios: [
         portfolioRow,
-        { ...portfolioRow, portfolio_id: "p2", portfolio_name: "Prudente", intraday_enabled: false, auto_rules_enabled: true, max_day_trades_5d: null, used: 1, remaining: null, frees_on: null },
+        { ...portfolioRow, portfolio_id: "p2", portfolio_name: "Prudente", intraday_enabled: false, auto_rules_enabled: true, used: 1, pending: 0 },
       ],
       ...over,
     });
 
-    it("marks the day quantity and shows the account box with the cap usage", async () => {
+    it("marks the day quantity and shows the account box with the day trades as information", async () => {
       current = { ...body, positions: [pos({ day_qty: "40" }), ...body.positions.slice(1)] };
       accounts = [account()];
       renderApp("/posizioni");
@@ -209,8 +209,9 @@ describe("Positions", () => {
       expect(box).not.toHaveTextContent("bloccato dal broker");
       expect(box).toHaveTextContent("Portafoglio Aggressivo");
       expect(box).toHaveTextContent("leva in giornata 2");
-      expect(box).toHaveTextContent("usate 2 su 3 · restano 1 · la prossima si libera il 01/12");
-      expect(box).toHaveTextContent("usate 1 (nessun tetto)");
+      expect(box).toHaveTextContent("operazioni di giornata nelle ultime 5 sedute: 2 · 1 in corso");
+      expect(box).toHaveTextContent("operazioni di giornata nelle ultime 5 sedute: 1");
+      expect(box).not.toHaveTextContent(/tetto|restano|si libera/i);
       expect(box).not.toHaveTextContent(/25\.000 \$ di patrimonio|regola USA|PDT/i);
     });
 

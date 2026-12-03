@@ -497,13 +497,6 @@ async def test_risk_rejection_recorded_kill_switch(sm, redis, qs):
     assert row.error.startswith("KILL_SWITCH_ACTIVE")
 
 
-async def test_risk_rejection_recorded_day_trade_cap(sm, redis, qs):
-    rule = await _rule(sm, max_day_trades_5d=0)
-    await _ready(redis, "AAPL")
-    row = await _rejected(sm, redis, qs, rule)
-    assert row.error.startswith("DAY_TRADE_LIMIT")
-
-
 async def test_risk_rejection_recorded_broker_buying_power(sm, redis, qs):
     rule = await _rule(sm, qty=D(5), acct=account(bp="500"))  # 1,000 $ against 500
     await _ready(redis, "AAPL")

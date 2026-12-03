@@ -63,9 +63,6 @@ from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.fees.calculator import FeeRuleData
 from smtrading.marketdata.types import Bar
 
-MAX_SLEEVES = 5
-MAX_SYMBOLS = 100  # owner decision of 02/12: candidatures of up to 100 symbols
-MAX_PAIRS = 200  # strategy x symbol pairs (two sleeves may share a symbol)
 MAX_TRADES = 1000
 DEFAULT_SIZING = {"risk_pct": Decimal(1), "risk_eur": None, "stop_pct": Decimal(5),
                   "max_positions": None, "max_weight_pct": Decimal(20),
@@ -90,9 +87,6 @@ def validate_sleeves(sleeves: Any) -> list[dict]:
     if not isinstance(sleeves, list) or not sleeves:
         raise _invalid("sleeves", "sleeves must be a non-empty list of "
                        "{strategy, params, symbols}")
-    if len(sleeves) > MAX_SLEEVES:
-        raise SMTError(ErrorCode.RISK_LIMIT_EXCEEDED, f"at most {MAX_SLEEVES} sleeves",
-                       {"limit": MAX_SLEEVES})
     out = []
     for i, s in enumerate(sleeves):
         if not isinstance(s, dict) or not isinstance(s.get("strategy"), str):
@@ -107,12 +101,7 @@ def validate_sleeves(sleeves: Any) -> list[dict]:
         out.append({"strategy": s["strategy"],
                     "params": strategies.validate_params(s["strategy"], s.get("params")),
                     "symbols": list(dict.fromkeys(syms))})
-    pairs = sum(len(s["symbols"]) for s in out)
-    if pairs > MAX_PAIRS:
-        raise SMTError(ErrorCode.RISK_LIMIT_EXCEEDED,
-                       f"at most {MAX_PAIRS} strategy x symbol pairs (got {pairs})",
-                       {"limit": MAX_PAIRS})
-    return out
+    return out  # no cap on sleeves, symbols or pairs since 03/12/2026
 
 
 def validate_sizing(sizing: Any) -> dict[str, Any]:
@@ -134,9 +123,9 @@ def validate_sizing(sizing: Any) -> dict[str, Any]:
         except ArithmeticError:
             raise _invalid(f"sizing.{k}", f"{k} must be a number") from None
         if k == "max_positions":
-            if not d.is_finite() or d != d.to_integral_value() or not 1 <= d <= MAX_PAIRS:
+            if not d.is_finite() or d != d.to_integral_value() or d < 1:
                 raise _invalid("sizing.max_positions",
-                               f"max_positions must be an integer 1-{MAX_PAIRS}")
+                               "max_positions must be a positive integer")
             out[k] = int(d)
         else:
             lo, hi = _BOUNDS[k]
@@ -388,5 +377,5 @@ def run_portfolio_backtest(
     }
 
 
-__all__ = ["MAX_PAIRS", "MAX_SLEEVES", "MAX_SYMBOLS", "run_portfolio_backtest", "validate_sizing",
+__all__ = ["run_portfolio_backtest", "validate_sizing",
            "validate_sleeves"]

@@ -5,7 +5,7 @@ database only; BrokerSync, woken after the commit, is the one that sends it.
 One entry per trigger: the `auto_trades` row of (rule, trigger_key) is written in the
 same transaction as the order, before it, so a trigger already worked (a repeated intent,
 a restart after the commit) hits the unique key and sends nothing. Every automatic entry
-is a `day_trade` for equities (risk step 10: own cap, day leverage, broker buying power)
+is a `day_trade` for equities (risk step 10: day leverage, broker buying power)
 and carries its `auto_rule_id` (step 11: the rule owns the symbol). The exits are the
 bracket's children: `held` until the fill, then kept and watched by the existing exit
 engine (Alpaca: an OCO pair kept in SMTrading), even with the `scalper` stopped. The

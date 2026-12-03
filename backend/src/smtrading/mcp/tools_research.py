@@ -6,8 +6,9 @@ Runs only read historical bars and the fee schedule: no portfolio, order or brok
 touched. With portfolio_id the portfolio's fees and slippage apply (and, for the
 portfolio backtest, its risk profile's daily-loss limit) and `read` permission on it is
 required. Reading: the agent's own runs, plus those on a portfolio it can read (the CEO
-reads the Quant's this way); any other run is FORBIDDEN. Limits in
-`backtest.research_runner` (RATE_LIMITED / RISK_LIMIT_EXCEEDED).
+reads the Quant's this way); any other run is FORBIDDEN. No caps on runs per agent,
+symbols, combinations, sleeves or variants (03/12/2026): only a timeout per run
+(`backtest.research_runner.TIMEOUT_S`).
 """
 
 from typing import Any
@@ -37,7 +38,7 @@ def _invalid(field: str, message: str) -> SMTError:
 
 
 async def _common(ctx: ToolCtx, symbols: Any, from_date: Any, to_date: Any,
-                  initial_cash: Any, portfolio_id: Any, timeframe: Any, max_symbols: int):
+                  initial_cash: Any, portfolio_id: Any, timeframe: Any):
     if not isinstance(symbols, list):
         raise _invalid("symbols", "symbols must be a list of symbols")
     if not isinstance(timeframe, str):
@@ -51,8 +52,7 @@ async def _common(ctx: ToolCtx, symbols: Any, from_date: Any, to_date: Any,
     pid = parse_uuid(portfolio_id, "portfolio_id")
     if pid is not None:
         await require_permission(ctx.session, ctx.agent_id, pid, "read")
-    if len(symbols) <= max_symbols:  # over the limit: the enqueue refuses
-        await ensure_instruments(ctx, symbols)
+    await ensure_instruments(ctx, symbols)
     return start, end, cash, pid
 
 
@@ -123,8 +123,8 @@ def register(mcp: MCPServer) -> None:
         trades, win_rate_pct, positive_windows_pct, mean_is_return_pct,
         mean_oos_return_pct, efficiency), stability {param_changes, stability_pct,
         most_common_params}, verdict (solida | fragile | da scartare | dati insufficienti)
-        with reasons, oos_equity. Limits: 10 symbols, 50 grid combinations, 2 research
-        runs queued/running per agent, 5 years of daily or 90 days of intraday bars."""
+        with reasons, oos_equity. No cap on symbols, combinations or queued runs; a run
+        over the time limit ends failed ("timeout": split it)."""
         args = {"strategy": strategy, "symbols": symbols, "from_date": from_date,
                 "to_date": to_date, "grid": grid, "params": params, "windows": windows,
                 "is_pct": is_pct, "mode": mode, "metric": metric, "timeframe": timeframe,
@@ -137,8 +137,7 @@ def register(mcp: MCPServer) -> None:
             fixed, top = lift_run_flags(params, slippage_bps=slippage_bps,
                                         close_at_session_end=close_at_session_end)
             start, end, cash, pid = await _common(ctx, symbols, from_date, to_date,
-                                                  initial_cash, portfolio_id, timeframe,
-                                                  rr.MAX_WF_SYMBOLS)
+                                                  initial_cash, portfolio_id, timeframe)
             run = await rr.enqueue_walk_forward(
                 ctx.session, ctx.agent_id, strategy=strategy, symbols=symbols,
                 timeframe=timeframe, start=start, end=end, initial_cash=cash, params=fixed,
@@ -159,7 +158,7 @@ def register(mcp: MCPServer) -> None:
     ) -> CallToolResult:
         """Queue a parameter sweep of a long-only strategy on historical bars (no orders):
         {research_id, kind, status: "queued"}; poll get_research. Every combination of
-        `grid` ({param: [values]}, at most 20 values each, over the fixed `params`;
+        `grid` ({param: [values]}, over the fixed `params`;
         combinations the strategy refuses, e.g. fast >= slow, are skipped) runs on the
         whole period. Result: rows [{rank, params, metrics, neighbours, neighbour_median,
         robust}] sorted by `metric` (sharpe default; also total_return_pct, cagr_pct,
@@ -170,7 +169,7 @@ def register(mcp: MCPServer) -> None:
         best_by_robust; heatmap {x_param, y_param, x_values, y_values, z} with exactly 2
         varying parameters. Strategies, params, costs, execution and close_at_session_end
         (same default) as run_backtest.
-        Limits: 200 combinations, 20 symbols, 2 research runs queued/running per agent."""
+        No cap on combinations, symbols or queued runs."""
         args = {"strategy": strategy, "symbols": symbols, "from_date": from_date,
                 "to_date": to_date, "grid": grid, "params": params, "metric": metric,
                 "sort": sort, "timeframe": timeframe, "initial_cash": initial_cash,
@@ -183,8 +182,7 @@ def register(mcp: MCPServer) -> None:
             fixed, top = lift_run_flags(params, slippage_bps=slippage_bps,
                                         close_at_session_end=close_at_session_end)
             start, end, cash, pid = await _common(ctx, symbols, from_date, to_date,
-                                                  initial_cash, portfolio_id, timeframe,
-                                                  rr.MAX_SWEEP_SYMBOLS)
+                                                  initial_cash, portfolio_id, timeframe)
             run = await rr.enqueue_param_sweep(
                 ctx.session, ctx.agent_id, strategy=strategy, symbols=symbols,
                 timeframe=timeframe, start=start, end=end, initial_cash=cash, params=fixed,
@@ -203,8 +201,8 @@ def register(mcp: MCPServer) -> None:
     ) -> CallToolResult:
         """Queue a backtest of several long-only strategies sharing one capital (no
         orders): {research_id, kind, status: "queued"}; poll get_research. sleeves: [{strategy,
-        params, symbols}] (at most 5 sleeves, 100 symbols, 200 strategy x symbol pairs;
-        strategies and params as run_backtest). sizing by risk: risk_pct (1: % of equity
+        params, symbols}] (no cap on sleeves or symbols; strategies and params as
+        run_backtest). sizing by risk: risk_pct (1: % of equity
         risked per entry at the stop) and/or risk_eur (a fixed amount; the lower wins),
         stop_pct (5: stop under the entry price, also enforced), max_weight_pct (20: cap
         per position, % of equity), max_total_risk_pct (total risk at the stops of the
@@ -221,8 +219,7 @@ def register(mcp: MCPServer) -> None:
         Result: metrics (run_backtest's plus stops, breaker_trips, refused_*), equity
         [{ts, equity, drawdown_pct}], contribution per sleeve {pnl, contribution_pct,
         trades, win_rate_pct, fees}, correlation {labels, matrix} of the sleeves' daily
-        returns, breaker_events, trades. At most 2 research runs queued/running per
-        agent."""
+        returns, breaker_events, trades."""
         args = {"sleeves": sleeves, "from_date": from_date, "to_date": to_date,
                 "sizing": sizing, "max_daily_loss_pct": max_daily_loss_pct,
                 "max_daily_loss_eur": max_daily_loss_eur, "timeframe": timeframe,
@@ -236,8 +233,7 @@ def register(mcp: MCPServer) -> None:
                 x for s in sleeves if isinstance(s, dict)
                 for x in (s.get("symbols") if isinstance(s.get("symbols"), list) else [])))
             start, end, cash, pid = await _common(ctx, syms, from_date, to_date,
-                                                  initial_cash, portfolio_id, timeframe,
-                                                  rr.pf.MAX_SYMBOLS)
+                                                  initial_cash, portfolio_id, timeframe)
             run = await rr.enqueue_portfolio_backtest(
                 ctx.session, ctx.agent_id, sleeves=sleeves, timeframe=timeframe,
                 start=start, end=end, initial_cash=cash, sizing=sizing,
@@ -270,9 +266,8 @@ def register(mcp: MCPServer) -> None:
         buy_and_hold_return_pct, vs_buy_and_hold_pct (return minus buy and hold on the
         same symbols and period), beats_buy_and_hold, backtest_id}], beat_buy_and_hold
         (count), baselines; the best 10 are also stored as completed backtests
-        (backtest_id: get_backtest shows equity curve and trades). Limits: 200 variants,
-        100 symbols, 2000 symbol runs (variants x their symbols), 2 research runs
-        queued/running per agent, 5 years of daily or 90 days of intraday bars."""
+        (backtest_id: get_backtest shows equity curve and trades). No cap on variants,
+        symbols or queued runs; a run over the time limit ends failed ("timeout")."""
         args = {"from_date": from_date, "to_date": to_date, "strategy": strategy,
                 "symbols": symbols, "grid": grid, "params": params, "per_symbol": per_symbol,
                 "variants": variants, "metric": metric, "timeframe": timeframe,
@@ -287,8 +282,7 @@ def register(mcp: MCPServer) -> None:
                 per_symbol=per_symbol, variants=variants))
             syms = list(dict.fromkeys(x for v in expanded for x in v["symbols"]))
             start, end, cash, pid = await _common(ctx, syms, from_date, to_date,
-                                                  initial_cash, portfolio_id, timeframe,
-                                                  bb.MAX_SYMBOLS)
+                                                  initial_cash, portfolio_id, timeframe)
             run = await rr.enqueue_batch(
                 ctx.session, ctx.agent_id, variants=expanded, timeframe=timeframe,
                 start=start, end=end, initial_cash=cash, metric=metric,

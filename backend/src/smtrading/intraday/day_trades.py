@@ -1,9 +1,9 @@
-"""Conteggio delle operazioni di giornata dai nostri riempimenti, per il tetto facoltativo
-del portafoglio e per le misure; la regola PDT non esiste più dal 4/6/2026.
+"""Conteggio delle operazioni di giornata dai nostri riempimenti, solo come informazione e
+per le misure: nessun tetto (la regola PDT non esiste più dal 4/6/2026; il tetto per
+portafoglio è stato tolto il 03/12/2026, decisione di Matteo). Nothing blocks on a count.
 
 The count comes from our own fills: a sell that closes quantity bought in the same session
-counts once per sell order. `max_day_trades_5d` caps only its own portfolio; a broker link
-has no shared budget. The broker's account state (`BrokerLink.pdt_state`, read by
+counts once per sell order. The broker's account state (`BrokerLink.pdt_state`, read by
 `intraday.account_reader`) gives the buying power a day-trade entry may not exceed, and
 `day_trade_leverage` the leverage a day-trade entry may use."""
 import uuid
@@ -22,7 +22,7 @@ from smtrading.brokers.models import BrokerLink
 from smtrading.engine.models import FILLABLE_STATUSES, Fill, Order, OrderSide
 from smtrading.instruments.market_hours import local_date, session_on
 from smtrading.instruments.models import AssetClass, Instrument
-from smtrading.intraday.calendar import last_sessions, session_after
+from smtrading.intraday.calendar import last_sessions
 from smtrading.intraday.day_positions import day_quantities
 from smtrading.portfolios.models import Portfolio
 
@@ -48,11 +48,8 @@ class FillRow:
 
 @dataclass(frozen=True)
 class DayTradeUsage:
-    limit: int | None
     used: int
     pending: int
-    remaining: int | None
-    frees_on: date | None
 
 
 def count_day_trades(fills: Iterable[FillRow]) -> dict[date, int]:
@@ -131,28 +128,14 @@ async def _us_pairs(session: AsyncSession, pairs: set[tuple[uuid.UUID, str]]):
     return {(p, s) for p, s in pairs if s in us}
 
 
-def _frees_on(per_day: dict[date, int]) -> date | None:
-    busy = [d for d, n in per_day.items() if n > 0]
-    return session_after(DAY_TRADE_MARKET, min(busy), DAY_TRADE_SESSIONS) if busy else None
-
-
-async def own_cap_usage(
-    session: AsyncSession, portfolio: Portfolio, now: datetime, symbol: str | None = None
+async def day_trade_usage(
+    session: AsyncSession, portfolio: Portfolio, now: datetime
 ) -> DayTradeUsage:
-    """The portfolio's own day trades in the window and what its cap `max_day_trades_5d`
-    leaves (`limit`/`remaining` None without a cap). A `symbol` that already has a day
-    position or a resting day-trade buy adds no future operation; None (the portal)
-    releases nothing."""
+    """Information only: the portfolio's own day trades over the last sessions (`used`)
+    and those already under way (`pending`: open day positions and resting day buys)."""
     per_day = await _day_trades(session, now, portfolio_id=portfolio.id)
-    used = sum(per_day.values())
     pairs = await _us_pairs(session, await _pending_pairs(session, now, portfolio))
-    pending = len(pairs) - (1 if symbol is not None and (portfolio.id, symbol) in pairs else 0)
-    limit = portfolio.max_day_trades_5d
-    return DayTradeUsage(
-        limit=limit, used=used, pending=pending,
-        remaining=None if limit is None else max(0, limit - used - pending),
-        frees_on=_frees_on(per_day),
-    )
+    return DayTradeUsage(used=sum(per_day.values()), pending=len(pairs))
 
 
 def day_trade_leverage(portfolio: Portfolio, link: BrokerLink | None) -> Decimal:

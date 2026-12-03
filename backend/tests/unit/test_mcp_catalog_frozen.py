@@ -47,12 +47,18 @@ risk-budget sizing in run_portfolio_backtest.
 and PM, as its instructions say).
 
 03/12/2026: «Neurograph» is now «Sestante» in the tool descriptions (owner decision 02/12); names and schemas
-unchanged."""
+unchanged.
+
+03/12/2026: changed on purpose: no cap on day trades any more (owner decision of 03/12). get_risk_limits'
+day_trading loses max_day_trades_5d, available and frees_on (used_5d stays, as information); place_order,
+place_bracket_order and preview_order no longer mention DAY_TRADE_LIMIT; schemas unchanged. Same day, owner's
+widened decision (no limits on the agents' activity): the descriptions of run_backtest, the research tools,
+get_quote, get_instrument, send_telegram, the watchlist and alert tools lose their caps."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "363f4e0df406ab9b4ec2d9198c814b72d99631d2844479cc1a6f09dfdc0d1a96"
+FROZEN_FINGERPRINT = "4e924d85b794672285867af5f8fe298c9a31857b6f30aab3321cf680c57b3119"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

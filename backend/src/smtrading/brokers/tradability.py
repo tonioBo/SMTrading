@@ -47,7 +47,6 @@ CATALOG_FRESH_S = 3 * 24 * 3600  # the refresher's pace for the symbols that do 
 KEEP_S = 7 * 24 * 3600
 CHUNK = 20  # symbols per broker request batch (and per link per worker tick)
 TICK_S = 300
-MAX_SYMBOLS = 50  # per check_tradable call
 TIMEOUT_S = 60.0
 
 

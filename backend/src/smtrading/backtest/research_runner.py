@@ -4,13 +4,9 @@ requeue of stale rows, completed / failed). Like a backtest a run only reads bar
 fee schedule (and, for a portfolio backtest, the portfolio's risk profile): it never
 touches the ledger, orders or brokers.
 
-Limits per agent: at most MAX_ACTIVE runs queued or running (RATE_LIMITED, counted apart
-from the backtests); the backtests' span limits (5 years of daily bars, 90 days of
-intraday ones). Walk-forward: at most MAX_WF_SYMBOLS symbols and MAX_WF_COMBINATIONS
-grid combinations; sweep: MAX_SWEEP_SYMBOLS and MAX_SWEEP_COMBINATIONS; portfolio:
-`portfolio.MAX_SLEEVES` sleeves, `portfolio.MAX_SYMBOLS` symbols and `portfolio.MAX_PAIRS`
-strategy x symbol pairs; batch: `batch.MAX_VARIANTS` variants, `batch.MAX_SYMBOLS` symbols
-and `batch.MAX_SYMBOL_RUNS` symbol runs (RISK_LIMIT_EXCEEDED).
+No limits per agent on the runs queued, the symbols, the grid combinations, the sleeves,
+the variants or the period (removed on 03/12/2026, owner decision: no limits on the
+agents' activity). The only bound is technical: each run gets at most TIMEOUT_S.
 
 Portfolio backtest's total risk at the stops (`sizing.max_total_risk_pct`): explicit, else
 the portfolio's cap = the tightest active `max_loss` goal of the portfolio (the risk the
@@ -52,12 +48,7 @@ from smtrading.mcp.dto import to_jsonable
 from smtrading.portfolios.models import Portfolio
 from smtrading.risk.models import RiskProfile
 
-MAX_ACTIVE = 2
-MAX_WF_SYMBOLS = 10
-MAX_WF_COMBINATIONS = 50
-MAX_SWEEP_SYMBOLS = 20
-MAX_SWEEP_COMBINATIONS = 200
-TIMEOUT_S = 600.0
+TIMEOUT_S = 1800.0  # technical bound of one run (the only one): generous, no runaway
 
 
 def _slippage(v: Any) -> int | None:
@@ -97,7 +88,7 @@ async def portfolio_risk_cap(session: AsyncSession, portfolio_id: UUID | None
 
 
 async def _queue(session: AsyncSession, agent_id: UUID, *, kind: ResearchKind,
-                 strategy: str | None, symbols: list[str], max_symbols: int, timeframe: str,
+                 strategy: str | None, symbols: list[str], timeframe: str,
                  start: datetime, end: datetime, initial_cash: Decimal, spec: dict,
                  portfolio_id: UUID | None, close_at_session_end: bool | None = None
                  ) -> ResearchRun:
@@ -105,8 +96,7 @@ async def _queue(session: AsyncSession, agent_id: UUID, *, kind: ResearchKind,
         spec = {**spec, SESSION_FLAG: True}
     tf, names = await check_request(
         session, agent_id, symbols=symbols, timeframe=timeframe, start=start, end=end,
-        initial_cash=initial_cash, max_symbols=max_symbols, model=ResearchRun,
-        max_active=MAX_ACTIVE, what="research runs")
+        initial_cash=initial_cash)
     run = ResearchRun(
         agent_id=agent_id, kind=kind, strategy=strategy, symbols=names,
         timeframe=tf.value, start=start, end=end, initial_cash=initial_cash,
@@ -127,12 +117,12 @@ async def enqueue_walk_forward(
     """Validate and queue a walk-forward (the caller has checked portfolio permission)."""
     research.check_metric(metric)
     research.check_windows(windows, is_pct, mode)
-    research.expand_grid(strategy, params, grid or {}, limit=MAX_WF_COMBINATIONS)
+    research.expand_grid(strategy, params, grid or {})
     spec = {"params": strategies.validate_params(strategy, params), "grid": grid or {},
             "windows": windows, "is_pct": is_pct, "mode": mode, "metric": metric,
             "slippage_bps": _slippage(slippage_bps)}
     return await _queue(session, agent_id, kind=ResearchKind.walk_forward, strategy=strategy,
-                        symbols=symbols, max_symbols=MAX_WF_SYMBOLS, timeframe=timeframe,
+                        symbols=symbols, timeframe=timeframe,
                         start=start, end=end, initial_cash=initial_cash, spec=spec,
                         portfolio_id=portfolio_id,
                         close_at_session_end=close_at_session_end)
@@ -150,11 +140,11 @@ async def enqueue_param_sweep(
         raise _invalid("sort", "sort must be metric or robust")
     if not grid:
         raise _invalid("grid", "grid must list at least one parameter with its values")
-    research.expand_grid(strategy, params, grid, limit=MAX_SWEEP_COMBINATIONS)
+    research.expand_grid(strategy, params, grid)
     spec = {"params": strategies.validate_params(strategy, params), "grid": grid,
             "metric": metric, "sort": sort, "slippage_bps": _slippage(slippage_bps)}
     return await _queue(session, agent_id, kind=ResearchKind.param_sweep, strategy=strategy,
-                        symbols=symbols, max_symbols=MAX_SWEEP_SYMBOLS, timeframe=timeframe,
+                        symbols=symbols, timeframe=timeframe,
                         start=start, end=end, initial_cash=initial_cash, spec=spec,
                         portfolio_id=portfolio_id,
                         close_at_session_end=close_at_session_end)
@@ -169,16 +159,15 @@ async def enqueue_portfolio_backtest(
     checked = pf.validate_sleeves(sleeves)
     for s in checked:
         s["symbols"] = list(dict.fromkeys(canonical_symbol(x) for x in s["symbols"]))
-    checked = pf.validate_sleeves(checked)  # the pair limit again, after deduplication
     size = pf.validate_sizing(sizing)
-    symbols = check_symbols([x for s in checked for x in s["symbols"]], pf.MAX_SYMBOLS)
+    symbols = check_symbols([x for s in checked for x in s["symbols"]])
     spec = {"sleeves": checked, "sizing": size,
             "max_daily_loss_pct": _loss_limit(max_daily_loss_pct, "max_daily_loss_pct",
                                               Decimal(100)),
             "max_daily_loss_eur": _loss_limit(max_daily_loss_eur, "max_daily_loss_eur", None),
             "slippage_bps": _slippage(slippage_bps)}
     return await _queue(session, agent_id, kind=ResearchKind.portfolio, strategy=None,
-                        symbols=symbols, max_symbols=pf.MAX_SYMBOLS, timeframe=timeframe,
+                        symbols=symbols, timeframe=timeframe,
                         start=start, end=end, initial_cash=initial_cash, spec=spec,
                         portfolio_id=portfolio_id,
                         close_at_session_end=close_at_session_end)
@@ -194,10 +183,10 @@ async def enqueue_batch(
     `batch.expand`; the caller has checked portfolio permission)."""
     research.check_metric(metric)
     checked = batch.validate_variants(variants)
-    symbols = check_symbols([x for v in checked for x in v["symbols"]], batch.MAX_SYMBOLS)
+    symbols = check_symbols([x for v in checked for x in v["symbols"]])
     spec = {"variants": checked, "metric": metric, "slippage_bps": _slippage(slippage_bps)}
     return await _queue(session, agent_id, kind=ResearchKind.batch, strategy=None,
-                        symbols=symbols, max_symbols=batch.MAX_SYMBOLS, timeframe=timeframe,
+                        symbols=symbols, timeframe=timeframe,
                         start=start, end=end, initial_cash=initial_cash, spec=spec,
                         portfolio_id=portfolio_id,
                         close_at_session_end=close_at_session_end)
@@ -318,12 +307,12 @@ class ResearchRunner(BacktestRunner):
             result = await asyncio.to_thread(
                 research.run_walk_forward, bars, strategy, spec["params"], spec["grid"],
                 windows=spec["windows"], is_pct=spec["is_pct"], mode=spec["mode"],
-                metric=spec["metric"], max_combinations=MAX_WF_COMBINATIONS, **cfg)
+                metric=spec["metric"], **cfg)
         elif kind == ResearchKind.param_sweep:
             result = await asyncio.to_thread(
                 research.run_param_sweep, bars, strategy, spec["params"], spec["grid"],
                 metric=spec["metric"], sort=spec["sort"],
-                max_combinations=MAX_SWEEP_COMBINATIONS, **cfg)
+                **cfg)
         elif kind == ResearchKind.portfolio:
             loss_pct = _num(spec.get("max_daily_loss_pct"))
             loss_eur = _num(spec.get("max_daily_loss_eur"))
@@ -355,11 +344,6 @@ class ResearchRunner(BacktestRunner):
 
 
 __all__ = [
-    "MAX_ACTIVE",
-    "MAX_SWEEP_COMBINATIONS",
-    "MAX_SWEEP_SYMBOLS",
-    "MAX_WF_COMBINATIONS",
-    "MAX_WF_SYMBOLS",
     "ResearchRunner",
     "enqueue_batch",
     "enqueue_param_sweep",

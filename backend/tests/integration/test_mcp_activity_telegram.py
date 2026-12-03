@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import func, select, text, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.activity.models import Activity
@@ -278,27 +278,14 @@ async def test_send_telegram_verbatim_markup(env):
     assert (await _outbox(env))[-1].text == "info"  # no prefix for info
 
 
-async def test_send_telegram_rate_limit_21st(env):
+async def test_send_telegram_has_no_rate_limit(env):
+    """03/12/2026 (owner decision): no cap on an agent's messages; the outbox paces them."""
     await _configure(env)
     await _set_notify(env)
     call = env["call"]
     results = await asyncio.gather(*[call("send_telegram", {"text": f"m{i}"}) for i in range(25)])
-    ok = [r for err, r in results if not err]
-    limited = [r for err, r in results if err]
-    assert len(ok) == 20
-    assert len(limited) == 5 and all(r["code"] == "RATE_LIMITED" for r in limited)
-    assert all(1 <= r["details"]["retry_after_s"] <= 60 for r in limited)
-    assert len(await _outbox(env)) == 20
-    err, res = await call("send_telegram", {"text": "21st"})
-    assert err and res["code"] == "RATE_LIMITED"
-
-    # older than 60 s: no longer counted
-    async with await env["db"]() as s:
-        await s.execute(update(TelegramOutbox).values(
-            created_at=func.now() - text("interval '61 seconds'")))
-        await s.commit()
-    err, res = await call("send_telegram", {"text": "di nuovo"})
-    assert not err, res
+    assert all(not err for err, _ in results), results
+    assert len(await _outbox(env)) == 25
 
 
 async def test_send_telegram_limits(env):

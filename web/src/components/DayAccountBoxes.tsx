@@ -6,9 +6,6 @@ import { formatDateTime, formatMoney } from "@/lib/format";
 
 const inDay = (p: IntradayAccountPortfolio) => p.intraday_enabled || p.auto_rules_enabled;
 
-/** «gg/mm» of a yyyy-mm-dd date. */
-const dayMonth = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : iso);
-
 /** «potere d'acquisto 25.000,00 $ · margine ×2 · letto alle 10:30» (broker account state). */
 function accountLine(a: IntradayAccount): string {
   const parts = [a.buying_power == null ? "potere d'acquisto non noto" : `potere d'acquisto ${formatMoney(a.buying_power, "USD")}`];
@@ -18,12 +15,10 @@ function accountLine(a: IntradayAccount): string {
   return parts.join(" · ");
 }
 
-/** The cap usage of a portfolio in day mode. */
-function capLine(p: IntradayAccountPortfolio): string {
-  const used = p.used ?? 0;
-  if (p.max_day_trades_5d == null) return `usate ${used} (nessun tetto)`;
-  const left = `usate ${used} su ${p.max_day_trades_5d} · restano ${p.remaining ?? 0}`;
-  return p.frees_on ? `${left} · la prossima si libera il ${dayMonth(p.frees_on)}` : left;
+/** The day trades of a portfolio in day mode, as information only (no cap since 03/12/2026). */
+function countLine(p: IntradayAccountPortfolio): string {
+  const line = `operazioni di giornata nelle ultime 5 sedute: ${p.used ?? 0}`;
+  return p.pending ? `${line} · ${p.pending} in corso` : line;
 }
 
 function AccountBox({ a }: { a: IntradayAccount }) {
@@ -42,7 +37,7 @@ function AccountBox({ a }: { a: IntradayAccount }) {
           <li key={p.portfolio_id} className="flex flex-wrap gap-x-3">
             <span className="font-medium">{p.portfolio_name}</span>
             <span className="num text-muted">{`leva in giornata ${Number(p.day_leverage)}`}</span>
-            <span className="num text-muted">{capLine(p)}</span>
+            <span className="num text-muted">{countLine(p)}</span>
           </li>
         ))}
       </ul>

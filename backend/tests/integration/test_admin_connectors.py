@@ -285,7 +285,7 @@ async def test_instruments_crud_and_validation(admin):
 
 async def test_instruments_auto_add_toggle(admin):
     c = admin.client
-    assert (await c.get("/api/instruments/auto-add")).json() == {"on": True, "daily_limit": 25}
+    assert (await c.get("/api/instruments/auto-add")).json() == {"on": True}  # no daily cap
     r = await c.put("/api/instruments/auto-add", json={"on": False})
     assert r.status_code == 200 and r.json()["on"] is False
     assert (await c.get("/api/instruments/auto-add")).json()["on"] is False

@@ -33,7 +33,7 @@ const MODELS = [
 const rule = (over: Partial<AutoRule> = {}): AutoRule => ({
   id: "r1", portfolio_id: "p1", portfolio_name: "Prova", symbol: "AAPL", model: "breakout", status: "draft", status_it: "bozza",
   status_reason: null, status_changed_at: null, version: 1, params: { lookback_min: 20, stop_pct: "0.3" }, qty: "5", notional: null,
-  brakes: { max_trades_hour: 20 }, stream: "stream", stream_it: "con flusso", open_trade: false,
+  brakes: { max_consecutive_losses: 3 }, stream: "stream", stream_it: "con flusso", open_trade: false,
   today: { trades: 2, net: "12.5", net_currency: "USD" }, ...over,
 });
 
@@ -166,7 +166,7 @@ describe("AutoRules", () => {
     expect(posts[0]).toEqual({
       portfolio_id: "p1", symbol: "AAPL", model: "breakout", qty: "5",
       params: { lookback_min: 20, volume_mult: null, stop_pct: "0.3", target_pct: "0.5", max_hold_s: 300, entry: "market", max_age_s: "2" },
-      brakes: { max_trades_hour: 20, max_trades_day: 100, max_loss_day: null, max_loss_day_pct: "1", max_consecutive_losses: 3 },
+      brakes: { max_loss_day: null, max_loss_day_pct: "1", max_consecutive_losses: 3 },
     });
   });
 

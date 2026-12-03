@@ -46,7 +46,7 @@ from smtrading.fees.resolver import FeeQuote, load_rules, resolve_rule
 from smtrading.goals.plans import adds_to, open_closure, plan_closing_error
 from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.instruments.service import validate_price, validate_quantity
-from smtrading.intraday.day_trades import day_trade_leverage, fresh_buying_power, own_cap_usage
+from smtrading.intraday.day_trades import day_trade_leverage, fresh_buying_power
 from smtrading.intraday.models import day_scope
 from smtrading.ledger.models import Account, AccountBalance, AccountKind
 from smtrading.marketdata.quality import SUSPECT_REASON
@@ -182,26 +182,6 @@ async def _estimate_price(
         default_spread_bps=spread, tick=instrument.tick_size,
     )
     return price, quote
-
-
-async def _check_own_day_trade_cap(
-    session: AsyncSession, portfolio: Portfolio, instrument: Instrument, now: datetime
-) -> None:
-    """The portfolio's optional cap `max_day_trades_5d`; no query without a cap."""
-    if portfolio.max_day_trades_5d is None:
-        return
-    usage = await own_cap_usage(session, portfolio, now, instrument.symbol)
-    if usage.remaining is None or usage.remaining > 0:
-        return
-    when = (f"la prossima si libera il {usage.frees_on:%d/%m}" if usage.frees_on
-            else "quando una delle aperte si chiude senza operazione")
-    raise _Reject(
-        ErrorCode.DAY_TRADE_LIMIT,
-        f"Tetto operazioni di giornata del portafoglio raggiunto: {usage.used} usate su "
-        f"{usage.limit} nelle ultime 5 sedute (più {usage.pending} già aperte); {when}",
-        {"used": usage.used, "limit": usage.limit, "remaining": 0,
-         "frees_on": usage.frees_on.isoformat() if usage.frees_on else None},
-    )
 
 
 def _check_day_trade_leverage(
@@ -393,15 +373,12 @@ async def _run(
     if increases and bp_after < 0:
         raise _Reject(ErrorCode.INSUFFICIENT_BUYING_POWER, "insufficient buying power")
 
-    # 10: day trades: the portfolio's own cap and the broker's buying power. Only buys
-    # flagged day_trade, or entries of an automatic rule (crypto too, never flagged
-    # day_trade: leverage and buying power only), of a portfolio in day_scope; sells are
-    # never refused
+    # 10: day trades: the day leverage and the broker's buying power (no cap on the
+    # number of day trades since 03/12/2026). Only buys flagged day_trade, or entries of
+    # an automatic rule (crypto too), of a portfolio in day_scope; sells are never refused
     if (side == OrderSide.buy and (day_trade or auto_rule_id is not None)
             and day_scope(portfolio)):
         at = now or datetime.now(UTC)
-        if day_trade:
-            await _check_own_day_trade_cap(session, portfolio, instrument, at)
         link = (await session.get(BrokerLink, portfolio.broker_link_id)
                 if portfolio.broker_link_id else None)
         _check_day_trade_leverage(portfolio, link, valuation, notional_eur, costs, increases)

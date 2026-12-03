@@ -135,15 +135,19 @@ async def test_day_trade_sell_refused(env):
 
 
 async def test_preview_runs_the_day_checks(env):
-    await env["day_mode"](max_day_trades_5d=0)
-    is_error, r = await env["call"]("preview_order", _args(env, day_trade=True))
+    """The day leverage (min(3, 2) = 2 on 100,000 EUR): 1,500 shares at 200 $ = 240,000 EUR
+    is over it, within the portfolio's leverage 3. No cap on the number of day trades."""
+    await env["day_mode"](leverage=D(3))
+    is_error, r = await env["call"]("preview_order", _args(env, day_trade=True, qty="1500"))
     assert not is_error, r
-    assert r["ok"] is False and r["code"] == "DAY_TRADE_LIMIT"
+    assert r["ok"] is False and r["code"] == "INSUFFICIENT_BUYING_POWER"
+    assert r["details"]["reason"] == "day_trade_leverage"
     # 01/12: in day mode a buy without the flag is a day trade too (same checks)
-    is_error, r = await env["call"]("preview_order", _args(env))
-    assert not is_error and r["ok"] is False and r["code"] == "DAY_TRADE_LIMIT"
-    is_error, r = await env["call"]("preview_order", _args(env, side="sell"))
-    assert not is_error and r.get("code") != "DAY_TRADE_LIMIT"
+    is_error, r = await env["call"]("preview_order", _args(env, qty="1500"))
+    assert not is_error and r["ok"] is False
+    assert r["details"]["reason"] == "day_trade_leverage"
+    is_error, r = await env["call"]("preview_order", _args(env, day_trade=True))
+    assert not is_error and r["ok"] is True, r
 
 
 async def test_unflagged_buy_in_day_mode_is_stored_as_day_trade(env):
@@ -160,25 +164,15 @@ async def test_risk_limits_show_the_day_budget_only_in_day_mode(env):
     assert not is_error, r
     assert "day_trading" not in r
 
-    await env["day_mode"](max_day_trades_5d=2, day_close_minutes=10)
+    await env["day_mode"](day_close_minutes=10)
     is_error, r = await env["call"]("get_risk_limits", {"portfolio_id": env["pid"]})
     assert not is_error, r
     day = r["day_trading"]
     assert day["timeframes"] == ["15m"]
-    assert day["max_day_trades_5d"] == 2
-    assert day["used_5d"] == 0 and day["pending"] == 0 and day["available"] == 2
-    assert day["frees_on"] is None
+    assert day["used_5d"] == 0 and day["pending"] == 0
+    assert not {"max_day_trades_5d", "available", "frees_on"} & set(day)  # no cap (03/12)
     assert D(day["day_leverage"]) == D(1)
     assert day["day_positions"] == {}
     assert day["safety_close_minutes"] == 10
     assert day["market"] == "NYSE"
     assert set(day) >= {"session_close", "minutes_to_close", "broker_buying_power_usd"}
-
-
-async def test_risk_limits_without_a_cap(env):
-    """No cap: available null."""
-    await env["day_mode"]()
-    _, r = await env["call"]("get_risk_limits", {"portfolio_id": env["pid"]})
-    day = r["day_trading"]
-    assert day["max_day_trades_5d"] is None and day["available"] is None
-    assert day["day_positions"] == {}

@@ -149,12 +149,11 @@ async def test_get_quote_extended_hours_us_only(env, mcp_server, monkeypatch):
 
 
 async def test_get_quote_limit_and_validation(env):
-    err, out = await env["call"]("get_quote", {"symbols": [f"S{i}" for i in range(51)]})
-    assert err and out["code"] == "INVALID_ORDER"
     err, out = await env["call"]("get_quote", {"symbols": []})
     assert err and out["code"] == "INVALID_ORDER"
-    err, out = await env["call"]("get_quote", {"symbols": [f"S{i}" for i in range(50)]})
-    assert not err and len(out) == 50 and all("error" in v for v in out.values())
+    # any number of symbols (03/12/2026): asked to the providers in blocks
+    err, out = await env["call"]("get_quote", {"symbols": [f"S{i}" for i in range(120)]})
+    assert not err and len(out) == 120 and all("error" in v for v in out.values())
 
 
 async def test_get_bars_default_range_and_limit(env):

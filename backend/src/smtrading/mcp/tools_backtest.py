@@ -3,8 +3,8 @@
 A backtest is a pure simulation of a long-only strategy on historical bars; it never
 touches portfolios, orders or brokers. It is queued and run by the worker. Another agent's
 backtest is FORBIDDEN. With portfolio_id the portfolio's fee schedule is used and `read`
-permission on it is required. Limits: 2 queued or running per agent (RATE_LIMITED); at
-most 5 years of daily bars or 90 days of intraday bars (RISK_LIMIT_EXCEEDED).
+permission on it is required. No caps on backtests queued per agent, symbols or period
+(03/12/2026): only a timeout per run (`backtest.runner.TIMEOUT_S`).
 """
 
 from typing import Any
@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from smtrading.agents.service import require_permission
 from smtrading.backtest.models import Backtest
-from smtrading.backtest.runner import MAX_SYMBOLS, enqueue_backtest
+from smtrading.backtest.runner import enqueue_backtest
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.mcp.dto import parse_decimal, parse_int, parse_ts, parse_uuid
 from smtrading.mcp.instruments import ensure_instruments
@@ -72,8 +72,8 @@ def register(mcp: MCPServer) -> None:
         sold at the close of the last bar ending at or before the session close minus the
         portfolio's safety-close minutes (half days and holidays included) and no buy
         happens after it in the same session, as SMTrading does live for intraday
-        portfolios; such exits count in metrics.session_closes. At most 2 queued/running
-        per agent, 5 years of daily or 90 days of intraday bars."""
+        portfolios; such exits count in metrics.session_closes. No cap on queued
+        backtests, symbols or period; a run over the time limit ends failed ("timeout")."""
         args = {"strategy": strategy, "symbols": symbols, "timeframe": timeframe,
                 "from_date": from_date, "to_date": to_date, "initial_cash": initial_cash,
                 "params": params, "portfolio_id": portfolio_id,
@@ -95,8 +95,7 @@ def register(mcp: MCPServer) -> None:
             pid = parse_uuid(portfolio_id, "portfolio_id")
             if pid is not None:
                 await require_permission(ctx.session, ctx.agent_id, pid, "read")
-            if len(symbols) <= MAX_SYMBOLS:  # over the limit: enqueue_backtest refuses
-                await ensure_instruments(ctx, symbols)
+            await ensure_instruments(ctx, symbols)
             bt = await enqueue_backtest(
                 ctx.session, ctx.agent_id, strategy=strategy, symbols=symbols,
                 timeframe=timeframe, start=start, end=end, initial_cash=cash,

@@ -239,11 +239,12 @@ async def test_models_catalog_serialised(env):
 
 async def test_create_update_activate_flow(env):
     pid = await _portfolio(env)
-    rule = await _create(env, pid, brakes={"max_trades_hour": 5})
+    rule = await _create(env, pid, brakes={"max_consecutive_losses": 5, "max_trades_hour": 5})
     assert rule["status"] == "draft" and rule["status_it"] == "bozza"
     assert rule["version"] == 1 and rule["qty"] == "2" and rule["notional"] is None
     assert rule["params"]["stop_pct"] == "0.4" and rule["params"]["lookback_min"] == 10
-    assert rule["brakes"]["max_trades_hour"] == 5
+    assert rule["brakes"]["max_consecutive_losses"] == 5
+    assert "max_trades_hour" not in rule["brakes"]  # removed 03/12/2026: ignored
     assert rule["portfolio_name"].startswith("P-") and rule["open_trade"] is False
     assert rule["today"] == {"trades": 0, "net": "0", "net_currency": "EUR"}
     rid = rule["id"]
@@ -256,7 +257,7 @@ async def test_create_update_activate_flow(env):
     assert r.status_code == 200, r.text
     v2 = r.json()
     assert v2["version"] == 2 and v2["notional"] == "500" and v2["qty"] is None
-    assert v2["params"]["stop_pct"] == "0.6" and v2["brakes"]["max_trades_hour"] == 5
+    assert v2["params"]["stop_pct"] == "0.6" and v2["brakes"]["max_consecutive_losses"] == 5
     assert await env.redis.get(f"autorules:rejected:{rid}") is None
 
     await env.redis.set(f"autorules:rejected:{rid}", "1")
@@ -701,8 +702,8 @@ async def test_portfolio_brakes_patch(env):
 
     pid = await _portfolio(env)
     r = await env.client.patch(f"/api/portfolios/{pid}",
-                               json={"auto_brakes": {"max_trades_hour": 500}})
-    _refused(r, text="max_trades_hour")
+                               json={"auto_brakes": {"max_consecutive_losses": 500}})
+    _refused(r, text="max_consecutive_losses")
     r = await env.client.patch(f"/api/portfolios/{pid}",
                                json={"auto_brakes": {"max_loss_day": 10.5}})
     _refused(r, text="testo")
@@ -710,8 +711,9 @@ async def test_portfolio_brakes_patch(env):
         "auto_brakes": {"max_trades_hour": 30, "max_loss_day": "250", "max_open_positions": 3}})
     assert r.status_code == 200, r.text
     brakes = r.json()["auto_brakes"]
-    assert brakes["max_trades_hour"] == 30 and brakes["max_loss_day"] == "250"
-    assert brakes["max_open_positions"] == 3 and brakes["max_trades_day"] == 300
+    assert brakes["max_loss_day"] == "250" and brakes["max_open_positions"] == 3
+    # no cap on the number of trades (03/12/2026): an old client's key is dropped
+    assert "max_trades_hour" not in brakes and "max_trades_day" not in brakes
     async with env.sm() as s:
         assert (await s.get(Portfolio, uuid.UUID(pid))).auto_brakes == brakes
     audit = (await _audits(env, "admin:portfolio.intraday"))[-1]
@@ -840,7 +842,7 @@ async def test_mcp_unchanged_after_routes():
 
     mcp = build_mcp()
     assert await catalog_fingerprint(mcp) == (
-        "363f4e0df406ab9b4ec2d9198c814b72d99631d2844479cc1a6f09dfdc0d1a96")
+        "4e924d85b794672285867af5f8fe298c9a31857b6f30aab3321cf680c57b3119")
     names = [t.name for t in await mcp.list_tools()]
     assert not [n for n in names if "auto" in n or "rule" in n]
 

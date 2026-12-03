@@ -36,8 +36,8 @@ from smtrading.intraday.day_trades import (
     ACCOUNT_KINDS,
     DAY_TRADE_MAX_LEVERAGE,
     day_trade_leverage,
+    day_trade_usage,
     fresh_buying_power,
-    own_cap_usage,
 )
 from smtrading.intraday.models import INTRADAY_TIMEFRAMES, IntradayTrigger, day_scope
 from smtrading.mcp.dto import parse_int, to_jsonable
@@ -48,14 +48,10 @@ router = APIRouter(prefix="/api", tags=["intraday"], dependencies=[Depends(requi
 DEFAULT_TRIGGER_LIMIT, MAX_TRIGGER_LIMIT = 50, 200
 DAY_FIELDS = (
     "intraday_enabled", "auto_rules_enabled", "intraday_timeframes",
-    "intraday_wake_agent_id", "day_close_minutes", "max_day_trades_5d",
-    "intraday_max_wakes_per_hour", "intraday_max_wakes_day",
+    "intraday_wake_agent_id", "day_close_minutes",
 )
 _SWITCHES = ("intraday_enabled", "auto_rules_enabled")
 DAY_CLOSE_MINUTES = (2, 60)
-MAX_DAY_TRADES_5D = (0, 100)
-WAKES_PER_HOUR = (1, 60)
-WAKES_PER_DAY = (1, 500)
 WAKE_AGENT_MESSAGE = "l'agente da svegliare deve essere attivo e avere accesso a questo portafoglio"
 ONE_MODE_MESSAGE = (
     "Un portafoglio lavora in un solo modo: spegni il lavoro in giornata con l'agente prima "
@@ -115,15 +111,6 @@ def day_values(body, fields: set[str]) -> dict[str, Any]:
     if "day_close_minutes" in fields:
         out["day_close_minutes"] = _bounded(body.day_close_minutes, "day_close_minutes",
                                             DAY_CLOSE_MINUTES)
-    if "max_day_trades_5d" in fields:
-        out["max_day_trades_5d"] = _bounded(body.max_day_trades_5d, "max_day_trades_5d",
-                                            MAX_DAY_TRADES_5D, nullable=True)
-    if "intraday_max_wakes_per_hour" in fields:
-        out["intraday_max_wakes_per_hour"] = _bounded(
-            body.intraday_max_wakes_per_hour, "intraday_max_wakes_per_hour", WAKES_PER_HOUR)
-    if "intraday_max_wakes_day" in fields:
-        out["intraday_max_wakes_day"] = _bounded(
-            body.intraday_max_wakes_day, "intraday_max_wakes_day", WAKES_PER_DAY, nullable=True)
     return out
 
 
@@ -219,7 +206,7 @@ def _margin(multiplier: Any) -> bool:
 async def list_accounts(session: DbSession) -> list[dict]:
     """Per broker link with at least one non-archived portfolio: the account state last
     read (`fresh`: read within ACCOUNT_STATE_MAX_AGE), and per portfolio its switches,
-    leverage, day leverage and own day-trade cap usage (only in day scope, else null)."""
+    leverage, day leverage and day trades as information (only in day scope, else null)."""
     now = datetime.now(UTC)
     portfolios = list(await session.scalars(
         select(Portfolio).where(Portfolio.broker_link_id.is_not(None),
@@ -237,17 +224,14 @@ async def list_accounts(session: DbSession) -> list[dict]:
         state = link.pdt_state if isinstance(link.pdt_state, dict) else {}
         rows = []
         for p in by_link[link.id]:
-            usage = await own_cap_usage(session, p, now) if day_scope(p) else None
+            usage = await day_trade_usage(session, p, now) if day_scope(p) else None
             rows.append({
                 "portfolio_id": p.id, "portfolio_name": p.name,
                 "intraday_enabled": p.intraday_enabled,
                 "auto_rules_enabled": p.auto_rules_enabled, "leverage": p.leverage,
                 "day_leverage": day_trade_leverage(p, link),
-                "max_day_trades_5d": p.max_day_trades_5d,
                 "used": usage.used if usage else None,
                 "pending": usage.pending if usage else None,
-                "remaining": usage.remaining if usage else None,
-                "frees_on": usage.frees_on if usage else None,
             })
         out.append({
             "link_id": link.id, "link_name": link.name, "kind": link.kind,

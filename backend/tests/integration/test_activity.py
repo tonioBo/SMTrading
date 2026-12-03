@@ -488,7 +488,6 @@ async def test_log_decision_requires_read(db_session):
     ({"kind": "foo"}, "kind"),
     ({"summary": "   "}, "summary"),
     ({"summary": "x" * 501}, "summary"),
-    ({"symbols": [f"S{i}" for i in range(51)]}, "symbols"),
     ({"symbols": ["X" * 33]}, "symbols"),
     ({"symbols": "AAPL"}, "symbols"),
     ({"details": {"blob": "x" * 9000}}, "details"),

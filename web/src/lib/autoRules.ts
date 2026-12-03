@@ -114,8 +114,6 @@ export interface BrakeSpec {
 
 /** The brakes of a rule; the portfolio adds the cap on open positions. */
 export const RULE_BRAKES: BrakeSpec[] = [
-  { key: "max_trades_hour", label: "Operazioni all'ora", help: "da 1 a 120", kind: "int", lo: 1, hi: 120 },
-  { key: "max_trades_day", label: "Operazioni al giorno", help: "da 1 a 1000", kind: "int", lo: 1, hi: 1000 },
   { key: "max_loss_day", label: "Perdita massima del giorno (importo)", help: "nella valuta del portafoglio, maggiore di 0", kind: "dec", lo: 0, hi: null },
   { key: "max_loss_day_pct", label: "Perdita massima del giorno (%)", help: "oltre 0, fino a 50", kind: "dec", lo: 0, hi: 50 },
   { key: "max_consecutive_losses", label: "Perdite di fila", help: "da 1 a 20", kind: "int", lo: 1, hi: 20 },
@@ -126,8 +124,8 @@ export const PORTFOLIO_BRAKES: BrakeSpec[] = [
 ];
 
 /** The brakes a new rule / a portfolio starts with (the server's defaults). */
-export const RULE_BRAKE_DEFAULTS: Record<string, string> = { max_trades_hour: "20", max_trades_day: "100", max_loss_day: "", max_loss_day_pct: "1", max_consecutive_losses: "3" };
-export const PORTFOLIO_BRAKE_DEFAULTS: Record<string, string> = { max_trades_hour: "60", max_trades_day: "300", max_loss_day: "", max_loss_day_pct: "2", max_consecutive_losses: "5", max_open_positions: "5" };
+export const RULE_BRAKE_DEFAULTS: Record<string, string> = { max_loss_day: "", max_loss_day_pct: "1", max_consecutive_losses: "3" };
+export const PORTFOLIO_BRAKE_DEFAULTS: Record<string, string> = { max_loss_day: "", max_loss_day_pct: "2", max_consecutive_losses: "5", max_open_positions: "5" };
 
 export const BRAKES_HELP = "Lasciato vuoto, il freno è spento.";
 

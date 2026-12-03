@@ -128,13 +128,11 @@ def test_grid_expands_skips_invalid_combinations_and_dedupes():
 
 
 def test_grid_limits():
-    with pytest.raises(SMTError) as e:
-        research.expand_grid("sma_cross", {}, {"fast": list(range(1, 21)),
-                                               "slow": list(range(30, 41))}, limit=200)
-    assert e.value.code == ErrorCode.RISK_LIMIT_EXCEEDED and e.value.details["limit"] == 200
-    with pytest.raises(SMTError) as e:
-        research.grid_size({"fast": list(range(1, 22))})
-    assert e.value.code == ErrorCode.RISK_LIMIT_EXCEEDED
+    # 03/12/2026 (owner decision): no cap on combinations or values per parameter
+    combos, _, _ = research.expand_grid("sma_cross", {}, {"fast": list(range(1, 21)),
+                                                          "slow": list(range(30, 41))})
+    assert len(combos) == 220
+    assert research.grid_size({"fast": list(range(1, 30))}) == 29
     for bad in ({"nope": [1]}, {"fast": []}, {"fast": 5}, []):
         with pytest.raises(SMTError) as e:
             research.expand_grid("sma_cross", {}, bad, limit=200)

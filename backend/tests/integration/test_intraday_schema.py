@@ -52,9 +52,9 @@ async def test_intraday_defaults_are_off(db_session, qs, p):
     assert p.auto_rules_enabled is False
     assert p.intraday_timeframes == ["15m", "1h"]
     assert p.day_close_minutes == 10
-    assert p.intraday_max_wakes_per_hour == 6
+    assert not hasattr(p, "intraday_max_wakes_per_hour")  # removed 03/12/2026 (0062)
     assert p.intraday_wake_agent_id is None
-    assert p.max_day_trades_5d is None
+    assert not hasattr(p, "max_day_trades_5d")  # removed 03/12/2026 (0061)
     order = await place_order(db_session, qs, _req(p), now=OPEN)
     assert order.day_trade is False
     margin = await db_session.scalar(
@@ -68,9 +68,9 @@ async def test_defaults_are_server_side(db_session, seeded):
         " 75, 0, 'active', 'Europe/Rome')"),
                              {"i": uuid.uuid4()})
     row = (await db_session.execute(text(
-        "select intraday_enabled, auto_rules_enabled, intraday_timeframes, day_close_minutes,"
-        " intraday_max_wakes_per_hour from portfolios where name = 'SRV'"))).one()
-    assert tuple(row) == (False, False, ["15m", "1h"], 10, 6)
+        "select intraday_enabled, auto_rules_enabled, intraday_timeframes, day_close_minutes"
+        " from portfolios where name = 'SRV'"))).one()
+    assert tuple(row) == (False, False, ["15m", "1h"], 10)
 
 
 @pytest.mark.parametrize("a,b,expected", [(False, False, False), (True, False, True),
@@ -99,7 +99,7 @@ async def test_client_order_id_reused_with_other_day_trade_is_invalid(db_session
         await place_order(db_session, qs, _req(p, client_order_id="dt-1", day_trade=True),
                           now=OPEN)
     assert exc.value.code == ErrorCode.INVALID_ORDER
-    assert ErrorCode.DAY_TRADE_LIMIT == "DAY_TRADE_LIMIT"
+    assert "DAY_TRADE_LIMIT" not in ErrorCode.__members__  # no day-trade cap (03/12/2026)
     assert await db_session.scalar(
         select(Order.day_trade).where(Order.id == first.id)) is False
 
@@ -107,9 +107,6 @@ async def test_client_order_id_reused_with_other_day_trade_is_invalid(db_session
 @pytest.mark.parametrize("sql", [
     "update portfolios set day_close_minutes = 1",
     "update portfolios set day_close_minutes = 61",
-    "update portfolios set intraday_max_wakes_per_hour = 0",
-    "update portfolios set intraday_max_wakes_per_hour = 61",
-    "update portfolios set max_day_trades_5d = -1",
     "update risk_profiles set day_close_limit_margin_pct = 0",
     "update risk_profiles set day_close_limit_margin_pct = 5.1",
 ])

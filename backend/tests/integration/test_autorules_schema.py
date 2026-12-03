@@ -156,7 +156,7 @@ async def test_versions_on_update(db_session, seeded):
     assert versions[1].params["lookback_min"] == 20
     assert versions[2].params["lookback_min"] == 30
     assert versions[2].qty == D(2) and versions[2].created_by == BY
-    assert versions[1].brakes["max_trades_hour"] == RULE_BRAKE_DEFAULTS.max_trades_hour
+    assert versions[1].brakes["max_consecutive_losses"] == RULE_BRAKE_DEFAULTS.max_consecutive_losses
     await rules.activate(db_session, r.id, by=BY, now=OPEN)
     with pytest.raises(SMTError) as exc:
         await rules.update_rule(db_session, r.id, qty=D(3), by=BY)
@@ -328,12 +328,12 @@ async def test_disable_switch_pauses_rules(admin):  # noqa: F811
 
 async def test_active_rules_single_query(db_session, seeded):
     on, off = await _pf(db_session), await _pf(db_session)
-    r = await _rule(db_session, on, brakes={"max_trades_hour": 5})
+    r = await _rule(db_session, on, brakes={"max_consecutive_losses": 5})
     other = await _rule(db_session, off, symbol="MSFT")
     await rules.activate(db_session, r.id, by=BY, now=OPEN)
     await rules.activate(db_session, other.id, by=BY, now=OPEN)
     off.auto_rules_enabled = False
-    on.auto_brakes = {"max_trades_day": 50}
+    on.auto_brakes = {"max_consecutive_losses": 7, "max_trades_day": 50}  # an old key
     await db_session.flush()
     statements: list[str] = []
 
@@ -352,9 +352,9 @@ async def test_active_rules_single_query(db_session, seeded):
     assert (a.version, a.portfolio_id, a.symbol, a.model) == (1, on.id, "AAPL", "breakout")
     assert a.params["lookback_min"] == 20 and a.params["stop_pct"] == D("0.3")
     assert (a.qty, a.notional) == (D(1), None)
-    assert a.brakes.max_trades_hour == 5 and a.brakes.max_open_positions == 1
-    assert a.portfolio_brakes.max_trades_day == 50
-    assert a.portfolio_brakes.max_trades_hour == PORTFOLIO_BRAKE_DEFAULTS.max_trades_hour
+    assert a.brakes.max_consecutive_losses == 5 and a.brakes.max_open_positions == 1
+    assert a.portfolio_brakes.max_consecutive_losses == 7
+    assert a.portfolio_brakes.max_open_positions == PORTFOLIO_BRAKE_DEFAULTS.max_open_positions
     assert (a.market, a.asset_class, a.tick_size) == ("NASDAQ", "us_equity", D("0.0001"))
     assert (a.day_close_minutes, a.base_currency) == (10, "EUR")
 
