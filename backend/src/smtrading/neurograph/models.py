@@ -10,7 +10,7 @@ _STATUSES = ",".join(f"'{s}'" for s in EXPORT_STATUSES)
 
 
 class NeurographExport(Base):
-    """The last send of one file (type, Rome day, version) to Neurograph's ingest API
+    """The last send of one file (type, Rome day, version) to Sestante's ingest API
     (smtrading.neurograph.sender): `confirmed` (201/200, never sent again), `rejected` (400
     or too big: that version is not retried) or `failed` (401, 5xx, timeout: retried the
     next night). Also the «Fiume dei flussi» export events (flow.events)."""
@@ -39,7 +39,7 @@ _OUTCOMES = ",".join(f"'{s}'" for s in NIGHT_OUTCOMES)
 
 
 class NeurographExportNight(Base):
-    """The outcome of one night's run (sender.run_nightly): `outage` (Neurograph
+    """The outcome of one night's run (sender.run_nightly): `outage` (Sestante
     unreachable, 503 or a 5xx on a file), `unauthorized` (key refused) or `ok`; the
     consecutive outage / unauthorized nights decide the «once per streak» alerts."""
 

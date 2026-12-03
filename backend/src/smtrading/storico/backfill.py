@@ -20,7 +20,7 @@ day just closed, late corrections), in batches of BATCH_REFRESH symbols where th
 one by one otherwise. A stored close that differs by more than ADJUST_SHARE from the new one (a split
 or an adjusted history) drops the symbol's daily history and restarts its backfill.
 
-Days whose bars change here are marked `stale` in `storico_sends` (sent again to Neurograph with a higher version).
+Days whose bars change here are marked `stale` in `storico_sends` (sent again to Sestante with a higher version).
 Nothing here places or changes an order."""
 
 import logging
@@ -86,7 +86,7 @@ def make_allow(redis: Any) -> Callable[[str, quota.Budget | None], Awaitable[boo
 
 
 async def mark_stale(session: AsyncSession, kind: str, lo: datetime, hi: datetime) -> None:
-    """The «storico» days of [lo, hi] already confirmed by Neurograph are sent again (higher version)."""
+    """The «storico» days of [lo, hi] already confirmed by Sestante are sent again (higher version)."""
     await session.execute(text(
         "UPDATE storico_sends SET status = 'stale' WHERE tipo = :k AND giorno >= :a AND giorno <= :b "
         "AND status = 'confirmed'"), {"k": kind, "a": lo.date(), "b": hi.date()})

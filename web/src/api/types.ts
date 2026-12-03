@@ -186,7 +186,7 @@ export interface Portfolio {
   archived_by?: string | null;
   /** false: left out of the totals and of the total goals / piano (`portfolios.in_totals`) */
   in_totals?: boolean;
-  /** outside the totals, its data still go to Neurograph's nightly export, tagged «prova_intraday» */
+  /** outside the totals, its data still go to Sestante's nightly export, tagged «prova_intraday» */
   neurograph_export?: boolean;
   /** «Gemelli senza agenti»: the original this twin copies (simulated, no agent, outside the totals) */
   twin_of_id?: string | null;

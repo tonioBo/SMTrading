@@ -1,4 +1,4 @@
-"""The worker's «neurograph raccolta» job: the collected market data (`neurograph.raccolta`) sent to Neurograph in parts.
+"""The worker's «neurograph raccolta» job: the collected market data (`neurograph.raccolta`) sent to Sestante in parts.
 
 Every CHECK_S, at any hour: the Redis mirror of the setting is refreshed from the database (always, so a change reaches
 every process within a pass even if the portal could not write the mirror). Then, with the export key and the setting
@@ -6,14 +6,14 @@ on, the stream is sent: no cap on the data, so the stream is kept small by sendi
 
 A pass reads the stream in id order, up to the last id present when it started, and cuts it into parts: consecutive
 records of one UTC day (the day of the stream id: Redis's own clock, which only grows), up to PART_BYTES of body each
-(a single record bigger than that is a part on its own). Contract (agreed with Neurograph):
+(a single record bigger than that is a part on its own). Contract (agreed with Sestante):
 
     POST {SMT_NEUROGRAPH_EXPORT_URL}/mercato/{AAAA-MM-GG}
     Authorization: Bearer <key>     Content-Type: application/x-ndjson
     X-SMT-Export-Id: smtrading:mercato:{day}:{part}     X-SMT-Rows: <n>
 
 `part` = the milliseconds of the part's first stream id followed by its sequence number on 3 digits ("1764633600123-0"
--> "1764633600123000"; a sequence of 1000 or more counts as 999: the rare collision is harmless, see below). Neurograph
+-> "1764633600123000"; a sequence of 1000 or more counts as 999: the rare collision is harmless, see below). Sestante
 keeps each part apart (mercato/{day}/{part}.jsonl): the same part again with the same or fewer rows is 200 «già
 presente», with more rows it replaces the stored one. A part sent again can only grow (records are appended in id
 order), so a retry is always safe. 201 new, 200 present or replaced, 400 bad, 401/403 key.
@@ -21,7 +21,7 @@ order), so a retry is always safe. 201 new, 200 present or replaced, 400 bad, 40
 One row per record: {"id" (the stream id), "ts" (ISO UTC), "capacita", "fornitore", "classe", "chiave" (the request's
 arguments), "dati" (the provider's result as SMTrading caches it, JSON; a data source's answer that is not JSON stays
 text)}. After a 200/201 exactly the records of that part are deleted from the stream; on any other answer they stay,
-the rest of that day waits for the next pass (other days go on), and an unreachable Neurograph or a refused key ends the
+the rest of that day waits for the next pass (other days go on), and an unreachable Sestante or a refused key ends the
 pass. Status for the page in Redis: the last part sent (LAST_SEND) and the parts and bytes sent per UTC day (SENT_DAY).
 No key or setting off = nothing sent. Nothing here places or changes an order.
 """
@@ -121,7 +121,7 @@ async def send_part(redis: Any, http: httpx.AsyncClient, url: str, key: str, par
     body = b"\n".join(part.lines)
     r = await _post(http, url, key, KIND, part.day, name, body, len(part.lines))
     ok = r.status == CONFIRMED
-    await pulses.add(redis, pulses.NG_SEND, KIND, ok=ok)  # Prezzi → Neurograph on the river
+    await pulses.add(redis, pulses.NG_SEND, KIND, ok=ok)  # Prezzi → Sestante on the river
     if ok:
         await redis.xdel(raccolta.STREAM, *part.ids)
     result = {"at": now.isoformat(), "giorno": part.day.isoformat(), "parte": name,

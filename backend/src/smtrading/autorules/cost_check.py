@@ -10,7 +10,7 @@ the way out). The spread is the quote's (ask - bid) / mid when the router has bo
 class (DEFAULT_SPREAD_PCT, `spread_source: "default"`). Not counted: the slippage beyond the quoted spread, the regulatory
 fees on sells (Alpaca's SEC/TAF), the currency conversion fee.
 
-Neurograph's tests T0-r6 / T0-r8: with Alpaca's crypto fees (0.25 % per side) the default +0.5 % target could not win any
+Sestante's tests T0-r6 / T0-r8: with Alpaca's crypto fees (0.25 % per side) the default +0.5 % target could not win any
 trade, and the automatic rules' gross edge was between -0.1 and +1.2 basis points per trade.
 """
 
@@ -26,7 +26,7 @@ from smtrading.marketdata.types import Quote
 log = logging.getLogger(__name__)
 
 # Rough spreads (full bid/ask width, % of the price) when the router has no bid and ask: large US stocks trade around
-# 1-2 basis points (Neurograph measured about 1 bp per side on the Nasdaq-100, T0-k), smaller ones and European stocks
+# 1-2 basis points (Sestante measured about 1 bp per side on the Nasdaq-100, T0-k), smaller ones and European stocks
 # wider; Alpaca's crypto book around 0.1 %; major FX pairs around 0.02 %.
 DEFAULT_SPREAD_PCT: dict[AssetClass, Decimal] = {
     AssetClass.us_equity: Decimal("0.05"),
@@ -39,7 +39,7 @@ _PREC = 60
 _Q4 = Decimal("0.0001")
 _Q2 = Decimal("0.01")
 NOTE = ("Information only, it never blocks a rule. round_trip_cost_pct = commission on both sides + the bid/ask spread "
-        "once; slippage, regulatory and currency fees are not counted, so the real cost is higher. Neurograph's tests "
+        "once; slippage, regulatory and currency fees are not counted, so the real cost is higher. Sestante's tests "
         "T0-r6/T0-r8: with Alpaca crypto fees the default +0.5 % target could not win any trade, and the automatic rules' "
         "gross edge was between -0.1 and +1.2 bp per trade.")
 

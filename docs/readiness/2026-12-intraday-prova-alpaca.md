@@ -109,7 +109,7 @@ Per ogni passo: azione, controllo atteso, cosa annotare nel documento di prontez
 ## Portafoglio degli agenti in giornata (3.000 $, modo A)
 
 Dopo la prova a seduta piena e la pulizia. Decisioni del 28/11: fuori dai totali e dagli obiettivi
-della campagna, dati a Neurograph con `ambito: prova_intraday`. Messa in linea del codice e
+della campagna, dati a Neurograph (oggi Sestante) con `ambito: prova_intraday`. Messa in linea del codice e
 creazione **solo ad agenti Paperclip fermi**.
 
 1. `POST /api/portfolios` con capitale 3.000 (valuta USD), `in_totals=false`, un nome e un `code`

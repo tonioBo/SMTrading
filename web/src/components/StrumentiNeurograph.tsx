@@ -1,5 +1,5 @@
 /**
- * «Strumenti esposti agli agenti» (the «Neurograph» page, admin only): the MCP tools that call Neurograph, derived on
+ * «Strumenti esposti agli agenti» (the «Sestante» page, admin only): the MCP tools that call Sestante, derived on
  * the server from the «Fiume dei flussi» map, each with what it gives and how much the agents used it (calls and
  * errors in the last 24 hours and 7 days, the last call, who called it).
  */
@@ -19,7 +19,7 @@ export function StrumentiNeurograph() {
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <p className="max-w-3xl text-muted">
-          Gli strumenti degli agenti che chiamano Neurograph, con quanto li hanno usati. Un errore è una chiamata che non è
+          Gli strumenti degli agenti che chiamano il Sestante, con quanto li hanno usati. Un errore è una chiamata che non è
           andata a buon fine (anche per un parametro sbagliato dell'agente).
           {d && d.agents.length > 0 && <> Li possono usare tutti gli agenti attivi: {d.agents.join(", ")}.</>}
         </p>

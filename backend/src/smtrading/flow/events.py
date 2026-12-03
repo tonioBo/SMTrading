@@ -21,9 +21,9 @@ Read only: one bounded query per source, nothing written, nothing published.
     mcp_audit_log    a portal action      Portale → Motore (orders), → Database (settings,
     (`admin:*`)                           portfolios…); the TV's and the test message's
                                           are drawn from tv_events and the outbox
-    neurograph_exports  the nightly export  Database → Neurograph («esportazione <tipo>»,
+    neurograph_exports  the nightly export  Database → Sestante («esportazione <tipo>»,
                                           the last attempt of each file)
-    storico_sends    a «storico» day    Storico prezzi → Neurograph («storico <tipo>», the
+    storico_sends    a «storico» day    Storico prezzi → Sestante («storico <tipo>», the
                                           last attempt of each day)
     tv_events        a screen sent to a TV  Portale → Schermo TV («schermata <nome>»,
                                           «rotazione», «spegnimento»)
@@ -38,14 +38,14 @@ events above out of a window):
                      writes               candele», `count` the flushes; error when a block
                                           failed or rows were dropped)
     storico_r        bars read back       Storico prezzi → Prezzi («candele dallo storico»)
-    ng_send          a file to Neurograph Prezzi → Neurograph (barre1m, mercato), Database →
-                                          Neurograph (portafoglio)
+    ng_send          a file to Sestante Prezzi → Sestante (barre1m, mercato), Database →
+                                          Sestante (portafoglio)
     pc_task          a task for an agent  Sorveglianza → Paperclip (goal alerts, protections)
     pc_read          the Paperclip reader Paperclip → Database («costi e cicli»)
     tv_read          a TV reading a screen  Database or Prezzi («Mercati di oggi») → Schermo TV
 
 Orders, fills and automatic trades only of the portfolios counted in the totals or flagged
-`neurograph_export` (`neurograph_portfolio_ids`, the same as the Neurograph export: hidden
+`neurograph_export` (`neurograph_portfolio_ids`, the same as the Sestante export: hidden
 test and archived portfolios left out); the agents' MCP
 calls always (they are real traffic, also on a test portfolio). Of a call's parameters
 only the symbol (`symbol`, or the first of `symbols`) leaves the database.
@@ -362,7 +362,7 @@ async def _portal(session, since, until, limit) -> list[dict]:
 
 
 async def _exports(session, since, until, limit) -> list[dict]:
-    """The nightly export's files to Neurograph: a file sent again (a retry) keeps its id
+    """The nightly export's files to Sestante: a file sent again (a retry) keeps its id
     and moves to its last attempt."""
     q = (select(NeurographExport.kind, NeurographExport.day, NeurographExport.version,
                 NeurographExport.status, NeurographExport.sent_at)
@@ -466,7 +466,7 @@ async def _pulse_events(redis, since, until) -> list[dict]:
 
 
 async def _storico(session, since, until, limit) -> list[dict]:
-    """The «storico» days sent to Neurograph (smtrading.storico.neurograph): Storico prezzi → Neurograph, the last
+    """The «storico» days sent to Sestante (smtrading.storico.neurograph): Storico prezzi → Sestante, the last
     attempt of each day."""
     q = (select(StoricoSend.tipo, StoricoSend.giorno, StoricoSend.version, StoricoSend.status,
                 StoricoSend.sent_at)

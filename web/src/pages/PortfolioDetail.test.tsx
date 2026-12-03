@@ -997,19 +997,19 @@ describe("PortfolioDetail", () => {
     await waitFor(() => expect(patches).toEqual([{ in_totals: false }]));
   });
 
-  it("«Dati a Neurograph»: only outside the totals, saved on change", async () => {
+  it("«Dati al Sestante»: only outside the totals, saved on change", async () => {
     current = { ...portfolio, in_totals: false };
     const user = await openTab("Impostazioni");
-    const box = await screen.findByRole("checkbox", { name: "Dati a Neurograph anche fuori dai totali" });
+    const box = await screen.findByRole("checkbox", { name: "Dati al Sestante anche fuori dai totali" });
     expect(box).not.toBeChecked();
     await user.click(box);
     await waitFor(() => expect(patches).toEqual([{ neurograph_export: true }]));
   });
 
-  it("«Dati a Neurograph»: hidden for a portfolio in the totals", async () => {
+  it("«Dati al Sestante»: hidden for a portfolio in the totals", async () => {
     await openTab("Impostazioni");
     await screen.findByRole("checkbox", { name: "Conteggiato nei totali e negli obiettivi complessivi" });
-    expect(screen.queryByRole("checkbox", { name: "Dati a Neurograph anche fuori dai totali" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Dati al Sestante anche fuori dai totali" })).not.toBeInTheDocument();
   });
 
   it("«Conteggiato nei totali»: the API's refusal is shown", async () => {

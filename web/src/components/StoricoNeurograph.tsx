@@ -1,5 +1,5 @@
 /**
- * «Storico dei prezzi per Neurograph» (the «Neurograph» page, admin only): the switch and the kinds of the nightly «storico»
+ * «Storico dei prezzi per il Sestante» (the «Sestante» page, admin only): the switch and the kinds of the nightly «storico»
  * send (the price history kept in SMTrading's database, one day per file), with how many days each kind has sent.
  */
 import { useEffect, useState } from "react";
@@ -42,13 +42,13 @@ export function StoricoNeurograph() {
     <Card data-testid="storico-neurograph">
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center justify-between gap-2">
-          Storico dei prezzi per Neurograph
+          Storico dei prezzi per il Sestante
           <label className="flex items-center gap-2 text-sm font-normal">
             <Switch
               checked={s.on}
               disabled={save.isPending}
               onCheckedChange={(on) => put({ on }, on ? "Invio dello storico acceso" : "Invio dello storico spento")}
-              aria-label="Storico dei prezzi per Neurograph"
+              aria-label="Storico dei prezzi per il Sestante"
             />
             {s.on ? "acceso" : "spento"}
           </label>
@@ -56,11 +56,11 @@ export function StoricoNeurograph() {
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         <p className="max-w-3xl text-muted">
-          Ogni notte, tra l&apos;1 e le 7, SMTrading manda a Neurograph lo storico che conserva nel suo database: un giorno per file, prima i più
-          recenti, poi il passato recuperato. Un giorno completato più tardi dal recupero viene rimandato. È SMTrading a chiamare Neurograph: Neurograph
+          Ogni notte, tra l&apos;1 e le 7, SMTrading manda al Sestante lo storico che conserva nel suo database: un giorno per file, prima i più
+          recenti, poi il passato recuperato. Un giorno completato più tardi dal recupero viene rimandato. È SMTrading a chiamare il Sestante: il Sestante
           non legge il database. La raccolta qui sopra resta la copia delle risposte del giorno; lo storico è la versione ordinata, giorno per giorno.
         </p>
-        {!s.chiave && <p className="text-warn" role="status">Manca la chiave di invio a Neurograph: lo storico resta fermo anche se acceso.</p>}
+        {!s.chiave && <p className="text-warn" role="status">Manca la chiave di invio al Sestante: lo storico resta fermo anche se acceso.</p>}
         <fieldset className="space-y-2">
           <legend className="text-xs font-medium uppercase tracking-wide text-muted">Cosa mandare</legend>
           <div className="grid grid-cols-1 gap-1 sm:grid-cols-3">

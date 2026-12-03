@@ -171,7 +171,7 @@ async def test_routes_refuse_to_link_count_or_assign_a_twin(env):
     r = await c.patch(f"/api/portfolios/{twin_id}", json={"in_totals": True})
     assert r.status_code == 403 and "resta fuori dai totali" in r.json()["message"], r.text
     r = await c.patch(f"/api/portfolios/{twin_id}", json={"neurograph_export": False})
-    assert r.status_code == 403 and "vanno sempre a Neurograph" in r.json()["message"], r.text
+    assert r.status_code == 403 and "vanno sempre al Sestante" in r.json()["message"], r.text
     r = await c.put(f"/api/agents/{agent_id}/portfolios",
                     json=[{"portfolio_id": str(twin_id), "permission": "read"}])
     assert r.status_code == 403 and "nessun agente può accedervi" in r.json()["message"]

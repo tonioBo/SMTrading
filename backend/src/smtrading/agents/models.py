@@ -53,7 +53,7 @@ class McpAuditLog(Base):
     __tablename__ = "mcp_audit_log"
     __table_args__ = (
         Index("ix_mcp_audit_log_agent_created", "agent_id", "created_at"),
-        # 0051: one tool's latest calls (the «Fiume dei flussi» Neurograph health)
+        # 0051: one tool's latest calls (the «Fiume dei flussi» Sestante health)
         Index("ix_mcp_audit_log_method_created", "method", "created_at"),
     )
 

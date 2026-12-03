@@ -86,13 +86,13 @@ ADMIN_ONLY_READS = {
     ("GET", "/api/flow/sources"),
     # «Schermo TV»: every user's TVs, for admins
     ("GET", "/api/tv/admin/screens"),
-    # «Neurograph»: the agents' Neurograph tools by hand, admin only
+    # «Sestante»: the agents' Sestante tools by hand, admin only
     ("GET", "/api/neurograph-lab/{symbol}"),
-    ("GET", "/api/neurograph-lab/tools"),  # the tools that call Neurograph and their use
-    # «Raccolta per Neurograph»: the setting and its status, admin only
+    ("GET", "/api/neurograph-lab/tools"),  # the tools that call Sestante and their use
+    # «Raccolta per il Sestante»: the setting and its status, admin only
     ("GET", "/api/neurograph-raccolta"),
     ("GET", "/api/neurograph-raccolta/stato"),
-    # «Storico dei prezzi»: its state and the send to Neurograph, admin only
+    # «Storico dei prezzi»: its state and the send to Sestante, admin only
     ("GET", "/api/storico-prezzi/stato"),
     ("GET", "/api/storico-prezzi/neurograph"),
 }

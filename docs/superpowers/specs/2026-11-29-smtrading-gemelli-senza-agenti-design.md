@@ -8,7 +8,7 @@ partenza **appena pronti**, fino al 22/12 come la campagna.
 
 Capire quanto valgono le strategie da sole rispetto alle decisioni degli agenti, senza spendere in agenti e
 senza toccare la campagna. Se il gemello fa meglio dell'originale, gli agenti tolgono valore (tempi, scelte,
-dimensioni); se fa peggio, lo aggiungono. È anche un dato nuovo per Neurograph (parte 3, «quanto vale ogni
+dimensioni); se fa peggio, lo aggiungono. È anche un dato nuovo per Neurograph (oggi Sestante) (parte 3, «quanto vale ogni
 agente»).
 
 ## Cosa

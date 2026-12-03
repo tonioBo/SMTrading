@@ -15,7 +15,7 @@
 - Readable by admin and viewer users (router with the normal access dependency, NOT `require_admin`; not in `ADMIN_ONLY_READS`). No write routes.
 - Stage statuses exactly: `fatto`, `in_corso`, `prossimo`, `futuro`; owners exactly: `smtrading`, `neurograph`, `entrambi`, `matteo`.
 - Every file in `docs/superpowers/specs/*.md` and `docs/superpowers/plans/*.md` must be referenced by at least one item (`refs:` list of repo paths) — guard test reading the repo docs folder (skip gracefully only if the folder is absent in the container image; the test runs in the repo).
-- Live numbers: campaign day N of total (campaign dates from the roadmap file, 2026-11-23 → 2026-12-23), campaign equity total vs goal target (existing goals/equity_snapshots data, `total_portfolio_ids()`), drills done/planned (items with `kind: esercitazione`), days to the go/no-go (2026-12-23), Neurograph tools live (`flow.map.TOOL_DEST` values == "ng").
+- Live numbers: campaign day N of total (campaign dates from the roadmap file, 2026-11-23 → 2026-12-23), campaign equity total vs goal target (existing goals/equity_snapshots data, `total_portfolio_ids()`), drills done/planned (items with `kind: esercitazione`), days to the go/no-go (2026-12-23), Neurograph (oggi Sestante) tools live (`flow.map.TOOL_DEST` values == "ng").
 - Plain Italian; every acronym explained in the glossary; no secrets, no IPs.
 - Menu «Roadmap» visible to all users; page works at phone width.
 - `tests/unit/test_mcp_catalog_frozen.py` unchanged (no MCP change).

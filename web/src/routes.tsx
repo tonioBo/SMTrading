@@ -1,5 +1,6 @@
 import { Navigate, type RouteObject } from "react-router-dom";
 import { Layout } from "@/components/Layout";
+import { OldNeurographLink } from "@/components/OldNeurographLink";
 import { RouteError } from "@/components/RouteError";
 import ActivityLog from "@/pages/ActivityLog";
 import AgentDetail from "@/pages/AgentDetail";
@@ -77,7 +78,8 @@ export const routes: RouteObject[] = [
           { path: "regole-automatiche", element: <AutoRules /> },
           { path: "log-mcp", element: <McpLog /> },
           { path: "fiume-flussi", element: <FlowRiver /> },
-          { path: "neurograph", element: <NeurographLab /> },
+          { path: "sestante", element: <NeurographLab /> },
+          { path: "neurograph", element: <OldNeurographLink /> },
           { path: "roadmap", element: <Roadmap /> },
           { path: "registro-attivita", element: <ActivityLog /> },
           { path: "impostazioni", element: <Settings /> },

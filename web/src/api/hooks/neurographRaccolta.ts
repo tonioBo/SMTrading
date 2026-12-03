@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/api/client";
 
-/** «Raccolta per Neurograph» (`/api/neurograph-raccolta`, admin only): the market data SMTrading already fetches,
- * forwarded to Neurograph continuously, in parts. Off by default; on only with the export key. */
+/** «Raccolta per il Sestante» (`/api/neurograph-raccolta`, admin only): the market data SMTrading already fetches,
+ * forwarded to Sestante continuously, in parts. Off by default; on only with the export key. */
 
 export interface RaccoltaSetting {
   on: boolean;
@@ -16,7 +16,7 @@ export interface RaccoltaSetting {
 export interface RaccoltaStatus {
   righe_in_attesa: number;
   piu_vecchia: string | null;
-  /** parts and bytes sent to Neurograph today (UTC) */
+  /** parts and bytes sent to Sestante today (UTC) */
   parti_oggi: number;
   byte_inviati_oggi: number;
   /** reason -> records not kept */

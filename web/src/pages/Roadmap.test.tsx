@@ -71,7 +71,7 @@ const DATA: RoadmapData = {
     },
     {
       id: "neurograph",
-      title: "Neurograph: misure per gli agenti",
+      title: "Sestante: misure per gli agenti",
       status: "in_corso",
       owner: "neurograph",
       start: null,
@@ -146,11 +146,11 @@ describe("Roadmap", () => {
     render(<Roadmap />);
     expect(screen.getByText("Un mese di lavoro vero.")).toBeInTheDocument();
     expect(screen.getByText("È la prova generale.")).toBeInTheDocument();
-    expect(screen.getByText("Luca · Neurograph")).toBeInTheDocument();
+    expect(screen.getByText("Luca · Sestante")).toBeInTheDocument();
     const campaign = screen.getByRole("heading", { name: "Campagna di dicembre" }).closest("li")!;
     expect(within(campaign).getByText("23/11 → 22/12")).toBeInTheDocument();
     // a stage whose start is not known shows no dates
-    const ng = screen.getByRole("heading", { name: "Neurograph: misure per gli agenti" }).closest("li")!;
+    const ng = screen.getByRole("heading", { name: "Sestante: misure per gli agenti" }).closest("li")!;
     expect(within(ng).queryByText(/\d\d\/\d\d/)).not.toBeInTheDocument();
   });
 

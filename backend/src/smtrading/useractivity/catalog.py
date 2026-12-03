@@ -117,9 +117,9 @@ LABELS: dict[str, str] = {
     # markets
     "markets.track": "Monitoraggio simboli",
     "markets.untrack": "Fine monitoraggio simboli",
-    "markets.neurograph_bracket": "Prova a mano di stop e obiettivo con Neurograph",
-    "markets.neurograph_raccolta": "Modifica della raccolta per Neurograph",
-    "markets.neurograph_storico": "Modifica dell'invio dello storico dei prezzi a Neurograph",
+    "markets.neurograph_bracket": "Prova a mano di stop e obiettivo con il Sestante",
+    "markets.neurograph_raccolta": "Modifica della raccolta per il Sestante",
+    "markets.neurograph_storico": "Modifica dell'invio dello storico dei prezzi al Sestante",
     "markets.auto_add": "Aggiunta automatica strumenti",
     "markets.instrument_create": "Creazione strumento",
     "markets.instrument_update": "Modifica strumento",

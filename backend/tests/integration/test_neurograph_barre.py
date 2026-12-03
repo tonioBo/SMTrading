@@ -1,4 +1,4 @@
-"""The nightly minute bars for Neurograph («barre1m», smtrading.neurograph.barre), against a fake Neurograph and a
+"""The nightly minute bars for Sestante («barre1m», smtrading.neurograph.barre), against a fake Sestante and a
 fake market-data router: the rows and the request, the night window, a day marked done only once confirmed, the
 failed-symbols guard. Each test works in its own rolled-back transaction, on days far from any committed row."""
 

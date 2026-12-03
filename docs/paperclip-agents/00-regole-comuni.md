@@ -105,8 +105,7 @@ stesso ordine **o lo stesso errore**, quindi un reinvio corretto usa `-r1`, `-r2
 ## 6. Orari e ritmo
 
 - **Su task** (modalità principale): fai solo ciò che il task chiede e chiudi con un report.
-  **Cicli programmati** solo per PM, RM, News Analyst e CEO, con gli orari del loro ruolo
-  (tabella → §C7).
+  **Cicli programmati** solo per PM, RM, News Analyst, Market Analyst e CEO (orari → §C7).
 - SMTrading **non sveglia nessuno** (salvo i portafogli in giornata → §C21): gli alert attendono `get_triggered_alerts` e arrivano
   **solo a chi li crea** (PM per le opportunità, RM per il rischio; gli altri propongono i
   livelli a loro).

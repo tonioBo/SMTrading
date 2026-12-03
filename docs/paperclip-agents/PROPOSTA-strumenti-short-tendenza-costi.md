@@ -10,15 +10,15 @@ regola degli agenti è stata cambiata.
 
 Strumenti nuovi, tutti in sola lettura e mai bloccanti (descrizione completa in `docs/paperclip-mcp.md`):
 
-- `get_short_check` (da Neurograph, prova T0-bp): semaforo e pericoli (volatilità nel quinto più alto, trimestrale entro
+- `get_short_check` (dal Sestante, prova T0-bp): semaforo e pericoli (volatilità nel quinto più alto, trimestrale entro
   15 giorni) prima di uno short su azioni USA e UE. Toglie gli short peggiori, non dice che uno short guadagnerà.
-- `get_trend_status` (da Neurograph, prove T0-bg e T0-bh): sopra o sotto la media a 200 giorni. Contesto per i lunghi;
+- `get_trend_status` (dal Sestante, prove T0-bg e T0-bh): sopra o sotto la media a 200 giorni. Contesto per i lunghi;
   per gli short va al contrario.
 - `get_decision_costs` (database di SMTrading): costo LLM/API degli agenti per giorno e per agente accanto alla
   variazione dei portafogli, con il rapporto e il costo annuo al ritmo attuale.
 - `get_target_cost_check` (listini dei broker e quotazione): costo di andata e ritorno con lo spread, obiettivo e stop
   divisi per il costo, `below_3x_costs`. Prove T0-r6 e T0-r8.
-- `get_bracket_odds` ha in più `cost_bp` (costo per lato in punti base): senza, Neurograph conta 10 pb per lato, alto per
+- `get_bracket_odds` ha in più `cost_bp` (costo per lato in punti base): senza, il Sestante conta 10 pb per lato, alto per
   le grandi azioni USA (circa 1 pb più lo slittamento sul Nasdaq-100, prova T0-k).
 
 **Spazio**: le istruzioni caricate a ogni giro hanno un tetto (`tests/unit/test_agent_docs_appendix.py`). Come per

@@ -1,5 +1,5 @@
 """Decisions with confidence and expected result; orders linked to their decision
-(Neurograph plan, task 2). BTC-USD (market CRYPTO) is always open."""
+(Sestante plan, task 2). BTC-USD (market CRYPTO) is always open."""
 
 from decimal import Decimal
 

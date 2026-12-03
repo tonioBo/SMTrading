@@ -1,4 +1,4 @@
-# Raccolta per Neurograph — progetto
+# Raccolta per Neurograph (oggi Sestante) — progetto
 
 Data: 02/12/2026 · Ramo `raccolta-neurograph` · Da rivedere e installare da Matteo (accordo con Luca).
 

@@ -3,7 +3,7 @@ worker's OutboxSender.
 
 `source`: "agent:<uuid>" for an agent's message, "system:<origin>" for SMTrading's own, the origin being the
 «Fiume dei flussi» node that sends it (ORIGINS): `sorv` the monitoring jobs (sentinel, alarms, goal alerts,
-summaries, backups, Paperclip watchdog, Neurograph sends), `sync` the broker side, `eng` messages about an order
+summaries, backups, Paperclip watchdog, Sestante sends), `sync` the broker side, `eng` messages about an order
 (the activity feed's fills and orders, protections, the day and plan closes), `rules` the automatic rules, `wake`
 the day wake without an agent, `portal` a portal action. A plain "system" (older rows) is read as `sorv`."""
 

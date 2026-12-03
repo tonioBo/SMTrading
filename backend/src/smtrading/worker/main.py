@@ -69,7 +69,7 @@ HEALTH_FIRST_DELAY_S = 30
 HEALTH_INTERVAL_S = 300
 # the alerting jobs (protection alarm, goal alerts, plan closer, pre-open check, hand-off
 # watchdog, broker reconciliation, weekly PDF report, system sentinel, intraday, the
-# nightly export to Neurograph, the twins without agents) wait
+# nightly export to Sestante, the twins without agents) wait
 # STARTUP_DELAY_S after the worker start and until the api health endpoint answers, so a
 # deploy restart fires nothing; after STARTUP_MAX_WAIT_S they start anyway (fail open)
 STARTUP_DELAY_S = 180

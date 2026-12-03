@@ -12,7 +12,7 @@ Oggi nessun prezzo finisce nel database:
 Ne seguono tre problemi:
 - chiamate continue ai fornitori, con limiti esauriti (vedi il caso di Yahoo del 02/12);
 - dipendenza da fornitori non ufficiali;
-- nessuna base dati propria per un futuro Neurograph in casa.
+- nessuna base dati propria per un futuro Neurograph (oggi Sestante) in casa.
 
 ## Decisioni di Matteo (02/12)
 

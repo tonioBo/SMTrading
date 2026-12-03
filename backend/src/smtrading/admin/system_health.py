@@ -98,11 +98,11 @@ JOB_INTERVALS: dict[str, float] = {
     # the intraday job (modes A and B: bar closes, safety close): a pass every
     # intraday.job.TICK_S, also with both switches off everywhere (one query, then idle)
     "intraday": 15,
-    # the nightly export to Neurograph: a pass every neurograph.job.CHECK_S (also when off)
+    # the nightly export to Sestante: a pass every neurograph.job.CHECK_S (also when off)
     "neurograph export": 300,
-    # the minute bars for Neurograph: a pass every neurograph.barre.CHECK_S (idle outside the night window)
+    # the minute bars for Sestante: a pass every neurograph.barre.CHECK_S (idle outside the night window)
     "neurograph barre1m": 300,
-    # the portfolio file for Neurograph: a pass every neurograph.portafoglio.CHECK_S (idle outside its window)
+    # the portfolio file for Sestante: a pass every neurograph.portafoglio.CHECK_S (idle outside its window)
     "neurograph portafoglio": 300,
     # «Gemelli senza agenti»: a pass every twins.job.TICK_S (also without twins)
     "twins": 300,

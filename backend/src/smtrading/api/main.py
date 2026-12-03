@@ -277,8 +277,8 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
     app.include_router(auto_rules_router)  # portal only, admin only, never MCP
     app.include_router(flow_router)  # «Fiume dei flussi»: portal only, admin only, never MCP
     app.include_router(roadmap_router)  # «Roadmap»: portal only, every user, never MCP
-    app.include_router(neurograph_lab_router)  # «Neurograph»: the tools by hand, admin only, never MCP
-    app.include_router(neurograph_raccolta_router)  # «Raccolta per Neurograph»: admin only, never MCP
+    app.include_router(neurograph_lab_router)  # «Sestante»: the tools by hand, admin only, never MCP
+    app.include_router(neurograph_raccolta_router)  # «Raccolta per il Sestante»: admin only, never MCP
     app.include_router(storico_router)  # «Storico dei prezzi»: admin only, never MCP
     app.include_router(telegram_router)
     app.include_router(paperclip_router)

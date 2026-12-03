@@ -1,4 +1,4 @@
-# Dati per Neurograph e decisioni più ricche — progetto
+# Dati per Neurograph (oggi Sestante) e decisioni più ricche — progetto
 
 Data: 28/11/2026 · Approvato da Matteo (scelte nella conversazione del 28/11) · Contratto confermato da Luca.
 

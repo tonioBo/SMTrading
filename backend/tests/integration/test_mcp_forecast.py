@@ -1,4 +1,4 @@
-"""get_forecast on the live fixture server, against a fake Neurograph «serie» endpoint."""
+"""get_forecast on the live fixture server, against a fake Sestante «serie» endpoint."""
 
 import json
 import threading
@@ -106,7 +106,7 @@ async def test_forecast(env, neurograph, monkeypatch):
     assert not err, out
     assert seen[-1]["path"] == "/api/serie/rischio" and seen[-1]["h"] == 3
     sent = seen[-1]  # symbol, asset class, timeframe and OHLC, oldest first
-    assert sent["chiamante"]["tipo"] == "agente" and sent["chiamante"]["nome"]  # the agent's name, for Neurograph's log
+    assert sent["chiamante"]["tipo"] == "agente" and sent["chiamante"]["nome"]  # the agent's name, for Sestante's log
     assert set(sent["chiamante"]) == {"tipo", "nome"}  # never its id or token
     assert sent["simbolo"] == SYM and sent["classe"] == "crypto" and sent["timeframe"] == "1d"
     assert len(sent["barre"]) == 300 and sent["barre"][-1]["c"] == 399.0 and sent["barre"][-1]["h"] == 400.0
@@ -139,7 +139,7 @@ async def test_bad_input_and_short_history(env, neurograph, monkeypatch):
     assert err and out["code"] == "PROVIDER_UNAVAILABLE" and out["details"]["bars"] == 50
     err, out = await env["call"]("get_forecast", {"symbol": SYM, "horizon": 21})
     assert err and out["code"] == "INVALID_ORDER"
-    assert not seen  # nothing reached Neurograph
+    assert not seen  # nothing reached Sestante
 
 
 async def test_neurograph_down(env, monkeypatch):

@@ -122,7 +122,7 @@ class Decision(Base):
     reason: Mapped[str | None] = mapped_column(String(300))
     subject: Mapped[str | None] = mapped_column(String(200))
     # optional (0049): how sure the agent is (0..100) and the market result it expects
-    # ({return_pct, horizon_days}); exported to Neurograph
+    # ({return_pct, horizon_days}); exported to Sestante
     confidence: Mapped[int | None] = mapped_column(SmallInteger)
     expected: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -1,4 +1,4 @@
-# Neurograph: altri strumenti per gli agenti — piano di ricerca
+# Neurograph (oggi Sestante): altri strumenti per gli agenti — piano di ricerca
 
 Data: 28/11/2026 · Stato: idea, da decidere (Matteo: «ci penso, solo il piano»). Nulla è costruito.
 

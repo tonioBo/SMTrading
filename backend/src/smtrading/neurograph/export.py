@@ -1,5 +1,5 @@
-"""The rows of the nightly export to Neurograph (schema v1, Italian field names as agreed
-with Neurograph, plus `decisione` on the orders).
+"""The rows of the nightly export to Sestante (schema v1, Italian field names as agreed
+with Sestante, plus `decisione` on the orders).
 
 One file per type and Rome day: `decisioni` (decisions registered that day), `ordini`
 (orders created that day, with their state at export time), `esecuzioni` (fills of that
@@ -35,7 +35,7 @@ from smtrading.portfolios.models import (
 Kind = Literal["decisioni", "ordini", "esecuzioni"]
 KINDS: tuple[Kind, ...] = ("decisioni", "ordini", "esecuzioni")
 SCHEMA = 1
-ROME = "Europe/Rome"  # the day of a file is the Rome day (contract with Neurograph)
+ROME = "Europe/Rome"  # the day of a file is the Rome day (contract with Sestante)
 AUTO_PREFIX = "smt-auto"  # client_order_id of an automatic rule's orders
 SIMULATED = "simulato"
 ORIGIN_AUTO = "regola automatica"

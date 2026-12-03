@@ -2,7 +2,7 @@
 
     GET /api/storico-prezzi/stato        space of the three tables, rows today, backfill per kind, evening refresh,
                                          writers per process, the job's last pass («Salute del sistema»)
-    GET /api/storico-prezzi/neurograph   {on, tipi, tipi_ammessi, chiave, stato}: the «storico» send to Neurograph
+    GET /api/storico-prezzi/neurograph   {on, tipi, tipi_ammessi, chiave, stato}: the «storico» send to Sestante
     PUT /api/storico-prezzi/neurograph   {on?, tipi?} -> as GET (stored in app_settings)
 """
 

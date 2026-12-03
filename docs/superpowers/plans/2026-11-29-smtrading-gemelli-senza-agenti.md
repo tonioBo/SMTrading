@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Twins: hidden, simulated broker, outside totals (`total_portfolio_ids`) and goals, no `AgentPortfolio` rows, not reachable by MCP; Neurograph export `ambito = gemello_senza_agenti`.
+- Twins: hidden, simulated broker, outside totals (`total_portfolio_ids`) and goals, no `AgentPortfolio` rows, not reachable by MCP; Neurograph (oggi Sestante) export `ambito = gemello_senza_agenti`.
 - Rules identical to the backtester's for the strategy (reuse its code, don't re-implement); orders for the next session; sizing as the backtester within the original's risk-profile limits; fees from the original's fee rules.
 - Strategy source = CEO `strategy` decisions of the original (same resolution as `signals.service`); changes apply from the next trading day; suspended/revoked → close at next session.
 - Campaign totals, goal, daily/weekly summaries unchanged; twins only in the comparison (portal campaign page, TV «Andamento della campagna», weekly report card line).

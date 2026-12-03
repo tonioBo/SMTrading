@@ -10,7 +10,7 @@
 - `price_coverage`: the time ranges for which the stored provider bars of a symbol are complete (what the router may
   serve from the database).
 - `price_backfill`: the backfill state per symbol and kind (resumable).
-- `storico_sends`: the «storico» files sent to Neurograph, one per kind and day.
+- `storico_sends`: the «storico» files sent to Sestante, one per kind and day.
 
 Partitions are not mapped: `is_partition_table` tells them apart (migrations comparison, autogenerate)."""
 
@@ -153,7 +153,7 @@ SEND_STATUSES = ("confirmed", "rejected", "failed", "stale")
 
 
 class StoricoSend(Base):
-    """The last send of one «storico» file (kind, UTC day) to Neurograph: `confirmed` (200/201), `rejected` (400 or
+    """The last send of one «storico» file (kind, UTC day) to Sestante: `confirmed` (200/201), `rejected` (400 or
     too big: waits for a fix), `failed` (retried next pass), `stale` (confirmed, then the backfill added data to the
     day: sent again with the next version)."""
 

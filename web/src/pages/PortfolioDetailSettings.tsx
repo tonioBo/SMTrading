@@ -162,7 +162,7 @@ function InTotalsToggle({ portfolio }: { portfolio: Portfolio }) {
 }
 
 /**
- * «Dati a Neurograph anche fuori dai totali» (`neurograph_export`), saved on change; only for
+ * «Dati al Sestante anche fuori dai totali» (`neurograph_export`), saved on change; only for
  * a portfolio outside the totals (those in the totals always go): its rows are tagged
  * «prova_intraday» in the nightly export.
  */
@@ -179,14 +179,14 @@ function NeurographExportToggle({ portfolio }: { portfolio: Portfolio }) {
           onChange={(e) =>
             patch.mutate(
               { neurograph_export: e.target.checked },
-              { onSuccess: () => toast.success(e.target.checked ? "Dati inviati a Neurograph" : "Dati non più inviati a Neurograph") },
+              { onSuccess: () => toast.success(e.target.checked ? "Dati inviati al Sestante" : "Dati non più inviati al Sestante") },
             )
           }
           className="h-4 w-4 accent-[rgb(var(--accent))]"
         />
-        Dati a Neurograph anche fuori dai totali
+        Dati al Sestante anche fuori dai totali
       </label>
-      <p className="text-xs text-muted">Decisioni, ordini ed esecuzioni di questo portafoglio vanno all'invio notturno a Neurograph, segnati «prova_intraday».</p>
+      <p className="text-xs text-muted">Decisioni, ordini ed esecuzioni di questo portafoglio vanno all'invio notturno al Sestante, segnati «prova_intraday».</p>
       {patch.error && (
         <p role="alert" className="text-sm text-loss">
           {errorMessage(patch.error)}

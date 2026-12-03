@@ -4,7 +4,7 @@ never MCP.
     GET /api/roadmap   {updated, summary, campaign, go_no_go, stages, glossary} from the
                        curated file (`roadmap.service`) plus `live`: campaign day, equity
                        of the portfolios in the totals against the campaign goal, drills
-                       done / planned, days to the «sì/no» decision, Neurograph tools
+                       done / planned, days to the «sì/no» decision, Sestante tools
 """
 
 from datetime import UTC, datetime

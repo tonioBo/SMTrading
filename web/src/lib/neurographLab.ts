@@ -1,5 +1,5 @@
 /**
- * Data of the «Neurograph» page's chart: the forecast's quantiles become lines that start at the last close and go
+ * Data of the «Sestante» page's chart: the forecast's quantiles become lines that start at the last close and go
  * `horizon` bars ahead. Pure functions (the chart library is only in the lazily loaded component).
  *
  * The future times are indicative: one bar per day (weekdays only outside crypto) or per hour; the steps are bars,

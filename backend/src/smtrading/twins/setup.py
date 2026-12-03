@@ -7,7 +7,7 @@ has that name), the original's value now (the comparison starts both from it: se
 `twins.compare`), deposited in the original's base currency (converted from EUR at today's rate when
 it is not EUR), the same leverage, margins, slippage, timezone and risk profile; no broker
 link (the simulated broker), no code, no agent (`agent_portfolios`), no goal; outside the
-totals (`in_totals` false), exported to Neurograph (`neurograph_export`, `ambito:
+totals (`in_totals` false), exported to Sestante (`neurograph_export`, `ambito:
 gemello_senza_agenti`); the original's active portfolio fee rules copied (the original's
 commissions, so the comparison is net of costs). The caller commits."""
 

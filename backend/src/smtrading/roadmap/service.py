@@ -17,7 +17,7 @@ matteo; item `kind` lavoro | esercitazione | esperimento | strumento | criterio 
 Live numbers (`live_numbers`): the campaign day, the equity in EUR of the portfolios in the
 totals (`total_portfolio_ids`, latest snapshot each) and the progress of the campaign goal
 (the active goal on the total matching `campaign.goal`), the drills done / planned (items
-`kind: esercitazione`), the days to the decision, the MCP tools that call Neurograph
+`kind: esercitazione`), the days to the decision, the MCP tools that call Sestante
 (`flow.map.TOOL_DEST`). A missing goal or snapshot is None with a short note, never an
 error."""
 

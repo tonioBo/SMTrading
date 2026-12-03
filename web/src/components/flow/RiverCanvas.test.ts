@@ -24,7 +24,7 @@ const MAP: FlowMap = {
     { key: "agent:a1", label: "Portfolio Manager", kind: "agent", column: 0, description: "Decide" },
     { key: "pc", label: "Paperclip", kind: "agent", column: 1, description: "Orchestratore" },
     { key: "mcp", label: "MCP SMTrading", kind: "core", column: 2, description: "La porta" },
-    { key: "ng", label: "Neurograph", kind: "ng", column: 3, description: "Forchetta" },
+    { key: "ng", label: "Sestante", kind: "ng", column: 3, description: "Forchetta" },
     { key: "eng", label: "Motore ordini", kind: "core", column: 3, description: "Controlli" },
     { key: "sync", label: "BrokerSync", kind: "core", column: 4, description: "Invia" },
     { key: "broker:alpaca_paper", label: "Alpaca (prova)", kind: "broker", column: 5, description: "Broker" },

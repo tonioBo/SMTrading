@@ -32,10 +32,10 @@ descriptions of search_instruments, get_instrument and get_market_status (no too
 (its briefing in §C24 needs them; the 03/12 morning briefing reported them missing).
 
 Branch legame-mercato (asked by Luca on 01/12/2026, to be merged only with the owners' yes): get_market_link, from
-Neurograph (read only).
+Sestante (read only).
 
 Branch legame-mercato, 02/12/2026 (asked by Luca, to be merged only with the owners' yes): get_short_check and
-get_trend_status (from Neurograph, read only), get_bracket_odds' optional cost_bp, get_decision_costs and
+get_trend_status (from Sestante, read only), get_bracket_odds' optional cost_bp, get_decision_costs and
 get_target_cost_check (read only, never blocking).
 
 02/12/2026: changed on purpose for the agents' tools (owner decision of 02/12): the tools
@@ -44,12 +44,15 @@ without portfolio_id and the "open" status, get_indicators' tolerant forms, 100 
 risk-budget sizing in run_portfolio_backtest.
 
 03/12/2026: merged together; Luca's five tools get their roles in `mcp.roles` (and get_predictions for MA, RM
-and PM, as its instructions say)."""
+and PM, as its instructions say).
+
+03/12/2026: «Neurograph» is now «Sestante» in the tool descriptions (owner decision 02/12); names and schemas
+unchanged."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "34e665cf5ab7a0460e94c80e7d91270c194b4cdf313a20687b36b8c974815ffe"
+FROZEN_FINGERPRINT = "363f4e0df406ab9b4ec2d9198c814b72d99631d2844479cc1a6f09dfdc0d1a96"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

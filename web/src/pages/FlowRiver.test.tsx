@@ -119,7 +119,7 @@ const MAP: FlowMap = {
     { key: "agent:a1", label: "Portfolio Manager", kind: "agent", column: 0, description: "Decide" },
     { key: "pc", label: "Paperclip", kind: "agent", column: 1, description: "Orchestratore" },
     { key: "mcp", label: "MCP SMTrading", kind: "core", column: 2, description: "La porta" },
-    { key: "ng", label: "Neurograph", kind: "ng", column: 3, description: "Forchetta" },
+    { key: "ng", label: "Sestante", kind: "ng", column: 3, description: "Forchetta" },
     { key: "eng", label: "Motore ordini", kind: "core", column: 3, description: "Controlli" },
     { key: "px", label: "Prezzi", kind: "data", column: 3, description: "Prezzi" },
   ],
@@ -356,7 +356,7 @@ describe("FlowRiver", () => {
     render(<FlowRiver />);
     expect(river().health).toEqual(HEALTH.nodes);
     act(() => river().hover({ node: "ng", x: 10, y: 10 }));
-    expect(screen.getByText("Neurograph").closest("div[class*=absolute]")).toHaveTextContent("errore · ultima get_forecast fallita alle 10:58");
+    expect(screen.getByText("Sestante").closest("div[class*=absolute]")).toHaveTextContent("errore · ultima get_forecast fallita alle 10:58");
   });
 
   it("shows no spend on the agents (owner: not wanted) but lists the last runs", () => {

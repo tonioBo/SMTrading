@@ -1,24 +1,24 @@
-"""Admin API of the «Neurograph» page: the agents' Neurograph tools tried by hand, admin only, never MCP.
+"""Admin API of the «Sestante» page: the agents' Sestante tools tried by hand, admin only, never MCP.
 
     GET  /api/neurograph-lab/{symbol}?timeframe=1d|1h&horizon=1..20
             {symbol, name, asset_class, timeframe, horizon, bars: [{ts, open, high, low, close, volume}],
              forecast: the answer of get_forecast | null, regime: the answer of get_regime | null,
              error: {code, message} | null}
-            the bars are the same the tool sends (the last 600 closed bars); a Neurograph failure keeps the bars
+            the bars are the same the tool sends (the last 600 closed bars); a Sestante failure keeps the bars
             and answers the error beside them
     POST /api/neurograph-lab/{symbol}/bracket  {side: buy|sell, stop, target, entry?, timeframe?, horizon?}
             the answer of get_bracket_odds (400 INVALID_ORDER for a bracket on the wrong side of the entry,
-            PROVIDER_UNAVAILABLE when Neurograph is not configured or does not answer)
+            PROVIDER_UNAVAILABLE when Sestante is not configured or does not answer)
 
     GET  /api/neurograph-lab/tools
             {tools: [{name, label_it, calls_24h, calls_7d, errors_24h, errors_7d, last_call, used_by_7d: [agent]}],
              agents: [the active agents], at}
-            the MCP tools that call Neurograph (the «Neurograph» destination of the «Fiume dei flussi» map,
+            the MCP tools that call Sestante (the «Sestante» destination of the «Fiume dei flussi» map,
             `flow.map.TOOL_DEST`: no hand list) and the agents' use of each, from `mcp_audit_log` (an error: any
             outcome but ok). Every active agent can call them (no per-tool permission).
 
-Only instruments already in the catalog (404 otherwise): the page discovers nothing. The calls reach Neurograph
-exactly as the agents' calls do (SMTrading calls Neurograph, never the reverse); the answers are risk measures and
+Only instruments already in the catalog (404 otherwise): the page discovers nothing. The calls reach Sestante
+exactly as the agents' calls do (SMTrading calls Sestante, never the reverse); the answers are risk measures and
 the page places no order.
 """
 
@@ -43,7 +43,7 @@ from smtrading.mcp.tools_regime import regime_from_bars
 router = APIRouter(prefix="/api/neurograph-lab", tags=["neurograph"], dependencies=[Depends(require_admin)])
 
 NG_DEST = "ng"
-# what each Neurograph tool gives, in plain Italian (a test keeps it complete)
+# what each Sestante tool gives, in plain Italian (a test keeps it complete)
 TOOL_LABEL_IT = {
     "get_forecast": "La forchetta di rischio: dove starà il prezzo 8 volte su 10 fra qualche barra",
     "get_bracket_odds": "Per uno stop e un obiettivo: quante volte si tocca prima l'uno o l'altro, al netto dei costi",
@@ -55,7 +55,7 @@ TOOL_LABEL_IT = {
 
 
 def neurograph_tool_names() -> list[str]:
-    """The MCP tools that call Neurograph, from the «Fiume dei flussi» map."""
+    """The MCP tools that call Sestante, from the «Fiume dei flussi» map."""
     return sorted(name for name, dest in TOOL_DEST.items() if dest == NG_DEST)
 
 
@@ -117,7 +117,7 @@ async def lab(request: Request, symbol: str, session: DbSession,
     except SMTError as exc:
         error = {"code": str(exc.code), "message": exc.message}
     regime: dict[str, Any] | None = None
-    if error is None:  # Neurograph answers: the risk context too (get_regime)
+    if error is None:  # Sestante answers: the risk context too (get_regime)
         try:
             regime = await regime_from_bars(session, instr.symbol, tf, horizon, bars)
         except SMTError:

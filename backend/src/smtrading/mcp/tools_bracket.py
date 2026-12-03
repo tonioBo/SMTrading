@@ -1,16 +1,16 @@
-"""get_bracket_odds: how often a bracket (stop and target) is hit first, from Neurograph's «serie» compartment.
+"""get_bracket_odds: how often a bracket (stop and target) is hit first, from Sestante's «serie» compartment.
 
-The bars come from SMTrading's own router (as for get_forecast); Neurograph builds the same risk range as get_forecast
+The bars come from SMTrading's own router (as for get_forecast); Sestante builds the same risk range as get_forecast
 (HAR plus the scheduled events on daily bars for equities and forex, GARCH-t for crypto and other timeframes), then
 simulates driftless price paths step by step (Student-t increments, sub-steps and a Brownian bridge between them, so a
-level touched between two sampled instants counts) and reports which level is touched first. Neurograph's test (T0-h)
+level touched between two sampled instants counts) and reports which level is touched first. Sestante's test (T0-h)
 measures the calibration on SMTrading's catalog against the plain historical frequencies for the same ATR distances.
 
 No direction and no drift: the odds come only from the distances and the expected volatility (a closer stop is touched
 more often). It is a risk measure for choosing stop and target distances and for sizing; it never justifies an order.
 
-`cost_bp` (optional, 0-200 basis points per side) is sent as «costo_pb»; without it Neurograph counts its default of 10 bp
-per side, high for large US stocks: Neurograph measured about 1 bp per side plus the slippage on the Nasdaq-100 (T0-k).
+`cost_bp` (optional, 0-200 basis points per side) is sent as «costo_pb»; without it Sestante counts its default of 10 bp
+per side, high for large US stocks: Sestante measured about 1 bp per side plus the slippage on the Nasdaq-100 (T0-k).
 
 `SMT_NEUROGRAPH_URL` (as for get_forecast) must be set; unset or unreachable answers PROVIDER_UNAVAILABLE.
 """
@@ -87,8 +87,8 @@ async def _get_bracket_odds(ctx: ToolCtx, symbol: Any, side: Any, stop: Any, tar
 async def bracket_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: int, long: bool, stop_p: float,
                             target_p: float, entry_p: float | None, bars: list[Bar], *,
                             cost_bp: float | None = None) -> dict:
-    """The answer of get_bracket_odds from bars already fetched (the tool and the portal's «Neurograph» page);
-    entry None is the last close; cost_bp None leaves Neurograph's default cost (10 bp per side)."""
+    """The answer of get_bracket_odds from bars already fetched (the tool and the portal's «Sestante» page);
+    entry None is the last close; cost_bp None leaves Sestante's default cost (10 bp per side)."""
     base = neurograph_base()
     check_bars(sym, bars, "the odds")
     sd = "buy" if long else "sell"
@@ -111,7 +111,7 @@ async def bracket_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: i
         r.raise_for_status()
         out = r.json()
     except (httpx.HTTPError, ValueError) as exc:
-        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, f"Neurograph did not answer: {type(exc).__name__}") from exc
+        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, f"Sestante did not answer: {type(exc).__name__}") from exc
     try:
         p_t, p_s, p_n = (float(out[k]) for k in ("p_obiettivo", "p_stop", "p_nessuno"))
         res = {
@@ -128,7 +128,7 @@ async def bracket_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: i
             res["cost_bp_per_side"] = cost_bp
     except (KeyError, TypeError, ValueError) as exc:  # an answer of an unexpected shape
         raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE,
-                       f"Neurograph answered in an unexpected shape: {type(exc).__name__}") from exc
+                       f"Sestante answered in an unexpected shape: {type(exc).__name__}") from exc
     res["note"] = ("Odds from the distances and the expected volatility only: no drift, no direction. Out of 100 "
                    f"similar brackets about {round(100 * p_t)} would reach the target first and {round(100 * p_s)} "
                    "the stop. Use it to compare stop and target distances and for sizing; it never justifies an order"
@@ -144,15 +144,15 @@ def register(mcp: MCPServer) -> None:
                                horizon: int | str | None = 10,
                                cost_bp: float | str | None = None) -> CallToolResult:
         """Odds that a bracket hits its target or its stop first within `horizon` bars (1-20,
-        default 10), from Neurograph: the same risk range as get_forecast, with simulated
+        default 10), from Sestante: the same risk range as get_forecast, with simulated
         driftless price paths. side buy|sell; entry defaults to the last close. Result: {symbol,
         side, entry, stop, target, model, p_target_first, p_stop_first, p_neither,
         avg_bars_to_exit, gain_pct, loss_pct, expected_pct_after_costs, events, note}. A risk
         measure for choosing distances and sizing, no direction, never an order signal.
         cost_bp: optional cost per side in basis points (0-200) for expected_pct_after_costs (echoed as
-        cost_bp_per_side); without it Neurograph counts 10 bp per side, high for large US stocks
-        (Neurograph measured about 1 bp per side plus slippage on the Nasdaq-100, test T0-k).
-        PROVIDER_UNAVAILABLE when Neurograph is not configured or does not answer."""
+        cost_bp_per_side); without it Sestante counts 10 bp per side, high for large US stocks
+        (Sestante measured about 1 bp per side plus slippage on the Nasdaq-100, test T0-k).
+        PROVIDER_UNAVAILABLE when Sestante is not configured or does not answer."""
         params = {"symbol": symbol, "side": side, "stop": stop, "target": target, "entry": entry,
                   "timeframe": timeframe, "horizon": horizon, "cost_bp": cost_bp}
         return await run_tool("get_bracket_odds", params,

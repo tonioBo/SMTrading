@@ -1,9 +1,9 @@
 /**
- * «Neurograph»: the agents' Neurograph tools tried by hand on one instrument (admin only). One chart with every
+ * «Sestante»: the agents' Sestante tools tried by hand on one instrument (admin only). One chart with every
  * signal: the candles, the forecast's range (q10, median, q90) `horizon` bars ahead, the bracket's entry, stop and
  * target; beside it the numbers of get_forecast and get_bracket_odds as the agents receive them.
- * Risk measures only: the page places no order. Below, «Strumenti esposti agli agenti» (the tools that call Neurograph
- * and their use) and «Raccolta per Neurograph»: the market data forwarded to Neurograph.
+ * Risk measures only: the page places no order. Below, «Strumenti esposti agli agenti» (the tools that call Sestante
+ * and their use) and «Raccolta per il Sestante»: the market data forwarded to Sestante.
  */
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -23,7 +23,7 @@ import { formatPct } from "@/lib/format";
 import { EVENT_LABEL, fanLines, pctOf } from "@/lib/neurographLab";
 import { toCandles, type PriceLine } from "@/lib/priceChart";
 
-/** the candles shown before the forecast (the tool sends 600 to Neurograph) */
+/** the candles shown before the forecast (the tool sends 600 to Sestante) */
 const SHOWN = { "1d": 90, "1h": 160 } as const;
 const BAND = "#7189e0";
 const MEDIAN = "#d18a1c";
@@ -191,9 +191,9 @@ export default function NeurographLab() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Neurograph · prova degli strumenti" />
+      <PageHeader title="Sestante · prova degli strumenti" />
       <p className="max-w-3xl text-sm text-muted">
-        Gli strumenti che gli agenti chiamano su Neurograph, provati a mano su uno strumento del catalogo:{" "}
+        Gli strumenti che gli agenti chiamano sul Sestante, provati a mano su uno strumento del catalogo:{" "}
         <span className="text-fg">get_forecast</span> (la forchetta di rischio, cioè dove starà il prezzo 8 volte su 10) e{" "}
         <span className="text-fg">get_bracket_odds</span> (quante volte un bracket tocca prima l'obiettivo o lo stop) e{" "}
         <span className="text-fg">get_regime</span> (il rischio di adesso: volatilità rispetto alla storia, movimento, quanto la classe si muove insieme).
@@ -234,7 +234,7 @@ export default function NeurographLab() {
           </CardHeader>
           <CardContent className="space-y-4">
             {data.error && (
-              <p className="text-sm text-warn" role="status">Neurograph non ha risposto: {data.error.message}. Le barre restano.</p>
+              <p className="text-sm text-warn" role="status">Il Sestante non ha risposto: {data.error.message}. Le barre restano.</p>
             )}
             {data.forecast && <ForecastTiles f={data.forecast} />}
             {data.regime && <RegimeTiles r={data.regime} />}
@@ -242,7 +242,7 @@ export default function NeurographLab() {
               <p className="text-sm text-muted">Nessuna barra disponibile.</p>
             ) : (
               <ChartBoundary resetKey={`${symbol}-${timeframe}-${horizon}`} className="h-[340px]">
-                <PriceChart candles={candles} timeframe={timeframe} overlays={overlays} lines={lines} ariaLabel={`Prezzo di ${data.symbol} e forchetta di Neurograph`} />
+                <PriceChart candles={candles} timeframe={timeframe} overlays={overlays} lines={lines} ariaLabel={`Prezzo di ${data.symbol} e forchetta del Sestante`} />
               </ChartBoundary>
             )}
             <div className="flex flex-wrap items-center gap-1 text-xs" role="group" aria-label="Segnali sul grafico">
