@@ -8,10 +8,22 @@ No portfolio permission needed and nothing is written but the connectors' health
 source is a connector (off → PROVIDER_UNAVAILABLE «fonte disattivata»); a source that does
 not answer → PROVIDER_UNAVAILABLE with a plain Italian message. Answers carry the citations
 the sources' terms require.
+
+Time cap: a tool never waits a source longer than `SECTION_CAP_S` (Paperclip's gateway drops
+a slow call and with it the agent's whole connection). The connector rows are read first
+in the call's session; then every source of the answer reads in a task of its own (its own
+HTTP client, health written in its own session), all together. A source still reading at
+the cap leaves its section as «lento: riprova tra poco» (a tool of one source: the error
+PROVIDER_UNAVAILABLE, `details.reason` slow) and goes on in the background to fill the
+cache, so the next call finds it; a call that finds the same read still running waits for
+it instead of starting another (`_background`).
 """
 
+import asyncio
+import functools
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -34,8 +46,8 @@ from smtrading.datasources import (
     sec_edgar,
 )
 from smtrading.datasources import forexfactory as ff
-from smtrading.datasources.base import cache_json
-from smtrading.datasources.gateway import open_source
+from smtrading.datasources.base import DATA_SOURCES, cache_json
+from smtrading.datasources.gateway import prepare_source, unavailable, use_source
 from smtrading.datasources.predictions import TOPICS as PREDICTION_TOPICS
 from smtrading.marketdata.types import Capability
 from smtrading.mcp.runtime import ToolCtx, get_runtime, run_tool
@@ -66,6 +78,13 @@ FILINGS_NOTE = ("`facts`: latest values from the structured data of the 10-K/10-
 
 log = logging.getLogger(__name__)
 
+SECTION_CAP_S = 8.0  # the longest wait for the sources of one answer
+NEWS_CAP_S = 6.5  # GDELT (two requests 6 s apart), then the RSS fallback
+RSS_CAP_S = 2.0
+SLOW_STATUS = "lento: riprova tra poco"
+# key of a read -> its task, while it runs (a slow read finishes in the background)
+_background: dict[str, asyncio.Task] = {}
+
 
 def _now() -> datetime:
     return datetime.now(UTC)
@@ -73,6 +92,82 @@ def _now() -> datetime:
 
 def _sessionmaker():
     return get_runtime().sessionmaker
+
+
+def _slow(name: str) -> SMTError:
+    return unavailable(name, f"{DATA_SOURCES[name].label}: risposta lenta, la lettura continua "
+                             "in sottofondo: riprova tra poco", "slow")
+
+
+def _forget(key: str, task: asyncio.Task) -> None:
+    if _background.get(key) is task:
+        del _background[key]
+    if not task.cancelled() and task.exception() is not None:  # retrieved: no warning
+        log.debug("data source read %s ended with %r", key, task.exception())
+
+
+async def _start(ctx: ToolCtx, name: str, key: str,
+                 fn: Callable[[Any], Awaitable[Any]]) -> asyncio.Task:
+    """The connector read in the call's session (off: PROVIDER_UNAVAILABLE now), then
+    `fn(source)` as a task that never touches that session; the same read still running
+    (`key`) is joined, not repeated."""
+    prep = await prepare_source(ctx.session, name)
+    loop = asyncio.get_running_loop()
+    running = _background.get(key)
+    if running is not None and not running.done() and running.get_loop() is loop:
+        return running
+    sessionmaker, redis = _sessionmaker(), ctx.redis
+
+    async def read() -> Any:
+        async with use_source(prep, sessionmaker, redis) as src:
+            return await fn(src)
+
+    task = loop.create_task(read(), name=f"smt-ds:{key}")
+    _background[key] = task
+    task.add_done_callback(functools.partial(_forget, key))
+    return task
+
+
+async def _finish(started: asyncio.Task | BaseException, name: str, deadline: float) -> Any:
+    """The read's result by `deadline` (loop time), else the «slow» error (the read goes on)."""
+    if isinstance(started, BaseException):
+        raise started
+    left = deadline - asyncio.get_running_loop().time()
+    done, _ = await asyncio.wait({started}, timeout=max(0.0, left))
+    if not done:
+        raise _slow(name)
+    return started.result()
+
+
+async def _capped(ctx: ToolCtx, name: str, key: str, fn: Callable[[Any], Awaitable[Any]],
+                  cap: float = SECTION_CAP_S) -> Any:
+    """`fn(source)` within `cap` seconds (a tool of one source)."""
+    task = await _start(ctx, name, key, fn)
+    return await _finish(task, name, asyncio.get_running_loop().time() + cap)
+
+
+# a section to read: (the answer's fields, connector, key of the read, fn(source))
+Spec = tuple[dict, str, str, Callable[[Any], Awaitable[Any]]]
+
+
+async def _run_sections(ctx: ToolCtx, specs: list[Spec], wrap=None) -> list[dict]:
+    """Every section guarded (`_guarded`), the sources reading together within one
+    `SECTION_CAP_S`; the connector rows read one after the other in the call's session.
+    `wrap(data)` turns a read's result into the section's fields (default: as is)."""
+    started: list[asyncio.Task | BaseException] = []
+    for _, name, key, fn in specs:
+        try:
+            started.append(await _start(ctx, name, key, fn))
+        except SMTError as e:
+            started.append(e)
+    deadline = asyncio.get_running_loop().time() + SECTION_CAP_S
+    out = []
+    for (base, name, _, _), t in zip(specs, started, strict=True):
+        async def read(t=t, name=name) -> dict:
+            data = await _finish(t, name, deadline)
+            return wrap(data) if wrap else data
+        out.append(await _guarded(base, read))
+    return out
 
 
 def _currencies(v: Any) -> set[str] | None:
@@ -113,8 +208,8 @@ async def _economic_calendar(ctx: ToolCtx, currency: Any, min_importance: Any,
     level = _importance(min_importance)
     now = _now()
     start, end = _week_range(_date(from_date, "from_date"), _date(to_date, "to_date"), now)
-    async with open_source(ctx.session, _sessionmaker(), ctx.redis, "forexfactory") as src:
-        week = await src.week(now=now)
+    week = await _capped(ctx, "forexfactory", "forexfactory:week",
+                         lambda src: src.week(now=now))
     events = ff.filter_events(week["events"], currencies=currencies, min_importance=level,
                               start=start, end=end)
     sunday, saturday = ff.current_week(now)
@@ -141,13 +236,13 @@ async def _company_filings(ctx: ToolCtx, symbol: Any, forms: Any, limit: Any) ->
     sym = _str(symbol, "symbol").upper()
     wanted = _forms(forms)
     n = _int(limit, "limit", 20, MAX_FILINGS)
-    async with open_source(ctx.session, _sessionmaker(), ctx.redis, "sec_edgar") as src:
-        try:
-            out = await src.company(sym, wanted, n)
-        except LookupError:
-            raise SMTError(ErrorCode.SYMBOL_NOT_FOUND,
-                           "SEC EDGAR non conosce questo simbolo: solo società quotate negli USA",
-                           {"symbol": sym}) from None
+    try:
+        out = await _capped(ctx, "sec_edgar", f"sec_edgar:{sym}:{','.join(wanted)}:{n}",
+                            lambda src: src.company(sym, wanted, n))
+    except LookupError:
+        raise SMTError(ErrorCode.SYMBOL_NOT_FOUND,
+                       "SEC EDGAR non conosce questo simbolo: solo società quotate negli USA",
+                       {"symbol": sym}) from None
     return {"source": "SEC EDGAR", **out,
             "company_page": ("https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany"
                              f"&CIK={out['cik']:010d}"),
@@ -162,7 +257,8 @@ def _region(v: Any) -> tuple[str, ...]:
     return (v.strip().lower(),)
 
 
-_STATUS = {"not_configured": "non configurato", "disabled": "disattivata"}
+_STATUS = {"not_configured": "non configurato", "disabled": "disattivata",
+           "slow": SLOW_STATUS}
 
 
 async def _guarded(base: dict, read) -> dict:
@@ -179,18 +275,11 @@ async def _guarded(base: dict, read) -> dict:
     return {**base, "status": "ok", **data}
 
 
-async def _section(ctx: ToolCtx, region: str, name: str, mod: Any, source: str) -> dict:
+def _macro_spec(region: str, name: str, mod: Any, source: str) -> Spec:
     base = {"region": region, "source": source, "attribution": mod.ATTRIBUTION}
     if name == "fred":
         base["excluded"] = fred.EXCLUDED_NOTE
-
-    async def read() -> dict:
-        async with open_source(ctx.session, _sessionmaker(), ctx.redis, name) as src:
-            return {"series": await src.snapshot()}
-
-    out = await _guarded(base, read)
-    out.setdefault("series", [])
-    return out
+    return base, name, f"{name}:snapshot", lambda src: src.snapshot()
 
 
 def _sections_or_raise(sections: list[dict]) -> list[dict]:
@@ -202,7 +291,11 @@ def _sections_or_raise(sections: list[dict]) -> list[dict]:
 
 async def _macro(ctx: ToolCtx, region: Any) -> dict:
     regions = _region(region)
-    sections = [await _section(ctx, r, *part) for r in regions for part in MACRO_SECTIONS[r]]
+    sections = await _run_sections(
+        ctx, [_macro_spec(r, *part) for r in regions for part in MACRO_SECTIONS[r]],
+        wrap=lambda series: {"series": series})
+    for s in sections:
+        s.setdefault("series", [])
     return {"as_of": _now(), "sections": _sections_or_raise(sections),
             "note": ("Fixed list of series: latest value, its date, the previous value and the "
                      "change. Context for risk and sizing, never an order signal by itself.")}
@@ -236,23 +329,17 @@ def _parts(v: Any, symbol: str | None) -> tuple[str, ...]:
     return tuple(p for p in SENTIMENT_PARTS if p in out)
 
 
-async def _read(ctx: ToolCtx, name: str, fn) -> dict:
-    async with open_source(ctx.session, _sessionmaker(), ctx.redis, name) as src:
-        return await fn(src)
-
-
-async def _sentiment_part(ctx: ToolCtx, part: str, symbol: str | None, days: int,
-                          explicit: bool) -> dict:
+def _sentiment_spec(part: str, symbol: str | None, days: int, explicit: bool) -> Spec | dict:
+    """The section's read, or the section itself when nothing is to be read."""
     if part == "fear_greed":
         base = {"part": part, "source": "alternative.me", "attribution": feargreed.ATTRIBUTION}
-        return await _guarded(base, lambda: _read(ctx, "feargreed",
-                                                  lambda s: s.index(days)))
+        return base, "feargreed", f"feargreed:{days}", lambda s: s.index(days)
     if part == "positioning":
         base = {"part": part, "source": "CFTC", "attribution": cftc.ATTRIBUTION}
-        return await _guarded(base, lambda: _read(ctx, "cftc", lambda s: s.positions()))
+        return base, "cftc", "cftc:positions", lambda s: s.positions()
     if part == "vix":
         base = {"part": part, "source": "Cboe", "attribution": cboe.ATTRIBUTION}
-        return await _guarded(base, lambda: _read(ctx, "cboe", lambda s: s.vix(days)))
+        return base, "cboe", f"cboe:{days}", lambda s: s.vix(days)
     base = {"part": part, "source": "FINRA", "attribution": finra.TERMS}
     not_us = SMTError(ErrorCode.SYMBOL_NOT_FOUND,
                       "FINRA: volume allo scoperto solo per i titoli quotati negli USA",
@@ -261,21 +348,15 @@ async def _sentiment_part(ctx: ToolCtx, part: str, symbol: str | None, days: int
         if explicit:
             raise not_us
         return {**base, "status": "non applicabile", "message": not_us.message}
+    n, now = min(days, finra.MAX_DAYS), _now()
 
     async def read(src) -> dict:
         try:
-            return await src.short_volume(symbol, min(days, finra.MAX_DAYS), now=_now())
+            return await src.short_volume(symbol, n, now=now)
         except LookupError:
             return {"symbol": finra.finra_symbol(symbol), "days": [], "_none": True}
 
-    out = await _guarded(base, lambda: _read(ctx, "finra", read))
-    if out.pop("_none", False):
-        if explicit:
-            raise SMTError(ErrorCode.SYMBOL_NOT_FOUND, "FINRA non ha dati per questo simbolo "
-                           "negli ultimi giorni pubblicati", {"symbol": symbol})
-        out.update(status="nessun dato", message="FINRA non ha dati per questo simbolo negli "
-                                                 "ultimi giorni pubblicati")
-    return out
+    return base, "finra", f"finra:{symbol}:{n}:{now:%Y%m%d}", read
 
 
 async def _sentiment(ctx: ToolCtx, symbol: Any, parts: Any, days: Any) -> dict:
@@ -283,7 +364,16 @@ async def _sentiment(ctx: ToolCtx, symbol: Any, parts: Any, days: Any) -> dict:
     wanted = _parts(parts, sym)
     n = _int(days, "days", 5, MAX_DAYS)
     explicit = parts is not None and wanted == ("short_volume",)
-    sections = [await _sentiment_part(ctx, p, sym, n, explicit) for p in wanted]
+    plan = [_sentiment_spec(p, sym, n, explicit) for p in wanted]
+    read = await _run_sections(ctx, [x for x in plan if isinstance(x, tuple)])
+    sections = [x if isinstance(x, dict) else read.pop(0) for x in plan]
+    for out in sections:
+        if out.pop("_none", False):
+            if explicit:
+                raise SMTError(ErrorCode.SYMBOL_NOT_FOUND, "FINRA non ha dati per questo "
+                               "simbolo negli ultimi giorni pubblicati", {"symbol": sym})
+            out.update(status="nessun dato", message="FINRA non ha dati per questo simbolo "
+                                                     "negli ultimi giorni pubblicati")
     return {"as_of": _now(), "sections": _sections_or_raise(sections), "note": SENTIMENT_NOTE}
 
 
@@ -338,7 +428,7 @@ async def _rss_news(ctx: ToolCtx, q: str, n_days: int, n: int) -> list[dict] | N
     from smtrading.marketdata.ratelimit import acquire
 
     name = RssNewsProvider.name
-    conn = await ctx.session.get(Connector, name)
+    conn = await ctx.session.get(Connector, name)  # before the cap: never cancelled
     if conn is None or not conn.enabled:
         return None
     since = _now() - timedelta(days=n_days)
@@ -365,7 +455,8 @@ async def _rss_news(ctx: ToolCtx, q: str, n_days: int, n: int) -> list[dict] | N
 
     key = f"ds:gdelt:rss:{n_days}:{n}:{q.lower()}"
     try:
-        return await cache_json(ctx.redis, key, NEWS_RSS_TTL_S, load)
+        return await asyncio.wait_for(cache_json(ctx.redis, key, NEWS_RSS_TTL_S, load),
+                                      RSS_CAP_S)
     except Exception:
         log.warning("get_news_world: RSS fallback failed", exc_info=True)
         return None
@@ -378,8 +469,8 @@ async def _news_world(ctx: ToolCtx, query: Any, days: Any, limit: Any, language:
     n = _int(limit, "limit", 20, MAX_ARTICLES)
     lang = _language(language)
     try:
-        async with open_source(ctx.session, _sessionmaker(), ctx.redis, "gdelt") as src:
-            out = await src.search(q, n_days, n, lang)
+        out = await _capped(ctx, "gdelt", f"gdelt:{q}|{n_days}|{n}|{lang}",
+                            lambda src: src.search(q, n_days, n, lang), NEWS_CAP_S)
     except SMTError as e:
         if e.code != ErrorCode.PROVIDER_UNAVAILABLE:
             raise
@@ -432,19 +523,19 @@ def _alternate(lists: list[list[dict]], limit: int) -> list[dict]:
     return out[:limit]
 
 
-async def _prediction_section(ctx: ToolCtx, sid: str, topic: str) -> dict:
+def _prediction_spec(sid: str, topic: str) -> Spec:
     name, mod, label = PREDICTION_SOURCES[sid]
     base = {"source": label, "attribution": mod.ATTRIBUTION}
-    out = await _guarded(base, lambda: _read(
-        ctx, name, lambda s: s.markets(topic, MAX_PREDICTIONS)))
-    out.setdefault("markets", [])
-    return out
+    return base, name, f"{name}:{topic}", lambda s: s.markets(topic, MAX_PREDICTIONS)
 
 
 async def _predictions(ctx: ToolCtx, topic: Any, source: Any) -> dict:
     t = _topic(topic)
     wanted = _prediction_sources(source)
-    sections = _sections_or_raise([await _prediction_section(ctx, sid, t) for sid in wanted])
+    sections = await _run_sections(ctx, [_prediction_spec(sid, t) for sid in wanted])
+    for s in sections:
+        s.setdefault("markets", [])
+    sections = _sections_or_raise(sections)
     markets = _alternate([s["markets"] for s in sections], MAX_PREDICTIONS)
     out: dict[str, Any] = {
         "as_of": _now(), "topic": t, "topic_description": PREDICTION_TOPICS[t],

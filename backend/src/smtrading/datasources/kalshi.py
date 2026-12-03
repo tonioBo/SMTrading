@@ -24,7 +24,13 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from smtrading.datasources.base import DataSource, cache_json, register
+from smtrading.datasources.base import (
+    DataSource,
+    cache_json,
+    first_error,
+    gather_limited,
+    register,
+)
 from smtrading.datasources.predictions import dec, implied, item, rank
 
 BASE_URL = "https://api.elections.kalshi.com/trade-api/v2"
@@ -119,10 +125,10 @@ class Kalshi(DataSource):
             raise self.unexpected(f"serie {s.ticker}") from None
 
     async def _topic(self, topic: str) -> list[dict]:
-        out: list[dict] = []
-        for s in TOPICS_SERIES[topic]:
-            out += await self._series(s)
-        return out
+        # the topic's series read together (cold ≈ the slowest request)
+        results = await gather_limited(TOPICS_SERIES[topic], self._series)
+        first_error(results)
+        return [m for r in results for m in r]
 
     async def markets(self, topic: str, limit: int) -> dict:
         """The topic's markets by 24h volume (at most `limit`)."""

@@ -17,7 +17,15 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 
-from smtrading.datasources.base import DataSource, cache_read, cache_write, register
+from smtrading.datasources.base import (
+    CONCURRENCY,
+    DataSource,
+    cache_read,
+    cache_write,
+    first_error,
+    gather_limited,
+    register,
+)
 
 BASE_URL = "https://cdn.finra.org/equity/regsho/daily/"
 URL = BASE_URL + "CNMSshvol{day}.txt"
@@ -115,10 +123,18 @@ class Finra(DataSource):
         today = (now or datetime.now(UTC)).astimezone(NEW_YORK).date()
         found: list[dict] = []
         published = 0
-        for day in weekdays_back(today, days + EXTRA_PROBES):
+        candidates = weekdays_back(today, days + EXTRA_PROBES)
+        fetched: list[tuple[date, dict | None]] = []
+        # the days read a few together, newest first, never more than still needed
+        while candidates and sum(r is not None for _, r in fetched) < days:
+            n = min(CONCURRENCY, days - sum(r is not None for _, r in fetched))
+            batch, candidates = candidates[:n], candidates[n:]
+            results = await gather_limited(batch, lambda d: self._day(d, today))
+            first_error(results)
+            fetched += list(zip(batch, results, strict=True))
+        for day, rows in fetched:
             if published >= days:
                 break
-            rows = await self._day(day, today)
             if rows is None:
                 continue
             published += 1

@@ -42,7 +42,9 @@ Sestante sends that keep no row, the Paperclip tasks and reads) are counted per 
 Connectors (01/12): every enabled connector is a small node of its own around its hub, a
 market-data provider around «Prezzi», a free data source around «Fonti dati»
 (`conn:<name>`, `hub`), linked to it; a pulse travels the link when that connector really
-served calls in that minute (`marketdata.served`).
+served calls in that minute (`marketdata.served`). The worker's data-source warm-up
+(`datasources.warm`, before the agents' routines) reads the same connectors: its reads are
+pulses on those links like a tool's, with no MCP call and no node of its own.
 
 The lens (v2): every MCP tool and resource belongs to one family (`TOOL_FAMILY`,
 `RESOURCE_FAMILY`), every market-data provider of the router has a display name

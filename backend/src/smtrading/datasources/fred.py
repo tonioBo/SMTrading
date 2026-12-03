@@ -4,7 +4,7 @@ A free key in `.env` (`SMT_FRED_API_KEY`, merged into the config by the gateway,
 stored nor shown); without it the source raises `NotConfigured` and the tool says «non
 configurato». One request per series (`fred/series/observations`, newest first, missing
 values «.» skipped; `units` pc1 = change on a year, chg = change on the previous period),
-each cached an hour.
+each cached an hour; the series are read together (`gather_limited`).
 
 Terms (FRED API terms of use): the required notice in every answer (`ATTRIBUTION`), and no
 series whose owner keeps the rights: the list holds US public-domain data only (Board of
@@ -23,6 +23,8 @@ from smtrading.datasources.base import (
     SourceError,
     cache_read,
     cache_write,
+    first_error,
+    gather_limited,
     register,
     series_item,
 )
@@ -118,23 +120,36 @@ class Fred(DataSource):
         """Every series of the list: latest value, date, previous and change; a series that
         does not answer has `error` (all down, or the key refused: SourceError)."""
         self._key()
-        out, failed = [], 0
-        for s in SERIES:
+        refused: list[SourceError] = []  # the key refused: the series not asked yet skip
+
+        async def read(s: Series) -> list[tuple[str, Decimal]]:
             key = f"ds:fred:{s.id}:{s.units}"
             cached = await cache_read(self.redis, key)
             if cached is not None:
-                obs = [(d, Decimal(v)) for d, v in cached]
-            else:
-                try:
-                    obs = await self._observations(s)
-                except SourceError:
-                    if self.outcome and self.outcome[1] in ("HTTP 400", "HTTP 401", "HTTP 403"):
-                        raise  # the key: every other series would fail the same way
-                    failed += 1
-                    out.append({**series_item(s.id, s.name, s.unit, s.frequency, []),
-                                "error": "non disponibile"})
-                    continue
-                await cache_write(self.redis, key, [[d, str(v)] for d, v in obs], CACHE_TTL_S)
+                return [(d, Decimal(v)) for d, v in cached]
+            if refused:
+                raise refused[0]
+            try:
+                obs = await self._observations(s)
+            except SourceError as e:
+                if e.status in (400, 401, 403):
+                    refused.append(e)
+                raise
+            await cache_write(self.redis, key, [[d, str(v)] for d, v in obs], CACHE_TTL_S)
+            return obs
+
+        results = await gather_limited(SERIES, read)  # together: cold ≈ the slowest one
+        for r in results:  # the key: every other series failed the same way
+            if isinstance(r, SourceError) and r.status in (400, 401, 403):
+                raise r
+        first_error(results, keep=(SourceError,))
+        out, failed = [], 0
+        for s, obs in zip(SERIES, results, strict=True):
+            if isinstance(obs, SourceError):
+                failed += 1
+                out.append({**series_item(s.id, s.name, s.unit, s.frequency, []),
+                            "error": "non disponibile"})
+                continue
             out.append(series_item(s.id, s.name, s.unit, s.frequency, obs, s.places))
         if failed == len(SERIES):
             raise SourceError("FRED non risponde")

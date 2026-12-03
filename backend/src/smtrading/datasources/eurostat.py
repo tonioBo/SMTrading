@@ -21,6 +21,8 @@ from smtrading.datasources.base import (
     DataSource,
     SourceError,
     cache_json,
+    first_error,
+    gather_limited,
     register,
     series_item,
 )
@@ -115,16 +117,16 @@ class Eurostat(DataSource):
         return {g: [[p, str(v)] for p, v in pts] for g, pts in rows.items()}
 
     async def snapshot(self) -> list[dict]:
+        async def indicator(ind: Indicator) -> dict[str, list]:
+            return await cache_json(self.redis, f"ds:eurostat:{ind.dataset}", CACHE_TTL_S,
+                                    lambda: self._indicator(ind))
+
+        results = await gather_limited(INDICATORS, indicator)  # together: cold ≈ the slowest
+        first_error(results, keep=(SourceError,))
         out, failed = [], 0
-        for ind in INDICATORS:
-            async def load(ind=ind):
-                return await self._indicator(ind)
-            try:
-                rows = await cache_json(self.redis, f"ds:eurostat:{ind.dataset}", CACHE_TTL_S,
-                                        load)
-            except SourceError:
-                failed += 1
-                rows = None
+        for ind, res in zip(INDICATORS, results, strict=True):
+            rows = None if isinstance(res, SourceError) else res
+            failed += rows is None
             for code, country in COUNTRIES:
                 sid, name = f"{ind.id}_{code}", f"{ind.name} · {country}"
                 codes = EA_CODES if code == "EA" else (code,)

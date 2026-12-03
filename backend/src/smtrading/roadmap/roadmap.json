@@ -440,6 +440,16 @@
           "refs": [
             "docs/paperclip-agents/10-appendice.md"
           ],
+          "date": "2026-12-02"
+        },
+        {
+          "title": "Strumenti delle fonti dati sempre veloci",
+          "status": "fatto",
+          "detail": "Il 03/12 la lettura macro dell'area euro (BCE) ha impiegato 27,6 secondi a cache fredda: Paperclip ha chiuso la chiamata e il Market Analyst ha perso tutti gli strumenti di SMTrading fino al riavvio. Ora le richieste di ogni fonte partono insieme (BCE da 22-26 a 3-7 secondi, FRED da 4 a 1 secondo), nessuno strumento aspetta una fonte più di 8 secondi (la sezione lenta risponde «lento: riprova tra poco» e intanto la lettura continua e riempie la cache) e il worker riscalda le cache nei giorni feriali 5 minuti prima di ogni ora dalle 7 alle 22 e prima dei briefing delle 08:45 e delle 15:15. In linea dal 03/12.",
+          "refs": [
+            "backend/src/smtrading/mcp/tools_datasources.py",
+            "backend/src/smtrading/datasources/warm.py"
+          ],
           "date": "2026-12-03"
         }
       ]

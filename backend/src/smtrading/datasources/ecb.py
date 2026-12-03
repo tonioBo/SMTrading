@@ -1,7 +1,7 @@
 """The ECB Data Portal (BCE), no key: the euro-area part of `get_macro`.
 
 SDMX REST, `data/{flow}/{key}?lastNObservations=2&format=csvdata`, one request per group
-of series (cached an hour): the ECB key rates (FM, daily), €STR (EST), the AAA government
+of series (cached an hour, the groups read together): the ECB key rates (FM, daily), €STR (EST), the AAA government
 yield curve at 2 and 10 years (YC), the 10-year government yields of Italy, Germany,
 France and Spain (IRS, monthly averages: the «convergence» long-term rates) and the
 harmonised inflation of the euro area, total and core (HICP: the 2026 dataflow; the old ICP
@@ -19,6 +19,8 @@ from smtrading.datasources.base import (
     DataSource,
     SourceError,
     cache_json,
+    first_error,
+    gather_limited,
     register,
     series_item,
 )
@@ -134,13 +136,17 @@ class Ecb(DataSource):
 
     async def snapshot(self) -> list[dict]:
         obs: dict[str, list[tuple[str, Decimal]]] = {}
+
+        async def group(g: tuple[str, str]) -> dict[str, list]:
+            flow, key = g
+            return await cache_json(self.redis, f"ds:ecb:{flow}", CACHE_TTL_S,
+                                    lambda: self._group(flow, key))
+
+        results = await gather_limited(GROUPS, group)  # together: cold ≈ the slowest one
+        first_error(results, keep=(SourceError,))
         failed = 0
-        for flow, key in GROUPS:
-            async def load(flow=flow, key=key):
-                return await self._group(flow, key)
-            try:
-                rows = await cache_json(self.redis, f"ds:ecb:{flow}", CACHE_TTL_S, load)
-            except SourceError:
+        for rows in results:
+            if isinstance(rows, SourceError):
                 failed += 1
                 continue
             for k, pts in rows.items():

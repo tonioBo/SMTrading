@@ -11,11 +11,22 @@ gateway writes as the connector's health.
 Errors: `SourceError` (the source did not answer or answered badly; the message is plain
 Italian, safe to show), `NotConfigured` (a setting is missing, e.g. FRED's key).
 Cache: `cache_json` in Redis under `ds:<source>:…`; Redis failures never block a read.
+While `refreshing(margin_s)` is on (the worker's warm-up, `datasources.warm`), a cached
+value with less than `margin_s` seconds left counts as missing, so it is read again
+before it expires under the agents.
+
+Concurrency: a snapshot made of many independent requests runs them together through
+`gather_limited` (at most `CONCURRENCY` at a time; every request still takes its token from
+the connector's rate limit and its spacing from `_pace`), so a cold read lasts about as
+long as its slowest request, not their sum.
 """
 
+import asyncio
+import contextlib
+import contextvars
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from decimal import Decimal
 from typing import Any, ClassVar
 
@@ -27,10 +38,20 @@ from smtrading.neurograph import raccolta
 log = logging.getLogger(__name__)
 
 TIMEOUT_S = 15.0
+CONCURRENCY = 4  # requests of one snapshot in flight together
+
+# the warm-up's margin: a cached value with fewer seconds left counts as missing (0: off)
+_refresh_below: contextvars.ContextVar[int] = contextvars.ContextVar("ds_refresh_below",
+                                                                     default=0)
 
 
 class SourceError(Exception):
-    """The source did not answer or answered badly: a plain Italian message, no secrets."""
+    """The source did not answer or answered badly: a plain Italian message, no secrets.
+    `status`: the HTTP status when the source answered with an error, else None."""
+
+    def __init__(self, message: str = "", status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 class NotConfigured(Exception):
@@ -59,7 +80,8 @@ class DataSource:
         self.http = http
         self.redis = redis
         self.admit = admit
-        # (ok, error) of the last request that reached (or tried to reach) the source
+        # (ok, error) of the requests that reached (or tried to reach) the source: the last
+        # failure, else ok (requests read together finish in any order)
         self.outcome: tuple[bool, str | None] | None = None
 
     @classmethod
@@ -88,8 +110,10 @@ class DataSource:
             raise SourceError(f"{self.label} non risponde ({type(e).__name__})") from None
         if r.status_code >= 400 and r.status_code not in allow:
             self.outcome = (False, f"HTTP {r.status_code}")
-            raise SourceError(f"{self.label} ha risposto con un errore (HTTP {r.status_code})")
-        self.outcome = (True, None)
+            raise SourceError(f"{self.label} ha risposto con un errore (HTTP {r.status_code})",
+                              r.status_code)
+        if self.outcome is None or self.outcome[0]:  # a failure of the same read stands
+            self.outcome = (True, None)
         if r.status_code < 400:  # a copy for Sestante («raccolta», off by default):
             # a background task; secret query parameters dropped, headers never read
             raccolta.tee_source_soon(self.redis, self.name, url, params, r)
@@ -127,10 +151,34 @@ def _s(v: Any) -> str:
     return v.decode() if isinstance(v, bytes) else v
 
 
+@contextlib.contextmanager
+def refreshing(margin_s: int) -> Iterator[None]:
+    """Within it, cached values with less than `margin_s` seconds left are read again (the
+    warm-up); the tasks started inside inherit it."""
+    token = _refresh_below.set(margin_s)
+    try:
+        yield
+    finally:
+        _refresh_below.reset(token)
+
+
+async def _expiring(redis: Any, key: str) -> bool:
+    margin = _refresh_below.get()
+    if not margin:
+        return False
+    try:
+        left = await redis.ttl(key)
+    except Exception:  # noqa: BLE001 - no TTL readable: the copy stands
+        return False
+    return isinstance(left, int) and 0 <= left < margin
+
+
 async def cache_read(redis: Any, key: str) -> Any:
     if redis is None:
         return None
     try:
+        if await _expiring(redis, key):
+            return None
         raw = await redis.get(key)
     except Exception:
         log.warning("data source cache read failed for %s", key, exc_info=True)
@@ -161,6 +209,27 @@ async def cache_json(redis: Any, key: str, ttl_s: int,
     value = await load()
     await cache_write(redis, key, value, ttl_s)
     return value
+
+
+async def gather_limited[T, R](items: Iterable[T], fn: Callable[[T], Awaitable[R]],
+                               limit: int = CONCURRENCY) -> list[R | BaseException]:
+    """`fn(item)` for every item, at most `limit` at a time, results (or the exception each
+    raised) in the items' order. Never leaves a request running behind it."""
+    sem = asyncio.Semaphore(limit)
+
+    async def one(x: T) -> R:
+        async with sem:
+            return await fn(x)
+
+    return await asyncio.gather(*(one(x) for x in items), return_exceptions=True)
+
+
+def first_error(results: list, keep: tuple[type[BaseException], ...] = ()) -> None:
+    """Raise the first exception of `results` that is not one of `keep` (those the caller
+    turns into a missing series)."""
+    for r in results:
+        if isinstance(r, BaseException) and not isinstance(r, keep):
+            raise r
 
 
 def _q(d: Decimal, places: int | None) -> Decimal:

@@ -12,6 +12,7 @@ or a key. Redis failures never block a read (fail open, logged).
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -65,20 +66,37 @@ async def _record(sessionmaker: async_sessionmaker[AsyncSession], name: str, ok:
         log.warning("data source %s: health not recorded", name, exc_info=True)
 
 
-@asynccontextmanager
-async def open_source(session: AsyncSession, sessionmaker: async_sessionmaker[AsyncSession],
-                      redis: Any, name: str) -> AsyncIterator[DataSource]:
+@dataclass(frozen=True)
+class Prepared:
+    """What `use_source` needs from the database, read before any request: a read that
+    goes on in the background never touches the caller's session."""
+    name: str
+    rate: int
+    config: dict
+
+
+async def prepare_source(session: AsyncSession, name: str) -> Prepared:
+    """The connector row (off = «fonte disattivata») and its config, from `session`."""
     cls = DATA_SOURCES[name]
     conn = await session.get(Connector, name)
     if conn is None or not conn.enabled:
         raise unavailable(name, f"{cls.label}: fonte disattivata nella pagina Connettori",
                           "disabled")
     rate = conn.rate_limit_per_min or cls.default_rate_limit_per_min
-    config = await get_connector_config(session, name)
+    return Prepared(name, rate, await get_connector_config(session, name))
+
+
+@asynccontextmanager
+async def use_source(prep: Prepared, sessionmaker: async_sessionmaker[AsyncSession],
+                     redis: Any) -> AsyncIterator[DataSource]:
+    """The source ready for requests; no session of the caller is used (the health is
+    written in a session of its own)."""
+    name = prep.name
+    cls = DATA_SOURCES[name]
 
     async def admit() -> None:
         try:
-            ok = await acquire(redis, name, rate)
+            ok = await acquire(redis, name, prep.rate)
         except Exception:
             log.warning("data source %s: rate limit unreadable, request allowed", name,
                         exc_info=True)
@@ -92,7 +110,7 @@ async def open_source(session: AsyncSession, sessionmaker: async_sessionmaker[As
             log.warning("data source %s: quota not counted", name, exc_info=True)
 
     async with client_factory() as http:
-        src = build(cls, config, http, redis, admit)
+        src = build(cls, prep.config, http, redis, admit)
         try:
             yield src
         except SourceError as e:
@@ -104,3 +122,10 @@ async def open_source(session: AsyncSession, sessionmaker: async_sessionmaker[As
                 await _record(sessionmaker, name, *src.outcome)
                 # the «Fiume dei flussi» pulse: a real read (a cache hit leaves no outcome)
                 await served.record(redis, name, served.READ, src.outcome[0])
+
+
+@asynccontextmanager
+async def open_source(session: AsyncSession, sessionmaker: async_sessionmaker[AsyncSession],
+                      redis: Any, name: str) -> AsyncIterator[DataSource]:
+    async with use_source(await prepare_source(session, name), sessionmaker, redis) as src:
+        yield src
