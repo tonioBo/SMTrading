@@ -235,13 +235,14 @@ async def test_track_untrack_and_stream_status(admin):
 async def test_instruments_crud_and_validation(admin):
     c = admin.client
     page = (await c.get("/api/instruments", params={"query": "aapl"})).json()
-    rows = page["items"]
-    assert [r["symbol"] for r in rows] == ["AAPL"] and "provider_symbols" in rows[0]
-    assert page["total"] == 1 and rows[0]["source"] == "catalog" and rows[0]["added_by"] is None
+    rows = [r for r in page["items"] if r["symbol"] == "AAPL"]  # (and Apple's leveraged ETFs)
+    assert len(rows) == 1 and "provider_symbols" in rows[0]
+    assert rows[0]["source"] == "catalog" and rows[0]["added_by"] is None
     crypto = (await c.get("/api/instruments", params={"asset_class": "crypto"})).json()["items"]
     assert crypto and all(r["asset_class"] == "crypto" for r in crypto)
     assert (await c.get("/api/instruments", params={"asset_class": "bonds"})).status_code == 400
-    assert (await c.get("/api/instruments", params={"query": "%"})).json()["items"] == []
+    # wildcards are literal: no name has "_%_" (a lone "%" is in «Vanguard LifeStrategy 80% Equity»)
+    assert (await c.get("/api/instruments", params={"query": "_%_"})).json()["items"] == []
     paris = (await c.get("/api/instruments", params={"market": "EURONEXT_PARIS"})).json()
     assert paris["total"] >= 30 and all(r["market"] == "EURONEXT_PARIS" for r in paris["items"])
     assert (await c.get("/api/instruments", params={"market": "LSE"})).status_code == 400
@@ -310,7 +311,9 @@ async def test_quotes_and_market_status(admin):
 
     ms = (await c.get("/api/markets/status")).json()
     assert [m["market"] for m in ms] == [
-        "NASDAQ", "NYSE", "MTA", "XETRA", "EURONEXT_PARIS", "CRYPTO", "FX", "LSE"]
+        "NASDAQ", "NYSE", "MTA", "XETRA", "EURONEXT_PARIS", "EURONEXT_AMSTERDAM",
+        "EURONEXT_BRUSSELS", "EURONEXT_LISBON", "EURONEXT_DUBLIN", "MADRID", "SIX", "STOCKHOLM",
+        "COPENHAGEN", "HELSINKI", "OSLO", "VIENNA", "CRYPTO", "FX", "LSE"]
     assert [m["market"] for m in ms if not m["tradable"]] == ["LSE"]  # hours only
     crypto = next(m for m in ms if m["market"] == "CRYPTO")
     assert crypto["is_open"] is True

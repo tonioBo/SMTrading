@@ -95,7 +95,7 @@ async def test_search_ranking(admin):
     hits = await _search(admin, "brkb")  # without separators
     assert hits[0]["symbol"] == "BRK-B" and hits[0]["score"] == 95
     hits = await _search(admin, "nv")  # symbol prefix before name contains
-    assert hits[0]["symbol"] in ("NVDA", "NVR") and hits[0]["score"] == 90
+    assert hits[0]["symbol"].startswith("NV") and hits[0]["score"] == 90
     assert [h["score"] for h in hits] == sorted((h["score"] for h in hits), reverse=True)
     # a name word: "Intesa Sanpaolo" for "sanpaolo"
     assert (await _search(admin, "sanpaolo"))[0]["symbol"] == "ISP.MI"
@@ -108,7 +108,7 @@ async def test_search_ranking(admin):
     assert fin and all(h["sector"] == "Finanza" and h["match"] == "sector" for h in fin)
     banks = await _search(admin, "banks - regional", limit=5)
     assert banks and all(h["match"] == "industry" for h in banks)
-    assert await _search(admin, "%") == [] and await _search(admin, "") == []
+    assert await _search(admin, "_%_") == [] and await _search(admin, "") == []  # wildcards are literal
     assert len(await _search(admin, "a", limit=7)) == 7
     r = await admin.client.get("/api/instruments/search", params={"q": "x" * 65})
     assert r.status_code == 400
@@ -135,12 +135,14 @@ async def test_list_filters_and_sort(admin):
         "items"]]
     assert len(asc) == 40 and desc == asc[::-1]
     sectors = [i["sector"] for i in (await _list(admin, sort="sector", limit=500))["items"]]
-    assert sectors[0] == "Beni di prima necessità" and len(set(sectors)) > 5
+    assert sectors[0] == "Beni di prima necessità" and len(set(sectors)) >= 2
+    assert sectors == sorted(sectors)
     async with admin.sm() as s:
         await s.execute(update(Instrument).where(Instrument.symbol == "AAPL").values(sector=None))
         await s.commit()
-    page = await _list(admin, sector="Senza settore")
-    assert [i["symbol"] for i in page["items"]] == ["AAPL"]
+    page = await _list(admin, sector="Senza settore", limit=500)
+    assert "AAPL" in [i["symbol"] for i in page["items"]]  # (with the European shares without a sector)
+    assert all(i["sector"] is None for i in page["items"])
     # «aggiunti di recente»: created in the last 7 days, or added on demand
     async with admin.sm() as s:
         await s.execute(update(Instrument).values(
@@ -215,8 +217,9 @@ async def test_facets(admin):
     f = r.json()
     by = {x["sector"]: x["count"] for x in f["sectors"]}
     assert by["ETF"] > 100 and by["Crypto"] > 50 and by["Cambi"] > 20
-    assert [x["code"] for x in f["indices"]] == ["SP500", "NDX", "FTSEMIB", "DAX", "CAC40",
-                                                  "MDAX"]
+    codes = [x["code"] for x in f["indices"]]
+    assert codes[:6] == ["SP500", "NDX", "FTSEMIB", "DAX", "CAC40", "MDAX"]
+    assert {"SP400", "SDAX", "AEX", "SMI", "OMXS30"} <= set(codes)  # «Catalogo più grande»
     assert {x["code"]: x["count"] for x in f["indices"]}["DAX"] == 40
     assert "MINE" in [u["code"] for u in f["universes"]]
     assert "Leva e inverso" in f["etf_types"] and len(f["sector_list"]) == 14
