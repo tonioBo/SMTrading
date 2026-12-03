@@ -14,8 +14,11 @@
    as a reader error).
 4b. Monthly budget: the company's `budgetMonthlyCents` (best-effort: a failed read keeps
    the stored value) and one Telegram alert per month per threshold (`paperclip.budget`).
-5. Agent sessions: after an MCP tool catalog change the idle agents' sessions are reset
-   (`smtrading.paperclip.sessions`, the only write to Paperclip).
+5. Agent sessions: after an MCP tool catalog change the agents' tool profiles are aligned
+   with their roles and the idle agents' sessions are reset (`smtrading.paperclip.sessions`
+   and `paperclip.tool_sync`, the only writes to Paperclip with the catalog refresh below).
+6. Tool connections: one in health «error» gets one catalog refresh and one Telegram
+   warning, and is shown on «Salute del sistema» while it lasts (`tool_sync.ConnectionHealth`).
 
 Every request is made before the transaction is opened (R9). Nothing goes to the agents'
 activity feed."""
@@ -43,6 +46,7 @@ from smtrading.paperclip.config import PaperclipConfig, load_config, load_state,
 from smtrading.paperclip.costs import _amount, daily_costs
 from smtrading.paperclip.models import AgentCostDay
 from smtrading.paperclip.sessions import SessionClientFactory, SessionRefresher
+from smtrading.paperclip.tool_sync import ConnectionHealth
 from smtrading.telegram.outbox import enqueue
 from smtrading.worker.jobstate import job_tick
 
@@ -183,6 +187,8 @@ class PaperclipReader:
         self._fingerprint = fingerprint or tool_catalog_fingerprint
         self._sessions = SessionRefresher(sessionmaker, client_factory=session_client_factory,
                                           clock=self._clock)
+        self._health = ConnectionHealth(sessionmaker, clock=self._clock, client_factory=(
+            session_client_factory or (lambda cfg: PaperclipClient(cfg, allow_tool_sync=True))))
 
     async def run(self) -> None:
         while True:
@@ -204,6 +210,7 @@ class PaperclipReader:
 
     async def _refresh_sessions(self, cfg: PaperclipConfig) -> None:
         """Best-effort: a failure is logged, never stops the reader."""
+        await self._health.check(cfg)  # never raises
         try:
             await self._sessions.refresh(cfg, await self._fingerprint())
         except Exception:

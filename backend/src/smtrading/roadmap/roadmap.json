@@ -1003,6 +1003,18 @@
           "owner": "matteo",
           "date": "2026-12-02",
           "kind": "lavoro"
+        },
+        {
+          "title": "Strumenti nuovi visibili agli agenti",
+          "status": "fatto",
+          "detail": "Pronto il 03/12, da mettere in linea ad agenti fermi. Paperclip tiene per ogni agente l'elenco degli strumenti di SMTrading e quali può usare, ma lo rilegge solo su richiesta: era fermo al 20/11, così gli strumenti aggiunti dopo non arrivavano agli agenti. Ora, a ogni nuova versione degli strumenti, SMTrading fa rileggere l'elenco a Paperclip, abilita per ogni agente gli strumenti nuovi del suo ruolo e lascia bloccati gli altri, poi controlla che l'agente abbia davvero tutti gli strumenti del ruolo: quelli che mancano compaiono in «Salute del sistema» e in un avviso Telegram. Se un collegamento degli strumenti va in errore in Paperclip, SMTrading prova una volta a sistemarlo rileggendo l'elenco, manda un avviso e lo segnala in «Salute del sistema» finché non torna a posto.",
+          "refs": [
+            "backend/src/smtrading/paperclip/tool_sync.py",
+            "docs/paperclip-mcp.md"
+          ],
+          "owner": "matteo",
+          "date": "2026-12-03",
+          "kind": "lavoro"
         }
       ]
     }

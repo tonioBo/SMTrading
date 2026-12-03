@@ -2,9 +2,12 @@
 Paperclip, so the rule is enforced here: `GetOnlyTransport` refuses every method but GET
 before any network I/O; a client built with `allow_session_reset=True` also lets through
 `POST /api/agents/{id}/runtime-state/reset-session` (the agents' session refresh after an
-MCP tool catalog change), under the base URL's path prefix when there is one, and nothing
-else. Errors are short Italian texts that never
-contain the key."""
+MCP tool catalog change); one built with `allow_tool_sync=True` also lets through
+`POST /api/tool-connections/{id}/catalog/refresh` and
+`POST /api/tool-profiles/{id}/new-tools/review` (the agents' tool profiles kept in step
+with SMTrading's catalog, `paperclip.tool_sync`). Always under the base URL's path prefix
+when there is one, and nothing else. Errors are short Italian texts that never contain the
+key."""
 
 import re
 from typing import Any, Self
@@ -29,6 +32,13 @@ def session_reset_path(prefix: str = "") -> re.Pattern[str]:
 SESSION_RESET_PATH = session_reset_path()
 
 
+def tool_sync_paths(prefix: str = "") -> tuple[re.Pattern[str], ...]:
+    """The tool profile writes under `prefix`: catalog refresh, new tools review."""
+    p = re.escape(prefix.rstrip("/"))
+    return (re.compile(rf"^{p}/api/tool-connections/[^/]+/catalog/refresh$"),
+            re.compile(rf"^{p}/api/tool-profiles/[^/]+/new-tools/review$"))
+
+
 class PaperclipError(Exception):
     """A failed read; `message` is safe to show and store (no key, no URL)."""
 
@@ -39,18 +49,21 @@ class PaperclipError(Exception):
 
 class GetOnlyTransport(httpx.AsyncBaseTransport):
     def __init__(self, inner: httpx.AsyncBaseTransport | None = None, *,
-                 allow_session_reset: bool = False, prefix: str = "") -> None:
+                 allow_session_reset: bool = False, allow_tool_sync: bool = False,
+                 prefix: str = "") -> None:
         self._inner = inner or httpx.AsyncHTTPTransport()
-        self._allow_session_reset = allow_session_reset
-        self._reset_path = session_reset_path(prefix)
+        self._posts: list[re.Pattern[str]] = []
+        if allow_session_reset:
+            self._posts.append(session_reset_path(prefix))
+        if allow_tool_sync:
+            self._posts.extend(tool_sync_paths(prefix))
 
     def _allowed(self, request: httpx.Request) -> bool:
         if request.method == "GET":
             return True
         # the raw (still encoded) path: an id is one segment, "%2F" included
         path = request.url.raw_path.split(b"?", 1)[0].decode("ascii", "replace")
-        return (self._allow_session_reset and request.method == "POST"
-                and self._reset_path.match(path) is not None)
+        return request.method == "POST" and any(p.match(path) for p in self._posts)
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         if not self._allowed(request):
@@ -74,7 +87,8 @@ def unwrap_list(body: Any, *names: str) -> list:
 
 class PaperclipClient:
     def __init__(self, cfg: PaperclipConfig, *, transport: httpx.AsyncBaseTransport | None = None,
-                 timeout: float = 10.0, allow_session_reset: bool = False) -> None:
+                 timeout: float = 10.0, allow_session_reset: bool = False,
+                 allow_tool_sync: bool = False) -> None:
         if not cfg.complete:
             raise PaperclipError("configurazione incompleta: URL, id azienda e chiave board")
         register_secret(cfg.board_key or "")
@@ -84,7 +98,7 @@ class PaperclipClient:
         self._http = httpx.AsyncClient(
             base_url=base,
             transport=GetOnlyTransport(transport, allow_session_reset=allow_session_reset,
-                                       prefix=prefix),
+                                       allow_tool_sync=allow_tool_sync, prefix=prefix),
             timeout=timeout,
             headers={"Authorization": f"Bearer {cfg.board_key}", "Accept": "application/json"},
             follow_redirects=False,
@@ -197,6 +211,45 @@ class PaperclipClient:
         new one, with the current MCP tool catalog. Needs `allow_session_reset=True`."""
         path = f"/api/agents/{quote(str(agent_id), safe='')}/runtime-state/reset-session"
         return await self._request("POST", path, json={})
+
+    # -- tool profiles (`allow_tool_sync=True` for the two writes) -------------------------
+
+    async def tool_connections(self) -> list[dict]:
+        """The company's tool connections (`healthStatus`, `lastError` …)."""
+        body = await self._get(self._company_path("tools/connections"))
+        return [c for c in unwrap_list(body, "connections") if isinstance(c, dict)]
+
+    async def effective_profiles(self, agent_id: str) -> list[dict]:
+        """The tool profiles in force for one agent (`metadata.connectionId`, `entries`)."""
+        body = await self._get(self._company_path(
+            f"tools/profiles/effective/agents/{quote(str(agent_id), safe='')}"))
+        return [p for p in unwrap_list(body, "profiles") if isinstance(p, dict)]
+
+    async def refresh_catalog(self, connection_id: str) -> Any:
+        """Reads the connection's tool list again (new tools become pending in its
+        profiles). Needs `allow_tool_sync=True`."""
+        path = f"/api/tool-connections/{quote(str(connection_id), safe='')}/catalog/refresh"
+        return await self._request("POST", path, json={})
+
+    async def connection_catalog(self, connection_id: str) -> list[dict]:
+        """The connection's catalog entries (`id`, `toolName`)."""
+        body = await self._get(
+            f"/api/tool-connections/{quote(str(connection_id), safe='')}/catalog")
+        return [e for e in unwrap_list(body, "entries", "tools", "catalog")
+                if isinstance(e, dict)]
+
+    async def profile_new_tools(self, profile_id: str) -> list[dict]:
+        """The catalog entries not yet reviewed in a profile (`catalogEntryId`,
+        `toolName`)."""
+        body = await self._get(
+            f"/api/tool-profiles/{quote(str(profile_id), safe='')}/new-tools")
+        return [t for t in unwrap_list(body, "tools") if isinstance(t, dict)]
+
+    async def review_new_tools(self, profile_id: str, decisions: list[dict]) -> Any:
+        """`decisions`: `[{catalogEntryId, decision: "allow" | "keep_blocked"}]`. Needs
+        `allow_tool_sync=True`."""
+        path = f"/api/tool-profiles/{quote(str(profile_id), safe='')}/new-tools/review"
+        return await self._request("POST", path, json={"decisions": decisions})
 
     async def board_api_keys(self) -> list[dict]:
         body = await self._get("/api/board-api-keys")
