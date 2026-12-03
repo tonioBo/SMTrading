@@ -25,7 +25,7 @@ from typing import Any, Protocol
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from smtrading.connectors.models import Connector
-from smtrading.marketdata import quota
+from smtrading.marketdata import quota, served
 from smtrading.marketdata.ratelimit import acquire
 
 log = logging.getLogger(__name__)
@@ -147,13 +147,17 @@ class PortalYahoo:
 
     async def _call(self, fn, *args) -> Any:
         await self._gate()
+        what = getattr(fn, "__name__", "quote")  # quote | spark | chart
         try:
-            return await asyncio.wait_for(asyncio.to_thread(fn, *args), CALL_TIMEOUT_S)
+            out = await asyncio.wait_for(asyncio.to_thread(fn, *args), CALL_TIMEOUT_S)
         except Exception as e:
+            await served.record(self._redis, PROVIDER, what, False)  # the Yahoo connector's pulse
             text = str(e)
             if quota.is_quota_error(e, text):
                 await self._block()
             raise PortalYahooUnavailable(text[:200]) from e
+        await served.record(self._redis, PROVIDER, what, True)
+        return out
 
     async def _block(self) -> None:
         """The portal's own pause after a 429, until the next hour (the trading side's

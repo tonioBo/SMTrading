@@ -359,7 +359,7 @@ class HandoffWatchdog:
             for miss in misses:
                 if miss.key in state["warned"]:
                     continue
-                await enqueue(session, source="system", category="system", level="warning",
+                await enqueue(session, source="system:sorv", category="system", level="warning",
                               text=miss.text)
                 state["warned"].append(miss.key)
             state["warned"] = state["warned"][-MAX_WARNED:]

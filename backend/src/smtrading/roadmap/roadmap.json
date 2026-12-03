@@ -744,6 +744,17 @@
             "web/src/pages/Dashboard.tsx"
           ],
           "date": "2026-12-02"
+        },
+        {
+          "title": "Fiume: ogni flusso come succede davvero",
+          "status": "fatto",
+          "detail": "Richiesta di Matteo del 02/12, dopo un controllo del Fiume contro i dati veri. Le chiamate ai fornitori di prezzi, migliaia all'ora, ora si contano minuto per minuto: prima riempivano le finestre e il conteggio di «oggi» mostrava 99 chiamate degli agenti invece di 626. Si vedono i passaggi che mancavano: le scritture nello storico dei prezzi (quanti prezzi e candele ogni minuto) e le candele lette dallo storico, le barre al minuto, il portafoglio e la raccolta mandati a Neurograph, le azioni fatte nel portale (nuovo nodo «Portale»), i compiti che SMTrading apre agli agenti e i costi letti da Paperclip, le letture dello schermo TV, le chiamate a Yahoo della pagina Mercati. I messaggi Telegram di sistema partono dal nodo che li manda (nuovo nodo «Sorveglianza» per sentinella, allarmi, riepiloghi e backup; BrokerSync, Regole automatiche, Portale) e non più tutti dal Motore; quelli della sveglia non si contano due volte. Tolto il collegamento Database → Sveglia, che non si accendeva mai; corrette le descrizioni di Neurograph e Prezzi e la destinazione di alcuni strumenti. Da mettere in linea ad agenti fermi.",
+          "refs": [
+            "backend/src/smtrading/flow/pulses.py",
+            "backend/src/smtrading/flow/events.py",
+            "backend/src/smtrading/flow/map.py"
+          ],
+          "date": "2026-12-02"
         }
       ]
     },

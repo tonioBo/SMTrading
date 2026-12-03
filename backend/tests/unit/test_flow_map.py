@@ -50,10 +50,11 @@ def test_every_broker_kind_has_a_label():
 
 
 def test_static_nodes():
-    assert set(STATIC_NODES) == {"pc", "mcp", "rules", "ng", "eng", "db", "px", "sync", "sim", "tg",
-                                 "tv", "twins", "wake", "ds", "sp"}
+    assert set(STATIC_NODES) == {"pc", "portal", "mcp", "rules", "ng", "eng", "db", "px", "sync", "sim", "tg",
+                                 "tv", "twins", "wake", "sorv", "ds", "sp"}
     columns = {k: n["column"] for k, n in STATIC_NODES.items()}
-    assert columns == {"pc": 1, "mcp": 2, "rules": 2, "twins": 2, "wake": 2, "ng": 3, "eng": 3,
+    assert columns == {"pc": 1, "portal": 1, "mcp": 2, "rules": 2, "twins": 2, "wake": 2, "sorv": 2,
+                       "ng": 3, "eng": 3,
                        "db": 3,
                        "px": 3, "ds": 3, "sp": 3,
                        "sync": 4, "sim": 4, "tg": 4, "tv": 4}
@@ -61,7 +62,7 @@ def test_static_nodes():
     for n in STATIC_NODES.values():
         assert n["kind"] in kinds and n["label"] and n["description"]
     assert set(DESTS) - {"mcp"} <= set(STATIC_NODES)
-    assert ONE_WAY_DESTS == {"eng", "tg"}
+    assert ONE_WAY_DESTS == {"tg"}  # the engine answers (an order id, a preview)
 
 
 def test_the_nightly_export_link_database_to_neurograph():
@@ -95,13 +96,14 @@ def test_the_twins_evening_recap_link_to_telegram():
 
 
 def test_the_day_wake_path_signals_to_the_portfolio_manager():
-    """«Sveglia in giornata»: Database (approved strategies) and Prezzi (closed bars) →
-    Sveglia → Paperclip (a task to the Portfolio Manager) or Telegram (no agent), drawn
-    by the `wake:<id>` events of the intraday triggers."""
+    """«Sveglia in giornata»: Prezzi (closed bars) → Sveglia → Paperclip (a task to the Portfolio
+    Manager) or Telegram (no agent), drawn by the `wake:<id>` events of the intraday triggers (the
+    link from the Database never lit: removed)."""
     from smtrading.flow.map import STATIC_LINKS, STATIC_NODES, link_key
     from smtrading.flow.summary import _tool
-    for pair in (("db", "wake"), ("px", "wake"), ("pc", "wake"), ("wake", "tg")):
+    for pair in (("px", "wake"), ("pc", "wake"), ("wake", "tg")):
         assert pair in STATIC_LINKS, pair
+    assert ("db", "wake") not in STATIC_LINKS
     assert STATIC_NODES["wake"]["label"] == "Sveglia in giornata"
     assert link_key("wake", "pc") == "pc|wake"  # the task travels back to Paperclip
     assert _tool({"kind": "wake", "hops": ["segnale"]}) == "sveglia in giornata"
@@ -155,3 +157,74 @@ def test_every_neurograph_tool_has_an_italian_label():
 
     assert set(neurograph_tool_names()) == set(TOOL_LABEL_IT)
     assert all(TOOL_LABEL_IT.values())
+
+
+def test_the_audit_fixes_on_the_map():
+    """The 02/12 audit of the river: every new node and link is real and the old fake ones are gone."""
+    from smtrading.flow.map import (
+        STATIC_LINKS,
+        STATIC_NODES,
+        STREAMING_PROVIDERS,
+        TOOL_DEST,
+        link_key,
+    )
+
+    assert TOOL_DEST["check_tradable"] == "db" and TOOL_DEST["get_market_status"] == "mcp"
+    for t in ("get_market_link", "get_short_check", "get_trend_status"):
+        assert TOOL_DEST[t] == "ng"
+    for pair in (("sorv", "tg"), ("sync", "tg"), ("rules", "tg"), ("portal", "tg"), ("sorv", "pc"),
+                 ("pc", "db"), ("sorv", "eng"), ("portal", "eng"), ("portal", "db"), ("portal", "tv"),
+                 ("px", "ng"), ("px", "sp")):
+        assert pair in STATIC_LINKS, pair
+    assert link_key("sp", "px") == "px|sp"  # bars read back from the price history
+    assert set(STREAMING_PROVIDERS) == {"alpaca", "binance", "finnhub", "kraken", "twelvedata"}
+    assert "Yahoo" not in STATIC_NODES["px"]["description"]
+    assert "get_short_check" in STATIC_NODES["ng"]["description"]
+
+
+def test_system_messages_come_from_their_node():
+    from smtrading.flow.map import STATIC_NODES
+    from smtrading.telegram.outbox import ORIGINS, is_system, system_origin
+
+    assert all(o in STATIC_NODES for o in ORIGINS)
+    assert system_origin("system:sync") == "sync" and system_origin("system") == "sorv"
+    assert system_origin("system:nowhere") == "sorv"
+    assert is_system("system") and is_system("system:eng") and not is_system("agent:x")
+
+
+def test_portal_actions_route():
+    from smtrading.flow.events import portal_route
+
+    assert portal_route("admin:order.place") == ("eng", "ordine dal portale")
+    assert portal_route("admin:portfolio.archive")[0] == "db"
+    assert portal_route("admin:something.new") == ("db", "impostazione dal portale")
+
+
+def test_per_minute_totals_become_events():
+    from datetime import UTC, datetime
+
+    from smtrading.flow.events import _pulse_event, _storico_writes, storico_label
+    from smtrading.flow.pulses import Pulse
+
+    end = datetime(2026, 12, 2, 21, 1, tzinfo=UTC)
+    conn = _pulse_event(Pulse(100, end, "conn", ("yahoo", "quote"), "ok", 42))
+    assert conn["path"] == ["conn:yahoo", "px"] and conn["count"] == 42 and conn["kind"] == "conn"
+    assert conn["connector"] == "yahoo" and conn["hops"] == ["prezzi"] and conn["ts"] == end
+    back = _pulse_event(Pulse(100, end, "storico_r", ("1m",), "ok", 3))
+    assert back["path"] == ["sp", "px"] and back["count"] == 3
+    assert _pulse_event(Pulse(100, end, "ng_send", ("barre1m",), "error", 1))["path"] == ["px", "ng"]
+    assert _pulse_event(Pulse(100, end, "ng_send", ("portafoglio",), "ok", 1))["path"] == ["db", "ng"]
+    assert _pulse_event(Pulse(100, end, "pc_task", ("protection",), "ok", 1))["path"] == ["sorv", "pc"]
+    assert _pulse_event(Pulse(100, end, "pc_read", ("costs",), "ok", 1))["path"] == ["pc", "db"]
+    assert _pulse_event(Pulse(100, end, "tv_read", ("markets",), "ok", 9))["path"] == ["px", "tv"]
+    assert _pulse_event(Pulse(100, end, "tv_read", ("orders",), "ok", 9))["path"] == ["db", "tv"]
+    assert _pulse_event(Pulse(100, end, "unknown", ("x",), "ok", 1)) is None
+    writes = _storico_writes([Pulse(100, end, "storico_w", ("flush",), "ok", 20),
+                              Pulse(100, end, "storico_w", ("prezzi",), "ok", 33000),
+                              Pulse(100, end, "storico_w", ("candele",), "ok", 168),
+                              Pulse(100, end, "storico_w", ("flush",), "error", 1)])
+    ok = next(e for e in writes if e["outcome"] == "ok")
+    assert ok["path"] == ["px", "sp"] and ok["count"] == 20
+    assert ok["hops"] == ["storico: 33000 prezzi, 168 candele"]
+    assert next(e for e in writes if e["outcome"] == "error")["count"] == 1
+    assert storico_label(0, 5) == "storico: 5 candele"

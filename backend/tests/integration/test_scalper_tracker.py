@@ -739,7 +739,7 @@ async def test_evening_summary_once(maker, redis, qs, broker):
     due = datetime(2026, 11, 25, 21, 31, tzinfo=UTC)
     assert await send_due_summaries(maker, redis, due, checked=set()) == 1
     [row] = await outbox()
-    assert (row.source, row.category) == ("system", "system")
+    assert (row.source, row.category) == ("system:rules", "system")
     assert "2 operazioni (1 in guadagno, 1 in perdita)" in row.text
     assert "risultato netto 8,25 EUR" in row.text
     assert "scatti bloccati 3 (1 prezzo vecchio, 1 forbice larga" in row.text

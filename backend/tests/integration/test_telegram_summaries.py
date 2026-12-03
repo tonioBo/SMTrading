@@ -261,7 +261,7 @@ async def test_daily_summary_at_1800_once(maker):
     scheduler = _scheduler(maker, clock)
     await scheduler.tick()
     [msg] = await _outbox(maker)
-    assert (msg.category, msg.level, msg.source, msg.status) == ("daily", "info", "system",
+    assert (msg.category, msg.level, msg.source, msg.status) == ("daily", "info", "system:sorv",
                                                                   "pending")
     text = msg.text
     assert text.startswith("📊 Riepilogo giornaliero — 12/03/2027")

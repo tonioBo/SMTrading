@@ -334,7 +334,7 @@ async def _write(session: AsyncSession, link: BrokerLink, ours: _Ours, items: li
                                 agent_id=None)
             if item["key"] not in telegrammed:
                 telegrammed.add(item["key"])
-                await enqueue(session, source="system", category="system", level="warning",
+                await enqueue(session, source="system:sync", category="system", level="warning",
                               text=f"⚠️ Riconciliazione broker — {_who(link, ours, item)}: "
                                    f"{_mismatch_text(item)}. Da {item['streak']} controlli "
                                    "di fila; nessuna correzione automatica.")

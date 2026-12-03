@@ -35,6 +35,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.common.config import get_settings
+from smtrading.flow import pulses
 from smtrading.mcp.catalog import tool_catalog_fingerprint
 from smtrading.paperclip import budget, cycles, model_costs
 from smtrading.paperclip.client import MAX_RUNS, PaperclipClient, PaperclipError
@@ -259,7 +260,7 @@ class PaperclipReader:
             state["consecutive_errors"] = int(state["consecutive_errors"] or 0) + 1
             state["last_error"] = message
             if state["consecutive_errors"] >= ERRORS_BEFORE_ALERT and not state["error_alerted"]:
-                await enqueue(session, source="system", category="system", level="critical",
+                await enqueue(session, source="system:sorv", category="system", level="critical",
                               text=f"🔴 Paperclip non raggiungibile da 3 letture: {message}")
                 state["error_alerted"] = True
             await save_state(session, state)
@@ -267,6 +268,7 @@ class PaperclipReader:
 
     async def _record(self, fetched: dict[str, Any]) -> None:
         now = self._clock()
+        await pulses.add(None, pulses.PC_READ, "costs")  # Paperclip → Database on the river
         async with self._sm() as session, session.begin():
             state = await load_state(session, for_update=True)
             await _upsert_costs(session, fetched["runs"], fetched["names"])
@@ -275,7 +277,7 @@ class PaperclipReader:
                 now=now, truncated=len(fetched["runs"]) >= MAX_RUNS)
             await _record_cycles(session, fetched, now)
             if state["error_alerted"]:
-                await enqueue(session, source="system", category="system", level="info",
+                await enqueue(session, source="system:sorv", category="system", level="info",
                               text=RECOVERED_TEXT)
             state.update(consecutive_errors=0, error_alerted=False, last_error=None,
                          last_ok_at=now.isoformat())
@@ -295,7 +297,7 @@ class PaperclipReader:
         if state["baseline"] is None:
             if policies:
                 if state.get("rebaseline_reason") == "config":
-                    await enqueue(session, source="system", category="system", level="info",
+                    await enqueue(session, source="system:sorv", category="system", level="info",
                                   text=rebaseline_text(len(policies)))
                 set_baseline(state, policies, now)
             else:
@@ -305,14 +307,14 @@ class PaperclipReader:
         state["changes"] = changes
         if not (changes["removed"] or changes["changed"]):
             if state["isolation"] == "changed":
-                await enqueue(session, source="system", category="system", level="info",
+                await enqueue(session, source="system:sorv", category="system", level="info",
                               text=ISOLATION_OK_TEXT)
             state.update(isolation="ok", alerted_signature=None)
             return
         state["isolation"] = "changed"
         signature = _signature(changes, policies)
         if signature != state["alerted_signature"]:
-            await enqueue(session, source="system", category="system", level="critical",
+            await enqueue(session, source="system:sorv", category="system", level="critical",
                           text=isolation_text(changes))
             state["alerted_signature"] = signature
 
@@ -326,7 +328,7 @@ class PaperclipReader:
                     start=Decimal(0))
         s = budget.summary(today, spent, resolved)
         for threshold, text in budget.due_alerts(s, state.get("budget_alerted")):
-            await enqueue(session, source="system", category="system", level="warning",
+            await enqueue(session, source="system:sorv", category="system", level="warning",
                           text=text)
             state["budget_alerted"] = budget.mark_alerted(state.get("budget_alerted"),
                                                           s["month"], threshold)
@@ -338,7 +340,7 @@ class PaperclipReader:
         expires = _parse_ts(expires_at)
         if expires is None:
             return
-        await enqueue(session, source="system", category="system", level="warning",
+        await enqueue(session, source="system:sorv", category="system", level="warning",
                       text=expiry_text(expires))
         state["expiry_alerted"] = expires_at
 

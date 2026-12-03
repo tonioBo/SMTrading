@@ -138,7 +138,7 @@ class PersonalAlerts:
                 row.status = ALERT_TRIGGERED
                 row.triggered_at = self._clock().astimezone(UTC)
                 row.triggered_price = price
-                await enqueue(session, source="system", category=CATEGORY, level="info",
+                await enqueue(session, source="system:sorv", category=CATEGORY, level="info",
                               text=text(row, price))
             fired += 1
         return fired

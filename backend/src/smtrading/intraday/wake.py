@@ -198,7 +198,7 @@ class Waker:
                 session.add(row)
                 await session.flush()
                 if telegram:
-                    await enqueue(session, source="system", category="system",
+                    await enqueue(session, source="system:wake", category="system",
                                   level="warning", text=telegram)
                 if outcome == PENDING:
                     pending.append(_Item(row.id, t, title, text, agent_name))
@@ -332,6 +332,6 @@ class Waker:
                     .where(IntradayTrigger.id == it.row_id, IntradayTrigger.outcome == PENDING)
                     .values(outcome=outcome, issue_ident=ident, error=error))
                 if outcome == FAILED and done.rowcount:
-                    await enqueue(session, source="system", category="system",
+                    await enqueue(session, source="system:wake", category="system",
                                   level="warning", text=f"{it.title}\n{it.text}")
                     log.warning("intraday wake failed: %s", error)

@@ -39,6 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.common.config import get_settings
 from smtrading.common.logsetup import register_secret
+from smtrading.flow import pulses
 from smtrading.neurograph import raccolta
 from smtrading.neurograph.sender import CONFIRMED, _key, _post
 from smtrading.risk.models import AppSetting
@@ -120,6 +121,7 @@ async def send_part(redis: Any, http: httpx.AsyncClient, url: str, key: str, par
     body = b"\n".join(part.lines)
     r = await _post(http, url, key, KIND, part.day, name, body, len(part.lines))
     ok = r.status == CONFIRMED
+    await pulses.add(redis, pulses.NG_SEND, KIND, ok=ok)  # Prezzi → Neurograph on the river
     if ok:
         await redis.xdel(raccolta.STREAM, *part.ids)
     result = {"at": now.isoformat(), "giorno": part.day.isoformat(), "parte": name,

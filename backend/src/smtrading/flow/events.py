@@ -3,7 +3,9 @@
 Read only: one bounded query per source, nothing written, nothing published.
 
     mcp_audit_log    an agent's call      agent → Paperclip → MCP → <dest> (→ MCP → Paperclip)
-    orders           sent to a broker     Motore → BrokerSync → <broker>      (broker_sent_at)
+    orders           sent to a broker     Motore → BrokerSync → <broker>      (broker_sent_at);
+                                          a system order (day close, plan close) starts at
+                                          Sorveglianza
     orders           rejected             Motore → BrokerSync → <broker>, or MCP → Motore
     fills            executed             <broker> → BrokerSync → Motore, or Motore → Simulato
     auto_trades      an automatic entry   Prezzi → Regole automatiche → Motore (trigger_at)
@@ -12,18 +14,35 @@ Read only: one bounded query per source, nothing written, nothing published.
     intraday_triggers  a day signal       Prezzi → Sveglia in giornata → Paperclip (a task
                                           to the Portfolio Manager) or → Telegram (no
                                           agent); a skipped one stops at the Sveglia
-    telegram_outbox  a system message     Motore → Telegram (sent; agents' messages are
-                                          already their `send_telegram` call)
+    telegram_outbox  a system message     <origin> → Telegram (sent; the origin is the
+                                          node in `source` "system:<origin>", Sorveglianza
+                                          when untagged; agents' messages are already their
+                                          `send_telegram` call, the wake's its wake event)
+    mcp_audit_log    a portal action      Portale → Motore (orders), → Database (settings,
+    (`admin:*`)                           portfolios…); the TV's and the test message's
+                                          are drawn from tv_events and the outbox
     neurograph_exports  the nightly export  Database → Neurograph («esportazione <tipo>»,
                                           the last attempt of each file)
     storico_sends    a «storico» day    Storico prezzi → Neurograph («storico <tipo>», the
                                           last attempt of each day)
-    tv_events        a screen sent to a TV  Database → Schermo TV («schermata <nome>»,
+    tv_events        a screen sent to a TV  Portale → Schermo TV («schermata <nome>»,
                                           «rotazione», «spegnimento»)
-    flow:served      a connector's call   <connector> → Prezzi or → Fonti dati («prezzi»,
-    (Redis stream)                        «barre», «lettura», …; marketdata.served: the
-                                          router's provider calls and the data-source
-                                          reads; read only when the caller passes redis)
+
+Per-minute totals (`flow.pulses`, read only when the caller passes redis; one event per minute
+and kind, at the minute's end, with its `count`; their own budget, so they never crowd the
+events above out of a window):
+
+    conn             a connector's calls  <connector> → Prezzi or → Fonti dati («prezzi»,
+                                          «barre», «lettura», …: marketdata.served)
+    storico_w        the price history's  Prezzi → Storico prezzi («storico: N prezzi, M
+                     writes               candele», `count` the flushes; error when a block
+                                          failed or rows were dropped)
+    storico_r        bars read back       Storico prezzi → Prezzi («candele dallo storico»)
+    ng_send          a file to Neurograph Prezzi → Neurograph (barre1m, mercato), Database →
+                                          Neurograph (portafoglio)
+    pc_task          a task for an agent  Sorveglianza → Paperclip (goal alerts, protections)
+    pc_read          the Paperclip reader Paperclip → Database («costi e cicli»)
+    tv_read          a TV reading a screen  Database or Prezzi («Mercati di oggi») → Schermo TV
 
 Orders, fills and automatic trades only of the portfolios counted in the totals or flagged
 `neurograph_export` (`neurograph_portfolio_ids`, the same as the Neurograph export: hidden
@@ -33,8 +52,8 @@ only the symbol (`symbol`, or the first of `symbols`) leaves the database.
 
 Event ids are stable (`mcp:<id>`, `order:<id>:sent`, `order:<id>:rejected`, `fill:<id>`,
 `twin:<id>`, `wake:<id>`, `tg:<id>`, `auto:<id>`, `export:<tipo>:<giorno>:<versione>`,
-`storico:<tipo>:<giorno>:<versione>`, `tv:<id>`,
-`conn:<stream id>`): the page polls with a time cursor and drops the ids it has seen.
+`storico:<tipo>:<giorno>:<versione>`, `tv:<id>`, `portal:<id>`,
+`pulse:<minute>:<kind>:<values>:<outcome>`): the page polls with a time cursor and drops the ids it has seen.
 
 Replay («moviola», `replay_events`): a closed window `from <= ts <= to` (an MCP call by
 its start), paged by an opaque cursor, the (ts, id) of a page's last event.
@@ -56,6 +75,7 @@ from smtrading.autorules.tables import REJECTED as AUTO_REJECTED
 from smtrading.autorules.tables import AutoTrade
 from smtrading.brokers.models import BrokerLink
 from smtrading.engine.models import Fill, Order, OrderStatus
+from smtrading.flow import pulses
 from smtrading.flow.map import (
     ONE_WAY_DESTS,
     agent_key,
@@ -68,11 +88,11 @@ from smtrading.flow.map import (
 from smtrading.intraday.models import FAILED as WAKE_FAILED
 from smtrading.intraday.models import TELEGRAM as WAKE_TELEGRAM
 from smtrading.intraday.models import WOKEN, IntradayTrigger
-from smtrading.marketdata import served
 from smtrading.neurograph.models import NeurographExport
 from smtrading.portfolios.models import neurograph_portfolio_ids
 from smtrading.storico.models import StoricoSend
 from smtrading.telegram.models import OutboxStatus, TelegramOutbox
+from smtrading.telegram.outbox import system_origin
 from smtrading.tv.models import TvEvent
 
 OVERLAP = timedelta(seconds=10)  # a poll re-reads this much before its cursor
@@ -144,16 +164,30 @@ async def _mcp(session: AsyncSession, since: datetime, until: datetime, limit: i
     return out
 
 
+SYSTEM_SOURCE = "system"  # orders.source of the system's own orders (day close, plan close, rules)
+
+
+def _system_order(source: str | None, auto_rule_id, client_order_id: str | None) -> bool:
+    """A system order that is not an automatic rule's (those start at «Regole automatiche»)."""
+    return (source == SYSTEM_SOURCE and auto_rule_id is None
+            and not (client_order_id or "").startswith(AUTO_PREFIX))
+
+
 async def _orders_sent(session, since, until, limit) -> list[dict]:
-    q = (select(Order.id, Order.symbol, Order.broker_sent_at, BrokerLink.kind)
+    q = (select(Order.id, Order.symbol, Order.broker_sent_at, Order.source, Order.auto_rule_id,
+                Order.client_order_id, BrokerLink.kind)
          .join(BrokerLink, BrokerLink.id == Order.broker_link_id)
          .where(Order.broker_sent_at > since, Order.broker_sent_at <= until,
                 Order.portfolio_id.in_(neurograph_portfolio_ids()))
          .order_by(Order.broker_sent_at, Order.id).limit(limit))
-    return [_event(f"order:{r.id}:sent", r.broker_sent_at, "order_sent", "eng",
-                   ["eng", "sync", broker_key(r.kind)], ["invio", f"ordine {r.symbol}"],
-                   symbol=r.symbol)
-            for r in (await session.execute(q)).all()]
+    out = []
+    for r in (await session.execute(q)).all():
+        path, hops, who = ["eng", "sync", broker_key(r.kind)], ["invio", f"ordine {r.symbol}"], "eng"
+        if _system_order(r.source, r.auto_rule_id, r.client_order_id):
+            path, hops, who = ["sorv", *path], ["ordine di sistema", *hops], "sorv"
+        out.append(_event(f"order:{r.id}:sent", r.broker_sent_at, "order_sent", who, path, hops,
+                          symbol=r.symbol))
+    return out
 
 
 async def _orders_rejected(session, since, until, limit) -> list[dict]:
@@ -271,17 +305,59 @@ async def _wakes(session, since, until, limit) -> list[dict]:
     return out
 
 
+WAKE_SOURCE = "system:wake"  # the wake's messages: already drawn by its wake event
+
+
 async def _telegram(session, since, until, limit) -> list[dict]:
-    q = (select(TelegramOutbox.id, TelegramOutbox.category, TelegramOutbox.sent_at)
+    """The system messages sent, from the node that sent them (`telegram.outbox.ORIGINS`)."""
+    q = (select(TelegramOutbox.id, TelegramOutbox.category, TelegramOutbox.source,
+                TelegramOutbox.sent_at)
          .where(TelegramOutbox.status == OutboxStatus.sent,
-                ~TelegramOutbox.source.like("agent:%"),
+                ~TelegramOutbox.source.like("agent:%"), TelegramOutbox.source != WAKE_SOURCE,
                 TelegramOutbox.sent_at > since, TelegramOutbox.sent_at <= until)
          .order_by(TelegramOutbox.sent_at, TelegramOutbox.id).limit(limit))
     out = []
     for r in (await session.execute(q)).all():
-        src = "twins" if r.category == TWINS_CATEGORY else "eng"  # the twins' recap
+        # the twins' recap; any other: its origin
+        src = "twins" if r.category == TWINS_CATEGORY else system_origin(r.source)
         out.append(_event(f"tg:{r.id}", r.sent_at, "telegram", src, [src, "tg"],
                           [TELEGRAM_CATEGORY_IT.get(r.category, r.category)]))
+    return out
+
+
+# a portal action (`admin:<area>.<action>` audit rows), by area: where it goes and its label
+PORTAL_AREA = {
+    "order": ("eng", "ordine dal portale"), "alert": ("eng", "ordine dal portale"),
+    "kill_switch": ("eng", "blocco d'emergenza"), "halt": ("db", "blocco del trading"),
+    "portfolio": ("db", "portafoglio"), "campaign": ("db", "campagna"),
+    "agent": ("db", "impostazione di un agente"), "agent_doc": ("db", "istruzioni di un agente"),
+    "auto_rules": ("db", "regole automatiche"), "intraday": ("db", "lavoro in giornata"),
+    "watchlist": ("db", "liste di titoli"), "telegram": ("db", "impostazioni di Telegram"),
+    "paperclip": ("db", "impostazioni di Paperclip"), "user": ("db", "utenti"),
+    "backup": ("db", "backup"), "market_closure": ("db", "chiusure dei mercati"),
+}
+PORTAL_DEFAULT = ("db", "impostazione dal portale")
+# drawn elsewhere (the TV: tv_events; the test message: the outbox) or not the portal at all
+PORTAL_SKIPPED = ("admin:tv.%", "admin:telegram.test", "admin:cli")
+
+
+def portal_route(method: str) -> tuple[str, str]:
+    area = method.removeprefix("admin:").split(".", 1)[0]
+    return PORTAL_AREA.get(area, PORTAL_DEFAULT)
+
+
+async def _portal(session, since, until, limit) -> list[dict]:
+    """A person's action in the portal (the `admin:*` audit rows; no name leaves the database)."""
+    q = (select(McpAuditLog.id, McpAuditLog.method, McpAuditLog.outcome, McpAuditLog.created_at)
+         .where(McpAuditLog.method.like("admin:%"),
+                *(~McpAuditLog.method.like(m) for m in PORTAL_SKIPPED),
+                McpAuditLog.created_at > since, McpAuditLog.created_at <= until)
+         .order_by(McpAuditLog.created_at, McpAuditLog.id).limit(limit))
+    out = []
+    for r in (await session.execute(q)).all():
+        dest, label = portal_route(r.method)
+        out.append(_event(f"portal:{r.id}", r.created_at, "portal", "portal", ["portal", dest], [label],
+                          "ok" if r.outcome == "ok" else "error"))
     return out
 
 
@@ -318,21 +394,75 @@ async def _tv(session, since, until, limit) -> list[dict]:
                 TvEvent.created_at)
          .where(TvEvent.created_at > since, TvEvent.created_at <= until)
          .order_by(TvEvent.created_at, TvEvent.id).limit(limit))
-    return [_event(f"tv:{r.id}", r.created_at, "tv", "db", ["db", "tv"],
+    return [_event(f"tv:{r.id}", r.created_at, "tv", "portal", ["portal", "tv"],
                    [tv_label(r.kind, r.screen, r.rotation)], "ok" if r.ok else "error")
             for r in (await session.execute(q)).all()]
 
 
-async def _served(redis, since, until, limit) -> list[dict]:
-    """The connectors' real calls (`marketdata.served`): connector → its hub."""
+STORICO_READ_LABEL = "candele dallo storico"
+NG_SEND_ROUTE = {"barre1m": "px", "mercato": "px", "portafoglio": "db"}
+PC_TASK_IT = {"goals": "avviso sull'obiettivo", "protection": "compito sulle protezioni"}
+PC_READ_IT = {"costs": "costi e cicli"}
+
+
+def storico_label(ticks: int, bars: int) -> str:
+    """«storico: 1200 prezzi, 3 candele» (a part at zero left out)."""
+    parts = [f"{ticks} prezzi"] if ticks else []
+    parts += [f"{bars} candele"] if bars else []
+    return "storico: " + (", ".join(parts) if parts else "nessuna riga nuova")
+
+
+def _pulse(p: pulses.Pulse, who: str, path: list[str], hop: str, n: int | None = None) -> dict:
+    eid = ":".join(("pulse", str(p.minute), p.kind, *p.values, p.outcome))
+    return {**_event(eid, p.end, p.kind, who, path, [hop],
+                     "error" if p.outcome == pulses.ERROR else "ok"), "count": n if n is not None else p.n}
+
+
+def _pulse_event(p: pulses.Pulse) -> dict | None:
+    v = p.values
+    if p.kind == pulses.CONN and len(v) == 2:
+        key = connector_key(v[0])
+        return {**_pulse(p, key, [key, connector_hub(v[0])], served_label(v[1])), "kind": "conn",
+                "connector": v[0]}
+    if p.kind == pulses.STORICO_R and v:
+        return _pulse(p, "sp", ["sp", "px"], STORICO_READ_LABEL)
+    if p.kind == pulses.NG_SEND and v:
+        src = NG_SEND_ROUTE.get(v[0], "db")
+        return _pulse(p, src, [src, "ng"], f"invio {v[0]}")
+    if p.kind == pulses.PC_TASK and v:
+        return _pulse(p, "sorv", ["sorv", "pc"], PC_TASK_IT.get(v[0], "compito per un agente"))
+    if p.kind == pulses.PC_READ and v:
+        return _pulse(p, "pc", ["pc", "db"], PC_READ_IT.get(v[0], "lettura di Paperclip"))
+    if p.kind == pulses.TV_READ and v:
+        src = "px" if v[0] == "markets" else "db"
+        return _pulse(p, src, [src, "tv"], f"schermata {TV_SCREEN_IT.get(v[0], v[0])}")
+    return None
+
+
+def _storico_writes(rows: list[pulses.Pulse]) -> list[dict]:
+    """The writes of one minute and outcome, summed: one event «storico: N prezzi, M candele», `count` its flushes."""
+    groups: dict[tuple[int, str], dict[str, int]] = {}
+    first: dict[tuple[int, str], pulses.Pulse] = {}
+    for p in rows:
+        if not p.values:
+            continue
+        g = groups.setdefault((p.minute, p.outcome), {})
+        g[p.values[0]] = g.get(p.values[0], 0) + p.n
+        first.setdefault((p.minute, p.outcome), p)
     out = []
-    for r in await served.read(redis, since, until, limit):
-        key = connector_key(r.connector)
-        out.append({**_event(f"conn:{r.id}", r.ts, "conn", key,
-                             [key, connector_hub(r.connector)], [served_label(r.what)],
-                             "error" if r.outcome == served.ERROR else "ok"),
-                    "connector": r.connector})
+    for key, g in groups.items():
+        p = first[key]
+        base = pulses.Pulse(p.minute, p.end, p.kind, (), p.outcome, 0)
+        out.append(_pulse(base, "px", ["px", "sp"], storico_label(g.get("prezzi", 0), g.get("candele", 0)),
+                          n=max(g.get("flush", 0), 1)))
     return out
+
+
+async def _pulse_events(redis, since, until) -> list[dict]:
+    """The per-minute totals of the window (`flow.pulses`) as events."""
+    rows = await pulses.read(redis, since, until)
+    out = [e for p in rows if p.kind != pulses.STORICO_W and (e := _pulse_event(p)) is not None]
+    return out + _storico_writes([p for p in rows if p.kind == pulses.STORICO_W])
 
 
 async def _storico(session, since, until, limit) -> list[dict]:
@@ -348,24 +478,45 @@ async def _storico(session, since, until, limit) -> list[dict]:
 
 
 _SOURCES = (_mcp, _orders_sent, _orders_rejected, _fills, _auto, _twins, _wakes, _telegram,
-            _exports, _storico, _tv)
+            _portal, _exports, _storico, _tv)
+
+
+def _key(e: dict) -> tuple:
+    return (e["ts"], e["id"])
+
+
+async def collect_window(session: AsyncSession, *, since: datetime, until: datetime,
+                         limit: int, strict: bool = False, redis=None,
+                         pulse_limit: int | None = None) -> tuple[list[dict], bool]:
+    """(events, truncated): the database's events with `since < ts <= until` (MCP calls: also those
+    written after `since`, unless `strict`), the `limit` oldest, and with `redis` the per-minute
+    totals of the window, the `pulse_limit` oldest (default `limit`: a budget of their own, so they
+    never push the database's events out). When either part is cut, both stop at the earlier cut,
+    so a cursor at the last event loses nothing. Sorted by (ts, id)."""
+    db: list[dict] = []
+    for source in _SOURCES:
+        if source is _mcp:
+            db += await _mcp(session, since, until, limit, strict=strict)
+        else:
+            db += await source(session, since, until, limit)
+    db.sort(key=_key)
+    pl = limit if pulse_limit is None else pulse_limit
+    totals = sorted(await _pulse_events(redis, since, until), key=_key) if redis is not None else []
+    cuts = [part[n - 1] for part, n in ((db, limit), (totals, pl)) if len(part) > n > 0]
+    db, totals = db[:limit], totals[:pl]
+    events = sorted(db + totals, key=_key)
+    if cuts:
+        cut = min(_key(e) for e in cuts)
+        events = [e for e in events if _key(e) <= cut]
+    return events, bool(cuts) or len(db) >= limit
 
 
 async def collect_events(session: AsyncSession, *, since: datetime, until: datetime,
                          limit: int, strict: bool = False, redis=None) -> list[dict]:
-    """The events with `since < ts <= until` (MCP calls: also those written after `since`,
-    unless `strict`), the `limit` oldest, sorted by (ts, id); with `redis`, also the
-    connectors' calls."""
-    events: list[dict] = []
-    if redis is not None:
-        events += await _served(redis, since, until, limit)
-    for source in _SOURCES:
-        if source is _mcp:
-            events += await _mcp(session, since, until, limit, strict=strict)
-        else:
-            events += await source(session, since, until, limit)
-    events.sort(key=lambda e: (e["ts"], e["id"]))
-    return events[:limit]
+    """`collect_window`'s events."""
+    events, _ = await collect_window(session, since=since, until=until, limit=limit, strict=strict,
+                                     redis=redis)
+    return events
 
 
 async def flow_events(session: AsyncSession, *, after: datetime | None, limit: int,

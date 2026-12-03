@@ -137,7 +137,7 @@ async def test_story_of_a_refused_mcp_call(db_session, agent):
     assert s == {"audit_id": row.id, "at": T - timedelta(milliseconds=40),
                  "tool": "place_order", "agent": {"key": f"agent:{agent.id}", "name": agent.name},
                  "outcome": "error", "reason_code": "INVALID_ORDER", "latency_ms": 40,
-                 "symbol": "AAPL", "path": [f"agent:{agent.id}", "pc", "mcp", "eng"],
+                 "symbol": "AAPL", "path": [f"agent:{agent.id}", "pc", "mcp", "eng", "mcp", "pc"],
                  "note": "chiamata rifiutata: nessun ordine creato", "order_id": None}
     assert "segreto" not in repr(s) and "qty" not in repr(s)
     ok = await _mcp(db_session, agent, "get_quote", params={"symbols": ["MSFT"]})

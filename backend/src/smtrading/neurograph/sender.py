@@ -165,7 +165,7 @@ async def _alert_rejected(session: AsyncSession, kind: str, day: date, version: 
             f"(versione {version}).\nMotivo: {r.message}\n"
             "Da fare: correggere il file e rimandare il giorno con una versione più alta "
             "(comando neurograph-export); gli altri giorni e tipi proseguono.")
-    await enqueue(session, source="system", category="system", level="warning",
+    await enqueue(session, source="system:sorv", category="system", level="warning",
                   text=text[:3800])
 
 
@@ -174,7 +174,7 @@ async def _alert_unauthorized(session: AsyncSession, r: SendResult) -> None:
             f"(risposta {r.http_status}).\n"
             "Da fare: verificare con Neurograph la chiave SMT_NEUROGRAPH_EXPORT_KEY; "
             "la prossima notte l'invio riprova con tutti i giorni mancanti.")
-    await enqueue(session, source="system", category="system", level="warning", text=text)
+    await enqueue(session, source="system:sorv", category="system", level="warning", text=text)
 
 
 OUTAGE_ALERT_NIGHTS = 3  # consecutive outage nights before the one alert of the streak
@@ -246,7 +246,7 @@ async def _alert_outage(session: AsyncSession, nights: int, waiting: int,
             f"(ultima risposta: {last}).\n"
             f"Da fare: verificare la ricezione di Neurograph; {waiting} file in attesa, "
             f"il più vecchio esce dal recupero il {leaves}.")
-    await enqueue(session, source="system", category="system", level="warning",
+    await enqueue(session, source="system:sorv", category="system", level="warning",
                   text=text[:3800])
 
 

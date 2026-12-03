@@ -149,7 +149,7 @@ async def test_closes_day_qty_at_cutoff(sm, qs):
     assert o.status == OrderStatus.filled
     rows = await _outbox(sm)
     assert len(rows) == 1
-    assert (rows[0].source, rows[0].category) == ("system", "system")
+    assert (rows[0].source, rows[0].category) == ("system:eng", "system")
     assert rows[0].text.startswith("Chiusura di sicurezza · Giorno ")
     assert "AAPL: 10 in vendita a mercato, 10 minuti prima della fine seduta." in rows[0].text
     assert "Motivo: posizione di giornata ancora aperta." in rows[0].text

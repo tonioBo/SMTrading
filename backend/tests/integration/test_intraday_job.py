@@ -304,7 +304,7 @@ async def test_summary_once_after_close(env, monkeypatch):
     assert len(rows) == 1
     assert rows[0].text.startswith("Riepilogo di giornata")
     assert "2 scatti" in rows[0].text
-    assert (rows[0].source, rows[0].category) == ("system", "system")
+    assert (rows[0].source, rows[0].category) == ("system:sorv", "system")
     assert keys == [f"{pid}:{DAY.isoformat()}"]
 
 

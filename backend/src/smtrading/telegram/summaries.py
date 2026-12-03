@@ -283,7 +283,7 @@ async def build_digest(session: AsyncSession, now: datetime, *,
     parts = split_message("\n".join(lines))
     first = None
     for text, entities in parts:
-        msg = await enqueue(session, source="system", category="digest",
+        msg = await enqueue(session, source="system:sorv", category="digest",
                             level=ActivityLevel.info, text=text, entities=entities)
         first = first or msg
     for a in rows:
@@ -426,5 +426,5 @@ class SummaryScheduler:
         for text, entities in await build_summary(
                 session, job.category, now, tz=self._tz, qs=self._qs, redis=self._redis,
                 period_ends=job.category == "daily"):
-            await enqueue(session, source="system", category=job.category,
+            await enqueue(session, source="system:sorv", category=job.category,
                           level=ActivityLevel.info, text=text, entities=entities)

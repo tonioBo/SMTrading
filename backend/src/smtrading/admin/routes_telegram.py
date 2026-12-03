@@ -172,7 +172,7 @@ async def send_test(admin: CurrentAdmin, session: DbSession, redis: RedisClient)
             error = e.message
     async with _transaction(session, redis):
         session.add(TelegramOutbox(
-            source="system", category="test", level="info", text=TEST_TEXT, attempts=1,
+            source="system:portal", category="test", level="info", text=TEST_TEXT, attempts=1,
             status=OutboxStatus.failed if error else OutboxStatus.sent,
             last_error=error[:500] if error else None, telegram_message_id=message_id,
             sent_at=None if error else datetime.now(UTC),

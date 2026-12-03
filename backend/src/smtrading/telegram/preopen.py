@@ -404,6 +404,6 @@ class PreopenCheck:
                 return  # turned off meanwhile: tried again next tick
             if await run_job_once(session, JOB, key):  # else another worker sent it
                 for part, entities in split_message(message):
-                    await enqueue(session, source="system", category="system", level=level,
+                    await enqueue(session, source="system:sorv", category="system", level=level,
                                   text=part, entities=entities, cfg=cfg)
         self._done = key

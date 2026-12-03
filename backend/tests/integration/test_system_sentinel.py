@@ -156,7 +156,7 @@ async def test_health_problem_told_once_reminded_resolved_and_survives_restart(e
     await _sentinel(env, clock, health=health).tick()
     rows = await _outbox(sm)
     assert len(rows) == 1
-    assert (rows[0].source, rows[0].category, rows[0].level) == ("system", "system",
+    assert (rows[0].source, rows[0].category, rows[0].level) == ("system:sorv", "system",
                                                                  "critical")
     assert "Nuovo problema: Salute del sistema in «problema»" in rows[0].text
     assert "worker fermo" in rows[0].text

@@ -155,7 +155,7 @@ async def _warn(session: AsyncSession, link_name: str, fee: BrokerFee, amount: D
             f"{_money(amount)} {fee.currency} {fee.kind or ''} del "
             f"{fee.trade_date:%d/%m/%Y}.\n" + "\n".join(f"• {r}" for r in reasons)
             + "\nDa fare: verificare la cassa del portafoglio con il conto del broker.")
-    await enqueue(session, source="system", category="system", level="warning",
+    await enqueue(session, source="system:sync", category="system", level="warning",
                   text=text[:3800])
 
 

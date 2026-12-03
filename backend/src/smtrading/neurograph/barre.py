@@ -32,6 +32,7 @@ from smtrading.common.logsetup import register_secret
 from smtrading.common.money import decimal_to_str
 from smtrading.connectors.models import Connector
 from smtrading.connectors.service import get_connector_config
+from smtrading.flow import pulses
 from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.jobs.runs import run_job_once
 from smtrading.marketdata.providers.alpaca import HISTORICAL_DELAY, historical_feed
@@ -138,6 +139,7 @@ async def run_barre(now: datetime, *, sessionmaker: async_sessionmaker[AsyncSess
             out["failed"].append({"day": day.isoformat(), "reason": "file over 64 MB"})
             continue
         r = await _post(http, settings.neurograph_export_url, key, KIND, day, version, body, len(rows))
+        await pulses.add(None, pulses.NG_SEND, KIND, ok=r.status == CONFIRMED)  # Prezzi → Neurograph
         if r.status != CONFIRMED:
             out["failed"].append({"day": day.isoformat(), "reason": f"{r.status} {r.http_status}: {r.message}"})
             if r.stop:

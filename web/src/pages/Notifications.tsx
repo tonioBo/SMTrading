@@ -362,7 +362,7 @@ function OutboxSection() {
   const titleId = useId();
   const columns: Column<OutboxItem>[] = [
     { key: "ts", header: "Data", primary: true, cell: (m) => <span className="num whitespace-nowrap">{formatDateTime(m.created_at)}</span> },
-    { key: "source", header: "Origine", cell: (m) => (m.source === "system" ? "Sistema" : (m.agent ?? "Agente")) },
+    { key: "source", header: "Origine", cell: (m) => (m.source.startsWith("system") ? "Sistema" : (m.agent ?? "Agente")) },
     { key: "category", header: "Tipo", cell: (m) => CATEGORY[m.category] ?? m.category },
     { key: "level", header: "Livello", cell: (m) => LEVEL[m.level] ?? m.level },
     {

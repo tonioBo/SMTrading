@@ -147,7 +147,7 @@ async def _alert(sessionmaker) -> None:
         async with sessionmaker() as session:
             cfg = await load_config(session)
             if is_ready(cfg):
-                await enqueue(session, source="system", category="event",
+                await enqueue(session, source="system:portal", category="event",
                               level=str(ActivityLevel.critical), text=ALERT_TEXT, cfg=cfg)
                 await session.commit()
     except Exception:

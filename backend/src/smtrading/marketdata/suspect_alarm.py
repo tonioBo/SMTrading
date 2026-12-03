@@ -70,7 +70,7 @@ class SuspectAlarm:
                 continue
             try:
                 async with self._sm() as session, session.begin():
-                    await enqueue(session, source="system", category="system",
+                    await enqueue(session, source="system:sorv", category="system",
                                   level="warning",
                                   text=alarm_text(symbol, int((now - start) // 60)))
             except BaseException:

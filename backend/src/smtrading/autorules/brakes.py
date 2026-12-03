@@ -14,7 +14,7 @@
   («fermata dai freni», `rules.brake`) until someone resumes it by hand. The rule's
   losses in a row count only the closes since its last activation (a resume starts a
   new run); the day's losses count the whole day (a rule resumed on a day already over
-  its limit stops again at its next close). One Telegram notice (`source="system"`) per
+  its limit stops again at its next close). One Telegram notice (`source="system:rules"`) per
   trip: per rule, day, reason and activation (`job_runs`), so a rule resumed by hand
   and stopped again is announced again.
 - The day is the portfolio's local day (midnight in `portfolios.timezone`, as
@@ -271,7 +271,7 @@ class BrakeChecker:
                 name = await s.scalar(select(Portfolio.name).where(
                     Portfolio.id == trade.portfolio_id))
                 if await run_job_once(s, PENDING_JOB, str(trade.id)):
-                    await enqueue(s, source="system", category="system", level="warning",
+                    await enqueue(s, source="system:rules", category="system", level="warning",
                                   text=pending_text(name or "?"))
                 await s.commit()
         except Exception:
@@ -372,7 +372,7 @@ class BrakeChecker:
                 await brake(s, rule.id, trip.reason)
                 key = f"{rule.id}:{day}:{trip.code}:{activated}"
                 if await run_job_once(s, BRAKE_JOB, key):
-                    await enqueue(s, source="system", category="system", level="warning",
+                    await enqueue(s, source="system:rules", category="system", level="warning",
                                   text=notice_text(portfolio.name, rule, trip))
             await s.commit()
             await dispatch_post_commit(s, self._redis)

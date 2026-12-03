@@ -143,7 +143,7 @@ async def _only_portfolio_markets(sm, markets):
 async def _outbox(sm) -> list[str]:
     async with sm() as s:
         return list(await s.scalars(select(TelegramOutbox.text)
-                                    .where(TelegramOutbox.source == "system")
+                                    .where(TelegramOutbox.source == "system:sorv")
                                     .order_by(TelegramOutbox.id)))
 
 

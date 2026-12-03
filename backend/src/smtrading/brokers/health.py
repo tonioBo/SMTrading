@@ -50,7 +50,7 @@ async def record_link_health(session: AsyncSession, link_id: UUID, error: str | 
     failures = link.health_failures or 0
     if error is None:
         if failures >= HEALTH_FAILURES_ALERT:
-            await enqueue(session, source="system", category="system", level="info",
+            await enqueue(session, source="system:sync", category="system", level="info",
                           text=recovered_text(link.name))
         if link.outage_since is not None and link.outage_until is None:
             link.outage_until = now
@@ -66,7 +66,7 @@ async def record_link_health(session: AsyncSession, link_id: UUID, error: str | 
         return
     link.health_failures = failures + 1
     if link.health_failures == HEALTH_FAILURES_ALERT:
-        await enqueue(session, source="system", category="system", level="warning",
+        await enqueue(session, source="system:sync", category="system", level="warning",
                       text=unreachable_text(link.name, error))
 
 

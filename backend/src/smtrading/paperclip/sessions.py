@@ -192,7 +192,7 @@ class SessionRefresher:
                 current.update(fingerprint=pending, pending=None, done=[], attempts={},
                                waiting=[])
                 if done or given_up:
-                    await enqueue(session, source="system", category="system",
+                    await enqueue(session, source="system:sorv", category="system",
                                   level="info", text=done_text(len(done), given_up))
                 log.info("mcp tool catalog changed: %s agent session(s) refreshed",
                          len(done))

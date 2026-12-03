@@ -251,12 +251,12 @@ class SystemSentinel:
             notes = engine.step(state, findings, now, covered)
             if notes:
                 level, text = engine.compose(notes, now, self._tz)
-                await enqueue(session, source="system", category="system", level=level,
+                await enqueue(session, source="system:sorv", category="system", level=level,
                               text=text)
                 log.warning("system sentinel: %s", "; ".join(
                     f"{n.what} {n.kind}" for n in notes))
             if engine.weekly_due(state, now, self._tz):
-                await enqueue(session, source="system", category="system", level="info",
+                await enqueue(session, source="system:sorv", category="system", level="info",
                               text=engine.weekly_summary(state, now, self._tz))
                 engine.mark_weekly(state, now, self._tz)
             state["cursors"].update(cursors)

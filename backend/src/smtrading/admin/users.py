@@ -127,7 +127,7 @@ async def _audit(session: AsyncSession, action: str, actor: str, target: AdminUs
 async def _security_notice(session: AsyncSession, text_: str) -> None:
     cfg = await load_config(session)
     if is_ready(cfg):
-        await enqueue(session, source="system", category="event",
+        await enqueue(session, source="system:portal", category="event",
                       level=str(ActivityLevel.warning), text=text_, cfg=cfg)
 
 

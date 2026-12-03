@@ -195,7 +195,7 @@ async def record(sm: async_sessionmaker[AsyncSession], result: dict[str, Any], *
             await session.execute(delete(AppSetting).where(AppSetting.key == REQUEST_KEY))
         text = _alert_text(result)
         if text:
-            await enqueue(session, source="system", category="system", level="warning",
+            await enqueue(session, source="system:sorv", category="system", level="warning",
                           text=text)
 
 
@@ -424,7 +424,7 @@ async def run_ticks_dump(sm: async_sessionmaker[AsyncSession], runner: Runner, c
         await save_state(session, state)
         bad = [r for r in results if r["status"] != OK]
         if bad:
-            await enqueue(session, source="system", category="system", level="warning",
+            await enqueue(session, source="system:sorv", category="system", level="warning",
                           text=("💾 Copia mensile dei prezzi non riuscita: "
                                 + "; ".join(f"{r['name']} ({r['error'] or r['status']})" for r in bad))[:3800])
     return results

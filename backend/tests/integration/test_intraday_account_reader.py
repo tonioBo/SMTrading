@@ -140,7 +140,7 @@ async def test_blocked_account_alert_once_per_session(env, router):
     assert len(await _outbox(sm)) == 2
     async with sm() as s:
         row = await s.scalar(select(TelegramOutbox).limit(1))
-    assert (row.source, row.category, row.level) == ("system", "system", "warning")
+    assert (row.source, row.category, row.level) == ("system:sync", "system", "warning")
 
 
 async def test_account_blocked_alert(env, router):

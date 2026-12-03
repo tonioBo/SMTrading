@@ -257,4 +257,4 @@ class DayCloser:
 
     @staticmethod
     async def _notify(s: AsyncSession, text: str) -> None:
-        await enqueue(s, source="system", category="system", level="warning", text=text)
+        await enqueue(s, source="system:eng", category="system", level="warning", text=text)
