@@ -61,7 +61,7 @@ from smtrading.portfolios.models import (
     live_portfolio_ids,
 )
 from smtrading.portfolios.queries import day_pnl_detail
-from smtrading.positions.models import Position
+from smtrading.positions.models import Position, holds_a_lot
 from smtrading.risk.models import EquitySnapshot, Notification, SnapshotKind
 from smtrading.risk.settings import is_kill_switch_on
 from smtrading.telegram.weekly_goal import weekly_goal_view
@@ -201,7 +201,7 @@ async def _dashboard(session, redis, qs) -> dict[str, Any]:
         # the web app follows their quotes (WS) to refresh the values in real time
         "held_symbols": list(await session.scalars(
             select(Position.symbol).distinct()
-            .where(Position.portfolio_id.in_(live_portfolio_ids()), Position.qty != 0)
+            .where(Position.portfolio_id.in_(live_portfolio_ids()), holds_a_lot())
             .order_by(Position.symbol)
         )),
         "worker_heartbeat_age_s": await _heartbeat_age(redis),

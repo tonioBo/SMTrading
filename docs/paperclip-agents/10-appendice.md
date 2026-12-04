@@ -434,6 +434,9 @@ Portfolio Manager rivaluta gli ingressi delle strategie al suo ciclo successivo.
    richiesta; non piazzarlo di nuovo, copriresti due volte la stessa qty). Se scade dopo
    un'esecuzione parziale non viene rinviato (`broker.renewal_failed`): ripristina la
    protezione della qty rimasta.
+   Su Alpaca una vendita che lascerebbe meno di un lotto vende **tutta** la posizione (la
+   qty dell'ordine può crescere di quel residuo); un residuo sotto il lotto non è una
+   posizione aperta e non compare in `get_positions`.
 8. Gli ordini a mercato su quotazioni vecchie sono rifiutati (`STALE_QUOTE`). Per le azioni
    UE preferisci ordini limit.
 9. Un ordine su un mercato chiuso resta in attesa (stato `queued`/`pending`) fino
@@ -549,7 +552,7 @@ Gli errori arrivano come `{"code", "message", "details"}`. Codici reali e reazio
 | `INSUFFICIENT_BUYING_POWER` | potere d'acquisto insufficiente | Riduci la quantità o rinuncia. |
 | `STALE_QUOTE` | quotazione troppo vecchia | Non usare ordini market; riprova al ciclo dopo o usa limit. 2 cicli di fila → escalation. |
 | `PROVIDER_UNAVAILABLE` | dati di mercato non disponibili (anche valutazione con quotazioni in cache); su un **ordine** significa che il broker lo ha rifiutato (motivo nel messaggio) | Dati: riprova al ciclo successivo; 2 cicli di fila → escalation. Ordine rifiutato: non reinviarlo identico; al massimo un nuovo tentativo corretto secondo il motivo al ciclo successivo, poi escalation. |
-| `LIVE_CASH_LIMIT` | contante disponibile presso il broker insufficiente per l'ordine | Come `INSUFFICIENT_BUYING_POWER`: riduci la quantità o rinuncia; non frazionare per aggirarlo. |
+| `LIVE_CASH_LIMIT` | contante disponibile presso il broker insufficiente per l'ordine; su un conto cash USA il ricavato di una vendita conta solo dal giorno lavorativo dopo (il messaggio dice da quando) | Come `INSUFFICIENT_BUYING_POWER`: riduci la quantità o rinuncia (o aspetta la data indicata); non frazionare per aggirarlo. |
 | `LIVE_NOT_ARMED` | collegamento al broker non operativo in questo momento | Non riprovare. Nessuna apertura su quel portafoglio **per la giornata**; task `ESCALATION` al Notifier (§11) con CEO e Risk Manager menzionati. Dal giorno di borsa successivo il flusso riparte normalmente (il primo `preview_order` e l'invio dicono se il collegamento è tornato). |
 | `MARKET_CLOSED_QUEUED` | mercato chiuso, ordine messo in coda | Informativo: l'ordine attende l'apertura. |
 | `KILL_SWITCH_ACTIVE` | kill switch globale attivo | Stop aperture su tutto. Solo riduzioni. Informa il CEO (SMTrading ha già avvisato su Telegram). Se all'attivazione sono stati annullati gli ordini aperti, anche stop e target sono spariti: arriva un «PROTEGGI» per ogni posizione (l'OCO di uscita riduce, quindi passa). |

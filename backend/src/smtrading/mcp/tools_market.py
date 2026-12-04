@@ -45,7 +45,7 @@ from smtrading.mcp.dto import (
 from smtrading.mcp.instruments import ensure_instrument
 from smtrading.mcp.runtime import ToolCtx, run_tool
 from smtrading.portfolios.models import live_portfolio_ids
-from smtrading.positions.models import Position
+from smtrading.positions.models import Position, holds_a_lot
 from smtrading.risk.settings import get_stale_threshold
 
 QUOTE_BATCH = 50  # symbols per provider request of get_quote (any number per call)
@@ -374,7 +374,7 @@ async def _held_symbols(ctx: ToolCtx) -> list[str]:
         select(Position.symbol)
         .join(AgentPortfolio, AgentPortfolio.portfolio_id == Position.portfolio_id)
         .where(
-            AgentPortfolio.agent_id == ctx.agent_id, Position.qty != 0,
+            AgentPortfolio.agent_id == ctx.agent_id, holds_a_lot(),
             Position.portfolio_id.in_(live_portfolio_ids()),
         )
         .distinct()

@@ -77,7 +77,7 @@ from smtrading.engine.quotesource import QuoteSource
 from smtrading.mcp.dto import parse_int, to_jsonable
 from smtrading.portfolios.models import Portfolio
 from smtrading.portfolios.service import get_cash_balances
-from smtrading.positions.models import Position
+from smtrading.positions.models import Position, holds_a_lot
 from smtrading.telegram.config import is_ready, load_config
 from smtrading.telegram.models import OutboxStatus, TelegramOutbox
 
@@ -225,7 +225,7 @@ async def _live_dto(session: AsyncSession, link: BrokerLink,
     counts = dict((await session.execute(
         select(Position.portfolio_id, func.count())
         .join(Portfolio, Portfolio.id == Position.portfolio_id)
-        .where(Portfolio.broker_link_id == link.id, Position.qty != 0)
+        .where(Portfolio.broker_link_id == link.id, holds_a_lot())
         .group_by(Position.portfolio_id))).all())
     rows = [(p, await get_cash_balances(session, p.id))
             for p in await linked_portfolios(session, link.id)]

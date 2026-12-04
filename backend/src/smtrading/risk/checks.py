@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.autorules.ownership import owner_rule
 from smtrading.brokers.models import BrokerLink
+from smtrading.brokers.registry import exact_step
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.money import decimal_to_str, quantize_money
 from smtrading.engine.models import OrderSide, OrderType
@@ -45,7 +46,12 @@ from smtrading.fees.calculator import compute_trade_fee
 from smtrading.fees.resolver import FeeQuote, load_rules, resolve_rule
 from smtrading.goals.plans import adds_to, open_closure, plan_closing_error
 from smtrading.instruments.models import AssetClass, Instrument
-from smtrading.instruments.service import validate_price, validate_quantity
+from smtrading.instruments.service import (
+    carries,
+    floor_to_lot,
+    validate_price,
+    validate_quantity,
+)
 from smtrading.intraday.day_trades import day_trade_leverage, fresh_buying_power
 from smtrading.intraday.models import day_scope
 from smtrading.ledger.models import Account, AccountBalance, AccountKind
@@ -109,11 +115,15 @@ def _check_whitelist(profile: RiskProfile | None, instrument: Instrument) -> Non
 def _check_order_shape(
     instrument: Instrument, order_type: OrderType, qty: Decimal | None,
     notional: Decimal | None, limit_price: Decimal | None, stop_price: Decimal | None,
+    exact: bool = False,
 ) -> None:
+    """`exact`: the quantity is the whole long position on a broker that carries it
+    (`_exact_sell`): valid even when finer than the lot."""
     if (qty is None) == (notional is None):
         raise _Reject(ErrorCode.INVALID_ORDER, "exactly one of qty and notional is required")
     if qty is not None:
-        validate_quantity(instrument, qty)
+        if not exact:
+            validate_quantity(instrument, qty)
     elif not notional > 0:
         raise _Reject(ErrorCode.INVALID_ORDER, "notional must be positive")
     if order_type in _LIMIT_TYPES and limit_price is None:
@@ -123,6 +133,20 @@ def _check_order_shape(
     for price in (limit_price, stop_price):
         if price is not None:
             validate_price(instrument, price)
+
+
+async def _exact_sell(session: AsyncSession, portfolio: Portfolio, instrument: Instrument,
+                      side: OrderSide, qty: Decimal | None) -> bool:
+    """A sell of exactly the long position, finer than the lot, on a broker that carries
+    it exactly (`exact_position_step`, Alpaca equities: a notional buy fills to 9
+    decimals, 04/12 REA): the position is sold whole, no residue left behind."""
+    if (side != OrderSide.sell or qty is None or portfolio.broker_link_id is None
+            or floor_to_lot(qty, instrument.lot_size) == qty):
+        return False
+    if qty != await _held(session, portfolio.id, instrument.symbol):
+        return False
+    link = await session.get(BrokerLink, portfolio.broker_link_id)
+    return carries(qty, exact_step(link, instrument))
 
 
 def _kill_switch() -> _Reject:
@@ -259,7 +283,8 @@ async def _run(
     _check_whitelist(profile, instrument)
 
     # 4-5: order shape, then the price estimate
-    _check_order_shape(instrument, order_type, qty, notional, limit_price, stop_price)
+    _check_order_shape(instrument, order_type, qty, notional, limit_price, stop_price,
+                       exact=await _exact_sell(session, portfolio, instrument, side, qty))
     price, quote = await _estimate_price(
         session, qs, portfolio=portfolio, instrument=instrument, side=side,
         order_type=order_type, limit_price=limit_price, stop_price=stop_price,

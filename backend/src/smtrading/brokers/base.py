@@ -272,6 +272,15 @@ class BrokerAdapter:
     async def load_fee_dust(self, symbols: Iterable[str]) -> None:
         """Load what `fee_dust` needs (network); no-op by default."""
 
+    @classmethod
+    def exact_position_step(cls, instrument: Instrument) -> Decimal | None:
+        """The finest quantity this broker carries for `instrument` when it is finer than
+        the instrument's lot (Alpaca equities: fractional fills to 9 decimals, so a notional
+        buy leaves a position finer than the lot); None: the lot. A sell that would leave
+        less than one lot of such a position sells all of it (no residue left behind).
+        Configuration only, no network I/O (a classmethod: the risk check uses it too)."""
+        return None
+
     def fee_dust(self, symbol: str, qty: Decimal) -> Decimal:
         """The quantity difference the broker's fee in the asset can leave between the
         account and the fills booked here for a position of `qty` (Alpaca crypto: the

@@ -26,6 +26,13 @@ the broker never holds the coins a stop needs, and a stop never waits on a limit
 A sell is sized at the send to the coins the account holds (`asset_balance`), within the
 fee residue (`fee_dust`).
 
+Equities finer than the lot (04/12, the first real order): Alpaca fills a notional buy to
+9 decimals (15 $ of SPY: 0.020401497 shares) while the lot is 0.000001, so a sell floored
+to the lot left 0.000000497 SPY behind, here and at Alpaca. `exact_position_step` (1e-9)
+lets SMTrading sell the exact position: BrokerSync sizes any sell that would leave less
+than one lot to all of it (`whole_position`), and a sell of exactly the position passes
+the lot check.
+
 Equities, OCO groups (plan 47; found on the paper API on 23/11, MSFT 4.35 shares): Alpaca
 holds a position's shares for its first resting sell, so a second sell of the position
 is refused («insufficient qty available for order (requested: 4.35, available: 0)»): the
@@ -96,6 +103,8 @@ TIER_TTL = timedelta(hours=1)  # the account's crypto tier is read again after t
 # the position (above the taker-maker gap of every tier), and at least the asset's
 # minimum order size (a residue below it cannot be sold)
 FEE_DUST_REL = Decimal("0.003")
+# equities: the finest quantity Alpaca fills and takes (fractional shares, 9 decimals)
+EXACT_STEP = Decimal("0.000000001")
 # the resting types Alpaca takes on crypto when they buy (a resting sell is kept here)
 _CRYPTO_RESTING_BUYS = frozenset({OrderType.limit, OrderType.stop_limit})
 _FRACTION = re.compile(r"(\.\d{6})\d+")
@@ -426,6 +435,15 @@ class _AlpacaProtocol(BrokerAdapter):
                 log.warning("%s: minimum order size of %s not read", self.kind, symbol)
                 continue
             self._min_qty[symbol] = size
+
+    @classmethod
+    def exact_position_step(cls, instrument: Instrument) -> Decimal | None:
+        """Equities: Alpaca fills fractional and notional orders to 9 decimals and takes a
+        sell of up to 9 decimals (04/12, REA: notional 15 $ of SPY filled 0.020401497,
+        finer than the 0.000001 lot). Crypto keeps the lot (its own minimum sizes)."""
+        if instrument.asset_class is AssetClass.crypto:
+            return None
+        return EXACT_STEP
 
     def fee_dust(self, symbol: str, qty: Decimal) -> Decimal:
         if not is_crypto_symbol(symbol):

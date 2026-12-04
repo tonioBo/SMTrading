@@ -68,7 +68,7 @@ from smtrading.goals.progress import local_midnight
 from smtrading.neurograph.export import day_bounds
 from smtrading.performance.history import goal_pace
 from smtrading.portfolios.models import Portfolio, total_portfolio_ids
-from smtrading.positions.models import Position
+from smtrading.positions.models import Position, holds_a_lot
 from smtrading.risk.models import EquitySnapshot, SnapshotKind
 from smtrading.roadmap.service import live_numbers, load_roadmap
 from smtrading.sentinel import engine as sentinel_engine
@@ -175,7 +175,7 @@ async def _positions(session: AsyncSession) -> list[dict]:
         select(Position.portfolio_id, Portfolio.name, Position.symbol, Position.qty,
                Position.avg_price, Position.opened_at)
         .join(Portfolio, Portfolio.id == Position.portfolio_id)
-        .where(Position.portfolio_id.in_(total_portfolio_ids()), Position.qty != 0)
+        .where(Position.portfolio_id.in_(total_portfolio_ids()), holds_a_lot())
         .order_by(Portfolio.name, Position.symbol).limit(POSITIONS_MAX))).all()
     if not rows:
         return []

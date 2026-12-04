@@ -79,7 +79,7 @@ from smtrading.paperclip.client import PaperclipError
 from smtrading.paperclip.config import PaperclipConfig, load_config
 from smtrading.paperclip.issues import RISK_MANAGER, PaperclipIssues, resolve_agent
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
-from smtrading.positions.models import Position
+from smtrading.positions.models import Position, holds_a_lot
 from smtrading.risk.models import AppSetting
 from smtrading.telegram.outbox import enqueue
 from smtrading.worker.jobstate import job_tick
@@ -332,7 +332,7 @@ async def find_problems(session: AsyncSession, now: datetime,
         select(Position, Portfolio.name, Instrument.market, Instrument.currency)
         .join(Portfolio, Portfolio.id == Position.portfolio_id)
         .join(Instrument, Instrument.symbol == Position.symbol)
-        .where(Portfolio.status != PortfolioStatus.archived, Position.qty != 0,
+        .where(Portfolio.status != PortfolioStatus.archived, holds_a_lot(),
                Portfolio.twin_of_id.is_(None))  # a twin exits on the close (no stops)
         .order_by(Portfolio.name, Position.symbol))).all()
     positions = [

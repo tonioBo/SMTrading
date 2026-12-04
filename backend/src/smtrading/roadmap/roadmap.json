@@ -1210,6 +1210,20 @@
           "owner": "matteo",
           "date": "2026-12-04",
           "kind": "lavoro"
+        },
+        {
+          "title": "Conto reale: niente residui di azioni frazionarie, solo denaro regolato",
+          "status": "fatto",
+          "detail": "Pronto il 04/12, da mettere in linea ad agenti fermi. Nella prima prova con denaro vero Alpaca ha comprato 0,020401497 SPY (9 decimali) e la vendita è stata arrotondata al lotto (0,020401): sono rimasti 0,000000497 SPY, qui e da Alpaca, con l'avviso «Posizione senza protezione». Ora su Alpaca ogni vendita che lascerebbe meno di un lotto vende tutta la posizione esatta (vendita dal portale o dagli agenti, chiusura, stop e obiettivi allo scatto, regole e chiusure di fine giornata o di piano), sul conto reale e su quelli di prova. Un residuo sotto il lotto non conta più come posizione aperta (avviso di protezione, posizioni degli agenti, riepiloghi), resta nei conti e nella riconciliazione e si chiude con «Chiudi posizione». Conto cash USA: il ricavato di una vendita si regola il giorno lavorativo dopo; finché non è regolato non si usa per comprare (niente violazioni di buona fede) e il rifiuto dice da quando è disponibile.",
+          "refs": [
+            "backend/src/smtrading/brokers/sync.py",
+            "backend/src/smtrading/engine/service.py",
+            "backend/src/smtrading/risk/settlement.py",
+            "backend/src/smtrading/positions/models.py"
+          ],
+          "owner": "matteo",
+          "date": "2026-12-04",
+          "kind": "lavoro"
         }
       ]
     }

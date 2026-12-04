@@ -206,6 +206,7 @@ from smtrading.engine.execution import (
     WAIT,
     _held,
     activate_linked,
+    broker_live,
     broker_send_check,
     credited_qty,
     execute_fill,
@@ -213,6 +214,7 @@ from smtrading.engine.execution import (
     write_off_dust,
 )
 from smtrading.engine.models import (
+    FILLABLE_STATUSES,
     LIQUIDATION_ROLE,
     OPEN_STATUSES,
     BrokerState,
@@ -240,7 +242,7 @@ from smtrading.events import (
 from smtrading.fees.resolver import load_rules
 from smtrading.instruments.market_hours import market_status
 from smtrading.instruments.models import Instrument
-from smtrading.instruments.service import floor_to_lot
+from smtrading.instruments.service import carries, floor_to_lot, whole_sell
 from smtrading.ledger.models import Account, AccountBalance, AccountKind, JournalType
 from smtrading.marketdata.types import Quote
 from smtrading.portfolios.locks import lock_portfolio
@@ -1088,6 +1090,8 @@ class BrokerSync:
                 await self._closed(session, order)
                 await self._commit(session)
                 return
+            if refusal is None:
+                await self._whole_position(session, order, adapter, instrument)
             if refusal is None and balance is not None and await self._size_to_balance(
                     session, order, adapter, balance):
                 await self._commit(session)  # the residue was closed here: nothing to send
@@ -1200,6 +1204,38 @@ class BrokerSync:
                         order_id, e)
             return _NO_BALANCE
         return got
+
+    async def _whole_position(self, session: AsyncSession, order: Order,
+                              adapter: BrokerAdapter, instrument: Instrument) -> None:
+        """A sell that would leave less than one lot of the portfolio's long position
+        (less its other sells already at the broker) sells all of it, where the broker
+        carries the position exactly (`exact_position_step`, Alpaca equities: fills to 9
+        decimals). 04/12, REA: 15 $ of SPY filled 0.020401497; the sell floored to the
+        0.000001 lot left 0.000000497 SPY here and at Alpaca. Every sell passes here
+        (closes, bracket exits and stops at their trigger, rules, plan and day closes)."""
+        if order.side != OrderSide.sell or order.qty is None:
+            return
+        step = adapter.exact_position_step(instrument)
+        held = await _held(session, order.portfolio_id, order.symbol)
+        if not carries(held, step):
+            return
+        room = held
+        for other in await session.scalars(
+            select(Order).where(
+                Order.portfolio_id == order.portfolio_id, Order.symbol == order.symbol,
+                Order.side == OrderSide.sell, Order.id != order.id,
+                Order.status.in_(FILLABLE_STATUSES), Order.broker_link_id.is_not(None))
+        ):
+            if broker_live(other):
+                room -= held if other.qty is None else max(
+                    other.qty - (other.filled_qty or Decimal(0)), Decimal(0))
+        filled = order.filled_qty or Decimal(0)
+        remaining = order.qty - filled
+        size = whole_sell(remaining, room, instrument.lot_size, step)
+        if size != remaining:
+            log.info("order %s: sized %s -> %s (all of the position: less than one lot "
+                     "would be left)", order.id, remaining, size)
+            order.qty = filled + size
 
     async def _size_to_balance(self, session: AsyncSession, order: Order,
                                adapter: BrokerAdapter,

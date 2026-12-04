@@ -107,6 +107,7 @@ from smtrading.activity.mapping import ActivityDraft
 from smtrading.activity.models import ActivityLevel
 from smtrading.activity.service import record_activity
 from smtrading.brokers.models import BrokerLink
+from smtrading.brokers.registry import exact_step
 from smtrading.brokers.service import open_adapter
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.money import decimal_to_str
@@ -137,10 +138,13 @@ from smtrading.instruments.market_hours import (
 )
 from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.instruments.service import (
+    carries,
+    exact_held,
     floor_to_lot,
     get_instrument,
     validate_price,
     validate_quantity,
+    whole_sell,
 )
 from smtrading.ledger.models import Account, AccountBalance, AccountKind
 from smtrading.marketdata.types import Quote
@@ -539,7 +543,11 @@ async def _fee_sized(session: AsyncSession, portfolio: Portfolio, instrument: In
     """A sell beyond the long position by no more than the linked broker's fee residue in
     the asset (Alpaca crypto keeps its buy fee in the coin: a sell of the quantity
     ordered on the entry), or of exactly the position when the coin fee left it finer
-    than the lot, is the position floored to the lot: never a short, never up."""
+    than the lot, is the position floored to the lot: never a short, never up.
+
+    On a broker that carries the position exactly (`exact_position_step`, Alpaca
+    equities: fills to 9 decimals), a sell of the position stays exact and a sell that
+    would leave less than one lot sells all of it (`whole_sell`, 04/12 REA dust)."""
     if (req.side != OrderSide.sell or req.qty is None or portfolio.broker_link_id is None):
         return req
     held = await session.scalar(
@@ -548,11 +556,17 @@ async def _fee_sized(session: AsyncSession, portfolio: Portfolio, instrument: In
         .where(Account.portfolio_id == portfolio.id, Account.asset == instrument.symbol,
                Account.kind == AccountKind.position)
     ) or Decimal(0)
-    if held <= 0 or req.qty < held or (req.qty == held and floor_to_lot(
-            held, instrument.lot_size) == held):
+    if held <= 0 or (req.qty == held and floor_to_lot(held, instrument.lot_size) == held):
         return req
     link = await session.get(BrokerLink, portfolio.broker_link_id)
     if link is None or not link.enabled:
+        return req
+    if carries(held, exact_step(link, instrument)):
+        if req.qty >= held:
+            return req  # exact already (above it: no fee residue here, a short is refused)
+        size = whole_sell(req.qty, held, instrument.lot_size, exact_step(link, instrument))
+        return dataclasses.replace(req, qty=size) if size != req.qty else req
+    if req.qty < held:
         return req
     async with open_adapter(session, link.id, None) as adapter:  # config only
         dust = adapter.fee_dust(instrument.symbol, held)
@@ -560,6 +574,15 @@ async def _fee_sized(session: AsyncSession, portfolio: Portfolio, instrument: In
         return req
     size = floor_to_lot(held, instrument.lot_size)
     return dataclasses.replace(req, qty=size) if size > 0 else req
+
+
+async def _exact_step(session: AsyncSession, portfolio_id: UUID,
+                      instrument: Instrument) -> Decimal | None:
+    """The portfolio's broker `exact_position_step` for `instrument` (None: no link)."""
+    portfolio = await session.get(Portfolio, portfolio_id)
+    if portfolio is None or portfolio.broker_link_id is None:
+        return None
+    return exact_step(await session.get(BrokerLink, portfolio.broker_link_id), instrument)
 
 
 async def _check_admission(session: AsyncSession, adm: _Admission) -> None:
@@ -1526,13 +1549,20 @@ async def _close(
     it is rejected, the symbol's open bracket exits are canceled (Ruling R16), and its
     resting orders on the closing side that are not reduce-only (`cancel_closing_side`)."""
     size = abs(held)
-    if qty is None:  # all of it, in lots (Alpaca crypto: the coin fee leaves it finer)
-        qty = floor_to_lot(size, await session.scalar(
-            select(Instrument.lot_size).where(Instrument.symbol == symbol)))
+    if qty is None:  # all of it: exact where the broker carries it, else in lots (Alpaca
+        # crypto: the coin fee leaves it finer than the lot)
+        instrument = await get_instrument(session, symbol)
+        qty = exact_held(size, instrument.lot_size, await _exact_step(
+            session, portfolio_id, instrument)) if held > 0 else floor_to_lot(
+            size, instrument.lot_size)
     else:
         _positive("qty", qty)
         if qty > size:
             raise _invalid("qty exceeds the position", qty=qty, position=held)
+        if held > 0:  # less than one lot left behind: all of it, where the broker can
+            instrument = await get_instrument(session, symbol)
+            qty = whole_sell(qty, size, instrument.lot_size, await _exact_step(
+                session, portfolio_id, instrument))
     side = OrderSide.sell if held > 0 else OrderSide.buy
     req = PlaceOrderRequest(
         portfolio_id=portfolio_id, symbol=symbol, side=side, type=OrderType.market,
@@ -1557,7 +1587,10 @@ async def close_position(
     client_order_id: str | None = None, decision_id: int | None = None,
 ) -> Order:
     """Reduce-only market order on the opposite side for |position| floored to the lot
-    (or `qty` <= |position|); a position below one lot is flat. With `limit_price` a
+    (or `qty` <= |position|); a position below one lot is flat, unless the linked broker
+    carries it exactly (`exact_position_step`, Alpaca equities): then the exact long
+    position is sold, a residue below one lot included (04/12, REA: 0.000000497 SPY
+    left by a sell floored to the lot). With `limit_price` a
     reduce-only DAY limit at that price instead;
     `client_order_id` makes it idempotent. The symbol's open bracket exits are canceled
     (Ruling R16), and its standalone exits that the close leaves oversized
@@ -1566,7 +1599,8 @@ async def close_position(
     instrument = await get_instrument(session, symbol)
     symbol = instrument.symbol
     held = (await _position_balances(session, portfolio_id, symbol)).get(symbol)
-    if held is None or floor_to_lot(abs(held), instrument.lot_size) <= 0:
+    if held is None or (floor_to_lot(abs(held), instrument.lot_size) <= 0 and not carries(
+            held, await _exact_step(session, portfolio_id, instrument))):
         raise _invalid("no open position", symbol=symbol)
     order, _ = await _close(
         session, qs, portfolio_id, symbol, held, qty, source=source, agent_id=agent_id,

@@ -22,6 +22,7 @@ from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.money import quantize_money
 from smtrading.goals.plans import open_closures
 from smtrading.instruments.models import Instrument
+from smtrading.instruments.service import floor_to_lot
 from smtrading.intraday.calendar import session_window
 from smtrading.intraday.day_positions import day_quantities
 from smtrading.intraday.day_trades import (
@@ -156,8 +157,11 @@ async def _positions(ctx: ToolCtx, portfolio_id: str | None) -> list[dict]:
     instrs = list(await ctx.session.scalars(
         select(Instrument).where(Instrument.symbol.in_(symbols)))) if symbols else []
     ext = await extended_hours(ctx.router, instrs)  # US positions only: gap risk, info only
+    lots = {i.symbol: i.lot_size for i in instrs}
     out = []
     for p in valuation.positions:
+        if floor_to_lot(abs(p.qty), lots.get(p.symbol)) <= 0:
+            continue  # a residue below one lot is no open position (positions.holds_a_lot)
         row = {**position_valuation_dto(p), "side": "long" if p.qty > 0 else "short",
                "plan_closing": p.symbol in closing}
         if p.symbol in ext:
