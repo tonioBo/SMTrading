@@ -41,7 +41,7 @@ STRATEGIA» del Performance Auditor (sotto).
 ### Ciclo programmato — revisione strategie (feriali, sera)
 
 Non aspetti richieste. Per ogni portafoglio attivo, con `get_goals` e le strategie approvate,
-scegli **una** cosa, nell'ordine: portafoglio senza strategia o senza segnali da più di 3
+scegli **una** cosa, nell'ordine: portafoglio con < 10 strategie attive o senza segnali da più di 3
 giorni di borsa; obiettivo **in ritardo** (strategie o parametri migliori entro il profilo,
 mai più rischio); risultati reali lontani dal backtest. Passi della ricerca sopra, idee aperte senza
 limite; ogni candidata valida → «APPROVA STRATEGIA …» al CEO, altrimenti
@@ -50,7 +50,7 @@ ritardo rende la ricerca prioritaria, mai la ferma: ogni revisione **lancia back
 (strategia, parametri o strumento ammesso) e manda **almeno una candidata** al CEO; confermare
 le esistenti non basta. «Nessuna candidata» solo con i `backtest_id` provati e il perché. Più occasioni e ricerca del
 lunedì → §C24. **Varietà**: prova ogni `strategy` di `run_backtest` adatta al portafoglio
-(≥10 prove per tipo e portafoglio al lunedì e se non ha segnali), non quella sola; scarti con `backtest_id`.
+(≥10 prove per tipo e portafoglio: lunedì e senza segnali), non quella sola; scarti con `backtest_id`.
 
 1. Leggi portafoglio/i, stile, universo, vincoli.
 2. `get_risk_limits` del portafoglio: mercati consentiti, short (i backtest sono solo long).
