@@ -20,6 +20,10 @@ new or changed SMTrading tool reaches it only with a new session. At every reade
   agent that starts a run in between can still be reset mid-run (Paperclip offers no
   conditional reset); its next run starts a new session anyway.
 
+With no change pending, once an hour (`VERIFY_EVERY`) every agent's SMTrading profiles are
+checked against its role (`_verify`): an agent lacking a role tool is synced the same way
+and gets a new session; what still lacks is shown on «Salute del sistema» and warned once.
+
 The agents already reset for the pending fingerprint are kept, so a later pass never
 resets them again; a reset that fails is retried on the next passes, at most
 `MAX_ATTEMPTS` times per agent (an error answer that did reset the session must not reset
@@ -28,10 +32,11 @@ reach the reader's error count. Every request is made outside any transaction (R
 
 import asyncio
 import copy
+import json
 import logging
 import os
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -50,6 +55,7 @@ log = logging.getLogger(__name__)
 SESSIONS_KEY = "paperclip_sessions"
 MAX_ATTEMPTS = 3
 RUNNING = "running"
+VERIFY_EVERY = timedelta(hours=1)
 
 DEFAULT_SESSIONS: dict[str, Any] = {
     "fingerprint": None,  # the catalog the agents' sessions were refreshed for
@@ -64,6 +70,8 @@ DEFAULT_SESSIONS: dict[str, Any] = {
     "sync_errors": {},  # agent name -> why its tool profile was not synced (last sync)
     "last_error": None,
     "updated_at": None,
+    "verified_at": None,  # last hourly check of the agents' profiles (no change pending)
+    "verify_alerted": None,  # what the last check's warning said (sent once)
 }
 
 SessionClientFactory = Callable[[PaperclipConfig], PaperclipClient]
@@ -111,6 +119,24 @@ def sessions_dto(state: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def realigned_text(aligned: dict[str, list[str]], renewed: list[str]) -> str:
+    """The hourly check found role tools not enabled in Paperclip and enabled them."""
+    lines = ["⚠ Strumenti degli agenti riallineati in Paperclip (mancavano nel profilo)"]
+    lines += [f"• {name}: {', '.join(tools)}" for name, tools in sorted(aligned.items())]
+    if renewed:
+        lines.append(f"Sessione ripartita per: {', '.join(sorted(renewed))}.")
+    return "\n".join(lines)
+
+
+def _parse(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
 def _name(agent: dict) -> str:
     return str(agent.get("name") or agent.get("id"))
 
@@ -155,22 +181,85 @@ class SessionRefresher:
                 await save_sessions(session, state)
                 log.info("mcp tool catalog fingerprint stored (first run)")
                 return
-            if state["fingerprint"] == fingerprint:
+            unchanged = state["fingerprint"] == fingerprint
+            if unchanged:
                 if state["pending"] is not None:  # the catalog went back: nothing to do
                     state.update({k: copy.deepcopy(DEFAULT_SESSIONS[k]) for k in
                                   ("pending", "done", "attempts", "given_up", "waiting",
                                    "synced", "sync_attempts", "last_error")})
                     await save_sessions(session, state)
-                return
+                    return
+                if not self._verify_due(state):
+                    return
         if not cfg.enabled or not cfg.complete or cfg.unreadable:
             return  # the change stays pending until Paperclip is configured
         if not await self._ready():
-            log.info("mcp tool catalog changed: SMTrading's API not ready yet, sync postponed")
+            log.info("mcp tool catalog changed or check due: SMTrading's API not ready yet, "
+                     "postponed")
             return  # the change stays pending: the next pass tries again
+        if unchanged:
+            await self._verify(cfg)
+            return
         if state["pending"] != fingerprint:  # a new change: start over
             state.update(pending=fingerprint, done=[], attempts={}, given_up=[], synced=[],
                          sync_attempts={}, tools_missing={}, sync_errors={})
         await self._reset(cfg, state)
+
+    def _verify_due(self, state: dict[str, Any]) -> bool:
+        """The hourly check is due: VERIFY_EVERY since the last check (or, before the
+        first one, since the state was last written)."""
+        last = _parse(state.get("verified_at")) or _parse(state.get("updated_at"))
+        return last is None or self._clock() - last >= VERIFY_EVERY
+
+    async def _verify(self, cfg: PaperclipConfig) -> None:
+        """The hourly check with no catalog change pending (04/12: the News Analyst lacked
+        five role tools for a day and nothing said so): every agent's SMTrading profiles
+        read; one that lacks a role tool gets the same sync as after a change (catalog
+        refresh, role tools allowed) and, when that added tools and it is not running, a
+        new session. Still missing afterwards: in the state («Salute del sistema») and one
+        Telegram warning while the list stays the same. Never raises."""
+        now = self._clock().isoformat()
+        try:
+            async with self._client_factory(cfg) as client:
+                agents = await client.agents()
+                results = await sync_tools(client, agents, check_first=True)
+                status = {str(a.get("id")): a.get("status") for a in agents}
+                renewed = []
+                for r in results:
+                    if not r.allowed or status.get(r.agent_id) in (None, RUNNING):
+                        continue
+                    try:
+                        await client.reset_session(r.agent_id)
+                        renewed.append(r.name)
+                    except PaperclipError as e:
+                        log.warning("session reset after a tool realignment failed: %s",
+                                    e.message)
+        except PaperclipError as e:
+            log.warning("paperclip tool profile check failed: %s", e.message)
+            async with self._sm() as session, session.begin():
+                current = await load_sessions(session, for_update=True) or copy.deepcopy(
+                    DEFAULT_SESSIONS)
+                current.update(verified_at=now,
+                               last_error=f"controllo strumenti agenti non riuscito: {e.message}")
+                await save_sessions(session, current)
+            return
+        missing = {r.name: r.missing for r in results if r.missing}
+        errors = {r.name: r.error for r in results if r.error}
+        aligned = {r.name: r.allowed for r in results if r.allowed}
+        signature = json.dumps([missing, errors], sort_keys=True) if missing or errors else None
+        async with self._sm() as session, session.begin():
+            current = await load_sessions(session, for_update=True) or copy.deepcopy(
+                DEFAULT_SESSIONS)
+            if aligned:
+                log.warning("tool profiles realigned by the hourly check: %s", aligned)
+                await enqueue(session, source="system:sorv", category="system", level="warning",
+                              text=realigned_text(aligned, renewed))
+            if signature and signature != current["verify_alerted"]:
+                await enqueue(session, source="system:sorv", category="system", level="warning",
+                              text=sync_warning(missing, errors))
+            current.update(tools_missing=missing, sync_errors=errors, verified_at=now,
+                           verify_alerted=signature, last_error=None)
+            await save_sessions(session, current)
 
     async def _reset(self, cfg: PaperclipConfig, state: dict[str, Any]) -> None:
         done: list[str] = list(state["done"])

@@ -1157,6 +1157,19 @@
           "owner": "matteo",
           "date": "2026-12-03",
           "kind": "lavoro"
+        },
+        {
+          "title": "Controllo orario degli strumenti degli agenti",
+          "status": "fatto",
+          "detail": "Pronto il 04/12, da mettere in linea ad agenti fermi. Il controllo degli agenti del 04/12 ha trovato il News Analyst senza cinque strumenti del suo ruolo (notizie dal mondo, sentimento e i tre storici nuovi): in Paperclip ha due profili di strumenti verso SMTrading e l'allineamento lavorava su quello vecchio, che Paperclip gli tiene chiuso, dicendo che non mancava nulla. Ora SMTrading allinea il profilo che l'agente usa davvero (il collegamento a SMTrading non chiuso per lui) e ogni ora controlla tutti gli agenti: se a uno manca uno strumento del ruolo lo abilita, gli fa ripartire la sessione e lo scrive su Telegram; quello che non riesce ad abilitare resta in «Salute del sistema» con un solo avviso. Un test nuovo controlla che ogni indirizzo che SMTrading chiama su se stesso, su Paperclip e sul Sestante esista davvero.",
+          "refs": [
+            "backend/src/smtrading/paperclip/tool_sync.py",
+            "backend/src/smtrading/paperclip/sessions.py",
+            "docs/readiness/2026-12-04-controllo-agenti.md"
+          ],
+          "owner": "matteo",
+          "date": "2026-12-04",
+          "kind": "lavoro"
         }
       ]
     }

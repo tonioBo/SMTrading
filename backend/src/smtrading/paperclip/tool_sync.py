@@ -6,16 +6,27 @@ read again only on request, so a tool SMTrading adds stays invisible to the agen
 someone refreshes it (on 03/12 the catalogs were still the ones of 20/11).
 
 1. `sync_tools` (run by `paperclip.sessions` when the catalog fingerprint changes, before
-   the agents' sessions are reset), per agent with a role (`mcp.roles.role_of`; an agent
-   with another name is left alone):
-   - `POST /api/tool-connections/{connectionId}/catalog/refresh` for the connection of its
-     tool profile (`GET …/tools/profiles/effective/agents/{agentId}`, the profile with
-     `metadata.connectionId`), once per connection and pass;
+   the agents' sessions are reset, and by its hourly check when an agent lacks a role
+   tool), per agent with a role (`mcp.roles.role_of`; an agent with another name is left
+   alone):
+   - the agent's SMTrading profiles (`GET …/tools/profiles/effective/agents/{agentId}`):
+     every profile bound (`metadata.connectionId`) to a connection whose URL is SMTrading's
+     MCP endpoint as Paperclip reaches it (`MCP_URL`), minus the connections an enabled
+     «block» policy closes to that agent (`GET …/tools/policies`, the agents' isolation).
+     On 04/12 the News Analyst had two such profiles, one on a connection blocked to it:
+     the sync aligned that one and reported nothing missing, while the profile in use
+     lacked five role tools. Connections or policies not readable (or no URL match): the
+     former choice, one profile, the SMTrading-named one or the first;
+   - `POST /api/tool-connections/{connectionId}/catalog/refresh` for the connection of
+     each of those profiles, once per connection and pass;
    - `GET /api/tool-profiles/{profileId}/new-tools`, then one
      `POST …/new-tools/review`: `allow` for the tools of the role (`ROLE_TOOLS`),
      `keep_blocked` for the others;
-   - the profile read again: every tool of the role must be an `include` entry, the ones
-     that are not are reported (log, sessions state, one Telegram warning at the end).
+   - the profiles read again: every tool of the role must be an `include` entry of one of
+     them, the ones that are not are reported (log, sessions state, one Telegram warning
+     at the end).
+   With `check_first` (the hourly check) an agent whose profiles already include every
+   role tool gets no write at all.
    Idempotent (only the pending new tools are reviewed); a failure for one agent never
    stops the others and never raises.
 
@@ -29,10 +40,12 @@ Every request is made with no transaction open (R9)."""
 
 import copy
 import logging
+import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -51,6 +64,9 @@ HEALTH_KEY = "paperclip_connections"
 ERROR_STATUS = "error"
 MAX_TOOLS_LISTED = 12
 LAST_ERROR_MAX = 200
+BLOCK = "block"
+# SMTrading's MCP endpoint as Paperclip reaches it (the URL of the agents' connections)
+MCP_URL = os.environ.get("SMT_PAPERCLIP_MCP_URL", "http://api:8000/mcp")
 
 
 # -- 1. profiles --------------------------------------------------------------------------
@@ -80,6 +96,64 @@ def smtrading_profile(profiles: list[dict]) -> dict | None:
         if "smtrading" in label.lower():
             return p
     return bound[0] if bound else None
+
+
+def _norm_url(url: Any) -> str | None:
+    """scheme://host:port/path (lower-case scheme and host, explicit port, no trailing
+    slash); None for anything that is not an http(s) URL."""
+    if not isinstance(url, str) or not url.strip():
+        return None
+    try:
+        u = urlsplit(url.strip())
+        scheme = u.scheme.lower()
+        port = u.port or {"http": 80, "https": 443}.get(scheme)
+    except ValueError:
+        return None
+    if scheme not in ("http", "https") or not u.hostname:
+        return None
+    return f"{scheme}://{u.hostname.lower()}:{port}{u.path.rstrip('/')}"
+
+
+def connection_url(conn: dict) -> str | None:
+    for holder in (conn.get("transportConfig"), conn.get("config")):
+        if isinstance(holder, dict) and holder.get("url"):
+            return str(holder["url"])
+    return None
+
+
+def smtrading_connections(connections: list[dict], mcp_url: str = MCP_URL) -> set[str]:
+    """The ids of the connections to SMTrading's MCP endpoint (archived or disabled ones
+    left out)."""
+    want = _norm_url(mcp_url)
+    return {str(c["id"]) for c in connections
+            if c.get("id") and want and _norm_url(connection_url(c)) == want
+            and c.get("enabled", True) is not False
+            and str(c.get("status") or "active").lower() != "archived"}
+
+
+def blocked_connections(policies: list[dict], agent_id: str) -> set[str]:
+    """The connections an enabled «block» policy closes to this agent."""
+    out: set[str] = set()
+    for p in policies:
+        sel = p.get("selectors")
+        if (not isinstance(sel, dict) or p.get("enabled") is False
+                or str(p.get("policyType") or "").lower() != BLOCK
+                or str(sel.get("agentId") or "") != agent_id):
+            continue
+        out.update(str(c) for c in sel.get("connectionIds") or [] if c)
+    return out
+
+
+def smtrading_profiles(profiles: list[dict], smt_conns: set[str] | None,
+                       blocked: set[str]) -> list[dict]:
+    """The agent's profiles to keep aligned: bound to an SMTrading connection that is not
+    blocked to it; with no SMTrading connection known, the former single choice."""
+    bound = [p for p in profiles if _metadata(p).get("connectionId") and p.get("id")
+             and str(_metadata(p)["connectionId"]) not in blocked]
+    if smt_conns:
+        return [p for p in bound if str(_metadata(p)["connectionId"]) in smt_conns]
+    one = smtrading_profile(bound)
+    return [one] if one else []
 
 
 def _entry_id(entry: dict) -> str | None:
@@ -122,39 +196,79 @@ def decisions_for(pending: list[dict], want: frozenset[str]) -> tuple[list[dict]
     return decisions, sorted(allowed)
 
 
-async def _sync_agent(client: PaperclipClient, agent: dict, role: str, refreshed: set[str],
-                      catalogs: dict[str, dict[str, str]]) -> AgentSync:
-    aid = str(agent["id"])
-    out = AgentSync(aid, str(agent.get("name") or aid), role)
-    want = ROLE_TOOLS[role]
-    profile = smtrading_profile(await client.effective_profiles(aid))
-    if profile is None:
-        out.error = "nessun profilo strumenti collegato"
-        out.missing = sorted(want)
-        return out
-    pid, conn = str(profile["id"]), str(_metadata(profile)["connectionId"])
-    if conn not in refreshed:
-        await client.refresh_catalog(conn)
-        refreshed.add(conn)
-    decisions, out.allowed = decisions_for(await client.profile_new_tools(pid), want)
-    out.blocked = len(decisions) - len(out.allowed)
-    if decisions:
-        await client.review_new_tools(pid, decisions)
-    after = next((p for p in await client.effective_profiles(aid)
-                  if str(p.get("id")) == pid), profile)
-    if conn not in catalogs and any(not _entry_name(e) for e in _includes(after)):
-        catalogs[conn] = {i: n for e in await client.connection_catalog(conn)
-                          if (i := _entry_id(e)) and (n := _entry_name(e))}
-    out.missing = sorted(want - included_names(after, catalogs.get(conn, {})))
+@dataclass
+class _Pass:
+    """Read once per sync pass: SMTrading's connections (None: unknown, the former single
+    profile choice) and the policies; the connections already refreshed and the catalogs
+    read (connection id -> entry id -> tool name)."""
+    smt_conns: set[str] | None = None
+    policies: list[dict] = field(default_factory=list)
+    refreshed: set[str] = field(default_factory=set)
+    catalogs: dict[str, dict[str, str]] = field(default_factory=dict)
+
+
+async def _included(client: PaperclipClient, profiles: list[dict], ps: _Pass) -> set[str]:
+    """The tool names included by any of the profiles."""
+    out: set[str] = set()
+    for p in profiles:
+        conn = str(_metadata(p)["connectionId"])
+        if conn not in ps.catalogs and any(not _entry_name(e) for e in _includes(p)):
+            ps.catalogs[conn] = {i: n for e in await client.connection_catalog(conn)
+                                 if (i := _entry_id(e)) and (n := _entry_name(e))}
+        out |= included_names(p, ps.catalogs.get(conn, {}))
     return out
 
 
+async def _sync_agent(client: PaperclipClient, agent: dict, role: str, ps: _Pass,
+                      check_first: bool = False) -> AgentSync:
+    aid = str(agent["id"])
+    out = AgentSync(aid, str(agent.get("name") or aid), role)
+    want = ROLE_TOOLS[role]
+    profiles = smtrading_profiles(await client.effective_profiles(aid), ps.smt_conns,
+                                  blocked_connections(ps.policies, aid))
+    if not profiles:
+        out.error = "nessun profilo strumenti collegato"
+        out.missing = sorted(want)
+        return out
+    if check_first and not want - await _included(client, profiles, ps):
+        return out  # every role tool already included: no write
+    allowed: set[str] = set()
+    for profile in profiles:
+        pid, conn = str(profile["id"]), str(_metadata(profile)["connectionId"])
+        if conn not in ps.refreshed:
+            await client.refresh_catalog(conn)
+            ps.refreshed.add(conn)
+            ps.catalogs.pop(conn, None)  # read again: the refresh may add entries
+        decisions, names = decisions_for(await client.profile_new_tools(pid), want)
+        allowed.update(names)
+        out.blocked += len(decisions) - len(names)
+        if decisions:
+            await client.review_new_tools(pid, decisions)
+    out.allowed = sorted(allowed)
+    ids = {str(p["id"]) for p in profiles}
+    after = [p for p in await client.effective_profiles(aid) if str(p.get("id")) in ids]
+    out.missing = sorted(want - await _included(client, after or profiles, ps))
+    return out
+
+
+async def _read_pass(client: PaperclipClient) -> _Pass:
+    ps = _Pass()
+    try:
+        ps.smt_conns = smtrading_connections(await client.tool_connections()) or None
+        ps.policies = await client.tool_policies()
+    except PaperclipError as e:
+        log.warning("tool connections or policies not readable (%s): one profile per agent",
+                    e.message)
+        ps.smt_conns, ps.policies = None, []
+    return ps
+
+
 async def sync_tools(client: PaperclipClient, agents: list[dict],
-                     skip: Callable[[str], bool] = lambda _aid: False) -> list[AgentSync]:
-    """Every agent with a role (and not `skip`ped): its profile aligned with its role.
-    Never raises: an agent's failure is its `error`."""
-    refreshed: set[str] = set()
-    catalogs: dict[str, dict[str, str]] = {}
+                     skip: Callable[[str], bool] = lambda _aid: False, *,
+                     check_first: bool = False) -> list[AgentSync]:
+    """Every agent with a role (and not `skip`ped): its SMTrading profiles aligned with
+    its role. Never raises: an agent's failure is its `error`."""
+    ps = await _read_pass(client)
     results = []
     for agent in agents:
         aid = str(agent.get("id") or "")
@@ -162,7 +276,7 @@ async def sync_tools(client: PaperclipClient, agents: list[dict],
         if not aid or role is None or skip(aid):
             continue
         try:
-            r = await _sync_agent(client, agent, role, refreshed, catalogs)
+            r = await _sync_agent(client, agent, role, ps, check_first)
         except PaperclipError as e:
             r = AgentSync(aid, str(agent.get("name") or aid), role, error=e.message)
         except Exception:

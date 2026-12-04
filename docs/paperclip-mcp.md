@@ -113,14 +113,27 @@ gli strumenti aggiunti dopo erano invisibili agli agenti (0 chiamate). Per quest
 l'impronta del catalogo cambia, **prima** di azzerare le sessioni il worker, per ogni
 agente con un ruolo (gli agenti senza ruolo non vengono toccati):
 
-1. trova il suo profilo legato a un collegamento
-   (`GET /api/companies/{C}/tools/profiles/effective/agents/{agentId}`, `metadata.connectionId`)
-   e rilegge il catalogo del collegamento (`POST /api/tool-connections/{connectionId}/catalog/refresh`,
-   una volta per collegamento e giro);
+1. trova i suoi profili legati a un collegamento verso SMTrading
+   (`GET /api/companies/{C}/tools/profiles/effective/agents/{agentId}`, `metadata.connectionId`):
+   quelli il cui collegamento ha l'indirizzo MCP di SMTrading visto da Paperclip
+   (`SMT_PAPERCLIP_MCP_URL`, di base `http://api:8000/mcp`, da `GET …/tools/connections`),
+   tolti i collegamenti che una regola «block» attiva chiude a quell'agente
+   (`GET …/tools/policies`, l'isolamento degli agenti). Il 04/12 il News Analyst aveva due
+   profili verso SMTrading, uno su un collegamento chiuso per lui: l'allineamento lavorava
+   su quello e non segnalava nulla, mentre al profilo in uso mancavano cinque strumenti.
+   Se collegamenti o regole non si leggono, resta la scelta di prima (un solo profilo).
+   Poi rilegge il catalogo di ogni collegamento
+   (`POST /api/tool-connections/{connectionId}/catalog/refresh`, una volta per collegamento e giro);
 2. legge gli strumenti nuovi in attesa (`GET /api/tool-profiles/{profileId}/new-tools`) e
    li decide in una volta (`POST /api/tool-profiles/{profileId}/new-tools/review`):
    `allow` per quelli del ruolo (`ROLE_TOOLS`), `keep_blocked` per gli altri;
-3. rilegge il profilo e controlla che ogni strumento del ruolo sia una voce `include`.
+3. rilegge i profili e controlla che ogni strumento del ruolo sia una voce `include`.
+
+Senza cambi in corso, **ogni ora** il worker rifà il controllo del punto 3 su tutti gli
+agenti, solo in lettura: a un agente a cui manca uno strumento del ruolo fa i punti 1-2,
+poi (se non sta lavorando) gli azzera la sessione e manda un avviso Telegram «Strumenti
+degli agenti riallineati in Paperclip». Quello che non riesce ad abilitare resta in
+«Salute del sistema» con un solo avviso finche' l'elenco non cambia.
 
 Gli strumenti del ruolo ancora non abilitati (per esempio uno gia' bloccato prima, che
 non e' piu' «nuovo») finiscono nel log, nello stato Paperclip del portale, in «Salute del

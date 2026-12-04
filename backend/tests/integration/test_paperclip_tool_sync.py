@@ -114,10 +114,15 @@ class FakePaperclip:
         self.reviews: dict[str, list[dict]] = {}
         self.fail_effective: set[str] = set()
         self.clear_on_refresh = False
+        self.policies: list[dict] = []
+        self.extra: dict[str, list[dict]] = {}  # agent id -> profiles listed before p-<id>
+        self.profile_name = "SMTrading"
 
     def mock(self, router, agents=None):
-        for path in ("heartbeat-runs", "tools/policies", "routines", "issues"):
+        for path in ("heartbeat-runs", "routines", "issues"):
             router.get(f"{API}/{path}").mock(return_value=httpx.Response(200, json=[]))
+        router.get(f"{API}/tools/policies").mock(
+            side_effect=lambda req: httpx.Response(200, json=self.policies))
         router.get(API).mock(return_value=httpx.Response(200, json={"id": CID}))
         router.get(f"{BASE}/api/cli-auth/me").mock(return_value=httpx.Response(200, json={}))
         router.get(f"{API}/agents").mock(return_value=httpx.Response(
@@ -140,14 +145,16 @@ class FakePaperclip:
         if aid in self.fail_effective:
             return httpx.Response(503)
         pid = f"p-{aid}"
+        extra = self.extra.get(aid, [])
         if pid not in self.included:
-            return httpx.Response(200, json={"profiles": [{"id": "global", "entries": []}]})
+            return httpx.Response(200, json={"profiles": [{"id": "global", "entries": []},
+                                                          *extra]})
         entries = [{"catalogEntryId": f"e-{n}", "effect": "include",
                     **({"toolName": n} if self.named_entries else {})}
                    for n in sorted(self.included[pid])]
         return httpx.Response(200, json={"profiles": [
-            {"id": "global", "entries": []},
-            {"id": pid, "name": "SMTrading", "metadata": {"connectionId": "c1"},
+            {"id": "global", "entries": []}, *extra,
+            {"id": pid, "name": self.profile_name, "metadata": {"connectionId": "c1"},
              "defaultAction": "deny", "entries": entries}]})
 
     def _refresh(self, request, cid):
@@ -348,6 +355,112 @@ async def test_agent_without_a_bound_profile_is_reported(sm):
     assert st["tools_missing"]["Notifier"] == sorted(ROLE_TOOLS[NOTIFIER])
 
 
+# -- several SMTrading profiles, one blocked (04/12, News Analyst) ------------------------
+
+SMT_CONNS = [
+    {"id": "c-old", "name": "Market Analyst", "status": "active", "enabled": True,
+     "transportConfig": {"url": "http://api:8000/mcp"}},
+    {"id": "c1", "name": "News Analyst", "status": "active", "enabled": True,
+     "transportConfig": {"url": "http://API:8000/mcp/"}},
+    {"id": "c-ext", "name": "another server", "status": "active", "enabled": True,
+     "transportConfig": {"url": "https://mcp.example.org/mcp"}},
+]
+
+
+def _bound(pid: str, conn: str, tools: set[str]) -> dict:
+    return {"id": pid, "name": f"api:8000/mcp ({pid})", "metadata": {"connectionId": conn},
+            "entries": [{"catalogEntryId": f"e-{n}", "effect": "include", "toolName": None}
+                        for n in sorted(tools)]}
+
+
+def _two_profiles(missing: set[str]) -> FakePaperclip:
+    """a1 (Market Analyst) has, before its own profile on c1, a complete profile on c-old,
+    a connection an isolation policy blocks to it, and a profile on another server."""
+    ma = set(ROLE_TOOLS[MA])
+    fake = FakePaperclip(included={"p-a1": ma - missing}, pending={"p-a1": set(missing)},
+                         connections=[dict(c) for c in SMT_CONNS], named_entries=False)
+    fake.extra["a1"] = [_bound("p-old", "c-old", ma), _bound("p-ext", "c-ext", {"other"})]
+    fake.profile_name = "api:8000/mcp for the organization (4)"  # as in production
+    fake.policies = [{"id": "iso-a1", "name": "Isolate Market Analyst", "enabled": True,
+                      "policyType": "block",
+                      "selectors": {"agentId": "a1", "connectionIds": ["c-old", "c9"]}}]
+    return fake
+
+
+async def test_sync_aligns_the_profile_in_use_not_the_blocked_one(sm):
+    await _seed(sm)
+    fake = _two_profiles({"get_news_history", "get_events_history"})
+    with _respx() as router:
+        fake.mock(router, agents=[AGENTS[0]])
+        await _reader(sm, "fp-new").tick()
+        assert _paths(router, "POST", REFRESH) == ["/api/tool-connections/c1/catalog/refresh"]
+        assert _paths(router, "POST", REVIEW) == ["/api/tool-profiles/p-a1/new-tools/review"]
+    assert sorted(d["catalogEntryId"] for d in fake.reviews["p-a1"]) == [
+        "e-get_events_history", "e-get_news_history"]
+    st = await _sessions(sm)
+    assert st["tools_missing"] == {} and st["sync_errors"] == {}
+
+
+async def test_sync_reports_what_the_profile_in_use_lacks(sm):
+    """Before 04/12 the complete blocked profile hid this: «nothing missing»."""
+    await _seed(sm)
+    fake = _two_profiles(set())
+    fake.included["p-a1"] -= {"get_sentiment"}  # not pending: stays missing
+    with _respx() as router:
+        fake.mock(router, agents=[AGENTS[0]])
+        await _reader(sm, "fp-new").tick()
+    assert (await _sessions(sm))["tools_missing"] == {"Market Analyst": ["get_sentiment"]}
+
+
+def _reader_at(sm, fp: str, at: datetime):
+    async def fingerprint() -> str:
+        return fp
+    return PaperclipReader(sm, clock=lambda: at, fingerprint=fingerprint)
+
+
+async def test_hourly_check_realigns_a_profile_that_lacks_role_tools(sm):
+    from datetime import timedelta
+    await _seed(sm, fp="fp")  # fingerprint stored at NOW
+    fake = _two_profiles({"get_news_history"})
+    with _respx() as router:  # within the hour: no check
+        fake.mock(router, agents=[AGENTS[0]])
+        await _reader_at(sm, "fp", NOW + timedelta(minutes=30)).tick()
+        assert not _paths(router, "GET", EFFECTIVE)
+    with _respx() as router:
+        resets = fake.mock(router, agents=[AGENTS[0]])
+        await _reader_at(sm, "fp", NOW + timedelta(minutes=61)).tick()
+        assert _paths(router, "POST", REVIEW) == ["/api/tool-profiles/p-a1/new-tools/review"]
+        assert [c.request.url.path for c in resets.calls] == [
+            "/api/agents/a1/runtime-state/reset-session"]
+    st = await _sessions(sm)
+    assert st["tools_missing"] == {} and st["verified_at"] is not None
+    (alert,) = await _alerts(sm)
+    assert alert.level == "warning" and "Market Analyst: get_news_history" in alert.text
+    assert "Sessione ripartita per: Market Analyst." in alert.text
+    with _respx() as router:  # an hour later, all there: reads only
+        fake.mock(router, agents=[AGENTS[0]])
+        await _reader_at(sm, "fp", NOW + timedelta(minutes=125)).tick()
+        assert _paths(router, "GET", EFFECTIVE)
+        assert not [c for c in router.calls if c.request.method == "POST"]
+    assert len(await _alerts(sm)) == 1
+
+
+async def test_hourly_check_warns_once_for_a_tool_it_cannot_enable(sm):
+    from datetime import timedelta
+    await _seed(sm, fp="fp")
+    fake = _two_profiles(set())
+    fake.included["p-a1"] -= {"get_sentiment"}  # not in the pending list
+    for minutes in (61, 125):
+        with _respx() as router:
+            fake.mock(router, agents=[AGENTS[0]])
+            await _reader_at(sm, "fp", NOW + timedelta(minutes=minutes)).tick()
+    st = await _sessions(sm)
+    assert st["tools_missing"] == {"Market Analyst": ["get_sentiment"]}
+    (warning,) = await _alerts(sm)
+    assert warning.text.startswith("⚠ Strumenti degli agenti non abilitati in Paperclip")
+    assert "• Market Analyst: get_sentiment" in warning.text
+
+
 def test_sync_warning_lists_at_most_a_dozen_tools():
     assert sync_warning({}, {}) is None
     text = sync_warning({"Quant Researcher": [f"t{i:02d}" for i in range(15)]}, {})
@@ -488,11 +601,14 @@ async def test_api_ready_probe(monkeypatch):
     from smtrading.paperclip import sessions
 
     monkeypatch.setattr(sessions.asyncio, "sleep", _no_sleep)
+    # the probe's own URL (04/12: this test mocked /api/health, the route that does not
+    # exist, and failed on main after the probe was corrected to /health)
+    url = sessions.API_HEALTH_URL
     with respx.mock(assert_all_called=False) as router:
-        router.get("http://api:8000/api/health").mock(return_value=Response(502))
+        router.get(url).mock(return_value=Response(502))
         assert await sessions.api_ready() is False
     with respx.mock(assert_all_called=False) as router:
-        router.get("http://api:8000/api/health").mock(return_value=Response(200))
+        router.get(url).mock(return_value=Response(200))
         assert await sessions.api_ready() is True
 
 
