@@ -18,9 +18,13 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from smtrading.brokers.alpaca_paper import AlpacaPaperAdapter
 from smtrading.brokers.fee_activities import book_broker_fees, split_cents
+from smtrading.brokers.live.account import LIVE_AAD, account_fingerprint
 from smtrading.brokers.live.fake import FakeLiveBroker
+from smtrading.brokers.live.gate import make_live_client
+from smtrading.brokers.models import BrokerLink
 from smtrading.brokers.service import create_link, link_portfolio
 from smtrading.brokers.sync import BrokerSync
+from smtrading.common.crypto import encrypt_json
 from smtrading.common.db import make_engine
 from smtrading.engine.models import Fill, Order, OrderSide, OrderStatus, OrderType
 from smtrading.engine.quotesource import FakeQuoteSource
@@ -358,3 +362,42 @@ async def test_old_fees_are_out_of_the_lookback(maker, alpaca):
     await _portfolio(maker, link_id)
     fake.alpaca_charge_fee("2026-11-01", D("0.01"), "CAT")
     assert await book_broker_fees(maker, http, now=NOW) == 0
+
+
+async def test_a_real_money_link_fee_is_read_through_the_gate_and_booked(maker, alpaca):
+    """04/12: the real links were left out, so the regulatory fees of a real sell were
+    never booked. Now read through the live gate (reads only) and booked like paper's."""
+    fake, _ = alpaca
+    async with maker() as s:
+        link = BrokerLink(name=f"L-{uuid.uuid4().hex[:8]}", kind="alpaca_live",
+                          enabled=True, status="ok", live_state="armed",
+                          config_encrypted=encrypt_json(CFG, "test-master-key",
+                                                        aad=LIVE_AAD),
+                          account_fingerprint=account_fingerprint("alpaca_live", "acct"))
+        s.add(link)
+        await s.flush()
+        p = await create_portfolio(s, name=f"P-{uuid.uuid4().hex[:8]}",
+                                   initial_cash=D(100), base_currency="USD")
+        p.broker_link_id = link.id
+        await s.commit()
+        link_id, pid = link.id, p.id
+    fake.alpaca_charge_fee("2026-11-20", D("0.02"), "TAF")  # no fill that day
+    methods: list[str] = []
+    transport = fake.transport()
+
+    class _Spy(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            methods.append(request.method)
+            return await transport.handle_async_request(request)
+
+    def factory(lid):
+        return make_live_client(maker, lid, inner=_Spy())
+
+    assert await book_broker_fees(maker, None, now=NOW, live_http_factory=factory) == 1
+    [(_, q)] = await _fee_journals(maker, pid)
+    assert q == D("0.02")
+    assert await _usd_cash(maker, pid) == D("99.98")
+    assert methods and set(methods) == {"GET"}
+    assert link_id is not None
+    # booked once
+    assert await book_broker_fees(maker, None, now=NOW, live_http_factory=factory) == 0

@@ -10,7 +10,7 @@ from typing import ClassVar
 import httpx
 import pytest
 from redis.asyncio import Redis
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -42,6 +42,7 @@ from smtrading.engine.service import (
     modify_order,
     place_bracket_order,
     place_order,
+    preview_order,
 )
 from smtrading.events import dispatch_post_commit
 from smtrading.instruments.models import AssetClass
@@ -1030,6 +1031,24 @@ async def test_unsupported_order_is_refused_at_placement(maker, redis, qs):
     assert e.value.code == ErrorCode.INVALID_ORDER
     assert e.value.message == "Ordine non supportato dal broker collegato"
     assert BROKER.placed == []
+
+
+async def test_preview_tells_the_broker_refusal_of_an_unsupported_shape(maker, redis, qs):
+    """04/12: a shape the linked broker cannot take passed the preview and was refused at
+    placement; the preview now gives the same refusal (nothing stored, nothing sent)."""
+    pid, _ = await _linked_portfolio(maker)
+    async with maker() as s:
+        bad = await preview_order(s, qs, PlaceOrderRequest(
+            portfolio_id=pid, symbol="AAPL", side=OrderSide.buy, type=OrderType.market,
+            notional=D(500)), now=OPEN, redis=redis)
+        good = await preview_order(s, qs, PlaceOrderRequest(
+            portfolio_id=pid, symbol="AAPL", side=OrderSide.buy, type=OrderType.market,
+            qty=TEN), now=OPEN, redis=redis)
+        stored = await s.scalar(select(func.count()).select_from(Order))
+    assert not bad.ok and bad.code == ErrorCode.INVALID_ORDER
+    assert bad.message == "Ordine non supportato dal broker collegato"
+    assert good.ok, good.message
+    assert stored == 0 and BROKER.placed == []
 
 
 async def test_unsupported_order_refused_with_the_adapter_reason(maker, redis, qs,
