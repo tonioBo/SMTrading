@@ -20,7 +20,7 @@ import type { LiveState, Order, Portfolio, Position, Valuation } from "@/api/typ
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DataTable, type Column } from "@/components/DataTable";
 import { BrokerTradability } from "@/components/BrokerTradability";
-import { EquityHistoryCard } from "@/components/EquityHistoryCard";
+import { PortfolioTrendCard } from "@/components/PortfolioTrendCard";
 import { Money } from "@/components/Money";
 import { HaltBanner } from "@/components/HaltBanner";
 import { LiveDisarmButton } from "@/components/LiveLinkWizard";
@@ -70,7 +70,7 @@ function Overview({ portfolio }: { portfolio: Portfolio }) {
   return (
     <div className="space-y-6">
       <PortfolioComposition portfolioId={portfolio.id} />
-      <EquityHistoryCard portfolioId={portfolio.id} />
+      <PortfolioTrendCard portfolioId={portfolio.id} />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi title="Equity">
           <Money value={portfolio.equity_eur} />

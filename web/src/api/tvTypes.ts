@@ -180,6 +180,9 @@ export interface TvCampaignData {
     period_start: string;
     period_end: string;
     as_of: string;
+    /** a min goal: the expected gain in € from its start today (the pace; absent from
+     * older servers) */
+    expected_eur?: string | null;
   } | null;
   portfolios: { id: string; name: string; code: string; equity_eur: string | null; day_change_eur: string | null; day_change_pct: string | null; as_of: string | null }[];
   positions: {
@@ -302,8 +305,30 @@ export interface TvCampaignChartData {
   days: string[];
   /** the total value each day (null before any value) */
   total: (string | null)[];
-  portfolios: { id: string; name: string; code: string | null; values: (string | null)[]; twin?: TvChartTwin | null }[];
-  goal: { label: string; start_eur: string; target_eur: string; current_eur: string | null; pct: string | null; target_pct: string } | null;
+  /** each portfolio: `start_eur` its value at the campaign start (the last before it) */
+  portfolios: { id: string; name: string; code: string | null; values: (string | null)[]; start_eur?: string | null; twin?: TvChartTwin | null }[];
+  goal: {
+    label: string;
+    start_eur: string;
+    target_eur: string;
+    current_eur: string | null;
+    pct: string | null;
+    target_pct: string;
+    /** the fields below are absent from older servers */
+    name?: string;
+    /** the instants of the local midnights opening and closing the goal's period */
+    period_start?: string;
+    period_end?: string;
+    elapsed_pct?: string;
+    /** a min goal: the expected gain in € from its start, at each midnight and now */
+    pace?: { ts: string; eur: string }[];
+    expected_eur?: string | null;
+  } | null;
   equity: { current_eur: string; as_of: string; portfolios: number } | null;
   notes: string[];
+  /** the campaign's local midnights (start, the day after the end) and the instant of each
+   * day's value (its end; now for today); absent from older servers */
+  start_at?: string;
+  end_at?: string;
+  day_ends?: string[];
 }

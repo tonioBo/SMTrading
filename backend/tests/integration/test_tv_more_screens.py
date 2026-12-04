@@ -252,16 +252,77 @@ async def test_campaign_chart_day_by_day_without_test_portfolios(env, monkeypatc
         names = {a.name, b.name}
     body = (await v.get("/api/tv-display/campaign_chart")).json()
     assert set(body) == {"screen", "now", "campaign", "days", "total", "portfolios", "goal",
-                         "equity", "notes"}
+                         "equity", "notes", "start_at", "end_at", "day_ends"}
     assert body["days"] == [(start + timedelta(days=k)).isoformat() for k in range(3)]
     num = lambda vs: [D(x) if x is not None else None for x in vs]
     mine = {p["name"]: num(p["values"]) for p in body["portfolios"] if p["name"] in names}
     assert mine[a.name] == [1010, 1010, 1010]  # the day's last, carried on
     assert mine[b.name] == [None, 500, 500]
+    # the value at the campaign start (the last before it) and the instants of the axis
+    seeds = {p["name"]: p["start_eur"] for p in body["portfolios"] if p["name"] in names}
+    assert (D(seeds[a.name]), seeds[b.name]) == (D(900), None)
+    midnight = lambda d: datetime(d.year, d.month, d.day, tzinfo=zone)
+    at = lambda raw: datetime.fromisoformat(raw)
+    assert at(body["start_at"]) == midnight(start)
+    assert at(body["end_at"]) == midnight(today + timedelta(days=11))
+    ends = [at(x) for x in body["day_ends"]]
+    assert ends[:2] == [midnight(start + timedelta(days=1)), midnight(start + timedelta(days=2))]
+    assert ends[2] == at(body["now"])  # today: now
     assert hidden.name not in {p["name"] for p in body["portfolios"]}
     # only these two portfolios have snapshots in this database
     assert num(body["total"]) == [1010, 1510, 1510]
     assert {"name", "day", "total_days", "state"} <= set(body["campaign"])
+
+
+async def test_campaign_goal_pace_on_both_campaign_screens(env, monkeypatch):
+    """The campaign goal (a min goal on the total) carries its expected gain today, the
+    Goals page's pace; the chart its whole pace and the period as instants."""
+    from zoneinfo import ZoneInfo
+
+    from smtrading.goals.models import Goal
+    from smtrading.goals.periods import elapsed_pct
+    from smtrading.goals.progress import current_period
+
+    _, _, _, _, v = await _links(env)
+    zone = ZoneInfo(get_settings().tz)
+    today = datetime.now(UTC).astimezone(zone).date()
+    data = load_roadmap()
+    data["campaign"] = {**data["campaign"], "start": (today - timedelta(days=2)).isoformat(),
+                        "end": (today + timedelta(days=10)).isoformat(),
+                        "goal": {"label": "Mensile +7%", "kind": "min", "target_pct": "7",
+                                 "horizon": "month"}}
+    monkeypatch.setattr(display, "load_roadmap", lambda: data)
+    midnight = lambda d: datetime(d.year, d.month, d.day, tzinfo=zone)
+    async with env.sm() as s:
+        p = Portfolio(name=f"G-{uuid.uuid4().hex[:8]}", in_totals=True)
+        s.add(p)
+        await s.flush()
+        goal = Goal(name="mese", horizon="month", start_date=today.replace(day=1),
+                    recurring=True, scope="total", target_pct=D(7), kind="min",
+                    active=True)
+        period = current_period(goal, today)
+        s.add(EquitySnapshot(portfolio_id=p.id, ts=midnight(period.start) + timedelta(minutes=1),
+                             kind=SnapshotKind.day_open, equity_eur=D(2000),
+                             cash_eur=D(2000), exposure_eur=D(0), margin_used_eur=D(0),
+                             local_date=period.start))
+        s.add(goal)
+        await s.commit()
+
+    chart = (await v.get("/api/tv-display/campaign_chart")).json()
+    g = chart["goal"]
+    assert g["label"] == "Mensile +7%" and g["name"] == "mese"
+    assert datetime.fromisoformat(g["period_start"]) == midnight(period.start)
+    assert datetime.fromisoformat(g["period_end"]) == midnight(period.end + timedelta(days=1))
+    assert D(g["pace"][0]["eur"]) == 0
+    assert datetime.fromisoformat(g["pace"][0]["ts"]) == midnight(period.start)
+    assert D(g["expected_eur"]) == D(g["pace"][-1]["eur"])
+    now = datetime.fromisoformat(chart["now"])
+    expected = D(2000) * D(7) / 100 * elapsed_pct(period, now.astimezone(zone)) / 100
+    assert abs(D(g["expected_eur"]) - expected) <= D("0.01")
+    assert D(g["elapsed_pct"]) == elapsed_pct(period, now.astimezone(zone))
+
+    camp = (await v.get("/api/tv-display/campaign")).json()
+    assert abs(D(camp["goal"]["expected_eur"]) - D(g["expected_eur"])) <= D("0.05")
 
 
 async def test_campaign_chart_before_the_start_has_no_days(env, monkeypatch):

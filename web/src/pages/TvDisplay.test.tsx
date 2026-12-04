@@ -97,7 +97,7 @@ const CAMPAIGN: TvCampaignData = {
   equity: { current_eur: "31250.40", as_of: "2026-11-28T10:00:00Z", portfolios: 3 },
   goal: {
     label: "+5% in 30 giorni", name: "Obiettivo", status: "in corso", start_eur: "30000", current_eur: "31250.40", target_eur: "31500",
-    pct: "4.17", target_pct: "5", period_start: "2026-11-23", period_end: "2026-12-23", as_of: "2026-11-28T10:00:00Z",
+    pct: "4.17", target_pct: "5", period_start: "2026-11-23", period_end: "2026-12-23", as_of: "2026-11-28T10:00:00Z", expected_eur: "1000.00",
   },
   portfolios: [{ id: "p1", name: "Momentum", code: "MOM", equity_eur: "10400", day_change_eur: "-25.5", day_change_pct: "-0.24", as_of: "2026-11-28T10:00:00Z" }],
   positions: [
@@ -234,6 +234,8 @@ describe("TvDisplay", () => {
     expect(screen.getByText("Giorno 6 di 30")).toBeInTheDocument();
     expect(screen.getByText("31.250,40 €")).toBeInTheDocument();
     expect(screen.getByLabelText("Andamento verso l'obiettivo")).toHaveTextContent("+4,17% su +5,00%");
+    // gained 1.250,40 € where the pace asks 1.000 € today
+    expect(screen.getByTestId("tv-goal-pace")).toHaveTextContent("Obiettivo oggi: +1.000,00 € → AVANTI di 250,40 €");
     const pf = screen.getByRole("region", { name: "Portafogli oggi" });
     expect(pf).toHaveTextContent("Momentum");
     expect(pf).toHaveTextContent("-25,50 €");

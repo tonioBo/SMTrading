@@ -445,3 +445,43 @@ async def test_goal_range_without_a_focus_goal_is_one_month(env, monkeypatch):
     assert body["focus_goal_id"] is None
     assert datetime.fromisoformat(body["start"]) == NOW - timedelta(days=30)
     assert [v for _, v in _points(body["portfolios"][0])] == [D(600)]
+
+
+async def test_goal_range_of_a_portfolio_is_its_own_goal(env, monkeypatch):
+    """The portfolio page: over `goal` the focus is that portfolio's own min goal running
+    today (its period, its progress); a portfolio without one (counted in the total goal
+    only, or out of the totals) gets `1m` and no focus goal."""
+    from datetime import date
+
+    _clock(monkeypatch)
+    own = await _portfolio(env.sm, "Con obiettivo")
+    plain = await _portfolio(env.sm, "Senza obiettivo")
+    out = await _portfolio(env.sm, "Fuori dai totali")
+    await _snap(env.sm, own, rome(WED, 0, 1), "800", SnapshotKind.day_open)
+    await _snap(env.sm, own, rome(FRI, 17), "812")
+    await _snap(env.sm, plain, rome(MON, 0, 1), "500", SnapshotKind.day_open)
+    await _snap(env.sm, out, rome(MON, 0, 1), "300", SnapshotKind.day_open)
+    async with env.sm() as s:
+        await s.execute(update(Portfolio).where(Portfolio.id == out).values(in_totals=False))
+        s.add(Goal(name="tre giorni", horizon="custom", start_date=date(2027, 3, WED),
+                   end_date=date(2027, 3, 16), recurring=False, scope="portfolio",
+                   portfolio_id=own, target_pct=D("3"), kind="min", active=True))
+        await s.commit()
+
+    email, _ = await env.add_user("viewer")
+    c = await env.client(email)
+    body = (await c.get(URL, params={"range": "goal", "portfolio_id": str(own)})).json()
+    (line,) = body["goals"]
+    assert body["focus_goal_id"] == line["goal_id"]
+    assert (line["name"], line["scope"]) == ("tre giorni", "portfolio")
+    assert datetime.fromisoformat(body["start"]) == rome(WED, 0)
+    (item,) = body["portfolios"]
+    assert [v for _, v in _points(item)] == [D(800), D(812)]
+    assert D(item["change_eur"]) == D(line["current_eur"]) - D(line["base_eur"]) == D(12)
+    assert line["pace"] and D(line["pace"][0]["eur"]) == D(0)
+
+    for pid in (plain, out):
+        body = (await c.get(URL, params={"range": "goal", "portfolio_id": str(pid)})).json()
+        assert body["focus_goal_id"] is None  # the total goal is never a portfolio's focus
+        assert body["goals"] == []
+        assert datetime.fromisoformat(body["start"]) == NOW - timedelta(days=30)
