@@ -44,7 +44,9 @@ active total min goal (`visible_goals` order) whose current period contains toda
 `focus_goal_id` of the response (every range; null without one) — from its local
 midnight to now, one point per day like `1m`, each series opening on the goal's own start
 (`portfolio_periods`: the period's first `day_open`, else the earliest snapshot in it), so
-the «Totale» change is the goal's progress; without a focus goal it is `1m`.
+the «Totale» change is the goal's progress; without a focus goal it is `1m`. With
+`portfolio_id` (the portfolio page) the focus goal is that portfolio's own first active
+min goal running today (none: `1m`), so its change over `goal` is that goal's progress.
 `in_totals` (each portfolio): false for a portfolio left out of the total
 (`portfolios.in_totals`): the client leaves it out of the «Totale» line; the total goals'
 `base_eur` and the weekly `goal` leave it out too (`goals.progress.portfolio_periods`).
@@ -229,13 +231,19 @@ async def _period_series(session: AsyncSession, ids: list[UUID], start: datetime
     return out
 
 
-async def focus_goal(session: AsyncSession, now: datetime,
-                     zone: ZoneInfo) -> tuple[Any, Period] | None:
+async def focus_goal(session: AsyncSession, now: datetime, zone: ZoneInfo,
+                     portfolio_id: UUID | None = None) -> tuple[Any, Period] | None:
     """The focus goal of the dashboard (see `goal` in the module docstring) and its
-    current period, or None."""
+    current period, or None; of a portfolio page (`portfolio_id`): that portfolio's own
+    first active min goal running today (a total goal is never its focus)."""
     today = now.astimezone(zone).date()
     for goal, _ in await visible_goals(session):
-        if goal.scope != "total" or goal.kind != "min":
+        if goal.kind != "min":
+            continue
+        if portfolio_id is None and goal.scope != "total":
+            continue
+        if portfolio_id is not None and (goal.scope != "portfolio"
+                                         or goal.portfolio_id != portfolio_id):
             continue
         period = current_period(goal, today)
         if period.start <= today <= period.end:
@@ -243,7 +251,7 @@ async def focus_goal(session: AsyncSession, now: datetime,
     return None
 
 
-def _pace(period: Period, base: Decimal, target_pct: Decimal, now: datetime,
+def goal_pace(period: Period, base: Decimal, target_pct: Decimal, now: datetime,
           zone: ZoneInfo) -> list[dict[str, Any]]:
     """The expected gain in EUR over `period` up to `now` (see the module docstring)."""
     local = now.astimezone(zone)
@@ -306,7 +314,7 @@ async def _goal_lines(session: AsyncSession, portfolios: list[Portfolio], single
             "target_eur": _eur(target), "current_eur": _eur(current),
             "pct": (None if base is None else round_cents(goal_change_pct(base, current))),
             "elapsed_pct": elapsed_pct(period, now.astimezone(zone)),
-            "pace": (_pace(period, base, goal.target_pct, now, zone)
+            "pace": (goal_pace(period, base, goal.target_pct, now, zone)
                      if goal.kind == "min" and base is not None else []),
         })
     benchmarks: dict[str, list] = {}
@@ -352,7 +360,7 @@ async def equity_history(session: AsyncSession, range_: str, *, now: datetime,
     monday = week_monday(now, zone)
     if range_ == WTD:
         start = local_midnight(monday, zone)
-    focus = await focus_goal(session, now, zone)
+    focus = await focus_goal(session, now, zone, portfolio_id)
     if range_ == GOAL and focus is not None:
         start = local_midnight(focus[1].start, zone)
     portfolios = await _portfolios(session, portfolio_id)

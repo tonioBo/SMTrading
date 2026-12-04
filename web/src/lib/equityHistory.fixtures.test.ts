@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { readPalette } from "@/lib/chartTheme";
-import { equitySeries, historyLines, toSeriesData, tooltipRows, type Unit } from "@/lib/equityHistory";
+import { equitySeries, toSeriesData, type SeriesPoint } from "@/lib/equityHistory";
+import { gainPoints, totalGainPoints } from "@/lib/totalTrend";
 import type { ChartLine } from "@/lib/lineChart";
 import { REAL_HISTORY } from "@/test/fixtures/equityHistory";
 
 /** What Lightweight Charts accepts: finite values, times strictly ascending (no duplicates). */
-function expectChartable(series: ReturnType<typeof equitySeries>) {
+function expectChartable(series: { key: string; data: SeriesPoint[]; priceLine?: { price: number } }[]) {
   for (const s of series) {
     expect(s.data.length, s.key).toBeGreaterThan(0);
     s.data.forEach((p, i) => {
@@ -17,29 +18,19 @@ function expectChartable(series: ReturnType<typeof equitySeries>) {
   }
 }
 
-describe("the real responses (2h, 6h, 12h, 1d) as chart data", () => {
-  const palette = readPalette();
+describe("the real responses (2h, 6h, 12h, 1d) as «Andamento» data", () => {
   for (const [range, data] of Object.entries(REAL_HISTORY)) {
-    for (const unit of ["eur", "pct"] as Unit[]) {
-      it(`${range} in ${unit}: every point finite, times ascending and unique; the tooltip has numbers`, () => {
-        const lines = historyLines(data, unit, false);
-        // three portfolios, the «Totale (obiettivi)» (Sfida is out of the totals), two goals
-        expect(lines.map((l) => l.key)).toEqual([...data.portfolios.map((p) => p.id), "total", ...data.goals!.map((g) => `goal-${g.goal_id}`)]);
-        expect(lines.find((l) => l.key === "total")?.label).toBe("Totale (obiettivi)");
-        const series = equitySeries(lines, palette, false);
-        expect(series).toHaveLength(lines.length);
-        expectChartable(series);
-
-        const eur = historyLines(data, "eur", false);
-        const pct = historyLines(data, "pct", false);
-        const times = [Date.parse(data.start!), Date.parse(data.end), ...lines.flatMap((l: ChartLine) => l.points.map((p) => p.t))];
-        for (const t of times) {
-          const rows = tooltipRows(lines, eur, pct, t);
-          expect(rows).toHaveLength(4); // the portfolios and the total, not the goals
-          for (const r of rows) expect(`${r.value} ${r.change}`).not.toMatch(/NaN|undefined|Infinity/);
-        }
-      });
-    }
+    it(`${range}: the Totale and each portfolio's gain are finite, times ascending and unique`, () => {
+      const total = toSeriesData(totalGainPoints(data));
+      expect(total.length).toBeGreaterThan(0);
+      expectChartable([{ key: "total", data: total }]);
+      expect(total[0].value).toBe(0);
+      for (const p of data.portfolios) {
+        const own = toSeriesData(gainPoints([p]));
+        expectChartable([{ key: p.id, data: own }]);
+        expect(own[own.length - 1].value).toBeCloseTo(Number(p.change_eur), 2);
+      }
+    });
   }
 });
 

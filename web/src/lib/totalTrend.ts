@@ -1,7 +1,10 @@
 /**
- * The dashboard's «Andamento» (TotalTrendCard): how much the portfolios counted in the
- * totals gained, whether that is on the goal's pace, and which portfolio does better.
- * From an `equity-history` response; pure.
+ * The «Andamento» of the dashboard (TotalTrendCard), of the portfolio page
+ * (PortfolioTrendCard: one portfolio against its own goal) and of the TV
+ * (tv/campaignTrend.ts): how much the portfolios counted in the totals gained, whether
+ * that is on the goal's pace, and which portfolio does better. From an
+ * `equity-history` response (or one shaped like it); pure. The functions take the
+ * portfolios summed (default: the counted ones) and the goal's scope (default: total).
  *
  * - The gain is the «Totale»: Σ equity of the counted portfolios (`in_totals`, not
  *   archived; the twins are never counted) minus Σ their first point in the range, in €.
@@ -15,6 +18,7 @@
  *   (goal start − range start), the «Totale» gain at the goal's start.
  */
 import type { EquityHistory, EquityHistoryGoalLine, EquityHistoryPortfolio, EquityHistoryRange } from "@/api/hooks/equityHistory";
+import type { GoalScope } from "@/api/types";
 import { nearestIndex, timeLabel, type ChartPoint } from "@/lib/lineChart";
 
 /** The portfolios of the «Totale»: counted in the totals, with data in the range. */
@@ -24,9 +28,9 @@ export function countedPortfolios(data: EquityHistory): EquityHistoryPortfolio[]
 
 const cents = (v: string | number) => Math.round(Number(v) * 100);
 
-/** Σ first points of the counted portfolios (€): the zero of the chart. */
-export function rangeBase(data: EquityHistory): number {
-  return countedPortfolios(data).reduce((sum, p) => sum + cents(p.series[0].equity_eur), 0) / 100;
+/** Σ first points of the portfolios summed (€): the zero of the chart. */
+export function rangeBase(data: EquityHistory, portfolios: EquityHistoryPortfolio[] = countedPortfolios(data)): number {
+  return portfolios.filter((p) => p.series.length > 0).reduce((sum, p) => sum + cents(p.series[0].equity_eur), 0) / 100;
 }
 
 /**
@@ -35,7 +39,12 @@ export function rangeBase(data: EquityHistory): number {
  * from its first point, so it adds no jump).
  */
 export function totalGainPoints(data: EquityHistory): ChartPoint[] {
-  const series = countedPortfolios(data).map((p) => p.series.map((s) => ({ t: Date.parse(s.ts), v: cents(s.equity_eur) })));
+  return gainPoints(countedPortfolios(data));
+}
+
+/** The gain in € since the range start of `portfolios` summed (see totalGainPoints). */
+export function gainPoints(portfolios: EquityHistoryPortfolio[]): ChartPoint[] {
+  const series = portfolios.filter((p) => p.series.length > 0).map((p) => p.series.map((s) => ({ t: Date.parse(s.ts), v: cents(s.equity_eur) })));
   const times = [...new Set(series.flatMap((s) => s.map((p) => p.t)))].filter(Number.isFinite).sort((a, b) => a - b);
   const at = series.map(() => -1);
   return times.map((t) => {
@@ -48,11 +57,12 @@ export function totalGainPoints(data: EquityHistory): ChartPoint[] {
   });
 }
 
-/** The focus goal (`focus_goal_id`: the first active total «at least» goal running today)
- * when the response lists it, else null. */
-export function focusGoal(data: EquityHistory): EquityHistoryGoalLine | null {
+/** The focus goal (`focus_goal_id`: the first active «at least» goal running today, of
+ * `scope`: total on the dashboard, the portfolio's own on its page) when the response
+ * lists it, else null. */
+export function focusGoal(data: EquityHistory, scope: GoalScope = "total"): EquityHistoryGoalLine | null {
   if (!data.focus_goal_id) return null;
-  return data.goals?.find((g) => g.goal_id === data.focus_goal_id && g.scope === "total" && g.kind === "min") ?? null;
+  return data.goals?.find((g) => g.goal_id === data.focus_goal_id && g.scope === scope && g.kind === "min") ?? null;
 }
 
 /** The value of a piecewise linear line at `t`, null outside it. */
@@ -71,10 +81,10 @@ export function interpolate(points: ChartPoint[], t: number): number | null {
  * shifted by (goal base − range base), from the first point of `gain` on (where the
  * range overlaps the goal's period); empty without a pace.
  */
-export function goalTrajectory(data: EquityHistory, goal: EquityHistoryGoalLine | null, gain: ChartPoint[]): ChartPoint[] {
+export function goalTrajectory(data: EquityHistory, goal: EquityHistoryGoalLine | null, gain: ChartPoint[], portfolios?: EquityHistoryPortfolio[]): ChartPoint[] {
   const pace = (goal?.pace ?? []).map((p) => ({ t: Date.parse(p.ts), v: Number(p.eur) })).filter((p) => Number.isFinite(p.t) && Number.isFinite(p.v));
   if (!goal || goal.base_eur == null || pace.length === 0 || gain.length === 0) return [];
-  const offset = (cents(goal.base_eur) - Math.round(rangeBase(data) * 100)) / 100;
+  const offset = (cents(goal.base_eur) - Math.round(rangeBase(data, portfolios) * 100)) / 100;
   const from = gain[0].t;
   if (pace[pace.length - 1].t < from) return [];
   const out = pace.filter((p) => p.t >= from).map((p) => ({ t: p.t, v: round2(p.v + offset) }));
@@ -122,9 +132,9 @@ export interface Headline {
  * goal's own figures, as on the Goals page) and, with a focus goal, where it says we
  * should be today and the gap in €. Null without counted portfolios.
  */
-export function headline(data: EquityHistory, range: EquityHistoryRange): Headline | null {
-  const counted = countedPortfolios(data);
-  const goal = focusGoal(data);
+export function headline(data: EquityHistory, range: EquityHistoryRange, opts: { portfolios?: EquityHistoryPortfolio[]; scope?: GoalScope } = {}): Headline | null {
+  const counted = (opts.portfolios ?? countedPortfolios(data)).filter((p) => p.series.length > 0);
+  const goal = focusGoal(data, opts.scope);
   const own = goal && goal.base_eur != null && goal.current_eur != null ? goal : null;
   let gain_eur: number;
   let gain_pct: number | null;
@@ -136,7 +146,7 @@ export function headline(data: EquityHistory, range: EquityHistoryRange): Headli
   } else {
     if (counted.length === 0) return null;
     const change = counted.reduce((sum, p) => sum + cents(p.change_eur ?? 0), 0);
-    const base = Math.round(rangeBase(data) * 100);
+    const base = Math.round(rangeBase(data, counted) * 100);
     gain_eur = change / 100;
     gain_pct = base > 0 ? (change / base) * 100 : null;
   }

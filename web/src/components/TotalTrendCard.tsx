@@ -14,7 +14,7 @@ const pct = (v: number) => `${signedNumber(v, 2)}%`;
 const tone = (v: number) => (Number(v.toFixed(2)) < 0 ? "text-loss" : "text-gain");
 
 /** «Obiettivo oggi: +0,60% (+180,00 €) → avanti di 27,00 €» and what it is measured on. */
-function GoalLine({ g }: { g: GoalPace }) {
+export function GoalLine({ g }: { g: GoalPace }) {
   const ahead = g.gap_eur >= 0;
   return (
     <div data-testid="trend-goal">
@@ -45,7 +45,7 @@ function GoalLine({ g }: { g: GoalPace }) {
  *   gain dashed (where the range overlaps its period).
  * - «Portafogli»: each counted portfolio's gain over the range, best first, as bars on one
  *   scale around 0 €, each linking to its page.
- * The portfolio detail keeps its own chart (EquityHistoryCard).
+ * The portfolio detail has the same language for one portfolio (PortfolioTrendCard).
  */
 export function TotalTrendCard() {
   const [range, setRange] = useState<EquityHistoryRange>("goal");

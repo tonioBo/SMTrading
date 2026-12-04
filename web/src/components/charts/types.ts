@@ -30,6 +30,8 @@ export interface TotalTrendChartProps {
   ariaLabel: string;
   /** the zoom is reset when it changes (range) */
   resetKey: string;
+  /** the series' name in the tooltip (default «Totale»; the portfolio page: «Portafoglio») */
+  label?: string;
 }
 
 export interface PriceOverlay {

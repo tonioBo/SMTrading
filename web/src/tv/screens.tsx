@@ -52,6 +52,9 @@ export function CampaignScreen() {
   if (!data) return <Waiting failed={failed} />;
   const { campaign, equity, goal } = data;
   const pct = goal ? Math.max(0, Math.min(100, (Number(goal.pct) / Math.max(Number(goal.target_pct), 0.0001)) * 100)) : 0;
+  // where the goal's pace says we should be today, and the gap (as the dashboard)
+  const cents = (v: string) => Math.round(Number(v) * 100);
+  const gap = goal?.expected_eur != null && goal.current_eur != null && goal.start_eur != null ? (cents(goal.current_eur) - cents(goal.start_eur) - cents(goal.expected_eur)) / 100 : null;
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[1.1fr_1fr] grid-rows-[auto_1fr] gap-[1em]">
       <Panel title="Campagna">
@@ -81,6 +84,14 @@ export function CampaignScreen() {
             <div className="num mt-[0.3em] text-[1em] text-[#a9b5dc]">
               da {formatMoney(goal.start_eur, "EUR")} a {formatMoney(goal.target_eur, "EUR")}
             </div>
+            {gap != null && (
+              <div className="num mt-[0.3em] text-[1.25em]" data-testid="tv-goal-pace">
+                <span className="text-[#a9b5dc]">Obiettivo oggi: {formatSignedMoney(goal.expected_eur!, "EUR")} → </span>
+                <b style={{ color: gap >= 0 ? TV_COLORS.ok : TV_COLORS.bad }}>
+                  {gap >= 0 ? "AVANTI" : "INDIETRO"} di {formatMoney(Math.abs(gap).toFixed(2), "EUR")}
+                </b>
+              </div>
+            )}
           </div>
         )}
       </Panel>

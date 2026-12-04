@@ -1,9 +1,14 @@
 /** The TV screens «Mercati di oggi», «Ordini ed esecuzioni» and «Andamento della
  * campagna»: large type, high contrast, no interaction (readable from 3–4 m on a 4K TV).
  * Sizes are in `em` of the TV root. The campaign chart is an inline SVG drawn at the TV's
- * scale (the portal charts are sized and themed for a desk screen). */
+ * scale (the portal charts are sized and themed for a desk screen), in the dashboard
+ * «Andamento»'s language (tv/campaignTrend.ts on lib/totalTrend.ts): the «Totale» gain in
+ * €, the goal's pace dashed, AVANTI/INDIETRO today, the portfolios ranked by € gained. */
+import { useId } from "react";
 import type { TvCampaignChartData, TvMarketsData, TvOrder, TvOrdersData } from "@/api/tvTypes";
 import { formatClock, formatDecimal, formatMoney, formatPct, formatQty, signTone } from "@/lib/format";
+import { chartNumber, signedNumber, type ChartPoint } from "@/lib/lineChart";
+import { campaignTrend } from "@/tv/campaignTrend";
 import { Empty, Panel, TV_COLORS, Waiting } from "@/tv/screens";
 import { usePoll } from "@/tv/usePoll";
 
@@ -242,195 +247,178 @@ export function OrdersScreen() {
 
 // -- Andamento della campagna ------------------------------------------------------------
 
-export interface SvgLine {
-  key: string;
-  label: string;
-  color: string;
-  values: (number | null)[];
-  dashed?: boolean;
-  bold?: boolean;
-}
-
 const W = 1600;
-const PAD = { l: 210, r: 30, t: 24, b: 64 };
+const PAD = { l: 230, r: 40, t: 28, b: 70 };
 
-/** a line chart over `slots` days (index 0 = the first day), y from the values */
-export function LineSvg({ lines, slots, labels, format, height, ariaLabel, width = W }: { lines: SvgLine[]; slots: number; labels: { at: number; text: string }[]; format: (v: number) => string; height: number; ariaLabel: string; width?: number }) {
-  const W = width; // a narrow panel gets a narrow drawing, so the labels keep their size
-  const all = lines.flatMap((l) => l.values.filter((v): v is number => v != null));
-  let lo = Math.min(...all);
-  let hi = Math.max(...all);
-  if (!all.length) [lo, hi] = [0, 1];
-  if (hi - lo < 1e-9) [lo, hi] = [lo - 1, hi + 1];
+const signedEur = (v: number, places = 2) => `${signedNumber(v, places)} €`;
+const signedPct = (v: number) => `${signedNumber(v, 2)}%`;
+const toneOf = (v: number) => (Number(v.toFixed(2)) < 0 ? TV_COLORS.bad : TV_COLORS.ok);
+const shortDay = (t: number) => {
+  const d = new Date(t);
+  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+};
+
+/**
+ * The gain in € over the campaign (x: time from its start to its end): green above 0 €,
+ * red below, the 0 € line solid, the goal's expected gain dashed; whole euros on the y
+ * axis, the start, today and the end on the x axis. Drawn at the TV's scale.
+ */
+export function GainSvg({ gain, goal, from, to, height, ariaLabel }: { gain: ChartPoint[]; goal: ChartPoint[]; from: number; to: number; height: number; ariaLabel: string }) {
+  const id = useId().replace(/:/g, "");
+  const values = [0, ...gain.map((p) => p.v), ...goal.map((p) => p.v)];
+  let lo = Math.min(...values);
+  let hi = Math.max(...values);
+  if (hi - lo < 1) [lo, hi] = [lo - 1, hi + 1];
   const pad = (hi - lo) * 0.08;
   lo -= pad;
   hi += pad;
-  const x = (i: number) => PAD.l + (slots > 1 ? (i / (slots - 1)) * (W - PAD.l - PAD.r) : 0);
+  const span = Math.max(to - from, 1);
+  const x = (t: number) => PAD.l + ((Math.min(Math.max(t, from), to) - from) / span) * (W - PAD.l - PAD.r);
   const y = (v: number) => PAD.t + (1 - (v - lo) / (hi - lo)) * (height - PAD.t - PAD.b);
   const ticks = [0, 1, 2, 3].map((k) => lo + ((hi - lo) * k) / 3);
-  const path = (vs: (number | null)[]) => {
-    let d = "";
-    let pen = false;
-    vs.forEach((v, i) => {
-      if (v == null) {
-        pen = false;
-        return;
-      }
-      d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
-      pen = true;
-    });
-    return d;
-  };
+  const line = (pts: ChartPoint[]) => pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
+  const zero = y(0);
+  const last = gain[gain.length - 1];
+  const area = gain.length > 0 ? `${line(gain)}L${x(last.t).toFixed(1)},${zero.toFixed(1)}L${x(gain[0].t).toFixed(1)},${zero.toFixed(1)}Z` : "";
+  const today = last ? x(last.t) : null;
+  const labels = [
+    { at: x(from), text: shortDay(from), anchor: "start" },
+    { at: x(to), text: shortDay(to - 1), anchor: "end" },
+  ];
+  if (today != null && today - x(from) > 180 && x(to) - today > 180) labels.push({ at: today, text: `oggi ${shortDay(last.t)}`, anchor: "middle" });
   return (
     <svg role="img" aria-label={ariaLabel} viewBox={`0 0 ${W} ${height}`} className="h-full w-full" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <clipPath id={`${id}-up`}>
+          <rect x={0} y={0} width={W} height={Math.max(zero, 0)} />
+        </clipPath>
+        <clipPath id={`${id}-down`}>
+          <rect x={0} y={zero} width={W} height={Math.max(height - zero, 0)} />
+        </clipPath>
+      </defs>
       {ticks.map((t) => (
         <g key={t}>
-          <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="rgba(255,255,255,.12)" strokeWidth={2} />
-          <text x={PAD.l - 14} y={y(t) + 10} textAnchor="end" fontSize={30} fill="#a9b5dc">
-            {format(t)}
+          <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="rgba(255,255,255,.10)" strokeWidth={2} />
+          <text x={PAD.l - 16} y={y(t) + 11} textAnchor="end" fontSize={32} fill={TV_COLORS.muted}>
+            {signedEur(t, 0)}
           </text>
         </g>
       ))}
       {labels.map((l) => (
-        <text key={`${l.at}|${l.text}`} x={x(l.at)} y={height - 14} textAnchor={l.at === 0 ? "start" : l.at >= slots - 1 ? "end" : "middle"} fontSize={30} fill="#a9b5dc">
+        <text key={l.text} x={l.at} y={height - 16} textAnchor={l.anchor} fontSize={32} fill={TV_COLORS.muted}>
           {l.text}
         </text>
       ))}
-      {lines.map((l) => (
-        <path
-          key={l.key}
-          data-line={l.key}
-          d={path(l.values)}
-          fill="none"
-          stroke={l.color}
-          strokeWidth={l.bold ? 7 : 4}
-          strokeDasharray={l.dashed ? "18 12" : undefined}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-      ))}
-      {lines
-        .filter((l) => l.bold)
-        .map((l) => {
-          const i = l.values.reduce<number>((acc, v, k) => (v != null ? k : acc), -1);
-          return i >= 0 ? <circle key={`${l.key}-dot`} cx={x(i)} cy={y(l.values[i]!)} r={11} fill={l.color} /> : null;
-        })}
+      <path data-area="up" d={area} fill={TV_COLORS.ok} fillOpacity={0.22} clipPath={`url(#${id}-up)`} />
+      <path data-area="down" d={area} fill={TV_COLORS.bad} fillOpacity={0.22} clipPath={`url(#${id}-down)`} />
+      <line data-line="zero" x1={PAD.l} x2={W - PAD.r} y1={zero} y2={zero} stroke="rgba(255,255,255,.55)" strokeWidth={3} />
+      {goal.length > 0 && <path data-line="goal" d={line(goal)} fill="none" stroke={TV_COLORS.warn} strokeWidth={5} strokeDasharray="20 14" strokeLinecap="round" />}
+      <path data-line="gain" d={line(gain)} fill="none" stroke={TV_COLORS.ok} strokeWidth={7} strokeLinejoin="round" strokeLinecap="round" clipPath={`url(#${id}-up)`} />
+      <path data-line="gain-down" d={line(gain)} fill="none" stroke={TV_COLORS.bad} strokeWidth={7} strokeLinejoin="round" strokeLinecap="round" clipPath={`url(#${id}-down)`} />
+      {last && <circle cx={x(last.t)} cy={y(last.v)} r={12} fill={toneOf(last.v)} />}
     </svg>
   );
 }
 
-const PORTFOLIO_COLORS = ["#7aa2ff", "#ffb86b", "#c792ea", "#5ce1e6", "#ff8fab", "#b5e48c", "#f6e05e", "#9aa5ce"];
-const num = (v: string | null) => (v == null ? null : Number(v));
-const euro = (v: number) => formatMoney(v.toFixed(0), "EUR").replace(",00", "");
-
 export function CampaignChartScreen() {
   const { data, failed } = usePoll<TvCampaignChartData>(() => "/api/tv-display/campaign_chart", CHART_MS);
   if (!data) return <Waiting failed={failed} />;
-  const { campaign, goal } = data;
-  const slots = Math.max(campaign.total_days, data.days.length, 2);
-  const total = data.total.map(num);
-  const start = goal ? Number(goal.start_eur) : null;
-  const target = goal ? Number(goal.target_eur) : null;
-  const lines: SvgLine[] = [];
-  if (start != null && target != null) {
-    lines.push({ key: "path", label: "Rotta verso l'obiettivo", color: "#a9b5dc", dashed: true, values: Array.from({ length: slots }, (_, i) => start + ((target - start) * i) / (slots - 1)) });
-    lines.push({ key: "target", label: "Obiettivo", color: TV_COLORS.warn, dashed: true, values: Array.from({ length: slots }, () => target) });
-  }
-  lines.push({ key: "total", label: "Valore totale", color: TV_COLORS.ok, bold: true, values: total });
-  const startDay = campaign.start;
-  const shift = (k: number) => {
-    const d = new Date(`${startDay}T12:00:00Z`);
-    d.setUTCDate(d.getUTCDate() + k);
-    return d.toISOString().slice(0, 10);
-  };
-  const today = data.days.length - 1;
-  const labels = [{ at: 0, text: dayLabel(startDay) }, { at: slots - 1, text: dayLabel(campaign.end) }];
-  if (today > 2 && today < slots - 3) labels.push({ at: today, text: `oggi ${dayLabel(shift(today))}` });
-  // the portfolios compared: change in percent since their first value of the campaign
-  const compared: SvgLine[] = data.portfolios.map((p, i) => {
-    const vs = p.values.map(num);
-    const base = vs.find((v) => v != null && v > 0) ?? null;
-    return { key: p.id, label: p.name, color: PORTFOLIO_COLORS[i % PORTFOLIO_COLORS.length], values: vs.map((v) => (v == null || base == null ? null : (v / base - 1) * 100)) };
-  });
-  // «Gemelli senza agenti»: each twin dashed in its original's colour, starting where the
-  // original was when the twin started (same value), on the original's own scale
-  const twinLines: SvgLine[] = data.portfolios.flatMap((p, i) => {
-    if (!p.twin) return [];
-    const vs = p.twin.values.map(num);
-    const own = num(p.twin.start_eur) ?? vs.find((v) => v != null && v > 0) ?? null;
-    const origBase = p.values.map(num).find((v) => v != null && v > 0) ?? null;
-    const anchor = num(p.twin.original_start_eur ?? null) ?? own;
-    const scale = own && anchor && origBase ? anchor / origBase / own : null;
-    return [{ key: `twin-${p.id}`, label: `gemello ${p.name}`, color: compared[i].color, dashed: true, values: vs.map((v) => (v == null || scale == null ? null : (v * scale - 1) * 100)) }];
-  });
-  const anyTwin = twinLines.length > 0;
-  const lastOf = (vs: (string | null)[]) => [...vs].reverse().find((x) => x != null) ?? null;
-  const last = [...total].reverse().find((v) => v != null) ?? null;
+  const { campaign } = data;
+  const trend = campaignTrend(data);
+  const twins = new Map(data.portfolios.filter((p) => p.twin).map((p) => [p.id, p.twin!]));
+  const state = campaign.state === "in_corso" ? `giorno ${campaign.day} di ${campaign.total_days}` : campaign.state === "prima" ? "non ancora iniziata" : "conclusa";
+  const head = trend?.head;
+  const pace = head?.goal;
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[2.2fr_1fr] gap-[1em]">
-      <Panel title="Valore totale verso l'obiettivo">
-        <div className="mb-[0.3em] flex flex-wrap items-baseline gap-x-[1.2em] text-[1.3em]">
-          <span className="num text-[2.2em] font-semibold leading-none">{last != null ? formatMoney(last.toFixed(2), "EUR") : "—"}</span>
-          {goal && (
-            <span className="num" style={{ color: tone(goal.pct) }}>
-              {goal.pct != null ? formatPct(goal.pct) : "—"} su {formatPct(goal.target_pct)}
-            </span>
-          )}
-          {goal && <span className="num text-[#a9b5dc]">obiettivo {formatMoney(goal.target_eur, "EUR")}</span>}
-          <span className="text-[#cfd8f5]">{campaign.state === "in_corso" ? `giorno ${campaign.day} di ${campaign.total_days}` : campaign.state === "prima" ? "non ancora iniziata" : "conclusa"}</span>
-        </div>
-        {data.days.length === 0 ? (
-          <Empty>La campagna inizia il {dayLabel(campaign.start)}</Empty>
-        ) : (
-          <div className="min-h-0 flex-1">
-            <LineSvg lines={lines} slots={slots} labels={labels} format={euro} height={760} ariaLabel="Andamento del valore totale" />
-          </div>
-        )}
-        <div className="mt-[0.3em] flex gap-[1.5em] text-[1.05em] text-[#cfd8f5]">
-          {lines.map((l) => (
-            <span key={l.key} className="flex items-center gap-[0.4em]">
-              <span className="inline-block h-[0.25em] w-[1.6em] rounded" style={{ background: l.color }} aria-hidden />
-              {l.label}
-            </span>
-          ))}
-        </div>
-      </Panel>
-      <Panel title="Portafogli a confronto">
-        {compared.length === 0 || data.days.length === 0 ? (
-          <Empty>Nessun portafoglio con valori</Empty>
+    <div className="grid min-h-0 flex-1 grid-cols-[2.1fr_1fr] gap-[1em]">
+      <Panel title="Guadagno del totale">
+        {!trend || !head ? (
+          <>
+            <div className="mb-[0.3em] text-[1.3em] text-[#cfd8f5]">{state}</div>
+            <Empty>{data.days.length === 0 ? `La campagna inizia il ${dayLabel(campaign.start)}` : "Nessun valore nei giorni della campagna"}</Empty>
+          </>
         ) : (
           <>
-            <div className="min-h-0 flex-1">
-              <LineSvg lines={[...compared, ...twinLines]} slots={slots} labels={labels.slice(0, 2)} format={(v) => formatPct(v.toFixed(1), 1)} height={640} width={760} ariaLabel="Portafogli a confronto, variazione in percentuale" />
+            <div className="flex flex-wrap items-baseline gap-x-[0.6em] text-[1.4em]" data-testid="tv-trend-headline">
+              <span className="font-medium">Totale:</span>
+              <span className="num text-[2em] font-semibold leading-none" style={{ color: toneOf(head.gain_eur) }}>
+                {signedEur(head.gain_eur)}
+                {head.gain_pct != null && <span className="text-[0.6em]"> ({signedPct(head.gain_pct)})</span>}
+              </span>
+              <span className="text-[#cfd8f5]">
+                {head.since} · {state}
+              </span>
             </div>
-            <ul className="mt-[0.3em] flex flex-col gap-[0.2em] text-[1.15em]">
-              {data.portfolios.map((p, i) => {
-                const v = lastOf(p.values);
-                // with twins, whole euros: «Portafoglio X 10.018 € · gemello 9.990 €» fits the narrow panel
-                const money = (x: string | null) => (x == null ? "—" : anyTwin ? euro(Number(x)) : formatMoney(x, "EUR"));
-                const tv = p.twin ? (p.twin.value_eur ?? lastOf(p.twin.values)) : null;
-                return (
-                  <li key={p.id} className="flex items-baseline justify-between gap-[0.6em]">
-                    <span className="flex min-w-0 items-center gap-[0.4em]">
-                      <span className="inline-block h-[0.6em] w-[0.6em] shrink-0 rounded-full" style={{ background: compared[i].color }} aria-hidden />
-                      <span className="truncate">{p.name}</span>
-                    </span>
-                    <span className="num whitespace-nowrap">
-                      {money(v)}
-                      {p.twin && <span className="text-[#a9b5dc]"> · gemello {money(tv)}</span>}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-            {anyTwin && (
-              <p className="mt-[0.2em] flex items-center gap-[0.4em] text-[0.95em] text-[#a9b5dc]">
-                <span className="inline-block w-[1.6em] border-t-[0.2em] border-dashed border-[#a9b5dc]" aria-hidden />
-                gemello senza agenti: parte dal valore del suo originale e applica solo le regole approvate
-              </p>
+            {pace && (
+              <div className="mt-[0.3em] text-[1.35em]" data-testid="tv-trend-goal">
+                <span className="text-[#a9b5dc]">Obiettivo oggi: </span>
+                <span className="num">
+                  {signedPct(pace.expected_pct)} ({signedEur(pace.expected_eur)})
+                </span>
+                <span className="text-[#a9b5dc]"> → </span>
+                <b className="num" style={{ color: pace.gap_eur >= 0 ? TV_COLORS.ok : TV_COLORS.bad }}>
+                  {pace.gap_eur >= 0 ? "AVANTI" : "INDIETRO"} di {chartNumber(Math.abs(pace.gap_eur), 2)} €
+                </b>
+                <span className="ml-[0.6em] text-[0.8em] text-[#a9b5dc]">
+                  {pace.name}: {signedPct(pace.target_pct)} entro il {shortDay(pace.end)}
+                </span>
+              </div>
             )}
+            <div className="mt-[0.3em] min-h-0 flex-1">
+              <GainSvg gain={trend.gain} goal={trend.goal} from={trend.from} to={trend.to} height={720} ariaLabel={`Guadagno del totale in euro ${head.since}${trend.goal.length > 0 ? ", con la linea dell'obiettivo" : ""}`} />
+            </div>
+            <div className="mt-[0.3em] flex flex-wrap gap-x-[1.5em] text-[1.05em] text-[#cfd8f5]">
+              <span className="flex items-center gap-[0.4em]">
+                <span className="inline-block h-[0.25em] w-[1.6em] rounded" style={{ background: TV_COLORS.ok }} aria-hidden />
+                guadagno del totale (rosso sotto zero)
+              </span>
+              {trend.goal.length > 0 && (
+                <span className="flex items-center gap-[0.4em]">
+                  <span className="inline-block w-[1.6em] border-t-[0.2em] border-dashed" style={{ borderColor: TV_COLORS.warn }} aria-hidden />
+                  dove dovremmo essere, giorno per giorno
+                </span>
+              )}
+              {data.equity && <span className="num ml-auto text-[#a9b5dc]">valore totale {formatMoney(data.equity.current_eur, "EUR")}</span>}
+            </div>
           </>
         )}
+      </Panel>
+      <Panel title={head ? `Portafogli ${head.since}` : "Portafogli"}>
+        {!trend || trend.rank.rows.length === 0 ? (
+          <Empty>Nessun portafoglio con valori</Empty>
+        ) : (
+          <ol className="flex flex-col gap-[0.7em]" aria-label="Classifica dei portafogli">
+            {trend.rank.rows.map((r) => {
+              const twin = twins.get(r.id);
+              return (
+                <li key={r.id} className="text-[1.2em]" data-testid="tv-rank-row">
+                  <div className="flex items-baseline justify-between gap-[0.6em]">
+                    <span className="truncate">{r.name}</span>
+                    <span className="num whitespace-nowrap">
+                      <b style={{ color: toneOf(r.change_eur) }}>{signedEur(r.change_eur)}</b>
+                      {r.change_pct != null && <span className="ml-[0.4em] text-[0.8em] text-[#a9b5dc]">{signedPct(r.change_pct)}</span>}
+                    </span>
+                  </div>
+                  <div className="relative mt-[0.2em] h-[0.7em] rounded bg-white/10" aria-hidden>
+                    {trend.rank.axis > 0 && <span className="absolute inset-y-[-0.1em] w-[0.1em] bg-white/60" style={{ left: `${trend.rank.axis}%` }} />}
+                    <span
+                      className="absolute inset-y-0 rounded"
+                      style={{ left: `${r.left}%`, width: `${Math.max(r.width, r.change_eur === 0 ? 0 : 0.8)}%`, background: r.change_eur < 0 ? TV_COLORS.bad : TV_COLORS.ok }}
+                      data-testid="tv-rank-bar"
+                    />
+                  </div>
+                  {twin && (
+                    <div className="num mt-[0.15em] text-[0.8em] text-[#a9b5dc]" data-testid="tv-rank-twin">
+                      gemello senza agenti {twin.change_pct != null ? formatPct(twin.change_pct) : "—"} · con agenti {twin.original_change_pct != null ? formatPct(twin.original_change_pct) : "—"}
+                      {twin.since ? ` dal ${shortDay(Date.parse(twin.since))}` : ""}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        {twins.size > 0 && <p className="mt-[0.6em] text-[0.95em] text-[#a9b5dc]">gemello senza agenti: parte dal valore del suo originale e applica solo le regole approvate</p>}
         {data.notes.length > 0 && (
           <ul className="mt-auto pt-[0.5em] text-[0.95em] text-[#a9b5dc]">
             {data.notes.map((n) => (

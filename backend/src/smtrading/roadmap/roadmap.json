@@ -472,6 +472,19 @@
             "backend/src/smtrading/performance/history.py"
           ],
           "date": "2026-12-04"
+        },
+        {
+          "title": "Andamento chiaro anche nei portafogli e sulla TV",
+          "status": "fatto",
+          "detail": "Richiesta di Matteo del 04/12 («adattiamo anche quelli»), pronto da mettere in linea ad agenti fermi. Nella pagina di ogni portafoglio il riquadro «Andamento» parla come la dashboard: in alto «Portafoglio: +X € (+Y%)» dall'inizio del periodo; il grafico è il guadagno del portafoglio in euro, verde sopra lo zero e rosso sotto. Se il portafoglio ha un suo obiettivo attivo, il periodo predefinito è quello dell'obiettivo, con la riga «Obiettivo oggi … → avanti/indietro di … €» e la linea tratteggiata; altrimenti (portafogli contati solo nell'obiettivo complessivo, conto reale, portafogli di gioco) si apre sugli ultimi 30 giorni senza riga né linea dell'obiettivo: l'obiettivo complessivo resta sulla dashboard. Sulla TV, «Andamento della campagna» mostra il guadagno del totale in euro dall'inizio della campagna (verde/rosso intorno allo zero), la linea tratteggiata dell'obiettivo, la riga «avanti/indietro di … €» in grande e a destra la classifica dei portafogli con barre in euro (con i gemelli senza agenti sotto il loro originale); anche lo schermo «Campagna e portafogli» aggiunge la riga «avanti/indietro» sotto la barra dell'obiettivo. Il vecchio grafico a più linee è stato tolto.",
+          "refs": [
+            "web/src/components/PortfolioTrendCard.tsx",
+            "web/src/tv/campaignTrend.ts",
+            "web/src/tv/moreScreens.tsx",
+            "backend/src/smtrading/tv/display.py",
+            "backend/src/smtrading/performance/history.py"
+          ],
+          "date": "2026-12-04"
         }
       ]
     },

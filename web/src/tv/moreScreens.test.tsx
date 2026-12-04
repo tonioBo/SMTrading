@@ -42,18 +42,40 @@ const orders = (over: Partial<TvOrdersData> = {}): TvOrdersData => ({
   ...over,
 });
 
+const START_AT = "2026-11-22T23:00:00Z";
+const END_AT = "2026-12-22T23:00:00Z";
+
 const chart = (over: Partial<TvCampaignChartData> = {}): TvCampaignChartData => ({
   screen: "campaign_chart",
   now: NOW,
   campaign: { name: "Sfida", start: "2026-11-23", end: "2026-12-22", day: 6, total_days: 30, state: "in_corso" },
   days: ["2026-11-23", "2026-11-24", "2026-11-25"],
-  total: ["10000", "10100", "10250.5"],
+  total: ["10000", "10100", "10250"],
+  start_at: START_AT,
+  end_at: END_AT,
+  day_ends: ["2026-11-23T23:00:00Z", "2026-11-24T23:00:00Z", NOW],
   portfolios: [
-    { id: "p1", name: "Azioni", code: "AZ", values: ["6000", "6100", "6200"] },
-    { id: "p2", name: "Cripto", code: "CR", values: [null, "4000", "4050.5"] },
+    { id: "p1", name: "Azioni", code: "AZ", start_eur: "6000", values: ["6000", "6100", "6200"] },
+    { id: "p2", name: "Cripto", code: "CR", start_eur: null, values: [null, "4000", "4050"] },
   ],
-  goal: { label: "+10% in 30 giorni", start_eur: "10000", target_eur: "11000", current_eur: "10250.5", pct: "2.5", target_pct: "10" },
-  equity: { current_eur: "10250.5", as_of: NOW, portfolios: 2 },
+  goal: {
+    label: "+10% in 30 giorni",
+    name: "mese",
+    start_eur: "10000",
+    target_eur: "11000",
+    current_eur: "10250",
+    pct: "2.5",
+    target_pct: "10",
+    period_start: START_AT,
+    period_end: END_AT,
+    elapsed_pct: "20",
+    pace: [
+      { ts: START_AT, eur: "0" },
+      { ts: NOW, eur: "200" },
+    ],
+    expected_eur: "200",
+  },
+  equity: { current_eur: "10250", as_of: NOW, portfolios: 2 },
   notes: [],
   ...over,
 });
@@ -132,45 +154,66 @@ describe("«Ordini ed esecuzioni»", () => {
 });
 
 describe("«Andamento della campagna»", () => {
-  it("the total towards the goal and the portfolios compared", async () => {
+  it("the Totale gain in € since the start, the goal's pace dashed, AVANTI today, the portfolios ranked", async () => {
     body = chart();
     const { container } = render(<CampaignChartScreen />);
-    expect(await screen.findByRole("img", { name: "Andamento del valore totale" })).toBeInTheDocument();
-    expect(screen.getByText("10.250,50 €")).toBeInTheDocument();
-    expect(screen.getByText("+2,50% su +10,00%")).toBeInTheDocument();
-    expect(screen.getByText("giorno 6 di 30")).toBeInTheDocument();
-    for (const key of ["total", "target", "path", "p1", "p2"]) {
-      expect(container.querySelector(`path[data-line="${key}"]`)?.getAttribute("d")).toMatch(/^M/);
-    }
-    // a day without a value is a gap, not a zero
-    expect(container.querySelector('path[data-line="p2"]')?.getAttribute("d")?.match(/M/g)).toHaveLength(1);
-    expect(screen.getByRole("img", { name: /Portafogli a confronto/ })).toBeInTheDocument();
-    expect(screen.getByText("Azioni")).toBeInTheDocument();
-    expect(screen.getByText("4.050,50 €")).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: "Guadagno del totale in euro dal 23/11, con la linea dell'obiettivo" })).toBeInTheDocument();
+    expect(screen.getByTestId("tv-trend-headline")).toHaveTextContent("Totale:+250,00 € (+2,50%)dal 23/11 · giorno 6 di 30");
+    // 10% × 20% elapsed = 2% (200 €) expected; gained 250 €
+    expect(screen.getByTestId("tv-trend-goal")).toHaveTextContent("Obiettivo oggi: +2,00% (+200,00 €) → AVANTI di 50,00 €");
+    for (const key of ["gain", "goal", "zero"]) expect(container.querySelector(`[data-line="${key}"]`)).not.toBeNull();
+    expect(container.querySelector('path[data-line="gain"]')?.getAttribute("d")).toMatch(/^M/);
+    expect(container.querySelector('path[data-line="goal"]')?.getAttribute("stroke-dasharray")).toBe("20 14");
+    const rows = screen.getAllByTestId("tv-rank-row");
+    expect(rows.map((r) => within(r).getByText(/Azioni|Cripto/).textContent)).toEqual(["Azioni", "Cripto"]);
+    expect(rows[0]).toHaveTextContent("+200,00 €+3,33%");
+    expect(rows[1]).toHaveTextContent("+50,00 €+1,25%");
+    expect(screen.getByRole("region", { name: "Portafogli dal 23/11" })).toBeInTheDocument();
+    expect(screen.getByText("valore totale 10.250,00 €")).toBeInTheDocument();
   });
 
-  it("each portfolio beside its twin without agents: dashed line, legend in whole euros", async () => {
+  it("behind the pace and below zero: INDIETRO, the losing portfolio's bar left of the axis", async () => {
+    body = chart({
+      portfolios: [
+        { id: "p1", name: "Azioni", code: "AZ", start_eur: "6000", values: ["6000", "5900", "5800"] },
+        { id: "p2", name: "Cripto", code: "CR", start_eur: "4000", values: ["4000", "4000", "4100"] },
+      ],
+      goal: { ...chart().goal!, current_eur: "9900", pct: "-1" },
+    });
+    render(<CampaignChartScreen />);
+    expect(await screen.findByTestId("tv-trend-headline")).toHaveTextContent("Totale:-100,00 € (-1,00%)");
+    expect(screen.getByTestId("tv-trend-goal")).toHaveTextContent("INDIETRO di 300,00 €");
+    const bars = screen.getAllByTestId("tv-rank-bar");
+    // Cripto +100 first; the axis at 200 / 300 = 66.67%: Azioni −200 ends there
+    expect(bars[0].style.left).toBe(`${(200 / 300) * 100}%`);
+    expect(Number.parseFloat(bars[1].style.left) + Number.parseFloat(bars[1].style.width)).toBeCloseTo((200 / 300) * 100, 6);
+  });
+
+  it("each portfolio with its twin without agents: both changes under its bar", async () => {
     const twin = { id: "t1", name: "Gemello · Azioni", values: [null, "6000", "5990"], start_eur: "6000", value_eur: "5990", change_pct: "-0.17", original_start_eur: "6100", original_change_pct: "1.64", since: "2026-11-24T21:00:00Z", note: null };
-    body = chart({ portfolios: [{ id: "p1", name: "Azioni", code: "AZ", values: ["6000", "6100", "6200"], twin }, { id: "p2", name: "Cripto", code: "CR", values: [null, "4000", "4050.5"], twin: null }] });
-    const { container } = render(<CampaignChartScreen />);
-    await screen.findByRole("img", { name: /Portafogli a confronto/ });
-    const line = container.querySelector('path[data-line="twin-p1"]');
-    expect(line?.getAttribute("d")).toMatch(/^M/);
-    expect(line?.getAttribute("stroke-dasharray")).toBe("18 12");
-    expect(container.querySelector('path[data-line="twin-p2"]')).toBeNull();
-    const row = screen.getByText("Azioni").closest("li")!;
-    expect(row).toHaveTextContent("Azioni6.200 € · gemello 5.990 €");
-    expect(screen.getByText("Cripto").closest("li")).toHaveTextContent("Cripto4.051 €");
+    body = chart({ portfolios: [{ ...chart().portfolios[0], twin }, { ...chart().portfolios[1], twin: null }] });
+    render(<CampaignChartScreen />);
+    expect(await screen.findByTestId("tv-rank-twin")).toHaveTextContent("gemello senza agenti -0,17% · con agenti +1,64% dal 24/11");
+    expect(screen.getAllByTestId("tv-rank-twin")).toHaveLength(1);
     expect(screen.getByText(/gemello senza agenti: parte dal valore del suo originale/)).toBeInTheDocument();
     // the total stays the portfolios' own (no twin in it)
-    expect(screen.getByText("10.250,50 €")).toBeInTheDocument();
+    expect(screen.getByTestId("tv-trend-headline")).toHaveTextContent("+250,00 €");
+  });
+
+  it("an older server (no instants, no pace): the gain from the first values, no goal line", async () => {
+    const old = chart({ start_at: undefined, end_at: undefined, day_ends: undefined });
+    body = { ...old, portfolios: old.portfolios.map((p) => ({ ...p, start_eur: undefined })), goal:{ label: "+10%", start_eur: "10000", target_eur: "11000", current_eur: "10250", pct: "2.5", target_pct: "10" } };
+    const { container } = render(<CampaignChartScreen />);
+    expect(await screen.findByTestId("tv-trend-headline")).toHaveTextContent("+250,00 €");
+    expect(screen.queryByTestId("tv-trend-goal")).toBeNull();
+    expect(container.querySelector('[data-line="goal"]')).toBeNull();
   });
 
   it("before the start: no chart, says when it starts", async () => {
-    body = chart({ campaign: { name: "Sfida", start: "2026-12-01", end: "2026-12-30", day: 0, total_days: 30, state: "prima" }, days: [], total: [], portfolios: [], goal: null, equity: null, notes: ["Valore dei portafogli non ancora disponibile: nessuna rilevazione."] });
+    body = chart({ campaign: { name: "Sfida", start: "2026-12-01", end: "2026-12-30", day: 0, total_days: 30, state: "prima" }, days: [], total: [], day_ends: [], portfolios: [], goal: null, equity: null, notes: ["Valore dei portafogli non ancora disponibile: nessuna rilevazione."] });
     render(<CampaignChartScreen />);
     expect(await screen.findByText("La campagna inizia il 01/12")).toBeInTheDocument();
-    expect(screen.queryByRole("img", { name: "Andamento del valore totale" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
     expect(screen.getByText("Nessun portafoglio con valori")).toBeInTheDocument();
     expect(screen.getByText(/non ancora disponibile/)).toBeInTheDocument();
   });

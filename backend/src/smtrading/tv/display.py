@@ -20,6 +20,17 @@ for admins). No secret, no free text of an alert: titles and times only.
                       notes}: the total value day by day towards the goal, each portfolio
                       (with `twin`: its twin without agents, day by day, value and
                       change since the start beside the original's; never in `total`)
+                      and `start_eur` (its value at the campaign start: the last before
+                      it); `start_at`/`end_at` the campaign's local midnights, `day_ends`
+                      the instant of each day's value (its end; now for today): the TV
+                      draws the gain in EUR since the start against the goal's pace, as
+                      the dashboard «Andamento»
+
+The campaign goal of both campaign screens also carries `expected_eur`: for a min goal
+the expected gain in EUR from its start today (`performance.history.goal_pace`: target x
+elapsed business time, the pace of the Goals page), else null; the chart's goal also
+`elapsed_pct`, the whole `pace` ([{ts, eur}]) and `period_start`/`period_end` as the
+instants of its local midnights.
 
 Every portfolio scope is `total_portfolio_ids` (hidden test and archived portfolios left
 out, like the totals). The three new screens are the same for every user: cached
@@ -47,7 +58,10 @@ from smtrading.flow.events import flow_events
 from smtrading.flow.health import flow_health
 from smtrading.flow.map import flow_map
 from smtrading.flow.summary import flow_summary
+from smtrading.goals.periods import Period, elapsed_pct
+from smtrading.goals.progress import local_midnight
 from smtrading.neurograph.export import day_bounds
+from smtrading.performance.history import goal_pace
 from smtrading.portfolios.models import Portfolio, total_portfolio_ids
 from smtrading.positions.models import Position
 from smtrading.risk.models import EquitySnapshot, SnapshotKind
@@ -167,15 +181,33 @@ async def _fills(session: AsyncSession) -> list[dict]:
              "price": r.price, "at": r.created_at} for r in rows]
 
 
+def _pace(goal: dict | None, kind: str | None, now: datetime,
+          zone: ZoneInfo) -> list[dict[str, Any]]:
+    """The campaign goal's expected gain in EUR from its start, [{ts, eur}] (a min goal
+    with a start value; else empty)."""
+    if goal is None or kind != "min" or goal.get("start_eur") is None:
+        return []
+    period = Period(goal["period_start"], goal["period_end"])
+    return goal_pace(period, goal["start_eur"], goal["target_pct"], now, zone)
+
+
+def _expected_today(pace: list[dict[str, Any]]) -> Decimal | None:
+    return pace[-1]["eur"] if pace else None
+
+
 async def campaign_screen(session: AsyncSession, *, now: datetime) -> dict[str, Any]:
     zone = _zone()
     data = load_roadmap()
     live = await live_numbers(session, data, now, zone)
     c = data["campaign"]
+    goal = live["goal"]
+    if goal is not None:
+        goal = {**goal, "expected_eur": _expected_today(
+            _pace(goal, c["goal"].get("kind", "min"), now, zone))}
     return {
         "screen": "campaign", "now": now,
         "campaign": {"name": c.get("name"), **live["campaign"]},
-        "equity": live["equity"], "goal": live["goal"],
+        "equity": live["equity"], "goal": goal,
         "portfolios": await _portfolios(session, now, now.astimezone(zone).date()),
         "positions": await _positions(session),
         "fills": await _fills(session),
@@ -553,6 +585,18 @@ async def _chart_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
         total.append(sum(vals, Decimal(0)).quantize(_PCT) if vals else None)
     twins = await _chart_twins(session, ports, start, days, now, tz) if ids else {}
     goal = live["goal"]
+    chart_goal = None
+    if goal:
+        pace = _pace(goal, c["goal"].get("kind", "min"), now, zone)
+        period = Period(goal["period_start"], goal["period_end"])
+        chart_goal = {
+            **{k: goal[k] for k in ("label", "name", "start_eur", "target_eur",
+                                    "current_eur", "pct", "target_pct")},
+            "period_start": local_midnight(period.start, zone),
+            "period_end": local_midnight(period.end + timedelta(days=1), zone),
+            "elapsed_pct": elapsed_pct(period, now.astimezone(zone)),
+            "pace": pace, "expected_eur": _expected_today(pace),
+        }
     notes = list(live["notes"])
     if days and all(v is None for v in total):
         notes.append("Nessun valore registrato nei giorni della campagna.")
@@ -560,10 +604,13 @@ async def _chart_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
         "screen": "campaign_chart", "now": now,
         "campaign": {"name": c.get("name"), **live["campaign"]},
         "days": days, "total": total,
+        "start_at": local_midnight(start, zone),
+        "end_at": local_midnight(end + timedelta(days=1), zone),
+        "day_ends": [min(now, local_midnight(d + timedelta(days=1), zone)) for d in days],
         "portfolios": [{"id": str(p.id), "name": p.name, "code": p.code,
+                        "start_eur": seeds[p.id].quantize(_PCT) if p.id in seeds else None,
                         "values": series[p.id], "twin": twins.get(p.id)} for p in ports],
-        "goal": ({k: goal[k] for k in ("label", "start_eur", "target_eur", "current_eur",
-                                       "pct", "target_pct")} if goal else None),
+        "goal": chart_goal,
         "equity": live["equity"], "notes": notes,
     }
 

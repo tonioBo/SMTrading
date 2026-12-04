@@ -26,7 +26,7 @@ function withZero(base: () => AutoscaleInfo | null): AutoscaleInfo | null {
   return { ...r, priceRange: { minValue: Math.min(0, r.priceRange.minValue), maxValue: Math.max(0, r.priceRange.maxValue) } };
 }
 
-export default function TotalTrendChart({ gain, goal, daily, ariaLabel, resetKey }: TotalTrendChartProps) {
+export default function TotalTrendChart({ gain, goal, daily, ariaLabel, resetKey, label = "Totale" }: TotalTrendChartProps) {
   const ref = useRef<HTMLDivElement>(null);
   const palette = usePalette();
   const height = useIsNarrow() ? 220 : 280;
@@ -117,7 +117,7 @@ export default function TotalTrendChart({ gain, goal, daily, ariaLabel, resetKey
         >
           <p className="num mb-1 text-muted">{timeLabel(tip.t, daily ? "day" : "full")}</p>
           <dl className="num grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5">
-            <dt>Totale</dt>
+            <dt>{label}</dt>
             <dd className={`text-right font-semibold ${row.total < 0 ? "text-loss" : "text-gain"}`}>{money(row.total)}</dd>
             {row.goal != null && (
               <>
