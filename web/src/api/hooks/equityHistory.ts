@@ -3,8 +3,10 @@ import { apiFetch } from "@/api/client";
 import type { EquityPoint, GoalBenchmark, GoalHorizon, GoalKind, GoalScope } from "@/api/types";
 
 /** `wtd` («Settimana in corso»): from this week's local Monday 00:00, the weekly goal's
- * period start, so its «Totale» % is the weekly total goal's %. */
-export type EquityHistoryRange = "2h" | "6h" | "12h" | "1d" | "wtd" | "1w" | "1m" | "3m" | "all";
+ * period start, so its «Totale» % is the weekly total goal's %. `goal` («Obiettivo», the
+ * dashboard): the focus goal's period (`focus_goal_id`), its «Totale» change is the goal's
+ * progress; without a focus goal the last 30 days. */
+export type EquityHistoryRange = "2h" | "6h" | "12h" | "1d" | "wtd" | "1w" | "1m" | "3m" | "all" | "goal";
 
 /** Ranges drawn with hours on the x axis (the rest: dates). */
 export const HOURLY_RANGES: ReadonlySet<EquityHistoryRange> = new Set(["2h", "6h", "12h", "1d"]);
@@ -20,6 +22,9 @@ export const EQUITY_HISTORY_RANGES: { label: string; value: EquityHistoryRange }
   { label: "3m", value: "3m" },
   { label: "tutto", value: "all" },
 ];
+
+/** The dashboard's ranges: the goal's period first (its default). */
+export const TOTAL_TREND_RANGES: { label: string; value: EquityHistoryRange }[] = [{ label: "Obiettivo", value: "goal" }, ...EQUITY_HISTORY_RANGES];
 
 /** The weekly goal of a portfolio («Sett.» and «1s» only, while the goal is on). */
 export interface EquityHistoryGoal {
@@ -59,6 +64,13 @@ export interface EquityHistoryGoalLine {
   period_end: string;
   base_eur: string | null;
   target_eur: string | null;
+  /** the goal's progress now (as the Goals page); absent from older servers */
+  current_eur?: string | null;
+  pct?: string | null;
+  elapsed_pct?: string;
+  /** min goals: the expected gain in € from the goal's start (target × elapsed business
+   * time) at each local midnight of the period up to now, and at now */
+  pace?: { ts: string; eur: string }[];
 }
 
 export interface EquityHistory {
@@ -71,6 +83,9 @@ export interface EquityHistory {
   goals?: EquityHistoryGoalLine[];
   /** the index of each beat_index goal overlapping the range: its % in EUR over time */
   benchmarks?: Record<string, { ts: string; pct: string }[]>;
+  /** the dashboard's focus goal: the first active total «at least» goal running today
+   * (absent from older servers) */
+  focus_goal_id?: string | null;
 }
 
 /** New snapshots arrive every 5 minutes: refresh at that pace. */

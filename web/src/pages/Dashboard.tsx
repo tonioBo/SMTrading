@@ -6,7 +6,7 @@ import { useOpenPositions } from "@/api/hooks/positions";
 import { useSignals } from "@/api/hooks/signals";
 import type { Dashboard as DashboardData, DashboardConnector, GoalProgress, MarginAlert } from "@/api/types";
 import { DataTable, type Column } from "@/components/DataTable";
-import { EquityHistoryCard } from "@/components/EquityHistoryCard";
+import { TotalTrendCard } from "@/components/TotalTrendCard";
 import { GoalBar } from "@/components/GoalBar";
 import { GoalParts } from "@/components/GoalParts";
 import { HaltBanner } from "@/components/HaltBanner";
@@ -395,7 +395,7 @@ export default function Dashboard() {
           the summary (the slowest call), which shows a placeholder where it goes */}
       <div className="space-y-6">
         {goals && goals.length > 0 && <GoalsCard goals={goals} />}
-        <EquityHistoryCard />
+        <TotalTrendCard />
         <div className="grid gap-4 lg:grid-cols-2">
           <OpenPositionsCard />
           <ClosestSignalsCard />

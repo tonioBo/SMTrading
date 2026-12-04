@@ -4,9 +4,10 @@
  * While a module loads, a placeholder of the chart's size keeps the layout still.
  */
 import { Component, lazy, Suspense, type ReactNode } from "react";
-import type { EquityChartProps, OverviewChartProps, PriceChartProps, SectorTreemapProps } from "@/components/charts/types";
+import type { EquityChartProps, OverviewChartProps, PriceChartProps, SectorTreemapProps, TotalTrendChartProps } from "@/components/charts/types";
 
 const EquityImpl = lazy(() => import("@/components/charts/EquityChart"));
+const TotalTrendImpl = lazy(() => import("@/components/charts/TotalTrendChart"));
 const PriceImpl = lazy(() => import("@/components/charts/PriceChart"));
 const TreemapImpl = lazy(() => import("@/components/charts/SectorTreemap"));
 const OverviewImpl = lazy(() => import("@/components/charts/OverviewChart"));
@@ -46,6 +47,16 @@ export function EquityChart(props: EquityChartProps) {
     <ChartBoundary resetKey={props.resetKey} className="h-60 sm:h-[300px]">
       <Suspense fallback={<Placeholder className="h-60 sm:h-[300px]" />}>
         <EquityImpl {...props} />
+      </Suspense>
+    </ChartBoundary>
+  );
+}
+
+export function TotalTrendChart(props: TotalTrendChartProps) {
+  return (
+    <ChartBoundary resetKey={props.resetKey} className="h-[220px] sm:h-[280px]">
+      <Suspense fallback={<Placeholder className="h-[220px] sm:h-[280px]" />}>
+        <TotalTrendImpl {...props} />
       </Suspense>
     </ChartBoundary>
   );

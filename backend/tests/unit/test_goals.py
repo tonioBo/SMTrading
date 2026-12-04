@@ -11,6 +11,7 @@ from smtrading.goals.periods import (
     Period,
     business_days,
     calendar_period,
+    elapsed_marks,
     elapsed_pct,
     goal_period,
     is_business_day,
@@ -101,6 +102,23 @@ def test_elapsed_pct_counts_business_days():
     assert elapsed_pct(week, datetime(2027, 3, 15, 9, tzinfo=ROME)) == 100
     weekend = Period(date(2027, 3, 13), date(2027, 3, 14))  # no business day at all
     assert elapsed_pct(weekend, datetime(2027, 3, 14, 0, tzinfo=ROME)) == D("50.00")
+
+
+def test_elapsed_marks_are_elapsed_pct_at_each_midnight():
+    """The pace of the «Andamento» chart: one mark per local midnight, equal to
+    `elapsed_pct` there, up to the day after the period (100)."""
+    for period in (Period(date(2027, 3, 8), date(2027, 3, 14)),
+                   Period(date(2027, 3, 1), date(2027, 3, 31)),
+                   Period(date(2027, 3, 13), date(2027, 3, 14))):
+        marks = elapsed_marks(period, date(2027, 4, 30))
+        assert marks[0] == (period.start, 0)
+        assert marks[-1][0] == date.fromordinal(period.end.toordinal() + 1)
+        for day, pct in marks:
+            assert pct == elapsed_pct(period, datetime(day.year, day.month, day.day,
+                                                       tzinfo=ROME)), (period, day)
+    week = Period(date(2027, 3, 8), date(2027, 3, 14))
+    assert elapsed_marks(week, date(2027, 3, 10)) == [
+        (date(2027, 3, 8), 0), (date(2027, 3, 9), D(20)), (date(2027, 3, 10), D(40))]
 
 
 def test_status_rule():

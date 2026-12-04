@@ -298,7 +298,8 @@ async def test_goal_lines_of_the_shown_scope(env, monkeypatch):
     week = lines["settimanale"]
     assert set(week) == {"goal_id", "name", "horizon", "scope", "portfolio_id", "kind",
                          "benchmark", "target_pct", "period_start", "period_end",
-                         "base_eur", "target_eur"}
+                         "base_eur", "target_eur", "current_eur", "pct", "elapsed_pct",
+                         "pace"}
     assert body["benchmarks"] == {}
     assert datetime.fromisoformat(week["period_start"]) == rome(MON, 0)
     assert datetime.fromisoformat(week["period_end"]) == rome(15, 0)
@@ -389,3 +390,58 @@ async def test_portfolio_out_of_totals(env, monkeypatch):
         D(600), D(612))
     assert (D(lines["sfida"]["base_eur"]), D(lines["sfida"]["target_eur"])) == (
         D(1000), D(1040))
+
+
+async def test_goal_range_is_the_focus_goal_period_and_matches_its_progress(env, monkeypatch):
+    """`goal`: from the focus goal's period start (the weekly total goal here), each series
+    opening on the goal's own start (the Monday day_open, else the earliest snapshot of
+    the period), one point a day closed by the latest: the «Totale» change is the goal's
+    progress. The goal line carries current, pct, elapsed and the linear pace in EUR."""
+    from smtrading.goals.progress import goal_progress
+
+    _clock(monkeypatch)
+    a = await _portfolio(env.sm, "Fuoco A")
+    b = await _portfolio(env.sm, "Fuoco B")  # created on Wednesday: no Monday day_open
+    await _snap(env.sm, a, rome(7, 23, 55), "590")  # Sunday: before the period
+    await _snap(env.sm, a, rome(MON, 0, 1), "600", SnapshotKind.day_open)
+    await _snap(env.sm, a, rome(MON, 12), "610")  # intraday: not a daily point
+    await _snap(env.sm, a, rome(WED, 0, 1), "605", SnapshotKind.day_open)
+    await _snap(env.sm, a, rome(FRI, 17), "603.37")
+    await _snap(env.sm, b, rome(WED, 11), "400")
+    await _snap(env.sm, b, rome(11, 0, 1), "402", SnapshotKind.day_open)
+    await _snap(env.sm, b, rome(FRI, 17, 30), "411.13")
+
+    body = (await _get(env, range="goal")).json()
+    assert body["range"] == "goal"
+    assert datetime.fromisoformat(body["start"]) == rome(MON, 0)
+    (week,) = [g for g in body["goals"] if g["goal_id"] == body["focus_goal_id"]]
+    assert (week["name"], week["scope"], week["kind"]) == ("settimanale", "total", "min")
+    by_name = {p["name"]: p for p in body["portfolios"]}
+    pa, pb = by_name["Fuoco A"], by_name["Fuoco B"]
+    assert [v for _, v in _points(pa)] == [D(600), D(605), D("603.37")]
+    assert [v for _, v in _points(pb)] == [D(400), D(402), D("411.13")]
+
+    async with env.sm() as s:
+        progress = await goal_progress(s, await s.get(Goal, week["goal_id"]), NOW, ROME)
+    change = sum(D(p["change_eur"]) for p in (pa, pb))
+    assert change == progress["current_eur"] - progress["start_eur"] == D("14.50")
+    assert (D(week["base_eur"]), D(week["current_eur"]), D(week["pct"])) == (
+        progress["start_eur"], progress["current_eur"], progress["pct"])
+    assert D(week["elapsed_pct"]) == progress["elapsed_pct"] == D(95)  # Fri 18:00
+    # 1000 € × 2% × elapsed: Monday to Friday midnights, then now
+    assert [(datetime.fromisoformat(p["ts"]), D(p["eur"])) for p in week["pace"]] == [
+        (rome(MON, 0), D(0)), (rome(9, 0), D(4)), (rome(WED, 0), D(8)),
+        (rome(11, 0), D(12)), (rome(FRI, 0), D(16)), (NOW, D(19))]
+
+
+async def test_goal_range_without_a_focus_goal_is_one_month(env, monkeypatch):
+    _clock(monkeypatch)
+    a = await _portfolio(env.sm, "Senza fuoco")
+    await _snap(env.sm, a, rome(MON, 0, 1), "600", SnapshotKind.day_open)
+    async with env.sm() as s:
+        await s.execute(update(Goal).values(active=False))
+        await s.commit()
+    body = (await _get(env, range="goal")).json()
+    assert body["focus_goal_id"] is None
+    assert datetime.fromisoformat(body["start"]) == NOW - timedelta(days=30)
+    assert [v for _, v in _points(body["portfolios"][0])] == [D(600)]

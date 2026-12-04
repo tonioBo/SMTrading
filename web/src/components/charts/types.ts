@@ -1,7 +1,7 @@
 /** Props of the lazily loaded charts (kept apart so pages import no chart library). */
 import type { MarketSnapshot, SectorTile } from "@/api/marketsTypes";
 import type { TooltipRow } from "@/lib/equityHistory";
-import type { ChartLine } from "@/lib/lineChart";
+import type { ChartLine, ChartPoint } from "@/lib/lineChart";
 import type { Candle, PriceLine, PriceMarker, PricePoint } from "@/lib/priceChart";
 
 export interface EquityChartProps {
@@ -16,6 +16,19 @@ export interface EquityChartProps {
   daily: boolean;
   ariaLabel: string;
   /** the zoom is reset when it changes (range, unit), kept on a refresh */
+  resetKey: string;
+}
+
+/** The dashboard's «Andamento» (TotalTrendCard). */
+export interface TotalTrendChartProps {
+  /** the «Totale» gain in € since the range start */
+  gain: ChartPoint[];
+  /** the goal's expected gain on the same scale (empty: no goal line) */
+  goal: ChartPoint[];
+  /** daily axis labels (dates) rather than hours */
+  daily: boolean;
+  ariaLabel: string;
+  /** the zoom is reset when it changes (range) */
   resetKey: string;
 }
 

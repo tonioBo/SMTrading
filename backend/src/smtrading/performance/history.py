@@ -33,6 +33,18 @@ change in EUR from the goal's period start over the range
 (`goals.benchmark.benchmark_series`, downsampled), empty without such a goal. One series
 per symbol: when listed goals on the same index have different periods, the one whose
 period starts latest gives it (the client rebases each series to the range start).
+Each goal line also carries `current_eur` and `pct` (the goal's progress now,
+`goals.progress`: the same figures as the Goals page) and `elapsed_pct`; a min goal its
+`pace`: the expected gain in EUR, [{ts, eur}], at each local midnight of its period up to
+now and at now — base × target × elapsed, the linear pace of `goals.progress.status_of`
+(elapsed in business days: linear within a business day, flat on the others), so the
+client draws «where we should be» and reads the expected gain today off its last point.
+`goal` («Obiettivo», the dashboard's default): the period of the focus goal — the first
+active total min goal (`visible_goals` order) whose current period contains today,
+`focus_goal_id` of the response (every range; null without one) — from its local
+midnight to now, one point per day like `1m`, each series opening on the goal's own start
+(`portfolio_periods`: the period's first `day_open`, else the earliest snapshot in it), so
+the «Totale» change is the goal's progress; without a focus goal it is `1m`.
 `in_totals` (each portfolio): false for a portfolio left out of the total
 (`portfolios.in_totals`): the client leaves it out of the «Totale» line; the total goals'
 `base_eur` and the weekly `goal` leave it out too (`goals.progress.portfolio_periods`).
@@ -51,11 +63,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.money import quantize_money
 from smtrading.goals.benchmark import benchmark_change, benchmark_series
+from smtrading.goals.periods import Period, elapsed_marks, elapsed_pct
 from smtrading.goals.progress import (
     current_period,
+    goal_change_pct,
     kind_target,
     local_midnight,
     portfolio_periods,
+    round_cents,
     visible_goals,
 )
 from smtrading.performance.service import MAX_SERIES_POINTS, downsample
@@ -68,12 +83,13 @@ from smtrading.telegram.weekly_goal import (
     week_monday,
 )
 
-RANGES: tuple[str, ...] = ("2h", "6h", "12h", "1d", "wtd", "1w", "1m", "3m", "all")
+RANGES: tuple[str, ...] = ("2h", "6h", "12h", "1d", "wtd", "1w", "1m", "3m", "all", "goal")
 WTD = "wtd"  # the current week: from the local Monday 00:00, the span is computed
+GOAL = "goal"  # the focus goal's period (else 1m)
 SPANS: dict[str, timedelta | None] = {
     "2h": timedelta(hours=2), "6h": timedelta(hours=6), "12h": timedelta(hours=12),
     "1d": timedelta(days=1), WTD: None, "1w": timedelta(weeks=1), "1m": timedelta(days=30),
-    "3m": timedelta(days=90), "all": None,
+    "3m": timedelta(days=90), "all": None, GOAL: timedelta(days=30),
 }
 INTRADAY = frozenset({"2h", "6h", "12h", "1d", WTD, "1w"})
 WEEKLY_GOAL_RANGES = frozenset({WTD, "1w"})
@@ -175,6 +191,71 @@ async def _series(session: AsyncSession, ids: list[UUID], range_: str,
     return daily
 
 
+async def _period_series(session: AsyncSession, ids: list[UUID], start: datetime,
+                         now: datetime, first_day: date) -> dict[UUID, list[Point]]:
+    """The daily points of a goal's period (see `goal` in the module docstring): each
+    series opens on the `day_open` of `first_day`, else on its earliest snapshot from
+    `start` (the start of `portfolio_periods`), then one `day_open` per day, closed by
+    the latest snapshot."""
+    rows = (await session.execute(
+        select(EquitySnapshot.portfolio_id, EquitySnapshot.ts, EquitySnapshot.equity_eur,
+               EquitySnapshot.local_date)
+        .where(EquitySnapshot.portfolio_id.in_(ids), EquitySnapshot.ts >= start,
+               EquitySnapshot.ts <= now, EquitySnapshot.kind == SnapshotKind.day_open)
+        .order_by(EquitySnapshot.portfolio_id, EquitySnapshot.ts, EquitySnapshot.id))).all()
+    daily: dict[UUID, list[Point]] = {}
+    opened: set[UUID] = set()
+    for pid, ts, equity, local_date in rows:
+        if local_date == first_day:
+            opened.add(pid)
+        daily.setdefault(pid, []).append((ts, equity))
+    earliest = {pid: (ts, eq) for pid, ts, eq in (await session.execute(
+        select(EquitySnapshot.portfolio_id, EquitySnapshot.ts, EquitySnapshot.equity_eur)
+        .ext(distinct_on(EquitySnapshot.portfolio_id))
+        .where(EquitySnapshot.portfolio_id.in_(ids), EquitySnapshot.ts >= start,
+               EquitySnapshot.ts <= now)
+        .order_by(EquitySnapshot.portfolio_id, EquitySnapshot.ts,
+                  EquitySnapshot.id))).all()}
+    latest = await _latest(session, ids, start, now)
+    out: dict[UUID, list[Point]] = {}
+    for pid, first in earliest.items():
+        points = daily.get(pid, [])
+        if pid not in opened:
+            points = [first, *(p for p in points if p[0] > first[0])]
+        last = latest.get(pid)
+        if last is not None and last[0] > points[-1][0]:
+            points.append(last)
+        out[pid] = points
+    return out
+
+
+async def focus_goal(session: AsyncSession, now: datetime,
+                     zone: ZoneInfo) -> tuple[Any, Period] | None:
+    """The focus goal of the dashboard (see `goal` in the module docstring) and its
+    current period, or None."""
+    today = now.astimezone(zone).date()
+    for goal, _ in await visible_goals(session):
+        if goal.scope != "total" or goal.kind != "min":
+            continue
+        period = current_period(goal, today)
+        if period.start <= today <= period.end:
+            return goal, period
+    return None
+
+
+def _pace(period: Period, base: Decimal, target_pct: Decimal, now: datetime,
+          zone: ZoneInfo) -> list[dict[str, Any]]:
+    """The expected gain in EUR over `period` up to `now` (see the module docstring)."""
+    local = now.astimezone(zone)
+    rate = base * target_pct / 100 / 100
+    out = [{"ts": local_midnight(day, zone), "eur": _eur(rate * pct)}
+           for day, pct in elapsed_marks(period, local.date())]
+    out = [p for p in out if p["ts"] <= now]
+    if local.date() <= period.end and (not out or out[-1]["ts"] < now):
+        out.append({"ts": now, "eur": _eur(rate * elapsed_pct(period, local))})
+    return out
+
+
 async def _goals(session: AsyncSession, now: datetime,
                  zone: ZoneInfo) -> tuple[Decimal | None, dict[UUID, dict[str, Any]]]:
     goal = await load_weekly_goal(session)
@@ -209,6 +290,7 @@ async def _goal_lines(session: AsyncSession, portfolios: list[Portfolio], single
         parts = await portfolio_periods(
             session, period, now, zone, None if goal.scope == "total" else [goal.portfolio_id])
         base = sum((w.start for w in parts), Decimal(0)) if parts else None
+        current = sum((w.current for w in parts), Decimal(0)) if parts else None
         bench = None
         if goal.kind == "beat_index" and goal.benchmark:
             bench = await benchmark_change(session, goal.benchmark, period, now, zone)
@@ -221,7 +303,11 @@ async def _goal_lines(session: AsyncSession, portfolios: list[Portfolio], single
             "scope": goal.scope, "portfolio_id": goal.portfolio_id, "kind": goal.kind,
             "benchmark": goal.benchmark, "target_pct": goal.target_pct,
             "period_start": opens, "period_end": closes, "base_eur": _eur(base),
-            "target_eur": _eur(target),
+            "target_eur": _eur(target), "current_eur": _eur(current),
+            "pct": (None if base is None else round_cents(goal_change_pct(base, current))),
+            "elapsed_pct": elapsed_pct(period, now.astimezone(zone)),
+            "pace": (_pace(period, base, goal.target_pct, now, zone)
+                     if goal.kind == "min" and base is not None else []),
         })
     benchmarks: dict[str, list] = {}
     for symbol, period in sorted(bench_periods.items()):
@@ -266,10 +352,17 @@ async def equity_history(session: AsyncSession, range_: str, *, now: datetime,
     monday = week_monday(now, zone)
     if range_ == WTD:
         start = local_midnight(monday, zone)
+    focus = await focus_goal(session, now, zone)
+    if range_ == GOAL and focus is not None:
+        start = local_midnight(focus[1].start, zone)
     portfolios = await _portfolios(session, portfolio_id)
     ids = [p.id for p in portfolios]
     if not ids:
         series: dict[UUID, list[Point]] = {}
+    elif range_ == GOAL and focus is not None:
+        series = await _period_series(session, ids, start, now, focus[1].start)
+    elif range_ == GOAL:
+        series = await _series(session, ids, "1m", start, now)
     elif range_ == WTD:
         series = await _week_series(session, ids, start, now, monday)
     else:
@@ -282,4 +375,5 @@ async def equity_history(session: AsyncSession, range_: str, *, now: datetime,
         "range": range_, "start": start, "end": now, "goal_pct": goal_pct,
         "portfolios": [_item(p, series.get(p.id, []), goals.get(p.id)) for p in portfolios],
         "goals": lines, "benchmarks": benchmarks,
+        "focus_goal_id": None if focus is None else focus[0].id,
     }

@@ -119,6 +119,7 @@ export function createSeriesMarkers(series: FakeSeries, list: unknown[] = []) {
 
 export const AreaSeries = { type: "Area" };
 export const LineSeries = { type: "Line" };
+export const BaselineSeries = { type: "Baseline" };
 export const CandlestickSeries = { type: "Candlestick" };
 export const HistogramSeries = { type: "Histogram" };
 export const LineStyle = { Solid: 0, Dotted: 1, Dashed: 2, LargeDashed: 3, SparseDotted: 4 };

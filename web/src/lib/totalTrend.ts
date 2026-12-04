@@ -1,0 +1,205 @@
+/**
+ * The dashboard's «Andamento» (TotalTrendCard): how much the portfolios counted in the
+ * totals gained, whether that is on the goal's pace, and which portfolio does better.
+ * From an `equity-history` response; pure.
+ *
+ * - The gain is the «Totale»: Σ equity of the counted portfolios (`in_totals`, not
+ *   archived; the twins are never counted) minus Σ their first point in the range, in €.
+ *   Over the `goal` range the series open on the goal's own start, so it is the goal's
+ *   progress (the headline uses the goal's own `current_eur − base_eur` there: the figure
+ *   of the Goals page). Like the goals, it includes deposits and withdrawals.
+ * - The pace is the server's (`goals.progress.status_of`): target × elapsed time, elapsed
+ *   in business days — the straight line from 0 at the period start to the target at its
+ *   end, flat on days without markets. `pace` is that expected gain in € from the goal's
+ *   start; drawn against a range that does not start with the goal it is shifted by
+ *   (goal start − range start), the «Totale» gain at the goal's start.
+ */
+import type { EquityHistory, EquityHistoryGoalLine, EquityHistoryPortfolio, EquityHistoryRange } from "@/api/hooks/equityHistory";
+import { nearestIndex, timeLabel, type ChartPoint } from "@/lib/lineChart";
+
+/** The portfolios of the «Totale»: counted in the totals, with data in the range. */
+export function countedPortfolios(data: EquityHistory): EquityHistoryPortfolio[] {
+  return data.portfolios.filter((p) => p.in_totals !== false && p.series.length > 0);
+}
+
+const cents = (v: string | number) => Math.round(Number(v) * 100);
+
+/** Σ first points of the counted portfolios (€): the zero of the chart. */
+export function rangeBase(data: EquityHistory): number {
+  return countedPortfolios(data).reduce((sum, p) => sum + cents(p.series[0].equity_eur), 0) / 100;
+}
+
+/**
+ * The «Totale» gain in € since the range start, on the union of the counted portfolios'
+ * timestamps (each carried forward from its last point; one appearing mid-range counts
+ * from its first point, so it adds no jump).
+ */
+export function totalGainPoints(data: EquityHistory): ChartPoint[] {
+  const series = countedPortfolios(data).map((p) => p.series.map((s) => ({ t: Date.parse(s.ts), v: cents(s.equity_eur) })));
+  const times = [...new Set(series.flatMap((s) => s.map((p) => p.t)))].filter(Number.isFinite).sort((a, b) => a - b);
+  const at = series.map(() => -1);
+  return times.map((t) => {
+    let gain = 0;
+    series.forEach((s, i) => {
+      while (at[i] + 1 < s.length && s[at[i] + 1].t <= t) at[i] += 1;
+      if (at[i] >= 0) gain += s[at[i]].v - s[0].v;
+    });
+    return { t, v: gain / 100 };
+  });
+}
+
+/** The focus goal (`focus_goal_id`: the first active total «at least» goal running today)
+ * when the response lists it, else null. */
+export function focusGoal(data: EquityHistory): EquityHistoryGoalLine | null {
+  if (!data.focus_goal_id) return null;
+  return data.goals?.find((g) => g.goal_id === data.focus_goal_id && g.scope === "total" && g.kind === "min") ?? null;
+}
+
+/** The value of a piecewise linear line at `t`, null outside it. */
+export function interpolate(points: ChartPoint[], t: number): number | null {
+  if (points.length === 0 || t < points[0].t || t > points[points.length - 1].t) return null;
+  let i = 0;
+  while (i + 1 < points.length && points[i + 1].t < t) i += 1;
+  const a = points[i];
+  const b = points[i + 1];
+  if (!b || b.t === a.t || t <= a.t) return a.v;
+  return a.v + ((b.v - a.v) * (t - a.t)) / (b.t - a.t);
+}
+
+/**
+ * The goal's expected gain drawn on the chart (€ since the range start): the `pace`
+ * shifted by (goal base − range base), from the first point of `gain` on (where the
+ * range overlaps the goal's period); empty without a pace.
+ */
+export function goalTrajectory(data: EquityHistory, goal: EquityHistoryGoalLine | null, gain: ChartPoint[]): ChartPoint[] {
+  const pace = (goal?.pace ?? []).map((p) => ({ t: Date.parse(p.ts), v: Number(p.eur) })).filter((p) => Number.isFinite(p.t) && Number.isFinite(p.v));
+  if (!goal || goal.base_eur == null || pace.length === 0 || gain.length === 0) return [];
+  const offset = (cents(goal.base_eur) - Math.round(rangeBase(data) * 100)) / 100;
+  const from = gain[0].t;
+  if (pace[pace.length - 1].t < from) return [];
+  const out = pace.filter((p) => p.t >= from).map((p) => ({ t: p.t, v: round2(p.v + offset) }));
+  const first = interpolate(pace, from);
+  if (first != null && (out.length === 0 || out[0].t > from)) out.unshift({ t: from, v: round2(first + offset) });
+  return out;
+}
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+const SINCE: Record<EquityHistoryRange, string> = {
+  "2h": "nelle ultime 2 ore",
+  "6h": "nelle ultime 6 ore",
+  "12h": "nelle ultime 12 ore",
+  "1d": "nelle ultime 24 ore",
+  wtd: "da lunedì",
+  "1w": "negli ultimi 7 giorni",
+  "1m": "negli ultimi 30 giorni",
+  "3m": "negli ultimi 3 mesi",
+  all: "dall'inizio",
+  goal: "negli ultimi 30 giorni",
+};
+
+export interface GoalPace {
+  name: string;
+  target_pct: number;
+  /** the period's last day (ms) */
+  end: number;
+  /** where the goal says we should be today, in % and € from its start */
+  expected_pct: number;
+  expected_eur: number;
+  /** the goal's own gain (current − base) minus the expected one: ≥ 0 ahead */
+  gap_eur: number;
+}
+
+export interface Headline {
+  gain_eur: number;
+  gain_pct: number | null;
+  since: string;
+  goal: GoalPace | null;
+}
+
+/**
+ * The two lines above the chart: the «Totale» gain over the range (over `goal`: the
+ * goal's own figures, as on the Goals page) and, with a focus goal, where it says we
+ * should be today and the gap in €. Null without counted portfolios.
+ */
+export function headline(data: EquityHistory, range: EquityHistoryRange): Headline | null {
+  const counted = countedPortfolios(data);
+  const goal = focusGoal(data);
+  const own = goal && goal.base_eur != null && goal.current_eur != null ? goal : null;
+  let gain_eur: number;
+  let gain_pct: number | null;
+  let since = SINCE[range];
+  if (range === "goal" && own) {
+    gain_eur = (cents(own.current_eur!) - cents(own.base_eur!)) / 100;
+    gain_pct = own.pct == null ? null : Number(own.pct);
+    since = `dal ${timeLabel(Date.parse(own.period_start), "day")} (inizio obiettivo)`;
+  } else {
+    if (counted.length === 0) return null;
+    const change = counted.reduce((sum, p) => sum + cents(p.change_eur ?? 0), 0);
+    const base = Math.round(rangeBase(data) * 100);
+    gain_eur = change / 100;
+    gain_pct = base > 0 ? (change / base) * 100 : null;
+  }
+  let pace: GoalPace | null = null;
+  const last = own?.pace?.[own.pace.length - 1];
+  if (own && last && own.elapsed_pct != null) {
+    const expected_eur = Number(last.eur);
+    const target = Number(own.target_pct);
+    pace = {
+      name: own.name,
+      target_pct: target,
+      end: Date.parse(own.period_end) - 1,
+      expected_pct: (target * Number(own.elapsed_pct)) / 100,
+      expected_eur,
+      gap_eur: (cents(own.current_eur!) - cents(own.base_eur!) - cents(expected_eur)) / 100,
+    };
+  }
+  return { gain_eur, gain_pct, since, goal: pace };
+}
+
+export interface RankRow {
+  id: string;
+  name: string;
+  change_eur: number;
+  change_pct: number | null;
+  /** the bar: where it starts and its width, in % of the track (0 € at `axis`) */
+  left: number;
+  width: number;
+}
+
+/**
+ * «Portafogli»: the counted portfolios by € gained over the range, best first. The bars
+ * share one scale: the zero axis sits where the largest loss ends (0% without losses),
+ * a gain grows right of it, a loss left.
+ */
+export function ranking(data: EquityHistory): { rows: RankRow[]; axis: number } {
+  const items = countedPortfolios(data)
+    .filter((p) => p.change_eur != null)
+    .map((p) => ({ id: p.id, name: p.name, change_eur: cents(p.change_eur!) / 100, change_pct: p.change_pct == null ? null : Number(p.change_pct) }))
+    .sort((a, b) => b.change_eur - a.change_eur || a.name.localeCompare(b.name, "it"));
+  const up = Math.max(0, ...items.map((i) => i.change_eur));
+  const down = Math.max(0, ...items.map((i) => -i.change_eur));
+  const span = up + down;
+  const axis = span > 0 ? (down / span) * 100 : 0;
+  const rows = items.map((i) => {
+    const width = span > 0 ? (Math.abs(i.change_eur) / span) * 100 : 0;
+    return { ...i, width, left: i.change_eur < 0 ? axis - width : axis };
+  });
+  return { rows, axis };
+}
+
+export interface TrendTip {
+  total: number;
+  goal: number | null;
+  /** total − goal: ≥ 0 ahead */
+  gap: number | null;
+}
+
+/** The crosshair at `t`: the «Totale» gain (its nearest point), the goal there (only
+ * within its line) and the gap. */
+export function trendTip(gain: ChartPoint[], trajectory: ChartPoint[], t: number): TrendTip | null {
+  if (gain.length === 0) return null;
+  const p = gain[nearestIndex(gain, t)];
+  const goal = interpolate(trajectory, p.t);
+  return { total: p.v, goal: goal == null ? null : round2(goal), gap: goal == null ? null : round2(p.v - goal) };
+}

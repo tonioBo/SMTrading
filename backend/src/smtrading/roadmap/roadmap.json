@@ -461,6 +461,17 @@
             "web/src/components/ApprovedStrategies.tsx"
           ],
           "date": "2026-12-03"
+        },
+        {
+          "title": "Andamento della dashboard più chiaro",
+          "status": "fatto",
+          "detail": "Richiesta di Matteo del 04/12 («non capisco l'andamento»), pronto da mettere in linea ad agenti fermi. Il riquadro «Andamento» della dashboard ora risponde a tre domande. In alto: quanto abbiamo guadagnato o perso in euro e in percentuale dall'inizio dell'obiettivo (lo stesso numero della pagina «Obiettivi») e, sotto, dove l'obiettivo dice che dovremmo essere oggi e di quanti euro siamo avanti (verde) o indietro (rosso). Il grafico mostra una sola linea, il guadagno del totale in euro: verde sopra lo zero, rossa sotto, con la linea tratteggiata dell'obiettivo giorno per giorno (cresce solo nei giorni di borsa, come il tempo trascorso degli obiettivi); passandoci sopra si leggono data, totale, obiettivo e scarto. Sotto, la classifica dei portafogli conteggiati nei totali, dal migliore, con barre in euro (le perdite in rosso a sinistra dello zero) e il collegamento a ogni portafoglio. Il periodo predefinito è quello dell'obiettivo; restano gli altri periodi. Senza un obiettivo totale attivo spariscono la riga e la linea dell'obiettivo. Come gli obiettivi, i numeri includono depositi e prelievi. La pagina del singolo portafoglio e gli schermi TV restano come prima.",
+          "refs": [
+            "web/src/components/TotalTrendCard.tsx",
+            "web/src/lib/totalTrend.ts",
+            "backend/src/smtrading/performance/history.py"
+          ],
+          "date": "2026-12-04"
         }
       ]
     },

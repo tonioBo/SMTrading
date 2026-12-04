@@ -1,8 +1,9 @@
-"""Admin API: `GET /api/portfolios/equity-history?range=2h|6h|12h|1d|wtd|1w|1m|3m|all[&portfolio_id=]`,
+"""Admin API:
+`GET /api/portfolios/equity-history?range=2h|6h|12h|1d|wtd|1w|1m|3m|all|goal[&portfolio_id=]`,
 the «Andamento» chart (dashboard: every portfolio that is not archived; portfolio detail:
 one portfolio, archived ones too); `wtd` is the current week from the local Monday 00:00 (the
-weekly goal's period). Read-only, viewer allowed (`require_access`). The
-maths are in `performance.history`.
+weekly goal's period), `goal` the period of the dashboard's focus goal. Read-only, viewer
+allowed (`require_access`). The maths are in `performance.history`.
 
 Included before the portfolios router: `/portfolios/{portfolio_id}` would otherwise take
 `equity-history` for an id."""

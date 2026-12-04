@@ -100,3 +100,28 @@ def elapsed_pct(period: Period, now_local: datetime) -> Decimal:
         if is_business_day(today):
             done += part
     return min(Decimal(100), done * 100 / total).quantize(_Q2, rounding=ROUND_HALF_EVEN)
+
+
+def elapsed_marks(period: Period, until: date) -> list[tuple[date, Decimal]]:
+    """`elapsed_pct` at the local midnight opening each day from `period.start` to
+    `until` (at most the day after `period.end`, where it is 100), computed in one pass:
+    within a business day the elapsed share grows linearly, on other days it stays, so
+    these marks and `elapsed_pct` at now draw the whole expected pace of a period."""
+    last = min(until, period.end + timedelta(days=1))
+    total = business_days(period.start, period.end)
+    out: list[tuple[date, Decimal]] = []
+    done = 0
+    day = period.start
+    while day <= last:
+        if day > period.end:
+            pct = Decimal(100)
+        elif total == 0:
+            calendar = (period.end - period.start).days + 1
+            pct = Decimal((day - period.start).days) * 100 / calendar
+        else:
+            pct = Decimal(done) * 100 / total
+        out.append((day, min(Decimal(100), pct).quantize(_Q2, rounding=ROUND_HALF_EVEN)))
+        if total and day <= period.end:
+            done += is_business_day(day)
+        day += timedelta(days=1)
+    return out
