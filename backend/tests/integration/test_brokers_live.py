@@ -169,7 +169,9 @@ def test_alpaca_live_notional_market_day_only():
     inst = _inst()
     notional = {"qty": None, "notional": Decimal(50)}
     assert a.supports(_order(**notional), inst)
-    assert not a.supports(_order(**notional, tif=TimeInForce.gtc), inst)
+    # a gtc notional market order is sent as day (04/12: the portal's default tif)
+    assert a.supports(_order(**notional, tif=TimeInForce.gtc), inst)
+    assert a._payload(_order(**notional, tif=TimeInForce.gtc), inst)["time_in_force"] == "day"
     assert not a.supports(_order(**notional, type=OrderType.limit,
                                  limit_price=Decimal(1)), inst)
     # fractional quantities: sent as day (gtc resting ones renewed every session by

@@ -2,9 +2,9 @@
 an MSFT sale, 0,07 $, posted the night after as account activities, booked 0 here).
 
 `book_broker_fees` (scheduler, every FEE_SYNC_INTERVAL_S) reads, for every enabled
-paper/demo link whose adapter lists them (`BrokerAdapter.fee_activities`: Alpaca; eToro,
-Trading 212 and the others none, their adapter is not even called), the fees of the last
-LOOKBACK_DAYS, with no transaction open, then books each one in its own transaction:
+link (a real-money one through its live gate, reads only, since 04/12) whose adapter
+lists them (`BrokerAdapter.fee_activities`: Alpaca; eToro, Trading 212 and the others
+none, their adapter is not even called), the fees of the last LOOKBACK_DAYS, with no transaction open, then books each one in its own transaction:
 
 - idempotent: the fee is claimed in job_runs (`broker_fee / <link>:<activity id>`) in the
   same transaction as its journals and its warning, so a second pass or a restart never
@@ -34,8 +34,10 @@ max(0,01, 0,1 % of our cash): a few cents of fees never booked were «ok» there
 they leave our cash equal to the broker's.
 """
 
+import contextlib
 import logging
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, localcontext
 from uuid import UUID
@@ -220,29 +222,60 @@ def _lists_fees(adapter: BrokerAdapter) -> bool:
     return type(adapter).fee_activities is not BrokerAdapter.fee_activities
 
 
+async def _read_fees(sessionmaker: async_sessionmaker[AsyncSession], link_id: UUID,
+                     kind: str, http, since: date,
+                     live_http_factory: Callable | None) -> list[BrokerFee] | None:
+    """The link's fees since `since` (None: its adapter lists none), read with no
+    transaction open; a real-money link through its live gate, reads only."""
+    from smtrading.brokers.live import LIVE_KINDS
+    from smtrading.reconciliation.service import ReadOnlyHttp  # (circular import)
+
+    async with contextlib.AsyncExitStack() as stack:
+        client = http
+        if kind in LIVE_KINDS:
+            if live_http_factory is not None:
+                client = await stack.enter_async_context(live_http_factory(link_id))
+            else:
+                from smtrading.brokers.live.gate import make_live_client
+
+                client = await stack.enter_async_context(
+                    make_live_client(sessionmaker, link_id))
+        async with sessionmaker() as session:
+            adapter = await get_adapter(session, link_id, client, sessionmaker=sessionmaker)
+            await session.commit()
+        if not _lists_fees(adapter):
+            return None
+        if kind in LIVE_KINDS:
+            adapter.http = ReadOnlyHttp(adapter.http)
+        return await adapter.fee_activities(since)
+
+
 async def book_broker_fees(sessionmaker: async_sessionmaker[AsyncSession], http, *,
-                           now: datetime | None = None) -> int:
-    """Every enabled paper/demo link (real-money ones, with a `live_state`, go through
-    their live gate and are not read here): its broker fees of the last LOOKBACK_DAYS
-    booked once. Returns the journals written; a link's failure is logged and skipped."""
+                           now: datetime | None = None,
+                           live_http_factory: Callable | None = None) -> int:
+    """Every enabled link whose adapter lists fees: its broker fees of the last
+    LOOKBACK_DAYS booked once. Returns the journals written; a link's failure is logged
+    and skipped. A real-money link (04/12: left out until then, so the regulatory fees of
+    the real sells were never booked) is read through its live gate
+    (`live_http_factory(link_id)`, default `make_live_client`: reads always pass) with
+    the adapter's client wrapped in the reconciliation's ReadOnlyHttp: nothing but a
+    read can leave."""
     since = (now or datetime.now(UTC)).astimezone(MARKET_TZ).date() - timedelta(
         days=LOOKBACK_DAYS)
     async with sessionmaker() as session:
-        link_ids = list(await session.scalars(
-            select(BrokerLink.id)
-            .where(BrokerLink.enabled.is_(True), BrokerLink.live_state.is_(None))
-            .order_by(BrokerLink.name)))
+        links = list((await session.execute(
+            select(BrokerLink.id, BrokerLink.kind)
+            .where(BrokerLink.enabled.is_(True))
+            .order_by(BrokerLink.name))).all())
     written = 0
-    for link_id in link_ids:
+    for link_id, kind in links:
         try:
-            async with sessionmaker() as session:
-                adapter = await get_adapter(session, link_id, http)
-                await session.commit()
-            if not _lists_fees(adapter):
-                continue
-            fees = await adapter.fee_activities(since)  # no transaction open
+            fees = await _read_fees(sessionmaker, link_id, kind, http, since,
+                                    live_http_factory)
         except Exception as e:  # noqa: BLE001  (one link's failure never stops the others)
             log.warning("broker fees of link %s not read: %s", link_id, e)
+            continue
+        if fees is None:
             continue
         for fee in fees:
             try:

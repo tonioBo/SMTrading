@@ -765,6 +765,30 @@ async def _broker_refusal(session: AsyncSession, redis, portfolio: Portfolio,
     return await cached_refusal(session, redis, portfolio, instrument)
 
 
+async def _unsupported_shape(session: AsyncSession, portfolio: Portfolio,
+                             instrument: Instrument, req: PlaceOrderRequest) -> str | None:
+    """The refusal `_route` would give because the linked broker cannot take the order's
+    shape (type, tif, qty/notional; config only, no network), else None. 04/12: a
+    notional gtc buy on the real Alpaca link passed the preview and was refused at
+    placement; the preview now tells it first."""
+    link_id = portfolio.broker_link_id
+    link = await session.get(BrokerLink, link_id) if link_id is not None else None
+    if link is None or not link.enabled:
+        return None
+    order = Order(  # transient, never added to the session
+        portfolio_id=req.portfolio_id, symbol=instrument.symbol, side=req.side,
+        type=req.type, tif=req.tif, qty=req.qty, notional=req.notional,
+        limit_price=req.limit_price, stop_price=req.stop_price, trail_pct=req.trail_pct,
+        trail_amount=req.trail_amount, filled_qty=Decimal(0), reduce_only=req.reduce_only,
+    )
+    async with open_adapter(session, link_id, None) as adapter:  # config only
+        if adapter.routable(order, instrument) or adapter.synthetic(order, instrument):
+            return None
+        if order.type == OrderType.trailing_stop:
+            return None  # triggered here, then sent at market (`_route`)
+        return adapter.unsupported_reason(order, instrument) or UNSUPPORTED_BY_BROKER
+
+
 async def _route(session: AsyncSession, order: Order, adm: _Admission) -> bool:
     """True when the order was handed to the portfolio's broker, or refused because the
     broker cannot take it (Ruling R10: nothing fills locally on a linked portfolio; a
@@ -884,6 +908,9 @@ async def preview_order(
                                         req.reduce_only)
         if refusal is not None:
             return CheckResult(ok=False, code=ErrorCode.INVALID_ORDER, message=refusal)
+        unsupported = await _unsupported_shape(session, portfolio, instrument, req)
+        if unsupported is not None:
+            return CheckResult(ok=False, code=ErrorCode.INVALID_ORDER, message=unsupported)
         req = _implied_day_trade(req, portfolio, instrument)
         _check_day_trade(req, portfolio, instrument)
         return await _run_check(session, qs, req, portfolio, instrument, market, redis,

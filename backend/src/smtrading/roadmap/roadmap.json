@@ -485,6 +485,19 @@
             "backend/src/smtrading/performance/history.py"
           ],
           "date": "2026-12-04"
+        },
+        {
+          "title": "Controllo dei percorsi del denaro sui dati veri",
+          "status": "fatto",
+          "owner": "matteo",
+          "detail": "Controllo del 04/12 sui dati veri, solo in lettura: posizioni, liquidità e ordini aperti uguali al broker per tutti i portafogli collegati, anche quello col denaro vero; stop di protezione al loro posto; nessun ordine bloccato in 14 giorni; 433 messaggi Telegram tutti partiti. Trovati e corretti (pronti da mettere in linea ad agenti fermi): sul conto reale un acquisto a importo con durata «gtc», la scelta predefinita del portale, veniva rifiutato all'invio mentre l'anteprima diceva ok; ora viene mandato come «day» e l'anteprima dice prima se il broker non prende un tipo di ordine. Le commissioni regolamentari di Alpaca sul conto reale non venivano mai registrate: ora si leggono anche lì, in sola lettura.",
+          "refs": [
+            "docs/readiness/2026-12-04-controllo-ordini.md",
+            "backend/src/smtrading/brokers/live/alpaca_live.py",
+            "backend/src/smtrading/brokers/fee_activities.py"
+          ],
+          "date": "2026-12-04",
+          "kind": "lavoro"
         }
       ]
     },
