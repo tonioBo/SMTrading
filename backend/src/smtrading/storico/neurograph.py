@@ -56,6 +56,7 @@ from smtrading.common.config import get_settings
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.logsetup import register_secret
 from smtrading.common.money import decimal_to_str
+from smtrading.neurograph.indirizzo import risolvi
 from smtrading.neurograph.sender import (
     CONFIRMED,
     FAILED,
@@ -374,7 +375,10 @@ async def run_storico(now: datetime, *, sessionmaker: async_sessionmaker[AsyncSe
     settings = settings or get_settings()
     key = _key(settings)
     local = now.astimezone(ROME)
-    if key is None or not settings.neurograph_export_url or not NIGHT_FROM <= local.time() < NIGHT_TO:
+    if key is None or not NIGHT_FROM <= local.time() < NIGHT_TO:
+        return None
+    url = (await risolvi(sessionmaker, settings=settings)).dati
+    if not url:
         return None
     async with sessionmaker() as session:
         setting = await load_setting(session)
@@ -387,7 +391,7 @@ async def run_storico(now: datetime, *, sessionmaker: async_sessionmaker[AsyncSe
             todo = await plan(session, tipo, now, (days or DAYS_PER_PASS)[tipo])
         for day, version in todo:
             try:
-                r = await send_day(sessionmaker, http, settings.neurograph_export_url, key, tipo, day, version)
+                r = await send_day(sessionmaker, http, url, key, tipo, day, version)
             except Exception as e:
                 log.warning("storico %s %s failed: %s", tipo, day, type(e).__name__, exc_info=True)
                 r = SendResult(FAILED, f"errore interno ({type(e).__name__})", None, 0)

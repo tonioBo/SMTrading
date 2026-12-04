@@ -37,6 +37,7 @@ from smtrading.jobs.runs import run_job_once
 from smtrading.ledger.models import Account, AccountKind, Journal, JournalLine, JournalType
 from smtrading.marketdata.types import Timeframe
 from smtrading.neurograph.export import SCHEMA, _num, _portfolio, _scope, _ts, _val, day_bounds
+from smtrading.neurograph.indirizzo import risolvi
 from smtrading.neurograph.sender import CONFIRMED, MAX_BODY, _key, _post, body_of
 from smtrading.paperclip.models import AgentCostDay
 from smtrading.portfolios.models import Portfolio, neurograph_portfolio_ids
@@ -164,7 +165,10 @@ async def run_portafoglio(now: datetime, *, sessionmaker: async_sessionmaker[Asy
     settings = settings or get_settings()
     key = _key(settings)
     local = now.astimezone(ROME)
-    if key is None or not settings.neurograph_export_url or not SEND_AT <= local.time() < SEND_UNTIL:
+    if key is None or not SEND_AT <= local.time() < SEND_UNTIL:
+        return None
+    url = (await risolvi(sessionmaker, settings=settings)).dati
+    if not url:
         return None
     register_secret(key)
     async with sessionmaker() as session:
@@ -179,7 +183,7 @@ async def run_portafoglio(now: datetime, *, sessionmaker: async_sessionmaker[Asy
         if len(body) > MAX_BODY:
             out["failed"].append({"day": day.isoformat(), "reason": "file over 64 MB"})
             continue
-        r = await _post(http, settings.neurograph_export_url, key, KIND, day, VERSION, body, len(rows))
+        r = await _post(http, url, key, KIND, day, VERSION, body, len(rows))
         await pulses.add(None, pulses.NG_SEND, KIND, ok=r.status == CONFIRMED)  # Database → Sestante
         if r.status != CONFIRMED:
             out["failed"].append({"day": day.isoformat(), "reason": f"{r.status} {r.http_status}: {r.message}"})

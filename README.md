@@ -726,6 +726,21 @@ minuto e quelle giornaliere finiscono nel database (`smtrading.storico`, progett
 - Stato in «Salute del sistema», riquadro *Storico dei prezzi*: spazio, righe di oggi,
   avanzamento del recupero.
 
+### Indirizzo di Sestante
+
+Protocollo, host, porta, i percorsi (strumenti `/api/serie`, invio notturno
+`/api/dati/smtrading`, posta e guida `/api/smtrading/…`), le attese massime e un interruttore
+per uso (strumenti, invio notturno e raccolta, posta) si cambiano dalla pagina **Sestante**,
+riquadro «Indirizzo di Sestante» (solo amministratori, registrato nel registro attività), con
+l'anteprima degli indirizzi completi, «Prova collegamento» (legge posta e guida, bussa agli
+altri senza mandare niente) e «Ripristina valori predefiniti». Finché non si salva valgono
+`SMT_NEUROGRAPH_URL` e `SMT_NEUROGRAPH_EXPORT_URL` del `.env`; dopo vale il portale, subito
+nell'api e entro un minuto nel worker, senza riavvii (`smtrading.neurograph.indirizzo`). La
+chiave dell'invio (`SMT_NEUROGRAPH_EXPORT_KEY`) resta solo nel `.env` e non si mostra mai.
+
+Nella stessa pagina, «Posta di Sestante»: i messaggi fra le due sessioni Claude e la guida
+degli strumenti, in sola lettura (anche per chi ha solo la lettura).
+
 ### Backup e ripristino
 
 Il servizio `backup` del compose (stessa immagine del backend, `python -m

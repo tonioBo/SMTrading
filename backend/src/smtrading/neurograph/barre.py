@@ -37,6 +37,7 @@ from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.jobs.runs import run_job_once
 from smtrading.marketdata.providers.alpaca import HISTORICAL_DELAY, historical_feed
 from smtrading.marketdata.types import Timeframe
+from smtrading.neurograph.indirizzo import risolvi
 from smtrading.neurograph.sender import CONFIRMED, MAX_BODY, _key, _post, body_of
 from smtrading.risk.models import JobRun
 
@@ -116,7 +117,10 @@ async def run_barre(now: datetime, *, sessionmaker: async_sessionmaker[AsyncSess
     settings = settings or get_settings()
     key = _key(settings)
     local = now.astimezone(ROME)
-    if key is None or not settings.neurograph_export_url or not NIGHT_FROM <= local.time() < NIGHT_TO:
+    if key is None or not NIGHT_FROM <= local.time() < NIGHT_TO:
+        return None
+    url = (await risolvi(sessionmaker, settings=settings)).dati
+    if not url:
         return None
     register_secret(key)
     async with sessionmaker() as session:
@@ -138,7 +142,7 @@ async def run_barre(now: datetime, *, sessionmaker: async_sessionmaker[AsyncSess
         if len(body) > MAX_BODY:
             out["failed"].append({"day": day.isoformat(), "reason": "file over 64 MB"})
             continue
-        r = await _post(http, settings.neurograph_export_url, key, KIND, day, version, body, len(rows))
+        r = await _post(http, url, key, KIND, day, version, body, len(rows))
         await pulses.add(None, pulses.NG_SEND, KIND, ok=r.status == CONFIRMED)  # Prezzi → Sestante
         if r.status != CONFIRMED:
             out["failed"].append({"day": day.isoformat(), "reason": f"{r.status} {r.http_status}: {r.message}"})

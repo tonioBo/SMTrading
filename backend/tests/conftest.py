@@ -52,11 +52,15 @@ def _no_live_network():
 
 @pytest.fixture(autouse=True)
 def _clear_settings_cache():
+    from smtrading.neurograph import indirizzo
+
     get_settings.cache_clear()
     get_sessionmaker.cache_clear()
+    indirizzo.reset_cache()
     yield
     get_settings.cache_clear()
     get_sessionmaker.cache_clear()
+    indirizzo.reset_cache()
 
 
 @pytest.fixture(autouse=True)

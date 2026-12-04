@@ -13,17 +13,17 @@ time (`aggiornata`), if there is one; never an error page.
 
 from fastapi import APIRouter, Depends
 
-from smtrading.admin.auth import RedisClient, require_access
+from smtrading.admin.auth import DbSession, RedisClient, require_access
 from smtrading.neurograph import posta
 
 router = APIRouter(prefix="/api/neurograph-posta", tags=["neurograph"], dependencies=[Depends(require_access)])
 
 
 @router.get("")
-async def get_posta(redis: RedisClient, aggiorna: bool = False) -> dict:
-    return await posta.posta(redis, refresh=aggiorna)
+async def get_posta(redis: RedisClient, session: DbSession, aggiorna: bool = False) -> dict:
+    return await posta.posta(redis, session, refresh=aggiorna)
 
 
 @router.get("/guida")
-async def get_guida(redis: RedisClient, aggiorna: bool = False) -> dict:
-    return await posta.guida(redis, refresh=aggiorna)
+async def get_guida(redis: RedisClient, session: DbSession, aggiorna: bool = False) -> dict:
+    return await posta.guida(redis, session, refresh=aggiorna)

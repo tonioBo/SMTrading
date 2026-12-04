@@ -41,6 +41,7 @@ from smtrading.common.config import get_settings
 from smtrading.common.logsetup import register_secret
 from smtrading.flow import pulses
 from smtrading.neurograph import raccolta
+from smtrading.neurograph.indirizzo import risolvi
 from smtrading.neurograph.sender import CONFIRMED, _key, _post
 from smtrading.risk.models import AppSetting
 
@@ -153,10 +154,12 @@ async def run_raccolta(now: datetime, *, sessionmaker: async_sessionmaker[AsyncS
     except Exception:  # the mirror is refreshed again next pass
         log.warning("raccolta: setting mirror not refreshed", exc_info=True)
     key = _key(settings)
-    if key is None or not settings.neurograph_export_url or not (value or {}).get("on"):
+    if key is None or not (value or {}).get("on"):
+        return None
+    url = (await risolvi(sessionmaker, settings=settings)).dati
+    if not url:
         return None
     register_secret(key)
-    url = settings.neurograph_export_url
     out: dict[str, list] = {"sent": []}
     last = await redis.xrevrange(raccolta.STREAM, "+", "-", count=1)
     if not last:

@@ -69,7 +69,7 @@ def short_answer(sym: str, out: dict) -> dict:
 
 async def _get_short_check(ctx: ToolCtx, symbol: Any) -> dict:
     sym = _str(symbol, "symbol")
-    neurograph_base()
+    await neurograph_base(ctx.session)
     await ensure_instrument(ctx, sym)
     instr = await ctx.session.get(Instrument, canonical_symbol(sym))
     if instr is None or instr.asset_class not in CLASSES:
@@ -81,7 +81,7 @@ async def _get_short_check(ctx: ToolCtx, symbol: Any) -> dict:
                        {"symbol": sym, "bars": len(bars)})
     payload = {"chiamante": await neurograph_caller(ctx.session), "simbolo": sym, "classe": instr.asset_class.value,
                "timeframe": "1d", "barre": bars_payload(bars)}
-    out = await post_neurograph("short", payload)
+    out = await post_neurograph(ctx.session, "short", payload)
     try:
         return short_answer(sym, out)
     except (KeyError, TypeError, ValueError, AttributeError) as exc:

@@ -27,7 +27,7 @@ from smtrading.marketdata.types import Timeframe
 from smtrading.mcp.dto import parse_decimal
 from smtrading.mcp.instruments import ensure_instrument
 from smtrading.mcp.runtime import ToolCtx, run_tool
-from smtrading.mcp.tools_forecast import TIMEOUT_S, neurograph_base, neurograph_caller
+from smtrading.mcp.tools_forecast import neurograph_base, neurograph_caller
 from smtrading.mcp.tools_market import _router, _str
 
 N_BARS = 320  # Sestante uses the last 250 days in common with the index
@@ -51,7 +51,7 @@ def _move(v: Any) -> Decimal:
 async def _get_market_link(ctx: ToolCtx, symbol: Any, index_move_pct: Any) -> dict:
     sym = _str(symbol, "symbol")
     move = _move(index_move_pct)
-    base = neurograph_base()
+    ng = await neurograph_base(ctx.session)
     await ensure_instrument(ctx, sym)
     instr = await ctx.session.get(Instrument, canonical_symbol(sym))
     if instr is None or instr.asset_class not in CLASSES:
@@ -66,8 +66,8 @@ async def _get_market_link(ctx: ToolCtx, symbol: Any, index_move_pct: Any) -> di
                "barre": [{"t": b.ts.isoformat(), "o": float(b.open), "h": float(b.high), "l": float(b.low),
                           "c": float(b.close)} for b in bars]}
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT_S) as client:
-            r = await client.post(f"{base.rstrip('/')}/legame", json=payload)
+        async with httpx.AsyncClient(timeout=ng.timeout_strumenti) as client:
+            r = await client.post(f"{ng.serie.rstrip('/')}/legame", json=payload)
         r.raise_for_status()
         out = r.json()
     except (httpx.HTTPError, ValueError) as exc:

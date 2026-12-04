@@ -33,7 +33,6 @@ from smtrading.mcp.runtime import ToolCtx, run_tool
 from smtrading.mcp.tools_forecast import (
     MAX_HORIZON,
     N_BARS,
-    TIMEOUT_S,
     _events,
     check_bars,
     neurograph_base,
@@ -78,7 +77,7 @@ async def _get_bracket_odds(ctx: ToolCtx, symbol: Any, side: Any, stop: Any, tar
     stop_p, target_p = _price(stop, "stop"), _price(target, "target")
     entry_p = _price(entry, "entry") if entry not in (None, "") else None
     cost = _cost_bp(cost_bp)
-    neurograph_base()
+    await neurograph_base(ctx.session)
     await ensure_instrument(ctx, sym)
     bars = await fetch_bars(_router(ctx), sym, tf, N_BARS)
     return await bracket_from_bars(ctx.session, sym, tf, h, long, stop_p, target_p, entry_p, bars, cost_bp=cost)
@@ -89,7 +88,7 @@ async def bracket_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: i
                             cost_bp: float | None = None) -> dict:
     """The answer of get_bracket_odds from bars already fetched (the tool and the portal's «Sestante» page);
     entry None is the last close; cost_bp None leaves Sestante's default cost (10 bp per side)."""
-    base = neurograph_base()
+    ng = await neurograph_base(session)
     check_bars(sym, bars, "the odds")
     sd = "buy" if long else "sell"
     entry_p = float(bars[-1].close) if entry_p is None else entry_p
@@ -106,8 +105,8 @@ async def bracket_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: i
     if cost_bp is not None:
         payload["costo_pb"] = cost_bp
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT_S) as client:
-            r = await client.post(f"{base.rstrip('/')}/bracket", json=payload)
+        async with httpx.AsyncClient(timeout=ng.timeout_strumenti) as client:
+            r = await client.post(f"{ng.serie.rstrip('/')}/bracket", json=payload)
         r.raise_for_status()
         out = r.json()
     except (httpx.HTTPError, ValueError) as exc:

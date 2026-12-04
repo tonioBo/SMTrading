@@ -45,7 +45,7 @@ def trend_answer(sym: str, out: dict) -> dict:
 
 async def _get_trend_status(ctx: ToolCtx, symbol: Any) -> dict:
     sym = _str(symbol, "symbol")
-    neurograph_base()
+    await neurograph_base(ctx.session)
     await ensure_instrument(ctx, sym)
     bars = await fetch_bars(_router(ctx), sym, Timeframe.d1, N_BARS)
     if len(bars) < MIN_BARS:
@@ -53,7 +53,7 @@ async def _get_trend_status(ctx: ToolCtx, symbol: Any) -> dict:
                        {"symbol": sym, "bars": len(bars)})
     payload = {"chiamante": await neurograph_caller(ctx.session), "simbolo": sym, "timeframe": "1d",
                "barre": bars_payload(bars)}
-    out = await post_neurograph("tendenza", payload)
+    out = await post_neurograph(ctx.session, "tendenza", payload)
     try:
         return trend_answer(sym, out)
     except (KeyError, TypeError, ValueError, AttributeError) as exc:

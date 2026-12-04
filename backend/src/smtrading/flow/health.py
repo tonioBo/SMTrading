@@ -52,6 +52,7 @@ from smtrading.flow.map import (
     price_source_label,
 )
 from smtrading.flow.sources import stream_status
+from smtrading.neurograph.indirizzo import risolvi
 from smtrading.neurograph.models import NeurographExportNight
 from smtrading.paperclip.config import load_config, match_agent, smt_agents
 from smtrading.paperclip.costs import run_time
@@ -181,7 +182,7 @@ async def _ng(session: AsyncSession, tz: str, *, now: datetime,
     one refusal («attenzione»: PROVIDER_UNAVAILABLE also means too few bars), or
     NG_ERRORS_IN_A_ROW in a row («errore»); a failed nightly export is «errore» too."""
     if not neurograph_url:
-        return _node(UNKNOWN, "Il Sestante non configurato")
+        return _node(UNKNOWN, "Il Sestante non configurato o spento")
     since = now - NG_WINDOW
     calls = (await session.execute(
         select(McpAuditLog.outcome, McpAuditLog.created_at)
@@ -321,7 +322,7 @@ async def _build(session: AsyncSession, redis, now: datetime) -> dict[str, Any]:
         select(BrokerLink.name, BrokerLink.kind, BrokerLink.enabled, BrokerLink.status,
                BrokerLink.last_error, BrokerLink.health_failures, BrokerLink.outage_since,
                BrokerLink.outage_until))).all()
-    ng = await _ng(session, tz, now=now, neurograph_url=get_settings().neurograph_url)
+    ng = await _ng(session, tz, now=now, neurograph_url=(await risolvi(session)).serie)
     tv = await _tv(session, tz)
     ds = await _ds(session)
     conns = await _connectors(session, tz)

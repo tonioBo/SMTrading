@@ -11,8 +11,9 @@ GARCH for crypto and for other timeframes. Sestante's test (T0-f, US equities): 
 earnings release, GARCH's 80 % range held the next-day price 29 % of the time, HAR + events 75 %. The tool's
 description and schema are unchanged (frozen catalog); the answer lists the events in `events`.
 
-`SMT_NEUROGRAPH_URL` (e.g. http://192.168.4.4:18088/api/serie, over the WireGuard VPN) must
-be set; unset or unreachable answers PROVIDER_UNAVAILABLE. The call goes from SMTrading to
+Sestante's address («Indirizzo di Sestante» in the portal's «Sestante» page, else `SMT_NEUROGRAPH_URL`, e.g.
+http://192.168.4.4:18088/api/serie over the WireGuard VPN; `neurograph.indirizzo.risolvi`) must be set and the
+tools switched on; otherwise, or unreachable, the answer is PROVIDER_UNAVAILABLE. The call goes from SMTrading to
 Sestante, so SMTrading's own MCP stays closed to the network.
 """
 
@@ -24,7 +25,6 @@ from mcp.types import CallToolResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.agents.models import Agent
-from smtrading.common.config import get_settings
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.instruments.models import Instrument
 from smtrading.instruments.service import canonical_symbol
@@ -34,11 +34,11 @@ from smtrading.mcp.auth import current_agent
 from smtrading.mcp.instruments import ensure_instrument
 from smtrading.mcp.runtime import ToolCtx, run_tool
 from smtrading.mcp.tools_market import _int, _router, _str, _timeframe
+from smtrading.neurograph.indirizzo import Indirizzi, risolvi
 
 MAX_HORIZON = 20
 N_BARS = 600  # GARCH is fitted on the last closes (Sestante uses at most 2000)
 MIN_BARS = 101
-TIMEOUT_S = 20.0
 
 
 _EVENT_NAMES = {"utili": "earnings", "fed": "fed", "bce": "ecb", "inflazione": "us_cpi", "lavoro": "us_jobs"}
@@ -53,11 +53,14 @@ def _pct(x: float) -> str:
     return f"{100 * x:.2f}"
 
 
-def neurograph_base() -> str:
-    base = get_settings().neurograph_url
-    if not base:
-        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "Sestante is not configured (SMT_NEUROGRAPH_URL)")
-    return base
+async def neurograph_base(session: AsyncSession) -> Indirizzi:
+    """The connection to Sestante's «serie» compartment (`neurograph.indirizzo.risolvi`): PROVIDER_UNAVAILABLE when
+    it is not configured or switched off in the «Sestante» page."""
+    ng = await risolvi(session)
+    if not ng.serie:
+        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE,
+                       "Sestante is not configured or its tools are switched off (Sestante page, SMT_NEUROGRAPH_URL)")
+    return ng
 
 
 async def neurograph_caller(session: AsyncSession) -> dict:
@@ -82,7 +85,7 @@ async def _get_forecast(ctx: ToolCtx, symbol: Any, timeframe: Any, horizon: Any)
     sym = _str(symbol, "symbol")
     tf = _timeframe(timeframe)
     h = _int(horizon, "horizon", 5, MAX_HORIZON)
-    neurograph_base()
+    await neurograph_base(ctx.session)
     await ensure_instrument(ctx, sym)
     bars = await fetch_bars(_router(ctx), sym, tf, N_BARS)
     return await forecast_from_bars(ctx.session, sym, tf, h, bars)
@@ -90,7 +93,7 @@ async def _get_forecast(ctx: ToolCtx, symbol: Any, timeframe: Any, horizon: Any)
 
 async def forecast_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: int, bars: list[Bar]) -> dict:
     """The answer of get_forecast from bars already fetched (the tool and the portal's «Sestante» page)."""
-    base = neurograph_base()
+    ng = await neurograph_base(session)
     check_bars(sym, bars, "a forecast")
     instr = await session.get(Instrument, canonical_symbol(sym))
     payload = {"chiamante": await neurograph_caller(session),
@@ -98,8 +101,8 @@ async def forecast_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: 
                "barre": [{"t": b.ts.isoformat(), "o": float(b.open), "h": float(b.high), "l": float(b.low),
                           "c": float(b.close)} for b in bars]}
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT_S) as client:
-            r = await client.post(f"{base.rstrip('/')}/rischio", json=payload)
+        async with httpx.AsyncClient(timeout=ng.timeout_strumenti) as client:
+            r = await client.post(f"{ng.serie.rstrip('/')}/rischio", json=payload)
         r.raise_for_status()
         out = r.json()
     except (httpx.HTTPError, ValueError) as exc:

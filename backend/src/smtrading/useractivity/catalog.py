@@ -119,6 +119,8 @@ LABELS: dict[str, str] = {
     "markets.untrack": "Fine monitoraggio simboli",
     "markets.neurograph_bracket": "Prova a mano di stop e obiettivo con il Sestante",
     "markets.neurograph_raccolta": "Modifica della raccolta per il Sestante",
+    "markets.neurograph_indirizzo": "Modifica dell'indirizzo di Sestante",
+    "markets.neurograph_indirizzo_prova": "Prova del collegamento con il Sestante",
     "markets.neurograph_storico": "Modifica dell'invio dello storico dei prezzi al Sestante",
     "markets.auto_add": "Aggiunta automatica strumenti",
     "markets.instrument_create": "Creazione strumento",
@@ -296,6 +298,8 @@ ROUTE_ACTIONS: dict[tuple[str, str], str] = {
     ("POST", "/api/tv/claim"): "tv.claim",
     ("POST", "/api/neurograph-lab/{symbol}/bracket"): "markets.neurograph_bracket",
     ("PUT", "/api/neurograph-raccolta"): "markets.neurograph_raccolta",
+    ("PUT", "/api/neurograph-indirizzo"): "markets.neurograph_indirizzo",
+    ("POST", "/api/neurograph-indirizzo/prova"): "markets.neurograph_indirizzo_prova",
     ("PUT", "/api/storico-prezzi/neurograph"): "markets.neurograph_storico",
 }
 

@@ -40,6 +40,7 @@ from smtrading.common.config import get_settings
 from smtrading.common.logsetup import redact_log_text, register_secret
 from smtrading.jobs.runs import run_job_once
 from smtrading.neurograph.export import KINDS, ROME, Kind, build_rows, changed_since
+from smtrading.neurograph.indirizzo import risolvi
 from smtrading.neurograph.models import NeurographExport, NeurographExportNight
 from smtrading.telegram.outbox import enqueue
 
@@ -139,6 +140,9 @@ async def send_day(session: AsyncSession, client: httpx.AsyncClient, kind: Kind,
     key = _key(settings)
     if key is None:
         return SendResult(FAILED, "invio spento: nessuna chiave", stop=True)
+    url = (await risolvi(session, settings=settings)).dati
+    if not url:
+        return SendResult(FAILED, "invio spento nella pagina Sestante", stop=True)
     register_secret(key)
     rows = await build_rows(session, kind, day, tz=ROME)
     body = body_of(rows)
@@ -146,7 +150,7 @@ async def send_day(session: AsyncSession, client: httpx.AsyncClient, kind: Kind,
         result = SendResult(REJECTED, f"file oltre 64 MB ({len(body)} byte): non inviato",
                             None, len(rows))
     else:
-        result = await _post(client, settings.neurograph_export_url, key, kind, day,
+        result = await _post(client, url, key, kind, day,
                              version, body, len(rows))
     await _record(session, kind, day, version, result)
     level = logging.INFO if result.status == CONFIRMED else logging.WARNING

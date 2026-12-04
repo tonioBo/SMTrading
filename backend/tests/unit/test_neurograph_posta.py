@@ -11,7 +11,7 @@ import respx
 
 from smtrading.common.config import get_settings
 from smtrading.flow import pulses
-from smtrading.neurograph import posta
+from smtrading.neurograph import indirizzo, posta
 
 FIX = Path(__file__).resolve().parent.parent / "fixtures" / "neurograph"
 NOW = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
@@ -28,6 +28,10 @@ class FakeRedis:
 
     async def set(self, k, v, ex=None):
         self.kv[k] = v
+
+    async def delete(self, *ks):
+        for k in ks:
+            self.kv.pop(k, None)
 
     async def exists(self, k):
         return int(k in self.kv)
@@ -55,8 +59,28 @@ def seen(monkeypatch):
     return out
 
 
-def test_base_url_from_the_export_host():
-    assert posta.base_url() == BASE
+@pytest.fixture
+def ng(monkeypatch):
+    """The env values (no stored address): the mailbox on the export's host."""
+    conf = indirizzo._from_env()
+
+    async def risolvi(*_a, **_k):
+        return conf
+
+    monkeypatch.setattr(posta, "risolvi", risolvi)
+    return conf
+
+
+def test_urls_from_the_export_host(ng):
+    assert ng.posta == f"{BASE}/posta.md" and ng.guida == f"{BASE}/guida.md" and ng.timeout_posta == 10
+
+
+async def test_switched_off_shows_the_last_copy(ng, seen):
+    off = indirizzo.da_valori({**indirizzo.DEFAULTS, "posta_on": False})
+    r = FakeRedis()
+    r.kv[posta.KEY + "posta"] = json.dumps({"at": "2026-12-04T08:00:00+00:00", "testo": "## 1. A"})
+    got = await posta.load(r, posta.POSTA, off, now=NOW)
+    assert got["raggiungibile"] is False and got["avviso"] == posta.OFF and got["testo"] == "## 1. A" and seen == []
 
 
 def test_parse_the_real_structure():
@@ -96,38 +120,38 @@ def test_parse_caps():
 
 
 @respx.mock
-async def test_fetch_then_cache(seen):
+async def test_fetch_then_cache(ng, seen):
     route = respx.get(f"{BASE}/posta.md").mock(return_value=httpx.Response(200, text=(FIX / "posta.md").read_text()))
     r = FakeRedis()
-    got = await posta.load(r, posta.POSTA, now=NOW)
+    got = await posta.load(r, posta.POSTA, ng, now=NOW)
     assert got["raggiungibile"] and got["aggiornata"] == NOW.isoformat() and got["avviso"] is None
-    again = await posta.load(r, posta.POSTA, now=NOW + timedelta(seconds=posta.FRESH_S - 1))
+    again = await posta.load(r, posta.POSTA, ng, now=NOW + timedelta(seconds=posta.FRESH_S - 1))
     assert again["testo"] == got["testo"] and route.call_count == 1  # fresh copy: no call
-    await posta.load(r, posta.POSTA, now=NOW + timedelta(seconds=posta.FRESH_S + 1))
+    await posta.load(r, posta.POSTA, ng, now=NOW + timedelta(seconds=posta.FRESH_S + 1))
     assert route.call_count == 2
-    await posta.load(r, posta.POSTA, refresh=True, now=NOW + timedelta(seconds=posta.FRESH_S + 2))
+    await posta.load(r, posta.POSTA, ng, refresh=True, now=NOW + timedelta(seconds=posta.FRESH_S + 2))
     assert route.call_count == 3
     assert seen == [("ng_posta", "posta", True)] * 3
 
 
 @respx.mock
-async def test_down_shows_the_last_copy(seen):
+async def test_down_shows_the_last_copy(ng, seen):
     respx.get(f"{BASE}/guida.md").mock(side_effect=httpx.ConnectTimeout("vpn"))
     r = FakeRedis()
-    got = await posta.load(r, posta.GUIDA, now=NOW)
+    got = await posta.load(r, posta.GUIDA, ng, now=NOW)
     assert got == {"raggiungibile": False, "aggiornata": None, "testo": None, "avviso": posta.UNREACHABLE}
     r.kv.pop(posta.KEY + "guida:giu")
     r.kv[posta.KEY + "guida"] = json.dumps({"at": "2026-12-04T08:00:00+00:00", "testo": "# vecchia"})
-    got = await posta.load(r, posta.GUIDA, now=NOW)
+    got = await posta.load(r, posta.GUIDA, ng, now=NOW)
     assert got["raggiungibile"] is False and got["aggiornata"] == "2026-12-04T08:00:00+00:00"
     assert got["testo"] == "# vecchia" and got["avviso"] == "Sestante non raggiungibile (VPN spenta?)"
     assert seen == [("ng_posta", "guida", False)] * 2
-    await posta.load(r, posta.GUIDA, now=NOW)  # down marker: no new call while it lasts
+    await posta.load(r, posta.GUIDA, ng, now=NOW)  # down marker: no new call while it lasts
     assert len(seen) == 2
 
 
 @respx.mock
-async def test_http_error_and_broken_cache(seen):
+async def test_http_error_and_broken_cache(ng, seen):
     respx.get(f"{BASE}/posta.md").mock(return_value=httpx.Response(500))
     r = FakeRedis()
     r.kv[posta.KEY + "posta"] = "{not json"
@@ -137,7 +161,7 @@ async def test_http_error_and_broken_cache(seen):
 
 
 @respx.mock
-async def test_posta_and_guida_payloads(seen):
+async def test_posta_and_guida_payloads(ng, seen):
     respx.get(f"{BASE}/posta.md").mock(return_value=httpx.Response(200, text=(FIX / "posta.md").read_text()))
     respx.get(f"{BASE}/guida.md").mock(return_value=httpx.Response(200, text=(FIX / "guida.md").read_text()))
     r = FakeRedis()

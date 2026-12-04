@@ -2,9 +2,9 @@
 tools, read for the portal's «Sestante» page. Read only: nothing is ever sent from here (a message goes out only from
 the Claude session, after the owner's approval).
 
-SMTrading calls Sestante, never the reverse: the two Markdown files are fetched here, on the server, from the same host
-as the nightly export (`neurograph_export_url`'s scheme and host + `/api/smtrading/posta.md` | `/guida.md`), with a
-short timeout. The last copy is kept in Redis with its time: younger than FRESH_S it answers without a call; when
+SMTrading calls Sestante, never the reverse: the two Markdown files are fetched here, on the server, at the addresses
+of the «Indirizzo di Sestante» (`neurograph.indirizzo.risolvi`: today http://192.168.4.4:18088/api/smtrading/posta.md
+and /guida.md), with its short timeout; switched off there, nothing is fetched. The last copy is kept in Redis with its time: younger than FRESH_S it answers without a call; when
 Sestante does not answer (the VPN is off) the last copy is shown with its time and «non raggiungibile», and for
 DOWN_S no new call is tried (a page reload does not wait the timeout again).
 
@@ -19,18 +19,15 @@ import logging
 import re
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlsplit
 
 import httpx
 
-from smtrading.common.config import get_settings
 from smtrading.flow import pulses
+from smtrading.neurograph.indirizzo import Indirizzi, risolvi
 
 log = logging.getLogger(__name__)
 
 POSTA, GUIDA = "posta", "guida"
-FILES = {POSTA: "posta.md", GUIDA: "guida.md"}
-TIMEOUT_S = 10.0
 FRESH_S = 300  # a copy younger than this answers without a call
 DOWN_S = 60  # after a failed call, no new call for this long
 KEEP_S = 30 * 86400  # the last copy is kept this long
@@ -40,16 +37,11 @@ MAX_BYTES = 512 * 1024
 MAX_MESSAGES = 500
 MAX_SUBJECT, MAX_SENDER, MAX_BODY, MAX_INTRO = 300, 120, 20_000, 2_000
 UNREACHABLE = "Sestante non raggiungibile (VPN spenta?)"
+OFF = "Lettura della posta spenta nell'indirizzo di Sestante"
 
 _HEAD = re.compile(r"^##\s+(?:(\d{1,6})\.\s*)?(.*?)\s*$")
 _META = re.compile(r"^(?P<who>.+?)\s+·\s+(?P<at>\S+)\s+·\s+(?P<state>aperta|chiusa)\s*$", re.IGNORECASE)
 _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
-
-
-def base_url() -> str:
-    """Sestante's «smtrading» compartment, on the host of the nightly export."""
-    u = urlsplit(get_settings().neurograph_export_url)
-    return f"{u.scheme}://{u.netloc}/api/smtrading"
 
 
 def _clean(s: str, cap: int) -> str:
@@ -141,27 +133,33 @@ async def _down(redis: Any, what: str) -> bool:
         return False
 
 
-async def _fetch(what: str) -> str:
-    async with httpx.AsyncClient(timeout=TIMEOUT_S) as client:
-        r = await client.get(f"{base_url()}/{FILES[what]}")
+async def _fetch(url: str, timeout: float) -> str:
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        r = await client.get(url)
     r.raise_for_status()
     if len(r.content) > MAX_BYTES:
         raise ValueError("too large")
     return r.text
 
 
-async def load(redis: Any, what: str, *, refresh: bool = False, now: datetime | None = None) -> dict[str, Any]:
+async def load(redis: Any, what: str, ng: Indirizzi, *, refresh: bool = False,
+               now: datetime | None = None) -> dict[str, Any]:
     """{raggiungibile, aggiornata, testo | None, avviso | None}: the Markdown of `what`, from the cache when fresh,
-    else from Sestante; when Sestante does not answer, the last copy (if any) with `raggiungibile` false."""
+    else from Sestante; when Sestante does not answer (or the mailbox is switched off), the last copy (if any) with
+    `raggiungibile` false."""
     now = now or datetime.now(UTC)
     copy = await _cached(redis, what)
+    url = ng.posta if what == POSTA else ng.guida
+    if not url:
+        return {"raggiungibile": False, "aggiornata": copy["at"] if copy else None,
+                "testo": copy["testo"] if copy else None, "avviso": OFF}
     if copy and not refresh:
         age = (now - datetime.fromisoformat(copy["at"])).total_seconds()
         if 0 <= age < FRESH_S:
             return {"raggiungibile": True, "aggiornata": copy["at"], "testo": copy["testo"], "avviso": None}
     if refresh or not await _down(redis, what):
         try:
-            text = await _fetch(what)
+            text = await _fetch(url, ng.timeout_posta)
         except (httpx.HTTPError, ValueError, UnicodeDecodeError) as exc:
             log.info("posta: Sestante did not answer %s (%s)", what, type(exc).__name__)
             await pulses.add(redis, pulses.NG_POSTA, what, ok=False, now=now)
@@ -182,14 +180,23 @@ async def load(redis: Any, what: str, *, refresh: bool = False, now: datetime | 
             "testo": copy["testo"] if copy else None, "avviso": UNREACHABLE}
 
 
-async def posta(redis: Any, *, refresh: bool = False) -> dict[str, Any]:
+async def forget(redis: Any) -> None:
+    """Drop the copies and the down markers (the address changed)."""
+    try:
+        await asyncio.wait_for(redis.delete(*(KEY + w + s for w in (POSTA, GUIDA) for s in ("", ":giu"))),
+                               REDIS_TIMEOUT_S)
+    except Exception:  # noqa: BLE001  they expire on their own
+        log.debug("posta: copies not dropped")
+
+
+async def posta(redis: Any, session: Any = None, *, refresh: bool = False) -> dict[str, Any]:
     """The mailbox for the portal: {raggiungibile, aggiornata, avviso, introduzione, messaggi, aperti}."""
-    got = await load(redis, POSTA, refresh=refresh)
+    got = await load(redis, POSTA, await risolvi(session), refresh=refresh)
     parsed = parse_posta(got.pop("testo") or "")
     return {**got, **parsed, "aperti": sum(1 for m in parsed["messaggi"] if m["aperta"])}
 
 
-async def guida(redis: Any, *, refresh: bool = False) -> dict[str, Any]:
+async def guida(redis: Any, session: Any = None, *, refresh: bool = False) -> dict[str, Any]:
     """The guide for the portal: {raggiungibile, aggiornata, avviso, testo} (Markdown, rendered sanitized)."""
-    got = await load(redis, GUIDA, refresh=refresh)
+    got = await load(redis, GUIDA, await risolvi(session), refresh=refresh)
     return {**got, "testo": _CTRL.sub("", got["testo"]) if got["testo"] else None}

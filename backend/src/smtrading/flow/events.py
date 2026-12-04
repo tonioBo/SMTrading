@@ -412,7 +412,7 @@ def storico_dati_label(kind: str, n: int, ok: bool) -> str:
     what = STORICO_DATI_IT.get(kind, kind)
     return f"storico: {n} {what}" if ok else f"storico: {what} non scritti"
 NG_SEND_ROUTE = {"barre1m": "px", "mercato": "px", "portafoglio": "db"}
-NG_POSTA_IT = {"posta": "lettura della posta", "guida": "lettura della guida"}
+NG_POSTA_IT = {"posta": "lettura della posta", "guida": "lettura della guida", "prova": "prova del collegamento"}
 PC_TASK_IT = {"goals": "avviso sull'obiettivo", "protection": "compito sulle protezioni"}
 PC_READ_IT = {"costs": "costi e cicli"}
 

@@ -17,7 +17,8 @@ for its screens (Prezzi: the indices, followed titles and sector map of «Mercat
 more than 600 titles: the changes at the last close, from the daily rows in the Database,
 `routes_explore.LIVE_SNAPSHOT_MAX`). Portale → Motore / Database / Telegram: a person's
 action in the portal (the `admin:*` audit rows, a test message); Portale → Sestante: the «Posta di Sestante»,
-the mailbox and the guide read from Sestante (`smtrading.neurograph.posta`, per minute totals). Sorveglianza → Telegram: the
+the mailbox and the guide read from Sestante (`smtrading.neurograph.posta`) and the «Prova collegamento» of its
+address (`smtrading.neurograph.indirizzo`), per minute totals. Sorveglianza → Telegram: the
 monitoring jobs' messages (each system message is drawn from the node that sends it:
 `telegram.outbox.ORIGINS`); Sorveglianza → Paperclip: a task opened for an agent (goal alerts,
 protections); Sorveglianza → Motore: the system's own orders (day close, plan close); Paperclip →

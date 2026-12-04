@@ -12,6 +12,7 @@ import { useBracketOdds, useNeurographLab, type BracketOdds, type Forecast, type
 import { ChartBoundary, PriceChart } from "@/components/charts";
 import type { PriceOverlay } from "@/components/charts/types";
 import { FormField, selectClass } from "@/components/FormField";
+import { IndirizzoSestante } from "@/components/IndirizzoSestante";
 import { NeurographRaccolta } from "@/components/NeurographRaccolta";
 import { StoricoNeurograph } from "@/components/StoricoNeurograph";
 import { StrumentiNeurograph } from "@/components/StrumentiNeurograph";
@@ -306,6 +307,7 @@ export default function NeurographLab() {
 
       <StrumentiNeurograph />
       <PostaSestante />
+      <IndirizzoSestante />
       <NeurographRaccolta />
       <StoricoNeurograph />
     </div>

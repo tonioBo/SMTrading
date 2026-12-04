@@ -37,7 +37,6 @@ from smtrading.mcp.runtime import ToolCtx, run_tool
 from smtrading.mcp.tools_forecast import (
     MAX_HORIZON,
     N_BARS,
-    TIMEOUT_S,
     _events,
     check_bars,
     neurograph_base,
@@ -56,7 +55,7 @@ async def _get_regime(ctx: ToolCtx, symbol: Any, timeframe: Any, horizon: Any) -
     sym = _str(symbol, "symbol")
     tf = _timeframe(timeframe)
     h = _int(horizon, "horizon", 5, MAX_HORIZON)
-    neurograph_base()
+    await neurograph_base(ctx.session)
     await ensure_instrument(ctx, sym)
     bars = await fetch_bars(_router(ctx), sym, tf, N_BARS)
     return await regime_from_bars(ctx.session, sym, tf, h, bars)
@@ -64,7 +63,7 @@ async def _get_regime(ctx: ToolCtx, symbol: Any, timeframe: Any, horizon: Any) -
 
 async def regime_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: int, bars: list[Bar]) -> dict:
     """The answer of get_regime from bars already fetched (the tool and the portal's «Sestante» page)."""
-    base = neurograph_base()
+    ng = await neurograph_base(session)
     check_bars(sym, bars, "the regime")
     instr = await session.get(Instrument, canonical_symbol(sym))
     payload = {"chiamante": await neurograph_caller(session),
@@ -72,8 +71,8 @@ async def regime_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: in
                "barre": [{"t": b.ts.isoformat(), "o": float(b.open), "h": float(b.high), "l": float(b.low),
                           "c": float(b.close)} for b in bars]}
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT_S) as client:
-            r = await client.post(f"{base.rstrip('/')}/regime", json=payload)
+        async with httpx.AsyncClient(timeout=ng.timeout_strumenti) as client:
+            r = await client.post(f"{ng.serie.rstrip('/')}/regime", json=payload)
         r.raise_for_status()
         out = r.json()
     except (httpx.HTTPError, ValueError) as exc:
