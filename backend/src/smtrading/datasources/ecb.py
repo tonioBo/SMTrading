@@ -13,7 +13,8 @@ The ECB's reuse policy asks to cite the source (`ATTRIBUTION`). `history` reads 
 The portal sits behind a web firewall that answers an instant 503 to requests that come
 too close together (04/12: one group in three failed and the connector stayed «in errore»):
 the requests are spaced `MIN_INTERVAL_S` apart and a 503 is tried again after
-`RETRY_WAITS_S`; an answer on a later attempt clears that attempt's failure.
+`RETRY_WAITS_S`; an answer on a later attempt clears that attempt's failure. An answer may
+take up to `TIMEOUT_S` (the portal is slow at times: 26 s for the inflation group on 04/12).
 """
 
 import asyncio
@@ -48,6 +49,9 @@ GROUPS: tuple[tuple[str, str], ...] = (
 )
 HEALTH_GROUP = GROUPS[1]
 MIN_INTERVAL_S = 1.5  # between two requests to the portal
+# one answer may take this long: 04/12 the HICP group took 25.9 s and the 15 s of the other
+# sources left the connector «in errore» (ReadTimeout) and the group out of the cache
+TIMEOUT_S = 45.0
 RETRY_WAITS_S = (3.0, 8.0)  # before each new attempt after a 503
 
 
@@ -132,6 +136,7 @@ class Ecb(DataSource):
     capabilities = frozenset({"dati economici area euro"})
     default_rate_limit_per_min = 30
     attribution = ATTRIBUTION
+    timeout_s = TIMEOUT_S
 
     def headers(self) -> dict[str, str]:
         return {"Accept": "text/csv"}

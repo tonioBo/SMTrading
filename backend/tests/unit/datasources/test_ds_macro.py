@@ -201,3 +201,20 @@ async def test_ecb_requests_are_spaced(monkeypatch):
     monkeypatch.setattr(ecb.asyncio, "sleep", fake_sleep)
     await ecb.Ecb({}, _ecb_routes().client(), None).snapshot()
     assert len(waits) >= len(ecb.GROUPS) - 1 and all(w > 0 for w in waits)
+
+
+async def test_ecb_waits_longer_than_the_other_sources():
+    """04/12: the portal took 26 s for the inflation group; with the 15 s of the other sources
+    the read failed (ReadTimeout) and the connector stayed «in errore»."""
+    seen = []
+
+    class Http:
+        async def get(self, url, *, params=None, headers=None, timeout=None):
+            seen.append(timeout)
+            return httpx.Response(200, text=fixture_text("ecb_long_rates.csv"),
+                                  request=httpx.Request("GET", url))
+
+    await ecb.Ecb({}, Http(), None)._get(f"{ecb.BASE_URL}/IRS/x")
+    await fred.Fred({"api_key": KEY}, Http(), None)._get("https://example.invalid/fred")
+    assert seen == [ecb.TIMEOUT_S, base.TIMEOUT_S]
+    assert ecb.TIMEOUT_S > 30 > base.TIMEOUT_S

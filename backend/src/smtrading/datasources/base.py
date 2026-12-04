@@ -73,6 +73,9 @@ class DataSource:
     default_daily_budget: ClassVar[int | None] = None
     # the citation the source's terms require in every answer (None: none required)
     attribution: ClassVar[str | None] = None
+    # the longest wait for one answer (a slow portal raises it: the tools cap their own wait
+    # and let the read go on, so a longer one fills the cache instead of failing)
+    timeout_s: ClassVar[float] = TIMEOUT_S
 
     def __init__(self, config: dict, http: httpx.AsyncClient, redis: Any = None,
                  admit: Callable[[], Awaitable[None]] | None = None) -> None:
@@ -104,7 +107,8 @@ class DataSource:
             await self.admit()
         await self._pace()
         try:
-            r = await self.http.get(url, params=params, headers=self.headers(), timeout=TIMEOUT_S)
+            r = await self.http.get(url, params=params, headers=self.headers(),
+                                    timeout=self.timeout_s)
         except httpx.HTTPError as e:  # never the URL: it may carry a key
             self.outcome = (False, f"{type(e).__name__}")
             raise SourceError(f"{self.label} non risponde ({type(e).__name__})") from None
