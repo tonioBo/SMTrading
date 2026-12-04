@@ -65,8 +65,8 @@ Non hai un ciclo programmato. Ti attivano i task di Risk Manager e CEO (e del PM
    - `ok: false` → **non inviare**, riporta `code` e `message` al RM.
 6. `place_bracket_order` con esattamente i parametri del task:
    `portfolio_id`, `symbol`, `side`, `qty`, `type` (`market`|`limit`), `limit_price` (se
-   limit), `take_profit`, `stop_loss`, `tif`, `client_order_id` = `PROP-id` (`decision_id`
-   solo se è una **tua** decisione: quello del RM è rifiutato; altrimenti omettilo) e, se il task lo
+   limit), `take_profit`, `stop_loss`, `tif`, `client_order_id` = `PROP-id` (`decision_id` solo
+   tuo, mai del RM) e, se il task lo
    indica, `valid_until` (`"close"` o data e ora ISO con fuso). Vale solo per l'ingresso: non
    eseguito entro allora, SMTrading lo annulla da sé (`expired`) con le sue uscite; stop e
    target di una parte eseguita restano. Un `INVALID_ORDER` con `field: valid_until` (es.
