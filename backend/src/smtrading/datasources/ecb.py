@@ -161,10 +161,13 @@ class Ecb(DataSource):
                                     params=params or {"lastNObservations": 2, "format": "csvdata"})
                 break
             except SourceError as e:
-                # a 503, or a connection that failed fast (reset, refused): tried again; a
-                # timeout already used its TIMEOUT_S and is not
+                # a 503, or a connection that broke without an answer (reset, refused, the
+                # server closing it: RemoteProtocolError, seen 04/12): tried again; a timeout
+                # already used its TIMEOUT_S and is not
+                reason = (self.outcome or (True, None))[1] or ""
+                dropped = e.status is None and not reason.endswith("Timeout")
                 quick = e.status is None and time.monotonic() - started < QUICK_FAIL_S
-                if (e.status != 503 and not quick) or wait is None:
+                if (e.status != 503 and not quick and not dropped) or wait is None:
                     raise
                 self.outcome = before  # this attempt's failure is not the read's
                 await asyncio.sleep(wait)

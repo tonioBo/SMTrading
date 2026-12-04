@@ -233,3 +233,43 @@ async def test_ecb_quick_connection_error_tried_again():
     src = ecb.Ecb({}, rec.client(), None)
     await src.health_check()
     assert calls["n"] == 2 and src.outcome == (True, None)
+
+
+async def test_ecb_dropped_connection_tried_again(monkeypatch):
+    """04/12 10:55: «RemoteProtocolError» (the ECB closed the connection with no answer,
+    after more than QUICK_FAIL_S) left the connector in error: it is tried again."""
+    calls = {"n": 0}
+    real = ecb.time.monotonic
+    clock = {"t": 1000.0}
+
+    def slow_clock():
+        return clock["t"]
+
+    def dropped(request):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            clock["t"] += 10  # the server held the connection, then closed it
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+        return httpx.Response(200, text=fixture_text("ecb_long_rates.csv"))
+
+    monkeypatch.setattr(ecb.time, "monotonic", slow_clock)
+    src = ecb.Ecb({}, _ecb_routes(IRS=dropped).client(), None)
+    out = await src.snapshot()
+    monkeypatch.setattr(ecb.time, "monotonic", real)
+    by = {s["id"]: s for s in out}
+    assert by["IT_10Y"]["value"] == "4.680" and calls["n"] == 2
+    assert src.outcome == (True, None)
+
+
+async def test_ecb_timeout_is_not_tried_again(monkeypatch):
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(ecb.time, "monotonic", lambda: clock["t"])
+
+    def slow(request):
+        clock["t"] += 45  # the whole time limit spent
+        raise httpx.ReadTimeout("timed out")
+
+    rec = _ecb_routes(IRS=slow)
+    src = ecb.Ecb({}, rec.client(), None)
+    await src.snapshot()
+    assert len([r for r in rec.requests if "/IRS/" in str(r.url)]) == 1
