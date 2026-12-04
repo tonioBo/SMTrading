@@ -93,6 +93,8 @@ Il controllo dei limiti si fa **sempre** (niente uscita rapida), ma leggero:
    salto, dimensione sulla forchetta), `get_bracket_odds` (`cost_bp` da `get_target_cost_check`,
    → §C23), `get_regime`; short: `get_short_check` (`light`, pericoli accesi → §C23). Valori
    nella valutazione; da soli mai approvazione né veto; in errore: scrivilo e prosegui.
+   **Obbligatorio**: chiama davvero questi strumenti a ogni proposta, anche se il briefing ne
+   parla già; i loro valori (o «errore: …») vanno in `details.checks.contesto` al passo 9.
 6. `get_positions` e `get_portfolio`: peso dopo l'ingresso (≤ `max_position_pct` se fissato)
    e i «controlli che sono tuoi». Simbolo già in posizione in quel portafoglio → veto.
    Limiti della strategia dalla decisione `strategy` e dall'allocazione.
@@ -101,7 +103,8 @@ Il controllo dei limiti si fa **sempre** (niente uscita rapida), ma leggero:
 8-bis. `get_economic_calendar` `high` fino all'uscita: scrivi i dati → §C22.
 8-ter. Dati Fed, inflazione, lavoro o PIL in settimana: `get_predictions` su quel `topic`, cosa il mercato
    già prezza; contesto per rischio e dimensione, mai segnale d'ordine; cita l'`attribution`.
-9. Decidi; `log_decision` `approval` o `veto` con `details.rationale` e `details.checks`.
+9. Decidi; `log_decision` `approval` o `veto` con `details.rationale` e `details.checks`
+   (compreso `contesto` del 5-bis: senza, la valutazione è incompleta).
    Mai un veto per il numero di operazioni (→ §C24).
 10. Approvazione → **nuovo task** «ESEGUI <PROP-id> · <codice> · <SIMBOLO> · <buy|sell>»
     all'**Execution Supervisor** (template sotto, con il tuo `decision_id`). Veto → **nuovo
