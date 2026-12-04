@@ -475,17 +475,22 @@ def _conn(status="error"):
 
 
 async def test_connection_in_error_one_refresh_one_warning_flagged_until_healthy(sm):
+    from datetime import timedelta
     await _seed(sm)
     fake = FakePaperclip({}, {}, connections=[_conn()])
-    for _ in range(2):
+    for minutes in (0, 5):
         with _respx() as router:
             fake.mock(router)
-            await _reader(sm, "fp-old").tick()
+            await _reader_at(sm, "fp-old", NOW + timedelta(minutes=minutes)).tick()
             refreshes = _paths(router, "POST", REFRESH)
-        if _ == 0:
+        if minutes == 0:
             assert refreshes == ["/api/tool-connections/c1/catalog/refresh"]
         else:
-            assert refreshes == []  # one refresh per episode
+            assert refreshes == []  # not again within RETRY_EVERY_S
+    with _respx() as router:  # 15 minutes later: tried again, no new warning
+        fake.mock(router)
+        await _reader_at(sm, "fp-old", NOW + timedelta(minutes=16)).tick()
+        assert len(_paths(router, "POST", REFRESH)) == 1
     (alert,) = await _alerts(sm)
     assert (alert.level, alert.category) == ("warning", "system")
     assert alert.text.startswith("⚠ Collegamento strumenti «SMTrading» in errore")
@@ -502,28 +507,52 @@ async def test_connection_in_error_one_refresh_one_warning_flagged_until_healthy
     fake.connections = [_conn("healthy")]
     with _respx() as router:
         fake.mock(router)
-        await _reader(sm, "fp-old").tick()
+        await _reader_at(sm, "fp-old", NOW + timedelta(minutes=20)).tick()
     async with sm() as s:
         assert (await load_health(s))["errors"] == {}
+    alerts = await _alerts(sm)
+    assert len(alerts) == 2 and alerts[-1].text.startswith("✅ Collegamento strumenti «SMTrading»")
     fake.connections = [_conn()]  # a new episode: a new refresh and warning
     with _respx() as router:
         fake.mock(router)
-        await _reader(sm, "fp-old").tick()
+        await _reader_at(sm, "fp-old", NOW + timedelta(minutes=25)).tick()
         assert len(_paths(router, "POST", REFRESH)) == 1
-    assert len(await _alerts(sm)) == 2
+    assert len(await _alerts(sm)) == 3
 
 
-async def test_refresh_that_clears_the_error_is_reported_and_not_flagged(sm):
+async def test_refresh_that_clears_the_error_says_nothing(sm):
     await _seed(sm)
     fake = FakePaperclip({}, {}, connections=[_conn()])
     fake.clear_on_refresh = True
     with _respx() as router:
         fake.mock(router)
         await _reader(sm, "fp-old").tick()
-    (alert,) = await _alerts(sm)
-    assert alert.text.endswith("catalogo riletto, errore risolto.")
+        assert len(_paths(router, "POST", REFRESH)) == 1
+    assert await _alerts(sm) == []
     async with sm() as s:
         assert (await load_health(s))["errors"] == {}
+
+
+async def test_connections_in_error_during_an_api_restart_are_left_alone(sm):
+    """04/12: a deploy restarted the API, Paperclip marked 9 connections in error and the
+    check refreshed them against the API still down (ECONNREFUSED): 9 warnings."""
+    from smtrading.paperclip.reader import PaperclipReader
+
+    async def down() -> bool:
+        return False
+
+    await _seed(sm)
+    fake = FakePaperclip({}, {}, connections=[_conn()])
+    with _respx() as router:
+        fake.mock(router)
+        reader = _reader(sm, "fp-old")
+        reader._health._ready = down
+        await reader.tick()
+        assert _paths(router, "POST", REFRESH) == []
+    assert await _alerts(sm) == []
+    async with sm() as s:
+        assert (await load_health(s))["errors"] == {}
+    assert PaperclipReader  # the reader wires the API probe in production
 
 
 async def test_connections_read_failure_is_only_recorded(sm):

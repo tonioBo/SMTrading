@@ -46,6 +46,7 @@ from smtrading.paperclip.config import PaperclipConfig, load_config, load_state,
 from smtrading.paperclip.costs import _amount, daily_costs
 from smtrading.paperclip.models import AgentCostDay
 from smtrading.paperclip.sessions import SessionClientFactory, SessionRefresher
+from smtrading.paperclip.sessions import api_ready as api_ready_probe
 from smtrading.paperclip.tool_sync import ConnectionHealth
 from smtrading.telegram.outbox import enqueue
 from smtrading.worker.jobstate import job_tick
@@ -196,7 +197,8 @@ class PaperclipReader:
                                           clock=self._clock,
                                           **({"ready": ready} if ready else {}))
         self._health = ConnectionHealth(sessionmaker, clock=self._clock, client_factory=(
-            session_client_factory or (lambda cfg: PaperclipClient(cfg, allow_tool_sync=True))))
+            session_client_factory or (lambda cfg: PaperclipClient(cfg, allow_tool_sync=True))),
+            **({"ready": ready} if ready else {"ready": api_ready_probe}))
 
     async def run(self) -> None:
         while True:

@@ -31,17 +31,22 @@ someone refreshes it (on 03/12 the catalogs were still the ones of 20/11).
    stops the others and never raises.
 
 2. `ConnectionHealth` (reader pass, every 5 minutes): `GET …/tools/connections`; a
-   connection whose `healthStatus` is `error` gets one catalog refresh (that cleared it on
-   03/12) and one Telegram warning per episode; while it stays in error it is flagged in
-   «Salute del sistema» (`app_settings["paperclip_connections"]`). Paperclip's `lastError`
-   text is shown only in the portal, never on Telegram.
+   connection whose `healthStatus` is `error` gets a catalog refresh (that cleared it on
+   03/12), again every `RETRY_EVERY_S` while the error lasts. Nothing is touched nor said
+   while SMTrading's own API is not answering (`ready`): a deploy restarts it and Paperclip
+   marks every connection in error for that minute (04/12: 9 warnings and a critical
+   sentinel alert for a restart). A refresh that clears the error at once says nothing; an
+   error still there after its refresh gets one Telegram warning per episode, and its end
+   one «risolto» line. While in error a connection is flagged in «Salute del sistema»
+   (`app_settings["paperclip_connections"]`). Paperclip's `lastError` text is shown only in
+   the portal, never on Telegram.
 
 Every request is made with no transaction open (R9)."""
 
 import copy
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -314,8 +319,10 @@ def sync_warning(missing: dict[str, list[str]], errors: dict[str, str]) -> str |
 
 # -- 2. connection health -----------------------------------------------------------------
 
+RETRY_EVERY_S = 900  # a connection still in error gets a new catalog refresh this often
+
 DEFAULT_HEALTH: dict[str, Any] = {
-    "errors": {},  # connection id -> {name, error, since, refreshed}
+    "errors": {},  # connection id -> {name, error, since, refreshed_at, warned}
     "checked_at": None,
     "last_error": None,  # the check itself failed
 }
@@ -339,7 +346,7 @@ def _short(text: Any) -> str | None:
 def health_warning(name: str, cleared: bool, refresh_failed: bool) -> str:
     head = f"⚠ Collegamento strumenti «{name}» in errore in Paperclip"
     if cleared:
-        return f"{head}: catalogo riletto, errore risolto."
+        return f"✅ Collegamento strumenti «{name}» di nuovo a posto in Paperclip."
     how = "rilettura del catalogo non riuscita" if refresh_failed else \
         "la rilettura del catalogo non l'ha risolto"
     return (f"{head}: {how}; gli agenti non vedono gli strumenti di questo collegamento. "
@@ -377,12 +384,18 @@ def health_reasons(state: dict[str, Any] | None) -> list[str]:
 ClientFactory = Callable[[PaperclipConfig], PaperclipClient]
 
 
+async def _ready_always() -> bool:
+    return True
+
+
 class ConnectionHealth:
     def __init__(self, sessionmaker: async_sessionmaker, *,
-                 client_factory: ClientFactory, clock: Callable[[], datetime]) -> None:
+                 client_factory: ClientFactory, clock: Callable[[], datetime],
+                 ready: Callable[[], Awaitable[bool]] = _ready_always) -> None:
         self._sm = sessionmaker
         self._client_factory = client_factory
         self._clock = clock
+        self._ready = ready
 
     async def check(self, cfg: PaperclipConfig) -> None:
         """One pass; never raises."""
@@ -396,13 +409,20 @@ class ConnectionHealth:
     async def _check(self, cfg: PaperclipConfig) -> None:
         async with self._sm() as session:
             known = (await load_health(session))["errors"]
-        new: dict[str, dict] = {}  # connection id -> {cleared, refresh_failed, name}
+        now_dt = self._clock()
+        refreshed: dict[str, bool] = {}  # connection id -> the refresh failed
         try:
             async with self._client_factory(cfg) as client:
                 broken = {str(c["id"]): c for c in await client.tool_connections()
                           if c.get("id") and _is_error(c)}
-                for cid, conn in broken.items():
-                    if cid in known:
+                if broken and not await self._ready():
+                    log.info("tool connections in error while SMTrading's API is not "
+                             "answering (a restart?): checked again on the next pass")
+                    return
+                for cid in broken:
+                    last = (known.get(cid) or {}).get("refreshed_at")
+                    if last and (now_dt - datetime.fromisoformat(last)).total_seconds() \
+                            < RETRY_EVERY_S:
                         continue
                     failed = False
                     try:
@@ -411,33 +431,42 @@ class ConnectionHealth:
                         failed = True
                         log.warning("catalog refresh of a connection in error failed: %s",
                                     e.message)
-                    new[cid] = {"name": _conn_name(conn), "refresh_failed": failed}
-                if new:
+                    refreshed[cid] = failed
+                if refreshed:
                     broken = {str(c["id"]): c for c in await client.tool_connections()
                               if c.get("id") and _is_error(c)}
         except PaperclipError as e:
             async with self._sm() as session, session.begin():
                 state = await load_health(session, for_update=True)
-                state.update(last_error=e.message, checked_at=self._clock().isoformat())
+                state.update(last_error=e.message, checked_at=now_dt.isoformat())
                 await _save_health(session, state)
             return
-        now = self._clock().isoformat()
+        now = now_dt.isoformat()
         async with self._sm() as session, session.begin():
             state = await load_health(session, for_update=True)
             errors = {}
             for cid, conn in broken.items():
                 prev = state["errors"].get(cid) or {}
-                errors[cid] = {"name": _conn_name(conn), "error": _short(conn.get("lastError")),
-                               "since": prev.get("since") or now, "refreshed": True}
-            for cid, info in new.items():
-                cleared = cid not in broken
-                if cleared:
-                    log.info("connection %s: error cleared by a catalog refresh", info["name"])
-                else:
-                    log.warning("connection %s in error after a catalog refresh", info["name"])
-                await enqueue(session, source="system:sorv", category="system",
-                              level="warning",
-                              text=health_warning(info["name"], cleared,
-                                                  info["refresh_failed"]))
+                name = _conn_name(conn)
+                warned = bool(prev.get("warned"))
+                if not warned:  # still in error after its refresh: said once per episode
+                    log.warning("connection %s in error after a catalog refresh", name)
+                    await enqueue(session, source="system:sorv", category="system",
+                                  level="warning",
+                                  text=health_warning(name, False, refreshed.get(cid, False)))
+                    warned = True
+                errors[cid] = {"name": name, "error": _short(conn.get("lastError")),
+                               "since": prev.get("since") or now,
+                               "refreshed_at": now if cid in refreshed
+                               else prev.get("refreshed_at"),
+                               "warned": warned}
+            for cid, prev in state["errors"].items():
+                if cid not in broken and prev.get("warned"):
+                    await enqueue(session, source="system:sorv", category="system",
+                                  level="info",
+                                  text=health_warning(prev.get("name") or cid, True, False))
+            for cid in refreshed:
+                if cid not in broken:
+                    log.info("connection %s: error cleared by a catalog refresh", cid)
             state.update(errors=errors, checked_at=now, last_error=None)
             await _save_health(session, state)
