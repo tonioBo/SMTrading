@@ -104,8 +104,9 @@ MAX_MARK_SPREAD = MAX_SPREAD
 
 def mark_price(quote: Quote) -> Decimal:
     """Mid when both bid and ask are present and the spread is at most MAX_MARK_SPREAD of
-    the mid; with a wider spread the last trade (when there is one); else last;
-    PROVIDER_UNAVAILABLE if neither."""
+    the mid; with a wider spread the last trade (when there is one); else last; else the one
+    side there is (04/12 at the US open a quote with only an ask and no last made the daily
+    loss check of MOD fail); PROVIDER_UNAVAILABLE if none."""
     if quote.bid is not None and quote.ask is not None:
         with localcontext() as ctx:
             ctx.prec = _PREC
@@ -116,6 +117,9 @@ def mark_price(quote: Quote) -> Decimal:
         return quote.last
     if quote.last is not None:
         return quote.last
+    side = quote.bid if quote.bid is not None else quote.ask
+    if side is not None and side > 0:
+        return side
     raise SMTError(
         ErrorCode.PROVIDER_UNAVAILABLE, "quote has no price", {"symbol": quote.symbol}
     )

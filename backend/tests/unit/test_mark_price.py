@@ -35,3 +35,15 @@ def test_only_last():
 def test_no_price():
     with pytest.raises(SMTError):
         mark_price(q())
+
+
+def test_one_side_only_is_the_mark():
+    """04/12 15:28: at the US open AAPL came with only an ask and no last; the daily loss
+    check of MOD failed «quote has no price»."""
+    assert mark_price(q(ask="280.5")) == D("280.5")
+    assert mark_price(q(bid="280.1")) == D("280.1")
+
+
+def test_zero_side_is_no_price():
+    with pytest.raises(SMTError):
+        mark_price(q(bid="0"))
