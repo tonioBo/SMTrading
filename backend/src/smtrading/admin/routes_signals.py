@@ -11,10 +11,15 @@ passed}] (the entry filters; empty without)}], intraday}]}]}: numbers as strings
 (INTRADAY_TIMEFRAMES, `intraday_enabled`), value_now null
 without a forming bar (market closed,
 stale quote...). Portfolios by name (a strategy without portfolio last, portfolio_id
-null). The answer is cached CACHE_TTL_S in redis: open tabs refreshing every minute
-cost one computation per minute; `as_of` is when it was computed.
+null). The answer is fresh for CACHE_TTL_S: open tabs refreshing every minute cost one
+computation per minute; `as_of` is when it was computed. It stays in Redis KEEP_S: an
+answer older than CACHE_TTL_S is served at once and recomputed in the background (one at a
+time), so no tab waits the 16-17 s of a computation (04/12/2026) once there is an answer.
+Only a cold cache (none, or older than KEEP_S) computes while the caller waits. No more
+provider requests than before: a recomputation happens only when someone reads the page.
 """
 
+import asyncio
 import json
 import logging
 from dataclasses import asdict
@@ -38,6 +43,8 @@ router = APIRouter(prefix="/api", tags=["signals"], dependencies=[Depends(requir
 
 CACHE_KEY = "signals:v4"  # v2: `exit`; v3: `filters`; v4: `intraday`
 CACHE_TTL_S = 60
+KEEP_S = 15 * 60  # a stale answer served while the new one is computed
+_refreshing: set[asyncio.Task] = set()  # background recomputations (kept referenced)
 
 
 _WATCH_ONLY = ("triggered_prev", "exit_prev")  # the intraday watch's, not the page's
@@ -82,10 +89,42 @@ async def cached_signals(redis) -> dict | None:
     return json.loads(cached) if cached is not None else None
 
 
+def _fresh(body: dict, now: datetime) -> bool:
+    try:
+        as_of = datetime.fromisoformat(body["as_of"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return (now - as_of).total_seconds() <= CACHE_TTL_S
+
+
+def _refresh_soon(request: Request, redis) -> None:
+    """Recompute in the background, unless a recomputation is already running."""
+    if page_lock(CACHE_KEY).locked() or _refreshing:
+        return
+
+    async def run() -> None:
+        async with page_lock(CACHE_KEY):
+            body = await cached_signals(redis)
+            if body is not None and _fresh(body, datetime.now(UTC)):
+                return
+            try:
+                async with request.app.state.sessionmaker() as session:
+                    await _compute_signals(request, session, redis)
+            except Exception:
+                log.warning("signals background refresh failed", exc_info=True)
+
+    task = asyncio.create_task(run())
+    _refreshing.add(task)
+    task.add_done_callback(_refreshing.discard)
+
+
 async def signals_body(request: Request, session, redis) -> dict:
-    """The GET /api/signals answer: from the cache, else computed (once at a time: tabs
-    asking together wait for it, then read it from the cache) and cached."""
+    """The GET /api/signals answer: a fresh cached one; a stale one at once (recomputed in
+    the background); else computed now (once at a time: tabs asking together wait for it,
+    then read it from the cache) and cached."""
     if (body := await cached_signals(redis)) is not None:
+        if not _fresh(body, datetime.now(UTC)):
+            _refresh_soon(request, redis)
         return body
     async with page_lock(CACHE_KEY):
         if (body := await cached_signals(redis)) is not None:
@@ -103,7 +142,7 @@ async def _compute_signals(request: Request, session, redis) -> dict:
         select(Portfolio.id).where(Portfolio.intraday_enabled.is_(True))))
     body = _payload(items, now, intraday_ids)
     try:
-        await redis.set(CACHE_KEY, json.dumps(body), ex=CACHE_TTL_S)
+        await redis.set(CACHE_KEY, json.dumps(body), ex=KEEP_S)
     except RedisError:
         log.warning("signals cache write failed", exc_info=True)
     return body
