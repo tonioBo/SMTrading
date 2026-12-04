@@ -97,6 +97,16 @@ class DataProvider:
     async def get_quotes(self, items: list[tuple[str, str]]) -> dict[str, Quote]:
         raise self._unsupported("quote")
 
+    # symbols one get_quotes call serves for a fixed price (quote_cost): the poller sends a
+    # class's due symbols in chunks this big when this provider comes first (0: the
+    # poller's own small chunks, the call costing a token per symbol)
+    quote_batch_max: ClassVar[int] = 0
+
+    def quote_cost(self, items: list[tuple[str, str]]) -> int:
+        """Rate-limit tokens of one get_quotes call: by default one per symbol (one request
+        each); a provider with a multi-symbol endpoint counts its HTTP requests."""
+        return len(items)
+
     # batch day changes (router.get_day_changes): at most `day_change_chunk` items per
     # call, each call costing `day_change_cost` rate-limit tokens (one HTTP request)
     day_change_chunk: ClassVar[int] = 0

@@ -460,6 +460,46 @@ async def test_polled_symbols_go_in_small_chunks(env):
     assert max(len(batch) for batch in FakePoll.polls) <= POLL_CHUNK_SIZE == 5
 
 
+async def test_batch_priced_provider_polls_every_symbol_within_its_budget(env, monkeypatch):
+    """Production 04/12: 60 polled US symbols in chunks of 5 every 5 s cost a token per
+    symbol (720 a minute) against Alpaca's 200 requests a minute: every chunk was refused
+    («no provider available for quote») and quotes went stale for hours. A provider whose
+    multi-symbol request costs its HTTP requests gets every due symbol in one chunk, priced
+    by quote_cost, and stays inside its bucket poll after poll."""
+    from datetime import timedelta
+
+    from sqlalchemy import update
+
+    router, redis, sm = env
+    monkeypatch.setattr(FakePoll, "quote_batch_max", 200, raising=False)
+    monkeypatch.setattr(FakePoll, "quote_cost", lambda self, items: 2, raising=False)
+    async with sm() as s:
+        await s.execute(update(Connector).where(Connector.name == "fake_poll")
+                        .values(rate_limit_per_min=24))  # 2 tokens every 5 s
+        await s.commit()
+    symbols = await _add_us(sm, 60)
+    start = datetime(2026, 11, 16, 15, 0, tzinfo=UTC)  # Monday, New York open
+    now = [start]
+    mgr = StreamManager(router, redis, sm, now=lambda: now[0])
+    await track(redis, symbols, source="watchlists")
+    await mgr.reconcile()
+    for _ in range(6):
+        await mgr.poll()
+        now[0] += timedelta(seconds=5)
+    assert len(FakePoll.polls) == 6
+    assert all(sorted(batch) == symbols for batch in FakePoll.polls)
+    assert not mgr._poll_backoff  # no chunk refused
+    for sym in symbols:
+        assert (await read_quote(redis, sym)) is not None
+
+
+async def test_per_symbol_provider_keeps_small_chunks(env):
+    """Without a fixed-price batch the poller keeps POLL_CHUNK_SIZE (fallback providers:
+    a big batch would need their whole bucket at once)."""
+    router, _, _ = env
+    assert await router.quote_batch_max(AssetClass.us_equity) == 0
+
+
 async def test_open_market_poll_paced_per_asset_class(env, monkeypatch):
     """An asset class in OPEN_POLL_EVERY_S is polled at most that often with the market open
     (eu_equity: 13 symbols every 5 s would overrun Yahoo's 60 tokens a minute)."""

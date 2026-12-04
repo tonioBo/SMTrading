@@ -101,3 +101,16 @@ async def test_crypto_stream_bars_mapped_back():
                                bars=frozenset({"BTC/USD"}))
     assert json.loads(received[1])["bars"] == ["BTC/USD"]
     assert [sb.symbol for sb in out] == ["BTC-USD"]
+
+
+def test_alpaca_quote_cost_counts_requests_not_symbols():
+    """Latest quotes + latest trades: 2 requests for up to 200 stocks (Alpaca's limit is
+    requests a minute), 2 more for crypto."""
+    from smtrading.marketdata.providers.alpaca import AlpacaProvider
+
+    p = AlpacaProvider.__new__(AlpacaProvider)
+    stocks = [(f"S{i}", f"S{i}") for i in range(60)]
+    assert p.quote_cost(stocks) == 2
+    assert p.quote_cost([(f"S{i}", f"S{i}") for i in range(201)]) == 4
+    assert p.quote_cost(stocks + [("BTC-USD", "BTC/USD")]) == 4
+    assert AlpacaProvider.quote_batch_max == 200

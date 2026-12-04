@@ -514,11 +514,13 @@ class MarketDataRouter:
         memo: dict[str, Any] | None = None,
         batch: list | None = None,
         timeout: float | None = None,
+        cost: Callable[[DataProvider, list], int] | None = None,
     ) -> Any:
         """One provider call. Returns the result or _MISS (outcome annotated).
 
         `batch`, when given, is filled by `call` with the items it sends: the call then costs
-        len(batch) rate-limit tokens and its timeout scales with the batch size. `timeout`
+        len(batch) rate-limit tokens (or `cost(provider, batch)`: a multi-symbol request is
+        priced by its HTTP requests) and its timeout scales with the batch size. `timeout`
         replaces the default one (one token: history_bars_many's paged request).
         """
         outcome.attempted = True
@@ -540,7 +542,7 @@ class MarketDataRouter:
                 outcome.errors[slot.name] = result
                 return _MISS
             return result[0]
-        result = await self._attempt_uncached(slot, outcome, call, batch, timeout)
+        result = await self._attempt_uncached(slot, outcome, call, batch, timeout, cost)
         if memo is not None:
             if result is not _MISS:
                 memo[slot.name] = (result,)
@@ -579,13 +581,15 @@ class MarketDataRouter:
         call: Callable[[DataProvider], Awaitable[Any]],
         batch: list | None,
         timeout: float | None = None,
+        cost: Callable[[DataProvider, list], int] | None = None,
     ) -> Any:
         assert slot.provider is not None
         coro = None
         try:
             coro = call(slot.provider)  # symbol mapping happens here (may be unsupported)
             size = len(batch) if batch else 1
-            if not await self._acquire(slot, size):
+            tokens = cost(slot.provider, batch) if cost is not None and batch else size
+            if not await self._acquire(slot, tokens):
                 outcome.errors[slot.name] = RATE_LIMITED
                 return _MISS
             awaitable, coro = coro, None
@@ -817,7 +821,8 @@ class MarketDataRouter:
                     sent[:] = self._map_items(p, todo)
                     return p.get_quotes(list(sent))
 
-                got = await self._attempt(slot, outcome, call, batch=sent)
+                got = await self._attempt(slot, outcome, call, batch=sent,
+                                          cost=lambda p, items: p.quote_cost(items))
                 if got is _MISS:
                     continue
                 answered: set[str] = set()
@@ -1341,6 +1346,17 @@ class MarketDataRouter:
     # ---------------------------------------------------------------- streaming / health
 
     @_guard
+    async def quote_batch_max(self, asset_class: AssetClass) -> int:
+        """Symbols per polled chunk the first usable quote provider of the class serves for
+        a fixed price (DataProvider.quote_batch_max; 0: none, the poller's small chunks).
+        A provider rate limited, demoted or exhausted goes last (_demote), so a fallback to
+        per-symbol providers brings the small chunks back."""
+        for slot in await self._plan(AssetClass(asset_class), Capability.quote):
+            if slot.provider is not None and slot.exhausted is None \
+                    and slot.build_error is None:
+                return max(0, int(slot.provider.quote_batch_max))
+        return 0
+
     async def provider_for_stream(self, asset_class: AssetClass) -> DataProvider | None:
         for slot in await self._plan(AssetClass(asset_class), Capability.stream):
             if slot.provider is not None:
