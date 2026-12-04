@@ -280,6 +280,10 @@ async def test_queued_order_waits_for_fresh_quote_then_rejects_stale(maker, redi
     assert (await _order(maker, oid)).status == OrderStatus.queued  # waits
 
     clock.now = MONDAY_OPEN + timedelta(minutes=11)
+    await proc.sweep()  # 10 minutes after the open plus the US stale threshold (120 s)
+    assert (await _order(maker, oid)).status == OrderStatus.queued
+
+    clock.now = MONDAY_OPEN + timedelta(minutes=12, seconds=1)
     await proc.sweep()
 
     order = await _order(maker, oid)
@@ -291,6 +295,46 @@ async def test_queued_order_waits_for_fresh_quote_then_rejects_stale(maker, redi
     assert [n.kind for n in notes] == ["order.rejected"]
     assert notes[0].payload["code"] == "STALE_QUOTE"
     assert not await redis.sismember(f"{TRACKED_KEY}:orders", "AAPL")
+
+
+XETRA_OPEN_MON = datetime(2026, 11, 16, 8, 0, tzinfo=UTC)  # 09:00 Berlin
+
+
+async def test_queued_eu_order_waits_for_a_late_provider_after_the_open(maker, redis, qs):
+    """04/12/2026: QDVG.DE, priced only by Yahoo (Xetra quotes 15 minutes late), was rejected
+    STALE_QUOTE 10 minutes after every open. The wait now adds the class's stale threshold."""
+    qs.set_quote("SXR8.DE", D("99.90"), D("100.00"), D("99.95"))
+    pid = await _portfolio(maker)
+    oid = await _place(maker, redis, qs, pid, now=SATURDAY, symbol="SXR8.DE", qty=D("1"))
+    assert (await _order(maker, oid)).status == OrderStatus.queued
+    qs.set_quote("SXR8.DE", D("99.90"), D("100.00"), None,
+                 ts=datetime(2026, 11, 13, 16, 30, tzinfo=UTC))  # Friday's close
+    clock = Clock(XETRA_OPEN_MON + timedelta(minutes=11))
+    proc = _proc(maker, redis, qs, clock)
+
+    await proc.sweep()
+    assert (await _order(maker, oid)).status == OrderStatus.queued  # was rejected here
+
+    clock.now = XETRA_OPEN_MON + timedelta(minutes=19)  # the 08:04 quote, 15 minutes late
+    qs.set_quote("SXR8.DE", D("100.90"), D("101.00"), None,
+                 ts=XETRA_OPEN_MON + timedelta(minutes=4))
+    await proc.sweep()
+
+    order = await _order(maker, oid)
+    assert order.status == OrderStatus.filled and order.avg_fill_price == D("101.00")
+
+
+async def test_queued_eu_order_rejected_after_threshold_and_grace(maker, redis, qs):
+    qs.set_quote("SXR8.DE", D("99.90"), D("100.00"), D("99.95"))
+    pid = await _portfolio(maker)
+    oid = await _place(maker, redis, qs, pid, now=SATURDAY, symbol="SXR8.DE", qty=D("1"))
+    qs.set_quote("SXR8.DE", D("99.90"), D("100.00"), None,
+                 ts=datetime(2026, 11, 13, 16, 30, tzinfo=UTC))
+    clock = Clock(XETRA_OPEN_MON + timedelta(minutes=30, seconds=1))  # 1200 s + 10 minutes
+    await _proc(maker, redis, qs, clock).sweep()
+
+    order = await _order(maker, oid)
+    assert order.status == OrderStatus.rejected and order.reject_code == ErrorCode.STALE_QUOTE
 
 
 async def test_day_order_expires_at_sweep_after_close(maker, redis, qs):
