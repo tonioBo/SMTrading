@@ -240,3 +240,53 @@ def test_per_minute_totals_become_events():
     assert ok["hops"] == ["storico: 33000 prezzi, 168 candele"]
     assert next(e for e in writes if e["outcome"] == "error")["count"] == 1
     assert storico_label(0, 5) == "storico: 5 candele"
+
+
+def test_twins_bars_and_liquidity_check_travel_their_links():
+    """04/12 audit: Prezzi → Gemelli and Prezzi → Database were drawn but nothing ever travelled them."""
+    from datetime import UTC, datetime
+
+    from smtrading.flow import pulses
+    from smtrading.flow.events import _pulse_event
+    from smtrading.flow.pulses import Pulse
+
+    end = datetime(2026, 12, 4, 22, 1, tzinfo=UTC)
+    twins = _pulse_event(Pulse(100, end, pulses.TWIN_BARS, (), "ok", 12))
+    assert twins["path"] == ["px", "twins"] and twins["count"] == 12
+    liquidity = _pulse_event(Pulse(100, end, pulses.LIQUIDITY, (), "ok", 600))
+    assert liquidity["path"] == ["px", "db"] and liquidity["count"] == 600
+
+
+# the static links whose events are built from data, not from a literal path in flow/events.py
+_DYNAMIC_LINKS = {
+    frozenset(("mcp", d)) for d in ("px", "ng", "db", "tg", "ds", "sp")  # an MCP call: the tool's destination
+} | {
+    frozenset(p) for p in (
+        # Telegram messages: drawn from the node that sends them (telegram.outbox.ORIGINS)
+        ("eng", "tg"), ("sorv", "tg"), ("sync", "tg"), ("rules", "tg"), ("portal", "tg"), ("twins", "tg"),
+        ("sorv", "eng"),  # a system order: ["sorv", *path]
+        ("portal", "eng"), ("portal", "db"),  # a portal action (PORTAL_ROUTES)
+        ("px", "ng"),  # NG_SEND_ROUTE
+        ("db", "tv"), ("px", "tv"),  # TV_READ: the screen decides the source
+        ("ds", "sp"),  # STORICO_D: the origin decides the source
+    )
+}
+
+
+def test_every_static_link_has_an_event_that_travels_it():
+    """A link drawn on the river that nothing ever travels is a dead edge: each one is in a literal path of
+    flow/events.py or in the short list of paths built from data above."""
+    import re
+    from itertools import pairwise
+    from pathlib import Path
+
+    from smtrading.flow import events
+    from smtrading.flow.map import STATIC_LINKS
+
+    src = Path(events.__file__).read_text(encoding="utf-8")
+    literal = set()
+    for m in re.finditer(r'\[((?:"[a-z_]+",\s*)+"[a-z_]+")\]', src):
+        keys = re.findall(r'"([a-z_]+)"', m.group(1))
+        literal |= {frozenset(p) for p in pairwise(keys)}
+    dead = [link for link in STATIC_LINKS if frozenset(link) not in literal | _DYNAMIC_LINKS]
+    assert not dead, f"links with no event: {dead}"

@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from smtrading.common.errors import SMTError
 from smtrading.engine.models import OPEN_STATUSES, Order
 from smtrading.events import discard_post_commit, dispatch_post_commit
+from smtrading.flow import pulses
 from smtrading.instruments.models import Instrument
 from smtrading.jobs.runs import job_done
 from smtrading.marketdata.indicators_service import fetch_bars
@@ -147,6 +148,8 @@ class TwinsJob:
             except SMTError as e:
                 log.warning("twins: bars of %s not read: %s", sym, e.message)
                 out[sym] = None
+        read = sum(1 for b in out.values() if b)
+        await pulses.add(self._redis, pulses.TWIN_BARS, ok=read == len(out), n=max(read, 1))  # Prezzi → Gemelli
         return out
 
     async def _market(self, twin, original, market: str, symbols: list[str],
