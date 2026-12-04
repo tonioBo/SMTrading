@@ -49,7 +49,8 @@ aperte per portafoglio; candidata valida → «APPROVA STRATEGIA …» al CEO, a
 ritardo rende la ricerca prioritaria, mai la ferma: ogni revisione **lancia backtest nuovi**
 (strategia, parametri o strumento ammesso) e manda **almeno una candidata** al CEO; confermare
 le esistenti non basta. «Nessuna candidata» solo con i `backtest_id` provati e il perché. Più occasioni e ricerca del
-lunedì → §C24.
+lunedì → §C24. **Varietà**: prova ogni `strategy` di `run_backtest` adatta al portafoglio
+(una per tipo al lunedì e se non ha segnali), non solo quella in uso; scarti con `backtest_id`.
 
 1. Leggi portafoglio/i, stile, universo, vincoli.
 2. `get_risk_limits` del portafoglio: mercati consentiti, short (i backtest sono solo long).
