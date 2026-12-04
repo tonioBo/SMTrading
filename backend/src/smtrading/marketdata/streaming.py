@@ -17,7 +17,9 @@ second socket with the same key; the other one takes over when the owner's lease
 Polling skips symbols whose market is closed, refreshing them only every
 `closed_poll_every_s`. A class's due symbols are polled in chunks of at most
 POLL_CHUNK_SIZE (a provider's token bucket admits a batch all or nothing: a big batch
-could starve forever while single-symbol reads take the tokens); a chunk that fails waits
+could starve forever while single-symbol reads take the tokens), or of the first quote
+provider's `quote_batch_max` when it prices a multi-symbol request by its HTTP requests
+(Alpaca: every due US symbol in one chunk, 2 tokens); a chunk that fails waits
 before its next poll, 5 -> 10 -> 20 -> 40 -> 60 s (POLL_BACKOFF_*), reset on a success.
 
 Every stream tick passes the router's quote quality guard (marketdata.quality) before it
@@ -445,10 +447,22 @@ class StreamManager:
                 groups[asset_class] = due
                 for s in due:
                     self._last_poll[s] = now
+        sizes = {ac: await self._chunk_size(ac) for ac in groups}
         await asyncio.gather(*(
-            self._poll_group(ac, syms[i:i + POLL_CHUNK_SIZE])
-            for ac, syms in groups.items() for i in range(0, len(syms), POLL_CHUNK_SIZE)
+            self._poll_group(ac, syms[i:i + sizes[ac]])
+            for ac, syms in groups.items() for i in range(0, len(syms), sizes[ac])
         ))
+
+    async def _chunk_size(self, asset_class: AssetClass) -> int:
+        """POLL_CHUNK_SIZE, or the first quote provider's fixed-price batch (Alpaca: up to
+        200 symbols in 2 requests): 60 US symbols in chunks of 5 every 5 s were 720 tokens
+        a minute against Alpaca's 200, and every chunk failed."""
+        try:
+            size = await self._router.quote_batch_max(asset_class)
+        except Exception:  # unknown: the small chunks
+            log.debug("quote batch size of %s unknown", asset_class, exc_info=True)
+            size = 0
+        return max(POLL_CHUNK_SIZE, size)
 
     # ---------------------------------------------------------------- internals
 

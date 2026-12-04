@@ -215,15 +215,26 @@ class AlpacaProvider(DataProvider):
         resp.raise_for_status()
         return json.loads(resp.text, parse_float=Decimal)
 
+    # latest quotes/trades take many symbols in one request: the free plan's limit is 200
+    # requests a minute whatever their size, so a batch costs its requests, not its symbols
+    quote_batch_max = 200
+
+    def quote_cost(self, items: list[tuple[str, str]]) -> int:
+        stocks = sum(1 for _, ps in items if not _is_crypto(ps))
+        crypto = len(items) - stocks
+        chunks = -(-stocks // self.quote_batch_max) + (1 if crypto else 0)
+        return max(1, 2 * chunks)  # latest quotes + latest trades
+
     async def get_quotes(self, items: list[tuple[str, str]]) -> dict[str, Quote]:
         stocks = [(c, ps) for c, ps in items if not _is_crypto(ps)]
         crypto = [(c, ps) for c, ps in items if _is_crypto(ps)]
         out: dict[str, Quote] = {}
-        if stocks:
-            params = {"symbols": ",".join(ps for _, ps in stocks), "feed": self.feed}
+        for i in range(0, len(stocks), self.quote_batch_max):
+            chunk = stocks[i:i + self.quote_batch_max]
+            params = {"symbols": ",".join(ps for _, ps in chunk), "feed": self.feed}
             quotes = (await self._get("/v2/stocks/quotes/latest", params))["quotes"]
             trades = (await self._get("/v2/stocks/trades/latest", params))["trades"]
-            out.update(self._build(stocks, quotes, trades))
+            out.update(self._build(chunk, quotes, trades))
         if crypto:
             params = {"symbols": ",".join(ps for _, ps in crypto)}
             quotes = (await self._get("/v1beta3/crypto/us/latest/quotes", params))["quotes"]
