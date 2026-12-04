@@ -101,6 +101,9 @@ async def test_walk_forward_flow_and_read_access(env):
     assert await env["work"]() == 1
     err, run = await call("get_research", {"research_id": rid})
     assert not err and run["status"] == "completed", run
+    # 04/12: agents quote the short id
+    err, short = await call("get_research", {"research_id": rid[:8]})
+    assert not err and short["status"] == "completed", short
     res = run["result"]
     assert len(res["windows"]) == 3 and res["verdict"] in (
         "solida", "fragile", "da scartare", "dati insufficienti")

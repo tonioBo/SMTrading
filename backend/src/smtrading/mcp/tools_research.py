@@ -11,11 +11,12 @@ symbols, combinations, sleeves or variants (03/12/2026): only a timeout per run
 (`backtest.research_runner.TIMEOUT_S`).
 """
 
+import re
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult
-from sqlalchemy import or_, select
+from sqlalchemy import String, cast, or_, select
 
 from smtrading.agents.models import Agent
 from smtrading.agents.service import agent_portfolio_ids, get_permission, require_permission
@@ -96,6 +97,22 @@ async def _readable(ctx: ToolCtx, run: ResearchRun) -> None:
         return
     raise SMTError(ErrorCode.FORBIDDEN,
                    "research run of another agent on a portfolio this agent cannot read")
+
+
+async def _research_id(ctx: ToolCtx, research_id: Any):
+    """The run's id; also its first 8+ hex characters when they match exactly one run (04/12:
+    agents quoted the short id «27e85a9b» and got INVALID_ORDER five times)."""
+    text = str(research_id or "").strip().lower()
+    if re.fullmatch(r"[0-9a-f]{8,31}", text.replace("-", "")):
+        ids = (await ctx.session.scalars(
+            select(ResearchRun.id).where(cast(ResearchRun.id, String).like(f"{text}%"))
+            .limit(2))).all()
+        if len(ids) == 1:
+            return ids[0]
+    rid = parse_uuid(research_id, "research_id")
+    if rid is None:
+        raise _invalid("research_id", "research_id is required")
+    return rid
 
 
 def register(mcp: MCPServer) -> None:
@@ -299,9 +316,7 @@ def register(mcp: MCPServer) -> None:
         read (else FORBIDDEN). Read-only. A failed run has `error`."""
 
         async def fn(ctx: ToolCtx) -> Any:
-            rid = parse_uuid(research_id, "research_id")
-            if rid is None:
-                raise _invalid("research_id", "research_id is required")
+            rid = await _research_id(ctx, research_id)
             run = await ctx.session.get(ResearchRun, rid)
             if run is None:
                 raise SMTError(ErrorCode.NOT_FOUND, "research run not found",
