@@ -26,6 +26,7 @@ from smtrading.datasources.base import (
     log,
     register,
 )
+from smtrading.storico import dati as storico_dati
 
 URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 USER_AGENT = "SMTrading research bot (contact via project)"
@@ -140,7 +141,13 @@ class ForexFactory(DataSource):
 
     async def week(self, now: datetime | None = None) -> dict:
         """{fetched_at, stale, events}: the copy when under an hour old, else a new read
-        (when the gate allows it), else the last copy marked stale."""
+        (when the gate allows it), else the last copy marked stale. The events go to the
+        «storico dei dati» (`storico.dati`, never raises)."""
+        out = await self._week(now)
+        storico_dati.keep_events(lambda: storico_dati.forexfactory_rows(out.get("events") or []))
+        return out
+
+    async def _week(self, now: datetime | None = None) -> dict:
         now = now or datetime.now(UTC)
         cls = type(self)
         copy = await cache_read(self.redis, CACHE_KEY) or cls._memory

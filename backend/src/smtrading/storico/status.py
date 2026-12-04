@@ -1,6 +1,7 @@
 """What the portal shows of the price history («Salute del sistema»): the space of the three tables, the rows written
 today, the backfill per kind and its targets (years of daily bars, days of minutes, the feed of the US bars), the
-evening refresh, the writers of each process and the job's last pass."""
+evening refresh, the writers of each process and the job's last pass; and of the kept data (`storico.dati`, `dati`):
+per kind its rows, space and last write, the rows written today, the macro backfill and the collector's last steps."""
 
 import json
 import logging
@@ -12,7 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.common.config import get_settings
-from smtrading.storico import backfill, jobs, runtime, writer
+from smtrading.storico import backfill, dati_jobs, jobs, runtime, writer
 
 log = logging.getLogger("smtrading.storico")
 
@@ -31,6 +32,39 @@ SELECT kind, status, count(*) AS n, COALESCE(sum(bars), 0)::bigint AS bars, COAL
        min(cursor_ts) AS cursor, min(target_ts) AS target, count(*) FILTER (WHERE note IS NOT NULL) AS notes
 FROM price_backfill GROUP BY kind, status
 """
+
+
+# kind of the kept data -> (table, the column of its last write)
+DATI_TABLES = {"notizie": ("news_items", "first_seen_at"), "macro": ("macro_observations", "updated_at"),
+               "sentimento": ("sentiment_points", "updated_at"), "previsioni": ("prediction_quotes", "updated_at"),
+               "eventi": ("calendar_events", "updated_at")}
+EXACT_BELOW = 200_000  # rows: counted exactly below, estimated above (pg_class.reltuples)
+
+
+async def _dati(session: AsyncSession) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for kind, (table, col) in DATI_TABLES.items():
+        r = (await session.execute(text(
+            f"SELECT pg_total_relation_size('{table}')::bigint AS byte, "
+            f"(SELECT GREATEST(reltuples, 0)::bigint FROM pg_class WHERE oid = '{table}'::regclass) AS stima, "
+            f"(SELECT max({col}) FROM {table}) AS ultima"))).one()
+        rows = int(r.stima or 0)
+        if rows < EXACT_BELOW:
+            rows = int(await session.scalar(text(f"SELECT count(*) FROM {table}")) or 0)
+        out[kind] = {"righe": rows, "byte": int(r.byte or 0),
+                     "ultima_scrittura": r.ultima.isoformat() if r.ultima else None}
+    return out
+
+
+async def _macro_backfill(session: AsyncSession) -> dict[str, Any]:
+    rows = (await session.execute(text(
+        "SELECT status, count(*) AS n, COALESCE(sum(rows), 0)::bigint AS righe FROM macro_backfill GROUP BY status"
+    ))).all()
+    n = {r.status: int(r.n) for r in rows}
+    total = len(dati_jobs.backfill_items())
+    done, failed = n.get("done", 0), n.get("error", 0)
+    return {"voci": total, "fatte": done, "in_errore": failed, "da_fare": max(total - done - failed, 0),
+            "righe": sum(int(r.righe) for r in rows)}
 
 
 def _s(v: Any) -> str:
@@ -82,6 +116,8 @@ async def storico_status(session: AsyncSession, redis: Any = None, now: datetime
         "righe_oggi": {"prezzi": 0, "1m": 0, "1d": 0},
         "scrittura": [],
         "ultima_passata": None,
+        "dati": {"tipi": await _dati(session), "righe_oggi": dict.fromkeys(DATI_TABLES, 0),
+                 "recupero_macro": await _macro_backfill(session), "lavoro": None},
         "obiettivi": {"anni_1d": backfill.YEARS_1D, "giorni_1m": backfill.DAYS_1M,
                       "giorni_1m_seguiti": backfill.DAYS_1M_TRACKED,
                       "flusso": str(getattr(settings, "storico_feed", "sip") or "sip").lower()},
@@ -92,6 +128,7 @@ async def storico_status(session: AsyncSession, redis: Any = None, now: datetime
             counts = {_s(k): int(v) for k, v in day.items()}
             out["righe_oggi"] = {"prezzi": counts.get("ticks", 0), "1m": counts.get("1m", 0),
                                  "1d": counts.get("1d", 0)}
+            out["dati"]["righe_oggi"] = {k: counts.get(k, 0) for k in DATI_TABLES}
             keys = sorted([_s(k) async for k in redis.scan_iter(match=runtime.STATS_KEY + "*")])
             for k in keys:
                 stats = await _redis_json(redis, k)
@@ -100,4 +137,5 @@ async def storico_status(session: AsyncSession, redis: Any = None, now: datetime
         except Exception:
             log.debug("storico status: Redis unreadable", exc_info=True)
         out["ultima_passata"] = await _redis_json(redis, jobs.STATE_KEY)
+        out["dati"]["lavoro"] = await _redis_json(redis, dati_jobs.STATE_KEY)
     return out

@@ -10,7 +10,8 @@ newest values (a country may publish a month later than the others).
 The euro area has a different code in each dataset (`EA` in HICP and GDP, `EA21` in the
 monthly unemployment since 2026): every request asks `EA_CODES` and the first found wins.
 HICP is the 2026 dataset `prc_hicp_minr` (ECOICOP 2; the old `prc_hicp_manr` stopped at
-12/2025). Eurostat's reuse policy asks to cite the source (`ATTRIBUTION`).
+12/2025). Eurostat's reuse policy asks to cite the source (`ATTRIBUTION`). `history` reads the past of
+one indicator (`sinceTimePeriod`) for the night backfill of the «storico dei dati».
 """
 
 from dataclasses import dataclass, field
@@ -26,6 +27,7 @@ from smtrading.datasources.base import (
     register,
     series_item,
 )
+from smtrading.storico import dati as storico_dati
 
 BASE_URL = "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data"
 ATTRIBUTION = "Source: Eurostat."
@@ -116,6 +118,24 @@ class Eurostat(DataSource):
             raise self.unexpected(f"serie {ind.dataset}") from None
         return {g: [[p, str(v)] for p, v in pts] for g, pts in rows.items()}
 
+    async def history(self, ind: Indicator, since: str) -> dict[str, list[tuple[str, Decimal]]]:
+        """The past of one indicator from `since` (a period: «2000-01», «2000-Q1»), as {series id
+        (e.g. HICP_IT): [(period, value)] newest first}: the night backfill of the «storico dei dati»."""
+        geos = [c for c, _ in COUNTRIES if c != "EA"] + list(EA_CODES)
+        raw = await self._json(f"{BASE_URL}/{ind.dataset}", params={
+            **ind.filters, "geo": geos, "sinceTimePeriod": since, "format": "JSON", "lang": "EN"})
+        try:
+            rows = parse_jsonstat(raw)
+        except ValueError:
+            raise self.unexpected(f"serie {ind.dataset}") from None
+        out = {}
+        for code, _ in COUNTRIES:
+            codes = EA_CODES if code == "EA" else (code,)
+            pts = next((rows[c] for c in codes if rows.get(c)), None)
+            if pts:
+                out[f"{ind.id}_{code}"] = pts
+        return out
+
     async def snapshot(self) -> list[dict]:
         async def indicator(ind: Indicator) -> dict[str, list]:
             return await cache_json(self.redis, f"ds:eurostat:{ind.dataset}", CACHE_TTL_S,
@@ -139,6 +159,7 @@ class Eurostat(DataSource):
                 out.append(series_item(sid, name, ind.unit, ind.frequency, obs, ind.places))
         if failed == len(INDICATORS):
             raise SourceError("Eurostat non risponde")
+        storico_dati.keep_macro(self.name, out)  # the «storico dei dati», never raises
         return out
 
     async def health_check(self) -> None:

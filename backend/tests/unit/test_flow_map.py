@@ -140,7 +140,8 @@ def test_data_sources_node_is_real():
     for label in DATA_SOURCE_LABELS.values():
         assert label in ds["description"], label
     assert ("mcp", "ds") in STATIC_LINKS and link_key("ds", "mcp") == "mcp|ds"
-    assert [p for p in STATIC_LINKS if "ds" in p] == [("mcp", "ds")]
+    # the MCP reads it; since 04/12 its answers are also kept in the history (storico.dati)
+    assert [p for p in STATIC_LINKS if "ds" in p] == [("mcp", "ds"), ("ds", "sp")]
     assert "ds" in DESTS and "ds" not in ONE_WAY_DESTS
 
 
@@ -148,6 +149,7 @@ def test_the_price_history_node():
     """«Storico prezzi»: Prezzi writes to it, it sends to Sestante at night, the MCP reads it."""
     from smtrading.flow.map import STATIC_LINKS, link_key
     assert ("px", "sp") in STATIC_LINKS and ("sp", "ng") in STATIC_LINKS
+    assert ("ds", "sp") in STATIC_LINKS  # the free data sources' answers kept (storico.dati)
     assert link_key("mcp", "sp") == "mcp|sp" and link_key("sp", "mcp") == "mcp|sp"
     assert STATIC_NODES["sp"]["label"] == "Storico prezzi"
 

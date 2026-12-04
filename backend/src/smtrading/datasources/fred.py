@@ -4,7 +4,8 @@ A free key in `.env` (`SMT_FRED_API_KEY`, merged into the config by the gateway,
 stored nor shown); without it the source raises `NotConfigured` and the tool says «non
 configurato». One request per series (`fred/series/observations`, newest first, missing
 values «.» skipped; `units` pc1 = change on a year, chg = change on the previous period),
-each cached an hour; the series are read together (`gather_limited`).
+each cached an hour; the series are read together (`gather_limited`). `history` reads the past
+of one series (`observation_start`) for the night backfill of the «storico dei dati».
 
 Terms (FRED API terms of use): the required notice in every answer (`ATTRIBUTION`), and no
 series whose owner keeps the rights: the list holds US public-domain data only (Board of
@@ -28,6 +29,7 @@ from smtrading.datasources.base import (
     register,
     series_item,
 )
+from smtrading.storico import dati as storico_dati
 
 OBSERVATIONS_URL = "https://api.stlouisfed.org/fred/series/observations"
 ATTRIBUTION = ("This product uses the FRED® API but is not endorsed or certified by the "
@@ -116,6 +118,16 @@ class Fred(DataSource):
             raise self.unexpected(f"serie {s.id}")
         return parse_observations(raw)[:2]
 
+    async def history(self, s: Series, start: str) -> list[tuple[str, Decimal]]:
+        """Every observation of `s` from `start` (ISO date), oldest first: the night backfill of the «storico dei
+        dati» (one request)."""
+        raw = await self._json(OBSERVATIONS_URL, params={
+            "series_id": s.id, "api_key": self._key(), "file_type": "json",
+            "sort_order": "asc", "observation_start": start, "units": s.units})
+        if not isinstance(raw, dict) or "observations" not in raw:
+            raise self.unexpected(f"serie {s.id}")
+        return parse_observations(raw)
+
     async def snapshot(self) -> list[dict]:
         """Every series of the list: latest value, date, previous and change; a series that
         does not answer has `error` (all down, or the key refused: SourceError)."""
@@ -153,6 +165,7 @@ class Fred(DataSource):
             out.append(series_item(s.id, s.name, s.unit, s.frequency, obs, s.places))
         if failed == len(SERIES):
             raise SourceError("FRED non risponde")
+        storico_dati.keep_macro(self.name, out)  # the «storico dei dati», never raises
         return out
 
     async def health_check(self) -> None:

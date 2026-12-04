@@ -58,6 +58,11 @@ EXAMPLES: dict[str, dict[str, Any]] = {
     "screen": {"asset_class": "us_equity", "min_market_cap": "10000000000", "limit": 25},
     "get_price_history": {"symbol": "AAPL", "timeframe": "1d", "limit": 500},
     "get_ticks": {"symbol": "AAPL", "limit": 100},
+    # the kept news and data (storico dei dati)
+    "get_news_history": {"symbol": "AAPL", "since": "2026-12-01", "limit": 20},
+    "get_macro_history": {"series": "DGS10,IT_DE_10Y", "since": "2025-01-01"},
+    "get_sentiment_history": {"series": "fear_greed", "since": "2026-11-01"},
+    "get_events_history": {"kind": "macro", "currency": "USD", "min_importance": "high"},
     # free data sources
     "get_economic_calendar": {"currency": "USD", "min_importance": "high"},
     "get_company_filings": {"symbol": "AAPL", "limit": 10},

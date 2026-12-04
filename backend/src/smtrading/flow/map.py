@@ -33,7 +33,11 @@ in day mode are checked, and a trigger opens a task for its Portfolio Manager (d
 link Paperclip–Sveglia, travelled backwards like an MCP answer) or, without an agent, a
 Telegram message. Prezzi → Storico prezzi: the prices and bars kept in the database (`smtrading.storico`, per
 minute totals of the writes), travelled backwards when the router answers bars from it; Storico prezzi →
-Sestante: its nightly «storico» files; MCP → Storico prezzi: get_price_history and get_ticks.
+Sestante: its nightly «storico» files; MCP → Storico prezzi: get_price_history and get_ticks. Since 04/12 the same
+node keeps the news and the free data sources' answers (`smtrading.storico.dati`): Prezzi → Storico for the news of
+the router's providers and the earnings dates, Fonti dati → Storico for the macro series, sentiment, prediction
+quotes, GDELT's news and the calendars (per minute totals, `pulses.STORICO_D`); MCP → Storico: get_news_history,
+get_macro_history, get_sentiment_history, get_events_history.
 
 High-volume flows (a connector's call, the price history's writes and reads, the TV's reads, the
 Sestante sends that keep no row, the Paperclip tasks and reads) are counted per minute in Redis
@@ -109,6 +113,8 @@ TOOL_DEST: dict[str, str] = {
     "get_decision_costs": _DB, "get_target_cost_check": _PX,
     # tools_storico: the price history kept in SMTrading's own database
     "get_price_history": _SP, "get_ticks": _SP,
+    # tools_storico_dati: the news and data SMTrading kept (the same history node)
+    "get_news_history": _SP, "get_macro_history": _SP, "get_sentiment_history": _SP, "get_events_history": _SP,
     # tools_datasources: the free public data sources (read only)
     "get_economic_calendar": _DS, "get_company_filings": _DS, "get_macro": _DS,
     "get_sentiment": _DS, "get_news_world": _DS, "get_predictions": _DS,
@@ -141,7 +147,8 @@ TOOL_FAMILY: dict[str, str] = {
     "search_instruments": _MKT, "get_instrument": _MKT, "get_quote": _MKT, "get_bars": _MKT,
     "get_market_status": _MKT, "get_indicators": _MKT, "get_fx_rate": _MKT, "get_news": _MKT,
     "get_fundamentals": _MKT, "get_earnings_calendar": _MKT, "get_dividends": _MKT,
-    "screen": _MKT, "get_price_history": _MKT, "get_ticks": _MKT, "get_economic_calendar": _MKT, "get_company_filings": _MKT,
+    "screen": _MKT, "get_price_history": _MKT, "get_ticks": _MKT, "get_news_history": _MKT,
+    "get_macro_history": _MKT, "get_sentiment_history": _MKT, "get_events_history": _MKT, "get_economic_calendar": _MKT, "get_company_filings": _MKT,
     "get_macro": _MKT, "get_sentiment": _MKT, "get_news_world": _MKT,
     "get_predictions": _MKT, "get_triggered_alerts": _MKT, "list_watchlists": _MKT,
     "create_watchlist": _MKT, "add_to_watchlist": _MKT, "remove_from_watchlist": _MKT,
@@ -250,7 +257,9 @@ STATIC_NODES: dict[str, dict] = {
                           "il router legge da qui le candele chiuse, gli agenti lo storico (get_price_history, "
                           "get_ticks); di notte il recupero del passato (giornaliere di tutto il catalogo, "
                           "a gruppi dove il fornitore lo permette; il minuto solo per i simboli seguiti) e, "
-                          "se acceso, l'invio al Sestante"},
+                          "se acceso, l'invio al Sestante. Dal 04/12 anche notizie, dati macro e tassi, "
+                          "sentiment, mercati di previsione e calendari letti dalle fonti (get_news_history, "
+                          "get_macro_history, get_sentiment_history, get_events_history)"},
     "px": {"label": "Prezzi", "kind": "data", "column": 3,
            "description": "Il router dei dati di mercato: flussi in tempo reale ("
                           + ", ".join(PRICE_SOURCE_LABELS.get(n, n) for n in STREAMING_PROVIDERS)
@@ -316,6 +325,9 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
     # the price history (smtrading.storico): every price and bar the router receives is written to it, and the
     # router reads the closed bars back; at night its «storico» files go to Sestante (when on)
     ("px", "sp"), ("sp", "ng"),
+    # the kept data (smtrading.storico.dati): what the free data sources answered (macro, sentiment, predictions,
+    # GDELT's news, the calendars) written to the same history
+    ("ds", "sp"),
     # the catalog's monthly liquidity check (smtrading.instruments.liquidity): providers' volumes in, thin
     # instruments switched off in the catalog
     ("px", "db"),

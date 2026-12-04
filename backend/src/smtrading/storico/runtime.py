@@ -3,7 +3,8 @@ off everywhere else (tests, command line) until `install`.
 
 `offer_quote` and `offer_bars` are what the market-data router and the stream manager call: no I/O, never raise, a
 no-op when not installed. `active()` tells the router it may read bars from the database. `SMT_STORICO_PREZZI=false`
-keeps it off even when installed. Writer stats go to Redis every STATS_S for the services page (STATS_KEY, per
+keeps it off even when installed. The kept data of the news and the free data sources (`storico.dati`) go through
+the same runtime (`current().dati`, fed by `storico.dati.keep_*`). Writer stats go to Redis every STATS_S for the services page (STATS_KEY, per
 process)."""
 
 import asyncio
@@ -16,6 +17,7 @@ from typing import Any
 
 from smtrading.common.config import get_settings
 from smtrading.marketdata.types import Bar, Quote
+from smtrading.storico.dati import DataWriter
 from smtrading.storico.writer import BarWriter, TickWriter
 
 log = logging.getLogger("smtrading.storico")
@@ -30,11 +32,12 @@ class Runtime:
         self.sessionmaker, self.redis, self.process = sessionmaker, redis, process or f"pid{os.getpid()}"
         self.ticks = TickWriter(sessionmaker, redis=redis)
         self.bars = BarWriter(sessionmaker, redis=redis)
+        self.dati = DataWriter(sessionmaker, redis=redis)  # news, macro, sentiment, predictions, events
         self._stats_task: asyncio.Task | None = None
 
     def stats(self) -> dict[str, Any]:
         return {"processo": self.process, "prezzi": self.ticks.stats(), "candele": self.bars.stats(),
-                "at": datetime.now(UTC).isoformat()}
+                "dati": self.dati.stats(), "at": datetime.now(UTC).isoformat()}
 
     async def _publish(self) -> None:
         while True:
@@ -58,6 +61,7 @@ class Runtime:
                 await self._stats_task
         await self.ticks.close()
         await self.bars.close()
+        await self.dati.close()
 
 
 _rt: Runtime | None = None

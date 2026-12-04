@@ -256,6 +256,16 @@ class RssNewsProvider(DataProvider):
                 out[item.id] = NewsItem(**{**item.__dict__, "symbols": matched})
         return sorted(out.values(), key=lambda n: n.ts, reverse=True)[:limit]
 
+    async def latest(self) -> list[NewsItem]:
+        """Every item of the feeds, newest first, one per link (the «storico dei dati» world feed)."""
+        seen: set[str] = set()
+        out = []
+        for item in sorted(await self._all_feeds(), key=lambda n: n.ts, reverse=True):
+            if item.id not in seen:
+                seen.add(item.id)
+                out.append(item)
+        return out
+
     async def search(self, query: str, limit: int, since: datetime | None = None
                      ) -> list[NewsItem]:
         """Items whose headline or summary hold every word of `query` (any case; a phrase in

@@ -19,6 +19,7 @@ from decimal import Decimal
 from typing import Any, ClassVar
 
 from smtrading.datasources.base import DataSource, cache_json, first_error, register
+from smtrading.storico import dati as storico_dati
 
 USER_AGENT = "SMTrading research bot (contact via project)"
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
@@ -134,6 +135,7 @@ def parse_filings(raw: Any) -> list[dict]:
     n = len(recent["form"])
     col = lambda k: recent.get(k) or [""] * n
     forms, filed, report = col("form"), col("filingDate"), col("reportDate")
+    accepted = col("acceptanceDateTime")
     accs, docs, items, descs = (col("accessionNumber"), col("primaryDocument"), col("items"),
                                 col("primaryDocDescription"))
     out = []
@@ -143,7 +145,8 @@ def parse_filings(raw: Any) -> list[dict]:
         its = [x.strip() for x in (items[i] or "").split(",") if x.strip()]
         out.append({"form": forms[i], "filed": filed[i], "report_date": report[i] or None,
                     "title": _title(forms[i], its, (descs[i] or "").strip()), "items": its,
-                    "link": f"{folder}/{docs[i]}" if docs[i] else f"{folder}/{acc}-index.htm"})
+                    "link": f"{folder}/{docs[i]}" if docs[i] else f"{folder}/{acc}-index.htm",
+                    "accepted": accepted[i] or None})
     return out
 
 
@@ -295,6 +298,7 @@ class SecEdgar(DataSource):
                                        return_exceptions=True)
         first_error(results)
         rows, facts = results
+        storico_dati.keep_events(lambda: storico_dati.filing_rows(ticker, rows))  # never raises
         return {"symbol": ticker, "cik": cik, "name": name,
                 "filings": pick_filings(rows, forms, limit), "facts": facts}
 

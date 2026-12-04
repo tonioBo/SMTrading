@@ -1,8 +1,10 @@
 /**
- * «Storico dei prezzi» in «Salute del sistema»: the space of the three tables, the rows written today, the backfill of
- * the past (daily and minute bars) and the evening refresh of the daily bars, and the writers of each process.
+ * «Storico dei prezzi e dei dati» in «Salute del sistema»: the space of the three price tables, the rows written today, the
+ * backfill of the past (daily and minute bars) and the evening refresh of the daily bars, the writers of each process; and
+ * the kept data (news, macro, sentiment, prediction quotes, calendar events): rows, space and last write per kind, the
+ * rows of today and the backfill of the macro series.
  */
-import { useStoricoStatus, type StoricoBackfillKind, type StoricoStatus } from "@/api/hooks/storico";
+import { useStoricoStatus, type StoricoBackfillKind, type StoricoDati, type StoricoDatiKind, type StoricoStatus } from "@/api/hooks/storico";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatBytes, formatDateTime } from "@/lib/format";
@@ -28,6 +30,41 @@ const size = (b: number) =>
   b >= 1024 ** 3 ? `${(Math.round((b / 1024 ** 3) * 10) / 10).toLocaleString("it-IT")} GB` : formatBytes(b);
 const date = (iso: string | null) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "—");
 
+const DATI_LABEL: Record<StoricoDatiKind, string> = {
+  notizie: "Notizie",
+  macro: "Dati macro e tassi",
+  sentimento: "Sentiment",
+  previsioni: "Mercati di previsione",
+  eventi: "Calendario e trimestrali",
+};
+
+function Dati({ d }: { d: StoricoDati }) {
+  const r = d.recupero_macro;
+  return (
+    <div>
+      <p className="text-xs font-medium uppercase tracking-wide text-muted">Notizie e dati delle fonti (dal 04/12)</p>
+      <ul className="space-y-0.5" aria-label="Dati">
+        {(Object.keys(DATI_LABEL) as StoricoDatiKind[]).map((k) => {
+          const t = d.tipi[k];
+          if (!t) return null;
+          return (
+            <li key={k}>
+              {DATI_LABEL[k]}: {n(t.righe)} righe, <span className="num">{size(t.byte)}</span>
+              {d.righe_oggi[k] > 0 && <>, {n(d.righe_oggi[k])} oggi</>}
+              {" · "}
+              {t.ultima_scrittura ? `ultima scrittura ${formatDateTime(t.ultima_scrittura)}` : "nessuna scrittura"}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-xs text-muted">
+        Recupero delle serie macro dal 2000 (di notte): {n(r.fatte)} di {n(r.voci)} fatte, {n(r.righe)} righe
+        {r.in_errore > 0 && <>, {n(r.in_errore)} in errore</>}
+      </p>
+    </div>
+  );
+}
+
 function Backfill({ label, k }: { label: string; k: StoricoBackfillKind }) {
   return (
     <li>
@@ -44,9 +81,9 @@ export function StoricoPrezziCard() {
   const labels = kindLabels(data?.obiettivi);
   const feed = data?.ultima_passata?.flusso ?? data?.obiettivi?.flusso;
   return (
-    <Card role="region" aria-label="Storico dei prezzi">
+    <Card role="region" aria-label="Storico dei prezzi e dei dati">
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-2">
-        <CardTitle className="text-base">Storico dei prezzi</CardTitle>
+        <CardTitle className="text-base">Storico dei prezzi e dei dati</CardTitle>
         {data && <StatusBadge tone={data.attivo ? "ok" : "neutral"}>{data.attivo ? "attivo" : "spento"}</StatusBadge>}
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
@@ -92,6 +129,7 @@ export function StoricoPrezziCard() {
               </p>
             )}
             {data.ultima_passata && <p className="text-xs text-muted">Ultima passata del recupero: {formatDateTime(data.ultima_passata.at)}</p>}
+            {data.dati && <Dati d={data.dati} />}
           </>
         )}
       </CardContent>

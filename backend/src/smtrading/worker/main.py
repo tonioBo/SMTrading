@@ -50,6 +50,7 @@ from smtrading.reconciliation.job import ReconciliationJob
 from smtrading.sentinel import errorlog
 from smtrading.sentinel.job import SystemSentinel
 from smtrading.storico import runtime as storico
+from smtrading.storico.dati_jobs import StoricoDatiJob
 from smtrading.storico.jobs import StoricoJob
 from smtrading.storico.neurograph import NeurographStoricoJob
 from smtrading.telegram.planner import TelegramPlanner
@@ -317,6 +318,8 @@ async def run() -> None:
                         gate, lambda: NeurographRaccoltaJob(sessionmaker, http, redis).run()))),
                     tg.create_task(supervise("storico prezzi", lambda: gated(
                         gate, lambda: StoricoJob(sessionmaker, router, redis).run()))),
+                    tg.create_task(supervise("storico dati", lambda: gated(
+                        gate, lambda: StoricoDatiJob(sessionmaker, router, redis).run()))),
                     tg.create_task(supervise("catalog liquidity", lambda: gated(
                         gate, lambda: LiquidityJob(sessionmaker, redis, http).run()))),
                     tg.create_task(supervise("neurograph storico", lambda: gated(

@@ -27,6 +27,7 @@ OK, ERROR = "ok", "error"
 # the kinds counted (their values; flow.events draws each)
 CONN = "conn"  # (connector, what it gave): <connector> → Prezzi / Fonti dati
 STORICO_W = "storico_w"  # ("flush" | "prezzi" | "candele"): Prezzi → Storico prezzi
+STORICO_D = "storico_d"  # (origin px | ds, kind notizie | macro | …): Prezzi / Fonti dati → Storico, the kept data
 STORICO_R = "storico_r"  # (bar kind): Storico prezzi → Prezzi, bars answered from the price history
 NG_SEND = "ng_send"  # (file kind: barre1m | portafoglio | mercato): → Sestante
 PC_TASK = "pc_task"  # (who: goals | protection): Sorveglianza → Paperclip, a task opened for an agent

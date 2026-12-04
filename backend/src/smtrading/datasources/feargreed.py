@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from smtrading.datasources.base import DataSource, cache_json, register
+from smtrading.storico import dati as storico_dati
 
 URL = "https://api.alternative.me/fng/"
 ATTRIBUTION = ("Crypto Fear & Greed Index by alternative.me "
@@ -67,6 +68,7 @@ class FearGreed(DataSource):
         rows = await cache_json(self.redis, CACHE_KEY, CACHE_TTL_S, self._history)
         latest = rows[0]
         prev = rows[1] if len(rows) > 1 else None
+        storico_dati.keep_sentiment(lambda: storico_dati.feargreed_rows({"history": rows}))
         return {"value": latest["value"], "classification": latest["classification"],
                 "date": latest["date"], "previous": prev["value"] if prev else None,
                 "change": latest["value"] - prev["value"] if prev else None,

@@ -38,6 +38,8 @@ events above out of a window):
                      writes               candele», `count` the flushes; error when a block
                                           failed or rows were dropped)
     storico_r        bars read back       Storico prezzi → Prezzi («candele dallo storico»)
+    storico_d        the kept data        Prezzi / Fonti dati → Storico prezzi («storico: N notizie», …,
+                     (storico.dati)       per minute, origin and kind)
     ng_send          a file to Sestante Prezzi → Sestante (barre1m, mercato), Database →
                                           Sestante (portafoglio)
     pc_task          a task for an agent  Sorveglianza → Paperclip (goal alerts, protections)
@@ -400,6 +402,15 @@ async def _tv(session, since, until, limit) -> list[dict]:
 
 
 STORICO_READ_LABEL = "candele dallo storico"
+# the kept data (storico.dati): kind -> its words on the river
+STORICO_DATI_IT = {"notizie": "notizie", "macro": "dati macro", "sentimento": "dati di sentiment",
+                   "previsioni": "quotazioni dei mercati di previsione", "eventi": "eventi del calendario"}
+
+
+def storico_dati_label(kind: str, n: int, ok: bool) -> str:
+    """«storico: 12 notizie» (a failed write: «storico: notizie non scritte»)."""
+    what = STORICO_DATI_IT.get(kind, kind)
+    return f"storico: {n} {what}" if ok else f"storico: {what} non scritti"
 NG_SEND_ROUTE = {"barre1m": "px", "mercato": "px", "portafoglio": "db"}
 PC_TASK_IT = {"goals": "avviso sull'obiettivo", "protection": "compito sulle protezioni"}
 PC_READ_IT = {"costs": "costi e cicli"}
@@ -426,6 +437,9 @@ def _pulse_event(p: pulses.Pulse) -> dict | None:
                 "connector": v[0]}
     if p.kind == pulses.STORICO_R and v:
         return _pulse(p, "sp", ["sp", "px"], STORICO_READ_LABEL)
+    if p.kind == pulses.STORICO_D and len(v) == 2:
+        src = v[0] if v[0] in ("px", "ds") else "ds"
+        return _pulse(p, src, [src, "sp"], storico_dati_label(v[1], p.n, p.outcome != pulses.ERROR))
     if p.kind == pulses.NG_SEND and v:
         src = NG_SEND_ROUTE.get(v[0], "db")
         return _pulse(p, src, [src, "ng"], f"invio {v[0]}")

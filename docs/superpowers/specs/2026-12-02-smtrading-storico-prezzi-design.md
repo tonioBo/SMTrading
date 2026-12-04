@@ -83,3 +83,83 @@ Ne seguono tre problemi:
 - Quale fornitore usare per simbolo e periodo, nei limiti dei termini.
 - Come lo storico si combina con la «raccolta» di Luca, che già manda le barre sopra il minuto scaricate: per esempio la raccolta copre le barre in giornata e lo storico il recupero del passato, senza doppi.
 - Voci di roadmap e glossario, mappa del Fiume con il nuovo nodo «Storico prezzi», istruzioni degli agenti. Le istruzioni degli agenti solo con il sì di Matteo.
+
+
+## Aggiunta del 04/12/2026: lo storico dei dati
+
+Decisione di Matteo del 04/12: da adesso lo storico tiene anche quello che SMTrading legge dalle fonti, non solo i prezzi.
+
+### Cosa si tiene (migrazione 0064, `smtrading/storico/dati_models.py`)
+
+- **`news_items`, notizie**: titolo, sito, fornitore, ora di pubblicazione, ora in cui SMTrading l'ha vista, link, simboli,
+  lingua e paese quando la fonte li dà, tono quando la fonte lo dà per articolo. **Mai il testo né il sommario
+  dell'articolo** (diritti d'autore).
+  - Fonti: le risposte dei fornitori di notizie del router (Yahoo, Alpaca, Finnhub, feed RSS), le ricerche GDELT e il
+    ripiego RSS di `get_news_world`.
+  - Doppioni: una notizia è unica per link normalizzato (senza «www», parametri di tracciamento, frammento) e per titolo
+    normalizzato dello stesso giorno UTC. Se torna da un'altra fonte, le si aggiungono solo i simboli nuovi.
+  - GDELT dà il tono della copertura di una ricerca, non del singolo articolo: va nel sentiment come `tono:<ricerca>`.
+- **`macro_observations`, dati macro e tassi**: le serie di `get_macro` (FRED, BCE, Eurostat), una riga per serie e data
+  di osservazione, con valore, unità, frequenza e periodo pubblicato. Un valore rivisto sostituisce il vecchio.
+  - Il passato si recupera di notte dal 2000, dove la fonte lo permette: una richiesta per serie FRED
+    (`observation_start`), per gruppo BCE (`startPeriod`, con le pause e i nuovi tentativi del firewall BCE) e per
+    indicatore Eurostat (`sinceTimePeriod`). Sono 19 richieste in tutto, una ogni 10 minuti tra l'1 e le 6, riprese da
+    dove erano rimaste (`macro_backfill`). Senza la chiave FRED quelle serie aspettano.
+- **`sentiment_points`**: l'indice Fear & Greed delle cripto, la chiusura del VIX, le posizioni CFTC (la posizione netta
+  degli speculatori, con il dettaglio) e il tono GDELT. Una riga per serie e giorno.
+- **`prediction_quotes`**: le quotazioni dei mercati di previsione Polymarket per tema, una per mercato e ora UTC
+  (l'ultima dell'ora). Kalshi resta fuori: i suoi termini vietano l'uso con l'intelligenza artificiale.
+- **`calendar_events`**: il calendario economico (ForexFactory), i documenti SEC delle società lette e le date dei
+  risultati trimestrali dei fornitori, con previsto, precedente ed effettivo. Una lettura successiva li aggiorna; un
+  valore che manca nella lettura nuova non cancella quello già tenuto.
+  - Il file di ForexFactory non contiene il valore effettivo: per quegli eventi resta vuoto.
+
+### Come arrivano
+
+- **Scrittura al momento della lettura**: ogni fonte, quando risponde davvero (non dalla cache), passa le righe allo
+  scrittore del processo (`storico/dati.py`). Lo scrittore non blocca mai la lettura, scarta una riga uguale all'ultima
+  già passata e scrive a blocchi ogni 5 secondi.
+- **Raccolta leggera** (lavoro «storico dati» del worker, `storico/dati_jobs.py`), con i limiti di ogni fonte:
+  - ogni 30 minuti tra le 7 e le 23 (ora di Roma), le notizie di 8 titoli seguiti a turno, tramite il router con la sua
+    cache e i suoi limiti, e i due feed RSS;
+  - ogni 3 ore una ricerca GDELT sull'economia mondiale, in inglese. Una ricerca ogni 5 secondi al massimo; dopo un 429
+    di GDELT non si chiede nulla finché dura la pausa;
+  - ogni sera dalle 23:15, anche nel fine settimana, una lettura di dati macro, Fear & Greed, VIX, CFTC, temi Polymarket
+    e calendario. Nei giorni feriali è quasi tutta già in cache grazie al preriscaldamento.
+- **Richieste al giorno**, circa:
+  - 256 letture di notizie dal router, quasi tutte dalla cache di 5 minuti o una chiamata al fornitore;
+  - 64 ai feed RSS;
+  - 12 a GDELT;
+  - 25 per la lettura serale.
+  - Il recupero del passato macro sono 19 richieste in tutto.
+
+### Spazio stimato
+
+Tutto si tiene per sempre, solo i metadati.
+
+| Tipo | Righe | Spazio |
+|---|---|---|
+| Notizie | 1.000-2.000 al giorno | circa 0,5 GB l'anno, indici compresi (anche quello di ricerca sul titolo) |
+| Quotazioni dei mercati di previsione | 2.000-5.000 al giorno | circa 0,5 GB l'anno |
+| Dati macro | circa 95.000 righe di recupero, poi poche decine al giorno | circa 15 MB |
+| Sentiment ed eventi | | qualche decina di MB l'anno |
+
+Totale: circa 1 GB l'anno, nella copia notturna come le altre tabelle piccole.
+
+### Chi lo legge
+
+- **Agenti**: quattro strumenti in sola lettura dal database (`mcp/tools_storico_dati.py`): `get_news_history`,
+  `get_macro_history`, `get_sentiment_history`, `get_events_history`.
+  - Ruoli: Market Analyst e Quant Researcher tutti e quattro; News Analyst notizie, eventi e sentiment; Portfolio Manager
+    notizie ed eventi; Risk Manager eventi; CEO dati macro.
+- **Sestante**: lo stesso invio notturno dello storico, con cinque tipi nuovi: `notizie`, `macro`, `sentimento`,
+  `previsioni`, `eventi`.
+  - Ognuno è spento finché non lo si sceglie nella pagina Sestante.
+  - Un file per tipo e giorno UTC: le righe viste, scritte o cambiate quel giorno.
+  - Una riga cambiata più tardi torna nel file di un giorno successivo con la stessa chiave, e il Sestante tiene
+    l'ultima.
+  - Nessun accesso del Sestante al database.
+- **Portale**:
+  - in «Salute del sistema», per ogni tipo righe, spazio, ultima scrittura e righe di oggi, più l'avanzamento del recupero
+    macro;
+  - nel Fiume, le scritture Prezzi → Storico (notizie del router e date dei risultati) e Fonti dati → Storico (il resto).
