@@ -726,6 +726,10 @@ async def test_data_source_connectors(admin, monkeypatch):
     def down(request: httpx.Request) -> httpx.Response:
         return httpx.Response(503, text="busy")
 
+    # a 503 is tried again after RETRY_WAITS_S (the ECB firewall): no waiting in a test
+    monkeypatch.setattr(ecb, "RETRY_WAITS_S", (0.0, 0.0))
+    monkeypatch.setattr(ecb, "MIN_INTERVAL_S", 0.0)
+
     monkeypatch.setattr(gateway, "client_factory",
                         lambda: httpx.AsyncClient(transport=httpx.MockTransport(down)))
     r = (await c.post("/api/connectors/ecb/test")).json()
