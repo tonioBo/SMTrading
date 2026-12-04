@@ -67,7 +67,10 @@ async def _timed(coro) -> tuple[object, float]:
 
 # ---- the snapshots read together ---------------------------------------------------------
 
-async def test_ecb_cold_snapshot_takes_the_slowest_not_the_sum():
+async def test_ecb_cold_snapshot_takes_the_slowest_not_the_sum(monkeypatch):
+    # the requests are spaced (the ECB firewall), but far less than one answer lasts
+    monkeypatch.setattr(ecb, "MIN_INTERVAL_S", DELAY / 10)
+    monkeypatch.setattr(ecb.Ecb, "_next_slot", 0.0)
     h = Slow(_ecb)
     out, took = await _timed(ecb.Ecb({}, h.client(), MemRedis()).snapshot())
     assert h.requests == len(ecb.GROUPS) == 5

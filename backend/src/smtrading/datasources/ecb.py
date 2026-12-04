@@ -8,10 +8,17 @@ harmonised inflation of the euro area, total and core (HICP: the 2026 dataflow; 
 stopped at 12/2025). Derived: the AAA curve slope 10y-2y and the spreads IT/FR/ES vs DE.
 
 The ECB's reuse policy asks to cite the source (`ATTRIBUTION`).
+
+The portal sits behind a web firewall that answers an instant 503 to requests that come
+too close together (04/12: one group in three failed and the connector stayed «in errore»):
+the requests are spaced `MIN_INTERVAL_S` apart and a 503 is tried again after
+`RETRY_WAITS_S`; an answer on a later attempt clears that attempt's failure.
 """
 
+import asyncio
 import csv
 import io
+import time
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
@@ -38,6 +45,8 @@ GROUPS: tuple[tuple[str, str], ...] = (
     ("HICP", "M.U2.N.000000+XEF000.4D0.ANR"),
 )
 HEALTH_GROUP = GROUPS[1]
+MIN_INTERVAL_S = 1.5  # between two requests to the portal
+RETRY_WAITS_S = (3.0, 8.0)  # before each new attempt after a 503
 
 
 @dataclass(frozen=True)
@@ -125,9 +134,28 @@ class Ecb(DataSource):
     def headers(self) -> dict[str, str]:
         return {"Accept": "text/csv"}
 
+    _next_slot: float = 0.0  # shared by every instance: one portal
+
+    async def _pace(self) -> None:
+        cls = type(self)
+        now = time.monotonic()
+        slot = max(now, cls._next_slot)
+        cls._next_slot = slot + MIN_INTERVAL_S  # reserved before awaiting: no lock needed
+        if slot > now:
+            await asyncio.sleep(slot - now)
+
     async def _group(self, flow: str, key: str) -> dict[str, list]:
-        r = await self._get(f"{BASE_URL}/{flow}/{key}",
-                            params={"lastNObservations": 2, "format": "csvdata"})
+        before = self.outcome
+        for wait in (*RETRY_WAITS_S, None):
+            try:
+                r = await self._get(f"{BASE_URL}/{flow}/{key}",
+                                    params={"lastNObservations": 2, "format": "csvdata"})
+                break
+            except SourceError as e:
+                if e.status != 503 or wait is None:
+                    raise
+                self.outcome = before  # this attempt's failure is not the read's
+                await asyncio.sleep(wait)
         try:
             rows = parse_csv(r.text)
         except ValueError:

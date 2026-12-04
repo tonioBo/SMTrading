@@ -101,6 +101,13 @@ async def test_fred_one_series_down_others_kept():
 
 # ---- ECB -------------------------------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def _ecb_no_waits(monkeypatch):
+    monkeypatch.setattr(ecb, "MIN_INTERVAL_S", 0.0)
+    monkeypatch.setattr(ecb, "RETRY_WAITS_S", (0.0, 0.0))
+    monkeypatch.setattr(ecb.Ecb, "_next_slot", 0.0)
+
+
 def _ecb_routes(**over):
     files = {"FM": "ecb_key_rates.csv", "EST": "ecb_estr.csv", "YC": "ecb_yield_curve.csv",
              "IRS": "ecb_long_rates.csv", "HICP": "ecb_hicp.csv"}
@@ -154,3 +161,43 @@ async def test_ecb_partial_and_total_failure():
     with pytest.raises(SourceError) as e:
         await src.snapshot()
     assert "BCE" in str(e.value)
+
+
+async def test_ecb_503_tried_again_and_cleared():
+    """04/12: the ECB's firewall answers an instant 503 to close requests; a later answer
+    counts, and the connector is not left «in errore»."""
+    calls = {"n": 0}
+
+    def flaky(request):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            return httpx.Response(503, text="<html>busy</html>")
+        return httpx.Response(200, text=fixture_text("ecb_long_rates.csv"))
+
+    rec = _ecb_routes(IRS=flaky)
+    src = ecb.Ecb({}, rec.client(), None)
+    out = await src.snapshot()
+    by = {s["id"]: s for s in out}
+    assert by["IT_10Y"]["value"] == "4.680" and calls["n"] == 3
+    assert src.outcome == (True, None)
+
+
+async def test_ecb_503_gives_up_after_the_retries():
+    rec = _ecb_routes(IRS=(503, "busy"))
+    src = ecb.Ecb({}, rec.client(), None)
+    await src.snapshot()
+    irs = [r for r in rec.requests if "/IRS/" in str(r.url)]
+    assert len(irs) == 1 + len(ecb.RETRY_WAITS_S)
+    assert src.outcome == (False, "HTTP 503")
+
+
+async def test_ecb_requests_are_spaced(monkeypatch):
+    monkeypatch.setattr(ecb, "MIN_INTERVAL_S", 0.05)
+    waits = []
+
+    async def fake_sleep(s):
+        waits.append(s)
+
+    monkeypatch.setattr(ecb.asyncio, "sleep", fake_sleep)
+    await ecb.Ecb({}, _ecb_routes().client(), None).snapshot()
+    assert len(waits) >= len(ecb.GROUPS) - 1 and all(w > 0 for w in waits)

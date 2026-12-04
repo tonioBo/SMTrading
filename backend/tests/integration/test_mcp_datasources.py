@@ -41,6 +41,12 @@ NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 KEY = "0123456789abcdef0123456789abcdef"
 TOOLS = ("get_economic_calendar", "get_company_filings", "get_macro", "get_sentiment",
          "get_news_world", "get_predictions")
+@pytest.fixture(autouse=True)
+def _ecb_no_waits(monkeypatch):
+    monkeypatch.setattr(ecb, "MIN_INTERVAL_S", 0.0)
+    monkeypatch.setattr(ecb.Ecb, "_next_slot", 0.0)
+
+
 ECB_FILES = {"FM": "ecb_key_rates.csv", "EST": "ecb_estr.csv", "YC": "ecb_yield_curve.csv",
              "IRS": "ecb_long_rates.csv", "HICP": "ecb_hicp.csv"}
 ESTAT_FILES = {"prc_hicp_minr": "eurostat_hicp.json", "namq_10_gdp": "eurostat_gdp.json",
