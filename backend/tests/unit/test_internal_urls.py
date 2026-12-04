@@ -57,6 +57,7 @@ PAPERCLIP_ROUTES = {
     ("POST", "/api/agents/X/runtime-state/reset-session"),
     ("POST", "/api/tool-connections/X/catalog/refresh"),
     ("POST", "/api/tool-profiles/X/new-tools/review"),
+    ("POST", "/api/tool-profiles/X/entries"),
     ("POST", "/api/companies/C/issues"),
 }
 COMPANY = "comp-1"
@@ -121,6 +122,7 @@ async def _sent_paths() -> set[tuple[str, str]]:
         await _quiet(c.connection_catalog("c1"))
         await _quiet(c.profile_new_tools("p1"))
         await _quiet(c.review_new_tools("p1", []))
+        await _quiet(c.include_tool("p1", "c1", "e1"))
         await _quiet(c.board_api_keys())
     async with PaperclipIssues(cfg, transport=t) as i:
         await _quiet(i.agents())
