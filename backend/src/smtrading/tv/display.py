@@ -52,6 +52,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from smtrading.activity.models import Decision
 from smtrading.admin.system_health import system_health
 from smtrading.agents.models import Agent, AgentPortfolio
+from smtrading.campaigns.models import Campaign
 from smtrading.common.config import get_settings
 from smtrading.engine.models import OPEN_STATUSES, Fill, Order, OrderSide, OrderType
 from smtrading.flow.agents import flow_agents
@@ -90,6 +91,17 @@ STOP_TYPES = (OrderType.stop, OrderType.stop_limit, OrderType.trailing_stop)
 _PCT = Decimal("0.01")
 _health_cache = TtlCache(HEALTH_TTL_S)
 _agents_cache = TtlCache(FLOW_AGENTS_TTL_S)
+
+
+async def _campaign_name(session: AsyncSession, c: dict) -> str | None:
+    """The name of the active campaign of the roadmap's dates, as the «Campagne» page shows it (04/12: the TV said
+    «Campagna di dicembre», the roadmap's label, the portal «Campagna dicembre 2026»); the roadmap's without one."""
+    name = await session.scalar(
+        select(Campaign.name).where(Campaign.status == "attiva",
+                                    Campaign.start_date == date.fromisoformat(c["start"]),
+                                    Campaign.end_date == date.fromisoformat(c["end"]))
+        .order_by(Campaign.created_at).limit(1))
+    return name or c.get("name")
 
 
 def _zone() -> ZoneInfo:
@@ -223,7 +235,7 @@ async def campaign_screen(session: AsyncSession, *, now: datetime) -> dict[str, 
             _pace(goal, c["goal"].get("kind", "min"), now, zone))}
     return {
         "screen": "campaign", "now": now,
-        "campaign": {"name": c.get("name"), **live["campaign"]},
+        "campaign": {"name": await _campaign_name(session, c), **live["campaign"]},
         "equity": live["equity"], "goal": goal,
         "portfolios": await _portfolios(session, now, now.astimezone(zone).date()),
         "positions": await _positions(session),
@@ -619,7 +631,7 @@ async def _chart_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
         notes.append("Nessun valore registrato nei giorni della campagna.")
     return {
         "screen": "campaign_chart", "now": now,
-        "campaign": {"name": c.get("name"), **live["campaign"]},
+        "campaign": {"name": await _campaign_name(session, c), **live["campaign"]},
         "days": days, "total": total,
         "start_at": local_midnight(start, zone),
         "end_at": local_midnight(end + timedelta(days=1), zone),

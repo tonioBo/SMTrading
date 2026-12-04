@@ -280,6 +280,8 @@ class LiquidityJob:
             if await job_done(session, JOB, key):
                 return None
         report = await liquidity_check(self._sm, self._redis, self._measures, apply=True)
+        from smtrading.flow import pulses
+        await pulses.add(self._redis, pulses.LIQUIDITY, n=max(report.measured, 1))  # Prezzi → Database
         async with self._sm() as session, session.begin():
             await run_job_once(session, JOB, key)
         try:

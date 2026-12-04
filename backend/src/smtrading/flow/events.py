@@ -450,6 +450,10 @@ def _pulse_event(p: pulses.Pulse) -> dict | None:
         return _pulse(p, "sorv", ["sorv", "pc"], PC_TASK_IT.get(v[0], "compito per un agente"))
     if p.kind == pulses.PC_READ and v:
         return _pulse(p, "pc", ["pc", "db"], PC_READ_IT.get(v[0], "lettura di Paperclip"))
+    if p.kind == pulses.TWIN_BARS:
+        return _pulse(p, "px", ["px", "twins"], "candele chiuse per i gemelli")
+    if p.kind == pulses.LIQUIDITY:
+        return _pulse(p, "px", ["px", "db"], "controllo mensile della liquidità")
     if p.kind == pulses.TV_READ and v:
         src = "px" if v[0] == "markets" else "db"
         return _pulse(p, src, [src, "tv"], f"schermata {TV_SCREEN_IT.get(v[0], v[0])}")

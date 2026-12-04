@@ -325,6 +325,29 @@ async def test_campaign_goal_pace_on_both_campaign_screens(env, monkeypatch):
     assert abs(D(camp["goal"]["expected_eur"]) - D(g["expected_eur"])) <= D("0.05")
 
 
+async def test_campaign_screens_name_the_active_campaign_like_the_portal(env, monkeypatch):
+    """04/12 audit: the TV showed the roadmap's «Campagna di dicembre», the «Campagne» page
+    «Campagna dicembre 2026». The active campaign of the roadmap's dates names both screens;
+    without one, the roadmap's name."""
+    from smtrading.campaigns.models import Campaign
+
+    _, _, _, _, v = await _links(env)
+    data = load_roadmap()
+    data["campaign"] = {**data["campaign"], "name": "Dalla roadmap", "start": "2031-03-01",
+                        "end": "2031-03-30"}
+    monkeypatch.setattr(display, "load_roadmap", lambda: data)
+    for screen in ("campaign", "campaign_chart"):
+        assert (await v.get(f"/api/tv-display/{screen}")).json()["campaign"]["name"] == "Dalla roadmap"
+    async with env.sm() as s:
+        s.add(Campaign(name=f"Campagna marzo {uuid.uuid4().hex[:6]}", start_date=datetime(2031, 3, 1).date(),
+                       end_date=datetime(2031, 3, 30).date(), status="attiva"))
+        await s.commit()
+        name = await s.scalar(select(Campaign.name).where(Campaign.start_date == datetime(2031, 3, 1).date()))
+    clear_all()
+    for screen in ("campaign", "campaign_chart"):
+        assert (await v.get(f"/api/tv-display/{screen}")).json()["campaign"]["name"] == name
+
+
 async def test_campaign_chart_before_the_start_has_no_days(env, monkeypatch):
     _, _, _, _, v = await _links(env)
     data = load_roadmap()

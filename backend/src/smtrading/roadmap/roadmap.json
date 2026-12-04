@@ -783,6 +783,19 @@
           ],
           "date": "2026-12-04",
           "kind": "lavoro"
+        },
+        {
+          "title": "Controllo del portale sui dati veri",
+          "status": "fatto",
+          "owner": "matteo",
+          "detail": "Il 04/12, dopo un errore rimasto nascosto per un giorno: ogni indirizzo che il portale chiama provato sui dati veri (solo letture), ogni pagina aperta in un browser, i numeri confrontati tra Cruscotto, Obiettivi, schermo TV, portafogli, strategie e diario, le schermate TV con il link dello schermo, ogni collegamento del Fiume dei flussi confrontato con quello che passa davvero. Un nuovo controllo automatico fallisce se il portale chiama un indirizzo che il server non ha; un altro se il Fiume disegna un collegamento che niente percorre. Esito e correzioni in docs/readiness/2026-12-04-controllo-portale.md.",
+          "refs": [
+            "docs/readiness/2026-12-04-controllo-portale.md",
+            "backend/tests/unit/test_web_routes_exist.py",
+            "backend/tests/unit/test_flow_map.py"
+          ],
+          "date": "2026-12-04",
+          "kind": "lavoro"
         }
       ]
     },
