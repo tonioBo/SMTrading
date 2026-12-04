@@ -45,6 +45,16 @@ export const HEALTH_COLORS: Record<FlowHealthState, string> = {
 };
 /** what an agent is doing in Paperclip (running / idle / paused / error) */
 export type AgentState = "lavora" | "dorme" | "in pausa" | "errore";
+export const AGENT_STATE_OF: Record<string, AgentState> = { running: "lavora", idle: "dorme", active: "dorme", paused: "in pausa", error: "errore" };
+/** the agents' rings from their Paperclip status (the portal page and the TV screen) */
+export function agentStatesOf(list: { key: string; status: string | null }[]): Record<string, AgentState> {
+  const out: Record<string, AgentState> = {};
+  for (const a of list) {
+    const st = a.status ? AGENT_STATE_OF[a.status] : undefined;
+    if (st) out[a.key] = st;
+  }
+  return out;
+}
 /** the fill of a connector's satellite, by its health */
 export const SATELLITE_COLORS: Record<FlowHealthState, string> = {
   ok: "#34e0c4",

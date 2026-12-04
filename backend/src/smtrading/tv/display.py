@@ -5,7 +5,8 @@ snapshots, positions with their stop, the last fills: every user), the health (�
 del sistema» sections and the sentinel's alerts for every user; the river's node health
 for admins). No secret, no free text of an alert: titles and times only.
 
-    flow_screen      {screen, now, map, summary, health, events, cursor}
+    flow_screen      {screen, now, window, map, summary, health, events, cursor, agents}:
+                      the portal page's river (`flow.live`)
     campaign_screen  {screen, now, campaign, equity, goal, portfolios, positions, fills,
                       notes}
     health_screen    {screen, now, status, checked_at, sections, nodes, alerts}
@@ -42,11 +43,14 @@ from smtrading.admin.system_health import system_health
 from smtrading.agents.models import Agent, AgentPortfolio
 from smtrading.common.config import get_settings
 from smtrading.engine.models import OPEN_STATUSES, Fill, Order, OrderSide, OrderType
+from smtrading.flow.agents import flow_agents
 from smtrading.flow.cache import TtlCache
-from smtrading.flow.events import flow_events
+from smtrading.flow.events import LIMIT_DEFAULT, flow_events
+from smtrading.flow.exchanges import flow_exchanges
 from smtrading.flow.health import flow_health
+from smtrading.flow.live import agent_states, live_map, live_window, paperclip_pulses
 from smtrading.flow.map import flow_map
-from smtrading.flow.summary import flow_summary
+from smtrading.flow.summary import Window, flow_summary
 from smtrading.neurograph.export import day_bounds
 from smtrading.portfolios.models import Portfolio, total_portfolio_ids
 from smtrading.positions.models import Position
@@ -57,8 +61,11 @@ from smtrading.twins.compare import comparison
 
 log = logging.getLogger(__name__)
 
+# the summary window when the screen asks none (the app installed before 04/12 draws 5
+# minutes); the screen asks the portal page's default, 1
 FLOW_WINDOW = 5
-FLOW_EVENTS_LIMIT = 300
+FLOW_EVENTS_LIMIT = LIMIT_DEFAULT  # the portal page's read
+FLOW_AGENTS_TTL_S = 30  # the portal page reads the agents every 30 s
 FILLS_MAX = 10
 POSITIONS_MAX = 40
 ALERTS_MAX = 10
@@ -68,6 +75,7 @@ HEALTH_SECTIONS = ("services", "providers", "quotes", "paperclip", "telegram", "
 STOP_TYPES = (OrderType.stop, OrderType.stop_limit, OrderType.trailing_stop)
 _PCT = Decimal("0.01")
 _health_cache = TtlCache(HEALTH_TTL_S)
+_agents_cache = TtlCache(FLOW_AGENTS_TTL_S)
 
 
 def _zone() -> ZoneInfo:
@@ -78,18 +86,27 @@ def _zone() -> ZoneInfo:
 
 
 async def flow_screen(session: AsyncSession, redis, *, after: datetime | None,
-                      now: datetime) -> dict[str, Any]:
+                      now: datetime, window: Window = FLOW_WINDOW) -> dict[str, Any]:
+    """The portal page's river (`flow.live`, the same recipe): the map with the agent ↔
+    agent links, the summary of `window` with the exchanges between agents, the database's
+    events since `after` and, beside them, the Paperclip runs and exchanges between agents
+    of the last 15 minutes (the screen drops the ids it has seen), the agents' states."""
     events = await flow_events(session, after=after, limit=FLOW_EVENTS_LIMIT, now=now,
                                redis=redis)
     latest = max((e["ts"] for e in events), default=None)
     if after is not None and (latest is None or latest < after):
         latest = after
+    agents = await _agents_cache.get("agents", lambda: flow_agents(session))
+    exchanges = await flow_exchanges(session)  # cached in flow.exchanges
+    pulses = paperclip_pulses(agents, exchanges, now)
     return {
-        "screen": "flow", "now": now,
-        "map": await flow_map(session),
-        "summary": await flow_summary(session, window=FLOW_WINDOW, now=now, redis=redis),
+        "screen": "flow", "now": now, "window": window,
+        "map": await live_map(session),
+        "summary": await live_window(flow_summary, session, redis, window, now),
         "health": await flow_health(session, redis),
-        "events": events, "cursor": latest or now,
+        "events": sorted([*events, *pulses], key=lambda e: (e["ts"], e["id"])),
+        "cursor": latest or now,  # the database's events only: Paperclip's come again
+        "agents": agent_states(agents),
     }
 
 

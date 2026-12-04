@@ -14,7 +14,7 @@ import type { FlowAgents, FlowEvent, FlowExchange, FlowHealth, FlowNode, FlowSum
 import { ExchangeTrail } from "@/components/flow/ExchangeTrail";
 import { Lens } from "@/components/flow/Lens";
 import { ReplayBar } from "@/components/flow/ReplayBar";
-import { type AgentState, HEALTH_COLORS, kindColor, ORIGINS, RiverCanvas, type HoverTarget, type ReplaySkip } from "@/components/flow/RiverCanvas";
+import { AGENT_STATE_OF, agentStatesOf, HEALTH_COLORS, kindColor, ORIGINS, RiverCanvas, type HoverTarget, type ReplaySkip } from "@/components/flow/RiverCanvas";
 import { LENS_NODES, storyTarget, SummaryTally, type LensKind, windowLabel, windowMinutes, type Range, type ReplaySpeed, type StoryTarget } from "@/components/flow/replay";
 import { StoryPanel } from "@/components/flow/StoryPanel";
 import { BTN, BTN_ON, clock, GLASS, H4, num } from "@/components/flow/styles";
@@ -290,7 +290,7 @@ export default function FlowRiver() {
 
   useEffect(() => {
     const d = agents.data;
-    river.current?.setAgentStates(d?.available ? agentStates(d.agents) : {});
+    river.current?.setAgentStates(d?.available ? agentStatesOf(d.agents) : {});
   }, [agents.data]);
 
   useEffect(() => {
@@ -584,16 +584,6 @@ interface HoverProps {
   tools: FlowTools | undefined;
 }
 
-const STATE_OF: Record<string, AgentState> = { running: "lavora", idle: "dorme", active: "dorme", paused: "in pausa", error: "errore" };
-function agentStates(list: FlowAgents["agents"]): Record<string, AgentState> {
-  const out: Record<string, AgentState> = {};
-  for (const a of list) {
-    const st = a.status ? STATE_OF[a.status] : undefined;
-    if (st) out[a.key] = st;
-  }
-  return out;
-}
-
 function HoverCard({ hover, host, nodes, label, win, summary, river, lastPass, mapLinks, health, agents, tools }: HoverProps) {
   const minutes = win === null ? null : windowMinutes(win, Date.now());
   const inWin = win === null ? "nell'intervallo" : win === "today" ? "oggi" : `in ${win} min`;
@@ -623,10 +613,10 @@ function HoverCard({ hover, host, nodes, label, win, summary, river, lastPass, m
           <dd className="font-semibold text-[#e8eeff]">{pass ? `${pass.time} · ${pass.tool}` : "—"}</dd>
           {agent && agents?.available && (
             <>
-              {agent.status && STATE_OF[agent.status] && (
+              {agent.status && AGENT_STATE_OF[agent.status] && (
                 <>
                   <dt>stato</dt>
-                  <dd className="font-semibold text-[#e8eeff]">{STATE_OF[agent.status]}</dd>
+                  <dd className="font-semibold text-[#e8eeff]">{AGENT_STATE_OF[agent.status]}</dd>
                 </>
               )}
               {agent.status_it && (

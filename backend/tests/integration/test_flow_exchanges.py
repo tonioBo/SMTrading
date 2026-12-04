@@ -63,10 +63,11 @@ def _rows(now: datetime) -> list[dict]:
     return out
 
 
-def _mock(router, now, *, audit_status=200):
+def _mock(router, now, *, audit_status=200, agents=None, runs=None):
     rows = _rows(now)
-    router.get(f"{API}/agents").mock(return_value=httpx.Response(200, json=FIX["agents"]))
-    router.get(f"{API}/heartbeat-runs").mock(return_value=httpx.Response(200, json=[]))
+    router.get(f"{API}/agents").mock(
+        return_value=httpx.Response(200, json=agents or FIX["agents"]))
+    router.get(f"{API}/heartbeat-runs").mock(return_value=httpx.Response(200, json=runs or []))
     issues = router.get(f"{API}/issues").mock(
         return_value=httpx.Response(200, json=FIX["issues"]))
 
@@ -175,3 +176,48 @@ async def test_viewer_is_refused(env):  # noqa: F811
     email, _ = await env.add_user("viewer")
     c = await env.client(email)
     assert (await c.get("/api/flow/exchanges")).status_code == 403
+
+
+async def test_tv_screen_draws_the_portal_flows(env):  # noqa: F811
+    """The TV «Fiume dei flussi» (GET /api/tv-display/flow) serves the portal page's
+    flows: the same map with the agent ↔ agent links, the same summary of the asked window
+    with the exchanges, the Paperclip runs and exchanges as pulses beside the database's
+    events, the agents' states; asked no window (the app installed before), 5 minutes."""
+    c, ids = await _setup(env)
+    ceo, pm = ids["CEO SMTrading"], ids["Portfolio Manager"]
+    c.headers["Host"] = "192.168.30.7"
+    c.headers["X-Forwarded-Proto"] = "https"
+    url = (await c.post("/api/tv/link/rotate")).json()["link"]["url"]
+    tv = httpx.AsyncClient(transport=env.transport, base_url="https://192.168.30.7",
+                           headers={"X-SMT-TV-Token": url.split("#token=", 1)[1]})
+    env.clients.append(tv)
+    now = datetime.now(UTC)
+    started = (now - timedelta(minutes=2)).isoformat().replace("+00:00", "Z")
+    agents = [{**a, "status": "running" if a["id"] == "pc-pm" else "idle"}
+              for a in FIX["agents"]]
+    runs = [{"id": "r1", "agentId": "pc-pm", "status": "succeeded", "startedAt": started,
+             "invocationSource": "timer"}]
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as router:
+        _mock(router, now, agents=agents, runs=runs)
+        portal_map = (await c.get("/api/flow/map")).json()
+        portal_sum = (await c.get("/api/flow/summary", params={"window": 15})).json()
+        portal_ev = (await c.get("/api/flow/events")).json()["events"]
+        r = await tv.get("/api/tv-display/flow", params={"window": 15})
+        old = await tv.get("/api/tv-display/flow")
+        bad = await tv.get("/api/tv-display/flow", params={"window": "today"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert set(body) == {"screen", "now", "window", "map", "summary", "health", "events",
+                         "cursor", "agents"}
+    assert body["window"] == 15 and old.json()["window"] == 5 and bad.json()["window"] == 5
+    assert body["map"]["links"] == portal_map["links"]
+    assert [n["key"] for n in body["map"]["nodes"]] == [n["key"] for n in portal_map["nodes"]]
+    assert sorted([ceo, pm]) in [sorted(x) for x in body["map"]["links"]]
+    assert body["summary"]["links"] == portal_sum["links"]
+    ids_tv = [e["id"] for e in body["events"]]
+    assert {e["id"] for e in portal_ev} <= set(ids_tv)
+    assert {"run:r1", "pc:a1", "pc:a6"} <= set(ids_tv)  # Paperclip's pulses, like the page
+    assert [e["ts"] for e in body["events"]] == sorted(e["ts"] for e in body["events"])
+    assert body["agents"]["available"] is True
+    assert body["agents"]["states"][pm] == "running" and body["agents"]["states"][ceo] == "idle"
+    assert "CANARY" not in r.text and KEY not in r.text

@@ -20,7 +20,10 @@ user sees in the portal, nothing else. A missing, revoked or foreign link is 401
     GET /api/tv-display/selection?after=   {screen, rotation, interval_s, version,
                                            screens, updated_at, poll_s, now, sound,
                                            sound_events, sound_cursor}
-    GET /api/tv-display/flow?after=        the river (admins only, like its page)
+    GET /api/tv-display/flow?after=&window=
+                                           the river (admins only, like its page): the
+                                           portal page's flows (`flow.live`), the summary
+                                           of `window` (1|5|15; none: 5)
     GET /api/tv-display/campaign           campaign, equity, goal, portfolios, positions,
                                            fills
     GET /api/tv-display/health             health sections, nodes (admins), alerts
@@ -47,6 +50,7 @@ from smtrading.admin.models import AdminUser
 from smtrading.common.errors import ErrorCode
 from smtrading.flow import pulses
 from smtrading.flow.health import flow_health
+from smtrading.flow.summary import WINDOWS
 from smtrading.mcp.dto import to_jsonable
 from smtrading.tv import codes, display, link, sounds
 from smtrading.tv import service as tv
@@ -181,16 +185,27 @@ async def selection(owner: Owner, session: DbSession, redis: RedisClient,
     return to_jsonable(out)
 
 
+def _flow_window(raw: str | None) -> int:
+    """1, 5 or 15 minutes, like the portal page (its «oggi» is not read every 2 s); else
+    (none: the app installed before 04/12, or a bad value) the screen's old 5 minutes."""
+    try:
+        w = int(raw or "")
+    except ValueError:
+        return display.FLOW_WINDOW
+    return w if w in WINDOWS else display.FLOW_WINDOW
+
+
 @router.get("/flow")
 async def flow(owner: Owner, session: DbSession, redis: RedisClient,
-               after: str | None = None):
+               after: str | None = None, window: str | None = None):
     _, user = owner
     if not user.is_admin:
         return refused_response(DisplayRefused(403, "il Fiume dei flussi è solo per gli "
                                               "amministratori"))
     await pulses.add(redis, pulses.TV_READ, "flow")
     return to_jsonable(await display.flow_screen(session, redis, after=_time(after),
-                                                 now=datetime.now(UTC)))
+                                                 now=datetime.now(UTC),
+                                                 window=_flow_window(window)))
 
 
 @router.get("/campaign")
