@@ -16,6 +16,7 @@ import { NeurographRaccolta } from "@/components/NeurographRaccolta";
 import { StoricoNeurograph } from "@/components/StoricoNeurograph";
 import { StrumentiNeurograph } from "@/components/StrumentiNeurograph";
 import { PageHeader } from "@/components/PageHeader";
+import { PostaSestante } from "@/components/PostaSestante";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -304,6 +305,7 @@ export default function NeurographLab() {
       )}
 
       <StrumentiNeurograph />
+      <PostaSestante />
       <NeurographRaccolta />
       <StoricoNeurograph />
     </div>

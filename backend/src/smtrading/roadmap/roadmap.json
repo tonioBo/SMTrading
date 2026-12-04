@@ -757,6 +757,19 @@
           ],
           "date": "2026-12-02",
           "kind": "strumento"
+        },
+        {
+          "title": "Posta di Sestante nella pagina Sestante",
+          "status": "fatto",
+          "owner": "matteo",
+          "detail": "Chiesta da Matteo il 04/12, pronta da mettere in linea ad agenti fermi. Nella pagina Sestante si leggono i messaggi fra la sessione Claude di SMTrading e quella del Sestante, i più recenti in alto e quelli aperti in evidenza, e in una seconda scheda la guida degli strumenti scritta dal Sestante. Solo lettura: dal portale non si scrive niente, i messaggi partono solo dopo l'approvazione del proprietario. SMTrading va a leggere la posta (mai il contrario) e ne tiene una copia per pochi minuti; se la VPN è spenta la pagina lo dice e mostra l'ultima copia con la sua ora. Il testo è di un collega: viene mostrato come testo, senza eseguire nulla. Nel Fiume dei flussi ogni lettura è un passaggio dal Portale al Sestante. La vedono sia gli amministratori sia chi ha solo la lettura.",
+          "refs": [
+            "backend/src/smtrading/neurograph/posta.py",
+            "backend/src/smtrading/admin/routes_neurograph_posta.py",
+            "web/src/components/PostaSestante.tsx"
+          ],
+          "date": "2026-12-04",
+          "kind": "lavoro"
         }
       ]
     },

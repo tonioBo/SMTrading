@@ -14,6 +14,7 @@ vi.mock("@/api/hooks/neurographLab", async (orig) => ({
 vi.mock("@/components/NeurographRaccolta", () => ({ NeurographRaccolta: () => null }));
 vi.mock("@/components/StoricoNeurograph", () => ({ StoricoNeurograph: () => null }));
 vi.mock("@/components/StrumentiNeurograph", () => ({ StrumentiNeurograph: () => <div data-testid="strumenti" /> }));
+vi.mock("@/components/PostaSestante", () => ({ PostaSestante: () => <div data-testid="posta" /> }));
 vi.mock("@/components/charts", async (orig) => ({
   ...(await orig<typeof import("@/components/charts")>()),
   PriceChart: ({ overlays, lines }: { overlays: { key: string }[]; lines: { kind: string }[] }) => (

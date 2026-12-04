@@ -37,6 +37,7 @@ from smtrading.admin.routes_live import router as live_router
 from smtrading.admin.routes_markets import router as markets_router
 from smtrading.admin.routes_markets_v2 import router as markets_v2_router
 from smtrading.admin.routes_neurograph_lab import router as neurograph_lab_router
+from smtrading.admin.routes_neurograph_posta import router as neurograph_posta_router
 from smtrading.admin.routes_neurograph_raccolta import router as neurograph_raccolta_router
 from smtrading.admin.routes_orders import router as orders_router
 from smtrading.admin.routes_paperclip import router as paperclip_router
@@ -278,6 +279,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
     app.include_router(flow_router)  # «Fiume dei flussi»: portal only, admin only, never MCP
     app.include_router(roadmap_router)  # «Roadmap»: portal only, every user, never MCP
     app.include_router(neurograph_lab_router)  # «Sestante»: the tools by hand, admin only, never MCP
+    app.include_router(neurograph_posta_router)  # «Posta di Sestante»: read only, every user, never MCP
     app.include_router(neurograph_raccolta_router)  # «Raccolta per il Sestante»: admin only, never MCP
     app.include_router(storico_router)  # «Storico dei prezzi»: admin only, never MCP
     app.include_router(telegram_router)

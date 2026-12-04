@@ -226,6 +226,10 @@ def test_per_minute_totals_become_events():
     assert _pulse_event(Pulse(100, end, "pc_read", ("costs",), "ok", 1))["path"] == ["pc", "db"]
     assert _pulse_event(Pulse(100, end, "tv_read", ("markets",), "ok", 9))["path"] == ["px", "tv"]
     assert _pulse_event(Pulse(100, end, "tv_read", ("orders",), "ok", 9))["path"] == ["db", "tv"]
+    posta = _pulse_event(Pulse(100, end, "ng_posta", ("posta",), "error", 1))  # «Posta di Sestante»
+    assert posta["path"] == ["portal", "ng"] and posta["hops"] == ["lettura della posta"] and posta["outcome"] == "error"
+    from smtrading.flow.map import STATIC_LINKS, link_key
+    assert ("portal", "ng") in STATIC_LINKS and link_key("ng", "portal") == "portal|ng"
     assert _pulse_event(Pulse(100, end, "unknown", ("x",), "ok", 1)) is None
     writes = _storico_writes([Pulse(100, end, "storico_w", ("flush",), "ok", 20),
                               Pulse(100, end, "storico_w", ("prezzi",), "ok", 33000),

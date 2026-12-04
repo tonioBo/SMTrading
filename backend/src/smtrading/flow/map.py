@@ -16,7 +16,8 @@ screen sent to a user's smart TV (`smtrading.tv`); Database / Prezzi → Schermo
 for its screens (Prezzi: the indices, followed titles and sector map of «Mercati di oggi», a universe of
 more than 600 titles: the changes at the last close, from the daily rows in the Database,
 `routes_explore.LIVE_SNAPSHOT_MAX`). Portale → Motore / Database / Telegram: a person's
-action in the portal (the `admin:*` audit rows, a test message). Sorveglianza → Telegram: the
+action in the portal (the `admin:*` audit rows, a test message); Portale → Sestante: the «Posta di Sestante»,
+the mailbox and the guide read from Sestante (`smtrading.neurograph.posta`, per minute totals). Sorveglianza → Telegram: the
 monitoring jobs' messages (each system message is drawn from the node that sends it:
 `telegram.outbox.ORIGINS`); Sorveglianza → Paperclip: a task opened for an agent (goal alerts,
 protections); Sorveglianza → Motore: the system's own orders (day close, plan close); Paperclip →
@@ -221,7 +222,8 @@ STATIC_NODES: dict[str, dict] = {
            "description": "Orchestratore: sveglia gli agenti, task e sessioni"},
     "portal": {"label": "Portale", "kind": "core", "column": 1,
                "description": "Le azioni delle persone nel portale: ordini, impostazioni, "
-                              "portafogli, comandi alla TV, messaggi di prova"},
+                              "portafogli, comandi alla TV, messaggi di prova; legge la posta e la "
+                              "guida del Sestante"},
     "sorv": {"label": "Sorveglianza", "kind": "core", "column": 2,
              "description": "I controlli automatici di SMTrading: sentinella, allarmi, "
                             "avvisi sugli obiettivi e sulle protezioni, riepiloghi, backup, "
@@ -246,7 +248,8 @@ STATIC_NODES: dict[str, dict] = {
                           + ") e i file che SMTrading gli manda: di notte decisioni, ordini, "
                           "esecuzioni e portafoglio, le barre al minuto del Nasdaq-100, lo "
                           "storico dei prezzi (se acceso) e la raccolta dei dati di mercato "
-                          "(se accesa)"},
+                          "(se accesa). Il portale legge da qui la posta fra le sessioni Claude e "
+                          "la guida degli strumenti"},
     "eng": {"label": "Motore ordini", "kind": "core", "column": 3,
             "description": "Controlli di rischio, prenotazione cassa, ordini e protezioni"},
     "db": {"label": "Database", "kind": "db", "column": 3,
@@ -311,6 +314,8 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
     ("sorv", "eng"),  # the system's own orders: the day close and the plan close
     # the portal's actions: orders, settings, a screen sent to a TV
     ("portal", "eng"), ("portal", "db"), ("portal", "tv"),
+    # the «Posta di Sestante» on the «Sestante» page: the mailbox and the guide read from Sestante (smtrading.neurograph.posta)
+    ("portal", "ng"),
     ("db", "ng"),  # the nightly files: decisions, orders, fills, portfolio (smtrading.neurograph)
     ("px", "ng"),  # the minute bars of the Nasdaq-100 and the market data collection (raccolta)
     ("db", "tv"),  # the TV screens read from the database (campaign, orders, health, the river)

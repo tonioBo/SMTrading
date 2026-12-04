@@ -30,6 +30,7 @@ STORICO_W = "storico_w"  # ("flush" | "prezzi" | "candele"): Prezzi → Storico 
 STORICO_D = "storico_d"  # (origin px | ds, kind notizie | macro | …): Prezzi / Fonti dati → Storico, the kept data
 STORICO_R = "storico_r"  # (bar kind): Storico prezzi → Prezzi, bars answered from the price history
 NG_SEND = "ng_send"  # (file kind: barre1m | portafoglio | mercato): → Sestante
+NG_POSTA = "ng_posta"  # (posta | guida): Portale → Sestante, the portal reading the mailbox or the guide
 PC_TASK = "pc_task"  # (who: goals | protection): Sorveglianza → Paperclip, a task opened for an agent
 PC_READ = "pc_read"  # (what: costs): Paperclip → Database, the reader's writes
 TV_READ = "tv_read"  # (screen): Database / Prezzi → Schermo TV, a TV reading a screen

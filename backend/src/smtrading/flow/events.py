@@ -412,6 +412,7 @@ def storico_dati_label(kind: str, n: int, ok: bool) -> str:
     what = STORICO_DATI_IT.get(kind, kind)
     return f"storico: {n} {what}" if ok else f"storico: {what} non scritti"
 NG_SEND_ROUTE = {"barre1m": "px", "mercato": "px", "portafoglio": "db"}
+NG_POSTA_IT = {"posta": "lettura della posta", "guida": "lettura della guida"}
 PC_TASK_IT = {"goals": "avviso sull'obiettivo", "protection": "compito sulle protezioni"}
 PC_READ_IT = {"costs": "costi e cicli"}
 
@@ -443,6 +444,8 @@ def _pulse_event(p: pulses.Pulse) -> dict | None:
     if p.kind == pulses.NG_SEND and v:
         src = NG_SEND_ROUTE.get(v[0], "db")
         return _pulse(p, src, [src, "ng"], f"invio {v[0]}")
+    if p.kind == pulses.NG_POSTA and v:
+        return _pulse(p, "portal", ["portal", "ng"], NG_POSTA_IT.get(v[0], "lettura dal Sestante"))
     if p.kind == pulses.PC_TASK and v:
         return _pulse(p, "sorv", ["sorv", "pc"], PC_TASK_IT.get(v[0], "compito per un agente"))
     if p.kind == pulses.PC_READ and v:
