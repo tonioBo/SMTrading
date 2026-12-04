@@ -7,7 +7,7 @@ Mutating tools need `trade` on the portfolio, get_order/list_orders/preview_orde
 order is NOT_FOUND). Orders are placed with source="agent" and the calling agent's id.
 The placing tools commit on error too, so rejected orders are stored (run_tool).
 The order-creating tools take an optional `decision_id`: one of the calling agent's own
-decisions (log_decision), stored in `orders.decision_id`; any other id is INVALID_ORDER
+decisions (log_decision), stored in `orders.decision_id`; any other id is dropped (not linked)
 (field decision_id) and nothing is stored.
 preview_order, place_order and place_bracket_order take `day_trade` (default false): a buy
 meant to be closed in the same session, accepted only on a portfolio with
@@ -17,6 +17,7 @@ buying power; no cap on the number of day trades). 01/12: on a portfolio with `i
 a stock or ETF as a day trade, false included (the tool descriptions are unchanged).
 """
 
+import logging
 from typing import Any, Literal
 from uuid import UUID
 
@@ -57,6 +58,8 @@ _OCO_LEG_KEYS = frozenset({"type", "limit_price", "stop_price"})
 
 Num = str | float | None
 
+log = logging.getLogger(__name__)
+
 
 def _invalid(field: str, message: str) -> SMTError:
     return SMTError(ErrorCode.INVALID_ORDER, message, {"field": field})
@@ -90,15 +93,17 @@ async def _order(ctx: ToolCtx, order_id: Any, needed: Literal["read", "trade"]) 
 
 
 async def _decision(ctx: ToolCtx, decision_id: Any) -> int | None:
-    """None, or the id of one of the calling agent's own decisions (INVALID_ORDER, field
-    decision_id, otherwise: an unknown id and another agent's answer alike)."""
+    """None, or the id of one of the calling agent's own decisions. An unknown id or another
+    agent's decision is dropped (the order goes on without the link, logged): on 04/12 every
+    Execution Supervisor entry and close was first refused for the Risk Manager's approval id
+    and placed again 8-10 s later. A malformed id stays INVALID_ORDER."""
     did = parse_int(decision_id, "decision_id", 1, 2**63 - 1)
     if did is None:
         return None
     owner = await ctx.session.scalar(select(Decision.agent_id).where(Decision.id == did))
     if owner is None or owner != ctx.agent_id:
-        raise _invalid("decision_id", "decision_id must be one of your own decisions "
-                       "(the decision_id returned by log_decision)")
+        log.info("decision_id %s is not one of the caller's own decisions: not linked", did)
+        return None
     return did
 
 

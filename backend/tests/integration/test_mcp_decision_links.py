@@ -135,9 +135,9 @@ async def test_place_order_without_decision_unchanged(env):
     assert row.decision_id is None
 
 
-@pytest.mark.parametrize("which", ["theirs", "unknown", "garbage", "huge"])
-async def test_foreign_or_unknown_decision_refused_and_nothing_stored(env, which):
-    did = {"theirs": env["theirs"], "unknown": 999999999, "garbage": "abc", "huge": 2**63}[which]
+@pytest.mark.parametrize("which", ["garbage", "huge"])
+async def test_malformed_decision_refused_and_nothing_stored(env, which):
+    did = {"garbage": "abc", "huge": 2**63}[which]
     base = {"portfolio_id": env["pid"], "symbol": SYM, "side": "buy", "decision_id": did}
     calls = [
         ("place_order", {**base, "type": "market", "qty": "0.1"}),
@@ -152,6 +152,19 @@ async def test_foreign_or_unknown_decision_refused_and_nothing_stored(env, which
         assert is_error and err["code"] == "INVALID_ORDER", (tool, err)
         assert err["details"]["field"] == "decision_id", (tool, err)
     assert await env["orders"]() == []
+
+
+@pytest.mark.parametrize("which", ["theirs", "unknown"])
+async def test_foreign_or_unknown_decision_dropped_order_placed(env, which):
+    """04/12: the Execution Supervisor passed the Risk Manager's approval id; the order was
+    refused and placed again seconds later. Now it goes through, unlinked."""
+    did = {"theirs": env["theirs"], "unknown": 999999999}[which]
+    is_error, o = await env["call"]("place_order", {
+        "portfolio_id": env["pid"], "symbol": SYM, "side": "buy", "type": "market",
+        "qty": "0.1", "decision_id": did})
+    assert not is_error, o
+    [row] = await env["orders"]()
+    assert row.decision_id is None
 
 
 async def test_bracket_and_oco_carry_decision(env):
@@ -184,16 +197,23 @@ async def test_close_tools_carry_decision(env):
     by_id = {str(r.id): r.decision_id for r in await env["orders"]()}
     assert by_id[o["id"]] == did
 
-    is_error, err = await env["call"]("close_all_positions", {
-        "portfolio_id": env["pid"], "decision_id": env["theirs"]})
-    assert is_error and err["details"]["field"] == "decision_id"
-
     is_error, closed = await env["call"]("close_all_positions", {
         "portfolio_id": env["pid"], "decision_id": did})
     assert not is_error, closed
     by_id = {str(r.id): r.decision_id for r in await env["orders"]()}
     assert len(closed) == 1 and by_id[closed[0]["id"]] == did
-    assert len(by_id) == 3  # the refused call stored nothing
+    assert len(by_id) == 3
+
+
+async def test_close_with_another_agents_decision_closes_unlinked(env):
+    await env["call"]("place_order", {
+        "portfolio_id": env["pid"], "symbol": SYM, "side": "buy", "type": "market",
+        "qty": "0.1"})
+    is_error, o = await env["call"]("close_position", {
+        "portfolio_id": env["pid"], "symbol": SYM, "decision_id": env["theirs"]})
+    assert not is_error, o
+    by_id = {str(r.id): r.decision_id for r in await env["orders"]()}
+    assert by_id[o["id"]] is None
 
 
 async def test_deleting_decision_unlinks_order(env):
