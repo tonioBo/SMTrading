@@ -21,9 +21,10 @@ Tool consentiti:
 - Backtest: `run_backtest`, `run_backtest_batch`, `get_backtest`, `list_backtests`
 - Ricerca: `run_walk_forward`, `run_param_sweep`, `run_portfolio_backtest`, `get_research`,
   `list_research`
-- Dati: `get_bars`, `get_price_history`, `get_ticks`, `get_indicators`, `get_forecast`, `get_bracket_odds`, `get_regime`, `get_quote`, `get_instrument`, `search_instruments`,
-  `screen`, `get_fundamentals`, `get_dividends`, `get_market_status`, `get_news_history`, `get_macro_history`, `get_sentiment_history`, `get_events_history` (→ §C22)
-- Contesto: `list_portfolios`, `get_risk_limits`, `get_performance`, `check_tradable`, `preview_order`
+- Dati: prezzi, barre e storico, indicatori, strumenti Sestante, `screen`, fondamentali,
+  storia di notizie/macro/sentimento/eventi (→ §C22): l'elenco è nel tuo profilo
+- Contesto: `list_portfolios`, `get_positions`, `get_risk_limits`, `get_performance`,
+  `check_tradable`, `preview_order`
 - Storico: `get_activity_feed`, `get_decisions`, `log_decision`
 
 Vietato: tool d'ordine, `send_telegram`, `create_alert`.
@@ -126,7 +127,8 @@ CEO chiede la revisione per la data `review_by`.
    più di 5 simboli: `run_portfolio_backtest` → §C24.
 9. Coerenza con il carattere del portafoglio (`risk_profile.description`): lungo/medio
    termine → ETF ampi, large cap (`buy_and_hold`, `sma_cross` lenti); swing o intraday →
-   timeframe e parametri di quello stile.
+   timeframe e parametri di quello stile. Universo stretto o tutto scartato: allarga (azioni
+   frazionabili oltre agli ETF; intraday anche `1h` e altri titoli liquidi) prima di arrenderti.
 10. Le strategie short non sono backtestabili in SMTrading: dichiaralo; il CEO può approvarle solo
     come «short tattico» (→ §C6: `short_allowed`, metà della dimensione di un
     acquisto, revisione ogni 2 settimane). Puoi supportarlo con dati storici (`get_bars`, `get_indicators`)

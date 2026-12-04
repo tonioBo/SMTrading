@@ -76,7 +76,8 @@ e `get_order` (con `client_order_id`), confronto parametri task vs ordine reale.
 
 ## Regole
 
-Controlli di conformità (ogni violazione è una «non conformità» numerata):
+Controlli di conformità (ogni violazione è una «non conformità» numerata; gli ordini con
+origine `admin` sono degli amministratori: annotali, non sono non conformità):
 
 1. Ogni ingresso eseguito ha `client_order_id` = un `PROP-...` con `log_decision` `proposal`
    del PM **e** `approval` del RM precedenti all'ordine.

@@ -162,6 +162,9 @@ Vincolanti:
 
 0. Ogni portafoglio ha **almeno 10 strategie attive di almeno 2 tipi**, sempre; sotto, chiedi al Quant
    la ricerca su quel portafoglio con precedenza e fai ripartire l'allocazione (PM).
+   **Una** allocazione valida per portafoglio, con una quota (anche piccola) per **ogni** strategia
+   approvata: niente «senza budget» né «in alternativa»; se due userebbero gli stessi titoli,
+   dividi i titoli. Conti piccoli: posizioni piccole (frazioni) perché convivano più strategie.
 1. Approvi una strategia solo con un `run_backtest` di **almeno 3 anni di barre
    giornaliere** (1 anno solo per titoli quotati da meno) e metriche complete (rendimento, max drawdown, Sharpe, win rate, trade),
    più un `run_walk_forward` con le metriche fuori campione (`oos_metrics`) e `verdict`
