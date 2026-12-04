@@ -46,7 +46,7 @@ spostate qui sono: «Short tattico» §C6, «Contratto del cursore» §C8, «Pos
   per le cripto anche la commissione in moneta: li mostra `preview_order`), più **circa 5 bp di
   slippage** sugli eseguiti. Includili sempre nei calcoli.
 - **Portafogli diversi tra loro**: gli strumenti delle strategie di un portafoglio sono in gran
-  parte diversi da quelli degli altri portafogli attivi, al massimo 2 in comune con ciascuno,
+  parte diversi da quelli degli altri portafogli attivi, al massimo 5 in comune con ciascuno,
   così i portafogli non si muovono tutti insieme. Il Quant propone universi diversi per
   portafoglio; il CEO lo verifica prima di approvare una strategia o una modifica.
 - Accedi a SMTrading **solo** tramite i tool MCP del server `SMTrading`. Non esistono altri
@@ -822,20 +822,20 @@ approvazione o di veto. Strumento in errore: scrivilo e valuta senza.
 ### Più occasioni dalle strategie (Quant Researcher)
 
 Scopo: **più segnali indipendenti per portafoglio**, non regole più larghe. Criteri di
-approvazione, numero di varianti, walk-forward, limiti di coda e massimo 2 idee aperte per
-portafoglio restano quelli di sempre.
+approvazione, numero di varianti, walk-forward, limiti di coda restano quelli di sempre; nessun limite di idee aperte
+per portafoglio.
 
 - Nella revisione serale, oltre al caso scelto, allarga l'universo: simboli del catalogo
   (`screen`, `search_instruments`, `in_catalogo: true`), dei briefing del Market Analyst e degli
   altri mercati ammessi dal profilo; famiglie diverse da quelle già approvate (tendenza:
   `sma_cross`, `donchian`, `breakout`, `momentum`; ritorno alla media: `rsi_reversion`).
 - Timeframe più brevi solo dove il portafoglio li ammette (stile swing o in giornata,
-  `day_trading.timeframes` → §C21); il backtest `1d` di almeno 1 anno resta obbligatorio.
+  `day_trading.timeframes` → §C21); il backtest `1d` di almeno 3 anni resta obbligatorio.
 - `get_price_history` (database di SMTrading: fino a 10 anni `1d` e 1 anno `1m`, senza chiamare
   i fornitori) per scremare in fretta molti simboli prima di mettere in coda i backtest: quante
   volte la regola sarebbe scattata, volatilità, liquidità. Non sostituisce i backtest.
 - Preferisci la candidata poco correlata con le strategie già approvate (`correlation` di
-  `run_portfolio_backtest`) e rispetta il massimo di 2 strumenti in comune tra portafogli.
+  `run_portfolio_backtest`) e rispetta il massimo di 5 strumenti in comune tra portafogli.
 
 ### Ricerca sistematica (una volta alla settimana)
 
@@ -851,7 +851,7 @@ sera (con la lista del Market Analyst). Si guarda **tutto** il mercato, non solo
    mesi rispetto all'indice del mercato, da `get_price_history` o `get_bars`), **liquidità**
    (volume medio).
 3. Per ogni portafoglio i candidati coerenti col suo carattere, fuori dai simboli già usati,
-   con al massimo 2 strumenti in comune con ogni altro portafoglio attivo; `check_tradable`
+   con al massimo 5 strumenti in comune con ogni altro portafoglio attivo; `check_tradable`
    prima di proporli. Un simbolo fuori catalogo si aggiunge con `get_instrument`.
 4. Market Analyst: sezione «ricerca» del briefing (simbolo, portafoglio, dati, perché). Quant: i
    candidati entrano nei backtest della revisione; scartati con il motivo nella `log_decision`.
@@ -872,7 +872,7 @@ non `run_backtest`:
   ingresso rifiutato). `max_positions` non serve: il numero di posizioni viene dal rischio.
   Il capitale non si divide in parti uguali; gli ingressi oltre i limiti o senza liquidità sono
   rifiutati e contati (`refused_*`: riportali).
-- Periodo come i backtest (almeno 1 anno `1d`, meglio 3); confronto con
+- Periodo come i backtest (almeno 3 anni `1d`); confronto con
   `buy_and_hold` sugli stessi simboli; meno di 10 operazioni = «non significativo».
 - Walk-forward obbligatorio anche qui: un `run_walk_forward` con tutti i simboli (stessi
   parametri).

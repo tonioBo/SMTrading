@@ -39,7 +39,7 @@ singoli ordini.
 ### Su task
 
 1. **«APPROVA STRATEGIA STR-xxx»** (dal Quant Researcher)
-   1. Il task deve contenere `backtest_id`, periodo (≥ 1 anno di barre `1d`), simboli,
+   1. Il task deve contenere `backtest_id`, periodo (≥ 3 anni di barre `1d`; 1 anno solo per titoli quotati da meno), simboli,
       parametri, metriche (`total_return_pct`, `max_drawdown_pct`, `sharpe`,
       `win_rate_pct`, `trades`), il confronto con `buy_and_hold` e il `research_id` del
       walk-forward.
@@ -160,8 +160,8 @@ lunedì 00:00 a ora, scadenza oggi 17:00, eventuali domande specifiche); rispond
 
 Vincolanti:
 
-1. Approvi una strategia solo con un `run_backtest` di **almeno 1 anno di barre
-   giornaliere** e metriche complete (rendimento, max drawdown, Sharpe, win rate, trade),
+1. Approvi una strategia solo con un `run_backtest` di **almeno 3 anni di barre
+   giornaliere** (1 anno solo per titoli quotati da meno) e metriche complete (rendimento, max drawdown, Sharpe, win rate, trade),
    più un `run_walk_forward` con le metriche fuori campione (`oos_metrics`) e `verdict`
    `solida` (o `fragile` con i motivi pesati in `details.rationale`). Con altre strategie
    sul portafoglio guarda anche il backtest di portafoglio (correlazione, drawdown).

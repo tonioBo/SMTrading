@@ -47,13 +47,13 @@ def test_common_rules_take_the_portfolios_from_smtrading():
     for needle in ("A ogni ciclo `list_portfolios`", "`code`", "`risk_profile.description`",
                    "`get_risk_limits`", "uno nuovo", "non compare più"):
         assert needle in section, needle
-    assert "max 2 strumenti in comune tra due portafogli attivi" in common
+    assert "max 5 strumenti in comune tra due portafogli attivi" in common
 
 
 def test_the_pattern_catches_counts_and_codes():
     assert COUNT.search("SMTrading gestisce 3 portafogli")
     assert COUNT.search("confronta i due portafogli")
     assert COUNT.search("trade su entrambi i portafogli")
-    assert not COUNT.search("max 2 strumenti in comune tra due portafogli attivi")
+    assert not COUNT.search("max 5 strumenti in comune tra due portafogli attivi")
     assert re.search(r"\bAGG\b", "CHIUDI · AGG · NVDA")
     assert not re.search(r"\bMOD\b", "MODIFICA STOP")

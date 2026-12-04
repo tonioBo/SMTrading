@@ -194,7 +194,7 @@ Descrizione:
 Obiettivo: avviare i portafogli di list_portfolios con uno stile coerente col loro carattere
 (descrizione del profilo di rischio) e confrontarne i risultati.
 1. Chiedi al Quant Researcher almeno una strategia backtestata per portafoglio.
-2. Approva solo strategie con backtest ≥ 1 anno di barre giornaliere.
+2. Approva solo strategie con backtest ≥ 3 anni di barre giornaliere.
 3. Chiedi al Portfolio Manager un'allocazione per ciascun portafoglio e approvala.
 4. Quando le allocazioni sono approvate, il PM può proporre i primi trade (flusso PM → RM → ES).
 5. Riportami entro venerdì: strategie approvate, allocazioni, prime operazioni.
@@ -246,7 +246,7 @@ Altri task utili da creare a mano:
   *Esempio, configurazione al 23/11/2026* (solo indicativa, può cambiare): «Portafoglio
   eToro» (PRU, lungo/medio termine, rischio piccolo per operazione), «Portafoglio Alpaca»
   (AGG, swing + intraday, rischio più ampio), «Portafoglio Moderato» (MOD, swing di giorni o
-  settimane, rischio medio). Al massimo 2 strumenti in comune tra due portafogli attivi.
+  settimane, rischio medio). Al massimo 5 strumenti in comune tra due portafogli attivi.
 
   I limiti (perdita giornaliera, eventuali ordine e posizione massimi, mercati, short) sono
   **solo** nel profilo di rischio del portafoglio: gli agenti li leggono a ogni ciclo con

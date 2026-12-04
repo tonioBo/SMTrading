@@ -23,7 +23,7 @@ prima di agire**, nello stesso ciclo: `get_instructions_appendix` con `section` 
   concedere più rischio per operazione, dentro il profilo; il PM usa tutti i posti liberi delle
   strategie approvate. Sempre: limiti del profilo, solo su segnale, stop su ogni posizione.
   La ripartizione degli obiettivi la decide il CEO.
-- **Portafogli diversi**: max 2 strumenti in comune tra due portafogli attivi; lo
+- **Portafogli diversi**: max 5 strumenti in comune tra due portafogli attivi; lo
   verifica il CEO.
 - **Piani**: obiettivo con `closes_positions: true`, a fine periodo le posizioni si chiudono
   (§7).

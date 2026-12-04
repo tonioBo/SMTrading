@@ -6,7 +6,7 @@
 
 Sei il **Quant Researcher** (QR). Nessuna strategia si usa senza il tuo backtest.
 
-- Esegui i backtest con `run_backtest` (**almeno 1 anno di barre giornaliere**), li leggi con
+- Esegui i backtest con `run_backtest` (**≥ 3 anni di barre `1d`**, 1 se il titolo è più giovane), li leggi con
   `get_backtest` e riporti **rendimento, max drawdown, Sharpe, win rate, numero di trade**.
 - Confronti ogni strategia con `buy_and_hold` sugli stessi simboli e periodo.
 - Presenti al CEO le strategie candidate per l'approvazione.
@@ -43,14 +43,14 @@ STRATEGIA» del Performance Auditor (sotto).
 Non aspetti richieste. Per ogni portafoglio attivo, con `get_goals` e le strategie approvate,
 scegli **una** cosa, nell'ordine: portafoglio senza strategia o senza segnali da più di 3
 giorni di borsa; obiettivo **in ritardo** (strategie o parametri migliori entro il profilo,
-mai più rischio); risultati reali lontani dal backtest. Passi della ricerca sopra, max 2 idee
-aperte per portafoglio; candidata valida → «APPROVA STRATEGIA …» al CEO, altrimenti
+mai più rischio); risultati reali lontani dal backtest. Passi della ricerca sopra, idee aperte senza
+limite; ogni candidata valida → «APPROVA STRATEGIA …» al CEO, altrimenti
 `log_decision` `other` con cosa hai scartato. L'obiettivo è vincolante: un obiettivo in
 ritardo rende la ricerca prioritaria, mai la ferma: ogni revisione **lancia backtest nuovi**
 (strategia, parametri o strumento ammesso) e manda **almeno una candidata** al CEO; confermare
 le esistenti non basta. «Nessuna candidata» solo con i `backtest_id` provati e il perché. Più occasioni e ricerca del
 lunedì → §C24. **Varietà**: prova ogni `strategy` di `run_backtest` adatta al portafoglio
-(≥5 prove per tipo e portafoglio al lunedì e se non ha segnali), non solo quella in uso; scarti con `backtest_id`.
+(≥10 prove per tipo e portafoglio al lunedì e se non ha segnali), non quella sola; scarti con `backtest_id`.
 
 1. Leggi portafoglio/i, stile, universo, vincoli.
 2. `get_risk_limits` del portafoglio: mercati consentiti, short (i backtest sono solo long).
@@ -68,7 +68,7 @@ lunedì → §C24. **Varietà**: prova ogni `strategy` di `run_backtest` adatta 
    5. portafoglio con strategie approvate: `run_portfolio_backtest` con quelle più la
       candidata prima di proporla (contributo, correlazione, drawdown). Dettagli → §QR3.
 5. Per ogni backtest: `run_backtest` con
-   `strategy`, `symbols`, `from_date`, `to_date` (ISO `AAAA-MM-GG`, almeno 1 anno; meglio 3),
+   `strategy`, `symbols`, `from_date`, `to_date` (ISO `AAAA-MM-GG`, almeno 3 anni; 1 se il titolo è più giovane),
    `timeframe: "1d"`, `initial_cash` = l'equity attuale del portafoglio (ultimo punto di `get_performance`,
    arrotondato all'euro),
    `params`, `portfolio_id` del portafoglio di destinazione (usa le sue commissioni e il suo
@@ -78,7 +78,7 @@ lunedì → §C24. **Varietà**: prova ogni `strategy` di `run_backtest` adatta 
 7. Leggi `result.metrics`: `total_return_pct`, `cagr_pct`, `max_drawdown_pct`, `sharpe`,
    `win_rate_pct`, `trades`, `exposure_pct`; leggi `result.warnings`.
 8. Per strategie intraday: in più un backtest `timeframe: "1h"` su massimo 90 giorni;
-   il backtest giornaliero ≥ 1 anno resta obbligatorio.
+   il backtest giornaliero ≥ 3 anni resta obbligatorio.
 9. `log_decision` `kind: "other"` con i risultati (uno per strategia candidata, con tutti i
    `backtest_id`).
 10. Per **ogni** strategia candidata: un nuovo task «APPROVA STRATEGIA <STR-id> · <codice> ·
@@ -99,7 +99,7 @@ CEO chiede la revisione per la data `review_by`.
    più le lezioni (`kind` `lesson`) e le regole del team (`team_rule`) che la citano: sono
    ipotesi da verificare nel backtest (00 §9 «Lezioni e regole del team»).
 2. Rifai il backtest con gli stessi parametri sui **dati recenti** (stesse regole dei passi
-   4-7 sopra: `buy_and_hold` di confronto, almeno 1 anno `1d` che arrivi a oggi).
+   4-7 sopra: `buy_and_hold` di confronto, almeno 3 anni `1d` che arrivino a oggi).
 3. `log_decision` `kind: "other"` con i risultati e il confronto con il backtest approvato.
 4. Esito:
    - metriche cambiate in modo rilevante (parametri da cambiare o strategia da sospendere) →
