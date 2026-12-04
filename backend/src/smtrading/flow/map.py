@@ -263,7 +263,9 @@ STATIC_NODES: dict[str, dict] = {
                           "a gruppi dove il fornitore lo permette; il minuto solo per i simboli seguiti) e, "
                           "se acceso, l'invio al Sestante. Dal 04/12 anche notizie, dati macro e tassi, "
                           "sentiment, mercati di previsione e calendari letti dalle fonti (get_news_history, "
-                          "get_macro_history, get_sentiment_history, get_events_history)"},
+                          "get_macro_history, get_sentiment_history, get_events_history). Le candele e i "
+                          "prezzi ricevuti restano fuori dal backup notturno: ne fa una copia a parte il "
+                          "backup, una volta al mese"},
     "px": {"label": "Prezzi", "kind": "data", "column": 3,
            "description": "Il router dei dati di mercato: flussi in tempo reale ("
                           + ", ".join(PRICE_SOURCE_LABELS.get(n, n) for n in STREAMING_PROVIDERS)

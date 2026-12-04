@@ -25,12 +25,13 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 INI = BACKEND_DIR / "alembic.ini"
 NOW = datetime(2026, 11, 21, 2, 30, tzinfo=UTC)  # 03:30 in Rome
 PAYLOAD = b"PGDMP-fake-" + b"x" * 100_000
+BARS_PAYLOAD = b"PGDMP-bars-" + b"z" * 300_000
 
 
 class FakeRunner:
     def __init__(self, *, dump_error: str | None = None, versions: list[str] | None = None,
-                 counts: dict[str, int] | None = None) -> None:
-        self.dump_error, self.versions = dump_error, versions
+                 counts: dict[str, int] | None = None, bars_error: str | None = None) -> None:
+        self.dump_error, self.versions, self.bars_error = dump_error, versions, bars_error
         self.counts = counts if counts is not None else {"portfolios": 2, "orders": 5, "fills": 3}
         self.dumps: list[Path] = []
         self.restored: list[tuple[str, str]] = []
@@ -59,6 +60,12 @@ class FakeRunner:
             raise BackupError(self.dump_error)
         self.dumps.append(target)
         target.write_bytes(PAYLOAD)
+
+    async def dump_bars(self, target: Path) -> None:
+        if self.bars_error or self.dump_error:
+            raise BackupError(self.bars_error or self.dump_error)
+        self.dumps.append(target)
+        target.write_bytes(BARS_PAYLOAD)
 
 
 PC_PAYLOAD = b"PGDMP-paperclip-" + b"y" * 50_000
@@ -180,7 +187,8 @@ async def test_backup_to_two_destinations_and_restore_test(admin, tmp_path, dest
 
     section = await _health_backup(admin)
     assert section["status"] == "attenzione"  # the backup is fresh, no restore test yet
-    assert section["reasons"] == ["prova di ripristino mai eseguita"]
+    assert section["reasons"] == ["prova di ripristino mai eseguita",
+                                  "copia mensile delle candele non ancora eseguita"]
 
     test = await service.run_restore_test(admin.sm, runner, cfg, now=NOW)
     assert test["status"] == "ok", test
@@ -188,11 +196,17 @@ async def test_backup_to_two_destinations_and_restore_test(admin, tmp_path, dest
     assert runner.dropped == [RESTORE_DB, RESTORE_DB]  # a leftover first, then the test db
     assert test["checks"]["counts"] == {"portfolios": 2, "orders": 5, "fills": 3}
     section = await _health_backup(admin)
+    assert section["status"] == "attenzione"  # no monthly bars copy yet
+    assert section["reasons"] == ["copia mensile delle candele non ancora eseguita"]
+    bars = await service.run_bars_dump(admin.sm, runner, cfg, now=NOW)
+    assert bars["status"] == "ok" and bars["name"] == "bars-20261121-0330.dump"
+    section = await _health_backup(admin)
     assert section["status"] == "ok", section
+    assert section["bars_last_ok_name"] == "bars-20261121-0330.dump"
     assert section["last_restore_test"]["status"] == "ok"
     assert section["paperclip_last_ok_name"] == "paperclip-20261121-0330.dump"
     history = (await admin.client.get("/api/backups")).json()["history"]
-    assert [h["kind"] for h in history] == ["restore_test", "backup"]
+    assert [h["kind"] for h in history] == ["bars", "restore_test", "backup"]
 
 
 async def test_failed_backup_is_recorded_and_alerted(admin, tmp_path, dests):
@@ -271,9 +285,9 @@ async def test_restore_test_failures(admin, tmp_path, dests):
                          "smtrading-20261121-0330.dump: impronta sha256 mancante o diversa")
     section = await _health_backup(admin)
     assert section["status"] == "attenzione"
-    assert section["reasons"] == [("prova di ripristino non riuscita: "
-                                   "smtrading-20261121-0330.dump: impronta sha256 mancante "
-                                   "o diversa")]
+    assert section["reasons"][0] == ("prova di ripristino non riuscita: "
+                                     "smtrading-20261121-0330.dump: impronta sha256 mancante "
+                                     "o diversa")
 
 
 async def test_paperclip_failure_is_independent_recorded_and_alerted(admin, tmp_path, dests):
@@ -332,7 +346,7 @@ async def test_schedule_runs_once_per_occurrence(admin, tmp_path, dests):
     # first start (nothing recorded): the missed backup and restore test run at once
     paperclip = FakePaperclip()
     assert await service.tick(admin.sm, runner, cfg, now=NOW, paperclip=paperclip) == [
-        "backup", "restore_test"]
+        "backup", "restore_test", "bars"]
     assert len(paperclip.dumps) == 1
     assert await service.tick(admin.sm, runner, cfg, now=NOW) == []
     async with admin.sm() as s:
@@ -392,9 +406,10 @@ async def test_run_endpoint_queues_a_request_served_by_the_service(admin, tmp_pa
     assert await service.tick(admin.sm, runner, cfg, now=later) == []
 
 
-def test_the_nightly_dump_leaves_the_ticks_data_out():
+def test_the_nightly_dump_leaves_the_price_history_data_out():
     from smtrading.backup.runner import dump_exclusions
-    assert dump_exclusions() == ["--exclude-table-data=public.price_ticks*"]
+    assert dump_exclusions() == ["--exclude-table-data=public.price_ticks*",
+                                 "--exclude-table-data=public.bars_1m*", "--exclude-table-data=public.bars_1d*"]
     assert service.last_monthly(NOW, "Europe/Rome", service.TICKS_AT) == datetime(2026, 11, 1, 3, 30, tzinfo=UTC)
     assert service.last_monthly(datetime(2026, 12, 1, 3, 0, tzinfo=UTC), "Europe/Rome",
                                 service.TICKS_AT) == datetime(2026, 11, 1, 3, 30, tzinfo=UTC)
@@ -410,7 +425,7 @@ async def test_monthly_copy_of_the_closed_tick_months(admin, tmp_path, dests, mo
     cfg = _cfg(tmp_path, list(dests))
     runner = FakeRunner()
     ran = await service.tick(admin.sm, runner, cfg, now=NOW)
-    assert ran == ["backup", "restore_test", "ticks"]
+    assert ran == ["backup", "restore_test", "ticks", "bars"]
     for d in dests:
         for m in ("09", "10"):
             f = d / "ticks" / f"price_ticks_y2026m{m}.dump"
@@ -432,3 +447,67 @@ async def test_monthly_copy_of_the_closed_tick_months(admin, tmp_path, dests, mo
 
 async def _three(session, now):
     return ["price_ticks_y2026m09", "price_ticks_y2026m10", "price_ticks_y2026m11"]
+
+
+async def test_monthly_bars_copy_into_both_places_with_retention(admin, tmp_path, dests):
+    local, onedrive = dests
+    cfg = _cfg(tmp_path, [local, onedrive])
+    runner = FakeRunner()
+    # four earlier copies in the OneDrive folder: after tonight only the three newest stay
+    (onedrive / "bars").mkdir(parents=True)
+    for m in ("08", "09", "10", "11"):
+        old = onedrive / "bars" / f"bars-2026{m}01-0445.dump"
+        old.write_bytes(b"old")
+        files.write_sidecar(old, files.sha256_file(old))
+    dec1 = datetime(2026, 12, 1, 3, 45, tzinfo=UTC)  # 04:45 in Rome
+    res = await service.run_bars_dump(admin.sm, runner, cfg, now=dec1)
+    assert res["status"] == "ok" and res["error"] is None, res
+    assert res["name"] == "bars-20261201-0445.dump" and res["size_bytes"] == len(BARS_PAYLOAD)
+    assert [p.name for p in runner.dumps] == ["bars-20261201-0445.dump.partial"]
+    for d in (local, onedrive):
+        f = d / "bars" / "bars-20261201-0445.dump"
+        assert f.read_bytes() == BARS_PAYLOAD and files.verify(f)
+        assert not any(p.name.startswith("smtrading-") for p in d.iterdir())  # the nightly set is apart
+    assert sorted(p.name for p in (onedrive / "bars").iterdir() if p.suffix == ".dump") == [
+        "bars-20261001-0445.dump", "bars-20261101-0445.dump", "bars-20261201-0445.dump"]
+    assert [d["deleted"] for d in res["destinations"]] == [
+        [], ["bars-20260801-0445.dump", "bars-20260801-0445.dump.sha256",
+             "bars-20260901-0445.dump", "bars-20260901-0445.dump.sha256"]]
+    assert await _outbox(admin.sm) == []
+    body = (await admin.client.get("/api/backups")).json()
+    assert body["bars"]["last_ok_name"] == "bars-20261201-0445.dump"
+    assert [len(d["files"]) for d in body["bars"]["destinations"]] == [1, 3]
+    assert body["schedule"]["retention"]["bars"] == 3 and body["schedule"]["bars_at"] == "04:45"
+    section = await _health_backup(admin)
+    assert section["bars_last"]["status"] == "ok"
+    assert [d["files"] for d in section["bars_destinations"]] == [1, 3]
+
+
+async def test_failed_or_partial_bars_copy_is_alerted_and_tried_again(admin, tmp_path, dests):
+    local, onedrive = dests
+    cfg = _cfg(tmp_path, [local, onedrive])
+    dec4 = datetime(2026, 12, 4, 13, 0, tzinfo=UTC)
+    await service.tick(admin.sm, FakeRunner(), cfg, now=dec4)  # nightly, restore test and the first bars copy
+    res = await service.run_bars_dump(admin.sm, FakeRunner(bars_error="pg_dump uscito con 1: disco pieno"), cfg,
+                                      now=dec4)
+    assert res["status"] == "non riuscito"
+    assert (await _outbox(admin.sm))[-1].text == (
+        "💾 Copia mensile delle candele non riuscita: pg_dump uscito con 1: disco pieno")
+    section = await _health_backup(admin)
+    assert section["status"] == "attenzione"
+    assert "ultimo backup mensile delle candele non riuscito: pg_dump uscito con 1: disco pieno" in section["reasons"]
+    # the nightly backup itself is fine and is not marked as failed
+    assert section["last_backup"]["status"] == "ok"
+    # not again the same day; after the next nightly backup yes, once
+    assert await service.tick(admin.sm, FakeRunner(), cfg, now=dec4) == []
+    night = datetime(2026, 12, 5, 2, 30, tzinfo=UTC)
+    assert await service.tick(admin.sm, FakeRunner(), cfg, now=night) == ["backup", "bars"]
+    assert await service.tick(admin.sm, FakeRunner(), cfg, now=night) == []
+    # partial: one folder unusable
+    blocked = tmp_path / "file-not-dir"
+    blocked.write_text("x")
+    cfg2 = _cfg(tmp_path, [local, blocked])
+    res = await service.run_bars_dump(admin.sm, FakeRunner(), cfg2, now=night)
+    assert res["status"] == "parziale"
+    assert (await _outbox(admin.sm))[-1].text.startswith(
+        "💾 Copia mensile delle candele parziale: bars-20261205-0330.dump non copiata in ")

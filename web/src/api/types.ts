@@ -2418,6 +2418,12 @@ export interface SystemHealth {
       paperclip_last_ok_name?: string | null;
       paperclip_last_ok_age_s?: number | null;
       paperclip_last?: { status: string; name: string; size_bytes: number | null; error: string | null } | null;
+      /** the monthly copy of the price bars (left out of the nightly dump), 3 kept per folder */
+      bars_last_ok_at?: string | null;
+      bars_last_ok_name?: string | null;
+      bars_last_ok_age_s?: number | null;
+      bars_last?: { status: string; name: string; size_bytes: number | null; error: string | null; started_at: string; duration_s: number | null } | null;
+      bars_destinations?: { dir: string; files: number; size_bytes: number; error: string | null }[];
     };
     price_quality?: HealthSectionBase & Partial<HealthPriceQuality>;
     quotas?: HealthSectionBase & { providers?: { name: string; quota: ProviderQuota }[]; note?: string };

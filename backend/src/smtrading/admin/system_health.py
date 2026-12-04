@@ -24,7 +24,8 @@ Every section is built from data the system already keeps, nothing is called out
 - backup: the record of the `backup` service (`backup.state`): the last fully ok backup
   (older than 26 h: problema), the last run and the last restore test (failed or older
   than 8 days: attenzione) and the Paperclip dump of the same run (none ok for 26 h:
-  problema; not configured or the last one failed: attenzione);
+  problema; not configured or the last one failed: attenzione) and the monthly copy of the
+  price bars (never made, last one not ok or the last ok older than 33 days: attenzione);
 - sentinel («Sentinella di sistema», `sentinel`): its open problems, last pass and the
   alerts of the week; kept out of the overall status (the sentinel alerts on it);
 - version: the build id baked into the image (SMT_BUILD_ID, else SMTRADING_VERSION), the
@@ -128,6 +129,7 @@ MCP_ERROR_SHARE = Decimal("0.5")  # agent-side errors only matter when most call
 MCP_MIN_CALLS = 10
 BACKUP_BAD_AGE_S = 26 * 3600
 RESTORE_WARN_AGE_S = 8 * 86400
+BARS_WARN_AGE_S = 33 * 86400  # the monthly bars copy: one a month, a couple of days of slack
 
 
 def worst(statuses: Iterable[str]) -> str:
@@ -617,6 +619,9 @@ def backup_section(state: dict[str, Any], now: datetime) -> dict[str, Any]:
     pc_status, pc_reasons = _paperclip_backup(state, last, now, data)
     status = worst([status, pc_status])
     reasons += pc_reasons
+    bars_status, bars_reasons = _bars_backup(state, now, data)
+    status = worst([status, bars_status])
+    reasons += bars_reasons
     summary = (f"Ultimo backup {_ago(ok_age)} fa (con Paperclip), prova di ripristino riuscita"
                if status == OK else reasons[0])
     return _section(status, summary, reasons, **data)
@@ -647,6 +652,31 @@ def _paperclip_backup(state: dict[str, Any], last: dict[str, Any] | None, now: d
         reasons.append(f"ultimo backup di Paperclip {pc_last.get('status')}: "
                        f"{pc_last.get('error') or ''}".rstrip(": "))
     return status, reasons
+
+
+def _bars_backup(state: dict[str, Any], now: datetime, data: dict[str, Any]) -> tuple[str, list[str]]:
+    """The monthly copy of the price bars (left out of the nightly dump): never made, last not ok, or the last ok
+    older than BARS_WARN_AGE_S is attenzione (the nightly backup still holds everything else)."""
+    last = state.get("last_bars") or None
+    ok_age = _age_s(state.get("last_bars_ok_at"), now)
+    data.update(bars_last_ok_at=state.get("last_bars_ok_at"), bars_last_ok_name=state.get("last_bars_ok_name"),
+                bars_last_ok_age_s=ok_age,
+                bars_last=({k: last.get(k) for k in ("status", "name", "size_bytes", "error", "started_at",
+                                                     "duration_s")} if last else None),
+                bars_destinations=[{"dir": d.get("dir"), "files": len(d.get("files") or []),
+                                    "size_bytes": sum((f.get("size_bytes") or 0) for f in d.get("files") or []),
+                                    "error": d.get("error")} for d in state.get("bars_destinations") or []])
+    if last is None:
+        return WARN, ["copia mensile delle candele non ancora eseguita"]
+    reasons = []
+    if last.get("status") != backup_service.OK:
+        reasons.append(f"ultimo backup mensile delle candele {last.get('status')}: {last.get('error') or ''}"
+                       .rstrip(": "))
+    if ok_age is None:
+        reasons.append("nessuna copia mensile delle candele riuscita registrata")
+    elif ok_age > BARS_WARN_AGE_S:
+        reasons.append(f"ultima copia mensile delle candele riuscita {_ago(ok_age)} fa")
+    return (WARN if reasons else OK), reasons
 
 
 async def _backup(session: AsyncSession, now: datetime) -> dict[str, Any]:

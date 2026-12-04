@@ -1,6 +1,6 @@
 """Automatic backups, pure parts: names, sha256 sidecars, retention (30 daily + 12
-monthly), BACKUP_DIRS with spaces, the config bundle without secrets, the schedule and
-the «Backup» section of «Salute del sistema»."""
+monthly; 3 monthly bars copies), BACKUP_DIRS with spaces, the config bundle without secrets,
+what the nightly dump leaves out, the schedule and the «Backup» section of «Salute del sistema»."""
 
 import hashlib
 import subprocess
@@ -242,9 +242,17 @@ def _iso(delta: timedelta) -> str:
 
 
 def _state(ok_age=timedelta(hours=8), last_status="ok", restore_status="ok",
-           restore_age=timedelta(days=5), pc_status="ok", pc_ok_age=timedelta(hours=8)):
+           restore_age=timedelta(days=5), pc_status="ok", pc_ok_age=timedelta(hours=8),
+           bars_status="ok", bars_ok_age=timedelta(days=19)):
     last_at = _iso(ok_age if last_status == "ok" else timedelta(hours=1))
     return {
+        "last_bars": None if bars_status is None else {
+            "kind": "bars", "status": bars_status, "name": "bars-20261101-0445.dump", "size_bytes": 2_000_000,
+            "started_at": _iso(bars_ok_age if bars_status == "ok" else timedelta(hours=2)),
+            "error": None if bars_status == "ok" else "pg_dump uscito con 1"},
+        "last_bars_ok_at": _iso(bars_ok_age) if bars_ok_age is not None else None,
+        "last_bars_ok_name": "bars-20261101-0445.dump",
+        "bars_destinations": [{"dir": "/backups/local", "files": [{"size_bytes": 2_000_000}], "error": None}],
         "last_ok_at": _iso(ok_age) if ok_age is not None else None, "last_ok_name": "x.dump",
         "last_paperclip_ok_at": _iso(pc_ok_age) if pc_ok_age is not None else None,
         "last_paperclip_ok_name": "paperclip-x.dump",
@@ -393,3 +401,106 @@ def test_pg_args_keep_the_password_off_the_argv():
     argv, env = pg_args(make_url("postgresql+asyncpg://u:p%40ss@db:5433/smtrading"))
     assert argv == ["--no-password", "-h", "db", "-p", "5433", "-U", "u"]
     assert env["PGPASSWORD"] == "p@ss" and "p@ss" not in " ".join(argv)
+
+
+def test_backup_section_monthly_bars():
+    s = backup_section(_state(), NOW)
+    assert s["status"] == "ok" and s["bars_last_ok_name"] == "bars-20261101-0445.dump"
+    assert s["bars_destinations"] == [{"dir": "/backups/local", "files": 1, "size_bytes": 2_000_000,
+                                       "error": None}]
+    assert s["bars_last"]["size_bytes"] == 2_000_000
+    s = backup_section(_state(bars_status=None, bars_ok_age=None), NOW)
+    assert s["status"] == "attenzione" and s["reasons"] == ["copia mensile delle candele non ancora eseguita"]
+    s = backup_section(_state(bars_status="parziale"), NOW)
+    assert s["status"] == "attenzione"
+    assert s["reasons"] == ["ultimo backup mensile delle candele parziale: pg_dump uscito con 1"]
+    s = backup_section(_state(bars_ok_age=timedelta(days=34)), NOW)
+    assert s["status"] == "attenzione"
+    assert s["reasons"] == ["ultima copia mensile delle candele riuscita 816,0 h fa"]
+    # a failing bars copy never hides a nightly problem
+    s = backup_section(_state(ok_age=timedelta(hours=27), bars_status="non riuscito", bars_ok_age=None), NOW)
+    assert s["status"] == "problema"
+
+
+# -- the price bars: out of the nightly dump, copied once a month ---------------------------
+
+def test_the_nightly_dump_leaves_out_ticks_and_bars_data_only():
+    from smtrading.backup.runner import EXCLUDED_DATA, bars_dump_args, dump_exclusions
+    assert dump_exclusions() == ["--exclude-table-data=public.price_ticks*",
+                                 "--exclude-table-data=public.bars_1m*",
+                                 "--exclude-table-data=public.bars_1d*"]
+    # the small storico tables stay in the nightly dump
+    import fnmatch
+    for keep in ("news_items", "macro_observations", "sentiment_points", "prediction_quotes",
+                 "calendar_events", "macro_backfill", "price_backfill", "price_coverage", "storico_sends"):
+        assert not any(fnmatch.fnmatch(f"public.{keep}", pat) for pat in EXCLUDED_DATA), keep
+    for gone in ("bars_1m", "bars_1m_default", "bars_1m_y2026m11", "bars_1d", "bars_1d_y1999", "price_ticks_y2026m12"):
+        assert any(fnmatch.fnmatch(f"public.{gone}", pat) for pat in EXCLUDED_DATA), gone
+    args = bars_dump_args()
+    assert "--data-only" in args and "--load-via-partition-root" in args and "--format=custom" in args
+    assert [a for a in args if a.startswith("--table=")] == ["--table=public.bars_1m*", "--table=public.bars_1d*"]
+
+
+def test_bars_names_and_retention_keep_the_three_newest():
+    assert files.bars_name("20261201-0445") == "bars-20261201-0445.dump"
+    assert files.parse_bars_stamp("bars-20261201-0445.dump.sha256") == datetime(2026, 12, 1, 4, 45)
+    assert files.parse_bars_stamp("smtrading-20261201-0330.dump") is None
+    assert files.parse_bars_stamp("bars-20261201-0445.dump.partial") is None
+    assert files.parse_stamp("bars-20261201-0445.dump") is None  # never in the nightly retention
+    names = []
+    for m in ("0801", "0901", "1001", "1101", "1201"):
+        names += [f"bars-2026{m}-0445.dump", f"bars-2026{m}-0445.dump.sha256"]
+    names += ["bars-20260701-0445.dump.sha256",  # a sidecar left alone: deleted
+              "price_ticks_y2026m10.dump", "notes.txt"]
+    kept, deleted = files.bars_retention_plan(names)
+    assert kept == ["bars-20261001-0445.dump", "bars-20261001-0445.dump.sha256",
+                    "bars-20261101-0445.dump", "bars-20261101-0445.dump.sha256",
+                    "bars-20261201-0445.dump", "bars-20261201-0445.dump.sha256"]
+    assert deleted == ["bars-20260701-0445.dump.sha256",
+                       "bars-20260801-0445.dump", "bars-20260801-0445.dump.sha256",
+                       "bars-20260901-0445.dump", "bars-20260901-0445.dump.sha256"]
+    # a sidecar without its dump never takes a place of the three
+    k, _ = files.bars_retention_plan(["bars-20261201-0445.dump.sha256", "bars-20261101-0445.dump"], keep=1)
+    assert k == ["bars-20261101-0445.dump"]
+
+
+def test_apply_bars_retention_and_inventory(tmp_path):
+    for m in ("0901", "1001", "1101", "1201"):
+        p = tmp_path / f"bars-2026{m}-0445.dump"
+        p.write_bytes(b"x" * int(m))
+        files.write_sidecar(p, files.sha256_file(p))
+    (tmp_path / "bars-20261202-0445.dump.partial").write_bytes(b"half")
+    (tmp_path / "keep-me.txt").write_text("x")
+    deleted = files.apply_bars_retention(tmp_path)
+    assert deleted == ["bars-20260901-0445.dump", "bars-20260901-0445.dump.sha256",
+                       "bars-20261202-0445.dump.partial"]
+    inv = files.bars_inventory(tmp_path)
+    assert [r["name"] for r in inv] == ["bars-20261201-0445.dump", "bars-20261101-0445.dump",
+                                        "bars-20261001-0445.dump"]
+    assert inv[0]["size_bytes"] == 1201 and inv[0]["sha256"] == files.sha256_file(tmp_path / inv[0]["name"])
+    assert (tmp_path / "keep-me.txt").exists()
+    assert files.bars_inventory(tmp_path / "missing") == []
+
+
+def test_bars_due_monthly_after_deploy_and_retry_once_a_night():
+    from smtrading.backup.service import bars_due
+    dec4 = datetime(2026, 12, 4, 13, 0, tzinfo=UTC)
+    slot = datetime(2026, 12, 1, 3, 45, tzinfo=UTC).isoformat()  # 1st of December 04:45 in Rome
+    # first start after the deploy: nothing recorded, run at once
+    assert bars_due({}, dec4, TZ) == (True, slot)
+    ok = {"scheduled_bars_for": slot, "bars_destinations": [{"files": [{"name": "bars-x.dump"}]}],
+          "last_bars": {"status": "ok", "started_at": dec4.isoformat()}}
+    assert bars_due(ok, dec4, TZ) == (False, slot)
+    assert bars_due(ok, datetime(2026, 12, 31, 23, 0, tzinfo=UTC), TZ)[0] is False
+    jan1 = datetime(2027, 1, 1, 3, 45, tzinfo=UTC)
+    assert bars_due(ok, jan1, TZ) == (True, jan1.isoformat())
+    # failed: not again the same night, once after the next nightly backup (03:30), then not again
+    bad = {**ok, "last_bars": {"status": "non riuscito", "started_at": dec4.isoformat()}}
+    assert bars_due(bad, dec4 + timedelta(minutes=5), TZ)[0] is False
+    night = datetime(2026, 12, 5, 2, 31, tzinfo=UTC)
+    assert bars_due(bad, night, TZ)[0] is True
+    tried = {**bad, "last_bars": {"status": "non riuscito", "started_at": night.isoformat()}}
+    assert bars_due(tried, night + timedelta(hours=3), TZ)[0] is False
+    # ok but the copies were removed from every folder: made again after the next nightly backup
+    gone = {**ok, "bars_destinations": [{"files": []}]}
+    assert bars_due(gone, dec4, TZ)[0] is False and bars_due(gone, night, TZ)[0] is True

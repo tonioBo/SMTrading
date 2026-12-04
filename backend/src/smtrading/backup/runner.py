@@ -13,11 +13,15 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 RESTORE_DB = "smtrading_restore_test"
-# the price history's ticks (smtrading.storico) are too big for the nightly dump: their data stays out (the tables
-# are kept, empty), and the closed months are copied apart once a month (`dump_table`)
-EXCLUDED_DATA = ("public.price_ticks*",)
+# the price history (smtrading.storico) is too big for the nightly dump: the data of its ticks and of its minute and
+# daily bars stays out (the tables and every partition are kept, empty, so a restore creates them). The closed months
+# of ticks are copied apart once a month (`dump_table`), the bars once a month as a whole (`dump_bars`). The other
+# storico tables (news, macro, sentiment, prediction quotes, calendars, backfill progress) are small and stay in.
+BARS_TABLES = ("public.bars_1m*", "public.bars_1d*")
+EXCLUDED_DATA = ("public.price_ticks*", *BARS_TABLES)
 COUNTED_TABLES = ("portfolios", "orders", "fills")
 DUMP_TIMEOUT_S = 3600
+BARS_TIMEOUT_S = 6 * 3600  # the monthly bars copy: tens of GB at full history
 RESTORE_TIMEOUT_S = 3600
 STDERR_TAIL = 400
 
@@ -29,6 +33,7 @@ class BackupError(Exception):
 class Runner(Protocol):
     async def dump(self, target: Path) -> None: ...
     async def dump_table(self, table: str, target: Path) -> None: ...
+    async def dump_bars(self, target: Path) -> None: ...
     async def restore(self, dump: Path, dbname: str) -> None: ...
     async def inspect(self, dbname: str) -> dict[str, Any]: ...
     async def drop(self, dbname: str) -> None: ...
@@ -47,6 +52,14 @@ def pg_args(url: URL) -> tuple[list[str], dict[str, str]]:
 
 def dump_exclusions() -> list[str]:
     return [f"--exclude-table-data={t}" for t in EXCLUDED_DATA]
+
+
+def bars_dump_args() -> list[str]:
+    """The monthly bars copy: the data only (the nightly dump holds the tables), every partition of `bars_1m` and
+    `bars_1d`, loaded through the partitioned table (`--load-via-partition-root`) so a restore puts every row in the
+    partition of the restored schema, whatever partitions existed when the copy was made."""
+    return ["--format=custom", "--data-only", "--load-via-partition-root",
+            *[f"--table={t}" for t in BARS_TABLES]]
 
 
 def _guard(dbname: str, source: str | None) -> None:
@@ -97,6 +110,10 @@ class PgRunner:
             raise BackupError(f"nome di tabella non ammesso: {table}")
         await self._run(["pg_dump", "--format=custom", "-t", f"public.{table}", "-d", self.url.database or "",
                          "-f", str(target)], DUMP_TIMEOUT_S)
+
+    async def dump_bars(self, target: Path) -> None:
+        await self._run(["pg_dump", *bars_dump_args(), "-d", self.url.database or "", "-f", str(target)],
+                        BARS_TIMEOUT_S)
 
     def _engine(self, dbname: str):
         return create_async_engine(self.url.set(database=dbname), isolation_level="AUTOCOMMIT")

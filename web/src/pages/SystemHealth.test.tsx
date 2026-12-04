@@ -116,6 +116,13 @@ describe("SystemHealth", () => {
           paperclip_last_ok_at: "2026-11-18T02:31:00Z",
           paperclip_last_ok_name: "paperclip-20261118-0330.dump",
           paperclip_last: { status: "non riuscito", name: "paperclip-20261119-0330.dump", size_bytes: null, error: "pg_dump di Paperclip uscito con 2" },
+          bars_last_ok_at: "2026-11-01T03:50:00Z",
+          bars_last_ok_name: "bars-20261101-0445.dump",
+          bars_last: { status: "ok", name: "bars-20261101-0445.dump", size_bytes: 3 * 1024 ** 3, error: null, started_at: "2026-11-01T03:45:00Z", duration_s: 600 },
+          bars_destinations: [
+            { dir: "/backups/local", files: 3, size_bytes: 9 * 1024 ** 3, error: null },
+            { dir: "/backups/onedrive", files: 0, size_bytes: 0, error: "cartella non disponibile" },
+          ],
         },
       },
     };
@@ -127,7 +134,9 @@ describe("SystemHealth", () => {
     expect(backup).toHaveTextContent("paperclip-20261118-0330.dump");
     expect(backup).toHaveTextContent("ultimo: non riuscito (pg_dump di Paperclip uscito con 2)");
     const dirs = within(backup).getByRole("list", { name: "Cartelle dei backup" });
-    expect(within(dirs).getAllByRole("listitem")[0]).toHaveTextContent("12 backup");
+    expect(within(dirs).getAllByRole("listitem")[0]).toHaveTextContent("12 backup, 3 copie delle candele");
+    expect(backup).toHaveTextContent("Candele (copia mensile)");
+    expect(backup).toHaveTextContent("bars-20261101-0445.dump");
     expect(within(dirs).getAllByRole("listitem")[1]).toHaveTextContent("cartella non disponibile");
   });
 

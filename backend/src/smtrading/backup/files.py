@@ -6,7 +6,10 @@ sidecar `smtrading-YYYYMMDD-HHMM.dump.sha256` (the `sha256sum` format, so
 `sha256sum -c` checks it), and the config bundle `smtrading-YYYYMMDD-HHMM-config.tar.gz`
 (with its own sidecar). Paperclip's database goes next to them as
 `paperclip-YYYYMMDD-HHMM.dump` (same time stamp, kept or deleted with the set). Only
-files matching these names are ever deleted."""
+files matching these names are ever deleted.
+
+The monthly copy of the price bars goes into `bars/` of every destination as `bars-YYYYMMDD-HHMM.dump` with its
+sidecar; only the newest KEEP_BARS copies are kept there (`bars_retention_plan`)."""
 
 import hashlib
 import io
@@ -30,6 +33,11 @@ NAME_RE = re.compile(
     r"^(?:smtrading-(\d{8}-\d{4})(?:\.dump|-config\.tar\.gz)|paperclip-(\d{8}-\d{4})\.dump)"
     r"(?:\.sha256)?$")
 PARTIAL_RE = re.compile(r"^(smtrading|paperclip)-\d{8}-\d{4}.*\.partial$")
+BARS_DIR = "bars"
+BARS_PREFIX = "bars-"
+BARS_RE = re.compile(r"^bars-(\d{8}-\d{4})\.dump(?:\.sha256)?$")
+BARS_PARTIAL_RE = re.compile(r"^bars-\d{8}-\d{4}\.dump(?:\.sha256)?\.partial$")
+KEEP_BARS = 3
 KEEP_DAILY = 30
 KEEP_MONTHLY = 12
 _CHUNK = 1024 * 1024
@@ -50,6 +58,21 @@ def config_name(st: str) -> str:
 
 def paperclip_name(st: str) -> str:
     return f"{PAPERCLIP_PREFIX}{st}{DUMP_SUFFIX}"
+
+
+def bars_name(st: str) -> str:
+    return f"{BARS_PREFIX}{st}{DUMP_SUFFIX}"
+
+
+def parse_bars_stamp(name: str) -> datetime | None:
+    """The (naive, local) time in a bars copy's name (dump or sidecar); None for any other file."""
+    m = BARS_RE.match(name)
+    if not m:
+        return None
+    try:
+        return datetime.strptime(m.group(1), STAMP_FORMAT)
+    except ValueError:
+        return None
 
 
 def is_smtrading_dump(name: str) -> bool:
@@ -166,6 +189,48 @@ def apply_retention(directory: Path, daily: int = KEEP_DAILY,
     for n in deleted:
         (directory / n).unlink(missing_ok=True)
     return sorted(deleted)
+
+
+def bars_retention_plan(names: Iterable[str], keep: int = KEEP_BARS) -> tuple[list[str], list[str]]:
+    """(kept, deleted) names of a `bars/` folder: the `keep` newest copies that have their dump, with their
+    sidecars; older copies and sidecars left without a dump are deleted. Other files are in neither list."""
+    by_stamp: dict[datetime, list[str]] = {}
+    with_dump: set[datetime] = set()
+    for n in names:
+        st = parse_bars_stamp(n)
+        if st is None:
+            continue
+        by_stamp.setdefault(st, []).append(n)
+        if n.endswith(DUMP_SUFFIX):
+            with_dump.add(st)
+    kept_stamps = set(sorted(with_dump, reverse=True)[:max(keep, 1)])
+    kept = sorted(n for st, ns in by_stamp.items() if st in kept_stamps for n in ns)
+    deleted = sorted(n for st, ns in by_stamp.items() if st not in kept_stamps for n in ns)
+    return kept, deleted
+
+
+def apply_bars_retention(directory: Path, keep: int = KEEP_BARS) -> list[str]:
+    """Deletes what `bars_retention_plan` drops and leftover `bars-….partial` files; returns the deleted names."""
+    names = [p.name for p in directory.iterdir() if p.is_file()]
+    _, deleted = bars_retention_plan(names, keep)
+    deleted += [n for n in names if BARS_PARTIAL_RE.match(n)]
+    for n in deleted:
+        (directory / n).unlink(missing_ok=True)
+    return sorted(deleted)
+
+
+def bars_inventory(directory: Path) -> list[dict[str, Any]]:
+    """The bars copies of a `bars/` folder, newest first: name, size, modification time, recorded sha256."""
+    if not directory.is_dir():
+        return []
+    rows = []
+    for p in directory.iterdir():
+        if p.is_file() and p.name.endswith(DUMP_SUFFIX) and parse_bars_stamp(p.name) is not None:
+            st = p.stat()
+            rows.append({"name": p.name, "size_bytes": st.st_size,
+                         "modified_at": datetime.fromtimestamp(st.st_mtime, UTC).isoformat(),
+                         "sha256": read_sidecar(p)})
+    return sorted(rows, key=lambda r: r["name"], reverse=True)
 
 
 def inventory(directory: Path) -> list[dict[str, Any]]:

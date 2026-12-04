@@ -344,6 +344,23 @@ function paperclipLine(s: NonNullable<SystemHealthData["sections"]["backup"]>): 
   return `${ok}; ultimo: ${pc.status}${pc.error ? ` (${pc.error})` : ""}`;
 }
 
+/** The bars copies kept in one backup folder (its `bars/` subfolder). */
+function barsFolder(s: NonNullable<SystemHealthData["sections"]["backup"]>, dir: string): string {
+  const b = s.bars_destinations?.find((x) => x.dir === dir);
+  if (!b) return "";
+  if (b.error) return `, candele: ${b.error}`;
+  return `, ${b.files} ${b.files === 1 ? "copia" : "copie"} delle candele${b.files ? ` (${formatBytes(b.size_bytes)})` : ""}`;
+}
+
+/** The monthly copy of the price bars: the last ok one, and the last outcome when it was not ok. */
+function barsLine(s: NonNullable<SystemHealthData["sections"]["backup"]>): string {
+  const b = s.bars_last;
+  if (!b) return "non ancora eseguita";
+  const ok = s.bars_last_ok_at ? `${when(s.bars_last_ok_at)} (${s.bars_last_ok_name ?? "—"})` : "nessuna copia riuscita";
+  if (b.status === "ok") return `${ok}${b.size_bytes != null ? `, ${formatBytes(b.size_bytes)}` : ""}`;
+  return `${ok}; ultima: ${b.status}${b.error ? ` (${b.error})` : ""}`;
+}
+
 function Backup({ s }: { s: NonNullable<SystemHealthData["sections"]["backup"]> }) {
   const last = s.last_backup;
   const test = s.last_restore_test;
@@ -351,17 +368,18 @@ function Backup({ s }: { s: NonNullable<SystemHealthData["sections"]["backup"]> 
     <Section id="backup" section={s} link={{ to: "/impostazioni", label: "Impostazioni" }}>
       <Facts
         items={[
-          ["Ultimo backup riuscito", s.last_ok_at ? `${when(s.last_ok_at)} (${s.last_ok_name ?? "—"})` : "—"],
+          ["Ultimo backup notturno riuscito", s.last_ok_at ? `${when(s.last_ok_at)} (${s.last_ok_name ?? "—"})` : "—"],
           ["Ultima esecuzione", last ? `${when(last.started_at)}: ${last.status}${last.size_bytes != null ? `, ${formatBytes(last.size_bytes)}` : ""}${last.duration_s != null ? `, ${last.duration_s} s` : ""}` : "—"],
           ["Prova di ripristino", test ? `${when(test.started_at)}: ${test.status}` : "mai eseguita"],
           ["Paperclip", paperclipLine(s)],
+          ["Candele (copia mensile)", barsLine(s)],
         ]}
       />
       {s.destinations && s.destinations.length > 0 && (
         <ul className="space-y-1 text-sm" aria-label="Cartelle dei backup">
           {s.destinations.map((d) => (
             <li key={d.dir} className="break-words">
-              <span className="font-mono text-xs">{d.dir}</span> <span className="text-muted">{d.error ? `— ${d.error}` : `— ${d.files} backup`}</span>
+              <span className="font-mono text-xs">{d.dir}</span> <span className="text-muted">{d.error ? `— ${d.error}` : `— ${d.files} backup`}{barsFolder(s, d.dir)}</span>
             </li>
           ))}
         </ul>

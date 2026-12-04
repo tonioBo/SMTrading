@@ -1183,6 +1183,20 @@
           "owner": "matteo",
           "date": "2026-12-04",
           "kind": "lavoro"
+        },
+        {
+          "title": "Backup notturno leggero, candele una volta al mese",
+          "status": "fatto",
+          "detail": "Pronto il 04/12, da mettere in linea ad agenti fermi. Con lo storico dei prezzi il backup di ogni notte stava passando da 62 megabyte a circa 10 gigabyte, copiato 42 volte in due posti (uno è OneDrive). Ora il backup notturno tiene tutto tranne le candele al minuto e giornaliere e i prezzi raccolti (le tabelle ci sono, vuote): il 04/12 pesa 9 megabyte invece di 663. Le candele hanno una copia a parte il primo di ogni mese (e subito dopo la messa in linea), compressa e con impronta, negli stessi due posti; se ne tengono le ultime 3. «Salute del sistema» mostra l'ultimo backup notturno e l'ultima copia delle candele, con le dimensioni; un errore di una delle due arriva su Telegram. Provato un ripristino completo in un database usa e getta: notturno più candele danno gli stessi numeri della produzione. Pronto anche, da lanciare una notte ad agenti fermi, lo spostamento dei 20 milioni di minuti finiti nella partizione «di riserva» nelle partizioni giuste.",
+          "refs": [
+            "backend/src/smtrading/backup/service.py",
+            "backend/src/smtrading/storico/repartition.py",
+            "README.md",
+            "docs/readiness/2026-12-04-backup-candele.md"
+          ],
+          "owner": "matteo",
+          "date": "2026-12-04",
+          "kind": "lavoro"
         }
       ]
     }
