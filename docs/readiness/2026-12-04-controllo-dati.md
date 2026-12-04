@@ -14,6 +14,7 @@ romperà o costa troppo; **SPENTO** fermo per scelta.
 |---|------|-------|------------|
 | 1 | Ordine in coda di QDVG.DE (Gemello eToro) rifiutato «prezzo non aggiornato» a ogni apertura di Xetra, 5 giorni di fila | **KO** | sì, nel ramo |
 | 2 | BCE (connettore `ecb`) «in errore» per ReadTimeout: il portale risponde in 14–26 s, il limite era 15 s | **KO** | sì, nel ramo |
+| 2b | Pagina «Segnali» (`/api/signals`): 16–17 s a ogni scadenza della cache di 60 s | **KO** | sì, nel ramo |
 | 3 | Minuti europei dello storico: Yahoo tiene 30 giorni, le notti vanno tutte alle richieste USA → si perde un giorno di storia europea per notte | **KO** | sì, nel ramo |
 | 4 | Backup notturno: con lo storico il file passa da 62 MB a 663 MB in un giorno (1,36 GB alle 08:28); a regime ~10 GB al giorno × 42 copie × 2 destinazioni (una è OneDrive/SharePoint) | **ATTENZIONE** | decisione di Matteo |
 | 5 | Minuti dello storico fuori dalle partizioni: 20 milioni di righe (2,3 GB, 07/2022–10/2025) e i giornalieri prima del 2015 (3,9 milioni) finiscono nella partizione «di riserva» | **ATTENZIONE** | operazione sul database, da pianificare |
@@ -94,7 +95,26 @@ prima. Prove: `test_queued_eu_order_waits_for_a_late_provider_after_the_open`,
 
 **Correzione** (`datasources/base.py`, `ecb.py`, commit `889327c`): ogni fonte può avere il suo tempo massimo; la BCE
 ha 45 s. Gli strumenti degli agenti non aspettano di più (il loro limite di 8 s resta, la lettura continua in
-sottofondo e riempie la cache). Prova: `test_ecb_waits_longer_than_the_other_sources`; 96 prove delle fonti passano.
+sottofondo e riempie la cache). Prova: `test_ecb_waits_longer_than_the_other_sources`.
+In più (commit `7963096`) una connessione che cade subito (sotto 5 s: reset, rifiutata) si ritenta come un 503;
+un timeout no, perché ha già usato i suoi 45 s e la lettura del riscaldamento ha 60 s in tutto. Prova:
+`test_ecb_quick_connection_error_tried_again`; 97 prove delle fonti passano. Il controllo di salute legge già il gruppo
+più leggero (€STR, una serie).
+
+**Perché è tornato «in errore» alle 09:55 (ora di Roma):** in produzione gira ancora il limite di 15 s; il
+riscaldamento delle :55 legge i cinque gruppi e almeno uno supera i 15 s. **Verifica dal vivo** del codice del ramo
+contro il vero portale BCE (senza cache, senza database), 6 cicli lettura completa + controllo di salute a 45 s di
+distanza: tutte le letture complete e tutte le serie presenti, in **13,1 / 26,7 / 20,9 / 23,9 / 17,1 / 23,3 s**: con
+il limite di 15 s cinque su sei sarebbero fallite. Il connettore resterà «ok» solo dopo la messa in linea.
+
+### /api/signals lento (segnalato dal controllo del portale)
+
+**Prova:** la pagina «Segnali» impiegava 16–17 s ogni volta che la cache di 60 s scadeva (una volta ha anche causato un
+429 di Alpaca). **Correzione** (`admin/routes_signals.py`, commit `fed66de`): la risposta resta in Redis 15 minuti;
+dopo 60 s viene data subito e ricalcolata **una volta** in sottofondo. Solo una cache vuota fa aspettare. Nessuna
+richiesta in più ai fornitori: si ricalcola solo quando qualcuno apre la pagina, come prima. Prova:
+`test_stale_answer_served_at_once_and_refreshed_in_background` (tre schede con risposta vecchia: risposta immediata,
+un solo ricalcolo); 7 prove dei segnali e 10 di Mercati/Esplora passano.
 
 ## 3. Storico
 
@@ -202,8 +222,9 @@ una copia a parte settimanale o mensile, come già per `price_ticks`.
 
 ## Azioni in produzione
 
-1. Messa in linea del ramo `feat/controllo-dati` (ad agenti fermi): R15 (QDVG.DE), BCE 45 s, quota europea dello
-   storico. Il cambio di R15 va approvato da Matteo.
+1. Messa in linea del ramo `feat/controllo-dati` (ad agenti fermi): R15 (QDVG.DE), BCE 45 s e ritentativi, quota
+   europea dello storico, «Segnali» senza attese. Dopo, controllare che `connectors.ecb` resti «ok» per qualche
+   riscaldamento (:55). Il cambio di R15 va approvato da Matteo.
 2. Decisione su backup senza barre (punto 4) **prima** che lo storico arrivi a regime (pochi giorni).
 3. Spostamento delle righe dalle partizioni di riserva (punto 5), ad agenti fermi.
 4. Facoltativo: togliere Twelve Data dalle priorità europee; accendere storico/raccolta per Sestante se voluto;
