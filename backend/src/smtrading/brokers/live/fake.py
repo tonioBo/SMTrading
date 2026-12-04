@@ -24,7 +24,9 @@ second resting sell of the whole position: a stop, then a take profit) is refuse
 «insufficient qty available for order (requested: 4.35, available: 0)»). A native
 `order_class` (bracket, oco, oto) with a fractional quantity is refused (422 «fractional
 orders must be simple orders»); SMTrading never sends one, a whole one is refused too
-(not modeled).
+(not modeled). Fractional shares go to 9 decimals: a notional buy fills its amount /
+price rounded down to 1e-9 (as the real account did on 04/12: 0.020401497 SPY), a
+quantity finer than that is refused (422).
 
 Alpaca fees apart from the orders (as the paper API answered on 25/11): `alpaca_charge_fee`
 takes a regulatory fee out of the cash and lists it as a FEE activity (GET
@@ -38,7 +40,7 @@ import threading
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 
 import httpx
 
@@ -47,6 +49,8 @@ _T212_INSTRUMENTS = [
     {"ticker": "AAPL_US_EQ", "shortName": "AAPL", "type": "STOCK", "currencyCode": "USD"},
     {"ticker": "MSFT_US_EQ", "shortName": "MSFT", "type": "STOCK", "currencyCode": "USD"},
 ]
+_EQUITY_STEP = Decimal("0.000000001")  # Alpaca: fractional shares to 9 decimals
+
 _ETORO_INSTRUMENTS = {
     "AAPL": 1001,
     "MSFT": 1002,
@@ -344,9 +348,15 @@ class FakeLiveBroker:
             return httpx.Response(422, json={"message": "invalid qty"})
         if qty <= 0 or body.get("side") not in ("buy", "sell"):
             return httpx.Response(422, json={"message": "invalid order"})
-        signed = qty if body["side"] == "buy" else -qty
         symbol = str(body.get("symbol"))
         crypto = "/" in symbol
+        if not crypto:  # equities: fractional shares to 9 decimals (a notional fill too)
+            if notional is not None:
+                qty = qty.quantize(_EQUITY_STEP, rounding=ROUND_DOWN)
+            elif qty != qty.quantize(_EQUITY_STEP, rounding=ROUND_DOWN):
+                return httpx.Response(422, json={
+                    "code": 40010001, "message": "qty must be in increments of 1e-9"})
+        signed = qty if body["side"] == "buy" else -qty
         if body.get("order_class") not in (None, "", "simple"):
             if qty != qty.to_integral_value():
                 return httpx.Response(422, json={

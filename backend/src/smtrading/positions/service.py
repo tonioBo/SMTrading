@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.engine.models import OrderSide
-from smtrading.positions.models import Position
+from smtrading.positions.models import Position, holds_a_lot
 
 _Q18 = Decimal(1).scaleb(-18)
 
@@ -85,7 +85,7 @@ async def upsert_position(
 async def get_positions(session: AsyncSession, portfolio_id) -> list[Position]:
     result = await session.scalars(
         select(Position)
-        .where(Position.portfolio_id == portfolio_id, Position.qty != 0)
+        .where(Position.portfolio_id == portfolio_id, holds_a_lot())
         .order_by(Position.symbol)
     )
     return list(result)

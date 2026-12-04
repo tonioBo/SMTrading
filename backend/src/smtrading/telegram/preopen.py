@@ -59,7 +59,7 @@ from smtrading.jobs.runs import job_done, run_job_once
 from smtrading.paperclip import config as paperclip_config
 from smtrading.paperclip.reader import ERRORS_BEFORE_ALERT as PAPERCLIP_ERRORS
 from smtrading.portfolios.models import Portfolio, PortfolioStatus, live_portfolio_ids
-from smtrading.positions.models import Position
+from smtrading.positions.models import Position, holds_a_lot
 from smtrading.risk import halts
 from smtrading.risk.models import RiskProfile
 from smtrading.risk.settings import is_kill_switch_on
@@ -170,7 +170,7 @@ def render_closed(day: date) -> str:
 async def _symbols(session: AsyncSession) -> list[str]:
     held = list(await session.scalars(
         select(Position.symbol).distinct()
-        .where(Position.portfolio_id.in_(live_portfolio_ids()), Position.qty != 0)
+        .where(Position.portfolio_id.in_(live_portfolio_ids()), holds_a_lot())
         .order_by(Position.symbol)))
     allowed = await session.scalars(
         select(RiskProfile.allowed_symbols)

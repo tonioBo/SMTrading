@@ -23,6 +23,9 @@ repeats the cash cap right before sending (with a fresh broker snapshot):
   counted twice. An account in another currency than the portfolio's (allowed since
   plan 9, replacing R8.5) counts at the worse of the current rate and the link's
   reference rate (`BrokerLink.fx_ref_rates`), less FX_SAFETY_PCT (`broker_cash_in_base`);
+- a US cash account (`risk.settlement`, Alpaca): the sale proceeds not settled yet (T+1)
+  are taken off as well, so a buy is paid with settled cash only (no good-faith
+  violation, no free-riding) -> LIVE_CASH_LIMIT saying when they settle;
 - no cap on the number of real orders (the R8.1 fuse, `max_live_orders_per_hour`, was
   removed on 03/12/2026, owner decision: no limits on the number of operations).
 
@@ -66,6 +69,7 @@ from smtrading.instruments.models import Instrument
 from smtrading.ledger.models import Account, AccountBalance, AccountKind
 from smtrading.portfolios.models import Portfolio
 from smtrading.risk.settings import is_kill_switch_on
+from smtrading.risk.settlement import settles_t1, unsettled_proceeds
 
 log = logging.getLogger(__name__)
 
@@ -456,16 +460,26 @@ async def check_live_cash(session: AsyncSession, qs: QuoteSource, *, portfolio: 
                                                 currency=snap[1]))
         broker = await broker_cash_in_base(qs, link, snap[0] - others, snap[1],
                                            portfolio.base_currency)
-    available = (ours if broker is None else min(ours, broker)) - committed
+    unsettled, settles = Decimal(0), None
+    if settles_t1(link):  # US cash account: settled cash only (risk.settlement)
+        unsettled, settles = await unsettled_proceeds(session, qs, portfolio, now)
+    available = (ours if broker is None else min(ours, broker)) - committed - unsettled
     if needed > available:
         ccy = portfolio.base_currency
         details = {"needed": needed, "portfolio_cash": ours, "broker_cash": broker,
-                   "committed": committed, "others_reserved": others}
+                   "committed": committed, "others_reserved": others,
+                   "unsettled": unsettled if settles is not None else None,
+                   "settles_on": settles}
+        why = "" if settles is None else (
+            f" (esclusi {decimal_to_str(unsettled.quantize(Decimal('0.01')))} {ccy} di "
+            f"vendite non ancora regolate, disponibili dal {settles:%d/%m}: conto cash, "
+            "si compra solo con denaro regolato per non incorrere in violazioni di "
+            "buona fede)")
         raise SMTError(
             ErrorCode.LIVE_CASH_LIMIT,
             f"liquidità insufficiente per l'ordine reale: servono "
             f"{decimal_to_str(needed.quantize(Decimal('0.01')))} {ccy}, disponibili "
-            f"{decimal_to_str(available.quantize(Decimal('0.01')))} {ccy}",
+            f"{decimal_to_str(available.quantize(Decimal('0.01')))} {ccy}{why}",
             {k: None if v is None else str(v) for k, v in details.items()},
         )
 

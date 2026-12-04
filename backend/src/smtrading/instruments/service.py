@@ -51,6 +51,34 @@ def floor_to_lot(qty: Decimal, lot: Decimal | None) -> Decimal:
         return (qty / lot).to_integral_value(ROUND_FLOOR) * lot
 
 
+def carries(held: Decimal, step: Decimal | None) -> bool:
+    """The broker takes an order for exactly `held` (a multiple of its finest quantity
+    `step`, `BrokerAdapter.exact_position_step`); False without a step."""
+    if step is None or not step > 0 or held <= 0:
+        return False
+    with localcontext() as ctx:
+        ctx.prec = _PREC
+        return held % step == 0
+
+
+def exact_held(held: Decimal, lot: Decimal | None, step: Decimal | None) -> Decimal:
+    """All of a position `held` (> 0) as one exit: the exact quantity when the broker
+    carries it (`carries`), else floored to the lot (`floor_to_lot`)."""
+    return held if carries(held, step) else floor_to_lot(held, lot)
+
+
+def whole_sell(qty: Decimal, held: Decimal, lot: Decimal | None,
+               step: Decimal | None) -> Decimal:
+    """A sell of `qty` from a long position `held`: all of `held` when it would leave less
+    than one lot behind and the broker carries `held` exactly (04/12, REA: 0.020401 sold
+    of 0.020401497 SPY left 0.000000497 nobody could sell); `qty` otherwise."""
+    if lot is None or not lot > 0 or not 0 < qty < held or not carries(held, step):
+        return qty
+    with localcontext() as ctx:
+        ctx.prec = _PREC
+        return held if held - qty < lot else qty
+
+
 async def lot_of(session: AsyncSession, symbol: str) -> Decimal | None:
     """The instrument's lot size (what `validate_quantity` checks); None when unknown."""
     return await session.scalar(select(Instrument.lot_size).where(Instrument.symbol == symbol))

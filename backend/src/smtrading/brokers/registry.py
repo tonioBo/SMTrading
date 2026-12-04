@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from smtrading.brokers.base import BrokerAdapter
 from smtrading.common.errors import ErrorCode, SMTError
 
@@ -24,3 +26,15 @@ def _load() -> None:
         t212_demo,
     )
     from smtrading.brokers.live import alpaca_live, etoro_live, t212_live  # noqa: F401
+
+
+def exact_step(link, instrument) -> Decimal | None:
+    """`exact_position_step` of an enabled link's adapter for `instrument` (configuration
+    only, no adapter opened); None without a link or for an unknown kind."""
+    if link is None or not link.enabled:
+        return None
+    try:
+        cls = adapter_class(link.kind)
+    except SMTError:
+        return None
+    return cls.exact_position_step(instrument)

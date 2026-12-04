@@ -41,7 +41,7 @@ from smtrading.neurograph.indirizzo import risolvi
 from smtrading.neurograph.sender import CONFIRMED, MAX_BODY, _key, _post, body_of
 from smtrading.paperclip.models import AgentCostDay
 from smtrading.portfolios.models import Portfolio, neurograph_portfolio_ids
-from smtrading.positions.models import Position
+from smtrading.positions.models import Position, holds_a_lot
 from smtrading.risk.models import EquitySnapshot, JobRun
 
 log = logging.getLogger("smtrading.neurograph")
@@ -144,7 +144,7 @@ async def build_rows(session: AsyncSession, day: date, now: datetime) -> list[di
         heads = {p.id: head for p, head in mine}
         for pos, ins in (await session.execute(
                 select(Position, Instrument).join(Instrument, Instrument.symbol == Position.symbol)
-                .where(Position.portfolio_id.in_(ids), Position.qty != 0)
+                .where(Position.portfolio_id.in_(ids), holds_a_lot())
                 .order_by(Position.portfolio_id, Position.symbol))).all():
             rows.append({"riga": "posizione", **heads[pos.portfolio_id], "rilevata": _ts(now), "simbolo": pos.symbol,
                          "classe": _val(ins.asset_class), "settore": ins.sector, "valuta": ins.currency,
