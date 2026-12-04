@@ -809,3 +809,15 @@ async def test_worker_registers_the_twins_behind_gate(monkeypatch):
     assert "twins" in names and "twins recap" in names and gate_waits
     assert seen["sessionmaker"] is not None and seen["router"] is not None
     assert seen["redis"] is not None and seen["kwargs"] == {}
+
+
+def test_sessions_health_probe_hits_a_real_route():
+    """04/12: the tool sync probed /api/health (404) and stayed «API not ready» for ever, so
+    new MCP tools never reached the agents' Paperclip profiles."""
+    from urllib.parse import urlsplit
+
+    from smtrading.api.main import create_app
+    from smtrading.paperclip import sessions
+    paths = {getattr(r, "path", None) for r in create_app().routes}
+    assert urlsplit(sessions.API_HEALTH_URL).path in paths
+    assert sessions.API_HEALTH_URL == worker.API_HEALTH_URL

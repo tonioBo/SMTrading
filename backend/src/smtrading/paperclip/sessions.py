@@ -118,7 +118,7 @@ def _name(agent: dict) -> str:
 # SMTrading's own API, as Paperclip reaches it: the tool sync refreshes the agents' catalogs
 # from it, so it must answer first (03/12: a sync right after a deploy met 502s and Paperclip
 # put every agent's connection in «error»)
-API_HEALTH_URL = os.environ.get("SMT_INTERNAL_API_HEALTH_URL", "http://api:8000/api/health")
+API_HEALTH_URL = os.environ.get("SMT_INTERNAL_API_HEALTH_URL", "http://api:8000/health")
 
 
 async def api_ready(url: str = API_HEALTH_URL) -> bool:
