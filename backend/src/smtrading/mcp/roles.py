@@ -113,6 +113,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_dividends", "get_news", "get_economic_calendar", "get_company_filings",
         "get_macro", "get_predictions", "get_positions",
         "get_trend_status", "get_market_link", "get_sentiment", "get_news_world",
+        "check_tradable",  # §C24 systematic research: check before proposing (04/12)
     },
     "news_analyst": COMMON | {
         "get_news", "get_earnings_calendar", "get_dividends", "get_fundamentals",
@@ -126,6 +127,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_fundamentals", "get_dividends", "get_performance", "check_tradable",
         "preview_order",  # used in the 14 days to 02/12
         "get_target_cost_check", "get_market_link", "get_trend_status",
+        "get_positions",  # what a portfolio holds, for its research (04/12)
     },
     "performance_auditor": COMMON | {
         "get_performance", "get_positions", "get_transactions", "list_orders", "get_order",

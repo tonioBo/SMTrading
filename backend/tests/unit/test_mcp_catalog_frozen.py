@@ -65,7 +65,7 @@ get_events_history (read only, from SMTrading's database), with their roles in `
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "c42116f6df76a24aa909237ecdc9d70428237eb376eb08d9c3f8c774b45a20e3"
+FROZEN_FINGERPRINT = "7c5fa55a450d3fb27e3308324473445043795ffbfd04bf95a315e2f9dc184314"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

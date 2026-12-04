@@ -838,7 +838,7 @@ async def test_mcp_unchanged_after_routes():
 
     mcp = build_mcp()
     assert await catalog_fingerprint(mcp) == (
-        "c42116f6df76a24aa909237ecdc9d70428237eb376eb08d9c3f8c774b45a20e3")
+        "7c5fa55a450d3fb27e3308324473445043795ffbfd04bf95a315e2f9dc184314")
     names = [t.name for t in await mcp.list_tools()]
     assert not [n for n in names if "auto" in n or "rule" in n]
 
