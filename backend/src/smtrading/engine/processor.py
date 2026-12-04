@@ -12,7 +12,9 @@
 Closed markets (Ruling R14): nothing is evaluated while `market_status(...).is_open` is
 false. A quote older than the asset class stale threshold is never acted on. Ruling R15:
 a queued market order still without a fresh quote (stale or missing) 10 minutes after
-the open is rejected with STALE_QUOTE. Orders past `expires_at` are left to the expiry.
+the open is rejected with STALE_QUOTE; with a quote that is only too old the 10 minutes
+start after the class's stale threshold (a quote may lag the market by that much).
+Orders past `expires_at` are left to the expiry.
 A quote the quality guard marked `suspect` (marketdata.quality: a jump or providers that
 disagree) is never acted on either: no fill, no trigger, no trailing update; the order
 waits for the next good quote (logged, and an `order.quote_suspect` activity at most once
@@ -143,10 +145,14 @@ class _Pass:
             self.open_markets[market] = market_status(market, self.now).is_open
         return self.open_markets[market]
 
-    def open_long_enough(self, market: str) -> bool:
-        """Open now and already open STALE_REJECT_AFTER_OPEN ago (Ruling R15)."""
+    def open_long_enough(self, market: str, stale_s: int = 0) -> bool:
+        """Open now and already open STALE_REJECT_AFTER_OPEN ago (Ruling R15), plus
+        `stale_s`: a quote may lag the market by up to the class's stale threshold (Yahoo's
+        Xetra quotes come 15 minutes late), so the first quote after the open cannot be
+        there before that; without it a symbol only Yahoo prices (QDVG.DE, 30/11-04/12)
+        was rejected at every open."""
         return self.is_open(market) and market_status(
-            market, self.now - STALE_REJECT_AFTER_OPEN
+            market, self.now - STALE_REJECT_AFTER_OPEN - timedelta(seconds=stale_s)
         ).is_open
 
 
@@ -525,7 +531,7 @@ class OrderProcessor:
         instrument = await session.get(Instrument, order.symbol)
         threshold, spread = await self._settings(session, ctx, instrument.asset_class)
         if (now - quote.ts).total_seconds() > threshold:
-            if order.status == OrderStatus.queued and ctx.open_long_enough(c.market):
+            if order.status == OrderStatus.queued and ctx.open_long_enough(c.market, threshold):
                 raise _stale_error(
                     order.symbol, f"no quote newer than {threshold}s since the market opened"
                 )

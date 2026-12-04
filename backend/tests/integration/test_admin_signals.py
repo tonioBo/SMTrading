@@ -103,6 +103,7 @@ async def test_empty(admin):
 
 
 async def test_shape_and_cache(admin):
+    from smtrading.admin import routes_signals
     from smtrading.marketdata.types import Bar
 
     p = await _strategy(admin, ["BTC-USD"])  # crypto: always open
@@ -140,7 +141,8 @@ async def test_shape_and_cache(admin):
     admin.qs.set_quote("BTC-USD", D(199), D(201), None)
     again = (await admin.client.get("/api/signals")).json()
     assert again == body
-    assert 0 < await admin.redis.ttl("signals:v4") <= 60
+    assert 0 < await admin.redis.ttl("signals:v4") <= routes_signals.KEEP_S
+    assert routes_signals._fresh(again, datetime.now(UTC))
 
 
 async def test_signals_intraday_flag(admin):
@@ -241,3 +243,34 @@ async def test_signals_computed_once_for_tabs_asking_together(admin, monkeypatch
     bodies = await asyncio.gather(*(admin.client.get("/api/signals") for _ in range(4)))
     assert all(b.status_code == 200 for b in bodies)
     assert len({b.text for b in bodies}) == 1 and calls == 1
+
+
+async def test_stale_answer_served_at_once_and_refreshed_in_background(admin, monkeypatch):
+    """04/12/2026: every expiry of the 60 s cache made a tab wait 16-17 s. An answer older
+    than CACHE_TTL_S is now returned at once and recomputed once, in the background."""
+    import json
+
+    from smtrading.admin import routes_signals
+
+    old = (datetime.now(UTC) - timedelta(seconds=routes_signals.CACHE_TTL_S + 30)).isoformat()
+    await admin.redis.set(routes_signals.CACHE_KEY, json.dumps({"as_of": old, "portfolios": []}),
+                          ex=routes_signals.KEEP_S)
+    gate, calls = asyncio.Event(), 0
+    real = routes_signals.strategy_signals
+
+    async def slow(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        await gate.wait()  # the computation blocks: the tabs must not wait for it
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(routes_signals, "strategy_signals", slow)
+    bodies = [await asyncio.wait_for(admin.client.get("/api/signals"), 5) for _ in range(3)]
+    assert all(b.status_code == 200 and b.json()["as_of"] == old for b in bodies)
+    await asyncio.sleep(0.1)
+    assert calls == 1  # one background recomputation for the three tabs
+    gate.set()
+    await asyncio.gather(*routes_signals._refreshing)
+    fresh = (await admin.client.get("/api/signals")).json()
+    assert fresh["as_of"] != old and routes_signals._fresh(fresh, datetime.now(UTC))
+    assert calls == 1

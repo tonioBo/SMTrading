@@ -12,8 +12,10 @@ the bars and the coverage, and moves the cursor. Order of a pass:
 1. the daily rows never started, BATCH_1D symbols of one class per request (`history_bars_many`: one request for
    many symbols where the first provider takes them, e.g. Alpaca), for the last BATCH_YEARS_1D years (Alpaca's
    consolidated history starts in 2016): the older part and the symbols not answered completely go on one by one;
-2. the minute rows, BATCH_1M symbols per request where their chunks line up (same class, same cursor and target);
-3. one by one (`due_rows`): daily rows first, then minute rows; within a kind the followed symbols first, then the
+2. the minute rows whose history is lost while they wait (a provider that keeps only the recent minutes: Yahoo,
+   Europe), one by one, with at most SHALLOW_SHARE of the pass's requests;
+3. the minute rows, BATCH_1M symbols per request where their chunks line up (same class, same cursor and target);
+4. one by one (`due_rows`): daily rows first, then minute rows; within a kind the followed symbols first, then the
    rows without an error, then by liquidity (average daily traded value of the stored daily bars of the last
    LIQ_DAYS days), then the fewest calls. A row whose providers are all skipped for their quota share waits for a
    later pass and the pass goes on with the others.
@@ -65,6 +67,11 @@ DEEPER = timedelta(days=30)  # a target older than a row's by this much reopens 
 CHUNK_1M = timedelta(days=7)
 MAX_EMPTY_1M = 3
 MINUTE_DEPTH = {"yahoo": timedelta(days=29)}  # providers that keep only the recent minutes (Yahoo: 30 days)
+# the minute rows whose history is lost day by day while they wait (their provider keeps only the recent minutes;
+# a row not started yet: the classes whose minutes only such a provider gives, Europe from Yahoo) get this share of
+# a pass's requests first (04/12/2026: the US batches took every request and the European rows lost a day a night)
+SHALLOW_CLASSES = ("eu_equity",)
+SHALLOW_SHARE = 0.25
 REFRESH_DAYS = 7
 END_LAG = timedelta(minutes=16)  # the evening refresh ends this long ago (the consolidated feed's free delay)
 ADJUST_SHARE = Decimal("0.02")
@@ -173,21 +180,29 @@ FROM price_backfill b
 JOIN instruments i ON i.symbol = b.symbol AND i.active
 LEFT JOIN (SELECT symbol, avg(close * COALESCE(volume, 0)) AS liq FROM bars_1d WHERE day >= :since
            GROUP BY symbol) l ON l.symbol = b.symbol
-WHERE b.status = 'pending' {kind}
+WHERE b.status = 'pending' {kind} {shallow}
 ORDER BY b.kind, (b.symbol = ANY(:followed)) DESC, (b.note IS NOT NULL), l.liq DESC NULLS LAST, b.calls, b.symbol
 LIMIT :n
 """
 
 
+_SHALLOW = ("AND b.kind = '1m' AND (b.provider = ANY(:sp) "
+            "OR (b.provider IS NULL AND CAST(i.asset_class AS TEXT) = ANY(:sc)))")
+
+
 async def due_rows(session: AsyncSession, now: datetime, followed: set[str], limit: int,
-                   kind: str | None = None) -> list[Any]:
-    """The pending rows of active instruments in the order of the pass (see the module docstring)."""
+                   kind: str | None = None, shallow: bool = False) -> list[Any]:
+    """The pending rows of active instruments in the order of the pass (see the module docstring); `shallow`: only
+    the minute rows of a provider that keeps only the recent minutes (`SHALLOW_CLASSES` for the rows not started)."""
     params: dict[str, Any] = {"since": (now - timedelta(days=LIQ_DAYS)).date(), "followed": sorted(followed),
                               "n": int(limit)}
-    where = ""
+    where = extra = ""
     if kind is not None:
         where, params["k"] = "AND b.kind = :k", kind
-    return list((await session.execute(text(_DUE.format(kind=where)), params)).all())
+    if shallow:
+        extra = _SHALLOW
+        params["sp"], params["sc"] = sorted(MINUTE_DEPTH), list(SHALLOW_CLASSES)
+    return list((await session.execute(text(_DUE.format(kind=where, shallow=extra)), params)).all())
 
 
 @dataclass
@@ -433,12 +448,21 @@ async def backfill_pass(sessionmaker: async_sessionmaker[AsyncSession], router: 
         await seed(session, now, followed)
         await session.commit()
     await _batch_daily(sessionmaker, router, now, allow, out, calls, redis)
+    shallow_cap = min(calls, out.calls + max(1, int(calls * SHALLOW_SHARE)))
+    await _one_by_one(sessionmaker, router, now, allow, out, shallow_cap, redis, followed, shallow=True)
     await _batch_minutes(sessionmaker, router, now, allow, out, calls, redis, followed)
+    await _one_by_one(sessionmaker, router, now, allow, out, calls, redis, followed)
+    return out
+
+
+async def _one_by_one(sessionmaker: async_sessionmaker[AsyncSession], router: Any, now: datetime, allow,
+                      out: PassResult, calls: int, redis: Any, followed: set[str], *, shallow: bool = False) -> None:
+    """The rows one by one in the pass's order (`due_rows`) until `calls` requests in all."""
     skip: set[tuple[str, str]] = set()
     while _room(out, calls) and len(skip) < SKIP_MAX:
         async with sessionmaker() as session:
-            ids = [(r.symbol, r.kind) for r in
-                   await due_rows(session, now, followed, len(skip) + min(50, calls - out.calls))]
+            ids = [(r.symbol, r.kind) for r in await due_rows(
+                session, now, followed, len(skip) + min(50, calls - out.calls), shallow=shallow)]
         ids = [i for i in ids if i not in skip]
         if any(k == "1d" for _, k in ids):  # the daily rows first: the minutes' order reads their liquidity
             ids = [i for i in ids if i[1] == "1d"]
@@ -463,7 +487,6 @@ async def backfill_pass(sessionmaker: async_sessionmaker[AsyncSession], router: 
                 await _charge(out, 1, redis)
         if out.calls == before and len(skip) == skipped_before:  # nothing asked, nothing skipped: done for now
             break
-    return out
 
 
 def _refresh_from(now: datetime) -> datetime:
