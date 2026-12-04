@@ -36,7 +36,7 @@ vi.mock("@/tv/sounds", () => ({
 }));
 
 // the river needs a real canvas: a stand-in that records what it gets
-const river = vi.hoisted(() => ({ maps: 0, pushed: [] as string[], summary: null as unknown }));
+const river = vi.hoisted(() => ({ maps: 0, pushed: [] as string[], summary: null as unknown, window: 0, states: {} as Record<string, string> }));
 vi.mock("@/components/flow/RiverCanvas", async (orig) => ({
   ...(await orig<typeof import("@/components/flow/RiverCanvas")>()),
   RiverCanvas: class {
@@ -47,8 +47,13 @@ vi.mock("@/components/flow/RiverCanvas", async (orig) => ({
     setSummary(s: unknown) {
       river.summary = s;
     }
-    setWindow() {}
+    setWindow(m: number) {
+      river.window = m;
+    }
     setHealth() {}
+    setAgentStates(st: Record<string, string>) {
+      river.states = st;
+    }
     onLaunch(cb: (e: unknown) => void) {
       this.launch = cb;
     }
@@ -119,11 +124,24 @@ const HEALTH: TvHealthData = {
 const FLOW: TvFlowData = {
   screen: "flow",
   now: "2026-11-28T10:00:00Z",
-  map: { nodes: [{ key: "pm", label: "Portfolio Manager", kind: "agent", column: 0, description: "" }], links: [] },
+  window: 1,
+  map: {
+    nodes: [
+      { key: "pm", label: "Portfolio Manager", kind: "agent", column: 0, description: "" },
+      { key: "ceo", label: "CEO", kind: "agent", column: 0, description: "" },
+    ],
+    links: [["ceo", "pm"]],
+  },
   summary: { links: {}, nodes: {}, head: { calls_per_min: 12.5, orders_today: 7, errors_window: 1, mcp_latency_ms: 140 } },
   health: { checked_at: "2026-11-28T10:00:00Z", nodes: {} },
-  events: [{ id: "e1", ts: "2026-11-28T09:59:58Z", kind: "mcp", who: "pm", path: ["pm"], hops: ["get_quote"], outcome: "ok", latency_ms: 80, symbol: null }],
+  events: [
+    { id: "e1", ts: "2026-11-28T09:59:58Z", kind: "mcp", who: "pm", path: ["pm"], hops: ["get_quote"], outcome: "ok", latency_ms: 80, symbol: null },
+    // a Paperclip run and an exchange between agents ride with the database's events
+    { id: "run:r1", ts: "2026-11-28T09:59:50Z", kind: "run", who: "pc", path: ["pc", "pm"], hops: ["timer"], outcome: "ok", latency_ms: null, symbol: null },
+    { id: "x:1", ts: "2026-11-28T09:59:55Z", kind: "exchange", who: "ceo", path: ["ceo", "pm"], hops: [], outcome: "ok", latency_ms: null, symbol: null },
+  ] as TvFlowData["events"],
   cursor: "2026-11-28T10:00:00Z",
+  agents: { available: true, states: { pm: "running", ceo: "idle", x: "unknown" } },
 };
 
 let selection: TvSelection = sel();
@@ -266,6 +284,19 @@ describe("TvDisplay", () => {
     expect(river.maps).toBe(1);
     expect(river.pushed).toContain("e1");
     expect(screen.queryByRole("log", { name: "Chiamate in diretta" })).not.toBeInTheDocument();
+  });
+
+  it("the flow screen draws the portal page's flows: its 1-minute window, Paperclip runs, exchanges, agents' rings", async () => {
+    selection = sel({ screen: "flow" });
+    renderApp("/tv");
+    const counters = await screen.findByRole("group", { name: "Contatori" });
+    expect(await within(counters).findByText("errori in 1 min")).toBeInTheDocument();
+    const reads = seen.filter((r) => r.url.includes("/api/tv-display/flow"));
+    expect(reads.length).toBeGreaterThan(0);
+    expect(new URL(reads[0].url).searchParams.get("window")).toBe("1");
+    expect(river.window).toBe(1);
+    expect(river.pushed).toEqual(expect.arrayContaining(["e1", "run:r1", "x:1"]));
+    expect(river.states).toEqual({ pm: "lavora", ceo: "dorme" });
   });
 
   it("a link refused at the start: the revoked message, and a code to pair again", async () => {

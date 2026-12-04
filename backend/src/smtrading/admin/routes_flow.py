@@ -40,7 +40,6 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
 from smtrading.admin.auth import DbSession, RedisClient, require_admin
-from smtrading.common.config import get_settings
 from smtrading.common.errors import ErrorCode
 from smtrading.flow.agents import flow_agents
 from smtrading.flow.cache import TtlCache
@@ -54,12 +53,12 @@ from smtrading.flow.events import (
     flow_events,
     replay_events,
 )
-from smtrading.flow.exchanges import exchanges_between, flow_exchanges
+from smtrading.flow.exchanges import flow_exchanges
 from smtrading.flow.health import flow_health
-from smtrading.flow.map import flow_map
+from smtrading.flow.live import live_map, live_window
 from smtrading.flow.sources import price_sources
 from smtrading.flow.story import mcp_story, order_story
-from smtrading.flow.summary import TODAY, WINDOWS, flow_summary, flow_tools, window_bounds
+from smtrading.flow.summary import TODAY, WINDOWS, flow_summary, flow_tools
 from smtrading.mcp.dto import to_jsonable
 
 router = APIRouter(prefix="/api", tags=["flow"], dependencies=[Depends(require_admin)])
@@ -122,8 +121,7 @@ def _limit(raw: str | None) -> int:
 
 @router.get("/flow/map")
 async def get_flow_map(session: DbSession) -> dict:
-    exchanges = await flow_exchanges(session)  # the agent ↔ agent pairs that talked
-    return await flow_map(session, agent_links=exchanges["links"])
+    return await live_map(session)  # with the agent ↔ agent pairs that talked
 
 
 async def _replay(session, redis, frm: str | None, to: str | None, cursor_raw: str | None,
@@ -178,11 +176,8 @@ async def _windowed(session, redis, window: str | None, build):
         w = _window(window)
     except _BadParam as e:
         return _unprocessable(e)
-    async def run():
-        now = datetime.now(UTC)
-        since, _, _ = window_bounds(w, now, get_settings().tz)
-        extra = await exchanges_between(session, since, now)  # from Paperclip, cached
-        return await build(session, window=w, now=now, extra=extra, redis=redis)
+    async def run():  # with the exchanges between agents (from Paperclip, cached)
+        return await live_window(build, session, redis, w, datetime.now(UTC))
 
     if w == TODAY:
         return await _today.get(build.__name__, run)

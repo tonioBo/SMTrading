@@ -432,7 +432,8 @@ async def test_screens_data_and_what_a_viewer_sees(env, tv):
     v = await _page(env, _token((await viewer.post("/api/tv/link/rotate")).json()["link"]["url"]))
 
     flow = (await a.get("/api/tv-display/flow")).json()
-    assert set(flow) == {"screen", "now", "map", "summary", "health", "events", "cursor"}
+    assert set(flow) == {"screen", "now", "window", "map", "summary", "health", "events",
+                         "cursor", "agents"}
     assert {n["key"] for n in flow["map"]["nodes"]} >= {"tv", "db", "mcp"}
     assert set(flow["summary"]) == {"links", "nodes", "head"}
     r = await v.get("/api/tv-display/flow")

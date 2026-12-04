@@ -149,11 +149,18 @@ export interface TvSelection {
 export interface TvFlowData {
   screen: "flow";
   now: string;
+  /** the summary's minutes (the screen asks the portal page's default, 1) */
+  window: number;
+  /** the portal page's map, agent ↔ agent links included */
   map: FlowMap;
   summary: FlowSummary;
   health: FlowHealth;
+  /** the database's events since `after`, with the Paperclip runs and exchanges between
+   * agents of the last 15 minutes (the river drops the ids it has seen) */
   events: FlowEvent[];
   cursor: string;
+  /** the agents' Paperclip status (their rings), like the portal page */
+  agents: { available: boolean; states: Record<string, string> };
 }
 
 export interface TvCampaignData {

@@ -1,17 +1,21 @@
 /** The TV «Fiume dei flussi»: the portal's river renderer full screen, with large
  * counters, no controls, no diary and no mini chart (Matteo 02/12: the room goes to the
- * river and its «Fonti» band at the bottom). One read every 3 s brings map, widths, health and the
- * new events (`after=<cursor>`). */
+ * river and its «Fonti» band at the bottom). Its flows are the portal page's (Matteo 04/12,
+ * `flow.live` on the server): the same map with the agent ↔ agent links, the summary of
+ * the page's default window (1 min) with the exchanges between agents, the database's
+ * events with the Paperclip runs and exchanges between agents, health and agents' rings.
+ * One read every 2 s (the page's events poll) brings all of it (`after=<cursor>`). */
 import { useEffect, useRef } from "react";
 import type { TvFlowData } from "@/api/tvTypes";
-import { RiverCanvas } from "@/components/flow/RiverCanvas";
+import { agentStatesOf, RiverCanvas } from "@/components/flow/RiverCanvas";
 import { num } from "@/components/flow/styles";
 import { Waiting } from "@/tv/screens";
 import { usePoll } from "@/tv/usePoll";
 
-export const FLOW_TV_MS = 3_000;
-/** the summary the display route reads (GET /api/flow/summary?window=5) */
-const WINDOW_MIN = 5;
+export const FLOW_TV_MS = 2_000;
+/** the portal page's default window (its first button, «1 min») */
+export const WINDOW_MIN = 1;
+const BASE = `/api/tv-display/flow?window=${WINDOW_MIN}`;
 
 /** a cheap identity of the map: setMap only when nodes or links change */
 const mapSig = (d: TvFlowData) => `${d.map.nodes.map((n) => n.key).join(",")}|${d.map.links.map((l) => l.join(">")).join(",")}`;
@@ -42,7 +46,7 @@ export function FlowScreen() {
   }, []);
 
   const { data, failed } = usePoll<TvFlowData>(
-    (prev) => (prev ? `/api/tv-display/flow?after=${encodeURIComponent(prev.cursor)}` : "/api/tv-display/flow"),
+    (prev) => (prev ? `${BASE}&after=${encodeURIComponent(prev.cursor)}` : BASE),
     FLOW_TV_MS,
     (d) => {
       const r = river.current;
@@ -52,19 +56,22 @@ export function FlowScreen() {
         sig.current = s;
         r.setMap(d.map);
       }
+      if (d.window) r.setWindow(d.window);
       r.setSummary(d.summary);
       r.setHealth(d.health.nodes);
+      r.setAgentStates(d.agents?.available ? agentStatesOf(Object.entries(d.agents.states).map(([key, status]) => ({ key, status }))) : {});
       r.push(d.events, d.now);
     },
   );
 
   const head = data?.summary.head;
+  const win = data?.window ?? WINDOW_MIN;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-[0.8em]">
       <div role="group" aria-label="Contatori" className="flex gap-[3em]">
         <Counter value={head ? num(head.calls_per_min) : "—"} label="chiamate al minuto" />
         <Counter value={head ? String(head.orders_today) : "—"} label="ordini oggi" />
-        <Counter value={head ? String(head.errors_window) : "—"} label={`errori in ${WINDOW_MIN} min`} />
+        <Counter value={head ? String(head.errors_window) : "—"} label={`errori in ${win} min`} />
         <Counter value={head?.mcp_latency_ms != null ? `${num(head.mcp_latency_ms, 0)} ms` : "—"} label="tempo medio" />
       </div>
       <div className="relative min-h-0 flex-1">
