@@ -249,10 +249,23 @@ async def _sync_agent(client: PaperclipClient, agent: dict, role: str, ps: _Pass
         out.blocked += len(decisions) - len(names)
         if decisions:
             await client.review_new_tools(pid, decisions)
-    out.allowed = sorted(allowed)
     ids = {str(p["id"]) for p in profiles}
     after = [p for p in await client.effective_profiles(aid) if str(p.get("id")) in ids]
-    out.missing = sorted(want - await _included(client, after or profiles, ps))
+    missing = want - await _included(client, after or profiles, ps)
+    if missing:
+        # a role tool in the catalog but neither included nor pending (04/12: removed from
+        # the profile earlier, the review of new tools never saw it again): include it
+        first = (after or profiles)[0]
+        pid, conn = str(first["id"]), str(_metadata(first)["connectionId"])
+        for e in await client.connection_catalog(conn):
+            name, eid = _entry_name(e), _entry_id(e)
+            if name in missing and eid:
+                await client.include_tool(pid, conn, eid, e.get("applicationId"))
+                allowed.add(name)
+        after = [p for p in await client.effective_profiles(aid) if str(p.get("id")) in ids]
+        missing = want - await _included(client, after or profiles, ps)
+    out.allowed = sorted(allowed)
+    out.missing = sorted(missing)
     return out
 
 

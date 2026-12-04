@@ -33,10 +33,12 @@ SESSION_RESET_PATH = session_reset_path()
 
 
 def tool_sync_paths(prefix: str = "") -> tuple[re.Pattern[str], ...]:
-    """The tool profile writes under `prefix`: catalog refresh, new tools review."""
+    """The tool profile writes under `prefix`: catalog refresh, new tools review, an
+    include entry for a role tool."""
     p = re.escape(prefix.rstrip("/"))
     return (re.compile(rf"^{p}/api/tool-connections/[^/]+/catalog/refresh$"),
-            re.compile(rf"^{p}/api/tool-profiles/[^/]+/new-tools/review$"))
+            re.compile(rf"^{p}/api/tool-profiles/[^/]+/new-tools/review$"),
+            re.compile(rf"^{p}/api/tool-profiles/[^/]+/entries$"))
 
 
 class PaperclipError(Exception):
@@ -250,6 +252,18 @@ class PaperclipClient:
         `allow_tool_sync=True`."""
         path = f"/api/tool-profiles/{quote(str(profile_id), safe='')}/new-tools/review"
         return await self._request("POST", path, json={"decisions": decisions})
+
+    async def include_tool(self, profile_id: str, connection_id: str, catalog_entry_id: str,
+                           application_id: str | None = None) -> Any:
+        """Adds an include entry for one catalog entry to a profile (a role tool that is in
+        the catalog but neither included nor pending, e.g. removed from the profile earlier).
+        Needs `allow_tool_sync=True`."""
+        path = f"/api/tool-profiles/{quote(str(profile_id), safe='')}/entries"
+        body = {"selectorType": "catalog_entry", "effect": "include",
+                "connectionId": connection_id, "catalogEntryId": catalog_entry_id}
+        if application_id:
+            body["applicationId"] = application_id
+        return await self._request("POST", path, json=body)
 
     async def board_api_keys(self) -> list[dict]:
         body = await self._get("/api/board-api-keys")

@@ -21,7 +21,7 @@ from conftest import run_migrations
 from smtrading.admin.system_health import paperclip_reader_section
 from smtrading.common.config import get_settings
 from smtrading.common.db import make_engine
-from smtrading.mcp.roles import ROLE_TOOLS
+from smtrading.mcp.roles import ROLE_TOOLS, role_of
 from smtrading.paperclip.client import GetOnlyTransport
 from smtrading.paperclip.config import save_config
 from smtrading.paperclip.reader import PaperclipReader
@@ -117,6 +117,7 @@ class FakePaperclip:
         self.policies: list[dict] = []
         self.extra: dict[str, list[dict]] = {}  # agent id -> profiles listed before p-<id>
         self.profile_name = "SMTrading"
+        self.not_in_catalog: set[str] = set()  # role tools the connection does not offer
 
     def mock(self, router, agents=None):
         for path in ("heartbeat-runs", "routines", "issues"):
@@ -133,11 +134,14 @@ class FakePaperclip:
         router.post(url__regex=REFRESH).mock(side_effect=self._refresh)
         router.get(url__regex=CATALOG).mock(side_effect=lambda req, cid: httpx.Response(
             200, json={"entries": [{"id": f"e-{n}", "toolName": n}
-                                   for n in sorted(set().union(*ROLE_TOOLS.values()))]}))
+                                   for n in sorted(set().union(*ROLE_TOOLS.values()))
+                                   if n not in self.not_in_catalog]}))
         router.get(url__regex=NEW_TOOLS).mock(side_effect=lambda req, pid: httpx.Response(
             200, json={"tools": [{"catalogEntryId": f"e-{n}", "toolName": n}
                                  for n in sorted(self.pending.get(pid, ()))]}))
         router.post(url__regex=REVIEW).mock(side_effect=self._review)
+        router.post(url__regex=r".*/api/tool-profiles/(?P<pid>[^/]+)/entries$").mock(
+            side_effect=self._include)
         return router.post(url__regex=RESET).mock(
             return_value=httpx.Response(200, json={"sessionId": None}))
 
@@ -162,6 +166,12 @@ class FakePaperclip:
             for c in self.connections:
                 c["healthStatus"] = "healthy"
         return httpx.Response(200, json={"ok": True})
+
+    def _include(self, request, pid):
+        body = json.loads(request.content)
+        self.included.setdefault(pid, set()).add(body["catalogEntryId"].removeprefix("e-"))
+        self.includes = getattr(self, "includes", []) + [body["catalogEntryId"]]
+        return httpx.Response(201, json={"id": "new"})
 
     def _review(self, request, pid):
         decisions = json.loads(request.content)["decisions"]
@@ -232,6 +242,7 @@ async def test_change_syncs_profiles_before_resetting_sessions(sm):
                   "p-a2": nt - {"get_trading_halt"}},
         pending={"p-a1": {"get_market_link", "place_order"},  # get_trend_status: not new
                  "p-a2": {"get_market_link"}})
+    fake.not_in_catalog = {"get_trend_status", "get_trading_halt"}  # cannot be included
     with _respx() as router:
         resets = fake.mock(router)
         await _reader(sm, "fp-new").tick()
@@ -405,7 +416,8 @@ async def test_sync_reports_what_the_profile_in_use_lacks(sm):
     """Before 04/12 the complete blocked profile hid this: «nothing missing»."""
     await _seed(sm)
     fake = _two_profiles(set())
-    fake.included["p-a1"] -= {"get_sentiment"}  # not pending: stays missing
+    fake.included["p-a1"] -= {"get_sentiment"}  # not pending, not offered: stays missing
+    fake.not_in_catalog = {"get_sentiment"}
     with _respx() as router:
         fake.mock(router, agents=[AGENTS[0]])
         await _reader(sm, "fp-new").tick()
@@ -450,6 +462,7 @@ async def test_hourly_check_warns_once_for_a_tool_it_cannot_enable(sm):
     await _seed(sm, fp="fp")
     fake = _two_profiles(set())
     fake.included["p-a1"] -= {"get_sentiment"}  # not in the pending list
+    fake.not_in_catalog = {"get_sentiment"}  # and not offered by the connection
     for minutes in (61, 125):
         with _respx() as router:
             fake.mock(router, agents=[AGENTS[0]])
@@ -643,3 +656,20 @@ async def test_api_ready_probe(monkeypatch):
 
 async def _no_sleep(_s):
     return None
+
+
+async def test_role_tool_neither_included_nor_pending_is_included(sm):
+    """04/12: check_tradable was in the catalog but removed from the Market Analyst's
+    profile; the review of new tools never saw it and the hourly check only warned."""
+    from datetime import timedelta
+    await _seed(sm, fp="fp")
+    want = set(ROLE_TOOLS[role_of(AGENTS[0]["name"])])
+    lacking = min(want)
+    fake = FakePaperclip({f"p-{AGENTS[0]['id']}": want - {lacking}}, {})
+    with _respx() as router:
+        fake.mock(router, agents=[AGENTS[0]])
+        await _reader_at(sm, "fp", NOW + timedelta(minutes=61)).tick()
+    assert lacking in fake.included[f"p-{AGENTS[0]['id']}"]
+    assert fake.includes == [f"e-{lacking}"]
+    st = await _sessions(sm)
+    assert st["tools_missing"] == {}
