@@ -14,8 +14,13 @@
 - Restore test (Sunday at RESTORE_AT): the newest dump whose sha256 matches its sidecar
   is restored into RESTORE_DB, which must be at the alembic head and hold portfolios,
   orders and fills; the database is dropped in every case.
-- Monthly ticks copy (the 1st of the month at TICKS_AT): the nightly dump leaves out the data of the price
-  history's ticks (`runner.EXCLUDED_DATA`); every closed month of `price_ticks` not copied yet is dumped on its own
+- Price history out of the nightly dump: the data of its ticks and of its minute and daily bars stays out
+  (`runner.EXCLUDED_DATA`; the tables are in, empty), the rest of the storico (news, macro, sentiment...) stays in.
+- Monthly bars copy (the 1st of the month at BARS_AT, and at once when none was ever made): the data of every
+  partition of `bars_1m` and `bars_1d` (`runner.dump_bars`) into `bars/` of every destination as
+  `bars-YYYYMMDD-HHMM.dump` with its sha256; the newest `bars_keep` (3) are kept there. `ok` / `parziale` /
+  `non riuscito` like the nightly one, in `last_bars`; one not ok is tried again after the next nightly backup.
+- Monthly ticks copy (the 1st of the month at TICKS_AT): every closed month of `price_ticks` not copied yet is dumped on its own
   into `ticks/` of every destination (`price_ticks_yYYYYmMM.dump` and its sha256), once. Never deleted by the
   retention.
 - Record: `app_settings` `backup.state` (last run of each kind, last fully ok backup,
@@ -58,6 +63,7 @@ BACKUP_AT = time(3, 30)
 RESTORE_AT = time(4, 0)
 RESTORE_WEEKDAY = 6  # Sunday
 TICKS_AT = time(4, 30)  # the 1st of every month
+BARS_AT = time(4, 45)  # the 1st of every month, after the ticks
 TICKS_DIR = "ticks"
 TICKS_HISTORY = 36
 HISTORY = 30
@@ -85,6 +91,7 @@ class BackupConfig:
     alembic_ini: Path = Path("alembic.ini")
     daily: int = files.KEEP_DAILY
     monthly: int = files.KEEP_MONTHLY
+    bars_keep: int = files.KEEP_BARS
 
     @classmethod
     def from_env(cls, tz: str, agent_dir: str) -> "BackupConfig":
@@ -133,7 +140,9 @@ def _empty_state() -> dict[str, Any]:
             "last_paperclip_ok_at": None, "last_paperclip_ok_name": None,
             "last_restore_test": None, "history": [], "destinations": [],
             "scheduled_backup_for": None, "scheduled_restore_for": None,
-            "scheduled_ticks_for": None, "ticks_dumps": []}
+            "scheduled_ticks_for": None, "ticks_dumps": [],
+            "last_bars": None, "last_bars_ok_at": None, "last_bars_ok_name": None,
+            "scheduled_bars_for": None, "bars_destinations": []}
 
 
 async def load_state(session: AsyncSession) -> dict[str, Any]:
@@ -198,6 +207,14 @@ def _alert_text(result: dict[str, Any]) -> str | None:
         if text := _paperclip_alert(result.get("paperclip")):
             lines.append(text)
         return "\n".join(lines) or None
+    if result["kind"] == "bars":
+        if result["status"] == FAILED:
+            return f"💾 Copia mensile delle candele non riuscita: {result['error']}"
+        if result["status"] == PARTIAL:
+            bad = [d["dir"] for d in result["destinations"] if not d["ok"]]
+            return (f"💾 Copia mensile delle candele parziale: {result['name']} non copiata in "
+                    f"{', '.join(bad)} ({result['error']})")
+        return None
     if result["status"] != OK:
         return f"💾 Prova di ripristino del backup non riuscita: {result['error']}"
     return None
@@ -219,10 +236,16 @@ async def record(sm: async_sessionmaker[AsyncSession], result: dict[str, Any], *
             if pc.get("status") == OK:
                 state["last_paperclip_ok_at"] = result["finished_at"]
                 state["last_paperclip_ok_name"] = pc["name"]
+        elif result["kind"] == "bars":
+            state["last_bars"] = result
+            if result["status"] == OK:
+                state["last_bars_ok_at"], state["last_bars_ok_name"] = result["finished_at"], result["name"]
         else:
             state["last_restore_test"] = result
         _push_history(state, result)
-        if inventory is not None:
+        if inventory is not None and result["kind"] == "bars":
+            state["bars_destinations"] = inventory
+        elif inventory is not None:
             state["destinations"] = inventory
         state.update(mark or {})
         await save_state(session, state)
@@ -461,6 +484,100 @@ async def run_restore_test(sm: async_sessionmaker[AsyncSession], runner: Runner,
     return result
 
 
+# -- monthly bars copy ------------------------------------------------------------------
+
+def _bars_inventory(dirs: list[Path]) -> list[dict[str, Any]]:
+    out = []
+    for d in dirs:
+        try:
+            out.append({"dir": str(d), "files": files.bars_inventory(d / files.BARS_DIR), "error": None})
+        except OSError as e:
+            out.append({"dir": str(d), "files": [], "error": _short(e)})
+    return out
+
+
+async def run_bars_dump(sm: async_sessionmaker[AsyncSession], runner: Runner, cfg: BackupConfig, *,
+                        now: datetime | None = None, trigger: str = "programmato",
+                        mark: dict[str, str] | None = None) -> dict[str, Any]:
+    """The price bars (data of every `bars_1m` / `bars_1d` partition) into `bars/` of every destination, staged in
+    the first usable one; retention of `bars_keep` copies per folder. Recorded and alerted, never raised."""
+    now = now or datetime.now(UTC)
+    t0 = _time.monotonic()
+    name = files.bars_name(files.stamp(now, cfg.tz))
+    result: dict[str, Any] = {"kind": "bars", "trigger": trigger, "started_at": _now_iso(now), "name": name,
+                              "size_bytes": None, "sha256": None, "destinations": [], "status": FAILED,
+                              "error": None}
+    dests = {d: {"dir": str(d), "ok": False, "error": None, "deleted": []} for d in cfg.dirs}
+    staging: Path | None = None
+    staged: Path | None = None
+    try:
+        if not cfg.dirs:
+            raise BackupError("nessuna cartella di destinazione (BACKUP_DIRS vuoto)")
+        for d in cfg.dirs:
+            try:
+                await asyncio.to_thread((d / files.BARS_DIR).mkdir, parents=True, exist_ok=True)
+                if staging is None:
+                    staging = d
+            except OSError as e:
+                dests[d]["error"] = f"cartella non disponibile: {_short(e)}"
+        if staging is None:
+            raise BackupError("nessuna cartella di destinazione disponibile")
+        staged = staging / files.BARS_DIR / (name + files.PARTIAL_SUFFIX)
+        await runner.dump_bars(staged)
+        size = (await asyncio.to_thread(staged.stat)).st_size
+        if size == 0:
+            raise BackupError("pg_dump delle candele ha prodotto un file vuoto")
+        digest = await asyncio.to_thread(files.sha256_file, staged)
+        result.update(size_bytes=size, sha256=digest)
+        for d in sorted(cfg.dirs, key=lambda x: x == staging):  # the staging folder last
+            if dests[d]["error"]:
+                continue
+            try:
+                target = await asyncio.to_thread(_copy_into, staged, d / files.BARS_DIR, name)
+                await asyncio.to_thread(files.write_sidecar, target, digest)
+                dests[d]["ok"] = True
+                dests[d]["deleted"] = await asyncio.to_thread(
+                    files.apply_bars_retention, d / files.BARS_DIR, cfg.bars_keep)
+            except OSError as e:
+                dests[d]["error"] = _short(e)
+        oks = sum(1 for v in dests.values() if v["ok"])
+        result["status"] = OK if oks == len(dests) else PARTIAL if oks else FAILED
+        errors = [f"{v['dir']}: {v['error']}" for v in dests.values() if v["error"]]
+        result["error"] = "; ".join(errors)[:MAX_ERROR] or None
+    except Exception as e:  # recorded and alerted, never raised
+        log.exception("bars copy failed")
+        result["status"], result["error"] = FAILED, _short(e)
+    finally:
+        if staged is not None:
+            try:
+                staged.unlink(missing_ok=True)
+            except OSError:
+                log.warning("cannot remove %s", staged)
+    result["destinations"] = list(dests.values())
+    result["finished_at"] = _now_iso(datetime.now(UTC))
+    result["duration_s"] = round(_time.monotonic() - t0, 1)
+    log.info("bars copy %s: %s (%s bytes, %.1f s) %s", name, result["status"], result["size_bytes"],
+             result["duration_s"], result["error"] or "")
+    await record(sm, result, inventory=await asyncio.to_thread(_bars_inventory, cfg.dirs), mark=mark)
+    return result
+
+
+def bars_due(state: dict[str, Any], now: datetime, tz: str) -> tuple[bool, str]:
+    """(due, occurrence of the monthly slot): due at the 1st-of-the-month slot not handled yet (the first start
+    after the deploy included: nothing recorded), and again after a nightly backup when the last copy was not ok
+    or no copy is on disk any more (at most once a night, never in a loop)."""
+    occ = last_monthly(now, tz, BARS_AT).isoformat()
+    handled = state.get("scheduled_bars_for")
+    if handled is None or handled < occ:
+        return True, occ
+    last = state.get("last_bars") or {}
+    on_disk = any(d.get("files") for d in state.get("bars_destinations") or [])
+    if last.get("status") == OK and on_disk:
+        return False, occ
+    night = last_occurrence(now, tz, BACKUP_AT).isoformat()
+    return (last.get("started_at") or "") < night, occ
+
+
 # -- monthly ticks copy -----------------------------------------------------------------
 
 async def run_ticks_dump(sm: async_sessionmaker[AsyncSession], runner: Runner, cfg: BackupConfig, *,
@@ -563,7 +680,7 @@ async def tick(sm: async_sessionmaker[AsyncSession], runner: Runner, cfg: Backup
                now: datetime | None = None, paperclip: PaperclipRunner | None = None
                ) -> list[str]:
     """One pass of the service: the scheduled backup, a portal request, the scheduled
-    restore test. Returns what ran."""
+    restore test, the monthly ticks and bars copies. Returns what ran."""
     now = now or datetime.now(UTC)
     async with sm() as session:
         state = await load_state(session)
@@ -589,4 +706,10 @@ async def tick(sm: async_sessionmaker[AsyncSession], runner: Runner, cfg: Backup
     due = state.get("scheduled_ticks_for") is None or state["scheduled_ticks_for"] < t_occ
     if due and await run_ticks_dump(sm, runner, cfg, now=now, mark={"scheduled_ticks_for": t_occ}):
         ran.append("ticks")
+    async with sm() as session:  # the runs above changed it
+        state = await load_state(session)
+    b_due, b_occ = bars_due(state, now, cfg.tz)
+    if b_due:
+        await run_bars_dump(sm, runner, cfg, now=now, mark={"scheduled_bars_for": b_occ})
+        ran.append("bars")
     return ran

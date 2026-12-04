@@ -751,8 +751,11 @@ smtrading.backup.main`) lavora da solo finché Docker è acceso:
   `sha256sum`), più `smtrading-AAAAMMGG-HHMM-config.tar.gz` (con la sua `.sha256`): le
   istruzioni degli agenti esportate per Paperclip (`agent-instructions/`), il
   `docker-compose.yml`, il `.env.example` e un `RESTORE.txt`. **Mai** `.env` né chiavi.
-  I dati della tabella dei prezzi raccolti (`price_ticks`, «Storico dei prezzi») restano
-  fuori dalla copia notturna perché troppo grandi: la tabella c'è, vuota.
+  I dati dello «Storico dei prezzi» più pesanti restano fuori dalla copia notturna: i prezzi
+  raccolti (`price_ticks`) e le candele al minuto e giornaliere (`bars_1m`, `bars_1d`, tutte le
+  partizioni). Le tabelle ci sono, vuote, così un ripristino le ricrea; il resto dello storico
+  (notizie, dati macro, sentiment, mercati di previsione, calendari, avanzamento del recupero)
+  resta nella copia notturna. Con questa regola il dump notturno è sceso da 663 MB a 9 MB (04/12).
 - **Paperclip, nello stesso giro delle 03:30:** il database di Paperclip (la «società» degli
   agenti: agenti, routine, task, esecuzioni, budget, impostazioni) va in
   `paperclip-AAAAMMGG-HHMM.dump` (`pg_dump -Fc` 18, una fotografia coerente) con la sua
@@ -767,6 +770,13 @@ smtrading.backup.main`) lavora da solo finché Docker è acceso:
   messaggio Telegram «Backup di Paperclip non riuscito». Se `paperclip` viene ricreato,
   `paperclip-db` si riavvia da solo nel nuovo container; se Paperclip non era acceso quando
   è partito: `docker compose up -d paperclip-db`.
+- **Copia mensile delle candele, il 1° di ogni mese alle 04:45** (e subito al primo avvio
+  dopo la messa in linea, quando non ne esiste ancora una): i dati di tutte le partizioni di
+  `bars_1m` e `bars_1d` in `bars/` di ogni cartella, `bars-AAAAMMGG-HHMM.dump` (`pg_dump -Fc
+  --data-only --load-via-partition-root`, compresso) con la sua `.sha256`. In ogni cartella
+  restano le **3 copie più recenti**. Una copia non riuscita o parziale manda un messaggio
+  Telegram e si riprova una volta dopo il backup della notte seguente. Misura del 04/12:
+  1,35 GB in 4 minuti e mezzo (80 milioni di candele al minuto, 15 milioni giornaliere).
 - **Copia mensile dei prezzi, il 1° di ogni mese alle 04:30:** ogni mese chiuso dei prezzi
   raccolti (`price_ticks_yAAAAmMM`) non ancora copiato va in `ticks/` di ogni cartella,
   `price_ticks_yAAAAmMM.dump` con la sua `.sha256`, una volta sola; la conservazione non li
@@ -793,7 +803,9 @@ smtrading.backup.main`) lavora da solo finché Docker è acceso:
   «Salute del sistema», sezione *Backup*: **problema** se l'ultimo backup riuscito in tutte
   le cartelle ha più di 26 ore, **attenzione** se l'ultima esecuzione non è riuscita o se
   la prova di ripristino è fallita o ha più di 8 giorni. Un backup o una prova non riusciti
-  mandano un messaggio Telegram (categoria sistema). Riga *Paperclip*: **problema** se
+  mandano un messaggio Telegram (categoria sistema). Riga *Candele (copia mensile)*: ultima
+  copia riuscita e sua dimensione, copie in ogni cartella; **attenzione** se non è mai stata
+  fatta, se l'ultima non è riuscita o se la più recente riuscita ha più di 33 giorni. Riga *Paperclip*: **problema** se
   l'ultimo dump di Paperclip riuscito ha più di 26 ore, **attenzione** se l'ultimo non è
   riuscito o se `paperclip-db` non è collegato.
 - **API:** `GET /api/backups` (file di ogni cartella, ultime esecuzioni, orari),
@@ -821,6 +833,26 @@ docker compose exec postgres pg_restore -U smtrading -d smtrading \
 docker compose exec postgres rm /tmp/restore.dump
 docker compose up -d                                        # migrate porta lo schema all'head
 ```
+
+Poi le candele: l'ultima copia mensile (il ripristino del dump notturno ha lasciato
+`bars_1m`/`bars_1d` vuote), che le rimette ciascuna nella sua partizione:
+
+```bash
+C=bars-20261201-0445                                        # la più recente in "$B/bars"
+cd "$B/bars" && sha256sum -c "$C.dump.sha256" && cd -
+docker compose stop api worker backup
+docker compose cp "$B/bars/$C.dump" postgres:/tmp/bars.dump
+docker compose exec postgres pg_restore -U smtrading -d smtrading \
+  --data-only --no-owner --exit-on-error /tmp/bars.dump
+docker compose exec postgres rm /tmp/bars.dump
+docker compose up -d
+```
+
+Le candele successive alla copia mensile le riprende lo storico: la «rinfrescata serale»
+riscarica gli ultimi 7 giorni di giornalieri. Per un buco più lungo (la copia mensile ha fino
+a un mese): `docker compose exec postgres psql -U smtrading -d smtrading -c "DELETE FROM
+price_backfill"`; il recupero notturno ricrea le righe e riparte da oggi all'indietro, come al
+primo avvio (i giornalieri in poche richieste a gruppi, i minuti in qualche notte).
 
 Su un PC nuovo: clonare il progetto, ricreare `.env` da `.env.example` con la
 `SMT_MASTER_KEY` conservata, `docker compose up -d postgres`, poi gli stessi comandi
