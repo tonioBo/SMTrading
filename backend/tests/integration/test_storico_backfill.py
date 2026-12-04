@@ -471,3 +471,29 @@ async def test_large_minute_batches_go_through_copy(env):
             "SELECT count(*), min(provider) FROM bars_1m WHERE symbol = 'AAPL'"))).one()
         last = await s.scalar(text("SELECT close FROM bars_1m WHERE symbol = 'AAPL' ORDER BY ts DESC LIMIT 1"))
     assert n == len(rows) and first == "alpaca" and last == D(len(rows) - 1)
+
+
+async def test_european_minutes_get_their_share_before_the_us_batches(env):
+    """04/12/2026: the US minute batches took every request of the night and the European rows (Yahoo keeps 30
+    days of minutes) lost a day of history a night. They now get SHALLOW_SHARE of a pass first."""
+    sm, redis = env
+    async with sm() as s:
+        s.add(Instrument(symbol="SAP.DE", name="SAP", asset_class=AssetClass.eu_equity, market="XETRA",
+                         currency="EUR"))
+        await s.commit()
+
+    def script(symbol, tf, start, end):
+        if tf == Timeframe.d1:
+            return daily(symbol, tf, start, end)
+        return HistoryAnswer(symbol, [bar(start + timedelta(hours=10))], "yahoo" if symbol == "SAP.DE" else "fake",
+                             True, start)
+
+    router = BatchRouter(script, {"AAPL", "MSFT"})
+    res = await backfill.backfill_pass(sm, router, NOW, calls=8, redis=redis)
+    assert res.calls == 8
+    sap = [c for c in router.calls if c[0] == "SAP.DE" and c[1] == Timeframe.m1]
+    assert len(sap) == int(8 * backfill.SHALLOW_SHARE)
+    rows = await _rows(sm)
+    assert rows[("SAP.DE", "1m")].provider == "yahoo"
+    assert rows[("SAP.DE", "1m")].cursor_ts == NOW.replace(hour=0) - 2 * backfill.CHUNK_1M
+    assert [c for c in router.many_calls if c[1] == Timeframe.m1]  # the US batches still run
