@@ -52,6 +52,7 @@ MIN_INTERVAL_S = 1.5  # between two requests to the portal
 # one answer may take this long: 04/12 the HICP group took 25.9 s and the 15 s of the other
 # sources left the connector «in errore» (ReadTimeout) and the group out of the cache
 TIMEOUT_S = 45.0
+QUICK_FAIL_S = 5.0  # a connection error faster than this is tried again like a 503
 RETRY_WAITS_S = (3.0, 8.0)  # before each new attempt after a 503
 
 
@@ -154,12 +155,16 @@ class Ecb(DataSource):
     async def _group(self, flow: str, key: str, params: dict | None = None) -> dict[str, list]:
         before = self.outcome
         for wait in (*RETRY_WAITS_S, None):
+            started = time.monotonic()
             try:
                 r = await self._get(f"{BASE_URL}/{flow}/{key}",
                                     params=params or {"lastNObservations": 2, "format": "csvdata"})
                 break
             except SourceError as e:
-                if e.status != 503 or wait is None:
+                # a 503, or a connection that failed fast (reset, refused): tried again; a
+                # timeout already used its TIMEOUT_S and is not
+                quick = e.status is None and time.monotonic() - started < QUICK_FAIL_S
+                if (e.status != 503 and not quick) or wait is None:
                     raise
                 self.outcome = before  # this attempt's failure is not the read's
                 await asyncio.sleep(wait)

@@ -218,3 +218,18 @@ async def test_ecb_waits_longer_than_the_other_sources():
     await fred.Fred({"api_key": KEY}, Http(), None)._get("https://example.invalid/fred")
     assert seen == [ecb.TIMEOUT_S, base.TIMEOUT_S]
     assert ecb.TIMEOUT_S > 30 > base.TIMEOUT_S
+
+
+async def test_ecb_quick_connection_error_tried_again():
+    calls = {"n": 0}
+
+    def flaky(request):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise httpx.ConnectError("reset", request=request)
+        return httpx.Response(200, text=fixture_text("ecb_estr.csv"))
+
+    rec = _ecb_routes(EST=flaky)
+    src = ecb.Ecb({}, rec.client(), None)
+    await src.health_check()
+    assert calls["n"] == 2 and src.outcome == (True, None)
