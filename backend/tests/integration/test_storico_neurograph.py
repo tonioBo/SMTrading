@@ -186,7 +186,8 @@ async def test_services_status(env):
 async def test_routes(admin):
     r = await admin.client.get("/api/storico-prezzi/neurograph")
     assert r.status_code == 200, r.text
-    assert r.json()["on"] is False and r.json()["tipi_ammessi"] == ["1d", "1m", "prezzi"]
+    assert r.json()["on"] is False and r.json()["tipi_ammessi"] == [
+        "1d", "1m", "prezzi", "notizie", "macro", "sentimento", "previsioni", "eventi"]
     r = await admin.client.put("/api/storico-prezzi/neurograph", json={"on": True, "tipi": ["1d"]})
     assert r.status_code == 200 and r.json()["on"] is True and r.json()["tipi"] == ["1d"]
     assert (await admin.client.put("/api/storico-prezzi/neurograph", json={"tipi": ["x"]})).status_code == 400

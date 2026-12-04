@@ -694,6 +694,18 @@ memoria. Ogni sezione ha `attribution`: se usi il dato in un report o in una dec
   nell'analisi accanto a `get_macro`; NA nell'agenda e nella sorveglianza.
 - Una sezione con `status` diverso da `ok`, o lo strumento in errore: scrivilo e prosegui senza.
 
+**Storico dei dati** (database di SMTrading, dal 04/12/2026; nessuna fonte chiamata, sola lettura):
+`get_news_history` (notizie lette: titolo, sito, ora, link, simboli; filtri `symbol`, `query`),
+`get_macro_history` (serie di `get_macro` dal 2000 dove la fonte lo permette; senza `series` dà
+l'elenco), `get_sentiment_history` (`fear_greed`, `VIX`, `cftc:<mercato>`, `tono:<ricerca>`; con
+`topic` le quotazioni Polymarket), `get_events_history` (`kind` macro, earnings, filing; previsto,
+precedente ed effettivo).
+- Servono a confrontare oggi con ieri: com'era il dato all'ultima riunione, cosa si diceva di un
+  titolo prima del movimento, se una probabilità è salita. Per il dato di adesso restano
+  `get_macro`, `get_sentiment`, `get_news`, `get_economic_calendar`.
+- Una risposta vuota vuol dire «non letto in quel periodo», non «non è successo nulla».
+- Quant: contesto per scegliere periodi e simboli da provare; non sono dati per i backtest.
+
 ## §C23 · Short, tendenza e costi
 
 Chi rimanda qui può usare `get_short_check`, `get_trend_status`, `get_market_link`,

@@ -56,12 +56,16 @@ agent's second entry for the same proposal is refused, after the GIO incident of
 day_trading loses max_day_trades_5d, available and frees_on (used_5d stays, as information); place_order,
 place_bracket_order and preview_order no longer mention DAY_TRADE_LIMIT; schemas unchanged. Same day, owner's
 widened decision (no limits on the agents' activity): the descriptions of run_backtest, the research tools,
-get_quote, get_instrument, send_telegram, the watchlist and alert tools lose their caps."""
+get_quote, get_instrument, send_telegram, the watchlist and alert tools lose their caps.
+
+04/12/2026: changed on purpose for the «storico dei dati» (owner decision of 04/12, addendum to spec
+2026-12-02-smtrading-storico-prezzi-design): get_news_history, get_macro_history, get_sentiment_history and
+get_events_history (read only, from SMTrading's database), with their roles in `mcp.roles`."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "3edb3b39fee7ae6ffd23abd5057fb7cc0a0eefda11b73a2ab986b6bd82ff3d1b"
+FROZEN_FINGERPRINT = "c42116f6df76a24aa909237ecdc9d70428237eb376eb08d9c3f8c774b45a20e3"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

@@ -22,7 +22,7 @@ Tool consentiti:
 - Ricerca: `run_walk_forward`, `run_param_sweep`, `run_portfolio_backtest`, `get_research`,
   `list_research`
 - Dati: `get_bars`, `get_price_history`, `get_ticks`, `get_indicators`, `get_forecast`, `get_bracket_odds`, `get_regime`, `get_quote`, `get_instrument`, `search_instruments`,
-  `screen`, `get_fundamentals`, `get_dividends`, `get_market_status`
+  `screen`, `get_fundamentals`, `get_dividends`, `get_market_status`, `get_news_history`, `get_macro_history`, `get_sentiment_history`, `get_events_history` (→ §C22)
 - Contesto: `list_portfolios`, `get_risk_limits`, `get_performance`, `check_tradable`, `preview_order`
 - Storico: `get_activity_feed`, `get_decisions`, `log_decision`
 

@@ -15,6 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from smtrading.datasources.base import DataSource, cache_json, register
+from smtrading.storico import dati as storico_dati
 
 URL = "https://publicreporting.cftc.gov/resource/6dca-aqww.json"
 ATTRIBUTION = "Source: CFTC Commitments of Traders (Legacy report, futures only)."
@@ -119,6 +120,7 @@ class Cftc(DataSource):
             except (KeyError, ArithmeticError, ValueError, TypeError):
                 markets.append({"id": m.id, "name": m.name, "error": "non disponibile"})
         dates = [x["report_date"] for x in markets if "report_date" in x]
+        storico_dati.keep_sentiment(lambda: storico_dati.cftc_rows({"markets": markets}))
         return {"report_date": max(dates) if dates else None, "markets": markets,
                 "attribution": ATTRIBUTION}
 

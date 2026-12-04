@@ -34,6 +34,7 @@ from smtrading.datasources.base import (
     register,
 )
 from smtrading.datasources.predictions import dec, implied, item, rank
+from smtrading.storico import dati as storico_dati
 
 BASE_URL = "https://gamma-api.polymarket.com"
 EVENTS_URL = f"{BASE_URL}/events"
@@ -177,6 +178,7 @@ class Polymarket(DataSource):
         """The topic's markets by 24h volume (at most `limit`)."""
         items = await cache_json(self.redis, f"ds:polymarket:{topic}", CACHE_TTL_S,
                                  lambda: self._read(TOPICS_QUERIES[topic]))
+        storico_dati.keep_predictions(self.name, topic, items)  # the «storico dei dati», never raises
         return {"markets": rank(items, limit), "attribution": ATTRIBUTION}
 
     async def health_check(self) -> None:

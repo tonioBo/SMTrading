@@ -28,6 +28,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, ClassVar
 
 from smtrading.datasources.base import DataSource, SourceError, cache_json, log, register
+from smtrading.storico import dati as storico_dati
 
 URL = "https://api.gdeltproject.org/api/v2/doc/doc"
 ATTRIBUTION = "Source: The GDELT Project (https://www.gdeltproject.org/)."
@@ -179,6 +180,7 @@ class Gdelt(DataSource):
             # the articles arrived: the source works, the tone is just missing this time
             out["tone_error"] = str(e) if isinstance(e, SourceError) else "tono non leggibile"
             self.outcome = (True, None)
+        storico_dati.keep_gdelt(query, out)  # the «storico dei dati»: articles and tone, never raises
         return out
 
     async def search(self, query: str, days: int, limit: int,

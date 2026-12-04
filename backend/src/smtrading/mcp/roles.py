@@ -23,6 +23,11 @@ get_regime also to the PM (§C24, its context without the briefing),
 get_decision_costs (CEO, Performance Auditor). get_bracket_odds stays with the Sestante
 roles (RM, Market Analyst, Quant); get_predictions with MA, RM and PM.
 
+The «storico dei dati» (owner decision of 04/12): _STORICO_DATI (news, macro, sentiment and
+events history) to the Market Analyst and the Quant Researcher; get_news_history,
+get_events_history and get_sentiment_history to the News Analyst; get_news_history and
+get_events_history to the PM; get_events_history to the RM; get_macro_history to the CEO.
+
 An agent is matched to its role by name (AGENT_ROLES, case-insensitive). An agent with
 another name (the demo agent, a test agent, a new agent not yet mapped) keeps the full
 catalog, as before this change; the portal shows it. Admin and portal never go through
@@ -53,6 +58,8 @@ _ALERTS = frozenset({"create_alert", "list_alerts", "delete_alert"})
 _WATCH = frozenset({"list_watchlists", "create_watchlist", "add_to_watchlist",
                     "remove_from_watchlist", "delete_watchlist"})
 _STORICO = frozenset({"get_price_history", "get_ticks"})
+_STORICO_DATI = frozenset({"get_news_history", "get_macro_history", "get_sentiment_history",
+                           "get_events_history"})
 _NEUROGRAPH = frozenset({"get_forecast", "get_bracket_odds", "get_regime"})
 _RESEARCH_RUNS = frozenset({"run_backtest", "run_walk_forward", "run_param_sweep",
                             "run_portfolio_backtest", "run_backtest_batch"})
@@ -76,6 +83,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_backtest",
         "get_bars", "get_instrument",  # used in the 14 days to 02/12
         "get_decision_costs",
+        "get_macro_history",
     },
     "portfolio_manager": COMMON | _ALERTS | _WATCH | _STORICO | {
         "get_positions", "get_performance", "get_transactions", "list_orders", "get_order",
@@ -86,18 +94,20 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_predictions",
         "get_short_check", "get_trend_status", "get_target_cost_check",
         "get_regime",  # §C24: the PM's context when the Market Analyst's briefing is missing
+        "get_news_history", "get_events_history",
     },
     "risk_manager": COMMON | _ALERTS | _NEUROGRAPH | _STORICO | {
         "get_positions", "list_orders", "get_order", "get_transactions", "get_performance",
         "preview_order", "get_quote", "get_bars", "get_indicators", "get_instrument",
         "get_fx_rate", "get_earnings_calendar", "get_news", "get_predictions",
         "get_short_check", "get_target_cost_check", "get_trend_status",
+        "get_events_history",
     },
     "execution_supervisor": COMMON | _ORDERS | {
         "preview_order", "get_order", "list_orders", "get_positions", "get_transactions",
         "get_quote", "get_instrument", "get_indicators",
     },
-    "market_analyst": COMMON | _WATCH | _NEUROGRAPH | _STORICO | {
+    "market_analyst": COMMON | _WATCH | _NEUROGRAPH | _STORICO | _STORICO_DATI | {
         "get_quote", "get_bars", "get_indicators", "get_fx_rate", "get_instrument",
         "search_instruments", "screen", "get_fundamentals", "get_earnings_calendar",
         "get_dividends", "get_news", "get_economic_calendar", "get_company_filings",
@@ -108,8 +118,9 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_news", "get_earnings_calendar", "get_dividends", "get_fundamentals",
         "get_news_world", "get_sentiment", "get_positions", "list_watchlists", "get_quote",
         "get_instrument", "search_instruments",
+        "get_news_history", "get_events_history", "get_sentiment_history",
     },
-    "quant_researcher": COMMON | _RESEARCH_RUNS | _NEUROGRAPH | _STORICO | {
+    "quant_researcher": COMMON | _RESEARCH_RUNS | _NEUROGRAPH | _STORICO | _STORICO_DATI | {
         "get_backtest", "list_backtests", "get_research", "list_research", "get_bars",
         "get_indicators", "get_quote", "get_instrument", "search_instruments", "screen",
         "get_fundamentals", "get_dividends", "get_performance", "check_tradable",

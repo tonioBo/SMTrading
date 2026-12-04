@@ -10,7 +10,8 @@
 - `price_coverage`: the time ranges for which the stored provider bars of a symbol are complete (what the router may
   serve from the database).
 - `price_backfill`: the backfill state per symbol and kind (resumable).
-- `storico_sends`: the «storico» files sent to Sestante, one per kind and day.
+- `storico_sends`: the «storico» files sent to Sestante, one per kind and day (prices and, since 04/12, the kept
+  data of `storico.dati_models`).
 
 Partitions are not mapped: `is_partition_table` tells them apart (migrations comparison, autogenerate)."""
 
@@ -36,6 +37,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from smtrading.common.db import Base
 
 PARTITIONED = ("price_ticks", "bars_1m", "bars_1d")
+# indexes created by the migrations only (expression indexes: never compared by autogenerate)
+MIGRATION_ONLY_INDEXES = frozenset({"ix_news_items_title_fts"})
 _PARTITION = re.compile(r"^(price_ticks|bars_1m|bars_1d)_(y\d{4}(m\d{2})?|default)$")
 KINDS = ("1m", "1d")
 
@@ -48,6 +51,8 @@ def include_object(obj, name, type_, reflected, compare_to) -> bool:
     """Alembic: the partitions (and their indexes) are created by the migration and the worker, never by autogenerate."""
     if type_ == "table":
         return not is_partition_table(name)
+    if type_ == "index" and name in MIGRATION_ONLY_INDEXES:
+        return False
     table = getattr(obj, "table", None)
     return not is_partition_table(getattr(table, "name", None))
 
@@ -159,12 +164,13 @@ class StoricoSend(Base):
 
     __tablename__ = "storico_sends"
     __table_args__ = (
-        CheckConstraint("tipo in ('1d', '1m', 'prezzi')", name="ck_storico_sends_tipo"),
+        CheckConstraint("tipo in ('1d', '1m', 'prezzi', 'notizie', 'macro', 'sentimento', 'previsioni', 'eventi')",
+                        name="ck_storico_sends_tipo"),
         CheckConstraint("status in ('confirmed', 'rejected', 'failed', 'stale')", name="ck_storico_sends_status"),
         Index("ix_storico_sends_sent_at", "sent_at"),
     )
 
-    tipo: Mapped[str] = mapped_column(String(8), primary_key=True)
+    tipo: Mapped[str] = mapped_column(String(16), primary_key=True)
     giorno: Mapped[date] = mapped_column(Date, primary_key=True)
     version: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
     status: Mapped[str] = mapped_column(String(16))

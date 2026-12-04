@@ -29,6 +29,7 @@ from smtrading.mcp import (
     tools_research,
     tools_short,
     tools_storico,
+    tools_storico_dati,
     tools_target_cost,
     tools_telegram,
     tools_trend,
@@ -44,7 +45,7 @@ _TOOL_MODULES = (
     tools_portfolio, tools_orders, tools_market, tools_alerts, tools_watch, tools_backtest,
     tools_research, tools_activity, tools_telegram, tools_halt, tools_goals, tools_docs, tools_forecast,
     tools_bracket, tools_regime, tools_market_link, tools_short, tools_trend, tools_decision_costs, tools_target_cost,
-    tools_datasources, tools_storico, resources,
+    tools_datasources, tools_storico, tools_storico_dati, resources,
 )
 # tools whose audit row must not keep the raw arguments (also when the schema rejects them)
 _AUDIT_PARAMS = {

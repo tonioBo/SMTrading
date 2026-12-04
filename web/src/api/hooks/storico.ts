@@ -31,6 +31,24 @@ export interface StoricoWriterStats {
   at: string;
 }
 
+/** The kinds of the kept data («storico dei dati», since 04/12/2026). */
+export type StoricoDatiKind = "notizie" | "macro" | "sentimento" | "previsioni" | "eventi";
+
+export interface StoricoDatiTable {
+  righe: number;
+  byte: number;
+  ultima_scrittura: string | null;
+}
+
+export interface StoricoDati {
+  tipi: Record<StoricoDatiKind, StoricoDatiTable>;
+  righe_oggi: Record<StoricoDatiKind, number>;
+  /** the one-off backfill of the macro series' past (FRED series, ECB groups, Eurostat indicators) */
+  recupero_macro: { voci: number; fatte: number; in_errore: number; da_fare: number; righe: number };
+  /** the collector's last steps (notizie, mondo, istantanea, recupero), each with its time */
+  lavoro: Record<string, { at: string; [k: string]: unknown }> | null;
+}
+
 export interface StoricoStatus {
   attivo: boolean;
   spazio: Record<"price_ticks" | "bars_1m" | "bars_1d", StoricoSpace>;
@@ -43,6 +61,8 @@ export interface StoricoStatus {
   /** how far back the backfill goes: years of daily bars (as far as a provider has them), days of minutes (more for
    * the symbols the price stream follows), and the feed of the US bars ("sip": every exchange) */
   obiettivi?: { anni_1d: number; giorni_1m: number; giorni_1m_seguiti: number; flusso: string };
+  /** news, macro series, sentiment, prediction quotes and calendar events kept as they are read */
+  dati?: StoricoDati;
 }
 
 export interface StoricoSendKind {

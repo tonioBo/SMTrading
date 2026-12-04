@@ -42,12 +42,13 @@ export const JOB_LABELS: Record<string, string> = {
   scalper: "Regole automatiche",
   intraday: "Lavoro in giornata",
   "storico prezzi": "Storico dei prezzi",
+  "storico dati": "Storico dei dati (notizie, macro, sentiment, calendari)",
   // the worker keeps its «neurograph …» job names (technical keys); the portal says «Sestante»
   "neurograph export": "Sestante: invio notturno",
   "neurograph barre1m": "Sestante: barre al minuto",
   "neurograph portafoglio": "Sestante: file del portafoglio",
   "neurograph raccolta": "Sestante: raccolta",
-  "neurograph storico": "Sestante: storico dei prezzi",
+  "neurograph storico": "Sestante: storico dei prezzi e dei dati",
   "data source warm-up": "Preriscaldamento fonti dati",
 };
 

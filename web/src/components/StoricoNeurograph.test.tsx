@@ -31,13 +31,14 @@ function section(chiave = true) {
   setting = {
     on: false,
     tipi: ["1d", "1m"],
-    tipi_ammessi: ["1d", "1m", "prezzi"],
+    tipi_ammessi: ["1d", "1m", "prezzi", "notizie", "macro", "sentimento", "previsioni", "eventi"],
     chiave,
     stato: {
       tipi: {
         "1d": { confermati: 3650, da_rimandare: 2, rifiutati: 0, ultimo_giorno: "2026-12-01" },
         "1m": { confermati: 12, da_rimandare: 0, rifiutati: 1, ultimo_giorno: "2026-11-30" },
         prezzi: { confermati: 0, da_rimandare: 0, rifiutati: 0, ultimo_giorno: null },
+        notizie: { confermati: 2, da_rimandare: 0, rifiutati: 0, ultimo_giorno: "2026-12-03" },
       },
       ultimo_invio: { tipo: "1m", giorno: "2026-11-30", versione: 1, esito: "confirmed", http: 201, righe: 98000, messaggio: "ok", at: "2026-12-02T02:00:00+00:00" },
     },
@@ -53,7 +54,7 @@ describe("StoricoNeurograph", () => {
   it("shows the setting and what was sent, turns it on", async () => {
     const user = userEvent.setup();
     section();
-    const sw = await screen.findByRole("switch", { name: "Storico dei prezzi per il Sestante" });
+    const sw = await screen.findByRole("switch", { name: "Storico dei prezzi e dei dati per il Sestante" });
     expect(sw).not.toBeChecked();
     expect(screen.getByLabelText("candele giornaliere")).toBeChecked();
     expect(screen.getByLabelText("tutti i prezzi ricevuti (file grandi)")).not.toBeChecked();
@@ -74,5 +75,20 @@ describe("StoricoNeurograph", () => {
     await user.click(screen.getByLabelText("candele al minuto"));
     await user.click(screen.getByRole("button", { name: "Salva" }));
     await waitFor(() => expect(puts).toEqual([{ tipi: ["1d", "prezzi"] }]));
+  });
+
+  it("offers the kept data off until chosen", async () => {
+    const user = userEvent.setup();
+    section();
+    const news = await screen.findByLabelText("notizie (titolo, sito, ora, link, simboli)");
+    expect(news).not.toBeChecked();
+    expect(screen.getByLabelText("calendario e trimestrali")).not.toBeChecked();
+    expect(screen.getByTestId("storico-neurograph-stato")).toHaveTextContent(
+      "notizie (titolo, sito, ora, link, simboli): 2 giorni ricevuti (l'ultimo del 03/12/2026)",
+    );
+    await user.click(news);
+    await user.click(screen.getByLabelText("calendario e trimestrali"));
+    await user.click(screen.getByRole("button", { name: "Salva" }));
+    await waitFor(() => expect(puts).toEqual([{ tipi: ["1d", "1m", "notizie", "eventi"] }]));
   });
 });

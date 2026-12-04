@@ -66,6 +66,7 @@ from smtrading.marketdata.types import (
 )
 from smtrading.neurograph import raccolta
 from smtrading.risk.settings import get_stale_threshold
+from smtrading.storico import dati as storico_dati
 from smtrading.storico import runtime as storico
 from smtrading.storico import store as history_store
 
@@ -1199,6 +1200,7 @@ class MarketDataRouter:
     ) -> list[NewsItem]:
         items = await p.get_news(self._map_items(p, group), limit)
         if not p.news_tags_unverified:
+            storico_dati.keep_news(p.name, items)  # the «storico dei dati»: no I/O here, never raises
             return items
         # bare-ticker tags: keep a symbol only when the text names that instrument (the
         # Questcorp Mining item tagged "QQQ" is not about the Invesco QQQ ETF)
@@ -1209,6 +1211,7 @@ class MarketDataRouter:
             syms = tuple(s for s in n.symbols if mentions(text, s, names.get(s)))
             if syms:
                 kept.append(n if syms == n.symbols else replace(n, symbols=syms))
+        storico_dati.keep_news(p.name, kept)
         return kept
 
     @_guard
@@ -1222,10 +1225,18 @@ class MarketDataRouter:
         events = await self._per_group(
             Capability.calendar, symbols, {"start": start, "end": end},
             CACHE_TTL["calendar"],
-            lambda group: lambda p: p.get_calendar(self._map_items(p, group), start, end),
+            lambda group: lambda p: self._provider_calendar(p, group, start, end),
             _dumps_list, _loads_list(CalendarEvent),
         )
         return sorted(events, key=lambda e: (e.date, e.symbol, e.kind))
+
+    async def _provider_calendar(
+        self, p: DataProvider, group: list[_Instr], start: date, end: date
+    ) -> list[CalendarEvent]:
+        events = await p.get_calendar(self._map_items(p, group), start, end)
+        # the earnings dates go to the «storico dei dati» (no I/O here, never raises)
+        storico_dati.keep_events(lambda: storico_dati.earnings_rows(p.name, events), origin="px")
+        return events
 
     # ---------------------------------------------------------------- fx
 

@@ -1070,6 +1070,20 @@
           "kind": "lavoro"
         },
         {
+          "title": "Storico anche di notizie, dati macro, sentiment e calendari",
+          "status": "fatto",
+          "detail": "Decisione di Matteo del 04/12, pronto da mettere in linea ad agenti fermi. Da adesso lo storico tiene anche ciò che SMTrading legge dalle fonti, nel momento in cui lo legge: le notizie (titolo, sito, ora, link, simboli, lingua; mai il testo dell'articolo), una sola volta anche se arrivano da più fonti; i dati macro e i tassi delle serie FRED, BCE ed Eurostat, una riga per serie e data, con il passato recuperato di notte dal 2000 dove la fonte lo permette (19 richieste in tutto, distanziate); l'indice Fear & Greed, il VIX, le posizioni CFTC e il tono delle ricerche GDELT; le quotazioni dei mercati di previsione Polymarket, una per mercato e ora (Kalshi resta spento: i suoi termini vietano l'uso con l'intelligenza artificiale); il calendario economico, i documenti SEC e le date dei risultati trimestrali, aggiornati quando cambiano. Un lavoro leggero li completa: ogni mezz'ora le notizie di 8 titoli seguiti e dei feed pubblici di notizie, ogni tre ore una ricerca GDELT sull'economia mondiale (ferma quando GDELT rifiuta), ogni sera alle 23:15 una lettura di macro, sentiment, previsioni e calendario, anche nel fine settimana. Quattro strumenti nuovi in sola lettura per gli agenti (storico di notizie, dati macro, sentiment ed eventi) e, per il Sestante, cinque tipi nuovi dell'invio notturno, ognuno spento finché non lo si sceglie nella pagina Sestante. In «Salute del sistema» righe, spazio e ultima scrittura di ogni tipo; nel Fiume le scritture da Prezzi e da Fonti dati verso lo storico. Spazio stimato: circa 1 gigabyte l'anno.",
+          "refs": [
+            "docs/superpowers/specs/2026-12-02-smtrading-storico-prezzi-design.md",
+            "backend/src/smtrading/storico/dati.py",
+            "backend/src/smtrading/storico/dati_jobs.py",
+            "backend/src/smtrading/mcp/tools_storico_dati.py"
+          ],
+          "owner": "matteo",
+          "date": "2026-12-04",
+          "kind": "lavoro"
+        },
+        {
           "title": "Strumenti nuovi visibili agli agenti",
           "status": "fatto",
           "detail": "Pronto il 03/12, da mettere in linea ad agenti fermi. Paperclip tiene per ogni agente l'elenco degli strumenti di SMTrading e quali può usare, ma lo rilegge solo su richiesta: era fermo al 20/11, così gli strumenti aggiunti dopo non arrivavano agli agenti. Ora, a ogni nuova versione degli strumenti, SMTrading fa rileggere l'elenco a Paperclip, abilita per ogni agente gli strumenti nuovi del suo ruolo e lascia bloccati gli altri, poi controlla che l'agente abbia davvero tutti gli strumenti del ruolo: quelli che mancano compaiono in «Salute del sistema» e in un avviso Telegram. Se un collegamento degli strumenti va in errore in Paperclip, SMTrading prova una volta a sistemarlo rileggendo l'elenco, manda un avviso e lo segnala in «Salute del sistema» finché non torna a posto.",

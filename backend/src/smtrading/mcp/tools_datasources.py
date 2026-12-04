@@ -52,6 +52,7 @@ from smtrading.datasources.predictions import TOPICS as PREDICTION_TOPICS
 from smtrading.marketdata.types import Capability
 from smtrading.mcp.runtime import ToolCtx, get_runtime, run_tool
 from smtrading.mcp.tools_market import _date, _int, _invalid, _str
+from smtrading.storico import dati as storico_dati
 
 MAX_FILINGS = 50
 MAX_FORMS = 10
@@ -449,6 +450,7 @@ async def _rss_news(ctx: ToolCtx, q: str, n_days: int, n: int) -> list[dict] | N
             await served.record(ctx.redis, name, str(Capability.news), False)
             raise
         await served.record(ctx.redis, name, str(Capability.news), True)
+        storico_dati.keep_news(name, items)  # the «storico dei dati»: no I/O here, never raises
         return [{"title": i.headline, "url": i.url, "domain": i.source, "language": None,
                  "country": None, "seen_at": i.ts.strftime("%Y-%m-%dT%H:%M:%SZ")}
                 for i in items]

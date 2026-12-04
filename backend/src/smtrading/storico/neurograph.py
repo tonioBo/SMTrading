@@ -10,7 +10,21 @@ no read access for Sestante.
 
 Kinds (`tipo`): `1d` {simbolo, giorno, t, o, h, l, c, v, fornitore}; `1m` {simbolo, t, o, h, l, c, v, fornitore};
 `prezzi` {simbolo, t, denaro, lettera, ultimo, volume, fornitore}; decimals as strings, `t` ISO UTC. A day is the
-UTC day. 200/201 for every part = the day is `confirmed`; 400 = `rejected` (waits for a fix, one Telegram alert);
+UTC day.
+
+The kept data (`storico.dati`, since 04/12/2026), each kind off until chosen on the page:
+- `notizie`: the stories first seen that day {id, titolo, sito, fornitore, pubblicata, vista, link, simboli, lingua,
+  paese, tono} (never the article body);
+- `macro`: the observations written or revised that day {fonte, serie, data, periodo, valore, unita, frequenza,
+  aggiornata} (the night backfill of the past arrives on its own day);
+- `sentimento`: the daily points written or changed that day {fonte, serie, giorno, valore, etichetta, dati,
+  aggiornato} (Fear & Greed, VIX, CFTC, GDELT's tone);
+- `previsioni`: the prediction-market quotes of the day's hours {fonte, mercato, ora, tema, domanda, evento, esito,
+  probabilita_pct, base_prezzo, volume_24h, unita_volume, chiusura, url};
+- `eventi`: the calendar events written or changed that day {id, fonte, tipo, simbolo, valuta, titolo, ora, data,
+  importanza, effettivo, previsto, precedente, modulo, link, dati, aggiornato}.
+A row changed later (a revised macro value, an actual figure, a story's new symbol) comes again in a later day's
+file with the same key (`id`, or fonte+serie+data, fonte+mercato+ora): the receiver keeps the latest. 200/201 for every part = the day is `confirmed`; 400 = `rejected` (waits for a fix, one Telegram alert);
 401/403, 5xx, timeout = `failed` (tried again at the next pass; an unreachable Sestante or a refused key ends the
 pass). A retry sends the same export ids again: always safe. A confirmed day that the backfill or the evening refresh
 changes is marked `stale` and sent again with the next version (Sestante replaces the day).
@@ -60,12 +74,14 @@ from smtrading.telegram.outbox import enqueue
 log = logging.getLogger("smtrading.neurograph")
 
 SETTINGS_KEY = "neurograph_storico"
-TIPI = ("1d", "1m", "prezzi")
+TIPI = ("1d", "1m", "prezzi", "notizie", "macro", "sentimento", "previsioni", "eventi")
 DEFAULT_TIPI = ("1d", "1m")
+PRICE_TIPI = ("1d", "1m", "prezzi")
 ROME = ZoneInfo("Europe/Rome")
 NIGHT_FROM, NIGHT_TO = time(1, 0), time(7, 0)
 CHECK_S = 300
-DAYS_PER_PASS = {"1d": 60, "1m": 3, "prezzi": 2}
+DAYS_PER_PASS = {"1d": 60, "1m": 3, "prezzi": 2, "notizie": 30, "macro": 30, "sentimento": 30, "previsioni": 30,
+                 "eventi": 30}
 SETTLE = timedelta(hours=2)
 PART_BYTES = 48 * 1024 * 1024
 FETCH = 20_000
@@ -133,8 +149,58 @@ def _bounds(day: date) -> tuple[datetime, datetime]:
     return start, start + timedelta(days=1)
 
 
+# the kept data: (table, the column that places a row in a day, SELECT …) per kind
+DATI: dict[str, tuple[str, str, str]] = {
+    "notizie": ("news_items", "first_seen_at",
+                ("SELECT id, title, source, provider, published_at, first_seen_at, link, symbols, language, country, tone "
+                "FROM news_items WHERE first_seen_at >= :a AND first_seen_at < :b ORDER BY first_seen_at, id")),
+    "macro": ("macro_observations", "updated_at",
+              ("SELECT source, series, obs_date, period, value, unit, frequency, updated_at FROM macro_observations "
+              "WHERE updated_at >= :a AND updated_at < :b ORDER BY source, series, obs_date")),
+    "sentimento": ("sentiment_points", "updated_at",
+                   ("SELECT source, series, day, value, label, data, updated_at FROM sentiment_points "
+                   "WHERE updated_at >= :a AND updated_at < :b ORDER BY source, series, day")),
+    "previsioni": ("prediction_quotes", "hour",
+                   ("SELECT source, market_key, hour, topic, question, event, outcome, probability_pct, price_basis, "
+                   "volume_24h, volume_unit, close_date, url FROM prediction_quotes "
+                   "WHERE hour >= :a AND hour < :b ORDER BY hour, source, market_key")),
+    "eventi": ("calendar_events", "updated_at",
+               ("SELECT id, source, kind, symbol, currency, title, event_time, event_date, importance, actual, forecast, "
+               "previous, form, link, data, updated_at FROM calendar_events "
+               "WHERE updated_at >= :a AND updated_at < :b ORDER BY updated_at, id")),
+}
+
+
+def _iso(v: Any) -> str | None:
+    return None if v is None else v.isoformat()
+
+
+def dati_row(tipo: str, r: Any) -> dict[str, Any]:
+    if tipo == "notizie":
+        return {"id": r.id, "titolo": r.title, "sito": r.source, "fornitore": r.provider,
+                "pubblicata": _iso(r.published_at), "vista": _iso(r.first_seen_at), "link": r.link,
+                "simboli": list(r.symbols or []), "lingua": r.language, "paese": r.country, "tono": _n(r.tone)}
+    if tipo == "macro":
+        return {"fonte": r.source, "serie": r.series, "data": _iso(r.obs_date), "periodo": r.period,
+                "valore": _n(r.value), "unita": r.unit, "frequenza": r.frequency, "aggiornata": _iso(r.updated_at)}
+    if tipo == "sentimento":
+        return {"fonte": r.source, "serie": r.series, "giorno": _iso(r.day), "valore": _n(r.value),
+                "etichetta": r.label, "dati": r.data, "aggiornato": _iso(r.updated_at)}
+    if tipo == "previsioni":
+        return {"fonte": r.source, "mercato": r.market_key, "ora": _iso(r.hour), "tema": r.topic,
+                "domanda": r.question, "evento": r.event, "esito": r.outcome, "probabilita_pct": _n(r.probability_pct),
+                "base_prezzo": r.price_basis, "volume_24h": r.volume_24h, "unita_volume": r.volume_unit,
+                "chiusura": _iso(r.close_date), "url": r.url}
+    return {"id": r.id, "fonte": r.source, "tipo": r.kind, "simbolo": r.symbol, "valuta": r.currency,
+            "titolo": r.title, "ora": _iso(r.event_time), "data": _iso(r.event_date), "importanza": r.importance,
+            "effettivo": r.actual, "previsto": r.forecast, "precedente": r.previous, "modulo": r.form,
+            "link": r.link, "dati": r.data, "aggiornato": _iso(r.updated_at)}
+
+
 def _query(tipo: str, day: date) -> tuple[str, dict[str, Any]]:
     a, b = _bounds(day)
+    if tipo in DATI:
+        return DATI[tipo][2], {"a": a, "b": b}
     if tipo == "1d":
         sql = ("SELECT symbol, day, ts, open, high, low, close, volume, provider FROM bars_1d WHERE day = :d "
                "ORDER BY symbol")
@@ -149,6 +215,8 @@ def _query(tipo: str, day: date) -> tuple[str, dict[str, Any]]:
 
 
 def row_of(tipo: str, r: Any) -> dict[str, Any]:
+    if tipo in DATI:
+        return dati_row(tipo, r)
     if tipo == "prezzi":
         return {"simbolo": r.symbol, "t": r.ts.isoformat(), "denaro": _n(r.bid), "lettera": _n(r.ask),
                 "ultimo": _n(r.last), "volume": _n(r.volume), "fornitore": r.provider}
@@ -238,8 +306,22 @@ async def _record(session: AsyncSession, tipo: str, day: date, version: int, r: 
                                                      set_={**values, "attempts": StoricoSend.attempts + 1}))
 
 
+async def _days_dati(session: AsyncSession, tipo: str, first: date, last: date) -> set[date]:
+    table, col, _ = DATI[tipo]
+    a, b = _bounds(first)[0], _bounds(last)[1]
+    rows = await session.scalars(text(
+        f"SELECT DISTINCT (({col}) AT TIME ZONE 'UTC')::date FROM {table} WHERE {col} >= :a AND {col} < :b"),
+        {"a": a, "b": b})
+    return set(rows.all())
+
+
 async def first_day(session: AsyncSession, tipo: str, now: datetime) -> date:
-    """The oldest day that may hold data of `tipo` (the oldest partition of its table)."""
+    """The oldest day that may hold data of `tipo` (the oldest partition of its table; the kept data: its oldest
+    row)."""
+    if tipo in DATI:
+        table, col, _ = DATI[tipo]
+        oldest = await session.scalar(text(f"SELECT min({col}) FROM {table}"))
+        return oldest.astimezone(UTC).date() if oldest is not None else now.astimezone(UTC).date()
     if tipo == "1d":
         return FIRST_1D
     table = "bars_1m" if tipo == "1m" else "price_ticks"
@@ -260,6 +342,8 @@ async def plan(session: AsyncSession, tipo: str, now: datetime, limit: int) -> l
     if tipo == "1d":
         days_1d = set((await session.scalars(text("SELECT DISTINCT day FROM bars_1d WHERE day >= :a AND day <= :b"),
                                              {"a": first, "b": last})).all())
+    elif tipo in DATI:
+        days_1d = await _days_dati(session, tipo, first, last) if first <= last else set()
     out: list[tuple[date, int]] = []
     day = last
     while day >= first and len(out) < limit:
@@ -277,7 +361,8 @@ async def plan(session: AsyncSession, tipo: str, now: datetime, limit: int) -> l
 
 
 async def _alert_rejected(session: AsyncSession, tipo: str, day: date, version: int, r: SendResult) -> None:
-    text_ = (f"⚠️ Il Sestante ha rifiutato lo storico dei prezzi di SMTrading: {tipo} del {day:%d/%m/%Y} "
+    what = "dei prezzi" if tipo in PRICE_TIPI else "dei dati"
+    text_ = (f"⚠️ Il Sestante ha rifiutato lo storico {what} di SMTrading: {tipo} del {day:%d/%m/%Y} "
              f"(versione {version}).\nMotivo: {r.message}\n"
              "Da fare: verificare il formato con il Sestante; gli altri giorni e tipi proseguono.")
     await enqueue(session, source="system:sorv", category="system", level="warning", text=text_[:3800])
@@ -366,7 +451,9 @@ async def status(session: AsyncSession, redis: Any = None) -> dict[str, Any]:
     per: dict[str, dict[str, Any]] = {t: {"confermati": 0, "da_rimandare": 0, "rifiutati": 0, "ultimo_giorno": None}
                                       for t in TIPI}
     for r in rows:
-        p = per[r.tipo]
+        p = per.get(r.tipo)
+        if p is None:
+            continue
         if r.status == CONFIRMED:
             p["confermati"] += r.n
             p["ultimo_giorno"] = r.last.isoformat()

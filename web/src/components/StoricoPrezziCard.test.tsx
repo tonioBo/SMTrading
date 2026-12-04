@@ -28,6 +28,18 @@ const STATUS: StoricoStatus = {
   scrittura: [{ processo: "worker", prezzi: { in_coda: 12, tenuti: 1, uguali: 1, scartati: 0, scritti: 100000, errori: 0 }, candele: { in_coda: 0, scartati: 0, scritti: 50, errori: 0 }, at: "2026-12-02T10:00:00Z" }],
   ultima_passata: { at: "2026-12-02T05:00:00+00:00", flusso: "sip" },
   obiettivi: { anni_1d: 40, giorni_1m: 365, giorni_1m_seguiti: 1825, flusso: "sip" },
+  dati: {
+    tipi: {
+      notizie: { righe: 12_345, byte: 5 * 1024 * 1024, ultima_scrittura: "2026-12-04T09:30:00Z" },
+      macro: { righe: 98_000, byte: 20 * 1024 * 1024, ultima_scrittura: "2026-12-04T03:10:00Z" },
+      sentimento: { righe: 40, byte: 64 * 1024, ultima_scrittura: null },
+      previsioni: { righe: 0, byte: 16 * 1024, ultima_scrittura: null },
+      eventi: { righe: 310, byte: 128 * 1024, ultima_scrittura: "2026-12-04T08:00:00Z" },
+    },
+    righe_oggi: { notizie: 420, macro: 0, sentimento: 0, previsioni: 0, eventi: 12 },
+    recupero_macro: { voci: 19, fatte: 7, in_errore: 1, da_fare: 11, righe: 98_000 },
+    lavoro: null,
+  },
 };
 
 const server = setupServer(http.get("*/api/storico-prezzi/stato", () => HttpResponse.json(STATUS)));
@@ -41,7 +53,7 @@ describe("StoricoPrezziCard", () => {
         <StoricoPrezziCard />
       </QueryClientProvider>,
     );
-    const card = await screen.findByRole("region", { name: "Storico dei prezzi" });
+    const card = await screen.findByRole("region", { name: "Storico dei prezzi e dei dati" });
     expect(await within(card).findByText("attivo")).toBeInTheDocument();
     const space = within(card).getByRole("list", { name: "Spazio" });
     expect(space).toHaveTextContent("Prezzi ricevuti: 3 GB, circa 12.000.000 righe");
@@ -53,5 +65,9 @@ describe("StoricoPrezziCard", () => {
     expect(card).toHaveTextContent("Aggiornamento serale delle giornaliere (01/12/2026): 899 di 900 simboli");
     expect(card).toHaveTextContent("worker 100.000 prezzi scritti, 12 in coda");
     expect(card).toHaveTextContent("Candele delle azioni USA: tutte le borse (flusso completo)");
+    const dati = within(card).getByRole("list", { name: "Dati" });
+    expect(dati).toHaveTextContent("Notizie: 12.345 righe, 5 MB, 420 oggi · ultima scrittura");
+    expect(dati).toHaveTextContent("Sentiment: 40 righe, 64 KB · nessuna scrittura");
+    expect(card).toHaveTextContent("Recupero delle serie macro dal 2000 (di notte): 7 di 19 fatte, 98.000 righe, 1 in errore");
   });
 });

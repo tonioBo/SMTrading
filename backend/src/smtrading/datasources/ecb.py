@@ -7,7 +7,8 @@ France and Spain (IRS, monthly averages: the «convergence» long-term rates) an
 harmonised inflation of the euro area, total and core (HICP: the 2026 dataflow; the old ICP
 stopped at 12/2025). Derived: the AAA curve slope 10y-2y and the spreads IT/FR/ES vs DE.
 
-The ECB's reuse policy asks to cite the source (`ATTRIBUTION`).
+The ECB's reuse policy asks to cite the source (`ATTRIBUTION`). `history` reads the past of one group
+(`startPeriod`) for the night backfill of the «storico dei dati».
 
 The portal sits behind a web firewall that answers an instant 503 to requests that come
 too close together (04/12: one group in three failed and the connector stayed «in errore»):
@@ -31,6 +32,7 @@ from smtrading.datasources.base import (
     register,
     series_item,
 )
+from smtrading.storico import dati as storico_dati
 
 BASE_URL = "https://data-api.ecb.europa.eu/service/data"
 ATTRIBUTION = "Source: ECB Data Portal (European Central Bank)."
@@ -144,12 +146,12 @@ class Ecb(DataSource):
         if slot > now:
             await asyncio.sleep(slot - now)
 
-    async def _group(self, flow: str, key: str) -> dict[str, list]:
+    async def _group(self, flow: str, key: str, params: dict | None = None) -> dict[str, list]:
         before = self.outcome
         for wait in (*RETRY_WAITS_S, None):
             try:
                 r = await self._get(f"{BASE_URL}/{flow}/{key}",
-                                    params={"lastNObservations": 2, "format": "csvdata"})
+                                    params=params or {"lastNObservations": 2, "format": "csvdata"})
                 break
             except SourceError as e:
                 if e.status != 503 or wait is None:
@@ -161,6 +163,21 @@ class Ecb(DataSource):
         except ValueError:
             raise self.unexpected(f"serie {flow}") from None
         return {k: [[p, str(v)] for p, v in obs] for k, obs in rows.items()}
+
+    async def history(self, flow: str, start: str) -> dict[str, list[tuple[str, Decimal]]]:
+        """The past of one group from `start` (ISO date), as {series id: [(period, value)] newest first},
+        the derived series of the group included: the night backfill of the «storico dei dati» (one
+        request, spaced and retried like the others)."""
+        key = dict(GROUPS)[flow]
+        rows = await self._group(flow, key, {"startPeriod": start, "format": "csvdata"})
+        obs = {k: [(p, Decimal(v)) for p, v in pts] for k, pts in rows.items()}
+        out: dict[str, list[tuple[str, Decimal]]] = {}
+        for s in SERIES:
+            if s.key is not None and s.key.split(".", 1)[0] == flow and obs.get(s.key):
+                out[s.id] = obs[s.key]
+            elif s.minus and all(x in out for x in s.minus):
+                out[s.id] = _derive(out[s.minus[0]], out[s.minus[1]])
+        return out
 
     async def snapshot(self) -> list[dict]:
         obs: dict[str, list[tuple[str, Decimal]]] = {}
@@ -195,6 +212,7 @@ class Ecb(DataSource):
                 continue
             by_id[s.id] = pts
             out.append(series_item(s.id, s.name, s.unit, s.frequency, pts, s.places))
+        storico_dati.keep_macro(self.name, out)  # the «storico dei dati», never raises
         return out
 
     async def health_check(self) -> None:

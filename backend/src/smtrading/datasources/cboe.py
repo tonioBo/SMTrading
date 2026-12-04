@@ -15,6 +15,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 from smtrading.datasources.base import DataSource, _plain, cache_json, register
+from smtrading.storico import dati as storico_dati
 
 URL = "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv"
 ATTRIBUTION = ("Source: Cboe Global Markets, VIX® Index daily history. VIX® is a registered "
@@ -72,6 +73,8 @@ class Cboe(DataSource):
         (day, last), prev = rows[0], (rows[1] if len(rows) > 1 else None)
         closes = [v for _, v in rows]
         pct = round(100 * sum(1 for v in closes if v <= last) / len(closes))
+        storico_dati.keep_sentiment(lambda: storico_dati.vix_rows(
+            {"closes": [{"date": d, "close": v} for d, v in rows[:10]]}))
         return {"value": _2(last), "date": day,
                 "previous": _2(prev[1]) if prev else None,
                 "change": _2(last - prev[1]) if prev else None,

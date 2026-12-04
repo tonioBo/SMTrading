@@ -26,7 +26,7 @@ Permessi: `read` + **halt** (unico). Tool: `list_portfolios`, `get_portfolio`,
 `get_positions`, `get_risk_limits`, `get_performance`, `get_transactions`, `list_orders`,
 `get_order`, `get_activity_feed`, `get_triggered_alerts`, `get_decisions`, `log_decision`,
 `get_market_status`, `get_quote`, `get_bars`, `get_instrument`, `get_goals`, `set_trading_halt`, `get_trading_halt`,
-`check_tradable`, `get_decision_costs` (→ §C23), `get_research`, `list_research` (sola lettura delle analisi del Quant sui
+`check_tradable`, `get_decision_costs` (→ §C23), `get_macro_history` (→ §C22), `get_research`, `list_research` (sola lettura delle analisi del Quant sui
 tuoi portafogli: walk-forward, sweep, backtest di portafoglio).
 `get_backtest` funziona solo sui tuoi backtest (quelli del Quant danno `FORBIDDEN`): usa le
 metriche del task e della `log_decision` del Quant.
