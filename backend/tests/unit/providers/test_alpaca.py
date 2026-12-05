@@ -57,6 +57,9 @@ def test_registered_and_metadata():
 
 def test_map_symbol(provider):
     assert provider.map_symbol("AAPL", AssetClass.us_equity, None) == "AAPL"
+    # share classes (05/12): Alpaca refuses BF-B with a 400 for the whole request
+    assert provider.map_symbol("BF-B", AssetClass.us_equity, None) == "BF.B"
+    assert provider.map_symbol("BRK-B", AssetClass.us_equity, None) == "BRK.B"
     assert provider.map_symbol("BTC-USD", AssetClass.crypto, None) == "BTC/USD"
     assert provider.map_symbol("AAPL", AssetClass.us_equity, "XYZ") == "XYZ"
     for symbol, ac in (("ENI.MI", AssetClass.eu_equity), ("EURUSD=X", AssetClass.forex),

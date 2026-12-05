@@ -167,7 +167,9 @@ class AlpacaProvider(DataProvider):
 
     def _default_symbol(self, symbol: str, asset_class: AssetClass) -> str:
         if asset_class == AssetClass.us_equity:
-            return symbol
+            # share classes: the catalog writes BF-B (Yahoo's style), Alpaca wants BF.B; one
+            # BF-B in a 200-symbol request made Alpaca refuse the whole request (400, 05/12)
+            return symbol.replace("-", ".")
         if asset_class == AssetClass.crypto:
             base, sep, quote = symbol.partition("-")
             if sep and base and quote:
