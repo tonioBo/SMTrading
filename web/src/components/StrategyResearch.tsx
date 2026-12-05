@@ -3,6 +3,7 @@ import { useResearchRun, useResearchRuns } from "@/api/hooks/strategies";
 import type { ParamValue, ResearchEquityPoint, ResearchKind, ResearchMetrics, ResearchRun, ResearchStatus, WalkForwardVerdict } from "@/api/types";
 import { EquityChart } from "@/components/charts";
 import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
+import { SymbolList } from "@/components/SymbolList";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -43,44 +44,81 @@ function params(p: Record<string, ParamValue> | undefined): string {
   return entries.length === 0 ? "—" : entries.map(([k, v]) => `${k} ${v}`).join(" · ");
 }
 
+/** Symbols in a sentence: the first `max`, then «+N altri». */
+function someSymbols(symbols: string[], max = 6): string {
+  const extra = symbols.length - max;
+  return extra > 0 ? `${symbols.slice(0, max).join(", ")} +${extra} ${extra === 1 ? "altro" : "altri"}` : symbols.join(", ");
+}
+
+/** "dd/MM/yyyy HH:mm" in Europe/Rome. */
+function dayAndTime(iso: string): string {
+  return formatDateTime(iso).slice(0, 16);
+}
+
 function strategyOf(r: ResearchRun): string {
   if (r.kind === "batch") {
     const names = new Set(((r.spec.variants as { strategy: string }[] | undefined) ?? []).map((v) => v.strategy));
     return [...names].join(" + ") || "—";
   }
   if (r.kind !== "portfolio") return r.strategy ?? "—";
-  return (r.spec.sleeves ?? []).map((s) => s.strategy).join(" + ") || "—";
+  // the same strategy on several sleeves once, with how many: «rsi_reversion ×5 + momentum»
+  const count = new Map<string, number>();
+  for (const s of r.spec.sleeves ?? []) count.set(s.strategy, (count.get(s.strategy) ?? 0) + 1);
+  return [...count].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(" + ") || "—";
 }
 
-/** The headline of a completed run: the verdict, the best robust params, the return. */
+/** The headline of a completed run (verdict, best robust params, return), details below in grey. */
 function Outcome({ r }: { r: ResearchRun }) {
   const s = r.summary;
-  if (r.status === "failed") return <span className="text-xs text-loss">{r.error ?? "errore"}</span>;
+  if (r.status === "failed") return <span className="text-sm text-loss">{r.error ?? "errore"}</span>;
   if (!s) return <span className="text-muted">—</span>;
   if (r.kind === "walk_forward" && s.verdict)
     return (
       <div>
         <StatusBadge tone={VERDICT_TONE[s.verdict]}>{s.verdict}</StatusBadge>
-        <div className="num mt-1 text-xs text-muted">{`fuori campione ${pct(s.oos_metrics?.total_return_pct)} · DD ${pct(s.oos_metrics?.max_drawdown_pct)} · stabilità ${pct(s.stability_pct, 0)}`}</div>
+        <div className="mt-1 text-xs text-muted">
+          {"fuori campione "}
+          <span className="num">{pct(s.oos_metrics?.total_return_pct)}</span>
+          {" · DD "}
+          <span className="num">{pct(s.oos_metrics?.max_drawdown_pct)}</span>
+          {" · stabilità "}
+          <span className="num">{pct(s.stability_pct, 0)}</span>
+        </div>
       </div>
     );
   if (r.kind === "batch") {
     const best = s.top?.[0];
     return (
-      <div className="text-xs">
-        <div>{`${s.variants ?? 0} varianti · ${s.beat_buy_and_hold ?? 0} meglio di comprare e tenere`}</div>
-        {best && <div className="num text-muted">{`migliore: ${best.strategy} ${params(best.params)} su ${best.symbols.join(", ")} · Sharpe ${num(best.metrics.sharpe)}`}</div>}
+      <div>
+        <div className="text-sm">{`${s.variants ?? 0} varianti · ${s.beat_buy_and_hold ?? 0} meglio di comprare e tenere`}</div>
+        {best && (
+          <div className="mt-1 text-xs text-muted" title={best.symbols.join(", ")}>
+            {`migliore: ${best.strategy} ${params(best.params)} su ${someSymbols(best.symbols)} · Sharpe `}
+            <span className="num">{num(best.metrics.sharpe)}</span>
+          </div>
+        )}
       </div>
     );
   }
   if (r.kind === "param_sweep")
     return (
-      <div className="text-xs">
-        <div>{`più robusti: ${params(s.best_by_robust)}`}</div>
-        {s.isolated_peak && <div className="text-muted">{`migliore per metrica (picco isolato): ${params(s.best_by_metric)}`}</div>}
+      <div>
+        <div className="text-sm">{`più robusti: ${params(s.best_by_robust)}`}</div>
+        {s.isolated_peak && <div className="mt-1 text-xs text-muted">{`migliore per metrica (picco isolato): ${params(s.best_by_metric)}`}</div>}
       </div>
     );
-  return <span className="num text-xs">{`${pct(s.metrics?.total_return_pct)} · DD ${pct(s.metrics?.max_drawdown_pct)} · Sharpe ${num(s.metrics?.sharpe)}`}</span>;
+  return (
+    <div className="text-sm">
+      {"rendimento "}
+      <span className="num">{pct(s.metrics?.total_return_pct)}</span>
+      <span className="text-muted">
+        {" · DD "}
+        <span className="num">{pct(s.metrics?.max_drawdown_pct)}</span>
+        {" · Sharpe "}
+        <span className="num">{num(s.metrics?.sharpe)}</span>
+      </span>
+    </div>
+  );
 }
 
 function Curve({ id, points, daily, label }: { id: string; points: ResearchEquityPoint[]; daily: boolean; label: string }) {
@@ -131,7 +169,7 @@ function Detail({ id }: { id: string }) {
       )}
       {res.windows && (
         <>
-          <Table aria-label="Finestre del walk-forward">
+          <Table aria-label="Finestre del walk-forward" className="font-sans">
             <TableHeader>
               <TableRow>
                 <TableHead>Finestra</TableHead>
@@ -160,7 +198,7 @@ function Detail({ id }: { id: string }) {
         </>
       )}
       {res.rows && run.kind === "batch" && (
-        <Table aria-label="Varianti in classifica">
+        <Table aria-label="Varianti in classifica" className="font-sans">
           <TableHeader>
             <TableRow>
               <TableHead>#</TableHead>
@@ -180,7 +218,9 @@ function Detail({ id }: { id: string }) {
                 <TableCell className="num">{r.rank}</TableCell>
                 <TableCell className="text-xs">{r.strategy}</TableCell>
                 <TableCell className="text-xs">{params(r.params)}</TableCell>
-                <TableCell className="text-xs">{(r.symbols ?? []).join(", ")}</TableCell>
+                <TableCell className="max-w-[16rem] text-xs">
+                  <SymbolList symbols={r.symbols ?? []} max={6} expandable />
+                </TableCell>
                 <MetricCells m={r.metrics} />
                 <TableCell className={`num text-right ${r.beats_buy_and_hold ? "text-gain" : "text-loss"}`}>{pct(r.vs_buy_and_hold_pct)}</TableCell>
               </TableRow>
@@ -191,7 +231,7 @@ function Detail({ id }: { id: string }) {
       {res.rows && run.kind !== "batch" && (
         <>
           {res.heatmap && (
-            <Table aria-label="Mappa dei parametri">
+            <Table aria-label="Mappa dei parametri" className="font-sans">
               <TableHeader>
                 <TableRow>
                   <TableHead>{`${res.heatmap.y_param} \\ ${res.heatmap.x_param}`}</TableHead>
@@ -216,7 +256,7 @@ function Detail({ id }: { id: string }) {
               </TableBody>
             </Table>
           )}
-          <Table aria-label="Combinazioni migliori">
+          <Table aria-label="Combinazioni migliori" className="font-sans">
             <TableHeader>
               <TableRow>
                 <TableHead>#</TableHead>
@@ -244,7 +284,7 @@ function Detail({ id }: { id: string }) {
       {res.contribution && (
         <>
           <Curve id={run.id} points={res.equity ?? []} daily={daily} label="Equity del portafoglio di strategie" />
-          <Table aria-label="Contributo per strategia">
+          <Table aria-label="Contributo per strategia" className="font-sans">
             <TableHeader>
               <TableRow>
                 <TableHead>Strategia</TableHead>
@@ -259,7 +299,9 @@ function Detail({ id }: { id: string }) {
               {res.contribution.map((c) => (
                 <TableRow key={c.sleeve}>
                   <TableCell className="num">{`${c.sleeve}:${c.strategy}`}</TableCell>
-                  <TableCell className="text-xs">{c.symbols.join(", ")}</TableCell>
+                  <TableCell className="max-w-[16rem] text-xs">
+                    <SymbolList symbols={c.symbols} max={6} expandable />
+                  </TableCell>
                   <TableCell className="num text-right">{num(c.pnl)}</TableCell>
                   <TableCell className="num text-right">{pct(c.contribution_pct, 2)}</TableCell>
                   <TableCell className="num text-right">{c.trades}</TableCell>
@@ -269,7 +311,7 @@ function Detail({ id }: { id: string }) {
             </TableBody>
           </Table>
           {res.correlation && res.correlation.labels.length > 1 && (
-            <Table aria-label="Correlazione tra strategie">
+            <Table aria-label="Correlazione tra strategie" className="font-sans">
               <TableHeader>
                 <TableRow>
                   <TableHead />
@@ -325,15 +367,14 @@ export function StrategyResearch() {
           Analisi del Quant sullo storico, con gli stessi costi dei backtest: walk-forward (parametri scelti su un tratto e verificati sul successivo), sweep dei parametri (con la robustezza: mediana delle combinazioni vicine) e portafogli di più strategie con un capitale comune.
         </p>
         <div className="overflow-x-auto">
-          <Table aria-label="Analisi di ricerca">
+          <Table aria-label="Analisi di ricerca" className="font-sans">
             <TableHeader>
               <TableRow>
-                <TableHead>Tipo</TableHead>
-                <TableHead>Strategia</TableHead>
+                <TableHead>Analisi</TableHead>
                 <TableHead>Simboli</TableHead>
                 <TableHead>Periodo</TableHead>
                 <TableHead>Stato</TableHead>
-                <TableHead>Esito</TableHead>
+                <TableHead className="min-w-[18rem]">Esito</TableHead>
                 <TableHead>Creata</TableHead>
                 <TableHead />
               </TableRow>
@@ -345,21 +386,28 @@ export function StrategyResearch() {
                 return (
                   <Fragment key={r.id}>
                     <TableRow>
-                      <TableCell className="whitespace-nowrap">{KIND_LABELS[r.kind]}</TableCell>
-                      <TableCell className="num">{strategyOf(r)}</TableCell>
-                      <TableCell className="text-xs">{r.symbols.join(", ")}</TableCell>
-                      <TableCell className="whitespace-nowrap text-xs">{`${formatDay(r.from_date)} – ${formatDay(r.to_date)} · ${r.timeframe}`}</TableCell>
-                      <TableCell>
+                      <TableCell className="align-top">
+                        <div className="whitespace-nowrap font-medium">{KIND_LABELS[r.kind]}</div>
+                        <div className="mt-0.5 max-w-[14rem] break-words text-xs text-muted">{strategyOf(r)}</div>
+                      </TableCell>
+                      <TableCell className="min-w-[10rem] max-w-[16rem] align-top">
+                        <SymbolList symbols={r.symbols} max={6} expandable label={`Simboli ${KIND_LABELS[r.kind]} ${strategyOf(r)}`} />
+                      </TableCell>
+                      <TableCell className="align-top text-xs">
+                        <div className="num whitespace-nowrap">{`${formatDay(r.from_date)} – ${formatDay(r.to_date)}`}</div>
+                        <div className="mt-0.5 text-muted">{`barre ${r.timeframe}`}</div>
+                      </TableCell>
+                      <TableCell className="align-top">
                         <StatusBadge tone={tone}>{label}</StatusBadge>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="min-w-[18rem] align-top">
                         <Outcome r={r} />
                       </TableCell>
-                      <TableCell className="whitespace-nowrap text-xs text-muted">
-                        {formatDateTime(r.created_at)}
-                        {r.agent && <div>{r.agent}</div>}
+                      <TableCell className="align-top text-xs text-muted">
+                        <div className="num whitespace-nowrap" title={formatDateTime(r.created_at)}>{dayAndTime(r.created_at)}</div>
+                        {r.agent && <div className="whitespace-nowrap">{r.agent}</div>}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="align-top">
                         {r.status === "completed" && (
                           <Button variant="ghost" size="sm" aria-expanded={isOpen} aria-label={`Dettaglio analisi ${KIND_LABELS[r.kind]} ${strategyOf(r)}`} onClick={() => setOpen(isOpen ? null : r.id)}>
                             {isOpen ? "Chiudi" : "Dettaglio"}
@@ -369,7 +417,7 @@ export function StrategyResearch() {
                     </TableRow>
                     {isOpen && (
                       <TableRow>
-                        <TableCell colSpan={8} className="bg-card/50">
+                        <TableCell colSpan={7} className="bg-card/50">
                           <Detail id={r.id} />
                         </TableCell>
                       </TableRow>

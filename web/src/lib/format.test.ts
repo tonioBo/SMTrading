@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatClock, formatCompact, formatDateTime, formatHolding, formatMoney, formatPct, formatPrice, formatQty, formatSignedMoney, signTone } from "./format";
+import { formatClock, formatCompact, formatDate, formatDateTime, formatHolding, formatMoney, formatPct, formatPrice, formatQty, formatSignedMoney, signTone } from "./format";
 
 describe("formatMoney", () => {
   it("formats EUR in it-IT with grouping and 2 decimals", () => {
@@ -67,6 +67,14 @@ describe("formatDateTime", () => {
 
   it("returns invalid input unchanged", () => {
     expect(formatDateTime("not a date")).toBe("not a date");
+  });
+});
+
+describe("formatDate", () => {
+  it("gives the day in Europe/Rome, without the time", () => {
+    expect(formatDate("2026-01-15T08:05:09Z")).toBe("15/01/2026");
+    expect(formatDate("2026-07-01T22:30:00Z")).toBe("02/07/2026"); // already the 2nd in Rome
+    expect(formatDate("not a date")).toBe("not a date");
   });
 });
 
