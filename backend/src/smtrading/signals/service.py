@@ -550,14 +550,17 @@ async def strategy_signals(
                 timeframe=a.timeframe, status=status, symbols=rows,
             ))
     if select is None:
-        out += await _lab_signals(session)
+        out += await _lab_signals(session, now)
     await _mark_holdings(session, out)
     out.sort(key=lambda s: (s.portfolio_name is None, s.portfolio_name or "", s.ref))
     return out
 
 
-async def _lab_signals(session: AsyncSession) -> list[StrategySignal]:
-    """The active lab strategies' rows (see the module docstring)."""
+async def _lab_signals(session: AsyncSession, now: datetime) -> list[StrategySignal]:
+    """The active lab strategies' rows (see the module docstring). A strategy whose newest
+    night is not ok, or is older than the last night due (Monday to Friday; every day with a
+    crypto symbol), is «dati incompleti»: no signal from it."""
+    from smtrading.lab.nightly import crypto_symbols, last_due_night, night_day
     states = {r: st for r, st in (await lab_lifecycle(session)).items() if st.active}
     if not states:
         return []
@@ -581,6 +584,9 @@ async def _lab_signals(session: AsyncSession) -> list[StrategySignal]:
         _select(Portfolio).where(Portfolio.id.in_(wanted),
                                  Portfolio.status != PortfolioStatus.archived))} \
         if wanted else {}
+    crypto = await crypto_symbols(session, (
+        x for ls in strategies.values() for x in (ls.declaration or {}).get("universe") or []))
+    today = night_day(now)
     out: list[StrategySignal] = []
     for ref in sorted(states):
         ls = strategies.get(ref)
@@ -590,7 +596,9 @@ async def _lab_signals(session: AsyncSession) -> list[StrategySignal]:
         decl = ls.declaration or {}
         universe = [str(x).upper() for x in decl.get("universe") or []]
         night = latest_night.get(ref)
-        status = OK if night is not None and night.status == "ok" else INCOMPLETE
+        due_night = last_due_night(today, has_crypto=bool(set(universe) & crypto))
+        status = OK if night is not None and night.status == "ok" and night.day >= due_night \
+            else INCOMPLETE
         rows = []
         for sym in universe:
             sig = newest.get((ref, sym)) if status == OK else None

@@ -592,3 +592,30 @@ async def test_lab_strategies_give_the_signals_of_the_last_night(env):
     # the intraday selection never sees lab strategies
     picked = await strategy_signals(env.s, env.qs, now=NOW, select=lambda x: x)
     assert not any(s.ref.startswith("LAB-") for s in picked)
+
+
+async def test_a_lab_strategy_with_a_stale_night_is_incomplete(env):
+    """I-6: the newest night was ok but it is older than the last night due: no signal."""
+    from datetime import date
+
+    from smtrading.lab.models import LabNight, LabSignal
+
+    lab = Portfolio(name="Laboratorio S", lab=True)
+    env.s.add(lab)
+    await env.s.flush()
+    a = await _lab(env, 11, "sperimentale", ["ZZSPY"])
+    old = date(2026, 11, 12)  # a Thursday; NOW is Tuesday 17/11: Monday's night is missing
+    env.s.add_all([LabSignal(ref=a, day=old, symbol="ZZSPY", signal="buy"),
+                   LabNight(ref=a, day=old, status="ok")])
+    await env.s.flush()
+    [sa] = [s for s in await env.run() if s.ref == a]
+    assert sa.status == "dati incompleti"
+    assert [(r.symbol, r.triggered_closed) for r in sa.symbols] == [("ZZSPY", None)]
+    # Friday's night is the last due one on Monday
+    fri = date(2026, 11, 13)
+    env.s.add_all([LabSignal(ref=a, day=fri, symbol="ZZSPY", signal="buy"),
+                   LabNight(ref=a, day=fri, status="ok")])
+    await env.s.flush()
+    monday = datetime(2026, 11, 16, 18, 0, tzinfo=UTC)
+    [sa] = [s for s in await strategy_signals(env.s, env.qs, now=monday) if s.ref == a]
+    assert sa.status == "ok" and sa.symbols[0].triggered_closed is True

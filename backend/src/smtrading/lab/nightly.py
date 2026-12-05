@@ -87,6 +87,25 @@ def runs_on(day: date, *, has_crypto: bool) -> bool:
     return day.weekday() < 5 or has_crypto
 
 
+def last_due_night(today: date, *, has_crypto: bool) -> date:
+    """The newest night that must exist by ``today`` (the last run day before it: tonight's
+    may still be running)."""
+    d = today - timedelta(days=1)
+    while not runs_on(d, has_crypto=has_crypto):
+        d -= timedelta(days=1)
+    return d
+
+
+async def crypto_symbols(session, symbols: Iterable[str]) -> set[str]:
+    """Which of ``symbols`` (upper case) are crypto in the catalog."""
+    wanted = {str(s).upper() for s in symbols}
+    if not wanted:
+        return set()
+    return set(await session.scalars(
+        select(Instrument.symbol).where(Instrument.symbol.in_(wanted),
+                                        Instrument.asset_class == AssetClass.crypto)))
+
+
 def bad_streak(statuses: Iterable[str]) -> int:
     """Non-ok nights in a row from the newest (``statuses`` newest first)."""
     n = 0
@@ -157,12 +176,15 @@ class LabNightly:
 
     async def run(self) -> None:
         while True:
+            ok = False
             try:
                 await self.tick()
+                ok = True
             except Exception:
                 log.exception("lab nightly failed")
             await self._publish_queue()
-            await job_tick()  # «Salute del sistema»: last pass
+            if ok:
+                await job_tick()  # «Salute del sistema»: last pass that worked
             await asyncio.sleep(self._tick_s)
 
     async def _publish_queue(self) -> None:
@@ -198,12 +220,8 @@ class LabNightly:
             done = set(await session.scalars(
                 select(LabNight.ref).where(LabNight.day == day, LabNight.ref.in_(active)))) \
                 if active else set()
-            symbols = {s.upper() for ls in rows.values()
-                       for s in (ls.declaration or {}).get("universe") or []}
-            crypto = set(await session.scalars(
-                select(Instrument.symbol).where(Instrument.symbol.in_(symbols),
-                                                Instrument.asset_class == AssetClass.crypto))) \
-                if symbols else set()
+            crypto = await crypto_symbols(session, (
+                s for ls in rows.values() for s in (ls.declaration or {}).get("universe") or []))
         due_refs = []
         for ref in active:
             ls = rows.get(ref)
@@ -348,6 +366,25 @@ class LabNightly:
                                   level=ActivityLevel.warning, text=part, entities=entities)
 
 
-__all__ = ["BAD_NIGHTS", "ERROR", "GABBIA", "HEARTBEAT_MAX_S", "JOB", "NIGHT_OK", "QUEUE_KEY",
-           "RUN_AT", "TICK_S", "LabNightly", "bad_streak", "cage_down_text", "due",
-           "errors_text", "night_day", "queued_jobs", "runs_on", "warn_text"]
+__all__ = [
+    "BAD_NIGHTS",
+    "ERROR",
+    "GABBIA",
+    "HEARTBEAT_MAX_S",
+    "JOB",
+    "NIGHT_OK",
+    "QUEUE_KEY",
+    "RUN_AT",
+    "TICK_S",
+    "LabNightly",
+    "bad_streak",
+    "cage_down_text",
+    "crypto_symbols",
+    "due",
+    "errors_text",
+    "last_due_night",
+    "night_day",
+    "queued_jobs",
+    "runs_on",
+    "warn_text",
+]

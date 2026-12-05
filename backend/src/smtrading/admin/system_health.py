@@ -693,12 +693,13 @@ async def _backup(session: AsyncSession, now: datetime) -> dict[str, Any]:
 
 def lab_section(last_night: list[tuple[str, date, str, str | None]],
                 last_error: tuple[str, date, str | None] | None,
-                queue: dict[str, Any] | None) -> dict[str, Any]:
+                queue: dict[str, Any] | None, due: date | None = None) -> dict[str, Any]:
     """The nightly lab signals: `last_night` the (ref, day, status, message) of the newest night,
     `last_error` the newest night in error, `queue` what the worker published (job folders
     waiting for the cage; None: not published). The cage is up unless the last night found it
     down; a cage down or a code error last night is attenzione (no signals for those
-    strategies; open positions keep their protections)."""
+    strategies; open positions keep their protections). `due` is the newest night that should
+    exist (None: no strategy expects one); a newest night older than it is attenzione too."""
     day = max((d for _, d, _, _ in last_night), default=None)
     down = [r for r, _, st, _ in last_night if st == lab_nightly.GABBIA]
     errors = [r for r, _, st, _ in last_night if st == lab_nightly.ERROR]
@@ -712,6 +713,9 @@ def lab_section(last_night: list[tuple[str, date, str, str | None]],
     if day is None:
         return _section(OK, "Nessuna notte del Laboratorio ancora", **data)
     reasons = []
+    if due is not None and day < due:
+        reasons.append(f"Laboratorio: nessuna notte dopo quella del {day:%d/%m} (attesa quella "
+                       f"del {due:%d/%m}): i segnali sono fermi")
     if down:
         reasons.append(f"Laboratorio: gabbia ferma nella notte del {day:%d/%m}, nessun segnale "
                        f"per {', '.join(down)}")
@@ -741,7 +745,28 @@ async def lab_health(session: AsyncSession, redis) -> dict[str, Any]:
     except Exception:
         log.debug("lab queue unreadable", exc_info=True)
     return lab_section(rows, tuple(err) if err else None,
-                       queue if isinstance(queue, dict) else None)
+                       queue if isinstance(queue, dict) else None,
+                       await _lab_due(session, datetime.now(UTC)))
+
+
+async def _lab_due(session: AsyncSession, now: datetime) -> date | None:
+    """The newest night the active lab strategies (active before it) should have had."""
+    from smtrading.lab.lifecycle import lab_lifecycle
+    from smtrading.lab.models import LabStrategy
+    today = lab_nightly.night_day(now)
+    active = {r: st for r, st in (await lab_lifecycle(session)).items() if st.active}
+    if not active:
+        return None
+    universes = {ls.ref: [str(x).upper() for x in (ls.declaration or {}).get("universe") or []]
+                 for ls in await session.scalars(
+                     select(LabStrategy).where(LabStrategy.ref.in_(list(active))))}
+    crypto = await lab_nightly.crypto_symbols(session, (x for u in universes.values() for x in u))
+    dues = []
+    for ref, universe in universes.items():
+        due = lab_nightly.last_due_night(today, has_crypto=bool(set(universe) & crypto))
+        if active[ref].since.astimezone(lab_nightly.ROME).date() < due:
+            dues.append(due)
+    return max(dues, default=None)
 
 
 # -- version ----------------------------------------------------------------------------

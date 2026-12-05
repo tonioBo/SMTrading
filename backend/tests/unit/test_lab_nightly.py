@@ -81,3 +81,59 @@ def test_lab_section_code_error_is_attention():
 def test_lab_section_all_ok():
     s = lab_section([("LAB-1", WED, NIGHT_OK, None)], None, {"queued": 0})
     assert s["status"] == OK and s["cage_up"] is True and s["last_error"] is None
+
+
+def test_last_due_night_is_the_last_run_day_before_today():
+    """I-6: the newest night that should exist by today."""
+    from smtrading.lab.nightly import last_due_night
+    mon, tue = date(2026, 11, 30), date(2026, 12, 1)
+    assert last_due_night(tue, has_crypto=False) == mon
+    assert last_due_night(mon, has_crypto=False) == date(2026, 11, 27)  # the Friday
+    assert last_due_night(mon, has_crypto=True) == date(2026, 11, 29)  # the Sunday
+
+
+def test_lab_section_warns_when_the_last_night_is_late():
+    """I-6: a night missing since the last due one is attenzione, even if that night was ok."""
+    s = lab_section([("LAB-1", WED, NIGHT_OK, None)], None, {"queued": 0},
+                    due=date(2026, 12, 4))
+    assert s["status"] == WARN and any("04/12" in r for r in s["reasons"]), s
+    ok = lab_section([("LAB-1", WED, NIGHT_OK, None)], None, {"queued": 0}, due=WED)
+    assert ok["status"] == OK
+
+
+async def test_a_failed_pass_does_not_tick_the_job(monkeypatch):
+    """I-6: «Salute del sistema» sees the nightly job alive only after a pass that worked."""
+    ticks = []
+
+    async def tick():
+        ticks.append(1)
+
+    class Stop(Exception):
+        pass
+
+    async def stop(_):
+        raise Stop
+
+    monkeypatch.setattr(nightly, "job_tick", tick)
+    monkeypatch.setattr(nightly.asyncio, "sleep", stop)
+    job = nightly.LabNightly(None)
+
+    async def broken():
+        raise RuntimeError("db down")
+
+    job.tick = broken
+    try:
+        await job.run()
+    except Stop:
+        pass
+    assert ticks == []
+
+    async def fine():
+        return None
+
+    job.tick = fine
+    try:
+        await job.run()
+    except Stop:
+        pass
+    assert ticks == [1]
