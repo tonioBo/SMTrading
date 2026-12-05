@@ -23,7 +23,11 @@ ROLE_DOCS = {
     "market_analyst": "05-market-analyst.md", "news_analyst": "06-news-analyst.md",
     "quant_researcher": "07-quant-researcher.md",
     "performance_auditor": "08-performance-auditor.md", "notifier": "09-notifier.md",
+    "experimenter": "11-sperimentatore.md",
 }
+# roles whose instructions are not written yet (the Sperimentatore's come with Task 11 of
+# plan 2026-12-05-strategie-sperimentali): their tool lists are checked once the file exists
+PENDING_DOCS = {"experimenter"}
 # mcp_audit_log, 14 days to 02/12: the tools each agent called (instrument.auto_add is an
 # audit event, not a tool)
 USED = {
@@ -91,6 +95,8 @@ async def test_the_instructions_tool_lists_are_covered():
     «Vietato» line, is in the role."""
     names = await _registered()
     for role, doc in ROLE_DOCS.items():
+        if role in PENDING_DOCS and not (DOCS / doc).exists():
+            continue
         text = (DOCS / doc).read_text()
         section = text.split("## Cosa puoi e non puoi fare", 1)[1].split("\n## ", 1)[0]
         allowed_part = section.split("Vietato:", 1)[0]
@@ -111,6 +117,8 @@ def test_common_tools_for_everyone_and_role_by_name():
     assert allowed("quant_researcher", "run_backtest_batch")
     assert not allowed("ceo", "run_backtest_batch")
     assert not allowed("portfolio_manager", "place_order")
+    assert role_of("Sperimentatore") == "experimenter"
+    assert allowed("experimenter", "run_lab_backtest") and not allowed("experimenter", "place_order")
 
 
 async def test_every_tool_has_a_correct_example():

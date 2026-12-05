@@ -105,6 +105,8 @@ TOOL_DEST: dict[str, str] = {
     "run_walk_forward": _DB, "run_param_sweep": _DB, "run_portfolio_backtest": _DB,
     "run_backtest_batch": _DB,
     "get_research": _DB, "list_research": _DB,
+    # tools_lab: lab strategies and their runs, in the database (the cage is the worker's)
+    "run_lab_backtest": _DB, "run_lab_holdout": _DB, "get_lab_status": _DB, "get_lab_code": _DB,
     # tools_activity / tools_halt / tools_goals / tools_docs
     "log_decision": _DB, "get_decisions": _DB, "get_activity_feed": _DB,
     "set_trading_halt": _DB, "get_trading_halt": _DB, "get_goals": _DB,
@@ -167,6 +169,7 @@ TOOL_FAMILY: dict[str, str] = {
     "run_walk_forward": _RES, "run_param_sweep": _RES, "run_portfolio_backtest": _RES,
     "run_backtest_batch": _RES,
     "get_research": _RES, "list_research": _RES,
+    "run_lab_backtest": _RES, "run_lab_holdout": _RES, "get_lab_status": _RES, "get_lab_code": _RES,
     # decisions, activity, goals, the instructions appendix
     "log_decision": _DEC, "get_decisions": _DEC, "get_activity_feed": _DEC,
     "get_goals": _DEC, "get_instructions_appendix": _DEC, "get_decision_costs": _DEC,
@@ -303,6 +306,7 @@ AGENT_DESCRIPTIONS: dict[str, str] = {
     "news analyst": "Legge le notizie, mette in pausa prima degli eventi",
     "performance auditor": "Confronta risultati reali e backtest",
     "notifier": "Manda i messaggi su Telegram",
+    "sperimentatore": "Scrive e prova strategie in codice, propone gli ordini del Laboratorio",
 }
 AGENT_DEFAULT_DESCRIPTION = "Agente"
 
