@@ -39,7 +39,7 @@ def test_known_at_of_other_sets():
 
 def test_caps_refuse_big_jobs():
     with pytest.raises(SMTError) as e:
-        lab_data.check_caps({"bars_1d": 1000, "bars_1m": 40_000_000})
+        lab_data.check_caps({"bars_1d": 1000, "bars_1m": 80_000_000})
     assert e.value.code == ErrorCode.INVALID_ORDER
     assert "dati troppo grandi" in e.value.message and "bars_1m" in e.value.message
-    lab_data.check_caps({"bars_1d": 1000, "bars_1m": 39_998_999})
+    lab_data.check_caps({"bars_1d": 1000, "bars_1m": 79_998_999})
