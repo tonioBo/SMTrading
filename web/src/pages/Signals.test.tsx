@@ -63,28 +63,53 @@ afterEach(() => {
 });
 afterAll(() => server.close());
 
+
+/** Opens a strategy's row and returns its per-symbol list. */
+async function expand(user: ReturnType<typeof userEvent.setup>, ref: string) {
+  await user.click(await screen.findByRole("button", { name: new RegExp(ref) }));
+  return screen.getByRole("list", { name: `Segnali ${ref}` });
+}
+
+const item = (list: HTMLElement, symbol: string) => within(list).getByText(symbol).closest("li") as HTMLElement;
+
 describe("Signals", () => {
-  it("lists portfolios, strategies and symbols with their badges", async () => {
+  it("groups by portfolio with counts, one compact row per strategy, details on demand", async () => {
+    const user = userEvent.setup();
+    current = { ...signals, portfolios: [{ ...signals.portfolios[0], portfolio_code: "CRE" }] };
     renderApp("/segnali");
     expect(await screen.findByRole("heading", { name: "Segnali" })).toBeInTheDocument();
-    expect(await screen.findByText("Crescita")).toBeInTheDocument();
-    expect(screen.getByText("STR-001")).toBeInTheDocument();
-    expect(screen.getByText("RSI reversion")).toBeInTheDocument();
-    expect(screen.getByText("period=14, entry=30")).toBeInTheDocument();
-    const table = screen.getByRole("table", { name: "Segnali STR-001" });
-    const rows = within(table).getAllByRole("row");
-    expect(within(rows[1]).getByText("AAPL")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("🟢 scatterebbe ora")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("29,80")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("sotto 30,00")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("🟡 vicino")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("—")).toBeInTheDocument(); // value_now null
-    expect(within(rows[3]).getByText("🟢 segnale sulla chiusura")).toBeInTheDocument();
-    expect(within(rows[4]).getByText("⚪ lontano")).toBeInTheDocument();
+    expect(await screen.findByText("Crescita · CRE")).toBeInTheDocument();
+    expect(screen.getByText("2 strategie · 4 simboli · 2 segnali adesso")).toBeInTheDocument();
+    const row = screen.getByRole("button", { name: /STR-001/ });
+    expect(row).toHaveAttribute("aria-expanded", "false");
+    expect(within(row).getByText("rimbalzo")).toHaveAttribute("title", "rsi_reversion");
+    expect(within(row).getByText("2 pronti a entrare · 0 in posizione · 2 in attesa")).toBeInTheDocument();
     expect(screen.getByText("non supportata")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Segnali STR-001" })).not.toBeInTheDocument();
+    const list = await expand(user, "STR-001");
+    expect(screen.getByText("parametri: period=14, entry=30")).toBeInTheDocument();
+    expect(within(item(list, "AAPL")).getByText("🟢 scatterebbe ora")).toBeInTheDocument();
+    expect(within(item(list, "AAPL")).getByText("RSI(14) 29,8 — sotto 30,0: segnale d'ingresso")).toBeInTheDocument();
+    expect(within(item(list, "MSFT")).getByText("🟡 vicino")).toBeInTheDocument();
+    expect(within(item(list, "MSFT")).getByText("RSI(14) 34,5 — sopra 30,0: nessun segnale (manca 4,5)")).toBeInTheDocument();
+    expect(within(item(list, "NVDA")).getByText("🟢 segnale sulla chiusura")).toBeInTheDocument();
+    expect(within(item(list, "TSLA")).getByText("⚪ lontano")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Crescita/ }));
+    expect(screen.queryByRole("button", { name: /STR-001/ })).not.toBeInTheDocument();
   });
 
-  it("shows «in posizione» / «ordine in attesa» instead of the signal, keeping the values", async () => {
+  it("lists the active signals first: entries ready to go", async () => {
+    renderApp("/segnali");
+    const active = await screen.findByRole("list", { name: "Segnali attivi adesso" });
+    expect(screen.getByText("Segnali attivi adesso (2)")).toBeInTheDocument();
+    const rows = within(active).getAllByRole("listitem");
+    expect(rows.map((r) => within(r).getByText(/^[A-Z]{3,4}$/).textContent)).toEqual(["AAPL", "NVDA"]);
+    expect(within(rows[0]).getByText("ingresso")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Crescita · STR-001 · rimbalzo · 1d")).toBeInTheDocument();
+  });
+
+  it("shows «in posizione» / «ordine in attesa» instead of the signal, not as active", async () => {
+    const user = userEvent.setup();
     const base = signals.portfolios[0].strategies[0];
     current = {
       ...signals,
@@ -100,16 +125,16 @@ describe("Signals", () => {
       }],
     };
     renderApp("/segnali");
-    const table = await screen.findByRole("table", { name: "Segnali STR-001" });
-    const rows = within(table).getAllByRole("row");
-    expect(within(rows[1]).getByText("📌 in posizione")).toBeInTheDocument();
-    expect(within(rows[1]).queryByText("🟢 scatterebbe ora")).not.toBeInTheDocument();
-    expect(within(rows[1]).getByText("29,80")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("⏳ ordine in attesa")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("sotto 30,00")).toBeInTheDocument();
+    expect(await screen.findByText("Nessun segnale attivo adesso")).toBeInTheDocument();
+    expect(screen.getByText("0 pronti a entrare · 1 in posizione · 1 in attesa")).toBeInTheDocument();
+    const list = await expand(user, "STR-001");
+    expect(within(item(list, "AAPL")).getByText("📌 in posizione")).toBeInTheDocument();
+    expect(within(item(list, "AAPL")).queryByText("🟢 scatterebbe ora")).not.toBeInTheDocument();
+    expect(within(item(list, "NVDA")).getByText("⏳ ordine in attesa")).toBeInTheDocument();
   });
 
-  it("in position: the exit rule line with its badge, both sides", async () => {
+  it("in position: the exit rule in words with its badge; a firing exit is active", async () => {
+    const user = userEvent.setup();
     const base = signals.portfolios[0].strategies[0];
     const held = { position: { qty: "1", avg_price: "100" }, open_entry: false };
     current = {
@@ -128,16 +153,20 @@ describe("Signals", () => {
       }],
     };
     renderApp("/segnali");
-    const table = await screen.findByRole("table", { name: "Segnali STR-001" });
-    const rows = within(table).getAllByRole("row");
-    expect(within(rows[1]).getByText("uscita: RSI 14 sopra 70 · attuale 8,0")).toBeInTheDocument();
-    expect(within(rows[1]).queryByText(/uscita (scatterebbe|vicina)/)).not.toBeInTheDocument();
-    expect(within(rows[2]).getByText("🔻 uscita scatterebbe")).toBeInTheDocument();
-    expect(within(rows[3]).getByText("🟡 uscita vicina")).toBeInTheDocument();
-    expect(within(rows[4]).queryByText(/uscita/)).not.toBeInTheDocument();
+    const active = await screen.findByRole("list", { name: "Segnali attivi adesso" });
+    expect(within(active).getByText("uscita")).toBeInTheDocument();
+    expect(within(active).getByText("MSFT")).toBeInTheDocument();
+    expect(within(active).getByText("uscita: RSI 14 sopra 70 · attuale 75,5 — segnale d'uscita")).toBeInTheDocument();
+    const list = await expand(user, "STR-001");
+    expect(within(item(list, "AAPL")).getByText("uscita: RSI 14 sopra 70 · attuale 8,0 — non ancora")).toBeInTheDocument();
+    expect(within(item(list, "AAPL")).queryByText(/uscita (scatterebbe|vicina)/)).not.toBeInTheDocument();
+    expect(within(item(list, "MSFT")).getByText("🔻 uscita scatterebbe")).toBeInTheDocument();
+    expect(within(item(list, "NVDA")).getByText("🟡 uscita vicina")).toBeInTheDocument();
+    expect(within(item(list, "TSLA")).queryByText(/uscita/)).not.toBeInTheDocument();
   });
 
   it("cross_up already above: «già sopra · attende un nuovo incrocio», not «vicino»", async () => {
+    const user = userEvent.setup();
     current = {
       ...signals,
       portfolios: [{
@@ -151,13 +180,15 @@ describe("Signals", () => {
       }],
     };
     renderApp("/segnali");
-    const table = await screen.findByRole("table", { name: "Segnali STR-106" });
-    expect(within(table).getByText("⚪ già sopra · attende un nuovo incrocio")).toBeInTheDocument();
-    expect(within(table).getByText("Chiusura / SMA 50")).toBeInTheDocument();
-    expect(within(table).queryByText("🟡 vicino")).not.toBeInTheDocument();
+    expect(await screen.findByText("incrocio di medie")).toBeInTheDocument();
+    const list = await expand(user, "STR-106");
+    expect(within(list).getByText("⚪ già sopra · attende un nuovo incrocio")).toBeInTheDocument();
+    expect(within(list).getByText("Chiusura 441,00 — sopra SMA 50 (435,00): attende un nuovo incrocio")).toBeInTheDocument();
+    expect(within(list).queryByText("🟡 vicino")).not.toBeInTheDocument();
   });
 
   it("labels momentum and donchian, shows the entry filters and the ATR stop exit", async () => {
+    const user = userEvent.setup();
     current = {
       ...signals,
       portfolios: [{
@@ -190,82 +221,93 @@ describe("Signals", () => {
       }],
     };
     renderApp("/segnali");
-    const mom = await screen.findByRole("table", { name: "Segnali STR-201" });
-    expect(screen.getByText("momentum (ROC)")).toHaveAttribute("title", "momentum");
-    expect(screen.getByText("canale di Donchian")).toBeInTheDocument();
-    const [, xle, xlf] = within(mom).getAllByRole("row");
-    expect(within(xle).getByText("⛔ soglia raggiunta · bloccato dal filtro")).toBeInTheDocument();
-    expect(within(xle).getByText("filtro: ATR 14 al massimo 3% del prezzo · attuale 4,20% · blocca l'ingresso")).toBeInTheDocument();
-    expect(within(xlf).getByText("uscita: ROC 63 (salta 5) sotto 0 · attuale 1,2")).toBeInTheDocument();
-    expect(within(xlf).getByText("🟡 uscita vicina")).toBeInTheDocument(); // 1.2 <= 2 ROC points
-    const don = screen.getByRole("table", { name: "Segnali STR-202" });
-    expect(within(don).getByText("uscita: Chiusura sotto stop 2 × ATR 14 (138,00) · attuale 140,00")).toBeInTheDocument();
-    const rsi = screen.getByRole("table", { name: "Segnali STR-203" });
+    expect(await screen.findByText("forza relativa")).toHaveAttribute("title", "momentum");
+    expect(screen.getByText("canali")).toBeInTheDocument();
+    const mom = await expand(user, "STR-201");
+    expect(within(item(mom, "XLE")).getByText("⛔ soglia raggiunta · bloccato dal filtro")).toBeInTheDocument();
+    expect(within(item(mom, "XLE")).getByText("ROC 63 (salta 5) 4,5 — sopra 2,0: soglia raggiunta, bloccato dal filtro")).toBeInTheDocument();
+    expect(within(item(mom, "XLE")).getByText("filtro: ATR 14 al massimo 3% del prezzo · attuale 4,20% · blocca l'ingresso")).toBeInTheDocument();
+    expect(within(item(mom, "XLF")).getByText("uscita: ROC 63 (salta 5) sotto 0 · attuale 1,2 — non ancora")).toBeInTheDocument();
+    expect(within(item(mom, "XLF")).getByText("🟡 uscita vicina")).toBeInTheDocument(); // 1.2 <= 2 ROC points
+    const don = await expand(user, "STR-202");
+    expect(within(don).getByText("uscita: Chiusura sotto stop 2 × ATR 14 (138,00) · attuale 140,00 — non ancora")).toBeInTheDocument();
+    expect(within(don).getByText("Chiusura / massimo 20 140,00 — sotto 145,00: nessun segnale (manca 5,00)")).toBeInTheDocument();
+    const rsi = await expand(user, "STR-203");
     expect(within(rsi).getByText("filtro: Chiusura sopra SMA 200 (66,50) · attuale 70,00 · ok")).toBeInTheDocument();
     expect(within(rsi).getByText("🟢 scatterebbe ora")).toBeInTheDocument();
   });
 
-  it("renders «—» for a symbol whose data could not be read", async () => {
+  it("says «dati non disponibili» for a symbol whose data could not be read", async () => {
+    const user = userEvent.setup();
     current = {
       as_of: "2026-11-16T15:00:00Z",
-      portfolios: [
-        {
-          portfolio_id: "p1",
-          portfolio_name: "Crescita",
-          strategies: [
-            {
-              ref: "STR-009",
-              name: "RSI rotto",
-              type: "rsi_reversion",
-              params: { period: 14, entry: 30 },
-              timeframe: "1d",
-              status: "dati incompleti",
-              symbols: [
-                { symbol: "ZZZ", last: null, indicator: null, value_closed: null, value_now: null, threshold: null, direction: null, distance: null, triggered_closed: null, triggered_now: null, as_of: null },
-              ],
-            },
+      portfolios: [{
+        portfolio_id: "p1", portfolio_name: "Crescita",
+        strategies: [{
+          ref: "STR-009", name: "RSI rotto", type: "rsi_reversion", params: { period: 14, entry: 30 }, timeframe: "1d", status: "dati incompleti",
+          symbols: [
+            { symbol: "ZZZ", last: null, indicator: null, value_closed: null, value_now: null, threshold: null, direction: null, distance: null, triggered_closed: null, triggered_now: null, as_of: null },
           ],
-        },
-      ],
+        }],
+      }],
     };
     renderApp("/segnali");
-    const table = await screen.findByRole("table", { name: "Segnali STR-009" });
-    const row = within(table).getAllByRole("row")[1];
-    expect(within(row).getByText("ZZZ")).toBeInTheDocument();
-    expect(within(row).getAllByText("—").length).toBeGreaterThanOrEqual(7);
-    expect(within(row).getByText("⚪ lontano")).toBeInTheDocument();
-    expect(screen.getByText("dati incompleti")).toBeInTheDocument();
+    expect(await screen.findByText("dati incompleti")).toBeInTheDocument();
+    const list = await expand(user, "STR-009");
+    expect(within(item(list, "ZZZ")).getByText("dati non disponibili")).toBeInTheDocument();
+    expect(within(item(list, "ZZZ")).getByText("⚪ lontano")).toBeInTheDocument();
   });
 
   it("shows strategies without portfolio as plain text and small values with more decimals", async () => {
+    const user = userEvent.setup();
     current = {
       as_of: "2026-11-16T15:00:00Z",
-      portfolios: [
-        {
-          portfolio_id: null,
-          portfolio_name: null,
-          strategies: [
-            {
-              ref: "STR-010",
-              name: "Breakout FX",
-              type: "breakout",
-              params: { lookback: 20 },
-              timeframe: "1d",
-              status: "ok",
-              symbols: [
-                { symbol: "EURUSD", last: "1.0842", indicator: "max 20", value_closed: "1.0812", value_now: "1.0842", threshold: "1.0875", direction: "above", distance: "0.0033", triggered_closed: false, triggered_now: false, as_of: "2026-11-16T14:59:00Z" },
-              ],
-            },
+      portfolios: [{
+        portfolio_id: null, portfolio_name: null,
+        strategies: [{
+          ref: "STR-010", name: "Breakout FX", type: "breakout", params: { lookback: 20 }, timeframe: "1d", status: "ok",
+          symbols: [
+            { symbol: "EURUSD", last: "1.0842", indicator: "max 20", value_closed: "1.0812", value_now: "1.0842", threshold: "1.0875", direction: "above", distance: "0.0033", triggered_closed: false, triggered_now: false, as_of: "2026-11-16T14:59:00Z" },
           ],
-        },
+        }],
+      }],
+    };
+    renderApp("/segnali");
+    expect(await screen.findByRole("button", { name: /Senza portafoglio/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "apri il portafoglio" })).not.toBeInTheDocument();
+    const list = await expand(user, "STR-010");
+    expect(within(list).getByText("max 20 1,0842 — sotto 1,0875: nessun segnale (manca 0,0033)")).toBeInTheDocument();
+  });
+
+  it("filters by portfolio, symbol and active signals only", async () => {
+    const user = userEvent.setup();
+    current = {
+      ...signals,
+      portfolios: [
+        { ...signals.portfolios[0], portfolio_code: "CRE" },
+        { portfolio_id: "p2", portfolio_name: "Prudente", portfolio_code: "PRU", strategies: [{ ...signals.portfolios[0].strategies[0], ref: "STR-050" }] },
       ],
     };
     renderApp("/segnali");
-    expect(await screen.findByText("Senza portafoglio")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Senza portafoglio" })).not.toBeInTheDocument();
-    const row = within(screen.getByRole("table", { name: "Segnali STR-010" })).getAllByRole("row")[1];
-    expect(within(row).getByText("0,0033")).toBeInTheDocument();
-    expect(within(row).getByText("sopra 1,0875")).toBeInTheDocument();
+    expect(await screen.findByText("Segnali attivi adesso (4)")).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Portafoglio" }), "p2");
+    expect(screen.queryByText("Crescita · CRE")).not.toBeInTheDocument();
+    expect(screen.getByText("Prudente · PRU")).toBeInTheDocument();
+    expect(screen.getByText("Segnali attivi adesso (2)")).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Portafoglio" }), "");
+    await user.type(screen.getByRole("textbox", { name: "Cerca simbolo" }), "msf");
+    expect(screen.getByText("Segnali attivi adesso (0)")).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Segnali STR-001" }); // opened by the search
+    expect(within(list).getByText("MSFT")).toBeInTheDocument();
+    expect(within(list).queryByText("AAPL")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /STR-002/ })).not.toBeInTheDocument();
+    await user.clear(screen.getByRole("textbox", { name: "Cerca simbolo" }));
+    await user.click(screen.getByRole("checkbox", { name: "Solo segnali attivi" }));
+    const only = screen.getByRole("list", { name: "Segnali STR-050" });
+    expect(within(only).getByText("AAPL")).toBeInTheDocument();
+    expect(within(only).queryByText("TSLA")).not.toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "Cerca simbolo" }), "zzz");
+    expect(screen.getByText("Nessun simbolo corrisponde ai filtri")).toBeInTheDocument();
   });
 
   it("shows the empty state", async () => {
@@ -277,7 +319,7 @@ describe("Signals", () => {
   it("refreshes once a minute", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     renderApp("/segnali");
-    expect(await screen.findByText("Crescita")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Crescita/ })).toBeInTheDocument();
     expect(fetches).toBe(1);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(SIGNALS_REFRESH_MS - 1000);
@@ -317,13 +359,12 @@ describe("Signals", () => {
       current = withIntraday;
       const user = userEvent.setup();
       renderApp("/segnali");
-      expect(await screen.findByRole("table", { name: "Segnali STR-001" })).toBeInTheDocument();
-      const day = screen.getByRole("table", { name: "Segnali STR-003" });
-      expect(within(day).getByRole("columnheader", { name: "In giornata" })).toBeInTheDocument();
-      expect(within(day).getAllByText("sì").length).toBeGreaterThan(0);
+      expect(await screen.findByRole("button", { name: /STR-001/ })).toBeInTheDocument();
+      const day = await expand(user, "STR-003");
+      expect(within(day).getAllByText("in giornata").length).toBeGreaterThan(0);
       await user.click(screen.getByRole("checkbox", { name: "Solo in giornata" }));
-      expect(screen.queryByRole("table", { name: "Segnali STR-001" })).not.toBeInTheDocument();
-      expect(screen.getByRole("table", { name: "Segnali STR-003" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /STR-001/ })).not.toBeInTheDocument();
+      expect(screen.getByRole("list", { name: "Segnali STR-003" })).toBeInTheDocument();
     });
 
     it("lists the latest triggers with the outcome in plain words", async () => {
