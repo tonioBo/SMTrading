@@ -33,7 +33,7 @@ def qs():
 @pytest.fixture
 async def world(db_session):
     await run_seed(db_session)
-    agent = Agent(name=f"ES-{uuid.uuid4().hex[:6]}", token_prefix=uuid.uuid4().hex[:8],
+    agent = Agent(name="CEO", token_prefix=uuid.uuid4().hex[:8],
                   token_hash="x")
     db_session.add(agent)
     lab = await create_portfolio(db_session, name=f"LAB-{uuid.uuid4().hex[:6]}",
@@ -188,3 +188,18 @@ async def test_new_refused_on_a_real_linked_portfolio(db_session, world):
     with pytest.raises(SMTError) as e:
         await check_lab_entry(db_session, other, "PROP-P-20261110-1500-11")
     assert e.value.code == ErrorCode.FORBIDDEN and "new_reale" in e.value.message
+
+
+async def test_only_the_ceo_decides_lab_statuses(db_session, world):
+    """I-2: a LAB status logged by another agent (the Sperimentatore) has no effect."""
+    from smtrading.lab.lifecycle import lab_lifecycle
+    ceo, _, _ = world
+    exp = Agent(name="Sperimentatore", token_prefix=uuid.uuid4().hex[:8], token_hash="x")
+    db_session.add(exp)
+    await db_session.flush()
+    await _status(db_session, exp, "LAB-5", "new_reale")
+    assert "LAB-5" not in await lab_lifecycle(db_session)
+    await _status(db_session, ceo, "LAB-5", "new_reale")
+    assert (await lab_lifecycle(db_session))["LAB-5"].status == "new_reale"
+    await _status(db_session, exp, "LAB-5", "ritirata")
+    assert (await lab_lifecycle(db_session))["LAB-5"].status == "new_reale"

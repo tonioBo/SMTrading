@@ -100,11 +100,11 @@ async def test_holdout_tool_once(env):
 
 async def test_lab_status_shapes(env):
     exp, token = await env["agent"]("Sperimentatore")
-    _, ceo = await env["agent"]("CEO")
+    ceo_agent, ceo = await env["agent"]("CEO")
     err, a = await env["call"]("run_lab_backtest", {"code": CODE, **DECL}, token)
     err, b = await env["call"]("run_lab_backtest", {"code": CODE + "# b\n", **DECL}, token)
     async with AsyncSession(env["engine"]) as s:
-        s.add(Decision(agent_id=exp.id, kind="strategy", summary="sperimentale",
+        s.add(Decision(agent_id=ceo_agent.id, kind="strategy", summary="sperimentale",
                        details={"ref": a["lab_ref"], "status": "sperimentale"}))
         s.add(LabSignal(ref=a["lab_ref"], day=date(2026, 12, 3), symbol="AAPL", signal="hold"))
         s.add(LabSignal(ref=a["lab_ref"], day=date(2026, 12, 4), symbol="AAPL", signal="buy"))

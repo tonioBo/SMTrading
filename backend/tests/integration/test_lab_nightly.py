@@ -58,7 +58,7 @@ async def env(fresh_db, tmp_path, monkeypatch):
     engine = make_engine(fresh_db)
     sm = async_sessionmaker(engine, expire_on_commit=False)
     async with sm() as s:
-        agent = Agent(name="Sperimentatore", token_prefix="labnig01", token_hash="x")
+        agent = Agent(name="CEO", token_prefix="labnig01", token_hash="x")
         s.add(agent)
         await s.flush()
         for sym in ("AAA", "BBB"):

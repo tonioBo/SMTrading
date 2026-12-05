@@ -534,7 +534,9 @@ async def _lab(env, n, status, universe, **details):
     env.s.add(LabStrategy(ref=ref, code=f"# {n}", sha256=f"{n:064d}", declaration={
         "universe": universe, "description": f"Strategia di prova numero {n} del laboratorio",
         "sets": ["bars_1d"], "macro_series": [], "warmup_days": 0, "stop_pct": None}))
-    await env.decision(ref=ref, status=status, **details)
+    if getattr(env, "lab_ceo", None) is None:  # only the CEO decides LAB statuses
+        env.lab_ceo, _ = await agents.create_agent(env.s, "CEO")
+    await env.decision(ref=ref, status=status, agent=env.lab_ceo, **details)
     return ref
 
 

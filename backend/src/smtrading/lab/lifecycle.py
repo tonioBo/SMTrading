@@ -1,5 +1,5 @@
 """The lifecycle of lab strategies, from the CEO's `strategy` decisions on LAB-n refs
-(`details.ref`, `details.status`):
+(`details.ref`, `details.status`; decisions by any other agent are ignored):
 
 - ``sperimentale``: trades only in the Laboratorio, at most 5 at once (a 6th is ignored until
   the CEO re-decides it once a place is free);
@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.activity.models import Decision, DecisionKind
+from smtrading.agents.models import Agent
 
 EXPERIMENTAL, NEW, NEW_REALE = "sperimentale", "new", "new_reale"
 RETIRED, REJECTED = "ritirata", "respinta"
@@ -91,12 +92,16 @@ def _uuid(v: object) -> uuid.UUID | None:
 
 
 async def lab_lifecycle(session: AsyncSession) -> dict[str, LabState]:
+    from smtrading.mcp.roles import role_of
     rows: list[StatusRow] = []
-    for d in await session.scalars(
-        select(Decision).where(Decision.kind == DecisionKind.strategy,
-                               Decision.details["ref"].astext.like("LAB-%"))
+    for d, author in await session.execute(
+        select(Decision, Agent.name).join(Agent, Agent.id == Decision.agent_id)
+        .where(Decision.kind == DecisionKind.strategy,
+               Decision.details["ref"].astext.like("LAB-%"))
         .order_by(Decision.id)
     ):
+        if role_of(author) != "ceo":
+            continue  # only the CEO decides a lab strategy's status
         det = d.details or {}
         status = str(det.get("status") or d.outcome or "").strip().lower()
         pids = [d.portfolio_id] if d.portfolio_id else []
