@@ -99,7 +99,7 @@ async def test_holdout_tool_once(env):
 
 
 async def test_lab_status_shapes(env):
-    exp, token = await env["agent"]("Sperimentatore")
+    _, token = await env["agent"]("Sperimentatore")
     ceo_agent, ceo = await env["agent"]("CEO")
     err, a = await env["call"]("run_lab_backtest", {"code": CODE, **DECL}, token)
     err, b = await env["call"]("run_lab_backtest", {"code": CODE + "# b\n", **DECL}, token)
