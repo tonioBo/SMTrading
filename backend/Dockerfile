@@ -30,7 +30,7 @@ COPY --from=agentdocs . ./agent-docs
 ENV SMT_AGENT_DOCS_DIR=/app/agent-docs
 RUN uv sync --frozen --no-dev && chmod +x docker/entrypoint-api.sh \
     && useradd --system --uid 10001 --no-create-home smt \
-    && mkdir -p /app/.cache /run/paperclip-db && chown -R smt /app /run/paperclip-db \
+    && mkdir -p /app/.cache /run/paperclip-db /lab_jobs && chown -R smt /app /run/paperclip-db /lab_jobs \
     && chmod 700 /run/paperclip-db
 
 # build id (X-SMT-Build): set by compose; the web image stamps its own on proxied responses.

@@ -70,6 +70,25 @@ services:
   worker:
     <<: *app
     command: ["python", "-m", "smtrading.worker.main"]
+    volumes:
+      - lab_jobs:/lab_jobs  # jobs for the cage of the Laboratorio (data in, signals out)
+
+  # The cage of the Laboratorio: runs the Sperimentatore's strategy code. No network at all,
+  # read-only root, no env_file (no secrets), only the job folder shared with the worker.
+  laboratorio:
+    build: ./lab/cage
+    image: smtrading-lab:local
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g
+    volumes:
+      - lab_jobs:/lab_jobs
+    mem_limit: 3g
+    pids_limit: 512
+    environment:
+      SMT_LAB_JOBS: /lab_jobs
 
   # Automatic rules (intraday mode B), same image: prices only from the worker's price
   # publication in Redis (no data connection of its own), orders through the engine with
@@ -153,6 +172,7 @@ services:
       - paperclip_db_socket:/run/paperclip-db
 
 volumes:
+  lab_jobs:
   pgdata:
   web_certs:
   paperclip_db_socket:
