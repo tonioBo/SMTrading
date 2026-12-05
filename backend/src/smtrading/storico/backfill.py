@@ -50,6 +50,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.instruments.models import Instrument
 from smtrading.marketdata import quota
 from smtrading.marketdata.types import Timeframe
@@ -557,6 +558,20 @@ async def refresh_pass(sessionmaker: async_sessionmaker[AsyncSession], router: A
                 if row is None:
                     continue
                 await _refresh_one(session, router, row, now, today, allow, out, redis)
+                await session.commit()
+        except SMTError as e:
+            if e.code != ErrorCode.SYMBOL_NOT_FOUND:
+                log.warning("storico refresh %s failed: %s", sym, e.code, exc_info=True)
+                out.errors += 1
+                await _charge(out, 1, redis)
+                continue
+            # 05/12: left out of the catalog (e.g. deactivated as too thin): nothing to refresh
+            # tonight; tomorrow again, in case it comes back
+            log.info("storico refresh %s: not in the active catalog, skipped today", sym)
+            async with sessionmaker() as session:
+                row = await session.get(PriceBackfill, (sym, "1d"), with_for_update=True)
+                if row is not None:
+                    row.refreshed_on = today
                 await session.commit()
         except Exception as e:
             log.warning("storico refresh %s failed: %s", sym, type(e).__name__, exc_info=True)
