@@ -25,9 +25,6 @@ ROLE_DOCS = {
     "performance_auditor": "08-performance-auditor.md", "notifier": "09-notifier.md",
     "experimenter": "11-sperimentatore.md",
 }
-# roles whose instructions are not written yet (the Sperimentatore's come with Task 11 of
-# plan 2026-12-05-strategie-sperimentali): their tool lists are checked once the file exists
-PENDING_DOCS = {"experimenter"}
 # mcp_audit_log, 14 days to 02/12: the tools each agent called (instrument.auto_add is an
 # audit event, not a tool)
 USED = {
@@ -95,8 +92,6 @@ async def test_the_instructions_tool_lists_are_covered():
     «Vietato» line, is in the role."""
     names = await _registered()
     for role, doc in ROLE_DOCS.items():
-        if role in PENDING_DOCS and not (DOCS / doc).exists():
-            continue
         text = (DOCS / doc).read_text()
         section = text.split("## Cosa puoi e non puoi fare", 1)[1].split("\n## ", 1)[0]
         allowed_part = section.split("Vietato:", 1)[0]

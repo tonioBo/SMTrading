@@ -168,7 +168,7 @@ Un portafoglio con `day_trading` in `get_risk_limits` lavora in giornata (→ §
 
 0. Regole del team attive per il PM lette oggi e applicate (in `details.team_rules`).
 1. Strategia approvata: `get_decisions` `kind: "strategy"`, `details.status =
-   "approvata"`, portafoglio incluso, `review_by` non scaduto. Piano vicino a `period_end` →
+   "approvata"` (LAB-n → §LAB3), portafoglio incluso, `review_by` non scaduto. Piano vicino a `period_end` →
    solo ingressi con il tempo di funzionare (→ §PM5).
 2. Nessun halt (`get_trading_halt`), `kill_switch: false`, `status` non
    `reduce_only`/`locked`.

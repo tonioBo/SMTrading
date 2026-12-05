@@ -14,11 +14,15 @@ from smtrading.common.fingerprints import has_fingerprint
 
 DOCS = Path(__file__).resolve().parents[3] / "docs" / "paperclip-agents"
 APPENDIX = (DOCS / "10-appendice.md").read_text("utf-8")
-ROLES = sorted(DOCS.glob("0[1-9]-*.md"))
+# the role files: 01-09 and, after the appendix (10), 11-sperimentatore.md
+ROLES = sorted(p for p in DOCS.glob("[01][0-9]-*.md")
+               if p.name not in ("00-regole-comuni.md", "10-appendice.md"))
 # characters of each agent's AGENTS.md (common + role) before the appendix existed
 BEFORE = {"ceo": 71504, "portfolio-manager": 76612, "risk-manager": 69019,
           "execution-supervisor": 59907, "market-analyst": 53509, "news-analyst": 53513,
-          "quant-researcher": 57829, "performance-auditor": 54621, "notifier": 54907}
+          "quant-researcher": 57829, "performance-auditor": 54621, "notifier": 54907,
+          # the Sperimentatore (05/12) had no «before»: the PM's, the largest role, as reference
+          "sperimentatore": 76612}
 
 
 def test_appendix_is_its_own_doc():

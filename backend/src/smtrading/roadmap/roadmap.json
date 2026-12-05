@@ -1270,12 +1270,14 @@
           ]
         },
         {
-          "title": "Strategie composte dagli agenti",
-          "status": "prossimo",
+          "title": "Strategie scritte dagli agenti: lo Sperimentatore e il Laboratorio",
+          "status": "in_corso",
           "kind": "lavoro",
-          "detail": "Un linguaggio a mattoncini: il Quant compone regole d'ingresso e d'uscita dagli indicatori, SMTrading le controlla, le simula e calcola i segnali come per gli altri tipi. Con protezioni contro le strategie che funzionano solo nel passato. Poi i tipi su più titoli insieme (coppie, più fattori, rotazione).",
+          "detail": "In rilascio: un agente nuovo, lo Sperimentatore, scrive strategie in Python oltre i tipi già pronti. SMTrading le esegue in una gabbia senza rete, controlla che non usino dati futuri, le misura sullo storico e una sola volta sugli ultimi 12 mesi tenuti nascosti. Approvate dal CEO, operano solo nel portafoglio «Laboratorio» (20.000 €, mai collegato a un conto, al massimo 5 insieme); salgono agli altri portafogli solo con criteri fissi misurati da SMTrading, e al conto reale dopo altri 20 giorni. Codice, pagina «Sperimentatore» e istruzioni degli agenti pronti; mancano la messa in linea, il portafoglio, l'agente in Paperclip e la verifica sul sistema vero.",
           "refs": [
-            "backend/src/smtrading/backtest/strategies.py"
+            "docs/superpowers/specs/2026-12-05-strategie-sperimentali-design.md",
+            "docs/superpowers/plans/2026-12-05-strategie-sperimentali.md",
+            "docs/paperclip-agents/11-sperimentatore.md"
           ]
         }
       ]
