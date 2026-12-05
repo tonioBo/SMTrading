@@ -4,10 +4,12 @@ the strategy code in a fresh, limited subprocess (no network exists in this cont
 Job folder: code.py, request.json, data/*.parquet, then READY (written last by the worker).
 The cage writes STARTED when it takes the job, result.json, then DONE, and deletes data/."""
 
+import ctypes
 import json
 import os
 import resource
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -44,27 +46,89 @@ def _error(msg: str) -> dict:
     return {"status": "error", "signals": {}, "error": msg}
 
 
-def run_one(job: Path, name: str, lim: Limits) -> dict:
-    out = job / "out" / f"{name}.json"
-    with tempfile.TemporaryDirectory(prefix="run-") as cwd:
-        t = time.monotonic()
+def _subreaper() -> None:
+    """Orphans of the runs (a process that left the run's group) become our children, so
+    :func:`_sweep` finds them."""
+    try:
+        ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER
+    except (OSError, AttributeError):
+        pass
+
+
+def _children() -> list[int]:
+    me, out = os.getpid(), []
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
         try:
-            p = subprocess.run(
-                [sys.executable, "-I", "-m", "smt_lab.run", str(job.resolve()), name],
-                cwd=cwd, env=ENV, preexec_fn=_limiter(lim), timeout=lim.wall_s,
-                capture_output=True, text=True)
+            with open(f"/proc/{entry}/stat") as f:
+                ppid = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        if ppid == me:
+            out.append(int(entry))
+    return out
+
+
+def _sweep(keep: frozenset[int] = frozenset(), rounds: int = 50) -> None:
+    """Kill and reap every child left (the run's grandchildren, reparented to us)."""
+    for _ in range(rounds):
+        left = [p for p in _children() if p not in keep]
+        if not left:
+            return
+        for pid in left:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        for pid in left:
+            try:
+                os.waitpid(pid, 0)
+            except ChildProcessError:
+                pass
+        time.sleep(0.02)
+
+
+def _kill_run(p: subprocess.Popen, keep: frozenset[int]) -> None:
+    try:
+        os.killpg(p.pid, signal.SIGKILL)  # the run's group (setsid in _limiter)
+    except (ProcessLookupError, PermissionError):
+        pass
+    p.wait()
+    _sweep(keep)
+
+
+def run_one(job: Path, name: str, lim: Limits) -> dict:
+    """One run in a fresh process group; whatever it forked dies with it. Output goes to an
+    unlinked file, so a grandchild holding it open cannot keep us waiting."""
+    out = job / "out" / f"{name}.json"
+    _subreaper()
+    keep = frozenset(_children())  # not ours to kill (e.g. a test runner's own children)
+    with tempfile.TemporaryDirectory(prefix="run-") as cwd, tempfile.TemporaryFile() as log:
+        t = time.monotonic()
+        p = subprocess.Popen(
+            [sys.executable, "-I", "-m", "smt_lab.run", str(job.resolve()), name],
+            cwd=cwd, env=ENV, preexec_fn=_limiter(lim), stdin=subprocess.DEVNULL,
+            stdout=log, stderr=log)
+        try:
+            p.wait(timeout=lim.wall_s)
         except subprocess.TimeoutExpired:
             return _error(f"tempo esaurito (oltre {lim.wall_s} s)") | {
                 "seconds": time.monotonic() - t}
+        finally:
+            _kill_run(p, keep)
         secs = time.monotonic() - t
+        log.seek(0, os.SEEK_END)
+        log.seek(max(0, log.tell() - 8000))
+        stderr = log.read().decode("utf-8", "replace")
     if out.exists():
         res = json.loads(out.read_text())
     elif p.returncode in (-24, -9):  # SIGXCPU / SIGKILL from the CPU limit
         res = _error(f"tempo esaurito (oltre {lim.cpu_s} s di calcolo)")
-    elif "MemoryError" in p.stderr:
+    elif "MemoryError" in stderr:
         res = _error("memoria esaurita (limite 16 GiB)")
     else:
-        res = _error(f"esecuzione interrotta (codice {p.returncode}): {p.stderr[-2000:]}")
+        res = _error(f"esecuzione interrotta (codice {p.returncode}): {stderr[-2000:]}")
     return res | {"seconds": round(secs, 3)}
 
 

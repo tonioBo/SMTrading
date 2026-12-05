@@ -249,3 +249,45 @@ def test_a_taken_job_is_marked_started(tmp_path):
     server.mark_started(job)
     calls.append((job / "STARTED").exists())
     assert calls == [True]
+
+
+def _gone(pid: int) -> bool:
+    import os
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+FORKS = '''
+import os, time
+def signals(data):
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        if ESCAPE:
+            os.setsid()  # leaves the run's process group
+            if os.fork():
+                os._exit(0)
+        os.write(w, str(os.getpid()).encode().ljust(16))
+        time.sleep(300)
+        os._exit(0)
+    pid = int(os.read(r, 16))
+    return {s: [str(pid)] * len(data.days(s)) for s in data.universe}
+'''
+
+
+@pytest.mark.parametrize("escape", [False, True])
+def test_processes_forked_by_the_code_do_not_survive(tmp_path, escape):
+    """I-3: a child forked by the strategy (also one that left the process group) is gone
+    once the run is over."""
+    job = make_job(tmp_path, f"ESCAPE = {escape}\n" + FORKS,
+                   [{"name": "full", "cutoff": None}])
+    t = time.monotonic()
+    process_job(job, LIMITS)
+    r = result(job)["full"]
+    assert r["status"] == "ok", r
+    pid = int(r["signals"]["AAA"]["2024-01-01"])
+    assert _gone(pid), f"processo {pid} ancora vivo"
+    assert time.monotonic() - t < 20
