@@ -148,8 +148,12 @@ def _summary_row(r: Any) -> dict[str, Any] | None:
                                             result={"metrics": r.metrics}))
 
 
-async def _status(ctx: ToolCtx, lab_ref: str | None) -> dict[str, Any]:
-    s = ctx.session
+async def lab_views(session: Any, qs: Any, redis: Any, lab_ref: str | None = None
+                    ) -> tuple[list[dict[str, Any]], dict[str, LabState]]:
+    """The strategies as get_lab_status shows them (newest first; one with ``lab_ref``) and
+    the lifecycle of every lab strategy: the MCP tool and the portal («Sperimentatore»)
+    read the same builder."""
+    s = session
     if lab_ref is not None:
         rows = [await get_lab_strategy(s, str(lab_ref))]
     else:
@@ -159,7 +163,7 @@ async def _status(ctx: ToolCtx, lab_ref: str | None) -> dict[str, Any]:
     refs = [r.ref for r in rows]
     chosen = {r: states[r] for r in refs if r in states}
     today = datetime.now(ROME).date()
-    crit = await lab_criteria(s, ctx.qs, chosen, today, redis=ctx.redis) if chosen else {}
+    crit = await lab_criteria(s, qs, chosen, today, redis=redis) if chosen else {}
     last = dict((await s.execute(
         select(LabSignal.ref, func.max(LabSignal.day)).where(LabSignal.ref.in_(refs))
         .group_by(LabSignal.ref))).all()) if refs else {}
@@ -169,13 +173,19 @@ async def _status(ctx: ToolCtx, lab_ref: str | None) -> dict[str, Any]:
                                  .order_by(LabNight.ref, LabNight.day.desc())):
             nights.setdefault(n.ref, []).append(n)
     dev, hold = await _runs(s, rows)
+    views = [strategy_view(r, states.get(r.ref), crit.get(r.ref), last.get(r.ref),
+                           _bad_nights(nights.get(r.ref, [])),
+                           development=dev.get(r.ref), holdout=hold.get(r.ref))
+             for r in rows]
+    return views, states
+
+
+async def _status(ctx: ToolCtx, lab_ref: str | None) -> dict[str, Any]:
+    views, states = await lab_views(ctx.session, ctx.qs, ctx.redis, lab_ref)
     return {
-        "strategies": [strategy_view(r, states.get(r.ref), crit.get(r.ref), last.get(r.ref),
-                                     _bad_nights(nights.get(r.ref, [])),
-                                     development=dev.get(r.ref), holdout=hold.get(r.ref))
-                       for r in rows],
+        "strategies": views,
         "slots_free": slots_free(states),
-        "attempts_this_month": await attempts_this_month(s, ctx.agent_id),
+        "attempts_this_month": await attempts_this_month(ctx.session, ctx.agent_id),
     }
 
 

@@ -272,6 +272,11 @@ STATIC_NODES: dict[str, dict] = {
                           "get_macro_history, get_sentiment_history, get_events_history). Le candele e i "
                           "prezzi ricevuti restano fuori dal backup notturno: ne fa una copia a parte il "
                           "backup, una volta al mese"},
+    "gabbia": {"label": "Gabbia del Laboratorio", "kind": "core", "column": 3,
+               "description": "Il contenitore chiuso, senza rete, dove gira il codice delle strategie "
+                              "dello Sperimentatore: legge i dati dallo storico dei prezzi, esegue le "
+                              "prove sullo storico e, ogni sera dopo la chiusura, i segnali delle "
+                              "strategie del Laboratorio; risultati e segnali vanno nel database"},
     "px": {"label": "Prezzi", "kind": "data", "column": 3,
            "description": "Il router dei dati di mercato: flussi in tempo reale ("
                           + ", ".join(PRICE_SOURCE_LABELS.get(n, n) for n in STREAMING_PROVIDERS)
@@ -346,6 +351,9 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
     # the catalog's monthly liquidity check (smtrading.instruments.liquidity): providers' volumes in, thin
     # instruments switched off in the catalog
     ("px", "db"),
+    # the Laboratorio's cage (smtrading.lab): the data of a run or of a night read from the price history,
+    # the code run in the cage, the signals and the run's result written to the database
+    ("sp", "gabbia"), ("gabbia", "db"),
 )
 
 

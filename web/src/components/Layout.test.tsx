@@ -81,6 +81,7 @@ describe("Layout", () => {
       "Istruzioni agenti",
       "Costi agenti",
       "Risultati agenti",
+      "Sperimentatore",
       "Notifiche",
       "Decisioni e lezioni",
       "Log MCP",
@@ -120,6 +121,7 @@ describe("Layout", () => {
     const links = within(nav).getAllByRole("link").map((a) => a.textContent);
     expect(links).toContain("Roadmap");
     expect(links).toContain("Schermo TV"); // every user has their own TV area
+    expect(links).toContain("Sperimentatore"); // read only, every user
     for (const hidden of ["Regole automatiche", "Fiume dei flussi", "Sestante", "Registro attività"]) expect(links).not.toContain(hidden);
   });
 

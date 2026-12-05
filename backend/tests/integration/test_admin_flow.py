@@ -81,6 +81,6 @@ async def test_mcp_unchanged_with_the_flow_router():
     assert {("GET", "/api/flow/map"), ("GET", "/api/flow/events"),
             ("GET", "/api/flow/summary")} <= set(_app_routes())
     assert await catalog_fingerprint(build_mcp()) == (
-        "236717d498585680a21b1efc1c112cf9d573ab86ae5c5b02b6afcce73837bdc2")
+        "ebb308f1a7ff36ca2c4db418e714cb668f8d1ddd74590329ed48e7ee411c9e1f")
     names = [t.name for t in await build_mcp().list_tools()]
     assert not [n for n in names if "flow" in n]

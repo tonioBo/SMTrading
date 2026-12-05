@@ -29,6 +29,7 @@ import Reconciliation from "@/pages/Reconciliation";
 import Positions from "@/pages/Positions";
 import Risk from "@/pages/Risk";
 import Roadmap from "@/pages/Roadmap";
+import Sperimentatore from "@/pages/Sperimentatore";
 import Settings from "@/pages/Settings";
 import Signals from "@/pages/Signals";
 import Strategies from "@/pages/Strategies";
@@ -65,6 +66,7 @@ export const routes: RouteObject[] = [
           { path: "agenti/:id", element: <AgentDetail /> },
           { path: "costi-agenti", element: <AgentCosts /> },
           { path: "risultati-agenti", element: <AgentResults /> },
+          { path: "sperimentatore", element: <Sperimentatore /> },
           { path: "istruzioni-agenti", element: <AgentDocs /> },
           { path: "commissioni", element: <Fees /> },
           { path: "rischio", element: <Risk /> },

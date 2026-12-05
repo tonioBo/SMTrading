@@ -571,6 +571,7 @@ async def test_lab_strategies_give_the_signals_of_the_last_night(env):
     assert set(by) == {(a, lab.id), (b, env.pru.id), (c, lab.id)}
     sa = by[(a, lab.id)]
     assert (sa.type, sa.status, sa.timeframe, sa.params) == ("lab", "ok", "1d", {})
+    assert sa.lab_status == "sperimentale" and by[(b, env.pru.id)].lab_status == "new"
     assert sa.name == "Strategia di prova numero 1 del laboratorio"
     rows = {r.symbol: r for r in sa.symbols}
     spy, qqq = rows["ZZSPY"], rows["ZZQQQ"]

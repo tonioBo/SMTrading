@@ -1,0 +1,388 @@
+import { ChevronRight } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { useLabCode, useLabOverview } from "@/api/hooks/lab";
+import type { LabCriteria, LabOverview, LabRecentRun, LabRunSummary, LabStrategy } from "@/api/types";
+import { Money } from "@/components/Money";
+import { PageHeader } from "@/components/PageHeader";
+import { Pnl } from "@/components/Pnl";
+import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
+import { StrategyStatusBadge } from "@/components/StrategyStatusBadge";
+import { SymbolList } from "@/components/SymbolList";
+import { Card, CardContent } from "@/components/ui/card";
+import { formatDateTime, formatDecimal, formatQty } from "@/lib/format";
+import { CRITERIA, criteriaView, metricsText } from "@/lib/lab";
+import { cn } from "@/lib/utils";
+
+/** Symbols shown on a collapsed row; the rest is «+N». */
+const ROW_SYMBOLS = 6;
+
+const SIGNAL_WORDS: Record<string, string> = { buy: "compra", sell: "vende", hold: "tiene" };
+const NIGHT: Record<string, { label: string; tone: StatusTone }> = {
+  ok: { label: "ok", tone: "ok" },
+  errore: { label: "codice in errore", tone: "danger" },
+  gabbia_ferma: { label: "gabbia ferma", tone: "warn" },
+};
+const LOOKAHEAD: Record<string, string> = {
+  sbirciata: "guarda il futuro",
+  non_deterministico: "non dà sempre lo stesso risultato",
+  errore: "errore del codice",
+};
+const RUN_STATUS: Record<string, { label: string; tone: StatusTone }> = {
+  queued: { label: "in coda", tone: "neutral" },
+  running: { label: "in corso", tone: "info" },
+  completed: { label: "completata", tone: "ok" },
+  failed: { label: "respinta", tone: "danger" },
+};
+const SETS: Record<string, string> = {
+  bars_1d: "barre giornaliere",
+  bars_1m: "barre al minuto",
+  ticks: "prezzi uno a uno",
+  news: "notizie",
+  macro: "dati macro",
+  sentiment: "sentiment",
+  predictions: "mercati di previsione",
+  events: "calendari",
+};
+
+/** A day «YYYY-MM-DD» as «dd/MM/yyyy». */
+function day(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const [y, m, d] = iso.split("-");
+  return d ? `${d}/${m}/${y}` : iso;
+}
+
+function runKind(kind: string | null): string {
+  return kind === "holdout" ? "prova finale" : "prova sullo storico";
+}
+
+function CriteriaBars({ c, refName, promoted }: { c: LabCriteria; refName: string; promoted: boolean }) {
+  const items = criteriaView(c);
+  return (
+    <div className="space-y-1.5">
+      <ul aria-label={`Criteri ${refName}`} className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-5">
+        {items.map((it) => (
+          <li key={it.key} className="min-w-0">
+            <span className={cn("num block text-xs", it.met ? "text-gain" : "text-fg")}>{it.text}</span>
+            <span className="mt-0.5 block h-1.5 overflow-hidden rounded-full bg-border" aria-hidden>
+              <span
+                className={cn("block h-full rounded-full", it.key === "drawdown" ? (it.met ? "bg-gain" : "bg-loss") : it.met ? "bg-gain" : "bg-accent")}
+                style={{ width: `${Math.round(it.fill * 100)}%` }}
+              />
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted">
+        {promoted
+          ? c.all_met
+            ? "Criteri ancora rispettati."
+            : "Criteri non più tutti rispettati: il CEO valuta se ritirarla."
+          : c.all_met
+          ? "Tutti i criteri rispettati: il CEO può promuoverla a «new»."
+          : c.stale
+            ? "Da 60 giorni di borsa senza rispettare i criteri: il CEO valuta se ritirarla."
+            : "La promozione a «new» richiede tutti i criteri."}
+        {c.reale_ready && " Pronta anche per i conti reali (decide il CEO)."}
+      </p>
+    </div>
+  );
+}
+
+function Field({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-2">
+      <dt className="shrink-0 text-xs text-muted sm:w-40 sm:pt-0.5">{name}</dt>
+      <dd className="min-w-0 break-words text-sm">{children}</dd>
+    </div>
+  );
+}
+
+function RunLine({ run }: { run: LabRunSummary | null }) {
+  if (!run) return <span className="text-muted">non ancora fatta</span>;
+  const st = RUN_STATUS[run.status] ?? { label: run.status, tone: "neutral" as StatusTone };
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+      <span className="num text-xs text-muted">{`${day(run.from_date)} – ${day(run.to_date)}`}</span>
+      {run.status === "completed" && <span className="num text-xs">{metricsText(run.metrics)}</span>}
+      {run.error && <span className="block w-full text-xs text-loss">{run.error.replace(/^[A-Z_]+: /, "")}</span>}
+    </span>
+  );
+}
+
+/** The frozen code, read only: shown on demand, with its SHA-256. */
+function CodeBlock({ s }: { s: LabStrategy }) {
+  const [open, setOpen] = useState(false);
+  const code = useLabCode(s.ref, open);
+  return (
+    <div className="space-y-1">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="text-xs text-accent hover:underline">
+        {open ? "Nascondi il codice" : "Mostra il codice"}
+      </button>
+      <p className="break-all font-mono text-[11px] text-muted" title="impronta SHA-256: lo stesso codice ha sempre la stessa impronta">{`impronta ${s.sha256}`}</p>
+      {open &&
+        (code.isError ? (
+          <p className="text-xs text-loss">Impossibile leggere il codice</p>
+        ) : !code.data ? (
+          <p className="text-xs text-muted">Caricamento…</p>
+        ) : (
+          <pre aria-label={`Codice ${s.ref}`} className="max-h-[32rem] overflow-auto rounded-md border border-border bg-card p-3 font-mono text-xs leading-5">
+            <code>{code.data.code}</code>
+          </pre>
+        ))}
+    </div>
+  );
+}
+
+function Details({ s }: { s: LabStrategy }) {
+  return (
+    <div className="space-y-3 pb-3 pl-3 pt-1 md:pl-7">
+      {s.description && <p className="text-sm">{s.description}</p>}
+      <dl className="space-y-1.5">
+        <Field name="Simboli">
+          <SymbolList symbols={s.universe} max={s.universe.length} label={`Simboli ${s.ref}`} />
+        </Field>
+        <Field name="Dati letti">
+          {s.sets.map((x) => SETS[x] ?? x).join(", ") || "—"}
+          {s.macro_series.length > 0 && <span className="text-muted">{` (${s.macro_series.join(", ")})`}</span>}
+        </Field>
+        <Field name="Stop dell'ordine">{s.stop_pct != null ? `${formatDecimal(String(s.stop_pct), 1)}%` : "nessuno"}</Field>
+        <Field name="Scritta">{formatDateTime(s.created_at)}</Field>
+        {s.since && <Field name="Nello stato attuale da">{formatDateTime(s.since)}</Field>}
+        {s.promoted_at && <Field name="Promossa «new»">{formatDateTime(s.promoted_at)}</Field>}
+        {s.retired_at && <Field name={s.status === "respinta" ? "Respinta" : "Ritirata"}>{formatDateTime(s.retired_at)}</Field>}
+        {s.reason && <Field name="Decisione del CEO">{s.reason}</Field>}
+        <Field name="Prova sullo storico"><RunLine run={s.development} /></Field>
+        <Field name="Prova finale (ultimi 12 mesi)"><RunLine run={s.holdout} /></Field>
+        {s.active && (
+          <Field name={s.signals_day ? `Segnali della notte del ${day(s.signals_day)}` : "Segnali della notte"}>
+            {s.signals.length === 0 ? (
+              <span className="text-muted">nessun segnale ancora</span>
+            ) : (
+              <span className="flex flex-wrap gap-1.5" aria-label={`Segnali ${s.ref}`}>
+                {s.signals.map((x) => (
+                  <StatusBadge key={x.symbol} tone={x.signal === "buy" ? "ok" : x.signal === "sell" ? "warn" : "neutral"}>
+                    {`${x.symbol} ${SIGNAL_WORDS[x.signal] ?? x.signal}`}
+                  </StatusBadge>
+                ))}
+              </span>
+            )}
+            {s.nights_without_signals > 0 && (
+              <span className="block text-xs text-warn">{`${s.nights_without_signals} ${s.nights_without_signals === 1 ? "notte" : "notti"} di fila senza segnali: niente nuovi ingressi da questa strategia`}</span>
+            )}
+          </Field>
+        )}
+        <Field name="Codice"><CodeBlock s={s} /></Field>
+      </dl>
+    </div>
+  );
+}
+
+function StrategyItem({ s, withCriteria }: { s: LabStrategy; withCriteria: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li aria-label={s.ref} className="border-b border-border py-1 last:border-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="grid w-full grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1 rounded-sm px-1 py-2 text-left text-sm hover:bg-card/60 md:grid-cols-[1rem_minmax(0,14rem)_minmax(0,1fr)_minmax(0,16rem)] md:gap-x-3"
+      >
+        <ChevronRight className={cn("h-4 w-4 text-muted transition-transform", open && "rotate-90")} aria-hidden />
+        <span className="flex flex-wrap items-center gap-1.5">
+          <span className="num font-semibold">{s.ref}</span>
+          <StrategyStatusBadge status={s.status} />
+          {s.over_cap && <StatusBadge tone="warn" title="già 5 sperimentali: ignorata finché un posto si libera">oltre il limite</StatusBadge>}
+        </span>
+        <span className="col-start-2 truncate md:col-start-auto" title={s.description ?? undefined}>
+          {s.description ?? "—"}
+        </span>
+        <span className="col-start-2 md:col-start-auto">
+          <SymbolList symbols={s.universe} max={ROW_SYMBOLS} />
+        </span>
+      </button>
+      {withCriteria && s.criteria && (
+        <div className="pb-2 pl-7 pr-1">
+          <CriteriaBars c={s.criteria} refName={s.ref} promoted={s.status === "new" || s.status === "new_reale"} />
+        </div>
+      )}
+      {withCriteria && !s.criteria && <p className="pb-2 pl-7 text-xs text-muted">Criteri non ancora misurati</p>}
+      {open && <Details s={s} />}
+    </li>
+  );
+}
+
+function Section({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
+  return (
+    <Card role="region" aria-label={title}>
+      <CardContent className="space-y-2 pt-6">
+        <h2 className="text-lg font-semibold">{title}</h2>
+        {note && <p className="text-xs text-muted">{note}</p>}
+        {children}
+      </CardContent>
+    </Card>
+  );
+}
+
+function StrategyList({ items, empty, withCriteria = false, label }: { items: LabStrategy[]; empty: string; withCriteria?: boolean; label: string }) {
+  if (items.length === 0) return <p className="text-sm text-muted">{empty}</p>;
+  return (
+    <ul aria-label={label}>
+      {items.map((s) => (
+        <StrategyItem key={s.ref} s={s} withCriteria={withCriteria} />
+      ))}
+    </ul>
+  );
+}
+
+function RecentRuns({ runs }: { runs: LabRecentRun[] }) {
+  if (runs.length === 0) return null;
+  return (
+    <div className="space-y-1 pt-2">
+      <h3 className="text-sm font-semibold">Ultime prove</h3>
+      <ul aria-label="Ultime prove" className="space-y-1">
+        {runs.map((r) => {
+          const st = RUN_STATUS[r.status] ?? { label: r.status, tone: "neutral" as StatusTone };
+          return (
+            <li key={r.backtest_id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-border py-1.5 text-sm first:border-t-0">
+              <span className="num font-semibold">{r.lab_ref ?? "—"}</span>
+              <span className="text-muted">{runKind(r.kind)}</span>
+              <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+              {r.lookahead && <StatusBadge tone="danger">{LOOKAHEAD[r.lookahead] ?? r.lookahead}</StatusBadge>}
+              <span className="num ml-auto text-xs text-muted">{formatDateTime(r.finished_at ?? r.created_at)}</span>
+              {r.status === "completed" && <span className="num basis-full text-xs">{metricsText(r.metrics)}</span>}
+              {r.error && <span className="basis-full break-words text-xs text-loss">{r.error}</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function Laboratorio({ lab }: { lab: LabOverview["laboratorio"] }) {
+  if (!lab) return <p className="text-sm text-muted">Il portafoglio Laboratorio non c'è ancora.</p>;
+  return (
+    <div className="space-y-2">
+      <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+        <dt className="text-muted">Valore</dt>
+        <dd><Money value={lab.equity_eur} /></dd>
+        <dt className="text-muted">Liquidità</dt>
+        <dd><Money value={lab.cash_eur} /></dd>
+        <dt className="text-muted">Posizioni aperte</dt>
+        <dd className="num">{lab.positions.length}</dd>
+      </dl>
+      {lab.positions.length > 0 && (
+        <ul aria-label="Posizioni del Laboratorio" className="space-y-1 text-sm">
+          {lab.positions.map((p) => (
+            <li key={p.symbol} className="flex flex-wrap items-center gap-x-3 border-t border-border py-1 first:border-t-0">
+              <span className="num font-medium">{p.symbol}</span>
+              <span className="num text-muted">{formatQty(p.qty)}</span>
+              <span className="ml-auto"><Money value={p.market_value_eur} /></span>
+              <Pnl value={p.unrealized_pnl_eur} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <Link to={`/portafogli/${lab.portfolio_id}`} className="text-sm text-accent hover:underline">
+        {`Apri ${lab.name}${lab.code ? ` (${lab.code})` : ""}`}
+      </Link>
+    </div>
+  );
+}
+
+function Consumption({ data }: { data: LabOverview }) {
+  const { cage, consumption } = data;
+  const cageText = cage.up == null ? "nessuna notte ancora" : cage.up ? "attiva" : "ferma";
+  return (
+    <div className="space-y-3">
+      <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+        <dt className="text-muted">Tentativi del mese</dt>
+        <dd>
+          <span className="num">{consumption.attempts_this_month}</span>
+          <span className="text-xs text-muted"> · ogni codice nuovo alza la soglia di approvazione del CEO</span>
+        </dd>
+        <dt className="text-muted">Prove di oggi</dt>
+        <dd className="num">{consumption.runs_today}</dd>
+        <dt className="text-muted">Posti liberi in Laboratorio</dt>
+        <dd className="num">{`${data.slots_free} di ${CRITERIA.slots}`}</dd>
+        <dt className="text-muted">Gabbia</dt>
+        <dd className={cn(cage.up === false && "text-warn")}>{cageText}</dd>
+        <dt className="text-muted">Lavori in coda</dt>
+        <dd className="num">{cage.queued_jobs ?? "—"}</dd>
+        <dt className="text-muted">Ultima notte</dt>
+        <dd className="num">{day(cage.last_night)}</dd>
+        <dt className="text-muted">Ultimo errore del codice</dt>
+        <dd className="break-words">{cage.last_error ? `${cage.last_error.ref} · ${day(cage.last_error.day)}: ${cage.last_error.message ?? "errore sconosciuto"}` : "nessuno"}</dd>
+      </dl>
+      <div className="space-y-1">
+        <h3 className="text-sm font-semibold">Ultime notti</h3>
+        {data.nights.length === 0 ? (
+          <p className="text-sm text-muted">Nessuna notte ancora</p>
+        ) : (
+          <ul aria-label="Ultime notti" className="space-y-1">
+            {data.nights.map((n) => {
+              const st = NIGHT[n.status] ?? { label: n.status, tone: "neutral" as StatusTone };
+              return (
+                <li key={`${n.day}-${n.ref}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-border py-1 text-sm first:border-t-0">
+                  <span className="num text-muted">{day(n.day)}</span>
+                  <span className="num font-semibold">{n.ref}</span>
+                  <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+                  {n.message && n.status !== "ok" && <span className="basis-full break-words text-xs text-muted">{n.message}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** «Sperimentatore»: everything the Sperimentatore does, in one place, read only. */
+export default function Sperimentatore() {
+  const { data, isError, isLoading } = useLabOverview();
+  const by = (...statuses: string[]) => (data?.strategies ?? []).filter((s) => statuses.includes(s.status));
+  const inTrial = by("in_prova", "respinta");
+  const inLab = by("sperimentale");
+  const promoted = by("new", "new_reale");
+  const retired = by("ritirata");
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Sperimentatore" />
+      <p className="text-sm text-muted">
+        Le strategie che lo Sperimentatore scrive in codice e prova sullo storico; il CEO decide quali vanno nel portafoglio Laboratorio
+        (al massimo {CRITERIA.slots}, {formatDecimal(String(CRITERIA.shareEur), 0)} € ciascuna) e quali promuovere. Pagina in sola lettura.
+      </p>
+      {isError && <p className="text-loss">Impossibile leggere il Laboratorio</p>}
+      {isLoading && <p className="text-sm text-muted">Caricamento…</p>}
+      {data && (
+        <>
+          <Section title="In prova" note="Scritte e provate di recente, senza una decisione del CEO; le respinte con il motivo.">
+            <StrategyList items={inTrial} empty="Nessuna strategia in prova" label="Strategie in prova" />
+            <RecentRuns runs={data.recent_runs} />
+          </Section>
+          <Section
+            title="In Laboratorio"
+            note={`Sperimentali approvate dal CEO: operano solo nel portafoglio Laboratorio. Per la promozione a «new»: almeno ${CRITERIA.days} giorni di borsa, ${CRITERIA.trades} operazioni chiuse, risultato netto sopra zero, perdita massima entro il ${CRITERIA.maxDrawdownPct}% e, per operazione, almeno metà del risultato della prova finale.`}
+          >
+            <StrategyList items={inLab} empty="Nessuna strategia in Laboratorio" withCriteria label="Strategie in Laboratorio" />
+          </Section>
+          <Section title="Promosse «new»" note="Usabili in tutti i portafogli di prova; sui conti reali solo dopo altri 20 giorni di borsa senza problemi, se il CEO lo decide.">
+            <StrategyList items={promoted} empty="Nessuna strategia promossa" withCriteria label="Strategie promosse" />
+          </Section>
+          <Section title="Ritirate">
+            <StrategyList items={retired} empty="Nessuna strategia ritirata" label="Strategie ritirate" />
+          </Section>
+          <Section title="Portafoglio Laboratorio">
+            <Laboratorio lab={data.laboratorio} />
+          </Section>
+          <Section title="Consumo e gabbia" note="La gabbia è il contenitore chiuso, senza rete, dove gira il codice: prove sullo storico e, ogni sera, i segnali.">
+            <Consumption data={data} />
+          </Section>
+        </>
+      )}
+    </div>
+  );
+}

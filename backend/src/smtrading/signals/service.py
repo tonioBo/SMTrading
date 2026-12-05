@@ -166,6 +166,7 @@ class StrategySignal:
     timeframe: str | None
     status: str
     symbols: list[SymbolSignal] = field(default_factory=list)
+    lab_status: str | None = None  # a lab strategy: sperimentale / new / new_reale
 
 
 @dataclass
@@ -611,7 +612,7 @@ async def _lab_signals(session: AsyncSession) -> list[StrategySignal]:
             out.append(StrategySignal(
                 portfolio_id=p.id if p else None, portfolio_name=p.name if p else None,
                 ref=ref, name=decl.get("description") or ref, type=LAB_TYPE, params={},
-                timeframe="1d", status=status, symbols=list(rows)))
+                timeframe="1d", status=status, symbols=list(rows), lab_status=st.status))
     return out
 
 

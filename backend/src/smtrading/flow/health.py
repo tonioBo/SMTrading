@@ -112,6 +112,16 @@ def _job(sections: dict, name: str, label: str) -> dict[str, str]:
     return _node(state, f"{label}: {row.get('note') or 'da controllare'}")
 
 
+def gabbia_node(sections: dict) -> dict[str, str]:
+    """«Gabbia del Laboratorio»: the worst of its worker job («lab nightly») and the «Laboratorio»
+    health section (cage down or code in error last night)."""
+    job = _job(sections, "lab nightly", "gabbia del Laboratorio")
+    if "lab" not in sections or job["state"] in (BAD, UNKNOWN):
+        return job
+    lab = _section(sections, "lab")
+    return lab if _RANK[lab["state"]] >= _RANK[job["state"]] else job
+
+
 def _px(status: dict | None, sections: dict) -> dict[str, str]:
     providers = _section(sections, "providers")
     if status is None:
@@ -354,6 +364,7 @@ async def _build(session: AsyncSession, redis, now: datetime) -> dict[str, Any]:
         "ng": ng,
         "ds": ds,
         "sp": _job(sections, "storico prezzi", "storico dei prezzi"),
+        "gabbia": gabbia_node(sections),
         "tv": tv,
         **_agents(snap, agents, cfg, now),
         **conns,

@@ -725,7 +725,7 @@ def lab_section(last_night: list[tuple[str, date, str, str | None]],
                         f"nella notte del {day:%d/%m}", **data)
 
 
-async def _lab(session: AsyncSession, redis) -> dict[str, Any]:
+async def lab_health(session: AsyncSession, redis) -> dict[str, Any]:
     newest = await session.scalar(select(func.max(LabNight.day)))
     rows = [] if newest is None else [
         (n.ref, n.day, n.status, n.message) for n in await session.scalars(
@@ -891,7 +891,7 @@ async def system_health(session: AsyncSession, redis, *, now: datetime | None = 
     sections["costs"] = await _guard(session, "costs", lambda: _costs(session, today))
     sections["mcp"] = await _guard(session, "mcp", lambda: _mcp(session, now))
     sections["backup"] = await _guard(session, "backup", lambda: _backup(session, now))
-    sections["lab"] = await _guard(session, "lab", lambda: _lab(session, redis))
+    sections["lab"] = await _guard(session, "lab", lambda: lab_health(session, redis))
     for key, s in sections.items():
         s["label"] = LABELS[key]
     status = worst(s["status"] for s in sections.values())
