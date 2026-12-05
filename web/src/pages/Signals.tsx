@@ -1,15 +1,19 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { useIntradayTriggers } from "@/api/hooks/intraday";
 import { useSignals } from "@/api/hooks/signals";
-import type { IntradayOutcome, IntradayTrigger, SignalSymbol, StrategySignal } from "@/api/types";
+import type { IntradayOutcome, IntradayTrigger, SignalSymbol, SignalsResponse, StrategySignal } from "@/api/types";
+import { selectClass } from "@/components/FormField";
 import { PageHeader } from "@/components/PageHeader";
 import { ExitBadge, SignalBadge } from "@/components/SignalBadges";
 import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime, formatDecimal, formatQty } from "@/lib/format";
-import { DIRECTION_LABELS, STRATEGY_LABELS } from "@/lib/signals";
+import { STRATEGY_LABELS } from "@/lib/signals";
+import { exitFires, explainEntry, explainExit, symbolState, TYPE_WORDS } from "@/lib/signalWords";
 
 const STATUS_TONE = { ok: "ok", "dati incompleti": "warn", "non supportata": "neutral" } as const satisfies Record<string, StatusTone>;
 
@@ -23,18 +27,6 @@ function value(v: string | null): string {
 function paramsText(params: Record<string, unknown>): string {
   const entries = Object.entries(params);
   return entries.length === 0 ? "—" : entries.map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join(", ");
-}
-
-/** Rules whose threshold is a parameter already written in the rule (RSI, ROC levels). */
-const LEVEL_RULES = new Set(["rsi_reversion", "momentum"]);
-
-/** «uscita: RSI 2 sopra 70 · attuale 8,0» (RSI / ROC with one decimal, prices like the table). */
-function exitText(type: string | null, s: SignalSymbol): string | null {
-  if (!s.position || !s.exit) return null;
-  const level = type != null && LEVEL_RULES.has(type);
-  const current = level ? formatDecimal(s.exit.value, 1) : value(s.exit.value);
-  const threshold = level ? "" : ` (${value(s.exit.threshold)})`;
-  return `uscita: ${s.exit.rule}${threshold} · attuale ${current}`;
 }
 
 /** «filtro: Chiusura sopra SMA 200 (183,20) · attuale 190,00 · ok», «filtro: ATR 14 al
@@ -60,77 +52,115 @@ const OUTCOME_LABELS: Record<IntradayOutcome, { text: string; tone: StatusTone }
   failed: { text: "non riuscito", tone: "danger" },
 };
 
-function SymbolRow({ s, type, intraday }: { s: SignalSymbol; type: string | null; intraday: boolean }) {
-  const exit = exitText(type, s);
-  const filters = filterTexts(s);
+type Group = SignalsResponse["portfolios"][number];
+
+const typeWord = (type: string | null) => (type == null ? "—" : (TYPE_WORDS[type] ?? STRATEGY_LABELS[type] ?? type));
+const groupKey = (p: Group) => p.portfolio_id ?? "none";
+const groupName = (p: Group) => (p.portfolio_id == null ? "Senza portafoglio" : (p.portfolio_name ?? "—"));
+const isActive = (s: SignalSymbol, type: string | null) => exitFires(s) || symbolState(s, type) === "ready";
+
+/** «2 pronti a entrare · 1 in posizione · 5 in attesa» of a strategy. */
+function counts(strategy: StrategySignal): string {
+  const n = { ready: 0, held: 0, waiting: 0 };
+  for (const s of strategy.symbols) n[symbolState(s, strategy.type)] += 1;
+  return `${n.ready} pronti a entrare · ${n.held} in posizione · ${n.waiting} in attesa`;
+}
+
+function SymbolDetail({ s, type, intraday }: { s: SignalSymbol; type: string | null; intraday: boolean }) {
+  const exit = explainExit(s, type);
   return (
-    <TableRow>
-      <TableCell className="font-medium">{s.symbol}</TableCell>
-      <TableCell className="num text-right">{s.last == null || s.last === "" ? "—" : formatQty(s.last)}</TableCell>
-      <TableCell>{s.indicator ?? "—"}</TableCell>
-      <TableCell className="num text-right">{value(s.value_closed)}</TableCell>
-      <TableCell className="num text-right">{value(s.value_now)}</TableCell>
-      <TableCell className="num">{s.direction == null ? value(s.threshold) : `${DIRECTION_LABELS[s.direction] ?? s.direction} ${value(s.threshold)}`}</TableCell>
-      <TableCell className="num text-right">{value(s.distance)}</TableCell>
-      <TableCell>
-        <div className="flex flex-col items-start gap-1">
-          <SignalBadge s={s} type={type} />
-          {filters.map((f) => (
-            <span key={f.text} className={`num whitespace-nowrap text-xs ${f.passed ? "text-muted" : "text-warn"}`}>
-              {f.text}
-            </span>
-          ))}
-          {exit && (
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="num whitespace-nowrap text-xs text-muted">{exit}</span>
-              <ExitBadge type={type} s={s} />
-            </div>
-          )}
-        </div>
-      </TableCell>
-      <TableCell className="whitespace-nowrap text-muted">{s.as_of ? formatDateTime(s.as_of) : "—"}</TableCell>
-      <TableCell>{intraday ? "sì" : "no"}</TableCell>
-    </TableRow>
+    <li className="space-y-1 border-t border-border py-2 first:border-t-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">{s.symbol}</span>
+        <SignalBadge s={s} type={type} />
+        <ExitBadge type={type} s={s} />
+        {intraday && <StatusBadge tone="info">in giornata</StatusBadge>}
+        <span className="num ml-auto text-xs text-muted">
+          {`${s.last == null || s.last === "" ? "—" : formatQty(s.last)} · ${s.as_of ? formatDateTime(s.as_of) : "—"}`}
+        </span>
+      </div>
+      <p className="num break-words text-sm">{explainEntry(s, type)}</p>
+      {filterTexts(s).map((f) => (
+        <p key={f.text} className={`num break-words text-xs ${f.passed ? "text-muted" : "text-warn"}`}>
+          {f.text}
+        </p>
+      ))}
+      {exit && <p className="num break-words text-xs text-muted">{exit}</p>}
+    </li>
   );
 }
 
-function StrategyBlock({ strategy }: { strategy: StrategySignal }) {
+function StrategyRow({ strategy, symbols, open, onToggle }: { strategy: StrategySignal; symbols: SignalSymbol[]; open: boolean; onToggle: () => void }) {
+  const Icon = open ? ChevronDown : ChevronRight;
   return (
-    <section aria-label={`Strategia ${strategy.ref}`} className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
+    <li className="border-t border-border first:border-t-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 py-2 text-left text-sm hover:bg-muted/5"
+      >
+        <Icon className="h-4 w-4 shrink-0 text-muted" aria-hidden />
         <span className="num font-semibold">{strategy.ref}</span>
-        <span>{strategy.name}</span>
+        <span className="min-w-0 break-words">{strategy.name}</span>
         <span className="text-muted" title={strategy.type ?? undefined}>
-          {strategy.type == null ? "—" : (STRATEGY_LABELS[strategy.type] ?? strategy.type)}
+          {typeWord(strategy.type)}
         </span>
-        <span className="num text-muted">{paramsText(strategy.params)}</span>
         <StatusBadge tone="neutral">{strategy.timeframe ?? "—"}</StatusBadge>
-        {strategy.status !== "ok" && <StatusBadge tone={STATUS_TONE[strategy.status] ?? "neutral"}>{strategy.status}</StatusBadge>}
-      </div>
-      {strategy.symbols.length > 0 && (
-        <Table aria-label={`Segnali ${strategy.ref}`}>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Simbolo</TableHead>
-              <TableHead className="text-right">Ultimo</TableHead>
-              <TableHead>Indicatore</TableHead>
-              <TableHead className="text-right">Chiusura</TableHead>
-              <TableHead className="text-right">Se chiudesse ora</TableHead>
-              <TableHead>Soglia</TableHead>
-              <TableHead className="text-right">Distanza</TableHead>
-              <TableHead>Stato</TableHead>
-              <TableHead>Aggiornato</TableHead>
-              <TableHead>In giornata</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {strategy.symbols.map((s) => (
-              <SymbolRow key={s.symbol} s={s} type={strategy.type} intraday={strategy.intraday === true} />
-            ))}
-          </TableBody>
-        </Table>
+        {strategy.status !== "ok" && <StatusBadge tone={STATUS_TONE[strategy.status as keyof typeof STATUS_TONE] ?? "neutral"}>{strategy.status}</StatusBadge>}
+        <span className="num w-full pl-6 text-xs text-muted sm:ml-auto sm:w-auto sm:pl-0">{counts(strategy)}</span>
+      </button>
+      {open && (
+        <div className="pb-3 pl-6">
+          <p className="num break-words text-xs text-muted">{`parametri: ${paramsText(strategy.params)}`}</p>
+          {symbols.length > 0 && (
+            <ul aria-label={`Segnali ${strategy.ref}`}>
+              {symbols.map((s) => (
+                <SymbolDetail key={s.symbol} s={s} type={strategy.type} intraday={strategy.intraday === true} />
+              ))}
+            </ul>
+          )}
+        </div>
       )}
-    </section>
+    </li>
+  );
+}
+
+interface ActiveItem {
+  group: Group;
+  strategy: StrategySignal;
+  s: SignalSymbol;
+  exit: boolean;
+}
+
+/** «Segnali attivi adesso»: the exits that fire first, then the entries ready to go. */
+function ActiveList({ items }: { items: ActiveItem[] }) {
+  return (
+    <Card className="mb-4">
+      <CardHeader className="pb-2">
+        <CardTitle>{`Segnali attivi adesso (${items.length})`}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        {items.length === 0 ? (
+          <p className="text-sm text-muted">Nessun segnale attivo adesso</p>
+        ) : (
+          <ul aria-label="Segnali attivi adesso">
+            {items.map(({ group, strategy, s, exit }) => (
+              <li key={`${groupKey(group)}-${strategy.ref}-${s.symbol}-${exit}`} className="space-y-1 border-t border-border py-2 first:border-t-0">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <StatusBadge tone={exit ? "danger" : "ok"}>{exit ? "uscita" : "ingresso"}</StatusBadge>
+                  <span className="font-medium">{s.symbol}</span>
+                  <span className="min-w-0 break-words text-muted">
+                    {`${group.portfolio_code ?? groupName(group)} · ${strategy.ref} · ${typeWord(strategy.type)} · ${strategy.timeframe ?? "—"}`}
+                  </span>
+                </div>
+                <p className="num break-words text-sm">{exit ? explainExit(s, strategy.type) : explainEntry(s, strategy.type)}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -186,48 +216,115 @@ export default function Signals() {
   const { data, isError, isLoading } = useSignals();
   const triggers = useIntradayTriggers();
   const [onlyDay, setOnlyDay] = useState(false);
-  const portfolios = (data?.portfolios ?? [])
-    .map((p) => (onlyDay ? { ...p, strategies: p.strategies.filter((s) => s.intraday === true) } : p))
-    .filter((p) => !onlyDay || p.strategies.length > 0);
+  const [onlyActive, setOnlyActive] = useState(false);
+  const [portfolio, setPortfolio] = useState("");
+  const [query, setQuery] = useState("");
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const q = query.trim().toUpperCase();
+  const narrowed = q !== "" || onlyActive;
+  const all = data?.portfolios ?? [];
+  const groups = all
+    .filter((p) => portfolio === "" || groupKey(p) === portfolio)
+    .map((p) => ({
+      group: p,
+      strategies: p.strategies
+        .filter((st) => !onlyDay || st.intraday === true)
+        .map((st) => ({
+          strategy: st,
+          symbols: st.symbols.filter((s) => (q === "" || s.symbol.toUpperCase().includes(q)) && (!onlyActive || isActive(s, st.type))),
+        }))
+        .filter((x) => !narrowed || x.symbols.length > 0),
+    }))
+    .filter((g) => g.strategies.length > 0);
+  const active: ActiveItem[] = [];
+  for (const g of groups) {
+    for (const { strategy, symbols } of g.strategies) {
+      for (const s of symbols) {
+        if (exitFires(s)) active.push({ group: g.group, strategy, s, exit: true });
+        if (symbolState(s, strategy.type) === "ready") active.push({ group: g.group, strategy, s, exit: false });
+      }
+    }
+  }
+  active.sort((a, b) => Number(b.exit) - Number(a.exit));
+  const toggle = (key: string, open: boolean) => setToggled((t) => ({ ...t, [key]: !open }));
+  const empty = onlyDay ? "Nessuna strategia in giornata" : "Nessun simbolo corrisponde ai filtri";
   return (
     <div>
       <PageHeader title="Segnali">
         {data?.as_of && <span className="text-xs text-muted">{`ultimo aggiornamento ${formatDateTime(data.as_of)}`}</span>}
       </PageHeader>
-      <label className="mb-3 flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={onlyDay} onChange={(e) => setOnlyDay(e.target.checked)} className="h-4 w-4 accent-[rgb(var(--accent))]" />
-        Solo in giornata
-      </label>
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <select aria-label="Portafoglio" className={`${selectClass} w-full sm:w-56`} value={portfolio} onChange={(e) => setPortfolio(e.target.value)}>
+          <option value="">Tutti i portafogli</option>
+          {all.map((p) => (
+            <option key={groupKey(p)} value={groupKey(p)}>
+              {p.portfolio_code ? `${groupName(p)} (${p.portfolio_code})` : groupName(p)}
+            </option>
+          ))}
+        </select>
+        <Input aria-label="Cerca simbolo" placeholder="Cerca simbolo" className="w-full sm:w-44" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={onlyActive} onChange={(e) => setOnlyActive(e.target.checked)} className="h-4 w-4 accent-[rgb(var(--accent))]" />
+          Solo segnali attivi
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={onlyDay} onChange={(e) => setOnlyDay(e.target.checked)} className="h-4 w-4 accent-[rgb(var(--accent))]" />
+          Solo in giornata
+        </label>
+      </div>
       {isError && <p className="text-loss">Impossibile caricare i segnali</p>}
       {isLoading ? (
         <p className="text-sm text-muted">Caricamento…</p>
       ) : (
         data &&
-        (portfolios.length === 0 ? (
-          <p className="text-sm text-muted">{onlyDay ? "Nessuna strategia in giornata" : "Nessuna strategia approvata"}</p>
+        (all.length === 0 ? (
+          <p className="text-sm text-muted">Nessuna strategia approvata</p>
         ) : (
-          <div className="space-y-6">
-            {portfolios.map((p) => (
-              <Card key={p.portfolio_id ?? "none"}>
-                <CardHeader>
-                  <CardTitle>
-                    {p.portfolio_id == null ? (
-                      "Senza portafoglio"
-                    ) : (
-                      <Link to={`/portafogli/${p.portfolio_id}`} className="text-accent hover:underline">
-                        {p.portfolio_name}
-                      </Link>
-                    )}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-6">
-                  {p.strategies.map((s) => (
-                    <StrategyBlock key={s.ref} strategy={s} />
-                  ))}
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+          <>
+            <ActiveList items={active} />
+            {groups.length === 0 ? (
+              <p className="text-sm text-muted">{empty}</p>
+            ) : (
+              <div className="space-y-4">
+                {groups.map(({ group, strategies }) => {
+                  const key = groupKey(group);
+                  const open = toggled[key] ?? true;
+                  const Icon = open ? ChevronDown : ChevronRight;
+                  const watched = new Set(group.strategies.flatMap((st) => st.symbols.map((s) => s.symbol))).size;
+                  const now = group.strategies.reduce((n, st) => n + st.symbols.filter((s) => isActive(s, st.type)).length, 0);
+                  return (
+                    <Card key={key}>
+                      <CardHeader className="pb-2">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <button type="button" aria-expanded={open} onClick={() => toggle(key, open)} className="flex min-w-0 items-center gap-2 text-left">
+                            <Icon className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+                            <CardTitle className="break-words">{group.portfolio_code ? `${groupName(group)} · ${group.portfolio_code}` : groupName(group)}</CardTitle>
+                          </button>
+                          <span className="num text-xs text-muted">{`${group.strategies.length} strategie · ${watched} simboli · ${now} segnali adesso`}</span>
+                          {group.portfolio_id != null && (
+                            <Link to={`/portafogli/${group.portfolio_id}`} className="ml-auto text-xs text-accent hover:underline">
+                              apri il portafoglio
+                            </Link>
+                          )}
+                        </div>
+                      </CardHeader>
+                      {open && (
+                        <CardContent>
+                          <ul aria-label={`Strategie ${groupName(group)}`}>
+                            {strategies.map(({ strategy, symbols }) => {
+                              const sk = `${key}/${strategy.ref}`;
+                              const sOpen = toggled[sk] ?? narrowed;
+                              return <StrategyRow key={strategy.ref} strategy={strategy} symbols={symbols} open={sOpen} onToggle={() => toggle(sk, sOpen)} />;
+                            })}
+                          </ul>
+                        </CardContent>
+                      )}
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </>
         ))
       )}
       {(triggers.data?.length ?? 0) > 0 && (

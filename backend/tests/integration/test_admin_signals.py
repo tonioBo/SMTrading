@@ -85,6 +85,7 @@ async def _strategy(admin, symbols):
 
     async with admin.sm() as s:
         p = await create_portfolio(s, name="Portafoglio Prudente", initial_cash=D(500))
+        p.code = "PRU"
         ceo, _ = await agents.create_agent(s, "CEO")
         s.add(Decision(agent_id=ceo.id, kind="strategy", summary="Approvata STR-001",
                        portfolio_id=p.id, symbols=symbols, details={
@@ -118,7 +119,7 @@ async def test_shape_and_cache(admin):
     body = r.json()
     [port] = body["portfolios"]
     assert port["portfolio_id"] == str(p.id)
-    assert port["portfolio_name"] == "Portafoglio Prudente"
+    assert (port["portfolio_name"], port["portfolio_code"]) == ("Portafoglio Prudente", "PRU")
     [st] = port["strategies"]
     assert {k: st[k] for k in ("ref", "name", "type", "timeframe", "status", "intraday")} == {
         "ref": "STR-001", "name": "Approvata STR-001", "type": "rsi_reversion",

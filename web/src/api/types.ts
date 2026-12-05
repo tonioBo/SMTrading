@@ -1540,7 +1540,8 @@ export interface StrategySignal {
 export interface SignalsResponse {
   as_of: string;
   /** portfolio_id/name null: the strategies without any portfolio (listed last) */
-  portfolios: { portfolio_id: string | null; portfolio_name: string | null; strategies: StrategySignal[] }[];
+  /** portfolio_code: the portfolio's short code (null without one; older answers: absent) */
+  portfolios: { portfolio_id: string | null; portfolio_name: string | null; portfolio_code?: string | null; strategies: StrategySignal[] }[];
 }
 
 // --- «Composizione» (GET /api/portfolios/{id}/composition) ----------------------------

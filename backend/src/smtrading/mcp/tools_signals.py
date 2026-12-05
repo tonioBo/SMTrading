@@ -1,0 +1,114 @@
+"""get_active_signals: the approved strategies' entry and exit signals now, in one call (read only).
+
+Built on the «Segnali» page's computation (signals.service through the cached answer of
+GET /api/signals, `admin.routes_signals.cached_body`): a fresh answer is reused, a stale one
+(at most KEEP_S old) is served at once and recomputed in the background, so a call never
+reads every symbol from the providers. `as_of` says when it was computed.
+
+A signal is an entry (`triggered_now` of the entry rule, its filters included) or an exit
+(the exit rule fires while the portfolio holds the symbol). `held` / `qty` say whether the
+portfolio already holds the symbol (an entry on a held symbol is not a new position) and
+`open_entry` whether a buy entry order is already resting. Without portfolio_id: every
+portfolio of the agent (read permission). Strategies not "ok" (incomplete data,
+unsupported type) are counted in `not_evaluated` and give no signal.
+"""
+
+from typing import Any
+
+from mcp.server.mcpserver import MCPServer
+from mcp.types import CallToolResult
+from sqlalchemy import select
+
+from smtrading.agents.service import agent_portfolio_ids, require_permission
+from smtrading.mcp.dto import parse_uuid
+from smtrading.mcp.runtime import ToolCtx, get_runtime, run_tool
+from smtrading.portfolios.models import Portfolio
+
+NOTE = ("Signals of the approved strategies on the newest data (the forming bar when the market is "
+        "open, else the last closed bar). Check one with get_indicators / get_bars only when needed; "
+        "the risk checks still apply to every order.")
+
+
+def _entry(sym: dict) -> dict:
+    now = sym.get("value_now")
+    return {"side": "entry", "rule": f"{sym.get('indicator')} {sym.get('direction')} threshold",
+            "value": now if now is not None else sym.get("value_closed"),
+            "threshold": sym.get("threshold"), "distance": sym.get("distance"),
+            "on": "forming bar" if now is not None else "closed bar",
+            "filters": sym.get("filters") or []}
+
+
+def _exit(sym: dict) -> dict:
+    ex = sym["exit"]
+    return {"side": "exit", "rule": ex.get("rule"), "value": ex.get("value"),
+            "threshold": ex.get("threshold"), "distance": ex.get("distance"),
+            "on": "forming bar" if sym.get("value_now") is not None else "closed bar"}
+
+
+def active_signals(body: dict, portfolios: dict[str, Portfolio]) -> dict:
+    """The tool's answer from the signals answer, limited to `portfolios` (id -> Portfolio)."""
+    out = []
+    for group in body.get("portfolios", []):
+        p = portfolios.get(str(group.get("portfolio_id")))
+        if p is None:
+            continue
+        strategies, watched, not_evaluated, signals = 0, set(), 0, []
+        for s in group.get("strategies", []):
+            strategies += 1
+            if s.get("status") != "ok":
+                not_evaluated += 1
+                continue
+            for sym in s.get("symbols", []):
+                watched.add(sym["symbol"])
+                pos = sym.get("position")
+                found = []
+                if sym.get("triggered_now"):
+                    found.append(_entry(sym))
+                if pos and (sym.get("exit") or {}).get("triggered"):
+                    found.append(_exit(sym))
+                for f in found:
+                    signals.append({
+                        "strategy_id": s.get("ref"), "strategy": s.get("name"), "type": s.get("type"),
+                        "timeframe": s.get("timeframe"), "symbol": sym["symbol"], **f,
+                        "last": sym.get("last"), "bar_time": sym.get("as_of"),
+                        "held": pos is not None, "qty": pos.get("qty") if pos else None,
+                        "open_entry": bool(sym.get("open_entry")),
+                    })
+        signals.sort(key=lambda x: (x["side"] != "exit", x["held"], x["strategy_id"] or "", x["symbol"]))
+        out.append({"portfolio_id": str(p.id), "portfolio": p.name, "code": p.code,
+                    "strategies": strategies, "not_evaluated": not_evaluated,
+                    "symbols_watched": len(watched), "signals_now": len(signals), "signals": signals})
+    return {"as_of": body.get("as_of"), "portfolios": out, "note": NOTE}
+
+
+async def _get_active_signals(ctx: ToolCtx, portfolio_id: Any) -> dict:
+    from smtrading.admin.routes_signals import cached_body  # the admin module imports mcp.dto
+
+    pid = parse_uuid(portfolio_id, "portfolio_id")
+    if pid is not None:
+        await require_permission(ctx.session, ctx.agent_id, pid, "read")
+        ids = [pid]
+    else:
+        ids = await agent_portfolio_ids(ctx.session, ctx.agent_id)
+    rows = {str(p.id): p for p in await ctx.session.scalars(select(Portfolio).where(Portfolio.id.in_(ids)))} \
+        if ids else {}
+    if not rows:
+        return active_signals({"portfolios": []}, {})
+    body = await cached_body(ctx.redis, get_runtime().sessionmaker, ctx.router, ctx.session)
+    return active_signals(body, rows)
+
+
+def register(mcp: MCPServer) -> None:
+    @mcp.tool(structured_output=False)
+    async def get_active_signals(portfolio_id: str | None = None) -> CallToolResult:
+        """The approved strategies' signals NOW, in one call (the «Segnali» computation, cached: cheap,
+        no provider requests per call). portfolio_id (id or code) optional: without it every portfolio
+        you can read. Result: {as_of (when computed), portfolios: [{portfolio_id, portfolio, code,
+        strategies, not_evaluated (incomplete data / unsupported type), symbols_watched, signals_now,
+        signals: [{strategy_id (STR-…), strategy, type, timeframe, symbol, side (entry|exit), rule,
+        value, threshold, distance (<= 0: past the threshold), on (forming bar|closed bar), filters
+        (entry only: [{rule, value, threshold, passed}]), last, bar_time, held, qty, open_entry}]}],
+        note}. Exits first. An entry with held true or open_entry true is not a new position. Use
+        get_indicators / get_bars only to check a signal or for context."""
+        return await run_tool("get_active_signals", {"portfolio_id": portfolio_id},
+                              lambda ctx: _get_active_signals(ctx, portfolio_id))
