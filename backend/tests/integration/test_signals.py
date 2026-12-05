@@ -525,3 +525,67 @@ async def test_backtest_execution_settings_in_params_are_ignored(env):
     assert s.status == "ok"
     assert "slippage_bps" not in s.params
     assert [x.symbol for x in s.symbols] == ["ZZSPY"]
+
+
+async def _lab(env, n, status, universe, **details):
+    from smtrading.lab.models import LabStrategy
+
+    ref = f"LAB-{900000 + n}"
+    env.s.add(LabStrategy(ref=ref, code=f"# {n}", sha256=f"{n:064d}", declaration={
+        "universe": universe, "description": f"Strategia di prova numero {n} del laboratorio",
+        "sets": ["bars_1d"], "macro_series": [], "warmup_days": 0, "stop_pct": None}))
+    await env.decision(ref=ref, status=status, **details)
+    return ref
+
+
+async def test_lab_strategies_give_the_signals_of_the_last_night(env):
+    """LAB rows: the nightly signal of the newest day (buy = entry, sell = exit while held),
+    in the Laboratorio for a sperimentale, in its portfolios for a new; not for the intraday
+    selection; no signal after a night without one."""
+    from datetime import date
+
+    from smtrading.lab.models import LabNight, LabSignal
+    from smtrading.positions.models import Position
+
+    lab = Portfolio(name="Laboratorio S", lab=True)
+    env.s.add(lab)
+    await env.s.flush()
+    a = await _lab(env, 1, "sperimentale", ["ZZSPY", "ZZQQQ"])
+    b = await _lab(env, 2, "new", ["ZZSPY"], portfolios=[str(env.pru.id)])
+    c = await _lab(env, 3, "sperimentale", ["ZZQQQ"])
+    await _lab(env, 4, "ritirata", ["ZZSPY"])
+    d1, d2 = date(2026, 11, 13), date(2026, 11, 16)
+    env.s.add_all([
+        LabSignal(ref=a, day=d1, symbol="ZZSPY", signal="sell"),
+        LabSignal(ref=a, day=d2, symbol="ZZSPY", signal="buy"),
+        LabSignal(ref=a, day=d2, symbol="ZZQQQ", signal="sell"),
+        LabSignal(ref=b, day=d2, symbol="ZZSPY", signal="hold"),
+        LabSignal(ref=c, day=d1, symbol="ZZQQQ", signal="buy"),
+        LabNight(ref=a, day=d2, status="ok"), LabNight(ref=b, day=d2, status="ok"),
+        LabNight(ref=c, day=d1, status="ok"), LabNight(ref=c, day=d2, status="gabbia_ferma"),
+        Position(portfolio_id=lab.id, symbol="ZZQQQ", qty=D(2), avg_price=D(50)),
+    ])
+    await env.s.flush()
+    out = [s for s in await env.run() if s.ref.startswith("LAB-9")]
+    by = {(s.ref, s.portfolio_id): s for s in out}
+    assert set(by) == {(a, lab.id), (b, env.pru.id), (c, lab.id)}
+    sa = by[(a, lab.id)]
+    assert (sa.type, sa.status, sa.timeframe, sa.params) == ("lab", "ok", "1d", {})
+    assert sa.name == "Strategia di prova numero 1 del laboratorio"
+    rows = {r.symbol: r for r in sa.symbols}
+    spy, qqq = rows["ZZSPY"], rows["ZZQQQ"]
+    assert spy.triggered_closed is True and spy.triggered_now is True and spy.position is None
+    assert spy.value_closed is None and spy.threshold is None and spy.value_now is None
+    assert spy.exit is None  # flat: no exit
+    assert spy.as_of == datetime(2026, 11, 16, tzinfo=UTC)
+    assert qqq.triggered_closed is False and qqq.position == {"qty": D(2), "avg_price": D(50)}
+    assert qqq.exit == {"rule": "Segnale d'uscita del codice", "value": None,
+                        "threshold": None, "distance": None, "triggered": True}
+    [hold] = by[(b, env.pru.id)].symbols
+    assert hold.triggered_closed is False and hold.exit is None
+    sc = by[(c, lab.id)]  # the cage was down last night: no signal from it today
+    assert sc.status == "dati incompleti"
+    assert [(r.symbol, r.triggered_closed) for r in sc.symbols] == [("ZZQQQ", None)]
+    # the intraday selection never sees lab strategies
+    picked = await strategy_signals(env.s, env.qs, now=NOW, select=lambda x: x)
+    assert not any(s.ref.startswith("LAB-") for s in picked)

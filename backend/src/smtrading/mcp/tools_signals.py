@@ -8,7 +8,9 @@ reads every symbol from the providers. `as_of` says when it was computed.
 A signal is an entry (`triggered_now` of the entry rule, its filters included) or an exit
 (the exit rule fires while the portfolio holds the symbol). `held` / `qty` say whether the
 portfolio already holds the symbol (an entry on a held symbol is not a new position) and
-`open_entry` whether a buy entry order is already resting. Without portfolio_id: every
+`open_entry` whether a buy entry order is already resting. Lab strategies (type "lab") give
+their code's signal of the last night (`on` "nightly signal": buy = entry, sell = exit while
+held; no «se chiudesse ora» during the day). Without portfolio_id: every
 portfolio of the agent (read permission). Strategies not "ok" (incomplete data,
 unsupported type) are counted in `not_evaluated` and give no signal.
 """
@@ -29,8 +31,15 @@ NOTE = ("Signals of the approved strategies on the newest data (the forming bar 
         "the risk checks still apply to every order.")
 
 
-def _entry(sym: dict) -> dict:
+LAB_ENTRY_RULE = "Segnale d'ingresso del codice"
+LAB_ON = "nightly signal"  # lab strategies: the code's signal computed after the last close
+
+
+def _entry(sym: dict, lab: bool = False) -> dict:
     now = sym.get("value_now")
+    if lab:
+        return {"side": "entry", "rule": LAB_ENTRY_RULE, "value": None, "threshold": None,
+                "distance": None, "on": LAB_ON, "filters": []}
     return {"side": "entry", "rule": f"{sym.get('indicator')} {sym.get('direction')} threshold",
             "value": now if now is not None else sym.get("value_closed"),
             "threshold": sym.get("threshold"), "distance": sym.get("distance"),
@@ -38,11 +47,11 @@ def _entry(sym: dict) -> dict:
             "filters": sym.get("filters") or []}
 
 
-def _exit(sym: dict) -> dict:
+def _exit(sym: dict, lab: bool = False) -> dict:
     ex = sym["exit"]
+    on = LAB_ON if lab else "forming bar" if sym.get("value_now") is not None else "closed bar"
     return {"side": "exit", "rule": ex.get("rule"), "value": ex.get("value"),
-            "threshold": ex.get("threshold"), "distance": ex.get("distance"),
-            "on": "forming bar" if sym.get("value_now") is not None else "closed bar"}
+            "threshold": ex.get("threshold"), "distance": ex.get("distance"), "on": on}
 
 
 def active_signals(body: dict, portfolios: dict[str, Portfolio]) -> dict:
@@ -58,14 +67,15 @@ def active_signals(body: dict, portfolios: dict[str, Portfolio]) -> dict:
             if s.get("status") != "ok":
                 not_evaluated += 1
                 continue
+            lab = s.get("type") == "lab"
             for sym in s.get("symbols", []):
                 watched.add(sym["symbol"])
                 pos = sym.get("position")
                 found = []
                 if sym.get("triggered_now"):
-                    found.append(_entry(sym))
+                    found.append(_entry(sym, lab))
                 if pos and (sym.get("exit") or {}).get("triggered"):
-                    found.append(_exit(sym))
+                    found.append(_exit(sym, lab))
                 for f in found:
                     signals.append({
                         "strategy_id": s.get("ref"), "strategy": s.get("name"), "type": s.get("type"),

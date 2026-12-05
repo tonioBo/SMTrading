@@ -1519,9 +1519,10 @@ export interface SignalExit {
   /** "RSI 14 sopra 70", "SMA 20 sotto SMA 50", "Chiusura sotto minimo 10", "ROC 63 sotto 0",
    * "Chiusura sotto stop 2 × ATR 14" */
   rule: string;
-  value: string;
-  threshold: string;
-  distance: string;
+  /** null for a lab strategy (the code's signal has no value) */
+  value: string | null;
+  threshold: string | null;
+  distance: string | null;
   triggered: boolean;
 }
 
@@ -2405,6 +2406,14 @@ export interface SystemHealth {
     };
     costs: HealthSectionBase & { today_usd?: string; month?: AgentCostMonth };
     mcp: HealthSectionBase & { calls?: number; errors?: number; internal?: number; by_code?: { code: string; count: number }[] };
+    /** The nightly lab signals (missing on an api older than the Laboratorio). */
+    lab?: HealthSectionBase & {
+      last_night?: string | null;
+      cage_up?: boolean | null;
+      strategies?: number;
+      queued_jobs?: number | null;
+      last_error?: { ref: string; day: string; message: string | null } | null;
+    };
     /** Missing on an api older than the automatic backups. */
     backup?: HealthSectionBase & {
       last_ok_at?: string | null;

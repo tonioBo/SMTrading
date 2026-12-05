@@ -13,12 +13,14 @@ Who calls which: `mcp.roles` (run_* only the Sperimentatore).
 
 import re
 from datetime import date, datetime
+from types import SimpleNamespace
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult
 from sqlalchemy import func, select
 
+from smtrading.backtest.models import Backtest
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.lab.criteria import Criteria, lab_criteria
 from smtrading.lab.declaration import parse_declaration
@@ -74,8 +76,22 @@ def slots_free(states: dict[str, LabState]) -> int:
     return max(0, MAX_EXPERIMENTAL - live)
 
 
+def backtest_summary(bt: Any) -> dict[str, Any] | None:
+    """A lab run in short (the CEO cannot read the agent's backtests with get_backtest)."""
+    if bt is None:
+        return None
+    result = bt.result if isinstance(bt.result, dict) else {}
+    metrics = result.get("metrics")
+    return {"backtest_id": bt.id, "kind": (bt.params or {}).get("kind"),
+            "status": getattr(bt.status, "value", bt.status),
+            "from_date": bt.start.date(), "to_date": bt.end.date(),
+            "metrics": metrics if isinstance(metrics, dict) else None, "error": bt.error}
+
+
 def strategy_view(row: Any, state: LabState | None, criteria: Criteria | None,
-                  last_signals_day: date | None, nights_without_signals: int) -> dict[str, Any]:
+                  last_signals_day: date | None, nights_without_signals: int, *,
+                  development: dict[str, Any] | None = None,
+                  holdout: dict[str, Any] | None = None) -> dict[str, Any]:
     decl = row.declaration or {}
     return {
         "ref": row.ref, "status": state.status if state else IN_PROVA,
@@ -88,6 +104,7 @@ def strategy_view(row: Any, state: LabState | None, criteria: Criteria | None,
         "last_backtest_id": row.last_backtest_id, "holdout_backtest_id": row.holdout_backtest_id,
         "criteria": criteria, "last_signals_day": last_signals_day,
         "nights_without_signals": nights_without_signals,
+        "development": development, "holdout": holdout,
     }
 
 
@@ -99,6 +116,36 @@ def _bad_nights(nights: list[LabNight]) -> int:
             break
         n += 1
     return n
+
+
+async def _runs(s: Any, rows: list[LabStrategy]
+                ) -> tuple[dict[str, dict | None], dict[str, dict | None]]:
+    """Per ref the summary of the newest development run and of the hold-out run (the
+    metrics only: the trades stay in the database)."""
+    refs = [r.ref for r in rows]
+    if not refs:
+        return {}, {}
+    cols = (Backtest.id, Backtest.status, Backtest.start, Backtest.end, Backtest.error,
+            Backtest.params, Backtest.result["metrics"].label("metrics"))
+    dev: dict[str, dict | None] = {}
+    for r in (await s.execute(
+            select(*cols).where(Backtest.strategy == "lab",
+                                Backtest.params["lab_ref"].astext.in_(refs),
+                                Backtest.params["kind"].astext == "sviluppo")
+            .order_by(Backtest.created_at))).all():
+        dev[r.params["lab_ref"]] = _summary_row(r)  # the newest wins
+    hold_ids = {r.holdout_backtest_id: r.ref for r in rows if r.holdout_backtest_id}
+    hold: dict[str, dict | None] = {}
+    if hold_ids:
+        for r in (await s.execute(select(*cols).where(Backtest.id.in_(hold_ids)))).all():
+            hold[hold_ids[r.id]] = _summary_row(r)
+    return dev, hold
+
+
+def _summary_row(r: Any) -> dict[str, Any] | None:
+    return backtest_summary(SimpleNamespace(id=r.id, status=r.status, start=r.start, end=r.end,
+                                            error=r.error, params=r.params,
+                                            result={"metrics": r.metrics}))
 
 
 async def _status(ctx: ToolCtx, lab_ref: str | None) -> dict[str, Any]:
@@ -121,9 +168,12 @@ async def _status(ctx: ToolCtx, lab_ref: str | None) -> dict[str, Any]:
         for n in await s.scalars(select(LabNight).where(LabNight.ref.in_(refs))
                                  .order_by(LabNight.ref, LabNight.day.desc())):
             nights.setdefault(n.ref, []).append(n)
+    dev, hold = await _runs(s, rows)
     return {
         "strategies": [strategy_view(r, states.get(r.ref), crit.get(r.ref), last.get(r.ref),
-                                     _bad_nights(nights.get(r.ref, []))) for r in rows],
+                                     _bad_nights(nights.get(r.ref, [])),
+                                     development=dev.get(r.ref), holdout=hold.get(r.ref))
+                       for r in rows],
         "slots_free": slots_free(states),
         "attempts_this_month": await attempts_this_month(s, ctx.agent_id),
     }
@@ -213,7 +263,9 @@ def register(mcp: MCPServer) -> None:
         {trading_days, closed_trades, net_pnl_eur, max_drawdown_pct, live_mean_per_trade,
         holdout_mean_per_trade, live_vs_holdout, met: {criterion: bool}, all_met, stale
         (60 trading days without meeting them), reale_ready, nights_without_signals}),
-        last_signals_day (newest nightly signals), nights_without_signals}], slots_free
+        last_signals_day (newest nightly signals), nights_without_signals, development and
+        holdout (the newest development run and the hold-out run in short: {backtest_id,
+        kind, status, from_date, to_date, metrics, error}, null when none)}], slots_free
         (sperimentale places left of 5), attempts_this_month (your codes this month)}."""
         return await run_tool("get_lab_status", {"lab_ref": lab_ref},
                               lambda ctx: _status(ctx, lab_ref))

@@ -122,6 +122,10 @@ async def test_lab_status_shapes(env):
     assert sa["criteria"]["closed_trades"] == 0 and "met" in sa["criteria"]
     assert sa["universe"] == ["AAPL"] and len(sa["sha256"]) == 64
     assert sb["status"] == "in_prova" and sb["criteria"] is None and sb["last_signals_day"] is None
+    # the runs in short, for the CEO (get_backtest is the owner's)
+    assert sa["development"]["status"] == "queued" and sa["development"]["kind"] == "sviluppo"
+    assert sa["development"]["backtest_id"] == a["backtest_id"]
+    assert sa["development"]["from_date"] == "2022-01-03" and sa["holdout"] is None
     err, one = await env["call"]("get_lab_status", {"lab_ref": b["lab_ref"]}, token)
     assert not err and [x["ref"] for x in one["strategies"]] == [b["lab_ref"]]
     assert one["attempts_this_month"] == 2

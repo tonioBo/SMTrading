@@ -34,6 +34,7 @@ Every section is built from data the system already keeps, nothing is called out
 A section that cannot be read (Redis or a table) is `attenzione` with the reason, never
 a failed page. The pure functions take plain values (tests use fakes)."""
 
+import json
 import logging
 import os
 import time
@@ -57,6 +58,8 @@ from smtrading.connectors.models import Connector
 from smtrading.connectors.service import DATA_SOURCE_CONNECTORS
 from smtrading.instruments.market_hours import market_status
 from smtrading.instruments.models import Instrument
+from smtrading.lab import nightly as lab_nightly
+from smtrading.lab.models import LabNight
 from smtrading.marketdata import quality, quota
 from smtrading.marketdata.cache import read_quote_meta
 from smtrading.marketdata.registry import PROVIDERS
@@ -113,13 +116,16 @@ JOB_INTERVALS: dict[str, float] = {
     "twins recap": 60,
     # the catalog's monthly liquidity check: a pass every instruments.liquidity.CHECK_S (idle but on its day)
     "catalog liquidity": 3600,
+    # the nightly signals of the Laboratorio: a pass every lab.nightly.TICK_S (idle but in the evening)
+    "lab nightly": 300,
 }
 SCALPER = "scalper"
 LATE_FACTOR = 3  # a pass later than 3 intervals is late
 GATED_JOBS = ("protection alarm", "goal alerts", "plan closer", "pre-open check",
               "hand-off watchdog", "weekly report", "system sentinel",
               "broker tradability", "scalper", "intraday", "neurograph export", "neurograph barre1m",
-              "neurograph portafoglio", "twins", "twins recap", "catalog liquidity")
+              "neurograph portafoglio", "twins", "twins recap", "catalog liquidity",
+              "lab nightly")
 GATE_GRACE_S = 15 * 60  # the gated jobs may wait for the startup gate this long
 CONNECTOR_CHECK_LATE_S = 15 * 60
 PAPERCLIP_LATE_S = 15 * 60
@@ -683,6 +689,61 @@ async def _backup(session: AsyncSession, now: datetime) -> dict[str, Any]:
     return backup_section(await backup_service.load_state(session), now)
 
 
+# -- the Laboratorio ---------------------------------------------------------------------
+
+def lab_section(last_night: list[tuple[str, date, str, str | None]],
+                last_error: tuple[str, date, str | None] | None,
+                queue: dict[str, Any] | None) -> dict[str, Any]:
+    """The nightly lab signals: `last_night` the (ref, day, status, message) of the newest night,
+    `last_error` the newest night in error, `queue` what the worker published (job folders
+    waiting for the cage; None: not published). The cage is up unless the last night found it
+    down; a cage down or a code error last night is attenzione (no signals for those
+    strategies; open positions keep their protections)."""
+    day = max((d for _, d, _, _ in last_night), default=None)
+    down = [r for r, _, st, _ in last_night if st == lab_nightly.GABBIA]
+    errors = [r for r, _, st, _ in last_night if st == lab_nightly.ERROR]
+    data = {"last_night": day.isoformat() if day else None,
+            "cage_up": None if day is None else not down,
+            "strategies": len(last_night),
+            "queued_jobs": (queue or {}).get("queued"),
+            "last_error": None if last_error is None else {
+                "ref": last_error[0], "day": last_error[1].isoformat(),
+                "message": last_error[2]}}
+    if day is None:
+        return _section(OK, "Nessuna notte del Laboratorio ancora", **data)
+    reasons = []
+    if down:
+        reasons.append(f"Laboratorio: gabbia ferma nella notte del {day:%d/%m}, nessun segnale "
+                       f"per {', '.join(down)}")
+    if errors:
+        reasons.append(f"Laboratorio: codice in errore nella notte del {day:%d/%m}: "
+                       f"{', '.join(errors)}")
+    if reasons:
+        return _section(WARN, reasons[0], reasons, **data)
+    n = len(last_night)
+    return _section(OK, f"Segnali di {n} {'strategia' if n == 1 else 'strategie'} calcolati "
+                        f"nella notte del {day:%d/%m}", **data)
+
+
+async def _lab(session: AsyncSession, redis) -> dict[str, Any]:
+    newest = await session.scalar(select(func.max(LabNight.day)))
+    rows = [] if newest is None else [
+        (n.ref, n.day, n.status, n.message) for n in await session.scalars(
+            select(LabNight).where(LabNight.day == newest).order_by(LabNight.ref))]
+    err = (await session.execute(
+        select(LabNight.ref, LabNight.day, LabNight.message)
+        .where(LabNight.status == lab_nightly.ERROR)
+        .order_by(LabNight.day.desc(), LabNight.ref).limit(1))).first()
+    queue = None
+    try:
+        raw = await redis.get(lab_nightly.QUEUE_KEY)
+        queue = json.loads(raw) if raw else None
+    except Exception:
+        log.debug("lab queue unreadable", exc_info=True)
+    return lab_section(rows, tuple(err) if err else None,
+                       queue if isinstance(queue, dict) else None)
+
+
 # -- version ----------------------------------------------------------------------------
 
 def version_info(worker_started_at: str | None) -> dict[str, Any]:
@@ -698,7 +759,7 @@ LABELS = {
     "paperclip": "Lettura di Paperclip", "cycles": "Cicli agenti di oggi",
     "watchdog": "Passaggi mancanti", "telegram": "Telegram", "costs": "Costi agenti",
     "mcp": "Errori MCP", "backup": "Backup", "price_quality": "Qualità dei prezzi",
-    "quotas": "Quota delle fonti",
+    "quotas": "Quota delle fonti", "lab": "Laboratorio",
 }
 
 
@@ -830,6 +891,7 @@ async def system_health(session: AsyncSession, redis, *, now: datetime | None = 
     sections["costs"] = await _guard(session, "costs", lambda: _costs(session, today))
     sections["mcp"] = await _guard(session, "mcp", lambda: _mcp(session, now))
     sections["backup"] = await _guard(session, "backup", lambda: _backup(session, now))
+    sections["lab"] = await _guard(session, "lab", lambda: _lab(session, redis))
     for key, s in sections.items():
         s["label"] = LABELS[key]
     status = worst(s["status"] for s in sections.values())

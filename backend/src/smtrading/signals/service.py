@@ -61,6 +61,17 @@ threshold, passed}; empty without filters): sma_filter (any type, the close abov
 SMA n), volume_breakout's volume condition and max_atr_pct (ATR as a share of the close at most max_atr_pct). A filter that
 does not pass keeps `triggered_*` false even when the entry rule's value is past its
 threshold (`distance` <= 0): the backtester would not enter either.
+
+Lab strategies (`lab.lifecycle`, active: sperimentale / new / new_reale) add rows of type
+"lab" in the plain output (never through `select`, the intraday watch): name the
+declaration's description, timeframe 1d, no params; per symbol of the universe the newest
+nightly signal (`lab_signals`, computed by `lab.nightly` after the close: there is no «se
+chiudesse ora»): `triggered_closed` = `triggered_now` = the signal is buy, `as_of` its day,
+the value fields null, and while held `exit` {rule «Segnale d'uscita del codice», triggered:
+the signal is sell}. A sperimentale is listed under the Laboratorio portfolio (`portfolios.lab`),
+a new / new_reale under its portfolios. When the newest night of the strategy is not ok
+(cage down, code error) or there is none yet, the strategy is "dati incompleti" with empty
+signals: no new entries from it that day.
 """
 
 import asyncio
@@ -93,6 +104,8 @@ from smtrading.common.errors import SMTError
 from smtrading.engine.models import FILLABLE_STATUSES, Order, OrderSide
 from smtrading.instruments.models import Instrument
 from smtrading.instruments.service import canonical_symbol
+from smtrading.lab.lifecycle import EXPERIMENTAL, lab_lifecycle
+from smtrading.lab.models import LabNight, LabSignal, LabStrategy
 from smtrading.marketdata import indicators
 from smtrading.marketdata.forming import forming_bar
 from smtrading.marketdata.indicators_service import fetch_bars
@@ -113,6 +126,8 @@ APPROVALS = frozenset({APPROVED, MODIFIED})
 # the statuses that replace the previous decision of a ref (informativa etc. do not)
 STATUS_DECISIONS = APPROVALS | {"respinta", "sospesa", "revocata"}
 SIGNAL_TYPES = tuple(s for s in STRATEGIES if s not in IMMEDIATE)
+LAB_TYPE = "lab"
+LAB_EXIT_RULE = "Segnale d'uscita del codice"
 MIN_FETCH_BARS = 250  # RSI is Wilder-smoothed: a long warm-up keeps it near the backtest's
 MAX_CONCURRENCY = 4
 
@@ -533,8 +548,70 @@ async def strategy_signals(
                 ref=a.ref, name=a.name, type=a.type, params=params,
                 timeframe=a.timeframe, status=status, symbols=rows,
             ))
+    if select is None:
+        out += await _lab_signals(session)
     await _mark_holdings(session, out)
     out.sort(key=lambda s: (s.portfolio_name is None, s.portfolio_name or "", s.ref))
+    return out
+
+
+async def _lab_signals(session: AsyncSession) -> list[StrategySignal]:
+    """The active lab strategies' rows (see the module docstring)."""
+    states = {r: st for r, st in (await lab_lifecycle(session)).items() if st.active}
+    if not states:
+        return []
+    refs = list(states)
+    strategies = {ls.ref: ls for ls in await session.scalars(
+        _select(LabStrategy).where(LabStrategy.ref.in_(refs)))}
+    latest_night: dict[str, LabNight] = {}
+    for n in await session.scalars(_select(LabNight).where(LabNight.ref.in_(refs))
+                                   .order_by(LabNight.ref, LabNight.day)):
+        latest_night[n.ref] = n  # the newest wins
+    newest: dict[tuple[str, str], LabSignal] = {}
+    for sig in await session.scalars(_select(LabSignal).where(LabSignal.ref.in_(refs))
+                                     .order_by(LabSignal.ref, LabSignal.symbol, LabSignal.day)):
+        newest[(sig.ref, sig.symbol)] = sig
+    lab = (await session.execute(
+        _select(Portfolio).where(Portfolio.lab.is_(True),
+                                 Portfolio.status != PortfolioStatus.archived)
+        .order_by(Portfolio.created_at).limit(1))).scalar_one_or_none()
+    wanted = {pid for st in states.values() for pid in st.portfolios}
+    portfolios = {p.id: p for p in await session.scalars(
+        _select(Portfolio).where(Portfolio.id.in_(wanted),
+                                 Portfolio.status != PortfolioStatus.archived))} \
+        if wanted else {}
+    out: list[StrategySignal] = []
+    for ref in sorted(states):
+        ls = strategies.get(ref)
+        if ls is None:
+            continue
+        st = states[ref]
+        decl = ls.declaration or {}
+        universe = [str(x).upper() for x in decl.get("universe") or []]
+        night = latest_night.get(ref)
+        status = OK if night is not None and night.status == "ok" else INCOMPLETE
+        rows = []
+        for sym in universe:
+            sig = newest.get((ref, sym)) if status == OK else None
+            if sig is None:
+                rows.append(SymbolSignal(symbol=sym))
+                continue
+            rows.append(SymbolSignal(
+                symbol=sym, triggered_closed=sig.signal == "buy",
+                triggered_now=sig.signal == "buy",
+                as_of=datetime.combine(sig.day, datetime.min.time(), tzinfo=UTC),
+                exit={"rule": LAB_EXIT_RULE, "value": None, "threshold": None,
+                      "distance": None, "triggered": sig.signal == "sell"}))
+        targets = [lab] if st.status == EXPERIMENTAL else [
+            portfolios[p] for p in st.portfolios if p in portfolios]
+        targets = [p for p in targets if p is not None]
+        if not targets:
+            status = INCOMPLETE
+        for p in targets or [None]:
+            out.append(StrategySignal(
+                portfolio_id=p.id if p else None, portfolio_name=p.name if p else None,
+                ref=ref, name=decl.get("description") or ref, type=LAB_TYPE, params={},
+                timeframe="1d", status=status, symbols=list(rows)))
     return out
 
 
