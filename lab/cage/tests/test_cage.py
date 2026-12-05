@@ -164,3 +164,77 @@ def test_indicators_match_smtrading_definitions():
     a = ind.atr(h, lo_, c, 2)  # TR 1, 2.5 -> mean 1.75 at index 1
     assert a.iloc[1] == pytest.approx(1.75)
     assert ind.ibs(pd.Series([2.0]), pd.Series([2.0]), pd.Series([2.0])).iloc[0] == 50.0
+
+
+def _minutes(symbol: str, n: int = 10) -> pd.DataFrame:
+    ts = pd.date_range("2024-01-05T15:00Z", periods=n, freq="1D")
+    return pd.DataFrame({"symbol": symbol, "ts": ts, "open": 1.0, "high": 1.0, "low": 1.0,
+                         "close": 1.0, "volume": 1.0, "known_at": ts + pd.Timedelta(minutes=1)})
+
+
+def heavy_job(root: Path, code: str, runs, sets=None):
+    """A job whose minute bars sit in one Parquet per symbol, like the worker writes them."""
+    from smt_lab.data import heavy_file
+    job = make_job(root, code, runs)
+    for name, frames in (sets or {"bars_1m": {"AAA": _minutes("AAA"),
+                                              "BBB": _minutes("BBB", 3)}}).items():
+        (job / "data" / name).mkdir()
+        for sym, frame in frames.items():
+            frame.to_parquet(job / "data" / name / heavy_file(sym))
+    return job
+
+
+def test_heavy_sets_read_one_symbol_at_a_time_with_cutoff(tmp_path):
+    code = '''
+def signals(data):
+    a, b = len(data.bars_1m("AAA")), len(data.bars_1m_of("BBB"))
+    assert len(data.bars_1m["AAA"]) == a
+    assert len(data.ticks("AAA")) == 0 and list(data.ticks("AAA").columns)
+    assert data.bars_1m.symbols == ["AAA", "BBB"]
+    try:
+        data.bars_1m.groupby("symbol")
+    except AttributeError as e:
+        assert "un simbolo alla volta" in str(e), e
+    else:
+        raise AssertionError("whole set readable")
+    return {s: ["buy" if a == 10 and b == 3 else "hold"] * len(data.days(s))
+            for s in data.universe}
+'''
+    job = heavy_job(tmp_path, code, [{"name": "full", "cutoff": None},
+                                     {"name": "cut-2024-01-10", "cutoff": "2024-01-10"}])
+    process_job(job, LIMITS)
+    r = result(job)
+    assert r["full"]["status"] == "ok", r["full"]
+    assert set(r["full"]["signals"]["AAA"].values()) == {"buy"}
+    assert r["cut-2024-01-10"]["status"] == "ok", r["cut-2024-01-10"]
+    assert set(r["cut-2024-01-10"]["signals"]["AAA"].values()) == {"hold"}
+
+
+def test_heavy_sets_are_loaded_lazily(tmp_path):
+    from smt_lab.data import heavy_file, load
+    job = heavy_job(tmp_path, SIMPLE, [{"name": "full", "cutoff": None}])
+    (job / "data" / "bars_1m" / heavy_file("BBB")).write_bytes(b"not parquet")
+    data = load(job, date(2024, 1, 8))  # BBB is never read while loading
+    aaa = data.bars_1m("AAA")
+    assert len(aaa) == 4 and aaa["known_at"].dt.date.max() <= date(2024, 1, 8)
+    assert data.bars_1m("AAA") is aaa  # the last symbol is kept
+    with pytest.raises(Exception):  # noqa: B017 - only BBB's own read fails
+        data.bars_1m("BBB")
+    assert len(data.bars_1m("AAA")) == 4
+    assert len(data.bars_1m("ZZZ")) == 0
+
+
+def test_heavy_set_cache_holds_one_symbol(tmp_path):
+    from smt_lab.data import load
+    job = heavy_job(tmp_path, SIMPLE, [{"name": "full", "cutoff": None}])
+    data = load(job, None)
+    data.bars_1m("AAA")
+    data.bars_1m("BBB")
+    assert list(data.bars_1m._cache) == ["BBB"]
+
+
+def test_heavy_file_names_are_safe():
+    from smt_lab.data import heavy_file
+    assert heavy_file("AAPL") == "AAPL.parquet"
+    assert "/" not in heavy_file("EUR/USD") and heavy_file("../X") != "../X.parquet"
+    assert "/" not in heavy_file("../X")

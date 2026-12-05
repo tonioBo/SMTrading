@@ -192,8 +192,12 @@ def register(mcp: MCPServer) -> None:
         a code whose signals change when later data is cut, or between two identical runs, ends
         failed with the first day and symbol that differ). code: at most 100 KB, with a
         top-level `def signals(data) -> dict[str, list[str]]` returning, per universe symbol,
-        "buy" / "sell" / "hold" for every trading day of data.bars[symbol]; it runs with no
-        network, pandas/numpy and smt_lab (SMTrading's indicators). The same code (same
+        "buy" / "sell" / "hold" for every trading day data.days(symbol); it runs with no
+        network, pandas/numpy and smt_lab (SMTrading's indicators). data: universe,
+        days(symbol), bars(symbol) (daily, indexed by day), the light sets as DataFrames
+        (bars_1d, news, macro, sentiment, predictions, events, instruments); bars_1m and ticks
+        are read one symbol at a time: data.bars_1m(symbol), data.ticks(symbol) (only the last
+        symbol stays in memory). Every row has known_at (UTC). The same code (same
         SHA-256) is the same strategy (its first declaration holds); every new code is one
         attempt of the month, which raises the CEO's approval bar. universe: 1-50 symbols
         traded together. description: plain Italian, 20-1000 characters. sets: bars_1d

@@ -146,7 +146,7 @@ async def test_tools_exposed_with_their_use(admin):
     names = [t["name"] for t in b["tools"]]
     assert names == neurograph_tool_names()
     assert set(names) == {"get_forecast", "get_bracket_odds", "get_regime", "get_market_link", "get_short_check",
-                          "get_trend_status"}  # get_quote and SMTrading's own tools left out
+                          "get_trend_status", "get_portfolio_risk"}  # get_quote and SMTrading's own tools left out
     by = {t["name"]: t for t in b["tools"]}
     sc = by["get_short_check"]
     assert (sc["calls_24h"], sc["calls_7d"], sc["errors_24h"], sc["errors_7d"]) == (2, 3, 1, 1)
@@ -166,4 +166,6 @@ async def test_tools_admin_only_never_mcp(admin):
     async with httpx.AsyncClient(transport=admin.client._transport, base_url="http://test") as anon:
         assert (await anon.get("/api/neurograph-lab/tools")).status_code in (401, 403)
     names = [t.name for t in await build_mcp().list_tools()]
-    assert not [n for n in names if "lab" in n or n.endswith("_tools")]
+    # the page's routes are no MCP tools (the Laboratorio's own tools, *_lab_*, are another thing)
+    assert not [n for n in names if "neurograph" in n or "sestante" in n or n.endswith("_tools")]
+    assert not [n for n in names if "lab" in n and "_lab_" not in n and not n.endswith("_lab")]

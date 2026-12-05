@@ -1,8 +1,10 @@
-"""Lab job data on the database: every set written as Parquet with ``known_at``."""
+"""Lab job data on the database: every set written as Parquet with ``known_at``; the heavy sets
+(minute bars, ticks) one file per symbol, streamed."""
 
 from datetime import UTC, date, datetime
 
 import pandas as pd
+import pytest
 from sqlalchemy import text
 
 from smtrading.lab.data import build_job_data
@@ -18,6 +20,12 @@ async def _seed(s):
     await s.execute(text(
         "INSERT INTO bars_1m (symbol, ts, open, high, low, close, volume, provider) VALUES "
         "('AAA', '2024-03-04T15:00Z', 10, 10, 10, 10, 5, 'alpaca')"))
+    await s.execute(text(
+        "INSERT INTO bars_1m (symbol, ts, open, high, low, close, volume, provider) VALUES "
+        "('BBB', '2024-03-04T15:00Z', 20, 20, 20, 20, 5, 'alpaca'), "
+        "('BBB', '2024-03-04T15:01Z', 21, 21, 21, 21, 5, 'alpaca'), "
+        "('BBB', '2024-03-07T15:00Z', 22, 22, 22, 22, 5, 'alpaca'), "
+        "('CCC', '2024-03-04T15:00Z', 30, 30, 30, 30, 5, 'alpaca')"))
     await s.execute(text(
         "INSERT INTO price_ticks (symbol, ts, provider, last) VALUES "
         "('AAA', '2024-03-04T15:00:01Z', 'alpaca', 10)"))
@@ -49,11 +57,56 @@ async def test_every_set_is_written_with_known_at(db_session, tmp_path):
     assert counts == {"bars_1d": 2, "bars_1m": 1, "ticks": 1, "news": 1, "macro": 1,
                       "sentiment": 1, "predictions": 1, "events": 2, "instruments": 0}
     for name, n in counts.items():
-        df = pd.read_parquet(tmp_path / "data" / f"{name}.parquet")
+        if name in ("bars_1m", "ticks"):
+            assert not (tmp_path / "data" / f"{name}.parquet").exists()
+            files = sorted(p.name for p in (tmp_path / "data" / name).iterdir())
+            assert files == ["AAA.parquet"], (name, files)
+            df = pd.read_parquet(tmp_path / "data" / name / "AAA.parquet")
+        else:
+            df = pd.read_parquet(tmp_path / "data" / f"{name}.parquet")
         assert len(df) == n
         if n and name != "instruments":
             assert "known_at" in df.columns, name
+    m = pd.read_parquet(tmp_path / "data" / "bars_1m" / "AAA.parquet")
+    assert m["known_at"][0] == pd.Timestamp("2024-03-04T15:01Z")
+    t = pd.read_parquet(tmp_path / "data" / "ticks" / "AAA.parquet")
+    assert t["known_at"][0] == pd.Timestamp("2024-03-04T15:00:01Z") and t["bid"].isna().all()
     macro = pd.read_parquet(tmp_path / "data" / "macro.parquet")
     assert pd.Timestamp(macro["known_at"][0]).date() == date(2024, 3, 30)
     ev = pd.read_parquet(tmp_path / "data" / "events.parquet")
     assert list(ev["stage"]) == ["previsto", "uscito"]
+
+
+async def test_heavy_sets_one_file_per_symbol_in_chunks(db_session, tmp_path, monkeypatch):
+    from smtrading.lab import data as lab_data
+    await _seed(db_session)
+    monkeypatch.setattr(lab_data, "CHUNK_ROWS", 2)
+    decl = parse_declaration({
+        "universe": ["AAA", "BBB", "ZZZ"], "description": "Prova delle barre al minuto.",
+        "sets": ["bars_1m"]})
+    counts = await build_job_data(db_session, decl, date(2024, 3, 1), date(2024, 3, 5), tmp_path)
+    assert counts["bars_1m"] == 3  # AAA 1 + BBB 2 in the period; CCC is not in the universe
+    folder = tmp_path / "data" / "bars_1m"
+    assert sorted(p.name for p in folder.iterdir()) == ["AAA.parquet", "BBB.parquet"]
+    b = pd.read_parquet(folder / "BBB.parquet")
+    assert list(b["close"]) == [20.0, 21.0] and set(b["symbol"]) == {"BBB"}
+    assert list(b["known_at"]) == [pd.Timestamp("2024-03-04T15:01Z"),
+                                   pd.Timestamp("2024-03-04T15:02Z")]
+
+
+async def test_too_many_bytes_refused_while_writing(db_session, tmp_path, monkeypatch):
+    from smtrading.common.errors import SMTError
+    from smtrading.lab import data as lab_data
+    await _seed(db_session)
+    monkeypatch.setattr(lab_data, "CHUNK_ROWS", 1)
+    decl = parse_declaration({
+        "universe": ["AAA", "BBB"], "description": "Prova del tetto in byte dei dati.",
+        "sets": ["bars_1m"]})
+    await build_job_data(db_session, decl, date(2024, 3, 1), date(2024, 3, 8), tmp_path / "ok")
+    light = sum(f.stat().st_size for f in (tmp_path / "ok" / "data").iterdir() if f.is_file())
+    monkeypatch.setattr(lab_data, "MAX_BYTES", light + 1)  # the light files fit, the minutes not
+    with pytest.raises(SMTError) as e:
+        await build_job_data(db_session, decl, date(2024, 3, 1), date(2024, 3, 8),
+                             tmp_path / "big")
+    assert "dati troppo grandi" in e.value.message
+    assert not (tmp_path / "big" / "data").exists()

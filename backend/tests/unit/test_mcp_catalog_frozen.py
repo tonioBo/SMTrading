@@ -75,12 +75,14 @@ stochastic, ibs, down_streak, high_52w, supertrend, turn_of_month) and sma_filte
 run_lab_holdout, get_lab_status and get_lab_code, and the Sperimentatore's role («experimenter») in `mcp.roles`
 (get_lab_status also to the CEO, RM and PM; get_lab_code to the CEO).
 05/12/2026 notte: get_lab_status describes `development` and `holdout` (the last development run and the
-hold-out run in short, for the CEO who cannot read them with get_backtest); schema unchanged."""
+hold-out run in short, for the CEO who cannot read them with get_backtest); schema unchanged.
+05/12/2026 notte (Task 9b, owner decision): run_lab_backtest describes the `data` the code gets, with bars_1m
+and ticks read one symbol at a time; schema unchanged."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "456f9978fa867b8c4d5279dbd99d2619c5a5863926416b362ae7a120d80b206e"
+FROZEN_FINGERPRINT = "ebb308f1a7ff36ca2c4db418e714cb668f8d1ddd74590329ed48e7ee411c9e1f"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

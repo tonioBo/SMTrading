@@ -39,7 +39,15 @@ def test_known_at_of_other_sets():
 
 def test_caps_refuse_big_jobs():
     with pytest.raises(SMTError) as e:
-        lab_data.check_caps({"bars_1d": 1000, "bars_1m": 80_000_000})
+        lab_data.check_caps({"bars_1d": lab_data.MAX_ROWS + 1})
     assert e.value.code == ErrorCode.INVALID_ORDER
-    assert "dati troppo grandi" in e.value.message and "bars_1m" in e.value.message
-    lab_data.check_caps({"bars_1d": 1000, "bars_1m": 79_998_999})
+    assert "dati troppo grandi" in e.value.message and "bars_1d" in e.value.message
+    lab_data.check_caps({"bars_1d": lab_data.MAX_ROWS})
+    assert lab_data.MAX_BYTES == 30 * 2**30
+
+
+def test_heavy_file_names_match_the_cage():
+    assert lab_data.HEAVY == ("bars_1m", "ticks")
+    assert lab_data.heavy_file("AAPL") == "AAPL.parquet"
+    assert lab_data.heavy_file("EUR/USD") == "EUR%2FUSD.parquet"
+    assert "/" not in lab_data.heavy_file("../X")

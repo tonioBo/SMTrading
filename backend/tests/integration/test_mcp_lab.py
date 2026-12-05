@@ -14,7 +14,7 @@ from smtrading.common.db import make_engine
 from smtrading.lab.models import LabNight, LabSignal, LabStrategy
 from smtrading.seed import run_seed
 
-CODE = "def signals(data):\n    return {s: ['hold'] * len(d) for s, d in data.bars.items()}\n"
+CODE = "def signals(data):\n    return {s: ['hold'] * len(data.days(s)) for s in data.universe}\n"
 DECL = {"universe": ["aapl"], "description": "Tiene sempre, per provare gli strumenti del laboratorio",
         "from_date": "2022-01-03", "to_date": "2024-06-28"}
 

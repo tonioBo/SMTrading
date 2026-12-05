@@ -7,7 +7,12 @@ cuts on ``known_at`` for the look-ahead check, so these rules decide what «the 
   because the database has no publication date;
 - sentiment: the day + 1; prediction quotes: the hour + 1 hour;
 - events: the expected values (forecast, previous) at ``first_seen_at`` if earlier than the
-  day before the event, else the day before; the actual value at the event's time (or day)."""
+  day before the event, else the day before; the actual value at the event's time (or day).
+
+The heavy sets (minute bars, ticks) are streamed from the database in chunks of
+:data:`CHUNK_ROWS` into one Parquet per symbol, ``data/<set>/<symbol>.parquet`` (the cage reads
+them one symbol at a time); the files written are measured as they grow and the job is refused
+over :data:`MAX_BYTES`. The light sets are one Parquet each, ``data/<set>.parquet``."""
 
 import calendar
 import shutil
@@ -16,16 +21,36 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.lab.declaration import Declaration
 
-MAX_ROWS = 80_000_000
-MAX_BYTES = 3072 * 2**20
+MAX_ROWS = 80_000_000  # rows of the light sets, built in memory (bars_1d counted up front)
+MAX_BYTES = 30 * 2**30  # every file written, heavy sets included
+CHUNK_ROWS = 100_000
+HEAVY = ("bars_1m", "ticks")
+_TS = pa.timestamp("us", tz="UTC")
+_F = pa.float64()
+_HEAVY_SQL = {
+    "bars_1m": (("SELECT symbol, ts, open, high, low, close, volume FROM bars_1m "
+                 "WHERE symbol = :s AND ts >= :a AND ts < :b AND provider <> 'ticks' "
+                 "ORDER BY ts"), timedelta(minutes=1)),
+    "ticks": (("SELECT symbol, ts, bid, ask, last, volume FROM price_ticks WHERE symbol = :s "
+               "AND ts >= :a AND ts < :b ORDER BY ts"), timedelta(0)),
+}
+_HEAVY_SCHEMA = {
+    "bars_1m": pa.schema([("symbol", pa.string()), ("ts", _TS), ("open", _F), ("high", _F),
+                          ("low", _F), ("close", _F), ("volume", _F), ("known_at", _TS)]),
+    "ticks": pa.schema([("symbol", pa.string()), ("ts", _TS), ("bid", _F), ("ask", _F),
+                        ("last", _F), ("volume", _F), ("known_at", _TS)]),
+}
 _LAG = {"giornaliera": 1, "settimanale": 7}
 
 
@@ -80,6 +105,19 @@ def event_known_at(when: datetime | None, day: date, first_seen: datetime | None
     return preview, actual
 
 
+def heavy_file(symbol: str) -> str:
+    """The file of one symbol in a heavy set's folder (the cage's ``smt_lab.data.heavy_file``)."""
+    return quote(symbol, safe="") + ".parquet"
+
+
+def _too_big(data: Path, size: int) -> SMTError:
+    shutil.rmtree(data, ignore_errors=True)
+    return SMTError(ErrorCode.INVALID_ORDER,
+                    f"dati troppo grandi: oltre {size // 2**20:,} MiB (massimo "
+                    f"{MAX_BYTES // 2**20:,}). Restringi universo, periodo o insiemi."
+                    .replace(",", "."), {"field": "sets"})
+
+
 def check_caps(counts: dict[str, int]) -> None:
     total = sum(counts.values())
     if total > MAX_ROWS:
@@ -100,20 +138,12 @@ async def _count(session: AsyncSession, sql: str, params: dict) -> int:
 
 async def count_rows(session: AsyncSession, decl: Declaration, start: date, end: date
                      ) -> dict[str, int]:
-    a, b = _utc(start), _utc(end + timedelta(days=1))
-    p = {"u": decl.universe, "a": a, "b": b, "da": start, "db": end}
-    counts = {"bars_1d": await _count(
+    """Rows of the sets built in memory that can be large (daily bars); the heavy sets are
+    streamed and capped by bytes instead."""
+    p = {"u": decl.universe, "da": start, "db": end}
+    return {"bars_1d": await _count(
         session, "SELECT count(*) FROM bars_1d WHERE symbol = ANY(:u) AND day >= :da "
                  "AND day <= :db", p)}
-    if "bars_1m" in decl.sets:
-        counts["bars_1m"] = await _count(
-            session, "SELECT count(*) FROM bars_1m WHERE symbol = ANY(:u) AND ts >= :a "
-                     "AND ts < :b", p)
-    if "ticks" in decl.sets:
-        counts["ticks"] = await _count(
-            session, "SELECT count(*) FROM price_ticks WHERE symbol = ANY(:u) AND ts >= :a "
-                     "AND ts < :b", p)
-    return counts
 
 
 def _frame(rows: Iterable[dict]) -> pd.DataFrame:
@@ -127,8 +157,9 @@ async def _rows(session: AsyncSession, sql: str, params: dict) -> list[dict]:
 
 async def build_job_data(session: AsyncSession, decl: Declaration, start: date, end: date,
                          job_dir: Path) -> dict[str, int]:
-    """Writes ``job_dir/data/<set>.parquet`` and returns the rows per set. Refuses (and
-    writes nothing) over :data:`MAX_ROWS` rows or :data:`MAX_BYTES` of files."""
+    """Writes ``job_dir/data/<set>.parquet`` (heavy sets: ``job_dir/data/<set>/<symbol>.parquet``)
+    and returns the rows per set. Refuses over :data:`MAX_ROWS` daily bars or, as soon as the
+    files pass it, :data:`MAX_BYTES`; a refused job leaves no data folder."""
     check_caps(await count_rows(session, decl, start, end))
     a, b = _utc(start), _utc(end + timedelta(days=1))
     p = {"u": decl.universe, "a": a, "b": b, "da": start, "db": end}
@@ -138,16 +169,6 @@ async def build_job_data(session: AsyncSession, decl: Declaration, start: date, 
                                 "AND day <= :db AND provider <> 'ticks' ORDER BY symbol, day, ts",
                        p)
     frames["bars_1d"] = _frame({**r, "known_at": bar_known_at(r["day"])} for r in rows)
-    if "bars_1m" in decl.sets:
-        rows = await _rows(session, "SELECT symbol, ts, open, high, low, close, volume FROM bars_1m "
-                                    "WHERE symbol = ANY(:u) AND ts >= :a AND ts < :b "
-                                    "AND provider <> 'ticks' ORDER BY symbol, ts", p)
-        frames["bars_1m"] = _frame({**r, "known_at": r["ts"] + timedelta(minutes=1)} for r in rows)
-    if "ticks" in decl.sets:
-        rows = await _rows(session, "SELECT symbol, ts, bid, ask, last, volume FROM price_ticks "
-                                    "WHERE symbol = ANY(:u) AND ts >= :a AND ts < :b "
-                                    "ORDER BY symbol, ts", p)
-        frames["ticks"] = _frame({**r, "known_at": r["ts"]} for r in rows)
     if "news" in decl.sets:
         rows = await _rows(session, "SELECT published_at, title, source, provider, symbols, tone, "
                                     "language, country FROM news_items WHERE published_at >= :a "
@@ -201,15 +222,54 @@ async def build_job_data(session: AsyncSession, decl: Declaration, start: date, 
     data.mkdir(parents=True, exist_ok=True)
     for name, df in frames.items():
         df.to_parquet(data / f"{name}.parquet", index=False)
-    size = sum(f.stat().st_size for f in data.iterdir())
+    size = sum(f.stat().st_size for f in data.iterdir() if f.is_file())
     if size > MAX_BYTES:
-        shutil.rmtree(data, ignore_errors=True)
-        raise SMTError(ErrorCode.INVALID_ORDER,
-                       f"dati troppo grandi: {size // 2**20} MiB (massimo {MAX_BYTES // 2**20}). "
-                       "Restringi universo, periodo o insiemi.", {"field": "sets"})
-    return {name: len(df) for name, df in frames.items()}
+        raise _too_big(data, size)
+    counts = {name: len(df) for name, df in frames.items()}
+    del frames
+    for name in (n for n in HEAVY if n in decl.sets):
+        counts[name], size = await _write_heavy(session, name, decl.universe, a, b,
+                                                data / name, size)
+    return counts
 
 
-__all__ = ["MAX_BYTES", "MAX_ROWS", "bar_known_at", "build_job_data", "check_caps",
-           "count_rows", "event_known_at", "macro_known_at", "prediction_known_at",
-           "sentiment_known_at"]
+async def _write_heavy(session: AsyncSession, name: str, universe: list[str], a: datetime,
+                       b: datetime, folder: Path, size: int) -> tuple[int, int]:
+    """Streams one heavy set into ``folder/<symbol>.parquet``, a chunk at a time; returns
+    (rows, bytes written so far in the job). Refuses as soon as the job passes MAX_BYTES."""
+    sql, lag = _HEAVY_SQL[name]
+    schema = _HEAVY_SCHEMA[name]
+    cols = schema.names[:-1]
+    folder.mkdir(parents=True, exist_ok=True)
+    rows = 0
+    for sym in universe:
+        path = folder / heavy_file(sym)
+        writer: pq.ParquetWriter | None = None
+        over = 0
+        result = await session.stream(text(sql).execution_options(yield_per=CHUNK_ROWS),
+                                      {"s": sym, "a": a, "b": b})
+        try:
+            async for part in result.partitions(CHUNK_ROWS):
+                table = pa.table({**{c: [_num(r[i]) for r in part] for i, c in enumerate(cols)},
+                                  "known_at": [r[1] + lag for r in part]}, schema=schema)
+                if writer is None:
+                    writer = pq.ParquetWriter(path, schema)
+                writer.write_table(table)
+                rows += len(part)
+                if size + path.stat().st_size > MAX_BYTES:
+                    over = size + path.stat().st_size
+                    break
+        finally:
+            await result.close()
+            if writer is not None:
+                writer.close()
+        if writer is not None:
+            size += path.stat().st_size
+        if over or size > MAX_BYTES:
+            raise _too_big(folder.parent, max(over, size))
+    return rows, size
+
+
+__all__ = ["CHUNK_ROWS", "HEAVY", "MAX_BYTES", "MAX_ROWS", "bar_known_at", "build_job_data",
+           "check_caps", "count_rows", "event_known_at", "heavy_file", "macro_known_at",
+           "prediction_known_at", "sentiment_known_at"]
