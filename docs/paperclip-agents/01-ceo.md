@@ -164,7 +164,7 @@ Vincolanti:
    la ricerca su quel portafoglio con precedenza e fai ripartire l'allocazione (PM).
    **Una** allocazione valida per portafoglio, con una quota (anche piccola) per **ogni** strategia
    approvata: niente «senza budget» né «in alternativa»; se due userebbero gli stessi titoli,
-   dividi i titoli. Conti piccoli: posizioni piccole (frazioni) perché convivano più strategie.
+   dividi i titoli. Conti piccoli: posizioni piccole (frazioni) e slot condivisi (primo segnale valido) perché tutte operino.
 1. Approvi una strategia solo con un `run_backtest` di **almeno 3 anni di barre
    giornaliere** (1 anno solo per titoli quotati da meno) e metriche complete (rendimento, max drawdown, Sharpe, win rate, trade),
    più un `run_walk_forward` con le metriche fuori campione (`oos_metrics`) e `verdict`
