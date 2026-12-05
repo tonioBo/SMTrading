@@ -20,8 +20,18 @@
  * columns (which keep their spacing in what is left); pills wrap to two rows and their type
  * shrinks a little, names are cut only below PILL_MIN_CHARS. The TV draws larger pills
  * (`{ tv: true }`).
+ *
+ * Light renderer (05/12, same drawing): what does not move (column heads and guides, the
+ * bands, the nodes, their names and rings, the ribbon) is drawn once on two cached layers,
+ * redrawn only when the map, the data, the layout, the focus or the size change; each
+ * frame copies them and draws what moves (particles, comets, glows, flashes, chips). At
+ * most FPS frames a second (FPS_TV on the TV), SLOW_FPS while only a slow animation runs,
+ * none when nothing moves or the page is hidden (`frameLoop.ts`); pixel density capped
+ * (DPR_MAX, DPR_MAX_TV); at most MAX_PULSES comets (MAX_PULSES_TV), and comets leaving
+ * together on the same link merge into a thicker one (MERGE_T).
  */
 import type { FlowEvent, FlowHealthState, FlowMap, FlowSummary } from "@/api/types";
+import { browserEnv, FrameLoop, type FrameReport, type LoopEnv, type Motion } from "./frameLoop";
 import { idleJump, SKIP_NOTE_MIN_MS } from "./idle";
 
 /** colour per node kind (the sketch's palette) */
@@ -86,8 +96,11 @@ interface Pill {
 }
 
 export interface RiverOptions {
-  /** the TV screen: satellites' names in larger type, readable from a few metres */
+  /** the TV screen: satellites' names in larger type, readable from a few metres; a lighter
+   * renderer (FPS_TV frames a second, DPR_MAX_TV, MAX_PULSES_TV comets at once) */
   tv?: boolean;
+  /** the frame loop's clock and timers (tests); null: no loop, frames only by hand */
+  env?: LoopEnv | null;
 }
 
 export interface Box {
@@ -134,8 +147,24 @@ const SPREAD_MS = 2_000;
 const LATE_MS = 15_000;
 const KEEP_MS = 15 * 60_000;
 const TIMELINE_S = 120;
-/** comets drawn at once: beyond, an event joins the diary and the timeline only */
-export const MAX_PULSES = 160;
+/** comets drawn at once (portal, TV): beyond, an event joins the diary and the timeline
+ * only; an event riding a merged comet does not count */
+export const MAX_PULSES = 150;
+export const MAX_PULSES_TV = 80;
+/** a new comet on the same link, way and colour as one this young (0..1 of its run) rides
+ * with it: one thicker, brighter comet for both, each event goes on along its own path */
+export const MERGE_T = 0.15;
+/** frames a second at most (portal, TV), and while only a slow animation runs */
+export const FPS = 30;
+export const FPS_TV = 20;
+export const SLOW_FPS = 8;
+/** pixel density at most (portal, TV) */
+export const DPR_MAX = 1.5;
+export const DPR_MAX_TV = 1;
+/** a glow or a heat below this is over (under half a colour step: invisible) */
+const FADED = 0.002;
+/** the longest step of a frame (s): a slower frame or a hidden tab moves no further */
+const MAX_STEP_S = 0.15;
 /** events waiting for their comet: beyond, the oldest join the history */
 export const QUEUE_MAX = 500;
 /** replay: comets started in one frame at most (a dense second at 300×), the rest join
@@ -202,6 +231,9 @@ interface RLink {
   _pR: Port | null;
 }
 interface Pulse {
+  /** the events riding it (1, or more once merged) and the others' next hops */
+  n: number;
+  more: (() => void)[];
   evId: string;
   ev: FlowEvent;
   link: RLink;
@@ -224,6 +256,20 @@ interface Seen {
 interface Queued {
   at: number;
   ev: FlowEvent;
+}
+
+/** a cached layer: an offscreen canvas and what it holds */
+interface Layer {
+  cv: HTMLCanvasElement;
+  g: CanvasRenderingContext2D;
+  key: string;
+}
+
+function sameSet(a: Set<string> | null, b: Set<string> | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.size !== b.size) return false;
+  for (const k of a) if (!b.has(k)) return false;
+  return true;
 }
 
 function hexA(h: string, a: number): string {
@@ -262,10 +308,12 @@ export class RiverCanvas {
   private speed = 1;
   private paused = false;
   private follow = false;
-  private followRun: { id: string; set: Set<string> } | null = null;
+  private run_: { id: string; set: Set<string> } | null = null;
   private hoverNode: string | null = null;
   private lockNode: string | null = null;
-  private focus: Set<string> | null = null;
+  private focus_: Set<string> | null = null;
+  /** the nodes touched by the focused links */
+  private focusNodes = new Set<string>();
   private pulses: Pulse[] = [];
   private flashes: Flash[] = [];
   private seen = new Set<string>();
@@ -285,15 +333,37 @@ export class RiverCanvas {
   private served = new Map<string, number>();
   private last = 0;
   private lastStats = -1e9;
-  private raf = 0;
   private hoverCb: ((h: HoverTarget | null) => void) | null = null;
   private launchCb: ((e: FlowEvent) => void) | null = null;
   private followCb: ((e: FlowEvent | null) => void) | null = null;
   private observer: ResizeObserver | null = null;
   private readonly unlisten: (() => void)[] = [];
+  private readonly maxPulses: number;
+  private readonly dprMax: number;
+  private readonly loop: FrameLoop | null = null;
+  /** grows with every change of what the cached layers hold */
+  private ver = 0;
+  /** the layout needs computing (map, rates, size), or the bands still settle */
+  private layoutDirty = true;
+  private settling = false;
+  private cols: RNode[][] = COLUMN_HEADS.map(() => []);
+  private m = { left: 60, right: 60 };
+  /** the cached layers: below the comets (heads, guides, bands), above them (nodes, ribbon) */
+  private under: Layer | null = null;
+  private over: Layer | null = null;
+  /** the mini chart last drawn */
+  private timelineKey = "";
+  /** when the loop stopped with nothing moving (Date.now), null while it runs */
+  private stillAt: number | null = null;
+  /** the data last given per setter (`changed`) */
+  private readonly lastData = new Map<string, string>();
+  /** layer redraws and frames drawn (test and benchmark hooks) */
+  layerDraws = 0;
 
   constructor(canvas: HTMLCanvasElement, timeline: HTMLCanvasElement, opts: RiverOptions = {}) {
     this.satFont = opts.tv ? PILL_FONT_TV_PX : PILL_FONT_PX;
+    this.maxPulses = opts.tv ? MAX_PULSES_TV : MAX_PULSES;
+    this.dprMax = opts.tv ? DPR_MAX_TV : DPR_MAX;
     this.cv = canvas;
     this.tl = timeline;
     this.g = canvas.getContext("2d");
@@ -309,18 +379,78 @@ export class RiverCanvas {
     this.listen(canvas, "mousemove", (e) => this.onMove(e as MouseEvent));
     this.listen(canvas, "mouseleave", () => {
       this.hoverNode = null;
+      this.refreshFocus();
       canvas.style.cursor = "default";
       this.hoverCb?.(null);
     });
     this.listen(canvas, "click", (e) => this.clickAt((e as MouseEvent).offsetX, (e as MouseEvent).offsetY));
     this.resize();
-    if (typeof requestAnimationFrame !== "undefined") {
-      const loop = (t: number) => {
-        this.drawFrame(t);
-        this.raf = requestAnimationFrame(loop);
-      };
-      this.raf = requestAnimationFrame(loop);
+    const env = opts.env === undefined ? browserEnv() : opts.env;
+    if (env) {
+      this.loop = new FrameLoop((t) => this.step(t), { fps: opts.tv ? FPS_TV : FPS, slowFps: SLOW_FPS }, env);
+      if (typeof document !== "undefined") {
+        const vis = () => this.loop?.setHidden(document.visibilityState === "hidden");
+        this.listen(document, "visibilitychange", vis);
+        vis();
+      }
+      this.loop.wake();
     }
+  }
+
+  /** the frame loop's step: after a stop with nothing moving, the live clock first takes
+   * the time gone by (as if it had run), then the frame */
+  private step(now: number): FrameReport {
+    if (this.stillAt !== null) {
+      const gone = Date.now() - this.stillAt;
+      this.stillAt = null;
+      this.last = 0; // nothing moved meanwhile: no jump
+      if (!this.replay && !this.paused && this.playT !== null) this.playT = Math.min(this.liveNow() - REPLAY_DELAY_MS, this.playT + gone * this.speed);
+    }
+    const r = this.drawFrame(now);
+    if (r.motion === "still") this.stillAt = Date.now();
+    return r;
+  }
+
+  /** the polls bring the same data again and again: true only when `v` differs from the
+   * last value given for `what` */
+  private changed(what: string, v: unknown): boolean {
+    const s = JSON.stringify(v);
+    if (this.lastData.get(what) === s) return false;
+    this.lastData.set(what, s);
+    return true;
+  }
+
+  /** something changed: the loop draws again */
+  private wake(): void {
+    this.loop?.wake();
+  }
+
+  /** what the cached layers hold changed (`layout`: the layout too) */
+  private bump(layout = false): void {
+    this.ver++;
+    if (layout) this.layoutDirty = true;
+    this.wake();
+  }
+
+  private get followRun(): { id: string; set: Set<string> } | null {
+    return this.run_;
+  }
+
+  private set followRun(v: { id: string; set: Set<string> } | null) {
+    if (v === this.run_) return;
+    this.run_ = v;
+    this.bump();
+  }
+
+  private get focus(): Set<string> | null {
+    return this.focus_;
+  }
+
+  private set focus(v: Set<string> | null) {
+    if (sameSet(v, this.focus_)) return;
+    this.focus_ = v;
+    this.focusNodes = new Set([...(v ?? [])].flatMap((k) => k.split("|")));
+    this.bump();
   }
 
   // ------------------------------------------------------------------ public API
@@ -386,6 +516,7 @@ export class RiverCanvas {
       this.followCb?.(null);
     }
     this.applySummary();
+    this.bump(true);
     if (!nodes.size) return;
     const retry = [...this.waiting, ...this.unknown];
     this.waiting = [];
@@ -396,14 +527,18 @@ export class RiverCanvas {
   setSummary(s: FlowSummary): void {
     this.summary = s;
     this.applySummary();
+    if (this.changed("summary", s)) this.bump(true);
   }
 
   /** the width window of the summary in minutes (rates per minute, prevailing
    * directions): 1, 5, 15, the minutes since midnight («oggi»), or a replayed window */
   setWindow(minutes: number): void {
-    this.win = Math.max(1, minutes);
+    const win = Math.max(1, minutes);
     this.lastStats = -1e9;
+    if (win === this.win) return;
+    this.win = win;
     this.applySummary();
+    this.bump(true);
   }
 
   linkRate(key: string): number {
@@ -418,6 +553,7 @@ export class RiverCanvas {
     if (Number.isFinite(server)) this.offset = server - Date.now();
     if (this.playT === null) this.playT = this.liveNow() - REPLAY_DELAY_MS;
     const fresh = events.filter((e) => !this.seen.has(e.id));
+    if (fresh.length) this.wake(); // an empty poll: nothing to draw
     fresh.forEach((e) => this.seen.add(e.id));
     if (this.seen.size > 10_000) this.seen = new Set([...this.seen].slice(-5_000));
     if (!this.nodes.size) {
@@ -430,10 +566,12 @@ export class RiverCanvas {
 
   setPaused(b: boolean): void {
     this.paused = b;
+    this.wake();
   }
 
   setSpeed(x: 0.5 | 1 | 2): void {
     this.speed = x;
+    this.wake();
   }
 
   // ---- replay
@@ -446,6 +584,7 @@ export class RiverCanvas {
     this.recent = [];
     this.playT = from;
     this.skip = null;
+    this.wake();
   }
 
   /** a loaded page (or several): merged once each by id, in time order */
@@ -474,16 +613,19 @@ export class RiverCanvas {
     this.recent = merged;
     r.next = this.upper(this.playT ?? r.from);
     this.lastStats = -1e9;
+    this.wake();
   }
 
   /** how far the pages loaded so far reach (the window's end once all are read): the
    * clock waits there, so a page still to come is never skipped */
   setReplayHorizon(t: number): void {
     if (this.replay) this.replay.horizon = Math.min(this.replay.to, t);
+    this.wake();
   }
 
   setReplaySpeed(x: number): void {
     if (this.replay) this.replay.speed = x;
+    this.wake();
   }
 
   /** jump to `t` in the window: what lies before is history, no comet */
@@ -497,6 +639,7 @@ export class RiverCanvas {
     this.followRun = null;
     r.next = this.upper(this.playT);
     this.lastStats = -1e9;
+    this.wake();
   }
 
   /** back to the live traffic (the next push restarts the live clock) */
@@ -506,6 +649,7 @@ export class RiverCanvas {
     this.clearTraffic();
     this.recent = [];
     this.playT = null;
+    this.wake();
   }
 
   /** the time shown in replay (server ms), null live */
@@ -531,16 +675,19 @@ export class RiverCanvas {
 
   setHealth(h: Record<string, { state: FlowHealthState; reason?: string }>): void {
     this.health = h;
+    if (this.changed("health", h)) this.bump();
   }
 
   /** which agents work, sleep or are paused («agent:<id>» → state); unknown: unchanged look */
   setAgentStates(states: Record<string, AgentState>): void {
     this.agentStates = states;
+    if (this.changed("agents", states)) this.bump();
   }
 
   /** a short text under a node (the agents' spend) */
   setBadges(b: Record<string, string>): void {
     this.badges = b;
+    if (this.changed("badges", b)) this.bump();
   }
 
   /** a comet clicked: its event */
@@ -581,10 +728,12 @@ export class RiverCanvas {
     if (h.node && this.nodeClickCb?.(h.node)) return;
     this.lockNode = h.node && h.node !== this.lockNode ? h.node : null;
     this.refreshFocus();
+    this.wake();
   }
 
   setFollow(b: boolean): void {
     this.follow = b;
+    this.wake();
     if (!b && this.followRun) {
       this.followRun = null;
       this.followCb?.(null);
@@ -633,6 +782,20 @@ export class RiverCanvas {
     return this.pulses.length;
   }
 
+  /** the events each comet carries (more than one: merged) */
+  pulseLoads(): number[] {
+    return this.pulses.map((p) => p.n);
+  }
+
+  /** the frame loop: frames drawn, running (test and benchmark hooks) */
+  loopFrames(): number {
+    return this.loop?.frames ?? 0;
+  }
+
+  loopRunning(): boolean {
+    return !!this.loop?.isRunning();
+  }
+
   /** events kept for the timeline, the directions and the focus (last 15 minutes) */
   historySize(): number {
     return this.recent.length;
@@ -648,8 +811,7 @@ export class RiverCanvas {
   }
 
   destroy(): void {
-    if (this.raf && typeof cancelAnimationFrame !== "undefined") cancelAnimationFrame(this.raf);
-    this.raf = 0;
+    this.loop?.destroy();
     this.observer?.disconnect();
     this.unlisten.forEach((f) => f());
     this.hoverCb = this.launchCb = this.followCb = null;
@@ -750,7 +912,6 @@ export class RiverCanvas {
       this.followCb?.(ev);
     }
     const followed = this.followRun?.id === ev.id;
-    if (this.pulses.length > MAX_PULSES && !followed) return; // too busy to draw one more
     const path = ev.path;
     let i = 0;
     const hop = () => {
@@ -773,7 +934,27 @@ export class RiverCanvas {
       const bad = ev.outcome === "error" && i === path.length - 2;
       const col = bad ? ERROR_COLOR : A.col;
       const link = h.link;
+      const first = i === 0;
+      const next = () => {
+        // the events of a merged comet arrive together: one ring
+        if (!this.flashes.some((f) => f.t === 0 && f.key === b && f.col === col && f.bad === bad)) this.flashes.push({ key: b, col, t: 0, bad });
+        const B = this.nodes.get(b);
+        if (B) B.heat = 1;
+        link.glow = 1;
+        i++;
+        hop();
+      };
+      // leaving with a young comet on the same link, way and colour: ride with it
+      const mate = followed ? undefined : this.pulses.find((p) => p.link === link && p.fwd === h.fwd && p.col === col && p.t < MERGE_T && p.evId !== this.followRun?.id);
+      if (mate) {
+        mate.n++;
+        mate.more.push(next);
+        return;
+      }
+      if (first && !followed && this.pulses.length >= this.maxPulses) return; // too busy to draw one more
       this.pulses.push({
+        n: 1,
+        more: [],
         evId: ev.id,
         ev,
         link,
@@ -781,14 +962,7 @@ export class RiverCanvas {
         t: 0,
         col,
         label: ev.hops[i] ?? "",
-        done: () => {
-          this.flashes.push({ key: b, col, t: 0, bad });
-          const B = this.nodes.get(b);
-          if (B) B.heat = 1;
-          link.glow = 1;
-          i++;
-          hop();
-        },
+        done: next,
       });
     };
     hop();
@@ -797,7 +971,7 @@ export class RiverCanvas {
   // ------------------------------------------------------------------ layout
 
   private resize(): void {
-    this.DPR = Math.min(2, (typeof devicePixelRatio === "number" && devicePixelRatio) || 1);
+    this.DPR = Math.min(this.dprMax, (typeof devicePixelRatio === "number" && devicePixelRatio) || 1);
     const size = (c: HTMLCanvasElement, ctx: CanvasRenderingContext2D | null) => {
       const host = c.parentElement;
       const w = host?.clientWidth ?? 0;
@@ -811,6 +985,23 @@ export class RiverCanvas {
     };
     [this.W, this.H] = size(this.cv, this.g);
     [this.TW, this.TH] = size(this.tl, this.tg);
+    this.under = this.makeLayer(this.under);
+    this.over = this.makeLayer(this.over);
+    this.timelineKey = "";
+    this.bump(true);
+  }
+
+  /** an offscreen canvas the river's size (null without a document or a 2D context: the
+   * river is then drawn straight on its canvas) */
+  private makeLayer(old: Layer | null): Layer | null {
+    if (typeof document === "undefined" || !this.g) return null;
+    const cv = old?.cv ?? document.createElement("canvas");
+    const g = old?.g ?? cv.getContext("2d");
+    if (!g) return null;
+    cv.width = this.cv.width;
+    cv.height = this.cv.height;
+    g.setTransform(this.DPR, 0, 0, this.DPR, 0, 0);
+    return { cv, g, key: "" };
   }
 
   private applySummary(): void {
@@ -965,15 +1156,21 @@ export class RiverCanvas {
     return Math.max(TOP + 120, this.H - BOTTOM_PAD - (this.ribbon.h ? this.ribbon.h + 10 : 0));
   }
 
-  private layout(cols: RNode[][], m: { left: number; right: number }): void {
+  /** `steps`: the frame's length in 60 Hz frames (the bands ease at the same pace at any
+   * frame rate); sets `settling` while a band width or the fit still moves */
+  private layout(cols: RNode[][], m: { left: number; right: number }, steps = 1): void {
     this.sizeRibbon();
     const avail = this.bottom() - TOP;
     let maxR = 0;
     this.links.forEach((l) => (maxR = Math.max(maxR, l.rate)));
     const k = Math.min(3.2, (avail * 0.34) / Math.max(1, maxR)) * this.fit;
+    const ease = 1 - Math.pow(0.92, steps);
+    let moving = false;
     this.links.forEach((l) => {
       l.wT = l.spoke ? 1 : 1.5 + l.rate * k;
-      l.w += (l.wT - l.w) * 0.08;
+      l.w += (l.wT - l.w) * ease;
+      if (Math.abs(l.wT - l.w) < 0.01) l.w = l.wT; // settled (under a hundredth of a pixel)
+      else moving = true;
     });
     this.nodes.forEach((n) => {
       n.right = [];
@@ -1006,7 +1203,10 @@ export class RiverCanvas {
         y += room(n) + gap;
       });
     });
-    this.fit = overflow ? Math.max(0.15, this.fit * 0.97) : Math.min(1, this.fit * 1.01);
+    const fit = overflow ? Math.max(0.15, this.fit * Math.pow(0.97, steps)) : Math.min(1, this.fit * Math.pow(1.01, steps));
+    if (fit !== this.fit) moving = true;
+    this.fit = fit;
+    this.settling = moving;
 
     // ports, ordered by the other node's height
     this.nodes.forEach((n) => {
@@ -1142,9 +1342,10 @@ export class RiverCanvas {
 
   // ------------------------------------------------------------------ frame
 
-  /** one animation frame at time `now` (ms, performance clock) */
-  drawFrame(now: number): void {
-    const raw = this.last ? Math.min(0.05, Math.max(0, (now - this.last) / 1000)) : 0;
+  /** one animation frame at time `now` (ms, performance clock); says how much still moves
+   * (the frame loop's pace) */
+  drawFrame(now: number): FrameReport {
+    const raw = this.last ? Math.min(MAX_STEP_S, Math.max(0, (now - this.last) / 1000)) : 0;
     this.last = now;
     const dt = this.paused ? 0 : raw * (this.replay ? 1 : this.speed);
     this.advanceClock(raw);
@@ -1152,81 +1353,59 @@ export class RiverCanvas {
     const g = this.g;
     if (!g || this.W <= 0 || this.H <= 0) {
       this.drawTimeline();
-      return;
+      return this.report(false, false);
     }
-    const cols = this.columns();
-    const m = this.margins(cols);
-    if (this.nodes.size) this.layout(cols, m);
-    const fr = this.followRun;
-    const focus = fr ? null : this.focus;
-    g.clearRect(0, 0, this.W, this.H);
-    this.drawHeads(g, cols, m);
-    const bot = this.bottom();
-    // column guides
-    cols.forEach((c, i) => {
-      if (!c.length) return;
-      const x = this.colX(i, m);
-      const gr = g.createLinearGradient(0, TOP - 20, 0, bot);
-      gr.addColorStop(0, "rgba(120,140,220,0)");
-      gr.addColorStop(0.5, "rgba(120,140,220,.07)");
-      gr.addColorStop(1, "rgba(120,140,220,0)");
-      g.strokeStyle = gr;
-      g.lineWidth = 1;
-      g.beginPath();
-      g.moveTo(x, TOP - 20);
-      g.lineTo(x, bot + 10);
-      g.stroke();
-    });
-    // bands
-    const order = [...this.links.values()].sort((a, b) => a.w - b.w);
-    for (const l of order) {
-      if (!l._pL || !l._pR) continue;
-      const L = this.nodes.get(l.L)!;
-      const R = this.nodes.get(l.R)!;
-      const { xa, xb, a, b } = this.ends(l);
-      const [c1, c2] = this.ctrl(l, xa, xb);
-      const inFocus = fr ? fr.set.has(l.L) && fr.set.has(l.R) : focus ? focus.has(l.key) : true;
+    if (this.layoutDirty || this.settling) {
+      this.cols = this.columns();
+      this.m = this.margins(this.cols);
+      if (this.nodes.size) this.layout(this.cols, this.m, raw > 0 ? raw * 60 : 1);
+      else this.settling = false;
+      this.layoutDirty = false;
+      this.ver++;
+    }
+    // glows and heats fade (what is left invisible is over)
+    let glowing = false;
+    this.links.forEach((l) => {
       l.glow *= Math.pow(0.15, dt);
-      if (l.spoke) continue; // a connector's link: only its comets show
-      const alpha = (inFocus ? 0.3 : 0.05) + l.glow * 0.35 * (inFocus ? 1 : 0.3);
-      const gr = g.createLinearGradient(xa, 0, xb + (l.loop ? 110 : 0), 0);
-      gr.addColorStop(0, hexA(L.col, alpha));
-      gr.addColorStop(1, hexA(R.col, alpha));
-      g.beginPath();
-      g.moveTo(xa, a.y0);
-      g.bezierCurveTo(c1, a.y0, c2, b.y0, xb, b.y0);
-      g.lineTo(xb, b.y1);
-      g.bezierCurveTo(c2, b.y1, c1, a.y1, xa, a.y1);
-      g.closePath();
-      g.fillStyle = gr;
-      g.fill();
-      g.strokeStyle = hexA(L.col, inFocus ? 0.22 + l.glow * 0.4 : 0.04);
-      g.lineWidth = 1;
-      g.beginPath();
-      g.moveTo(xa, a.y0);
-      g.bezierCurveTo(c1, a.y0, c2, b.y0, xb, b.y0);
-      g.stroke();
-      // ambient particles: count from the rate, direction from the share of real hops
-      const want = l.rate > 0 ? Math.min(70, Math.round(3 + l.rate * 1.6)) : 0; // no traffic, no trail
-      const share = (l.dirF + 1) / (l.dirF + l.dirB + 2);
-      while (l.parts.length < want) l.parts.push({ t: Math.random(), lat: 0.12 + Math.random() * 0.76, v: 0.12 + Math.random() * 0.18, f: Math.random() < share });
-      if (l.parts.length > want) l.parts.length = want;
-      g.globalCompositeOperation = "lighter";
-      for (const p of l.parts) {
-        p.t += dt * p.v * (l.loop ? 0.6 : 1);
-        if (p.t > 1) {
-          p.t -= 1;
-          p.lat = 0.12 + Math.random() * 0.76;
-          p.f = Math.random() < share;
-        }
-        const [x, y] = this.pointOn(l, p.f ? p.t : 1 - p.t, p.lat);
-        g.fillStyle = hexA(p.f ? L.col : R.col, (inFocus ? 0.55 : 0.08) * Math.sin(Math.PI * p.t));
-        g.beginPath();
-        g.arc(x, y, 1.4, 0, 6.283);
-        g.fill();
+      if (l.glow < FADED) l.glow = 0;
+      else if (!l.spoke) glowing = true;
+    });
+    const calm = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let hot = false;
+    let breathing = false;
+    const liveNodes: RNode[] = [];
+    this.nodes.forEach((n) => {
+      n.heat *= Math.pow(0.1, dt);
+      if (n.heat < FADED) n.heat = 0;
+      else hot = true;
+      if (n.hub) return;
+      const working = this.agentStates[n.key] === "lavora" && !calm;
+      if (working) breathing = true;
+      if (n.heat > 0 || working) liveNodes.push(n);
+    });
+    const livePills = [...this.nodes.values()].filter((n) => n.pill && this.glowOf(n.key) > 0);
+    // below the comets: the cached heads, guides and still bands, then the glowing bands
+    const order = [...this.links.values()].filter((l) => l._pL && l._pR).sort((a, b) => a.w - b.w);
+    const under = this.under;
+    if (under) {
+      const key = `${this.ver}|${order.filter((l) => l.glow > 0).map((l) => l.key)}`;
+      if (under.key !== key) {
+        under.key = key;
+        this.layerDraws++;
+        under.g.clearRect(0, 0, this.W, this.H);
+        this.drawUnder(under.g, order.filter((l) => l.glow === 0));
       }
-      g.globalCompositeOperation = "source-over";
     }
+    g.clearRect(0, 0, this.W, this.H);
+    if (under) {
+      g.drawImage(under.cv, 0, 0, this.W, this.H);
+      for (const l of order) if (l.glow > 0) this.drawBand(g, l);
+    } else this.drawUnder(g, order);
+    // ambient particles: count from the rate, direction from the share of real hops
+    let flowing = false;
+    g.globalCompositeOperation = "lighter";
+    for (const l of order) if (!l.spoke && this.drawParticles(g, l, dt)) flowing = true;
+    g.globalCompositeOperation = "source-over";
     // comets
     g.globalCompositeOperation = "lighter";
     const chips: [number, number, Pulse][] = [];
@@ -1239,12 +1418,15 @@ export class RiverCanvas {
       }
       p.t += dt * (p.link.loop ? 1.1 : 0.95);
       const u = Math.min(1, p.t);
+      // merged: thicker and brighter with the events it carries
+      const thick = Math.min(2, 1 + 0.25 * (p.n - 1));
+      const bright = Math.min(1 / 0.9, 1 + 0.1 * (p.n - 1));
       for (let k = 14; k >= 0; k--) {
         const s = Math.max(0, u - k * 0.022);
         const [x, y] = this.pointOn(p.link, p.fwd ? s : 1 - s, 0.5);
-        const r = k === 0 ? 5 : 4.2 * (1 - k / 16);
+        const r = (k === 0 ? 5 : 4.2 * (1 - k / 16)) * thick;
         const gr = g.createRadialGradient(x, y, 0, x, y, r * 3);
-        gr.addColorStop(0, k === 0 ? "rgba(255,255,255,1)" : hexA(p.col, 0.9 * (1 - k / 15)));
+        gr.addColorStop(0, k === 0 ? "rgba(255,255,255,1)" : hexA(p.col, 0.9 * bright * (1 - k / 15)));
         gr.addColorStop(1, hexA(p.col, 0));
         g.fillStyle = gr;
         g.beginPath();
@@ -1257,66 +1439,34 @@ export class RiverCanvas {
       if (p.t >= 1) {
         this.pulses.splice(i, 1);
         p.done();
+        p.more.forEach((d) => d());
       }
     }
     g.globalCompositeOperation = "source-over";
     this.heads = heads;
-    // nodes
-    this.nodes.forEach((n) => {
-      n.heat *= Math.pow(0.1, dt);
-      const inFocus = fr ? fr.set.has(n.key) : focus ? [...focus].some((k) => k.split("|").includes(n.key)) : true;
-      const al = inFocus ? 1 : 0.25;
-      if (n.hub) return; // a connector: its pill, in the ribbon
-      const st = this.agentStates[n.key];
-      const calm = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-      // sleeping: dimmed bar; paused: grey; working: full colour and a soft breathing glow
-      const barCol = st === "in pausa" ? "#8b99c3" : n.col;
-      const barAl = st === "dorme" ? al * 0.4 : st === "in pausa" ? al * 0.5 : al;
-      const breath = st === "lavora" ? (calm ? 8 : 8 + 7 * Math.sin(this.last / 450)) : 0;
-      g.shadowColor = barCol;
-      g.shadowBlur = (st === "dorme" || st === "in pausa" ? 4 : 18) + n.heat * 30 + breath;
-      g.fillStyle = hexA(barCol, barAl);
-      this.roundRect(g, n.x - BW / 2, n.y - n.h / 2, BW, n.h, 6);
-      g.fill();
-      g.shadowBlur = 0;
-      g.fillStyle = hexA("#ffffff", (0.25 + n.heat * 0.6) * al);
-      this.roundRect(g, n.x - 2, n.y - n.h / 2 + 3, 4, Math.max(0, n.h - 6), 2);
-      g.fill();
-      const left = n.column === 0;
-      g.font = `600 13.5px ${FONT}`;
-      g.textAlign = left ? "right" : "left";
-      g.textBaseline = "middle";
-      g.fillStyle = hexA("#e8eeff", al);
-      g.fillText(n.label, n.x + (left ? -16 : 16), n.y);
-      if (st === "dorme" || st === "in pausa") {
-        const w = g.measureText(n.label).width + 8;
-        g.fillStyle = hexA("#b9c6f2", al * 0.8);
-        g.fillText(st === "dorme" ? "z" : "⏸", n.x + (left ? -16 - w : 16 + w), n.y);
+    // above the comets: the cached still nodes and pills, then the moving ones
+    const over = this.over;
+    if (over) {
+      const key = `${this.ver}|${liveNodes.map((n) => n.key)}|${livePills.map((n) => n.key)}`;
+      if (over.key !== key) {
+        over.key = key;
+        this.layerDraws++;
+        over.g.clearRect(0, 0, this.W, this.H);
+        const still = (n: RNode) => !liveNodes.includes(n) && !livePills.includes(n);
+        this.nodes.forEach((n) => {
+          if (!n.hub && still(n)) this.drawNode(over.g, n, calm);
+        });
+        this.drawRibbon(over.g, still);
       }
-      const badge = this.badges[n.key];
-      if (badge) {
-        g.font = `600 10.5px ${MONO}`;
-        g.fillStyle = hexA("#b9c6f2", al * 0.85);
-        g.fillText(badge, n.x + (left ? -16 : 16), n.y + 16);
-      }
-      if (n.h > 46) {
-        g.font = `11.5px ${FONT}`;
-        g.fillStyle = hexA("#8b99c3", al);
-        const pm = this.summary?.nodes[n.key] ?? 0;
-        g.fillText(`${pm > 0 && pm < 1 ? pm.toLocaleString("it-IT", { maximumFractionDigits: 1 }) : Math.round(pm)} / min`, n.x + (left ? -16 : 16), n.y + (badge ? 31 : 17));
-      }
-      // health ring: the node's state (GET /api/flow/health), the reason in the card
-      const hs = this.health[n.key]?.state;
-      if (hs) {
-        g.strokeStyle = HEALTH_COLORS[hs];
-        g.lineWidth = hs === "ok" ? 1 : 2;
-        g.setLineDash?.(hs === "sconosciuto" ? [3, 3] : []);
-        this.roundRect(g, n.x - BW / 2 - 4, n.y - n.h / 2 - 4, BW + 8, n.h + 8, 9);
-        g.stroke();
-        g.setLineDash?.([]);
-      }
-    });
-    this.drawRibbon(g);
+      g.drawImage(over.cv, 0, 0, this.W, this.H);
+      liveNodes.forEach((n) => this.drawNode(g, n, calm));
+      if (livePills.length) this.drawRibbon(g, (n) => livePills.includes(n), false);
+    } else {
+      this.nodes.forEach((n) => {
+        if (!n.hub) this.drawNode(g, n, calm);
+      });
+      this.drawRibbon(g, () => true);
+    }
     // flash rings
     for (let i = this.flashes.length - 1; i >= 0; i--) {
       const f = this.flashes[i];
@@ -1350,7 +1500,162 @@ export class RiverCanvas {
       g.fillStyle = p.col;
       g.fillText(p.label, x + 7, y + 0.5);
     }
-    this.drawTimeline();
+    const scrolling = this.drawTimeline();
+    const moving = this.pulses.length > 0 || this.flashes.length > 0 || flowing || glowing || hot;
+    // paused: the river's clock stands (comets, glows, chart), a working agent still breathes
+    return this.report(!this.paused && moving, breathing || (!this.paused && (livePills.length > 0 || scrolling)));
+  }
+
+  /** how much still moves after this frame (`fast`: comets, particles, glows; `slow`: a
+   * breathing agent, a fading pill, the mini chart) and, when nothing does, in how many
+   * ms the next queued event is due */
+  private report(fast: boolean, slow: boolean): FrameReport {
+    const r = this.replay;
+    const replaying = !!r && !this.paused && this.playT !== null && this.playT < Math.min(r.to, r.horizon);
+    const motion: Motion = fast || replaying || this.settling ? "active" : slow ? "slow" : "still";
+    let dueInMs: number | null = null;
+    if (motion === "still" && !r && !this.paused && this.queue.length && this.playT !== null) dueInMs = Math.max(0, (this.queue[0].at - this.playT) / this.speed);
+    return { motion, dueInMs };
+  }
+
+  /** the still part below the comets: column heads, guides, `bands` in their order */
+  private drawUnder(g: CanvasRenderingContext2D, bands: RLink[]): void {
+    const cols = this.cols;
+    const m = this.m;
+    this.drawHeads(g, cols, m);
+    const bot = this.bottom();
+    // column guides
+    cols.forEach((c, i) => {
+      if (!c.length) return;
+      const x = this.colX(i, m);
+      const gr = g.createLinearGradient(0, TOP - 20, 0, bot);
+      gr.addColorStop(0, "rgba(120,140,220,0)");
+      gr.addColorStop(0.5, "rgba(120,140,220,.07)");
+      gr.addColorStop(1, "rgba(120,140,220,0)");
+      g.strokeStyle = gr;
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(x, TOP - 20);
+      g.lineTo(x, bot + 10);
+      g.stroke();
+    });
+    for (const l of bands) this.drawBand(g, l);
+  }
+
+  private linkInFocus(l: RLink): boolean {
+    const fr = this.followRun;
+    const focus = fr ? null : this.focus;
+    return fr ? fr.set.has(l.L) && fr.set.has(l.R) : focus ? focus.has(l.key) : true;
+  }
+
+  private nodeInFocus(n: RNode): boolean {
+    const fr = this.followRun;
+    return fr ? fr.set.has(n.key) : this.focus ? this.focusNodes.has(n.key) : true;
+  }
+
+  /** a band (a connector's link: none, only its comets show) */
+  private drawBand(g: CanvasRenderingContext2D, l: RLink): void {
+    if (l.spoke) return;
+    const L = this.nodes.get(l.L)!;
+    const R = this.nodes.get(l.R)!;
+    const { xa, xb, a, b } = this.ends(l);
+    const [c1, c2] = this.ctrl(l, xa, xb);
+    const inFocus = this.linkInFocus(l);
+    const alpha = (inFocus ? 0.3 : 0.05) + l.glow * 0.35 * (inFocus ? 1 : 0.3);
+    const gr = g.createLinearGradient(xa, 0, xb + (l.loop ? 110 : 0), 0);
+    gr.addColorStop(0, hexA(L.col, alpha));
+    gr.addColorStop(1, hexA(R.col, alpha));
+    g.beginPath();
+    g.moveTo(xa, a.y0);
+    g.bezierCurveTo(c1, a.y0, c2, b.y0, xb, b.y0);
+    g.lineTo(xb, b.y1);
+    g.bezierCurveTo(c2, b.y1, c1, a.y1, xa, a.y1);
+    g.closePath();
+    g.fillStyle = gr;
+    g.fill();
+    g.strokeStyle = hexA(L.col, inFocus ? 0.22 + l.glow * 0.4 : 0.04);
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(xa, a.y0);
+    g.bezierCurveTo(c1, a.y0, c2, b.y0, xb, b.y0);
+    g.stroke();
+  }
+
+  /** a link's ambient particles (composite «lighter» set by the caller); true when any */
+  private drawParticles(g: CanvasRenderingContext2D, l: RLink, dt: number): boolean {
+    const L = this.nodes.get(l.L)!;
+    const R = this.nodes.get(l.R)!;
+    const inFocus = this.linkInFocus(l);
+    const want = l.rate > 0 ? Math.min(70, Math.round(3 + l.rate * 1.6)) : 0; // no traffic, no trail
+    const share = (l.dirF + 1) / (l.dirF + l.dirB + 2);
+    while (l.parts.length < want) l.parts.push({ t: Math.random(), lat: 0.12 + Math.random() * 0.76, v: 0.12 + Math.random() * 0.18, f: Math.random() < share });
+    if (l.parts.length > want) l.parts.length = want;
+    for (const p of l.parts) {
+      p.t += dt * p.v * (l.loop ? 0.6 : 1);
+      if (p.t > 1) {
+        p.t -= 1;
+        p.lat = 0.12 + Math.random() * 0.76;
+        p.f = Math.random() < share;
+      }
+      const [x, y] = this.pointOn(l, p.f ? p.t : 1 - p.t, p.lat);
+      g.fillStyle = hexA(p.f ? L.col : R.col, (inFocus ? 0.55 : 0.08) * Math.sin(Math.PI * p.t));
+      g.beginPath();
+      g.arc(x, y, 1.4, 0, 6.283);
+      g.fill();
+    }
+    return l.parts.length > 0;
+  }
+
+  /** a column node: its bar (state, heat, breathing), name, badge, rate, health ring */
+  private drawNode(g: CanvasRenderingContext2D, n: RNode, calm: boolean): void {
+    const al = this.nodeInFocus(n) ? 1 : 0.25;
+    const st = this.agentStates[n.key];
+    // sleeping: dimmed bar; paused: grey; working: full colour and a soft breathing glow
+    const barCol = st === "in pausa" ? "#8b99c3" : n.col;
+    const barAl = st === "dorme" ? al * 0.4 : st === "in pausa" ? al * 0.5 : al;
+    const breath = st === "lavora" ? (calm ? 8 : 8 + 7 * Math.sin(this.last / 450)) : 0;
+    g.shadowColor = barCol;
+    g.shadowBlur = (st === "dorme" || st === "in pausa" ? 4 : 18) + n.heat * 30 + breath;
+    g.fillStyle = hexA(barCol, barAl);
+    this.roundRect(g, n.x - BW / 2, n.y - n.h / 2, BW, n.h, 6);
+    g.fill();
+    g.shadowBlur = 0;
+    g.fillStyle = hexA("#ffffff", (0.25 + n.heat * 0.6) * al);
+    this.roundRect(g, n.x - 2, n.y - n.h / 2 + 3, 4, Math.max(0, n.h - 6), 2);
+    g.fill();
+    const left = n.column === 0;
+    g.font = `600 13.5px ${FONT}`;
+    g.textAlign = left ? "right" : "left";
+    g.textBaseline = "middle";
+    g.fillStyle = hexA("#e8eeff", al);
+    g.fillText(n.label, n.x + (left ? -16 : 16), n.y);
+    if (st === "dorme" || st === "in pausa") {
+      const w = g.measureText(n.label).width + 8;
+      g.fillStyle = hexA("#b9c6f2", al * 0.8);
+      g.fillText(st === "dorme" ? "z" : "⏸", n.x + (left ? -16 - w : 16 + w), n.y);
+    }
+    const badge = this.badges[n.key];
+    if (badge) {
+      g.font = `600 10.5px ${MONO}`;
+      g.fillStyle = hexA("#b9c6f2", al * 0.85);
+      g.fillText(badge, n.x + (left ? -16 : 16), n.y + 16);
+    }
+    if (n.h > 46) {
+      g.font = `11.5px ${FONT}`;
+      g.fillStyle = hexA("#8b99c3", al);
+      const pm = this.summary?.nodes[n.key] ?? 0;
+      g.fillText(`${pm > 0 && pm < 1 ? pm.toLocaleString("it-IT", { maximumFractionDigits: 1 }) : Math.round(pm)} / min`, n.x + (left ? -16 : 16), n.y + (badge ? 31 : 17));
+    }
+    // health ring: the node's state (GET /api/flow/health), the reason in the card
+    const hs = this.health[n.key]?.state;
+    if (hs) {
+      g.strokeStyle = HEALTH_COLORS[hs];
+      g.lineWidth = hs === "ok" ? 1 : 2;
+      g.setLineDash?.(hs === "sconosciuto" ? [3, 3] : []);
+      this.roundRect(g, n.x - BW / 2 - 4, n.y - n.h / 2 - 4, BW + 8, n.h + 8, 9);
+      g.stroke();
+      g.setLineDash?.([]);
+    }
   }
 
   /** the replay clock: moves with the speed, never ahead of the replay delay; when it
@@ -1429,17 +1734,17 @@ export class RiverCanvas {
   /** a connector beside its hub: a dot in its health colour (dashed ring: never checked),
    * its short name in small type */
   /** the «Fonti» ribbon: group captions and the pills (status dot, full name, glow) */
-  private drawRibbon(g: CanvasRenderingContext2D): void {
+  private drawRibbon(g: CanvasRenderingContext2D, which: (n: RNode) => boolean, captions = true): void {
     if (!this.ribbon.h) return;
     const px = this.pillFont;
     g.textBaseline = "middle";
     g.textAlign = "left";
     g.font = `700 ${Math.max(9, px - 2)}px ${FONT}`;
     g.fillStyle = "#5f6f9e";
-    for (const c of this.ribbon.captions) g.fillText(c.text, c.x, c.y);
+    if (captions) for (const c of this.ribbon.captions) g.fillText(c.text, c.x, c.y);
     this.nodes.forEach((n) => {
       const p = n.pill;
-      if (!p) return;
+      if (!p || !which(n)) return;
       const state = this.health[n.key]?.state;
       const dot = satelliteColor(state);
       const glow = this.glowOf(n.key);
@@ -1480,19 +1785,26 @@ export class RiverCanvas {
     });
   }
 
-  private drawTimeline(): void {
+  /** the 2-minute mini chart, redrawn only when its counts change; true while it holds
+   * events (it scrolls) */
+  private drawTimeline(): boolean {
     const tg = this.tg;
     const TW = this.TW;
     const TH = this.TH;
-    if (!tg || TW <= 0 || TH <= 0) return;
+    if (!tg || TW <= 0 || TH <= 0) return false;
     const play = this.playT ?? this.liveNow() - REPLAY_DELAY_MS;
     const series = Array.from({ length: TIMELINE_S }, () => ({ agent: 0, rules: 0, system: 0 }));
+    let any = false;
     for (let i = this.upper(play) - 1; i >= 0; i--) {
       const { t, ev } = this.recent[i];
       const ago = Math.floor((play - t) / 1000);
       if (ago >= TIMELINE_S) break;
       series[TIMELINE_S - 1 - ago][originOf(ev)]++;
+      any = true;
     }
+    const key = `${this.replay ? 1 : 0}|${series.map((s) => `${s.agent},${s.rules},${s.system}`).join(";")}`;
+    if (key === this.timelineKey) return any;
+    this.timelineKey = key;
     tg.clearRect(0, 0, TW, TH);
     const max = Math.max(3, ...series.map((s) => s.agent + s.rules + s.system));
     const dx = TW / (TIMELINE_S - 1);
@@ -1528,6 +1840,7 @@ export class RiverCanvas {
     tg.fillText(this.replay ? "ora mostrata" : "adesso", TW - 2, 12);
     tg.textAlign = "left";
     tg.fillText("−2 min", 2, 12);
+    return any;
   }
 
   private roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {

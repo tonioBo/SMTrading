@@ -36,7 +36,9 @@ export function FlowScreen() {
   const sig = useRef("");
 
   useEffect(() => {
-    const r = new RiverCanvas(riverRef.current!, timelineRef.current!, { tv: true }); // larger connector names
+    // larger connector names, the light renderer (20 frames a second, no high-density
+    // pixels, 80 comets at once); off the rotation the screen unmounts: no frame at all
+    const r = new RiverCanvas(riverRef.current!, timelineRef.current!, { tv: true });
     river.current = r;
     r.setWindow(WINDOW_MIN);
     return () => {

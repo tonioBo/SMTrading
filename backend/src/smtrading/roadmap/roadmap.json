@@ -849,6 +849,13 @@
           "date": "2026-11-30"
         },
         {
+          "title": "Fiume più leggero, anche sulla TV",
+          "status": "fatto",
+          "detail": "Il 05/12, con il via di Matteo: il Fiume disegna le stesse cose ma lavora molto meno. Quello che non si muove (colonne, nastri, nodi, nomi, anelli, fonti) è disegnato una volta e ridisegnato solo quando cambiano i dati, la disposizione o la misura dello schermo; a ogni fotogramma si disegna solo quello che si muove. Al massimo 30 fotogrammi al secondo sul portale e 20 sulla TV; quando niente si muove il disegno si ferma e riparte al primo evento, e si ferma anche con la pagina nascosta. Densità dei punti limitata (1,5 sul portale, 1 sulla TV). Al massimo 150 comete insieme sul portale e 80 sulla TV; le comete che partono insieme sullo stesso tratto diventano una sola più grossa e luminosa, e ogni evento prosegue per la sua strada. Misura su un minuto di traffico simulato: sul portale le operazioni di disegno scendono da circa 200.000 a 67.000 al secondo, sulla TV a 45.000; a riposo da circa 11.600 a meno di 100.",
+          "refs": [],
+          "date": "2026-12-05"
+        },
+        {
           "title": "Roadmap",
           "status": "in_corso",
           "detail": "Leggibile da tutti gli utenti del portale. Le tappe stanno in un file curato, i numeri in testa sono letti dal vivo e un controllo automatico fallisce se un progetto o un piano non è citato qui.",
