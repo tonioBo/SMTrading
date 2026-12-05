@@ -9,7 +9,7 @@ import httpx
 import websockets
 
 from smtrading.instruments.models import AssetClass
-from smtrading.marketdata.provider import DataProvider, ProviderUnsupported
+from smtrading.marketdata.provider import DataProvider, ProviderUnsupported, StreamSymbolLimit
 from smtrading.marketdata.registry import register
 from smtrading.marketdata.types import CalendarEvent, Capability, Fundamentals, NewsItem, Quote
 from smtrading.marketdata.wscoalesce import PING_TIMEOUT_S, coalesced
@@ -72,6 +72,9 @@ class FinnhubProvider(DataProvider):
     asset_classes = frozenset({AssetClass.us_equity, AssetClass.eu_equity})
     requires_key = True
     default_rate_limit_per_min = 60
+    # the free plan's websocket takes 50 symbols; more is «Subscribing to too many symbols»
+    # and a reconnect loop (05/12)
+    stream_symbol_limit = 50
 
     def _default_symbol(self, symbol: str, asset_class: AssetClass) -> str:
         # US tickers are bare; other exchanges use the exchange suffix ("ENI.MI"), which is
@@ -215,7 +218,10 @@ class FinnhubProvider(DataProvider):
         async def handle(raw) -> list[Quote]:
             msg = json.loads(raw, parse_float=Decimal)
             if msg.get("type") == "error":
-                raise ConnectionError(f"finnhub stream error: {msg.get('msg')}")
+                text = str(msg.get("msg") or "")
+                if "too many symbols" in text.lower():
+                    raise StreamSymbolLimit(f"finnhub stream error: {text}")
+                raise ConnectionError(f"finnhub stream error: {text}")
             return parse_finnhub_ws(msg, reverse)
 
         try:

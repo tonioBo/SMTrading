@@ -307,3 +307,10 @@ async def test_quote_without_timestamp_is_skipped(provider):
 def test_parse_finnhub_ws_without_timestamp_skipped():
     msg = {"type": "trade", "data": [{"s": "AAPL", "p": 10}]}
     assert parse_finnhub_ws(msg, {"AAPL": "AAPL"}) == []
+
+
+def test_stream_symbol_limit_is_the_free_plan():
+    """05/12: more than 50 symbols on the free websocket gave «Subscribing to too many
+    symbols» and a reconnect loop; the stream manager now streams at most 50."""
+    from smtrading.marketdata.providers.finnhub import FinnhubProvider
+    assert FinnhubProvider.stream_symbol_limit == 50
