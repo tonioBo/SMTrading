@@ -25,6 +25,7 @@ from mcp.types import CallToolResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.agents.models import Agent
+from smtrading.common.config import get_settings
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.instruments.models import Instrument
 from smtrading.instruments.service import canonical_symbol
@@ -47,6 +48,15 @@ _EVENT_NAMES = {"utili": "earnings", "fed": "fed", "bce": "ecb", "inflazione": "
 def _events(out: dict) -> list[dict]:
     return [{"type": _EVENT_NAMES.get(e["tipo"], e["tipo"]), "date": e["data"], "in_bars": int(e["fra_barre"])}
             for e in out.get("eventi") or []]
+
+
+def _measured(m: dict | None) -> dict | None:
+    """Sestante's live coverage of the 80 % range (its nightly check, last 30 days, same asset class and horizon), or
+    None when Sestante has no measure for this class/horizon (it measures 1 and 5 daily bars)."""
+    if not m:
+        return None
+    return {"coverage_pct": float(m["copertura_pct"]), "forecasts": int(m["previsioni"]),
+            "days_checked": int(m["giorni_verificati"]), "up_to": str(m["fino_al"]), "horizon": int(m["orizzonte"])}
 
 
 def _pct(x: float) -> str:
@@ -72,6 +82,12 @@ async def neurograph_caller(session: AsyncSession) -> dict:
         return {"tipo": "pagina", "nome": "Pagina Neurograph"}
     agent = await session.get(Agent, agent_id)
     return {"tipo": "agente", "nome": agent.name if agent else ""}
+
+
+def sestante_headers() -> dict[str, str]:
+    """The key SMTrading presents to Sestante's tools (`SMT_SESTANTE_KEY`), when configured (05/12)."""
+    key = get_settings().sestante_key
+    return {"Authorization": f"Bearer {key.get_secret_value()}"} if key else {}
 
 
 def check_bars(sym: str, bars: list[Bar], what: str) -> None:
@@ -102,7 +118,7 @@ async def forecast_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: 
                           "c": float(b.close)} for b in bars]}
     try:
         async with httpx.AsyncClient(timeout=ng.timeout_strumenti) as client:
-            r = await client.post(f"{ng.serie.rstrip('/')}/rischio", json=payload)
+            r = await client.post(f"{ng.serie.rstrip('/')}/rischio", json=payload, headers=sestante_headers())
         r.raise_for_status()
         out = r.json()
     except (httpx.HTTPError, ValueError) as exc:
@@ -120,6 +136,7 @@ async def forecast_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: 
         range_price = [steps[-1]["price"]["q10"], steps[-1]["price"]["q90"]]
         lo, hi = float(lo), float(hi)
         events = _events(out)
+        measured = _measured(out.get("copertura_misurata"))
     except (KeyError, TypeError, ValueError, IndexError) as exc:  # an answer of an unexpected shape
         raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE,
                        f"Sestante answered in an unexpected shape: {type(exc).__name__}") from exc
@@ -131,9 +148,13 @@ async def forecast_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: 
         "range80_price": range_price,
         "steps": steps,
         "events": events,
+        "measured_coverage": measured,
         "note": ("Risk range, not a direction: 8 times out of 10 the price at `horizon` bars should "
                  "fall inside range80. Use it for sizing, stops and alert levels; it never "
                  "justifies an order by itself."
+                 + (f" Measured live: the range held {measured['coverage_pct']} % of the time in the last 30 days "
+                    f"for this asset class and horizon (measured_coverage): size on that number, not on 80 %."
+                    if measured else "")
                  + (" Scheduled events inside the horizon (see `events`) are already priced into the range: "
                     "earnings especially can move the price several times a normal day." if events else "")),
     }
@@ -145,7 +166,9 @@ def register(mcp: MCPServer) -> None:
         """Risk range of a symbol `horizon` bars ahead (1-20, default 5), from Sestante's
         GARCH(1,1)-t on the symbol's closed bars (timeframe 1d or 1h recommended). Result:
         {symbol, timeframe, horizon, model, as_of, last_close, sigma_pct, range80_pct: [low%,
-        high%], range80_price, steps: [{step, price: {q10..q90}}], note}. A risk measure for
+        high%], range80_price, steps: [{step, price: {q10..q90}}], measured_coverage, note}.
+        measured_coverage {coverage_pct, forecasts, days_checked, up_to, horizon} (or null): how
+        often the range really held in the last 30 days; size on it, not on 80 %. A risk measure for
         sizing, stops and alert levels: symmetric, no direction, never an order signal.
         PROVIDER_UNAVAILABLE when Sestante is not configured or does not answer."""
         params = {"symbol": symbol, "timeframe": timeframe, "horizon": horizon}

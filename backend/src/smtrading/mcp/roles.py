@@ -28,6 +28,8 @@ events history) to the Market Analyst and the Quant Researcher; get_news_history
 get_events_history and get_sentiment_history to the News Analyst; get_news_history and
 get_events_history to the PM; get_events_history to the RM; get_macro_history to the CEO.
 
+get_portfolio_risk (Sestante, owner decision of 05/12): PM and RM.
+
 get_active_signals (owner decision of 04-05/12, the «Segnali» computation in one call): PM,
 RM, CEO and Market Analyst.
 
@@ -98,6 +100,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_predictions",
         "get_short_check", "get_trend_status", "get_target_cost_check",
         "get_regime",  # §C24: the PM's context when the Market Analyst's briefing is missing
+        "get_portfolio_risk",  # 05/12: the whole portfolio's daily VaR/ES and risk shares (Sestante)
         "get_news_history", "get_events_history",
         "get_active_signals",
     },
@@ -107,6 +110,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_fx_rate", "get_earnings_calendar", "get_news", "get_predictions",
         "get_short_check", "get_target_cost_check", "get_trend_status",
         "get_events_history",
+        "get_portfolio_risk",  # 05/12: the whole portfolio's daily VaR/ES and risk shares (Sestante)
         "get_active_signals",
     },
     "execution_supervisor": COMMON | _ORDERS | {

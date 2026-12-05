@@ -51,6 +51,7 @@ TOOL_LABEL_IT = {
     "get_market_link": "Quanto si muove di solito un'azione quando il suo indice fa un certo movimento",
     "get_short_check": "Prima di uno short: i pericoli (volatilità molto alta, trimestrale vicina) con un semaforo",
     "get_trend_status": "Dove sta un titolo rispetto alla sua media a 200 giorni",
+    "get_portfolio_risk": "Quanto può perdere in un giorno tutto il portafoglio (1 giorno su 20) e quali posizioni portano il rischio",
 }
 
 

@@ -27,7 +27,7 @@ from smtrading.marketdata.types import Timeframe
 from smtrading.mcp.dto import parse_decimal
 from smtrading.mcp.instruments import ensure_instrument
 from smtrading.mcp.runtime import ToolCtx, run_tool
-from smtrading.mcp.tools_forecast import neurograph_base, neurograph_caller
+from smtrading.mcp.tools_forecast import neurograph_base, neurograph_caller, sestante_headers
 from smtrading.mcp.tools_market import _router, _str
 
 N_BARS = 320  # Sestante uses the last 250 days in common with the index
@@ -67,7 +67,7 @@ async def _get_market_link(ctx: ToolCtx, symbol: Any, index_move_pct: Any) -> di
                           "c": float(b.close)} for b in bars]}
     try:
         async with httpx.AsyncClient(timeout=ng.timeout_strumenti) as client:
-            r = await client.post(f"{ng.serie.rstrip('/')}/legame", json=payload)
+            r = await client.post(f"{ng.serie.rstrip('/')}/legame", json=payload, headers=sestante_headers())
         r.raise_for_status()
         out = r.json()
     except (httpx.HTTPError, ValueError) as exc:

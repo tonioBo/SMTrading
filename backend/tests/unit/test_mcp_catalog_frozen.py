@@ -63,12 +63,16 @@ get_quote, get_instrument, send_telegram, the watchlist and alert tools lose the
 get_events_history (read only, from SMTrading's database), with their roles in `mcp.roles`.
 
 05/12/2026: changed on purpose for «Segnali per gli agenti» (owner decision of 04-05/12): get_active_signals
-(read only, the cached «Segnali» computation) for the PM, RM, CEO and Market Analyst."""
+(read only, the cached «Segnali» computation) for the PM, RM, CEO and Market Analyst.
+
+05/12/2026: changed on purpose for Sestante (Luca's request of 05/12, «modifica anche SMTrading per usarlo»):
+get_portfolio_risk (read only, from Sestante: the whole portfolio's daily VaR/ES and each position's share of the
+risk) for the PM and RM; get_forecast describes measured_coverage (Sestante's live coverage of its 80 % range)."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "236717d498585680a21b1efc1c112cf9d573ab86ae5c5b02b6afcce73837bdc2"
+FROZEN_FINGERPRINT = "527b9c1c58d98cca30375b05ca269359a0967f6090de153ec258ad37e99223fd"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

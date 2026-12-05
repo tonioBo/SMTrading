@@ -1888,9 +1888,12 @@ class BrokerSync:
             if bo.fee_rate is not None:
                 qty, progress, fee, fee_ccy = await self._rate_fee(
                     session, order, bo, delta, price)
+            # the bid/ask seen when the fill was synced, for the record only (Sestante's cost-of-execution measures,
+            # 05/12): read from the memo prefetched before the lock, never fetched here; price and qty stay the broker's
+            seen = self._fill_qs.peek(order.symbol) if isinstance(self._fill_qs, MemoQuoteSource) else None
             await execute_fill(
                 session, self._fill_qs, order.id, fill_qty=qty, fill_price=price,
-                progress_qty=progress,
+                progress_qty=progress, quote=seen,
                 source="broker", final=bo.status == "filled", redis=self._redis,
                 journal_type=(
                     JournalType.LIQUIDATION if order.role == LIQUIDATION_ROLE

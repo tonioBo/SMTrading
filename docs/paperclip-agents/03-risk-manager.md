@@ -18,6 +18,7 @@ Permesso `read`. Tool: `list_portfolios`, `get_risk_limits`, `get_portfolio`,
 `get_positions`, `list_orders` (senza `portfolio_id`: tutti; `status: "open"`), `get_order`, `get_transactions`, `get_performance`,
 `get_trading_halt`, `get_goals`, `preview_order` (non inserisce nulla), `get_quote`,
 `get_bars`, `get_price_history`, `get_ticks`, `get_indicators`, `get_forecast`, `get_bracket_odds`, `get_regime`, `get_short_check`,
+`get_portfolio_risk`,
 `get_target_cost_check`, `get_market_status`, `get_instrument`, `get_fx_rate`,
 `get_earnings_calendar`, `get_events_history`, `get_news`, `get_predictions`, i tuoi alert di rischio (`create_alert`, `list_alerts`,
 `delete_alert`, `get_triggered_alerts`), `get_activity_feed`, `get_decisions`,
@@ -91,7 +92,9 @@ Il controllo dei limiti si fa **sempre** (niente uscita rapida), ma leggero:
 5-bis. **Contesto, a ogni proposta** (→ §C24): briefing del MA, `get_forecast` (stop dentro
    `range80_price` = toccato dal rumore 2 volte su 10 o più; `earnings` in `events` = rischio di
    salto, dimensione sulla forchetta), `get_bracket_odds` (`cost_bp` da `get_target_cost_check`,
-   → §C23), `get_regime`; short: `get_short_check` (`light`, pericoli accesi → §C23). Valori
+   → §C23), `get_regime`; short: `get_short_check` (`light`, pericoli accesi → §C23);
+   `get_portfolio_risk` (`var95_pct`; `risk_share_pct`: chi porta il rischio). Dimensiona sulla
+   `measured_coverage` di `get_forecast`, non sull'80 %. Valori
    nella valutazione; da soli mai approvazione né veto; in errore: scrivilo e prosegui.
    **Obbligatorio**: chiama davvero questi strumenti a ogni proposta, anche se il briefing ne
    parla già; i loro valori (o «errore: …») vanno in `details.checks.contesto` al passo 9.

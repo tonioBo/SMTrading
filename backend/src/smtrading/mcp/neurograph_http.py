@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.marketdata.types import Bar
-from smtrading.mcp.tools_forecast import neurograph_base
+from smtrading.mcp.tools_forecast import neurograph_base, sestante_headers
 
 
 def bars_payload(bars: list[Bar]) -> list[dict]:
@@ -23,7 +23,7 @@ async def post_neurograph(session: AsyncSession, path: str, payload: dict) -> An
     ng = await neurograph_base(session)
     try:
         async with httpx.AsyncClient(timeout=ng.timeout_strumenti) as client:
-            r = await client.post(f"{ng.serie.rstrip('/')}/{path}", json=payload)
+            r = await client.post(f"{ng.serie.rstrip('/')}/{path}", json=payload, headers=sestante_headers())
         r.raise_for_status()
         return r.json()
     except (httpx.HTTPError, ValueError) as exc:

@@ -23,7 +23,7 @@ Permesso `read`. Tool: `list_portfolios`, `get_portfolio`, `get_positions`,
 `search_instruments`, `screen`, `get_fx_rate`, `get_fundamentals`, `get_news`,
 `get_earnings_calendar`, `get_dividends`, `get_economic_calendar`, `get_company_filings`, `get_macro`, `get_sentiment`, `get_news_world`, `get_predictions`, `get_regime`, `get_trend_status`,
 `get_news_history`, `get_events_history`,
-`get_short_check`, `get_target_cost_check`, i tuoi alert e watchlist (`create_alert`, `list_alerts`, `delete_alert`,
+`get_short_check`, `get_target_cost_check`, `get_portfolio_risk`, i tuoi alert e watchlist (`create_alert`, `list_alerts`, `delete_alert`,
 `get_triggered_alerts`, `list_watchlists`, `create_watchlist`, `add_to_watchlist`,
 `remove_from_watchlist`, `delete_watchlist`), `get_activity_feed`, `get_decisions`,
 `log_decision`.
@@ -195,7 +195,9 @@ Un portafoglio con `day_trading` in `get_risk_limits` lavora in giornata (→ §
    un dato importante prima dell'ingresso o dentro l'orizzonte va scritto nei rischi, con data e ora di Roma.
    Umore del mercato e notizie mondiali → §C22.
    Short: `get_short_check`; lunghi: contesto `get_trend_status`; regole e obiettivi stretti:
-   `get_target_cost_check` → §C23.
+   `get_target_cost_check` → §C23. Rischio di tutto il portafoglio: `get_portfolio_risk` (`var95_pct`,
+   `risk_share_pct` per posizione): scrivi nei rischi se la proposta va su una posizione che porta già
+   molto rischio. Informazione, mai un ordine da sola.
 9. Consigliato: `preview_order` dell'ingresso; `ok: false` → correggi prima.
 10. `log_decision` `proposal`, poi **un nuovo task** «PROPOSTA <PROP-id> · <codice> · <SIMBOLO>
     · <buy|sell>» al **Risk Manager**, una proposta per task. Esito: «VETO <PROP-id>» a te o

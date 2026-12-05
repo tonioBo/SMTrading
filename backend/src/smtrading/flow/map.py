@@ -112,7 +112,7 @@ TOOL_DEST: dict[str, str] = {
     # tools_telegram / tools_forecast / tools_bracket / tools_regime / tools_market_link / tools_short / tools_trend
     "send_telegram": _TG,
     "get_forecast": _NG, "get_bracket_odds": _NG, "get_regime": _NG, "get_market_link": _NG,
-    "get_short_check": _NG, "get_trend_status": _NG,
+    "get_short_check": _NG, "get_trend_status": _NG, "get_portfolio_risk": _NG,
     # tools_decision_costs (the database) / tools_target_cost (the broker fee presets and a quote)
     "get_decision_costs": _DB, "get_target_cost_check": _PX,
     # tools_storico: the price history kept in SMTrading's own database
@@ -161,6 +161,7 @@ TOOL_FAMILY: dict[str, str] = {
     "get_risk_limits": _RSK, "set_trading_halt": _RSK, "get_trading_halt": _RSK,
     "get_forecast": _RSK, "get_bracket_odds": _RSK, "get_regime": _RSK, "get_market_link": _RSK,
     "get_short_check": _RSK, "get_trend_status": _RSK, "get_target_cost_check": _RSK,
+    "get_portfolio_risk": _RSK,
     # backtests and research
     "run_backtest": _RES, "get_backtest": _RES, "list_backtests": _RES,
     "run_walk_forward": _RES, "run_param_sweep": _RES, "run_portfolio_backtest": _RES,
