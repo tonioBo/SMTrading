@@ -493,6 +493,15 @@ async def _check_duplicate_proposal(session: AsyncSession, req: PlaceOrderReques
         )
 
 
+async def _check_lab(session: AsyncSession, req: PlaceOrderRequest,
+                     portfolio: Portfolio) -> None:
+    """The Laboratorio's rules (smtrading.lab.rules) on an agent's entry."""
+    if req.source != "agent" or req.reduce_only or req.side != OrderSide.buy:
+        return
+    from smtrading.lab.rules import check_lab_entry
+    await check_lab_entry(session, portfolio, req.client_order_id)
+
+
 async def _admit(
     session: AsyncSession, qs: QuoteSource, req: PlaceOrderRequest, now: datetime | None,
     redis=None, *, check: bool = True, entry: bool = True,
@@ -530,6 +539,8 @@ async def _admit(
             return adm
         if entry:
             await _check_duplicate_proposal(session, req, portfolio.id, now)
+    if entry:
+        await _check_lab(session, req, portfolio)
     _check_day_trade(req, portfolio, instrument)
     adm.req = dataclasses.replace(
         sized, valid_until=_resolve_valid_until(req.valid_until, instrument, now))
@@ -924,6 +935,7 @@ async def preview_order(
         if portfolio is None:
             raise SMTError(ErrorCode.NOT_FOUND, "portfolio not found")
         ensure_not_archived(portfolio)
+        await _check_lab(session, req, portfolio)
         instrument = await get_instrument(session, req.symbol)
         _resolve_valid_until(req.valid_until, instrument, now)
         market = market_status(instrument.market, now)
