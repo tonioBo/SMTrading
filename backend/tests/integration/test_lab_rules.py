@@ -112,3 +112,17 @@ async def test_lab_portfolio_never_links(db_session, world):
     assert e.value.code == ErrorCode.FORBIDDEN and "non si collega mai" in e.value.message
     assert (await db_session.execute(select(Portfolio.broker_link_id).where(
         Portfolio.id == lab.id))).scalar_one() is None
+
+
+async def test_criteria_without_trades(db_session, world):
+    from datetime import date
+
+    from smtrading.lab.criteria import lab_criteria
+    from smtrading.lab.lifecycle import lab_lifecycle
+    agent, _, _ = world
+    await _status(db_session, agent, "LAB-9", "sperimentale")
+    states = await lab_lifecycle(db_session)
+    q = FakeQuoteSource()
+    c = (await lab_criteria(db_session, q, {"LAB-9": states["LAB-9"]},
+                            date.today() + __import__("datetime").timedelta(days=40)))["LAB-9"]
+    assert c.closed_trades == 0 and c.trading_days >= 20 and not c.all_met
