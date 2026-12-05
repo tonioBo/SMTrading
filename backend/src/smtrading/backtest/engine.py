@@ -22,8 +22,10 @@ from datetime import datetime, timedelta
 from decimal import Decimal, localcontext
 from typing import Any
 
+from smtrading.backtest import precomputed as precomputed_
 from smtrading.backtest import strategies
 from smtrading.backtest.session_close import EXIT_REASON, LAST, TRADABLE, SessionClose, plans
+from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.fees.calculator import FeeRuleData, compute_trade_fee
 from smtrading.marketdata.types import Bar
 
@@ -59,9 +61,11 @@ def _affordable_lots(cash: Decimal, price: Decimal, lot: Decimal, rule: FeeRuleD
 def _simulate_symbol(
     symbol: str, bars: list[Bar], strategy: str, params: dict, cash0: Decimal,
     rule: FeeRuleData, slip: Decimal, lot: Decimal, first: int = 0,
-    plan: list[str] | None = None,
+    plan: list[str] | None = None, precomputed: list[str] | None = None,
+    stop_pct: Decimal | None = None,
 ) -> tuple[dict[datetime, Decimal], list[dict], int]:
-    sigs = strategies.signals(bars, strategy, params)
+    sigs = (precomputed if precomputed is not None
+            else strategies.signals(bars, strategy, params))
     immediate = strategy in strategies.IMMEDIATE
     cash, qty = cash0, Decimal(0)
     entry: dict[str, Any] = {}
@@ -100,6 +104,11 @@ def _simulate_symbol(
                 entry = {"ts": bar.ts, "price": price, "fee": fee}
         elif act == "sell" and qty > 0:
             close_at(bar, bar.open * (1 - slip), None if plan is None else "signal")
+        if qty > 0 and stop_pct is not None:
+            hit = precomputed_.stop_hit(bar.low, bar.open,
+                                        entry["price"] * (1 - stop_pct / 100))
+            if hit is not None:
+                close_at(bar, hit * (1 - slip), "stop")
         if qty > 0:
             invested_bars += 1
         if plan is not None and qty > 0 and plan[i] == LAST:
@@ -161,9 +170,22 @@ def run_backtest(
     lot_by_symbol: dict[str, Decimal],
     trade_from: datetime | None = None,
     session_close: SessionClose | None = None,
+    signals: Mapping[str, list[str]] | None = None,
 ) -> dict:
-    params = strategies.validate_params(strategy, params)
-    need = strategies.min_bars(strategy, params)
+    """``strategy`` "lab" takes its ``signals`` (one per sorted bar and symbol) from outside;
+    its only parameter is ``stop_pct``."""
+    lab = strategy == precomputed_.LAB
+    if lab:
+        stop = precomputed_.stop_pct(params)
+        need = 1
+    else:
+        if signals is not None:
+            raise SMTError(ErrorCode.INVALID_ORDER,
+                           "precomputed signals only with the lab strategy",
+                           {"field": "signals"})
+        params = strategies.validate_params(strategy, params)
+        need = strategies.min_bars(strategy, params)
+        stop = None
     slip = Decimal(slippage_bps) / _BPS
     symbols = sorted(bars_by_symbol)
     share = initial_cash / len(symbols) if symbols else initial_cash
@@ -173,6 +195,8 @@ def run_backtest(
     exposure: list[Decimal] = []
     sorted_bars = {s: sorted(bars_by_symbol[s], key=lambda b: b.ts) for s in symbols}
     day_plans = plans(sorted_bars, session_close, warnings)
+    lab_sigs = (precomputed_.check(signals, {s: len(b) for s, b in sorted_bars.items()})
+                if lab else {})
     for sym in symbols:
         rule = fee_rule[sym] if isinstance(fee_rule, Mapping) else fee_rule
         bars = sorted_bars[sym]
@@ -185,6 +209,7 @@ def run_backtest(
         eq, tr, inv = _simulate_symbol(
             sym, bars, strategy, params, share, rule, slip,
             lot_by_symbol.get(sym, Decimal(1)), first, day_plans[sym],
+            lab_sigs.get(sym), stop,
         )
         curves[sym] = eq
         trades.extend(tr)
