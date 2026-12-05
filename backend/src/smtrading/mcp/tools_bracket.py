@@ -37,6 +37,7 @@ from smtrading.mcp.tools_forecast import (
     check_bars,
     neurograph_base,
     neurograph_caller,
+    sestante_headers,
 )
 from smtrading.mcp.tools_market import _int, _router, _str, _timeframe
 
@@ -106,7 +107,7 @@ async def bracket_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: i
         payload["costo_pb"] = cost_bp
     try:
         async with httpx.AsyncClient(timeout=ng.timeout_strumenti) as client:
-            r = await client.post(f"{ng.serie.rstrip('/')}/bracket", json=payload)
+            r = await client.post(f"{ng.serie.rstrip('/')}/bracket", json=payload, headers=sestante_headers())
         r.raise_for_status()
         out = r.json()
     except (httpx.HTTPError, ValueError) as exc:

@@ -188,6 +188,10 @@ class MemoQuoteSource:
     def freeze(self) -> None:
         self._frozen = True
 
+    def peek(self, symbol: str) -> Quote | None:
+        """The quote already in the memo, never fetched (no I/O: safe under the chain lock)."""
+        return self._quotes.get(symbol)
+
     def _frozen_miss(self, what: str, **details) -> SMTError:
         return _unavailable(f"{what} not prefetched before the ledger write", **details)
 

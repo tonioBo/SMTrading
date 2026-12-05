@@ -53,6 +53,9 @@ def _fake_neurograph(good: bool):
                    "eventi": [{"tipo": "utili", "data": "2030-01-02", "fra_barre": 2}] if daily else [],
                    "prezzi": [[last * (1 + (lv - 0.5) * 0.1 * (k + 1)) for lv in Q] for k in range(h)],
                    "sigma_h": 0.031, "forchetta80": [-0.04, 0.04]}
+            if good and daily and h == 5:  # Sestante's live coverage (05/12): for 1 and 5 daily bars only
+                out["copertura_misurata"] = {"copertura_pct": 74.7, "previsioni": 2376, "giorni_verificati": 21,
+                                             "fino_al": "2026-12-04", "orizzonte": 5, "nota": "…"}
             b = json.dumps(out).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -118,6 +121,18 @@ async def test_forecast(env, neurograph, monkeypatch):
     assert len(out["steps"]) == 3 and set(out["steps"][0]["price"]) == {f"q{k}" for k in range(10, 100, 10)}
     assert out["range80_price"] == [out["steps"][-1]["price"]["q10"], out["steps"][-1]["price"]["q90"]]
     assert "never" in out["note"]
+    assert out["measured_coverage"] is None and "Measured live" not in out["note"]
+
+
+async def test_forecast_measured_coverage(env, neurograph, monkeypatch):
+    url, _ = neurograph
+    _configure(monkeypatch, url)
+    env["qs"].set_bars(SYM, _bars(300))
+    err, out = await env["call"]("get_forecast", {"symbol": SYM, "timeframe": "1d", "horizon": 5})
+    assert not err, out
+    assert out["measured_coverage"] == {"coverage_pct": 74.7, "forecasts": 2376, "days_checked": 21,
+                                        "up_to": "2026-12-04", "horizon": 5}
+    assert "74.7 %" in out["note"]
 
 
 async def test_forecast_intraday(env, neurograph, monkeypatch):

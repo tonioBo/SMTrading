@@ -324,6 +324,8 @@ async def test_routed_order_partial_then_full_fill(maker, redis, qs):
     assert [(f.qty, f.price, f.source) for f in fills] == [
         (5, D(100), "broker"), (5, D(102), "broker")
     ]
+    # 05/12: the bid/ask prefetched before the lock is recorded on broker fills (the price stays the broker's)
+    assert all(f.quote_bid is not None and f.quote_ask is not None and f.quote_ts is not None for f in fills)
     assert BROKER.placed == [("b1", str(oid), TEN)]  # sent once
 
 

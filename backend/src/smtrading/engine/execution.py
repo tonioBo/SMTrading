@@ -34,7 +34,8 @@ that opens/adds (open), posted together in one TRADE journal:
 - no network I/O under the chain lock (I2): every quote/fx rate is read through a
   MemoQuoteSource, prefetched before the first post_journal and frozen from then on;
 - broker fills (`source="broker"`, Rulings R2 and R7): quantity and price come from the
-  broker (no slippage, no quote); fee, FX and funding work as usual. They record what
+  broker (no slippage, no quote in the price); a `quote` passed with them is only recorded on
+  the Fill (bid/ask seen at sync, 05/12); fee, FX and funding work as usual. They record what
   already happened at the broker, so the status/kill switch/short/buying power checks
   are skipped and a shortfall becomes a margin loan instead of a refusal. A reduce_only
   clamp still applies to the journal; the order's progress follows the broker;

@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     # (smtrading.neurograph); no key = the export is off. The key is never logged.
     neurograph_export_url: str = "http://192.168.4.4:18088/api/dati/smtrading"
     neurograph_export_key: SecretStr | None = None
+    # Sestante's key for its tools (05/12/2026): sent as «Authorization: Bearer» on every call to the «serie»
+    # compartment, so Sestante knows the caller is SMTrading; None = calls go without it (Sestante accepts them
+    # until it makes keys mandatory). Never logged nor returned.
+    sestante_key: SecretStr | None = None
     # FRED (Federal Reserve Bank of St. Louis), the US part of get_macro: a free key; none =
     # that part answers «non configurato». Never logged nor returned.
     fred_api_key: SecretStr | None = None

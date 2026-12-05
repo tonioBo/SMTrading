@@ -2,8 +2,10 @@
 
 ## Neurograph
 
-Gli strumenti `get_forecast`, `get_bracket_odds`, `get_regime`, `get_market_link`, `get_short_check` e `get_trend_status` li calcola Neurograph, un altro progetto su un altro PC
-(sulla VPN WireGuard). Prima di lavorare su questi strumenti, sull'invio notturno (`backend/src/smtrading/neurograph/`) o sulle
+Gli strumenti `get_forecast`, `get_bracket_odds`, `get_regime`, `get_market_link`, `get_short_check`, `get_trend_status` e
+`get_portfolio_risk` li calcola Neurograph (ora «Sestante»), un altro progetto su un altro PC (sulla VPN WireGuard). Dal 5/12
+ogni chiamata porta la chiave di SMTrading per Sestante (`SMT_SESTANTE_KEY`, segreto del server come la chiave dell'invio
+notturno; senza, le chiamate vanno come prima finché Sestante non la rende obbligatoria). Prima di lavorare su questi strumenti, sull'invio notturno (`backend/src/smtrading/neurograph/`) o sulle
 istruzioni degli agenti che li usano, leggi:
 
 - la guida (cosa dà ogni strumento, cosa si aspetta, quanto è affidabile): `curl -s -m 10 http://192.168.4.4:18088/api/smtrading/guida.md`
