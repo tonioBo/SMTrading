@@ -136,7 +136,7 @@ async def liquidity_check(sessionmaker: async_sessionmaker[AsyncSession], redis:
             continue
         try:
             got.update(await measure(arg(by_class[cls])))
-        except Exception:  # noqa: BLE001 - 05/12: one source down (Yahoo's hourly limit) must
+        except Exception:
             # not fail the monthly check: that class stays unmeasured, so nothing is decided on it
             log.warning("catalog liquidity: %s not measured", cls, exc_info=True)
     report = Report()
