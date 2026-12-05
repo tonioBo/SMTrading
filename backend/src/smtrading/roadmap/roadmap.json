@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-29",
+  "updated": "2026-12-05",
   "summary": "Siamo nella campagna di dicembre: tre portafogli di prova lavorano con gli agenti fino al 22/12; il 23/12 si decide «sì/no» sul passaggio al denaro vero. Intanto si prova il lavoro in giornata e il Sestante dà agli agenti la prima misura del rischio.",
   "campaign": {
     "name": "Campagna di dicembre",
@@ -223,9 +223,11 @@
         },
         {
           "title": "Backup di Paperclip",
-          "status": "in_corso",
-          "detail": "Ogni notte, con il backup di SMTrading, anche il database di Paperclip (agenti, routine, task, budget) va in locale e su OneDrive, controllato e visibile in «Salute del sistema». Pronto, da mettere in linea.",
-          "refs": ["README.md"],
+          "status": "fatto",
+          "detail": "Ogni notte, con il backup di SMTrading, anche il database di Paperclip (agenti, routine, task, budget) va in locale e su OneDrive, controllato e visibile in «Salute del sistema». Pronto, da mettere in linea. Copia notturna attiva dal 03/12, ripristino provato il 04/12.",
+          "refs": [
+            "README.md"
+          ],
           "date": "2026-12-02"
         },
         {
@@ -335,8 +337,8 @@
         },
         {
           "title": "Ripristino del backup e della chiave",
-          "status": "prossimo",
-          "detail": "Il backup di sabato viene ripristinato in un database usa e getta: i dati e i segreti cifrati devono risultare leggibili.",
+          "status": "fatto",
+          "detail": "Il backup di sabato viene ripristinato in un database usa e getta: i dati e i segreti cifrati devono risultare leggibili. Fatta il 29/11 e di nuovo il 04/12 (copie di SMTrading e Paperclip ripristinate su database di prova, conteggi identici).",
           "refs": [
             "docs/readiness/2026-12-campagna-prontezza.md"
           ],
@@ -345,8 +347,8 @@
         },
         {
           "title": "Prova reale azioni su Alpaca",
-          "status": "prossimo",
-          "detail": "Portafoglio temporaneo invisibile, una sola azione: stop e obiettivo, modifica, vendita, orari di mercato.",
+          "status": "fatto",
+          "detail": "Portafoglio temporaneo invisibile, una sola azione: stop e obiettivo, modifica, vendita, orari di mercato. Fatta il 02/12; il 04/12 anche la prima prova sul Portafoglio Reale (acquisto e vendita di SPY con soldi veri).",
           "refs": [
             "docs/readiness/2026-12-campagna-prontezza.md"
           ],
@@ -355,8 +357,8 @@
         },
         {
           "title": "Blocco totale e ripresa",
-          "status": "prossimo",
-          "detail": "A mercati chiusi si accende il blocco totale (kill switch): nuovi ingressi rifiutati, uscite consentite, poi ripresa. Si guarda anche come si comportano gli agenti al ciclo successivo.",
+          "status": "fatto",
+          "detail": "A mercati chiusi si accende il blocco totale (kill switch): nuovi ingressi rifiutati, uscite consentite, poi ripresa. Si guarda anche come si comportano gli agenti al ciclo successivo. Fatta il 05/12: ingressi rifiutati, uscite consentite, stop dei portafogli veri intatti, avvisi arrivati; da recuperare la reazione degli agenti (nessun loro giro nel periodo).",
           "refs": [
             "docs/readiness/2026-12-campagna-prontezza.md"
           ],
@@ -561,8 +563,8 @@
         },
         {
           "title": "Gli agenti in giornata su 3.000 $",
-          "status": "in_corso",
-          "detail": "Dopo la prova a seduta piena: un portafoglio da 3.000 $ con accesso agli agenti, sullo stesso conto di prova, in modo A, mentre la campagna continua; fuori dai totali e dagli obiettivi della campagna, con i dati al Sestante segnati «prova_intraday» (decisione del 28/11). 30/11: preparato, da mettere in linea ad agenti fermi. Gli strumenti degli ordini accettano il segno «di giornata» solo sui portafogli in giornata; il quadro dei limiti mostra quante operazioni di giornata restano, la leva di giornata, le posizioni da chiudere e quanto manca alla chiusura. Le istruzioni degli agenti hanno una parte «In giornata», generica: ogni numero lo leggono da SMTrading. Nel portale, per un portafoglio fuori dai totali, la casella «Dati al Sestante anche fuori dai totali»; nel Fiume dei flussi la «Sveglia in giornata», dai segnali al compito del Portfolio Manager. 01/12: le prove sullo storico sanno chiudere ogni posizione prima della fine della seduta, come fa SMTrading dal vivo, così il Quant può cercare strategie a 15 minuti adatte a un portafoglio in giornata. 01/12: sul portafoglio in giornata ogni acquisto di azioni o ETF è «di giornata» anche senza il segno (gli agenti lo mandavano spento): tetto, leva di giornata e chiusura di sicurezza prima della fine seduta valgono sempre; le posizioni dei giorni prima restano. Da mettere in linea ad agenti fermi.",
+          "status": "fatto",
+          "detail": "Dopo la prova a seduta piena: un portafoglio da 3.000 $ con accesso agli agenti, sullo stesso conto di prova, in modo A, mentre la campagna continua; fuori dai totali e dagli obiettivi della campagna, con i dati al Sestante segnati «prova_intraday» (decisione del 28/11). 30/11: preparato, da mettere in linea ad agenti fermi. Gli strumenti degli ordini accettano il segno «di giornata» solo sui portafogli in giornata; il quadro dei limiti mostra quante operazioni di giornata restano, la leva di giornata, le posizioni da chiudere e quanto manca alla chiusura. Le istruzioni degli agenti hanno una parte «In giornata», generica: ogni numero lo leggono da SMTrading. Nel portale, per un portafoglio fuori dai totali, la casella «Dati al Sestante anche fuori dai totali»; nel Fiume dei flussi la «Sveglia in giornata», dai segnali al compito del Portfolio Manager. 01/12: le prove sullo storico sanno chiudere ogni posizione prima della fine della seduta, come fa SMTrading dal vivo, così il Quant può cercare strategie a 15 minuti adatte a un portafoglio in giornata. 01/12: sul portafoglio in giornata ogni acquisto di azioni o ETF è «di giornata» anche senza il segno (gli agenti lo mandavano spento): tetto, leva di giornata e chiusura di sicurezza prima della fine seduta valgono sempre; le posizioni dei giorni prima restano. Da mettere in linea ad agenti fermi. Chiuso il 05/12 per decisione del proprietario: strategie revocate, portafoglio scollegato e archiviato (+21 € nella settimana).",
           "refs": [
             "docs/readiness/2026-12-intraday-prova-alpaca.md"
           ],
@@ -717,8 +719,8 @@
         },
         {
           "title": "get_portfolio_risk",
-          "status": "futuro",
-          "detail": "Terzo nel piano di Luca (pagina «Sestante contestuale», 28/11). Correlazioni tra le posizioni e perdita possibile del portafoglio in una giornata storta (VaR ed ES al 95%), con e senza l'ordine proposto. Per il Risk Manager; SMTrading manderà le posizioni a ogni chiamata.",
+          "status": "fatto",
+          "detail": "Terzo nel piano di Luca (pagina «Sestante contestuale», 28/11). Correlazioni tra le posizioni e perdita possibile del portafoglio in una giornata storta (VaR ed ES al 95%), con e senza l'ordine proposto. Per il Risk Manager; SMTrading manderà le posizioni a ogni chiamata. In linea dal 05/12 per Portfolio Manager e Risk Manager (lavoro di Luca).",
           "refs": [
             "docs/superpowers/specs/2026-11-28-smtrading-neurograph-dati-design.md"
           ],
