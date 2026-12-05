@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import {
   useFlowAgents,
   useFlowEvents,
@@ -86,6 +86,65 @@ function Stat({ value, label }: { value: string; label: string }) {
   );
 }
 
+/** what the page hands the live diary: a line to add, or start again */
+interface DiaryFeed {
+  add: (line: DiaryLine) => void;
+  clear: () => void;
+}
+
+/** «Chiamate in diretta»: the last lines, newest first (its own state: a comet leaving
+ * redraws the diary only) */
+const LiveDiary = memo(function LiveDiary({ feed, replay, onStory }: { feed: MutableRefObject<DiaryFeed | null>; replay: boolean; onStory: (t: StoryTarget | null) => void }) {
+  const [diary, setDiary] = useState<DiaryLine[]>([]);
+  useEffect(() => {
+    feed.current = {
+      add: (line) => setDiary((d) => [line, ...d.filter((x) => x.id !== line.id)].slice(0, DIARY_MAX)),
+      clear: () => setDiary([]),
+    };
+    return () => {
+      feed.current = null;
+    };
+  }, [feed]);
+  return (
+    <div className="hidden w-[400px] shrink-0 sm:block">
+      <h4 className={H4} id="flow-diary">
+        {replay ? "Chiamate in moviola" : "Chiamate in diretta"}
+      </h4>
+      <div role="log" aria-labelledby="flow-diary" className="h-[112px] overflow-hidden font-mono text-xs leading-[1.62] text-[#8b99c3]">
+        {diary.length === 0 && <div className="italic">in attesa del primo passaggio…</div>}
+        {diary.map((d) => {
+          const line = (
+            <>
+              {d.time}{" "}
+              <b className="font-semibold" style={{ color: d.color }}>
+                {d.who}
+              </b>{" "}
+              <span className="text-[#cdb8ff]">{d.tool}</span>{" "}
+              {d.error ? <span className="text-[#ff6f8c]">✕ errore</span> : d.ms != null ? `· ${d.ms} ms` : null}
+            </>
+          );
+          const cls = "animate-in fade-in slide-in-from-right-2 truncate duration-300";
+          return d.target ? (
+            <button
+              key={d.id}
+              type="button"
+              aria-label={`storia: ${d.who} ${d.tool}`}
+              className={cn(cls, "block w-full cursor-pointer text-left hover:text-[#e8eeff] hover:underline focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#34e0c4]")}
+              onClick={() => onStory(d.target)}
+            >
+              {line}
+            </button>
+          ) : (
+            <div key={d.id} className={cls}>
+              {line}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+});
+
 export default function FlowRiver() {
   const [win, setWin] = useState<FlowWindow>(1);
   const [paused, setPaused] = useState(false);
@@ -93,7 +152,8 @@ export default function FlowRiver() {
   const [follow, setFollow] = useState(false);
   const [followed, setFollowed] = useState<FlowEvent | null>(null);
   const [hover, setHover] = useState<HoverTarget | null>(null);
-  const [diary, setDiary] = useState<DiaryLine[]>([]);
+  // the live diary keeps its own lines: a comet leaving redraws the diary, not the page
+  const diaryFeed = useRef<DiaryFeed | null>(null);
   // v2
   const [replayOpen, setReplayOpen] = useState(false);
   const [range, setRange] = useState<Range | null>(null);
@@ -175,7 +235,7 @@ export default function FlowRiver() {
         error: e.outcome === "error",
         ms: e.latency_ms,
       };
-      setDiary((d) => [line, ...d.filter((x) => x.id !== e.id)].slice(0, DIARY_MAX));
+      diaryFeed.current?.add(line);
       listeners.current.forEach((l) => l(e));
     });
     return () => {
@@ -191,7 +251,7 @@ export default function FlowRiver() {
   // the replay: a past window on its own clock; the pages are merged as they arrive, with
   // the Paperclip runs of the window (they come only from /api/flow/agents)
   useEffect(() => {
-    setDiary([]);
+    diaryFeed.current?.clear();
     setStory(null);
     fed.current = { events: 0, runs: new Set(), all: [], tally: null, links: undefined };
     setReplayed(null);
@@ -505,42 +565,7 @@ export default function FlowRiver() {
           until={inReplay ? shown : null}
           note={exchanges.data && !exchanges.data.available ? exchanges.data.note : null}
         />
-        <div className="hidden w-[400px] shrink-0 sm:block">
-          <h4 className={H4} id="flow-diary">
-            {inReplay ? "Chiamate in moviola" : "Chiamate in diretta"}
-          </h4>
-          <div role="log" aria-labelledby="flow-diary" className="h-[112px] overflow-hidden font-mono text-xs leading-[1.62] text-[#8b99c3]">
-            {diary.length === 0 && <div className="italic">in attesa del primo passaggio…</div>}
-            {diary.map((d) => {
-              const line = (
-                <>
-                  {d.time}{" "}
-                  <b className="font-semibold" style={{ color: d.color }}>
-                    {d.who}
-                  </b>{" "}
-                  <span className="text-[#cdb8ff]">{d.tool}</span>{" "}
-                  {d.error ? <span className="text-[#ff6f8c]">✕ errore</span> : d.ms != null ? `· ${d.ms} ms` : null}
-                </>
-              );
-              const cls = "animate-in fade-in slide-in-from-right-2 truncate duration-300";
-              return d.target ? (
-                <button
-                  key={d.id}
-                  type="button"
-                  aria-label={`storia: ${d.who} ${d.tool}`}
-                  className={cn(cls, "block w-full cursor-pointer text-left hover:text-[#e8eeff] hover:underline focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#34e0c4]")}
-                  onClick={() => setStory(d.target)}
-                >
-                  {line}
-                </button>
-              ) : (
-                <div key={d.id} className={cls}>
-                  {line}
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <LiveDiary feed={diaryFeed} replay={inReplay} onStory={setStory} />
       </div>
     </div>
   );

@@ -483,11 +483,13 @@ describe("RiverCanvas v2", () => {
     const texts: string[] = [];
     const fills: string[] = [];
     const blurs: number[] = [];
+    const halos: number[] = []; // a moving node's halo: a sprite, its width
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => {
       const ctx = fakeContext() as unknown as Record<string, unknown>;
       return new Proxy(ctx, {
         get: (t, p: string) => {
           if (p === "fillText") return (s: string) => texts.push(s);
+          if (p === "drawImage") return (...a: number[]) => void (a[3] < 300 && halos.push(a[3]));
           if (p === "fill")
             return () => {
               fills.push(String(t.fillStyle));
@@ -525,7 +527,8 @@ describe("RiverCanvas v2", () => {
     texts.length = 0;
     river.setAgentStates({ "agent:a1": "lavora" });
     river.drawFrame(1300);
-    expect(Math.max(...blurs.filter(Number.isFinite))).toBeGreaterThan(base);
+    // breathing, every frame: a halo wider than the still bar's (blur spreads 1.5× each side)
+    expect(Math.max(...halos)).toBeGreaterThan(14 + 3 * base);
     expect(texts).not.toContain("z");
   });
 

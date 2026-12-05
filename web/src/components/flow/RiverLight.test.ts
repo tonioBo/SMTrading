@@ -219,6 +219,102 @@ describe("light river", () => {
     delete (document as unknown as Record<string, unknown>).visibilityState;
   });
 
+  describe("sprites", () => {
+    const BUSY: FlowSummary = { ...QUIET, links: { "agent:a1|pc": { calls: 20, errors: 0, top_tools: [] }, "pc|mcp": { calls: 20, errors: 0, top_tools: [] } } };
+    const traffic = (from: number, n = 6, over: Partial<FlowEvent> = {}) => river.push(Array.from({ length: n }, (_, i) => event(`t${from}-${i}`, { ts: new Date(T0 + from + i * 300).toISOString(), ...over })), new Date(T0 + from).toISOString());
+
+    it("draws comets, particles and chips from sprites: made once, then only copied", () => {
+      make();
+      river.setMap(MAP);
+      river.setSummary(BUSY);
+      traffic(1000);
+      run(REPLAY_DELAY_MS + 3000);
+      const made = river.spritesMade();
+      expect(made).toBeGreaterThan(0);
+      const before = { ...mainCalls() };
+      for (let k = 1; k <= 5; k++) {
+        traffic(1000 + k * 5500);
+        run(5500);
+      }
+      const after = mainCalls();
+      expect((after.drawImage ?? 0) - (before.drawImage ?? 0)).toBeGreaterThan(100);
+      // no gradient, dot, chip text or blurred halo drawn on the river's canvas any more
+      expect((after.arc ?? 0) - (before.arc ?? 0)).toBe(0);
+      expect((after.fillText ?? 0) - (before.fillText ?? 0)).toBe(0);
+      // per colour 3 glow sizes and 16 quarter-pixel dots, per tool name 16 chips: bounded,
+      // and once all made, none more
+      expect(river.spritesMade()).toBeLessThan(150);
+      const all = river.spritesMade();
+      for (let k = 6; k <= 10; k++) {
+        traffic(1000 + k * 5500);
+        run(5500);
+      }
+      expect(river.spritesMade() - all).toBeLessThanOrEqual(8);
+    });
+
+    it("an error comet (another colour) gets its own sprites", () => {
+      make();
+      river.setMap(MAP);
+      river.setSummary(QUIET);
+      traffic(1000, 1);
+      run(REPLAY_DELAY_MS + 3000);
+      const ok = river.spritesMade();
+      traffic(6000, 1, { outcome: "error" }); // its last hop red: a red head and tail
+      run(REPLAY_DELAY_MS + 3000);
+      expect(river.spritesMade() - ok).toBeGreaterThanOrEqual(2);
+    });
+
+    it("draws them again on a change of pixel density", () => {
+      make({}, 1);
+      river.setMap(MAP);
+      river.setSummary(BUSY);
+      run(1000);
+      const made = river.spritesMade();
+      run(1000);
+      expect(river.spritesMade()).toBe(made);
+      vi.stubGlobal("devicePixelRatio", 1.5);
+      window.dispatchEvent(new Event("resize"));
+      run(1000);
+      expect(main.width).toBe(1800);
+      expect(river.spritesMade()).toBeGreaterThan(made);
+    });
+
+    it("draws names, chips and layers again once the fonts have loaded", () => {
+      const fonts = new EventTarget();
+      Object.defineProperty(document, "fonts", { configurable: true, value: fonts });
+      try {
+        make();
+        river.setMap(MAP);
+        river.setSummary(QUIET);
+        river.setAgentStates({ "agent:a1": "lavora" }); // a breathing agent: its names from a sprite
+        run(6000); // a whole breath: its halos all made
+        const made = river.spritesMade();
+        const layers = river.layerDraws;
+        run(500);
+        expect(river.spritesMade()).toBe(made);
+        fonts.dispatchEvent(new Event("loadingdone"));
+        run(500);
+        expect(river.layerDraws).toBeGreaterThan(layers);
+        expect(river.spritesMade()).toBeGreaterThan(made);
+      } finally {
+        delete (document as unknown as Record<string, unknown>).fonts;
+      }
+    });
+
+    it("a breathing agent reuses a few halos, never a blurred shadow per frame", () => {
+      make();
+      river.setMap(MAP);
+      river.setSummary(QUIET);
+      river.setAgentStates({ "agent:a1": "lavora" });
+      run(2000);
+      const made = river.spritesMade();
+      const frames = river.loopFrames();
+      run(20_000);
+      expect(river.loopFrames() - frames).toBeGreaterThan(100);
+      expect(river.spritesMade() - made).toBeLessThanOrEqual(4);
+    });
+  });
+
   it("wakes for a queued event after stopping, on the live clock", () => {
     make();
     river.setMap(MAP);

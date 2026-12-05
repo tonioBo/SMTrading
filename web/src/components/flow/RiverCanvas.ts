@@ -33,6 +33,7 @@
 import type { FlowEvent, FlowHealthState, FlowMap, FlowSummary } from "@/api/types";
 import { browserEnv, FrameLoop, type FrameReport, type LoopEnv, type Motion } from "./frameLoop";
 import { idleJump, SKIP_NOTE_MIN_MS } from "./idle";
+import { blurStep, type Sprite, SpriteCache, spriteCanvas } from "./sprites";
 
 /** colour per node kind (the sketch's palette) */
 export const KIND_COLORS: Record<string, string> = {
@@ -174,6 +175,11 @@ export const REPLAY_BURST = 40;
 const COMET_HIT = 12;
 /** events kept before the map arrives, and with a node the map does not have yet */
 const WAITING_MAX = 2_000;
+/** a comet's glow sprites: radii in device pixels (each drawn at most 3× smaller) */
+const GLOW_TIERS = [6, 16, 48];
+const PARTICLE_R = 1.4;
+/** sprites copied on the device grid are drawn per quarter of a pixel past it */
+const PHASES = 4;
 const BW = 14; // node bar width
 const TOP = 54; // below the column heads
 const BOTTOM_PAD = 18;
@@ -229,6 +235,8 @@ interface RLink {
   pR: Port | null;
   _pL: Port | null;
   _pR: Port | null;
+  _geo?: Geo;
+  _band?: Band;
 }
 interface Pulse {
   /** the events riding it (1, or more once merged) and the others' next hops */
@@ -256,6 +264,35 @@ interface Seen {
 interface Queued {
   at: number;
   ev: FlowEvent;
+}
+
+/** a link's curve for the frame (`ver`: the layout it was taken from) */
+interface Geo {
+  ver: number;
+  spoke: boolean;
+  xa: number;
+  xb: number;
+  c1: number;
+  c2: number;
+  a: Port;
+  b: Port;
+}
+
+/** a glowing band's shape and gradient, for the layout `ver` and the context `g` */
+interface Band {
+  ver: number;
+  g: CanvasRenderingContext2D;
+  grad: CanvasGradient;
+  fill: Path2D;
+  edge: Path2D;
+}
+
+/** per colour: a comet's glow (white-hot head, tail) by size tier, a particle */
+interface Dots {
+  head: (Sprite | null)[];
+  tail: (Sprite | null)[];
+  /** by quarter-pixel phase (y × 4 + x) */
+  part: (Sprite | null)[];
 }
 
 /** a cached layer: an offscreen canvas and what it holds */
@@ -359,6 +396,20 @@ export class RiverCanvas {
   private readonly lastData = new Map<string, string>();
   /** layer redraws and frames drawn (test and benchmark hooks) */
   layerDraws = 0;
+  /** the sprites (comet and particle glows by colour; chips, halos, names by key), dropped
+   * on a change of pixel density or once the fonts have loaded */
+  private dots = new Map<string, Dots>();
+  private readonly chips = new SpriteCache(64);
+  private readonly halos = new SpriteCache(96);
+  private readonly names = new SpriteCache(48);
+  private dotsMade = 0;
+  /** the links in drawing order, for the layout `orderVer` */
+  private order: RLink[] = [];
+  private orderVer = -1;
+  private readonly calmQuery: MediaQueryList | null = typeof matchMedia !== "undefined" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+  private readonly pt = { x: 0, y: 0 };
+  private readonly snapped: [number, number] = [0, 0];
+  private readonly chipWidths = new Map<string, number>();
 
   constructor(canvas: HTMLCanvasElement, timeline: HTMLCanvasElement, opts: RiverOptions = {}) {
     this.satFont = opts.tv ? PILL_FONT_TV_PX : PILL_FONT_PX;
@@ -384,6 +435,9 @@ export class RiverCanvas {
       this.hoverCb?.(null);
     });
     this.listen(canvas, "click", (e) => this.clickAt((e as MouseEvent).offsetX, (e as MouseEvent).offsetY));
+    // a font arriving late: names measured and drawn again with it
+    const fonts = typeof document !== "undefined" ? (document as Document & { fonts?: EventTarget }).fonts : undefined;
+    if (fonts?.addEventListener) this.listen(fonts, "loadingdone", () => this.fontsChanged());
     this.resize();
     const env = opts.env === undefined ? browserEnv() : opts.env;
     if (env) {
@@ -423,6 +477,19 @@ export class RiverCanvas {
   /** something changed: the loop draws again */
   private wake(): void {
     this.loop?.wake();
+  }
+
+  /** new fonts: the text sprites and the layout again */
+  fontsChanged(): void {
+    this.chips.clear();
+    this.chipWidths.clear();
+    this.names.clear();
+    this.bump(true);
+  }
+
+  /** sprites drawn so far (a test hook) */
+  spritesMade(): number {
+    return this.dotsMade + this.chips.made + this.halos.made + this.names.made;
   }
 
   /** what the cached layers hold changed (`layout`: the layout too) */
@@ -988,6 +1055,10 @@ export class RiverCanvas {
     this.under = this.makeLayer(this.under);
     this.over = this.makeLayer(this.over);
     this.timelineKey = "";
+    this.dots.clear();
+    this.chips.clear();
+    this.halos.clear();
+    this.names.clear();
     this.bump(true);
   }
 
@@ -1254,18 +1325,165 @@ export class RiverCanvas {
   }
 
   private pointOn(l: RLink, t: number, lat: number): [number, number] {
+    const p = this.at(this.geo(l), t, lat, { x: 0, y: 0 });
+    return [p.x, p.y];
+  }
+
+  /** a link's curve, taken once per layout */
+  private geo(l: RLink): Geo {
+    const c = l._geo;
+    if (c && c.ver === this.ver) return c;
     const { xa, xb, a, b } = this.ends(l);
-    if (l.spoke) {
+    const [c1, c2] = l.spoke ? [0, 0] : this.ctrl(l, xa, xb);
+    return (l._geo = { ver: this.ver, spoke: l.spoke, xa, xb, c1, c2, a, b });
+  }
+
+  /** the point at `t` along a curve, `lat` across its band, written in `out` */
+  private at(G: Geo, t: number, lat: number, out: { x: number; y: number }): { x: number; y: number } {
+    const { xa, xb, a, b } = G;
+    if (G.spoke) {
       // hub foot → pill: leaves the hub a little to its right, then down to the pill
       const ya = a.y0;
       const yb = b.y0;
       const mid = (ya + yb) / 2;
-      return [cub(xa, xa + 40, xb, xb, t), cub(ya, mid, mid, yb, t)];
+      out.x = cub(xa, xa + 40, xb, xb, t);
+      out.y = cub(ya, mid, mid, yb, t);
+      return out;
     }
-    const [c1, c2] = this.ctrl(l, xa, xb);
     const ya = a.y0 + (a.y1 - a.y0) * lat;
     const yb = b.y0 + (b.y1 - b.y0) * lat;
-    return [cub(xa, c1, c2, xb, t), cub(ya, ya, yb, yb, t)];
+    out.x = cub(xa, G.c1, G.c2, xb, t);
+    out.y = cub(ya, ya, yb, yb, t);
+    return out;
+  }
+
+  // ------------------------------------------------------------------ sprites
+
+  private dotsOf(col: string): Dots {
+    let d = this.dots.get(col);
+    if (!d) this.dots.set(col, (d = { head: [], tail: [], part: [] }));
+    return d;
+  }
+
+  /** a comet's glow of radius `devR` device pixels: the radial gradient of the smallest
+   * tier not below it (a white-hot head, or the colour fading out), copied at its size */
+  private glowSprite(col: string, head: boolean, devR: number): Sprite | null {
+    let i = 0;
+    while (i < GLOW_TIERS.length - 1 && GLOW_TIERS[i] < devR) i++;
+    const d = this.dotsOf(col);
+    const list = head ? d.head : d.tail;
+    if (list[i] === undefined) {
+      const T = GLOW_TIERS[i];
+      const c = spriteCanvas(2 * T, 2 * T);
+      this.dotsMade++;
+      if (c) {
+        const gr = c.g.createRadialGradient(T, T, 0, T, T, T);
+        gr.addColorStop(0, head ? "rgba(255,255,255,1)" : hexA(col, 1));
+        gr.addColorStop(1, hexA(col, 0));
+        c.g.fillStyle = gr;
+        c.g.fillRect(0, 0, 2 * T, 2 * T);
+      }
+      list[i] = c ? { cv: c.cv, x: 0, y: 0, w: 2 * T, h: 2 * T } : null;
+    }
+    return list[i];
+  }
+
+  /** a particle: a dot of the colour at the pixel density, its centre `fx`, `fy` quarter
+   * pixels past the sprite's middle pixel (copied on the device grid: the same pixels) */
+  private particleSprite(col: string, fx: number, fy: number): Sprite | null {
+    const d = this.dotsOf(col);
+    const i = fy * PHASES + fx;
+    if (d.part[i] === undefined) {
+      const R = PARTICLE_R * this.DPR;
+      const H = Math.ceil(R) + 1;
+      const c = spriteCanvas(2 * H + 2, 2 * H + 2);
+      this.dotsMade++;
+      if (c) {
+        c.g.fillStyle = hexA(col, 1);
+        c.g.beginPath();
+        c.g.arc(H + fx / PHASES, H + fy / PHASES, R, 0, 6.283);
+        c.g.fill();
+      }
+      d.part[i] = c ? { cv: c.cv, x: H, y: H, w: 0, h: 0 } : null;
+    }
+    return d.part[i];
+  }
+
+  /** a soft halo (the shadow alone) of a rounded box `w` × `h` (radius `r`) filled with
+   * `col` at `alpha`, blur `B` device pixels; wide halos at half the density (a blur
+   * that wide hides it). Placed from the box's top-left corner. */
+  private haloSprite(col: string, alpha: number, w: number, h: number, r: number, B: number): Sprite | null {
+    if (B <= 0) return null;
+    return this.halos.get(`${col}|${alpha}|${w}|${h}|${r}|${B}`, () => {
+      const q = B >= 8 ? 0.5 : 1;
+      const s = this.DPR * q; // sprite pixels per river unit
+      const P = Math.ceil((1.5 * B + 2) * q);
+      const cw = Math.ceil(w * s) + 2 * P;
+      const ch = Math.ceil(h * s) + 2 * P;
+      const c = spriteCanvas(cw, ch);
+      if (!c) return null;
+      const off = cw + 64; // the box off the sprite, its shadow on it
+      c.g.shadowColor = col;
+      c.g.shadowBlur = B * q;
+      c.g.shadowOffsetX = off;
+      c.g.fillStyle = hexA(col, alpha);
+      this.roundRect(c.g, P - off, P, w * s, h * s, r * s);
+      c.g.fill();
+      return { cv: c.cv, x: -P / s, y: -P / s, w: cw / s, h: ch / s };
+    });
+  }
+
+  /** a tool chip (dark pill, the tool's name in the comet's colour) placed `fx`, `fy`
+   * quarter pixels into its first pixel; its `w`: the chip's width */
+  private chipSprite(label: string, col: string, fx: number, fy: number): Sprite | null {
+    return this.chips.get(`${label}\n${col}\n${fx}${fy}`, () => {
+      const w = this.chipWidth(label);
+      const D = this.DPR;
+      const c = spriteCanvas((w + 2) * D + 1, 20 * D + 1);
+      if (!c) return null;
+      const g = c.g;
+      g.setTransform(D, 0, 0, D, D + fx / PHASES, 10 * D + fy / PHASES);
+      this.roundRect(g, 0, -9, w, 18, 9);
+      g.fillStyle = "rgba(8,10,22,.8)";
+      g.fill();
+      g.strokeStyle = "rgba(255,255,255,.2)";
+      g.lineWidth = 1;
+      g.stroke();
+      g.font = `600 11px ${MONO}`;
+      g.textAlign = "left";
+      g.textBaseline = "middle";
+      g.fillStyle = col;
+      g.fillText(label, 7, 0.5);
+      return { cv: c.cv, x: -1, y: -10, w, h: 20 };
+    });
+  }
+
+  /** a river coordinate on the device grid: the whole pixel and the quarter past it */
+  private snap(v: number): [number, number] {
+    const d = v * this.DPR;
+    const i = Math.floor(d);
+    const f = Math.round((d - i) * PHASES);
+    const out = this.snapped; // read at once by the caller: no array per call
+    out[0] = f === PHASES ? i + 1 : i;
+    out[1] = f === PHASES ? 0 : f;
+    return out;
+  }
+
+  /** a tool chip's width (its name measured once) */
+  private chipWidth(label: string): number {
+    let w = this.chipWidths.get(label);
+    if (w === undefined) {
+      this.g!.font = `600 11px ${MONO}`;
+      w = this.g!.measureText(label).width + 14;
+      this.chipWidths.set(label, w);
+    }
+    return w;
+  }
+
+  /** copies a sprite pixel for pixel, its top-left corner at device pixel `ix`, `iy` */
+  private copy(g: CanvasRenderingContext2D, cv: HTMLCanvasElement, ix: number, iy: number): void {
+    const D = this.DPR;
+    g.drawImage(cv, ix / D, iy / D, cv.width / D, cv.height / D);
   }
 
   // ------------------------------------------------------------------ hover
@@ -1370,7 +1588,7 @@ export class RiverCanvas {
       if (l.glow < FADED) l.glow = 0;
       else if (!l.spoke) glowing = true;
     });
-    const calm = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const calm = !!this.calmQuery?.matches;
     let hot = false;
     let breathing = false;
     const liveNodes: RNode[] = [];
@@ -1385,7 +1603,11 @@ export class RiverCanvas {
     });
     const livePills = [...this.nodes.values()].filter((n) => n.pill && this.glowOf(n.key) > 0);
     // below the comets: the cached heads, guides and still bands, then the glowing bands
-    const order = [...this.links.values()].filter((l) => l._pL && l._pR).sort((a, b) => a.w - b.w);
+    if (this.orderVer !== this.ver) {
+      this.orderVer = this.ver;
+      this.order = [...this.links.values()].filter((l) => l._pL && l._pR).sort((a, b) => a.w - b.w);
+    }
+    const order = this.order;
     const under = this.under;
     if (under) {
       const key = `${this.ver}|${order.filter((l) => l.glow > 0).map((l) => l.key)}`;
@@ -1396,11 +1618,16 @@ export class RiverCanvas {
         this.drawUnder(under.g, order.filter((l) => l.glow === 0));
       }
     }
-    g.clearRect(0, 0, this.W, this.H);
     if (under) {
+      // the still river replaces the last frame in one pass (no clearing first)
+      g.globalCompositeOperation = "copy";
       g.drawImage(under.cv, 0, 0, this.W, this.H);
-      for (const l of order) if (l.glow > 0) this.drawBand(g, l);
-    } else this.drawUnder(g, order);
+      g.globalCompositeOperation = "source-over";
+      for (const l of order) if (l.glow > 0) this.drawBand(g, l, true);
+    } else {
+      g.clearRect(0, 0, this.W, this.H);
+      this.drawUnder(g, order);
+    }
     // ambient particles: count from the rate, direction from the share of real hops
     let flowing = false;
     g.globalCompositeOperation = "lighter";
@@ -1421,19 +1648,30 @@ export class RiverCanvas {
       // merged: thicker and brighter with the events it carries
       const thick = Math.min(2, 1 + 0.25 * (p.n - 1));
       const bright = Math.min(1 / 0.9, 1 + 0.1 * (p.n - 1));
+      const G = this.geo(p.link);
+      const pt = this.pt;
       for (let k = 14; k >= 0; k--) {
         const s = Math.max(0, u - k * 0.022);
-        const [x, y] = this.pointOn(p.link, p.fwd ? s : 1 - s, 0.5);
-        const r = (k === 0 ? 5 : 4.2 * (1 - k / 16)) * thick;
-        const gr = g.createRadialGradient(x, y, 0, x, y, r * 3);
-        gr.addColorStop(0, k === 0 ? "rgba(255,255,255,1)" : hexA(p.col, 0.9 * bright * (1 - k / 15)));
+        const { x, y } = this.at(G, p.fwd ? s : 1 - s, 0.5, pt);
+        const R = (k === 0 ? 5 : 4.2 * (1 - k / 16)) * thick * 3;
+        const a = k === 0 ? 1 : 0.9 * bright * (1 - k / 15);
+        // the glow's gradient drawn once per colour and size, copied with the alpha
+        const sp = this.glowSprite(p.col, k === 0, R * this.DPR);
+        if (sp) {
+          g.globalAlpha = Math.min(1, a);
+          g.drawImage(sp.cv, x - R, y - R, 2 * R, 2 * R);
+          continue;
+        }
+        const gr = g.createRadialGradient(x, y, 0, x, y, R);
+        gr.addColorStop(0, k === 0 ? "rgba(255,255,255,1)" : hexA(p.col, a));
         gr.addColorStop(1, hexA(p.col, 0));
         g.fillStyle = gr;
         g.beginPath();
-        g.arc(x, y, r * 3, 0, 6.283);
+        g.arc(x, y, R, 0, 6.283);
         g.fill();
       }
-      const [hx, hy] = this.pointOn(p.link, p.fwd ? u : 1 - u, 0.5);
+      g.globalAlpha = 1;
+      const { x: hx, y: hy } = this.at(G, p.fwd ? u : 1 - u, 0.5, pt);
       chips.push([hx, hy, p]);
       heads.push({ id: p.evId, x: hx, y: hy, ev: p.ev });
       if (p.t >= 1) {
@@ -1459,8 +1697,8 @@ export class RiverCanvas {
         this.drawRibbon(over.g, still);
       }
       g.drawImage(over.cv, 0, 0, this.W, this.H);
-      liveNodes.forEach((n) => this.drawNode(g, n, calm));
-      if (livePills.length) this.drawRibbon(g, (n) => livePills.includes(n), false);
+      liveNodes.forEach((n) => this.drawNode(g, n, calm, true));
+      if (livePills.length) this.drawRibbon(g, (n) => livePills.includes(n), false, true);
     } else {
       this.nodes.forEach((n) => {
         if (!n.hub) this.drawNode(g, n, calm);
@@ -1483,11 +1721,19 @@ export class RiverCanvas {
       if (f.t >= 1 || !n) this.flashes.splice(i, 1);
     }
     // tool chips over the comets
-    g.font = `600 11px ${MONO}`;
-    g.textAlign = "left";
-    g.textBaseline = "middle";
     for (const [hx, hy, p] of chips) {
       if (!p.label || p.link.spoke) continue; // a connector's call: the dot lights up, no chip
+      const w0 = this.chipWidth(p.label);
+      const [ix, fx] = this.snap(Math.min(hx + 10, this.W - w0 - 2) - 1);
+      const [iy, fy] = this.snap(hy - 24 - 10);
+      const sp = this.chipSprite(p.label, p.col, fx, fy);
+      if (sp) {
+        this.copy(g, sp.cv, ix, iy);
+        continue;
+      }
+      g.font = `600 11px ${MONO}`;
+      g.textAlign = "left";
+      g.textBaseline = "middle";
       const w = g.measureText(p.label).width + 14;
       const x = Math.min(hx + 10, this.W - w - 2);
       const y = hy - 24;
@@ -1553,15 +1799,29 @@ export class RiverCanvas {
     return fr ? fr.set.has(n.key) : this.focus ? this.focusNodes.has(n.key) : true;
   }
 
-  /** a band (a connector's link: none, only its comets show) */
-  private drawBand(g: CanvasRenderingContext2D, l: RLink): void {
+  /** a band (a connector's link: none, only its comets show); `live` (a glowing band,
+   * every frame): its gradient and outline taken once per layout, the glow as an alpha */
+  private drawBand(g: CanvasRenderingContext2D, l: RLink, live = false): void {
     if (l.spoke) return;
     const L = this.nodes.get(l.L)!;
+    const inFocus = this.linkInFocus(l);
+    const alpha = (inFocus ? 0.3 : 0.05) + l.glow * 0.35 * (inFocus ? 1 : 0.3);
+    const edge = hexA(L.col, inFocus ? 0.22 + l.glow * 0.4 : 0.04);
+    const c = live ? this.bandShape(g, l) : null;
+    if (c) {
+      // one alpha on both stops: the gradient at full alpha, faded as a whole (the same)
+      g.globalAlpha = alpha;
+      g.fillStyle = c.grad;
+      g.fill(c.fill);
+      g.globalAlpha = 1;
+      g.strokeStyle = edge;
+      g.lineWidth = 1;
+      g.stroke(c.edge);
+      return;
+    }
     const R = this.nodes.get(l.R)!;
     const { xa, xb, a, b } = this.ends(l);
     const [c1, c2] = this.ctrl(l, xa, xb);
-    const inFocus = this.linkInFocus(l);
-    const alpha = (inFocus ? 0.3 : 0.05) + l.glow * 0.35 * (inFocus ? 1 : 0.3);
     const gr = g.createLinearGradient(xa, 0, xb + (l.loop ? 110 : 0), 0);
     gr.addColorStop(0, hexA(L.col, alpha));
     gr.addColorStop(1, hexA(R.col, alpha));
@@ -1573,12 +1833,36 @@ export class RiverCanvas {
     g.closePath();
     g.fillStyle = gr;
     g.fill();
-    g.strokeStyle = hexA(L.col, inFocus ? 0.22 + l.glow * 0.4 : 0.04);
+    g.strokeStyle = edge;
     g.lineWidth = 1;
     g.beginPath();
     g.moveTo(xa, a.y0);
     g.bezierCurveTo(c1, a.y0, c2, b.y0, xb, b.y0);
     g.stroke();
+  }
+
+  /** a band's shape and full-alpha gradient for the current layout (null without Path2D) */
+  private bandShape(g: CanvasRenderingContext2D, l: RLink): Band | null {
+    if (typeof Path2D === "undefined") return null;
+    const c = l._band;
+    if (c && c.ver === this.ver && c.g === g) return c;
+    const L = this.nodes.get(l.L)!;
+    const R = this.nodes.get(l.R)!;
+    const { xa, xb, a, b } = this.ends(l);
+    const [c1, c2] = this.ctrl(l, xa, xb);
+    const grad = g.createLinearGradient(xa, 0, xb + (l.loop ? 110 : 0), 0);
+    grad.addColorStop(0, hexA(L.col, 1));
+    grad.addColorStop(1, hexA(R.col, 1));
+    const fill = new Path2D();
+    fill.moveTo(xa, a.y0);
+    fill.bezierCurveTo(c1, a.y0, c2, b.y0, xb, b.y0);
+    fill.lineTo(xb, b.y1);
+    fill.bezierCurveTo(c2, b.y1, c1, a.y1, xa, a.y1);
+    fill.closePath();
+    const edge = new Path2D();
+    edge.moveTo(xa, a.y0);
+    edge.bezierCurveTo(c1, a.y0, c2, b.y0, xb, b.y0);
+    return (l._band = { ver: this.ver, g, grad, fill, edge });
   }
 
   /** a link's ambient particles (composite «lighter» set by the caller); true when any */
@@ -1590,6 +1874,10 @@ export class RiverCanvas {
     const share = (l.dirF + 1) / (l.dirF + l.dirB + 2);
     while (l.parts.length < want) l.parts.push({ t: Math.random(), lat: 0.12 + Math.random() * 0.76, v: 0.12 + Math.random() * 0.18, f: Math.random() < share });
     if (l.parts.length > want) l.parts.length = want;
+    if (!l.parts.length) return false;
+    const G = this.geo(l);
+    const pt = this.pt;
+    const peak = inFocus ? 0.55 : 0.08;
     for (const p of l.parts) {
       p.t += dt * p.v * (l.loop ? 0.6 : 1);
       if (p.t > 1) {
@@ -1597,32 +1885,84 @@ export class RiverCanvas {
         p.lat = 0.12 + Math.random() * 0.76;
         p.f = Math.random() < share;
       }
-      const [x, y] = this.pointOn(l, p.f ? p.t : 1 - p.t, p.lat);
-      g.fillStyle = hexA(p.f ? L.col : R.col, (inFocus ? 0.55 : 0.08) * Math.sin(Math.PI * p.t));
+      const { x, y } = this.at(G, p.f ? p.t : 1 - p.t, p.lat, pt);
+      const a = peak * Math.sin(Math.PI * p.t);
+      // the dot drawn once per colour and quarter pixel, copied with the alpha
+      const [ix, fx] = this.snap(x);
+      const [iy, fy] = this.snap(y);
+      const sp = this.particleSprite(p.f ? L.col : R.col, fx, fy);
+      if (sp) {
+        g.globalAlpha = a;
+        this.copy(g, sp.cv, ix - sp.x, iy - sp.y);
+        continue;
+      }
+      g.fillStyle = hexA(p.f ? L.col : R.col, a);
       g.beginPath();
-      g.arc(x, y, 1.4, 0, 6.283);
+      g.arc(x, y, PARTICLE_R, 0, 6.283);
       g.fill();
     }
-    return l.parts.length > 0;
+    g.globalAlpha = 1;
+    return true;
   }
 
-  /** a column node: its bar (state, heat, breathing), name, badge, rate, health ring */
-  private drawNode(g: CanvasRenderingContext2D, n: RNode, calm: boolean): void {
+  /** a column node: its bar (state, heat, breathing), name, badge, rate, health ring;
+   * `live` (every frame, on the river's canvas): the halo and the marks from sprites */
+  private drawNode(g: CanvasRenderingContext2D, n: RNode, calm: boolean, live = false): void {
     const al = this.nodeInFocus(n) ? 1 : 0.25;
     const st = this.agentStates[n.key];
     // sleeping: dimmed bar; paused: grey; working: full colour and a soft breathing glow
     const barCol = st === "in pausa" ? "#8b99c3" : n.col;
     const barAl = st === "dorme" ? al * 0.4 : st === "in pausa" ? al * 0.5 : al;
     const breath = st === "lavora" ? (calm ? 8 : 8 + 7 * Math.sin(this.last / 450)) : 0;
-    g.shadowColor = barCol;
-    g.shadowBlur = (st === "dorme" || st === "in pausa" ? 4 : 18) + n.heat * 30 + breath;
+    const blur = (st === "dorme" || st === "in pausa" ? 4 : 18) + n.heat * 30 + breath;
+    const x0 = n.x - BW / 2;
+    const y0 = n.y - n.h / 2;
+    const halo = live ? this.haloSprite(barCol, barAl, BW, n.h, 6, blurStep(blur)) : null;
+    if (halo) g.drawImage(halo.cv, x0 + halo.x, y0 + halo.y, halo.w, halo.h);
+    else {
+      g.shadowColor = barCol;
+      g.shadowBlur = blur;
+    }
     g.fillStyle = hexA(barCol, barAl);
-    this.roundRect(g, n.x - BW / 2, n.y - n.h / 2, BW, n.h, 6);
+    this.roundRect(g, x0, y0, BW, n.h, 6);
     g.fill();
     g.shadowBlur = 0;
     g.fillStyle = hexA("#ffffff", (0.25 + n.heat * 0.6) * al);
-    this.roundRect(g, n.x - 2, n.y - n.h / 2 + 3, 4, Math.max(0, n.h - 6), 2);
+    this.roundRect(g, n.x - 2, y0 + 3, 4, Math.max(0, n.h - 6), 2);
     g.fill();
+    const marks = live ? this.marksSprite(n, al, st) : null;
+    if (marks) g.drawImage(marks.cv, marks.x, marks.y, marks.w, marks.h);
+    else this.drawMarks(g, n, al, st);
+  }
+
+  /** a node's name, sleep sign, badge, rate and health ring, drawn once per change on the
+   * device pixel grid (copied whole pixel for whole pixel: the same pixels) */
+  private marksSprite(n: RNode, al: number, st: AgentState | undefined): Sprite | null {
+    const badge = this.badges[n.key] ?? "";
+    const hs = this.health[n.key]?.state ?? "";
+    return this.names.get(`${n.key}|${this.ver}|${al}|${st}|${badge}|${hs}|${n.x}|${n.y}|${n.h}`, () => {
+      const g0 = this.g!;
+      g0.font = `600 13.5px ${FONT}`;
+      let tw = g0.measureText(n.label).width + 40;
+      g0.font = `600 10.5px ${MONO}`;
+      tw = Math.max(tw, g0.measureText(badge).width + 4, 120);
+      const left = n.column === 0;
+      const D = this.DPR;
+      const xa = left ? n.x - 16 - tw : n.x - BW / 2 - 8;
+      const xb = left ? n.x + BW / 2 + 8 : n.x + 16 + tw;
+      const ya = Math.min(n.y - n.h / 2 - 8, n.y - 14);
+      const yb = Math.max(n.y + n.h / 2 + 8, n.y + 44);
+      const X = Math.floor(xa * D);
+      const Y = Math.floor(ya * D);
+      const c = spriteCanvas(Math.ceil(xb * D) - X, Math.ceil(yb * D) - Y);
+      if (!c) return null;
+      c.g.setTransform(D, 0, 0, D, -X, -Y);
+      this.drawMarks(c.g, n, al, st);
+      return { cv: c.cv, x: X / D, y: Y / D, w: c.cv.width / D, h: c.cv.height / D };
+    });
+  }
+
+  private drawMarks(g: CanvasRenderingContext2D, n: RNode, al: number, st: AgentState | undefined): void {
     const left = n.column === 0;
     g.font = `600 13.5px ${FONT}`;
     g.textAlign = left ? "right" : "left";
@@ -1734,7 +2074,7 @@ export class RiverCanvas {
   /** a connector beside its hub: a dot in its health colour (dashed ring: never checked),
    * its short name in small type */
   /** the «Fonti» ribbon: group captions and the pills (status dot, full name, glow) */
-  private drawRibbon(g: CanvasRenderingContext2D, which: (n: RNode) => boolean, captions = true): void {
+  private drawRibbon(g: CanvasRenderingContext2D, which: (n: RNode) => boolean, captions = true, live = false): void {
     if (!this.ribbon.h) return;
     const px = this.pillFont;
     g.textBaseline = "middle";
@@ -1748,8 +2088,14 @@ export class RiverCanvas {
       const state = this.health[n.key]?.state;
       const dot = satelliteColor(state);
       const glow = this.glowOf(n.key);
-      g.shadowColor = KIND_COLORS.conn;
-      g.shadowBlur = glow * 16;
+      // live (every frame): the fading halo from a sprite, in 32 steps
+      const gq = Math.round(glow * 32) / 32;
+      const halo = live ? this.haloSprite(KIND_COLORS.conn, 0.05 + gq * 0.22, p.w, p.h, p.h / 2, blurStep(gq * 16)) : null;
+      if (halo) g.drawImage(halo.cv, p.x + halo.x, p.y + halo.y, halo.w, halo.h);
+      else {
+        g.shadowColor = KIND_COLORS.conn;
+        g.shadowBlur = glow * 16;
+      }
       this.roundRect(g, p.x, p.y, p.w, p.h, p.h / 2);
       g.fillStyle = hexA(KIND_COLORS.conn, 0.05 + glow * 0.22);
       g.fill();

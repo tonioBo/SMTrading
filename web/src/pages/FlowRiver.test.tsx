@@ -249,6 +249,16 @@ describe("FlowRiver", () => {
     expect(diary).toHaveTextContent(/\d\d:\d\d:\d\d Portfolio Manager get_forecast · 900 ms/);
   });
 
+  it("a comet leaving writes its diary line without drawing the whole page again", () => {
+    mockHooks();
+    render(<FlowRiver />);
+    const renders = hooks.useFlowMap.mock.calls.length; // one call per render of the page
+    act(() => river().launch({ ...EVENTS[0], id: "later" }));
+    const diary = screen.getByRole("log", { name: "Chiamate in diretta" });
+    expect(within(diary).getAllByText("Portfolio Manager").length).toBeGreaterThan(1);
+    expect(hooks.useFlowMap.mock.calls.length).toBe(renders);
+  });
+
   it("says when there was no call in the window", () => {
     mockHooks({ summary: QUIET, events: NONE });
     render(<FlowRiver />);
