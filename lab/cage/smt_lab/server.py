@@ -21,12 +21,12 @@ ENV = {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "LC_CTYPE": "C.UTF-8
 
 @dataclass(frozen=True)
 class Limits:
-    cpu_s: int = 300
+    cpu_s: int = 1500
     mem_bytes: int = 16 * 2**30
     nproc: int | None = 256
     fsize_bytes: int = 200 * 2**20
-    wall_s: int = 600
-    job_s: int = 1800
+    wall_s: int = 1800
+    job_s: int = 7200
 
 
 def _limiter(lim: Limits):

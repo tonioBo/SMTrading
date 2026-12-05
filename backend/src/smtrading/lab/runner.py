@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 Kind = Literal["sviluppo", "holdout"]
 LAB_CASH = Decimal(4000)
 HOLDOUT_DAYS = 365
-CAGE_WAIT_S = 1700.0
+CAGE_WAIT_S = 7000.0
 ROME = ZoneInfo("Europe/Rome")
 
 

@@ -52,7 +52,7 @@ DEFAULT_SLIPPAGE_BPS = 5
 STALE_MARGIN_S = 60.0
 REQUEUE_EVERY_S = 60.0
 TIMEOUT_S = 900.0  # technical bound of one run: generous, no runaway
-LAB_TIMEOUT_S = 1800.0  # a lab run: the cage runs the code once per look-ahead cut
+LAB_TIMEOUT_S = 7200.0  # a lab run: the cage runs the code once per look-ahead cut
 _DAILY = (Timeframe.d1, Timeframe.w1)
 
 
