@@ -88,6 +88,8 @@ class Portfolio(Base):
     # false: left out of the total (the goals on the total, the dashboard totals); its own
     # goals work as usual (a time-boxed experiment beside the team's portfolios)
     in_totals: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # (0065) the Laboratorio: only lab strategies trade here, never linked to a broker
+    lab: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # (0050) a portfolio outside the totals whose data still goes to Sestante's nightly
     # export, tagged `ambito: prova_intraday` (e.g. the intraday test portfolio)
     neurograph_export: Mapped[bool] = mapped_column(

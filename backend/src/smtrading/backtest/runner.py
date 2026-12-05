@@ -27,12 +27,13 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.backtest import strategies
 from smtrading.backtest.engine import run_backtest
 from smtrading.backtest.models import Backtest, BacktestStatus
+from smtrading.backtest.precomputed import LAB
 from smtrading.backtest.session_close import SessionClose
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.fees.calculator import FeeRuleData, Tier
@@ -50,7 +51,8 @@ MAX_TRADES_STORED = 1000
 DEFAULT_SLIPPAGE_BPS = 5
 STALE_MARGIN_S = 60.0
 REQUEUE_EVERY_S = 60.0
-TIMEOUT_S = 900.0  # technical bound of one run (the only one): generous, no runaway
+TIMEOUT_S = 900.0  # technical bound of one run: generous, no runaway
+LAB_TIMEOUT_S = 1800.0  # a lab run: the cage runs the code once per look-ahead cut
 _DAILY = (Timeframe.d1, Timeframe.w1)
 
 
@@ -189,12 +191,19 @@ class BacktestRunner:
     async def requeue_stale(self) -> int:
         """`running` rows older than the run timeout (plus a margin) were left by a dead
         worker: back to `queued`."""
-        stale = datetime.now(UTC) - timedelta(seconds=self._timeout_s + STALE_MARGIN_S)
+        now = datetime.now(UTC)
+        stale = now - timedelta(seconds=self._timeout_s + STALE_MARGIN_S)
+        m = self.model
+        cond = m.started_at < stale
+        if m is Backtest:  # lab runs may legitimately run longer
+            stale_lab = now - timedelta(seconds=max(self._timeout_s, LAB_TIMEOUT_S)
+                                        + STALE_MARGIN_S)
+            cond = or_(and_(m.strategy != LAB, m.started_at < stale),
+                       and_(m.strategy == LAB, m.started_at < stale_lab))
         async with self._sm() as s:
             res = await s.execute(
-                update(self.model)
-                .where(self.model.status == BacktestStatus.running,
-                       self.model.started_at < stale)
+                update(m)
+                .where(m.status == BacktestStatus.running, cond)
                 .values(status=BacktestStatus.queued, started_at=None)
             )
             await s.commit()
@@ -223,12 +232,20 @@ class BacktestRunner:
             await s.commit()
         return claimed
 
+    async def _timeout_for(self, backtest_id: UUID) -> float:
+        """Lab runs (the cage, many cuts) get their own, longer bound."""
+        if self.model is not Backtest:
+            return self._timeout_s
+        async with self._sm() as s:
+            strategy = await s.scalar(select(Backtest.strategy).where(Backtest.id == backtest_id))
+        return max(self._timeout_s, LAB_TIMEOUT_S) if strategy == LAB else self._timeout_s
+
     async def _execute(self, backtest_id: UUID) -> None:
+        timeout = await self._timeout_for(backtest_id)
         try:
-            result, warnings = await asyncio.wait_for(self._compute(backtest_id),
-                                                      self._timeout_s)
+            result, warnings = await asyncio.wait_for(self._compute(backtest_id), timeout)
         except TimeoutError:
-            await self._finish(backtest_id, error=f"timeout after {self._timeout_s:g}s")
+            await self._finish(backtest_id, error=f"timeout after {timeout:g}s")
         except SMTError as e:
             await self._finish(backtest_id, error=f"{e.code}: {e.message}")
         except Exception as e:
@@ -238,6 +255,13 @@ class BacktestRunner:
             await self._finish(backtest_id, result=result, warnings=warnings)
 
     async def _compute(self, backtest_id: UUID) -> tuple[dict, list[str]]:
+        async with self._sm() as s:
+            bt = await s.get(Backtest, backtest_id)
+            assert bt is not None
+            lab = bt.strategy == LAB
+        if lab:  # code of the Laboratorio: through the cage (smtrading.lab.runner)
+            from smtrading.lab.runner import compute_lab
+            return await compute_lab(self, backtest_id)
         async with self._sm() as s:
             bt = await s.get(Backtest, backtest_id)
             assert bt is not None
