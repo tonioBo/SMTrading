@@ -348,7 +348,7 @@
         {
           "title": "Prova reale azioni su Alpaca",
           "status": "fatto",
-          "detail": "Portafoglio temporaneo invisibile, una sola azione: stop e obiettivo, modifica, vendita, orari di mercato. Fatta il 02/12; il 04/12 anche la prima prova sul Portafoglio Reale (acquisto e vendita di SPY con soldi veri).",
+          "detail": "Portafoglio temporaneo invisibile, una sola azione: stop e obiettivo, modifica, vendita, orari di mercato. Fatta il 02/12; il 04/12 anche la prima prova sul Portafoglio Reale (acquisto e vendita di un ETF con soldi veri).",
           "refs": [
             "docs/readiness/2026-12-campagna-prontezza.md"
           ],
