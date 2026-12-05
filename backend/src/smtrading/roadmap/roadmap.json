@@ -1175,7 +1175,7 @@
         {
           "title": "Pagina Segnali più leggibile",
           "status": "fatto",
-          "detail": "Richiesta di Matteo del 04-05/12: con 52 strategie su 5 portafogli la pagina era troppo fitta. In alto «Segnali attivi adesso»: prima le uscite da fare, poi gli ingressi pronti. Sotto, un riquadro per portafoglio (nome, codice, strategie, simboli seguiti, segnali adesso) che si apre e si chiude, con una riga breve per strategia: codice, nome, tipo in parole semplici (rimbalzo, forza relativa, rottura, incrocio di medie, canali, compra e tieni) e quanti simboli sono pronti a entrare, in posizione o in attesa. Aprendo la riga si vedono i simboli con i valori spiegati, per esempio «RSI 14 27,0 — sotto 30,0: segnale d'ingresso». Filtri per portafoglio, solo segnali attivi e ricerca del simbolo; va bene anche sul telefono e con il tema scuro.",
+          "detail": "Richiesta di Matteo del 04-05/12: con 52 strategie su 5 portafogli la pagina era troppo fitta. In alto «Segnali attivi adesso»: prima le uscite da fare, poi gli ingressi pronti. Sotto, un riquadro per portafoglio (nome, codice, strategie, simboli seguiti, segnali adesso) che si apre e si chiude, con una riga breve per strategia: codice, nome, tipo in parole semplici (rimbalzo, forza relativa, rottura, incrocio di medie, canali, compra e tieni) e quanti simboli sono pronti a entrare, in posizione o in attesa. Aprendo la riga si vedono i simboli con i valori spiegati, per esempio «indicatore 14 27,0 — sotto 30,0: segnale d'ingresso». Filtri per portafoglio, solo segnali attivi e ricerca del simbolo; va bene anche sul telefono e con il tema scuro.",
           "refs": [
             "web/src/pages/Signals.tsx",
             "web/src/lib/signalWords.ts"
