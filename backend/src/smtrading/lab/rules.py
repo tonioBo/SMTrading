@@ -4,6 +4,8 @@
   (sperimentale within the 5 places, new, new_reale);
 - a sperimentale strategy enters nowhere else;
 - a lab strategy enters a portfolio linked to a real account only once it is new_reale;
+- a LAB ref that is not active (in prova, respinta, ritirata, a 6th sperimentale, unknown)
+  enters nowhere: it never falls through to the usual rules;
 - the Laboratorio portfolio is never linked to a broker.
 
 Exits (sells, reduce-only) are never checked."""
@@ -18,6 +20,8 @@ LAB_ONLY = "Nel Laboratorio solo strategie sperimentali attive (LAB-n approvate 
 EXPERIMENTAL_ONLY_LAB = "Strategia sperimentale: solo nel Laboratorio"
 REAL_AFTER_SECOND_PERIOD = ("Sul conto reale una strategia del Laboratorio solo dopo il secondo "
                             "periodo (stato new_reale)")
+NOT_ACTIVE = ("Strategia del Laboratorio non attiva (in prova, respinta, ritirata o oltre i "
+              "posti): nessuna nuova entrata")
 NEVER_LINKED = "Il Laboratorio non si collega mai a un conto"
 
 
@@ -38,7 +42,8 @@ async def check_lab_entry(session: AsyncSession, portfolio: Portfolio,
                           client_order_id: str | None) -> None:
     """An agent's entry (buy, not reduce-only) on ``portfolio``."""
     from smtrading.strategies.attribution import strategy_of_client_order_id
-    ref = await strategy_of_client_order_id(session, portfolio.id, client_order_id)
+    raw = await strategy_of_client_order_id(session, portfolio.id, client_order_id)
+    ref = raw.strip().upper() if isinstance(raw, str) else raw
     lab_ref = is_lab_ref(ref)
     if not portfolio.lab and not lab_ref:
         return
@@ -49,7 +54,7 @@ async def check_lab_entry(session: AsyncSession, portfolio: Portfolio,
                              status=state.status if state else "nessuno")
         return
     if state is None or not state.active:
-        return  # an unknown/retired LAB ref outside the Laboratorio: the usual rules decide
+        raise _forbidden(NOT_ACTIVE, strategy=ref, status=state.status if state else "nessuno")
     if state.status == EXPERIMENTAL:
         raise _forbidden(EXPERIMENTAL_ONLY_LAB, strategy=ref)
     if not state.real_ok and await _real(session, portfolio):

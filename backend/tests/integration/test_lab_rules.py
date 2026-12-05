@@ -126,3 +126,65 @@ async def test_criteria_without_trades(db_session, world):
     c = (await lab_criteria(db_session, q, {"LAB-9": states["LAB-9"]},
                             date.today() + __import__("datetime").timedelta(days=40)))["LAB-9"]
     assert c.closed_trades == 0 and c.trading_days >= 20 and not c.all_met
+
+
+async def _real_linked(s, pf):
+    from smtrading.brokers.models import BrokerLink
+    link = BrokerLink(name=f"Reale {uuid.uuid4().hex[:6]}", kind="alpaca_live", live_state="armed")
+    s.add(link)
+    await s.flush()
+    pf.broker_link_id = link.id
+    await s.flush()
+    return pf
+
+
+@pytest.mark.parametrize("status", ["ritirata", "respinta"])
+async def test_inactive_lab_ref_refused_on_a_paper_portfolio(db_session, qs, world, status):
+    """I-1: a LAB ref that is not active does not fall through to the usual rules."""
+    agent, _, other = world
+    await _status(db_session, agent, "LAB-1", "new")
+    await _status(db_session, agent, "LAB-1", status)
+    await _proposal(db_session, agent, other, "PROP-P-20261110-1500-7", "LAB-1")
+    with pytest.raises(SMTError) as e:
+        await _buy(db_session, qs, agent, other, "PROP-P-20261110-1500-7")
+    assert e.value.code == ErrorCode.FORBIDDEN and "non attiva" in e.value.message
+
+
+async def test_unknown_lab_ref_refused_on_a_paper_portfolio(db_session, qs, world):
+    agent, _, other = world
+    await _proposal(db_session, agent, other, "PROP-P-20261110-1500-8", "LAB-77")
+    with pytest.raises(SMTError) as e:
+        await _buy(db_session, qs, agent, other, "PROP-P-20261110-1500-8")
+    assert e.value.code == ErrorCode.FORBIDDEN and "non attiva" in e.value.message
+
+
+async def test_retired_lab_ref_refused_on_a_real_linked_portfolio(db_session, world):
+    from smtrading.lab.rules import check_lab_entry
+    agent, _, other = world
+    await _status(db_session, agent, "LAB-1", "new_reale")
+    await _status(db_session, agent, "LAB-1", "ritirata")
+    await _real_linked(db_session, other)
+    await _proposal(db_session, agent, other, "PROP-P-20261110-1500-9", "LAB-1")
+    with pytest.raises(SMTError) as e:
+        await check_lab_entry(db_session, other, "PROP-P-20261110-1500-9")
+    assert e.value.code == ErrorCode.FORBIDDEN and "non attiva" in e.value.message
+
+
+async def test_new_reale_allowed_on_a_real_linked_portfolio(db_session, world):
+    from smtrading.lab.rules import check_lab_entry
+    agent, _, other = world
+    await _status(db_session, agent, "LAB-1", "new_reale")
+    await _real_linked(db_session, other)
+    await _proposal(db_session, agent, other, "PROP-P-20261110-1500-10", "LAB-1")
+    await check_lab_entry(db_session, other, "PROP-P-20261110-1500-10")
+
+
+async def test_new_refused_on_a_real_linked_portfolio(db_session, world):
+    from smtrading.lab.rules import check_lab_entry
+    agent, _, other = world
+    await _status(db_session, agent, "LAB-1", "new")
+    await _real_linked(db_session, other)
+    await _proposal(db_session, agent, other, "PROP-P-20261110-1500-11", "LAB-1")
+    with pytest.raises(SMTError) as e:
+        await check_lab_entry(db_session, other, "PROP-P-20261110-1500-11")
+    assert e.value.code == ErrorCode.FORBIDDEN and "new_reale" in e.value.message
