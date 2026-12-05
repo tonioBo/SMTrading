@@ -24,8 +24,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.lab.declaration import Declaration
 
-MAX_ROWS = 15_000_000
-MAX_BYTES = 500 * 2**20
+MAX_ROWS = 40_000_000
+MAX_BYTES = 1536 * 2**20
 _LAG = {"giornaliera": 1, "settimanale": 7}
 
 

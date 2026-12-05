@@ -57,7 +57,7 @@ def main(job_dir: Path, name: str) -> None:
             raise NameError("il codice deve definire una funzione signals(data)")
         res = {"status": "ok", "signals": normalise(fn(data), data), "error": None}
     except MemoryError:
-        res = {"status": "error", "signals": {}, "error": "memoria esaurita (limite 2 GiB)"}
+        res = {"status": "error", "signals": {}, "error": "memoria esaurita (limite 8 GiB)"}
     except BaseException:  # noqa: BLE001 - any failure of the agent's code is reported
         tb = traceback.format_exc()
         res = {"status": "error", "signals": {}, "error": tb[-MAX_ERROR:]}

@@ -82,10 +82,10 @@ services:
     network_mode: none
     read_only: true
     tmpfs:
-      - /tmp:size=1g
+      - /tmp:size=2g
     volumes:
       - lab_jobs:/lab_jobs
-    mem_limit: 3g
+    mem_limit: 10g
     pids_limit: 512
     environment:
       SMT_LAB_JOBS: /lab_jobs

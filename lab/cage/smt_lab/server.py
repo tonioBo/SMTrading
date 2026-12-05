@@ -22,7 +22,7 @@ ENV = {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "LC_CTYPE": "C.UTF-8
 @dataclass(frozen=True)
 class Limits:
     cpu_s: int = 300
-    mem_bytes: int = 2 * 2**30
+    mem_bytes: int = 8 * 2**30
     nproc: int | None = 256
     fsize_bytes: int = 200 * 2**20
     wall_s: int = 600
@@ -62,7 +62,7 @@ def run_one(job: Path, name: str, lim: Limits) -> dict:
     elif p.returncode in (-24, -9):  # SIGXCPU / SIGKILL from the CPU limit
         res = _error(f"tempo esaurito (oltre {lim.cpu_s} s di calcolo)")
     elif "MemoryError" in p.stderr:
-        res = _error("memoria esaurita (limite 2 GiB)")
+        res = _error("memoria esaurita (limite 8 GiB)")
     else:
         res = _error(f"esecuzione interrotta (codice {p.returncode}): {p.stderr[-2000:]}")
     return res | {"seconds": round(secs, 3)}
