@@ -67,12 +67,14 @@ get_events_history (read only, from SMTrading's database), with their roles in `
 
 05/12/2026: changed on purpose for Sestante (Luca's request of 05/12, «modifica anche SMTrading per usarlo»):
 get_portfolio_risk (read only, from Sestante: the whole portfolio's daily VaR/ES and each position's share of the
-risk) for the PM and RM; get_forecast describes measured_coverage (Sestante's live coverage of its 80 % range)."""
+risk) for the PM and RM; get_forecast describes measured_coverage (Sestante's live coverage of its 80 % range).
+05/12/2026 sera: run_backtest lists the ten new strategy types (bollinger, keltner, macd_cross, volume_breakout,
+stochastic, ibs, down_streak, high_52w, supertrend, turn_of_month) and sma_filter on every type."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "527b9c1c58d98cca30375b05ca269359a0967f6090de153ec258ad37e99223fd"
+FROZEN_FINGERPRINT = "3ccbdd69165472cf921e10930279fcb105cec924466585aff24bb8d2e710615d"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

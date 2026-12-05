@@ -599,8 +599,7 @@
           "detail": "Luca, 30/11: per ora le regole automatiche non guadagnano; sta continuando gli esperimenti (anche con le barre al minuto delle azioni USA) e non c'è ancora una data. Fino ad allora restano spente fuori dalle prove di esecuzione.",
           "refs": [
             "docs/superpowers/specs/2026-11-28-smtrading-neurograph-dati-design.md"
-          ],
-          "date": "2026-11-30"
+          ]
         }
       ]
     },
@@ -648,7 +647,7 @@
         },
         {
           "title": "Raccolta per il Sestante",
-          "status": "prossimo",
+          "status": "in_corso",
           "detail": "SMTrading manda al Sestante, ogni cinque minuti e a pezzi, una copia dei dati di mercato che ha già scaricato (barre sopra il minuto, notizie, fondamentali, calendari, cambi, fonti libere): nessuna chiamata in più ai fornitori, nessun cambiamento ad agenti e ordini. Parte spenta; si accende dalla pagina Sestante. Il Sestante salva i file e ne tiene una copia nel suo archivio di rete.",
           "refs": [
             "docs/superpowers/specs/2026-12-02-raccolta-neurograph-design.md"
@@ -1258,6 +1257,26 @@
           "owner": "matteo",
           "date": "2026-12-04",
           "kind": "lavoro"
+        },
+        {
+          "title": "Dieci tipi di strategia nuovi",
+          "status": "fatto",
+          "kind": "lavoro",
+          "date": "2026-12-05",
+          "detail": "Oltre ai sei tipi di prima, il Quant può provare e far approvare: bande di Bollinger, canale di Keltner, incrocio MACD, rottura con volume, stocastico, forza della giornata, giorni in calo di fila, vicino ai massimi annui, supertrend ed effetto fine mese. Il filtro di tendenza vale ora per tutti i tipi. La pagina Segnali e i gemelli li usano subito.",
+          "refs": [
+            "backend/src/smtrading/backtest/strategy_types.py",
+            "docs/paperclip-agents/10-appendice.md"
+          ]
+        },
+        {
+          "title": "Strategie composte dagli agenti",
+          "status": "prossimo",
+          "kind": "lavoro",
+          "detail": "Un linguaggio a mattoncini: il Quant compone regole d'ingresso e d'uscita dagli indicatori, SMTrading le controlla, le simula e calcola i segnali come per gli altri tipi. Con protezioni contro le strategie che funzionano solo nel passato. Poi i tipi su più titoli insieme (coppie, più fattori, rotazione).",
+          "refs": [
+            "backend/src/smtrading/backtest/strategies.py"
+          ]
         }
       ]
     }
@@ -1458,6 +1477,10 @@
     {
       "term": "Storico dei prezzi",
       "meaning": "I prezzi e le candele (al minuto e giornaliere) che SMTrading conserva nel suo database: servono alle prove storiche, agli agenti e al Sestante senza richiederli ogni volta ai fornitori."
+    },
+    {
+      "term": "MACD",
+      "meaning": "Indicatore di tendenza: la differenza tra due medie mobili del prezzo (una veloce e una lenta), confrontata con la sua stessa media. Quando la incrocia verso l'alto è un segnale di acquisto."
     }
   ]
 }

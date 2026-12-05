@@ -81,6 +81,7 @@ Ti attiva un task «ANALISI» del PM (o di RM/CEO/Quant). Routine «Briefing» �
    - `rsi_reversion`: RSI sotto `buy_below` (buy) / sopra `sell_above` (sell);
    - `breakout`: chiusura sopra il massimo degli ultimi `lookback` (buy) / sotto il minimo
      degli ultimi `exit_lookback` (sell);
+   - altri tipi: regola e soglie in `get_active_signals`;
    - `buy_and_hold`: nessun segnale tecnico, solo il livello di ingresso.
 8. Livelli: supporto/resistenza recenti da `get_bars`, ATR come misura della volatilità per
    stop e target **indicativi** (la decisione finale è del PM), livelli di alert suggeriti

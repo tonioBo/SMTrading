@@ -27,6 +27,9 @@ Entry rules (the backtester's, `backtest.strategies`): rsi_reversion RSI below b
 breakout / donchian the close above the highest high of the previous lookback / entry
 bars («above»); momentum the ROC (close `skip` bars ago over the one `lookback` before
 it, in percent) above enter_above («above»).
+The types added on 05/12 (`backtest.strategy_types`) describe their own entry and exit
+on the bars (`entry` / `exit_rule` probes: indicator, value, threshold, direction); whether
+they fire is the backtester's signal on those bars (buy / sell), as for every type.
 
 Per symbol, `threshold`, `distance` and `triggered_now` refer to the newest data: the
 forming bar when there is one (`value_now` set), else the closed bar (`value_now` None,
@@ -54,8 +57,8 @@ that fires first. `distance` is how far the value still has to go (> 0: not yet;
 the exit fires).
 
 `filters` are the entry filters of the strategy on the same newest data ({rule, value,
-threshold, passed}; empty without filters): rsi_reversion's sma_filter (the close above
-SMA n) and max_atr_pct (ATR as a share of the close at most max_atr_pct). A filter that
+threshold, passed}; empty without filters): sma_filter (any type, the close above
+SMA n), volume_breakout's volume condition and max_atr_pct (ATR as a share of the close at most max_atr_pct). A filter that
 does not pass keeps `triggered_*` false even when the entry rule's value is past its
 threshold (`distance` <= 0): the backtester would not enter either.
 """
@@ -72,13 +75,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.activity.models import Decision, DecisionKind
+from smtrading.backtest import strategy_types as extra
 from smtrading.backtest.models import Backtest
 from smtrading.backtest.strategies import (
+    IMMEDIATE,
+    STRATEGIES,
     atr_pct,
     atr_stop_line,
     min_bars,
     roc,
     signals,
+    trend_ok,
     validate_params,
     volatility_ok,
 )
@@ -105,7 +112,7 @@ MODIFIED = "modificata"
 APPROVALS = frozenset({APPROVED, MODIFIED})
 # the statuses that replace the previous decision of a ref (informativa etc. do not)
 STATUS_DECISIONS = APPROVALS | {"respinta", "sospesa", "revocata"}
-SIGNAL_TYPES = ("rsi_reversion", "sma_cross", "breakout", "momentum", "donchian")
+SIGNAL_TYPES = tuple(s for s in STRATEGIES if s not in IMMEDIATE)
 MIN_FETCH_BARS = 250  # RSI is Wilder-smoothed: a long warm-up keeps it near the backtest's
 MAX_CONCURRENCY = 4
 
@@ -331,6 +338,8 @@ def _entry_window(kind: str, p: dict) -> int:
 
 
 def _label(kind: str, p: dict) -> tuple[str, str]:
+    if kind in extra.IMPL:
+        return "", ""  # set from the probe on the bars (`_symbol`)
     if kind == "rsi_reversion":
         return f"RSI {p['period']}", "below"
     if kind == "sma_cross":
@@ -347,6 +356,13 @@ def _it(d: Decimal) -> str:
 
 def _exit(kind: str, p: dict, bars: list[Bar]) -> dict | None:
     """The exit rule on the last bar (see the module docstring); None without data."""
+    if kind in extra.IMPL:
+        x = extra.exit_rule(kind, p, bars)
+        if x.value is None or x.threshold is None:
+            return None
+        dist = x.value - x.threshold if x.direction == "below" else x.threshold - x.value
+        return {"rule": x.rule, "value": x.value, "threshold": x.threshold,
+                "distance": dist, "triggered": signals(bars, kind, p)[-1] == "sell"}
     closes = [b.close for b in bars]
     if kind == "rsi_reversion":
         rule = f"RSI {p['period']} sopra {_it(p['sell_above'])}"
@@ -381,6 +397,9 @@ def _exit(kind: str, p: dict, bars: list[Bar]) -> dict | None:
 
 def _evaluate(kind: str, p: dict, bars: list[Bar]) -> tuple[Decimal | None, Decimal | None, bool]:
     """(value, threshold, the entry fires on the last bar) — the backtester's rule."""
+    if kind in extra.IMPL:
+        e = extra.entry(kind, p, bars)
+        return e.value, e.threshold, signals(bars, kind, p)[-1] == "buy"
     closes = [b.close for b in bars]
     if kind == "rsi_reversion":
         value, threshold = indicators.rsi(closes, p["period"])[-1], p["buy_below"]
@@ -398,12 +417,12 @@ def _evaluate(kind: str, p: dict, bars: list[Bar]) -> tuple[Decimal | None, Deci
 
 def _filters(kind: str, p: dict, bars: list[Bar]) -> list[dict]:
     """The strategy's entry filters on the last bar (see the module docstring)."""
-    out = []
-    n = p.get("sma_filter") if kind == "rsi_reversion" else None
+    out = list(extra.entry(kind, p, bars).extra) if kind in extra.IMPL else []
+    n = p.get("sma_filter")
     if n:
         close, sma = bars[-1].close, indicators.sma([b.close for b in bars], n)[-1]
         out.append({"rule": f"Chiusura sopra SMA {n}", "value": close, "threshold": sma,
-                    "passed": sma is not None and close > sma})
+                    "passed": trend_ok(close, sma)})
     limit = p.get("max_atr_pct")
     if limit:
         value = atr_pct(bars, p["atr_period"])[-1]
@@ -423,7 +442,7 @@ async def _symbol(router: Any, kind: str, p: dict, tf: Timeframe, sym: str,
                   ) -> tuple[SymbolSignal, bool]:
     """(the symbol's signal, complete)."""
     indicator, direction = _label(kind, p)
-    out = SymbolSignal(sym, indicator=indicator, direction=direction)
+    out = SymbolSignal(sym, indicator=indicator or None, direction=direction or None)
     if instr is None or stale_s is None:
         return out, False
     need = min_bars(kind, p)
@@ -433,6 +452,10 @@ async def _symbol(router: Any, kind: str, p: dict, tf: Timeframe, sym: str,
         return out, False
     if len(bars) < need:
         return out, False
+    if kind in extra.IMPL:
+        probe = extra.entry(kind, p, bars)
+        out.indicator, out.direction = probe.indicator, probe.direction
+        direction = probe.direction
     forming = await forming_bar(router, instr, tf, bars, stale_s, now)
     value, threshold, fired = _evaluate(kind, p, bars)
     out.value_closed, out.threshold, out.triggered_closed = value, threshold, fired

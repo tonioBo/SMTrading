@@ -9,6 +9,9 @@ export const NEAR_CROSS_PRICE_SHARE = 0.02;
 /** momentum: the ROC (in percent) is «vicino» within 2 points of its band. */
 export const NEAR_ROC_POINTS = 2;
 
+/** Exit levels on a 0-100 scale: «vicina» within 20% of the threshold, like the RSI. */
+const OSCILLATORS = new Set(["rsi_reversion", "stochastic", "ibs"]);
+
 /** The backtester's strategy types in Italian (the code stays in the tooltip). */
 export const STRATEGY_LABELS: Record<string, string> = {
   sma_cross: "incrocio di medie",
@@ -17,6 +20,16 @@ export const STRATEGY_LABELS: Record<string, string> = {
   donchian: "canale di Donchian",
   momentum: "momentum (ROC)",
   buy_and_hold: "compra e tieni",
+  bollinger: "bande di Bollinger",
+  keltner: "canale di Keltner",
+  macd_cross: "incrocio MACD",
+  volume_breakout: "rottura con volume",
+  stochastic: "oscillatore stocastico",
+  ibs: "forza della giornata (IBS)",
+  down_streak: "giorni in calo di fila",
+  high_52w: "vicino ai massimi annui",
+  supertrend: "supertrend",
+  turn_of_month: "effetto fine mese",
 };
 
 const BADGES: Record<SignalTone, { icon: string; label: string }> = {
@@ -128,7 +141,7 @@ export function exitBadge(type: string | null, exit: SignalExit | null | undefin
     const threshold = num(exit.threshold);
     if (distance == null || threshold == null || distance <= 0) return null;
     if (type === "momentum") return distance <= NEAR_ROC_POINTS + 1e-12 ? "near" : null;
-    const share = type === "rsi_reversion" ? NEAR_THRESHOLD_SHARE : NEAR_CROSS_PRICE_SHARE;
+    const share = type != null && OSCILLATORS.has(type) ? NEAR_THRESHOLD_SHARE : NEAR_CROSS_PRICE_SHARE;
     return distance <= Math.abs(threshold) * share + 1e-12 ? "near" : null;
   })();
   return tone ? { tone, ...EXIT_BADGES[tone] } : null;

@@ -10,6 +10,16 @@ export const TYPE_WORDS: Record<string, string> = {
   sma_cross: "incrocio di medie",
   donchian: "canali",
   buy_and_hold: "compra e tieni",
+  bollinger: "bande di Bollinger",
+  keltner: "canale di Keltner",
+  macd_cross: "incrocio MACD",
+  volume_breakout: "rottura con volume",
+  stochastic: "stocastico",
+  ibs: "forza della giornata",
+  down_streak: "giorni in calo",
+  high_52w: "vicino ai massimi",
+  supertrend: "supertrend",
+  turn_of_month: "fine mese",
 };
 
 export type SymbolState = "ready" | "held" | "waiting";
@@ -33,12 +43,19 @@ export function exitFires(s: SignalSymbol): boolean {
   return s.position != null && s.exit?.triggered === true;
 }
 
-const LEVEL_TYPES = new Set(["rsi_reversion", "momentum"]);
+const LEVEL_TYPES = new Set(["rsi_reversion", "momentum", "stochastic", "ibs"]);
+/** Entry values that are counts (days), shown as whole numbers. */
+const COUNT_TYPES = new Set(["down_streak", "turn_of_month"]);
+/** Exit rules whose threshold is already in the rule's words (levels, days of the month). */
+const WORDED_EXIT_TYPES = new Set([...LEVEL_TYPES, "turn_of_month"]);
 
-/** RSI / ROC levels with one decimal; prices and averages with 2 (4 below 10). */
-function shown(v: string | null | undefined, level: boolean, scale?: number): string {
+type Scale = boolean | "count";
+
+/** RSI / ROC levels with one decimal; counts whole; prices and averages with 2 (4 below 10). */
+function shown(v: string | null | undefined, level: Scale, scale?: number): string {
   const n = num(v);
   if (v == null || n == null) return "—";
+  if (level === "count") return formatDecimal(v, 0);
   return formatDecimal(v, level ? 1 : Math.abs(scale ?? n) < 10 ? 4 : 2);
 }
 
@@ -46,7 +63,7 @@ function shown(v: string | null | undefined, level: boolean, scale?: number): st
  * «RSI 14 27,0 — sotto 30,0: segnale d'ingresso», «… — sopra 30,0: nessun segnale (manca
  * 15,2)», «SMA 20 101,00 — sopra SMA 50 (100,00): attende un nuovo incrocio». */
 export function explainEntry(s: SignalSymbol, type?: string | null): string {
-  const level = type != null && LEVEL_TYPES.has(type);
+  const level: Scale = type != null && COUNT_TYPES.has(type) ? "count" : type != null && LEVEL_TYPES.has(type);
   const current = s.value_now ?? s.value_closed;
   const distance = num(s.distance);
   if (num(current) == null || num(s.threshold) == null || s.direction == null || distance == null) return "dati non disponibili";
@@ -81,8 +98,9 @@ export function explainEntry(s: SignalSymbol, type?: string | null): string {
 /** The exit rule in words while in position: «uscita: RSI 14 sopra 70 · attuale 75,5 — segnale d'uscita». */
 export function explainExit(s: SignalSymbol, type?: string | null): string | null {
   if (!s.position || !s.exit) return null;
-  const level = type != null && LEVEL_TYPES.has(type);
-  const threshold = level ? "" : ` (${shown(s.exit.threshold, false)})`;
+  const worded = type != null && WORDED_EXIT_TYPES.has(type);
+  const level: Scale = type === "turn_of_month" ? "count" : worded;
+  const threshold = worded ? "" : ` (${shown(s.exit.threshold, false)})`;
   const verdict = s.exit.triggered ? "segnale d'uscita" : "non ancora";
   return `uscita: ${s.exit.rule}${threshold} · attuale ${shown(s.exit.value, level)} — ${verdict}`;
 }

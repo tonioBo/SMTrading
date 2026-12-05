@@ -474,8 +474,12 @@ commercialista.
 
 Disponibili per gli agenti via MCP (vedi `docs/paperclip-mcp.md`): watchlist (quotazioni
 seguite in streaming), alert di prezzo e di variazione percentuale (arrivano come notifiche
-`price_alert`), backtest di strategie solo long (`sma_cross`, `rsi_reversion`, `breakout`,
-`buy_and_hold`) su barre storiche, senza toccare portafogli né broker.
+`price_alert`), backtest di strategie solo long su barre storiche, senza toccare portafogli
+né broker: `sma_cross`, `rsi_reversion`, `breakout`, `momentum`, `donchian`, `buy_and_hold`
+e, dal 05/12/2026, `bollinger`, `keltner`, `macd_cross`, `volume_breakout`, `stochastic`,
+`ibs`, `down_streak`, `high_52w`, `supertrend`, `turn_of_month` (regole e parametri nella
+tabella §QR2 di `docs/paperclip-agents/10-appendice.md`). Il filtro di tendenza
+`sma_filter` vale per tutti i tipi tranne `buy_and_hold`.
 
 ### Catalogo strumenti (pagina *Mercati*)
 

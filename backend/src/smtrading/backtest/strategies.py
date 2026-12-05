@@ -26,6 +26,13 @@ into hold when ATR(`atr_period`) / close × 100 on that bar is above it (or not 
 yet); sells are never filtered. `atr_period` defaults to 14 and is added to the
 normalised params whenever `max_atr_pct` or `atr_stop` is given.
 
+Trend filter for every strategy but buy_and_hold (until 05/12 rsi_reversion only):
+`sma_filter` (n > 0) turns a buy into hold unless the close is above SMA(n) on that bar.
+
+The types added on 05/12/2026 (bollinger, keltner, macd_cross, volume_breakout,
+stochastic, ibs, down_streak, high_52w, supertrend, turn_of_month) live in
+`backtest.strategy_types`, with the same contract.
+
 Optional parameters (sma_filter, atr_stop, max_atr_pct, atr_period) appear in the
 normalised params only when given; 0 switches them off.
 """
@@ -34,6 +41,7 @@ from collections.abc import Callable, Sequence
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from typing import Any, Literal
 
+from smtrading.backtest import strategy_types as extra
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.marketdata import indicators
 from smtrading.marketdata.types import Bar
@@ -52,19 +60,20 @@ _DEFAULTS: dict[str, dict[str, Any]] = {
                  "exit_below": Decimal(0)},
     "donchian": {"entry": 20, "exit": 10},
     "buy_and_hold": {},
+    **extra.DEFAULTS,
 }
 STRATEGIES = tuple(_DEFAULTS)
 # the volatility filter: every strategy with an entry signal
 _FILTERED = frozenset(STRATEGIES) - IMMEDIATE
 _VOLATILITY = {"max_atr_pct": Decimal(0), "atr_period": DEFAULT_ATR_PERIOD}
 _OPTIONAL: dict[str, dict[str, Any]] = {
-    "rsi_reversion": {"sma_filter": 0},
-    "donchian": {"atr_stop": Decimal(0)},
+    **{s: {"sma_filter": 0} for s in _FILTERED},
+    "donchian": {"sma_filter": 0, "atr_stop": Decimal(0)},
 }
 # value kinds: int 1-10000 (default for ints), int0 0-10000, pct 0-100 (default for
 # Decimals), signed -100..1000 (a ROC in percent)
 _KINDS = {"skip": "int0", "sma_filter": "int0",
-          "enter_above": "signed", "exit_below": "signed"}
+          "enter_above": "signed", "exit_below": "signed", **extra.KINDS}
 _Q = Decimal("1E-8")
 
 
@@ -152,6 +161,8 @@ def validate_params(strategy: str, params: dict | None) -> dict[str, Any]:
         raise _invalid("buy_below must be lower than sell_above", field="params")
     if strategy == "momentum" and out["exit_below"] > out["enter_above"]:
         raise _invalid("exit_below must not be higher than enter_above", field="params")
+    if strategy in extra.DEFAULTS and (problem := extra.check(strategy, out)):
+        raise _invalid(problem, field="params")
     return out
 
 
@@ -169,8 +180,12 @@ def min_bars(strategy: str, params: dict[str, Any]) -> int:
         need = max(params["entry"], params["exit"]) + 1
         if params.get("atr_stop"):
             need = max(need, params["atr_period"])
+    elif strategy in extra.DEFAULTS:
+        need = extra.min_bars(strategy, params)
     else:
         return 1
+    if params.get("sma_filter"):
+        need = max(need, params["sma_filter"])
     if params.get("max_atr_pct"):
         need = max(need, params["atr_period"])
     return need
@@ -237,15 +252,12 @@ def sma_cross(bars: list[Bar], params: dict) -> list[Signal]:
 def rsi_reversion(bars: list[Bar], params: dict) -> list[Signal]:
     closes = [b.close for b in bars]
     values = indicators.rsi(closes, params["period"])
-    n = params.get("sma_filter", 0)
-    trend = indicators.sma(closes, n) if n else None
     out: list[Signal] = []
-    for i, v in enumerate(values):
+    for v in values:  # the sma_filter is applied by `signals`, as for every type
         if v is None:
             out.append("hold")
         elif v < params["buy_below"]:
-            ok = trend is None or (trend[i] is not None and closes[i] > trend[i])
-            out.append("buy" if ok else "hold")
+            out.append("buy")
         elif v > params["sell_above"]:
             out.append("sell")
         else:
@@ -303,6 +315,7 @@ _IMPL: dict[str, Callable[[list[Bar], dict], list[Signal]]] = {
     "momentum": momentum,
     "donchian": donchian,
     "buy_and_hold": buy_and_hold,
+    **extra.IMPL,
 }
 
 
@@ -312,9 +325,19 @@ def volatility_ok(value: Decimal | None, params: dict) -> bool:
     return not limit or (value is not None and value <= limit)
 
 
+def trend_ok(close: Decimal, sma: Decimal | None) -> bool:
+    """Whether an entry passes the sma_filter: the close above the SMA (known)."""
+    return sma is not None and close > sma
+
+
 def signals(bars: list[Bar], strategy: str, params: dict | None = None) -> list[Signal]:
     p = validate_params(strategy, params)
     out = _IMPL[strategy](bars, p)
+    if p.get("sma_filter"):
+        closes = [b.close for b in bars]
+        sma = indicators.sma(closes, p["sma_filter"])
+        out = ["hold" if s == "buy" and not trend_ok(closes[i], sma[i]) else s
+               for i, s in enumerate(out)]
     if p.get("max_atr_pct"):
         pct = atr_pct(bars, p["atr_period"])
         out = ["hold" if s == "buy" and not volatility_ok(pct[i], p) else s

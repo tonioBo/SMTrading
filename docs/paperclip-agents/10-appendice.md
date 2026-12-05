@@ -828,7 +828,9 @@ per portafoglio.
 - Nella revisione serale, oltre al caso scelto, allarga l'universo: simboli del catalogo
   (`screen`, `search_instruments`, `in_catalogo: true`), dei briefing del Market Analyst e degli
   altri mercati ammessi dal profilo; famiglie diverse da quelle già approvate (tendenza:
-  `sma_cross`, `donchian`, `breakout`, `momentum`; ritorno alla media: `rsi_reversion`).
+  `sma_cross`, `donchian`, `breakout`, `momentum`, `keltner`, `macd_cross`, `volume_breakout`,
+  `high_52w`, `supertrend`; ritorno alla media: `rsi_reversion`, `bollinger`, `stochastic`,
+  `ibs`, `down_streak`; calendario: `turn_of_month`).
 - Timeframe più brevi solo dove il portafoglio li ammette (stile swing o in giornata,
   `day_trading.timeframes` → §C21); il backtest `1d` di almeno 3 anni resta obbligatorio.
 - `get_price_history` (database di SMTrading: fino a 10 anni `1d` e 1 anno `1m`, senza chiamare
@@ -1751,13 +1753,24 @@ all'apertura della barra successiva con slippage):
 | `breakout` | `lookback` 20, `exit_lookback` 10 | compra sopra il massimo degli ultimi `lookback`, vende sotto il minimo degli ultimi `exit_lookback` |
 | `momentum` | `lookback` 63, `skip` 0, `enter_above` 0, `exit_below` 0 (`exit_below` ≤ `enter_above`, da -100 a 1000) | ROC % = chiusura di `skip` barre fa rispetto a quella `lookback` barre prima; compra con ROC sopra `enter_above`, vende sotto `exit_below` |
 | `donchian` | `entry` 20, `exit` 10; facoltativo `atr_stop` (es. 2) | compra sopra il massimo delle `entry` barre precedenti, vende sotto il minimo delle `exit` precedenti; con `atr_stop` vende anche sotto il massimo delle ultime `entry` barre meno `atr_stop` × ATR |
-| `buy_and_hold` | nessuno | compra alla prima barra e tiene |
+| `bollinger` | `period` 20, `k` 2, `exit_k` 0 (`k` > 0, `exit_k` > -`k`) | compra con chiusura sotto la banda bassa (SMA − `k` deviazioni), vende sopra SMA + `exit_k` deviazioni (0 = la media) |
+| `keltner` | `period` 20, `k` 2, `atr_period` 14 | compra con chiusura sopra EMA + `k` × ATR, vende sotto la EMA |
+| `macd_cross` | `fast` 12, `slow` 26, `signal` 9 (`fast` < `slow`) | compra quando la linea MACD incrocia sopra la sua linea del segnale, vende all'incrocio opposto |
+| `volume_breakout` | `lookback` 20, `exit_lookback` 10, `vol_period` 20, `vol_mult` 1,5 | come `breakout`, ma entra solo con volume sopra `vol_mult` × la media dei `vol_period` giorni precedenti (senza volume non entra mai) |
+| `stochastic` | `period` 14, `smooth` 3, `buy_below` 20, `sell_above` 80 | stocastico %K: compra sotto `buy_below`, vende sopra `sell_above` |
+| `ibs` | `buy_below` 20, `sell_above` 80 | forza della giornata (chiusura − minimo) / (massimo − minimo) × 100: compra sotto `buy_below`, vende sopra `sell_above` |
+| `down_streak` | `days` 3 | compra dopo `days` chiusure di fila in calo, vende alla prima chiusura sopra il massimo del giorno prima |
+| `high_52w` | `lookback` 252, `enter_within` 5, `exit_within` 15 (`enter_within` ≤ `exit_within`) | compra con chiusura entro `enter_within` % dal massimo delle ultime `lookback` barre, vende oltre `exit_within` % sotto |
+| `supertrend` | `atr_period` 10, `k` 3 | bande mobili a `k` × ATR: compra quando la tendenza gira al rialzo, vende quando gira al ribasso |
+| `turn_of_month` | `before` 2, `after` 3 (`before` ≤ 10, `after` ≤ 15, somma ≤ 15) | calendario: compra con meno di `before` giorni feriali alla fine del mese, vende dal giorno feriale `after` del mese nuovo (giorni feriali, non di borsa) |
 
-Filtri facoltativi (0 = spento):
+Filtri facoltativi per tutte tranne `buy_and_hold` (0 = spento):
 
-- `rsi_reversion` + `sma_filter` (es. 200): compra solo con chiusura sopra la SMA di quel periodo.
-- Tutte tranne `buy_and_hold`: `max_atr_pct` (es. 3) salta gli ingressi quando l'ATR supera
-  quella % della chiusura; `atr_period` (default 14) vale per questo filtro e per `atr_stop`.
+- `sma_filter` (es. 200): compra solo con chiusura sopra la SMA di quel periodo (filtro di
+  tendenza; fino al 05/12 solo per `rsi_reversion`).
+- `max_atr_pct` (es. 3) salta gli ingressi quando l'ATR supera quella % della chiusura;
+  `atr_period` (default 14) vale per questo filtro e per `atr_stop` (in `keltner` e
+  `supertrend` è anche il periodo delle bande).
 
 Parametri interi tra 1 e 10000 (`skip` e `sma_filter` da 0); parametri sconosciuti →
 `INVALID_ORDER` con l'elenco ammesso.

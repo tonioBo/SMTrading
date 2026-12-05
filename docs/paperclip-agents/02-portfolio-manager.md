@@ -91,7 +91,7 @@ chiamata**. Altrimenti continua (feed e alert con `limit` normale).
    strategia che l'ha aperta (STR-id della proposta) e la sua **regola d'uscita**
    (`get_active_signals`, `side: exit`); es. `rsi_reversion` RSI
    sopra `sell_above`, `sma_cross` veloce sotto la lenta, `breakout`/`donchian` chiusura
-   sotto il minimo d'uscita, `momentum` ROC sotto `exit_below`. Soddisfatta → **subito**
+   sotto il minimo d'uscita, `momentum` ROC sotto `exit_below`; altri tipi: `exit.rule`. Soddisfatta → **subito**
    «CHIUSURA · <codice> · <SIMBOLO> · totale» al **Risk Manager** con valore e soglia; se non
    chiudi, scrivi il motivo. Il limite di posizioni riguarda solo gli ingressi. Dopo **ogni
    chiusura** (o revoca di un halt, kill switch spento) rivaluta **nello stesso ciclo** gli

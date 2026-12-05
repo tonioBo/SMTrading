@@ -55,15 +55,26 @@ def register(mcp: MCPServer) -> None:
     ) -> CallToolResult:
         """Queue a backtest of a long-only strategy (pure simulation, no orders):
         {backtest_id, status: "queued"}; poll get_backtest. strategy: sma_cross
-        (fast=20, slow=50) | rsi_reversion (period=14, buy_below=30, sell_above=70;
-        optional sma_filter=n: buy only while the close is above SMA n) | breakout
+        (fast=20, slow=50) | rsi_reversion (period=14, buy_below=30, sell_above=70) | breakout
         (lookback=20, exit_lookback=10) | momentum (lookback=63, skip=0, enter_above=0,
         exit_below=0: ROC % of the close `skip` bars ago over `lookback` bars; buy above
         enter_above, sell below exit_below) | donchian (entry=20, exit=10: close above the
         entry-bar high / below the exit-bar low; optional atr_stop=k: also sell below the
-        entry-bar highest high minus k x ATR) | buy_and_hold. Every strategy but
-        buy_and_hold accepts max_atr_pct (skip entries when ATR is above that % of the
-        close) and atr_period (14). Signals use the bar's close and execute at the
+        entry-bar highest high minus k x ATR) | bollinger (period=20, k=2, exit_k=0: buy
+        under SMA - k sd, sell over SMA + exit_k sd) | keltner (period=20, k=2,
+        atr_period=14: buy over EMA + k ATR, sell under the EMA) | macd_cross (fast=12,
+        slow=26, signal=9: MACD line crossing its signal line) | volume_breakout
+        (lookback=20, exit_lookback=10, vol_period=20, vol_mult=1.5: breakout only on
+        volume over vol_mult x the previous vol_period average) | stochastic (period=14,
+        smooth=3, buy_below=20, sell_above=80) | ibs (buy_below=20, sell_above=80: (close -
+        low) / (high - low) x 100) | down_streak (days=3: buy after `days` lower closes in
+        a row, sell on a close over the previous high) | high_52w (lookback=252,
+        enter_within=5, exit_within=15: % under the highest high) | supertrend
+        (atr_period=10, k=3: trend turning up / down) | turn_of_month (before=2, after=3:
+        buy with fewer than `before` weekdays left in the month, sell from the `after`-th
+        weekday) | buy_and_hold. Every strategy but buy_and_hold accepts sma_filter=n (buy
+        only while the close is above SMA n), max_atr_pct (skip entries when ATR is above
+        that % of the close) and atr_period (14). Signals use the bar's close and execute at the
         next bar's open with slippage; cash is split equally between symbols. With
         portfolio_id (read permission) the portfolio's fees apply, else the global rule.
         Slippage: slippage_bps, else the portfolio's, else 5 bps.

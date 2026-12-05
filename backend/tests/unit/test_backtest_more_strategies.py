@@ -209,7 +209,7 @@ def test_signals_use_only_data_up_to_the_bar(strategy, params):
     ("donchian", {"lookback": 20}),
     ("rsi_reversion", {"sma_filter": -1}), ("rsi_reversion", {"sma_filter": 1.5}),
     ("breakout", {"atr_stop": 2}),  # the ATR stop is donchian's
-    ("sma_cross", {"sma_filter": 50}),  # the trend filter is rsi_reversion's
+    ("buy_and_hold", {"sma_filter": 50}),  # every type but buy_and_hold (05/12)
     ("breakout", {"max_atr_pct": 101}), ("breakout", {"atr_period": 0}),
     ("buy_and_hold", {"max_atr_pct": 3}),  # no entry signal to filter
 ])
