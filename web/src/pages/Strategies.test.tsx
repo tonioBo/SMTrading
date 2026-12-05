@@ -228,16 +228,27 @@ describe("Strategies", () => {
     expect(within(closed).getByText("14/11/2026 16:00:00")).toBeInTheDocument();
   });
 
-  it("lists the approved strategies, waiting ones first, with limits and allocation", async () => {
+  it("puts the results first, then the approved strategies one row each, details on click", async () => {
     renderApp("/strategie");
-    expect(await screen.findByRole("heading", { name: "Approvate, in attesa del primo segnale (1)" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Approvate che hanno già operato (1)" })).toBeInTheDocument();
-    const waiting = screen.getByRole("article", { name: "STR-104 Portafoglio Aggressivo" });
-    expect(within(waiting).getByText("in attesa del primo segnale")).toBeInTheDocument();
+    const results = await screen.findByRole("table", { name: "Risultati per strategia" });
+    const heading = await screen.findByRole("heading", { name: "Strategie approvate (2)" });
+    expect(results.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const group = screen.getByRole("region", { name: "Portafoglio Aggressivo (AGG)" });
+    expect(within(group).getByText(/2 strategie · 1 ha operato/)).toBeInTheDocument();
+    expect(within(group).getByRole("link", { name: "Apri Portafoglio Aggressivo (AGG)" })).toHaveAttribute("href", "/portafogli/p-agg");
+    expect(within(group).getByText(/Ultima allocazione: Allocazione AGG/)).toBeInTheDocument();
+    const waiting = within(group).getByRole("listitem", { name: "STR-104 Portafoglio Aggressivo" });
+    expect(within(waiting).getByText("in attesa")).toBeInTheDocument();
     expect(within(waiting).getByText("modificata")).toBeInTheDocument();
     expect(within(waiting).getByText("canale di Donchian")).toBeInTheDocument();
-    expect(within(waiting).getByText("entry 20 · exit 15")).toBeInTheDocument();
     expect(within(waiting).getByText("GLD")).toBeInTheDocument();
+    expect(within(waiting).getByText("14/11/2026")).toBeInTheDocument();
+    // the details stay closed until the row is clicked
+    expect(within(waiting).queryByText("entry 20 · exit 15")).not.toBeInTheDocument();
+    const toggle = within(waiting).getByRole("button", { expanded: false });
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(within(waiting).getByText("entry 20 · exit 15")).toBeInTheDocument();
     expect(within(waiting).getByText("non indicata nell'ultima allocazione")).toBeInTheDocument();
     expect(within(waiting).getByText(/da CEO SMTrading/)).toBeInTheDocument();
     expect(within(waiting).getByText(/aggiornata 15\/11\/2026/)).toBeInTheDocument();
@@ -245,13 +256,47 @@ describe("Strategies", () => {
     expect(within(limits).getByText("sì")).toBeInTheDocument();
     expect(within(limits).getByText("a segnale")).toBeInTheDocument();
     expect(within(waiting).getByText("Motivo: stop più stretto")).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: "Portafoglio Aggressivo (AGG)" })[0]).toHaveAttribute("href", "/portafogli/p-agg");
-    expect(screen.getAllByText(/Ultima allocazione: Allocazione AGG/)[0]).toBeInTheDocument();
-    const done = screen.getByRole("article", { name: "STR-103 Portafoglio Aggressivo" });
+    expect(within(waiting).queryByRole("button", { name: /Mostra risultati/ })).not.toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(within(waiting).queryByText("entry 20 · exit 15")).not.toBeInTheDocument();
+    // a strategy that traded opens its results row
+    const done = within(group).getByRole("listitem", { name: "STR-103 Portafoglio Aggressivo" });
+    expect(within(done).getByText("ha operato · 2")).toBeInTheDocument();
     expect(within(done).getByText("60%")).toBeInTheDocument();
-    await userEvent.click(within(done).getByRole("button", { name: /ha operato · 2 operazioni · vedi risultati/ }));
+    await userEvent.click(within(done).getByRole("button", { expanded: false }));
+    await userEvent.click(within(done).getByRole("button", { name: "Mostra risultati · 2 operazioni" }));
     expect(screen.getByRole("button", { name: "Dettaglio STR-103 Portafoglio Aggressivo" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("table", { name: "Operazioni STR-103 Portafoglio Aggressivo" })).toBeInTheDocument();
+  });
+
+  it("shows five symbols on a row and «+N», and opens only the first of the big groups", async () => {
+    const many = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => ({
+      ...approved.portfolios[0].strategies[1], ref: `${prefix}-${i + 1}`, symbols: ["A1", "A2", "A3", "A4", "A5", "A6", "A7"],
+    }));
+    currentApproved = {
+      as_of: approved.as_of,
+      portfolios: [
+        { ...approved.portfolios[0], portfolio_id: "p-1", portfolio_name: "Primo", portfolio_code: null, strategies: many("STR-A", 6) },
+        { ...approved.portfolios[0], portfolio_id: "p-2", portfolio_name: "Secondo", portfolio_code: null, strategies: many("STR-B", 6) },
+        { ...approved.portfolios[0], portfolio_id: "p-3", portfolio_name: "Piccolo", portfolio_code: null, strategies: many("STR-C", 2) },
+      ],
+    };
+    renderApp("/strategie");
+    const first = await screen.findByRole("region", { name: "Primo" });
+    const row = within(first).getByRole("listitem", { name: "STR-A-1 Primo" });
+    expect(within(row).getByText("A5")).toBeInTheDocument();
+    expect(within(row).queryByText("A6")).not.toBeInTheDocument();
+    expect(within(row).getByText("+2")).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { expanded: false }));
+    expect(within(within(row).getByLabelText("Simboli STR-A-1")).getByText("A7")).toBeInTheDocument();
+    // the second big group starts collapsed, the small one open
+    const second = screen.getByRole("region", { name: "Secondo" });
+    expect(within(second).queryByRole("listitem")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Piccolo" })).getAllByRole("listitem")).toHaveLength(2);
+    const head = within(second).getByRole("button", { name: /Secondo/ });
+    expect(head).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(head);
+    expect(within(second).getAllByRole("listitem")).toHaveLength(6);
   });
 
   it("says so when no strategy is approved", async () => {
@@ -273,15 +318,31 @@ describe("Strategies", () => {
     const table = await screen.findByRole("table", { name: "Previsto contro reale" });
     const [s7, s9] = within(table).getAllByRole("row").slice(1);
     expect(within(s7).getByRole("link", { name: "STR-7" })).toHaveAttribute("href", "/diario-operazioni?strategy=STR-7");
-    expect(s7).toHaveTextContent("50,0% · 16,7%");
-    expect(s7).toHaveTextContent("4,00% · -2,50%");
-    expect(s7).toHaveTextContent("10,0% · 14,2%");
-    expect(s7).toHaveTextContent("12 · 6/6");
+    // every measure: the backtest above, the live value below
+    const stacked = (row: HTMLElement, metric: string) => {
+      const cell = row.querySelector(`[data-metric="${metric}"]`)!;
+      return [cell.querySelector("[data-kind=backtest]")!.textContent, cell.querySelector("[data-kind=reale]")!.textContent];
+    };
+    expect(within(s7).getByText("Backtest")).toBeInTheDocument();
+    expect(within(s7).getByText("Reale")).toBeInTheDocument();
+    expect(stacked(s7, "Vincenti")).toEqual(["50,0%", "16,7%"]);
+    expect(stacked(s7, "Media per operazione")).toEqual(["4,00%", "-2,50%"]);
+    expect(stacked(s7, "Max drawdown")).toEqual(["10,0%", "14,2%"]);
+    expect(stacked(s7, "Operazioni")).toEqual(["12", "6"]);
+    expect(within(s7).getByText("Approvata STR-7 rsi_reversion")).toHaveAttribute("title", "Approvata STR-7 rsi_reversion");
+    expect(within(s7).getByText("approvata")).toBeInTheDocument();
+    const note = within(s7).getByRole("button", { name: "Nota STR-7, mostra tutta" });
+    expect(note).toHaveClass("line-clamp-2");
+    await userEvent.click(note);
+    expect(note).toHaveAttribute("aria-expanded", "true");
+    expect(note).not.toHaveClass("line-clamp-2");
     expect(within(s7).getByText("sotto le attese")).toBeInTheDocument();
     expect(within(s7).getByText("vincenti 16,7% contro 50,0% attese")).toBeInTheDocument();
-    expect(s7).toHaveTextContent("backtest 01/11/2025 – 01/11/2026");
+    expect(within(s7).getByText("approvata 01/10/2026 · 46 giorni")).toBeInTheDocument();
+    expect(within(s7).getByText("backtest 01/11/2025 – 01/11/2026")).toHaveAttribute("title", "metriche dall'approvazione");
     expect(within(s9).getByText("dati insufficienti")).toBeInTheDocument();
-    expect(s9).toHaveTextContent("— · —");
+    expect(within(s9).getByText("sospesa")).toBeInTheDocument();
+    expect(stacked(s9, "Vincenti")).toEqual(["—", "—"]);
     // the cards for small screens carry the same verdicts
     const cards = screen.getByRole("list", { name: "Previsto contro reale (schede)" });
     expect(within(cards).getAllByRole("listitem")).toHaveLength(2);
@@ -300,7 +361,9 @@ describe("Strategies", () => {
     expect(within(sw).queryByRole("button")).not.toBeInTheDocument();
     expect(within(wf).getByText("fragile")).toBeInTheDocument();
     expect(wf).toHaveTextContent("fuori campione 4,3% · DD 7,5% · stabilità 50%");
-    expect(wf).toHaveTextContent("01/01/2023 – 31/12/2025 · 1d");
+    expect(within(wf).getByText("01/01/2023 – 31/12/2025")).toBeInTheDocument();
+    expect(within(wf).getByText("barre 1d")).toBeInTheDocument();
+    expect(within(wf).getByText("19/11/2026 11:00")).toBeInTheDocument();
     await userEvent.click(within(wf).getByRole("button", { name: "Dettaglio analisi Walk-forward sma_cross" }));
     const windows = await screen.findByRole("table", { name: "Finestre del walk-forward" });
     const [w1] = within(windows).getAllByRole("row").slice(1);
@@ -308,6 +371,22 @@ describe("Strategies", () => {
     expect(w1).toHaveTextContent("8,0%");
     expect(w1).toHaveTextContent("3,5%");
     expect(screen.getByText("parametri migliori instabili (stabilità 50.0000%)")).toBeInTheDocument();
+  });
+
+  it("shows six symbols of a run, the others on «+N altri»", async () => {
+    const symbols = ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10"];
+    server.use(http.get("*/api/strategies/research", () => HttpResponse.json({ runs: [{ ...wfRun, symbols }] })));
+    renderApp("/strategie");
+    await userEvent.click(await screen.findByRole("tab", { name: "Ricerca" }));
+    const table = await screen.findByRole("table", { name: "Analisi di ricerca" });
+    const [row] = within(table).getAllByRole("row").slice(1);
+    expect(within(row).getByText("S6")).toBeInTheDocument();
+    expect(within(row).queryByText("S7")).not.toBeInTheDocument();
+    const more = within(row).getByRole("button", { name: "+4 altri" });
+    await userEvent.click(more);
+    expect(within(row).getByText("S10")).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { name: "mostra meno" }));
+    expect(within(row).queryByText("S10")).not.toBeInTheDocument();
   });
 
   it("shows a batch of backtests ranked against buy and hold", async () => {

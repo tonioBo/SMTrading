@@ -497,3 +497,23 @@ async def test_european_minutes_get_their_share_before_the_us_batches(env):
     assert rows[("SAP.DE", "1m")].provider == "yahoo"
     assert rows[("SAP.DE", "1m")].cursor_ts == NOW.replace(hour=0) - 2 * backfill.CHUNK_1M
     assert [c for c in router.many_calls if c[1] == Timeframe.m1]  # the US batches still run
+
+
+async def test_refresh_of_a_symbol_left_out_of_the_catalog_waits_for_tomorrow(env):
+    # 05/12: five crypto deactivated by the liquidity check failed the evening refresh at every pass
+    from smtrading.common.errors import ErrorCode, SMTError
+
+    sm, redis = env
+    await backfill.backfill_pass(sm, FakeRouter(daily), NOW, calls=2, redis=redis)
+
+    def gone(symbol, tf, start, end):
+        if symbol == "MSFT":
+            raise SMTError(ErrorCode.SYMBOL_NOT_FOUND, "symbol not found", {"symbol": symbol})
+        return daily(symbol, tf, start, end)
+
+    today = date(2026, 12, 1)
+    res = await backfill.refresh_pass(sm, FakeRouter(gone), NOW, today, calls=10, redis=redis)
+    assert res.refreshed == 1 and res.errors == 0
+    rows = await _rows(sm)
+    assert rows[("MSFT", "1d")].refreshed_on == today  # not again tonight
+    assert (await backfill.refresh_pass(sm, FakeRouter(gone), NOW, today, calls=10, redis=redis)).calls == 0

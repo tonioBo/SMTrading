@@ -103,3 +103,18 @@ def test_thresholds_are_half_the_catalog_floors():
     assert liquidity.too_thin(eu, Measure(499_999)) and not liquidity.too_thin(eu, Measure(500_000))
     fx = Instrument(symbol="EURUSD", asset_class=AssetClass.forex)
     assert not liquidity.too_thin(fx, Measure(0))
+
+
+class EuDown(FakeMeasures):
+    async def eu(self, instruments):
+        from smtrading.marketsportal.yahoo import PortalYahooUnavailable
+        raise PortalYahooUnavailable("yahoo quota near its limit (hour)")
+
+
+async def test_a_class_that_cannot_be_measured_stays_unmeasured(env):
+    # 05/12: Yahoo near its hourly limit failed the whole monthly check, every hour
+    sm, redis = env
+    report = await liquidity_check(sm, redis, EuDown(), apply=True)
+    assert "THIN" in report.deactivated and "SMALL.ST" not in report.deactivated
+    assert report.unmeasured == 3  # QUIET, SMALL.ST, BIG.AS
+    assert {"SMALL.ST", "BIG.AS"} <= await _active(sm)
