@@ -6,24 +6,17 @@ import { ApprovedStrategies } from "@/components/ApprovedStrategies";
 import { Money } from "@/components/Money";
 import { PageHeader } from "@/components/PageHeader";
 import { Pnl } from "@/components/Pnl";
-import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
+import { StatusBadge } from "@/components/StatusBadge";
 import { StrategyExpectations } from "@/components/StrategyExpectations";
 import { StrategyResearch } from "@/components/StrategyResearch";
+import { StrategyStatusBadge } from "@/components/StrategyStatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { formatDateTime, formatDecimal, formatMoney, formatQty } from "@/lib/format";
+import { formatDate, formatDateTime, formatDecimal, formatMoney, formatQty } from "@/lib/format";
 
 export const NO_STRATEGY = "Senza strategia";
-
-const STATUS_TONE: Record<string, StatusTone> = {
-  approvata: "ok",
-  modificata: "ok",
-  sospesa: "warn",
-  revocata: "neutral",
-  respinta: "neutral",
-};
 
 function rowKey(s: StrategyPerformance): string {
   return `${s.ref ?? "none"}:${s.portfolio_id}`;
@@ -41,7 +34,7 @@ function price(v: string | null, currency: string): string {
 function TradesTable({ s }: { s: StrategyPerformance }) {
   const label = `Operazioni ${s.ref ?? NO_STRATEGY} ${s.portfolio_name}`;
   return (
-    <Table aria-label={label}>
+    <Table aria-label={label} className="font-sans">
       <TableHeader>
         <TableRow>
           <TableHead>Simbolo</TableHead>
@@ -61,10 +54,10 @@ function TradesTable({ s }: { s: StrategyPerformance }) {
       <TableBody>
         {s.trade_list.map((t: StrategyTrade) => (
           <TableRow key={t.order_id}>
-            <TableCell className="font-medium">{t.symbol}</TableCell>
+            <TableCell className="num font-medium">{t.symbol}</TableCell>
             <TableCell>{t.direction === "long" ? "Rialzo" : "Ribasso"}</TableCell>
-            <TableCell className="whitespace-nowrap">{formatDateTime(t.opened_at)}</TableCell>
-            <TableCell className="whitespace-nowrap">{t.closed_at ? formatDateTime(t.closed_at) : <StatusBadge tone="info">aperta</StatusBadge>}</TableCell>
+            <TableCell className="num whitespace-nowrap text-xs">{formatDateTime(t.opened_at)}</TableCell>
+            <TableCell className="whitespace-nowrap text-xs">{t.closed_at ? <span className="num">{formatDateTime(t.closed_at)}</span> : <StatusBadge tone="info">aperta</StatusBadge>}</TableCell>
             <TableCell className="num text-right">
               {formatQty(t.qty)}
               {t.open_qty !== "0" && t.open_qty !== t.qty && <span className="ml-1 text-xs text-muted">{`(aperte ${formatQty(t.open_qty)})`}</span>}
@@ -89,15 +82,15 @@ function StrategyRow({ s, open, onToggle }: { s: StrategyPerformance; open: bool
     <Fragment>
       <TableRow id={resultsRowId(s)} className="scroll-mt-20">
         <TableCell>
-          <div className="num font-semibold">{title}</div>
-          {s.name && <div className="text-xs text-muted">{s.name}</div>}
+          <div className={s.ref ? "num font-semibold" : "font-semibold text-muted"}>{title}</div>
+          {s.name && <div className="line-clamp-2 min-w-[10rem] max-w-[18rem] text-xs text-muted" title={s.name}>{s.name}</div>}
         </TableCell>
         <TableCell>
-          <Link to={`/portafogli/${s.portfolio_id}`} className="text-accent hover:underline">
+          <Link to={`/portafogli/${s.portfolio_id}`} className="block min-w-[8rem] text-accent hover:underline">
             {s.portfolio_name}
           </Link>
         </TableCell>
-        <TableCell>{s.status ? <StatusBadge tone={STATUS_TONE[s.status] ?? "neutral"}>{s.status}</StatusBadge> : <span className="text-muted">—</span>}</TableCell>
+        <TableCell>{s.status ? <StrategyStatusBadge status={s.status} /> : <span className="text-muted">—</span>}</TableCell>
         <TableCell className="num text-right">{s.trades}</TableCell>
         <TableCell className="num text-right">{s.open_positions}</TableCell>
         <TableCell className="num text-right">{s.win_rate_pct == null ? "—" : `${formatDecimal(s.win_rate_pct, 1)}%`}</TableCell>
@@ -105,8 +98,9 @@ function StrategyRow({ s, open, onToggle }: { s: StrategyPerformance; open: bool
         <TableCell className="text-right"><Pnl value={s.unrealized_pnl_eur} /></TableCell>
         <TableCell className="text-right"><Money value={s.costs_eur} /></TableCell>
         <TableCell className="text-right font-semibold"><Pnl value={s.total_pnl_eur} /></TableCell>
-        <TableCell className="whitespace-nowrap text-xs text-muted">
-          {`${formatDateTime(s.first_trade_at)} – ${formatDateTime(s.last_trade_at)}`}
+        <TableCell className="num whitespace-nowrap text-xs text-muted" title={`${formatDateTime(s.first_trade_at)} – ${formatDateTime(s.last_trade_at)}`}>
+          <div>{formatDate(s.first_trade_at)}</div>
+          <div>{`– ${formatDate(s.last_trade_at)}`}</div>
         </TableCell>
         <TableCell>
           <Button variant="ghost" size="sm" aria-expanded={open} aria-label={`Dettaglio ${title} ${s.portfolio_name}`} onClick={onToggle}>
@@ -152,7 +146,6 @@ export default function Strategies() {
           <TabsTrigger value="research">Ricerca</TabsTrigger>
         </TabsList>
         <TabsContent value="results">
-          <ApprovedStrategies results={rows} onShowResults={showResults} />
           {isError && <p className="text-loss">Impossibile caricare i risultati delle strategie</p>}
           {isLoading ? (
             <p className="text-sm text-muted">Caricamento…</p>
@@ -161,12 +154,13 @@ export default function Strategies() {
             (rows.length === 0 ? (
               <p className="text-sm text-muted">Nessuna operazione eseguita</p>
             ) : (
-              <Card>
+              <Card className="mb-4">
                 <CardContent className="pt-6">
+                  <h2 className="text-lg font-semibold">Risultati per strategia</h2>
                   <p className="mb-3 text-xs text-muted">
                     Risultati lordi in euro; i costi (commissioni e cambio) sono a parte e già tolti dal totale. Realizzato e costi al cambio di oggi. Le uscite chiudono le entrate più vecchie (FIFO).
                   </p>
-                  <Table aria-label="Risultati per strategia">
+                  <Table aria-label="Risultati per strategia" className="font-sans [&_td]:px-1.5 [&_th]:px-1.5">
                     <TableHeader>
                       <TableRow>
                         <TableHead>Strategia</TableHead>
@@ -193,6 +187,7 @@ export default function Strategies() {
               </Card>
             ))
           )}
+          <ApprovedStrategies results={rows} onShowResults={showResults} />
         </TabsContent>
         <TabsContent value="expected">
           <StrategyExpectations />

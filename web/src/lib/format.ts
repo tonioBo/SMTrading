@@ -129,6 +129,14 @@ export function formatDateTime(iso: string): string {
   return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}:${p.second}`;
 }
 
+/** ISO timestamp → "dd/MM/yyyy" in Europe/Rome (the day, without the time). */
+export function formatDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const p = Object.fromEntries(DATE_TIME.formatToParts(date).map((x) => [x.type, x.value]));
+  return `${p.day}/${p.month}/${p.year}`;
+}
+
 const CLOCK = new Intl.DateTimeFormat("it-IT", {
   timeZone: "Europe/Rome",
   year: "numeric",
