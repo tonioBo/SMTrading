@@ -248,8 +248,11 @@ def register(mcp: MCPServer) -> None:
     async def run_lab_holdout(lab_ref: str) -> CallToolResult:
         """Queue the final run («prova finale») of one of your lab strategies on the
         held-out last 12 months: {lab_ref, backtest_id, status: "queued"}; poll get_backtest.
-        Once per code: a second final run needs a new code (a new attempt). Its result is the
-        out-of-sample figure the CEO weighs and the promotion criteria compare with."""
+        Once per code: a second final run needs a new code (a new attempt). It needs a
+        development run (run_lab_backtest) of the same code that completed, i.e. passed the
+        look-ahead check. A final run that fails for a reason not of the code (data, the cage
+        down, a timeout) can be asked again. Its result is the out-of-sample figure the CEO
+        weighs and the promotion criteria compare with."""
 
         async def fn(ctx: ToolCtx) -> Any:
             if not isinstance(lab_ref, str) or not lab_ref.strip():

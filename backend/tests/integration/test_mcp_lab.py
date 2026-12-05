@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.activity.models import Decision
 from smtrading.agents.service import create_agent
-from smtrading.backtest.models import Backtest
+from smtrading.backtest.models import Backtest, BacktestStatus
 from smtrading.common.db import make_engine
 from smtrading.lab.models import LabNight, LabSignal, LabStrategy
 from smtrading.seed import run_seed
@@ -85,6 +85,11 @@ async def test_holdout_tool_once(env):
     _, other = await env["agent"]("SPERIMENTATORE")
     err, out = await env["call"]("run_lab_backtest", {"code": CODE, **DECL}, token)
     assert not err
+    err, early = await env["call"]("run_lab_holdout", {"lab_ref": out["lab_ref"]}, token)
+    assert err and "prova di sviluppo" in early["message"]  # the development run is queued
+    async with AsyncSession(env["engine"]) as s:
+        (await s.get(Backtest, out["backtest_id"])).status = BacktestStatus.completed
+        await s.commit()
     err, bad = await env["call"]("run_lab_holdout", {"lab_ref": out["lab_ref"]}, other)
     assert err and bad["code"] == "FORBIDDEN"
     err, hold = await env["call"]("run_lab_holdout", {"lab_ref": out["lab_ref"]}, token)

@@ -77,12 +77,14 @@ run_lab_holdout, get_lab_status and get_lab_code, and the Sperimentatore's role 
 05/12/2026 notte: get_lab_status describes `development` and `holdout` (the last development run and the
 hold-out run in short, for the CEO who cannot read them with get_backtest); schema unchanged.
 05/12/2026 notte (Task 9b, owner decision): run_lab_backtest describes the `data` the code gets, with bars_1m
-and ticks read one symbol at a time; schema unchanged."""
+and ticks read one symbol at a time; schema unchanged.
+06/12/2026 (final review fix I-8): run_lab_holdout describes that it needs a completed development run of the
+same code and that a final run failed for a reason not of the code can be asked again; schema unchanged."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "ebb308f1a7ff36ca2c4db418e714cb668f8d1ddd74590329ed48e7ee411c9e1f"
+FROZEN_FINGERPRINT = "f400017a19f77704aab72cf6f0510dfdfe7c049953338d9715bc345d0eb58d6c"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

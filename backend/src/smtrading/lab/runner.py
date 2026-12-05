@@ -5,6 +5,7 @@ usual simulator with the signals the code returned."""
 
 import asyncio
 import hashlib
+import logging
 import math
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -13,7 +14,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.backtest.engine import run_backtest
@@ -38,6 +39,7 @@ Kind = Literal["sviluppo", "holdout"]
 LAB_CASH = Decimal(4000)
 HOLDOUT_DAYS = 365
 CAGE_WAIT_S = 7000.0
+log = logging.getLogger(__name__)
 ROME = ZoneInfo("Europe/Rome")
 
 
@@ -122,6 +124,24 @@ def _utc(d: date) -> datetime:
     return datetime.combine(d, time(0), tzinfo=UTC)
 
 
+async def _development_passed(session: AsyncSession, ref: str) -> bool:
+    """A development run of this code completed (completed = the look-ahead check passed)."""
+    return int(await session.scalar(
+        select(func.count()).select_from(Backtest)
+        .where(Backtest.strategy == "lab", Backtest.params["lab_ref"].astext == ref,
+               Backtest.params["kind"].astext == "sviluppo",
+               Backtest.status == BacktestStatus.completed)) or 0) > 0
+
+
+async def release_holdout(sm, backtest_id: UUID) -> None:
+    """A hold-out run that failed for a reason not of the code (data not built, cage down or
+    late, a stop): the code may run its final run again."""
+    async with sm() as s:
+        await s.execute(update(LabStrategy).where(LabStrategy.holdout_backtest_id == backtest_id)
+                        .values(holdout_backtest_id=None))
+        await s.commit()
+
+
 async def enqueue_lab_backtest(
     session: AsyncSession, agent_id: UUID | None, ref: str, kind: Kind,
     start: date | None = None, end: date | None = None, *, today: date | None = None,
@@ -132,6 +152,10 @@ async def enqueue_lab_backtest(
     if kind == "holdout" and ls.holdout_backtest_id is not None:
         raise _invalid("lab_ref", f"prova finale già fatta per questo codice ({ls.ref}): "
                                   "una sola volta per codice")
+    if kind == "holdout" and not await _development_passed(session, ls.ref):
+        raise _invalid("lab_ref", f"prima la prova di sviluppo: serve un backtest di sviluppo "
+                                  f"di {ls.ref} finito senza informazioni future "
+                                  "(run_lab_backtest), poi la prova finale")
     start, end, warn = lab_period(kind, start, end, today)
     decl = parse_declaration(ls.declaration)
     pf = await lab_portfolio(session)
@@ -164,6 +188,31 @@ def read_job_bars(job: jobs.Path) -> dict[str, list[Bar]]:
 
 
 async def compute_lab(runner: "BacktestRunner", backtest_id: UUID) -> tuple[dict, list[str]]:
+    """A lab backtest. A hold-out run that fails before the cage's results are in (data, cage,
+    timeout, a stop) is not the code's fault: its hold-out is released (:func:`release_holdout`);
+    a failure of the code (look-ahead, errors, bad signals) keeps it done."""
+    state = {"results_in": False}
+    try:
+        return await _compute_lab(runner, backtest_id, state)
+    except BaseException:
+        if not state["results_in"]:
+            await _release_if_holdout(runner, backtest_id)
+        raise
+
+
+async def _release_if_holdout(runner: "BacktestRunner", backtest_id: UUID) -> None:
+    try:
+        async with runner._sm() as s:
+            kind = await s.scalar(select(Backtest.params["kind"].astext)
+                                  .where(Backtest.id == backtest_id))
+        if kind == "holdout":
+            await release_holdout(runner._sm, backtest_id)
+    except Exception:
+        log.exception("lab: hold-out of %s not released", backtest_id)
+
+
+async def _compute_lab(runner: "BacktestRunner", backtest_id: UUID, state: dict
+                       ) -> tuple[dict, list[str]]:
     async with runner._sm() as s:
         bt = await s.get(Backtest, backtest_id)
         assert bt is not None
@@ -202,6 +251,7 @@ async def compute_lab(runner: "BacktestRunner", backtest_id: UUID) -> tuple[dict
         jobs.cleanup(job)
         raise
     results = await jobs.wait(job, CAGE_WAIT_S)  # removes the folder however it ends
+    state["results_in"] = True  # from here on a failure is the code's
     v = checks.verdict(results)
     if not v.ok:
         raise SMTError(ErrorCode.INVALID_ORDER, v.message or "strategia respinta",
