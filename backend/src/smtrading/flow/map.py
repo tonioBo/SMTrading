@@ -94,6 +94,8 @@ TOOL_DEST: dict[str, str] = {
     "get_indicators": _PX, "get_fx_rate": _PX, "get_news": _PX,
     "get_fundamentals": _PX, "get_earnings_calendar": _PX, "get_dividends": _PX,
     "screen": _PX,
+    # tools_signals: the «Segnali» computation (market data, cached)
+    "get_active_signals": _PX,
     # tools_alerts / tools_watch: watchlists and alerts kept in the database
     "get_triggered_alerts": _DB, "list_watchlists": _DB, "create_watchlist": _DB,
     "add_to_watchlist": _DB, "remove_from_watchlist": _DB, "delete_watchlist": _DB,
@@ -152,7 +154,7 @@ TOOL_FAMILY: dict[str, str] = {
     "screen": _MKT, "get_price_history": _MKT, "get_ticks": _MKT, "get_news_history": _MKT,
     "get_macro_history": _MKT, "get_sentiment_history": _MKT, "get_events_history": _MKT, "get_economic_calendar": _MKT, "get_company_filings": _MKT,
     "get_macro": _MKT, "get_sentiment": _MKT, "get_news_world": _MKT,
-    "get_predictions": _MKT, "get_triggered_alerts": _MKT, "list_watchlists": _MKT,
+    "get_predictions": _MKT, "get_active_signals": _MKT, "get_triggered_alerts": _MKT, "list_watchlists": _MKT,
     "create_watchlist": _MKT, "add_to_watchlist": _MKT, "remove_from_watchlist": _MKT,
     "delete_watchlist": _MKT, "create_alert": _MKT, "list_alerts": _MKT, "delete_alert": _MKT,
     # risk limits, the trading halt, Sestante's risk range

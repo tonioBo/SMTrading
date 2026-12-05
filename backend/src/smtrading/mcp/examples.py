@@ -77,6 +77,7 @@ EXAMPLES: dict[str, dict[str, Any]] = {
     "get_market_link": {"symbol": "AAPL", "index_move_pct": -2},
     "get_short_check": {"symbol": "AAPL"},
     "get_trend_status": {"symbol": "AAPL"},
+    "get_active_signals": {"portfolio_id": PID},
     # costs
     "get_decision_costs": {"days": 30},
     "get_target_cost_check": {"symbol": "AAPL", "broker": "alpaca", "target_pct": 3, "stop_pct": 1.5},

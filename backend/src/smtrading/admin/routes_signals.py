@@ -1,7 +1,7 @@
 """Admin API «Segnali»: how close each approved strategy is to an entry (signals.service).
 Read-only (a viewer can read it).
 
-`GET /api/signals` → {as_of, portfolios: [{portfolio_id, portfolio_name, strategies:
+`GET /api/signals` → {as_of, portfolios: [{portfolio_id, portfolio_name, portfolio_code, strategies:
 [{ref, name, type, params, timeframe, status, symbols: [{symbol, last, indicator,
 value_closed, value_now, threshold, direction, distance, triggered_closed, triggered_now,
 as_of, position: {qty, avg_price}|null, open_entry, exit: {rule, value, threshold,
@@ -58,11 +58,12 @@ def _public(row: SymbolSignal) -> dict[str, Any]:
 
 
 def _payload(items: list[StrategySignal], as_of: datetime,
-             intraday_ids: frozenset = frozenset()) -> dict[str, Any]:
+             intraday_ids: frozenset = frozenset(), codes: dict | None = None) -> dict[str, Any]:
     groups: dict[Any, dict[str, Any]] = {}
     for s in items:
         g = groups.setdefault(s.portfolio_id, {
             "portfolio_id": s.portfolio_id, "portfolio_name": s.portfolio_name,
+            "portfolio_code": (codes or {}).get(s.portfolio_id),
             "strategies": [],
         })
         g["strategies"].append({
@@ -97,7 +98,7 @@ def _fresh(body: dict, now: datetime) -> bool:
     return (now - as_of).total_seconds() <= CACHE_TTL_S
 
 
-def _refresh_soon(request: Request, redis) -> None:
+def _refresh_soon(sessionmaker, router_, redis) -> None:
     """Recompute in the background, unless a recomputation is already running."""
     if page_lock(CACHE_KEY).locked() or _refreshing:
         return
@@ -108,8 +109,8 @@ def _refresh_soon(request: Request, redis) -> None:
             if body is not None and _fresh(body, datetime.now(UTC)):
                 return
             try:
-                async with request.app.state.sessionmaker() as session:
-                    await _compute_signals(request, session, redis)
+                async with sessionmaker() as session:
+                    await _compute_signals(router_, session, redis)
             except Exception:
                 log.warning("signals background refresh failed", exc_info=True)
 
@@ -119,28 +120,36 @@ def _refresh_soon(request: Request, redis) -> None:
 
 
 async def signals_body(request: Request, session, redis) -> dict:
-    """The GET /api/signals answer: a fresh cached one; a stale one at once (recomputed in
-    the background); else computed now (once at a time: tabs asking together wait for it,
-    then read it from the cache) and cached."""
+    """The GET /api/signals answer (see `cached_body`)."""
+    return await cached_body(redis, request.app.state.sessionmaker,
+                             request.app.state.mcp_runtime.router, session)
+
+
+async def cached_body(redis, sessionmaker, router_, session) -> dict:
+    """The signals answer: a fresh cached one; a stale one at once (recomputed in the
+    background); else computed now (once at a time: callers asking together wait for it,
+    then read it from the cache) and cached. Shared by the page and get_active_signals."""
     if (body := await cached_signals(redis)) is not None:
         if not _fresh(body, datetime.now(UTC)):
-            _refresh_soon(request, redis)
+            _refresh_soon(sessionmaker, router_, redis)
         return body
     async with page_lock(CACHE_KEY):
         if (body := await cached_signals(redis)) is not None:
             return body
-        return await _compute_signals(request, session, redis)
+        return await _compute_signals(router_, session, redis)
 
 
-async def _compute_signals(request: Request, session, redis) -> dict:
-    router_ = request.app.state.mcp_runtime.router
+async def _compute_signals(router_, session, redis) -> dict:
     if router_ is None:
         raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "dati di mercato non disponibili")
     now = datetime.now(UTC)
     items = await strategy_signals(session, router_, now)
     intraday_ids = frozenset(await session.scalars(
         select(Portfolio.id).where(Portfolio.intraday_enabled.is_(True))))
-    body = _payload(items, now, intraday_ids)
+    pids = [s.portfolio_id for s in items if s.portfolio_id is not None]
+    codes = dict((await session.execute(
+        select(Portfolio.id, Portfolio.code).where(Portfolio.id.in_(pids)))).all()) if pids else {}
+    body = _payload(items, now, intraday_ids, codes)
     try:
         await redis.set(CACHE_KEY, json.dumps(body), ex=KEEP_S)
     except RedisError:

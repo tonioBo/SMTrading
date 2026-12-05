@@ -60,12 +60,15 @@ get_quote, get_instrument, send_telegram, the watchlist and alert tools lose the
 
 04/12/2026: changed on purpose for the «storico dei dati» (owner decision of 04/12, addendum to spec
 2026-12-02-smtrading-storico-prezzi-design): get_news_history, get_macro_history, get_sentiment_history and
-get_events_history (read only, from SMTrading's database), with their roles in `mcp.roles`."""
+get_events_history (read only, from SMTrading's database), with their roles in `mcp.roles`.
+
+05/12/2026: changed on purpose for «Segnali per gli agenti» (owner decision of 04-05/12): get_active_signals
+(read only, the cached «Segnali» computation) for the PM, RM, CEO and Market Analyst."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "7c5fa55a450d3fb27e3308324473445043795ffbfd04bf95a315e2f9dc184314"
+FROZEN_FINGERPRINT = "236717d498585680a21b1efc1c112cf9d573ab86ae5c5b02b6afcce73837bdc2"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

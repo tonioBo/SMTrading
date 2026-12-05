@@ -1160,6 +1160,19 @@
           "kind": "lavoro"
         },
         {
+          "title": "Segnali attivi per gli agenti in una sola chiamata",
+          "status": "fatto",
+          "detail": "Decisione di Matteo del 04-05/12, pronto da mettere in linea ad agenti fermi. Un nuovo strumento in sola lettura per gli agenti (Portfolio Manager, Risk Manager, CEO e Market Analyst) dice in una sola chiamata quali strategie approvate hanno adesso un segnale d'ingresso o d'uscita: portafoglio, strategia, tipo, simbolo, valore e soglia della regola, ora della barra e se il simbolo è già in portafoglio; per ogni portafoglio quante strategie, quanti simboli seguiti e quanti segnali. Usa lo stesso calcolo della pagina «Segnali», già pronto in memoria: una chiamata non chiede nulla ai fornitori di prezzi. Le istruzioni del Portfolio Manager ora partono da qui e controllano i singoli indicatori solo per verificare un segnale, invece di ricalcolare ogni simbolo di ogni strategia. Nel Fiume dei flussi lo strumento va verso Prezzi.",
+          "refs": [
+            "backend/src/smtrading/mcp/tools_signals.py",
+            "backend/src/smtrading/admin/routes_signals.py",
+            "docs/paperclip-agents/02-portfolio-manager.md"
+          ],
+          "owner": "matteo",
+          "date": "2026-12-05",
+          "kind": "lavoro"
+        },
+        {
           "title": "Strumenti nuovi visibili agli agenti",
           "status": "fatto",
           "detail": "Pronto il 03/12, da mettere in linea ad agenti fermi. Paperclip tiene per ogni agente l'elenco degli strumenti di SMTrading e quali può usare, ma lo rilegge solo su richiesta: era fermo al 20/11, così gli strumenti aggiunti dopo non arrivavano agli agenti. Ora, a ogni nuova versione degli strumenti, SMTrading fa rileggere l'elenco a Paperclip, abilita per ogni agente gli strumenti nuovi del suo ruolo e lascia bloccati gli altri, poi controlla che l'agente abbia davvero tutti gli strumenti del ruolo: quelli che mancano compaiono in «Salute del sistema» e in un avviso Telegram. Se un collegamento degli strumenti va in errore in Paperclip, SMTrading prova una volta a sistemarlo rileggendo l'elenco, manda un avviso e lo segnala in «Salute del sistema» finché non torna a posto.",
