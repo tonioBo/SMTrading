@@ -2,7 +2,12 @@
 the strategy code in a fresh, limited subprocess (no network exists in this container).
 
 Job folder: code.py, request.json, data/*.parquet, then READY (written last by the worker).
-The cage writes STARTED when it takes the job, result.json, then DONE, and deletes data/."""
+The cage writes STARTED when it takes the job, result.json, then DONE, and deletes data/.
+
+A run never sees the job folder: it gets a private folder (under ``SMT_LAB_PRIVATE``, the
+container's tmpfs) with the code, the light sets already cut at its cutoff and a socket
+serving the heavy sets one symbol at a time, cut; its name and cutoff are not passed; it locks
+itself into that folder with Landlock (:mod:`smt_lab.sandbox`)."""
 
 import ctypes
 import json
@@ -10,14 +15,20 @@ import os
 import resource
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
+from smt_lab.data import HEAVY, SOCKET, HeavySet, write_private
+
 ROOT = Path(os.environ.get("SMT_LAB_JOBS", "/lab_jobs"))
+PRIVATE = os.environ.get("SMT_LAB_PRIVATE") or None  # None: the system's temp folder
 ENV = {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "LC_CTYPE": "C.UTF-8"}
 
 
@@ -98,18 +109,78 @@ def _kill_run(p: subprocess.Popen, keep: frozenset[int]) -> None:
     _sweep(keep)
 
 
-def run_one(job: Path, name: str, lim: Limits) -> dict:
-    """One run in a fresh process group; whatever it forked dies with it. Output goes to an
-    unlinked file, so a grandchild holding it open cannot keep us waiting."""
-    out = job / "out" / f"{name}.json"
+class _Broker(threading.Thread):
+    """Serves the heavy sets to one run, one symbol per request, cut at the run's cutoff."""
+
+    def __init__(self, job: Path, cutoff: date | None, path: Path):
+        super().__init__(daemon=True)
+        universe = json.loads((job / "request.json").read_text())["universe"]
+        self._sets = {n: HeavySet(n, job / "data" / n, cutoff, universe) for n in HEAVY}
+        self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self._srv.bind(str(path))
+        self._srv.listen(4)
+        self._srv.settimeout(0.2)
+        self._halt = threading.Event()
+
+    def run(self) -> None:
+        while not self._halt.is_set():
+            try:
+                conn, _ = self._srv.accept()
+            except (TimeoutError, OSError):
+                continue
+            with conn:
+                try:
+                    self._serve(conn.makefile("rwb"))
+                except (OSError, ValueError):
+                    pass  # the run went away
+
+    def _serve(self, f) -> None:
+        import pyarrow as pa
+        from pyarrow import ipc
+        while not self._halt.is_set():
+            line = f.readline(4096)
+            if not line:
+                return
+            try:
+                req = json.loads(line)
+                hs = self._sets[str(req["set"])]
+                table = pa.Table.from_pandas(hs.read_cut(str(req["symbol"])),
+                                             preserve_index=False)
+            except Exception as e:  # noqa: BLE001 - the run gets the message
+                f.write(json.dumps({"error": str(e)[:500]}).encode() + b"\n")
+                f.flush()
+                continue
+            f.write(b'{"ok": true}\n')
+            with ipc.new_stream(f, table.schema) as w:
+                w.write_table(table)
+            f.flush()
+
+    def stop(self) -> None:
+        self._halt.set()
+        self._srv.close()
+        self.join(timeout=5)
+
+
+def run_one(job: Path, run: dict, lim: Limits) -> dict:
+    """One run in a fresh process group, in its own private folder; whatever it forked dies
+    with it. Output goes to an unlinked file, so a grandchild holding it open cannot keep us
+    waiting."""
+    cutoff = date.fromisoformat(run["cutoff"]) if run.get("cutoff") else None
     _subreaper()
     keep = frozenset(_children())  # not ours to kill (e.g. a test runner's own children)
-    with tempfile.TemporaryDirectory(prefix="run-") as cwd, tempfile.TemporaryFile() as log:
+    with (tempfile.TemporaryDirectory(prefix="run-", dir=PRIVATE,
+                                      ignore_cleanup_errors=True) as tmp,
+          tempfile.TemporaryFile() as log):
+        private = Path(tmp)
+        shutil.copyfile(job / "code.py", private / "code.py")
+        write_private(job, cutoff, private)
+        broker = _Broker(job, cutoff, private / SOCKET)
         t = time.monotonic()
         p = subprocess.Popen(
-            [sys.executable, "-I", "-m", "smt_lab.run", str(job.resolve()), name],
-            cwd=cwd, env=ENV, preexec_fn=_limiter(lim), stdin=subprocess.DEVNULL,
+            [sys.executable, "-I", "-m", "smt_lab.run", str(private)],
+            cwd=private, env=ENV, preexec_fn=_limiter(lim), stdin=subprocess.DEVNULL,
             stdout=log, stderr=log)
+        broker.start()  # after the fork: no thread while preexec_fn runs
         try:
             p.wait(timeout=lim.wall_s)
         except subprocess.TimeoutExpired:
@@ -117,12 +188,18 @@ def run_one(job: Path, name: str, lim: Limits) -> dict:
                 "seconds": time.monotonic() - t}
         finally:
             _kill_run(p, keep)
+            broker.stop()
         secs = time.monotonic() - t
         log.seek(0, os.SEEK_END)
         log.seek(max(0, log.tell() - 8000))
         stderr = log.read().decode("utf-8", "replace")
-    if out.exists():
-        res = json.loads(out.read_text())
+        out = private / "result.json"
+        try:
+            res = json.loads(out.read_text()) if out.is_file() else None
+        except (OSError, ValueError):
+            res = None
+    if res is not None and isinstance(res, dict):
+        pass
     elif p.returncode in (-24, -9):  # SIGXCPU / SIGKILL from the CPU limit
         res = _error(f"tempo esaurito (oltre {lim.cpu_s} s di calcolo)")
     elif "MemoryError" in stderr:
@@ -134,19 +211,17 @@ def run_one(job: Path, name: str, lim: Limits) -> dict:
 
 def process_job(job: Path, lim: Limits = Limits()) -> None:
     req = json.loads((job / "request.json").read_text())
-    (job / "out").mkdir(exist_ok=True)
     start = time.monotonic()
     runs: dict[str, dict] = {}
     for r in req["runs"]:
         if time.monotonic() - start >= lim.job_s:
             runs[r["name"]] = _error(f"tempo totale del lavoro esaurito (oltre {lim.job_s} s)")
             continue
-        runs[r["name"]] = run_one(job, r["name"], lim)
+        runs[r["name"]] = run_one(job, r, lim)
     tmp = job / "result.json.tmp"
     tmp.write_text(json.dumps({"runs": runs}))
     tmp.rename(job / "result.json")
     shutil.rmtree(job / "data", ignore_errors=True)
-    shutil.rmtree(job / "out", ignore_errors=True)
     (job / "DONE").touch()
 
 
@@ -161,7 +236,10 @@ def mark_started(job: Path) -> None:
 
 
 def serve(root: Path = ROOT, lim: Limits = Limits()) -> None:
-    print(f"laboratorio: in ascolto su {root}", flush=True)
+    from smt_lab.sandbox import abi
+    print(f"laboratorio: in ascolto su {root}; Landlock ABI {abi()}"
+          + ("" if abi() else " - ASSENTE: le prove non sono isolate dalla cartella del lavoro"),
+          flush=True)
     while True:
         try:
             jobs = pending(root)

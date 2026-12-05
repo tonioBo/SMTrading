@@ -1,5 +1,9 @@
-"""One run of the strategy code: ``python -I -m smt_lab.run <job_dir> <run_name>``.
-Writes ``<job_dir>/out/<run_name>.json`` = {"status", "signals", "error"}."""
+"""One run of the strategy code: ``python -I -m smt_lab.run <private_dir>``.
+
+The private folder holds the code, the data already cut at the run's cutoff and the heavy
+sets' socket; nothing names the run. The run first locks itself into that folder
+(:mod:`smt_lab.sandbox`), then writes ``<private_dir>/result.json`` =
+{"status", "signals", "error"}."""
 
 import json
 import sys
@@ -7,9 +11,11 @@ import traceback
 from datetime import date, datetime
 from pathlib import Path
 
-from smt_lab.data import Data, load
+from smt_lab import sandbox
+from smt_lab.data import Data, load_private
 
 MAX_ERROR = 4000
+RESULT = "result.json"
 
 
 def _day(k) -> str:
@@ -42,15 +48,14 @@ def normalise(raw, data: Data) -> dict[str, dict[str, str]]:
     return out
 
 
-def main(job_dir: Path, name: str) -> None:
-    req = json.loads((job_dir / "request.json").read_text())
-    run = next(r for r in req["runs"] if r["name"] == name)
-    cutoff = date.fromisoformat(run["cutoff"]) if run.get("cutoff") else None
-    out_dir = job_dir / "out"
+def main(private: Path) -> None:
+    private = private.resolve()
+    sandbox.restrict(private)  # before anything of the strategy's is read
+    result = private / RESULT
     try:
-        data = load(job_dir, cutoff)
+        data = load_private(private)
         ns: dict = {"__name__": "strategia"}
-        code = (job_dir / "code.py").read_text()
+        code = (private / "code.py").read_text()
         exec(compile(code, "strategia.py", "exec"), ns)  # noqa: S102 - the cage's purpose
         fn = ns.get("signals")
         if not callable(fn):
@@ -61,8 +66,10 @@ def main(job_dir: Path, name: str) -> None:
     except BaseException:  # noqa: BLE001 - any failure of the agent's code is reported
         tb = traceback.format_exc()
         res = {"status": "error", "signals": {}, "error": tb[-MAX_ERROR:]}
-    (out_dir / f"{name}.json").write_text(json.dumps(res))
+    tmp = private / (RESULT + ".tmp")
+    tmp.write_text(json.dumps(res))
+    tmp.replace(result)
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), sys.argv[2])
+    main(Path(sys.argv[1]))

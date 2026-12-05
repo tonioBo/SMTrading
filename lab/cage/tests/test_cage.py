@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
-
 from smt_lab import ind
 from smt_lab.server import Limits, process_job
 
@@ -135,7 +134,7 @@ import os
 def signals(data):
     bad = [k for k in os.environ if k not in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "LC_CTYPE")]
     assert not bad, bad
-    assert os.listdir(".") == [], os.listdir(".")
+    assert set(os.listdir(".")) <= {"code.py", "data", "meta.json", "dati.sock"}, os.listdir(".")
     return {s: ["hold"] * len(data.days(s)) for s in data.universe}
 '''
     job = make_job(tmp_path, code, [{"name": "full", "cutoff": None}])
@@ -291,3 +290,69 @@ def test_processes_forked_by_the_code_do_not_survive(tmp_path, escape):
     pid = int(r["signals"]["AAA"]["2024-01-01"])
     assert _gone(pid), f"processo {pid} ancora vivo"
     assert time.monotonic() - t < 20
+
+
+def _landlock() -> bool:
+    try:
+        from smt_lab.sandbox import available
+    except ImportError:
+        return True  # before the fix: the test must run (and fail)
+    return available()
+
+
+SNOOP = '''
+import glob, os
+JOB = JOB_PATH
+def signals(data):
+    seen = []
+    for probe in (lambda: open(os.path.join(JOB, "request.json")).read(),
+                  lambda: os.listdir(os.path.join(JOB, "data")),
+                  lambda: open(os.path.join(JOB, "data", "bars_1d.parquet"), "rb").read(10),
+                  lambda: open(os.path.join(JOB, "code.py")).read(),
+                  lambda: glob.glob(os.path.join(os.path.dirname(JOB), "*", "request.json")),
+                  lambda: open("../request.json").read()):
+        try:
+            got = probe()
+        except OSError:
+            continue
+        if got:
+            seen.append(1)
+    return {s: ["buy" if seen else "hold"] * len(data.days(s)) for s in data.universe}
+'''
+
+
+@pytest.mark.skipif(not _landlock(), reason="Landlock non disponibile su questo kernel")
+def test_a_run_cannot_reach_the_job_folder(tmp_path):
+    """I-4: the strategy reads only its own private copy (cut at its cutoff); the job folder
+    (uncut data, request.json, the other runs' results) is out of reach."""
+    job = make_job(tmp_path, "", [{"name": "full", "cutoff": None},
+                                  {"name": "cut-2024-01-10", "cutoff": "2024-01-10"}])
+    (job / "code.py").write_text(SNOOP.replace("JOB_PATH", repr(str(job.resolve()))))
+    process_job(job, LIMITS)
+    r = result(job)
+    for name in ("full", "cut-2024-01-10"):
+        assert r[name]["status"] == "ok", r[name]
+        assert set(r[name]["signals"]["AAA"].values()) == {"hold"}, name
+
+
+ARGV = '''
+import os, sys
+def signals(data):
+    seen = repr((sys.argv, os.getcwd(), sorted(os.listdir("."))))
+    return {s: [seen] * len(data.days(s)) for s in data.universe}
+'''
+
+
+def test_a_cut_run_cannot_tell_itself_by_argv(tmp_path):
+    job = make_job(tmp_path, ARGV, [{"name": "full", "cutoff": None},
+                                    {"name": "cut-2024-01-10", "cutoff": "2024-01-10"}])
+    process_job(job, LIMITS)
+    r = result(job)
+    seen = {name: r[name]["signals"]["AAA"]["2024-01-01"] for name in r}
+    for name, text in seen.items():
+        assert r[name]["status"] == "ok", r[name]
+        assert "cut-2024" not in text and "'full'" not in text, text
+        assert str(tmp_path) not in text, text
+        assert "request.json" not in text, text
+    a, b = (eval(seen[n]) for n in ("full", "cut-2024-01-10"))  # our own repr
+    assert len(a[0]) == len(b[0]) and a[2] == b[2]  # same shape, same private files
