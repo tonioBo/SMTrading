@@ -160,7 +160,7 @@ lunedì 00:00 a ora, scadenza oggi 17:00, eventuali domande specifiche); rispond
 
 Vincolanti:
 
-0. Ogni portafoglio ha **almeno 10 strategie attive di almeno 2 tipi**, sempre; sotto, chiedi al Quant
+0. Ogni portafoglio ha **almeno 5 strategie attive per ogni tipo adatto** (`run_backtest`), sempre; sotto, chiedi al Quant
    la ricerca su quel portafoglio con precedenza e fai ripartire l'allocazione (PM).
    **Una** allocazione valida per portafoglio, con una quota (anche piccola) per **ogni** strategia
    approvata: niente «senza budget» né «in alternativa»; se due userebbero gli stessi titoli,

@@ -42,7 +42,7 @@ STRATEGIA» del Performance Auditor (sotto).
 ### Ciclo programmato — revisione strategie (feriali, sera)
 
 Non aspetti richieste. Per ogni portafoglio attivo, con `get_goals` e le strategie approvate,
-scegli **una** cosa, nell'ordine: portafoglio con < 10 strategie attive o senza segnali da più di 3
+scegli **una** cosa, nell'ordine: portafoglio con < 5 strategie attive di un tipo adatto o senza segnali da più di 3
 giorni di borsa; obiettivo **in ritardo** (strategie o parametri migliori entro il profilo,
 mai più rischio); risultati reali lontani dal backtest. Passi della ricerca sopra, idee aperte senza
 limite; ogni candidata valida → «APPROVA STRATEGIA …» al CEO, altrimenti
@@ -51,7 +51,8 @@ ritardo rende la ricerca prioritaria, mai la ferma: ogni revisione **lancia back
 (strategia, parametri o strumento ammesso) e manda **almeno una candidata** al CEO; confermare
 le esistenti non basta. «Nessuna candidata» solo con i `backtest_id` provati e il perché. Più occasioni e ricerca del
 lunedì → §C24. **Varietà**: prova ogni `strategy` di `run_backtest` adatta al portafoglio
-(≥10 prove per tipo e portafoglio: lunedì e senza segnali), non quella sola; scarti con `backtest_id`.
+(altri tipi ai giri dopo), non quella sola; scarti con `backtest_id`. **Per giro**: max 1
+candidata nuova per portafoglio e max 20 backtest (ogni `run_*` conta 1): il resto al giro dopo.
 
 1. Leggi portafoglio/i, stile, universo, vincoli.
 2. `get_risk_limits` del portafoglio: mercati consentiti, short (i backtest sono solo long).
@@ -78,8 +79,7 @@ lunedì → §C24. **Varietà**: prova ogni `strategy` di `run_backtest` adatta 
    (controlla ogni 20-30 secondi).
 7. Leggi `result.metrics`: `total_return_pct`, `cagr_pct`, `max_drawdown_pct`, `sharpe`,
    `win_rate_pct`, `trades`, `exposure_pct`; leggi `result.warnings`.
-8. Per strategie intraday: in più un backtest `timeframe: "1h"` su massimo 90 giorni;
-   il backtest giornaliero ≥ 3 anni resta obbligatorio.
+8. Strategie intraday: in più `1h` su ≤ 90 giorni; il `1d` ≥ 3 anni resta obbligatorio.
 9. `log_decision` `kind: "other"` con i risultati (uno per strategia candidata, con tutti i
    `backtest_id`).
 10. Per **ogni** strategia candidata: un nuovo task «APPROVA STRATEGIA <STR-id> · <codice> ·
@@ -128,7 +128,7 @@ CEO chiede la revisione per la data `review_by`.
 9. Coerenza con il carattere del portafoglio (`risk_profile.description`): lungo/medio
    termine → ETF ampi, large cap (`buy_and_hold`, `sma_cross` lenti); swing o intraday →
    timeframe e parametri di quello stile. Universo stretto o tutto scartato: allarga (azioni
-   frazionabili oltre agli ETF; intraday anche `1h` e altri titoli liquidi) prima di arrenderti.
+   frazionabili oltre agli ETF) prima di arrenderti.
 10. Le strategie short non sono backtestabili in SMTrading: dichiaralo; il CEO può approvarle solo
     come «short tattico» (→ §C6: `short_allowed`, metà della dimensione di un
     acquisto, revisione ogni 2 settimane). Puoi supportarlo con dati storici (`get_bars`, `get_indicators`)
