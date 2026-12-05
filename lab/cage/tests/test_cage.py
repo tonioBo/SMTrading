@@ -238,3 +238,14 @@ def test_heavy_file_names_are_safe():
     assert heavy_file("AAPL") == "AAPL.parquet"
     assert "/" not in heavy_file("EUR/USD") and heavy_file("../X") != "../X.parquet"
     assert "/" not in heavy_file("../X")
+
+
+def test_a_taken_job_is_marked_started(tmp_path):
+    from smt_lab import server
+    job = tmp_path / "j1"
+    job.mkdir()
+    (job / "READY").touch()
+    calls = []
+    server.mark_started(job)
+    calls.append((job / "STARTED").exists())
+    assert calls == [True]

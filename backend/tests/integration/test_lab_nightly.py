@@ -221,3 +221,31 @@ async def test_two_bad_nights_warn_the_ceo(env):
     assert len(msgs) == 2  # the cage down, then the warning
     assert any(f"{a} senza segnali da 2 giorni di borsa" in m for m in msgs)
     assert not any(b in m for m in msgs if "2 giorni" in m)
+
+
+async def test_a_slow_first_job_the_cage_took_is_not_a_cage_down(env):
+    # 05/12: a big job can take longer than the first wait; the cage marks it STARTED when it takes it
+    sm, agent_id, tmp = env
+    await strategy(sm, agent_id, 1)
+    stop, seen = asyncio.Event(), []
+
+    async def slow_cage():
+        while not stop.is_set():
+            for job in tmp.iterdir():
+                if (job / "READY").exists() and not (job / "STARTED").exists():
+                    (job / "STARTED").touch()
+                    await asyncio.sleep(1.0)  # longer than first_wait_s
+                    seen.append(job.name)
+                    runs = {"full": {"status": "ok", "error": None, "seconds": 1, "signals": {}}}
+                    (job / "result.json").write_text(json.dumps({"runs": runs}))
+                    (job / "DONE").touch()
+            await asyncio.sleep(0.05)
+
+    task = asyncio.create_task(slow_cage())
+    try:
+        await LabNightly(sm, clock=lambda: at(22, 45), first_wait_s=0.5, wait_s=30, poll_s=0.05).tick()
+    finally:
+        stop.set()
+        await task
+    async with sm() as s:
+        assert [n.status for n in await s.scalars(select(LabNight))] == ["ok"]

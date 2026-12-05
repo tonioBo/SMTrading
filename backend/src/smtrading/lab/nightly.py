@@ -253,7 +253,9 @@ class LabNightly:
         jobs.submit(job, ls.code, {"runs": [{"name": "full", "cutoff": None}],
                                    "universe": decl.universe, "start": start.isoformat(),
                                    "end": day.isoformat()})
-        wait_s = self._wait_s if answered else self._first_wait_s
+        # the cage is up when it takes the job (STARTED) within the first wait; then the job has the full wait
+        wait_s = self._wait_s if answered or await self._taken_within(job, self._first_wait_s) \
+            else self._first_wait_s
         if not await self._answered_within(job, wait_s):
             jobs.cleanup(job)  # not left for the cage: tomorrow is another night
             raise _CageDown(f"la gabbia non ha risposto in {wait_s:g} s")
@@ -274,6 +276,14 @@ class LabNightly:
             return ERROR, f"segnali non validi: {e.message}", {}
         return NIGHT_OK, None, {sym: (days[sym][-1], sigs[sym][-1])
                                 for sym in days if days[sym]}
+
+    async def _taken_within(self, job, timeout_s: float) -> bool:
+        deadline = monotonic() + timeout_s
+        while not ((job / "STARTED").exists() or (job / "DONE").exists()):
+            if monotonic() >= deadline:
+                return False
+            await asyncio.sleep(self._poll_s)
+        return True
 
     async def _answered_within(self, job, timeout_s: float) -> bool:
         deadline = monotonic() + timeout_s

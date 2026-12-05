@@ -2,7 +2,7 @@
 the strategy code in a fresh, limited subprocess (no network exists in this container).
 
 Job folder: code.py, request.json, data/*.parquet, then READY (written last by the worker).
-The cage writes result.json, then DONE, and deletes data/."""
+The cage writes STARTED when it takes the job, result.json, then DONE, and deletes data/."""
 
 import json
 import os
@@ -91,6 +91,11 @@ def pending(root: Path) -> list[Path]:
     return sorted(jobs, key=lambda p: (p / "READY").stat().st_mtime)
 
 
+def mark_started(job: Path) -> None:
+    """The worker sees the cage took the job (a big job may run long before DONE)."""
+    (job / "STARTED").touch()
+
+
 def serve(root: Path = ROOT, lim: Limits = Limits()) -> None:
     print(f"laboratorio: in ascolto su {root}", flush=True)
     while True:
@@ -100,6 +105,7 @@ def serve(root: Path = ROOT, lim: Limits = Limits()) -> None:
             jobs = []
         for job in jobs[:1]:
             try:
+                mark_started(job)
                 process_job(job, lim)
             except Exception as e:  # noqa: BLE001 - a broken job must not stop the cage
                 (job / "result.json").write_text(json.dumps({"error": f"lavoro illeggibile: {e}"}))
