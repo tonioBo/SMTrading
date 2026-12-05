@@ -15,8 +15,37 @@ from smtrading.common.errors import ErrorCode, SMTError
 LAB_JOBS = Path(os.environ.get("SMT_LAB_JOBS_DIR", "/lab_jobs"))
 
 
+STALE_S = 3 * 3600  # older than any wait: nobody reads it any more
+_owned: set[str] = set()  # job folders a coroutine of this process is filling or waiting for
+
+
 def job_dir(job_id: str) -> Path:
+    """A new job folder, owned by the caller until :func:`cleanup`."""
+    _owned.add(job_id)
     return LAB_JOBS / job_id
+
+
+def sweep(now: float | None = None) -> int:
+    """Remove leftover job folders: done ones nobody waits for, and any not ours older than
+    STALE_S (the worker died, or stopped while writing). Folders in the cage's hands and not
+    done yet stay: they get DONE, then the next sweep removes them."""
+    now = time.time() if now is None else now
+    removed = 0
+    try:
+        entries = list(LAB_JOBS.iterdir())
+    except OSError:
+        return 0
+    for job in entries:
+        if job.name.startswith(".") or not job.is_dir() or job.name in _owned:
+            continue
+        try:
+            age = now - max(p.stat().st_mtime for p in (job, *job.iterdir()))
+        except (OSError, ValueError):
+            continue
+        if (job / "DONE").exists() or age > STALE_S:
+            cleanup(job)
+            removed += 1
+    return removed
 
 
 HEARTBEAT = ".heartbeat"
@@ -41,6 +70,7 @@ def submit(job: Path, code: str, request: dict, *, night: bool = False) -> None:
 
 def cleanup(job: Path) -> None:
     shutil.rmtree(job, ignore_errors=True)
+    _owned.discard(job.name)
 
 
 async def wait(job: Path, timeout_s: float, poll_s: float = 0.2) -> dict:
@@ -63,4 +93,5 @@ async def wait(job: Path, timeout_s: float, poll_s: float = 0.2) -> dict:
     return result["runs"]
 
 
-__all__ = ["HEARTBEAT", "LAB_JOBS", "cleanup", "heartbeat_age", "job_dir", "submit", "wait"]
+__all__ = ["HEARTBEAT", "LAB_JOBS", "cleanup", "heartbeat_age", "job_dir", "submit", "sweep",
+           "wait"]

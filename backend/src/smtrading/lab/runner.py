@@ -180,24 +180,28 @@ async def compute_lab(runner: "BacktestRunner", backtest_id: UUID) -> tuple[dict
         dstart = data_start(start, decl.warmup_days)
         try:
             rows = await build_job_data(s, decl, dstart, end, job)
-        except Exception:
+        except BaseException:  # also a cancellation: no half-written job left behind
             jobs.cleanup(job)
             raise
         code, sha, cash = ls.code, ls.sha256, bt.initial_cash
-    bars = read_job_bars(job)
-    for sym in decl.universe:
-        if sym not in bars:
-            warnings.append(f"insufficient_data:{sym}")
-    if not bars:
+    try:
+        bars = read_job_bars(job)
+        for sym in decl.universe:
+            if sym not in bars:
+                warnings.append(f"insufficient_data:{sym}")
+        if not bars:
+            raise _invalid("universe", "nessuna barra giornaliera nel periodo per l'universo")
+        period_days = sorted({b.ts.date() for bs in bars.values() for b in bs
+                              if b.ts.date() >= start})
+        cuts = checks.cutoffs(period_days, sha) if kind == "sviluppo" else []
+        runs = [{"name": "full", "cutoff": None}, {"name": "again", "cutoff": None}] + [
+            {"name": checks.run_name(c), "cutoff": c.isoformat()} for c in cuts]
+        jobs.submit(job, code, {"runs": runs, "universe": decl.universe,
+                                "start": dstart.isoformat(), "end": end.isoformat()})
+    except BaseException:
         jobs.cleanup(job)
-        raise _invalid("universe", "nessuna barra giornaliera nel periodo per l'universo")
-    period_days = sorted({b.ts.date() for bs in bars.values() for b in bs if b.ts.date() >= start})
-    cuts = checks.cutoffs(period_days, sha) if kind == "sviluppo" else []
-    runs = [{"name": "full", "cutoff": None}, {"name": "again", "cutoff": None}] + [
-        {"name": checks.run_name(c), "cutoff": c.isoformat()} for c in cuts]
-    jobs.submit(job, code, {"runs": runs, "universe": decl.universe,
-                            "start": dstart.isoformat(), "end": end.isoformat()})
-    results = await jobs.wait(job, CAGE_WAIT_S)
+        raise
+    results = await jobs.wait(job, CAGE_WAIT_S)  # removes the folder however it ends
     v = checks.verdict(results)
     if not v.ok:
         raise SMTError(ErrorCode.INVALID_ORDER, v.message or "strategia respinta",

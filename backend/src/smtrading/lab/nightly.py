@@ -178,6 +178,7 @@ class LabNightly:
         while True:
             ok = False
             try:
+                jobs.sweep()  # leftovers of a dead or stopped worker (at start, then each pass)
                 await self.tick()
                 ok = True
             except Exception:
@@ -273,16 +274,19 @@ class LabNightly:
             jobs.cleanup(job)
             log.exception("lab nightly: data of %s", ls.ref)
             return ERROR, f"dati non preparati: {type(e).__name__}", {}
+        except BaseException:  # a cancellation: no half-written job left behind
+            jobs.cleanup(job)
+            raise
         if not bars:
             jobs.cleanup(job)
             return ERROR, "nessuna barra giornaliera per l'universo", {}
-        jobs.submit(job, ls.code, {"runs": [{"name": "full", "cutoff": None}],
-                                   "universe": decl.universe, "start": start.isoformat(),
-                                   "end": day.isoformat()}, night=True)
         try:
+            jobs.submit(job, ls.code, {"runs": [{"name": "full", "cutoff": None}],
+                                       "universe": decl.universe, "start": start.isoformat(),
+                                       "end": day.isoformat()}, night=True)
             await self._await_cage(job)
-        except _CageDown:
-            jobs.cleanup(job)  # not left for the cage: tomorrow is another night
+        except BaseException:  # cage down or cancelled: not left for the cage
+            jobs.cleanup(job)
             raise
         try:
             results = await jobs.wait(job, 5)

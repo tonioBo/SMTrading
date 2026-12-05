@@ -146,3 +146,26 @@ async def test_holdout_once_per_code(env):
         assert "già fatta" in e.value.message
         row = (await s.execute(select(LabStrategy).where(LabStrategy.ref == ls.ref))).scalar_one()
         assert row.holdout_backtest_id is not None
+
+
+async def test_a_cancelled_data_build_leaves_no_job_folder(env, monkeypatch):
+    """I-7: the worker stopping while it writes the data does not leave half a job behind."""
+    from smtrading.lab import runner as lab_runner
+    from smtrading.lab.runner import compute_lab
+    sm, agent_id, root = env
+    ls = await _strategy(sm, agent_id)
+    async with sm() as s:
+        bt = await enqueue_lab_backtest(s, agent_id, ls.ref, "sviluppo",
+                                        DAYS[0], DAYS[-1], today=date(2026, 12, 5))
+        await s.commit()
+
+    async def half(session, decl, start, end, job):
+        (job / "data").mkdir(parents=True)
+        (job / "data" / "bars_1d.parquet").write_bytes(b"half")
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(lab_runner, "build_job_data", half)
+    with pytest.raises(asyncio.CancelledError):
+        await compute_lab(BacktestRunner(sm, router=None), bt.id)
+    assert list(root.iterdir()) == []
+
