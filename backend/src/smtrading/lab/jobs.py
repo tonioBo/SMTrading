@@ -1,6 +1,7 @@
 """The job folder shared with the cage (volume ``lab_jobs``). The worker writes the data, the
 code and the request, then ``READY``; the cage writes ``result.json``, then ``DONE``. The
-worker never runs the code."""
+worker never runs the code. ``NIGHT`` (nightly signals) puts a job before the others; the cage
+touches ``.heartbeat`` in the root at least every 10 s while it lives."""
 
 import asyncio
 import json
@@ -18,10 +19,23 @@ def job_dir(job_id: str) -> Path:
     return LAB_JOBS / job_id
 
 
-def submit(job: Path, code: str, request: dict) -> None:
+HEARTBEAT = ".heartbeat"
+
+
+def heartbeat_age() -> float | None:
+    """Seconds since the cage last showed it is alive (None: never)."""
+    try:
+        return max(0.0, time.time() - (LAB_JOBS / HEARTBEAT).stat().st_mtime)
+    except OSError:
+        return None
+
+
+def submit(job: Path, code: str, request: dict, *, night: bool = False) -> None:
     job.mkdir(parents=True, exist_ok=True)
     (job / "code.py").write_text(code, encoding="utf-8")
     (job / "request.json").write_text(json.dumps(request), encoding="utf-8")
+    if night:
+        (job / "NIGHT").touch()
     (job / "READY").touch()  # last: the cage only takes complete jobs
 
 
@@ -49,4 +63,4 @@ async def wait(job: Path, timeout_s: float, poll_s: float = 0.2) -> dict:
     return result["runs"]
 
 
-__all__ = ["LAB_JOBS", "cleanup", "job_dir", "submit", "wait"]
+__all__ = ["HEARTBEAT", "LAB_JOBS", "cleanup", "heartbeat_age", "job_dir", "submit", "wait"]

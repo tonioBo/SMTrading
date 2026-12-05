@@ -3,6 +3,9 @@ the strategy code in a fresh, limited subprocess (no network exists in this cont
 
 Job folder: code.py, request.json, data/*.parquet, then READY (written last by the worker).
 The cage writes STARTED when it takes the job, result.json, then DONE, and deletes data/.
+Jobs with NIGHT (the worker's nightly signals) go before the others. The cage touches
+``<root>/.heartbeat`` at least every BEAT_S, also while a run executes: the worker reads a busy
+cage as alive, a stale heartbeat as a cage down.
 
 A run never sees the job folder: it gets a private folder (under ``SMT_LAB_PRIVATE``, the
 container's tmpfs) with the code, the light sets already cut at its cutoff and a socket
@@ -29,6 +32,15 @@ from smt_lab.data import HEAVY, SOCKET, HeavySet, write_private
 
 ROOT = Path(os.environ.get("SMT_LAB_JOBS", "/lab_jobs"))
 PRIVATE = os.environ.get("SMT_LAB_PRIVATE") or None  # None: the system's temp folder
+HEARTBEAT = ".heartbeat"
+BEAT_S = 10.0
+
+
+def beat(root: Path) -> None:
+    try:
+        (root / HEARTBEAT).touch()
+    except OSError:
+        pass
 ENV = {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "LC_CTYPE": "C.UTF-8"}
 
 
@@ -182,7 +194,16 @@ def run_one(job: Path, run: dict, lim: Limits) -> dict:
             stdout=log, stderr=log)
         broker.start()  # after the fork: no thread while preexec_fn runs
         try:
-            p.wait(timeout=lim.wall_s)
+            while True:
+                beat(job.parent)
+                left = lim.wall_s - (time.monotonic() - t)
+                if left <= 0:
+                    raise subprocess.TimeoutExpired(p.args, lim.wall_s)
+                try:
+                    p.wait(timeout=min(BEAT_S, left))
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
         except subprocess.TimeoutExpired:
             return _error(f"tempo esaurito (oltre {lim.wall_s} s)") | {
                 "seconds": time.monotonic() - t}
@@ -217,6 +238,7 @@ def process_job(job: Path, lim: Limits = Limits()) -> None:
         if time.monotonic() - start >= lim.job_s:
             runs[r["name"]] = _error(f"tempo totale del lavoro esaurito (oltre {lim.job_s} s)")
             continue
+        beat(job.parent)
         runs[r["name"]] = run_one(job, r, lim)
     tmp = job / "result.json.tmp"
     tmp.write_text(json.dumps({"runs": runs}))
@@ -226,8 +248,9 @@ def process_job(job: Path, lim: Limits = Limits()) -> None:
 
 
 def pending(root: Path) -> list[Path]:
+    """Jobs ready and not done: the nightly ones (NIGHT) first, then oldest first."""
     jobs = [p for p in root.iterdir() if (p / "READY").exists() and not (p / "DONE").exists()]
-    return sorted(jobs, key=lambda p: (p / "READY").stat().st_mtime)
+    return sorted(jobs, key=lambda p: (not (p / "NIGHT").exists(), (p / "READY").stat().st_mtime))
 
 
 def mark_started(job: Path) -> None:
@@ -241,6 +264,7 @@ def serve(root: Path = ROOT, lim: Limits = Limits()) -> None:
           + ("" if abi() else " - ASSENTE: le prove non sono isolate dalla cartella del lavoro"),
           flush=True)
     while True:
+        beat(root)
         try:
             jobs = pending(root)
         except OSError:

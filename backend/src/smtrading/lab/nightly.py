@@ -9,9 +9,11 @@ is stored (`lab_signals`); `lab_nights` says how the night went per strategy:
 - ``ok``: signals stored;
 - ``errore``: the data could not be built, the code failed or returned bad signals (the
   message says which); no signals that day;
-- ``gabbia_ferma``: the cage did not answer. The first job of the night is waited for
-  FIRST_WAIT_S; without its DONE (or any later job's within its wait) the cage is down and
-  every remaining strategy is ``gabbia_ferma`` without waiting.
+- ``gabbia_ferma``: the cage is down: its heartbeat (``.heartbeat`` in the job root,
+  touched at least every 10 s also while a run executes) is older than HEARTBEAT_MAX_S, or
+  it did not finish the job within its wait once it took it (STARTED). A busy cage (a long
+  development job) is alive: tonight's jobs are marked NIGHT and go first, and are waited for.
+  Once the cage is down every remaining strategy is ``gabbia_ferma`` without waiting.
 
 Monday to Friday; on Saturday and Sunday only the strategies with a crypto symbol in their
 universe. A restart the same evening resumes: a strategy with its night already written is
@@ -59,7 +61,7 @@ JOB = "lab.nightly"
 RUN_AT = time(22, 40)
 TICK_S = 300
 NIGHT_DAYS = 400
-FIRST_WAIT_S = 600.0
+HEARTBEAT_MAX_S = 120.0
 SOURCE = "system:lab"
 CATEGORY = "system"
 QUEUE_KEY = "lab:cage"
@@ -142,13 +144,13 @@ class LabNightly:
 
     def __init__(self, sessionmaker: async_sessionmaker, redis=None, *,
                  clock: Callable[[], datetime] = _utcnow, tick_s: float = TICK_S,
-                 first_wait_s: float = FIRST_WAIT_S, wait_s: float = CAGE_WAIT_S,
+                 heartbeat_max_s: float = HEARTBEAT_MAX_S, wait_s: float = CAGE_WAIT_S,
                  poll_s: float = 1.0):
         self._sm = sessionmaker
         self._redis = redis
         self._clock = clock
         self._tick_s = tick_s
-        self._first_wait_s = first_wait_s
+        self._heartbeat_max_s = heartbeat_max_s
         self._wait_s = wait_s
         self._poll_s = poll_s
         self._done: str | None = None  # the local date known done
@@ -210,7 +212,7 @@ class LabNightly:
             universe = {s.upper() for s in (ls.declaration or {}).get("universe") or []}
             if runs_on(day, has_crypto=bool(universe & crypto)):
                 due_refs.append(ref)
-        cage_down, answered = False, False
+        cage_down = False
         for ref in due_refs:
             if ref in done:
                 continue
@@ -218,22 +220,28 @@ class LabNightly:
                 await self._store(ref, day, GABBIA, "gabbia ferma: strategia non eseguita", {})
                 continue
             try:
-                status, message, signals = await self._one(rows[ref], day, answered)
+                status, message, signals = await self._one(rows[ref], day)
             except _CageDown as e:
                 cage_down = True
                 await self._store(ref, day, GABBIA, str(e), {})
                 continue
-            answered = True
             await self._store(ref, day, status, message, signals)
             await job_tick()
         return due_refs
 
-    async def _one(self, ls: LabStrategy, day: date, answered: bool
+    def _check_alive(self) -> None:
+        age = jobs.heartbeat_age()
+        if age is None or age > self._heartbeat_max_s:
+            since = "mai" if age is None else f"da {age:.0f} s"
+            raise _CageDown(f"la gabbia non dà segni di vita ({since})")
+
+    async def _one(self, ls: LabStrategy, day: date
                    ) -> tuple[str, str | None, dict[str, tuple[date, str]]]:
         try:
             decl = parse_declaration(ls.declaration)
         except SMTError as e:
             return ERROR, f"dichiarazione non valida: {e.message}", {}
+        self._check_alive()
         start = data_start(day - timedelta(days=NIGHT_DAYS), decl.warmup_days)
         job = jobs.job_dir(uuid.uuid4().hex)
         try:
@@ -252,13 +260,12 @@ class LabNightly:
             return ERROR, "nessuna barra giornaliera per l'universo", {}
         jobs.submit(job, ls.code, {"runs": [{"name": "full", "cutoff": None}],
                                    "universe": decl.universe, "start": start.isoformat(),
-                                   "end": day.isoformat()})
-        # the cage is up when it takes the job (STARTED) within the first wait; then the job has the full wait
-        wait_s = self._wait_s if answered or await self._taken_within(job, self._first_wait_s) \
-            else self._first_wait_s
-        if not await self._answered_within(job, wait_s):
+                                   "end": day.isoformat()}, night=True)
+        try:
+            await self._await_cage(job)
+        except _CageDown:
             jobs.cleanup(job)  # not left for the cage: tomorrow is another night
-            raise _CageDown(f"la gabbia non ha risposto in {wait_s:g} s")
+            raise
         try:
             results = await jobs.wait(job, 5)
         except SMTError as e:
@@ -277,22 +284,22 @@ class LabNightly:
         return NIGHT_OK, None, {sym: (days[sym][-1], sigs[sym][-1])
                                 for sym in days if days[sym]}
 
-    async def _taken_within(self, job, timeout_s: float) -> bool:
-        deadline = monotonic() + timeout_s
-        while not ((job / "STARTED").exists() or (job / "DONE").exists()):
-            if monotonic() >= deadline:
-                return False
-            await asyncio.sleep(self._poll_s)
-        return True
-
-    async def _answered_within(self, job, timeout_s: float) -> bool:
-        deadline = monotonic() + timeout_s
+    async def _await_cage(self, job) -> None:
+        """Until DONE: _CageDown when the heartbeat goes stale, when the job is not done
+        within the wait once taken (STARTED), or not taken within twice the wait (a busy
+        cage finishes its current job first)."""
+        t0, started = monotonic(), None
         while not (job / "DONE").exists():
-            if monotonic() >= deadline:
-                return False
+            self._check_alive()
+            now = monotonic()
+            if started is None and (job / "STARTED").exists():
+                started = now
+            if started is not None and now - started >= self._wait_s:
+                raise _CageDown(f"la gabbia non ha finito in {self._wait_s:g} s")
+            if started is None and now - t0 >= 2 * self._wait_s:
+                raise _CageDown(f"la gabbia non ha preso il lavoro in {2 * self._wait_s:g} s")
             await job_tick()
             await asyncio.sleep(self._poll_s)
-        return True
 
     async def _store(self, ref: str, day: date, status: str, message: str | None,
                      signals: dict[str, tuple[date, str]]) -> None:
@@ -341,6 +348,6 @@ class LabNightly:
                                   level=ActivityLevel.warning, text=part, entities=entities)
 
 
-__all__ = ["BAD_NIGHTS", "ERROR", "FIRST_WAIT_S", "GABBIA", "JOB", "NIGHT_OK", "QUEUE_KEY",
+__all__ = ["BAD_NIGHTS", "ERROR", "GABBIA", "HEARTBEAT_MAX_S", "JOB", "NIGHT_OK", "QUEUE_KEY",
            "RUN_AT", "TICK_S", "LabNightly", "bad_streak", "cage_down_text", "due",
            "errors_text", "night_day", "queued_jobs", "runs_on", "warn_text"]

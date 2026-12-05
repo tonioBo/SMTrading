@@ -37,6 +37,7 @@ def at(h: int, m: int, day: date = TODAY) -> datetime:
 async def fake_cage(root: Path, stop: asyncio.Event, seen: list):
     """AAA: buy on the last day, sell the day before; BBB: sell on the last day."""
     while not stop.is_set():
+        (root / ".heartbeat").touch()
         for job in root.iterdir():
             if (job / "READY").exists() and not (job / "DONE").exists():
                 req = json.loads((job / "request.json").read_text())
@@ -105,18 +106,18 @@ async def outbox(sm) -> list[str]:
 async def test_runs_once_per_day_after_2240(env):
     sm, agent_id, tmp = env
     ref = await strategy(sm, agent_id, 1)
-    early = LabNightly(sm, clock=lambda: at(22, 39), first_wait_s=5, poll_s=0.05)
+    early = LabNightly(sm, clock=lambda: at(22, 39), heartbeat_max_s=5, poll_s=0.05)
     seen = await with_cage(tmp, early.tick())
     assert seen == []
     async with sm() as s:
         assert await s.scalar(select(func.count()).select_from(LabNight)) == 0
-    job = LabNightly(sm, clock=lambda: at(22, 41), first_wait_s=5, poll_s=0.05)
+    job = LabNightly(sm, clock=lambda: at(22, 41), heartbeat_max_s=5, poll_s=0.05)
 
     async def twice():
         await job.tick()
         await job.tick()
         # a restart the same evening: the day is done
-        await LabNightly(sm, clock=lambda: at(23, 50), first_wait_s=5, poll_s=0.05).tick()
+        await LabNightly(sm, clock=lambda: at(23, 50), heartbeat_max_s=5, poll_s=0.05).tick()
 
     seen = await with_cage(tmp, twice())
     assert len(seen) == 1 and seen[0]["runs"] == [{"name": "full", "cutoff": None}]
@@ -132,7 +133,7 @@ async def test_weekend_runs_only_with_crypto(env):
     sm, agent_id, tmp = env
     await strategy(sm, agent_id, 1)
     sat = TODAY + timedelta(days=3)
-    seen = await with_cage(tmp, LabNightly(sm, clock=lambda: at(22, 41, sat), first_wait_s=5,
+    seen = await with_cage(tmp, LabNightly(sm, clock=lambda: at(22, 41, sat), heartbeat_max_s=5,
                                            poll_s=0.05).tick())
     assert seen == []
     async with sm() as s:
@@ -143,7 +144,7 @@ async def test_stores_last_day_signals(env):
     sm, agent_id, tmp = env
     ref = await strategy(sm, agent_id, 1)
     retired = await strategy(sm, agent_id, 2, "ritirata")
-    await with_cage(tmp, LabNightly(sm, clock=lambda: at(22, 45), first_wait_s=5,
+    await with_cage(tmp, LabNightly(sm, clock=lambda: at(22, 45), heartbeat_max_s=5,
                                     poll_s=0.05).tick())
     async with sm() as s:
         rows = {(r.ref, r.day, r.symbol): r.signal for r in await s.scalars(select(LabSignal))}
@@ -151,7 +152,7 @@ async def test_stores_last_day_signals(env):
     assert rows == {(ref, TODAY, "AAA"): "buy", (ref, TODAY, "BBB"): "sell"}
     assert nights == {ref: "ok"} and retired not in nights
     assert await outbox(sm) == []
-    assert list(tmp.iterdir()) == []  # the job folder is removed
+    assert [p for p in tmp.iterdir() if p.name != ".heartbeat"] == []  # the job folder is removed
 
 
 async def test_code_error_is_one_message(env):
@@ -162,6 +163,7 @@ async def test_code_error_is_one_message(env):
 
     async def broken_cage():
         while not stop.is_set():
+            (tmp / ".heartbeat").touch()
             for job in tmp.iterdir():
                 if (job / "READY").exists() and not (job / "DONE").exists():
                     (job / "result.json").write_text(json.dumps({"runs": {"full": {
@@ -172,7 +174,7 @@ async def test_code_error_is_one_message(env):
 
     task = asyncio.create_task(broken_cage())
     try:
-        await LabNightly(sm, clock=lambda: at(22, 45), first_wait_s=5, poll_s=0.05).tick()
+        await LabNightly(sm, clock=lambda: at(22, 45), heartbeat_max_s=5, poll_s=0.05).tick()
     finally:
         stop.set()
         await task
@@ -189,7 +191,7 @@ async def test_cage_down_means_no_signals_and_one_alert(env):
     sm, agent_id, tmp = env
     refs = [await strategy(sm, agent_id, n) for n in (1, 2, 3)]
     started = clock.monotonic()
-    await LabNightly(sm, clock=lambda: at(22, 45), first_wait_s=0.5, wait_s=30,
+    await LabNightly(sm, clock=lambda: at(22, 45), heartbeat_max_s=0.5, wait_s=30,
                      poll_s=0.05).tick()
     assert clock.monotonic() - started < 10  # only the first job is waited for
     async with sm() as s:
@@ -198,7 +200,7 @@ async def test_cage_down_means_no_signals_and_one_alert(env):
     assert nights == dict.fromkeys(refs, "gabbia_ferma")
     [msg] = await outbox(sm)
     assert msg.startswith("🔴 Laboratorio: gabbia ferma, nessun segnale stanotte per 3 strategie")
-    assert list(tmp.iterdir()) == []  # the unanswered job is not left for the cage
+    assert [p for p in tmp.iterdir() if p.name != ".heartbeat"] == []  # the unanswered job is not left for the cage
 
 
 async def test_two_bad_nights_warn_the_ceo(env):
@@ -209,7 +211,7 @@ async def test_two_bad_nights_warn_the_ceo(env):
         s.add(LabNight(ref=a, day=TODAY - timedelta(days=1), status="errore", message="x"))
         s.add(LabNight(ref=b, day=TODAY - timedelta(days=1), status="ok"))
         await s.commit()
-    await LabNightly(sm, clock=lambda: at(22, 45), first_wait_s=0.3, poll_s=0.05).tick()
+    await LabNightly(sm, clock=lambda: at(22, 45), heartbeat_max_s=0.3, poll_s=0.05).tick()
     async with sm() as s:
         acts = (await s.scalars(select(Activity).where(Activity.type == "lab.no_signals"))).all()
     [act] = acts
@@ -231,6 +233,7 @@ async def test_a_slow_first_job_the_cage_took_is_not_a_cage_down(env):
 
     async def slow_cage():
         while not stop.is_set():
+            (tmp / ".heartbeat").touch()
             for job in tmp.iterdir():
                 if (job / "READY").exists() and not (job / "STARTED").exists():
                     (job / "STARTED").touch()
@@ -243,9 +246,60 @@ async def test_a_slow_first_job_the_cage_took_is_not_a_cage_down(env):
 
     task = asyncio.create_task(slow_cage())
     try:
-        await LabNightly(sm, clock=lambda: at(22, 45), first_wait_s=0.5, wait_s=30, poll_s=0.05).tick()
+        await LabNightly(sm, clock=lambda: at(22, 45), heartbeat_max_s=5, wait_s=30,
+                         poll_s=0.05).tick()
     finally:
         stop.set()
         await task
     async with sm() as s:
         assert [n.status for n in await s.scalars(select(LabNight))] == ["ok"]
+
+
+async def test_a_busy_cage_is_not_a_cage_down(env):
+    """I-5: the cage is busy with a long development job: it takes tonight's job late, but its
+    heartbeat is fresh, so the night is not «gabbia ferma»; the nightly job is marked NIGHT."""
+    sm, agent_id, tmp = env
+    await strategy(sm, agent_id, 1)
+    stop, marked = asyncio.Event(), []
+
+    async def busy_cage():
+        t0 = clock.monotonic()
+        while not stop.is_set():
+            (tmp / ".heartbeat").touch()
+            if clock.monotonic() - t0 > 1.5:  # the development job is over
+                for job in tmp.iterdir():
+                    if (job / "READY").exists() and not (job / "DONE").exists():
+                        marked.append((job / "NIGHT").exists())
+                        (job / "STARTED").touch()
+                        runs = {"full": {"status": "ok", "error": None, "seconds": 1,
+                                         "signals": {}}}
+                        (job / "result.json").write_text(json.dumps({"runs": runs}))
+                        (job / "DONE").touch()
+            await asyncio.sleep(0.05)
+
+    task = asyncio.create_task(busy_cage())
+    try:
+        await LabNightly(sm, clock=lambda: at(22, 45), heartbeat_max_s=0.5, wait_s=30,
+                         poll_s=0.05).tick()
+    finally:
+        stop.set()
+        await task
+    async with sm() as s:
+        assert [n.status for n in await s.scalars(select(LabNight))] == ["ok"]
+    assert marked == [True]
+
+
+async def test_a_stale_heartbeat_is_a_cage_down_at_once(env):
+    sm, agent_id, tmp = env
+    await strategy(sm, agent_id, 1)
+    beat = tmp / ".heartbeat"
+    beat.touch()
+    old = clock.time() - 3600
+    import os
+    os.utime(beat, (old, old))
+    started = clock.monotonic()
+    await LabNightly(sm, clock=lambda: at(22, 45), heartbeat_max_s=120, wait_s=30,
+                     poll_s=0.05).tick()
+    assert clock.monotonic() - started < 10
+    async with sm() as s:
+        assert [n.status for n in await s.scalars(select(LabNight))] == ["gabbia_ferma"]

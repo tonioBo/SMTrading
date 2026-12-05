@@ -356,3 +356,46 @@ def test_a_cut_run_cannot_tell_itself_by_argv(tmp_path):
         assert "request.json" not in text, text
     a, b = (eval(seen[n]) for n in ("full", "cut-2024-01-10"))  # our own repr
     assert len(a[0]) == len(b[0]) and a[2] == b[2]  # same shape, same private files
+
+
+def test_nightly_jobs_go_first(tmp_path):
+    """I-5: a NIGHT job (written by the worker's nightly pass) is taken before older jobs."""
+    import os
+
+    from smt_lab.server import pending
+    old, night = tmp_path / "a-sviluppo", tmp_path / "b-notte"
+    for i, job in enumerate((old, night)):
+        job.mkdir()
+        (job / "READY").touch()
+        os.utime(job / "READY", (1000 + i, 1000 + i))
+    (night / "NIGHT").touch()
+    (tmp_path / ".heartbeat").touch()
+    assert pending(tmp_path) == [night, old]
+
+
+def test_the_cage_beats_while_a_run_is_executing(tmp_path, monkeypatch):
+    """I-5: the heartbeat (root/.heartbeat) moves during a long run, so a busy cage is not
+    read as a cage down."""
+    import threading
+
+    from smt_lab import server
+    monkeypatch.setattr(server, "BEAT_S", 0.2, raising=False)
+    job = make_job(tmp_path, "import time\ndef signals(data):\n    time.sleep(2.5)\n"
+                   "    return {}\n", [{"name": "full", "cutoff": None}])
+    beat, seen, stop = tmp_path / ".heartbeat", set(), threading.Event()
+
+    def watch():
+        while not stop.is_set():
+            if beat.exists():
+                seen.add(beat.stat().st_mtime_ns)
+            time.sleep(0.05)
+
+    t = threading.Thread(target=watch)
+    t.start()
+    try:
+        process_job(job, LIMITS)
+    finally:
+        stop.set()
+        t.join()
+    assert result(job)["full"]["status"] == "ok"
+    assert len(seen) >= 5, seen
