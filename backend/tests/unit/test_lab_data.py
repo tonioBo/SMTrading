@@ -51,3 +51,13 @@ def test_heavy_file_names_match_the_cage():
     assert lab_data.heavy_file("AAPL") == "AAPL.parquet"
     assert lab_data.heavy_file("EUR/USD") == "EUR%2FUSD.parquet"
     assert "/" not in lab_data.heavy_file("../X")
+
+
+def test_every_light_set_has_its_own_cap():
+    """I-9: news, macro, sentiment, predictions, events are capped per set before fetching."""
+    cap = lab_data.MAX_LIGHT_ROWS
+    assert cap == 5_000_000
+    lab_data.check_caps({"bars_1d": lab_data.MAX_ROWS, "news": cap, "predictions": cap})
+    with pytest.raises(SMTError) as e:
+        lab_data.check_caps({"bars_1d": 10, "news": cap + 1})
+    assert "dati troppo grandi" in e.value.message and "news" in e.value.message

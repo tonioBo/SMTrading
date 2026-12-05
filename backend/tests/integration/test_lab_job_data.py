@@ -110,3 +110,56 @@ async def test_too_many_bytes_refused_while_writing(db_session, tmp_path, monkey
                              tmp_path / "big")
     assert "dati troppo grandi" in e.value.message
     assert not (tmp_path / "big" / "data").exists()
+
+
+ALL = ["news", "macro", "sentiment", "predictions", "events"]
+
+
+async def test_every_light_set_is_counted_before_fetching(db_session):
+    """I-9: the rows of every declared light set are counted up front."""
+    from smtrading.lab.data import count_rows
+    await _seed(db_session)
+    decl = parse_declaration({"universe": ["AAA"], "description": "Prova dei conteggi dei dati.",
+                              "sets": ALL, "macro_series": ["cpi"]})
+    counts = await count_rows(db_session, decl, date(2024, 3, 1), date(2024, 3, 5))
+    assert counts == {"bars_1d": 2, "news": 1, "macro": 1, "sentiment": 1, "predictions": 1,
+                      "events": 1}
+
+
+async def test_a_light_set_over_its_cap_is_refused_before_fetching(db_session, tmp_path,
+                                                                   monkeypatch):
+    from smtrading.common.errors import SMTError
+    from smtrading.lab import data as lab_data
+    await _seed(db_session)
+    monkeypatch.setattr(lab_data, "MAX_LIGHT_ROWS", 0)
+    fetched = []
+    real = lab_data._rows
+
+    async def spy(session, sql, params):
+        fetched.append(sql)
+        return await real(session, sql, params)
+
+    monkeypatch.setattr(lab_data, "_rows", spy)
+    decl = parse_declaration({"universe": ["AAA"], "description": "Prova del tetto delle notizie.",
+                              "sets": ["news"]})
+    with pytest.raises(SMTError) as e:
+        await build_job_data(db_session, decl, date(2024, 3, 1), date(2024, 3, 5), tmp_path)
+    assert "dati troppo grandi" in e.value.message and "news" in e.value.message
+    assert fetched == [] and not (tmp_path / "data").exists()
+
+
+async def test_frames_are_built_off_the_event_loop(db_session, tmp_path, monkeypatch):
+    from smtrading.lab import data as lab_data
+    await _seed(db_session)
+    calls = []
+    real = lab_data.asyncio.to_thread
+
+    async def spy(fn, *a, **kw):
+        calls.append(getattr(fn, "__name__", str(fn)))
+        return await real(fn, *a, **kw)
+
+    monkeypatch.setattr(lab_data.asyncio, "to_thread", spy)
+    decl = parse_declaration({"universe": ["AAA"], "description": "Prova dei dati fuori dal ciclo.",
+                              "sets": ["news"]})
+    await build_job_data(db_session, decl, date(2024, 3, 1), date(2024, 3, 5), tmp_path)
+    assert calls, "frames built on the event loop"

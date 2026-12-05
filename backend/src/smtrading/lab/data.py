@@ -12,8 +12,11 @@ cuts on ``known_at`` for the look-ahead check, so these rules decide what «the 
 The heavy sets (minute bars, ticks) are streamed from the database in chunks of
 :data:`CHUNK_ROWS` into one Parquet per symbol, ``data/<set>/<symbol>.parquet`` (the cage reads
 them one symbol at a time); the files written are measured as they grow and the job is refused
-over :data:`MAX_BYTES`. The light sets are one Parquet each, ``data/<set>.parquet``."""
+over :data:`MAX_BYTES`. The light sets are one Parquet each, ``data/<set>.parquet``; their rows
+are counted before anything is fetched (daily bars up to :data:`MAX_ROWS`, every other light
+set up to :data:`MAX_LIGHT_ROWS`) and their frames are built off the event loop."""
 
+import asyncio
 import calendar
 import shutil
 from collections.abc import Iterable
@@ -32,7 +35,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.lab.declaration import Declaration
 
-MAX_ROWS = 80_000_000  # rows of the light sets, built in memory (bars_1d counted up front)
+MAX_ROWS = 80_000_000  # daily bars, built in memory (counted up front)
+MAX_LIGHT_ROWS = 5_000_000  # every other light set (news, macro, ...), each counted up front
 MAX_BYTES = 30 * 2**30  # every file written, heavy sets included
 CHUNK_ROWS = 100_000
 HEAVY = ("bars_1m", "ticks")
@@ -119,13 +123,16 @@ def _too_big(data: Path, size: int) -> SMTError:
 
 
 def check_caps(counts: dict[str, int]) -> None:
-    total = sum(counts.values())
-    if total > MAX_ROWS:
-        detail = ", ".join(f"{k} {v:,}".replace(",", ".") for k, v in counts.items() if v)
+    """Daily bars up to MAX_ROWS, every other light set up to MAX_LIGHT_ROWS each."""
+    over = {k: v for k, v in counts.items()
+            if v > (MAX_ROWS if k == "bars_1d" else MAX_LIGHT_ROWS)}
+    if over:
+        detail = ", ".join(
+            f"{k} {v:,} (massimo {MAX_ROWS if k == 'bars_1d' else MAX_LIGHT_ROWS:,})"
+            for k, v in over.items())
         raise SMTError(ErrorCode.INVALID_ORDER,
-                       f"dati troppo grandi: {total:,} righe (massimo {MAX_ROWS:,}): {detail}. "
-                       "Restringi universo, periodo o insiemi.".replace(",", "."),
-                       {"field": "sets", "counts": counts})
+                       f"dati troppo grandi: {detail} righe. Restringi universo, periodo o "
+                       "insiemi.".replace(",", "."), {"field": "sets", "counts": counts})
 
 
 def _num(v: Any) -> Any:
@@ -136,14 +143,57 @@ async def _count(session: AsyncSession, sql: str, params: dict) -> int:
     return int((await session.execute(text(sql), params)).scalar() or 0)
 
 
+# the WHERE of each light set's query in build_job_data (keep them in step)
+_NEWS_WHERE = ("FROM news_items WHERE published_at >= :a AND published_at < :b "
+               "AND symbols && CAST(:u AS varchar[])")
+_MACRO_WHERE = ("FROM macro_observations WHERE upper(series) = ANY(CAST(:s AS varchar[])) "
+                "AND obs_date <= :db")
+_SENTIMENT_WHERE = "FROM sentiment_points WHERE day >= :da AND day <= :db"
+_PREDICTIONS_WHERE = "FROM prediction_quotes WHERE hour >= :a AND hour < :b"
+_EVENTS_WHERE = ("FROM calendar_events WHERE event_date >= :da AND event_date <= :db "
+                 "AND (symbol IS NULL OR symbol = ANY(:u))")
+_LIGHT_WHERE = {"news": _NEWS_WHERE, "macro": _MACRO_WHERE, "sentiment": _SENTIMENT_WHERE,
+                "predictions": _PREDICTIONS_WHERE, "events": _EVENTS_WHERE}
+
+
+def _params(decl: Declaration, start: date, end: date) -> dict:
+    return {"u": decl.universe, "a": _utc(start), "b": _utc(end + timedelta(days=1)),
+            "da": start, "db": end, "s": [s.upper() for s in decl.macro_series]}
+
+
 async def count_rows(session: AsyncSession, decl: Declaration, start: date, end: date
                      ) -> dict[str, int]:
-    """Rows of the sets built in memory that can be large (daily bars); the heavy sets are
-    streamed and capped by bytes instead."""
-    p = {"u": decl.universe, "da": start, "db": end}
-    return {"bars_1d": await _count(
+    """Rows of every light set declared (built in memory); the heavy sets are streamed and
+    capped by bytes instead."""
+    p = _params(decl, start, end)
+    counts = {"bars_1d": await _count(
         session, "SELECT count(*) FROM bars_1d WHERE symbol = ANY(:u) AND day >= :da "
                  "AND day <= :db", p)}
+    for name, where in _LIGHT_WHERE.items():
+        if name in decl.sets:
+            counts[name] = await _count(session, f"SELECT count(*) {where}", p)
+    return counts
+
+
+def _event_rows(rows: list[dict]) -> list[dict]:
+    """Each event as one row «previsto» (expected values) and, once out, one «uscito»."""
+    out = []
+    for r in rows:
+        preview, actual = event_known_at(r["event_time"], r["event_date"], r["first_seen_at"])
+        base = {k: r[k] for k in ("id", "kind", "symbol", "currency", "title", "event_time",
+                                  "event_date", "importance")}
+        out.append({**base, "stage": "previsto", "actual": None, "forecast": r["forecast"],
+                    "previous": r["previous"], "known_at": preview})
+        if r["actual"] is not None:
+            out.append({**base, "stage": "uscito", "actual": r["actual"],
+                        "forecast": r["forecast"], "previous": r["previous"],
+                        "known_at": actual})
+    return out
+
+
+def _write_frames(frames: dict[str, pd.DataFrame], data: Path) -> None:
+    for name, df in frames.items():
+        df.to_parquet(data / f"{name}.parquet", index=False)
 
 
 def _frame(rows: Iterable[dict]) -> pd.DataFrame:
@@ -158,70 +208,54 @@ async def _rows(session: AsyncSession, sql: str, params: dict) -> list[dict]:
 async def build_job_data(session: AsyncSession, decl: Declaration, start: date, end: date,
                          job_dir: Path) -> dict[str, int]:
     """Writes ``job_dir/data/<set>.parquet`` (heavy sets: ``job_dir/data/<set>/<symbol>.parquet``)
-    and returns the rows per set. Refuses over :data:`MAX_ROWS` daily bars or, as soon as the
-    files pass it, :data:`MAX_BYTES`; a refused job leaves no data folder."""
+    and returns the rows per set. Refuses before fetching over :data:`MAX_ROWS` daily bars or
+    :data:`MAX_LIGHT_ROWS` rows of another light set, and as soon as the files pass it over
+    :data:`MAX_BYTES`; a refused job leaves no data folder."""
     check_caps(await count_rows(session, decl, start, end))
-    a, b = _utc(start), _utc(end + timedelta(days=1))
-    p = {"u": decl.universe, "a": a, "b": b, "da": start, "db": end}
+    p = _params(decl, start, end)
+    a, b = p["a"], p["b"]
     frames: dict[str, pd.DataFrame] = {}
     rows = await _rows(session, "SELECT DISTINCT ON (symbol, day) symbol, day, open, high, low, "
                                 "close, volume FROM bars_1d WHERE symbol = ANY(:u) AND day >= :da "
                                 "AND day <= :db AND provider <> 'ticks' ORDER BY symbol, day, ts",
                        p)
-    frames["bars_1d"] = _frame({**r, "known_at": bar_known_at(r["day"])} for r in rows)
+    frames["bars_1d"] = await asyncio.to_thread(
+        _frame, ({**r, "known_at": bar_known_at(r["day"])} for r in rows))
     if "news" in decl.sets:
         rows = await _rows(session, "SELECT published_at, title, source, provider, symbols, tone, "
-                                    "language, country FROM news_items WHERE published_at >= :a "
-                                    "AND published_at < :b AND symbols && CAST(:u AS varchar[]) "
-                                    "ORDER BY published_at", p)
-        frames["news"] = _frame({**r, "symbols": list(r["symbols"] or []),
-                                 "known_at": r["published_at"]} for r in rows)
+                                    "language, country " + _NEWS_WHERE + " ORDER BY published_at", p)
+        frames["news"] = await asyncio.to_thread(
+            _frame, ({**r, "symbols": list(r["symbols"] or []), "known_at": r["published_at"]}
+                     for r in rows))
     if "macro" in decl.sets:
         rows = await _rows(session, "SELECT source, series, obs_date, period, frequency, value, "
-                                    "unit FROM macro_observations WHERE upper(series) = "
-                                    "ANY(CAST(:s AS varchar[])) AND obs_date <= :db "
-                                    "ORDER BY series, obs_date",
-                           {**p, "s": [s.upper() for s in decl.macro_series]})
-        frames["macro"] = _frame({**r, "known_at": macro_known_at(
-            r["obs_date"], r["period"], r["frequency"])} for r in rows)
+                                    "unit " + _MACRO_WHERE + " ORDER BY series, obs_date", p)
+        frames["macro"] = await asyncio.to_thread(_frame, ({**r, "known_at": macro_known_at(
+            r["obs_date"], r["period"], r["frequency"])} for r in rows))
     if "sentiment" in decl.sets:
-        rows = await _rows(session, "SELECT source, series, day, value, label FROM "
-                                    "sentiment_points WHERE day >= :da AND day <= :db "
-                                    "ORDER BY series, day", p)
-        frames["sentiment"] = _frame({**r, "known_at": sentiment_known_at(r["day"])}
-                                     for r in rows)
+        rows = await _rows(session, "SELECT source, series, day, value, label "
+                           + _SENTIMENT_WHERE + " ORDER BY series, day", p)
+        frames["sentiment"] = await asyncio.to_thread(
+            _frame, ({**r, "known_at": sentiment_known_at(r["day"])} for r in rows))
     if "predictions" in decl.sets:
         rows = await _rows(session, "SELECT source, topic, hour, question, event, outcome, "
-                                    "probability_pct, volume_24h FROM prediction_quotes "
-                                    "WHERE hour >= :a AND hour < :b ORDER BY hour", p)
-        frames["predictions"] = _frame({**r, "known_at": prediction_known_at(r["hour"])}
-                                       for r in rows)
+                                    "probability_pct, volume_24h " + _PREDICTIONS_WHERE
+                           + " ORDER BY hour", p)
+        frames["predictions"] = await asyncio.to_thread(
+            _frame, ({**r, "known_at": prediction_known_at(r["hour"])} for r in rows))
     if "events" in decl.sets:
         rows = await _rows(session, "SELECT id, kind, symbol, currency, title, event_time, "
                                     "event_date, importance, actual, forecast, previous, "
-                                    "first_seen_at FROM calendar_events WHERE event_date >= :da "
-                                    "AND event_date <= :db AND (symbol IS NULL OR symbol = ANY(:u)) "
-                                    "ORDER BY event_date, id", p)
-        out = []
-        for r in rows:
-            preview, actual = event_known_at(r["event_time"], r["event_date"], r["first_seen_at"])
-            base = {k: r[k] for k in ("id", "kind", "symbol", "currency", "title", "event_time",
-                                      "event_date", "importance")}
-            out.append({**base, "stage": "previsto", "actual": None, "forecast": r["forecast"],
-                        "previous": r["previous"], "known_at": preview})
-            if r["actual"] is not None:
-                out.append({**base, "stage": "uscito", "actual": r["actual"],
-                            "forecast": r["forecast"], "previous": r["previous"],
-                            "known_at": actual})
-        frames["events"] = _frame(out)
+                                    "first_seen_at " + _EVENTS_WHERE
+                           + " ORDER BY event_date, id", p)
+        frames["events"] = await asyncio.to_thread(lambda r=rows: _frame(_event_rows(r)))
     rows = await _rows(session, "SELECT symbol, name, asset_class, market, currency, lot_size, "
                                 "sector, industry FROM instruments WHERE symbol = ANY(:u)", p)
-    frames["instruments"] = _frame(rows)
+    frames["instruments"] = await asyncio.to_thread(_frame, rows)
 
     data = job_dir / "data"
     data.mkdir(parents=True, exist_ok=True)
-    for name, df in frames.items():
-        df.to_parquet(data / f"{name}.parquet", index=False)
+    await asyncio.to_thread(_write_frames, frames, data)
     size = sum(f.stat().st_size for f in data.iterdir() if f.is_file())
     if size > MAX_BYTES:
         raise _too_big(data, size)
@@ -270,6 +304,19 @@ async def _write_heavy(session: AsyncSession, name: str, universe: list[str], a:
     return rows, size
 
 
-__all__ = ["CHUNK_ROWS", "HEAVY", "MAX_BYTES", "MAX_ROWS", "bar_known_at", "build_job_data",
-           "check_caps", "count_rows", "event_known_at", "heavy_file", "macro_known_at",
-           "prediction_known_at", "sentiment_known_at"]
+__all__ = [
+    "CHUNK_ROWS",
+    "HEAVY",
+    "MAX_BYTES",
+    "MAX_LIGHT_ROWS",
+    "MAX_ROWS",
+    "bar_known_at",
+    "build_job_data",
+    "check_caps",
+    "count_rows",
+    "event_known_at",
+    "heavy_file",
+    "macro_known_at",
+    "prediction_known_at",
+    "sentiment_known_at",
+]
