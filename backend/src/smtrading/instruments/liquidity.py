@@ -127,12 +127,18 @@ async def liquidity_check(sessionmaker: async_sessionmaker[AsyncSession], redis:
     for i in rows:
         by_class.setdefault(i.asset_class, []).append(i)
     got: dict[str, Measure] = {}
-    if by_class.get(AssetClass.us_equity):
-        got.update(await measures.us([i.symbol for i in by_class[AssetClass.us_equity]]))
-    if by_class.get(AssetClass.eu_equity):
-        got.update(await measures.eu(by_class[AssetClass.eu_equity]))
-    if by_class.get(AssetClass.crypto):
-        got.update(await measures.crypto(by_class[AssetClass.crypto]))
+    for cls, measure, arg in (
+        (AssetClass.us_equity, measures.us, lambda xs: [i.symbol for i in xs]),
+        (AssetClass.eu_equity, measures.eu, lambda xs: xs),
+        (AssetClass.crypto, measures.crypto, lambda xs: xs),
+    ):
+        if not by_class.get(cls):
+            continue
+        try:
+            got.update(await measure(arg(by_class[cls])))
+        except Exception:  # noqa: BLE001 - 05/12: one source down (Yahoo's hourly limit) must
+            # not fail the monthly check: that class stays unmeasured, so nothing is decided on it
+            log.warning("catalog liquidity: %s not measured", cls, exc_info=True)
     report = Report()
     thin: list[str] = []
     for i in rows:
