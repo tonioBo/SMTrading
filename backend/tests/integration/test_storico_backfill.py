@@ -719,3 +719,70 @@ async def test_probes_per_pass_are_capped(env):
     router = ProvidersRouter({"alpaca": []})
     await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)  # 20 requests: one probe a pass
     assert len({c[1] for c in router.calls}) == 1
+
+
+async def _stored_short_row(sm, symbol, provider, bars, first):
+    async with sm() as s:
+        await store.write_bars(s, "1d", store.bar_rows(symbol, provider, bars))
+        await s.execute(text("UPDATE price_backfill SET status = 'done', provider = :p, cursor_ts = :c, bars = :n, "
+                             "note = 'storia del fornitore', probe_on = :d WHERE symbol = :s AND kind = '1d'"),
+                        {"p": provider, "c": first, "n": len(bars), "d": NOW.date(), "s": symbol})
+        await s.commit()
+
+
+async def test_a_crypto_series_keeps_its_provider(env):
+    """Binance's BTC-USD from 2017, Yahoo's from 2014: the probe sees Yahoo deeper but the series stays Binance's
+    (other day boundaries and volumes); nothing older, the next probe twice as far."""
+    sm, redis = env
+    async with sm() as s:
+        s.add(Instrument(symbol="BTC-USD", name="Bitcoin", asset_class=AssetClass.crypto, market="CRYPTO",
+                         currency="USD"))
+        await s.commit()
+    await _only_aapl_daily(sm)
+    async with sm() as s:
+        await s.execute(text("UPDATE price_backfill SET status = 'done' WHERE symbol <> 'BTC-USD'"))
+        await s.commit()
+    first = datetime(2017, 8, 17, tzinfo=UTC)
+    binance = weekdays(first, raw)
+    await _stored_short_row(sm, "BTC-USD", "binance", binance, first)
+    router = ProvidersRouter({"binance": binance, "kraken": [],
+                              "yahoo": weekdays(datetime(2014, 9, 17, tzinfo=UTC), adjusted)})
+    await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)
+    assert [c[0] for c in router.calls] == ["binance", "kraken", "yahoo"]  # no whole series from Yahoo
+    rows = await _series(sm, "BTC-USD")
+    assert {r.provider for r in rows} == {"binance"} and len(rows) == len(binance)
+    row = (await _rows(sm))[("BTC-USD", "1d")]
+    assert row.provider == "binance" and row.status == "done" and row.cursor_ts == first
+    assert row.note == "storia del fornitore binance dal 17/08/2017"
+    assert row.probe_on == (NOW + 2 * backfill.PROBE).date()
+
+
+async def test_a_whole_series_shorter_than_the_stored_one_replaces_nothing(env):
+    """Yahoo deeper but its answer ends ten days before the stored series (a partial fetch): the stored series stays
+    as it was, nothing deleted."""
+    sm, redis = env
+    await _only_aapl_daily(sm)
+    first = datetime(2016, 1, 4, 5, tzinfo=UTC)
+    alpaca = weekdays(first, adjusted)
+    await _stored_short_row(sm, "AAPL", "alpaca", alpaca, first)
+    before = await _series(sm)
+    cut = NOW.replace(hour=0) - timedelta(days=10)
+    yahoo = [b for b in weekdays(datetime(1990, 1, 2, tzinfo=UTC), adjusted) if b.ts < cut]
+    router = ProvidersRouter({"alpaca": alpaca, "yahoo": yahoo})
+    await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)
+    assert [c[0] for c in router.calls] == ["alpaca", "yahoo", "yahoo"]  # asked, refused
+    assert await _series(sm) == before
+    row = (await _rows(sm))[("AAPL", "1d")]
+    assert row.provider == "alpaca" and row.status == "done" and row.cursor_ts == first
+    async with sm() as s:  # today's bar (forming) is never touched by a replacement
+        await store.write_bars(s, "1d", store.bar_rows("AAPL", "alpaca", [bar(NOW.replace(hour=0), "7")]))
+        await s.commit()
+    router.series["yahoo"] = weekdays(datetime(1990, 1, 2, tzinfo=UTC), adjusted)
+    async with sm() as s:
+        await s.execute(text("UPDATE price_backfill SET probe_on = :d WHERE symbol = 'AAPL' AND kind = '1d'"),
+                        {"d": NOW.date()})
+        await s.commit()
+    await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)
+    rows = await _series(sm)
+    assert rows[-1].day == NOW.date() and rows[-1].provider == "alpaca" and rows[-1].close == 7
+    assert {r.provider for r in rows[:-1]} == {"yahoo"} and rows[0].day == date(1990, 1, 2)

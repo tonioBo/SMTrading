@@ -40,7 +40,9 @@ joined to the stored series: Alpaca's bars are raw (no `adjustment`), Yahoo's sp
 every later split. The whole series, [target, today), is taken from that provider alone (`_whole`, router `only`) in
 place of the stored one: one provider per daily series (the evening refresh's last REFRESH_DAYS bars apart). A done
 row whose stored series has a seam (`_seams`: two providers' consecutive closes more than SEAM_SHARE apart, left by
-earlier nights) is taken whole from its provider too. The next probe: PROBE_SOON when a provider was not asked (quota:
+earlier nights) is taken whole from its provider too. A replacement is atomic (the step's transaction), never touches
+today's bar and is skipped when the new series is shorter than the stored one (`_whole`). A crypto series keeps its
+provider (Binance's and Kraken's days and volumes are not Yahoo's): deepened by its own provider only. The next probe: PROBE_SOON when a provider was not asked (quota:
 Yahoo's hourly share is often taken by the live requests), else PROBE, doubled by every probe in a row that found
 nothing older (`empty_chunks`), up to PROBE_DOUBLINGS times (1, 2, 4, 8 days; 7, 14, 28, 56 days): a probe costs one
 request per provider of the class (US: Alpaca, Yahoo, eToro), so the catalog's probes stay at a few hundred requests
@@ -69,7 +71,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.common.errors import ErrorCode, SMTError
-from smtrading.instruments.models import Instrument
+from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.marketdata import quota
 from smtrading.marketdata.types import Timeframe
 from smtrading.storico import context, store
@@ -89,6 +91,8 @@ PROBE_DOUBLINGS = 3  # a probe that finds nothing older doubles the wait, up to 
 PROBE_CALLS = 20  # at most one probe per PROBE_CALLS requests of a pass (15 in a night pass)
 PROBE_NOTE = "nuova prova: storia più vecchia?"
 SEAM_SHARE = Decimal("0.2")  # two providers' closes this far apart on consecutive days: a seam (`_seams`)
+WHOLE_SLACK = timedelta(days=7)  # a whole series may start this much later than the stored one (`_whole`)
+WHOLE_SHARE = Decimal("0.9")  # ... and must have this share of the stored bars' days from the stored first one on
 CHUNK_1M = timedelta(days=7)
 MAX_EMPTY_1M = 3
 MINUTE_DEPTH = {"yahoo": timedelta(days=29)}  # providers that keep only the recent minutes (Yahoo: 30 days)
@@ -337,10 +341,17 @@ async def _advance(session: AsyncSession, router: Any, row: PriceBackfill, now: 
     if kind == "1d" and bars and row.provider is not None and row.cursor_ts is not None \
             and ans.provider != row.provider:
         # older bars from another provider: not joined to the stored series (Alpaca's raw closes and Yahoo's
-        # split-adjusted ones differ by every later split), the whole series from it instead
+        # split-adjusted ones differ by every later split), the whole series from it instead; a crypto series keeps
+        # its provider (Binance's and Kraken's days and volumes are not Yahoo's): nothing older for it
         out.done += 1
-        _, limited = await _whole(session, router, row, now, allow, out, redis, ans.provider or "")
-        row.status = "done"  # when nothing came, nothing written: probed again
+        if await _crypto(session, row.symbol):
+            row.status, row.empty_chunks = "done", row.empty_chunks + 1
+            row.note = _note(f"storia del fornitore {row.provider} dal {hi:%d/%m/%Y}")
+            return ans, False
+        written, limited = await _whole(session, router, row, now, allow, out, redis, ans.provider or "")
+        if not written:  # nothing written: probed again
+            row.status = "done"
+            row.note = _note(f"storia del fornitore {row.provider} dal {hi:%d/%m/%Y}")
         return ans, limited
     if bars or kind == "1m":  # a daily row keeps the provider of its bars
         row.provider = ans.provider
@@ -401,11 +412,19 @@ async def _seams(session: AsyncSession, symbol: str) -> str | None:
         {"s": symbol, "t": store.TICKS})
 
 
+async def _crypto(session: AsyncSession, symbol: str) -> bool:
+    return await session.scalar(select(Instrument.asset_class).where(Instrument.symbol == symbol)) \
+        == AssetClass.crypto
+
+
 async def _whole(session: AsyncSession, router: Any, row: PriceBackfill, now: datetime, allow, out: PassResult,
                  redis: Any, provider: str) -> tuple[bool, bool]:
     """The whole daily series of the row's symbol, [target, today), from `provider` alone, in place of the stored
-    one (one provider per daily series: no seam). Returns (written, not asked or refused for its quota): nothing
-    written, nothing changed."""
+    one (one provider per daily series: no seam). Today's bar (still forming) and later are not touched; the stored
+    bars are deleted and the new ones written in the step's transaction, and only when the new series is not
+    shorter than the stored one: at the recent end (its last day), at the old end (more than WHOLE_SLACK later) or
+    in between (fewer than WHOLE_SHARE of the stored days). Returns (written, not asked or refused for its quota):
+    nothing written, nothing changed."""
     end = _day_start(now)
     ans = await router.history_bars(row.symbol, TF["1d"], row.target_ts, end, allow=allow, only=provider)
     await _charge(out, 0 if _skipped(ans) else 1, redis)
@@ -413,6 +432,16 @@ async def _whole(session: AsyncSession, router: Any, row: PriceBackfill, now: da
     bars = [b for b in ans.bars or [] if row.target_ts <= b.ts < end]
     if not bars:
         return False, ans.rate_limited
+    old_first, old_last, old_n = (await session.execute(text(
+        "SELECT min(ts), max(ts), count(*) FROM bars_1d WHERE symbol = :s AND provider <> :t AND ts < :e"),
+        {"s": row.symbol, "t": store.TICKS, "e": end})).one()
+    if old_n:
+        new_days = {store.day_of(b.ts) for b in bars if b.ts >= old_first}
+        if max(store.day_of(b.ts) for b in bars) < store.day_of(old_last) \
+                or min(b.ts for b in bars) > old_first + WHOLE_SLACK or len(new_days) < WHOLE_SHARE * old_n:
+            log.warning("storico: whole daily history of %s from %s shorter than the stored one: kept",
+                        row.symbol, provider)
+            return False, False
     first = row.target_ts if ans.complete else min(b.ts for b in bars)
     await store.drop_history(session, row.symbol, "1d", before=end)
     n = await store.write_bars(session, "1d", store.bar_rows(row.symbol, provider, bars))
@@ -435,6 +464,8 @@ async def _settle_daily(session: AsyncSession, router: Any, row: PriceBackfill, 
     if wrote:
         row.empty_chunks = 0
     deepest = await _seams(session, row.symbol)
+    if deepest is not None and row.provider and await _crypto(session, row.symbol):
+        deepest = row.provider  # a crypto series keeps its provider
     if deepest is not None:
         _, limited = await _whole(session, router, row, now, allow, out, redis, deepest)
         soon = soon or limited
