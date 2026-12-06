@@ -27,6 +27,7 @@ const TITLES: Record<string, string> = {
   "quant-researcher": "Quant Researcher",
   "performance-auditor": "Performance Auditor",
   notifier: "Notifier",
+  sperimentatore: "Sperimentatore",
 };
 
 const COMMON = "# 00 · Regole comuni\n\nRegola 1.\n\n";
@@ -190,7 +191,12 @@ describe("AgentDocs page", () => {
       "Quant Researcher",
       "Performance Auditor",
       "Notifier",
+      "Sperimentatore",
     ]);
+    expect(screen.getByText(/I 10 agenti Paperclip/)).toBeInTheDocument();
+    expect(within(buttons[12]).getByText("read")).toBeInTheDocument();
+    expect(within(buttons[12]).getByText("23:10")).toBeInTheDocument();
+    expect(within(buttons[12]).getByText("09:05 + 15:35")).toBeInTheDocument();
     expect(within(buttons[6]).getByText("trade")).toBeInTheDocument();
     expect(within(buttons[4]).getByText("ogni ora")).toBeInTheDocument();
     expect(within(buttons[5]).getByText("9 cicli al giorno")).toBeInTheDocument();

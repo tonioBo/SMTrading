@@ -26,6 +26,11 @@ export const ROSTER: RosterEntry[] = [
   { slug: "quant-researcher", section: "agents", tags: [read, onTask] },
   { slug: "performance-auditor", section: "agents", tags: [read, onTask] },
   { slug: "notifier", section: "agents", tags: [{ text: "read + notify", kind: "plain" }, onTask] },
+  {
+    slug: "sperimentatore",
+    section: "agents",
+    tags: [read, { text: "23:10", kind: "cron" }, { text: "09:05 + 15:35", kind: "cron" }],
+  },
 ];
 
 export const COMMON_SLUG = "common";
