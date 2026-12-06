@@ -16,7 +16,8 @@ null). The answer is fresh for CACHE_TTL_S: open tabs refreshing every minute co
 computation per minute; `as_of` is when it was computed. It stays in Redis KEEP_S: an
 answer older than CACHE_TTL_S is served at once and recomputed in the background (one at a
 time), so no tab waits the 16-17 s of a computation (04/12/2026) once there is an answer.
-Only a cold cache (none, or older than KEEP_S) computes while the caller waits. No more
+Only a cold cache (none, or older than KEEP_S) computes while the caller waits
+(get_active_signals waits at most its WAIT_S, `cached_body_within`). No more
 provider requests than before: a recomputation happens only when someone reads the page.
 """
 
@@ -46,6 +47,7 @@ CACHE_KEY = "signals:v4"  # v2: `exit`; v3: `filters`; v4: `intraday`
 CACHE_TTL_S = 60
 KEEP_S = 15 * 60  # a stale answer served while the new one is computed
 _refreshing: set[asyncio.Task] = set()  # background recomputations (kept referenced)
+_cold: asyncio.Task | None = None  # the cold-cache computation of `cached_body_within`
 
 
 _WATCH_ONLY = ("triggered_prev", "exit_prev")  # the intraday watch's, not the page's
@@ -127,18 +129,65 @@ async def signals_body(request: Request, session, redis) -> dict:
                              request.app.state.mcp_runtime.router, session)
 
 
+async def _cached_or_refresh(redis, sessionmaker, router_) -> dict | None:
+    """The cached answer (a stale one recomputed in the background), None on a cold cache."""
+    body = await cached_signals(redis)
+    if body is not None and not _fresh(body, datetime.now(UTC)):
+        _refresh_soon(sessionmaker, router_, redis)
+    return body
+
+
 async def cached_body(redis, sessionmaker, router_, session) -> dict:
-    """The signals answer: a fresh cached one; a stale one at once (recomputed in the
-    background); else computed now (once at a time: callers asking together wait for it,
-    then read it from the cache) and cached. Shared by the page and get_active_signals."""
-    if (body := await cached_signals(redis)) is not None:
-        if not _fresh(body, datetime.now(UTC)):
-            _refresh_soon(sessionmaker, router_, redis)
+    """The signals answer for the page: a fresh cached one; a stale one at once (recomputed in
+    the background); else computed now (once at a time: callers asking together wait for it,
+    then read it from the cache) and cached. get_active_signals uses `cached_body_within`."""
+    if (body := await _cached_or_refresh(redis, sessionmaker, router_)) is not None:
         return body
     async with page_lock(CACHE_KEY):
         if (body := await cached_signals(redis)) is not None:
             return body
         return await _compute_signals(router_, session, redis)
+
+
+def _log_failure(task: asyncio.Task) -> None:
+    if not task.cancelled() and (exc := task.exception()) is not None:
+        log.warning("signals computation failed", exc_info=exc)
+
+
+def _cold_computation(sessionmaker, router_, redis) -> asyncio.Task:
+    """The cold-cache computation as a task of its own: its own session (not the caller's,
+    closed when the caller gives up waiting), under the page lock (one computation with the
+    page's and the background refresh's), the one already running reused. Its failure is
+    logged (and raised to whoever still awaits it)."""
+    global _cold
+    if _cold is not None and not _cold.done() and _cold.get_loop() is asyncio.get_running_loop():
+        return _cold
+
+    async def run() -> dict:
+        async with page_lock(CACHE_KEY):
+            if (body := await cached_signals(redis)) is not None:
+                return body
+            async with sessionmaker() as session:
+                return await _compute_signals(router_, session, redis)
+
+    _cold = asyncio.create_task(run())
+    _cold.add_done_callback(_log_failure)
+    return _cold
+
+
+async def cached_body_within(redis, sessionmaker, router_, wait_s: float) -> dict | None:
+    """`cached_body` for a caller that must not wait long (get_active_signals: an MCP tool
+    timeout drops all the agent's tools). On a cold cache the computation runs in the
+    background (`_cold_computation`) and is awaited at most `wait_s` seconds: None when it
+    has not finished by then. It is not cancelled: it goes on and fills the cache, so a later
+    call answers at once."""
+    if (body := await _cached_or_refresh(redis, sessionmaker, router_)) is not None:
+        return body
+    task = _cold_computation(sessionmaker, router_, redis)
+    try:
+        return await asyncio.wait_for(asyncio.shield(task), wait_s)
+    except TimeoutError:
+        return None
 
 
 async def _compute_signals(router_, session, redis) -> dict:

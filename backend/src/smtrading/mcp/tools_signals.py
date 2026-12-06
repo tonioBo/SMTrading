@@ -5,7 +5,11 @@ GET /api/signals, `admin.routes_signals.cached_body`): a fresh answer is reused,
 (at most KEEP_S old) is served at once and recomputed in the background, so a call never
 reads every symbol from the providers. `as_of` says when it was computed. When no fresh answer
 is cached and none of the asked portfolios has a strategy (approved or lab), the answer is
-empty at once (`as_of` now): nothing is computed for them.
+empty at once (`as_of` now): nothing is computed for them. On a cold cache (nothing cached)
+the call waits for the computation at most WAIT_S (`cached_body_within`): past it the answer is
+empty with `computing: true` and a note to call again in about a minute, while the computation
+(one, shared with the page) goes on in the background and fills the cache. A tool call past
+the about 10 s Paperclip limit drops all the agent's tools for the rest of its run.
 
 A signal is an entry (`triggered_now` of the entry rule, its filters included) or an exit
 (the exit rule fires while the portfolio holds the symbol). `held` / `qty` say whether the
@@ -33,6 +37,15 @@ from smtrading.signals.service import portfolios_with_strategies
 NOTE = ("Signals of the approved strategies on the newest data (the forming bar when the market is "
         "open, else the last closed bar). Check one with get_indicators / get_bars only when needed; "
         "the risk checks still apply to every order.")
+
+
+# the most a call waits for a cold-cache computation (18-23 s, up to 47 s): past the about 10 s
+# Paperclip limit on a remote MCP tool call the agent loses all its tools for the rest of its run
+# (measured 06/12: «Remote MCP tool call timed out» after 10.2 s); 8 s leaves margin for the network
+WAIT_S = 8.0
+COMPUTING_NOTE = ("I segnali si stanno ancora calcolando (nessuna risposta recente in cache): il "
+                  "calcolo prosegue in background. Richiama get_active_signals tra circa un minuto: "
+                  "la risposta sarà immediata.")
 
 
 LAB_ENTRY_RULE = "Segnale d'ingresso del codice"
@@ -97,7 +110,7 @@ def active_signals(body: dict, portfolios: dict[str, Portfolio]) -> dict:
 
 async def _get_active_signals(ctx: ToolCtx, portfolio_id: Any) -> dict:
     # the admin module imports mcp.dto
-    from smtrading.admin.routes_signals import _fresh, cached_body, cached_signals
+    from smtrading.admin.routes_signals import _fresh, cached_body_within, cached_signals
 
     pid = parse_uuid(portfolio_id, "portfolio_id")
     if pid is not None:
@@ -116,7 +129,10 @@ async def _get_active_signals(ctx: ToolCtx, portfolio_id: Any) -> dict:
         # nothing to compute for these portfolios (e.g. the Laboratorio without lab strategies):
         # no market data, no recomputation of the other portfolios' signals
         return active_signals({"as_of": now.isoformat(), "portfolios": []}, rows)
-    body = await cached_body(ctx.redis, get_runtime().sessionmaker, ctx.router, ctx.session)
+    body = await cached_body_within(ctx.redis, get_runtime().sessionmaker, ctx.router, WAIT_S)
+    if body is None:  # still computing after WAIT_S: it goes on in the background
+        return {**active_signals({"as_of": None, "portfolios": []}, rows), "computing": True,
+                "note": COMPUTING_NOTE}
     return active_signals(body, rows)
 
 
@@ -130,7 +146,9 @@ def register(mcp: MCPServer) -> None:
         signals: [{strategy_id (STR-…), strategy, type, timeframe, symbol, side (entry|exit), rule,
         value, threshold, distance (<= 0: past the threshold), on (forming bar|closed bar), filters
         (entry only: [{rule, value, threshold, passed}]), last, bar_time, held, qty, open_entry}]}],
-        note}. Exits first. An entry with held true or open_entry true is not a new position. Use
+        note}. Exits first. If the signals are still being computed (cold cache, rare) the answer comes
+        within ~8 s with portfolios [] and computing true: call again in about a minute. An entry
+        with held true or open_entry true is not a new position. Use
         get_indicators / get_bars only to check a signal or for context."""
         return await run_tool("get_active_signals", {"portfolio_id": portfolio_id},
                               lambda ctx: _get_active_signals(ctx, portfolio_id))

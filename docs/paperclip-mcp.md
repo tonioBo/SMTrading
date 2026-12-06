@@ -163,9 +163,9 @@ strumenti che le regole comuni chiedono a tutti (`get_instructions_appendix`,
 `log_decision`) e da quelli usati davvero nei 14 giorni al 02/12 quando il ruolo non li
 vieta (CEO: `get_bars`, `get_instrument`; Quant: `preview_order`). L'agente e' riconosciuto
 dal nome (`CEO SMTrading`, `Portfolio Manager`, `Risk Manager`, `Execution Supervisor`,
-`Market Analyst`, `News Analyst`, `Quant Researcher`, `Performance Auditor`, `Notifier`;
-maiuscole indifferenti): un agente con un altro nome (l'agente demo, uno di prova) vede
-tutti gli strumenti, come prima. Chiamare uno strumento fuori dal ruolo da'
+`Market Analyst`, `News Analyst`, `Quant Researcher`, `Performance Auditor`, `Notifier`,
+`Sperimentatore`; anche solo `CEO`; maiuscole indifferenti): un agente con un altro nome
+(l'agente demo, uno di prova) vede tutti gli strumenti, come prima. Chiamare uno strumento fuori dal ruolo da'
 `FORBIDDEN` «<strumento> is not available to your role (<ruolo>)» con
 `details: {tool, role}`, registrato nell'audit. Portale e amministratori non passano dal
 server MCP: nulla cambia per loro. La pagina *Agenti* del portale mostra, in sola lettura,

@@ -119,3 +119,86 @@ async def test_a_portfolio_without_strategies_answers_without_market_data(mcp_se
     finally:
         await redis.delete(CACHE_KEY)
         await redis.aclose()
+
+
+async def test_a_slow_computation_answers_computing_and_fills_the_cache(mcp_server, mcp_call, redis_url,
+                                                                        monkeypatch):
+    """06/12/2026: a cold cache computed every portfolio's signals while the agent waited (18-47 s),
+    past the about 10 s Paperclip limit on a tool call, which drops all the agent's tools. The tool
+    now waits at most WAIT_S: then it answers `computing` while the computation (one, shared) goes
+    on in the background and fills the cache, so the next call gets the signals at once."""
+    import asyncio
+    import time
+
+    from smtrading.admin import routes_signals
+    from smtrading.mcp import tools_signals
+    from smtrading.signals.service import StrategySignal, SymbolSignal
+
+    demo_id, calls = mcp_server.demo_id, 0
+
+    async def slow(session, router_, now):
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(6.0)
+        return [StrategySignal(demo_id, "Demo", "STR-001", "Rimbalzo", "rsi_reversion", {}, "1d", "ok", [
+            SymbolSignal("AAPL", last=Decimal(100), indicator="RSI 14", value_now=Decimal(27),
+                         threshold=Decimal(30), direction="below", distance=Decimal(-3),
+                         triggered_closed=True, triggered_now=True)])]
+
+    async def with_strategies(session, now=None):
+        return {demo_id}
+
+    monkeypatch.setattr(routes_signals, "strategy_signals", slow)
+    monkeypatch.setattr(tools_signals, "portfolios_with_strategies", with_strategies)
+    monkeypatch.setattr(tools_signals, "WAIT_S", 0.3)
+    redis = Redis.from_url(redis_url)
+    await redis.delete(CACHE_KEY)
+    try:
+        t0 = time.monotonic()
+        err, out = await mcp_call(mcp_server.url, mcp_server.token, "get_active_signals", {})
+        assert not err, out
+        assert time.monotonic() - t0 < 4  # did not wait for the 6 s computation (a call costs ~1.5 s here)
+        assert out["computing"] is True and out["portfolios"] == [] and "minuto" in out["note"]
+        # a second call during the computation: `computing` again, no second computation
+        err, again = await mcp_call(mcp_server.url, mcp_server.token, "get_active_signals", {})
+        assert not err and again["computing"] is True and calls == 1
+        deadline = time.monotonic() + 15
+        while await redis.get(CACHE_KEY) is None:  # the background computation fills the cache
+            assert time.monotonic() < deadline, "the background computation did not fill the cache"
+            await asyncio.sleep(0.1)
+        err, done = await mcp_call(mcp_server.url, mcp_server.token, "get_active_signals", {})
+        assert not err and "computing" not in done, done
+        [p] = done["portfolios"]
+        assert [(s["side"], s["symbol"]) for s in p["signals"]] == [("entry", "AAPL")]
+        assert calls == 1
+    finally:
+        await redis.delete(CACHE_KEY)
+        await redis.aclose()
+
+
+async def test_a_computation_within_the_wait_answers_the_signals(mcp_server, mcp_call, redis_url, monkeypatch):
+    """A cold cache computed within WAIT_S: the signals in the same call, as before."""
+    from smtrading.admin import routes_signals
+    from smtrading.mcp import tools_signals
+    from smtrading.signals.service import StrategySignal
+
+    demo_id = mcp_server.demo_id
+
+    async def quick(session, router_, now):
+        return [StrategySignal(demo_id, "Demo", "STR-001", "Rimbalzo", "rsi_reversion", {}, "1d", "ok", [])]
+
+    async def with_strategies(session, now=None):
+        return {demo_id}
+
+    monkeypatch.setattr(routes_signals, "strategy_signals", quick)
+    monkeypatch.setattr(tools_signals, "portfolios_with_strategies", with_strategies)
+    redis = Redis.from_url(redis_url)
+    await redis.delete(CACHE_KEY)
+    try:
+        err, out = await mcp_call(mcp_server.url, mcp_server.token, "get_active_signals", {})
+        assert not err and "computing" not in out, out
+        [p] = out["portfolios"]
+        assert p["strategies"] == 1 and p["signals"] == []
+    finally:
+        await redis.delete(CACHE_KEY)
+        await redis.aclose()
