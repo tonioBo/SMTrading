@@ -143,6 +143,32 @@ async def test_parts_stale_and_failures(env):
     assert n == 1
 
 
+async def test_stale_minute_day_waits_for_the_next_night(env):
+    """A 1m day marked stale by the backfill goes again at most once a night: not if its last send was in this
+    night's window; failed and 1d days as before."""
+    sm, _ = env
+    this_night = datetime(2026, 12, 2, 0, 30, tzinfo=UTC)  # 01:30 in Rome, after this night's start (01:00)
+    last_night = datetime(2026, 12, 1, 4, 0, tzinfo=UTC)
+    older = DAY - timedelta(days=1)
+    async with sm() as s:
+        await s.execute(text(
+            "INSERT INTO storico_sends (tipo, giorno, version, status, sent_at) VALUES "
+            "('1m', :d, 5, 'stale', :tn), ('1m', :o, 2, 'stale', :ln), ('1d', :d, 3, 'stale', :tn)"),
+            {"d": DAY, "o": older, "tn": this_night, "ln": last_night})
+        await s.commit()
+        assert await ng.plan(s, "1m", NIGHT, 10) == [(older, 3)]  # DAY waits: sent this night already
+        assert await ng.plan(s, "1d", NIGHT, 10) == [(DAY, 4)]  # 1d unchanged
+        # before this night's start (00:59 in Rome) the night of reference is the previous one, when `older` went
+        assert await ng.plan(s, "1m", datetime(2026, 12, 1, 23, 59, tzinfo=UTC), 10) == []
+        # the next night it goes
+        assert await ng.plan(s, "1m", NIGHT + timedelta(days=1), 10) == [(DAY, 6), (older, 3)]
+        # a failed one sent this night is tried again as before
+        await s.execute(text("UPDATE storico_sends SET status = 'failed' WHERE tipo = '1m' AND giorno = :d"),
+                        {"d": DAY})
+        await s.commit()
+        assert await ng.plan(s, "1m", NIGHT, 10) == [(DAY, 5), (older, 3)]
+
+
 async def test_off_outside_the_night_or_without_key(env):
     sm, _ = env
     async with httpx.AsyncClient(transport=httpx.MockTransport(Fake())) as http:
