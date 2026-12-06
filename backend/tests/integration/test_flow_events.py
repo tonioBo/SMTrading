@@ -228,6 +228,19 @@ async def test_hidden_portfolio_orders_are_hidden_but_agent_calls_show(db_sessio
     assert ids(events) == [f"mcp:{row.id}"]
 
 
+async def test_laboratorio_orders_show_though_out_of_the_totals(db_session, agent, symbol):
+    """The Laboratorio (`lab`, out of the totals, not exported to Sestante) is drawn in the
+    river: its simulated orders and fills like any counted portfolio's."""
+    lab = await _portfolio(db_session, agent, in_totals=False)
+    lab.lab = True
+    await db_session.flush()
+    o = await _order(db_session, lab, symbol)
+    f = await _fill(db_session, o, at=T + S)
+    events = {e["id"]: e for e in await flow_events(db_session, after=None, limit=500,
+                                                    now=T + 5 * S)}
+    assert events[f"fill:{f.id}"]["path"] == ["eng", "sim"]
+
+
 async def test_rejections(db_session, agent, symbol):
     link = await _link(db_session, "etoro_demo")
     p = await _portfolio(db_session, agent, link=link)
