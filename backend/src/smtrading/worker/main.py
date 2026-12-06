@@ -63,6 +63,7 @@ from smtrading.twins.job import TwinsJob
 from smtrading.twins.recap import TwinsRecap
 from smtrading.watch.evaluator import AlertEvaluator
 from smtrading.worker.jobstate import JobRecorder, bind, job_tick
+from smtrading.worker.loopwatch import LoopWatch
 
 log = logging.getLogger("smtrading.worker")
 
@@ -212,6 +213,8 @@ async def run() -> None:
     sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
+    watch = LoopWatch(loop)  # logs the code that holds the event loop (smtrading.worker.loopwatch)
+    watch.start()
     for sig in (signal.SIGTERM, signal.SIGINT):
         with contextlib.suppress(NotImplementedError, RuntimeError):
             loop.add_signal_handler(sig, stop.set)
