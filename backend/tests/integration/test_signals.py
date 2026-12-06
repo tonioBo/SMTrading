@@ -619,3 +619,69 @@ async def test_a_lab_strategy_with_a_stale_night_is_incomplete(env):
     monday = datetime(2026, 11, 16, 18, 0, tzinfo=UTC)
     [sa] = [s for s in await strategy_signals(env.s, env.qs, now=monday) if s.ref == a]
     assert sa.status == "ok" and sa.symbols[0].triggered_closed is True
+
+
+class _Counting:
+    """The fake market data, recording each request (the bars' symbol, the quotes' symbols)."""
+
+    def __init__(self, qs):
+        self.qs, self.bars, self.quotes = qs, [], []
+
+    async def get_bars(self, symbol, timeframe, start, end):
+        self.bars.append(symbol)
+        return await self.qs.get_bars(symbol, timeframe, start, end)
+
+    async def get_quotes(self, symbols, **kw):
+        self.quotes.append(sorted(symbols))
+        return await self.qs.get_quotes(symbols, **kw)
+
+
+async def _shared_symbols(env):
+    env.qs.set_bars("ZZSPY", _bars(list(range(100, 130))))  # rising: RSI(2) = 100
+    env.qs.set_bars("ZZQQQ", _bars(list(range(130, 100, -1))))  # falling: fast < slow
+    rsi = {"period": 2, "buy_below": 10, "sell_above": 70}
+    await env.decision(portfolio=env.pru, symbols=["ZZSPY", "ZZQQQ"], ref="STR-001",
+                       status="approvata", strategy="rsi_reversion", timeframe="1d", params=rsi)
+    await env.decision(portfolio=env.agg, symbols=["ZZQQQ", "ZZSPY"], ref="STR-002",
+                       status="approvata", strategy="rsi_reversion", timeframe="1d", params=rsi)
+    await env.decision(portfolio=env.agg, symbols=["ZZQQQ"], ref="STR-106",
+                       status="approvata", strategy="sma_cross", timeframe="1d",
+                       params={"fast": 2, "slow": 5})
+
+
+async def test_each_symbol_is_read_once_and_the_quotes_together(env):
+    """Strategies sharing symbols read each symbol's bars once and every quote in one
+    request; each strategy's answer is the one it has alone."""
+    env.qs.set_quote("ZZSPY", None, None, D(100), NOW - timedelta(seconds=10))  # sharp drop
+    env.qs.set_quote("ZZQQQ", None, None, D(200), NOW)
+    await _shared_symbols(env)
+    md = _Counting(env.qs)
+    out = _by_ref(await strategy_signals(env.s, md, now=NOW))
+    assert sorted(md.bars) == ["ZZQQQ", "ZZSPY"]
+    assert md.quotes == [["ZZQQQ", "ZZSPY"]]
+    for ref in ("STR-001", "STR-002"):
+        rows = {r.symbol: r for r in out[ref].symbols}
+        spy, qqq = rows["ZZSPY"], rows["ZZQQQ"]
+        assert out[ref].status == "ok" and spy.last == D(100) and qqq.last == D(200)
+        assert spy.value_closed == D(100) and spy.triggered_closed is False
+        assert spy.value_now < D(10) and spy.triggered_now is True
+        assert spy.as_of == NOW - timedelta(seconds=10) and qqq.as_of == NOW
+        assert qqq.value_closed == D(0) and qqq.triggered_closed is True
+    [x] = out["STR-106"].symbols
+    assert x.value_closed == D("101.5") and x.value_now == D("150.5")
+    assert x.threshold == D(122) and x.triggered_now is True
+
+
+async def test_a_quote_missing_from_the_shared_request_is_asked_alone(env):
+    """When the shared quote request fails (one symbol without a quote) each symbol is asked
+    alone: the others keep their forming bar."""
+    env.qs.set_quote("ZZSPY", None, None, D(100), NOW - timedelta(seconds=10))
+    await _shared_symbols(env)
+    md = _Counting(env.qs)
+    out = _by_ref(await strategy_signals(env.s, md, now=NOW))
+    assert md.quotes[0] == ["ZZQQQ", "ZZSPY"]
+    assert sorted(map(tuple, md.quotes[1:])) == [("ZZQQQ",), ("ZZSPY",)]
+    rows = {r.symbol: r for r in out["STR-001"].symbols}
+    assert rows["ZZSPY"].triggered_now is True and rows["ZZSPY"].last == D(100)
+    assert rows["ZZQQQ"].value_now is None and rows["ZZQQQ"].last == D(101)
+    assert rows["ZZQQQ"].as_of == LAST_CLOSED

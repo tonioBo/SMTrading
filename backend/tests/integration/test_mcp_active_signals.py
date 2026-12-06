@@ -75,3 +75,47 @@ async def test_active_signals(mcp_server, mcp_call, redis_url):
     finally:
         await redis.delete(CACHE_KEY)
         await redis.aclose()
+
+
+async def test_a_portfolio_without_strategies_answers_without_market_data(mcp_server, mcp_call, redis_url):
+    """No answer cached and no strategy in the agent's portfolio (the Laboratorio without lab
+    strategies): the answer is empty at once, without reading any market data, even when
+    another portfolio has approved strategies (their computation is not the caller's)."""
+    from smtrading.activity.models import Decision
+    from smtrading.instruments.models import AssetClass, Instrument
+
+    engine = make_engine(mcp_server.db_url)
+    async with AsyncSession(engine, expire_on_commit=False) as s:
+        if await s.get(Instrument, "AAPL") is None:
+            s.add(Instrument(symbol="AAPL", name="Apple", asset_class=AssetClass.us_equity,
+                             market="NASDAQ", currency="USD"))
+        other = await create_portfolio(s, name="Altro", initial_cash=Decimal(1000))
+        s.add(Decision(agent_id=mcp_server.agent_id, kind="strategy", summary="Rimbalzo",
+                       symbols=["AAPL"], portfolio_id=other.id,
+                       details={"ref": "STR-001", "status": "approvata", "strategy": "rsi_reversion",
+                                "timeframe": "1d", "params": {"period": 2, "buy_below": 10,
+                                                              "sell_above": 70}}))
+        await s.commit()
+    await engine.dispose()
+    reads = []
+
+    async def no_bars(*a, **k):
+        reads.append(("bars", a))
+        raise AssertionError("market data read")
+
+    async def no_quotes(*a, **k):
+        reads.append(("quotes", a))
+        raise AssertionError("market data read")
+
+    mcp_server.qs.get_bars, mcp_server.qs.get_quotes = no_bars, no_quotes
+    redis = Redis.from_url(redis_url)
+    await redis.delete(CACHE_KEY)
+    try:
+        err, out = await mcp_call(mcp_server.url, mcp_server.token, "get_active_signals",
+                                  {"portfolio_id": str(mcp_server.demo_id)})
+        assert not err, out
+        assert out["portfolios"] == [] and out["as_of"] and reads == []
+        assert await redis.get(CACHE_KEY) is None  # nothing computed
+    finally:
+        await redis.delete(CACHE_KEY)
+        await redis.aclose()
