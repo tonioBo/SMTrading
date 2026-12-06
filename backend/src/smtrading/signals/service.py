@@ -107,7 +107,7 @@ from smtrading.instruments.service import canonical_symbol
 from smtrading.lab.lifecycle import EXPERIMENTAL, lab_lifecycle
 from smtrading.lab.models import LabNight, LabSignal, LabStrategy
 from smtrading.marketdata import indicators
-from smtrading.marketdata.forming import forming_bar
+from smtrading.marketdata.forming import FORMING_TIMEFRAMES, forming_bar
 from smtrading.marketdata.indicators_service import fetch_bars
 from smtrading.marketdata.types import Bar, Timeframe
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
@@ -493,6 +493,65 @@ async def _symbol(router: Any, kind: str, p: dict, tf: Timeframe, sym: str,
     return out, value is not None and out.threshold is not None
 
 
+class _Reads:
+    """One computation's market data: each request made once however many strategies share
+    it (callers asking together wait for the same one), the bars at most MAX_CONCURRENCY
+    requests at a time. The quotes go out first, one request per asset class (`prefetch_quotes`:
+    a provider's batch instead of one call per symbol, while the bars are read), each symbol
+    alone when its class's request fails. Errors reach every caller of the request, as
+    without sharing."""
+
+    def __init__(self, router: Any) -> None:
+        self._router = router
+        self._gate = asyncio.Semaphore(MAX_CONCURRENCY)
+        self._tasks: dict[tuple, asyncio.Future] = {}
+        self._batches: dict[str, asyncio.Future] = {}
+
+    async def _gated(self, call: Callable[[], Any]) -> Any:
+        async with self._gate:
+            return await call()
+
+    async def _once(self, key: tuple, call: Callable[[], Any]) -> Any:
+        task = self._tasks.get(key)
+        if task is None:
+            task = self._tasks[key] = asyncio.ensure_future(self._gated(call))
+        return await asyncio.shield(task)
+
+    async def get_bars(self, symbol: str, timeframe: Timeframe, start: datetime,
+                       end: datetime) -> list[Bar]:
+        return await self._once(("bars", symbol, timeframe, start, end),
+                                lambda: self._router.get_bars(symbol, timeframe, start, end))
+
+    def prefetch_quotes(self, groups: list[set[str]]) -> None:
+        for syms in groups:
+            task = asyncio.ensure_future(self._batch(sorted(syms)))
+            for sym in syms:
+                self._batches[sym] = task
+
+    async def _batch(self, symbols: list[str]) -> dict[str, Any]:
+        try:
+            return dict(await self._router.get_quotes(symbols))
+        except SMTError:
+            return {}  # asked alone by `get_quotes`
+
+    async def get_quotes(self, symbols: list[str], **kw: Any) -> dict[str, Any]:
+        out = {}
+        for sym in symbols:
+            batch = self._batches.get(sym)
+            got = await asyncio.shield(batch) if batch is not None else {}
+            if sym in got:
+                out[sym] = got[sym]
+            else:
+                out.update(await self._once(
+                    ("quote", sym), lambda sym=sym: self._router.get_quotes([sym], **kw)))
+        return out
+
+    async def close(self) -> None:
+        """Wait for the requests nobody waited for (a quote of a symbol without bars)."""
+        await asyncio.gather(*self._batches.values(), *self._tasks.values(),
+                             return_exceptions=True)
+
+
 async def strategy_signals(
     session: AsyncSession, router: Any, now: datetime | None = None, *,
     select: Callable[[Approved], Approved | None] | None = None,
@@ -502,7 +561,8 @@ async def strategy_signals(
     With `select` every approved strategy goes through it before any data is read (None:
     left out; it may narrow the portfolios and symbols). Without it the output is the
     plain one. On the short timeframes there is no forming bar (`forming.FORMING_TIMEFRAMES`):
-    entry and exit are already on the closed bars."""
+    entry and exit are already on the closed bars. The strategies are evaluated together,
+    each symbol's bars and quote read once (`_Reads`)."""
     now = now or datetime.now(UTC)
     approved = await _approved(session)
     if select is not None:
@@ -514,17 +574,16 @@ async def strategy_signals(
     for i in instruments.values():
         if str(i.asset_class) not in stale:
             stale[str(i.asset_class)] = await get_stale_threshold(session, i.asset_class)
-    gate = asyncio.Semaphore(MAX_CONCURRENCY)
+    reads = _Reads(router)
 
     async def one(kind, p, tf, sym):
         instr = instruments.get(sym)
-        async with gate:
-            return await _symbol(router, kind, p, tf, sym, instr,
-                                 stale.get(str(instr.asset_class)) if instr else None, now)
+        return await _symbol(reads, kind, p, tf, sym, instr,
+                             stale.get(str(instr.asset_class)) if instr else None, now)
 
-    out: list[StrategySignal] = []
+    plans: list[tuple[_Approved, str, dict, Timeframe | None]] = []
     for a in approved:
-        status, params, rows = OK, a.params or {}, []
+        status, params, tf = OK, a.params or {}, None
         if a.type is None or a.params is None or a.timeframe is None or not a.symbols \
                 or not a.portfolios:
             status = INCOMPLETE
@@ -536,12 +595,29 @@ async def strategy_signals(
                                                   if k not in EXECUTION_KEYS})
                 tf = Timeframe(a.timeframe)
             except (SMTError, ValueError):
+                status, tf = INCOMPLETE, None
+        plans.append((a, status, params, tf))
+    by_class: dict[str, set[str]] = {}
+    for a, _, _, tf in plans:
+        for sym in a.symbols if tf in FORMING_TIMEFRAMES else ():
+            if sym in instruments:
+                by_class.setdefault(str(instruments[sym].asset_class), set()).add(sym)
+    reads.prefetch_quotes(list(by_class.values()))
+    try:
+        done = await asyncio.gather(*(
+            asyncio.gather(*(one(a.type, params, tf, s) for s in a.symbols))
+            for a, _, params, tf in plans if tf is not None))
+    finally:
+        await reads.close()
+    evaluated = iter(done)
+    out: list[StrategySignal] = []
+    for a, status, params, tf in plans:
+        rows = []
+        if tf is not None:
+            results = next(evaluated)
+            rows = [r for r, _ in results]
+            if not all(ok for _, ok in results):
                 status = INCOMPLETE
-            else:
-                done = await asyncio.gather(*(one(a.type, params, tf, s) for s in a.symbols))
-                rows = [r for r, _ in done]
-                if not all(ok for _, ok in done):
-                    status = INCOMPLETE
         targets = a.portfolios or [None]
         for p in targets:
             out.append(StrategySignal(
@@ -553,6 +629,16 @@ async def strategy_signals(
         out += await _lab_signals(session, now)
     await _mark_holdings(session, out)
     out.sort(key=lambda s: (s.portfolio_name is None, s.portfolio_name or "", s.ref))
+    return out
+
+
+async def portfolios_with_strategies(session: AsyncSession, now: datetime | None = None,
+                                     ) -> set[uuid.UUID]:
+    """The portfolios `strategy_signals` lists at least one strategy under (approved or lab),
+    from the database alone: a portfolio outside it has no signals, nothing to compute."""
+    out = {p.id for a in await _approved(session) for p in a.portfolios}
+    out |= {s.portfolio_id for s in await _lab_signals(session, now or datetime.now(UTC))
+            if s.portfolio_id is not None}
     return out
 
 
