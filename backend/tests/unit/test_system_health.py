@@ -257,3 +257,11 @@ def test_catalog_liquidity_job_has_a_pass_interval_behind_the_gate():
     from smtrading.admin.system_health import GATED_JOBS, JOB_INTERVALS
     from smtrading.instruments.liquidity import CHECK_S
     assert JOB_INTERVALS["catalog liquidity"] == CHECK_S and "catalog liquidity" in GATED_JOBS
+
+
+def test_lab_nightly_job_has_a_pass_interval_behind_the_gate():
+    """The nightly lab signals pass every lab.nightly.TICK_S, behind the gate, with a «Laboratorio» section."""
+    from smtrading.admin.system_health import GATED_JOBS, JOB_INTERVALS, LABELS
+    from smtrading.lab.nightly import TICK_S
+    assert JOB_INTERVALS["lab nightly"] == TICK_S and "lab nightly" in GATED_JOBS
+    assert LABELS["lab"] == "Laboratorio"

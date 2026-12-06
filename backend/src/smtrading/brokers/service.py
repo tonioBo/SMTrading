@@ -210,6 +210,8 @@ async def link_portfolio(
     if link_id is not None:
         from smtrading.twins.core import refuse_twin
         refuse_twin(pf, "broker", "link_id")  # the live TOTP flow comes here too
+        from smtrading.lab.rules import refuse_lab_link
+        refuse_lab_link(pf)
         target = await _get(session, link_id)
         if target.kind in LIVE_KINDS and not _allow_live and link_id != pf.broker_link_id:
             raise SMTError(ErrorCode.FORBIDDEN, USE_LIVE_FLOW_MESSAGE, {"field": "link_id"})

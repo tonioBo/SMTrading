@@ -258,6 +258,25 @@ describe("Signals", () => {
     expect(within(item(list, "ZZZ")).getByText("⚪ lontano")).toBeInTheDocument();
   });
 
+  it("marks the Sperimentatore's code strategies «sperimentale» / «new»", async () => {
+    const sym = { symbol: "AAPL", last: "190", indicator: null, value_closed: null, value_now: null, threshold: null, direction: null, distance: null, triggered_closed: true, triggered_now: true, as_of: "2026-11-16T00:00:00Z" };
+    current = {
+      as_of: "2026-11-16T15:00:00Z",
+      portfolios: [{
+        portfolio_id: "lab", portfolio_name: "Laboratorio",
+        strategies: [
+          { ref: "LAB-3", name: "Tre giorni in salita", type: "lab", params: {}, timeframe: "1d", status: "ok", lab_status: "sperimentale", symbols: [sym] },
+          { ref: "LAB-1", name: "Rimbalzo dopo il calo", type: "lab", params: {}, timeframe: "1d", status: "ok", lab_status: "new", symbols: [{ ...sym, symbol: "MSFT" }] },
+        ],
+      }],
+    };
+    renderApp("/segnali");
+    const lab3 = await screen.findByRole("button", { name: /LAB-3/ });
+    expect(within(lab3).getByText("sperimentale")).toBeInTheDocument();
+    expect(within(lab3).getByText("codice dello Sperimentatore")).toBeInTheDocument();
+    expect(within(screen.getByRole("button", { name: /LAB-1/ })).getByText("new")).toBeInTheDocument();
+  });
+
   it("shows strategies without portfolio as plain text and small values with more decimals", async () => {
     const user = userEvent.setup();
     current = {

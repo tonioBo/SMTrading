@@ -33,6 +33,14 @@ get_portfolio_risk (Sestante, owner decision of 05/12): PM and RM.
 get_active_signals (owner decision of 04-05/12, the «Segnali» computation in one call): PM,
 RM, CEO and Market Analyst.
 
+The Sperimentatore (spec 2026-12-05-strategie-sperimentali, role «experimenter»): writes the
+code of the lab strategies and proposes the Laboratorio's orders. It gets COMMON, the
+Quant's read and research tools (no run_backtest & co. on the built-in types: run_walk_forward
+only), the lab tools (_LAB: run_lab_backtest and run_lab_holdout are its own),
+get_active_signals and preview_order; never orders (the Execution Supervisor sends them),
+Telegram or the trading halt. get_lab_status also to the CEO, RM and PM; get_lab_code to the
+CEO.
+
 An agent is matched to its role by name (AGENT_ROLES, case-insensitive). An agent with
 another name (the demo agent, a test agent, a new agent not yet mapped) keeps the full
 catalog, as before this change; the portal shows it. Admin and portal never go through
@@ -66,6 +74,7 @@ _STORICO = frozenset({"get_price_history", "get_ticks"})
 _STORICO_DATI = frozenset({"get_news_history", "get_macro_history", "get_sentiment_history",
                            "get_events_history"})
 _NEUROGRAPH = frozenset({"get_forecast", "get_bracket_odds", "get_regime"})
+_LAB = frozenset({"run_lab_backtest", "run_lab_holdout", "get_lab_status", "get_lab_code"})
 _RESEARCH_RUNS = frozenset({"run_backtest", "run_walk_forward", "run_param_sweep",
                             "run_portfolio_backtest", "run_backtest_batch"})
 
@@ -79,6 +88,7 @@ ROLE_LABELS: dict[str, str] = {
     "quant_researcher": "Quant Researcher",
     "performance_auditor": "Performance Auditor",
     "notifier": "Notifier",
+    "experimenter": "Sperimentatore",
 }
 
 ROLE_TOOLS: dict[str, frozenset[str]] = {
@@ -90,6 +100,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_decision_costs",
         "get_macro_history",
         "get_active_signals",
+        "get_lab_status", "get_lab_code",
     },
     "portfolio_manager": COMMON | _ALERTS | _WATCH | _STORICO | {
         "get_positions", "get_performance", "get_transactions", "list_orders", "get_order",
@@ -103,6 +114,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_portfolio_risk",  # 05/12: the whole portfolio's daily VaR/ES and risk shares (Sestante)
         "get_news_history", "get_events_history",
         "get_active_signals",
+        "get_lab_status",
     },
     "risk_manager": COMMON | _ALERTS | _NEUROGRAPH | _STORICO | {
         "get_positions", "list_orders", "get_order", "get_transactions", "get_performance",
@@ -112,6 +124,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_events_history",
         "get_portfolio_risk",  # 05/12: the whole portfolio's daily VaR/ES and risk shares (Sestante)
         "get_active_signals",
+        "get_lab_status",
     },
     "execution_supervisor": COMMON | _ORDERS | {
         "preview_order", "get_order", "list_orders", "get_positions", "get_transactions",
@@ -146,6 +159,13 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_decision_costs",
     },
     "notifier": COMMON | {"send_telegram"},
+    "experimenter": COMMON | _LAB | _NEUROGRAPH | _STORICO | _STORICO_DATI | {
+        "run_walk_forward", "get_backtest", "list_backtests", "get_research", "list_research",
+        "get_bars", "get_indicators", "get_quote", "get_instrument", "search_instruments",
+        "screen", "get_fundamentals", "get_dividends", "get_performance", "check_tradable",
+        "get_positions", "get_target_cost_check", "get_market_link", "get_trend_status",
+        "get_active_signals", "preview_order",
+    },
 }
 
 # what each role's instructions forbid («Vietato»), for the guard test
@@ -161,6 +181,7 @@ FORBIDDEN: dict[str, frozenset[str]] = {
     "quant_researcher": _ORDERS | {"send_telegram", "create_alert"},
     "performance_auditor": _ORDERS | {"send_telegram", "run_backtest", "create_alert"},
     "notifier": _ORDERS | _ALERTS | _WATCH | {"run_backtest"},
+    "experimenter": _ORDERS | {"send_telegram", "set_trading_halt"},
 }
 
 # registered tools no role gets (none today; a tool for the portal only would go here)
@@ -178,6 +199,7 @@ AGENT_ROLES: dict[str, str] = {
     "quant researcher": "quant_researcher",
     "performance auditor": "performance_auditor",
     "notifier": "notifier",
+    "sperimentatore": "experimenter",
 }
 
 

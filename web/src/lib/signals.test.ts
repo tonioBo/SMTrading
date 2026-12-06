@@ -158,3 +158,30 @@ describe("goalProgress", () => {
     expect(goalProgress(null, "2")).toBe(0);
   });
 });
+
+describe("lab strategies (type lab)", () => {
+  const lab = row({ indicator: null, value_closed: null, value_now: null, threshold: null, direction: null, distance: null, last: null });
+
+  it("a buy of the last night is a signal on the close, never «scatterebbe ora»", () => {
+    expect(signalBadge({ ...lab, triggered_now: true, triggered_closed: true }, "lab").tone).toBe("closed");
+    expect(signalBadge(lab, "lab").tone).toBe("far");
+    expect(signalBadge({ ...lab, triggered_now: null, triggered_closed: null }, "lab").tone).toBe("far");
+  });
+
+  it("the code's exit fires without numbers", () => {
+    const exit: SignalExit = { rule: "Segnale d'uscita del codice", value: null, threshold: null, distance: null, triggered: true };
+    expect(exitBadge("lab", exit)?.tone).toBe("fires");
+    expect(exitBadge("lab", { ...exit, triggered: false })).toBeNull();
+  });
+
+  it("closestSignals lists a fired lab row without crashing", () => {
+    const resp = {
+      as_of: "2026-12-02T21:50:00Z",
+      portfolios: [{ portfolio_id: "p", portfolio_name: "Laboratorio", portfolio_code: "LAB", strategies: [
+        { ref: "LAB-3", name: "Compra dopo tre giorni di calo", type: "lab", params: {}, timeframe: "1d", status: "ok", intraday: false,
+          symbols: [{ ...lab, triggered_closed: true, triggered_now: true }, lab] },
+      ] }],
+    } as unknown as SignalsResponse;
+    expect(closestSignals(resp, 5).map((x) => x.ref)).toEqual(["LAB-3"]);
+  });
+});

@@ -159,7 +159,7 @@ task «RIPRESA APERTURE · <codice>»).
 
 1. Bracket completo: `stop_loss` e `take_profit`. **Senza stop: veto sempre.**
 2. Strategia approvata dal CEO (`strategy`, `status: "approvata"`) per quel portafoglio, con
-   backtest.
+   backtest; una LAB-n → §LAB3.
 3. Nessun trading halt, `kill_switch: false`, `status: active`.
 4. Simbolo dentro `allowed_asset_classes`/`allowed_markets`/`allowed_symbols` (vuote o
    `null` = tutto consentito); short solo «short tattico» approvato dal CEO (→ §C6),

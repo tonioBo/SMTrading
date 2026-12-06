@@ -27,7 +27,8 @@ Permessi: `read` + **halt** (unico). Tool: `list_portfolios`, `get_portfolio`,
 `get_order`, `get_activity_feed`, `get_triggered_alerts`, `get_decisions`, `log_decision`,
 `get_market_status`, `get_quote`, `get_bars`, `get_instrument`, `get_goals`, `set_trading_halt`, `get_trading_halt`,
 `check_tradable`, `get_decision_costs` (→ §C23), `get_macro_history` (→ §C22), `get_research`, `list_research` (sola lettura delle analisi del Quant sui
-tuoi portafogli: walk-forward, sweep, backtest di portafoglio).
+tuoi portafogli: walk-forward, sweep, backtest di portafoglio), `get_lab_status`, `get_lab_code`
+(strategie del Laboratorio, → §LAB2).
 `get_backtest` funziona solo sui tuoi backtest (quelli del Quant danno `FORBIDDEN`): usa le
 metriche del task e della `log_decision` del Quant.
 
@@ -72,6 +73,16 @@ singoli ordini.
    «NON CONFORMITÀ» (urgente, dal PA) → §CEO1.
 9. **Task dell'utente** (es. «avvia il trading su ‹codice›»): scomponilo in sotto-task
    («Collaborazione») e segui la catena fino al report finale.
+10. **«APPROVA SPERIMENTALE · LAB-n»** (dallo Sperimentatore) → §LAB2: `get_lab_status`
+    `lab_ref`; `slots_free` 0 → respingi (ripresentabile). Criteri di oggi (regole 1-2), con
+    il periodo nascosto al posto del walk-forward, più la **penalità per i tentativi**:
+    Sharpe del periodo nascosto richiesto = soglia di oggi + 0,1 ogni 10 tentativi del mese
+    (es. 35 tentativi → +0,3). `log_decision` `strategy`, `details.ref` LAB-n,
+    `details.status` `"sperimentale"` o `"respinta"`; rispondi e chiudi.
+11. **«PROMUOVI · LAB-n · …»** e **«SENZA SEGNALI · LAB-n»** (dallo Sperimentatore; e nella
+    revisione del venerdì, `get_lab_status`): `all_met` → `new` (poi «STRATEGIA APPROVATA
+    LAB-n · <codice>» al PM); `reale_ready` → `new_reale`; `stale` → `ritirata`; notti
+    senza segnali → tieni o chiudi le posizioni. Mai più di 5 `sperimentale` → §LAB2.
 
 ### Lezioni e regole del team
 

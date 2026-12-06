@@ -105,6 +105,8 @@ TOOL_DEST: dict[str, str] = {
     "run_walk_forward": _DB, "run_param_sweep": _DB, "run_portfolio_backtest": _DB,
     "run_backtest_batch": _DB,
     "get_research": _DB, "list_research": _DB,
+    # tools_lab: lab strategies and their runs, in the database (the cage is the worker's)
+    "run_lab_backtest": _DB, "run_lab_holdout": _DB, "get_lab_status": _DB, "get_lab_code": _DB,
     # tools_activity / tools_halt / tools_goals / tools_docs
     "log_decision": _DB, "get_decisions": _DB, "get_activity_feed": _DB,
     "set_trading_halt": _DB, "get_trading_halt": _DB, "get_goals": _DB,
@@ -167,6 +169,7 @@ TOOL_FAMILY: dict[str, str] = {
     "run_walk_forward": _RES, "run_param_sweep": _RES, "run_portfolio_backtest": _RES,
     "run_backtest_batch": _RES,
     "get_research": _RES, "list_research": _RES,
+    "run_lab_backtest": _RES, "run_lab_holdout": _RES, "get_lab_status": _RES, "get_lab_code": _RES,
     # decisions, activity, goals, the instructions appendix
     "log_decision": _DEC, "get_decisions": _DEC, "get_activity_feed": _DEC,
     "get_goals": _DEC, "get_instructions_appendix": _DEC, "get_decision_costs": _DEC,
@@ -269,6 +272,11 @@ STATIC_NODES: dict[str, dict] = {
                           "get_macro_history, get_sentiment_history, get_events_history). Le candele e i "
                           "prezzi ricevuti restano fuori dal backup notturno: ne fa una copia a parte il "
                           "backup, una volta al mese"},
+    "gabbia": {"label": "Gabbia del Laboratorio", "kind": "core", "column": 3,
+               "description": "Il contenitore chiuso, senza rete, dove gira il codice delle strategie "
+                              "dello Sperimentatore: legge i dati dallo storico dei prezzi, esegue le "
+                              "prove sullo storico e, ogni sera dopo la chiusura, i segnali delle "
+                              "strategie del Laboratorio; risultati e segnali vanno nel database"},
     "px": {"label": "Prezzi", "kind": "data", "column": 3,
            "description": "Il router dei dati di mercato: flussi in tempo reale ("
                           + ", ".join(PRICE_SOURCE_LABELS.get(n, n) for n in STREAMING_PROVIDERS)
@@ -303,6 +311,7 @@ AGENT_DESCRIPTIONS: dict[str, str] = {
     "news analyst": "Legge le notizie, mette in pausa prima degli eventi",
     "performance auditor": "Confronta risultati reali e backtest",
     "notifier": "Manda i messaggi su Telegram",
+    "sperimentatore": "Scrive e prova strategie in codice, propone gli ordini del Laboratorio",
 }
 AGENT_DEFAULT_DESCRIPTION = "Agente"
 
@@ -342,6 +351,9 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
     # the catalog's monthly liquidity check (smtrading.instruments.liquidity): providers' volumes in, thin
     # instruments switched off in the catalog
     ("px", "db"),
+    # the Laboratorio's cage (smtrading.lab): the data of a run or of a night read from the price history,
+    # the code run in the cage, the signals and the run's result written to the database
+    ("sp", "gabbia"), ("gabbia", "db"),
 )
 
 

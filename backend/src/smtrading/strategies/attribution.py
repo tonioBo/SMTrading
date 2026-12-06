@@ -43,7 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from smtrading.activity.models import Decision
 from smtrading.engine.models import Order
 
-STRATEGY_REF = re.compile(r"\bSTR-\d+\b")
+STRATEGY_REF = re.compile(r"\b(?:STR|LAB)-\d+\b")  # LAB-n: the Laboratorio (05/12)
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _KIND_ORDER = {"proposal": 0, "approval": 1}
 _MAX_PARENTS = 5
@@ -186,6 +186,26 @@ async def _resolve(src: _Source, order: Order) -> str | None:
             break
         current = await src.order(current.parent_id)
     return await _by_mention(src, order)
+
+
+async def strategy_of_client_order_id(session: AsyncSession, portfolio_id: uuid.UUID,
+                                      client_order_id: str | None) -> str | None:
+    """The strategy ref of an order not yet stored (the engine's admission): its
+    ``client_order_id`` itself, or the proposal it names (exact id, then without -vN/-rN)."""
+    coid = (client_order_id or "").strip()
+    if not coid:
+        return None
+    if found := _ref(coid):
+        return found
+    probe = Order(id=uuid.uuid4(), portfolio_id=portfolio_id, client_order_id=coid)
+    src = _Sql(session)
+    if found := await _by_proposal(src, probe, coid):
+        return found
+    from smtrading.engine.service import proposal_base
+    base = proposal_base(coid)
+    if base and base != coid:
+        return await _by_proposal(src, probe, base)
+    return None
 
 
 async def strategy_of_order(session: AsyncSession, order: Order) -> str | None:

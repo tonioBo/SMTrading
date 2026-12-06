@@ -69,12 +69,22 @@ get_events_history (read only, from SMTrading's database), with their roles in `
 get_portfolio_risk (read only, from Sestante: the whole portfolio's daily VaR/ES and each position's share of the
 risk) for the PM and RM; get_forecast describes measured_coverage (Sestante's live coverage of its 80 % range).
 05/12/2026 sera: run_backtest lists the ten new strategy types (bollinger, keltner, macd_cross, volume_breakout,
-stochastic, ibs, down_streak, high_52w, supertrend, turn_of_month) and sma_filter on every type."""
+stochastic, ibs, down_streak, high_52w, supertrend, turn_of_month) and sma_filter on every type.
+
+05/12/2026: changed on purpose for the lab tools (spec 2026-12-05-strategie-sperimentali): run_lab_backtest,
+run_lab_holdout, get_lab_status and get_lab_code, and the Sperimentatore's role («experimenter») in `mcp.roles`
+(get_lab_status also to the CEO, RM and PM; get_lab_code to the CEO).
+05/12/2026 notte: get_lab_status describes `development` and `holdout` (the last development run and the
+hold-out run in short, for the CEO who cannot read them with get_backtest); schema unchanged.
+05/12/2026 notte (Task 9b, owner decision): run_lab_backtest describes the `data` the code gets, with bars_1m
+and ticks read one symbol at a time; schema unchanged.
+06/12/2026 (final review fix I-8): run_lab_holdout describes that it needs a completed development run of the
+same code and that a final run failed for a reason not of the code can be asked again; schema unchanged."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "3ccbdd69165472cf921e10930279fcb105cec924466585aff24bb8d2e710615d"
+FROZEN_FINGERPRINT = "f400017a19f77704aab72cf6f0510dfdfe7c049953338d9715bc345d0eb58d6c"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

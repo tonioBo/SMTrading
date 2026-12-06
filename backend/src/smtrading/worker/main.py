@@ -32,6 +32,7 @@ from smtrading.instruments.closures import ClosureRefresher
 from smtrading.instruments.liquidity import LiquidityJob
 from smtrading.intraday.job import IntradayJob
 from smtrading.jobs.scheduler import JobScheduler
+from smtrading.lab.nightly import LabNightly
 from smtrading.marketdata.router import MarketDataRouter
 from smtrading.marketdata.streaming import StreamManager
 from smtrading.marketdata.suspect_alarm import SuspectAlarm
@@ -71,7 +72,7 @@ HEALTH_FIRST_DELAY_S = 30
 HEALTH_INTERVAL_S = 300
 # the alerting jobs (protection alarm, goal alerts, plan closer, pre-open check, hand-off
 # watchdog, broker reconciliation, weekly PDF report, system sentinel, intraday, the
-# nightly export to Sestante, the twins without agents) wait
+# nightly export to Sestante, the twins without agents, the nightly lab signals) wait
 # STARTUP_DELAY_S after the worker start and until the api health endpoint answers, so a
 # deploy restart fires nothing; after STARTUP_MAX_WAIT_S they start anyway (fail open)
 STARTUP_DELAY_S = 180
@@ -328,6 +329,8 @@ async def run() -> None:
                         gate, lambda: TwinsJob(sessionmaker, router, redis).run()))),
                     tg.create_task(supervise("twins recap", lambda: gated(
                         gate, lambda: TwinsRecap(sessionmaker).run()))),
+                    tg.create_task(supervise("lab nightly", lambda: gated(
+                        gate, lambda: LabNightly(sessionmaker, redis).run()))),
                     tg.create_task(supervise("broker reconciliation", lambda: gated(
                         gate, lambda: ReconciliationJob(
                             sessionmaker, router, http,

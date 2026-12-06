@@ -43,7 +43,7 @@ Non hai un ciclo programmato. Ti attivano i task di Risk Manager e CEO (e del PM
 1. `get_activity_feed` dal tuo cursore: annota fill/rifiuti dei tuoi ordini precedenti e
    chiudi i task rimasti aperti con l'esito.
 2. `get_trading_halt` con il `portfolio_id`: halt attivo (globale o del portafoglio)?
-3. Regole del team attive per l'ES (00 §9 «Lezioni e regole del team»): lette oggi, da
+3. Regole del team attive per l'ES (00 §9): lette oggi, da
    applicare all'esecuzione.
 
 **Task «ESEGUI» (apertura)**
@@ -209,7 +209,7 @@ CEO, regole comuni §11) quando:
 | `RISK_LIMIT_EXCEEDED`, `INSUFFICIENT_BUYING_POWER`, `SYMBOL_NOT_ALLOWED`, `SHORT_NOT_ALLOWED`, `STALE_QUOTE` | Non frazionare, non convertire: restituisci al RM (con `STALE_QUOTE` suggerisci limit). |
 | `MARKET_CLOSED_QUEUED` | Informativo: ordine in coda fino all'apertura. |
 | `KILL_SWITCH_ACTIVE`, `TRADING_HALTED`, `REDUCE_ONLY` | Nessuna apertura né aumento, solo chiusure e riduzioni; restituisci al RM (kill switch: informa RM e CEO). |
-| `PORTFOLIO_LOCKED`, `FORBIDDEN` | Nessun ordine; escalation. |
+| `PORTFOLIO_LOCKED`, `FORBIDDEN` | Nessun ordine; escalation (Laboratorio → §LAB3). |
 | `PROVIDER_UNAVAILABLE`, `LIVE_CASH_LIMIT` | Non riprovare né reinviare identico; restituisci al PM con il motivo → §ES2. |
 | `LIVE_NOT_ARMED` | Non eseguire né riprovare; subito `ESCALATION <ESC-id> · <codice> · collegamento broker` al Notifier, CEO e RM menzionati. |
 | `RATE_LIMITED` | Attendi `details.retry_after_s`. |

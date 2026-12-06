@@ -1,6 +1,6 @@
 # Istruzioni degli agenti Paperclip per SMTrading
 
-Questa cartella contiene le istruzioni di ruolo, in italiano, dei 9 agenti Paperclip che
+Questa cartella contiene le istruzioni di ruolo, in italiano, dei 10 agenti Paperclip che
 lavorano sui portafogli di SMTrading tramite MCP. Le istruzioni **non elencano i
 portafogli**: a ogni ciclo gli agenti leggono `list_portfolios` (i portafogli assegnati, con
 il codice `code`, il profilo di rischio `risk_profile` e il permesso), quindi un portafoglio
@@ -20,6 +20,7 @@ aggiunto o archiviato dagli amministratori viene visto senza cambiare le istruzi
 | `08-performance-auditor.md` | Performance Auditor | read | solo task |
 | `09-notifier.md` | Notifier | read + **notify** (unico) | solo task |
 | `10-appendice.md` | **tutti** (non va incollato: lo leggono a richiesta) | — | — |
+| `11-sperimentatore.md` | Sperimentatore | read sul Laboratorio (codice `LAB`) | task + routine (23:10, 09:05, 15:35) |
 
 ## 1. Incollare le istruzioni in Paperclip
 
@@ -51,6 +52,8 @@ In SMTrading (pagina *Agenti* o CLI, vedi `../paperclip-mcp.md`):
 - `read` su ogni portafoglio su cui il team lavora per tutti; `trade` **solo** per
   l'Execution Supervisor (un agente vede solo i portafogli che gli sono assegnati: un
   portafoglio nuovo va assegnato a tutti e 9);
+- **Laboratorio** (codice `LAB`): `read` per lo Sperimentatore (solo questo portafoglio), `read` per il
+  Risk Manager e `trade` per l'Execution Supervisor, che lavorano le sue proposte; il PM non serve;
 - `notify` **solo** per il Notifier (`python -m smtrading.cli agent notify Notifier on`);
 - permesso **halt** **solo** per il CEO SMTrading (necessario per `set_trading_halt`; si concede
   dalla scheda dell'agente). Un halt attivato da un amministratore nella web app può essere
@@ -60,80 +63,89 @@ In Paperclip, per ogni agente, nel connettore SMTrading (*Connectors → SMTradi
 Permissions/Actions*) imposta **Allowed** solo le azioni della sua colonna e **Off** tutte le
 altre. Legenda colonne: CEO = CEO SMTrading, PM = Portfolio Manager, RM = Risk Manager, ES =
 Execution Supervisor, MA = Market Analyst, NA = News Analyst, QR = Quant Researcher, PA =
-Performance Auditor, NOT = Notifier. ✎ = azione di scrittura.
+Performance Auditor, NOT = Notifier, SPE = Sperimentatore. ✎ = azione di scrittura.
 
-| Azione | CEO | PM | RM | ES | MA | NA | QR | PA | NOT |
-|---|---|---|---|---|---|---|---|---|---|
-| `list_portfolios` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** |
-| `get_portfolio` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | **Allowed** | **Allowed** |
-| `get_positions` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | **Allowed** | Off |
-| `get_risk_limits` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | **Allowed** | **Allowed** | **Allowed** |
-| `get_performance` | **Allowed** | **Allowed** | **Allowed** | Off | Off | Off | **Allowed** | **Allowed** | Off |
-| `get_transactions` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | Off | Off | **Allowed** | Off |
-| `get_trading_halt` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | Off | Off | **Allowed** | Off |
-| `get_goals` | **Allowed** | **Allowed** | **Allowed** | Off | Off | Off | Off | Off | **Allowed** |
-| `list_orders` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | Off | Off | **Allowed** | Off |
-| `get_order` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | Off | Off | **Allowed** | Off |
-| `check_tradable` | **Allowed** | **Allowed** | Off | Off | Off | Off | **Allowed** | Off | Off |
-| `preview_order` | Off | **Allowed** | **Allowed** | **Allowed** | Off | Off | Off | Off | Off |
-| `place_order` ✎ | Off | Off | Off | **Allowed** | Off | Off | Off | Off | Off |
-| `place_bracket_order` ✎ | Off | Off | Off | **Allowed** | Off | Off | Off | Off | Off |
-| `place_oco_order` ✎ | Off | Off | Off | **Allowed** | Off | Off | Off | Off | Off |
-| `modify_order` ✎ | Off | Off | Off | **Allowed** | Off | Off | Off | Off | Off |
-| `cancel_order` ✎ | Off | Off | Off | **Allowed** | Off | Off | Off | Off | Off |
-| `cancel_all_orders` ✎ | Off | Off | Off | **Allowed** | Off | Off | Off | Off | Off |
-| `close_position` ✎ | Off | Off | Off | **Allowed** | Off | Off | Off | Off | Off |
-| `close_all_positions` ✎ | Off | Off | Off | **Allowed** | Off | Off | Off | Off | Off |
-| `set_trading_halt` ✎ | **Allowed** | Off | Off | Off | Off | Off | Off | Off | Off |
-| `search_instruments` | Off | **Allowed** | Off | Off | **Allowed** | **Allowed** | **Allowed** | Off | Off |
-| `get_instrument` | Off | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | Off |
-| `get_quote` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off |
-| `get_bars` | Off | **Allowed** | **Allowed** | Off | **Allowed** | Off | **Allowed** | Off | Off |
-| `get_market_status` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | Off |
-| `get_indicators` | Off | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | **Allowed** | Off | Off |
-| `get_fx_rate` | Off | **Allowed** | **Allowed** | Off | **Allowed** | Off | Off | **Allowed** | Off |
-| `get_news` | Off | **Allowed** | **Allowed** | Off | **Allowed** | **Allowed** | Off | Off | Off |
-| `get_fundamentals` | Off | **Allowed** | Off | Off | **Allowed** | **Allowed** | **Allowed** | Off | Off |
-| `get_earnings_calendar` | Off | **Allowed** | **Allowed** | Off | **Allowed** | **Allowed** | Off | Off | Off |
-| `get_dividends` | Off | **Allowed** | Off | Off | **Allowed** | **Allowed** | **Allowed** | Off | Off |
-| `screen` | Off | **Allowed** | Off | Off | **Allowed** | Off | **Allowed** | Off | Off |
-| `list_watchlists` | Off | **Allowed** | Off | Off | **Allowed** | **Allowed** | Off | Off | Off |
-| `create_watchlist` ✎ | Off | **Allowed** | Off | Off | **Allowed** | Off | Off | Off | Off |
-| `add_to_watchlist` ✎ | Off | **Allowed** | Off | Off | **Allowed** | Off | Off | Off | Off |
-| `remove_from_watchlist` ✎ | Off | **Allowed** | Off | Off | **Allowed** | Off | Off | Off | Off |
-| `delete_watchlist` ✎ | Off | **Allowed** | Off | Off | **Allowed** | Off | Off | Off | Off |
-| `create_alert` ✎ | Off | **Allowed** | **Allowed** | Off | Off | Off | Off | Off | Off |
-| `list_alerts` | Off | **Allowed** | **Allowed** | Off | Off | Off | Off | Off | Off |
-| `delete_alert` ✎ | Off | **Allowed** | **Allowed** | Off | Off | Off | Off | Off | Off |
-| `get_triggered_alerts` | **Allowed** | **Allowed** | **Allowed** | Off | Off | **Allowed** | Off | Off | Off |
-| `run_backtest` ✎ | Off | Off | Off | Off | Off | Off | **Allowed** | Off | Off |
-| `get_backtest` | Off | Off | Off | Off | Off | Off | **Allowed** | Off | Off |
-| `list_backtests` | Off | Off | Off | Off | Off | Off | **Allowed** | Off | Off |
-| `run_walk_forward` ✎ | Off | Off | Off | Off | Off | Off | **Allowed** | Off | Off |
-| `run_param_sweep` ✎ | Off | Off | Off | Off | Off | Off | **Allowed** | Off | Off |
-| `run_portfolio_backtest` ✎ | Off | Off | Off | Off | Off | Off | **Allowed** | Off | Off |
-| `run_backtest_batch` ✎ | Off | Off | Off | Off | Off | Off | **Allowed** | Off | Off |
-| `get_research` | **Allowed** | Off | Off | Off | Off | Off | **Allowed** | Off | Off |
-| `list_research` | **Allowed** | Off | Off | Off | Off | Off | **Allowed** | Off | Off |
-| `log_decision` ✎ | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** |
-| `get_decisions` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** |
-| `get_activity_feed` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** |
-| `send_telegram` ✎ | Off | Off | Off | Off | Off | Off | Off | Off | **Allowed** |
-| `get_instructions_appendix` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** |
+| Azione | CEO | PM | RM | ES | MA | NA | QR | PA | NOT | SPE |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `list_portfolios` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** |
+| `get_portfolio` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | **Allowed** | **Allowed** | **Allowed** |
+| `get_positions` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | **Allowed** | Off | **Allowed** |
+| `get_risk_limits` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | **Allowed** | **Allowed** | **Allowed** | **Allowed** |
+| `get_performance` | **Allowed** | **Allowed** | **Allowed** | Off | Off | Off | **Allowed** | **Allowed** | Off | **Allowed** |
+| `get_transactions` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | Off | Off | **Allowed** | Off | Off |
+| `get_trading_halt` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | Off | Off | **Allowed** | Off | **Allowed** |
+| `get_goals` | **Allowed** | **Allowed** | **Allowed** | Off | Off | Off | Off | Off | **Allowed** | **Allowed** |
+| `list_orders` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | Off | Off | **Allowed** | Off | Off |
+| `get_order` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | Off | Off | **Allowed** | Off | Off |
+| `check_tradable` | **Allowed** | **Allowed** | Off | Off | Off | Off | **Allowed** | Off | Off | **Allowed** |
+| `preview_order` | Off | **Allowed** | **Allowed** | **Allowed** | Off | Off | Off | Off | Off | **Allowed** |
+| `place_order` ✎ | Off | Off | Off | **Allowed** | Off | Off | Off | Off | Off | Off |
+| `place_bracket_order` ✎ | Off | Off | Off | **Allowed** | Off | Off | Off | Off | Off | Off |
+| `place_oco_order` ✎ | Off | Off | Off | **Allowed** | Off | Off | Off | Off | Off | Off |
+| `modify_order` ✎ | Off | Off | Off | **Allowed** | Off | Off | Off | Off | Off | Off |
+| `cancel_order` ✎ | Off | Off | Off | **Allowed** | Off | Off | Off | Off | Off | Off |
+| `cancel_all_orders` ✎ | Off | Off | Off | **Allowed** | Off | Off | Off | Off | Off | Off |
+| `close_position` ✎ | Off | Off | Off | **Allowed** | Off | Off | Off | Off | Off | Off |
+| `close_all_positions` ✎ | Off | Off | Off | **Allowed** | Off | Off | Off | Off | Off | Off |
+| `set_trading_halt` ✎ | **Allowed** | Off | Off | Off | Off | Off | Off | Off | Off | Off |
+| `search_instruments` | Off | **Allowed** | Off | Off | **Allowed** | **Allowed** | **Allowed** | Off | Off | **Allowed** |
+| `get_instrument` | Off | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | Off | **Allowed** |
+| `get_quote` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | **Allowed** |
+| `get_bars` | Off | **Allowed** | **Allowed** | Off | **Allowed** | Off | **Allowed** | Off | Off | **Allowed** |
+| `get_market_status` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | Off | **Allowed** |
+| `get_indicators` | Off | **Allowed** | **Allowed** | **Allowed** | **Allowed** | Off | **Allowed** | Off | Off | **Allowed** |
+| `get_fx_rate` | Off | **Allowed** | **Allowed** | Off | **Allowed** | Off | Off | **Allowed** | Off | Off |
+| `get_news` | Off | **Allowed** | **Allowed** | Off | **Allowed** | **Allowed** | Off | Off | Off | Off |
+| `get_fundamentals` | Off | **Allowed** | Off | Off | **Allowed** | **Allowed** | **Allowed** | Off | Off | **Allowed** |
+| `get_earnings_calendar` | Off | **Allowed** | **Allowed** | Off | **Allowed** | **Allowed** | Off | Off | Off | Off |
+| `get_dividends` | Off | **Allowed** | Off | Off | **Allowed** | **Allowed** | **Allowed** | Off | Off | **Allowed** |
+| `screen` | Off | **Allowed** | Off | Off | **Allowed** | Off | **Allowed** | Off | Off | **Allowed** |
+| `list_watchlists` | Off | **Allowed** | Off | Off | **Allowed** | **Allowed** | Off | Off | Off | Off |
+| `create_watchlist` ✎ | Off | **Allowed** | Off | Off | **Allowed** | Off | Off | Off | Off | Off |
+| `add_to_watchlist` ✎ | Off | **Allowed** | Off | Off | **Allowed** | Off | Off | Off | Off | Off |
+| `remove_from_watchlist` ✎ | Off | **Allowed** | Off | Off | **Allowed** | Off | Off | Off | Off | Off |
+| `delete_watchlist` ✎ | Off | **Allowed** | Off | Off | **Allowed** | Off | Off | Off | Off | Off |
+| `create_alert` ✎ | Off | **Allowed** | **Allowed** | Off | Off | Off | Off | Off | Off | Off |
+| `list_alerts` | Off | **Allowed** | **Allowed** | Off | Off | Off | Off | Off | Off | Off |
+| `delete_alert` ✎ | Off | **Allowed** | **Allowed** | Off | Off | Off | Off | Off | Off | Off |
+| `get_triggered_alerts` | **Allowed** | **Allowed** | **Allowed** | Off | Off | **Allowed** | Off | Off | Off | **Allowed** |
+| `run_backtest` ✎ | Off | Off | Off | Off | Off | Off | **Allowed** | Off | Off | Off |
+| `get_backtest` | Off | Off | Off | Off | Off | Off | **Allowed** | Off | Off | **Allowed** |
+| `list_backtests` | Off | Off | Off | Off | Off | Off | **Allowed** | Off | Off | **Allowed** |
+| `run_walk_forward` ✎ | Off | Off | Off | Off | Off | Off | **Allowed** | Off | Off | **Allowed** |
+| `run_param_sweep` ✎ | Off | Off | Off | Off | Off | Off | **Allowed** | Off | Off | Off |
+| `run_portfolio_backtest` ✎ | Off | Off | Off | Off | Off | Off | **Allowed** | Off | Off | Off |
+| `run_backtest_batch` ✎ | Off | Off | Off | Off | Off | Off | **Allowed** | Off | Off | Off |
+| `get_research` | **Allowed** | Off | Off | Off | Off | Off | **Allowed** | Off | Off | **Allowed** |
+| `list_research` | **Allowed** | Off | Off | Off | Off | Off | **Allowed** | Off | Off | **Allowed** |
+| `log_decision` ✎ | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** |
+| `get_decisions` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** |
+| `get_activity_feed` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** |
+| `send_telegram` ✎ | Off | Off | Off | Off | Off | Off | Off | Off | **Allowed** | Off |
+| `get_instructions_appendix` | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** | **Allowed** |
+| `run_lab_backtest` ✎ | Off | Off | Off | Off | Off | Off | Off | Off | Off | **Allowed** |
+| `run_lab_holdout` ✎ | Off | Off | Off | Off | Off | Off | Off | Off | Off | **Allowed** |
+| `get_lab_status` | **Allowed** | **Allowed** | **Allowed** | Off | Off | Off | Off | Off | Off | **Allowed** |
+| `get_lab_code` | **Allowed** | Off | Off | Off | Off | Off | Off | Off | Off | **Allowed** |
 
 Riepilogo delle azioni di scrittura:
 
 - tool d'ordine (`place_*`, `modify_order`, `cancel_*`, `close_*`): **solo** ES;
 - `set_trading_halt`: **solo** CEO;
 - `send_telegram`: **solo** Notifier;
-- `run_backtest` (e `get_backtest`, `list_backtests`): **solo** QR;
-- `run_walk_forward`, `run_param_sweep`, `run_portfolio_backtest`, `run_backtest_batch`: **solo** QR;
-  `get_research` / `list_research` (sola lettura): QR e CEO;
+- `run_backtest`: **solo** QR (`get_backtest`, `list_backtests`: QR e SPE, ognuno i suoi);
+- `run_walk_forward`, `run_param_sweep`, `run_portfolio_backtest`, `run_backtest_batch`: **solo** QR
+  (`run_walk_forward` anche SPE, sui tipi esistenti); `get_research` / `list_research` (sola lettura): QR,
+  CEO e SPE;
 - `create_alert` / `delete_alert` / `list_alerts`: PM e RM (le sentinelle: gli alert arrivano
   solo a chi li crea);
 - watchlist (`create_watchlist`, `add_to_watchlist`, `remove_from_watchlist`,
   `delete_watchlist`): PM e MA;
-- `log_decision`: tutti gli agenti che decidono o registrano (tutti e 9).
+- `log_decision`: tutti gli agenti che decidono o registrano (tutti e 10);
+- `run_lab_backtest`, `run_lab_holdout`: **solo** SPE; `get_lab_status` anche a CEO, PM e RM, `get_lab_code` al
+  CEO. La tabella elenca solo una parte degli strumenti: l'elenco completo per ruolo è in
+  `backend/src/smtrading/mcp/roles.py` (lo SPE ha anche lo storico dei dati, gli strumenti Sestante di sola
+  lettura e `get_active_signals`).
 
 Dopo ogni aggiornamento di SMTrading che aggiunge o cambia metodi (per esempio l'arrivo di
 `set_trading_halt`/`get_trading_halt`, di `get_goals` o di `get_instructions_appendix`) premi **Refresh actions** nel connettore e ricontrolla
@@ -165,6 +177,9 @@ solo su task. Fuso orario delle Routine: **Europe/Rome**.
 | Market Analyst | «Briefing apertura USA (15:15)»: lun-ven 15:15 | `15 15 * * 1-5` | «Prepara il briefing del pomeriggio delle tue istruzioni (§C24), prima dell'apertura USA, e pubblicalo con log_decision. È contesto per PM e RM, mai un segnale d'ordine.» |
 | CEO SMTrading | «Richiesta audit settimanale»: venerdì 16:00 | `0 16 * * 5` | «Crea il task AUDIT SETTIMANALE per il Performance Auditor.» |
 | CEO SMTrading | «Revisione settimanale»: venerdì 17:00 | `0 17 * * 5` | «Esegui la revisione settimanale.» |
+| Sperimentatore | «Sera del Laboratorio (23:10)»: ogni giorno | `10 23 * * *` | «Esegui il ciclo serale (23:10) delle tue istruzioni: segnali notturni, ordini del Laboratorio e, lun-ven, la ricerca. Nel fine settimana solo le strategie con crypto, niente ricerca.» |
+| Sperimentatore | «Laboratorio apertura UE (09:05)»: lun-ven | `5 9 * * 1-5` | «Esegui il ciclo del Laboratorio delle 09:05 delle tue istruzioni, sui segnali di ieri sera.» |
+| Sperimentatore | «Laboratorio apertura USA (15:35)»: lun-ven | `35 15 * * 1-5` | «Esegui il ciclo del Laboratorio delle 15:35 delle tue istruzioni, sui segnali di ieri sera.» |
 
 Consigli:
 

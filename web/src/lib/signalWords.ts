@@ -20,6 +20,7 @@ export const TYPE_WORDS: Record<string, string> = {
   high_52w: "vicino ai massimi",
   supertrend: "supertrend",
   turn_of_month: "fine mese",
+  lab: "codice dello Sperimentatore",
 };
 
 export type SymbolState = "ready" | "held" | "waiting";
@@ -63,6 +64,11 @@ function shown(v: string | null | undefined, level: Scale, scale?: number): stri
  * «RSI 14 27,0 — sotto 30,0: segnale d'ingresso», «… — sopra 30,0: nessun segnale (manca
  * 15,2)», «SMA 20 101,00 — sopra SMA 50 (100,00): attende un nuovo incrocio». */
 export function explainEntry(s: SignalSymbol, type?: string | null): string {
+  if (type === "lab") {
+    // the code's signal of the last night: no values, no «se chiudesse ora»
+    if (s.triggered_closed == null) return "nessun segnale stanotte";
+    return s.triggered_closed ? "segnale d'ingresso del codice (stanotte)" : "nessun segnale d'ingresso stanotte";
+  }
   const level: Scale = type != null && COUNT_TYPES.has(type) ? "count" : type != null && LEVEL_TYPES.has(type);
   const current = s.value_now ?? s.value_closed;
   const distance = num(s.distance);
@@ -98,6 +104,7 @@ export function explainEntry(s: SignalSymbol, type?: string | null): string {
 /** The exit rule in words while in position: «uscita: RSI 14 sopra 70 · attuale 75,5 — segnale d'uscita». */
 export function explainExit(s: SignalSymbol, type?: string | null): string | null {
   if (!s.position || !s.exit) return null;
+  if (type === "lab") return `uscita: ${s.exit.rule} — ${s.exit.triggered ? "segnale d'uscita (stanotte)" : "non ancora"}`;
   const worded = type != null && WORDED_EXIT_TYPES.has(type);
   const level: Scale = type === "turn_of_month" ? "count" : worded;
   const threshold = worded ? "" : ` (${shown(s.exit.threshold, false)})`;

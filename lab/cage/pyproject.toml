@@ -1,0 +1,16 @@
+[project]
+name = "smt-lab"
+version = "0.1.0"
+description = "The cage of the SMTrading Laboratorio: runs strategy code without network"
+requires-python = ">=3.12,<3.13"
+dependencies = ["numpy==2.2.6", "pandas==2.2.3", "pyarrow==20.0.0"]
+
+[dependency-groups]
+dev = ["pytest==8.3.5"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["smt_lab"]

@@ -47,7 +47,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, localcontext
 from typing import Any
 
-from smtrading.backtest import strategies
+from smtrading.backtest import precomputed, strategies
 from smtrading.backtest.engine import (
     MAX_EQUITY_POINTS,
     _affordable_lots,
@@ -91,13 +91,26 @@ def validate_sleeves(sleeves: Any) -> list[dict]:
     for i, s in enumerate(sleeves):
         if not isinstance(s, dict) or not isinstance(s.get("strategy"), str):
             raise _invalid(f"sleeves[{i}]", "each sleeve needs a strategy")
-        unknown = set(s) - {"strategy", "params", "symbols"}
+        lab = s["strategy"] == precomputed.LAB
+        allowed = {"strategy", "params", "symbols"} | (
+            {"signals", "stop_pct"} if lab else set())
+        unknown = set(s) - allowed
         if unknown:
             raise _invalid(f"sleeves[{i}]", f"unknown sleeve fields: {sorted(unknown)}")
         syms = s.get("symbols")
         if not isinstance(syms, list) or not syms or not all(
                 isinstance(x, str) and x.strip() for x in syms):
             raise _invalid(f"sleeves[{i}].symbols", "symbols must be a non-empty list")
+        if lab:  # signals from the cage; checked per symbol against the bars at run time
+            if s.get("params"):
+                raise _invalid(f"sleeves[{i}].params", "a lab sleeve takes no params")
+            if not isinstance(s.get("signals"), dict):
+                raise _invalid(f"sleeves[{i}].signals", "a lab sleeve needs its signals")
+            out.append({"strategy": precomputed.LAB, "params": {},
+                        "symbols": list(dict.fromkeys(syms)), "signals": s["signals"],
+                        "stop_pct": precomputed.stop_pct(
+                            {"stop_pct": s.get("stop_pct")}, f"sleeves[{i}]")})
+            continue
         out.append({"strategy": s["strategy"],
                     "params": strategies.validate_params(s["strategy"], s.get("params")),
                     "symbols": list(dict.fromkeys(syms))})
@@ -174,14 +187,18 @@ def run_portfolio_backtest(
     pairs: list[tuple[int, str]] = []
     sigs: dict[tuple[int, str], list[str]] = {}
     for k, sl in enumerate(sleeves):
-        need = strategies.min_bars(sl["strategy"], sl["params"])
+        lab = sl["strategy"] == precomputed.LAB
+        need = 1 if lab else strategies.min_bars(sl["strategy"], sl["params"])
         for sym in sl["symbols"]:
             series = bars.get(sym, [])
             if len(series) < need:
                 warnings.append(f"insufficient_data:{k + 1}:{sym}")
                 continue
             pairs.append((k, sym))
-            sigs[(k, sym)] = strategies.signals(series, sl["strategy"], sl["params"])
+            sigs[(k, sym)] = (
+                precomputed.check(sl["signals"], {sym: len(series)},
+                                  f"sleeves[{k}].signals")[sym] if lab
+                else strategies.signals(series, sl["strategy"], sl["params"]))
 
     def rule(sym: str) -> FeeRuleData:
         return fee_rule[sym] if isinstance(fee_rule, Mapping) else fee_rule
@@ -262,7 +279,8 @@ def run_portfolio_backtest(
                 at_risk = min(at_risk, size["risk_eur"])
             if total_risk is not None:
                 left = equity * total_risk - sum(
-                    (p["qty"] * (p["price"] - p["stop"]) for p in pos.values()), Decimal(0))
+                    (p["qty"] * (p["price"] - p["risk_stop"]) for p in pos.values()),
+                    Decimal(0))
                 if left <= 0:
                     counts["refused_risk_budget"] += 1
                     continue
@@ -282,12 +300,16 @@ def run_portfolio_backtest(
                 continue
             cash -= qty * price + fee
             fees[pair[0]] += fee
+            own = sleeves[pair[0]].get("stop_pct")  # a lab sleeve: its own stop or none
+            lab = sleeves[pair[0]]["strategy"] == precomputed.LAB
             pos[pair] = {"qty": qty, "price": price, "fee": fee, "ts": ts,
-                         "stop": price * (1 - stop_pct)}
+                         "risk_stop": price * (1 - stop_pct),
+                         "stop": (price * (1 - own / 100) if own is not None else None)
+                         if lab else price * (1 - stop_pct)}
         for pair, i in live:  # 3. stops
             p = pos.get(pair)
             bar = bars[pair[1]][i]
-            if p is not None and bar.low <= p["stop"]:
+            if p is not None and p["stop"] is not None and bar.low <= p["stop"]:
                 counts["stops"] += 1
                 close(pair, min(bar.open, p["stop"]) * (1 - slip), ts, "stop")
         for pair, i in live:  # 3b. the session-close exit

@@ -50,6 +50,7 @@ export const JOB_LABELS: Record<string, string> = {
   "neurograph raccolta": "Sestante: raccolta",
   "neurograph storico": "Sestante: storico dei prezzi e dei dati",
   "data source warm-up": "Preriscaldamento fonti dati",
+  "lab nightly": "Segnali del Laboratorio",
 };
 
 export const ASSET_CLASS_LABELS: Record<string, string> = {

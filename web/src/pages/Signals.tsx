@@ -8,6 +8,7 @@ import { selectClass } from "@/components/FormField";
 import { PageHeader } from "@/components/PageHeader";
 import { ExitBadge, SignalBadge } from "@/components/SignalBadges";
 import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
+import { StrategyStatusBadge } from "@/components/StrategyStatusBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -106,6 +107,7 @@ function StrategyRow({ strategy, symbols, open, onToggle }: { strategy: Strategy
         <span className="text-muted" title={strategy.type ?? undefined}>
           {typeWord(strategy.type)}
         </span>
+        {strategy.lab_status && <StrategyStatusBadge status={strategy.lab_status} />}
         <StatusBadge tone="neutral">{strategy.timeframe ?? "—"}</StatusBadge>
         {strategy.status !== "ok" && <StatusBadge tone={STATUS_TONE[strategy.status as keyof typeof STATUS_TONE] ?? "neutral"}>{strategy.status}</StatusBadge>}
         <span className="num w-full pl-6 text-xs text-muted sm:ml-auto sm:w-auto sm:pl-0">{counts(strategy)}</span>

@@ -34,3 +34,19 @@ describe("the strategy types added on 05/12", () => {
     expect(explainExit(s, "turn_of_month")).toBe("uscita: Dal giorno feriale 3 del mese · attuale 1 — non ancora");
   });
 });
+
+describe("the lab strategies (type lab)", () => {
+  it("are «codice dello Sperimentatore» and read the code's nightly signal", () => {
+    expect(TYPE_WORDS.lab).toBe("codice dello Sperimentatore");
+    expect(STRATEGY_LABELS.lab).toBe("codice dello Sperimentatore");
+    expect(explainEntry(sym({ last: null, triggered_closed: true, triggered_now: true }), "lab")).toBe("segnale d'ingresso del codice (stanotte)");
+    expect(explainEntry(sym({ last: null }), "lab")).toBe("nessun segnale d'ingresso stanotte");
+    expect(explainEntry(sym({ last: null, triggered_closed: null, triggered_now: null }), "lab")).toBe("nessun segnale stanotte");
+    const held = sym({
+      last: null,
+      position: { qty: "2", avg_price: "50" },
+      exit: { rule: "Segnale d'uscita del codice", value: null, threshold: null, distance: null, triggered: true },
+    });
+    expect(explainExit(held, "lab")).toBe("uscita: Segnale d'uscita del codice — segnale d'uscita (stanotte)");
+  });
+});

@@ -388,6 +388,30 @@ function Backup({ s }: { s: NonNullable<SystemHealthData["sections"]["backup"]> 
   );
 }
 
+/** A day «YYYY-MM-DD» as «dd/MM/yyyy». */
+function day(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const [y, m, d] = iso.split("-");
+  return d ? `${d}/${m}/${y}` : iso;
+}
+
+/** «Laboratorio»: the cage of the Sperimentatore's code, its last night and the jobs waiting for it. */
+function Lab({ s }: { s: NonNullable<SystemHealthData["sections"]["lab"]> }) {
+  const err = s.last_error;
+  return (
+    <Section id="laboratorio" section={s} link={{ to: "/sperimentatore", label: "Sperimentatore" }}>
+      <Facts
+        items={[
+          ["Gabbia", s.cage_up == null ? "nessuna notte ancora" : s.cage_up ? "attiva" : "ferma"],
+          ["Ultima notte", `${day(s.last_night)}${s.strategies ? ` · ${s.strategies} ${s.strategies === 1 ? "strategia" : "strategie"}` : ""}`],
+          ["Lavori in coda", <span key="q" className="num">{s.queued_jobs ?? "—"}</span>],
+          ["Ultimo errore del codice", err ? `${err.ref} · ${day(err.day)}: ${err.message ?? "errore sconosciuto"}` : "nessuno"],
+        ]}
+      />
+    </Section>
+  );
+}
+
 /** «Sentinella di sistema»: what it told the owner on Telegram and is still open, and its last pass. */
 function Sentinel({ s }: { s: HealthSentinel }) {
   return (
@@ -491,6 +515,7 @@ export default function SystemHealth() {
             <Costs s={data.sections.costs} />
             <Mcp s={data.sections.mcp} />
             {data.sections.backup && <Backup s={data.sections.backup} />}
+            {data.sections.lab && <Lab s={data.sections.lab} />}
             {isAdmin && <StoricoPrezziCard />}
             {data.sentinel && <Sentinel s={data.sentinel} />}
           </div>

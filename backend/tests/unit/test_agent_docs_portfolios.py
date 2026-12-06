@@ -28,7 +28,7 @@ def test_the_agent_facing_docs_are_all_checked():
     names = {p.name for p in AGENT_FACING}
     assert {"00-regole-comuni.md", "02-portfolio-manager.md", "10-appendice.md",
             "HANDOFFS.md"} <= names
-    assert len(names) == 12
+    assert len(names) == 13
 
 
 @pytest.mark.parametrize("path", AGENT_FACING, ids=lambda p: p.name)

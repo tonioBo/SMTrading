@@ -77,6 +77,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/istruzioni-agenti", label: "Istruzioni agenti", icon: BookOpen },
       { to: "/costi-agenti", label: "Costi agenti", icon: CircleDollarSign },
       { to: "/risultati-agenti", label: "Risultati agenti", icon: Trophy },
+      { to: "/sperimentatore", label: "Sperimentatore", icon: FlaskConical },
       { to: "/notifiche", label: "Notifiche", icon: Bell },
       { to: "/decisioni", label: "Decisioni e lezioni", icon: Lightbulb },
       { to: "/log-mcp", label: "Log MCP", icon: FileText },

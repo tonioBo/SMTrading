@@ -56,7 +56,7 @@ async def test_admin_and_viewer_read_the_health(admin):
     r = await admin.client.get("/api/system-health")
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body["sections"]) == {"services", "providers", "quotes", "paperclip",
+    assert set(body["sections"]) == {"services", "providers", "quotes", "paperclip", "lab",
                                      "cycles", "watchdog", "telegram", "costs", "mcp",
                                      "backup", "price_quality", "quotas"}
     # no worker heartbeat in the test: the services are a problem, and the reason says so

@@ -1519,9 +1519,10 @@ export interface SignalExit {
   /** "RSI 14 sopra 70", "SMA 20 sotto SMA 50", "Chiusura sotto minimo 10", "ROC 63 sotto 0",
    * "Chiusura sotto stop 2 × ATR 14" */
   rule: string;
-  value: string;
-  threshold: string;
-  distance: string;
+  /** null for a lab strategy (the code's signal has no value) */
+  value: string | null;
+  threshold: string | null;
+  distance: string | null;
   triggered: boolean;
 }
 
@@ -1535,6 +1536,8 @@ export interface StrategySignal {
   symbols: SignalSymbol[];
   /** intraday timeframe on a portfolio with mode A on (older servers: absent) */
   intraday?: boolean;
+  /** a lab strategy (type "lab"): sperimentale | new | new_reale (absent otherwise) */
+  lab_status?: string;
 }
 
 export interface SignalsResponse {
@@ -2405,6 +2408,14 @@ export interface SystemHealth {
     };
     costs: HealthSectionBase & { today_usd?: string; month?: AgentCostMonth };
     mcp: HealthSectionBase & { calls?: number; errors?: number; internal?: number; by_code?: { code: string; count: number }[] };
+    /** The nightly lab signals (missing on an api older than the Laboratorio). */
+    lab?: HealthSectionBase & {
+      last_night?: string | null;
+      cage_up?: boolean | null;
+      strategies?: number;
+      queued_jobs?: number | null;
+      last_error?: { ref: string; day: string; message: string | null } | null;
+    };
     /** Missing on an api older than the automatic backups. */
     backup?: HealthSectionBase & {
       last_ok_at?: string | null;
@@ -3080,4 +3091,110 @@ export interface FlowSources {
   polling: string[];
   sources: FlowPriceSource[];
   disabled: string[];
+}
+
+/** «Sperimentatore»: the promotion criteria of a lab strategy (lab.criteria), once the CEO decided it. */
+export interface LabCriteria {
+  trading_days: number;
+  closed_trades: number;
+  net_pnl_eur: string;
+  max_drawdown_pct: string;
+  live_mean_per_trade: string | null;
+  holdout_mean_per_trade: string | null;
+  live_vs_holdout: string | null;
+  /** giorni, operazioni, netto, drawdown, vivo_vs_storico */
+  met: Record<string, boolean>;
+  all_met: boolean;
+  stale: boolean;
+  reale_ready: boolean;
+  nights_without_signals: number;
+}
+
+/** A lab run in short (development or final run on the held-out months). */
+export interface LabRunSummary {
+  backtest_id: string;
+  kind: string | null;
+  status: string;
+  from_date: string;
+  to_date: string;
+  metrics: Record<string, string | number> | null;
+  error: string | null;
+}
+
+export interface LabStrategy {
+  ref: string;
+  /** in_prova (no CEO decision yet) | sperimentale | new | new_reale | ritirata | respinta */
+  status: string;
+  active: boolean;
+  over_cap: boolean;
+  since: string | null;
+  description: string | null;
+  universe: string[];
+  sets: string[];
+  macro_series: string[];
+  warmup_days: number;
+  stop_pct: string | number | null;
+  sha256: string;
+  created_at: string;
+  last_backtest_id: string | null;
+  holdout_backtest_id: string | null;
+  criteria: LabCriteria | null;
+  last_signals_day: string | null;
+  nights_without_signals: number;
+  development: LabRunSummary | null;
+  holdout: LabRunSummary | null;
+  promoted_at: string | null;
+  retired_at: string | null;
+  /** the CEO's last decision on it: its reason, else its summary */
+  reason: string | null;
+  signals_day: string | null;
+  signals: { symbol: string; signal: string }[];
+}
+
+export interface LabRecentRun {
+  backtest_id: string;
+  lab_ref: string | null;
+  kind: string | null;
+  status: string;
+  from_date: string;
+  to_date: string;
+  created_at: string;
+  finished_at: string | null;
+  metrics: Record<string, string | number> | null;
+  error: string | null;
+  /** why the cage refused it: sbirciata | non_deterministico | errore */
+  lookahead: string | null;
+}
+
+export interface LabNightRow {
+  ref: string;
+  day: string;
+  /** ok | errore | gabbia_ferma */
+  status: string;
+  message: string | null;
+}
+
+/** `GET /api/lab`: the «Sperimentatore» area (read only, every portal user). */
+export interface LabOverview {
+  strategies: LabStrategy[];
+  slots_free: number;
+  recent_runs: LabRecentRun[];
+  nights: LabNightRow[];
+  laboratorio: {
+    portfolio_id: string;
+    name: string;
+    code: string | null;
+    equity_eur: string | null;
+    cash_eur: string | null;
+    positions: { symbol: string; qty: string; avg_price: string; mark: string | null; currency: string; market_value_eur: string | null; unrealized_pnl_eur: string | null; stale: boolean }[];
+  } | null;
+  consumption: { attempts_this_month: number; runs_today: number };
+  cage: { up: boolean | null; queued_jobs: number | null; last_night: string | null; last_error: { ref: string; day: string; message: string | null } | null };
+}
+
+/** `GET /api/lab/{ref}/code`: the frozen code of a lab strategy. */
+export interface LabCode {
+  ref: string;
+  sha256: string;
+  code: string;
 }

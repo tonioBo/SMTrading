@@ -30,6 +30,7 @@ export const STRATEGY_LABELS: Record<string, string> = {
   high_52w: "vicino ai massimi annui",
   supertrend: "supertrend",
   turn_of_month: "effetto fine mese",
+  lab: "codice dello Sperimentatore",
 };
 
 const BADGES: Record<SignalTone, { icon: string; label: string }> = {
@@ -71,7 +72,8 @@ export function signalBadge(s: SignalSymbol, type?: string | null): { tone: Sign
   const tone = ((): SignalTone => {
     if (s.position) return "held";
     if (s.open_entry) return "pending";
-    if (s.triggered_now) return "now";
+    // a lab strategy's signal is the code's of the last night: never «scatterebbe ora»
+    if (s.triggered_now && type !== "lab") return "now";
     if (s.triggered_closed) return "closed";
     const distance = num(s.distance);
     const band = nearBand(s, type);

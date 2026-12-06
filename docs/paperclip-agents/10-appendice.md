@@ -193,6 +193,7 @@ Quando le istruzioni dicono «task <TITOLO> a <agente>» si intende sempre quest
 | Quant Researcher | read | no | no |
 | Performance Auditor | read | no | no |
 | Notifier | read + notify | no | **sì, l'unico** |
+| Sperimentatore | read sul Laboratorio | no | no |
 
 Un tool che richiede `trade` chiamato da un agente con `read` risponde `FORBIDDEN`: non è un
 guasto, è il sistema che funziona. Non riprovare e non cercare scorciatoie.
@@ -223,6 +224,7 @@ strategie e gli obiettivi:
 | approvazione/veto, i valori di rischio che il profilo non fissa (rischio allo stop, peso, numero di posizioni, esposizione totale, perdita della settimana), protezioni, chiusure di protezione, stop alle aperture per la giornata, rischio di gap, dati inaffidabili | **Risk Manager** | limiti del profilo (`get_risk_limits`), carattere del portafoglio, obiettivi, regole del suo ruolo |
 | strategie, allocazioni, sospensioni, trading halt, arbitraggio dei disaccordi e delle priorità, ripresa delle aperture dopo un limite di perdita di un obiettivo | **CEO SMTrading** | criteri di approvazione, backtest, obiettivi, rischio prima di tutto |
 | validità di una strategia, revisione dei parametri | **Quant Researcher** (il CEO approva) | backtest |
+| strategie in codice, proposte d'ordine del Laboratorio | **Sperimentatore** (il CEO approva le strategie, il RM le proposte) | esecuzioni nella gabbia, periodo nascosto, segnali notturni (§LAB1-§LAB3) |
 | regole del team nate dalle lezioni, loro ritiro | **CEO SMTrading** | lezioni registrate, audit, risultati (§9 «Lezioni e regole del team») |
 
 Gli umani **vengono solo informati** (Notifier, Telegram). Quello che solo gli
@@ -266,6 +268,7 @@ qualcuno chiama `get_triggered_alerts`. Per questo esistono le sentinelle.
 | News Analyst | lun-ven 08:30 (pre-mercato) e poi ogni 2 ore 10:00-22:00 | su task |
 | CEO SMTrading | venerdì 16:00 (chiede l'audit) e 17:00 (revisione settimanale) | su task |
 | Market Analyst | lun-ven 08:45 e 15:15 «Briefing» (→ §C24) | su task |
+| Sperimentatore | ogni giorno 23:10 (segnali notturni, ordini del Laboratorio, ricerca); lun-ven 09:05 e 15:35 (Laboratorio) | su task |
 | Execution Supervisor, Quant Researcher, Performance Auditor, Notifier | nessuno | **solo su task** |
 
 - La finestra 09:00-22:00 copre la sessione UE (~09:00-17:30) e quella USA (~15:30-22:00);
@@ -1892,4 +1895,213 @@ Nessuna azione richiesta.
 
 RISCHI
 - Nessuno: se il limite viene superato SMTrading invia da sé il messaggio critico.
+```
+
+## §LAB1 · Codice e dati della gabbia
+
+Il codice dello Sperimentatore gira solo nella **gabbia**: un ambiente chiuso con Python,
+pandas, numpy, pyarrow e `smt_lab`, **senza rete**, in sola lettura, senza chiavi né accesso
+al resto di SMTrading. SMTrading prepara i dati, li consegna, legge i segnali.
+
+**Limiti.** Per esecuzione al massimo 30 minuti (1.500 secondi di calcolo) e 16 GiB di
+memoria; per lavoro (tutte le esecuzioni di una richiesta) al massimo 2 ore; dati per lavoro
+al massimo 30 GiB di file e 80 milioni di barre giornaliere. Oltre: `failed` «tempo
+esaurito» / «memoria esaurita» o `INVALID_ORDER` «dati troppo grandi» prima di partire.
+Un lavoro di sviluppo esegue il codice sui dati completi, una seconda volta uguale e su
+almeno 12 tagli (almeno uno per anno); il periodo nascosto solo completo e ripetuto.
+
+**Il periodo.** Gli **ultimi 12 mesi** sono nascosti a ogni esecuzione di sviluppo: un
+`to_date` che vi entra è accorciato (warning), un `from_date` dentro è rifiutato.
+`run_lab_holdout` esegue il codice congelato sugli ultimi 12 mesi (con i giorni di
+`warmup_days` prima), una volta per codice. `warmup_days` (0-2000) aggiunge giorni di borsa
+di dati prima del primo segnale utile: dichiaralo pari al periodo più lungo dei tuoi
+indicatori. Il calcolo notturno usa circa 400 giorni più il `warmup_days`.
+
+**L'oggetto `data`.**
+
+| Campo | Contenuto |
+|---|---|
+| `data.universe` | i simboli dichiarati |
+| `data.days(s)` | i giorni di borsa di `s`, in ordine: un segnale per ciascuno |
+| `data.bars(s)` | barre giornaliere di `s`, indice = giorno: `open`, `high`, `low`, `close`, `volume` |
+| `data.bars_1d` | tutte le barre giornaliere, indice (`symbol`, `day`) |
+| `data.news` | `published_at`, `title`, `source`, `provider`, `symbols`, `tone`, `language`, `country` (solo notizie che citano simboli dell'universo; niente testo integrale) |
+| `data.macro` | `source`, `series`, `obs_date`, `period`, `frequency`, `value`, `unit` (le serie di `macro_series`) |
+| `data.sentiment` | `source`, `series`, `day`, `value`, `label` |
+| `data.predictions` | `source`, `topic`, `hour`, `question`, `event`, `outcome`, `probability_pct`, `volume_24h` |
+| `data.events` | `id`, `kind`, `symbol`, `currency`, `title`, `event_time`, `event_date`, `importance`, `stage` (`previsto` / `uscito`), `actual`, `forecast`, `previous` (eventi dei simboli dell'universo o senza simbolo) |
+| `data.instruments` | `symbol`, `name`, `asset_class`, `market`, `currency`, `lot_size`, `sector`, `industry` |
+| `data.bars_1m(s)` | barre al minuto di `s`: `ts`, `open`, `high`, `low`, `close`, `volume` |
+| `data.ticks(s)` | tick di `s`: `ts`, `bid`, `ask`, `last`, `volume` |
+
+Gli insiemi non dichiarati in `sets` sono vuoti. Barre al minuto e tick (pesanti) si leggono
+**un simbolo alla volta** (`data.bars_1m("AAPL")`, anche `data.bars_1m_of("AAPL")`): resta in
+memoria solo l'ultimo letto; servono a calcolare misure del giorno (il segnale resta
+giornaliero). Storico al 05/12/2026: barre giornaliere di circa 4.900 titoli dal 1986; al
+minuto dal 12/2021; notizie da 04/2026; sentiment corto; eventi in calendario e mercati di
+previsione pochi centinaia/migliaia.
+
+**Quando un dato era noto (`known_at`, UTC).** Ogni riga lo porta e i tagli lo rispettano:
+barra giornaliera = il giorno stesso; minuto e tick = il loro orario; notizia =
+`published_at`; macro = fine del periodo + 1 giorno (serie giornaliere), + 7 (settimanali),
++ 30 (più lente), perché la data di pubblicazione non è conservata; sentiment = giorno + 1;
+mercati di previsione = ora + 1 ora; eventi: i valori attesi dal giorno prima (o da quando
+sono comparsi, se prima), il valore uscito all'ora dell'evento. Usa solo righe con
+`known_at` entro il giorno del segnale: il resto è il futuro.
+
+**Cosa restituire.** Un dizionario `{simbolo: segnali}`; per simbolo una lista lunga quanto
+`data.days(s)` o un dizionario `{giorno: segnale}` (giorni mancanti = `hold`). Rifiutati:
+simboli fuori dall'universo, giorni che non sono di borsa, valori diversi da
+`"buy"`/`"sell"`/`"hold"`, liste di lunghezza sbagliata. L'errore Python torna nel
+`get_backtest` (traccia troncata).
+
+**Ogni sera (22:40)** SMTrading esegue il codice di ogni strategia attiva (`sperimentale`
+nei 5 posti, `new`, `new_reale`) e conserva il segnale dell'ultimo giorno di ogni simbolo:
+è quello che `get_active_signals` mostra il giorno dopo (`on: "nightly signal"`). Sabato e
+domenica solo le strategie con crypto nell'universo. Codice in errore o gabbia ferma: quel
+giorno nessun segnale (nessun nuovo ingresso), le posizioni aperte restano con le loro
+protezioni.
+
+## §LAB2 · Ciclo di vita e criteri
+
+**Stati** (`status` in `get_lab_status`): `in_prova` (nessuna decisione del CEO),
+`sperimentale` (solo nel Laboratorio), `new` (anche negli altri portafogli indicati dal CEO,
+tranne quelli con `mode: "reale"` in `list_portfolios`), `new_reale` (anche quelli),
+`ritirata` / `respinta` (nessun nuovo ingresso; le uscite restano sempre possibili). Il
+codice di una strategia è **congelato** (SHA-256): una versione diversa è una strategia nuova.
+
+Li decide solo il **CEO**, con `log_decision` `strategy`, `details.ref` = `"LAB-n"`,
+`details.status` = lo stato nuovo; per `new` e `new_reale` i portafogli in
+`details.portfolios` (lista di `portfolio_id`) o nel `portfolio_id` della decisione.
+**Al massimo 5 `sperimentale`** insieme: una sesta è ignorata (`over_cap: true`) e resta
+tale anche quando un posto si libera, finché il CEO non la decide di nuovo.
+
+**Approvazione a `sperimentale`** (task «APPROVA SPERIMENTALE · LAB-n»):
+
+1. `get_lab_status` `lab_ref`: `development` e `holdout` completati (`status` `completed`),
+   metriche come nel task, `sha256`; `slots_free` > 0 (altrimenti respingi: ripresentabile).
+2. Criteri di oggi come per le strategie del Quant (regole 1-2 del CEO): sviluppo ≥ 3 anni
+   di barre giornaliere (1 per titoli più giovani), ≥ 10 operazioni, drawdown coerente con
+   il profilo del Laboratorio, confronto con il semplice possesso; il **periodo nascosto
+   sostituisce il walk-forward** (per il codice non c'è).
+3. **Penalità per i tentativi**: Sharpe del periodo nascosto richiesto = soglia di oggi +
+   0,1 ogni 10 tentativi del mese (es. 35 tentativi → +0,3). «Soglia di oggi» = lo Sharpe
+   che chiederesti oggi a una strategia del Quant per lo stesso carattere; i tentativi
+   contano a decine intere (0-9 → +0; 10-19 → +0,1; 35 → +0,3). Scrivi soglia, tentativi e
+   Sharpe richiesto in `details.rationale`.
+4. Tentativi: il numero del task. `attempts_this_month` di `get_lab_status` conta i codici
+   di **chi chiama** (per il CEO è 0): verificalo contando le strategie di `get_lab_status`
+   con `created_at` nel mese.
+
+**Criteri di promozione** (misurati da SMTrading sulle operazioni reali della strategia,
+`criteria` di `get_lab_status`; giorni di borsa = lunedì-venerdì):
+
+| Criterio (`met`) | Soglia |
+|---|---|
+| `giorni` | almeno 20 giorni di borsa da quando è `sperimentale` |
+| `operazioni` | almeno 10 operazioni chiuse |
+| `netto` | risultato netto dopo i costi sopra zero |
+| `drawdown` | perdita massima dal picco al massimo 10 % della quota di 4.000 € |
+| `vivo_vs_storico` | guadagno medio per operazione almeno metà di quello del periodo nascosto (giudicato solo da 10 operazioni) |
+
+- `all_met: true` → il CEO la promuove a `new` (portafogli adatti per carattere e limiti),
+  poi «STRATEGIA APPROVATA LAB-n · <codice>» al PM per ogni portafoglio, con i limiti di uso
+  in `details.limits`, e «NOTIFICA · strategia · ALL» al Notifier.
+- `stale: true` (60 giorni di borsa senza soddisfarli) → ritiro (`ritirata`), salvo un
+  motivo scritto per tenerla.
+- `reale_ready: true` (20 giorni di borsa da `new`, nessuna notte senza segnali, criteri
+  ancora soddisfatti) → il CEO può passarla a `new_reale`, con «NOTIFICA» al Notifier.
+- Notti senza segnali (`nights_without_signals`; dopo 2 SMTrading scrive `lab.no_signals`
+  nel feed e su Telegram): il CEO decide se tenere le posizioni con le loro protezioni o
+  chiuderle (risposta al task «SENZA SEGNALI»; lo Sperimentatore manda la «CHIUSURA» al RM).
+
+Esempi:
+
+```json
+{"kind": "strategy", "summary": "LAB-7 approvata come sperimentale",
+ "outcome": "sperimentale", "subject": "Strategia LAB-7 nel Laboratorio",
+ "reason": "Sharpe 1,1 sul periodo nascosto sopra la soglia 0,9 (0,6 + 0,3 per 35 tentativi)",
+ "details": {"ref": "LAB-7", "status": "sperimentale", "by": "CEO",
+             "rationale": "soglia 0,6 + 0,3 (35 tentativi) = 0,9; nascosto 1,1; 31 operazioni"}}
+```
+
+```json
+{"kind": "strategy", "summary": "LAB-7 promossa a new", "outcome": "new",
+ "subject": "Strategia LAB-7 negli altri portafogli",
+ "reason": "Tutti i criteri del Laboratorio soddisfatti",
+ "details": {"ref": "LAB-7", "status": "new", "by": "CEO",
+             "portfolios": ["<portfolio_id>", "<portfolio_id>"],
+             "limits": {"max_positions": 2, "max_weight_pct": 10}}}
+```
+
+## §LAB3 · Laboratorio: ordini
+
+Nel Laboratorio (codice `LAB`) le proposte le fa lo **Sperimentatore** (al posto del PM),
+le approva il **RM**, le esegue l'**ES**: stesso flusso e stessi template («PROPOSTA
+<PROP-id> · LAB · <SIMBOLO> · buy», «CHIUSURA · LAB · <SIMBOLO> · totale», «ESEGUI»,
+«VETO»). Proposta `PROP-LAB-<AAAAMMGG>-<HHMM>-<n>`, registrata con `log_decision`
+`proposal` sul Laboratorio con `details.strategy_id` = il LAB-n; l'ES usa il PROP-id come
+`client_order_id`: è così che SMTrading riconosce la strategia.
+
+**Regole di SMTrading** (sugli ingressi; le uscite non sono mai bloccate), risposta
+`FORBIDDEN`:
+
+- «Nel Laboratorio solo strategie sperimentali attive (LAB-n approvate dal CEO)»: sul
+  Laboratorio solo LAB-n attive (`sperimentale` nei 5 posti, `new`, `new_reale`);
+- «Strategia sperimentale: solo nel Laboratorio»: una `sperimentale` altrove;
+- «Sul conto reale una strategia del Laboratorio solo dopo il secondo periodo (stato
+  new_reale)»: una `new` su un portafoglio con `mode: "reale"`.
+
+**Sperimentatore, checklist della proposta.**
+
+1. `get_lab_status` `lab_ref`: `active: true`; simbolo nell'universo; segnale `entry` della
+   sera prima in `get_active_signals` (Laboratorio), senza `held` né `open_entry`.
+2. `get_trading_halt`, `get_risk_limits` (kill switch, `status`, perdita giornaliera);
+   `get_market_status`, `get_instrument` (`lot_size`), `check_tradable`.
+3. `get_quote` (`ts`). **Dimensione**: la quota della strategia (4.000 €) divisa in parti
+   uguali tra i simboli dell'universo, meno quanto la strategia ha già investito
+   (`get_positions`); entro `buying_power_eur`; azioni UE a quantità intera (< 1 → niente).
+4. **Stop**: con `stop_pct` dichiarato, ingresso × (1 − `stop_pct`/100), come nello storico;
+   senza, uno stop di protezione largo (es. 3 ATR, `get_indicators`), scritto come
+   differenza dallo storico. **Target** lontano (almeno 3 volte la distanza dello stop):
+   l'uscita normale è il segnale `sell`.
+5. Mercato chiuso → ingresso `limit` con `valid_until` (data e ora ISO con fuso, di norma 30
+   minuti dopo l'apertura), `limit_price` = prezzo massimo accettabile.
+6. `preview_order`: `ok: true`. Poi `log_decision` `proposal` e «PROPOSTA» al RM (template
+   del PM, strategia = LAB-n, «segnale notturno del <giorno>»).
+7. Uscita (`side: exit` su una posizione aperta) → «CHIUSURA · LAB · <SIMBOLO> · totale» al
+   RM con il segnale e il P&L (`get_positions`).
+
+**Risk Manager.** Una proposta con un LAB-n vale come «strategia approvata» (regola 2) se:
+sul Laboratorio, la strategia è attiva in `get_lab_status`, il simbolo è nel suo universo e
+c'è il segnale della sera prima (`get_active_signals`); su un altro portafoglio, è `new` o
+`new_reale` con quel portafoglio tra i suoi (`get_decisions` `kind: "strategy"`, `ref`
+LAB-n). Veto se è `sperimentale` fuori dal Laboratorio, se il portafoglio ha `mode:
+"reale"` e non è `new_reale`, o se la dimensione supera la quota della strategia. Tutto il
+resto come ogni proposta (profilo del Laboratorio, controlli, contesto).
+
+**Execution Supervisor.** ESEGUI del Laboratorio come gli altri; mai cambiare il
+`client_order_id`. Un `FORBIDDEN` con uno dei tre messaggi sopra è una regola, non un
+permesso mancante: nessuna escalation, «non eseguito» con il messaggio, menziona il RM e chi
+ha proposto (lo Sperimentatore per il Laboratorio).
+
+**Portfolio Manager.** Una LAB-n `new`/`new_reale` sui tuoi portafogli si usa come una STR
+approvata (task «STRATEGIA APPROVATA LAB-n · <codice>», limiti dalla decisione): stesso
+universo, nessun altro simbolo. I suoi segnali sono quelli della sera prima (`type: "lab"`,
+`on: "nightly signal"`, calcolati alle 22:40, dopo il ciclo delle 22:15): li tratti alle
+09:05 e alle 15:35, mai nelle finestre pre-chiusura. `FORBIDDEN` «Sul conto reale…» →
+rinuncia finché non è `new_reale`.
+
+Esempio di proposta dello Sperimentatore:
+
+```json
+{"kind": "proposal", "portfolio_id": "<id del Laboratorio>", "symbols": ["MSFT"],
+ "summary": "Ingresso MSFT su segnale notturno di LAB-7",
+ "outcome": "proposta", "subject": "Acquisto MSFT nel Laboratorio",
+ "reason": "Segnale buy di LAB-7 alla chiusura di ieri", "confidence": 55,
+ "expected": {"return_pct": 2.0, "horizon_days": 10},
+ "details": {"ref": "PROP-LAB-20261208-2310-1", "by": "Sperimentatore",
+             "strategy_id": "LAB-7", "signal_day": "2026-12-08", "qty": "4",
+             "type": "limit", "limit_price": "455.00", "stop_loss": "432.25",
+             "take_profit": "523.25", "valid_until": "2026-12-09T16:00:00+01:00"}}
 ```

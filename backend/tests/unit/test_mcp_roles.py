@@ -23,6 +23,7 @@ ROLE_DOCS = {
     "market_analyst": "05-market-analyst.md", "news_analyst": "06-news-analyst.md",
     "quant_researcher": "07-quant-researcher.md",
     "performance_auditor": "08-performance-auditor.md", "notifier": "09-notifier.md",
+    "experimenter": "11-sperimentatore.md",
 }
 # mcp_audit_log, 14 days to 02/12: the tools each agent called (instrument.auto_add is an
 # audit event, not a tool)
@@ -111,6 +112,8 @@ def test_common_tools_for_everyone_and_role_by_name():
     assert allowed("quant_researcher", "run_backtest_batch")
     assert not allowed("ceo", "run_backtest_batch")
     assert not allowed("portfolio_manager", "place_order")
+    assert role_of("Sperimentatore") == "experimenter"
+    assert allowed("experimenter", "run_lab_backtest") and not allowed("experimenter", "place_order")
 
 
 async def test_every_tool_has_a_correct_example():

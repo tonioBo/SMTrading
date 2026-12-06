@@ -19,7 +19,7 @@ DOCS_DIR = Path(__file__).resolve().parents[3] / "docs" / "paperclip-agents"
 SLUGS = {
     "readme", "common", "ceo", "portfolio-manager", "risk-manager", "execution-supervisor",
     "market-analyst", "news-analyst", "quant-researcher", "performance-auditor", "notifier",
-    "appendice",
+    "appendice", "sperimentatore",
 }
 
 
@@ -330,7 +330,7 @@ async def test_export_is_idempotent_and_atomic(export_dir, admin):
     ino = f.stat().st_ino
     r = await admin.client.post("/api/agent-docs/export")
     assert r.status_code == 200
-    assert r.json() == {"exported": 9, "dir": str(export_dir), "ok": True}
+    assert r.json() == {"exported": 10, "dir": str(export_dir), "ok": True}
     assert f.stat().st_mtime_ns == before and f.stat().st_ino == ino  # unchanged: not rewritten
     assert not [p for d in export_dir.iterdir() if d.is_dir() for p in d.glob(".tmp-*")]
     await admin.client.put("/api/agent-docs/ceo", json={"body": "# CEO\nnuovo", "base_version": 1})
@@ -404,7 +404,7 @@ async def test_export_status_and_endpoint_auth(export_dir, admin):
     assert st["ok"] is True and st["error"] is None and st["last_export_at"]
     assert st["entry_file"] == "AGENTS.md"
     assert st["agents"][0] == {"slug": "ceo", "path": "/smtrading-instructions/ceo"}
-    assert len(st["agents"]) == 9
+    assert len(st["agents"]) == 10
     async with httpx.AsyncClient(transport=c._transport, base_url="http://test",
                                  cookies=c.cookies) as no_csrf:
         assert (await no_csrf.post("/api/agent-docs/export")).status_code == 403

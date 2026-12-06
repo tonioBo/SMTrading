@@ -27,6 +27,11 @@ Read only: one bounded query per source, nothing written, nothing published.
                                           last attempt of each day)
     tv_events        a screen sent to a TV  Portale → Schermo TV («schermata <nome>»,
                                           «rotazione», «spegnimento»)
+    lab_nights       a lab night          Storico prezzi → Gabbia del Laboratorio → Database
+                                          («segnali LAB-n», «codice in errore LAB-n»); a cage
+                                          down stops at the Gabbia («gabbia ferma LAB-n»)
+    backtests        a lab run finished   Storico prezzi → Gabbia del Laboratorio → Database
+    (strategy lab)                        («prova LAB-n», «prova finale LAB-n»; by finished_at)
 
 Per-minute totals (`flow.pulses`, read only when the caller passes redis; one event per minute
 and kind, at the minute's end, with its `count`; their own budget, so they never crowd the
@@ -54,7 +59,7 @@ only the symbol (`symbol`, or the first of `symbols`) leaves the database.
 
 Event ids are stable (`mcp:<id>`, `order:<id>:sent`, `order:<id>:rejected`, `fill:<id>`,
 `twin:<id>`, `wake:<id>`, `tg:<id>`, `auto:<id>`, `export:<tipo>:<giorno>:<versione>`,
-`storico:<tipo>:<giorno>:<versione>`, `tv:<id>`, `portal:<id>`,
+`storico:<tipo>:<giorno>:<versione>`, `tv:<id>`, `portal:<id>`, `labnight:<ref>:<day>`, `labrun:<id>`,
 `pulse:<minute>:<kind>:<values>:<outcome>`): the page polls with a time cursor and drops the ids it has seen.
 
 Replay («moviola», `replay_events`): a closed window `from <= ts <= to` (an MCP call by
@@ -75,6 +80,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from smtrading.agents.models import McpAuditLog
 from smtrading.autorules.tables import REJECTED as AUTO_REJECTED
 from smtrading.autorules.tables import AutoTrade
+from smtrading.backtest.models import Backtest, BacktestStatus
 from smtrading.brokers.models import BrokerLink
 from smtrading.engine.models import Fill, Order, OrderStatus
 from smtrading.flow import pulses
@@ -90,6 +96,7 @@ from smtrading.flow.map import (
 from smtrading.intraday.models import FAILED as WAKE_FAILED
 from smtrading.intraday.models import TELEGRAM as WAKE_TELEGRAM
 from smtrading.intraday.models import WOKEN, IntradayTrigger
+from smtrading.lab.models import LabNight
 from smtrading.neurograph.models import NeurographExport
 from smtrading.portfolios.models import neurograph_portfolio_ids
 from smtrading.storico.models import StoricoSend
@@ -498,8 +505,47 @@ async def _storico(session, since, until, limit) -> list[dict]:
             for r in (await session.execute(q)).all()]
 
 
+def lab_night_route(status: str, ref: str) -> tuple[list[str], list[str], str]:
+    """(path, hops, outcome) of a lab night (lab.nightly statuses)."""
+    if status == "gabbia_ferma":
+        return ["sp", "gabbia"], [f"gabbia ferma {ref}"], "error"
+    if status == "ok":
+        return ["sp", "gabbia", "db"], ["dati della notte", f"segnali {ref}"], "ok"
+    return ["sp", "gabbia", "db"], ["dati della notte", f"codice in errore {ref}"], "error"
+
+
+def lab_run_route(kind: str | None, ref: str, failed: bool) -> tuple[list[str], list[str], str]:
+    """(path, hops, outcome) of a finished lab run (development or final)."""
+    what = "prova finale" if kind == "holdout" else "prova"
+    return (["sp", "gabbia", "db"], ["dati della prova", f"{what} {ref}"],
+            "error" if failed else "ok")
+
+
+async def _lab(session, since, until, limit) -> list[dict]:
+    """The Laboratorio's cage: each night of a lab strategy (lab_nights, by created_at) and
+    each lab run when it ended (backtests of strategy lab, by finished_at)."""
+    out = []
+    q = (select(LabNight.ref, LabNight.day, LabNight.status, LabNight.created_at)
+         .where(LabNight.created_at > since, LabNight.created_at <= until)
+         .order_by(LabNight.created_at, LabNight.ref).limit(limit))
+    for r in (await session.execute(q)).all():
+        path, hops, outcome = lab_night_route(r.status, r.ref)
+        out.append(_event(f"labnight:{r.ref}:{r.day.isoformat()}", r.created_at, "lab", "gabbia",
+                          path, hops, outcome))
+    q = (select(Backtest.id, Backtest.params, Backtest.status, Backtest.finished_at)
+         .where(Backtest.strategy == "lab", Backtest.finished_at > since,
+                Backtest.finished_at <= until)
+         .order_by(Backtest.finished_at, Backtest.id).limit(limit))
+    for r in (await session.execute(q)).all():
+        params = r.params or {}
+        path, hops, outcome = lab_run_route(params.get("kind"), str(params.get("lab_ref") or "LAB"),
+                                            r.status == BacktestStatus.failed)
+        out.append(_event(f"labrun:{r.id}", r.finished_at, "lab", "gabbia", path, hops, outcome))
+    return out
+
+
 _SOURCES = (_mcp, _orders_sent, _orders_rejected, _fills, _auto, _twins, _wakes, _telegram,
-            _portal, _exports, _storico, _tv)
+            _portal, _exports, _storico, _tv, _lab)
 
 
 def _key(e: dict) -> tuple:

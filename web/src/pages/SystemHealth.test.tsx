@@ -140,6 +140,36 @@ describe("SystemHealth", () => {
     expect(within(dirs).getAllByRole("listitem")[1]).toHaveTextContent("cartella non disponibile");
   });
 
+  it("shows the Laboratorio's cage: up or down, queued jobs, last error", async () => {
+    body = {
+      ...HEALTH_OK,
+      status: "attenzione",
+      reasons: ["Laboratorio: gabbia ferma nella notte del 04/12, nessun segnale per LAB-3"],
+      sections: {
+        ...HEALTH_OK.sections,
+        lab: {
+          status: "attenzione",
+          label: "Laboratorio",
+          summary: "Laboratorio: gabbia ferma nella notte del 04/12, nessun segnale per LAB-3",
+          reasons: ["Laboratorio: gabbia ferma nella notte del 04/12, nessun segnale per LAB-3"],
+          last_night: "2026-12-04",
+          cage_up: false,
+          strategies: 2,
+          queued_jobs: 1,
+          last_error: { ref: "LAB-2", day: "2026-12-02", message: "ZeroDivisionError: division by zero" },
+        },
+      },
+    };
+    renderApp("/salute-sistema");
+    const lab = await screen.findByRole("region", { name: "Laboratorio" });
+    expect(lab).toHaveTextContent("Attenzione");
+    expect(lab).toHaveTextContent("ferma");
+    expect(lab).toHaveTextContent("04/12/2026");
+    expect(lab).toHaveTextContent("Lavori in coda1");
+    expect(lab).toHaveTextContent("LAB-2 · 02/12/2026: ZeroDivisionError: division by zero");
+    expect(within(lab).getByRole("link", { name: "Sperimentatore" })).toHaveAttribute("href", "/sperimentatore");
+  });
+
   it("stacks the tables as cards on a phone", async () => {
     body = PROBLEM;
     setViewportWidth(390);

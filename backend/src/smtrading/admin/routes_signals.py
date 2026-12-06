@@ -6,7 +6,8 @@ Read-only (a viewer can read it).
 value_closed, value_now, threshold, direction, distance, triggered_closed, triggered_now,
 as_of, position: {qty, avg_price}|null, open_entry, exit: {rule, value, threshold,
 distance, triggered}|null (only in position), filters: [{rule, value, threshold,
-passed}] (the entry filters; empty without)}], intraday}]}]}: numbers as strings,
+passed}] (the entry filters; empty without)}], intraday, lab_status (only a lab strategy:
+sperimentale | new | new_reale)}]}]}: numbers as strings,
 `intraday` true for a strategy on an intraday timeframe of a portfolio with mode A on
 (INTRADAY_TIMEFRAMES, `intraday_enabled`), value_now null
 without a forming bar (market closed,
@@ -71,6 +72,7 @@ def _payload(items: list[StrategySignal], as_of: datetime,
             "timeframe": s.timeframe, "status": s.status,
             "symbols": [_public(r) for r in s.symbols],
             "intraday": s.timeframe in INTRADAY_TIMEFRAMES and s.portfolio_id in intraday_ids,
+            **({"lab_status": s.lab_status} if s.lab_status else {}),
         })
     return to_jsonable({"as_of": as_of, "portfolios": list(groups.values())})
 

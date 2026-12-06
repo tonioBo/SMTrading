@@ -51,12 +51,12 @@ def test_every_broker_kind_has_a_label():
 
 def test_static_nodes():
     assert set(STATIC_NODES) == {"pc", "portal", "mcp", "rules", "ng", "eng", "db", "px", "sync", "sim", "tg",
-                                 "tv", "twins", "wake", "sorv", "ds", "sp"}
+                                 "tv", "twins", "wake", "sorv", "ds", "sp", "gabbia"}
     columns = {k: n["column"] for k, n in STATIC_NODES.items()}
     assert columns == {"pc": 1, "portal": 1, "mcp": 2, "rules": 2, "twins": 2, "wake": 2, "sorv": 2,
                        "ng": 3, "eng": 3,
                        "db": 3,
-                       "px": 3, "ds": 3, "sp": 3,
+                       "px": 3, "ds": 3, "sp": 3, "gabbia": 3,
                        "sync": 4, "sim": 4, "tg": 4, "tv": 4}
     kinds = {"agent", "core", "db", "data", "ng", "tg", "tv", "broker"}
     for n in STATIC_NODES.values():
@@ -107,6 +107,29 @@ def test_the_day_wake_path_signals_to_the_portfolio_manager():
     assert STATIC_NODES["wake"]["label"] == "Sveglia in giornata"
     assert link_key("wake", "pc") == "pc|wake"  # the task travels back to Paperclip
     assert _tool({"kind": "wake", "hops": ["segnale"]}) == "sveglia in giornata"
+
+
+def test_the_laboratorio_cage_path():
+    """«Gabbia del Laboratorio»: the data of a lab run or of a night come from the price history (Storico
+    prezzi), the cage runs the code, the results (signals, the run's result) go to the Database."""
+    from smtrading.flow.events import lab_night_route, lab_run_route
+    from smtrading.flow.map import STATIC_LINKS, STATIC_NODES, link_key
+    from smtrading.flow.summary import _tool
+    node = STATIC_NODES["gabbia"]
+    assert node["label"] == "Gabbia del Laboratorio" and node["kind"] == "core"
+    for pair in (("sp", "gabbia"), ("gabbia", "db")):
+        assert pair in STATIC_LINKS, pair
+    assert link_key("db", "gabbia") == "gabbia|db"
+    assert lab_night_route("ok", "LAB-3") == (["sp", "gabbia", "db"],
+                                              ["dati della notte", "segnali LAB-3"], "ok")
+    assert lab_night_route("errore", "LAB-3") == (["sp", "gabbia", "db"],
+                                                  ["dati della notte", "codice in errore LAB-3"], "error")
+    assert lab_night_route("gabbia_ferma", "LAB-3") == (["sp", "gabbia"], ["gabbia ferma LAB-3"], "error")
+    assert lab_run_route("sviluppo", "LAB-4", False) == (["sp", "gabbia", "db"],
+                                                         ["dati della prova", "prova LAB-4"], "ok")
+    assert lab_run_route("holdout", "LAB-4", True) == (["sp", "gabbia", "db"],
+                                                       ["dati della prova", "prova finale LAB-4"], "error")
+    assert _tool({"kind": "lab", "hops": ["dati della notte"]}) == "gabbia del Laboratorio"
 
 
 def test_the_tv_link_database_to_the_tv_screen():
