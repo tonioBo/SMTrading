@@ -399,3 +399,19 @@ def test_the_cage_beats_while_a_run_is_executing(tmp_path, monkeypatch):
         t.join()
     assert result(job)["full"]["status"] == "ok"
     assert len(seen) >= 5, seen
+
+
+def test_a_job_whose_folder_vanished_does_not_stop_the_cage(tmp_path, monkeypatch):
+    from smt_lab import server
+    job = tmp_path / "gone"
+    job.mkdir()
+    (job / "READY").touch()
+
+    def vanish(j, lim):
+        import shutil
+        shutil.rmtree(j)
+        raise RuntimeError("cartella sparita")
+
+    monkeypatch.setattr(server, "process_job", vanish)
+    server.take(job, server.Limits())  # must not raise
+    assert not job.exists()

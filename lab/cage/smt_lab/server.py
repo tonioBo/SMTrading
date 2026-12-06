@@ -270,13 +270,21 @@ def serve(root: Path = ROOT, lim: Limits = Limits()) -> None:
         except OSError:
             jobs = []
         for job in jobs[:1]:
-            try:
-                mark_started(job)
-                process_job(job, lim)
-            except Exception as e:  # noqa: BLE001 - a broken job must not stop the cage
-                (job / "result.json").write_text(json.dumps({"error": f"lavoro illeggibile: {e}"}))
-                (job / "DONE").touch()
+            take(job, lim)
         time.sleep(1)
+
+
+def take(job: Path, lim: Limits) -> None:
+    """One job; a broken job, or one whose folder vanished meanwhile (the worker gave up), never stops the cage."""
+    try:
+        mark_started(job)
+        process_job(job, lim)
+    except Exception as e:  # noqa: BLE001
+        try:
+            (job / "result.json").write_text(json.dumps({"error": f"lavoro illeggibile: {e}"}))
+            (job / "DONE").touch()
+        except OSError:
+            pass
 
 
 if __name__ == "__main__":
