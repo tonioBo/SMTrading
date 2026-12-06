@@ -24,7 +24,9 @@ The kept data (`storico.dati`, since 04/12/2026), each kind off until chosen on 
 - `eventi`: the calendar events written or changed that day {id, fonte, tipo, simbolo, valuta, titolo, ora, data,
   importanza, effettivo, previsto, precedente, modulo, link, dati, aggiornato}.
 A row changed later (a revised macro value, an actual figure, a story's new symbol) comes again in a later day's
-file with the same key (`id`, or fonte+serie+data, fonte+mercato+ora): the receiver keeps the latest. 200/201 for every part = the day is `confirmed`; 400 = `rejected` (waits for a fix, one Telegram alert);
+file with the same key (`id`, or fonte+serie+data, fonte+mercato+ora): the receiver keeps the latest.
+A day without rows of a light kind (the kept data, `prezzi`) goes once as one empty part, so the receiver knows it is
+complete; `1d`/`1m` send only the days with bars (see `plan`). 200/201 for every part = the day is `confirmed`; 400 = `rejected` (waits for a fix, one Telegram alert);
 401/403, 5xx, timeout = `failed` (tried again at the next pass; an unreachable Sestante or a refused key ends the
 pass). A retry sends the same export ids again: always safe. A confirmed day that the backfill or the evening refresh
 changes is marked `stale` and sent again with the next version (Sestante replaces the day); a stale `1m` day (about a
@@ -174,6 +176,10 @@ DATI: dict[str, tuple[str, str, str]] = {
 }
 
 
+# the light kinds: a never-sent day goes even without rows, as one empty part (`plan`)
+EMPTY_TOO = frozenset({"prezzi", *DATI})
+
+
 def _iso(v: Any) -> str | None:
     return None if v is None else v.isoformat()
 
@@ -316,18 +322,9 @@ async def _record(session: AsyncSession, tipo: str, day: date, version: int, r: 
                                                      set_={**values, "attempts": StoricoSend.attempts + 1}))
 
 
-async def _days_dati(session: AsyncSession, tipo: str, first: date, last: date) -> set[date]:
-    table, col, _ = DATI[tipo]
-    a, b = _bounds(first)[0], _bounds(last)[1]
-    rows = await session.scalars(text(
-        f"SELECT DISTINCT (({col}) AT TIME ZONE 'UTC')::date FROM {table} WHERE {col} >= :a AND {col} < :b"),
-        {"a": a, "b": b})
-    return set(rows.all())
-
-
 async def first_day(session: AsyncSession, tipo: str, now: datetime) -> date:
     """The oldest day that may hold data of `tipo` (the oldest partition of its table; the kept data: its oldest
-    row)."""
+    row; `prezzi`: the first day with ticks of its oldest partition, one indexed probe a day)."""
     if tipo in DATI:
         table, col, _ = DATI[tipo]
         oldest = await session.scalar(text(f"SELECT min({col}) FROM {table}"))
@@ -339,7 +336,12 @@ async def first_day(session: AsyncSession, tipo: str, now: datetime) -> date:
     if not names:
         return now.date()
     y, m = names[0].rsplit("_y", 1)[1].split("m")
-    return date(int(y), int(m), 1)
+    first = date(int(y), int(m), 1)
+    if tipo == "prezzi":  # its empty days go too: from the first day with ticks, not the partition's first
+        today = now.astimezone(UTC).date()
+        while first < today and not await has_data(session, tipo, first):
+            first += timedelta(days=1)
+    return first
 
 
 def night_start(now: datetime) -> datetime:
@@ -350,8 +352,14 @@ def night_start(now: datetime) -> datetime:
 
 
 async def plan(session: AsyncSession, tipo: str, now: datetime, limit: int) -> list[tuple[date, int]]:
-    """(day, version) to send, most recent first: a day never sent (v1, only with data), a failed one (again), a
-    stale one (next version; a 1m one only if not sent yet this night). A rejected day waits."""
+    """(day, version) to send, most recent first: a day never sent (v1), a failed one (again), a stale one (next
+    version; a 1m one only if not sent yet this night). A rejected day waits.
+
+    A never-sent day of a light kind (`EMPTY_TOO`: the kept data and `prezzi`) goes even without rows, as one empty
+    part, from the kind's first day on: the day is legitimately empty (no events, no quotes collected) and Sestante
+    then knows it is complete, not missing. `1d` and `1m` keep «only with data»: a day without bars is a day the
+    markets were closed (weekends, holidays), not a day of the series, and sending them would mean thousands of empty
+    days since 2015 for nothing. The per-pass limit (DAYS_PER_PASS) caps any catch-up of empty days."""
     since = night_start(now)
     last = (now - SETTLE).astimezone(UTC).date() - timedelta(days=1)
     first = await first_day(session, tipo, now)
@@ -360,14 +368,17 @@ async def plan(session: AsyncSession, tipo: str, now: datetime, limit: int) -> l
     if tipo == "1d":
         days_1d = set((await session.scalars(text("SELECT DISTINCT day FROM bars_1d WHERE day >= :a AND day <= :b"),
                                              {"a": first, "b": last})).all())
-    elif tipo in DATI:
-        days_1d = await _days_dati(session, tipo, first, last) if first <= last else set()
     out: list[tuple[date, int]] = []
     day = last
     while day >= first and len(out) < limit:
         row = sent.get(day)
         if row is None:
-            has = (day in days_1d) if days_1d is not None else await has_data(session, tipo, day)
+            if tipo in EMPTY_TOO:
+                has = True  # an empty day goes too, as one empty part
+            elif days_1d is not None:
+                has = day in days_1d
+            else:
+                has = await has_data(session, tipo, day)
             if has:
                 out.append((day, 1))
         elif row.status == FAILED:

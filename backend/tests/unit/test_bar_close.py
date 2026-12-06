@@ -117,3 +117,61 @@ def test_session_date_of_the_stamp():
     assert bar_is_closed("NYSE", D1, utc(2026, 11, 17, 14, 30), utc(2026, 11, 17, 21, 15))
     # 17/11 at 15:00 Milan (14:00 UTC) is the 17th's MTA session, not the 18th's
     assert bar_is_closed("MTA", D1, utc(2026, 11, 17, 14), utc(2026, 11, 17, 16, 50))
+
+
+# ---- only the tail can still be open: older bars skip the session computation ----
+
+def _reference(market, tf, ts, now) -> bool:
+    """The rule computed in full for every bar (session close, or ts + duration)."""
+    from smtrading.marketdata.bar_close import TIMEFRAME_DURATION, bar_close_time
+    close = bar_close_time(market, tf, ts)
+    return ts + TIMEFRAME_DURATION[tf] <= now if close is None else close <= now
+
+
+def _series(start: datetime, step: timedelta, end: datetime) -> list[datetime]:
+    out, ts = [], start
+    while ts <= end:
+        out.append(ts)
+        ts += step
+    return out
+
+
+@pytest.mark.parametrize("market", ["NYSE", "MTA", "LSE", "CRYPTO", "FX", None])
+@pytest.mark.parametrize("now", [
+    utc(2026, 11, 17, 20, 0),    # NYSE session open: today's bar forming
+    utc(2026, 11, 17, 21, 15),   # after the NYSE close + grace
+    utc(2026, 11, 21, 12, 0),    # a Saturday
+    utc(2026, 11, 26, 18, 0),    # Thanksgiving
+    utc(2026, 11, 27, 18, 5),    # early close, inside the grace
+    utc(2026, 12, 25, 10, 0),    # Christmas
+])
+def test_same_result_as_the_full_rule_on_every_timeframe(market, now):
+    cases = [
+        (D1, _series(utc(2026, 9, 1), timedelta(days=1), now + timedelta(days=1))),
+        (D1, _series(utc(2026, 9, 1, 23), timedelta(days=1), now + timedelta(days=1))),  # Europe midnights
+        (D1, _series(utc(2026, 9, 1, 5), timedelta(days=1), now + timedelta(days=1))),  # New York midnights
+        (W1, _series(utc(2026, 6, 1), timedelta(weeks=1), now + timedelta(weeks=1))),
+        (H1, _series(now - timedelta(days=5), timedelta(hours=1), now + timedelta(hours=2))),
+        (Timeframe.m1, _series(now - timedelta(hours=6), timedelta(minutes=1), now + timedelta(minutes=3))),
+    ]
+    for tf, stamps in cases:
+        for ts in stamps:
+            assert bar_is_closed(market, tf, ts, now) == _reference(market, tf, ts, now), (tf, ts)
+
+
+def test_a_long_daily_history_computes_only_the_tail_sessions(monkeypatch):
+    import time as _time
+
+    from smtrading.marketdata import bar_close
+    calls = []
+    real = bar_close._session
+    monkeypatch.setattr(bar_close, "_session", lambda m, d: calls.append(d) or real(m, d))
+    now = utc(2026, 12, 4, 22)
+    stamps = _series(utc(1998, 1, 2), timedelta(days=1), now)  # ~10,500 bars, before the calendar too
+    assert len(stamps) > 7000
+    set_closures([])  # nothing memoised
+    started = _time.perf_counter()
+    closed = [ts for ts in stamps if bar_is_closed("NYSE", D1, ts, now)]
+    assert _time.perf_counter() - started < 0.2
+    assert len(calls) <= 10
+    assert closed == [ts for ts in stamps if _reference("NYSE", D1, ts, now)]

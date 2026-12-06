@@ -46,6 +46,12 @@ _DURATION = {
     Timeframe.w1: timedelta(weeks=1),
 }
 TIMEFRAME_DURATION = _DURATION  # public alias: the one timeframe-duration map
+# a bar this long past its duration is closed by either rule: a session close falls at
+# most a day after the bar's period (its local date is within a day of the stamp, the
+# session ends on that local date) plus the grace. Older bars skip the session lookup, so
+# a history of thousands of bars computes only the last few sessions (pandas, ~0.2 ms
+# each, and raising for every day before the calendar's window)
+_SURELY_CLOSED = timedelta(days=3)
 
 
 def close_grace(market: str) -> timedelta:
@@ -85,6 +91,8 @@ def bar_close_time(market: str | None, tf: Timeframe, ts: datetime) -> datetime 
 
 
 def bar_is_closed(market: str | None, tf: Timeframe, ts: datetime, now: datetime) -> bool:
+    if ts + _DURATION[tf] + _SURELY_CLOSED <= now:
+        return True
     close = bar_close_time(market, tf, ts)
     if close is None:
         return ts + _DURATION[tf] <= now
