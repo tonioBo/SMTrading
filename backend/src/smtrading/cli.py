@@ -48,6 +48,7 @@
                              and trades of a test portfolio without agents, no active rule
                              and no open trade; the same as DELETE
                              /api/portfolios/{id}/auto-rules, audited)
+    lab-setup                (the Laboratorio portfolio of the lab strategies, smtrading.lab.setup)
     twins-setup              («Gemelli senza agenti», smtrading.twins.setup: creates the
                              missing twin of every portfolio of the active campaigns and
                              prints one plain line per portfolio, created or already
@@ -105,6 +106,7 @@ from smtrading.engine.service import (
     place_order,
 )
 from smtrading.events import discard_post_commit, dispatch_post_commit, json_safe
+from smtrading.lab.setup import setup_lab
 from smtrading.marketdata.router import MarketDataRouter
 from smtrading.neurograph.export import KINDS as NEUROGRAPH_KINDS
 from smtrading.neurograph.sender import CONFIRMED as NEUROGRAPH_CONFIRMED
@@ -258,6 +260,7 @@ def build_parser() -> argparse.ArgumentParser:
     autorules_sub.add_parser(
         "purge", help="delete the rules and trades of a test portfolio without agents"
     ).add_argument("--portfolio", required=True)
+    sub.add_parser("lab-setup", help="create the Laboratorio portfolio (once; idempotent)")
     sub.add_parser("twins-setup",
                    help="create the missing twins («Gemelli senza agenti») of the active "
                         "campaigns' portfolios (idempotent; prints what it created)")
@@ -671,6 +674,8 @@ async def execute(
             return await execute_agent(args, session)
         case "twins-setup":
             return setup_text(await setup_twins(session, qs))
+        case "lab-setup":
+            return await setup_lab(session)
         case "order":
             req = PlaceOrderRequest(
                 portfolio_id=await _portfolio_id(session, args.portfolio),
