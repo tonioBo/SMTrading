@@ -507,7 +507,7 @@ async def _whole(session: AsyncSession, router: Any, row: PriceBackfill, now: da
     changed = sorted({d for d in old if d not in new} | {d for d, b in new.items()
                                                          if d not in old or not _same(old[d], b)})
     first = row.target_ts if ans.complete else min(b.ts for b in bars)
-    await store.drop_history(session, row.symbol, "1d", before=end)
+    await store.drop_history(session, row.symbol, "1d", before=end, since=row.target_ts)  # older ones kept
     n = await store.write_bars(session, "1d", store.bar_rows(row.symbol, provider, bars))
     await count_rows(redis, "1d", n)
     await store.add_coverage(session, row.symbol, "1d", first, end)
@@ -556,11 +556,12 @@ WHERE b.symbol = due.symbol AND b.kind = '1d'
 async def _probe(session: AsyncSession, now: datetime, calls: int) -> int:
     """The daily rows done short of their target whose probe is due (`probe_on`) go on from their first stored bar,
     at most one per PROBE_CALLS requests of the pass (the ones reopened and not settled yet included: pending with a
-    `probe_on`, whatever their note). Returns the rows reopened."""
+    `probe_on`, whatever their note, of active instruments). Returns the rows reopened."""
     waiting = int(await session.scalar(
-        select(func.count()).select_from(PriceBackfill).where(
-            PriceBackfill.kind == "1d", PriceBackfill.status == "pending",
-            PriceBackfill.probe_on.is_not(None))) or 0)
+        select(func.count()).select_from(PriceBackfill)
+        .join(Instrument, Instrument.symbol == PriceBackfill.symbol)
+        .where(PriceBackfill.kind == "1d", PriceBackfill.status == "pending", PriceBackfill.probe_on.is_not(None),
+               Instrument.active.is_(True))) or 0)
     n = max(1, calls // PROBE_CALLS) - waiting
     if n <= 0:
         return 0

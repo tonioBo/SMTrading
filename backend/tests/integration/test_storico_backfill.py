@@ -933,3 +933,33 @@ async def test_probes_waiting_are_counted_whatever_their_note(env):
         assert await backfill._probe(s, NOW, 20) == 1
         await s.execute(text("UPDATE price_backfill SET note = 'alpaca: RuntimeError' WHERE status = 'pending'"))
         assert await backfill._probe(s, NOW, 20) == 0  # one waiting already (an error replaced its note)
+
+
+async def test_a_replacement_keeps_the_bars_older_than_the_target(env):
+    sm, redis = env
+    await _only_aapl_daily(sm)
+    first = datetime(2016, 1, 4, 5, tzinfo=UTC)
+    await _store_aapl(sm, [("alpaca", weekdays(first, raw))], "alpaca", first)
+    old = backfill.target_of("1d", NOW) - timedelta(days=10)
+    async with sm() as s:
+        await store.write_bars(s, "1d", store.bar_rows("AAPL", "other", [bar(old, "100")]))
+        await s.commit()
+    router = ProvidersRouter({"alpaca": weekdays(first, raw),
+                              "yahoo": weekdays(datetime(1990, 1, 2, tzinfo=UTC), adjusted)})
+    await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)
+    rows = await _series(sm)
+    assert rows[0].provider == "other" and {r.provider for r in rows[1:]} == {"yahoo"}
+
+
+async def test_a_deactivated_instrument_does_not_block_the_probes(env):
+    sm, _ = env
+    async with sm() as s:
+        await backfill.seed(s, NOW)
+        await s.execute(text("UPDATE price_backfill SET status = 'done', cursor_ts = :c, probe_on = :d"),
+                        {"c": datetime(2016, 1, 4, 5, tzinfo=UTC), "d": NOW.date()})
+        await s.execute(text("UPDATE price_backfill SET probe_on = NULL WHERE kind = '1m'"))
+        await s.execute(text("UPDATE price_backfill SET status = 'pending' WHERE symbol = 'MSFT' AND kind = '1d'"))
+        await s.execute(text("UPDATE instruments SET active = false WHERE symbol = 'MSFT'"))
+        await s.commit()
+    async with sm() as s:
+        assert await backfill._probe(s, NOW, 20) == 1  # AAPL's
