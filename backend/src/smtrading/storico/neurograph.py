@@ -267,10 +267,16 @@ async def post_part(client: httpx.AsyncClient, url: str, key: str, tipo: str, da
     return SendResult(FAILED, msg, code, rows, stop=code in (404, 503))
 
 
+def encode_batch(tipo: str, rows: list[Any]) -> list[bytes]:
+    """The JSON Lines of a batch of rows (run in a thread: a 1m day is about a million rows)."""
+    return [json.dumps(row_of(tipo, r), ensure_ascii=False, separators=(",", ":")).encode("utf-8") for r in rows]
+
+
 async def send_day(sessionmaker: async_sessionmaker[AsyncSession], client: httpx.AsyncClient, url: str, key: str,
                    tipo: str, day: date, version: int, *, part_bytes: int = PART_BYTES) -> SendResult:
     """Stream the day's rows from the database, send them in parts; the result of the day (the first part that is
-    not confirmed, else the last one), with every row counted."""
+    not confirmed, else the last one), with every row counted. The rows come FETCH at a time and are encoded, and
+    the parts joined, in a thread: the event loop stays free for the other jobs."""
     sql, params = _query(tipo, day)
     total, part, result = 0, 0, None
     lines: list[bytes] = []
@@ -279,21 +285,22 @@ async def send_day(sessionmaker: async_sessionmaker[AsyncSession], client: httpx
     async def flush(last: bool) -> SendResult:
         nonlocal part, lines, size
         part += 1
-        r = await post_part(client, url, key, tipo, day, version, part, last, b"\n".join(lines), len(lines))
+        body = await asyncio.to_thread(b"\n".join, lines)
+        r = await post_part(client, url, key, tipo, day, version, part, last, body, len(lines))
         lines, size = [], 0
         return r
 
     async with sessionmaker() as session:
         stream = await session.stream(text(sql).execution_options(yield_per=FETCH), params)
-        async for r in stream:
-            line = json.dumps(row_of(tipo, r), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-            if lines and size + 1 + len(line) > part_bytes:
-                result = await flush(False)
-                if result.status != CONFIRMED:
-                    return SendResult(result.status, result.message, result.http_status, total, result.stop)
-            lines.append(line)
-            size += len(line) + (1 if len(lines) > 1 else 0)
-            total += 1
+        async for batch in stream.partitions(FETCH):
+            for line in await asyncio.to_thread(encode_batch, tipo, batch):
+                if lines and size + 1 + len(line) > part_bytes:
+                    result = await flush(False)
+                    if result.status != CONFIRMED:
+                        return SendResult(result.status, result.message, result.http_status, total, result.stop)
+                lines.append(line)
+                size += len(line) + (1 if len(lines) > 1 else 0)
+                total += 1
     result = await flush(True)  # the last part (an empty day: one empty part)
     return SendResult(result.status, result.message, result.http_status, total, result.stop)
 
