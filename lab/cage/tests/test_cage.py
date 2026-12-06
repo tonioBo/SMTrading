@@ -415,3 +415,44 @@ def test_a_job_whose_folder_vanished_does_not_stop_the_cage(tmp_path, monkeypatc
     monkeypatch.setattr(server, "process_job", vanish)
     server.take(job, server.Limits())  # must not raise
     assert not job.exists()
+
+
+def late_job(root: Path, code: str, runs):
+    """AAA has bars from D0; LATE, in the universe too, only from D0 + 20 days (like XLK in the
+    DB, whose daily bars begin in 2020)."""
+    job = make_job(root, code, runs, symbols=("AAA", "LATE"))
+    df = pd.read_parquet(job / "data" / "bars_1d.parquet")
+    df = df[(df["symbol"] == "AAA") | (df["day"] >= D0 + timedelta(days=20))]
+    df.reset_index(drop=True).to_parquet(job / "data" / "bars_1d.parquet")
+    return job
+
+
+def test_bars_of_a_universe_symbol_without_rows_is_empty(tmp_path):
+    from smt_lab.data import load
+    job = late_job(tmp_path, SIMPLE, [])
+    data = load(job, D0 + timedelta(days=9))
+    b = data.bars("LATE")
+    assert b.empty and list(b.columns) == ["open", "high", "low", "close", "volume"]
+    assert data.days("LATE") == []
+    assert len(data.bars("AAA")) == 10
+    assert data.bars("NOPE").empty
+
+
+def test_a_run_with_a_universe_symbol_without_rows_before_the_cut(tmp_path):
+    code = '''
+def signals(data):
+    out = {}
+    for s in data.universe:
+        b = data.bars(s)
+        out[s] = ["buy" if c > 15 else "hold" for c in b["close"]]
+    return out
+'''
+    job = late_job(tmp_path, code, [{"name": "full", "cutoff": None},
+                                    {"name": "cut-2024-01-10", "cutoff": "2024-01-10"}])
+    process_job(job, LIMITS)
+    r = result(job)
+    assert r["cut-2024-01-10"]["status"] == "ok", r["cut-2024-01-10"]
+    assert r["cut-2024-01-10"]["signals"]["LATE"] == {}
+    assert len(r["cut-2024-01-10"]["signals"]["AAA"]) == 10
+    assert r["full"]["status"] == "ok", r["full"]
+    assert len(r["full"]["signals"]["LATE"]) == 10

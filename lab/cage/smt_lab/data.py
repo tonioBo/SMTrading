@@ -125,8 +125,9 @@ class Data:
         return list(self._days.get(symbol, []))
 
     def bars(self, symbol: str) -> pd.DataFrame:
-        """Daily bars of one symbol, indexed by day."""
-        if symbol not in self._days or not len(self.bars_1d):
+        """Daily bars of one symbol, indexed by day; empty (same columns) when it has none by
+        the cutoff, even if it is in the universe."""
+        if not self._days.get(symbol):
             return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
         return self.bars_1d.xs(symbol, level=0)
 
