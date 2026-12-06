@@ -3,7 +3,9 @@
 Built on the «Segnali» page's computation (signals.service through the cached answer of
 GET /api/signals, `admin.routes_signals.cached_body`): a fresh answer is reused, a stale one
 (at most KEEP_S old) is served at once and recomputed in the background, so a call never
-reads every symbol from the providers. `as_of` says when it was computed.
+reads every symbol from the providers. `as_of` says when it was computed. When no fresh answer
+is cached and none of the asked portfolios has a strategy (approved or lab), the answer is
+empty at once (`as_of` now): nothing is computed for them.
 
 A signal is an entry (`triggered_now` of the entry rule, its filters included) or an exit
 (the exit rule fires while the portfolio holds the symbol). `held` / `qty` say whether the
@@ -15,6 +17,7 @@ portfolio of the agent (read permission). Strategies not "ok" (incomplete data,
 unsupported type) are counted in `not_evaluated` and give no signal.
 """
 
+from datetime import UTC, datetime
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
@@ -25,6 +28,7 @@ from smtrading.agents.service import agent_portfolio_ids, require_permission
 from smtrading.mcp.dto import parse_uuid
 from smtrading.mcp.runtime import ToolCtx, get_runtime, run_tool
 from smtrading.portfolios.models import Portfolio
+from smtrading.signals.service import portfolios_with_strategies
 
 NOTE = ("Signals of the approved strategies on the newest data (the forming bar when the market is "
         "open, else the last closed bar). Check one with get_indicators / get_bars only when needed; "
@@ -92,7 +96,8 @@ def active_signals(body: dict, portfolios: dict[str, Portfolio]) -> dict:
 
 
 async def _get_active_signals(ctx: ToolCtx, portfolio_id: Any) -> dict:
-    from smtrading.admin.routes_signals import cached_body  # the admin module imports mcp.dto
+    # the admin module imports mcp.dto
+    from smtrading.admin.routes_signals import _fresh, cached_body, cached_signals
 
     pid = parse_uuid(portfolio_id, "portfolio_id")
     if pid is not None:
@@ -104,6 +109,13 @@ async def _get_active_signals(ctx: ToolCtx, portfolio_id: Any) -> dict:
         if ids else {}
     if not rows:
         return active_signals({"portfolios": []}, {})
+    now = datetime.now(UTC)
+    cached = await cached_signals(ctx.redis)
+    if (cached is None or not _fresh(cached, now)) and \
+            not {str(p) for p in await portfolios_with_strategies(ctx.session, now)} & set(rows):
+        # nothing to compute for these portfolios (e.g. the Laboratorio without lab strategies):
+        # no market data, no recomputation of the other portfolios' signals
+        return active_signals({"as_of": now.isoformat(), "portfolios": []}, rows)
     body = await cached_body(ctx.redis, get_runtime().sessionmaker, ctx.router, ctx.session)
     return active_signals(body, rows)
 
