@@ -66,7 +66,8 @@ riguardano solo le strategie con crypto nell'universo; la ricerca si fa tutti i 
      → «PROMUOVI · LAB-n · <new|new_reale|ritiro>» al **CEO**, una volta per passaggio
      (cerca prima i tuoi task già creati, anche chiusi).
 3. **Ordini del Laboratorio**: `get_active_signals` con `portfolio_id` del Laboratorio;
-   segnali con `bar_time` di oggi (`on: "nightly signal"`):
+   segnali con `bar_time` di oggi (`on: "nightly signal"`; `computing: true` = ancora in calcolo,
+   richiamalo tra circa un minuto):
    - `side: exit` (posizione aperta) → «CHIUSURA · LAB · <SIMBOLO> · totale» al **RM**;
    - `side: entry` senza `held` né `open_entry` → proposta per **l'apertura successiva**
      (checklist in §LAB3): ingresso `limit`, `valid_until` = data e ora ISO con fuso (di

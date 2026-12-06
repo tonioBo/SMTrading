@@ -79,12 +79,14 @@ hold-out run in short, for the CEO who cannot read them with get_backtest); sche
 05/12/2026 notte (Task 9b, owner decision): run_lab_backtest describes the `data` the code gets, with bars_1m
 and ticks read one symbol at a time; schema unchanged.
 06/12/2026 (final review fix I-8): run_lab_holdout describes that it needs a completed development run of the
-same code and that a final run failed for a reason not of the code can be asked again; schema unchanged."""
+same code and that a final run failed for a reason not of the code can be asked again; schema unchanged.
+06/12/2026 (fix/signals-wait-cap, owner decision): get_active_signals describes `computing` (a cold cache
+answered within ~8 s, under the about 10 s Paperclip limit; call again in about a minute); schema unchanged."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "f400017a19f77704aab72cf6f0510dfdfe7c049953338d9715bc345d0eb58d6c"
+FROZEN_FINGERPRINT = "c6471a3344c9b9cb85c592386b723cc543282092e4398b7775521ac09e86c1bf"
 
 
 async def test_tool_catalog_changes_only_on_purpose():
