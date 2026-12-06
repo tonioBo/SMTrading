@@ -85,8 +85,9 @@ FILLS_MAX = 10
 POSITIONS_MAX = 40
 ALERTS_MAX = 10
 HEALTH_TTL_S = 15
+# the tiles of «Salute e avvisi» (2 columns): «lab» is the Laboratorio, the Sperimentatore's cage
 HEALTH_SECTIONS = ("services", "providers", "quotes", "paperclip", "telegram", "mcp",
-                   "backup")
+                   "backup", "lab")
 STOP_TYPES = (OrderType.stop, OrderType.stop_limit, OrderType.trailing_stop)
 _PCT = Decimal("0.01")
 _health_cache = TtlCache(HEALTH_TTL_S)
