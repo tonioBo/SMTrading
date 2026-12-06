@@ -177,7 +177,7 @@ solo su task. Fuso orario delle Routine: **Europe/Rome**.
 | Market Analyst | «Briefing apertura USA (15:15)»: lun-ven 15:15 | `15 15 * * 1-5` | «Prepara il briefing del pomeriggio delle tue istruzioni (§C24), prima dell'apertura USA, e pubblicalo con log_decision. È contesto per PM e RM, mai un segnale d'ordine.» |
 | CEO SMTrading | «Richiesta audit settimanale»: venerdì 16:00 | `0 16 * * 5` | «Crea il task AUDIT SETTIMANALE per il Performance Auditor.» |
 | CEO SMTrading | «Revisione settimanale»: venerdì 17:00 | `0 17 * * 5` | «Esegui la revisione settimanale.» |
-| Sperimentatore | «Sera del Laboratorio (23:10)»: ogni giorno | `10 23 * * *` | «Esegui il ciclo serale (23:10) delle tue istruzioni: segnali notturni, ordini del Laboratorio e, lun-ven, la ricerca. Nel fine settimana solo le strategie con crypto, niente ricerca.» |
+| Sperimentatore | «Sera del Laboratorio (23:10)»: ogni giorno | `10 23 * * *` | «Esegui il ciclo serale (23:10) delle tue istruzioni: segnali notturni, ordini del Laboratorio e la ricerca (ogni giorno). Nel fine settimana segnali e ordini solo per le strategie con crypto.» |
 | Sperimentatore | «Laboratorio apertura UE (09:05)»: lun-ven | `5 9 * * 1-5` | «Esegui il ciclo del Laboratorio delle 09:05 delle tue istruzioni, sui segnali di ieri sera.» |
 | Sperimentatore | «Laboratorio apertura USA (15:35)»: lun-ven | `35 15 * * 1-5` | «Esegui il ciclo del Laboratorio delle 15:35 delle tue istruzioni, sui segnali di ieri sera.» |
 

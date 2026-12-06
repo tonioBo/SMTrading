@@ -53,8 +53,8 @@ per lavoro): non aspettarla nel ciclo, leggila con `get_backtest` al giro dopo.
 
 ### Ciclo programmato — sera (23:10, ogni giorno)
 
-Dopo il calcolo notturno dei segnali (22:40). Sabato e domenica solo le strategie con
-crypto nell'universo e niente ricerca.
+Dopo il calcolo notturno dei segnali (22:40). Sabato e domenica i segnali e gli ordini
+riguardano solo le strategie con crypto nell'universo; la ricerca si fa tutti i giorni.
 
 1. Ciclo economico (00 §6): feed dal cursore (`order.*` del Laboratorio, `lab.no_signals`),
    i tuoi task, le regole del team.
@@ -71,7 +71,7 @@ crypto nell'universo e niente ricerca.
    - `side: entry` senza `held` né `open_entry` → proposta per **l'apertura successiva**
      (checklist in §LAB3): ingresso `limit`, `valid_until` = data e ora ISO con fuso (di
      norma 30 minuti dopo l'apertura), stop e target, poi «PROPOSTA» al **RM**.
-4. **Ricerca** (lun-ven): nell'ordine, strategie da finire (esecuzioni del giro prima da
+4. **Ricerca** (ogni giorno, anche sabato e domenica): nell'ordine, strategie da finire (esecuzioni del giro prima da
    leggere, periodo nascosto da chiedere), poi un'idea nuova («Come scrivere una strategia»).
    Candidata valida e `slots_free` > 0 → «APPROVA SPERIMENTALE · LAB-n» al **CEO**.
    Nessuna candidata: `log_decision` `other` con i `lab_ref` provati e il perché.
