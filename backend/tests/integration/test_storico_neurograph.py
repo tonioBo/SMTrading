@@ -80,7 +80,8 @@ async def test_nightly_send_of_every_kind(env):
     async with httpx.AsyncClient(transport=httpx.MockTransport(fake)) as http:
         out = await ng.run_storico(NIGHT, sessionmaker=sm, http=http, redis=redis, settings=Settings())
     assert {(x["tipo"], x["giorno"], x["esito"]) for x in out["sent"]} == {
-        ("1d", "2026-11-30", "confirmed"), ("1m", "2026-11-30", "confirmed"), ("prezzi", "2026-11-30", "confirmed")}
+        ("1d", "2026-11-30", "confirmed"), ("1m", "2026-11-30", "confirmed"), ("prezzi", "2026-11-30", "confirmed"),
+        ("prezzi", "2026-12-01", "confirmed")}  # 01/12: no ticks, one empty part
     by_path = {r.url.path: r for r in fake.requests}
     r1d = by_path["/api/dati/smtrading/storico/1d/2026-11-30"]
     assert r1d.headers["Authorization"] == "Bearer k-0123456789abcdef"
@@ -102,7 +103,7 @@ async def test_nightly_send_of_every_kind(env):
         events = await collect_events(s, since=NIGHT - timedelta(days=1), until=datetime.now(UTC) + timedelta(1),
                                       limit=50)
     st = [e for e in events if e["id"].startswith("storico:")]
-    assert len(st) == 3 and st[0]["path"] == ["sp", "ng"]
+    assert len(st) == 4 and st[0]["path"] == ["sp", "ng"]  # the empty prezzi day too
 
 
 async def test_parts_stale_and_failures(env):
@@ -122,7 +123,7 @@ async def test_parts_stale_and_failures(env):
         await s.commit()
         assert await ng.plan(s, "1d", NIGHT, 10) == [(DAY, 3)]
         assert await ng.plan(s, "1m", NIGHT, 10) == []  # rejected: waits for a fix
-        assert await ng.plan(s, "prezzi", NIGHT, 10) == [(DAY, 1)]
+        assert await ng.plan(s, "prezzi", NIGHT, 10) == [(date(2026, 12, 1), 1), (DAY, 1)]  # 01/12: empty
 
     fake = Fake({"/api/dati/smtrading/storico/1d/2026-11-30": 503})
     async with httpx.AsyncClient(transport=httpx.MockTransport(fake)) as http:
@@ -219,3 +220,51 @@ async def test_routes(admin):
     assert (await admin.client.put("/api/storico-prezzi/neurograph", json={"tipi": ["x"]})).status_code == 400
     r = await admin.client.get("/api/storico-prezzi/stato")
     assert r.status_code == 200 and "spazio" in r.json()
+
+
+async def test_empty_days_of_the_light_kinds_go_as_one_empty_part(env):
+    """A past day without rows of a light kind (here `eventi`, from its first day on) goes once as one empty part, so
+    Sestante knows it complete; a day with rows as before; 1d and 1m skip the days without bars (a weekend)."""
+    sm, redis = env
+    first = date(2026, 11, 27)  # a Friday: the first event
+    async with sm() as s:
+        await s.execute(text(
+            "INSERT INTO calendar_events (event_key, source, kind, title, event_date, first_seen_at, updated_at) "
+            "VALUES ('k1', 'fmp', 'macro', 'CPI', '2026-11-27', :t, :t), "
+            "('k2', 'fmp', 'macro', 'PMI', '2026-11-30', :u, :u)"),
+            {"t": datetime(2026, 11, 27, 9, tzinfo=UTC), "u": datetime(2026, 11, 30, 9, tzinfo=UTC)})
+        await s.execute(text(
+            "INSERT INTO bars_1d (symbol, day, ts, open, high, low, close, volume, provider) "
+            "VALUES ('AAPL', '2026-11-27', '2026-11-27T05:00:00+00', 1, 2, 0.5, 1.5, 100, 'alpaca')"))
+        await s.commit()
+        assert await ng.plan(s, "eventi", NIGHT, 10) == [
+            (date(2026, 12, 1), 1), (DAY, 1), (date(2026, 11, 29), 1), (date(2026, 11, 28), 1), (first, 1)]
+        # the weekend 28-29/11 and 01/12 have no bars: not a day of the 1d series
+        assert [d for d, _ in await ng.plan(s, "1d", NIGHT, 10) if d >= first] == [DAY, first]
+        assert [d for d, _ in await ng.plan(s, "1m", NIGHT, 10)] == [DAY]
+        await ng.save_setting(s, {"on": True, "tipi": ["eventi"]})
+        await s.commit()
+    fake = Fake()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(fake)) as http:
+        out = await ng.run_storico(NIGHT, sessionmaker=sm, http=http, redis=redis, settings=Settings())
+    assert {(x["giorno"], x["righe"], x["esito"]) for x in out["sent"]} == {
+        ("2026-12-01", 0, "confirmed"), ("2026-11-30", 1, "confirmed"), ("2026-11-29", 0, "confirmed"),
+        ("2026-11-28", 0, "confirmed"), ("2026-11-27", 1, "confirmed")}
+    empty = next(r for r in fake.requests if r.url.path.endswith("/eventi/2026-11-28"))
+    assert empty.content == b"" and empty.headers["X-SMT-Rows"] == "0"
+    assert empty.headers["X-SMT-Export-Id"] == "smtrading:storico/eventi:2026-11-28:1-1"
+    assert empty.headers["X-SMT-Parte"] == "1" and empty.headers["X-SMT-Ultima"] == "1"
+    assert len([r for r in fake.requests if r.url.path.endswith("/eventi/2026-11-28")]) == 1
+    full = next(r for r in fake.requests if r.url.path.endswith("/eventi/2026-11-30"))
+    assert json.loads(full.content)["titolo"] == "PMI"
+    # sent once: nothing left
+    async with sm() as s:
+        assert await ng.plan(s, "eventi", NIGHT, 10) == []
+
+
+async def test_empty_price_days_start_at_the_first_collected_day(env):
+    """`prezzi` sends its empty days too, from the first day with ticks (not from its partition's first day)."""
+    sm, _ = env
+    async with sm() as s:
+        assert await ng.first_day(s, "prezzi", NIGHT) == DAY
+        assert await ng.plan(s, "prezzi", NIGHT, 10) == [(date(2026, 12, 1), 1), (DAY, 1)]
