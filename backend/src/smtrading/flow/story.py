@@ -1,6 +1,6 @@
 """«Fiume dei flussi» v2: the story of one order, and of one MCP call without an order.
 
-Order story (portfolios of the river only: `neurograph_portfolio_ids`, as `flow.events`):
+Order story (portfolios of the river only: `river_portfolio_ids`, as `flow.events`):
 
     decision   the agent's decision linked by `orders.decision_id` (the order's, else its
                parent's): summary, reason, confidence, expected; orders before the link
@@ -34,7 +34,7 @@ from smtrading.brokers.models import BrokerLink
 from smtrading.engine.models import Fill, Order, OrderSide, OrderStatus
 from smtrading.flow.events import TELEGRAM_CATEGORY_IT, _cap, mcp_path
 from smtrading.flow.map import agent_key, broker_key, broker_label
-from smtrading.portfolios.models import neurograph_portfolio_ids
+from smtrading.portfolios.models import river_portfolio_ids
 from smtrading.telegram.models import TelegramOutbox
 
 NO_DECISION = "decisione non collegata"
@@ -189,7 +189,7 @@ async def _telegram(session: AsyncSession, o: Order) -> list[dict]:
 
 async def order_story(session: AsyncSession, order_id: uuid.UUID) -> dict | None:
     o = await session.scalar(select(Order).where(
-        Order.id == order_id, Order.portfolio_id.in_(neurograph_portfolio_ids())))
+        Order.id == order_id, Order.portfolio_id.in_(river_portfolio_ids())))
     if o is None:
         return None
     kind = (await session.scalar(select(BrokerLink.kind)
@@ -268,7 +268,7 @@ async def mcp_story(session: AsyncSession, audit_id: int) -> dict | None:
                  Order.created_at >= row.ts - CALL_SLACK,
                  Order.created_at <= row.ts + timedelta(milliseconds=row.latency_ms or 0)
                  + CALL_SLACK,
-                 Order.portfolio_id.in_(neurograph_portfolio_ids())]
+                 Order.portfolio_id.in_(river_portfolio_ids())]
         if row.symbol:
             conds.append(Order.symbol == row.symbol)
         order_id = await session.scalar(  # the entry before its legs

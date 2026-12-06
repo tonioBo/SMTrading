@@ -51,8 +51,8 @@ events above out of a window):
     pc_read          the Paperclip reader Paperclip → Database («costi e cicli»)
     tv_read          a TV reading a screen  Database or Prezzi («Mercati di oggi») → Schermo TV
 
-Orders, fills and automatic trades only of the portfolios counted in the totals or flagged
-`neurograph_export` (`neurograph_portfolio_ids`, the same as the Sestante export: hidden
+Orders, fills and automatic trades only of the portfolios counted in the totals, flagged
+`neurograph_export` (as the Sestante export) or the Laboratorio (`river_portfolio_ids`: hidden
 test and archived portfolios left out); the agents' MCP
 calls always (they are real traffic, also on a test portfolio). Of a call's parameters
 only the symbol (`symbol`, or the first of `symbols`) leaves the database.
@@ -98,7 +98,7 @@ from smtrading.intraday.models import TELEGRAM as WAKE_TELEGRAM
 from smtrading.intraday.models import WOKEN, IntradayTrigger
 from smtrading.lab.models import LabNight
 from smtrading.neurograph.models import NeurographExport
-from smtrading.portfolios.models import neurograph_portfolio_ids
+from smtrading.portfolios.models import river_portfolio_ids
 from smtrading.storico.models import StoricoSend
 from smtrading.telegram.models import OutboxStatus, TelegramOutbox
 from smtrading.telegram.outbox import system_origin
@@ -187,7 +187,7 @@ async def _orders_sent(session, since, until, limit) -> list[dict]:
                 Order.client_order_id, BrokerLink.kind)
          .join(BrokerLink, BrokerLink.id == Order.broker_link_id)
          .where(Order.broker_sent_at > since, Order.broker_sent_at <= until,
-                Order.portfolio_id.in_(neurograph_portfolio_ids()))
+                Order.portfolio_id.in_(river_portfolio_ids()))
          .order_by(Order.broker_sent_at, Order.id).limit(limit))
     out = []
     for r in (await session.execute(q)).all():
@@ -210,7 +210,7 @@ async def _orders_rejected(session, since, until, limit) -> list[dict]:
          .outerjoin(BrokerLink, BrokerLink.id == Order.broker_link_id)
          .where(Order.status == OrderStatus.rejected,
                 Order.updated_at > since, Order.updated_at <= until,
-                Order.portfolio_id.in_(neurograph_portfolio_ids()))
+                Order.portfolio_id.in_(river_portfolio_ids()))
          .order_by(Order.updated_at, Order.id).limit(limit))
     out = []
     for r in (await session.execute(q)).all():
@@ -237,7 +237,7 @@ async def _fills(session, since, until, limit) -> list[dict]:
          .join(Order, Order.id == Fill.order_id)
          .outerjoin(BrokerLink, BrokerLink.id == Order.broker_link_id)
          .where(Fill.created_at > since, Fill.created_at <= until,
-                Fill.portfolio_id.in_(neurograph_portfolio_ids()))
+                Fill.portfolio_id.in_(river_portfolio_ids()))
          .order_by(Fill.created_at, Fill.id).limit(limit))
     out = []
     for r in (await session.execute(q)).all():
@@ -255,7 +255,7 @@ async def _fills(session, since, until, limit) -> list[dict]:
 async def _auto(session, since, until, limit) -> list[dict]:
     q = (select(AutoTrade.id, AutoTrade.symbol, AutoTrade.trigger_at, AutoTrade.status)
          .where(AutoTrade.trigger_at > since, AutoTrade.trigger_at <= until,
-                AutoTrade.portfolio_id.in_(neurograph_portfolio_ids()))
+                AutoTrade.portfolio_id.in_(river_portfolio_ids()))
          .order_by(AutoTrade.trigger_at, AutoTrade.id).limit(limit))
     return [_event(f"auto:{r.id}", r.trigger_at, "auto", "rules", ["px", "rules", "eng"],
                    [f"scatto {r.symbol}", "entrata"],
@@ -273,7 +273,7 @@ async def _twins(session, since, until, limit) -> list[dict]:
     q = (select(Order.id, Order.symbol, Order.side, Order.status, Order.created_at)
          .where(Order.source == TWIN_SOURCE, Order.created_at > since,
                 Order.created_at <= until,
-                Order.portfolio_id.in_(neurograph_portfolio_ids()))
+                Order.portfolio_id.in_(river_portfolio_ids()))
          .order_by(Order.created_at, Order.id).limit(limit))
     out = []
     for r in (await session.execute(q)).all():
@@ -296,7 +296,7 @@ async def _wakes(session, since, until, limit) -> list[dict]:
     q = (select(IntradayTrigger.id, IntradayTrigger.symbol, IntradayTrigger.rule,
                 IntradayTrigger.outcome, IntradayTrigger.created_at)
          .where(IntradayTrigger.created_at > since, IntradayTrigger.created_at <= until,
-                IntradayTrigger.portfolio_id.in_(neurograph_portfolio_ids()))
+                IntradayTrigger.portfolio_id.in_(river_portfolio_ids()))
          .order_by(IntradayTrigger.created_at, IntradayTrigger.id).limit(limit))
     out = []
     for r in (await session.execute(q)).all():

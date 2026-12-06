@@ -131,10 +131,19 @@ def total_portfolio_ids() -> Select:
 
 
 def neurograph_portfolio_ids() -> Select:
-    """The ids of the portfolios exported to Sestante (and drawn in the «Fiume dei
-    flussi»): not archived, and counted in the total or flagged `neurograph_export`."""
+    """The ids of the portfolios exported to Sestante: not archived, and counted in the
+    total or flagged `neurograph_export`."""
     return live_portfolio_ids().where(
         or_(Portfolio.in_totals.is_(True), Portfolio.neurograph_export.is_(True)))
+
+
+def river_portfolio_ids() -> Select:
+    """The ids of the portfolios drawn in the «Fiume dei flussi»: those exported to Sestante
+    (`neurograph_portfolio_ids`) and the Laboratorio (`lab`, out of the totals but real
+    traffic of the Sperimentatore's strategies); hidden test and archived ones left out."""
+    return live_portfolio_ids().where(
+        or_(Portfolio.in_totals.is_(True), Portfolio.neurograph_export.is_(True),
+            Portfolio.lab.is_(True)))
 
 
 def twin_portfolio_ids() -> Select:

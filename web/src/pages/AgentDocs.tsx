@@ -269,7 +269,7 @@ export default function AgentDocs() {
     <div>
       <PageHeader title="Istruzioni agenti" />
       <p className="-mt-4 mb-6 text-sm text-muted">
-        I 9 agenti Paperclip: le regole comuni vanno incollate in testa alle istruzioni di ogni agente.
+        I {entries.filter((e) => e.section === "agents").length} agenti Paperclip: le regole comuni vanno incollate in testa alle istruzioni di ogni agente.
       </p>
       {isError && <p className="text-sm text-loss">Impossibile caricare le istruzioni.</p>}
       <ExportStatus />

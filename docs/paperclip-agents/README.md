@@ -51,7 +51,7 @@ In SMTrading (pagina *Agenti* o CLI, vedi `../paperclip-mcp.md`):
 - un token per ogni agente;
 - `read` su ogni portafoglio su cui il team lavora per tutti; `trade` **solo** per
   l'Execution Supervisor (un agente vede solo i portafogli che gli sono assegnati: un
-  portafoglio nuovo va assegnato a tutti e 9);
+  portafoglio nuovo va assegnato a tutti e 9, lo Sperimentatore no: lui vede solo il Laboratorio);
 - **Laboratorio** (codice `LAB`): `read` per lo Sperimentatore (solo questo portafoglio), `read` per il
   Risk Manager e `trade` per l'Execution Supervisor, che lavorano le sue proposte; il PM non serve;
 - `notify` **solo** per il Notifier (`python -m smtrading.cli agent notify Notifier on`);

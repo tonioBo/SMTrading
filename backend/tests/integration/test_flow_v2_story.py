@@ -130,6 +130,14 @@ async def test_hidden_or_unknown_order_has_no_story(db_session, agent, symbol):
     assert await order_story(db_session, uuid.uuid4()) is None
 
 
+async def test_a_laboratorio_order_has_a_story(db_session, agent, symbol):
+    lab = await _portfolio(db_session, agent, in_totals=False)
+    lab.lab = True
+    await db_session.flush()
+    o = await _order(db_session, lab, symbol)
+    assert (await order_story(db_session, o.id)) is not None
+
+
 async def test_story_of_a_refused_mcp_call(db_session, agent):
     row = await _mcp(db_session, agent, "place_order", outcome="INVALID_ORDER", latency=40,
                      params={"symbol": "AAPL", "qty": "5", "note": "segreto"})

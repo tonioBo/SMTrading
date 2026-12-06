@@ -450,6 +450,8 @@ async def test_screens_data_and_what_a_viewer_sees(env, tv):
     assert ah["nodes"] and vh["nodes"] == []
     assert set(ah["nodes"][0]) == {"key", "label", "kind", "state", "reason"}
     assert set(ah["sections"][0]) == {"key", "label", "status", "summary"}
+    # the Laboratorio (the Sperimentatore's cage) has its tile, filling the 2-column grid (8 tiles)
+    assert [s["key"] for s in ah["sections"]][-1] == "lab" and len(ah["sections"]) == 8
     assert set(ah["alerts"]) == {"on", "open", "recent"}
     # the viewer's selection never offers the river, even if stored before
     async with env.sm() as s:
