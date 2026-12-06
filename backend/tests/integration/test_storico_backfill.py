@@ -549,8 +549,8 @@ class ProvidersRouter:
     it has in [start, end) (`series[name]`); the first complete answer wins, else the widest; `skip`: providers not
     allowed (quota). Minutes: nothing. `calls`: (provider, symbol, start, end) of the daily requests."""
 
-    def __init__(self, series, skip=()):
-        self.series, self.skip, self.calls = series, set(skip), []
+    def __init__(self, series, skip=(), skip_whole=()):
+        self.series, self.skip, self.skip_whole, self.calls = series, set(skip), set(skip_whole), []
 
     async def history_bars(self, symbol, tf, start, end, *, allow=None, only=None):
         if tf != Timeframe.d1:
@@ -559,7 +559,7 @@ class ProvidersRouter:
         for name, bars in self.series.items():
             if only is not None and name != only:
                 continue
-            if name in self.skip:
+            if name in self.skip or (only is not None and name in self.skip_whole):
                 skipped.append(name)
                 continue
             self.calls.append((name, symbol, start, end))
@@ -786,3 +786,150 @@ async def test_a_whole_series_shorter_than_the_stored_one_replaces_nothing(env):
     rows = await _series(sm)
     assert rows[-1].day == NOW.date() and rows[-1].provider == "alpaca" and rows[-1].close == 7
     assert {r.provider for r in rows[:-1]} == {"yahoo"} and rows[0].day == date(1990, 1, 2)
+
+
+
+# 06/12/2026, review: a replacement never takes raw closes over adjusted ones, never adds jumps, keeps the price
+# level and every recent day; only the days whose bars change are sent again
+
+
+def _legacy_aapl():
+    """AAPL as the nights of 03/12 left it: Alpaca's raw closes 2016-01-04..2016-12-01 (400: before the 4:1 split),
+    Yahoo's split-adjusted ones after (100): a 4x seam."""
+    head = [b for b in weekdays(datetime(2016, 1, 4, 5, tzinfo=UTC), raw) if b.ts < datetime(2016, 12, 2, tzinfo=UTC)]
+    body = weekdays(datetime(2016, 12, 2, tzinfo=UTC), adjusted)
+    return head, body
+
+
+async def _store_aapl(sm, parts, provider, first):
+    async with sm() as s:
+        for p, bars in parts:
+            await store.write_bars(s, "1d", store.bar_rows("AAPL", p, bars))
+        await s.execute(text("UPDATE price_backfill SET status = 'done', provider = :p, cursor_ts = :c, bars = 1, "
+                             "note = 'storia del fornitore', probe_on = :d WHERE symbol = 'AAPL' AND kind = '1d'"),
+                        {"p": provider, "c": first, "d": NOW.date()})
+        await s.commit()
+
+
+async def _probe_again(sm):
+    async with sm() as s:
+        await s.execute(text("UPDATE price_backfill SET probe_on = :d WHERE symbol = 'AAPL' AND kind = '1d'"),
+                        {"d": NOW.date()})
+        await s.commit()
+
+
+async def test_an_alpaca_first_seam_is_never_repaired_from_alpaca(env):
+    """Yahoo skipped: the seam stays (Alpaca's raw closes would put every split in as a jump), probed soon. Yahoo
+    answering the walk but skipped for the whole series: nothing replaced either."""
+    sm, redis = env
+    await _only_aapl_daily(sm)
+    head, body = _legacy_aapl()
+    await _store_aapl(sm, [("alpaca", head), ("yahoo", body)], "alpaca", head[0].ts)
+    before = await _series(sm)
+    router = ProvidersRouter({"alpaca": weekdays(head[0].ts, raw),
+                              "yahoo": weekdays(datetime(1990, 1, 2, tzinfo=UTC), adjusted)}, skip={"yahoo"})
+    await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)
+    assert [c[0] for c in router.calls] == ["alpaca"]  # the walk; no whole series from Alpaca
+    assert await _series(sm) == before
+    assert (await _rows(sm))[("AAPL", "1d")].probe_on <= (NOW + 2 * backfill.PROBE_SOON).date()
+
+    router.skip, router.skip_whole = set(), {"yahoo"}
+    router.calls.clear()
+    await _probe_again(sm)
+    await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)
+    assert [c[0] for c in router.calls] == ["alpaca", "yahoo"]
+    assert await _series(sm) == before
+    assert (await _rows(sm))[("AAPL", "1d")].probe_on <= (NOW + 4 * backfill.PROBE_SOON).date()
+
+
+async def test_a_replacement_never_takes_raw_closes_nor_adds_jumps(env):
+    """A Yahoo series from 2018; Alpaca (raw) and then another provider with the split as a jump reach 2016: the
+    stored series stays as it was, and the refusals back off."""
+    sm, redis = env
+    await _only_aapl_daily(sm)
+    first = datetime(2018, 1, 2, tzinfo=UTC)
+    yahoo = weekdays(first, adjusted)
+    await _store_aapl(sm, [("yahoo", yahoo)], "yahoo", first)
+    before = await _series(sm)
+    router = ProvidersRouter({"alpaca": weekdays(datetime(2016, 1, 4, 5, tzinfo=UTC), raw), "yahoo": yahoo})
+    await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)
+    assert [c[0] for c in router.calls] == ["alpaca", "yahoo"]  # Alpaca's raw series is not even asked whole
+    assert await _series(sm) == before
+    row = (await _rows(sm))[("AAPL", "1d")]
+    assert row.provider == "yahoo" and row.empty_chunks == 1
+
+    router.series = {"etoro": weekdays(datetime(2016, 1, 4, 5, tzinfo=UTC), raw), "yahoo": yahoo}
+    router.calls.clear()
+    await _probe_again(sm)
+    await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)
+    assert [c[0] for c in router.calls] == ["etoro", "yahoo", "etoro"]  # asked, refused: the split as a jump
+    assert await _series(sm) == before
+    assert (await _rows(sm))[("AAPL", "1d")].empty_chunks == 2
+
+
+async def test_a_replacement_keeps_the_price_level(env):
+    """A deeper series at another scale (pence for pounds, another currency): refused."""
+    sm, redis = env
+    await _only_aapl_daily(sm)
+    first = datetime(2016, 1, 4, 5, tzinfo=UTC)
+    alpaca = weekdays(first, adjusted)
+    await _store_aapl(sm, [("alpaca", alpaca)], "alpaca", first)
+    before = await _series(sm)
+    router = ProvidersRouter({"alpaca": alpaca,
+                              "yahoo": weekdays(datetime(1990, 1, 2, tzinfo=UTC), lambda ts: 10000)})
+    await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)
+    assert [c[0] for c in router.calls] == ["alpaca", "yahoo", "yahoo"]
+    assert await _series(sm) == before
+    row = (await _rows(sm))[("AAPL", "1d")]
+    assert row.empty_chunks == 1 and row.probe_on == (NOW + 2 * backfill.PROBE).date()  # backed off
+
+
+async def test_a_replacement_with_a_recent_hole_is_refused(env):
+    sm, redis = env
+    await _only_aapl_daily(sm)
+    first = datetime(2016, 1, 4, 5, tzinfo=UTC)
+    alpaca = weekdays(first, adjusted)
+    await _store_aapl(sm, [("alpaca", alpaca)], "alpaca", first)
+    before = await _series(sm)
+    hole = NOW.replace(hour=0) - timedelta(days=60)
+    yahoo = [b for b in weekdays(datetime(1990, 1, 2, tzinfo=UTC), adjusted)
+             if not hole <= b.ts < hole + timedelta(days=3)]
+    router = ProvidersRouter({"alpaca": alpaca, "yahoo": yahoo})
+    await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)
+    assert [c[0] for c in router.calls] == ["alpaca", "yahoo", "yahoo"]
+    assert await _series(sm) == before
+
+
+async def test_a_replacement_sends_again_only_the_days_that_changed(env):
+    sm, redis = env
+    await _only_aapl_daily(sm)
+    first = datetime(2016, 1, 4, 5, tzinfo=UTC)
+    await _store_aapl(sm, [("alpaca", weekdays(first, raw))], "alpaca", first)
+    days = {date(2015, 6, 1): "new", date(2018, 6, 1): "400 -> 100", date(2022, 6, 1): "the same"}
+    async with sm() as s:
+        for d in days:
+            await s.execute(text("INSERT INTO storico_sends (tipo, giorno, status) VALUES ('1d', :d, 'confirmed')"),
+                            {"d": d})
+        await s.commit()
+    router = ProvidersRouter({"alpaca": weekdays(first, raw),
+                              "yahoo": weekdays(datetime(1990, 1, 2, tzinfo=UTC), adjusted)})
+    await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)
+    assert {r.provider for r in await _series(sm)} == {"yahoo"}
+    async with sm() as s:
+        status = dict((await s.execute(text("SELECT giorno, status FROM storico_sends"))).all())
+    assert status == {date(2015, 6, 1): "stale", date(2018, 6, 1): "stale", date(2022, 6, 1): "confirmed"}
+
+
+async def test_probes_waiting_are_counted_whatever_their_note(env):
+    sm, _ = env
+    async with sm() as s:
+        await backfill.seed(s, NOW)
+        await s.execute(text("UPDATE price_backfill SET status = 'done', cursor_ts = :c, probe_on = :d, "
+                             "note = 'storia del fornitore alpaca dal 04/01/2016'"),
+                        {"c": datetime(2016, 1, 4, 5, tzinfo=UTC), "d": NOW.date()})
+        await s.execute(text("UPDATE price_backfill SET probe_on = NULL WHERE kind = '1m'"))
+        await s.commit()
+    async with sm() as s:
+        assert await backfill._probe(s, NOW, 20) == 1
+        await s.execute(text("UPDATE price_backfill SET note = 'alpaca: RuntimeError' WHERE status = 'pending'"))
+        assert await backfill._probe(s, NOW, 20) == 0  # one waiting already (an error replaced its note)
