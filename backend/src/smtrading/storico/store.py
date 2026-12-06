@@ -146,13 +146,19 @@ async def covered_until(session: AsyncSession, symbol: str, kind: str, at: datet
         "LIMIT 1"), {"s": symbol, "k": kind, "a": at})
 
 
-async def drop_history(session: AsyncSession, symbol: str, kind: str) -> None:
-    """Forget the stored provider bars and the coverage of (symbol, kind) (an adjusted history: refetched)."""
+async def drop_history(session: AsyncSession, symbol: str, kind: str, before: datetime | None = None,
+                       since: datetime | None = None) -> None:
+    """Forget the stored bars and the coverage of (symbol, kind) (an adjusted history: refetched); `before`: only
+    the bars in [since, before) (a daily series taken again whole from one provider)."""
     _check(kind)
     await session.execute(text("DELETE FROM price_coverage WHERE symbol = :s AND kind = :k"),
                           {"s": symbol, "k": kind})
     table = "bars_1m" if kind == "1m" else "bars_1d"
-    await session.execute(text(f"DELETE FROM {table} WHERE symbol = :s"), {"s": symbol})
+    if before is None:
+        await session.execute(text(f"DELETE FROM {table} WHERE symbol = :s"), {"s": symbol})
+    else:
+        await session.execute(text(f"DELETE FROM {table} WHERE symbol = :s AND ts < :b AND ts >= :a"),
+                              {"s": symbol, "b": before, "a": since or datetime.min.replace(tzinfo=before.tzinfo)})
 
 
 def _bar(r: Any) -> Bar:

@@ -186,3 +186,29 @@ async def test_history_bars_many_one_request_for_the_first_provider(hist, monkey
     monkeypatch.setattr(FakeA, "bars_batch", 0)
     assert await router.history_bars_many(["BTC-USD"], Timeframe.d1, start, end) == ({}, 0)
     assert len(asked) == 1
+
+
+async def test_history_bars_of_one_provider_only(hist):
+    """`only`: the whole daily series of a symbol from the provider the backfill chose (one provider per series)."""
+    router, _sm, _rt = hist
+    end = datetime(2026, 11, 1, tzinfo=UTC)
+    start = end - timedelta(days=3)
+    FakeA.mode = [bar(start)]
+    FakeB.mode = [bar(start + timedelta(days=1))]
+    ans = await router.history_bars("BTC-USD", Timeframe.d1, start, end, only="fake_b")
+    assert ans.provider == "fake_b" and FakeA.calls == []
+
+
+async def test_the_widest_answer_names_every_provider_skipped(hist):
+    """A late start from the first provider, the second skipped for its quota: the answer says so (the backfill
+    then does not take the late start as the end of the history for long)."""
+    router, _sm, _rt = hist
+    end = datetime(2026, 11, 1, tzinfo=UTC)
+    start = end - timedelta(days=30)
+    FakeA.mode = [bar(end - timedelta(days=2))]
+
+    async def allow(name, budget):
+        return name != "fake_b"
+
+    ans = await router.history_bars("BTC-USD", Timeframe.d1, start, end, allow=allow)
+    assert ans.provider == "fake_a" and not ans.complete and ans.skipped == ["fake_b"] and ans.rate_limited

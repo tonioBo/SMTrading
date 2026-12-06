@@ -5,7 +5,8 @@ Backfill (`backfill_pass`): every active instrument gets a `price_backfill` row 
 practice to the first bar a provider has: the row ends at the first empty or late-starting answer), and one for 1m,
 back to DAYS_1M_TRACKED days for the symbols followed by the price stream (`md:tracked`: positions, orders,
 watchlists, rules...) and DAYS_1M for the others. A target made deeper (these constants raised, a symbol followed
-later) reopens the rows that had reached the old one (`_deepen`); a row ended by the provider's history stays done.
+later) reopens the rows that had reached the old one (`_deepen`); a row ended by the provider's history waits for
+its probe (below).
 A step asks the router (`history_bars`: no cache, no «raccolta» copy, the same rate limiter and quota counting) for
 one chunk before the row's cursor (1d: the whole span at once; 1m: CHUNK_1M), from the most recent backwards, writes
 the bars and the coverage, and moves the cursor. Order of a pass:
@@ -29,6 +30,28 @@ minute chunks in a row; a symbol no provider supports is done with a note. Error
 error as note (retried in a later pass, after the others). Between steps the pass gives way to this process's live
 writes (`_yield_live`), and its transactions do not wait for the disk flush (`store.relaxed`).
 
+A daily row's second chance (06/12/2026: on 03/12 a night with Alpaca's IEX feed, history from 27/07/2020, closed 341
+rows as «the provider's history ends here», and Yahoo, skipped for its hourly share, could not answer for the older
+years): a daily row done short of its target gets a probe day (`probe_on`). From that day (`_probe`, at the start of
+a pass, at most one row per PROBE_CALLS requests of the pass) it is pending again from its first stored bar, and its
+step asks every provider for the window before that bar (the router's walk: the first complete answer, else the
+widest). Older bars from the row's own provider (a better feed) are added; older bars from another provider are not
+joined to the stored series: Alpaca's bars are raw (no `adjustment`), Yahoo's split-adjusted, so their closes differ by
+every later split. The whole series, [target, today), is taken from that provider alone (`_whole`, router `only`) in
+place of the stored one: one provider per daily series (the evening refresh's last REFRESH_DAYS bars apart). A done
+row whose stored series has a seam (`_seams`: two providers' consecutive closes more than SEAM_SHARE apart, left by
+earlier nights) is taken whole from the split-adjusted provider (ADJUSTED_1D, Yahoo), never from a raw one: when Yahoo
+cannot be asked the seam stays and the row is probed soon. A replacement (`_whole`) is atomic (the step's
+transaction), leaves today's bar alone (only bars before today's UTC midnight; the backfill runs in the night window
+and at weekends, when no daily bar of the catalog is forming), and is refused, counting as a probe that found nothing,
+when the new series is shorter than the stored one, has more jumps, or another price level; only the days whose bars
+change are sent again. A crypto series keeps its provider (Binance's and Kraken's days and volumes are not Yahoo's):
+deepened by its own provider only. The next probe: PROBE_SOON when a provider was not asked (quota:
+Yahoo's hourly share is often taken by the live requests), else PROBE, doubled by every probe in a row that found
+nothing older (`empty_chunks`), up to PROBE_DOUBLINGS times (1, 2, 4, 8 days; 7, 14, 28, 56 days): a probe costs one
+request per provider of the class (US: Alpaca, Yahoo, eToro), so the catalog's probes stay at a few hundred requests
+a day.
+
 Evening refresh (`refresh_pass`): once per Rome day, the last REFRESH_DAYS daily bars of every active instrument (the
 day just closed, late corrections), up to END_LAG ago (the consolidated feed is free for bars 15 minutes old), in
 batches of BATCH_REFRESH symbols where the first provider takes many at once, one by one otherwise. A stored close
@@ -45,6 +68,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from itertools import pairwise
 from typing import Any
 
 from sqlalchemy import func, select, text, update
@@ -52,9 +76,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.common.errors import ErrorCode, SMTError
-from smtrading.instruments.models import Instrument
+from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.marketdata import quota
-from smtrading.marketdata.types import Timeframe
+from smtrading.marketdata.types import Bar, Timeframe
 from smtrading.storico import context, store
 from smtrading.storico.models import PriceBackfill
 from smtrading.storico.writer import count_rows
@@ -66,6 +90,18 @@ BATCH_YEARS_1D = 10  # the batch of the daily rows never started asks the recent
 DAYS_1M = 365
 DAYS_1M_TRACKED = 5 * 365  # the symbols the price stream follows
 DEEPER = timedelta(days=30)  # a target older than a row's by this much reopens it (`_deepen`)
+PROBE = timedelta(days=7)  # a daily row done short of its target is asked again for older bars after this (`_probe`)
+PROBE_SOON = timedelta(days=1)  # ... after this when a provider was not asked (its quota) or did not answer
+PROBE_DOUBLINGS = 3  # a probe that finds nothing older doubles the wait, up to 8 times PROBE (56 days)
+PROBE_CALLS = 20  # at most one probe per PROBE_CALLS requests of a pass (15 in a night pass)
+PROBE_NOTE = "nuova prova: storia più vecchia?"
+SEAM_SHARE = Decimal("0.2")  # two providers' closes this far apart on consecutive days: a seam (`_seams`)
+WHOLE_SLACK = timedelta(days=7)  # a whole series may start this much later than the stored one (`_whole`)
+WHOLE_SHARE = 0.99  # ... must have this share of the stored days
+WHOLE_RECENT = timedelta(days=400)  # ... and every stored day of this last stretch
+LEVEL_DAYS = 20  # ... and its last closes shared with the stored series within ADJUST_SHARE of them
+RAW_1D = ("alpaca",)  # daily closes as traded: every split is a jump (no `adjustment` asked)
+ADJUSTED_1D = "yahoo"  # split-adjusted daily closes: seams are repaired from it
 CHUNK_1M = timedelta(days=7)
 MAX_EMPTY_1M = 3
 MINUTE_DEPTH = {"yahoo": timedelta(days=29)}  # providers that keep only the recent minutes (Yahoo: 30 days)
@@ -269,7 +305,19 @@ def _depth_note(provider: str, depth: timedelta) -> str:
 async def _step(session: AsyncSession, router: Any, row: PriceBackfill, now: datetime, allow, out: PassResult,
                 redis: Any, ans: Any = None, lo: datetime | None = None) -> Any:
     """One backfill step of `row`; `ans` is the batch answer of its chunk [lo, cursor) when there is one (no call
-    then). Returns the answer (None: nothing asked)."""
+    then). Returns the answer (None: nothing asked). A daily row done is then settled (`_settle_daily`)."""
+    before = row.bars
+    ans, soon, whole = await _advance(session, router, row, now, allow, out, redis, ans, lo)
+    if row.kind == "1d" and row.status == "done":
+        await _settle_daily(session, router, row, now, allow, out, redis,
+                            soon=soon or (ans is not None and ans.rate_limited), wrote=row.bars > before,
+                            seams=not whole)
+    return ans
+
+
+async def _advance(session: AsyncSession, router: Any, row: PriceBackfill, now: datetime, allow, out: PassResult,
+                   redis: Any, ans: Any, lo: datetime | None) -> tuple[Any, bool, bool]:
+    """The step itself: (the answer, the row to be probed again soon, a whole series asked)."""
     await store.relaxed(session)
     kind = row.kind
     hi = row.cursor_ts or _day_start(now)
@@ -279,12 +327,12 @@ async def _step(session: AsyncSession, router: Any, row: PriceBackfill, now: dat
     floor = _day_start(now) - depth if depth is not None else None
     if hi <= row.target_ts:
         row.status = "done"
-        return None
+        return None, False, False
     if floor is not None and depth is not None:
         if hi <= floor:  # the provider keeps no older minutes: done, not asked again and again
             row.status, row.note = "done", _depth_note(row.provider or "", depth)
             out.done += 1
-            return None
+            return None, False, False
         lo = max(lo, floor)
     if ans is None:
         ans = await router.history_bars(row.symbol, TF[kind], lo, hi, allow=allow)
@@ -298,9 +346,25 @@ async def _step(session: AsyncSession, router: Any, row: PriceBackfill, now: dat
         elif ans.errors and not ans.rate_limited:
             row.note = _note("; ".join(f"{k}: {v}" for k, v in sorted(ans.errors.items())))
             out.errors += 1
-        return ans
+        return ans, False, False
     bars = [b for b in ans.bars if lo <= b.ts < hi]
-    row.provider = ans.provider
+    if kind == "1d" and bars and row.provider is not None and row.cursor_ts is not None \
+            and ans.provider != row.provider:
+        # older bars from another provider: not joined to the stored series (Alpaca's raw closes and Yahoo's
+        # split-adjusted ones differ by every later split), the whole series from it instead; a crypto series keeps
+        # its provider (Binance's and Kraken's days and volumes are not Yahoo's): nothing older for it
+        out.done += 1
+        if await _crypto(session, row.symbol):
+            row.status, row.empty_chunks = "done", row.empty_chunks + 1
+            row.note = _note(f"storia del fornitore {row.provider} dal {hi:%d/%m/%Y}")
+            return ans, False, False
+        written, limited = await _whole(session, router, row, now, allow, out, redis, ans.provider or "")
+        if not written:  # nothing written: probed again
+            row.status = "done"
+            row.note = _note(f"storia del fornitore {row.provider} dal {hi:%d/%m/%Y}")
+        return ans, limited, True
+    if bars or kind == "1m":  # a daily row keeps the provider of its bars
+        row.provider = ans.provider
     if bars:
         n = await store.write_bars(session, kind, store.bar_rows(row.symbol, ans.provider or "", bars))
         row.bars += n
@@ -317,7 +381,7 @@ async def _step(session: AsyncSession, router: Any, row: PriceBackfill, now: dat
         elif limit is not None and lo <= _day_start(now) - limit:
             row.status, row.note = "done", _depth_note(ans.provider or "", limit)
             out.done += 1
-        return ans
+        return ans, False, False
     if bars:  # the provider's history starts inside the chunk
         first = min(b.ts for b in bars)
         await store.add_coverage(session, row.symbol, kind, first, hi)
@@ -325,14 +389,187 @@ async def _step(session: AsyncSession, router: Any, row: PriceBackfill, now: dat
         row.note = (_depth_note(ans.provider or "", limit) if limit is not None
                     else _note(f"storia del fornitore {ans.provider} dal {first:%d/%m/%Y}"))
         out.done += 1
-        return ans
+        return ans, False, False
     row.empty_chunks += 1  # nothing in the chunk: a holiday, or the end of the provider's history
-    row.cursor_ts = lo
+    if kind == "1m":
+        row.cursor_ts = lo
+    else:  # the daily history stops at its first bar (the probes ask before it)
+        row.cursor_ts = hi
     if kind == "1d" or row.empty_chunks >= MAX_EMPTY_1M:
         row.status = "done"
-        row.note = _note(f"fine della storia del fornitore ({ans.provider})")
+        row.note = _note(f"fine della storia del fornitore ({ans.provider})") if row.bars == 0 or kind == "1m" \
+            else _note(f"storia del fornitore {row.provider} dal {hi:%d/%m/%Y}")
         out.done += 1
-    return ans
+    return ans, False, False
+
+
+_SEAMS = """
+SELECT count(*) FROM (
+    SELECT close, provider, lag(close) OVER w AS pc, lag(provider) OVER w AS pp
+    FROM bars_1d WHERE symbol = :s AND provider <> :t WINDOW w AS (ORDER BY day)) x
+WHERE pp <> provider AND pc > 0 AND abs(close / pc - 1) > :j
+"""
+
+
+async def _seams(session: AsyncSession, symbol: str) -> bool:
+    """The stored daily series passes from a provider to another with a close more than SEAM_SHARE away from the
+    previous one (e.g. Yahoo's split-adjusted years joined to Alpaca's raw ones)."""
+    return bool(await session.scalar(text(_SEAMS), {"s": symbol, "t": store.TICKS, "j": SEAM_SHARE}))
+
+
+async def _crypto(session: AsyncSession, symbol: str) -> bool:
+    return await session.scalar(select(Instrument.asset_class).where(Instrument.symbol == symbol)) \
+        == AssetClass.crypto
+
+
+def _jumps(closes: dict[date, Decimal], since: date) -> int:
+    """Consecutive closes from `since` on more than SEAM_SHARE apart."""
+    days = sorted(d for d in closes if d >= since)
+    return sum(1 for a, b in pairwise(days)
+               if closes[a] > 0 and abs(closes[b] / closes[a] - 1) > SEAM_SHARE)
+
+
+def _refusal(old: dict[date, Any], new: dict[date, Any], end: datetime) -> str | None:
+    """Why a whole series `new` may not replace the stored one `old` (days -> bars): None when it may."""
+    if not old:
+        return None
+    first, last = min(old), max(old)
+    if max(new) < last:
+        return "finisce prima di quella salvata"
+    if min(new) > first + WHOLE_SLACK:
+        return "comincia dopo quella salvata"
+    recent = store.day_of(end) - WHOLE_RECENT
+    if any(d not in new for d in old if d >= recent):
+        return "giorni recenti mancanti"
+    if sum(1 for d in old if d in new) < WHOLE_SHARE * len(old):
+        return "giorni mancanti"
+    oc = {d: Decimal(r.close) for d, r in old.items()}
+    nc = {d: Decimal(b.close) for d, b in new.items()}
+    if _jumps(nc, first) > _jumps(oc, first):
+        return "salti di prezzo in più"
+    common = sorted(d for d in old if d in new)
+    after = 0  # the shared days after the last jump of either series (a split in the window)
+    for i in range(1, len(common)):
+        a, b = common[i - 1], common[i]
+        if any(c[a] > 0 and abs(c[b] / c[a] - 1) > SEAM_SHARE for c in (oc, nc)):
+            after = i
+    tail = common[after:][-LEVEL_DAYS:]
+    if not tail or any(oc[d] <= 0 or abs(nc[d] / oc[d] - 1) > ADJUST_SHARE for d in tail):
+        return "livello dei prezzi diverso"
+    return None
+
+
+def _same(r: Any, b: Bar) -> bool:
+    return (Decimal(r.open), Decimal(r.high), Decimal(r.low), Decimal(r.close), Decimal(r.volume or 0)) == \
+        (b.open, b.high, b.low, b.close, b.volume or Decimal(0))
+
+
+async def mark_stale_days(session: AsyncSession, kind: str, days: list[date]) -> None:
+    """These «storico» days, already confirmed by Sestante, are sent again (higher version)."""
+    for i in range(0, len(days), 5000):
+        await session.execute(text(
+            "UPDATE storico_sends SET status = 'stale' WHERE tipo = :k AND giorno = ANY(CAST(:d AS date[])) "
+            "AND status = 'confirmed'"), {"k": kind, "d": days[i:i + 5000]})
+
+
+async def _whole(session: AsyncSession, router: Any, row: PriceBackfill, now: datetime, allow, out: PassResult,
+                 redis: Any, provider: str) -> tuple[bool, bool]:
+    """The whole daily series of the row's symbol, [target, today), from `provider` alone, in place of the stored
+    one (one provider per daily series: no seam). Returns (written, not asked or refused for its quota).
+
+    Safe by construction: the stored bars are deleted and the new ones written in the step's transaction (one
+    commit, by the caller), only before `end` (today's UTC midnight: today's bar is never touched; the backfill runs
+    in the night window, when no daily bar of the catalog is forming, and at weekends), and only when the new series
+    may replace the stored one (`_refusal`): not shorter (last day, first bar at most WHOLE_SLACK later, every day of
+    the last WHOLE_RECENT, WHOLE_SHARE of all), without more jumps than the stored one from its first day, and at
+    its price level (the last LEVEL_DAYS shared closes after the last jump within ADJUST_SHARE). A raw provider
+    (RAW_1D) never replaces a series holding split-adjusted bars (ADJUSTED_1D). A refusal counts as a probe that
+    found nothing (`empty_chunks`). Only the days whose bars change are sent again to Sestante."""
+    end = _day_start(now)
+    stored = await store.read_bar_rows(session, row.symbol, "1d", row.target_ts, end, providers_only=True)
+    if provider in RAW_1D and any(r.provider == ADJUSTED_1D for r in stored):
+        log.info("storico: %s not taken whole from %s: raw closes over split-adjusted ones", row.symbol, provider)
+        row.empty_chunks += 1
+        return False, False
+    ans = await router.history_bars(row.symbol, TF["1d"], row.target_ts, end, allow=allow, only=provider)
+    await _charge(out, 0 if _skipped(ans) else 1, redis)
+    row.calls += 1
+    bars = [b for b in ans.bars or [] if row.target_ts <= b.ts < end]
+    if not bars:
+        return False, ans.rate_limited
+    old = {r.day: r for r in stored}
+    new = {store.day_of(b.ts): b for b in bars}
+    why = _refusal(old, new, end)
+    if why is not None:
+        log.warning("storico: whole daily history of %s from %s refused (%s): kept", row.symbol, provider, why)
+        row.empty_chunks += 1
+        return False, False
+    changed = sorted({d for d in old if d not in new} | {d for d, b in new.items()
+                                                         if d not in old or not _same(old[d], b)})
+    first = row.target_ts if ans.complete else min(b.ts for b in bars)
+    await store.drop_history(session, row.symbol, "1d", before=end, since=row.target_ts)  # older ones kept
+    n = await store.write_bars(session, "1d", store.bar_rows(row.symbol, provider, bars))
+    await count_rows(redis, "1d", n)
+    await store.add_coverage(session, row.symbol, "1d", first, end)
+    await mark_stale_days(session, "1d", changed)
+    row.provider, row.cursor_ts, row.status, row.bars = provider, first, "done", row.bars + n
+    row.note = None if ans.complete else _note(f"storia del fornitore {provider} dal {first:%d/%m/%Y} (serie intera)")
+    out.bars += n
+    log.info("storico: daily history of %s taken whole from %s (from %s, %d days changed)", row.symbol, provider,
+             f"{first:%Y-%m-%d}", len(changed))
+    return True, False
+
+
+async def _settle_daily(session: AsyncSession, router: Any, row: PriceBackfill, now: datetime, allow,
+                        out: PassResult, redis: Any, *, soon: bool, wrote: bool, seams: bool = True) -> None:
+    """A daily row just done: a stored series with a seam (`seams`: not already asked whole in this step) is taken
+    whole from the split-adjusted provider (ADJUSTED_1D; a crypto series: its own provider), else left as it is and
+    probed soon when that provider could not be asked; a row short of its target gets its next probe (`probe_on`):
+    PROBE_SOON when a provider was not asked (quota), else PROBE, doubled by every probe in a row that found nothing
+    older (`empty_chunks`), at most PROBE_DOUBLINGS times."""
+    if wrote:
+        row.empty_chunks = 0
+    if seams and await _seams(session, row.symbol):
+        crypto = await _crypto(session, row.symbol)
+        source = row.provider if crypto else ADJUSTED_1D
+        if source:
+            _, limited = await _whole(session, router, row, now, allow, out, redis, source)
+            soon = soon or limited
+    if row.cursor_ts is None or row.cursor_ts <= row.target_ts:
+        row.probe_on = None
+        return
+    wait = (PROBE_SOON if soon else PROBE) * 2 ** min(row.empty_chunks, PROBE_DOUBLINGS)
+    row.probe_on = (now + wait).date()
+
+
+_PROBE = """
+UPDATE price_backfill b SET status = 'pending', target_ts = :t, note = :note,
+    cursor_ts = COALESCE((SELECT d.ts FROM bars_1d d WHERE d.symbol = b.symbol AND d.provider <> :ticks
+                          ORDER BY d.day LIMIT 1), b.cursor_ts)
+FROM (SELECT p.symbol FROM price_backfill p JOIN instruments i ON i.symbol = p.symbol AND i.active
+      WHERE p.kind = '1d' AND p.status = 'done' AND p.probe_on <= :today
+      ORDER BY p.probe_on, p.symbol LIMIT :n) due
+WHERE b.symbol = due.symbol AND b.kind = '1d'
+"""
+
+
+async def _probe(session: AsyncSession, now: datetime, calls: int) -> int:
+    """The daily rows done short of their target whose probe is due (`probe_on`) go on from their first stored bar,
+    at most one per PROBE_CALLS requests of the pass (the ones reopened and not settled yet included: pending with a
+    `probe_on`, whatever their note, of active instruments). Returns the rows reopened."""
+    waiting = int(await session.scalar(
+        select(func.count()).select_from(PriceBackfill)
+        .join(Instrument, Instrument.symbol == PriceBackfill.symbol)
+        .where(PriceBackfill.kind == "1d", PriceBackfill.status == "pending", PriceBackfill.probe_on.is_not(None),
+               Instrument.active.is_(True))) or 0)
+    n = max(1, calls // PROBE_CALLS) - waiting
+    if n <= 0:
+        return 0
+    result = await session.execute(text(_PROBE), {
+        "t": target_of("1d", now), "note": PROBE_NOTE, "ticks": store.TICKS, "today": now.date(), "n": n})
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
 
 
 async def _apply_batch(sessionmaker: async_sessionmaker[AsyncSession], router: Any, now: datetime, allow,
@@ -448,6 +685,7 @@ async def backfill_pass(sessionmaker: async_sessionmaker[AsyncSession], router: 
     followed = await followed_symbols(redis)
     async with sessionmaker() as session:
         await seed(session, now, followed)
+        await _probe(session, now, calls)
         await session.commit()
     await _batch_daily(sessionmaker, router, now, allow, out, calls, redis)
     shallow_cap = min(calls, out.calls + max(1, int(calls * SHALLOW_SHARE)))
@@ -518,7 +756,7 @@ async def _refresh_one(session: AsyncSession, router: Any, row: PriceBackfill, n
         and abs(b.close - old) / old > ADJUST_SHARE for b in ans.bars)
     if adjusted:
         await store.drop_history(session, row.symbol, "1d")
-        row.status, row.cursor_ts, row.empty_chunks = "pending", None, 0
+        row.status, row.cursor_ts, row.empty_chunks, row.probe_on = "pending", None, 0, None
         row.target_ts = target_of("1d", now)
         row.note = _note("storico rettificato dal fornitore (frazionamento o aggiustamento): da riprendere")
         out.reset += 1
