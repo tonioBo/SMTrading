@@ -1130,3 +1130,32 @@ async def test_0058_prediction_market_connectors_up_down(fresh_db):
               " values ('polymarket', false, 'ok')")
     await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
     assert await run(query) == [("kalshi", False, "unknown"), ("polymarket", False, "ok")]
+
+
+async def test_0066_daily_rows_ended_short_get_a_probe(fresh_db):
+    """0066: the daily rows done at a provider's late start get their first probe (Yahoo's a week later); the
+    others none."""
+    import asyncio
+
+    from smtrading.common.db import make_engine
+
+    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0065")
+    engine = make_engine(fresh_db)
+    ins = text("insert into price_backfill (symbol, kind, status, target_ts, provider, note) "
+               "values (:s, :k, 'done', now(), :p, :n)")
+    async with engine.begin() as conn:
+        await conn.execute(ins, {"s": "AAPL", "k": "1d", "p": "alpaca",
+                                 "n": "storia del fornitore alpaca dal 27/07/2020"})
+        await conn.execute(ins, {"s": "LIN", "k": "1d", "p": "alpaca", "n": "fine della storia del fornitore (alpaca)"})
+        await conn.execute(ins, {"s": "SAP", "k": "1d", "p": "yahoo", "n": "storia del fornitore yahoo dal 01/01/1990"})
+        await conn.execute(ins, {"s": "MSFT", "k": "1d", "p": "yahoo", "n": None})
+        await conn.execute(ins, {"s": "AAPL", "k": "1m", "p": "alpaca",
+                                 "n": "storia del fornitore alpaca dal 01/01/2025"})
+    await engine.dispose()
+    await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
+    engine = make_engine(fresh_db)
+    async with engine.connect() as conn:
+        rows = dict((await conn.execute(text(
+            "select symbol || ' ' || kind, probe_on - current_date from price_backfill"))).all())
+    await engine.dispose()
+    assert rows == {"AAPL 1d": 0, "LIN 1d": 0, "SAP 1d": 7, "MSFT 1d": None, "AAPL 1m": None}

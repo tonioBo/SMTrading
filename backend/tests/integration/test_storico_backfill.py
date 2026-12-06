@@ -2,6 +2,7 @@
 
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from itertools import pairwise
 
 import pytest
 import redis.asyncio as aioredis
@@ -30,7 +31,7 @@ class FakeRouter:
     def __init__(self, script):
         self.script, self.calls = script, []
 
-    async def history_bars(self, symbol, tf, start, end, *, allow=None):
+    async def history_bars(self, symbol, tf, start, end, *, allow=None, only=None):
         self.calls.append((symbol, tf, start, end))
         if allow is not None and not await allow("fake", quota.Budget(60, 100, 1000)):
             return HistoryAnswer(symbol, None, None, False, end, skipped=["fake"])
@@ -517,3 +518,204 @@ async def test_refresh_of_a_symbol_left_out_of_the_catalog_waits_for_tomorrow(en
     rows = await _rows(sm)
     assert rows[("MSFT", "1d")].refreshed_on == today  # not again tonight
     assert (await backfill.refresh_pass(sm, FakeRouter(gone), NOW, today, calls=10, redis=redis)).calls == 0
+
+
+# 06/12/2026: a daily row closed by a late start (Alpaca's IEX feed, a provider skipped for its quota) gets a second
+# chance; a deeper history from another provider gives the whole series (no seam between raw and adjusted prices)
+
+SPLIT = datetime(2020, 8, 31, 5, tzinfo=UTC)  # a 4:1 split
+
+
+def weekdays(first, close):
+    """A provider's daily history of a symbol from `first` to NOW, the close of each day from `close(ts)`."""
+    out, d = [], first
+    while d < NOW.replace(hour=0):
+        if d.weekday() < 5:
+            out.append(bar(d, str(close(d))))
+        d += timedelta(days=1)
+    return out
+
+
+def raw(ts):  # Alpaca: raw closes, 400 before the split and 100 after
+    return 400 if ts < SPLIT else 100
+
+
+def adjusted(ts):  # Yahoo: split-adjusted closes
+    return 100
+
+
+class ProvidersRouter:
+    """The router's walk over the providers (`MarketDataRouter.history_bars`): each provider answers the daily bars
+    it has in [start, end) (`series[name]`); the first complete answer wins, else the widest; `skip`: providers not
+    allowed (quota). Minutes: nothing. `calls`: (provider, symbol, start, end) of the daily requests."""
+
+    def __init__(self, series, skip=()):
+        self.series, self.skip, self.calls = series, set(skip), []
+
+    async def history_bars(self, symbol, tf, start, end, *, allow=None, only=None):
+        if tf != Timeframe.d1:
+            return HistoryAnswer(symbol, [], "x", False, end)
+        best, skipped = None, []
+        for name, bars in self.series.items():
+            if only is not None and name != only:
+                continue
+            if name in self.skip:
+                skipped.append(name)
+                continue
+            self.calls.append((name, symbol, start, end))
+            got = [b for b in bars if start <= b.ts < end]
+            first = min((b.ts for b in got), default=end)
+            ans = HistoryAnswer(symbol, got, name, first <= start + timedelta(days=5), first, skipped=list(skipped))
+            if ans.complete:
+                return ans
+            if best is None or first < best.rank:
+                best = ans
+        if best is not None:
+            return HistoryAnswer(symbol, best.bars, best.provider, False, best.rank, skipped=skipped)
+        return HistoryAnswer(symbol, None, None, False, end, skipped=skipped)
+
+
+async def _only_aapl_daily(sm):
+    async with sm() as s:
+        await backfill.seed(s, NOW)
+        await s.execute(text("UPDATE price_backfill SET status = 'done' WHERE kind = '1m' OR symbol <> 'AAPL'"))
+        await s.commit()
+
+
+async def _series(sm, symbol="AAPL"):
+    async with sm() as s:
+        return (await s.execute(text("SELECT day, close, provider FROM bars_1d WHERE symbol = :s ORDER BY day"),
+                                {"s": symbol})).all()
+
+
+def _jumps(rows):
+    """Consecutive closes more than 20% apart."""
+    return [(a.day, b.day) for a, b in pairwise(rows) if abs(b.close / a.close - 1) > D("0.2")]
+
+
+async def test_a_late_start_is_probed_again_and_deepened_by_its_own_provider(env):
+    """The IEX night: Alpaca's history from 27/07/2020 closes the row; a week later the probe asks the window before
+    the first bar again, and the SIP feed (the same provider) gives the older years."""
+    sm, redis = env
+    await _only_aapl_daily(sm)
+    iex = datetime(2020, 7, 27, 4, tzinfo=UTC)
+    router = ProvidersRouter({"alpaca": weekdays(iex, adjusted)})
+    await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)
+    row = (await _rows(sm))[("AAPL", "1d")]
+    assert row.status == "done" and "dal 27/07/2020" in row.note and row.cursor_ts == iex
+    assert row.probe_on == (NOW + backfill.PROBE).date()
+
+    router.series["alpaca"] = weekdays(datetime(2016, 1, 4, 5, tzinfo=UTC), adjusted)  # SIP now
+    router.calls.clear()
+    await backfill.backfill_pass(sm, router, NOW + timedelta(days=1), calls=20, redis=redis)
+    assert router.calls == []  # not due yet
+    later = NOW + backfill.PROBE
+    await backfill.backfill_pass(sm, router, later, calls=20, redis=redis)
+    assert [c[0] for c in router.calls] == ["alpaca"] and router.calls[0][3] == iex  # the window before the first bar
+    row = (await _rows(sm))[("AAPL", "1d")]
+    assert row.status == "done" and "dal 04/01/2016" in row.note and row.provider == "alpaca"
+    assert row.empty_chunks == 0 and row.probe_on == (later + backfill.PROBE).date()
+    rows = await _series(sm)
+    assert rows[0].day == date(2016, 1, 4) and {r.provider for r in rows} == {"alpaca"} and not _jumps(rows)
+    async with sm() as s:
+        assert await store.covered_until(s, "AAPL", "1d", datetime(2016, 1, 4, 5, tzinfo=UTC)) is not None
+
+
+async def test_a_deeper_provider_gives_the_whole_series_without_a_seam(env):
+    """Alpaca (raw closes) from 2016, Yahoo (split-adjusted) from 1990 but skipped for its quota the first night:
+    the row closes at Alpaca's first bar and is probed the next day; Yahoo's older bars are not joined to Alpaca's
+    raw ones (a 4x jump at the seam): the whole series comes from Yahoo."""
+    sm, redis = env
+    await _only_aapl_daily(sm)
+    router = ProvidersRouter({"alpaca": weekdays(datetime(2016, 1, 4, 5, tzinfo=UTC), raw),
+                              "yahoo": weekdays(datetime(1990, 1, 2, tzinfo=UTC), adjusted)}, skip={"yahoo"})
+    await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)
+    row = (await _rows(sm))[("AAPL", "1d")]
+    assert row.status == "done" and row.provider == "alpaca"
+    assert row.probe_on == (NOW + backfill.PROBE_SOON).date()  # a provider was not asked: soon again
+    tomorrow = NOW + backfill.PROBE_SOON
+    await backfill.backfill_pass(sm, router, tomorrow, calls=20, redis=redis)  # Yahoo skipped again: 2 days
+    assert (await _rows(sm))[("AAPL", "1d")].probe_on == (tomorrow + 2 * backfill.PROBE_SOON).date()
+
+    router.skip.clear()
+    router.calls.clear()
+    tomorrow += 2 * backfill.PROBE_SOON
+    await backfill.backfill_pass(sm, router, tomorrow, calls=20, redis=redis)
+    target = backfill.target_of("1d", tomorrow)
+    assert [c[0] for c in router.calls] == ["alpaca", "yahoo", "yahoo"]
+    assert router.calls[2][2:] == (target, tomorrow.replace(hour=0))  # the whole series, from Yahoo alone
+    rows = await _series(sm)
+    assert {r.provider for r in rows} == {"yahoo"} and rows[0].day == date(1990, 1, 2)
+    assert not _jumps(rows)  # the seam test: no jump where Alpaca's raw closes were
+    row = (await _rows(sm))[("AAPL", "1d")]
+    assert row.provider == "yahoo" and row.status == "done" and "dal 02/01/1990" in row.note
+    async with sm() as s:
+        assert await store.covered_until(s, "AAPL", "1d", datetime(1990, 1, 2, tzinfo=UTC)) == \
+            tomorrow.replace(hour=0)
+
+
+async def test_no_provider_with_more_history_stays_cheap(env):
+    """A probe that finds nothing older closes the row again, the next one twice as far (PROBE, 2x, 4x, ...): no
+    loop, no request in between."""
+    sm, redis = env
+    await _only_aapl_daily(sm)
+    first = datetime(2016, 1, 4, 5, tzinfo=UTC)
+    router = ProvidersRouter({"alpaca": weekdays(first, raw), "yahoo": weekdays(first, raw)})
+    await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)
+    when, waits = NOW, []
+    for _ in range(3):
+        row = (await _rows(sm))[("AAPL", "1d")]
+        due = datetime.combine(row.probe_on, NOW.timetz())
+        waits.append((due - when).days)
+        router.calls.clear()
+        await backfill.backfill_pass(sm, router, due - timedelta(days=1), calls=20, redis=redis)
+        assert router.calls == []
+        await backfill.backfill_pass(sm, router, due, calls=20, redis=redis)
+        assert len(router.calls) == 2  # each provider once, for the window before the first bar
+        await backfill.backfill_pass(sm, router, due, calls=20, redis=redis)
+        assert len(router.calls) == 2  # not again in the same night
+        when = due
+    assert waits == [7, 14, 28]
+    row = (await _rows(sm))[("AAPL", "1d")]
+    assert row.cursor_ts == first and row.status == "done" and row.empty_chunks == 3
+    assert {r.provider for r in await _series(sm)} == {"alpaca"}
+
+
+async def test_a_stored_series_with_a_seam_is_taken_whole_from_one_provider(env):
+    """The nights of 03/12: Yahoo's split-adjusted years joined to Alpaca's raw ones (a seam with a 4x jump), the row
+    closed by a provider whose history ends there. Its probe finds nothing older, sees the seam and takes the whole
+    series again from the row's provider."""
+    sm, redis = env
+    await _only_aapl_daily(sm)
+    yahoo = weekdays(datetime(2007, 2, 23, tzinfo=UTC), adjusted)
+    body = datetime(2016, 12, 5, 5, tzinfo=UTC)
+    async with sm() as s:
+        await store.write_bars(s, "1d", store.bar_rows("AAPL", "yahoo", [b for b in yahoo if b.ts < body]))
+        await store.write_bars(s, "1d", store.bar_rows("AAPL", "alpaca", weekdays(body, raw)))
+        await s.execute(text("UPDATE price_backfill SET status = 'done', provider = 'yahoo', cursor_ts = :c, "
+                             "note = 'storia del fornitore yahoo dal 23/02/2007', probe_on = :d "
+                             "WHERE symbol = 'AAPL' AND kind = '1d'"),
+                        {"c": datetime(2007, 2, 23, tzinfo=UTC), "d": NOW.date()})
+        await s.commit()
+    assert _jumps(await _series(sm))
+    router = ProvidersRouter({"alpaca": weekdays(datetime(2016, 1, 4, 5, tzinfo=UTC), raw), "yahoo": yahoo})
+    await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)
+    assert [c[0] for c in router.calls] == ["alpaca", "yahoo", "yahoo"]
+    rows = await _series(sm)
+    assert {r.provider for r in rows} == {"yahoo"} and not _jumps(rows) and rows[0].day == date(2007, 2, 23)
+    row = (await _rows(sm))[("AAPL", "1d")]
+    assert row.status == "done" and row.probe_on == (NOW + backfill.PROBE * 2).date()  # nothing older: 2x
+
+
+async def test_probes_per_pass_are_capped(env):
+    sm, redis = env
+    async with sm() as s:
+        await backfill.seed(s, NOW)
+        await s.execute(text("UPDATE price_backfill SET status = 'done', cursor_ts = :c, probe_on = :d, "
+                             "note = 'storia del fornitore alpaca dal 04/01/2016'"),
+                        {"c": datetime(2016, 1, 4, 5, tzinfo=UTC), "d": NOW.date()})
+        await s.execute(text("UPDATE price_backfill SET probe_on = NULL WHERE kind = '1m'"))
+        await s.commit()
+    router = ProvidersRouter({"alpaca": []})
+    await backfill.backfill_pass(sm, router, NOW, calls=20, redis=redis)  # 20 requests: one probe a pass
+    assert len({c[1] for c in router.calls}) == 1

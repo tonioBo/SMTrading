@@ -1046,12 +1046,13 @@ class MarketDataRouter:
             return None
 
     async def history_bars(self, symbol: str, timeframe: Timeframe, start: datetime, end: datetime, *,
-                           allow: Callable[[str, quota.Budget | None], Awaitable[bool]] | None = None
-                           ) -> "HistoryAnswer":
+                           allow: Callable[[str, quota.Budget | None], Awaitable[bool]] | None = None,
+                           only: str | None = None) -> "HistoryAnswer":
         """The closed bars of a range straight from the providers, for the price history's backfill and evening
         refresh: no cache read or write, no copy for Sestante's «raccolta», the same rate limiter and quota
-        counting. `allow(provider, budget)` may skip a provider (its quota is kept for the day). The first complete
-        answer wins, else the widest; nothing at all -> `bars` None with the errors."""
+        counting. `allow(provider, budget)` may skip a provider (its quota is kept for the day); `only`: that
+        provider alone (the backfill's whole series from one provider). The first complete answer wins, else the
+        widest; nothing at all -> `bars` None with the errors."""
         tf = Timeframe(timeframe)
         start, end = _utc(start, "start"), _utc(end, "end")
         instr = (await self._resolve([symbol]))[canonical_symbol(symbol)]
@@ -1065,6 +1066,8 @@ class MarketDataRouter:
         best: HistoryAnswer | None = None
         skipped = []
         for slot in await self._plan(instr.asset_class, Capability.bars):
+            if only is not None and slot.name != only:
+                continue
             if slot.provider is not None and allow is not None and not await allow(slot.name, slot.budget):
                 skipped.append(slot.name)
                 continue
@@ -1077,8 +1080,8 @@ class MarketDataRouter:
                 return answer
             if best is None or rank < best.rank:
                 best = answer
-        if best is not None:
-            return best
+        if best is not None:  # every provider skipped, also after it (the step is tried again later)
+            return replace(best, skipped=list(skipped))
         return HistoryAnswer(instr.symbol, None, None, False, end, dict(outcome.errors),
                              outcome.unsupported, skipped)
 

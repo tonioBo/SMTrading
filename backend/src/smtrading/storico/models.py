@@ -132,7 +132,8 @@ BACKFILL_STATUSES = ("pending", "done", "error")
 class PriceBackfill(Base):
     """The backfill of one symbol and kind, from the most recent backwards: `cursor_ts` is the oldest instant already
     filled (None: not started), `target_ts` where it stops. `done` = reached the target or the provider's history
-    ended (`note`). `refreshed_on`: the evening refresh of the daily bars (1d only)."""
+    ended (`note`). `refreshed_on`: the evening refresh of the daily bars (1d only). `probe_on`: the day from which a
+    daily row done short of its target is asked again for older bars (`storico.backfill`; None: not to be asked)."""
 
     __tablename__ = "price_backfill"
     __table_args__ = (
@@ -151,6 +152,7 @@ class PriceBackfill(Base):
     empty_chunks: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     note: Mapped[str | None] = mapped_column(String(300))
     refreshed_on: Mapped[date | None] = mapped_column(Date)
+    probe_on: Mapped[date | None] = mapped_column(Date)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
