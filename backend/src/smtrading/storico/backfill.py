@@ -35,7 +35,8 @@ batches of BATCH_REFRESH symbols where the first provider takes many at once, on
 that differs by more than ADJUST_SHARE from the new one (a split or an adjusted history) drops the symbol's daily
 history and restarts its backfill.
 
-Days whose bars change here are marked `stale` in `storico_sends` (sent again to Sestante with a higher version).
+Days whose bars change here are marked `stale` in `storico_sends` (sent again to Sestante with a higher version; a
+1m day at most once a night, `neurograph.plan`).
 Nothing here places or changes an order."""
 
 import asyncio

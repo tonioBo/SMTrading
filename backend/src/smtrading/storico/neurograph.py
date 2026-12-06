@@ -27,7 +27,9 @@ A row changed later (a revised macro value, an actual figure, a story's new symb
 file with the same key (`id`, or fonte+serie+data, fonte+mercato+ora): the receiver keeps the latest. 200/201 for every part = the day is `confirmed`; 400 = `rejected` (waits for a fix, one Telegram alert);
 401/403, 5xx, timeout = `failed` (tried again at the next pass; an unreachable Sestante or a refused key ends the
 pass). A retry sends the same export ids again: always safe. A confirmed day that the backfill or the evening refresh
-changes is marked `stale` and sent again with the next version (Sestante replaces the day).
+changes is marked `stale` and sent again with the next version (Sestante replaces the day); a stale `1m` day (about a
+million rows, and the backfill marks it again whenever it adds a symbol's minutes) goes again at most once a night:
+it waits while its last send is from this night's window (`night_start`).
 
 Setting `app_settings["neurograph_storico"]` = {"on", "tipi"} (default off, kinds 1d and 1m), from the «Sestante»
 page. The job runs every CHECK_S in the Rome night window [NIGHT_FROM, NIGHT_TO), with the export key and the setting
@@ -340,9 +342,17 @@ async def first_day(session: AsyncSession, tipo: str, now: datetime) -> date:
     return date(int(y), int(m), 1)
 
 
+def night_start(now: datetime) -> datetime:
+    """The start (NIGHT_FROM in Rome) of the night window `now` is in, or of the last one begun."""
+    local = now.astimezone(ROME)
+    day = local.date() if local.time() >= NIGHT_FROM else local.date() - timedelta(days=1)
+    return datetime.combine(day, NIGHT_FROM, tzinfo=ROME)
+
+
 async def plan(session: AsyncSession, tipo: str, now: datetime, limit: int) -> list[tuple[date, int]]:
     """(day, version) to send, most recent first: a day never sent (v1, only with data), a failed one (again), a
-    stale one (next version). A rejected day waits."""
+    stale one (next version; a 1m one only if not sent yet this night). A rejected day waits."""
+    since = night_start(now)
     last = (now - SETTLE).astimezone(UTC).date() - timedelta(days=1)
     first = await first_day(session, tipo, now)
     sent = {r.giorno: r for r in (await session.scalars(select(StoricoSend).where(StoricoSend.tipo == tipo))).all()}
@@ -362,7 +372,7 @@ async def plan(session: AsyncSession, tipo: str, now: datetime, limit: int) -> l
                 out.append((day, 1))
         elif row.status == FAILED:
             out.append((day, row.version))
-        elif row.status == "stale":
+        elif row.status == "stale" and not (tipo == "1m" and row.sent_at is not None and row.sent_at >= since):
             out.append((day, row.version + 1))
         day -= timedelta(days=1)
     return out
