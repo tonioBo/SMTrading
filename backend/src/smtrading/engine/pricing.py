@@ -6,7 +6,7 @@ from decimal import ROUND_DOWN, ROUND_UP, Decimal, localcontext
 
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.engine.models import OrderSide, OrderType
-from smtrading.marketdata.quality import is_wide
+from smtrading.marketdata.quality import MAX_SPREAD, is_wide
 
 _PREC = 60
 _BPS = Decimal(10000)
@@ -32,12 +32,18 @@ def fair_view(quote) -> QuoteView:
     ask 338.63, last 324.17) is no price: with a last trade only the last is kept (the
     sides are then synthesised from it at the default spread, `effective_bid_ask`), the
     rule of the processor's triggers and of `valuation.mark_price`; without one, the book
-    as it is. A tight or one-sided quote is unchanged. The kept last is clamped into
+    as it is. A tight quote, or a one-sided one within MAX_SPREAD of the last, is unchanged; a
+    farther one-sided quote keeps only the last. The kept last is clamped into
     [bid, ask]: a stale last outside the book never gives a better-than-book fill nor
     holds back (or fires) a stop the book does not."""
-    if getattr(quote, "provider", None) in GHOST_BOOK_PROVIDERS and quote.last is not None \
-            and quote.bid is not None and quote.ask is not None and is_wide(quote):
-        return QuoteView(None, None, min(max(quote.last, quote.bid), quote.ask), quote.ts)
+    if getattr(quote, "provider", None) in GHOST_BOOK_PROVIDERS and quote.last is not None:
+        if quote.bid is not None and quote.ask is not None and is_wide(quote):
+            return QuoteView(None, None, min(max(quote.last, quote.bid), quote.ask), quote.ts)
+        # one side only, farther than MAX_SPREAD from the last trade: a ghost too (07/12
+        # MCK bid 1005.73, no ask, last 1081.79 fired a stop at 1021.25); the last decides
+        side = quote.bid if quote.ask is None else quote.ask if quote.bid is None else None
+        if side is not None and abs(side - quote.last) > quote.last * MAX_SPREAD:
+            return QuoteView(None, None, quote.last, quote.ts)
     return QuoteView(quote.bid, quote.ask, quote.last, quote.ts)
 
 
