@@ -226,6 +226,25 @@ def test_fair_view_keeps_a_one_sided_quote():
     assert (v.bid, v.ask, v.last) == (D(99), None, D(100))
 
 
+def test_fair_view_drops_a_one_sided_ghost_bid_for_the_last_trade():
+    # 07/12 MCK on IEX at the open: bid 1005.73, no ask, last 1081.79; the stop at 1021.25
+    # fired on the ghost bid
+    v = fair_view(aq(bid="1005.73", last="1081.79"))
+    assert (v.bid, v.ask, v.last) == (None, None, D("1081.79"))
+    bid, _ = effective_bid_ask(v, 2)
+    assert bid > D("1021.25")
+
+
+def test_fair_view_drops_a_one_sided_ghost_ask_for_the_last_trade():
+    v = fair_view(aq(ask="275.93", last="258.69"))
+    assert (v.bid, v.ask, v.last) == (None, None, D("258.69"))
+
+
+def test_fair_view_keeps_a_far_one_sided_quote_of_other_providers():
+    v = fair_view(aq(bid="1005.73", last="1081.79", provider="yahoo"))
+    assert (v.bid, v.ask, v.last) == (D("1005.73"), None, D("1081.79"))
+
+
 def test_fair_view_clamps_a_last_above_the_book():
     # a stale last over the ask must never price a sell better than the book
     v = fair_view(aq(bid="90", ask="110", last="120"))
