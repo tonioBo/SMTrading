@@ -9,13 +9,22 @@ export interface LabIstantanea {
   titoli_sestante: number;
   strumenti: string[];
   fondamentali: { giorno: string | null; righe: number };
-  sestante: { giorno: string | null; ok: number; errori: number };
+  /** errori: Sestante's errors only; senza_barre: symbols with too short a history (no call made) */
+  sestante: {
+    giorno: string | null;
+    ok: number;
+    errori: number;
+    senza_barre: number;
+  };
 }
 
 const key = ["lab-istantanea"] as const;
 
 export function useLabIstantanea() {
-  return useQuery({ queryKey: key, queryFn: () => apiFetch<LabIstantanea>("/api/lab-istantanea") });
+  return useQuery({
+    queryKey: key,
+    queryFn: () => apiFetch<LabIstantanea>("/api/lab-istantanea"),
+  });
 }
 
 export function useSaveLabIstantanea() {

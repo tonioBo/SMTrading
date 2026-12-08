@@ -3,6 +3,8 @@ errors stored and the night going on, stopped after MAX_ERRORS_IN_ROW. Fake stor
 HTTP calls are in tests/integration/test_lab_snapshot_store.py (respx)."""
 
 import asyncio
+import hashlib
+import json
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
@@ -28,6 +30,7 @@ class FakeStore:
         self.rows: dict[tuple[str, str], dict] = {k: {} for k in (written or [])}
         self.claimed: set[str] = set()
         self.fund_rows: set[str] = set()
+        self.storico = {"version": 2, "status": "confirmed"}
 
     async def sestante_on(self):
         return self.on
@@ -44,6 +47,10 @@ class FakeStore:
 
     async def write_sestante(self, row):
         self.rows[(row["symbol"], row["tool"])] = row
+
+    async def storico_1d(self, day):
+        assert day == DAY
+        return self.storico
 
     async def is_done(self, key):
         return key in self.claimed
@@ -71,16 +78,34 @@ class Clock:
         return self.at
 
 
+VERSIONE = {"strumento": "rischio", "codice": "abc123", "allenato_fino": "2026-12-05"}
+
+
 class Caller:
-    def __init__(self, fail=None):
+    def __init__(self, fail=None, timer=None):
         self.calls: list[tuple[str, str, int]] = []
+        self.at: list[float] = []
+        self.timer = timer
         self.fail = fail or (lambda tool, sym: False)
 
-    async def __call__(self, tool, symbol, bars):
+    async def __call__(self, tool, symbol, bars, meta):
         self.calls.append((tool, symbol, len(bars)))
+        if self.timer is not None:
+            self.at.append(self.timer())
+            self.timer.t += 0.3  # the call itself takes time
         if self.fail(tool, symbol):
-            raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "Sestante did not answer: HTTPStatusError")
+            raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "Sestante did not answer: HTTPStatusError",
+                           {"http_status": 503})
+        meta["versione"] = VERSIONE
         return {"symbol": symbol, "tool": tool, "as_of": datetime(2026, 12, 8, tzinfo=UTC)}
+
+
+class Timer:
+    def __init__(self):
+        self.t = 100.0
+
+    def __call__(self):
+        return self.t
 
 
 async def _no_sleep(_s):
@@ -96,21 +121,52 @@ async def test_sestante_off_makes_no_call():
 
 
 async def test_three_tools_per_symbol_with_answered_at():
-    store, caller = FakeStore(["AAPL", "MSFT"]), Caller()
+    timer = Timer()
+    store, caller = FakeStore(["AAPL", "MSFT"]), Caller(timer=timer)
     waits: list[float] = []
 
     async def sleep(s):
         waits.append(s)
+        timer.t += s
 
-    out = await snapshot.snapshot_sestante(store, DAY, Clock(), call_tool=caller, sleep=sleep)
-    assert out == {"ok": 6, "errore": 0, "finito": True, "fermato": False}
+    out = await snapshot.snapshot_sestante(store, DAY, Clock(), call_tool=caller, sleep=sleep, timer=timer)
+    assert out == {"ok": 6, "errore": 0, "senza_barre": 0, "finito": True, "fermato": False}
     assert [(t, s) for t, s, _ in caller.calls] == [(t, s) for s in ("AAPL", "MSFT") for t in snapshot.TOOLS]
     assert {n for t, _, n in caller.calls if t == "trend"} == {500}
     assert {n for t, _, n in caller.calls if t != "trend"} == {600}
     row = store.rows[("AAPL", "regime")]
     assert row["status"] == "ok" and row["answered_at"] > row["asked_at"] and row["day"] == DAY
     assert row["answer"]["as_of"] == "2026-12-08T00:00:00+00:00"  # JSON-able
-    assert waits == [snapshot.SESTANTE_GAP_S] * 6
+    # one call at a time, at least SESTANTE_GAP_S between the end of a call and the start of the next
+    assert len(waits) == 5 and all(w > 0 for w in waits)
+    assert all(b - a >= 0.3 + snapshot.SESTANTE_GAP_S - 1e-9 for a, b in zip(caller.at, caller.at[1:]))
+
+
+async def test_pause_is_never_shorter_than_the_gap_even_when_sleep_wakes_early():
+    timer = Timer()
+    store, caller = FakeStore(["AAPL"]), Caller(timer=timer)
+
+    async def early_sleep(s):  # asyncio may wake a timer a clock resolution early
+        timer.t += s * 0.9
+
+    await snapshot.snapshot_sestante(store, DAY, Clock(), call_tool=caller, sleep=early_sleep, timer=timer)
+    assert len(caller.at) == 3
+    assert all(b - a >= 0.3 + snapshot.SESTANTE_GAP_S - 1e-9 for a, b in zip(caller.at, caller.at[1:]))
+
+
+async def test_row_keeps_versione_bars_fingerprint_and_storico_version():
+    store, caller = FakeStore(["AAPL"]), Caller()
+    await snapshot.snapshot_sestante(store, DAY, Clock(), call_tool=caller, sleep=_no_sleep)
+    row = store.rows[("AAPL", "forecast")]
+    assert row["versione"] == VERSIONE
+    bars = _bars(600)
+    canon = json.dumps([{"t": b.ts.isoformat(), "o": float(b.open), "h": float(b.high), "l": float(b.low),
+                         "c": float(b.close)} for b in bars], sort_keys=True, separators=(",", ":"))
+    assert row["bars_sha256"] == hashlib.sha256(canon.encode()).hexdigest() == snapshot.bars_fingerprint(bars)
+    assert row["bars_n"] == 600 and store.rows[("AAPL", "trend")]["bars_n"] == 500
+    assert store.rows[("AAPL", "trend")]["bars_sha256"] == snapshot.bars_fingerprint(bars[-500:])
+    assert row["storico_1d"] == {"version": 2, "status": "confirmed"}
+    assert row["http_status"] is None
 
 
 async def test_sestante_error_is_stored_and_night_continues():
@@ -120,6 +176,7 @@ async def test_sestante_error_is_stored_and_night_continues():
     assert out["ok"] == 5 and out["errore"] == 1 and out["fermato"] is False
     row = store.rows[("AAPL", "regime")]
     assert row["status"] == "errore" and row["answered_at"] is None and "Sestante did not answer" in row["message"]
+    assert row["http_status"] == 503 and row["versione"] is None
     assert ("forecast", "MSFT", 600) in caller.calls
 
 
@@ -143,8 +200,8 @@ async def test_short_history_is_an_error_row_without_a_call():
     assert {s for _, s, _ in caller.calls} == {"AAPL", "NEW"}  # 150 bars: forecast and regime yes, trend no
     assert ("trend", "NEW", 150) not in caller.calls
     assert store.rows[("NEW", "trend")]["status"] == "errore"
-    assert "barre" in store.rows[("NEW", "trend")]["message"]
-    assert out["errore"] == 1 and out["fermato"] is False
+    assert store.rows[("NEW", "trend")]["message"].startswith(snapshot.BARS_SHORT)
+    assert out["errore"] == 0 and out["senza_barre"] == 1 and out["fermato"] is False  # not Sestante's error
 
 
 async def test_stops_at_the_end_of_the_window():
@@ -157,7 +214,7 @@ async def test_stops_at_the_end_of_the_window():
 async def test_job_runs_both_steps_and_one_failing_never_blocks_the_other():
     store = FakeStore(["AAPL"])
 
-    async def broken(tool, symbol, bars):
+    async def broken(tool, symbol, bars, meta):
         raise RuntimeError("boom")
 
     class Router:
@@ -192,4 +249,5 @@ async def test_sestante_off_in_the_job_says_so():
 def test_constants():
     assert snapshot.SESTANTE_N == 300 and snapshot.TOOLS == ("forecast", "regime", "trend")
     assert snapshot.SESTANTE_GAP_S == 1.0 and snapshot.MAX_ERRORS_IN_ROW == 20
+    assert snapshot.CALLER == {"tipo": "laboratorio", "nome": "istantanea"}  # Sestante's ask, posta 22 (08/12)
     assert asyncio.iscoroutinefunction(snapshot.snapshot_sestante)

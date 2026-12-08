@@ -1,6 +1,7 @@
 """The nightly Sestante snapshot on the database and over HTTP: the 300 of the month, the switch, the three tools
 (respx on Sestante's «serie» endpoints), errors stored."""
 
+import hashlib
 import json
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -16,19 +17,22 @@ from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.lab import snapshot
 from smtrading.lab.snapshot_models import SestanteSnapshot, SnapshotSet
 from smtrading.risk.models import AppSetting
+from smtrading.storico.models import StoricoSend
 
 D = Decimal
 DAY = date(2026, 12, 8)
 SERIE = "http://sestante.test/api/serie"
 RISCHIO = {"quantili": [0.1, 0.5, 0.9], "ultimo": 101.0, "prezzi": [[99, 101, 103]] * 5,
-           "forchetta80": [-0.03, 0.03], "modello": "har", "barre_usate": 600, "sigma_h": 0.02, "eventi": []}
+           "forchetta80": [-0.03, 0.03], "modello": "har", "barre_usate": 600, "sigma_h": 0.02, "eventi": [],
+           "versione": {"strumento": "rischio", "codice": "r-7", "allenato_fino": "2026-12-05"}}
 REGIME = {"modello": "garch", "volatilita": {"sigma_h_pct": 2.1, "recente_h_pct": 1.9, "percentile": 0.5,
                                              "livello": "normale", "storia_barre": 580},
           "movimento": {"rend_20_pct": 1.0, "rend_60_pct": 2.0, "dal_massimo_20_pct": -1.0,
                         "dal_massimo_252_pct": -3.0, "posizione_252": 0.8, "barre_usate": 252},
           "insieme": None, "eventi": [], "apertura": None}
 TENDENZA = {"sopra": True, "distanza_pct": 3.5, "media200": 98.0, "giorni_dall_incrocio": 40, "giorni_osservati": 500,
-            "incroci_ultimo_anno": 2, "al": "2026-12-08", "nota": "contesto"}
+            "incroci_ultimo_anno": 2, "al": "2026-12-08", "nota": "contesto",
+            "versione": {"strumento": "tendenza", "codice": "t-2", "allenato_fino": None}}
 
 
 async def _sm(url):
@@ -100,6 +104,7 @@ async def test_three_tools_per_symbol_over_http_with_answered_at(fresh_db, monke
         await _seed_bars(sm, {"AAA": 5000, "BBB": 4000}, 900, DAY)
         async with sm() as s, s.begin():
             s.add(AppSetting(key=snapshot.SETTINGS_KEY, value={"sestante_on": True}))
+            s.add(StoricoSend(tipo="1d", giorno=DAY, version=3, status="confirmed", rows=10))
             s.add_all([SnapshotSet(month="2026-12", symbol="AAA", rank=1), SnapshotSet(month="2026-12", symbol="BBB",
                                                                                       rank=2)])
         store = snapshot.DbStore(sm)
@@ -124,7 +129,7 @@ async def test_three_tools_per_symbol_over_http_with_answered_at(fresh_db, monke
                                                    sleep=no_sleep)
         async with sm() as s:
             msgs = [r.message for r in (await s.execute(select(SestanteSnapshot))).scalars()]
-        assert out == {"ok": 5, "errore": 1, "finito": True, "fermato": False}, (out, msgs)
+        assert out == {"ok": 5, "errore": 1, "senza_barre": 0, "finito": True, "fermato": False}, (out, msgs)
         sent = json.loads(rischio.calls[0].request.content)
         assert sent["chiamante"] == snapshot.CALLER and sent["h"] == 5 and len(sent["barre"]) == 600
         async with sm() as s:
@@ -132,8 +137,15 @@ async def test_three_tools_per_symbol_over_http_with_answered_at(fresh_db, monke
         assert len(rows) == 6
         ok = rows[("AAA", "trend")]
         assert ok.status == "ok" and ok.answered_at is not None and ok.answer["above_200d"] is True
+        assert ok.versione == TENDENZA["versione"] and "versione" not in ok.answer  # agents' answers unchanged
+        assert rows[("AAA", "forecast")].versione == RISCHIO["versione"]
+        assert ok.bars_n == 500 and ok.bars_sha256 == snapshot.bars_fingerprint(bars[-500:])
+        assert ok.storico_1d == {"version": 3, "status": "confirmed"}
+        canon = json.dumps(sent["barre"], sort_keys=True, separators=(",", ":"))  # Sestante can recompute it
+        assert rows[("AAA", "forecast")].bars_sha256 == hashlib.sha256(canon.encode()).hexdigest()
         bad = rows[("BBB", "regime")]
         assert bad.status == "errore" and bad.answered_at is None and "Sestante did not answer" in bad.message
+        assert bad.http_status == 503 and bad.versione is None
     finally:
         await engine.dispose()
         get_settings.cache_clear()

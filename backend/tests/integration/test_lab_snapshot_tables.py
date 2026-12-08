@@ -43,6 +43,19 @@ async def test_tables_exist_and_upsert_by_key(db_session):
     assert n == 1
 
 
+async def test_sestante_row_keeps_versione_fingerprint_and_storico(db_session):
+    db_session.add(SestanteSnapshot(
+        day=date(2026, 12, 8), symbol="AAPL", tool="trend", asked_at=NOW, answered_at=NOW, status="ok",
+        answer={"above_200d": True}, versione={"strumento": "tendenza", "codice": "c1", "allenato_fino": None},
+        bars_n=500, bars_sha256="a" * 64, storico_1d={"version": 1, "status": "confirmed"}))
+    db_session.add(SestanteSnapshot(day=date(2026, 12, 8), symbol="AAPL", tool="regime", asked_at=NOW,
+                                    status="errore", message="Sestante did not answer", http_status=503))
+    await db_session.flush()
+    rows = {r.tool: r for r in (await db_session.execute(select(SestanteSnapshot))).scalars()}
+    assert rows["trend"].versione["codice"] == "c1" and rows["trend"].bars_sha256 == "a" * 64
+    assert rows["trend"].storico_1d == {"version": 1, "status": "confirmed"} and rows["regime"].http_status == 503
+
+
 async def test_sestante_status_is_checked(db_session):
     db_session.add(SestanteSnapshot(day=date(2026, 12, 8), symbol="MSFT", tool="regime", asked_at=NOW,
                                     status="boh"))
@@ -58,6 +71,7 @@ def test_migration_chain_is_single_after_the_tv_lab_screen():
     from conftest import BACKEND_DIR
 
     script = ScriptDirectory.from_config(Config(str(BACKEND_DIR / "alembic.ini")))
-    assert script.get_heads() == ["0068"]
+    assert script.get_heads() == ["0069"]
     assert script.get_revision("0068").down_revision == "0067"
     assert script.get_revision("0068").path.endswith("0068_lab_snapshots.py")
+    assert script.get_revision("0069").down_revision == "0068"  # Sestante's versione and the bars' fingerprint

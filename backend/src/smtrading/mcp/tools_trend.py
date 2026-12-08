@@ -23,7 +23,7 @@ from smtrading.marketdata.types import Bar, Timeframe
 from smtrading.mcp.instruments import ensure_instrument
 from smtrading.mcp.neurograph_http import bars_payload, post_neurograph, unexpected_shape
 from smtrading.mcp.runtime import ToolCtx, run_tool
-from smtrading.mcp.tools_forecast import neurograph_base, neurograph_caller
+from smtrading.mcp.tools_forecast import keep_versione, neurograph_base, neurograph_caller
 from smtrading.mcp.tools_market import _router, _str
 
 N_BARS = 500
@@ -52,9 +52,10 @@ async def _get_trend_status(ctx: ToolCtx, symbol: Any) -> dict:
     return await trend_from_bars(ctx.session, sym, bars)
 
 
-async def trend_from_bars(session: AsyncSession, sym: str, bars: list[Bar], *, caller: dict | None = None) -> dict:
+async def trend_from_bars(session: AsyncSession, sym: str, bars: list[Bar], *, caller: dict | None = None,
+                          meta: dict | None = None) -> dict:
     """The answer of get_trend_status from daily bars already fetched (the tool and the lab's nightly snapshot, which
-    names itself as `caller`)."""
+    names itself as `caller` and gets Sestante's «versione» in `meta`)."""
     await neurograph_base(session)
     if len(bars) < MIN_BARS:
         raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, f"not enough bars for the trend status ({len(bars)} < {MIN_BARS})",
@@ -62,6 +63,7 @@ async def trend_from_bars(session: AsyncSession, sym: str, bars: list[Bar], *, c
     payload = {"chiamante": caller or await neurograph_caller(session), "simbolo": sym, "timeframe": "1d",
                "barre": bars_payload(bars)}
     out = await post_neurograph(session, "tendenza", payload)
+    keep_versione(meta, out)
     try:
         return trend_answer(sym, out)
     except (KeyError, TypeError, ValueError, AttributeError) as exc:

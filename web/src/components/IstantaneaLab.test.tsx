@@ -28,8 +28,11 @@ afterAll(() => server.close());
 
 function section() {
   setting = {
-    sestante_on: false, titoli_sestante: 300, strumenti: ["forecast", "regime", "trend"],
-    fondamentali: { giorno: "2026-12-08", righe: 3377 }, sestante: { giorno: null, ok: 0, errori: 0 },
+    sestante_on: false,
+    titoli_sestante: 300,
+    strumenti: ["forecast", "regime", "trend"],
+    fondamentali: { giorno: "2026-12-08", righe: 3377 },
+    sestante: { giorno: null, ok: 0, errori: 0, senza_barre: 0 },
   };
   return render(
     <QueryClientProvider client={createQueryClient()}>
@@ -42,13 +45,32 @@ describe("IstantaneaLab", () => {
   it("is off by default, says what it does and switches on", async () => {
     const user = userEvent.setup();
     section();
-    const sw = await screen.findByRole("switch", { name: "Istantanea notturna per il laboratorio" });
+    const sw = await screen.findByRole("switch", {
+      name: "Istantanea notturna per il laboratorio",
+    });
     expect(sw).not.toBeChecked();
-    expect(screen.getByTestId("istantanea-lab")).toHaveTextContent("Istantanea notturna per il laboratorio: 300 titoli × 3 strumenti");
-    expect(screen.getByText(/Fondamentali/)).toHaveTextContent("08/12/2026: 3.377 titoli");
-    expect(screen.getByText(/Risposte di Sestante/)).toHaveTextContent("nessuna ancora");
+    expect(screen.getByTestId("istantanea-lab")).toHaveTextContent(
+      "Istantanea notturna per il laboratorio: 300 titoli × 3 strumenti",
+    );
+    expect(screen.getByText(/Fondamentali/)).toHaveTextContent(
+      "08/12/2026: 3.377 titoli",
+    );
+    expect(screen.getByText(/Risposte di Sestante/)).toHaveTextContent(
+      "nessuna ancora",
+    );
     await user.click(sw);
     await waitFor(() => expect(puts).toEqual([{ sestante_on: true }]));
     await waitFor(() => expect(sw).toBeChecked());
+  });
+
+  it("shows the symbols with too short a history apart from Sestante's errors", async () => {
+    section();
+    setting = {
+      ...setting,
+      sestante: { giorno: "2026-12-08", ok: 897, errori: 1, senza_barre: 2 },
+    };
+    expect(await screen.findByText(/Risposte di Sestante/)).toHaveTextContent(
+      "08/12/2026: 897 ok, 1 errori di Sestante, 2 senza abbastanza barre (nessuna chiamata)",
+    );
   });
 });
