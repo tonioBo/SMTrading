@@ -17,6 +17,7 @@ import smtrading.instruments.closures
 import smtrading.instruments.models
 import smtrading.intraday.models
 import smtrading.lab.models
+import smtrading.lab.snapshot_models
 import smtrading.ledger.models
 import smtrading.marketsportal.models
 import smtrading.neurograph.models

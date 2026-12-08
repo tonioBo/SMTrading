@@ -1,0 +1,50 @@
+"""Tables of the nightly snapshot for the lab (migration 0067): Yahoo fundamentals, Sestante answers, the 300 of a month."""
+
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
+
+from smtrading.lab.snapshot_models import FundamentalsSnapshot, SestanteSnapshot, SnapshotSet
+
+NOW = datetime(2026, 12, 8, 23, 50, tzinfo=UTC)
+
+
+async def _upsert_twice(session, model, row: dict, keys: list[str], change: dict) -> int:
+    for values in (row, {**row, **change}):
+        stmt = insert(model).values(**values)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=keys, set_={k: stmt.excluded[k] for k in values if k not in keys})
+        await session.execute(stmt)
+    return await session.scalar(select(func.count()).select_from(model))
+
+
+async def test_tables_exist_and_upsert_by_key(db_session):
+    n = await _upsert_twice(db_session, FundamentalsSnapshot, {
+        "day": date(2026, 12, 8), "symbol": "AAPL", "provider": "yahoo", "collected_at": NOW,
+        "market_cap": Decimal("3.5e12"), "pe": Decimal("31.2"), "eps": None, "dividend_yield": None,
+        "high_52w": None, "low_52w": None, "currency": "USD", "extra": {"beta": 1.2},
+    }, ["day", "symbol"], {"pe": Decimal(32)})
+    assert n == 1
+    assert await db_session.scalar(select(FundamentalsSnapshot.pe)) == Decimal(32)
+
+    n = await _upsert_twice(db_session, SestanteSnapshot, {
+        "day": date(2026, 12, 8), "symbol": "AAPL", "tool": "forecast", "asked_at": NOW,
+        "answered_at": NOW, "status": "ok", "message": None, "answer": {"p_up": 0.55},
+    }, ["day", "symbol", "tool"], {"status": "errore", "message": "503", "answered_at": None})
+    assert n == 1
+
+    n = await _upsert_twice(db_session, SnapshotSet, {
+        "month": "2026-12", "symbol": "AAPL", "rank": 1, "dollar_volume": Decimal("1e10"),
+    }, ["month", "symbol"], {"rank": 2})
+    assert n == 1
+
+
+async def test_sestante_status_is_checked(db_session):
+    db_session.add(SestanteSnapshot(day=date(2026, 12, 8), symbol="MSFT", tool="regime", asked_at=NOW,
+                                    status="boh"))
+    with pytest.raises(IntegrityError, match="ck_sestante_snapshots_status"):
+        await db_session.flush()
