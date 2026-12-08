@@ -671,6 +671,9 @@ class MarketDataRouter:
         memo: dict[str, Any] | None = None,
         coverage: Callable[[Any], tuple[bool, Any]] | None = None,
         timeout: float | None = None,
+        background: bool = False,
+        fresh: bool = False,
+        served: dict[str, str] | None = None,
     ) -> Any:
         """Cache → providers in priority order → cache. Returns the result or _MISS.
 
@@ -681,23 +684,26 @@ class MarketDataRouter:
         not stop the walk; if no provider is complete, the lowest rank wins (ties: the earlier
         provider) and is what gets cached.
 
-        `timeout`, when given, replaces each provider call's default one.
+        `timeout`, when given, replaces each provider call's default one. `background`: each provider call leaves
+        BACKGROUND_RESERVE of the provider's bucket for the others (the lab's nightly snapshot). `fresh`: the cache
+        is not read (the answer is still cached). `served`, when given, gets "provider": the provider that answered,
+        or "cache".
         """
         key = _cache_key(capability, {"asset_class": asset_class, **key_args})
 
-        async def run() -> tuple[Any, _Outcome]:
+        async def run() -> tuple[Any, _Outcome, str | None]:
             local = _Outcome()
-            hit = await self._cache_read(key)
+            hit = None if fresh else await self._cache_read(key)
             if hit is not None:
                 try:
-                    return loads(hit), local
+                    return loads(hit), local, "cache"
                 except Exception:
                     log.warning("cache entry %s undecodable", key, exc_info=True)
             best: Any = _MISS
             best_rank: Any = None
             best_slot = ""
             for slot in await self._plan(asset_class, capability):
-                result = await self._attempt(slot, local, call, memo, timeout=timeout)
+                result = await self._attempt(slot, local, call, memo, timeout=timeout, background=background)
                 if result is _MISS:
                     continue
                 if coverage is not None:
@@ -709,26 +715,32 @@ class MarketDataRouter:
                 text = dumps(result)
                 await self._cache_write(key, text, ttl)
                 self._tee(capability, slot.name, asset_class, key_args, text)
-                return result, local
+                return result, local, slot.name
             if best is not _MISS:
                 text = dumps(best)
                 await self._cache_write(key, text, ttl)
                 self._tee(capability, best_slot, asset_class, key_args, text)
-            return best, local
+            return best, local, best_slot or None
 
-        result, shared = await self._single_flight(key, run)
+        # a fresh read never shares the flight of a reader that accepts the cache
+        result, shared, provider = await self._single_flight(key + ("|fresh" if fresh else ""), run)
         outcome.merge(shared)
+        if served is not None and provider:
+            served["provider"] = provider
         return result
 
     async def _fetch_one(
         self, capability: Capability, asset_class: AssetClass, key_args: dict, ttl: int,
         call, dumps, loads, details: dict,
         coverage: Callable[[Any], tuple[bool, Any]] | None = None,
+        background: bool = False,
+        fresh: bool = False,
+        served: dict[str, str] | None = None,
     ) -> Any:
         outcome = _Outcome()
         result = await self._fetch(
             capability, asset_class, key_args, ttl, call, dumps, loads, outcome,
-            coverage=coverage,
+            coverage=coverage, background=background, fresh=fresh, served=served,
         )
         if result is _MISS:
             raise outcome.error(capability, details)
@@ -1248,7 +1260,11 @@ class MarketDataRouter:
         return out, requests
 
     @_guard
-    async def get_fundamentals(self, symbol: str) -> Fundamentals:
+    async def get_fundamentals(self, symbol: str, *, background: bool = False, fresh: bool = False,
+                               served: dict[str, str] | None = None) -> Fundamentals:
+        """`background`: a bulk reader (the lab's nightly snapshot) leaves BACKGROUND_RESERVE of the bucket to the
+        quotes and the other readers. `fresh`: not from the cache (the snapshot keeps one row per day: never the
+        previous night's answer again). `served` gets "provider": who answered (or "cache")."""
         instr = (await self._resolve([symbol]))[canonical_symbol(symbol)]
 
         def call(p: DataProvider):
@@ -1258,7 +1274,8 @@ class MarketDataRouter:
         return await self._fetch_one(
             Capability.fundamentals, instr.asset_class, {"symbol": instr.symbol},
             CACHE_TTL["fundamentals"], call, serialization.dumps,
-            lambda s: serialization.loads(s, Fundamentals), {"symbol": instr.symbol},
+            lambda s: serialization.loads(s, Fundamentals), {"symbol": instr.symbol}, background=background,
+            fresh=fresh, served=served,
         )
 
     # ---------------------------------------------------------------- multi symbol

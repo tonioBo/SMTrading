@@ -92,6 +92,8 @@ ADMIN_ONLY_READS = {
     # «Raccolta per il Sestante»: the setting and its status, admin only
     ("GET", "/api/neurograph-raccolta"),
     ("GET", "/api/neurograph-raccolta/stato"),
+    # the lab's nightly snapshot: the Sestante switch and the last nights, admin only
+    ("GET", "/api/lab-istantanea"),
     # «Indirizzo di Sestante»: every connection detail of Sestante, admin only
     ("GET", "/api/neurograph-indirizzo"),
     # «Storico dei prezzi»: its state and the send to Sestante, admin only

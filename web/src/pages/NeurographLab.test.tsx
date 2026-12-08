@@ -16,6 +16,7 @@ vi.mock("@/components/StoricoNeurograph", () => ({ StoricoNeurograph: () => null
 vi.mock("@/components/StrumentiNeurograph", () => ({ StrumentiNeurograph: () => <div data-testid="strumenti" /> }));
 vi.mock("@/components/PostaSestante", () => ({ PostaSestante: () => <div data-testid="posta" /> }));
 vi.mock("@/components/IndirizzoSestante", () => ({ IndirizzoSestante: () => null }));
+vi.mock("@/components/IstantaneaLab", () => ({ IstantaneaLab: () => <div data-testid="istantanea-lab" /> }));
 vi.mock("@/components/charts", async (orig) => ({
   ...(await orig<typeof import("@/components/charts")>()),
   PriceChart: ({ overlays, lines }: { overlays: { key: string }[]; lines: { kind: string }[] }) => (
@@ -65,6 +66,7 @@ describe("NeurographLab", () => {
     expect(screen.getByText("Scegli uno strumento per vedere i segnali.")).toBeInTheDocument();
     expect(hooks.useNeurographLab).toHaveBeenCalledWith("", "1d", 5);
     expect(screen.getByTestId("strumenti")).toBeInTheDocument(); // the exposed tools, also without a symbol
+    expect(screen.getByTestId("istantanea-lab")).toBeInTheDocument(); // the lab's nightly snapshot switch
   });
 
   it("shows the forecast's numbers and its range on the chart", () => {

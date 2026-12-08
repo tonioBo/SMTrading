@@ -28,6 +28,11 @@ def test_declaration_normalises_symbols_and_sets():
     assert d.sets == ["bars_1d", "news", "macro"] and d.stop_pct == Decimal("7.5")
 
 
+def test_snapshot_sets_are_declarable():
+    d = parse_declaration(decl(sets=["sestante", "fundamentals_daily", "news"]))
+    assert d.sets == ["bars_1d", "news", "fundamentals_daily", "sestante"]
+
+
 @pytest.mark.parametrize("raw,field", [
     (decl(sets=["bars_1d", "twitter"]), "sets"),
     (decl(universe=[]), "universe"),

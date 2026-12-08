@@ -205,14 +205,19 @@ def register(mcp: MCPServer) -> None:
         "buy" / "sell" / "hold" for every trading day data.days(symbol); it runs with no
         network, pandas/numpy and smt_lab (SMTrading's indicators). data: universe,
         days(symbol), bars(symbol) (daily, indexed by day), the light sets as DataFrames
-        (bars_1d, news, macro, sentiment, predictions, events, instruments); bars_1m and ticks
+        (bars_1d, news, macro, sentiment, predictions, events, instruments, fundamentals_daily,
+        sestante); bars_1m and ticks
         are read one symbol at a time: data.bars_1m(symbol), data.ticks(symbol) (only the last
         symbol stays in memory). Every row has known_at (UTC). The same code (same
         SHA-256) is the same strategy (its first declaration holds); every new code is one
         attempt of the month, which raises the CEO's approval bar. universe: 1-50 symbols
         traded together. description: plain Italian, 20-1000 characters. sets: bars_1d
         (always) plus bars_1m, ticks, news, macro (with macro_series), sentiment,
-        predictions, events. warmup_days (0-2000): trading days of data before from_date.
+        predictions, events, fundamentals_daily (the fundamentals SMTrading keeps every night
+        since 12/2026: market_cap, pe, eps, dividend_yield, high_52w, low_52w, currency, provider
+        (finnhub or yahoo: they define pe and yield differently); known_at = when read), sestante (Sestante's forecast / regime / trend answers kept every
+        night for the 300 most traded US stocks, answer as JSON text; known_at = when answered;
+        none until switched on). warmup_days (0-2000): trading days of data before from_date.
         stop_pct: optional order stop in %, simulated the same way. Signals at day D's close
         execute at the next open, long only, 4000 EUR, the Laboratorio's fees. The last 12
         months are held out for run_lab_holdout: a period reaching them is shortened (see

@@ -269,7 +269,9 @@ STATIC_NODES: dict[str, dict] = {
                           "a gruppi dove il fornitore lo permette; il minuto solo per i simboli seguiti) e, "
                           "se acceso, l'invio al Sestante. Dal 04/12 anche notizie, dati macro e tassi, "
                           "sentiment, mercati di previsione e calendari letti dalle fonti (get_news_history, "
-                          "get_macro_history, get_sentiment_history, get_events_history). Le candele e i "
+                          "get_macro_history, get_sentiment_history, get_events_history). Dal 09/12 l'istantanea "
+                          "notturna per il Laboratorio: i fondamentali delle azioni USA ed europee e, se "
+                          "accesa, le risposte di Sestante per i 300 titoli USA più scambiati. Le candele e i "
                           "prezzi ricevuti restano fuori dal backup notturno: ne fa una copia a parte il "
                           "backup, una volta al mese"},
     "gabbia": {"label": "Gabbia del Laboratorio", "kind": "core", "column": 3,

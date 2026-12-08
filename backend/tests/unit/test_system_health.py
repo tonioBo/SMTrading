@@ -265,3 +265,10 @@ def test_lab_nightly_job_has_a_pass_interval_behind_the_gate():
     from smtrading.lab.nightly import TICK_S
     assert JOB_INTERVALS["lab nightly"] == TICK_S and "lab nightly" in GATED_JOBS
     assert LABELS["lab"] == "Laboratorio"
+
+
+def test_lab_snapshot_job_has_a_pass_interval_behind_the_gate():
+    """The lab's nightly snapshot passes every lab.snapshot.CHECK_S (also while it works: a tick per symbol)."""
+    from smtrading.admin.system_health import GATED_JOBS, JOB_INTERVALS
+    from smtrading.lab.snapshot import CHECK_S
+    assert JOB_INTERVALS["lab istantanea"] == CHECK_S and "lab istantanea" in GATED_JOBS
