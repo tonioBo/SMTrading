@@ -55,3 +55,39 @@ async def test_instrument_overview_says_when_options_are_available(admin):  # no
         "options_available"] is True
     assert (await admin.client.get("/api/instruments/BTC-USD/overview")).json()[
         "options_available"] is False
+
+
+async def test_portfolio_positions_in_contracts(admin):  # noqa: F811
+    from datetime import date
+    from decimal import Decimal as D
+
+    from smtrading.instruments.models import AssetClass, Instrument, InstrumentSource
+    from smtrading.ledger.models import AccountKind, JournalType
+    from smtrading.ledger.service import LineSpec, get_or_create_account, post_journal
+    from smtrading.options.models import OptionContract
+    from smtrading.positions.models import Position
+
+    occ = "AAPL270115C00200000"
+    p = (await admin.client.post("/api/portfolios", json={"name": "Opz", "initial_cash": "10000"})).json()
+    async with admin.sm() as s:
+        s.add(Instrument(symbol=occ, name=occ, asset_class=AssetClass.us_option, market="NASDAQ",
+                         currency="USD", lot_size=D(100), tick_size=D("0.01"), shortable=False,
+                         active=True, provider_symbols={}, source=InstrumentSource.auto))
+        await s.flush()
+        s.add(OptionContract(symbol=occ, underlying="AAPL", root="AAPL", expiry=date(2027, 1, 15),
+                             strike=D(200), right="call", style="american", multiplier=100,
+                             standard=True, penny=True, tradable=True))
+        acct = await get_or_create_account(s, portfolio_id=p["id"], asset=occ, kind=AccountKind.position)
+        eq = await get_or_create_account(s, portfolio_id=None, asset=occ, kind=AccountKind.system_equity)
+        await post_journal(s, type=JournalType.TRADE, lines=[LineSpec(acct.id, D(300)), LineSpec(eq.id, D(-300))],
+                           author_type="system", author_id=None)
+        s.add(Position(portfolio_id=p["id"], symbol=occ, qty=D(300), avg_price=D(2)))
+        await s.commit()
+    admin.qs.set_quote(occ, D("2.30"), D("2.40"), None, provider="alpaca_options")
+    rows = (await admin.client.get(f"/api/portfolios/{p['id']}/positions")).json()
+    [row] = [r for r in rows if r["symbol"] == occ]
+    assert row["option"]["contracts"] == 3 and row["option"]["right"] == "call"
+    assert row["option"]["expiry"] == "2027-01-15"
+    opened = (await admin.client.get("/api/positions/open")).json()
+    [orow] = [r for r in opened["positions"] if r["symbol"] == occ]
+    assert orow["option"]["contracts"] == 3 and orow["option"]["dte"] > 0

@@ -67,13 +67,15 @@ from smtrading.engine.quotesource import QuoteSource
 from smtrading.goals.plan_closer import view_state
 from smtrading.goals.plans import open_closures
 from smtrading.instruments.market_hours import market_status
-from smtrading.instruments.models import Instrument
+from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.intraday.day_positions import day_quantities
 from smtrading.intraday.models import day_scope
 from smtrading.ledger.models import Account, AccountBalance, AccountKind
 from smtrading.marketdata.cache import read_quote
 from smtrading.marketdata.extended import extended_hours
 from smtrading.marketdata.types import Quote
+from smtrading.options.display import option_fields
+from smtrading.options.models import OptionContract
 from smtrading.portfolios.mode import admin_mode_fields, portfolio_links
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.positions.models import Position
@@ -271,6 +273,9 @@ async def open_positions(
                 orders.setdefault((o.portfolio_id, o.symbol), []).append(o)
     closing = {(r.portfolio_id, r.symbol): r
                for r in await open_closures(session, list(held))} if held else {}
+    option_syms = [sym for sym, i in instruments.items() if i.asset_class == AssetClass.us_option]
+    contracts = {c.symbol: c for c in await session.scalars(
+        select(OptionContract).where(OptionContract.symbol.in_(option_syms)))} if option_syms else {}
     quotes, stale = await _quotes(qs, symbols, redis)
     extended = await extended_hours(router, instruments.values(), now) if router else {}
     fx = _Fx(qs, {"EUR": Decimal(1)})
@@ -361,6 +366,8 @@ async def open_positions(
                                if (plan := closing.get((p.id, sym))) else None),
                 "day_qty": None if day_qtys is None else day_qtys.get(sym, Decimal(0)),
             })
+            if sym in contracts:  # an option: in contracts too (1 contract = qty 100)
+                rows[-1]["option"] = option_fields(contracts[sym], qty, now)
         if not count:
             continue
         equity = value_sum

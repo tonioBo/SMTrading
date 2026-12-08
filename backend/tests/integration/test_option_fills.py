@@ -184,3 +184,23 @@ async def test_ledger_value_is_qty_times_premium(maker, redis, qs):
     assert (fill.qty, fill.price, pos.qty) == (D(100), D("2.35"), D(100))
     # 235 USD = 188 EUR of premium, plus the fee
     assert D(10000) - cash["EUR"] >= D(188)
+
+
+async def test_journal_closes_an_option_settled_at_expiry(maker, redis, qs):
+    from smtrading.options import expiry
+    from smtrading.performance.journal import trade_rows
+
+    pid = await _portfolio(maker)
+    await _place(maker, qs, pid, limit_price=D("2.40"))  # fills at once on the ask
+    async with maker() as s:
+        [row] = [r for r in await trade_rows(s, qs) if r.portfolio_id == pid]
+        assert row.outcome == "open"
+        assert await expiry.settle_expired(s, qs, date(2027, 1, 15)) >= 1
+        await s.commit()
+    async with maker() as s:
+        [row] = [r for r in await trade_rows(s, qs) if r.portfolio_id == pid]
+    assert row.outcome == "win" and row.open_qty == 0
+    assert row.exit_reason in ("option_cash_settle", "option_exercise")
+    assert row.exit_reason_label in ("Regolata al valore intrinseco", "Esercitata")
+    assert row.exit_price == D(20)  # AAPL 220, strike 200
+    assert row.closed_at is not None

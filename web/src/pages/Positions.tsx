@@ -11,7 +11,8 @@ import { PortfolioModeBadge } from "@/components/PortfolioModeBadge";
 import { ProtectionBadge } from "@/components/ProtectionBadge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDateTime, formatDecimal, formatMoney, formatQty } from "@/lib/format";
+import { formatDate, formatDateTime, formatDecimal, formatMoney, formatQty } from "@/lib/format";
+import { contractsLabel } from "@/lib/options";
 import { journalLink } from "@/lib/trades";
 import { cn } from "@/lib/utils";
 
@@ -58,6 +59,7 @@ const positionColumns: Column<OpenPosition>[] = [
       <div>
         <div className="font-medium">{p.symbol}</div>
         {p.name && <div className="text-xs font-normal text-muted">{p.name}</div>}
+        {p.option && <div className="text-xs font-normal text-muted">{`scade il ${formatDate(p.option.expiry)} · ${p.option.dte} giorni`}</div>}
         {p.day_qty != null && Number(p.day_qty) > 0 && (
           <StatusBadge tone="info" title="quantità comprata oggi come operazione di giornata e ancora aperta">
             {`di giornata ${formatQty(p.day_qty)}`}
@@ -73,7 +75,7 @@ const positionColumns: Column<OpenPosition>[] = [
       </div>
     ),
   },
-  { key: "qty", header: "Quantità", align: "right", className: "num", cell: (p) => `${p.side === "short" ? "short " : ""}${formatQty(p.qty)}` },
+  { key: "qty", header: "Quantità", align: "right", className: "num", cell: (p) => `${p.side === "short" ? "short " : ""}${p.option ? contractsLabel(p.option.contracts) : formatQty(p.qty)}` },
   { key: "avg", header: "Prezzo medio", align: "right", className: "num", cell: (p) => price(p.avg_price, p.currency) },
   {
     key: "last",

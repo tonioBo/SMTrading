@@ -69,6 +69,8 @@ from smtrading.flow.summary import Window, flow_summary
 from smtrading.goals.periods import Period, elapsed_pct
 from smtrading.goals.progress import local_midnight
 from smtrading.neurograph.export import day_bounds
+from smtrading.options.display import contracts_of, option_label
+from smtrading.options.models import OptionContract
 from smtrading.performance.history import goal_pace
 from smtrading.portfolios.models import Portfolio, real_money_portfolio_ids, shown_portfolio_ids
 from smtrading.positions.models import Position, holds_a_lot
@@ -194,15 +196,21 @@ async def _positions(session: AsyncSession) -> list[dict]:
     stop_of: dict[tuple, Any] = {}
     for s in stops:
         stop_of.setdefault((s.portfolio_id, s.symbol, s.side), s)
+    contracts = {c.symbol: c for c in await session.scalars(
+        select(OptionContract).where(OptionContract.symbol.in_({r.symbol for r in rows})))}
     out = []
     for r in rows:
         side = OrderSide.sell if r.qty > 0 else OrderSide.buy  # the closing side
         s = stop_of.get((r.portfolio_id, r.symbol, side))
-        out.append({"portfolio": r.name, "real": r.portfolio_id in real,
-                    "symbol": r.symbol, "qty": r.qty, "avg_price": r.avg_price, "opened_at": r.opened_at,
-                    "stop_price": s.stop_price if s is not None else None,
-                    "stop_type": str(s.type) if s is not None else None,
-                    "trail_pct": s.trail_pct if s is not None else None})
+        row = {"portfolio": r.name, "real": r.portfolio_id in real,
+               "symbol": r.symbol, "qty": r.qty, "avg_price": r.avg_price, "opened_at": r.opened_at,
+               "stop_price": s.stop_price if s is not None else None,
+               "stop_type": str(s.type) if s is not None else None,
+               "trail_pct": s.trail_pct if s is not None else None}
+        if r.symbol in contracts:  # an option: «2 contr. AAPL call 150 · 17/01»
+            row["label"] = option_label(contracts[r.symbol], r.qty)
+            row["contracts"] = contracts_of(r.qty)
+        out.append(row)
     return out
 
 

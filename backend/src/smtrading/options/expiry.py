@@ -52,6 +52,17 @@ AUTHOR = "options-expiry"
 _PREC = 60
 
 
+async def _tell(session: AsyncSession, kind: str, payload: dict, portfolio: Portfolio) -> None:
+    """The option event on Telegram (an order-side message: «eng»), in contracts."""
+    from smtrading.options.display import option_event_text
+    from smtrading.telegram.outbox import enqueue
+
+    text = option_event_text(kind, payload, portfolio.name)
+    if text is not None:
+        await enqueue(session, source="system:eng", category="event",
+                      level="warning" if kind == "option_exercise" else "info", text=text)
+
+
 async def _held_options(session: AsyncSession) -> list[tuple[Position, OptionContract, Portfolio]]:
     """Open option positions of local (unlinked, not archived) portfolios."""
     rows = (await session.execute(
@@ -129,9 +140,11 @@ async def close_before_expiry(session: AsyncSession, qs: QuoteSource, now: datet
                         portfolio.id, e.message)
             continue
         contracts = int(qty / OPTION_MULTIPLIER)
-        await notify(session, portfolio_id=portfolio.id, kind="option_close_before", payload={
-            "symbol": symbol, "contracts": contracts, "limit_price": decimal_to_str(q.bid),
-            "expiry": contract.expiry.isoformat(), "order_id": str(order.id)})
+        payload = {"symbol": symbol, "contracts": contracts, "limit_price": decimal_to_str(q.bid),
+                   "expiry": contract.expiry.isoformat(), "order_id": str(order.id)}
+        await notify(session, portfolio_id=portfolio.id, kind="option_close_before",
+                     payload=payload)
+        await _tell(session, "option_close_before", payload, portfolio)
         session.add(OptionEvent(
             portfolio_id=portfolio.id, symbol=symbol, kind="close_before", contracts=contracts,
             strike=contract.strike, source="sim", order_id=order.id,
@@ -240,10 +253,11 @@ async def _settle_one(session: AsyncSession, qs: QuoteSource, position: Position
     session.add(OptionEvent(
         portfolio_id=portfolio.id, symbol=position.symbol, kind=kind, contracts=contracts,
         strike=contract.strike, underlying_price=spot, source="sim", note=note))
-    await notify(session, portfolio_id=portfolio.id, kind=f"option_{kind}", payload={
-        "symbol": position.symbol, "contracts": contracts,
-        "intrinsic": decimal_to_str(value), "underlying_price":
-        None if spot is None else decimal_to_str(spot), "note": note})
+    payload = {"symbol": position.symbol, "contracts": contracts,
+               "intrinsic": decimal_to_str(value), "underlying_price":
+               None if spot is None else decimal_to_str(spot), "note": note}
+    await notify(session, portfolio_id=portfolio.id, kind=f"option_{kind}", payload=payload)
+    await _tell(session, f"option_{kind}", payload, portfolio)
     return kind
 
 

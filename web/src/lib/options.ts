@@ -27,3 +27,9 @@ export function optionFacts({ right, strike, price, contracts }: { right: "call"
   const breakeven = right === "call" ? addDecimal(strike, price) : subtractDecimal(strike, price);
   return { premium, maxLoss: premium, breakeven };
 }
+
+/** «1 contratto», «2 contratti» (the sign dropped: the side says it). */
+export function contractsLabel(contracts: number): string {
+  const n = Math.abs(contracts);
+  return `${n} ${n === 1 ? "contratto" : "contratti"}`;
+}

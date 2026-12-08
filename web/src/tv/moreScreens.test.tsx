@@ -206,6 +206,21 @@ describe("the real-money portfolios (owner 08/12: shown like the others, never s
   });
 });
 
+describe("«Campagna» with an option", () => {
+  it("shows an option position by its label in contracts", async () => {
+    body = {
+      screen: "campaign", now: NOW, campaign: null, equity: { current_eur: "10000", as_of: NOW, portfolios: 1 }, goal: null,
+      portfolios: [{ id: "p1", name: "Opzioni prova", code: "OP", real: false, equity_eur: "10000", day_change_eur: "0", day_change_pct: "0", as_of: NOW }],
+      positions: [{ portfolio: "Opzioni prova", real: false, symbol: "AAPL270115C00150000", qty: "200", avg_price: "4.2", opened_at: NOW, stop_price: null, stop_type: null, trail_pct: null, label: "2 contr. AAPL call 150 · 15/01", contracts: 2 }],
+      fills: [],
+      notes: [],
+    } as TvCampaignData;
+    render(<CampaignScreen />);
+    expect(await screen.findByText("2 contr. AAPL call 150 · 15/01")).toBeInTheDocument();
+    expect(screen.queryByText("AAPL270115C00150000")).toBeNull();
+  });
+});
+
 describe("«Andamento della campagna»", () => {
   it("the Totale gain in € since the start, the goal's pace dashed, AVANTI today, the portfolios ranked", async () => {
     body = chart();

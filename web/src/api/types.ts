@@ -260,6 +260,8 @@ export interface PositionValuation {
 
 export interface Position extends PositionValuation {
   side: "long" | "short";
+  /** only for an option (missing on an older api) */
+  option?: OptionPositionInfo;
 }
 
 export type MarginLevel = "ok" | "warning" | "maintenance";
@@ -1640,7 +1642,20 @@ export interface ProtectiveLeg {
 
 export type Protection = "ok" | "senza stop" | "copre parziale" | "scade oggi";
 
+/** An option position's columns (spec opzioni §3): 1 contract = qty 100. */
+export interface OptionPositionInfo {
+  /** signed, like qty */
+  contracts: number;
+  underlying: string;
+  expiry: string;
+  strike: string;
+  right: "call" | "put";
+  dte: number;
+}
+
 export interface OpenPosition {
+  /** only for an option (missing on an older api) */
+  option?: OptionPositionInfo;
   portfolio_id: string;
   portfolio_name: string;
   symbol: string;

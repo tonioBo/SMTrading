@@ -137,6 +137,23 @@ describe("Positions", () => {
     expect(within(eni).queryByText(/In chiusura/)).toBeNull();
   });
 
+  it("shows an option position in contratti, with expiry and days left", async () => {
+    current = {
+      ...body,
+      positions: [
+        pos({
+          symbol: "AAPL270115C00150000", name: "AAPL call 150 · 15/01/2027", qty: "200",
+          option: { contracts: 2, underlying: "AAPL", expiry: "2027-01-15", strike: "150", right: "call", dte: 38 },
+        }),
+      ],
+    };
+    renderApp("/posizioni");
+    const agg = await screen.findByRole("table", { name: "Posizioni Portafoglio Aggressivo" });
+    expect(within(agg).getByText("2 contratti")).toBeInTheDocument();
+    expect(within(agg).queryByText("200")).toBeNull();
+    expect(within(agg).getByText(/scade il 15\/01\/2027 · 38 giorni/)).toBeInTheDocument();
+  });
+
   it("on a phone every position is a card: symbol first, then labelled values", async () => {
     setViewportWidth(390);
     try {

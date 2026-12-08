@@ -198,3 +198,17 @@ async def test_daily_job_marks_the_day(db_session, seeded, qs):
     assert await expiry.run_option_expiry(db_session, qs, EXP) == 1
     keys = list(await db_session.scalars(select(JobRun.key).where(JobRun.job == expiry.EXPIRY_JOB)))
     assert keys == [EXP.isoformat()]
+
+
+async def test_option_events_reach_telegram(db_session, seeded, qs):
+    from smtrading.telegram.models import TelegramOutbox
+
+    p = await _portfolio(db_session, [(CALL, 200, "5")])
+    assert await expiry.close_before_expiry(db_session, qs, THU_1530) == 1
+    p2 = await _portfolio(db_session, [(OTM, 100, "1")])
+    assert await expiry.settle_expired(db_session, qs, EXP) == 1
+    texts = [t for t in await db_session.scalars(select(TelegramOutbox.text))
+             if t.startswith((p.name, p2.name))]
+    assert any("2 contr. AAPL call 200" in t and "in chiusura prima della scadenza" in t
+               for t in texts), texts
+    assert any("scaduta senza valore" in t for t in texts), texts

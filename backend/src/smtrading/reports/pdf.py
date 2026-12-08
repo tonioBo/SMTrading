@@ -337,6 +337,10 @@ class _Writer:
                   f"{ops['trades_opened']} - chiuse: {ops['trades_closed']} - P&L "
                   f"realizzato {signed_money(ops['realized_pnl_eur'])}, costi "
                   f"{money(ops['costs_eur'])}, netto {signed_money(ops['net_pnl_eur'])}.", 8.5)
+        if ops.get("options"):  # only when the period had option operations
+            o = ops["options"]
+            self.text(f"Opzioni: {o['fills']} esecuzioni, {o['contracts']} contratti (1 contratto "
+                      f"= 100 azioni), P&L realizzato {signed_money(o['realized_pnl_eur'])}.", 8.5)
         if not ops["trades"]:
             self.empty("Nessuna operazione nel periodo.")
             return

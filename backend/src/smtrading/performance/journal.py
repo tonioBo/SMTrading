@@ -87,6 +87,11 @@ EXIT_LABELS = {
     "agent_close": "Chiusura degli agenti (CHIUDI)",
     "system": "Ordine del sistema",
     "other": "Ordine opposto",
+    # options (spec opzioni §6): the close the day before expiry, and the expiry itself
+    "option_close_before": "Chiusa prima della scadenza",
+    "option_expire": "Scaduta",
+    "option_exercise": "Esercitata",
+    "option_cash_settle": "Regolata al valore intrinseco",
 }
 ROLE_LABELS = {"entry": "ingresso", "take_profit": "target", "stop_loss": "stop loss",
                LIQUIDATION_ROLE: "liquidazione"}
@@ -176,6 +181,8 @@ def exit_reason(order: Order, hints: _Hints) -> str:
         return "plan_close"
     if order.source == "admin":
         return "admin"
+    if order.source == "system" and (order.client_order_id or "").startswith("opt-close-"):
+        return "option_close_before"
     if order.source == "system":
         return "plan_close" if order.reduce_only and order.type == OrderType.market \
             else "system"
@@ -247,6 +254,42 @@ class _Built:
     portfolios: dict[uuid.UUID, Portfolio]
 
 
+async def _option_settlements(session: AsyncSession, trades: list[Trade]) -> dict[int, str]:
+    """An option trade still open in the fills but expired, exercised or settled (an
+    `option_events` row after its opening; no fill: the ledger moved): closed at the
+    intrinsic value at the event, its reason `option_<kind>`. Mutates the trades."""
+    from smtrading.options.greeks import intrinsic
+    from smtrading.options.models import OptionEvent
+    from smtrading.options.occ import is_occ, parse_occ
+
+    open_options = [t for t in trades if t.open_qty and is_occ(t.symbol)]
+    if not open_options:
+        return {}
+    events = list(await session.scalars(
+        select(OptionEvent).where(
+            OptionEvent.symbol.in_({t.symbol for t in open_options}),
+            OptionEvent.kind.in_(("expire", "exercise", "cash_settle")))
+        .order_by(OptionEvent.at)))
+    out: dict[int, str] = {}
+    for t in open_options:
+        ev = next((e for e in events if e.portfolio_id == t.portfolio_id
+                   and e.symbol == t.symbol and e.at >= t.opened_at), None)
+        if ev is None:
+            continue
+        o = parse_occ(t.symbol)
+        price = (Decimal(0) if ev.kind == "expire" or ev.underlying_price is None
+                 else intrinsic(o.right, o.strike, ev.underlying_price))
+        sign = 1 if t.direction == "long" else -1
+        with localcontext() as ctx:
+            ctx.prec = _PREC
+            t.realized += (price * t.open_qty - t.open_value) * sign
+            t.exit_value += price * t.open_qty
+            t.exit_qty += t.open_qty
+        t.open_qty, t.open_value, t.closed_at = Decimal(0), Decimal(0), ev.at
+        out[id(t)] = f"option_{ev.kind}"
+    return out
+
+
 async def _build(session: AsyncSession, qs: QuoteSource, *, redis=None,
                  portfolio_id: uuid.UUID | None = None, symbol: str | None = None,
                  now: datetime | None = None) -> _Built:
@@ -256,6 +299,7 @@ async def _build(session: AsyncSession, qs: QuoteSource, *, redis=None,
     trades = fifo_trades(fills)
     if not trades:
         return _Built([], {}, orders, portfolios)
+    settled = await _option_settlements(session, trades)
     attribute = await order_attributor(session, [orders[t.order_id] for t in trades])
     cache: dict[uuid.UUID, str | None] = {}
     for t in trades:
@@ -294,6 +338,8 @@ async def _build(session: AsyncSession, qs: QuoteSource, *, redis=None,
             pct = (pnl / entry_eur * 100).quantize(_PCT) \
                 if pnl is not None and entry_eur else None
         exits = [reasons[f.order_id] for f, _, kind in t.legs if kind == "exit"]
+        if id(t) in settled:
+            exits.append(settled[id(t)])
         distinct = list(dict.fromkeys(exits))
         last = exits[-1] if exits else None
         outcome = "open" if t.open_qty else ("win" if pnl is not None and pnl > 0 else "loss")

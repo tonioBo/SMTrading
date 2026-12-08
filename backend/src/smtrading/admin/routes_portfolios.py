@@ -15,6 +15,7 @@ import io
 import logging
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
@@ -75,6 +76,9 @@ from smtrading.mcp.dto import (
     to_jsonable,
     valuation_dto,
 )
+from smtrading.options.display import option_fields
+from smtrading.options.models import OptionContract
+from smtrading.options.occ import is_occ
 from smtrading.options.switch import link_refuses_options
 from smtrading.performance.service import get_performance
 from smtrading.portfolios.locks import lock_broker_link, lock_live_portfolio
@@ -487,10 +491,17 @@ async def get_positions(
 ) -> list[dict]:
     await _portfolio(session, portfolio_id)
     v = await value_portfolio(session, qs, portfolio_id, redis=redis)
-    return [
-        {**position_valuation_dto(p), "side": "long" if p.qty > 0 else "short"}
-        for p in v.positions
-    ]
+    syms = [p.symbol for p in v.positions if is_occ(p.symbol)]
+    contracts = {c.symbol: c for c in await session.scalars(
+        select(OptionContract).where(OptionContract.symbol.in_(syms)))} if syms else {}
+    now = datetime.now(UTC)
+    out = []
+    for p in v.positions:
+        row = {**position_valuation_dto(p), "side": "long" if p.qty > 0 else "short"}
+        if p.symbol in contracts:  # an option: in contracts too (1 contract = qty 100)
+            row["option"] = to_jsonable(option_fields(contracts[p.symbol], p.qty, now))
+        out.append(row)
+    return out
 
 
 @router.get("/portfolios/{portfolio_id}/composition")

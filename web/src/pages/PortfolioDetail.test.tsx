@@ -144,6 +144,7 @@ const openOrder: Order = {
 
 let current: Portfolio = portfolio;
 let positionsMark = "190.5";
+let extraPositions: Position[] = [];
 let queryClient: QueryClient | null = null;
 let txRequests: URL[] = [];
 let cashRequests: { key: string | null; body: unknown }[] = [];
@@ -255,7 +256,7 @@ const server = setupServer(
   }),
   http.get("*/api/portfolios/p1/valuation", () => HttpResponse.json(valuation)),
   http.get("*/api/portfolios/p1/composition", () => HttpResponse.json(composition)),
-  http.get("*/api/portfolios/p1/positions", () => HttpResponse.json(positions.map((p) => ({ ...p, mark: positionsMark })))),
+  http.get("*/api/portfolios/p1/positions", () => HttpResponse.json([...positions.map((p) => ({ ...p, mark: positionsMark })), ...extraPositions])),
   http.get("*/api/portfolios/p1/performance", () =>
     HttpResponse.json({ series: [], return_pct: "5", max_drawdown_pct: "-2.5", sharpe: "1.234" }),
   ),
@@ -333,6 +334,7 @@ const server = setupServer(
 );
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => {
+  extraPositions = [];
   server.resetHandlers();
   current = portfolio;
   composition = compositionFixture;
@@ -542,6 +544,20 @@ describe("PortfolioDetail", () => {
     expect(price).toHaveTextContent("191,25 $");
     emitQuote({ symbol: "MSFT", last: "1" });
     expect(price).toHaveTextContent("191,25 $");
+  });
+
+  it("shows an option position in contratti", async () => {
+    extraPositions = [
+      {
+        ...positions[0], symbol: "AAPL270115C00200000", qty: "300", avg_price: "2", mark: "2.3",
+        option: { contracts: 3, underlying: "AAPL", expiry: "2027-01-15", strike: "200", right: "call", dte: 38 },
+      },
+    ];
+    await openTab("Posizioni");
+    const table = await screen.findByRole("table", { name: "Posizioni" });
+    const row = (await within(table).findByText("AAPL270115C00200000")).closest("tr")!;
+    expect(within(row).getByText("3 contratti")).toBeInTheDocument();
+    expect(within(row).queryByText("300")).toBeNull();
   });
 
   it("drops the live price when the positions are refetched", async () => {

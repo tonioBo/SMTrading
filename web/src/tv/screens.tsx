@@ -146,12 +146,12 @@ export function CampaignScreen() {
             <tbody>
               {data.positions.slice(0, 12).map((p) => (
                 <tr key={`${p.portfolio}|${p.symbol}`}>
-                  <td className="font-semibold">{p.symbol}</td>
+                  <td className="font-semibold">{p.label ?? p.symbol}</td>
                   <td className="truncate text-[#cfd8f5]">
                     {p.portfolio}
                     <RealTag on={p.real} />
                   </td>
-                  <td className="num text-right">{formatQty(p.qty)}</td>
+                  <td className="num text-right">{p.contracts !== undefined ? `${p.contracts} contr.` : formatQty(p.qty)}</td>
                   <td className="num text-right">{formatDecimal(p.avg_price, 2)}</td>
                   <td className="num text-right" style={{ color: p.stop_price || p.trail_pct ? undefined : TV_COLORS.warn }}>
                     {p.stop_type === "trailing_stop" && p.trail_pct
