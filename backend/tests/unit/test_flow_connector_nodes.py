@@ -27,7 +27,8 @@ TZ = "Europe/Rome"
 def test_hubs_labels_and_keys():
     assert connector_key("yahoo") == "conn:yahoo"
     assert connector_hub("yahoo") == "px" and connector_hub("rssnews") == "px"
-    assert all(connector_hub(n) == "ds" for n in DATA_SOURCES)
+    assert all(connector_hub(n) == "ds" for n in DATA_SOURCES if n != "local_llm")
+    assert connector_hub("local_llm") == "gpu" and connector_label("local_llm") == "Modello locale"
     assert connector_label("twelvedata") == "Twelve Data"
     assert connector_label("sec_edgar") == "SEC EDGAR"
     assert connector_label("ignoto") == "ignoto"

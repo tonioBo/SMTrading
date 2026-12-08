@@ -51,12 +51,12 @@ def test_every_broker_kind_has_a_label():
 
 def test_static_nodes():
     assert set(STATIC_NODES) == {"pc", "portal", "mcp", "rules", "ng", "eng", "db", "px", "sync", "sim", "tg",
-                                 "tv", "twins", "wake", "sorv", "ds", "sp", "gabbia"}
+                                 "tv", "twins", "wake", "sorv", "ds", "sp", "gabbia", "gpu"}
     columns = {k: n["column"] for k, n in STATIC_NODES.items()}
     assert columns == {"pc": 1, "portal": 1, "mcp": 2, "rules": 2, "twins": 2, "wake": 2, "sorv": 2,
                        "ng": 3, "eng": 3,
                        "db": 3,
-                       "px": 3, "ds": 3, "sp": 3, "gabbia": 3,
+                       "px": 3, "ds": 3, "sp": 3, "gabbia": 3, "gpu": 3,
                        "sync": 4, "sim": 4, "tg": 4, "tv": 4}
     kinds = {"agent", "core", "db", "data", "ng", "tg", "tv", "broker"}
     for n in STATIC_NODES.values():
@@ -160,8 +160,10 @@ def test_data_sources_node_is_real():
     assert {"FINRA", "Eurostat", "CFTC", "GDELT"} <= set(DATA_SOURCE_LABELS.values())
     ds = STATIC_NODES["ds"]
     assert ds["label"] == "Fonti dati" and ds["kind"] == "data"
-    for label in DATA_SOURCE_LABELS.values():
-        assert label in ds["description"], label
+    from smtrading.flow.map import connector_hub
+    for name, label in DATA_SOURCE_LABELS.items():
+        if connector_hub(name) == "ds":  # the local model sits around its own node «Modello locale (GPU)»
+            assert label in ds["description"], label
     assert ("mcp", "ds") in STATIC_LINKS and link_key("ds", "mcp") == "mcp|ds"
     # the MCP reads it; since 04/12 its answers are also kept in the history (storico.dati)
     assert [p for p in STATIC_LINKS if "ds" in p] == [("mcp", "ds"), ("ds", "sp")]

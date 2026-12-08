@@ -74,6 +74,7 @@ DESTS = ("eng", "px", "ng", "db", "tg", "ds", "sp", "mcp")
 ONE_WAY_DESTS = frozenset({"tg"})  # the engine answers (an order id, a preview)
 
 _ENG, _PX, _NG, _DB, _TG, _DS, _SP = "eng", "px", "ng", "db", "tg", "ds", "sp"
+_GPU = "gpu"  # the local model on the home PC's GPU (smtrading.newsllm)
 
 # MCP tool name -> destination node (guard: tests/unit/test_flow_map.py)
 TOOL_DEST: dict[str, str] = {
@@ -202,6 +203,7 @@ DATA_SOURCE_LABELS: dict[str, str] = {
     "forexfactory": "ForexFactory", "sec_edgar": "SEC EDGAR", "fred": "FRED", "ecb": "BCE",
     "eurostat": "Eurostat", "feargreed": "alternative.me", "finra": "FINRA", "cftc": "CFTC",
     "cboe": "Cboe", "gdelt": "GDELT", "kalshi": "Kalshi", "polymarket": "Polymarket",
+    "local_llm": "Modello locale",
 }
 
 # the providers with a real-time stream (a `stream` of their own): the «Prezzi» node's description
@@ -210,7 +212,9 @@ STREAMING_PROVIDERS = tuple(sorted((n for n, cls in PROVIDERS.items() if "stream
 
 # the connectors' own nodes: `conn:<name>` around their hub
 CONNECTOR_PREFIX = "conn:"
-CONNECTOR_HUBS = frozenset({_PX, _DS})
+CONNECTOR_HUBS = frozenset({_PX, _DS, _GPU})
+# the connectors with a hub of their own (not «Prezzi» nor «Fonti dati»)
+OWN_HUB: dict[str, str] = {"local_llm": _GPU}
 # what a market-data provider gives (marketdata.types.Capability), in plain Italian
 CAPABILITY_IT: dict[str, str] = {
     "quote": "prezzi", "bars": "barre", "stream": "prezzi in diretta", "news": "notizie",
@@ -298,6 +302,13 @@ STATIC_NODES: dict[str, dict] = {
                           "scoperto USA (FINRA), posizioni sui futures (CFTC), storico del VIX "
                           "(Cboe), notizie mondiali con tono (GDELT), mercati di previsione "
                           "(Kalshi, Polymarket)"},
+    "gpu": {"label": "Modello locale (GPU)", "kind": "core", "column": 3,
+            "description": "Un modello linguistico sulla scheda grafica del PC di casa (llama-swap), acceso solo "
+                           "quando lavora: ogni 15 minuti legge le notizie nuove dello storico e le classifica "
+                           "(tipo, direzione, importanza, gravità); una notizia grave su un titolo dei conti reali "
+                           "va su Telegram; di notte, se acceso, classifica le notizie passate. Le classificazioni "
+                           "restano nello storico e il Laboratorio le legge (notizie_classificate). Si accende e "
+                           "si spegne dalla pagina «Elaborazioni GPU»"},
     "sync": {"label": "BrokerSync", "kind": "core", "column": 4,
              "description": "Invia ai broker, legge esecuzioni, riconcilia"},
     "sim": {"label": "Simulato", "kind": "broker", "column": 4,
@@ -403,7 +414,10 @@ def connector_key(name: str) -> str:
 
 
 def connector_hub(name: str) -> str:
-    """The hub a connector serves: «Fonti dati» for a free data source, else «Prezzi»."""
+    """The hub a connector serves: its own (OWN_HUB: the local model's «Modello locale (GPU)»), «Fonti dati» for a
+    free data source, else «Prezzi»."""
+    if name in OWN_HUB:
+        return OWN_HUB[name]
     return _DS if name in DATA_SOURCE_LABELS or name in DATA_SOURCES else _PX
 
 
