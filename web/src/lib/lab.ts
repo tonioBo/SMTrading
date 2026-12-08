@@ -51,3 +51,43 @@ export function criteriaView(c: LabCriteria): CriterionView[] {
     },
   ];
 }
+
+/** The longest one-line reason of a failed trial, «…» included. */
+const REASON_MAX = 140;
+
+/**
+ * A failed trial's error in one line: a Python traceback's last line (the exception), otherwise the first line;
+ * without the leading «CODE: » and cut to {@link REASON_MAX} characters.
+ */
+export function shortReason(error: string | null | undefined): string {
+  const lines = (error ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+  if (lines.length === 0) return "";
+  const traceback = lines.some((l) => l.startsWith("Traceback (most recent call last)"));
+  const line = (traceback ? lines[lines.length - 1] : lines[0]).replace(/^[A-Z_]+: /, "");
+  return line.length > REASON_MAX ? `${line.slice(0, REASON_MAX - 1)}…` : line;
+}
+
+const pct = (v: string) => `${formatDecimal(v, 1)}%`;
+/** Every metric a backtest returns (backend backtest.engine / portfolio), labelled and formatted. */
+const METRICS: Record<string, { label: string; format: (v: string) => string }> = {
+  total_return_pct: { label: "rendimento", format: (v) => formatPct(v, 1) },
+  cagr_pct: { label: "rendimento annuo", format: (v) => formatPct(v, 1) },
+  max_drawdown_pct: { label: "perdita massima", format: pct },
+  sharpe: { label: "Sharpe", format: (v) => formatDecimal(v, 2) },
+  win_rate_pct: { label: "vincenti", format: (v) => `${formatDecimal(v, 0)}%` },
+  trades: { label: "operazioni", format: (v) => v },
+  exposure_pct: { label: "esposizione", format: pct },
+  session_closes: { label: "chiusure a fine seduta", format: (v) => v },
+};
+
+/** All of a run's metrics as label and value: the known ones first, in a fixed order, then any other as it is. */
+export function metricsList(m: Record<string, string | number> | null): { key: string; label: string; value: string }[] {
+  if (!m) return [];
+  const known = Object.keys(METRICS).filter((k) => m[k] != null);
+  const other = Object.keys(m).filter((k) => !(k in METRICS) && m[k] != null);
+  return [...known, ...other].map((k) => {
+    const v = String(m[k]);
+    const spec = METRICS[k];
+    return { key: k, label: spec?.label ?? k, value: spec ? spec.format(v) : v };
+  });
+}

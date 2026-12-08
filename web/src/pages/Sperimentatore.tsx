@@ -11,7 +11,7 @@ import { StrategyStatusBadge } from "@/components/StrategyStatusBadge";
 import { SymbolList } from "@/components/SymbolList";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatDateTime, formatDecimal, formatQty } from "@/lib/format";
-import { CRITERIA, criteriaView, metricsText } from "@/lib/lab";
+import { CRITERIA, criteriaView, metricsList, metricsText, shortReason } from "@/lib/lab";
 import { cn } from "@/lib/utils";
 
 /** Symbols shown on a collapsed row; the rest is «+N». */
@@ -98,7 +98,37 @@ function Field({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
-function RunLine({ run }: { run: LabRunSummary | null }) {
+/** A trial's whole error, read only: monospace, its lines kept, scrolling past a fixed height. */
+function FullError({ text, label }: { text: string; label: string }) {
+  return (
+    <pre
+      aria-label={label}
+      className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-loss/40 bg-card p-3 font-mono text-xs leading-5 text-fg"
+    >
+      {text}
+    </pre>
+  );
+}
+
+/** A failed trial's error in one line; the whole text (a traceback, say) behind a button, when there is more. */
+function ErrorText({ error, refName }: { error: string; refName: string }) {
+  const [open, setOpen] = useState(false);
+  const reason = shortReason(error);
+  const more = reason !== error.trim();
+  return (
+    <span className="block w-full space-y-1">
+      <span className="block text-xs text-loss">{reason}</span>
+      {more && (
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="text-xs text-accent hover:underline">
+          {open ? "Nascondi l'errore completo" : "Mostra l'errore completo"}
+        </button>
+      )}
+      {more && open && <FullError text={error} label={`Errore completo ${refName}`} />}
+    </span>
+  );
+}
+
+function RunLine({ run, refName }: { run: LabRunSummary | null; refName: string }) {
   if (!run) return <span className="text-muted">non ancora fatta</span>;
   const st = RUN_STATUS[run.status] ?? { label: run.status, tone: "neutral" as StatusTone };
   return (
@@ -106,7 +136,7 @@ function RunLine({ run }: { run: LabRunSummary | null }) {
       <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
       <span className="num text-xs text-muted">{`${day(run.from_date)} – ${day(run.to_date)}`}</span>
       {run.status === "completed" && <span className="num text-xs">{metricsText(run.metrics)}</span>}
-      {run.error && <span className="block w-full text-xs text-loss">{run.error.replace(/^[A-Z_]+: /, "")}</span>}
+      {run.error && <ErrorText error={run.error} refName={refName} />}
     </span>
   );
 }
@@ -153,8 +183,8 @@ function Details({ s }: { s: LabStrategy }) {
         {s.promoted_at && <Field name="Promossa «new»">{formatDateTime(s.promoted_at)}</Field>}
         {s.retired_at && <Field name={s.status === "respinta" ? "Respinta" : "Ritirata"}>{formatDateTime(s.retired_at)}</Field>}
         {s.reason && <Field name="Decisione del CEO">{s.reason}</Field>}
-        <Field name="Prova sullo storico"><RunLine run={s.development} /></Field>
-        <Field name="Prova finale (ultimi 12 mesi)"><RunLine run={s.holdout} /></Field>
+        <Field name="Prova sullo storico"><RunLine run={s.development} refName={s.ref} /></Field>
+        <Field name="Prova finale (ultimi 12 mesi)"><RunLine run={s.holdout} refName={`${s.ref} prova finale`} /></Field>
         {s.active && (
           <Field name={s.signals_day ? `Segnali della notte del ${day(s.signals_day)}` : "Segnali della notte"}>
             {s.signals.length === 0 ? (
@@ -236,26 +266,85 @@ function StrategyList({ items, empty, withCriteria = false, label }: { items: La
   );
 }
 
+/** The few metrics worth a compact row: return, max drawdown, trades. */
+function keyMetrics(m: Record<string, string | number> | null): string {
+  if (!m) return "nessuna metrica";
+  const { total_return_pct, max_drawdown_pct, trades } = m;
+  return metricsText({
+    ...(total_return_pct != null && { total_return_pct }),
+    ...(max_drawdown_pct != null && { max_drawdown_pct }),
+    ...(trades != null && { trades }),
+  });
+}
+
+/** One trial: a compact row (strategy, kind, outcome, date, key metrics or the reason in one line); opened, every detail. */
+function RunItem({ r }: { r: LabRecentRun }) {
+  const [open, setOpen] = useState(false);
+  const st = RUN_STATUS[r.status] ?? { label: r.status, tone: "neutral" as StatusTone };
+  const ref = r.lab_ref ?? "—";
+  const metrics = metricsList(r.metrics);
+  return (
+    <li className="border-t border-border first:border-t-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="grid w-full grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-sm px-1 py-1.5 text-left text-sm hover:bg-card/60"
+      >
+        <ChevronRight className={cn("h-4 w-4 text-muted transition-transform", open && "rotate-90")} aria-hidden />
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="num font-semibold">{ref}</span>
+          <span className="text-muted">{runKind(r.kind)}</span>
+          <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+          {r.lookahead && <StatusBadge tone="danger">{LOOKAHEAD[r.lookahead] ?? r.lookahead}</StatusBadge>}
+        </span>
+        <span className="num text-xs text-muted">{formatDateTime(r.finished_at ?? r.created_at)}</span>
+        {r.status === "completed" && <span className="num col-start-2 col-end-4 truncate text-xs">{keyMetrics(r.metrics)}</span>}
+        {r.error && (
+          <span className="col-start-2 col-end-4 truncate text-xs text-loss" title={shortReason(r.error)}>
+            {shortReason(r.error)}
+          </span>
+        )}
+      </button>
+      {open && (
+        <dl className="space-y-1.5 pb-3 pl-7 pr-1 pt-1">
+          <Field name="Tipo">{runKind(r.kind)}</Field>
+          <Field name="Periodo provato"><span className="num">{`${day(r.from_date)} – ${day(r.to_date)}`}</span></Field>
+          <Field name="Chiesta"><span className="num">{formatDateTime(r.created_at)}</span></Field>
+          {r.finished_at && <Field name="Finita"><span className="num">{formatDateTime(r.finished_at)}</span></Field>}
+          {r.lookahead && <Field name="Motivo del rifiuto">{LOOKAHEAD[r.lookahead] ?? r.lookahead}</Field>}
+          {metrics.length > 0 && (
+            <Field name="Metriche">
+              <dl aria-label={`Metriche ${ref}`} className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-0.5">
+                {metrics.map((x) => (
+                  <div key={x.key} className="contents">
+                    <dt className="text-xs text-muted">{x.label}</dt>
+                    <dd className="num text-xs">{x.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Field>
+          )}
+          {r.error && (
+            <Field name="Errore">
+              <FullError text={r.error} label={`Errore completo ${ref}`} />
+            </Field>
+          )}
+        </dl>
+      )}
+    </li>
+  );
+}
+
 function RecentRuns({ runs }: { runs: LabRecentRun[] }) {
   if (runs.length === 0) return null;
   return (
     <div className="space-y-1 pt-2">
       <h3 className="text-sm font-semibold">Ultime prove</h3>
-      <ul aria-label="Ultime prove" className="space-y-1">
-        {runs.map((r) => {
-          const st = RUN_STATUS[r.status] ?? { label: r.status, tone: "neutral" as StatusTone };
-          return (
-            <li key={r.backtest_id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-border py-1.5 text-sm first:border-t-0">
-              <span className="num font-semibold">{r.lab_ref ?? "—"}</span>
-              <span className="text-muted">{runKind(r.kind)}</span>
-              <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
-              {r.lookahead && <StatusBadge tone="danger">{LOOKAHEAD[r.lookahead] ?? r.lookahead}</StatusBadge>}
-              <span className="num ml-auto text-xs text-muted">{formatDateTime(r.finished_at ?? r.created_at)}</span>
-              {r.status === "completed" && <span className="num basis-full text-xs">{metricsText(r.metrics)}</span>}
-              {r.error && <span className="basis-full break-words text-xs text-loss">{r.error}</span>}
-            </li>
-          );
-        })}
+      <ul aria-label="Ultime prove">
+        {runs.map((r) => (
+          <RunItem key={r.backtest_id} r={r} />
+        ))}
       </ul>
     </div>
   );

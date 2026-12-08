@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import type { LabOverview, LabStrategy } from "@/api/types";
 import { commonHandlers } from "@/test/handlers";
 import { renderApp } from "@/test/render";
-import { criteriaView, metricsText } from "@/lib/lab";
+import { criteriaView, metricsList, metricsText, shortReason } from "@/lib/lab";
 
 vi.mock("@/lib/ws", async (orig) => ({
   ...(await orig<typeof import("@/lib/ws")>()),
@@ -42,6 +42,15 @@ const base: LabStrategy = {
   signals: [],
 };
 
+const TRACEBACK = [
+  "Traceback (most recent call last):",
+  '  File "/cage/runner.py", line 88, in run',
+  "    out = strategy.signals(data)",
+  '  File "/cage/strategy.py", line 14, in signals',
+  "    ratio = up / down",
+  "ZeroDivisionError: division by zero",
+].join("\n");
+
 const DATA: LabOverview = {
   strategies: [
     base,
@@ -71,12 +80,20 @@ const DATA: LabOverview = {
       signals: [{ symbol: "AAPL", signal: "buy" }, { symbol: "MSFT", signal: "hold" }],
     },
     { ...base, ref: "LAB-3", status: "new", promoted_at: "2026-12-02T09:00:00Z", description: "Segue la forza del settore" },
+    {
+      ...base,
+      ref: "LAB-6",
+      status: "respinta",
+      description: "Media mobile con rapporto rialzi/ribassi",
+      development: { backtest_id: "b7", kind: "sviluppo", status: "failed", from_date: "2022-01-03", to_date: "2025-11-28", metrics: null, error: TRACEBACK },
+    },
     { ...base, ref: "LAB-4", status: "ritirata", retired_at: "2026-12-03T09:00:00Z", reason: "due notti senza segnali", description: "Rottura dei massimi con volume" },
   ],
   slots_free: 4,
   recent_runs: [
+    { backtest_id: "b8", lab_ref: "LAB-3", kind: "sviluppo", status: "failed", from_date: "2022-01-03", to_date: "2025-11-28", created_at: "2026-12-06T08:40:00Z", finished_at: "2026-12-06T08:41:00Z", metrics: null, error: TRACEBACK, lookahead: "errore" },
     { backtest_id: "b9", lab_ref: "LAB-5", kind: "sviluppo", status: "failed", from_date: "2022-01-03", to_date: "2025-11-28", created_at: "2026-12-05T08:00:00Z", finished_at: "2026-12-05T08:10:00Z", metrics: null, error: "Il segnale di AAPL del 03/02/2024 cambia quando si aggiungono i dati successivi: la strategia usa informazioni future.", lookahead: "sbirciata" },
-    { backtest_id: "b1", lab_ref: "LAB-1", kind: "sviluppo", status: "completed", from_date: "2022-01-03", to_date: "2025-11-28", created_at: "2026-12-01T10:00:00Z", finished_at: "2026-12-01T10:20:00Z", metrics: { total_return_pct: "4.2", trades: 12 }, error: null, lookahead: null },
+    { backtest_id: "b1", lab_ref: "LAB-1", kind: "sviluppo", status: "completed", from_date: "2022-01-03", to_date: "2025-11-28", created_at: "2026-12-01T10:00:00Z", finished_at: "2026-12-01T10:20:00Z", metrics: { total_return_pct: "4.2", max_drawdown_pct: "3.1", trades: 12, sharpe: "1.234", exposure_pct: "41.5", cagr_pct: "1.1" }, error: null, lookahead: null },
   ],
   nights: [
     { ref: "LAB-2", day: "2026-12-04", status: "gabbia_ferma", message: "gabbia ferma: strategia non eseguita" },
@@ -147,6 +164,77 @@ describe("Sperimentatore", () => {
     expect(writes).toEqual([]);
   });
 
+  it("every trial is a compact row, collapsed by default", async () => {
+    renderApp("/sperimentatore");
+    const runs = await screen.findByRole("list", { name: "Ultime prove" });
+    const rows = within(runs).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    for (const row of rows) expect(within(row).getByRole("button")).toHaveAttribute("aria-expanded", "false");
+    // a failed trial: the one-line reason, not the whole traceback
+    const failed = rows[0];
+    expect(failed).toHaveTextContent("LAB-3");
+    expect(failed).toHaveTextContent("prova sullo storico");
+    expect(failed).toHaveTextContent("respinta");
+    expect(failed).toHaveTextContent("ZeroDivisionError: division by zero");
+    expect(failed).not.toHaveTextContent("Traceback");
+    expect(failed).not.toHaveTextContent("strategy.py");
+    expect(within(failed).queryByLabelText(/^Errore completo/)).not.toBeInTheDocument();
+    // a completed trial: the key metrics only
+    const done = rows[2];
+    expect(done).toHaveTextContent("completata");
+    expect(done).toHaveTextContent("rendimento +4,2%");
+    expect(done).toHaveTextContent("perdita massima 3,1%");
+    expect(done).toHaveTextContent("12 operazioni");
+    expect(done).not.toHaveTextContent("esposizione");
+  });
+
+  it("expands a failed trial to the full error, and closes it again", async () => {
+    const user = userEvent.setup();
+    renderApp("/sperimentatore");
+    const runs = await screen.findByRole("list", { name: "Ultime prove" });
+    const failed = within(runs).getAllByRole("listitem")[0];
+    const toggle = within(failed).getByRole("button");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const full = within(failed).getByLabelText("Errore completo LAB-3");
+    expect(full.tagName).toBe("PRE");
+    expect(full.textContent).toBe(TRACEBACK);
+    expect(failed).toHaveTextContent("03/01/2022 – 28/11/2025");
+    // the other rows stay closed
+    for (const row of within(runs).getAllByRole("listitem").slice(1)) expect(within(row).getByRole("button")).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(within(failed).queryByLabelText("Errore completo LAB-3")).not.toBeInTheDocument();
+  });
+
+  it("expands a completed trial to every metric, by keyboard too", async () => {
+    const user = userEvent.setup();
+    renderApp("/sperimentatore");
+    const runs = await screen.findByRole("list", { name: "Ultime prove" });
+    const done = within(runs).getAllByRole("listitem")[2];
+    within(done).getByRole("button").focus();
+    await user.keyboard("{Enter}");
+    expect(within(done).getByRole("button")).toHaveAttribute("aria-expanded", "true");
+    const metrics = within(done).getByLabelText("Metriche LAB-1");
+    expect(metrics).toHaveTextContent("Sharpe1,23");
+    expect(metrics).toHaveTextContent("esposizione41,5%");
+    expect(metrics).toHaveTextContent("rendimento annuo+1,1%");
+  });
+
+  it("a rejected strategy shows the reason in one line, the full error on demand", async () => {
+    const user = userEvent.setup();
+    renderApp("/sperimentatore");
+    const item = await screen.findByRole("listitem", { name: "LAB-6" });
+    await user.click(within(item).getByRole("button", { name: /LAB-6/ }));
+    expect(item).toHaveTextContent("ZeroDivisionError: division by zero");
+    expect(item).not.toHaveTextContent("Traceback");
+    const more = within(item).getByRole("button", { name: "Mostra l'errore completo" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    await user.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    expect(within(item).getByLabelText("Errore completo LAB-6").textContent).toBe(TRACEBACK);
+  });
+
   it("shows criteria as n/m", async () => {
     renderApp("/sperimentatore");
     const crit = await screen.findByRole("list", { name: "Criteri LAB-2" });
@@ -190,6 +278,25 @@ describe("Sperimentatore helpers", () => {
     expect(c.map((x) => x.text)).toEqual(["25/20 giorni", "12/10 operazioni", "netto +5,0%", "drawdown 2,5%/10%", "vivo/storico 0,80"]);
     expect(c.every((x) => x.met)).toBe(true);
     expect(c[0].fill).toBe(1);
+  });
+
+  it("short reason: the last line of a traceback, the first of anything else, cut", () => {
+    expect(shortReason(TRACEBACK)).toBe("ZeroDivisionError: division by zero");
+    expect(shortReason("STRATEGY_ERROR: name 'x' is not defined\nmore")).toBe("name 'x' is not defined");
+    expect(shortReason("  \n")).toBe("");
+    const long = shortReason("x".repeat(500));
+    expect(long.length).toBe(140);
+    expect(long.endsWith("…")).toBe(true);
+  });
+
+  it("every metric with its label", () => {
+    expect(metricsList(null)).toEqual([]);
+    expect(metricsList({ total_return_pct: "4.2", trades: 3, session_closes: 2, odd_key: "7" })).toEqual([
+      { key: "total_return_pct", label: "rendimento", value: "+4,2%" },
+      { key: "trades", label: "operazioni", value: "3" },
+      { key: "session_closes", label: "chiusure a fine seduta", value: "2" },
+      { key: "odd_key", label: "odd_key", value: "7" },
+    ]);
   });
 
   it("metrics in words", () => {
