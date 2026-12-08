@@ -48,7 +48,9 @@ def test_common_rules_take_the_portfolios_from_smtrading():
     for needle in ("A ogni ciclo `list_portfolios`", "`code`", "`risk_profile.description`",
                    "`get_risk_limits`", "uno nuovo", "non compare più"):
         assert needle in section, needle
-    assert "max 5 strumenti in comune tra due portafogli attivi" in common
+    # owner 08/12: only real accounts, no numeric goal; the «5 in comune» rule is gone
+    assert "**Missione**: far crescere i portafogli reali nel tempo" in common
+    assert "strumenti in comune" not in common
 
 
 def test_the_pattern_catches_counts_and_codes():

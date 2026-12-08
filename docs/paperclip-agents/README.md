@@ -258,10 +258,11 @@ Altri task utili da creare a mano:
   team lo tratta come gli altri (il CEO avvia la ricerca di strategie). **Toglierlo**:
   archivialo (sparisce da `list_portfolios`, gli agenti smettono di usarlo).
 
-  *Esempio, configurazione al 23/11/2026* (solo indicativa, può cambiare): «Portafoglio
-  eToro» (PRU, lungo/medio termine, rischio piccolo per operazione), «Portafoglio Alpaca»
-  (AGG, swing + intraday, rischio più ampio), «Portafoglio Moderato» (MOD, swing di giorni o
-  settimane, rischio medio). Al massimo 5 strumenti in comune tra due portafogli attivi.
+  *Esempio, configurazione all'08/12/2026* (solo indicativa, può cambiare): solo conti reali,
+  «Portafoglio Reale Alpaca» (REA, conto reale Alpaca) e «Portafoglio Reale Italia» (RIT, eToro, solo
+  Borsa Italiana `.MI`), più il «Laboratorio» dello Sperimentatore. I portafogli di prova
+  (PRU, AGG, MOD) e i loro gemelli sono archiviati dall'08/12 (decisione di Matteo); nessun
+  obiettivo numerico sui reali: la missione è farli crescere nel tempo, rischio prima.
 
   I limiti (perdita giornaliera, eventuali ordine e posizione massimi, mercati, short) sono
   **solo** nel profilo di rischio del portafoglio: gli agenti li leggono a ogni ciclo con

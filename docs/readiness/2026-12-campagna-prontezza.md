@@ -6,6 +6,11 @@ Scopo (Matteo, 21/11/2026): usare il mese per arrivare al denaro vero senza sorp
 analizzando tutto, dal comportamento degli agenti al portale SMTrading.
 Documento solo per il proprietario: non è nelle istruzioni degli agenti.
 
+**Chiusa in anticipo l'08/12/2026** per decisione di Matteo: da ora solo i conti reali (REA, RIT; più il
+Laboratorio). Posizioni dei tre portafogli di prova e dei loro gemelli chiuse a mercato (USA l'08/12, UE il 09/12),
+portafogli archiviati, collegamenti demo Alpaca ed eToro disattivati. L'obiettivo «Mensile +5%» resta a scadere il
+22/12 senza portafogli coperti; la pagella del venerdì e la lista sì/no qui sotto non si compilano più.
+
 ## 1. Registro delle anomalie
 
 Ogni problema trovato (portale, broker, dati, agenti): data, cosa, causa, correzione, se si è ripetuto.
