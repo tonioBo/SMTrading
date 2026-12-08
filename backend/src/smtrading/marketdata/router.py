@@ -65,6 +65,7 @@ from smtrading.marketdata.types import (
     Timeframe,
 )
 from smtrading.neurograph import raccolta
+from smtrading.options.switch import options_switch
 from smtrading.risk.settings import get_stale_threshold
 from smtrading.storico import dati as storico_dati
 from smtrading.storico import runtime as storico
@@ -419,6 +420,10 @@ class MarketDataRouter:
         ):
             return cached[0]
         config = await get_connector_config(session, name)
+        if cls.shares_credentials_with and not (config.get("key_id") and config.get("secret_key")):
+            shared = await get_connector_config(session, cls.shares_credentials_with)
+            config = {**config, "key_id": shared.get("key_id"),
+                      "secret_key": shared.get("secret_key")}
         inst = cls(config, self._http)
         self._instances[name] = (inst, self._clock())
         return inst
@@ -434,6 +439,10 @@ class MarketDataRouter:
                 continue
             conn = await session.get(Connector, name)
             if conn is None or not conn.enabled:
+                continue
+            # the options data: never called while the options system switch is off
+            if AssetClass.us_option in cls.asset_classes and not (
+                    await options_switch(session)).on:
                 continue
             rate = (
                 conn.rate_limit_per_min

@@ -125,3 +125,23 @@ export function sortConnectors(list: Connector[]): Connector[] {
       Number(b.implemented) - Number(a.implemented) || Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name),
   );
 }
+
+/** Alpaca counts 200 data requests a minute per account, over every data API: the stock
+ * connector and the options one share it (spec opzioni §2). Null when the options
+ * connector is off or the two limits fit. */
+const ALPACA_ACCOUNT_LIMIT = 200;
+const ALPACA_DEFAULT_RATES: Record<string, number> = { alpaca: 200, alpaca_options: 30 };
+
+export function alpacaBudgetWarning(list: Connector[]): string | null {
+  const options = list.find((c) => c.name === "alpaca_options");
+  if (!options?.enabled) return null;
+  const parts = ["alpaca", "alpaca_options"].map((name) => {
+    const c = list.find((x) => x.name === name);
+    return [name, c?.rate_limit_per_min ?? ALPACA_DEFAULT_RATES[name]] as const;
+  });
+  const total = parts.reduce((s, [, r]) => s + r, 0);
+  if (total <= ALPACA_ACCOUNT_LIMIT) return null;
+  return `Alpaca conta ${ALPACA_ACCOUNT_LIMIT} richieste al minuto per conto: ${parts
+    .map(([n, r]) => `${n} (${r})`)
+    .join(" + ")} = ${total}`;
+}
