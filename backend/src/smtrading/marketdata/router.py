@@ -128,6 +128,13 @@ POLL_ONLY_FRESH_S: dict[str, int] = {"eu_equity": 30}
 # evening refresh: history_bars, history_bars_many) must leave for the others: the quotes of open
 # markets keep their tokens (Yahoo: 15 of 60).
 BACKGROUND_RESERVE = 0.25
+# Since 08/12/2026 the quotes poller (poll_quotes) is a background caller too: the reserve goes
+# to the on-demand reads (an order's price, the live risk checks of a real account, the agents).
+
+# A provider priced per symbol (quote_batch_max 0: a request each) gets at most this many symbols
+# per call: a polled chunk sized for a batch-priced provider (eToro 100, Alpaca 200) leaves its
+# leftovers to the fallbacks, and one all-or-nothing batch of them could never fit their bucket.
+PER_SYMBOL_QUOTE_BATCH = 5
 
 
 @dataclass
@@ -768,8 +775,9 @@ class MarketDataRouter:
     ) -> tuple[dict[str, Quote], SMTError | None]:
         """A fresh quote (max_age_s=0) of every symbol a provider served, and the error of
         the rest (None: all served; details `symbols`: the missing ones, `errors`: why each
-        provider failed). Unlike get_quotes, a symbol no provider serves does not cost the
-        others their quotes: the poller backs off only the missing ones (08/12/2026, 50 EU
+        provider failed). A background call: it leaves BACKGROUND_RESERVE of each provider's
+        bucket to the on-demand readers. Unlike get_quotes, a symbol no provider serves does
+        not cost the others their quotes: the poller backs off only the missing ones (08/12/2026, 50 EU
         symbols were backed off together while Yahoo's bucket refused and the fallbacks
         missed a few). An unknown symbol still raises."""
         if not symbols:
@@ -779,7 +787,7 @@ class MarketDataRouter:
         failures: list[SMTError] = []
 
         async def run() -> tuple[dict[str, Quote], list[SMTError]]:
-            got = await self._quotes(instrs, 0, failures=failures)
+            got = await self._quotes(instrs, 0, failures=failures, background=True)
             return got, failures
 
         got, errors = await self._single_flight(key, run)
@@ -842,10 +850,16 @@ class MarketDataRouter:
             log.warning("quote cache write failed for %s", q.symbol, exc_info=True)
 
     async def _quotes(self, instrs: dict[str, _Instr], max_age_s: int,
-                      failures: list[SMTError] | None = None) -> dict[str, Quote]:
+                      failures: list[SMTError] | None = None,
+                      background: bool = False) -> dict[str, Quote]:
         """Cached quotes first, then the providers in priority order. Each provider quote
         passes the quality guard (marketdata.quality): a `jump` or `disagree` one waits
         for the next providers' consensus and, unconfirmed, is returned `suspect`.
+
+        Each provider gets every symbol still pending in one call (a batch-priced one splits
+        it into its own requests and is charged for them), except a provider priced per
+        symbol: batches of PER_SYMBOL_QUOTE_BATCH, each admitted on its own. `background`:
+        the calls leave BACKGROUND_RESERVE of each bucket (the poller).
 
         A group (asset class) with symbols no provider served raises its error, unless
         `failures` is given: then the error is appended there and the other groups go on
@@ -879,10 +893,10 @@ class MarketDataRouter:
                 await self._store_quote(q)
                 storico.offer_quote(q)  # the price history: no I/O here, never raises
 
-            for slot in await self._plan(asset_class, Capability.quote):
-                if not pending:
-                    break
-                todo = list(pending.values())
+            for slot, todo in self._quote_batches(await self._plan(asset_class, Capability.quote),
+                                                  pending):
+                if not todo:
+                    continue
                 sent: list[tuple[str, str]] = []
 
                 def call(p: DataProvider, todo=todo, sent=sent):
@@ -890,7 +904,8 @@ class MarketDataRouter:
                     return p.get_quotes(list(sent))
 
                 got = await self._attempt(slot, outcome, call, batch=sent,
-                                          cost=lambda p, items: p.quote_cost(items))
+                                          cost=lambda p, items: p.quote_cost(items),
+                                          background=background)
                 if got is _MISS:
                     continue
                 answered: set[str] = set()
@@ -922,7 +937,7 @@ class MarketDataRouter:
                 missing = sorted({s for s, _ in sent} - answered)
                 if missing:  # mappable, yet absent from the answer: a provider failure
                     outcome.errors[slot.name] = "missing: " + ",".join(missing)
-                if set(pending) - {s for s, _ in sent}:  # the rest it cannot map
+                if {i.symbol for i in todo} - {s for s, _ in sent}:  # the rest it cannot map
                     outcome.unsupported = True
             for sym, contest in contests.items():  # no consensus: passed on as suspect
                 q = contest.suspect()
@@ -941,6 +956,23 @@ class MarketDataRouter:
                     raise err
                 failures.append(err)
         return result
+
+    @staticmethod
+    def _quote_batches(slots: list[_Slot], pending: dict[str, _Instr]):
+        """(slot, symbols still pending) for each provider call of a quote walk, in priority
+        order: one call per provider, or batches of PER_SYMBOL_QUOTE_BATCH for a provider priced
+        per symbol. Lazy: each batch is cut from what the previous calls left pending."""
+        for slot in slots:
+            if not pending:
+                return
+            per_symbol = slot.provider is not None and not slot.provider.quote_batch_max
+            if not per_symbol:
+                yield slot, list(pending.values())
+                continue
+            todo = list(pending.values())
+            for i in range(0, len(todo), PER_SYMBOL_QUOTE_BATCH):
+                batch = [x for x in todo[i:i + PER_SYMBOL_QUOTE_BATCH] if x.symbol in pending]
+                yield slot, batch
 
     # ---------------------------------------------------------------- day changes
 
