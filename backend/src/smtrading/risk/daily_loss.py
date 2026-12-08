@@ -1,7 +1,9 @@
 """Daily loss limit: equity against the `day_open` snapshot; a breach sets reduce_only.
 
 The portfolio stays reduce_only until the next local midnight (`reset_daily`) or until
-an admin unlocks it.
+an admin unlocks it. A real-money portfolio (linked to a live broker) also gets its
+`live.daily_loss` alert, once per local day (`brokers.live.loss_alert`): the plain
+`daily_loss` activity then carries `live_alert: true` and the Telegram planner skips it.
 """
 
 import logging
@@ -103,11 +105,15 @@ async def check_daily_loss(
             limits.append(start * profile.max_daily_loss_pct / 100)
         if not limits or loss <= 0 or loss < min(limits):
             return False
+        limit = min(limits)
 
     until = next_local_midnight(portfolio, now)
     portfolio.status = PortfolioStatus.reduce_only
     portfolio.reduce_only_reason = DAILY_LOSS_REASON
     portfolio.reduce_only_until = until
+    live_alerted = await _live_alert(
+        session, portfolio, valuation, now=now, day_open_equity_eur=start, loss_eur=loss,
+        limit_eur=limit, until=until)
     await notify(
         session, portfolio_id=portfolio.id, kind="daily_loss",
         payload={
@@ -116,11 +122,25 @@ async def check_daily_loss(
             "loss_eur": loss,
             "max_daily_loss_pct": profile.max_daily_loss_pct,
             "max_daily_loss_eur": profile.max_daily_loss_eur, "reduce_only_until": until,
+            "live_alert": live_alerted,
         },
     )
     log.warning("portfolio %s is reduce_only until %s: daily loss %s EUR",
                 portfolio.id, until.isoformat(), loss)
     return True
+
+
+async def _live_alert(session: AsyncSession, portfolio: Portfolio, valuation, **kw) -> bool:
+    """The real-money alert in a SAVEPOINT: it never blocks the reduce-only. False when it
+    failed (the plain `daily_loss` message is sent instead)."""
+    from smtrading.brokers.live.loss_alert import alert_daily_loss  # import cycle
+
+    try:
+        async with session.begin_nested():
+            return await alert_daily_loss(session, portfolio, valuation, **kw)
+    except Exception:
+        log.exception("live daily loss alert of %s failed", portfolio.id)
+        return False
 
 
 async def check_daily_loss_safely(

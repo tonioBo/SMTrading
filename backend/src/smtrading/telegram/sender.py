@@ -59,6 +59,7 @@ from smtrading.telegram.config import (
     save_config,
 )
 from smtrading.telegram.models import OutboxStatus, TelegramOutbox
+from smtrading.telegram.outbox import loud_at_night
 from smtrading.telegram.quiet import is_quiet
 from smtrading.telegram.settings import lock_settings
 
@@ -207,7 +208,7 @@ class OutboxSender:
             await self._failed(session, row, e, now)
             return
         chat_id = cfg.chat_id or ""
-        silent = is_quiet(now, self._tz)
+        silent = is_quiet(now, self._tz) and not loud_at_night(row)
         migrated = False
         document = None
         if row.document_name is not None:  # deferred column: read explicitly

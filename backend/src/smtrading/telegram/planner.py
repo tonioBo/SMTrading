@@ -24,6 +24,8 @@ messages (now), digest entries (quiet hours, non-critical) or `skipped`.
   cached (or are older than FX_TTL_S), the transaction is rolled back, the rates are
   fetched with no transaction open and the batch is planned again (once; a rate that
   cannot be fetched only drops the figure). An idle tick runs no FX query at all.
+- A `daily_loss` row with `live_alert: true` (a real-money portfolio) is `skipped`: its
+  `live.daily_loss` alert (loss, limit, open positions; audible at night) carries it.
 - A twin's rows («Gemelli senza agenti», `portfolios.twin_of_id`: the rules alone, shown
   only in the comparison) are `skipped` unless critical.
 - Each row is planned in its own savepoint: a row that cannot be planned is marked
@@ -88,6 +90,11 @@ def _order_uuid(a: Activity) -> uuid.UUID | None:
         return uuid.UUID(str(value)) if value is not None else None
     except ValueError:
         return None
+
+
+def _live_alerted(a: Activity) -> bool:
+    """A real portfolio's daily loss: told by its `live.daily_loss` alert instead."""
+    return isinstance(a.data, dict) and a.data.get("live_alert") is True
 
 
 async def _of_twins(session: AsyncSession, rows: list[Activity]) -> set[int]:
@@ -235,6 +242,8 @@ class TelegramPlanner:
                             a.telegram = TelegramState.skipped
                         elif a.id in covered:
                             a.telegram = TelegramState.skipped  # its live.order.* row says it
+                        elif a.type == "daily_loss" and _live_alerted(a):
+                            a.telegram = TelegramState.skipped  # its live.daily_loss says it
                         elif a.id in twins:
                             a.telegram = TelegramState.skipped  # a twin: comparison only
                         else:
