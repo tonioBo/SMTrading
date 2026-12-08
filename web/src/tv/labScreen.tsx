@@ -66,6 +66,24 @@ export function nextNightText(iso: string, now: Date): string {
   return `${weekday} ${dayLabel(day)} alle ${time}`;
 }
 
+/** The usage guard in one line: the nightly research's state, the week's usage and the threshold. */
+function guardText(g: NonNullable<TvLabData["guard"]>): { text: string; color?: string } {
+  const week = g.week_pct == null ? "" : ` · settimana ${Math.round(g.week_pct)}%,`;
+  const tail = `${week || " ·"} si ferma oltre il ${g.threshold}%`;
+  const warnings = [g.state && g.data_old ? "dato vecchio" : "", g.state && g.stale ? "guardia senza controlli recenti" : ""].filter(Boolean);
+  const extra = warnings.length ? ` (${warnings.join(", ")})` : "";
+  switch (g.state) {
+    case "attiva":
+      return { text: `Ricerca notturna attiva${tail}${extra}`, color: warnings.length ? TV_COLORS.warn : undefined };
+    case "pausa":
+      return { text: `Ricerca notturna in pausa per consumo${g.since ? ` dal ${formatClock(g.since, new Date(0))}` : ""}${tail}${extra}`, color: TV_COLORS.warn };
+    case "spenta":
+      return { text: `Ricerca notturna spenta a mano${tail}${extra}`, color: TV_COLORS.warn };
+    default:
+      return { text: `Guardia del consumo: nessun controllo ancora${tail}`, color: TV_COLORS.off };
+  }
+}
+
 /** the key metrics of a run (return, max drawdown, trades) in words */
 const keyMetrics = (m: Record<string, string | number> | null) => metricsText(m);
 
@@ -239,6 +257,7 @@ export function LabScreen() {
   const { cage } = data;
   const cageColor = cage.up === false ? TV_COLORS.warn : (STATUS_COLOR[cage.status ?? ""] ?? TV_COLORS.off);
   const cageText = cage.up == null ? "Gabbia: nessuna notte ancora" : cage.up ? "Gabbia attiva" : "Gabbia ferma";
+  const guard = data.guard ? guardText(data.guard) : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-[0.8em]">
       <div className="flex items-start gap-[1.2em]">
@@ -259,6 +278,11 @@ export function LabScreen() {
               </span>
             )}
           </div>
+          {guard && (
+            <div role="status" aria-label="Guardia del consumo" className="truncate text-[1.1em] text-[#a9b5dc]" style={{ color: guard.color }}>
+              {guard.text}
+            </div>
+          )}
         </div>
         <div role="status" aria-label="Prossima notte" className="shrink-0 text-[1.4em] font-semibold" style={{ color: data.night_running ? INFO : undefined }}>
           {data.night_running ? "Notte in corso" : `Prossima notte: ${nextNightText(data.next_night, now)}`}

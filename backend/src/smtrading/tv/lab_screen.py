@@ -3,7 +3,7 @@ of the portal page (`admin.routes_lab`, `mcp.tools_lab.lab_views`): no new numbe
 for every user (cached in-process for TTL_S: every TV polls it).
 
     lab_screen {screen, now, groups, runs, night, next_night, night_running, cage,
-                slots_free, slots, laboratorio, notes}
+                slots_free, slots, laboratorio, guard, notes}
 
 - groups: [{key: in_prova | attive | scartate, count, more, items}], the newest first, at most
   ITEMS_MAX items each: {ref, status, description (one line), over_cap, criteria (the
@@ -15,7 +15,10 @@ for every user (cached in-process for TTL_S: every TV polls it).
 - next_night: the next nightly run (RUN_AT Europe/Rome, on a run day: Monday to Friday, every
   day with a crypto strategy active); night_running: tonight's run started and not written;
 - cage: {status, summary, up, queued_jobs} (the «Laboratorio» section of the system health);
-- laboratorio: {name, code, equity_eur, positions (count)} | null.
+- laboratorio: {name, code, equity_eur, positions (count)} | null;
+- guard: the usage guard in one line {threshold, week_pct, state (attiva | pausa | spenta |
+  null: never reported), since, stale (the guard silent for an hour), data_old (the usage
+  older than 30 minutes)} (`lab.guard`).
 
 Metrics are the key ones only (return, max drawdown, trades). A failed trial's reason is one
 line: a traceback's last line (the exception), else the first line, without the error code.
@@ -31,6 +34,7 @@ from smtrading.admin.routes_lab import _laboratorio, _reasons, rejection
 from smtrading.admin.system_health import lab_health
 from smtrading.backtest.models import Backtest
 from smtrading.flow.cache import TtlCache
+from smtrading.lab import guard as lab_guard
 from smtrading.lab import nightly as lab_nightly
 from smtrading.lab.lifecycle import MAX_EXPERIMENTAL
 from smtrading.lab.models import LabNight
@@ -45,6 +49,7 @@ DESCRIPTION_MAX = 120
 KEY_METRICS = ("total_return_pct", "max_drawdown_pct", "trades")
 GROUPS = (("in_prova", ("in_prova",)), ("attive", ("sperimentale", "new", "new_reale")),
           ("scartate", ("respinta", "ritirata")))
+GUARD_KEYS = ("threshold", "week_pct", "state", "since", "stale", "data_old")
 NIGHT_STATUSES = (lab_nightly.NIGHT_OK, lab_nightly.ERROR, lab_nightly.GABBIA)
 
 _cache = TtlCache(TTL_S)
@@ -159,6 +164,7 @@ async def _body(session: AsyncSession, redis, qs, now: datetime) -> dict[str, An
     night = await _night(session)
     health = await lab_health(session, redis)
     lab = await _laboratorio(session, qs, redis)
+    g = await lab_guard.load_guard(session, now)
     return {
         "screen": "lab", "now": now, "groups": groups, "runs": await _runs(session),
         "night": night, "next_night": next_night(now, has_crypto=bool(crypto)),
@@ -169,6 +175,7 @@ async def _body(session: AsyncSession, redis, qs, now: datetime) -> dict[str, An
         "laboratorio": None if lab is None else {
             "name": lab["name"], "code": lab["code"], "equity_eur": lab["equity_eur"],
             "positions": len(lab["positions"])},
+        "guard": {k: g[k] for k in GUARD_KEYS},
         "notes": [],
     }
 

@@ -49,6 +49,15 @@
                              and no open trade; the same as DELETE
                              /api/portfolios/{id}/auto-rules, audited)
     lab-setup                (the Laboratorio portfolio of the lab strategies, smtrading.lab.setup)
+    lab-guard threshold      (the Sperimentatore's usage guard, smtrading.lab.guard: prints
+                             {"threshold": N}, the weekly usage % over which the nightly
+                             research stops; set on the portal by an admin)
+    lab-guard report --state JSON
+                             (the host guard's report: {week_pct, week_resets_at,
+                             five_hour_pct, five_hour_resets_at, fetched_at, state, since,
+                             reason}, every field optional; prints the stored report. Run
+                             by ~/smtrading-tools/sperimentatore_guard.py through
+                             `docker exec -i smtrading-api-1`: no portal session, no key)
     twins-setup              («Gemelli senza agenti», smtrading.twins.setup: creates the
                              missing twin of every portfolio of the active campaigns and
                              prints one plain line per portfolio, created or already
@@ -115,6 +124,7 @@ from smtrading.engine.service import (
     place_order,
 )
 from smtrading.events import discard_post_commit, dispatch_post_commit, json_safe
+from smtrading.lab import guard as lab_guard
 from smtrading.lab.setup import setup_lab
 from smtrading.marketdata.router import MarketDataRouter
 from smtrading.neurograph.export import KINDS as NEUROGRAPH_KINDS
@@ -271,6 +281,11 @@ def build_parser() -> argparse.ArgumentParser:
         "purge", help="delete the rules and trades of a test portfolio without agents"
     ).add_argument("--portfolio", required=True)
     sub.add_parser("lab-setup", help="create the Laboratorio portfolio (once; idempotent)")
+    lg = sub.add_parser("lab-guard", help="the Sperimentatore's usage guard (host guard's side)")
+    lg_sub = lg.add_subparsers(dest="lab_guard_command", required=True)
+    lg_sub.add_parser("threshold", help="print the threshold")
+    lg_sub.add_parser("report", help="store the guard's report").add_argument(
+        "--state", required=True, help="the report, JSON")
     sub.add_parser("twins-setup",
                    help="create the missing twins («Gemelli senza agenti») of the active "
                         "campaigns' portfolios (idempotent; prints what it created)")
@@ -672,6 +687,17 @@ async def execute_telegram(args: argparse.Namespace, session: AsyncSession) -> o
     }
 
 
+async def execute_lab_guard(args: argparse.Namespace, session: AsyncSession) -> object:
+    if args.lab_guard_command == "threshold":
+        return {"threshold": await lab_guard.load_threshold(session)}
+    try:
+        body = json.loads(args.state)
+    except ValueError:
+        raise SMTError(ErrorCode.INVALID_ORDER, "rapporto della guardia: JSON non valido",
+                       {"field": lab_guard.STATE_KEY}) from None
+    return await lab_guard.store_report(session, body, datetime.now(UTC))
+
+
 async def execute(
     args: argparse.Namespace, session: AsyncSession, qs: QuoteSource, redis=None
 ) -> object:
@@ -694,6 +720,8 @@ async def execute(
             return setup_text(await setup_twins(session, qs))
         case "lab-setup":
             return await setup_lab(session)
+        case "lab-guard":
+            return await execute_lab_guard(args, session)
         case "order":
             req = PlaceOrderRequest(
                 portfolio_id=await _portfolio_id(session, args.portfolio),

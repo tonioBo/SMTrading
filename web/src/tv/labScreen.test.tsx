@@ -62,6 +62,7 @@ const lab = (over: Partial<TvLabData> = {}): TvLabData => ({
   slots_free: 4,
   slots: 5,
   laboratorio: { name: "Laboratorio", code: "LAB", equity_eur: "20150.40", positions: 2 },
+  guard: { threshold: 70, week_pct: 41.6, state: "attiva", since: null, stale: false, data_old: false },
   notes: [],
   ...over,
 });
@@ -167,6 +168,24 @@ describe("«Sperimentatore» on the TV", () => {
     expect(screen.getByText("Nessuna strategia scartata")).toBeInTheDocument();
     expect(screen.getByText("Nessuna prova ancora")).toBeInTheDocument();
     expect(screen.getByText("Nessuna notte ancora")).toBeInTheDocument();
+  });
+
+  it("the usage guard in one line", async () => {
+    body = lab();
+    const { unmount } = render(<LabScreen />);
+    const line = await screen.findByRole("status", { name: "Guardia del consumo" });
+    expect(line).toHaveTextContent("Ricerca notturna attiva · settimana 42%, si ferma oltre il 70%");
+    unmount();
+    body = lab({ guard: { threshold: 75, week_pct: 77.4, state: "pausa", since: "2026-12-07T20:40:00Z", stale: true, data_old: true } });
+    const second = render(<LabScreen />);
+    const paused = await screen.findByRole("status", { name: "Guardia del consumo" });
+    expect(paused).toHaveTextContent("Ricerca notturna in pausa per consumo dal 07/12 21:40 · settimana 77%, si ferma oltre il 75%");
+    expect(paused).toHaveTextContent("dato vecchio");
+    expect(paused).toHaveTextContent("guardia senza controlli recenti");
+    second.unmount();
+    body = lab({ guard: { threshold: 70, week_pct: null, state: null, since: null, stale: true, data_old: true } });
+    render(<LabScreen />);
+    expect(await screen.findByRole("status", { name: "Guardia del consumo" })).toHaveTextContent("Guardia del consumo: nessun controllo ancora · si ferma oltre il 70%");
   });
 
   it("nothing to press: no buttons, no links", async () => {
