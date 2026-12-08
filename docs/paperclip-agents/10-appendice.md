@@ -923,6 +923,33 @@ e veti, ordini eseguiti (da `get_decisions`, `list_orders` e dalle risposte nei 
 senza giudizi; un ciclo senza riga «Contesto» o una valutazione senza quei valori va nelle
 osservazioni.
 
+## §C25 · Conto eToro solo Borsa Italiana (`MTA`)
+
+Vale per un portafoglio con `allowed_markets` = `["MTA"]` in `get_risk_limits` (Borsa Italiana,
+simboli `.MI`, conto eToro, denaro reale). Limiti (ordine massimo, posizione massima, perdita del
+giorno, niente short né leva) da `get_risk_limits`, mai a memoria. In più:
+
+- **Solo `.MI`**: altri mercati → `SYMBOL_NOT_ALLOWED`. Prima di proporre `check_tradable` sul
+  portafoglio: solo simboli `tradable` su eToro.
+- **Azioni intere, per quantità**: `qty` intera, mai `notional` (eToro lo prende solo in USD:
+  rifiutato). Arrotonda per difetto; se una sola azione supera il limite per ordine, niente trade.
+- **Ordini a mercato**: eToro prende solo `market`. Un `limit`, uno stop o le uscite del bracket
+  restano in SMTrading (uscite sintetiche) e partono **a mercato** quando il prezzo li tocca:
+  l'esecuzione può essere peggiore del livello (salti, scivolamento). Ingresso: `market` a
+  mercato aperto; gli stop restano obbligatori.
+- **Quotazioni**: possono arrivare in ritardo (la fonte di riserva è indietro di circa 15 minuti).
+  Guarda `ts` di `get_quote`: prezzo vecchio di oltre 5 minuti a mercato aperto → non aprire,
+  riprova al giro dopo.
+- **Finestra ordini 09:05–17:25** (Roma, lun-ven, borsa aperta per `get_market_status`): niente
+  ordini prima dell'apertura, in asta o dopo le 17:25; fuori finestra si rinvia al giro dopo.
+- **Costi**: conto in USD, azioni in EUR → **cambio 0,75% a ogni acquisto e a ogni vendita**
+  (circa 1,5% andata e ritorno, più l'eventuale commissione eToro dalle esecuzioni). Niente
+  ricambio frequente: un'operazione si propone solo se il guadagno atteso è ben sopra i costi
+  (`get_target_cost_check` → §C23). I backtest non contano questo cambio: lanciali con
+  `slippage_bps` 80 (75 di cambio + 5 di scivolamento, per lato).
+- **Quant**: strategie su un universo `.MI` con almeno 600 barre giornaliere (`get_bars` `1d`)
+  e `tradable` su eToro; solo long, posizioni di giorni o settimane, poche operazioni.
+
 ## §CEO1 · Task rari: DISACCORDO, ESCALATION in copia, SMTrading non raggiungibile, SEGNALAZIONE STRUMENTO, NON CONFORMITÀ
 
 4. **"ESCALATION"** ricevuta in copia (menzione, solo informativa): non devi rispondere né

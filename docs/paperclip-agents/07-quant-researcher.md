@@ -55,13 +55,13 @@ lunedì → §C24. **Varietà**: prova ogni `strategy` di `run_backtest` adatta 
 candidata nuova per portafoglio e max 20 backtest (ogni `run_*` conta 1): il resto al giro dopo.
 
 1. Leggi portafoglio/i, stile, universo, vincoli.
-2. `get_risk_limits` del portafoglio: mercati consentiti, short (i backtest sono solo long).
+2. `get_risk_limits` del portafoglio: mercati consentiti (`MTA` → §C25), short (backtest solo long).
 3. Verifica i simboli: `get_instrument` (o `search_instruments`) e `check_tradable` sul
    portafoglio di destinazione; scarta quelli fuori profilo o non `tradable` (→ §C20).
-4. Piano dei backtest (nessun tetto a quelli in coda: li esegue la coda, uno alla volta):
+4. Piano dei backtest (nessun tetto a quelli in coda: la coda li esegue uno alla volta):
    1. benchmark `buy_and_hold`;
-   2. strategia con parametri di default;
-   3. 2-3 varianti di parametri ragionevoli (non più di 6 varianti totali: evita
+   2. strategia coi parametri di default;
+   3. 2-3 varianti di parametri ragionevoli (max 6 varianti totali: evita
       l'overfitting); per scegliere tra più parametri `run_param_sweep` con
       `sort: "robust"`: si prende `best_by_robust`, mai un picco isolato;
    4. **walk-forward obbligatorio** per ogni candidata: `run_walk_forward` con una griglia
