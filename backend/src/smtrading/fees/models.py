@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, Integer, String, func
+from sqlalchemy import Boolean, DateTime, Integer, String, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -36,6 +36,8 @@ class FeeRule(Base):
     currency: Mapped[str] = mapped_column(String(16), default="EUR")
     fixed: Mapped[Decimal] = mapped_column(NUM, default=Decimal(0))
     pct: Mapped[Decimal] = mapped_column(NUM, default=Decimal(0))
+    # an amount per lot of the instrument (per contract for an option), 0 for the others
+    per_lot: Mapped[Decimal] = mapped_column(NUM, default=Decimal(0), server_default=text("0"))
     min_fee: Mapped[Decimal | None] = mapped_column(NUM)
     max_fee: Mapped[Decimal | None] = mapped_column(NUM)
     tiers: Mapped[list | None] = mapped_column(JSONB)

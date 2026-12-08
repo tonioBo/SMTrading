@@ -43,6 +43,8 @@ class PresetEntry:
     fx_pct: Decimal  # FX conversion fee, % of the converted amount
     note: str  # what the entry covers, shown in the UI
     source_note: str  # how sure the figures are, shown in the UI
+    per_lot: Decimal = Decimal(0)  # per lot of the instrument (per option contract)
+    currency: str | None = None  # the rule's currency (None: the portfolio's base currency)
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,8 @@ _ALPACA_STOCKS = (f"listino ufficiale Alpaca, {_CHECKED}: "
                   "alpaca.markets/support/commission-clearing-fees")
 _ALPACA_CRYPTO = (f"listino ufficiale Alpaca (livello base, taker), {_CHECKED}: "
                   "docs.alpaca.markets/docs/crypto-fees")
+_ALPACA_OPTIONS = ("listino ufficiale Alpaca rivisto il 17/11/2026, verificato 08/12/2026: "
+                   "files.alpaca.markets/disclosures/library/BrokFeeSched.pdf")
 _T212_SOURCE = (f"centro assistenza Trading 212, {_CHECKED}: helpcentre.trading212.com "
                 "(multi-currency account)")
 _ETORO_STOCKS = (f"listino ufficiale eToro, {_CHECKED}: etoro.com/trading/fees; cambio "
@@ -86,6 +90,11 @@ PRESETS: dict[str, BrokerFeePreset] = {
                     "cambio", _ALPACA_STOCKS),
         PresetEntry("crypto", Decimal("0.25"), _Z, _Z, "crypto: commissione 0,25%",
                     _ALPACA_CRYPTO),
+        # ORF 0.015 + OCC 0.025 + CAT 0.0003 $ per contract, both sides; the SEC fee on the
+        # sells is left to the broker's real fees
+        PresetEntry("us_option", _Z, _Z, _Z, "opzioni USA: commissione 0; costi girati "
+                    "0,0403 $ per contratto (ORF, OCC, CAT) su acquisti e vendite",
+                    _ALPACA_OPTIONS, per_lot=Decimal("0.0403"), currency="USD"),
     )),
     "t212": BrokerFeePreset("Trading 212", (
         PresetEntry(None, _Z, _Z, Decimal("0.15"), "commissione 0; cambio valuta 0,15%",
@@ -130,6 +139,7 @@ def _entry_dto(e: PresetEntry) -> dict[str, Any]:
     return {
         "asset_class": e.asset_class, "pct": decimal_to_str(e.pct),
         "fixed": decimal_to_str(e.fixed), "fx_pct": decimal_to_str(e.fx_pct),
+        "per_lot": decimal_to_str(e.per_lot), "currency": e.currency,
         "note": e.note, "source_note": e.source_note,
     }
 
@@ -176,8 +186,9 @@ async def apply_broker_preset(
             created.append(rule)
         rule.asset_class = entry.asset_class
         rule.side = FeeSide.both
-        rule.currency = portfolio.base_currency
+        rule.currency = entry.currency or portfolio.base_currency
         rule.fixed, rule.pct, rule.fx_pct = entry.fixed, entry.pct, entry.fx_pct
+        rule.per_lot = entry.per_lot
         rule.min_fee = rule.max_fee = rule.tiers = None
         rule.priority = 0
         rule.active = True

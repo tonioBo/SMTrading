@@ -605,6 +605,8 @@ export interface FeeRule {
   max_fee: string | null;
   tiers: FeeTier[] | null;
   fx_pct: string;
+  /** per lot of the instrument (per option contract); "0" on every other rule */
+  per_lot?: string;
   priority: number;
   active: boolean;
   created_at: string;
@@ -618,6 +620,9 @@ export interface BrokerFeePresetEntry {
   pct: string;
   fixed: string;
   fx_pct: string;
+  /** per lot (per option contract), in `currency` when set */
+  per_lot?: string;
+  currency?: string | null;
   note: string;
   /** how sure the figures are («listino pubblico, da verificare»…) */
   source_note: string;

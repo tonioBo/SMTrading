@@ -62,7 +62,7 @@ from smtrading.engine.models import (
     OrderType,
 )
 from smtrading.engine.quotesource import QuoteSource
-from smtrading.fees.calculator import FeeRuleData, compute_fx_fee, compute_trade_fee
+from smtrading.fees.calculator import FeeRuleData, compute_fx_fee, compute_trade_fee, lots_of
 from smtrading.fees.resolver import load_rules, resolve_rule
 from smtrading.instruments.market_hours import previous_session_open
 from smtrading.instruments.models import Instrument
@@ -275,7 +275,8 @@ async def estimate_buy(session: AsyncSession, qs: QuoteSource, *, portfolio: Por
                         asset_class=instrument.asset_class, side=str(OrderSide.buy))
     with localcontext() as ctx:
         ctx.prec = _PREC
-        fee = compute_trade_fee(rule, value * await qs.get_fx_rate(ccy, rule.currency))
+        fee = compute_trade_fee(rule, value * await qs.get_fx_rate(ccy, rule.currency),
+                                lots_of(instrument, order.qty or Decimal(0)))
     fx = await fx_fee_eur(qs, rule, base=base, ccy=ccy, notional=value, fee=fee,
                           cash_in_ccy=await _cash_in(session, portfolio.id, ccy))
     return (await to_currency(qs, value, ccy, base),

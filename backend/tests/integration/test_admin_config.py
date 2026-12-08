@@ -470,7 +470,8 @@ async def test_broker_fee_presets_list(admin):
     def entries(kind):
         return [(e["asset_class"], e["pct"], e["fx_pct"]) for e in rows[kind]["entries"]]
 
-    assert entries("alpaca_live") == [(None, "0", "0"), ("crypto", "0.25", "0")]
+    assert entries("alpaca_live") == [(None, "0", "0"), ("crypto", "0.25", "0"),
+                                      ("us_option", "0", "0")]
     assert entries("t212_demo") == [(None, "0", "0.15")]
     assert entries("etoro_live") == [(None, "0", "0.75"), ("crypto", "1", "0.75")]
     assert all(e["source_note"] for p in rows.values() for e in p["entries"])

@@ -84,6 +84,7 @@ def _to_data(row: FeeRule) -> FeeRuleData:
         active=row.active,
         created_at=row.created_at,
         asset_class=row.asset_class,
+        per_lot=row.per_lot or Decimal(0),
     )
 
 
@@ -106,6 +107,7 @@ async def quote_fee(
     asset_class: AssetClass,
     side: str,
     notional: Decimal,
+    lots: Decimal = Decimal(0),
 ) -> FeeQuote:
     """`notional` must already be expressed in the matching rule's currency."""
     rule = resolve_rule(
@@ -114,4 +116,4 @@ async def quote_fee(
         asset_class=asset_class,
         side=side,
     )
-    return FeeQuote(rule.id, compute_trade_fee(rule, notional), rule.currency)
+    return FeeQuote(rule.id, compute_trade_fee(rule, notional, lots), rule.currency)

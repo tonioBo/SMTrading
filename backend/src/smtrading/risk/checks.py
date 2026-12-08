@@ -43,7 +43,7 @@ from smtrading.common.money import decimal_to_str, quantize_money
 from smtrading.engine.models import OrderSide, OrderType
 from smtrading.engine.pricing import fair_view, fill_price, notional_to_qty
 from smtrading.engine.quotesource import QuoteSource
-from smtrading.fees.calculator import compute_trade_fee
+from smtrading.fees.calculator import compute_trade_fee, lots_of
 from smtrading.fees.resolver import FeeQuote, load_rules, resolve_rule
 from smtrading.goals.plans import adds_to, open_closure, plan_closing_error
 from smtrading.instruments.models import AssetClass, Instrument
@@ -395,7 +395,7 @@ async def _run(
     rule_to_eur = await qs.get_fx_rate(rule.currency, EUR)
     with localcontext() as ctx:
         ctx.prec = _PREC
-        fee = compute_trade_fee(rule, order_notional * to_rule_ccy)
+        fee = compute_trade_fee(rule, order_notional * to_rule_ccy, lots_of(instrument, qty))
         fee_eur = fee * rule_to_eur
     fx_fee = Decimal(0)
     if side == OrderSide.buy:  # the formula the live cash cap uses too

@@ -78,7 +78,7 @@ from smtrading.engine.pricing import fair_view, notional_to_qty
 from smtrading.engine.pricing import fill_price as fill_price_of
 from smtrading.engine.quotesource import MemoQuoteSource, QuoteSource
 from smtrading.events import queue_event, queue_track, queue_untrack
-from smtrading.fees.calculator import FeeRuleData, compute_fx_fee, compute_trade_fee
+from smtrading.fees.calculator import FeeRuleData, compute_fx_fee, compute_trade_fee, lots_of
 from smtrading.fees.resolver import load_rules, resolve_rule
 from smtrading.goals.plans import adds_to, open_closure, plan_closing_error
 from smtrading.instruments.models import AssetClass, Instrument
@@ -779,7 +779,7 @@ async def execute_fill(
     with localcontext() as ctx:
         ctx.prec = _PREC
         notional = quantize_money(qty * price, ccy)
-        fee = compute_trade_fee(rule, notional * to_rule_ccy)
+        fee = compute_trade_fee(rule, notional * to_rule_ccy, lots_of(instrument, qty))
     fee_ccy = rule.currency
     fee_rule_id = rule.id
     if fee_override is not None:  # the broker's actual fee

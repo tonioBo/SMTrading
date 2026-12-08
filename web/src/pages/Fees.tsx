@@ -42,6 +42,7 @@ interface FormState {
   min_fee: string;
   max_fee: string;
   fx_pct: string;
+  per_lot: string;
   priority: string;
   active: boolean;
   tiers: TierRow[];
@@ -51,7 +52,7 @@ function initialForm(rule: FeeRule | null): FormState {
   if (!rule) {
     return {
       name: "", scope: "global", scope_ref: "", asset_class: "", side: "both", currency: "EUR", fixed: "0", pct: "0",
-      min_fee: "", max_fee: "", fx_pct: "0", priority: "0", active: true, tiers: [],
+      min_fee: "", max_fee: "", fx_pct: "0", per_lot: "0", priority: "0", active: true, tiers: [],
     };
   }
   return {
@@ -66,13 +67,14 @@ function initialForm(rule: FeeRule | null): FormState {
     min_fee: toInputDecimal(rule.min_fee),
     max_fee: toInputDecimal(rule.max_fee),
     fx_pct: toInputDecimal(rule.fx_pct),
+    per_lot: toInputDecimal(rule.per_lot ?? "0"),
     priority: String(rule.priority),
     active: rule.active,
     tiers: (rule.tiers ?? []).map((t) => ({ up_to: toInputDecimal(t.up_to), pct: toInputDecimal(t.pct) })),
   };
 }
 
-const FORM_FIELDS = ["name", "scope", "scope_ref", "asset_class", "side", "currency", "fixed", "pct", "min_fee", "max_fee", "fx_pct", "priority", "tiers", "active"];
+const FORM_FIELDS = ["name", "scope", "scope_ref", "asset_class", "side", "currency", "fixed", "pct", "min_fee", "max_fee", "fx_pct", "per_lot", "priority", "tiers", "active"];
 
 /** Mounted per opening: the form is initialised from `rule` (null = new rule). */
 function RuleDialog({ rule, onClose }: { rule: FeeRule | null; onClose: () => void }) {
@@ -101,11 +103,13 @@ function RuleDialog({ rule, onClose }: { rule: FeeRule | null; onClose: () => vo
     const fixed = normalizeAmount(form.fixed || "0");
     const pct = normalizeAmount(form.pct || "0");
     const fx = normalizeAmount(form.fx_pct || "0");
+    const perLot = normalizeAmount(form.per_lot || "0");
     const min = form.min_fee.trim() ? normalizeAmount(form.min_fee) : null;
     const max = form.max_fee.trim() ? normalizeAmount(form.max_fee) : null;
     if (fixed === null) errs.fixed = "Importo non valido";
     if (pct === null) errs.pct = "Percentuale non valida";
     if (fx === null) errs.fx_pct = "Percentuale non valida";
+    if (perLot === null) errs.per_lot = "Importo non valido";
     if (form.min_fee.trim() && min === null) errs.min_fee = "Importo non valido";
     if (form.max_fee.trim() && max === null) errs.max_fee = "Importo non valido";
     const gap = min !== null && max !== null ? subtractDecimal(min, max) : null;
@@ -129,6 +133,7 @@ function RuleDialog({ rule, onClose }: { rule: FeeRule | null; onClose: () => vo
       max_fee: max,
       tiers,
       fx_pct: fx!,
+      per_lot: perLot!,
       priority: Number(form.priority.trim()),
       active: form.active,
     };
@@ -219,6 +224,9 @@ function RuleDialog({ rule, onClose }: { rule: FeeRule | null; onClose: () => vo
           </FormField>
           <FormField label="Cambio %" error={fieldError("fx_pct")}>
             <Input value={form.fx_pct} onChange={text("fx_pct")} inputMode="decimal" />
+          </FormField>
+          <FormField label="Per contratto (opzioni)" error={fieldError("per_lot")}>
+            <Input value={form.per_lot} onChange={text("per_lot")} inputMode="decimal" />
           </FormField>
           <FormField label="Priorità" error={fieldError("priority")}>
             <Input value={form.priority} onChange={text("priority")} inputMode="numeric" />
@@ -410,6 +418,7 @@ function FeeSummary({ rule: r }: { rule: FeeRule }) {
   const [open, setOpen] = useState(false);
   const parts: React.ReactNode[] = [];
   if (!isZero(r.fixed)) parts.push(formatMoney(r.fixed, r.currency));
+  if (r.per_lot && !isZero(r.per_lot)) parts.push(`${formatQty(r.per_lot)} ${r.currency} per contratto`);
   if (r.tiers?.length) {
     parts.push(
       <button key="tiers" type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)}

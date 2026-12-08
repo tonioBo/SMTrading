@@ -1,9 +1,11 @@
+import re
 from decimal import Decimal
 
 import pytest
 
 from smtrading.fees.broker_presets import (
     _ALPACA_CRYPTO,
+    _ALPACA_OPTIONS,
     _ALPACA_STOCKS,
     _ETORO_CRYPTO,
     _ETORO_STOCKS,
@@ -29,6 +31,7 @@ def test_alpaca_stocks_free_crypto_quarter_percent(kind):
     assert _entries(kind) == [
         (None, D(0), D(0), D(0), _ALPACA_STOCKS),
         ("crypto", D("0.25"), D(0), D(0), _ALPACA_CRYPTO),
+        ("us_option", D(0), D(0), D(0), _ALPACA_OPTIONS),
     ]
 
 
@@ -72,7 +75,7 @@ def test_every_source_note_names_its_check_date_and_official_source():
     """Each figure records where and when it was checked; what could not be confirmed on
     an official page keeps «da verificare» (only the eToro stock commission)."""
     notes = [e.source_note for p in PRESETS.values() for e in p.entries]
-    assert all("18/11/2026" in n for n in notes)
+    assert all(re.search(r"verificato \d\d/\d\d/2026", n) for n in notes)
     assert all(any(h in n for h in ("alpaca.markets", "trading212.com", "etoro.com"))
                for n in notes)
     assert [n for n in notes if "da verificare" in n] == [_ETORO_STOCKS]

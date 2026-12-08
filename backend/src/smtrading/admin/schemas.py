@@ -163,6 +163,7 @@ class FeeRuleCreateIn(BaseModel):
     max_fee: Num | None = None
     tiers: list[FeeTierIn] | None = None
     fx_pct: Num = 0
+    per_lot: Num = 0  # per lot of the instrument (per option contract)
     priority: int = 0
     active: bool = True
 
@@ -182,6 +183,7 @@ class FeeRulePatchIn(BaseModel):
     max_fee: Num | None = None
     tiers: list[FeeTierIn] | None = None
     fx_pct: Num | None = None
+    per_lot: Num | None = None
     priority: int | None = None
     active: bool | None = None
 
