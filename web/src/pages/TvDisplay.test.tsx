@@ -72,6 +72,7 @@ vi.mock("@/tv/moreScreens", () => ({
   OrdersScreen: () => <div data-testid="screen">orders</div>,
   CampaignChartScreen: () => <div data-testid="screen">campaign_chart</div>,
 }));
+vi.mock("@/tv/labScreen", () => ({ LabScreen: () => <div data-testid="screen">lab</div> }));
 
 const SOUND = { enabled: true, volume: 40, quiet_start: "22:00", quiet_end: "08:00", tz: "Europe/Rome", quiet_now: false };
 const sel = (over: Partial<TvSelection> = {}): TvSelection => ({
@@ -417,14 +418,17 @@ describe("TvDisplay", () => {
 
   it("rotation: only the screens chosen in the portal, the new ones included", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const all = ["campaign", "health", "markets", "orders", "campaign_chart"] as const;
-    selection = sel({ screen: "markets", rotation: true, interval_s: 15, screens: [...all], rotation_screens: ["markets", "campaign_chart"] });
+    const all = ["campaign", "health", "markets", "orders", "campaign_chart", "lab"] as const;
+    selection = sel({ screen: "markets", rotation: true, interval_s: 15, screens: [...all], rotation_screens: ["markets", "campaign_chart", "lab"] });
     renderApp("/tv");
     expect(await screen.findByRole("heading", { name: "Mercati di oggi" })).toBeInTheDocument();
     expect(screen.getByTestId("screen")).toHaveTextContent("markets");
-    expect(screen.getByText("rotazione 1 di 2")).toBeInTheDocument();
+    expect(screen.getByText("rotazione 1 di 3")).toBeInTheDocument();
     await tick(15_000);
     expect(await screen.findByRole("heading", { name: "Andamento della campagna" })).toBeInTheDocument();
+    await tick(15_000);
+    expect(await screen.findByRole("heading", { name: "Sperimentatore" })).toBeInTheDocument();
+    expect(screen.getByTestId("screen")).toHaveTextContent("lab");
     await tick(15_000);
     expect(await screen.findByRole("heading", { name: "Mercati di oggi" })).toBeInTheDocument();
     // a new choice in the portal: applied at the next read, without reopening

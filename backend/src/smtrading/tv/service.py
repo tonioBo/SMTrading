@@ -65,6 +65,7 @@ SCREENS: dict[str, str] = {
     "markets": "Mercati di oggi",
     "orders": "Ordini ed esecuzioni",
     "campaign_chart": "Andamento della campagna",
+    "lab": "Sperimentatore",
 }
 ADMIN_SCREENS = frozenset({"flow"})  # the «Fiume dei flussi» page is for admins only
 

@@ -92,6 +92,8 @@ ADMIN_ONLY_READS = {
     # «Raccolta per il Sestante»: the setting and its status, admin only
     ("GET", "/api/neurograph-raccolta"),
     ("GET", "/api/neurograph-raccolta/stato"),
+    # «Indirizzo di Sestante»: every connection detail of Sestante, admin only
+    ("GET", "/api/neurograph-indirizzo"),
     # «Storico dei prezzi»: its state and the send to Sestante, admin only
     ("GET", "/api/storico-prezzi/stato"),
     ("GET", "/api/storico-prezzi/neurograph"),
@@ -105,6 +107,7 @@ DISPLAY_LINK_READS = {
     ("GET", "/api/tv-display/markets"),
     ("GET", "/api/tv-display/orders"),
     ("GET", "/api/tv-display/campaign_chart"),
+    ("GET", "/api/tv-display/lab"),
 }
 SKIPPED_PATHS = {"/health", "/mcp", "/mcp/"}
 

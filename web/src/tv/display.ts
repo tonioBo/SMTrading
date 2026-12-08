@@ -138,6 +138,7 @@ export const SCREEN_LABELS: Record<TvScreenKey, string> = {
   markets: "Mercati di oggi",
   orders: "Ordini ed esecuzioni",
   campaign_chart: "Andamento della campagna",
+  lab: "Sperimentatore",
 };
 
 export const REVOKED_TEXT = "collegamento revocato: apri di nuovo il link dal portale";

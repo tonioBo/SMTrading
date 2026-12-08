@@ -1,9 +1,9 @@
 // «Schermo TV» (backend smtrading.tv: GET/POST /api/tv…, GET /api/tv-display/…).
 // Timestamps are ISO strings, decimals strings.
 
-import type { FlowEvent, FlowHealth, FlowMap, FlowSummary } from "@/api/types";
+import type { FlowEvent, FlowHealth, FlowMap, FlowSummary, LabCriteria } from "@/api/types";
 
-export type TvScreenKey = "flow" | "campaign" | "health" | "markets" | "orders" | "campaign_chart";
+export type TvScreenKey = "flow" | "campaign" | "health" | "markets" | "orders" | "campaign_chart" | "lab";
 export type TvPairingState = "idle" | "waiting" | "ok" | "refused" | "timeout" | "error";
 
 export interface Tv {
@@ -331,4 +331,42 @@ export interface TvCampaignChartData {
   start_at?: string;
   end_at?: string;
   day_ends?: string[];
+}
+
+/** a lab run in short on the TV: the key metrics only, a failure's reason in one line */
+export interface TvLabRun {
+  status: string;
+  metrics: Record<string, string | number> | null;
+  reason: string | null;
+}
+
+export interface TvLabStrategy {
+  ref: string;
+  /** in_prova | sperimentale | new | new_reale | respinta | ritirata */
+  status: string;
+  description: string | null;
+  over_cap: boolean;
+  criteria: LabCriteria | null;
+  development: TvLabRun | null;
+  holdout: TvLabRun | null;
+  nights_without_signals: number;
+  /** the CEO's last decision on it, one line */
+  reason: string | null;
+}
+
+/** `GET /api/tv-display/lab`: «Sperimentatore», the Laboratorio at a glance (read only) */
+export interface TvLabData {
+  screen: "lab";
+  now: string;
+  groups: { key: "in_prova" | "attive" | "scartate"; count: number; more: number; items: TvLabStrategy[] }[];
+  /** the newest trials, newest first */
+  runs: { id: string; ref: string | null; kind: string | null; status: string; at: string; metrics: Record<string, string | number> | null; reason: string | null; lookahead: string | null }[];
+  night: { day: string; counts: { ok: number; errore: number; gabbia_ferma: number }; items: { ref: string; status: string; message: string | null }[] } | null;
+  next_night: string;
+  night_running: boolean;
+  cage: { status: string | null; summary: string | null; up: boolean | null; queued_jobs: number | null };
+  slots_free: number;
+  slots: number;
+  laboratorio: { name: string; code: string | null; equity_eur: string | null; positions: number } | null;
+  notes: string[];
 }

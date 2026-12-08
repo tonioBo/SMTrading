@@ -31,6 +31,7 @@ vi.mock("@/tv/moreScreens", () => ({
   OrdersScreen: () => <div data-testid="screen">orders</div>,
   CampaignChartScreen: () => <div data-testid="screen">campaign_chart</div>,
 }));
+vi.mock("@/tv/labScreen", () => ({ LabScreen: () => <div data-testid="screen">lab</div> }));
 vi.mock("@/tv/FlowScreen", () => ({ FlowScreen: () => <div data-testid="screen">flow</div> }));
 
 const BASE = "http://192.168.30.7:8087";
@@ -150,10 +151,10 @@ describe("SMTrading TV app", () => {
   }, 10_000);
 
   it("the arrows reach the new screens; the rotation follows the portal's choice", async () => {
-    const six = ["flow", "campaign", "health", "markets", "orders", "campaign_chart"] as const;
+    const seven = ["flow", "campaign", "health", "markets", "orders", "campaign_chart", "lab"] as const;
     server.use(
       http.get(`${BASE}/api/tv-display/selection`, () =>
-        HttpResponse.json(sel({ screen: "campaign", rotation: true, interval_s: 15, screens: [...six], rotation_screens: ["campaign", "orders"] })),
+        HttpResponse.json(sel({ screen: "campaign", rotation: true, interval_s: 15, screens: [...seven], rotation_screens: ["campaign", "orders"] })),
       ),
     );
     localStorage.setItem(BASE_KEY, BASE);
@@ -169,6 +170,9 @@ describe("SMTrading TV app", () => {
     expect(screen.getByRole("heading", { name: "Ordini ed esecuzioni" })).toBeInTheDocument();
     key(39, "ArrowRight");
     expect(screen.getByRole("heading", { name: "Andamento della campagna" })).toBeInTheDocument();
+    key(39, "ArrowRight");
+    expect(screen.getByRole("heading", { name: "Sperimentatore" })).toBeInTheDocument();
+    expect(screen.getByTestId("screen")).toHaveTextContent("lab");
     key(39, "ArrowRight");
     expect(screen.getByRole("heading", { name: "Fiume dei flussi" })).toBeInTheDocument();
   });
