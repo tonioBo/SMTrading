@@ -198,7 +198,7 @@ function NeurographExportToggle({ portfolio }: { portfolio: Portfolio }) {
 }
 
 /** eToro and Trading 212 have no options in their API (spec opzioni §10). */
-export function optionsLinkRefusal(brokerKind: string | null | undefined): string | null {
+function optionsLinkRefusal(brokerKind: string | null | undefined): string | null {
   if (!brokerKind || brokerKind.startsWith("alpaca")) return null;
   return "il broker collegato non ha opzioni: le opzioni non si possono ammettere";
 }

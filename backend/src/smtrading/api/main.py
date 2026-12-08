@@ -43,6 +43,7 @@ from smtrading.admin.routes_neurograph_indirizzo import router as neurograph_ind
 from smtrading.admin.routes_neurograph_lab import router as neurograph_lab_router
 from smtrading.admin.routes_neurograph_posta import router as neurograph_posta_router
 from smtrading.admin.routes_neurograph_raccolta import router as neurograph_raccolta_router
+from smtrading.admin.routes_options import router as options_router
 from smtrading.admin.routes_orders import router as orders_router
 from smtrading.admin.routes_paperclip import router as paperclip_router
 from smtrading.admin.routes_portfolios import router as portfolios_router
@@ -289,6 +290,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
     app.include_router(neurograph_posta_router)  # «Posta di Sestante»: read only, every user, never MCP
     app.include_router(neurograph_raccolta_router)  # «Raccolta per il Sestante»: admin only, never MCP
     app.include_router(lab_snapshot_router)  # the lab's nightly snapshot (Sestante switch): admin only, never MCP
+    app.include_router(options_router)  # the option chain (404 while options are off): portal only, never MCP
     app.include_router(storico_router)  # «Storico dei prezzi»: admin only, never MCP
     app.include_router(telegram_router)
     app.include_router(paperclip_router)
