@@ -1,0 +1,164 @@
+"""Admin API of the page «Elaborazioni GPU» (owner's request of 08/12): the jobs that run on the GPU of the home PC,
+today the local model's news reading (`smtrading.newsllm`). Admin only, portal only, never MCP. Nothing here calls
+the PC: the model's status is what the worker job last saw.
+
+    GET /api/elaborazioni-gpu
+        {interruttori: {modello, classificazione, sentinella, recupero},
+         modello: {indirizzo, nome, versione, raggiungibile, caricato, controllato_at, ultima_risposta,
+                   irraggiungibile_da, ultimo_errore},
+         classificazione: {ultimo_giro, in_coda, oggi, errori_oggi, gravi_oggi, secondi_per_notizia, ogni_minuti,
+                           massimo_per_giro},
+         sentinella: {cieca: attiva | ferma | spenta, da, avvisi_oggi, ultime_gravi: [notizia]},
+         recupero: {fatte, da_fare, finestra, per_minuto, ultima_notte}}
+        «oggi»: since midnight in Rome, current version only.
+    GET /api/elaborazioni-gpu/notizie?tipo&direzione&grave&simbolo&limit&prima_di
+        {items: [notizia], prossimo: id | null}: the classified news of the current version, newest published first
+    PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?} -> as GET;
+        `modello` is the `local_llm` connector's `enabled`; audited («admin:elaborazioni_gpu»)
+"""
+
+from datetime import UTC, datetime, time
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, StrictBool
+from sqlalchemy import func, or_, select, tuple_
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from smtrading.admin.auth import CurrentUser, DbSession, require_admin
+from smtrading.admin.common import _invalid
+from smtrading.agents.service import write_audit
+from smtrading.newsllm import classify, job, settings
+from smtrading.newsllm.alerts import alerts_today
+from smtrading.newsllm.models import NewsClassification
+from smtrading.newsllm.prompt import DIREZIONI, TIPI
+from smtrading.storico.dati_models import NewsRow
+
+router = APIRouter(prefix="/api/elaborazioni-gpu", tags=["gpu"], dependencies=[Depends(require_admin)])
+
+ROME = ZoneInfo("Europe/Rome")
+LATEST_GRAVE = 10
+MAX_LIMIT = 200
+
+
+class SwitchesIn(BaseModel):
+    modello: StrictBool | None = None
+    classificazione: StrictBool | None = None
+    sentinella: StrictBool | None = None
+    recupero: StrictBool | None = None
+
+
+def _iso(t: datetime | None) -> str | None:
+    return t.isoformat() if t else None
+
+
+def _item(c: NewsClassification, n: NewsRow) -> dict[str, Any]:
+    return {"id": c.id, "news_id": n.id, "titolo": n.title, "link": n.link, "fonte": n.source,
+            "pubblicata": _iso(n.published_at), "simbolo": c.simbolo, "simbolo_modello": c.simbolo_modello,
+            "etichette": list(n.symbols or []), "tipo": c.tipo, "direzione": c.direzione,
+            "importanza": c.importanza, "grave_modello": c.grave_modello, "grave_regola": c.grave_regola,
+            "motivo": c.motivo, "avviso": c.avviso, "classificata": _iso(c.classified_at)}
+
+
+def _grave():
+    return or_(NewsClassification.grave_modello.is_(True), NewsClassification.grave_regola.is_(True))
+
+
+async def _count(session: AsyncSession, *where) -> int:
+    return int(await session.scalar(select(func.count()).select_from(NewsClassification).where(*where)) or 0)
+
+
+async def _dto(session: AsyncSession) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    midnight = datetime.combine(now.astimezone(ROME).date(), time(0), tzinfo=ROME).astimezone(UTC)
+    sw = await settings.load_switches(session)
+    st = await settings.load_state(session)
+    base_url, model, _ = await settings.model_config(session)
+    version = settings.version_of(model)
+    probe = st.get("modello") if isinstance(st.get("modello"), dict) else {}
+    cur = NewsClassification.version == version
+    today = NewsClassification.classified_at >= midnight
+    grave_rows = (await session.execute(
+        select(NewsClassification, NewsRow).join(NewsRow, NewsRow.id == NewsClassification.news_id)
+        .where(cur, NewsClassification.esito == "ok", _grave(), NewsClassification.simbolo.is_not(None))
+        .order_by(NewsRow.published_at.desc(), NewsClassification.id.desc()).limit(LATEST_GRAVE))).all()
+    since = st.get("unreachable_since")
+    blind = ("spenta" if not (sw["modello"] and sw["classificazione"])
+             else "ferma" if since else "attiva")
+    giro = st.get("ultimo_giro") if isinstance(st.get("ultimo_giro"), dict) else None
+    secs = (await session.scalar(select(func.avg(NewsClassification.seconds)).where(cur, today)))
+    return {
+        "interruttori": sw,
+        "modello": {"indirizzo": base_url, "nome": model, "versione": version,
+                    "raggiungibile": probe.get("raggiungibile"), "caricato": probe.get("caricato"),
+                    "controllato_at": probe.get("controllato_at"), "ultima_risposta": st.get("ultima_risposta"),
+                    "irraggiungibile_da": since, "ultimo_errore": st.get("ultimo_errore")},
+        "classificazione": {
+            "ultimo_giro": giro, "in_coda": await classify.queue_length(session, version, now),
+            "oggi": await _count(session, cur, today, NewsClassification.esito == "ok"),
+            "errori_oggi": await _count(session, cur, today, NewsClassification.esito == "errore"),
+            "gravi_oggi": await _count(session, cur, today, NewsClassification.esito == "ok", _grave()),
+            "secondi_per_notizia": round(float(secs), 2) if secs is not None else None,
+            "ogni_minuti": job.ROUND_S // 60, "massimo_per_giro": job.ROUND_MAX},
+        "sentinella": {"cieca": blind, "da": since if blind == "ferma" else None,
+                       "avvisi_oggi": await alerts_today(session, midnight),
+                       "ultime_gravi": [_item(c, n) for c, n in grave_rows]},
+        "recupero": {
+            "fatte": int(await session.scalar(
+                select(func.count()).select_from(NewsClassification)
+                .join(NewsRow, NewsRow.id == NewsClassification.news_id)
+                .where(cur, NewsRow.first_seen_at < now - classify.RECENT)) or 0),
+            "da_fare": await classify.backlog_length(session, version, now),
+            "finestra": f"{job.BACKFILL_FROM:%H:%M}–{job.BACKFILL_TO:%H:%M}",
+            "per_minuto": job.BACKFILL_BATCH,
+            "ultima_notte": st.get("recupero") if isinstance(st.get("recupero"), dict) else None},
+    }
+
+
+@router.get("")
+async def get_gpu(session: DbSession) -> dict:
+    return await _dto(session)
+
+
+@router.get("/notizie")
+async def get_news(session: DbSession, tipo: str | None = None, direzione: str | None = None,
+                   grave: bool | None = None, simbolo: str | None = None,
+                   limit: int = Query(50, ge=1, le=MAX_LIMIT), prima_di: int | None = None) -> dict:
+    if tipo is not None and tipo not in TIPI:
+        raise _invalid("tipo", "tipo sconosciuto")
+    if direzione is not None and direzione not in DIREZIONI:
+        raise _invalid("direzione", "direzione sconosciuta")
+    version = await settings.current_version(session)
+    where = [NewsClassification.version == version, NewsClassification.esito == "ok"]
+    if tipo:
+        where.append(NewsClassification.tipo == tipo)
+    if direzione:
+        where.append(NewsClassification.direzione == direzione)
+    if grave is not None:
+        where.append(_grave() if grave else ~_grave())
+    if simbolo and simbolo.strip():
+        where.append(NewsClassification.simbolo == simbolo.strip().upper())
+    if prima_di is not None:  # the page after the item `prima_di`, in the same order
+        at = await session.scalar(select(NewsRow.published_at).join(
+            NewsClassification, NewsClassification.news_id == NewsRow.id).where(NewsClassification.id == prima_di))
+        if at is not None:
+            where.append(tuple_(NewsRow.published_at, NewsClassification.id) < tuple_(at, prima_di))
+    rows = (await session.execute(
+        select(NewsClassification, NewsRow).join(NewsRow, NewsRow.id == NewsClassification.news_id)
+        .where(*where).order_by(NewsRow.published_at.desc(), NewsClassification.id.desc())
+        .limit(limit + 1))).all()
+    items = [_item(c, n) for c, n in rows[:limit]]
+    return {"items": items, "prossimo": items[-1]["id"] if len(rows) > limit else None}
+
+
+@router.put("/interruttori")
+async def put_switches(body: SwitchesIn, user: CurrentUser, session: DbSession) -> dict:
+    changes = {k: v for k, v in body.model_dump().items() if k in body.model_fields_set and v is not None}
+    if not changes:
+        raise _invalid("interruttori", "indica almeno un interruttore")
+    await settings.save_switches(session, changes)
+    await write_audit(session, agent_id=None, method="admin:elaborazioni_gpu", params={"by": user.email, **changes},
+                      outcome="ok", latency_ms=0)
+    await session.commit()
+    return await _dto(session)
