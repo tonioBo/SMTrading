@@ -82,6 +82,7 @@ describe("Layout", () => {
       "Costi agenti",
       "Risultati agenti",
       "Sperimentatore",
+      "Lavori notturni",
       "Notifiche",
       "Decisioni e lezioni",
       "Log MCP",
@@ -122,6 +123,7 @@ describe("Layout", () => {
     expect(links).toContain("Roadmap");
     expect(links).toContain("Schermo TV"); // every user has their own TV area
     expect(links).toContain("Sperimentatore"); // read only, every user
+    expect(links).toContain("Lavori notturni"); // read only, every user
     for (const hidden of ["Regole automatiche", "Fiume dei flussi", "Sestante", "Registro attività"]) expect(links).not.toContain(hidden);
   });
 

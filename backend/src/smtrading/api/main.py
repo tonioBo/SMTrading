@@ -34,6 +34,7 @@ from smtrading.admin.routes_halts import router as halts_router
 from smtrading.admin.routes_intraday import router as intraday_router
 from smtrading.admin.routes_lab import router as lab_router
 from smtrading.admin.routes_lab_snapshot import router as lab_snapshot_router
+from smtrading.admin.routes_lavori_notturni import router as lavori_notturni_router
 from smtrading.admin.routes_live import emergency_router as live_emergency_router
 from smtrading.admin.routes_live import router as live_router
 from smtrading.admin.routes_markets import router as markets_router
@@ -282,6 +283,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
     app.include_router(flow_router)  # «Fiume dei flussi»: portal only, admin only, never MCP
     app.include_router(roadmap_router)  # «Roadmap»: portal only, every user, never MCP
     app.include_router(lab_router)  # «Sperimentatore»: read only, every user, never MCP
+    app.include_router(lavori_notturni_router)  # «Lavori notturni»: read only, every user, never MCP
     app.include_router(neurograph_lab_router)  # «Sestante»: the tools by hand, admin only, never MCP
     app.include_router(neurograph_indirizzo_router)  # «Indirizzo di Sestante»: admin only, never MCP
     app.include_router(neurograph_posta_router)  # «Posta di Sestante»: read only, every user, never MCP
