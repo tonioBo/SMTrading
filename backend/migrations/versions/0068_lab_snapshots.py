@@ -1,5 +1,5 @@
 """Nightly snapshot for the Laboratorio (owner decision of 08/12/2026, spec 2026-12-08-lab-universo-storico-design.md):
-`fundamentals_snapshots` (Yahoo fundamentals of US and European stocks, one row per day and symbol, with the time
+`fundamentals_snapshots` (fundamentals of US and European stocks, Finnhub or Yahoo, one row per day and symbol, with the time
 read), `sestante_snapshots` (Sestante's answers for the 300 of the month, with the time of the answer) and
 `lab_snapshot_sets` (the fixed 300 of each month).
 

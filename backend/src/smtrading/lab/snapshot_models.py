@@ -1,6 +1,6 @@
 """Tables of the nightly snapshot for the Laboratorio (migration 0068, owner decision of 08/12/2026).
 
-- `fundamentals_snapshots`: the Yahoo fundamentals of every US and European stock, one row per trading day and
+- `fundamentals_snapshots`: the fundamentals (Finnhub or Yahoo, `provider`) of every US and European stock, one row per trading day and
   symbol, with the time SMTrading read them (`collected_at`: the lab's `known_at`).
 - `sestante_snapshots`: Sestante's answers (`get_forecast`, `get_regime`, `get_trend_status`) for the 300 stocks
   of the month, one row per day, symbol and tool, with the time of the answer (`answered_at`, null on error).

@@ -83,12 +83,12 @@ same code and that a final run failed for a reason not of the code can be asked 
 06/12/2026 (fix/signals-wait-cap, owner decision): get_active_signals describes `computing` (a cold cache
 answered within ~8 s, under the about 10 s Paperclip limit; call again in about a minute); schema unchanged.
 08/12/2026 (plan 2026-12-08-lab-universo-storico, Task 4): run_lab_backtest describes the nightly snapshot's sets
-fundamentals_daily and sestante; schema unchanged."""
+fundamentals_daily (with its provider column) and sestante; schema unchanged."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "59dbcd1af43369247c3f5e1ec31fa698fad7f2dea626fbefaba5a397c2b4f59b"
+FROZEN_FINGERPRINT = "ab9655a14d4ee519044ce4a49fa8c44cb5026db988e62f0150d0bf2ea88f8d10"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

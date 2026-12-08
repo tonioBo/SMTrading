@@ -6,10 +6,11 @@ Every CHECK_S, in the night window [START_AT, END_AT) Europe/Rome (after the US 
 trading day just closed (`night_day`: the Rome date of the evening; Saturday and Sunday nights take nothing):
 
 - `fondamentali`: the fundamentals of every active US and European stock (MARKETS; ETFs left out) through the
-  market-data router (its cache, quota and rate limits), one symbol at a time, YAHOO_GAP_S between the calls that
-  reached a provider (a cache hit costs nothing), each call leaving the router's BACKGROUND_RESERVE of the bucket to
-  the quotes. One row per symbol in `fundamentals_snapshots` with `collected_at` = the time of the answer (the lab's
-  `known_at`). Resumable: a symbol already written for the day is not asked again; a night stopped by END_AT is
+  market-data router (its quota and rate limits, its providers in their order: Finnhub then Yahoo by default), never
+  from its cache (`fresh`: a cached answer could be the previous night's), one symbol at a time, YAHOO_GAP_S between
+  the calls that took time, each call leaving the router's BACKGROUND_RESERVE of the bucket to the quotes. One row per
+  symbol in `fundamentals_snapshots` with `collected_at` = the time of the answer (the lab's `known_at`) and
+  `provider` = who answered (the vendors define P/E and yield differently). Resumable: a symbol already written for the day is not asked again; a night stopped by END_AT is
   resumed the next night only for yesterday's day (older days stay as they are). A symbol the providers refuse is
   counted and skipped (asked again RATE_ATTEMPTS times when only refused by the rate limit).
 
@@ -25,8 +26,8 @@ trading day just closed (`night_day`: the Rome date of the evening; Saturday and
 
 The two steps run side by side: one failing or slow never holds the other. Each day's step is marked done in
 `job_runs` (JOB, f"{day}:fondamentali" / f"{day}:sestante") once every symbol was asked (or the Sestante night was
-stopped). Fundamentals: about 3.400 stocks (2.350 US, 1.050 EU on 08/12), 1½–2 hours a night at 40 requests a
-minute at most; Sestante: 900 calls, about 15–20 minutes."""
+stopped). Fundamentals: about 3.400 stocks (2.350 US, 1.050 EU on 08/12), about 3 hours a night at 24 symbols a
+minute at most (48 Finnhub requests of its 60, or 24 Yahoo requests: under its 2.000 an hour); Sestante: 900 calls, about 15–20 minutes."""
 
 import asyncio
 import logging
@@ -53,7 +54,7 @@ ROME = ZoneInfo("Europe/Rome")
 JOB = "lab.snapshot"
 CHECK_S = 60
 START_AT, END_AT = time(23, 45), time(5, 0)
-YAHOO_GAP_S = 1.5
+YAHOO_GAP_S = 2.5  # Finnhub (first for fundamentals) spends 2 requests per symbol: 48/min of its 60
 CACHE_HIT_S = 0.05  # a router answer faster than this came from its cache: no pause after it
 RATE_WAIT_S = 20.0
 RATE_ATTEMPTS = 3
@@ -240,9 +241,10 @@ def _rate_limited(e: SMTError) -> bool:
     return bool(errors) and all(v == RATE_LIMITED for v in errors.values())
 
 
-def fundamentals_row(day: date, f: Any, collected_at: datetime) -> dict[str, Any]:
+def fundamentals_row(day: date, f: Any, collected_at: datetime, provider: str | None = None) -> dict[str, Any]:
+    """`provider`: who answered (the router's `served`), else "router"."""
     extra = dict(f.extra or {})
-    return {"day": day, "symbol": f.symbol, "provider": str(extra.get("provider") or "router")[:16],
+    return {"day": day, "symbol": f.symbol, "provider": str(provider or extra.get("provider") or "router")[:16],
             "collected_at": collected_at, "market_cap": f.market_cap, "pe": f.pe, "eps": f.eps,
             "dividend_yield": f.dividend_yield, "high_52w": f.high_52w, "low_52w": f.low_52w,
             "currency": f.currency, "extra": _jsonable(extra) or None}
@@ -272,7 +274,8 @@ async def snapshot_fundamentals(
         for attempt in range(RATE_ATTEMPTS):
             started = timer()
             try:
-                f = await router.get_fundamentals(sym, background=True)
+                served: dict[str, str] = {}
+                f = await router.get_fundamentals(sym, background=True, fresh=True, served=served)
             except SMTError as e:
                 elapsed = timer() - started
                 if _rate_limited(e) and attempt + 1 < RATE_ATTEMPTS:
@@ -286,7 +289,7 @@ async def snapshot_fundamentals(
                 log.debug("lab snapshot: fundamentals of %s failed (%s)", sym, type(e).__name__)
             else:
                 elapsed = timer() - started
-                await store.write_fundamentals(fundamentals_row(day, f, now()))
+                await store.write_fundamentals(fundamentals_row(day, f, now(), served.get("provider")))
                 out["ok"] += 1
             if elapsed > CACHE_HIT_S:
                 await sleep(YAHOO_GAP_S)

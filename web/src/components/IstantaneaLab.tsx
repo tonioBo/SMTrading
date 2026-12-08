@@ -1,7 +1,7 @@
 /**
  * «Istantanea notturna per il laboratorio» (the «Sestante» page, admin only): the switch of the nightly Sestante
  * snapshot (off by default: on only after Sestante's answer and the owner's yes) and what the last nights kept.
- * The Yahoo fundamentals are kept every night regardless; this switch only adds Sestante's answers.
+ * The fundamentals (Finnhub or Yahoo) are kept every night regardless; this switch only adds Sestante's answers.
  */
 import { toast } from "sonner";
 import { ApiError } from "@/api/client";
@@ -51,7 +51,7 @@ export function IstantaneaLab() {
           {s.titoli_sestante} titoli USA più scambiati del mese, una chiamata alla volta, e salva le risposte con l'ora
           in cui sono arrivate: fra qualche anno il laboratorio avrà uno storico «come si sapeva allora». Dopo 20 errori di
           fila si ferma fino alla notte dopo. Spenta finché Sestante non ha detto che ritmo e finestra vanno bene. I
-          fondamentali Yahoo delle azioni USA ed europee si salvano ogni notte in ogni caso.
+          fondamentali delle azioni USA ed europee (Finnhub o Yahoo) si salvano ogni notte in ogni caso.
         </p>
         <p>
           Fondamentali dell'ultima notte:{" "}

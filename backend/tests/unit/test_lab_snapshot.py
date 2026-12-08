@@ -37,8 +37,11 @@ class FakeRouter:
         self.asked: list[str] = []
         self.fail = fail or set()
 
-    async def get_fundamentals(self, symbol, *, background=False):
+    async def get_fundamentals(self, symbol, *, background=False, fresh=False, served=None):
         assert background is True  # the snapshot leaves the quotes their share of the bucket
+        assert fresh is True  # never yesterday's answer from the router's 24 h cache
+        if served is not None:
+            served["provider"] = "finnhub" if symbol == "AAPL" else "yahoo"
         self.asked.append(symbol)
         if symbol in self.fail:
             raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "no provider available", {"errors": {"yahoo": "boom"}})
@@ -71,7 +74,8 @@ async def test_writes_one_row_per_stock_with_collected_at():
     assert set(store.rows[DAY]) == {"AAPL", "MSFT", "NVDA", "SAP.DE"}  # US and EU stocks, never crypto
     row = store.rows[DAY]["AAPL"]
     assert row["collected_at"] > datetime(2026, 12, 8, 22, 50, tzinfo=UTC)
-    assert row["provider"] == "router" and row["pe"] == Decimal(20) and row["extra"] == {"beta": 1.1}
+    assert row["provider"] == "finnhub" and row["pe"] == Decimal(20) and row["extra"] == {"beta": 1.1}
+    assert store.rows[DAY]["SAP.DE"]["provider"] == "yahoo"  # who answered, per row
 
 
 async def test_resumes_without_asking_twice():
@@ -92,11 +96,11 @@ async def test_provider_error_skips_symbol_and_counts_it():
 
 async def test_rate_limited_symbol_waits_and_is_asked_again():
     class Limited(FakeRouter):
-        async def get_fundamentals(self, symbol, *, background=False):
+        async def get_fundamentals(self, symbol, **kw):
             if symbol == "MSFT" and self.asked.count("MSFT") == 0:
                 self.asked.append(symbol)
                 raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "x", {"errors": {"yahoo": "rate_limited"}})
-            return await super().get_fundamentals(symbol, background=background)
+            return await super().get_fundamentals(symbol, **kw)
 
     waits: list[float] = []
 
@@ -125,9 +129,9 @@ async def test_paces_provider_calls_but_not_cache_hits():
         waits.append(s)
 
     class Slow(FakeRouter):
-        async def get_fundamentals(self, symbol, *, background=False):
-            ticks[0] += 0.001 if symbol == "AAPL" else 0.3  # AAPL from the router's cache: answered at once
-            return await super().get_fundamentals(symbol, background=background)
+        async def get_fundamentals(self, symbol, **kw):
+            ticks[0] += 0.001 if symbol == "AAPL" else 0.3  # AAPL answered at once (a provider-side cache)
+            return await super().get_fundamentals(symbol, **kw)
 
     await snapshot.snapshot_fundamentals(FakeStore(STOCKS), Slow(), DAY,
                                          Clock(datetime(2026, 12, 8, 22, 50, tzinfo=UTC)),
@@ -184,8 +188,9 @@ async def test_router_fundamentals_in_background_leave_the_reserve(monkeypatch):
 
     seen = {}
 
-    async def fake_fetch(self, *args, background=False, **kwargs):
+    async def fake_fetch(self, *args, background=False, fresh=False, served=None, **kwargs):
         seen["background"] = background
+        seen["fresh"] = fresh
         return Fundamentals("AAPL", None, None, None, None, None, None, None, None, None, None)
 
     class _I:
@@ -201,3 +206,46 @@ async def test_router_fundamentals_in_background_leave_the_reserve(monkeypatch):
     assert seen["background"] is True
     await r.get_fundamentals("AAPL")
     assert seen["background"] is False
+
+
+async def test_router_fresh_read_skips_the_cache_and_says_who_answered(monkeypatch):
+    """`fresh`: the cache is not read (it is still written), and `served` names the provider that answered."""
+    import asyncio
+
+    from smtrading.marketdata import router as router_mod
+
+    r = object.__new__(router_mod.MarketDataRouter)
+    r._inflight = {}
+    reads, writes = [], []
+
+    async def cache_read(key):
+        reads.append(key)
+        return "cached"
+
+    async def cache_write(key, text, ttl):
+        writes.append(text)
+
+    class Slot:
+        name = "yahoo"
+
+    async def plan(asset_class, capability):
+        return [Slot()]
+
+    async def attempt(slot, outcome, call, memo=None, **kw):
+        return "fresh answer"
+
+    monkeypatch.setattr(r, "_cache_read", cache_read, raising=False)
+    monkeypatch.setattr(r, "_cache_write", cache_write, raising=False)
+    monkeypatch.setattr(r, "_plan", plan, raising=False)
+    monkeypatch.setattr(r, "_attempt", attempt, raising=False)
+    monkeypatch.setattr(r, "_tee", lambda *a: None, raising=False)
+    outcome = router_mod._Outcome()
+    served: dict = {}
+    got = await r._fetch(router_mod.Capability.fundamentals, router_mod.AssetClass.us_equity, {"symbol": "X"}, 60,
+                         None, str, str, outcome, fresh=True, served=served)
+    assert got == "fresh answer" and reads == [] and writes == ["fresh answer"] and served == {"provider": "yahoo"}
+    served = {}
+    got = await r._fetch(router_mod.Capability.fundamentals, router_mod.AssetClass.us_equity, {"symbol": "X"}, 60,
+                         None, str, str, outcome, served=served)
+    assert got == "cached" and len(reads) == 1 and served == {"provider": "cache"}
+    await asyncio.sleep(0)

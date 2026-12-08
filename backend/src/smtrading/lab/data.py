@@ -8,7 +8,7 @@ cuts on ``known_at`` for the look-ahead check, so these rules decide what «the 
 - sentiment: the day + 1; prediction quotes: the hour + 1 hour;
 - events: the expected values (forecast, previous) at ``first_seen_at`` if earlier than the
   day before the event, else the day before; the actual value at the event's time (or day);
-- the nightly snapshot (``lab.snapshot``): Yahoo fundamentals at ``collected_at``, Sestante's
+- the nightly snapshot (``lab.snapshot``): fundamentals at ``collected_at``, Sestante's
   answers at ``answered_at`` (the rows of a failed call are not given).
 
 The heavy sets (minute bars, ticks) are streamed from the database in chunks of
@@ -259,7 +259,7 @@ async def build_job_data(session: AsyncSession, decl: Declaration, start: date, 
         frames["events"] = await asyncio.to_thread(lambda r=rows: _frame(_event_rows(r)))
     if "fundamentals_daily" in decl.sets:
         rows = await _rows(session, "SELECT symbol, day, market_cap, pe, eps, dividend_yield, "
-                                    "high_52w, low_52w, currency, collected_at AS known_at "
+                                    "high_52w, low_52w, currency, provider, collected_at AS known_at "
                            + _FUND_DAILY_WHERE + " ORDER BY symbol, day", p)
         frames["fundamentals_daily"] = await asyncio.to_thread(_frame, rows)
     if "sestante" in decl.sets:

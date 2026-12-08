@@ -187,7 +187,7 @@ async def test_fundamentals_daily_known_at_is_collected_at(db_session, tmp_path)
     assert counts["fundamentals_daily"] == 2
     df = pd.read_parquet(tmp_path / "data" / "fundamentals_daily.parquet")
     assert list(df.columns) == ["symbol", "day", "market_cap", "pe", "eps", "dividend_yield", "high_52w",
-                                "low_52w", "currency", "known_at"]
+                                "low_52w", "currency", "provider", "known_at"]
     assert set(df["symbol"]) == {"AAA"}
     assert list(df["known_at"]) == [pd.Timestamp("2024-03-04T22:50Z"), pd.Timestamp("2024-03-06T00:10Z")]
     assert df["pe"].tolist() == [20.0, 21.0]
