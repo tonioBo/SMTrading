@@ -213,3 +213,29 @@ async def contracts_client(session: AsyncSession, http: httpx.AsyncClient) -> Al
     return AlpacaContractsClient(http, key_id=str(config["key_id"]),
                                  secret_key=str(config["secret_key"]),
                                  base_url=str(config.get("trading_base_url") or PAPER_TRADING_URL))
+
+
+REFRESH_JOB = "option contracts refresh"
+
+
+async def run_contracts_refresh(session: AsyncSession, http: httpx.AsyncClient, day: date) -> int:
+    """The scheduler's daily job: `refresh_contracts` of every active contract instrument,
+    the day marked done in job_runs, committed. With the system switch off: no call, the
+    day marked done (nothing to refresh until options are on)."""
+    from sqlalchemy import select
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    from smtrading.risk.models import JobRun
+
+    n = 0
+    if (await options_switch(session)).on:
+        symbols = list(await session.scalars(
+            select(OptionContract.symbol).join(Instrument, Instrument.symbol == OptionContract.symbol)
+            .where(Instrument.active.is_(True)).order_by(OptionContract.symbol)))
+        if symbols:
+            n = await refresh_contracts(session, await contracts_client(session, http), symbols,
+                                        today=day)
+    await session.execute(pg_insert(JobRun).values(job=REFRESH_JOB, key=day.isoformat())
+                          .on_conflict_do_nothing())
+    await session.commit()
+    return n

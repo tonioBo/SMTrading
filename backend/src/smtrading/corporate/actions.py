@@ -225,6 +225,54 @@ async def catch_up_portfolio(
     return journals
 
 
+async def _option_underlyings(session: AsyncSession, symbols: list[str]) -> dict[str, str]:
+    """{option symbol: underlying} of the `us_option` symbols among `symbols`."""
+    from smtrading.options.models import OptionContract
+
+    if not symbols:
+        return {}
+    return dict((await session.execute(
+        select(OptionContract.symbol, OptionContract.underlying)
+        .where(OptionContract.symbol.in_(symbols))
+    )).all())
+
+
+async def _warn_option_splits(session: AsyncSession, options: dict[str, str], splits: set[str],
+                              day: date) -> None:
+    """A split of an underlying with options held: its contracts are marked adjusted (no
+    opens until the daily refresh reads them again) and every portfolio holding them is
+    warned. The positions are left to the broker (spec opzioni §6)."""
+    from smtrading.options.models import OptionContract
+
+    hit = sorted(s for s, u in options.items() if u in splits)
+    if not hit:
+        return
+    for contract in await session.scalars(
+            select(OptionContract).where(OptionContract.underlying.in_(
+                sorted({options[s] for s in hit})))):
+        contract.standard = False
+    rows = (await session.execute(
+        select(Account.portfolio_id, Account.asset)
+        .join(AccountBalance, AccountBalance.account_id == Account.id)
+        .where(Account.kind == AccountKind.position, AccountBalance.balance != 0,
+               Account.asset.in_(hit), Account.portfolio_id.is_not(None))
+        .order_by(Account.portfolio_id, Account.asset)
+    )).all()
+    held: dict[UUID, list[str]] = defaultdict(list)
+    for portfolio_id, symbol in rows:
+        held[portfolio_id].append(symbol)
+    for portfolio_id, syms in held.items():
+        underlying = options[syms[0]]
+        await notify(session, portfolio_id=portfolio_id, kind="option_corporate_action",
+                     payload={"underlying": underlying, "date": day, "symbols": syms,
+                              "note": "frazionamento del sottostante: il contratto viene "
+                                      "rettificato dal broker; nessuna nuova apertura finché "
+                                      "non è aggiornato"})
+        log.warning("split of %s on %s: portfolio %s holds options %s", underlying, day,
+                    portfolio_id, syms)
+    await session.flush()
+
+
 async def run_corporate_actions(
     session: AsyncSession, qs: QuoteSource, day: date, *, redis=None
 ) -> int:
@@ -262,6 +310,14 @@ async def run_corporate_actions(
         {s for held in holdings.values() for s in held}
         | {s for syms in open_orders.values() for s in syms}
     )
+    # options (spec opzioni §3, §6): never asked for, never split here (the broker adjusts
+    # the contract); their underlyings are asked so a split can warn
+    options = await _option_underlyings(session, symbols)
+    symbols = sorted((set(symbols) - set(options)) | set(options.values()))
+    for held in holdings.values():
+        held[:] = [s for s in held if s not in options]
+    for syms in open_orders.values():
+        syms -= set(options)
 
     events: dict[str, list[CalendarEvent]] = defaultdict(list)
     instruments: dict[str, _Inst] = {}
@@ -277,8 +333,9 @@ async def run_corporate_actions(
                 .where(Instrument.symbol.in_(list(events)))
             )).all()
         }
-    await session.commit()
     splits = {s for s, evs in events.items() if any(e.kind == "split" for e in evs)}
+    await _warn_option_splits(session, options, splits, day)
+    await session.commit()
 
     total, failed = 0, False
     for portfolio_id in sorted(set(holdings) | set(open_orders)):
