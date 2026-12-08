@@ -107,12 +107,14 @@ async def _get_forecast(ctx: ToolCtx, symbol: Any, timeframe: Any, horizon: Any)
     return await forecast_from_bars(ctx.session, sym, tf, h, bars)
 
 
-async def forecast_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: int, bars: list[Bar]) -> dict:
-    """The answer of get_forecast from bars already fetched (the tool and the portal's «Sestante» page)."""
+async def forecast_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: int, bars: list[Bar], *,
+                             caller: dict | None = None) -> dict:
+    """The answer of get_forecast from bars already fetched (the tool, the portal's «Sestante» page and the lab's
+    nightly snapshot, which names itself as `caller`)."""
     ng = await neurograph_base(session)
     check_bars(sym, bars, "a forecast")
     instr = await session.get(Instrument, canonical_symbol(sym))
-    payload = {"chiamante": await neurograph_caller(session),
+    payload = {"chiamante": caller or await neurograph_caller(session),
                "simbolo": sym, "classe": instr.asset_class.value if instr else "", "timeframe": tf.value, "h": h,
                "barre": [{"t": b.ts.isoformat(), "o": float(b.open), "h": float(b.high), "l": float(b.low),
                           "c": float(b.close)} for b in bars]}

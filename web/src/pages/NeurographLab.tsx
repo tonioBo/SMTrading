@@ -13,6 +13,7 @@ import { ChartBoundary, PriceChart } from "@/components/charts";
 import type { PriceOverlay } from "@/components/charts/types";
 import { FormField, selectClass } from "@/components/FormField";
 import { IndirizzoSestante } from "@/components/IndirizzoSestante";
+import { IstantaneaLab } from "@/components/IstantaneaLab";
 import { NeurographRaccolta } from "@/components/NeurographRaccolta";
 import { StoricoNeurograph } from "@/components/StoricoNeurograph";
 import { StrumentiNeurograph } from "@/components/StrumentiNeurograph";
@@ -309,6 +310,7 @@ export default function NeurographLab() {
       <PostaSestante />
       <IndirizzoSestante />
       <NeurographRaccolta />
+      <IstantaneaLab />
       <StoricoNeurograph />
     </div>
   );
