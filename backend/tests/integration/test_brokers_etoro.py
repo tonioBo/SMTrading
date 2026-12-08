@@ -666,3 +666,49 @@ def test_socket_guard_blocks_etoro_host():
         socket.getaddrinfo(host, 443)
     with pytest.raises(RuntimeError, match="tentata connessione a un host live nei test"):
         socket.create_connection((host.upper(), 443))
+
+
+# The close of ENEL.MI read on the real account on 08/12/2026 (close order 1664585123):
+# 1 unit at 9.992 EUR × 1.08472, 9.84 $ credited -> about 1 $ kept by eToro.
+def _enel_close(occurred: str, **kw) -> dict:
+    data = {"orderID": 1664585123, "statusID": 3, "instrumentID": 1282,
+            "proceeds": "9.84",
+            "positions": [{"positionID": 3656459371, "occurred": occurred, "rate": "9.992",
+                           "units": "1.0", "conversionRate": "1.08472", "amount": "10.84"}]}
+    data.update(kw)
+    if data.get("proceeds") is None:
+        data.pop("proceeds")
+    return data
+
+
+def _ago(seconds: float) -> str:
+    return datetime.fromtimestamp(datetime.now(UTC).timestamp() - seconds, UTC).isoformat()
+
+
+async def test_close_fill_carries_the_fee_eToro_kept(plain, mock):
+    mock.get(ETORO_URL + A.INFO_V1 + "/close-orders/9").mock(
+        return_value=httpx.Response(200, json=_enel_close(_ago(3))))
+    bo = await EtoroDemoAdapter(dict(CFG), plain).get_order("close:1:9")
+    assert (bo.status, bo.filled_qty, bo.avg_fill_price) == ("filled", Decimal(1),
+                                                            Decimal("9.992"))
+    assert bo.fees == Decimal("0.99852224")
+
+
+@pytest.mark.parametrize("proceeds", [None, "10.84"])
+async def test_fresh_close_without_its_fee_yet_waits(proceeds, plain, mock):
+    """Just after the close eToro may report it filled before the net proceeds (none,
+    or not yet less its fee): the sell waits, never a fill without the broker's fee."""
+    mock.get(ETORO_URL + A.INFO_V1 + "/close-orders/9").mock(
+        return_value=httpx.Response(200, json=_enel_close(_ago(2), proceeds=proceeds)))
+    bo = await EtoroDemoAdapter(dict(CFG), plain).get_order("close:1:9")
+    assert (bo.status, bo.filled_qty, bo.fees) == ("accepted", Decimal(0), None)
+
+
+async def test_old_close_without_proceeds_fills_without_the_fee(plain, mock):
+    """A close whose fee never shows up does not hold the sell for ever: after the
+    wait it fills without the broker's fee (the fee rules apply)."""
+    mock.get(ETORO_URL + A.INFO_V1 + "/close-orders/9").mock(
+        return_value=httpx.Response(200, json=_enel_close("2026-12-08T13:00:45.03Z",
+                                                          proceeds=None)))
+    bo = await EtoroDemoAdapter(dict(CFG), plain).get_order("close:1:9")
+    assert (bo.status, bo.filled_qty, bo.fees) == ("filled", Decimal(1), None)

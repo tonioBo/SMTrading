@@ -63,6 +63,8 @@ _CACHE_TTL = 24 * 3600
 _MAX_RATE_WAIT_S = 60.0
 _MAX_CLOSES = 10
 _ACCOUNT_POSITIONS_MAX_AGE_S = 5
+# a close reported filled without its fee yet (no net proceeds) waits this long for it
+_CLOSE_FEE_WAIT_S = 60
 _USD_ACCOUNT = 1  # accountCurrencyId
 _REAL_SETTLEMENT = 1  # settlementTypeID of an owned asset
 _REJECT_HTTP = {400, 422}
@@ -334,6 +336,27 @@ def close_fee(data: dict) -> Decimal | None:
         return None
     fee = gross - proceeds
     return fee if fee >= 0 else None
+
+
+def close_fee_pending(data: dict, now: datetime | None = None) -> bool:
+    """A close read with units but no fee yet (`close_fee` None: no `proceeds`, or not yet
+    less what eToro keeps) whose positions closed less than _CLOSE_FEE_WAIT_S ago: eToro
+    reports the close filled a moment before its net proceeds (real ENEL.MI, 08/12/2026).
+    False without an `occurred` time: nothing to wait for."""
+    if close_fee(data) is not None:
+        return False
+    now = now or datetime.now(UTC)
+    latest = None
+    for p in data.get("positions") or []:
+        text = p.get("occurred") if isinstance(p, dict) else None
+        try:
+            at = datetime.fromisoformat(str(text))
+        except ValueError:
+            continue
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=UTC)
+        latest = at if latest is None else max(latest, at)
+    return latest is not None and (now - latest).total_seconds() < _CLOSE_FEE_WAIT_S
 
 
 def _buy_unleveraged_real(entry: dict) -> bool:
@@ -860,7 +883,9 @@ class _EtoroProtocol(BrokerAdapter):
         """The aggregate of the closes of a sell: all final -> filled when the units
         closed reach the quantity, else canceled with the partial (rejected when none
         closed and every close was rejected). A close reported filled without units
-        keeps the sell open; without a price the fill waits (no invented price)."""
+        keeps the sell open, as does one just filled without its fee yet
+        (`close_fee_pending`: the fill would otherwise take the fee rules, not eToro's
+        fee); without a price the fill waits (no invented price)."""
         try:
             _, qty_text, ids_text = broker_order_id.split(":", 2)
             qty = Decimal(qty_text)
@@ -883,6 +908,9 @@ class _EtoroProtocol(BrokerAdapter):
             sid = _int(st)
             status = _STATUS.get(sid, "accepted") if sid is not None else "accepted"
             units, rate = close_fill(data)
+            if units and status == "filled" and close_fee_pending(data):
+                log.info("eToro close %s filled without its fee yet: waiting", cid)
+                units, final = Decimal(0), False
             if units:
                 fee = close_fee(data)
                 fees = None if fee is None or fees is None else fees + fee
