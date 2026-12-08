@@ -61,11 +61,12 @@ DEFAULT_PRIORITIES: dict[tuple[AssetClass, Capability], list[str]] = {
 # migrations 0056 (phase 1) and 0057 (phases 2-3) add their rows to an existing database
 # and 0058 the prediction markets of get_predictions: Polymarket born on (the owner accepted
 # its terms, 02/12), Kalshi born OFF (its terms reserve the API to its members' own trading
-# and forbid AI use: it is switched on only by the owner's decision)
+# and forbid AI use: it is switched on only by the owner's decision); 0073 the local model
+# (`local_llm`, smtrading.newsllm, born OFF: the master switch of the page «Elaborazioni GPU»)
 DATA_SOURCE_CONNECTORS = ("ecb", "forexfactory", "fred", "sec_edgar",
                           "cboe", "cftc", "eurostat", "feargreed", "finra", "gdelt",
-                          "kalshi", "polymarket")
-DATA_SOURCES_BORN_OFF = frozenset({"kalshi"})
+                          "kalshi", "polymarket", "local_llm")
+DATA_SOURCES_BORN_OFF = frozenset({"kalshi", "local_llm"})
 
 DEFAULT_ENABLED = {"yahoo", "kraken", "binance", "coingecko", "frankfurter", "rssnews",
                    *(set(DATA_SOURCE_CONNECTORS) - DATA_SOURCES_BORN_OFF)}
