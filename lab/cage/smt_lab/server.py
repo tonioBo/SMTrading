@@ -190,7 +190,7 @@ def run_one(job: Path, run: dict, lim: Limits) -> dict:
         t = time.monotonic()
         p = subprocess.Popen(
             [sys.executable, "-I", "-m", "smt_lab.run", str(private)],
-            cwd=private, env=ENV, preexec_fn=_limiter(lim), stdin=subprocess.DEVNULL,
+            cwd=private, env=ENV, preexec_fn=_limiter(lim), stdin=subprocess.DEVNULL,  # noqa: PLW1509 - no thread yet: broker.start() runs after the fork
             stdout=log, stderr=log)
         broker.start()  # after the fork: no thread while preexec_fn runs
         try:

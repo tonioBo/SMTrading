@@ -59,7 +59,7 @@ def main(private: Path) -> None:
         exec(compile(code, "strategia.py", "exec"), ns)  # noqa: S102 - the cage's purpose
         fn = ns.get("signals")
         if not callable(fn):
-            raise NameError("il codice deve definire una funzione signals(data)")
+            raise NameError("il codice deve definire una funzione signals(data)")  # noqa: TRY004 - a missing name, reported to the agent as such
         res = {"status": "ok", "signals": normalise(fn(data), data), "error": None}
     except MemoryError:
         res = {"status": "error", "signals": {}, "error": "memoria esaurita (limite 16 GiB)"}
