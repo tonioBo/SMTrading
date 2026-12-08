@@ -3,7 +3,8 @@ switched on by a person after Sestante's answer and Matteo's yes) and what the l
 portal only, never MCP.
 
     GET /api/lab-istantanea   {sestante_on, titoli_sestante, strumenti, fondamentali: {giorno, righe},
-                               sestante: {giorno, ok, errori}}
+                               sestante: {giorno, ok, errori, senza_barre}}
+        errori: Sestante's errors only; senza_barre: rows written without a call (our history too short)
     PUT /api/lab-istantanea   {sestante_on} -> as GET; stored in app_settings (lab.snapshot.SETTINGS_KEY), audited
 """
 
@@ -11,7 +12,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, StrictBool
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,14 +35,16 @@ async def _dto(session: AsyncSession) -> dict[str, Any]:
     sday = await session.scalar(select(func.max(SestanteSnapshot.day)))
     counts: dict[str, int] = {}
     if sday:
-        counts = dict((await session.execute(
-            select(SestanteSnapshot.status, func.count()).where(SestanteSnapshot.day == sday)
-            .group_by(SestanteSnapshot.status))).tuples().all())
+        short = (SestanteSnapshot.status == "errore") & SestanteSnapshot.message.startswith(snapshot.BARS_SHORT)
+        kind = case((short, "senza_barre"), else_=SestanteSnapshot.status)
+        rows = (await session.execute(
+            select(kind, func.count()).where(SestanteSnapshot.day == sday).group_by(kind))).all()
+        counts = {str(k): int(n) for k, n in rows}
     return {"sestante_on": await snapshot.load_sestante_on(session), "titoli_sestante": snapshot.SESTANTE_N,
             "strumenti": list(snapshot.TOOLS),
             "fondamentali": {"giorno": fday.isoformat() if fday else None, "righe": frows or 0},
             "sestante": {"giorno": sday.isoformat() if sday else None, "ok": counts.get("ok", 0),
-                         "errori": counts.get("errore", 0)}}
+                         "errori": counts.get("errore", 0), "senza_barre": counts.get("senza_barre", 0)}}
 
 
 @router.get("")

@@ -18,18 +18,26 @@ trading day just closed (`night_day`: the Rome date of the evening; Saturday and
   default: switched on by a person after Sestante's answer and Matteo's yes): for the 300 US stocks of the month
   (`month_set`: highest mean close × volume over the 60 trading days before the month's first day, fixed once per
   month in `lab_snapshot_sets`), `get_forecast` (h 5), `get_regime` (h 5) and `get_trend_status` on our own daily
-  bars (600; 500 for the trend; no provider call), one call at a time, SESTANTE_GAP_S apart, with SMTrading's key and
-  the caller CALLER. One row per symbol and tool in `sestante_snapshots` (`answered_at` = the lab's `known_at`); an
-  error is a row too (`status = "errore"`, the message), never retried the same night; after MAX_ERRORS_IN_ROW
-  errors in a row the night stops («fermato»: Sestante is down). Today's night only (an answer is of the time it
-  is given).
+  bars (600; 500 for the trend; no provider call), one call at a time, at least SESTANTE_GAP_S from the end of a
+  call to the start of the next (Sestante's ask, posta 22 of 08/12: 900 calls a night, one at a time, 1 s apart,
+  about 30–40 minutes; our bars are sent, so the whole window 23:45–05:00 is fine), with SMTrading's key and the
+  caller CALLER. One row per symbol and tool in `sestante_snapshots` (`answered_at` = the lab's `known_at`) with, so
+  that an answer can be recomputed and checked (migration 0069): `versione` (Sestante's own {strumento, codice,
+  allenato_fino} of the answer), `bars_sha256` and `bars_n` (bars_fingerprint of the bars sent) and `storico_1d`
+  ({version, status} of the day's «storico 1d» file sent to Sestante, null when not sent yet). An error is a row too
+  (`status = "errore"`, the message, `http_status` when Sestante refused), never retried the same night; after
+  MAX_ERRORS_IN_ROW errors in a row the night stops («fermato»: Sestante is down). A symbol whose history is too
+  short gets a row without a call (message BARS_SHORT…, counted as «senza_barre», not as Sestante's error). Today's
+  night only (an answer is of the time it is given).
 
 The two steps run side by side: one failing or slow never holds the other. Each day's step is marked done in
 `job_runs` (JOB, f"{day}:fondamentali" / f"{day}:sestante") once every symbol was asked (or the Sestante night was
 stopped). Fundamentals: about 3.400 stocks (2.350 US, 1.050 EU on 08/12), about 3 hours a night at 24 symbols a
-minute at most (48 Finnhub requests of its 60, or 24 Yahoo requests: under its 2.000 an hour); Sestante: 900 calls, about 15–20 minutes."""
+minute at most (48 Finnhub requests of its 60, or 24 Yahoo requests: under its 2.000 an hour); Sestante: 900 calls, about 30–40 minutes."""
 
 import asyncio
+import hashlib
+import json
 import logging
 import time as _time
 from collections.abc import Awaitable, Callable
@@ -72,10 +80,21 @@ TOOLS = ("forecast", "regime", "trend")
 HORIZON = 5
 N_BARS = {"forecast": 600, "regime": 600, "trend": 500}
 MIN_BARS = {"forecast": 101, "regime": 101, "trend": 220}  # as the tools (tools_forecast / tools_trend)
-SESTANTE_GAP_S = 1.0
+SESTANTE_GAP_S = 1.0  # Sestante: one call at a time, at least 1 s apart (posta 22, 08/12)
+PACE_MARGIN_S = 0.01  # added to each pause: a timer that wakes a hair early never makes it shorter
 MAX_ERRORS_IN_ROW = 20
-# who calls, for Sestante's call log (the tools send the agent's name or the portal's page)
-CALLER = {"tipo": "pagina", "nome": "Istantanea notturna del laboratorio"}
+# who calls, for Sestante's call log (the tools send the agent's name or the portal's page); Sestante's ask (08/12)
+CALLER = {"tipo": "laboratorio", "nome": "istantanea"}
+BARS_SHORT = "barre insufficienti"  # the message of a row written without a call (our history too short)
+
+
+def bars_fingerprint(bars: list[Bar]) -> str:
+    """sha256 (hex) of the bars sent to Sestante, canonical: the request's «barre» list ({t, o, h, l, c}: ISO time,
+    floats) as JSON with sorted keys and no spaces (`separators=(",", ":")`), UTF-8."""
+    from smtrading.mcp.neurograph_http import bars_payload
+
+    canon = json.dumps(bars_payload(bars), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canon.encode()).hexdigest()
 
 
 def in_window(now: datetime) -> bool:
@@ -104,6 +123,7 @@ class Store(Protocol):
     async def daily_bars(self, symbol: str, day: date, n: int) -> list[Bar]: ...
     async def sestante_done(self, day: date) -> set[tuple[str, str]]: ...
     async def write_sestante(self, row: dict[str, Any]) -> None: ...
+    async def storico_1d(self, day: date) -> dict[str, Any] | None: ...
 
 
 async def load_sestante_on(session: AsyncSession) -> bool:
@@ -207,6 +227,15 @@ class DbStore:
                 select(SestanteSnapshot.symbol, SestanteSnapshot.tool).where(SestanteSnapshot.day == day))
             return {(r.symbol, r.tool) for r in rows}
 
+    async def storico_1d(self, day: date) -> dict[str, Any] | None:
+        """{version, status} of the day's «storico 1d» file sent to Sestante (`storico_sends`), None if never sent."""
+        from smtrading.storico.models import StoricoSend
+
+        async with self._sm() as session:
+            row = (await session.execute(select(StoricoSend.version, StoricoSend.status).where(
+                StoricoSend.tipo == "1d", StoricoSend.giorno == day))).first()
+        return {"version": row.version, "status": row.status} if row else None
+
     async def write_sestante(self, row: dict[str, Any]) -> None:
         stmt = insert(SestanteSnapshot).values(**row)
         stmt = stmt.on_conflict_do_update(index_elements=["day", "symbol", "tool"],
@@ -217,12 +246,13 @@ class DbStore:
 
 class SestanteTools:
     """The real calls: the tools' own functions on bars already read (`forecast_from_bars`, `regime_from_bars`,
-    `trend_from_bars`), with SMTrading's key and CALLER; any failure is an SMTError PROVIDER_UNAVAILABLE."""
+    `trend_from_bars`), with SMTrading's key and CALLER; any failure is an SMTError PROVIDER_UNAVAILABLE (details
+    {"http_status"} when Sestante refused). `meta` gets Sestante's «versione» of the answer."""
 
     def __init__(self, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
         self._sm = sessionmaker
 
-    async def __call__(self, tool: str, symbol: str, bars: list[Bar]) -> dict:
+    async def __call__(self, tool: str, symbol: str, bars: list[Bar], meta: dict[str, Any]) -> dict:
         from smtrading.marketdata.types import Timeframe
         from smtrading.mcp.tools_forecast import forecast_from_bars
         from smtrading.mcp.tools_regime import regime_from_bars
@@ -230,10 +260,11 @@ class SestanteTools:
 
         async with self._sm() as session:
             if tool == "forecast":
-                return await forecast_from_bars(session, symbol, Timeframe.d1, HORIZON, bars, caller=CALLER)
+                return await forecast_from_bars(session, symbol, Timeframe.d1, HORIZON, bars, caller=CALLER,
+                                                meta=meta)
             if tool == "regime":
-                return await regime_from_bars(session, symbol, Timeframe.d1, HORIZON, bars, caller=CALLER)
-            return await trend_from_bars(session, symbol, bars, caller=CALLER)
+                return await regime_from_bars(session, symbol, Timeframe.d1, HORIZON, bars, caller=CALLER, meta=meta)
+            return await trend_from_bars(session, symbol, bars, caller=CALLER, meta=meta)
 
 
 def _rate_limited(e: SMTError) -> bool:
@@ -298,54 +329,75 @@ async def snapshot_fundamentals(
     return out
 
 
+ToolCaller = Callable[[str, str, list[Bar], dict[str, Any]], Awaitable[dict]]
+
+
 async def snapshot_sestante(
-    store: Store, day: date, now: Callable[[], datetime], *,
-    call_tool: Callable[[str, str, list[Bar]], Awaitable[dict]],
-    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    store: Store, day: date, now: Callable[[], datetime], *, call_tool: ToolCaller,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep, timer: Callable[[], float] = _time.monotonic,
 ) -> dict[str, Any]:
-    """Sestante's answers for the month's stocks not written yet for `day`: {"ok", "errore", "finito", "fermato"},
-    or {"esito": "spenta"} with the switch off (no call at all)."""
+    """Sestante's answers for the month's stocks not written yet for `day`: {"ok", "errore", "senza_barre", "finito",
+    "fermato"}, or {"esito": "spenta"} with the switch off (no call at all). One call at a time, never two within
+    SESTANTE_GAP_S (measured on `timer` from the end of the previous call: a sleep that wakes early waits again)."""
     if not await store.sestante_on():
         return {"esito": "spenta"}
     symbols = await store.month_set(day.strftime("%Y-%m"))
     done = await store.sestante_done(day)
-    out: dict[str, Any] = {"ok": 0, "errore": 0, "finito": True, "fermato": False}
+    out: dict[str, Any] = {"ok": 0, "errore": 0, "senza_barre": 0, "finito": True, "fermato": False}
     in_row = 0
+    last_end: float | None = None
+
+    async def pace() -> None:
+        if last_end is None:
+            return
+        while (wait := SESTANTE_GAP_S - (timer() - last_end)) > 0:
+            await sleep(wait + PACE_MARGIN_S)
+
     for sym in symbols:
         todo = [t for t in TOOLS if (sym, t) not in done]
         if not todo:
             continue
         bars = await store.daily_bars(sym, day, max(N_BARS.values()))
+        storico = await store.storico_1d(day)
         for tool in todo:
             if not in_window(now()):
                 out["finito"] = False
                 return out
-            asked_at = now()
-            row: dict[str, Any] = {"day": day, "symbol": sym, "tool": tool, "asked_at": asked_at,
-                                   "answered_at": None, "status": "errore", "message": None, "answer": None}
             tool_bars = bars[-N_BARS[tool]:]
+            row: dict[str, Any] = {"day": day, "symbol": sym, "tool": tool, "asked_at": now(),
+                                   "answered_at": None, "status": "errore", "message": None, "answer": None,
+                                   "versione": None, "http_status": None, "bars_n": len(tool_bars),
+                                   "bars_sha256": bars_fingerprint(tool_bars) if tool_bars else None,
+                                   "storico_1d": storico}
             if len(tool_bars) < MIN_BARS[tool]:  # no call: our history is too short, not Sestante's fault
-                row["message"] = f"barre insufficienti ({len(tool_bars)} < {MIN_BARS[tool]})"
+                row["message"] = f"{BARS_SHORT} ({len(tool_bars)} < {MIN_BARS[tool]})"
+                row["bars_sha256"] = None  # nothing was sent
                 await store.write_sestante(row)
-                out["errore"] += 1
+                out["senza_barre"] += 1
                 continue
+            await pace()
+            row["asked_at"] = now()
+            meta: dict[str, Any] = {}
             try:
-                answer = await call_tool(tool, sym, tool_bars)
+                answer = await call_tool(tool, sym, tool_bars, meta)
             except Exception as e:  # noqa: BLE001  stored, the night goes on
                 row["message"] = (e.message if isinstance(e, SMTError) else f"{type(e).__name__}: {e}")[:500]
+                if isinstance(e, SMTError) and isinstance((e.details or {}).get("http_status"), int):
+                    row["http_status"] = e.details["http_status"]  # type: ignore[index]
                 out["errore"] += 1
                 in_row += 1
             else:
-                row.update(answered_at=now(), status="ok", answer=_jsonable(answer))
+                row.update(answered_at=now(), status="ok", answer=_jsonable(answer),
+                           versione=_jsonable(meta.get("versione")))
                 out["ok"] += 1
                 in_row = 0
+            last_end = timer()
             await store.write_sestante(row)
             await job_tick()
             if in_row >= MAX_ERRORS_IN_ROW:
                 log.warning("lab snapshot: Sestante failed %d times in a row, stopped for tonight", in_row)
                 out["fermato"] = True
                 return out
-            await sleep(SESTANTE_GAP_S)
     return out
 
 
@@ -355,7 +407,7 @@ class LabSnapshotJob:
     def __init__(self, sessionmaker: async_sessionmaker[AsyncSession] | None, router: Any, redis: Any, *,
                  clock: Callable[[], datetime] = lambda: datetime.now(UTC), settings: Any = None,
                  store: Store | None = None, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-                 call_tool: Callable[[str, str, list[Bar]], Awaitable[dict]] | None = None,
+                 call_tool: ToolCaller | None = None,
                  check_s: float = CHECK_S) -> None:
         self._sm = sessionmaker
         self._router = router

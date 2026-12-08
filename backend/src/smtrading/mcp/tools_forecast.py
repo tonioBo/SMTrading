@@ -90,6 +90,20 @@ def sestante_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {key.get_secret_value()}"} if key else {}
 
 
+def sestante_unavailable(exc: Exception) -> SMTError:
+    """PROVIDER_UNAVAILABLE for a call Sestante did not answer; a refusal (4xx/5xx) keeps its HTTP status in the
+    details (`http_status`: the lab's nightly snapshot stores it with the error row)."""
+    details = ({"http_status": exc.response.status_code} if isinstance(exc, httpx.HTTPStatusError) else None)
+    return SMTError(ErrorCode.PROVIDER_UNAVAILABLE, f"Sestante did not answer: {type(exc).__name__}", details)
+
+
+def keep_versione(meta: dict | None, out: Any) -> None:
+    """Sestante's «versione» of an answer ({strumento, codice, allenato_fino}, every answer since 08/12) into `meta`,
+    when the caller asked for it (the lab's nightly snapshot); the tools' answers to agents stay as they are."""
+    if meta is not None:
+        meta["versione"] = out.get("versione") if isinstance(out, dict) else None
+
+
 def check_bars(sym: str, bars: list[Bar], what: str) -> None:
     if len(bars) < MIN_BARS:
         raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE,
@@ -108,9 +122,9 @@ async def _get_forecast(ctx: ToolCtx, symbol: Any, timeframe: Any, horizon: Any)
 
 
 async def forecast_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: int, bars: list[Bar], *,
-                             caller: dict | None = None) -> dict:
+                             caller: dict | None = None, meta: dict | None = None) -> dict:
     """The answer of get_forecast from bars already fetched (the tool, the portal's «Sestante» page and the lab's
-    nightly snapshot, which names itself as `caller`)."""
+    nightly snapshot, which names itself as `caller` and gets Sestante's «versione» in `meta`)."""
     ng = await neurograph_base(session)
     check_bars(sym, bars, "a forecast")
     instr = await session.get(Instrument, canonical_symbol(sym))
@@ -124,7 +138,8 @@ async def forecast_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: 
         r.raise_for_status()
         out = r.json()
     except (httpx.HTTPError, ValueError) as exc:
-        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, f"Sestante did not answer: {type(exc).__name__}") from exc
+        raise sestante_unavailable(exc) from exc
+    keep_versione(meta, out)
     try:
         q = out["quantili"]
         last = float(out["ultimo"])

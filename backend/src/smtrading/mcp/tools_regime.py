@@ -39,9 +39,11 @@ from smtrading.mcp.tools_forecast import (
     N_BARS,
     _events,
     check_bars,
+    keep_versione,
     neurograph_base,
     neurograph_caller,
     sestante_headers,
+    sestante_unavailable,
 )
 from smtrading.mcp.tools_market import _int, _router, _str, _timeframe
 
@@ -63,9 +65,9 @@ async def _get_regime(ctx: ToolCtx, symbol: Any, timeframe: Any, horizon: Any) -
 
 
 async def regime_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: int, bars: list[Bar], *,
-                           caller: dict | None = None) -> dict:
+                           caller: dict | None = None, meta: dict | None = None) -> dict:
     """The answer of get_regime from bars already fetched (the tool, the portal's «Sestante» page and the lab's
-    nightly snapshot, which names itself as `caller`)."""
+    nightly snapshot, which names itself as `caller` and gets Sestante's «versione» in `meta`)."""
     ng = await neurograph_base(session)
     check_bars(sym, bars, "the regime")
     instr = await session.get(Instrument, canonical_symbol(sym))
@@ -79,7 +81,8 @@ async def regime_from_bars(session: AsyncSession, sym: str, tf: Timeframe, h: in
         r.raise_for_status()
         out = r.json()
     except (httpx.HTTPError, ValueError) as exc:
-        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, f"Sestante did not answer: {type(exc).__name__}") from exc
+        raise sestante_unavailable(exc) from exc
+    keep_versione(meta, out)
     try:
         v, m = out["volatilita"], out["movimento"]
         res: dict[str, Any] = {
