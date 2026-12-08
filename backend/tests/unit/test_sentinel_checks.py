@@ -357,7 +357,7 @@ def test_leaks_grouped_by_portfolio_and_global():
 
 
 def test_portfolio_leak_key_is_one_per_portfolio_per_rome_day():
-    """A portfolio no agent can access (the drills): one key per Rome day, whatever the
+    """A portfolio of the totals no agent can access: one key per Rome day, whatever the
     rows; the global leak keeps one key per new row batch."""
     def keys(rows, now):
         return {f.key for f in checks.leak_findings(rows, now, "Europe/Rome")}
