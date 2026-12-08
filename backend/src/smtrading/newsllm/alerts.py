@@ -16,8 +16,9 @@ from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from smtrading.marketdata.cache import read_quote
 from smtrading.newsllm.models import NewsClassification
@@ -122,15 +123,18 @@ async def _summary(session: AsyncSession) -> int:
 async def sentinel_alerts(session: AsyncSession, redis: Any, row_ids: list[int], *, now: datetime,
                           tz: str) -> dict[str, int]:
     """Sends the waiting summary, then the alerts of the rows `row_ids` (this round's). The caller commits."""
-    told = await _summary(session)
+    told_n = await _summary(session)
     sent = 0
+    told = aliased(NewsClassification)
     if row_ids:
         cands = (await session.execute(
             select(NewsClassification, NewsRow).join(NewsRow, NewsRow.id == NewsClassification.news_id)
             .where(NewsClassification.id.in_(row_ids), NewsClassification.esito == "ok",
                    NewsClassification.simbolo.is_not(None), NewsClassification.avviso.is_(None),
                    or_(NewsClassification.grave_modello.is_(True), NewsClassification.grave_regola.is_(True)),
-                   NewsRow.published_at >= now - MAX_AGE)
+                   NewsRow.published_at >= now - MAX_AGE,
+                   ~exists().where(told.news_id == NewsClassification.news_id, told.id != NewsClassification.id,
+                                   told.avviso.is_not(None)))  # already told under another version
             .order_by(NewsRow.published_at.desc(), NewsClassification.id))).all()
         groups: dict[str, list[tuple[NewsClassification, NewsRow]]] = defaultdict(list)
         for c, n in cands:
@@ -152,9 +156,9 @@ async def sentinel_alerts(session: AsyncSession, redis: Any, row_ids: list[int],
             for c, _ in rest:
                 c.avviso = "in_riepilogo"
     await session.flush()
-    if sent or told:
-        log.info("news sentinel: %d alert(s), %d news in a summary", sent, told)
-    return {"avvisi": sent, "riepilogo": told}
+    if sent or told_n:
+        log.info("news sentinel: %d alert(s), %d news in a summary", sent, told_n)
+    return {"avvisi": sent, "riepilogo": told_n}
 
 
 async def alerts_today(session: AsyncSession, since: datetime) -> int:
