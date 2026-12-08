@@ -1,7 +1,8 @@
 # Opzioni su Alpaca: integrazione costruita e spenta
 
-Data: 08/12/2026. Stato: **bozza, da approvare da Matteo** (le scelte aperte sono in fondo, «Decisioni aperte
-per Matteo»). Piano: `docs/superpowers/plans/2026-12-08-opzioni.md`.
+Data: 08/12/2026. Stato: **approvata da Matteo l'08/12 per le fasi 0–2**, con le decisioni della sezione
+«Decisioni (08/12)», che prevalgono sul resto del testo; le domande 5–8 restano aperte. Piano:
+`docs/superpowers/plans/2026-12-08-opzioni.md`.
 
 Decisione di Matteo dell'08/12: «per le opzioni per ora sviluppa l'integrazione ma teniamola spenta». Quindi
 tutto quello che segue si costruisce, si prova nei test e resta **spento**: nessun portafoglio, nessun agente,
@@ -393,7 +394,25 @@ Ogni fase si mette in linea ad agenti fermi, come gli altri rilasci.
     spento.
 11. Limiti di default del profilo nella tabella del §8.
 
+## Decisioni (08/12)
+
+Risposte di Matteo dell'08/12 alle domande 1–4 qui sotto; prevalgono sul resto del testo.
+
+1. **Prezzi: feed gratuito di Alpaca** per ora. L'abbonamento si decide più avanti, comunque **prima** di
+   qualsiasi conto reale (fase 4).
+2. **Portafoglio di prova della fase 1: nuovo**, «Opzioni prova», simulato, **10.000 €**, **fuori dai totali**
+   (`in_totals = false`). Si crea solo quando la fase 1 viene messa in linea (non prima, non dal codice della
+   fase 1), con un profilo di rischio proprio che ammette le opzioni con i limiti di default.
+3. **Limiti di default confermati**: 200 € di premio per ordine, 5 % del patrimonio, 5 contratti per ordine,
+   7–120 giorni alla scadenza, spread massimo 15 %.
+4. **Chiusura automatica il giorno di borsa prima della scadenza, dalle 15:00 di New York**
+   (`options_close_days_before = 1`).
+
+**Ancora aperte**: le domande 5–8 (fase 3, ruoli degli agenti, conto reale, orari estesi).
+
 ## Decisioni aperte per Matteo
+
+Le domande 1–4 hanno avuto risposta l'08/12 (sezione sopra); restano aperte la 5, la 6, la 7 e la 8.
 
 1. **Feed dei prezzi**: restare sul feed gratuito `indicative` (prezzi non veri, simulazione approssimata) o
    prendere l'abbonamento OPRA di Alpaca (Algo Trader Plus, che porterebbe anche i prezzi delle azioni in tempo
