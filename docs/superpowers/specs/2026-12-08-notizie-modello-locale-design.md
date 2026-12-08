@@ -121,6 +121,10 @@ in `/tmp/claude-1000/s/771029346491/scratchpad/spike/` (temporanei).
   **Interruttori** (aggiunta di Matteo, 08/12): uno generale per tutta la funzione e uno per lavoro
   (classificazione, avvisi della sentinella, recupero notturno), con conferma, registrati nelle attività; spento =
   nessun lavoro e nessuna chiamata al modello. Dopo la messa in linea tutto spento finché non lo accendiamo.
+- **Fiume dei flussi** e **Lavori notturni** (aggiunta di Matteo, 08/12): nel fiume un nodo «Modello locale (GPU)»
+  con i suoi collegamenti (notizie → classificazione → sentinella/Telegram, archivio del laboratorio) e i conteggi
+  come gli altri; nella pagina dei lavori notturni il recupero delle notizie passate (e la riclassificazione al
+  cambio di versione) con finestra, stato e ultimo esito.
 
 ## Cosa resta al costruttore
 
