@@ -25,7 +25,7 @@ from smtrading.datasources import gateway
 from smtrading.flow import pulses
 from smtrading.instruments.models import Instrument
 from smtrading.newsllm import prompt, rules
-from smtrading.newsllm.client import LlmUnavailable, LocalLlm
+from smtrading.newsllm.client import LlmRejected, LlmUnavailable, LocalLlm
 from smtrading.newsllm.models import NewsClassification
 from smtrading.newsllm.settings import CONNECTOR, version_of
 from smtrading.storico.dati_models import NewsRow
@@ -92,7 +92,15 @@ async def _store(sm: async_sessionmaker[AsyncSession], values: dict) -> int | No
 async def _read_one(sm, src: LocalLlm, news: NewsRow, version: str, out: BatchResult) -> None:
     """Asks and stores one news item; LlmUnavailable / SMTError leave to the caller."""
     tags = list(news.symbols or [])
-    text, secs = await src.chat(prompt.request_body(src.model, news.title, tags))
+    try:
+        text, secs = await src.chat(prompt.request_body(src.model, news.title, tags))
+    except LlmRejected as e:
+        if await src.serves_model() is not True:  # llama-swap does not serve the model: a config to fix
+            raise src._fail(f"{e}: modello «{src.model}» non configurato in llama-swap") from None
+        await _store(sm, {"news_id": news.id, "version": version, "model": src.model, "esito": "errore",
+                          "errore": f"richiesta rifiutata dal modello ({e})"})
+        out.errors += 1
+        return
     base = {"news_id": news.id, "version": version, "model": src.model,
             "seconds": Decimal(str(round(secs, 2)))}
     out.seconds.append(secs)

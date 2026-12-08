@@ -39,17 +39,21 @@ async def env(fresh_db, redis_url, monkeypatch):
     await pulses.clear(redis)
     calls: list[dict] = []
     replies: list = []
-    probe = {"down": False, "running": []}
+    probe = {"down": False, "running": [], "models": ["qwen3-4b-instruct-2507"]}
 
     def handler(req: httpx.Request) -> httpx.Response:
         if probe["down"]:
             raise httpx.ConnectError("refused")
         if req.url.path == "/running":
             return httpx.Response(200, json={"running": probe["running"]})
+        if req.url.path == "/v1/models":
+            return httpx.Response(200, json={"object": "list", "data": [{"id": m} for m in probe["models"]]})
         calls.append(json.loads(req.content))
         r = replies.pop(0) if replies else answer()
         if isinstance(r, Exception):
             raise r
+        if isinstance(r, httpx.Response):
+            return r
         return httpx.Response(200, json={"choices": [{"message": {"content": r}}]})
 
     monkeypatch.setattr(gateway, "client_factory",
@@ -133,6 +137,30 @@ async def test_bad_answer_is_an_error_row(env):
     assert r.esito == "errore" and r.errore and r.tipo is None
     again = await classify.classify_batch(env.sm, env.redis, recent=True, now=NOW, limit=10)
     assert again.classified == again.errors == 0 and len(env.calls) == 1
+
+
+async def test_a_request_rejected_for_one_news_is_an_error_row(env):
+    """llama-swap answers 400 for one headline (context, grammar) while the model is configured: that news gets an
+    `errore` row and the round goes on — it must not stop every round and the backfill at that item."""
+    await env.news("Tesla news 1", NOW - timedelta(hours=2))
+    await env.news("Tesla news 2", NOW - timedelta(hours=1))
+    env.replies.append(httpx.Response(400, json={"error": "context too long"}))
+    res = await classify.classify_batch(env.sm, env.redis, recent=True, now=NOW, limit=10)
+    assert (res.classified, res.errors, res.unreachable, res.error) == (1, 1, False, None)
+    err = [r for r in await rows(env.sm) if r.esito == "errore"]
+    assert len(err) == 1 and "HTTP 400" in err[0].errore
+
+
+async def test_a_rejection_for_a_model_llama_swap_lacks_stops_the_round(env):
+    """The same 400 when llama-swap does not serve the model (config mistake): no error rows, the round stops as
+    «not reachable» and the queue stays for when the config is fixed."""
+    await env.news("Tesla news 1", NOW - timedelta(hours=2))
+    await env.news("Tesla news 2", NOW - timedelta(hours=1))
+    env.probe["models"] = ["altro-modello"]
+    env.replies.extend([httpx.Response(400, json={"error": "no model"})] * 2)
+    res = await classify.classify_batch(env.sm, env.redis, recent=True, now=NOW, limit=10)
+    assert res.unreachable is True and res.errors == 0 and "llama-swap" in (res.error or "")
+    assert await rows(env.sm) == []
 
 
 async def test_connector_off_makes_no_call(env):

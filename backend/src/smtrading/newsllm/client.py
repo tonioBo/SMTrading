@@ -32,6 +32,18 @@ class LlmUnavailable(SourceError):
     """The local model did not answer, or answered something that is not a chat completion."""
 
 
+REJECTED_STATUSES = frozenset({400, 413, 422})  # about the request (one headline), not about the server
+
+
+class LlmRejected(Exception):
+    """llama-swap refused this one request (HTTP 400/413/422): about the news item when the model is served
+    (see `LocalLlm.serves_model`), a configuration mistake otherwise."""
+
+    def __init__(self, status: int):
+        super().__init__(f"HTTP {status}")
+        self.status = status
+
+
 def _float(v: Any, default: float) -> float:
     try:
         f = float(v)
@@ -78,6 +90,8 @@ class LocalLlm(DataSource):
                                      timeout=httpx.Timeout(self.timeout_s, connect=CONNECT_TIMEOUT_S))
         except httpx.HTTPError as e:  # never the URL
             raise self._fail(type(e).__name__) from None
+        if r.status_code in REJECTED_STATUSES:
+            raise LlmRejected(r.status_code)
         if r.status_code >= 400:
             raise self._fail(f"HTTP {r.status_code}")
         try:
@@ -89,6 +103,15 @@ class LocalLlm(DataSource):
         if self.outcome is None or self.outcome[0]:
             self.outcome = (True, None)
         return text, time.monotonic() - t0
+
+    async def serves_model(self) -> bool | None:
+        """Whether llama-swap lists this model (`/v1/models`); None when that cannot be read. Never raises."""
+        try:
+            r = await self.http.get(f"{self.base_url}/v1/models", timeout=STATUS_TIMEOUT_S)
+            ids = {m.get("id") for m in r.json().get("data", []) if isinstance(m, dict)} if r.status_code < 400 else None
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return None
+        return None if ids is None else self.model in ids
 
     async def running(self) -> dict[str, Any]:
         """{raggiungibile, caricato (None: unknown), errore?}; never raises."""
