@@ -194,6 +194,22 @@ def _guard(fn):
     return wrapper
 
 
+def _merge_errors(errors: list[SMTError]) -> SMTError | None:
+    """One error for several failing groups: the first one's code and message, the missing
+    symbols of all, each provider's error (prefixed by its asset class when they differ)."""
+    if len(errors) <= 1:
+        return errors[0] if errors else None
+    symbols: list[str] = []
+    merged: dict[str, str] = {}
+    for e in errors:
+        d = e.details or {}
+        symbols.extend(d.get("symbols") or [])
+        for name, why in (d.get("errors") or {}).items():
+            merged[f"{d.get('asset_class')}:{name}"] = why
+    first = errors[0]
+    return SMTError(first.code, first.message, {"symbols": symbols, "errors": merged})
+
+
 def _invalid(message: str, **details: Any) -> SMTError:
     return SMTError(ErrorCode.INVALID_ORDER, message, details or None)
 
@@ -747,6 +763,29 @@ class MarketDataRouter:
         return {s: result[s] for s in instrs}
 
     @_guard
+    async def poll_quotes(
+        self, symbols: list[str]
+    ) -> tuple[dict[str, Quote], SMTError | None]:
+        """A fresh quote (max_age_s=0) of every symbol a provider served, and the error of
+        the rest (None: all served; details `symbols`: the missing ones, `errors`: why each
+        provider failed). Unlike get_quotes, a symbol no provider serves does not cost the
+        others their quotes: the poller backs off only the missing ones (08/12/2026, 50 EU
+        symbols were backed off together while Yahoo's bucket refused and the fallbacks
+        missed a few). An unknown symbol still raises."""
+        if not symbols:
+            return {}, None
+        instrs = await self._resolve(symbols)
+        key = "pollquotes:" + ",".join(sorted(instrs))
+        failures: list[SMTError] = []
+
+        async def run() -> tuple[dict[str, Quote], list[SMTError]]:
+            got = await self._quotes(instrs, 0, failures=failures)
+            return got, failures
+
+        got, errors = await self._single_flight(key, run)
+        return {s: got[s] for s in instrs if s in got}, _merge_errors(errors)
+
+    @_guard
     async def probe_quote(
         self, symbol: str, asset_class: AssetClass, provider_symbols: dict | None = None
     ) -> Quote:
@@ -801,10 +840,15 @@ class MarketDataRouter:
         except Exception:
             log.warning("quote cache write failed for %s", q.symbol, exc_info=True)
 
-    async def _quotes(self, instrs: dict[str, _Instr], max_age_s: int) -> dict[str, Quote]:
+    async def _quotes(self, instrs: dict[str, _Instr], max_age_s: int,
+                      failures: list[SMTError] | None = None) -> dict[str, Quote]:
         """Cached quotes first, then the providers in priority order. Each provider quote
         passes the quality guard (marketdata.quality): a `jump` or `disagree` one waits
-        for the next providers' consensus and, unconfirmed, is returned `suspect`."""
+        for the next providers' consensus and, unconfirmed, is returned `suspect`.
+
+        A group (asset class) with symbols no provider served raises its error, unless
+        `failures` is given: then the error is appended there and the other groups go on
+        (poll_quotes)."""
         result: dict[str, Quote] = {}
         now = datetime.now(UTC)
         for sym, instr in instrs.items():
@@ -888,10 +932,13 @@ class MarketDataRouter:
                 await self._store_quote(q)
             await guard.accepted(accepted)
             await guard.record(events)
-            if pending:  # stop at the first failing group
-                raise outcome.error(
+            if pending:
+                err = outcome.error(
                     Capability.quote, {"asset_class": str(asset_class), "symbols": list(pending)}
                 )
+                if failures is None:  # stop at the first failing group
+                    raise err
+                failures.append(err)
         return result
 
     # ---------------------------------------------------------------- day changes

@@ -20,8 +20,9 @@ POLL_CHUNK_SIZE (a provider's token bucket admits a batch all or nothing: a big 
 could starve forever while single-symbol reads take the tokens), or of the first quote
 provider's `quote_batch_max` when it prices a multi-symbol request by its HTTP requests
 (Alpaca: every due US symbol in one chunk, 2 tokens; Yahoo: 50 symbols a v7 request, one
-token); a chunk that fails waits
-before its next poll, 5 -> 10 -> 20 -> 40 -> 60 s (POLL_BACKOFF_*), reset on a success.
+token); the symbols of a chunk that no provider served wait before their next poll,
+5 -> 10 -> 20 -> 40 -> 60 s (POLL_BACKOFF_*), reset on a success; the quotes the chunk did get
+are kept and cached (router.poll_quotes), and the warning names each provider's error.
 
 Every stream tick passes the router's quote quality guard (marketdata.quality) before it
 is written: a tick that jumps or disagrees with another provider is written marked
@@ -148,6 +149,15 @@ if redis.call('GET', KEYS[1]) == ARGV[1] then
 end
 return 0
 """
+
+
+def _why(e: SMTError) -> str:
+    """The error's message and each provider's error (details `errors`): «rate_limited»
+    (the token bucket refused), «missing: …» (absent from the answer), an exception."""
+    errors = (e.details or {}).get("errors") if isinstance(e.details, dict) else None
+    if not errors:
+        return e.message
+    return f"{e.message} (" + "; ".join(f"{k}: {v}" for k, v in errors.items()) + ")"
 
 
 def _s(v) -> str:
@@ -493,20 +503,29 @@ class StreamManager:
         return True
 
     async def _poll_group(self, asset_class: AssetClass, symbols: list[str]) -> None:
+        """One chunk. The router caches every quote it got (write_quote); only the symbols no
+        provider served back off, so one missing symbol never holds back the others."""
         try:
-            # the router writes every fetched quote to the cache (write_quote)
-            await self._router.get_quotes(symbols, max_age_s=0)
+            got, err = await self._router.poll_quotes(symbols)
         except SMTError as e:
             wait = self._back_off(symbols)
             log.warning("polling %s %s failed: %s; next try in %.0f s", asset_class,
-                        symbols, e, wait)
+                        symbols, _why(e), wait)
+            return
         except Exception:
             wait = self._back_off(symbols)
             log.warning("polling %s %s failed; next try in %.0f s", asset_class, symbols,
                         wait, exc_info=True)
-        else:
-            for s in symbols:
+            return
+        for s in symbols:
+            if s in got:
                 self._poll_backoff.pop(s, None)
+        failed = [s for s in symbols if s not in got]
+        if failed:
+            wait = self._back_off(failed)
+            log.warning("polling %s: %d of %d symbols failed %s: %s; next try in %.0f s",
+                        asset_class, len(failed), len(symbols), failed,
+                        _why(err) if err is not None else "not returned", wait)
 
     def _back_off(self, symbols: list[str]) -> float:
         """Doubles the chunk's wait (POLL_BACKOFF_FIRST_S .. POLL_BACKOFF_MAX_S)."""
