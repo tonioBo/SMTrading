@@ -3,6 +3,8 @@
 Data: 08/12/2026. Stato: **approvata da Matteo l'08/12 per le fasi 0–2**, con le decisioni della sezione
 «Decisioni (08/12)», che prevalgono sul resto del testo; le domande 5–8 restano aperte. Piano:
 `docs/superpowers/plans/2026-12-08-opzioni.md`.
+Fase 1 (simulata, compiti 1–16 del piano) costruita l'08/12 sul ramo `feat/opzioni-fase1`, tutta spenta;
+l'accensione segue la lista nel README («Opzioni (spente)» → «Messa in funzione»).
 
 Decisione di Matteo dell'08/12: «per le opzioni per ora sviluppa l'integrazione ma teniamola spenta». Quindi
 tutto quello che segue si costruisce, si prova nei test e resta **spento**: nessun portafoglio, nessun agente,

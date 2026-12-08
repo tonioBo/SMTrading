@@ -695,6 +695,30 @@ strumento sconosciuto. `place_order` su un simbolo di opzione rimanda a `place_o
 `close_position` chiude un'opzione con un limite al bid; `get_positions` mostra contratti, scadenza,
 strike, tipo e giorni alla scadenza.
 
+Dove si vedono: *Posizioni* e la scheda del portafoglio indicano «N contratti», la scadenza e i giorni che
+mancano; la TV scrive «2 contr. AAPL call 150 · 15/01»; il diario chiude un'opzione alla chiusura del giorno
+prima della scadenza, alla scadenza senza valore, all'esercizio o alla regolazione al valore intrinseco; il
+Resoconto ha una riga «Opzioni» solo nei periodi con operazioni su opzioni; gli eventi di scadenza arrivano
+su Telegram. Catena delle opzioni e modulo d'ordine compaiono nella scheda del titolo (*Mercati*) solo a
+interruttore acceso, per i titoli USA.
+
+#### Messa in funzione (fase 1, simulata)
+
+Niente di questo lo fa il codice né il rilascio: lo fa una persona, dopo la decisione di Matteo.
+
+1. Rilascio con gli agenti fermi (migrazioni 0070–0072: interruttore, contratti, commissione per
+   contratto; tutto nasce spento).
+2. Una persona crea il portafoglio simulato «Opzioni prova» da 10.000 €, fuori dai totali, con un profilo di
+   rischio «Opzioni prova» con «Opzioni ammesse» e i limiti predefiniti, e accende «Opzioni ammesse» sul
+   portafoglio.
+3. In *Connettori* abilita `alpaca_options` (dati gratuiti di Alpaca; servono le chiavi del connettore
+   `alpaca`).
+4. In *Impostazioni* → «Opzioni» accende l'interruttore di sistema (chiede conferma). Spegnerlo riporta il
+   catalogo MCP all'impronta di oggi; le posizioni aperte si possono solo chiudere e la chiusura del giorno
+   prima della scadenza continua.
+5. Nessun ruolo riceve ancora gli strumenti delle opzioni (decisione di Matteo); il denaro reale e le vendite
+   coperte restano rifiutati.
+
 ### Agenti e Paperclip
 
 Token e permessi si gestiscono in *Agenti* (il token è mostrato una sola volta; *Rigenera
