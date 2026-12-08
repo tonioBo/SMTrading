@@ -561,3 +561,25 @@ async def test_daily_bars_sip_for_the_liquidity_check(provider):
     await provider.daily_bars_sip({"AAPL": "AAPL"}, now - timedelta(days=30), now - timedelta(hours=1))
     params = route.calls.last.request.url.params
     assert params["feed"] == "sip" and params["timeframe"] == "1Day"
+
+
+@respx.mock
+async def test_daily_and_weekly_stock_bars_split_adjusted_intraday_raw(provider):
+    """08/12/2026: Alpaca's default is `adjustment=raw`, so a split was a fake jump in the daily history. Daily and
+    weekly stock bars are asked split-adjusted, as Yahoo's `Close` (not dividend-adjusted: `split`, not `all`);
+    intraday bars stay raw (the live stream and quotes are raw, and Sestante's «barre1m» days already sent are)."""
+    route = respx.get(f"{API}/v2/stocks/bars").respond(200, json={"bars": {}})
+    crypto = respx.get(f"{API}/v1beta3/crypto/us/bars").respond(200, json={"bars": {}})
+    start, end = datetime(2022, 1, 3, tzinfo=UTC), datetime(2022, 2, 3, tzinfo=UTC)
+    for tf in (Timeframe.d1, Timeframe.w1):
+        await provider.get_bars("AAPL", "AAPL", tf, start, end)
+        assert route.calls.last.request.url.params["adjustment"] == "split"
+    await provider.get_bars_many([("AAPL", "AAPL"), ("MSFT", "MSFT")], Timeframe.d1, start, end)
+    assert route.calls.last.request.url.params["adjustment"] == "split"
+    await provider.daily_bars_sip({"AAPL": "AAPL"}, start, end)
+    assert route.calls.last.request.url.params["adjustment"] == "split"
+    for tf in (Timeframe.m1, Timeframe.m5, Timeframe.m15, Timeframe.h1):
+        await provider.get_bars("AAPL", "AAPL", tf, start, end)
+        assert "adjustment" not in route.calls.last.request.url.params
+    await provider.get_bars("BTC-USD", "BTC/USD", Timeframe.d1, start, end)  # crypto: no splits, no parameter
+    assert "adjustment" not in crypto.calls.last.request.url.params

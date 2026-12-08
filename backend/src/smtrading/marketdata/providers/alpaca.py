@@ -46,6 +46,13 @@ TIMEFRAMES = {
     Timeframe.d1: "1Day",
     Timeframe.w1: "1Week",
 }
+# 08/12/2026: the stock bars endpoint answers `adjustment=raw` by default: a split was a fake jump in the daily
+# history (bars_1d, signals, Sestante). Daily and longer bars are asked split-adjusted, as Yahoo's `Close`
+# (yfinance `auto_adjust=False`: split-adjusted, not for dividends, so `split` and not `all`). Intraday bars stay raw,
+# as traded: the live stream's minute bars and the quotes are raw, the minute history and Sestante's «barre1m» days
+# already sent are raw and are never fetched again, so an adjusted fetch would put a jump between old and new
+# minutes; within a day and since the last split raw and adjusted are the same. Crypto: no splits, no parameter.
+SPLIT_ADJUSTED = frozenset({Timeframe.d1, Timeframe.w1})
 
 
 def _dec(value: object) -> Decimal | None:
@@ -342,6 +349,8 @@ class AlpacaProvider(DataProvider):
         }
         if not crypto:
             params["feed"] = feed or self._bars_feed(end)
+            if timeframe in SPLIT_ADJUSTED:
+                params["adjustment"] = "split"
         own = feed is None and ctx is not None and not crypto and params.get("feed") == ctx.feed \
             and ctx.feed != DEFAULT_FEED
         out: dict[str, list[Bar]] = {}
