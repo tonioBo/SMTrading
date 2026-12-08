@@ -1159,3 +1159,39 @@ async def test_0066_daily_rows_ended_short_get_a_probe(fresh_db):
             "select symbol || ' ' || kind, probe_on - current_date from price_backfill"))).all())
     await engine.dispose()
     assert rows == {"AAPL 1d": 0, "LIN 1d": 0, "SAP 1d": 7, "MSFT 1d": None, "AAPL 1m": None}
+
+
+async def test_0067_tv_lab_screen_up_down(fresh_db):
+    """0067: the «Sperimentatore» screen (`lab`) passes the check at head; the downgrade sends
+    a selection on it back to «campaign» and takes it out of the rotation lists (an emptied
+    list is «every screen»); upgrade allows it again."""
+    import asyncio
+    import uuid
+
+    from smtrading.common.db import make_engine
+
+    async def run(sql: str, **kw):
+        engine = make_engine(fresh_db)
+        async with engine.begin() as conn:
+            res = await conn.execute(text(sql), kw)
+            rows = res.all() if res.returns_rows else None
+        await engine.dispose()
+        return rows
+
+    ids = [uuid.uuid4(), uuid.uuid4()]
+    for uid, rot in zip(ids, (["markets", "lab"], ["lab"]), strict=True):
+        await run("insert into admin_users (id, email, password_hash, role)"
+                  " values (:id, :e, 'x', 'viewer')", id=uid, e=f"{uid.hex[:8]}@example.com")
+        await run("insert into tv_displays (user_id, screen, rotation_screens)"
+                  " values (:id, 'lab', cast(:r as jsonb))", id=uid, r=json.dumps(rot))
+    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0066")
+    rows = {r[0]: (r[1], r[2]) for r in await run(
+        "select user_id, screen, rotation_screens from tv_displays where user_id = any(:ids)",
+        ids=ids)}
+    assert rows == {ids[0]: ("campaign", ["markets"]), ids[1]: ("campaign", None)}
+    with pytest.raises(DBAPIError):
+        await run("update tv_displays set screen = 'lab' where user_id = :id", id=ids[0])
+    await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
+    await run("update tv_displays set screen = 'lab' where user_id = :id", id=ids[0])
+    assert await run("select screen from tv_displays where user_id = :id", id=ids[0]) == [
+        ("lab",)]

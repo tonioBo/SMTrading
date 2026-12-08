@@ -34,6 +34,9 @@ user sees in the portal, nothing else. A missing, revoked or foreign link is 401
                                            that has some)
     GET /api/tv-display/campaign_chart     «Andamento della campagna»: the total value day
                                            by day, each portfolio, the goal
+    GET /api/tv-display/lab                «Sperimentatore»: the Laboratorio at a glance
+                                           (strategies by state, the latest trials, last
+                                           night and the next, the cage: `tv.lab_screen`)
 
 Every screen read counts on the «Fiume dei flussi» (`flow.pulses`, Database or Prezzi → Schermo TV).
 """
@@ -46,13 +49,14 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from smtrading.admin.auth import ENTRY_HEADER, DbSession, RedisClient
+from smtrading.admin.common import DisplayQuotes
 from smtrading.admin.models import AdminUser
 from smtrading.common.errors import ErrorCode
 from smtrading.flow import pulses
 from smtrading.flow.health import flow_health
 from smtrading.flow.summary import WINDOWS
 from smtrading.mcp.dto import to_jsonable
-from smtrading.tv import codes, display, link, sounds
+from smtrading.tv import codes, display, lab_screen, link, sounds
 from smtrading.tv import service as tv
 from smtrading.tv.models import TvDisplay
 
@@ -244,3 +248,10 @@ async def orders(owner: Owner, session: DbSession, redis: RedisClient) -> dict:
 async def campaign_chart(owner: Owner, session: DbSession, redis: RedisClient) -> dict:
     await pulses.add(redis, pulses.TV_READ, "campaign_chart")
     return to_jsonable(await display.campaign_chart_screen(session, now=datetime.now(UTC)))
+
+
+@router.get("/lab")
+async def lab(owner: Owner, session: DbSession, redis: RedisClient,
+              qs: DisplayQuotes) -> dict:
+    await pulses.add(redis, pulses.TV_READ, "lab")
+    return to_jsonable(await lab_screen.lab_screen(session, redis, qs, now=datetime.now(UTC)))

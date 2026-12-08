@@ -105,6 +105,7 @@ DISPLAY_LINK_READS = {
     ("GET", "/api/tv-display/markets"),
     ("GET", "/api/tv-display/orders"),
     ("GET", "/api/tv-display/campaign_chart"),
+    ("GET", "/api/tv-display/lab"),
 }
 SKIPPED_PATHS = {"/health", "/mcp", "/mcp/"}
 

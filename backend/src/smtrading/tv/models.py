@@ -33,7 +33,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from smtrading.common.db import Base
 
-SCREEN_KEYS = ("flow", "campaign", "health", "markets", "orders", "campaign_chart")
+SCREEN_KEYS = ("flow", "campaign", "health", "markets", "orders", "campaign_chart", "lab")
 _SCREENS_SQL = ",".join(f"'{k}'" for k in SCREEN_KEYS)
 PAIRING_STATES = ("idle", "waiting", "ok", "refused", "timeout", "error")
 EVENT_KINDS = ("send", "display", "power_off")
