@@ -20,11 +20,12 @@ from urllib.parse import quote
 
 import pandas as pd
 
-LIGHT = ("bars_1d", "news", "macro", "sentiment", "predictions", "events", "instruments")
+LIGHT = ("bars_1d", "news", "macro", "sentiment", "predictions", "events", "instruments", "fundamentals_daily",
+         "sestante")
 HEAVY = {"bars_1m": ["symbol", "ts", "open", "high", "low", "close", "volume", "known_at"],
          "ticks": ["symbol", "ts", "bid", "ask", "last", "volume", "known_at"]}
 SETS = ("bars_1d", "bars_1m", "ticks", "news", "macro", "sentiment", "predictions", "events",
-        "instruments")
+        "instruments", "fundamentals_daily", "sestante")
 KEEP = 1  # symbols of a heavy set kept in memory
 
 

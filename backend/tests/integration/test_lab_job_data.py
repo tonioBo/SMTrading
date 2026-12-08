@@ -163,3 +163,57 @@ async def test_frames_are_built_off_the_event_loop(db_session, tmp_path, monkeyp
                               "sets": ["news"]})
     await build_job_data(db_session, decl, date(2024, 3, 1), date(2024, 3, 5), tmp_path)
     assert calls, "frames built on the event loop"
+
+
+async def _seed_snapshot(s):
+    await s.execute(text(
+        "INSERT INTO fundamentals_snapshots (day, symbol, provider, collected_at, market_cap, pe, currency) VALUES "
+        "('2024-03-04', 'AAA', 'router', '2024-03-04T22:50Z', 1000, 20, 'USD'), "
+        "('2024-03-05', 'AAA', 'router', '2024-03-06T00:10Z', 1010, 21, 'USD'), "
+        "('2024-03-04', 'ZZZ', 'router', '2024-03-04T22:50Z', 5, 1, 'USD')"))
+    await s.execute(text(
+        "INSERT INTO sestante_snapshots (day, symbol, tool, asked_at, answered_at, status, message, answer) VALUES "
+        "('2024-03-04', 'AAA', 'regime', '2024-03-04T22:51Z', '2024-03-04T22:51:02Z', 'ok', NULL, "
+        "'{\"volatility\": {\"level\": \"high\"}}'), "
+        "('2024-03-04', 'AAA', 'forecast', '2024-03-04T22:52Z', NULL, 'errore', 'Sestante did not answer', NULL)"))
+
+
+async def test_fundamentals_daily_known_at_is_collected_at(db_session, tmp_path):
+    await _seed(db_session)
+    await _seed_snapshot(db_session)
+    decl = parse_declaration({"universe": ["AAA"], "description": "Prova dei fondamentali di ogni notte.",
+                              "sets": ["fundamentals_daily"]})
+    counts = await build_job_data(db_session, decl, date(2024, 3, 1), date(2024, 3, 5), tmp_path)
+    assert counts["fundamentals_daily"] == 2
+    df = pd.read_parquet(tmp_path / "data" / "fundamentals_daily.parquet")
+    assert list(df.columns) == ["symbol", "day", "market_cap", "pe", "eps", "dividend_yield", "high_52w",
+                                "low_52w", "currency", "known_at"]
+    assert set(df["symbol"]) == {"AAA"}
+    assert list(df["known_at"]) == [pd.Timestamp("2024-03-04T22:50Z"), pd.Timestamp("2024-03-06T00:10Z")]
+    assert df["pe"].tolist() == [20.0, 21.0]
+
+
+async def test_sestante_rows_known_at_answer_and_no_errors(db_session, tmp_path):
+    import json
+    await _seed(db_session)
+    await _seed_snapshot(db_session)
+    decl = parse_declaration({"universe": ["AAA"], "description": "Prova delle risposte di Sestante.",
+                              "sets": ["sestante"]})
+    counts = await build_job_data(db_session, decl, date(2024, 3, 1), date(2024, 3, 5), tmp_path)
+    assert counts["sestante"] == 1
+    df = pd.read_parquet(tmp_path / "data" / "sestante.parquet")
+    assert list(df.columns) == ["symbol", "day", "tool", "status", "answer", "known_at"]
+    row = df.iloc[0]
+    assert row["tool"] == "regime" and row["status"] == "ok"
+    assert row["known_at"] == pd.Timestamp("2024-03-04T22:51:02Z")
+    assert json.loads(row["answer"]) == {"volatility": {"level": "high"}}
+
+
+async def test_snapshot_sets_are_counted(db_session):
+    from smtrading.lab.data import count_rows
+    await _seed(db_session)
+    await _seed_snapshot(db_session)
+    decl = parse_declaration({"universe": ["AAA"], "description": "Prova dei conteggi delle istantanee.",
+                              "sets": ["fundamentals_daily", "sestante"]})
+    counts = await count_rows(db_session, decl, date(2024, 3, 1), date(2024, 3, 5))
+    assert counts == {"bars_1d": 2, "fundamentals_daily": 2, "sestante": 1}

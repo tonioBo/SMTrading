@@ -7,7 +7,9 @@ cuts on ``known_at`` for the look-ahead check, so these rules decide what «the 
   because the database has no publication date;
 - sentiment: the day + 1; prediction quotes: the hour + 1 hour;
 - events: the expected values (forecast, previous) at ``first_seen_at`` if earlier than the
-  day before the event, else the day before; the actual value at the event's time (or day).
+  day before the event, else the day before; the actual value at the event's time (or day);
+- the nightly snapshot (``lab.snapshot``): Yahoo fundamentals at ``collected_at``, Sestante's
+  answers at ``answered_at`` (the rows of a failed call are not given).
 
 The heavy sets (minute bars, ticks) are streamed from the database in chunks of
 :data:`CHUNK_ROWS` into one Parquet per symbol, ``data/<set>/<symbol>.parquet`` (the cage reads
@@ -18,6 +20,7 @@ set up to :data:`MAX_LIGHT_ROWS`) and their frames are built off the event loop.
 
 import asyncio
 import calendar
+import json
 import shutil
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, time, timedelta
@@ -152,8 +155,13 @@ _SENTIMENT_WHERE = "FROM sentiment_points WHERE day >= :da AND day <= :db"
 _PREDICTIONS_WHERE = "FROM prediction_quotes WHERE hour >= :a AND hour < :b"
 _EVENTS_WHERE = ("FROM calendar_events WHERE event_date >= :da AND event_date <= :db "
                  "AND (symbol IS NULL OR symbol = ANY(:u))")
+_FUND_DAILY_WHERE = ("FROM fundamentals_snapshots WHERE symbol = ANY(:u) AND day >= :da "
+                     "AND day <= :db")
+_SESTANTE_WHERE = ("FROM sestante_snapshots WHERE symbol = ANY(:u) AND day >= :da AND day <= :db "
+                   "AND status = 'ok' AND answered_at IS NOT NULL")
 _LIGHT_WHERE = {"news": _NEWS_WHERE, "macro": _MACRO_WHERE, "sentiment": _SENTIMENT_WHERE,
-                "predictions": _PREDICTIONS_WHERE, "events": _EVENTS_WHERE}
+                "predictions": _PREDICTIONS_WHERE, "events": _EVENTS_WHERE,
+                "fundamentals_daily": _FUND_DAILY_WHERE, "sestante": _SESTANTE_WHERE}
 
 
 def _params(decl: Declaration, start: date, end: date) -> dict:
@@ -249,6 +257,16 @@ async def build_job_data(session: AsyncSession, decl: Declaration, start: date, 
                                     "first_seen_at " + _EVENTS_WHERE
                            + " ORDER BY event_date, id", p)
         frames["events"] = await asyncio.to_thread(lambda r=rows: _frame(_event_rows(r)))
+    if "fundamentals_daily" in decl.sets:
+        rows = await _rows(session, "SELECT symbol, day, market_cap, pe, eps, dividend_yield, "
+                                    "high_52w, low_52w, currency, collected_at AS known_at "
+                           + _FUND_DAILY_WHERE + " ORDER BY symbol, day", p)
+        frames["fundamentals_daily"] = await asyncio.to_thread(_frame, rows)
+    if "sestante" in decl.sets:
+        rows = await _rows(session, "SELECT symbol, day, tool, status, answer, answered_at AS known_at "
+                           + _SESTANTE_WHERE + " ORDER BY symbol, day, tool", p)
+        frames["sestante"] = await asyncio.to_thread(
+            _frame, ({**r, "answer": json.dumps(r["answer"], sort_keys=True)} for r in rows))
     rows = await _rows(session, "SELECT symbol, name, asset_class, market, currency, lot_size, "
                                 "sector, industry FROM instruments WHERE symbol = ANY(:u)", p)
     frames["instruments"] = await asyncio.to_thread(_frame, rows)

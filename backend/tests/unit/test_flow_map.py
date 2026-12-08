@@ -313,3 +313,9 @@ def test_every_static_link_has_an_event_that_travels_it():
         literal |= {frozenset(p) for p in pairwise(keys)}
     dead = [link for link in STATIC_LINKS if frozenset(link) not in literal | _DYNAMIC_LINKS]
     assert not dead, f"links with no event: {dead}"
+
+
+def test_the_price_history_tells_the_lab_snapshot():
+    """The lab's nightly snapshot (lab.snapshot) writes into the history the lab reads: the node says so."""
+    from smtrading.flow.map import STATIC_NODES
+    assert "istantanea notturna per il Laboratorio" in STATIC_NODES["sp"]["description"]

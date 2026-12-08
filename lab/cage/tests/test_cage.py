@@ -456,3 +456,26 @@ def signals(data):
     assert len(r["cut-2024-01-10"]["signals"]["AAA"]) == 10
     assert r["full"]["status"] == "ok", r["full"]
     assert len(r["full"]["signals"]["LATE"]) == 10
+
+
+def test_cut_hides_snapshot_collected_after_cutoff(tmp_path):
+    """The nightly snapshot sets (fundamentals_daily, sestante) are light sets cut on known_at like the others: a
+    row collected after midnight UTC is not seen by a run cut the day before."""
+    fund = pd.DataFrame({"symbol": ["AAA", "AAA"], "day": [date(2024, 1, 5), date(2024, 1, 8)],
+                         "pe": [20.0, 21.0], "known_at": pd.to_datetime(
+                             ["2024-01-05T22:50Z", "2024-01-09T00:10Z"])})
+    ses = pd.DataFrame({"symbol": ["AAA"], "day": [date(2024, 1, 8)], "tool": ["regime"], "status": ["ok"],
+                        "answer": ['{"x": 1}'], "known_at": pd.to_datetime(["2024-01-09T00:10Z"])})
+    code = '''
+def signals(data):
+    seen = (len(data.fundamentals_daily), len(data.sestante))
+    sig = "buy" if seen == (2, 1) else "hold" if seen == (1, 0) else "sell"
+    return {s: [sig] * len(data.days(s)) for s in data.universe}
+'''
+    job = make_job(tmp_path, code, [{"name": "full", "cutoff": None},
+                                    {"name": "cut-2024-01-08", "cutoff": "2024-01-08"}],
+                   days=10, extra={"fundamentals_daily": fund, "sestante": ses})
+    process_job(job, LIMITS)
+    r = result(job)
+    assert set(r["full"]["signals"]["AAA"].values()) == {"buy"}
+    assert set(r["cut-2024-01-08"]["signals"]["AAA"].values()) == {"hold"}

@@ -146,9 +146,16 @@ def signals(data):
 insieme: per altri simboli serve una strategia nuova), `description` (in italiano semplice,
 20-1000 caratteri: la leggono CEO e portale), `from_date`/`to_date` (**almeno 3 anni** prima
 del periodo nascosto, 1 se il titolo è più giovane), `sets` (oltre a `bars_1d`: `bars_1m`,
-`ticks`, `news`, `macro` con `macro_series`, `sentiment`, `predictions`, `events`),
+`ticks`, `news`, `macro` con `macro_series`, `sentiment`, `predictions`, `events`,
+`fundamentals_daily`, `sestante`),
 `warmup_days` (giorni di storico prima di `from_date`), `stop_pct` facoltativo (diventa lo
-stop dell'ordine, uguale sullo storico). Risposta: `lab_ref` (LAB-n), `backtest_id`,
+stop dell'ordine, uguale sullo storico). `fundamentals_daily` sono i fondamentali Yahoo
+(capitalizzazione, P/E, utile per azione, rendimento, massimo e minimo di 52 settimane) che
+SMTrading salva ogni notte dal 12/2026 per le azioni USA ed europee, noti dall'ora in cui li
+ha letti; `sestante` sono le risposte di Sestante (previsione, regime, tendenza; la risposta
+come testo JSON) salvate ogni notte per i 300 titoli USA più scambiati del mese, note
+dall'ora della risposta (vuoto finché l'istantanea non è accesa). Sono dati giovani: le prove
+che li usano si vedono ma per anni non bastano a una promozione. Risposta: `lab_ref` (LAB-n), `backtest_id`,
 `attempts_this_month`, `warnings`. Poi `get_backtest` come per ogni backtest: metriche
 `total_return_pct`, `cagr_pct`, `max_drawdown_pct`, `sharpe`, `win_rate_pct`, `trades`,
 `exposure_pct`, e `warnings`.

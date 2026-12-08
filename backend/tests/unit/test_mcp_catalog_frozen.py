@@ -81,12 +81,14 @@ and ticks read one symbol at a time; schema unchanged.
 06/12/2026 (final review fix I-8): run_lab_holdout describes that it needs a completed development run of the
 same code and that a final run failed for a reason not of the code can be asked again; schema unchanged.
 06/12/2026 (fix/signals-wait-cap, owner decision): get_active_signals describes `computing` (a cold cache
-answered within ~8 s, under the about 10 s Paperclip limit; call again in about a minute); schema unchanged."""
+answered within ~8 s, under the about 10 s Paperclip limit; call again in about a minute); schema unchanged.
+08/12/2026 (plan 2026-12-08-lab-universo-storico, Task 4): run_lab_backtest describes the nightly snapshot's sets
+fundamentals_daily and sestante; schema unchanged."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "c6471a3344c9b9cb85c592386b723cc543282092e4398b7775521ac09e86c1bf"
+FROZEN_FINGERPRINT = "59dbcd1af43369247c3f5e1ec31fa698fad7f2dea626fbefaba5a397c2b4f59b"
 
 
 async def test_tool_catalog_changes_only_on_purpose():
