@@ -36,6 +36,7 @@ PC_READ = "pc_read"  # (what: costs): Paperclip → Database, the reader's write
 TV_READ = "tv_read"  # (screen): Database / Prezzi → Schermo TV, a TV reading a screen
 TWIN_BARS = "twin_bars"  # (): Prezzi → Gemelli, the closed daily bars the twins read (n = titles)
 LIQUIDITY = "liquidity"  # (): Prezzi → Database, the catalog's monthly liquidity check (n = measured)
+NEWS_LLM = "news_llm"  # (nuove | recupero): Modello locale (GPU) → Storico, news classified by the local model
 READ_CHUNK = 240  # minutes per pipeline
 
 _default = None  # the process's Redis (`install`), for writers that hold none
