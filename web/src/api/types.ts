@@ -442,6 +442,16 @@ export interface CashMove {
   reason?: string;
 }
 
+/** POST /api/portfolios/{id}/broker-fees: a broker fee the sync missed, booked by hand. */
+export interface BrokerFeeRequest {
+  amount: string;
+  currency: string;
+  reason: string;
+  order_id?: string;
+  /** a real-money portfolio: the step-up TOTP code */
+  totp?: string;
+}
+
 export interface ResetRequest {
   new_cash: string;
   currency: string;

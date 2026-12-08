@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "@/api/client";
 import { dashboardKey } from "@/api/hooks/dashboard";
 import type {
+  BrokerFeeRequest,
   CashMove,
   Composition,
   EquityPeriod,
@@ -227,6 +228,16 @@ export function useCashMove(portfolioId: string, kind: "deposit" | "withdraw") {
   return useMutation({
     mutationFn: ({ body, key }: { body: CashMove; key: string }) =>
       apiFetch(`/api/portfolios/${portfolioId}/${kind}`, { method: "POST", body, idempotencyKey: key }),
+    onSuccess: invalidate,
+  });
+}
+
+/** A broker fee booked by hand (admin, audited); the caller passes the dialog's Idempotency-Key. */
+export function useBrokerFee(portfolioId: string) {
+  const invalidate = useInvalidatePortfolio(portfolioId);
+  return useMutation({
+    mutationFn: ({ body, key }: { body: BrokerFeeRequest; key: string }) =>
+      apiFetch(`/api/portfolios/${portfolioId}/broker-fees`, { method: "POST", body, idempotencyKey: key }),
     onSuccess: invalidate,
   });
 }

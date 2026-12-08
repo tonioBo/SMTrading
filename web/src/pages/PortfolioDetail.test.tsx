@@ -573,6 +573,62 @@ describe("PortfolioDetail", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
+  it("books a broker fee with its reason and order, one key per opening", async () => {
+    const fees: { key: string | null; body: unknown }[] = [];
+    server.use(
+      http.post("*/api/portfolios/p1/broker-fees", async ({ request }) => {
+        fees.push({ key: request.headers.get("Idempotency-Key"), body: await request.json() });
+        return HttpResponse.json({ journals: [], journal: {}, cash: {} });
+      }),
+    );
+    const user = await openTab("Operazioni");
+    await user.click(screen.getByRole("button", { name: "Registra commissione" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByLabelText("Codice TOTP")).not.toBeInTheDocument();
+    const confirm = within(dialog).getByRole("button", { name: "Registra commissione" });
+    await user.type(within(dialog).getByLabelText("Importo"), "60");
+    await user.click(confirm);
+    expect(within(dialog).getByText("Al massimo 50 per commissione")).toBeInTheDocument();
+    expect(within(dialog).getByText("La motivazione è obbligatoria")).toBeInTheDocument();
+    expect(fees).toEqual([]);
+    await user.clear(within(dialog).getByLabelText("Importo"));
+    await user.type(within(dialog).getByLabelText("Importo"), "1");
+    await user.type(within(dialog).getByLabelText("Motivazione"), "chiusura senza commissione");
+    await user.type(within(dialog).getByLabelText("Ordine (facoltativo)"), "o-1");
+    await user.click(confirm);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(fees).toHaveLength(1);
+    expect(fees[0].body).toEqual({ amount: "1", currency: "USD", reason: "chiusura senza commissione", order_id: "o-1" });
+    expect(fees[0].key).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("asks for the TOTP code for a broker fee on a real-money portfolio", async () => {
+    current = { ...portfolio, mode: "reale", live_state: "armed", broker_link_id: "l1" };
+    const fees: unknown[] = [];
+    server.use(
+      http.post("*/api/portfolios/p1/broker-fees", async ({ request }) => {
+        fees.push(await request.json());
+        return HttpResponse.json(
+          { code: "FORBIDDEN", message: "codice TOTP non valido", details: { field: "totp" } },
+          { status: 403 },
+        );
+      }),
+    );
+    const user = await openTab("Operazioni");
+    await user.click(screen.getByRole("button", { name: "Registra commissione" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Importo"), "1");
+    await user.type(within(dialog).getByLabelText("Motivazione"), "x");
+    const confirm = within(dialog).getByRole("button", { name: "Registra commissione" });
+    await user.click(confirm);
+    expect(within(dialog).getByText("Inserisci il codice TOTP a 6 cifre")).toBeInTheDocument();
+    expect(fees).toEqual([]);
+    await user.type(within(dialog).getByLabelText("Codice TOTP"), "123456");
+    await user.click(confirm);
+    expect(await within(dialog).findByText("codice TOTP non valido")).toBeInTheDocument();
+    expect(fees).toEqual([{ amount: "1", currency: "USD", reason: "x", totp: "123456" }]);
+  });
+
   it("refuses an ambiguous amount in the deposit dialog", async () => {
     const user = await openTab("Operazioni");
     await user.click(screen.getByRole("button", { name: "Nuovo deposito" }));
