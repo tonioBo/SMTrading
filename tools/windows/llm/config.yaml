@@ -1,0 +1,16 @@
+# llama-swap v280: the local model of SMTrading («Notizie lette da un modello locale», spec 2026-12-08).
+# Written to D:\llm\llama-swap\config.yaml by install.ps1. llama-swap starts llama-server at the first request and
+# unloads it after 10 minutes without requests (ttl), so the GPU is free the rest of the time.
+# Paths with forward slashes: llama-swap splits `cmd` like a shell, where a backslash is an escape.
+healthCheckTimeout: 120
+logLevel: info
+
+models:
+  qwen3-4b-instruct-2507:
+    cmd: >-
+      D:/llm/llama.cpp-b13082/llama-server.exe
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/qwen3-4b-instruct-2507-q4_k_m-unsloth.gguf
+      -ngl 99 -c 4096 -fa on -ctk q8_0 -ctv q8_0 -ub 256
+    checkEndpoint: /health
+    ttl: 600

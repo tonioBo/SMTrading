@@ -85,3 +85,25 @@ async def test_health_check_reads_health_not_the_model():
 
 def test_connect_timeout_is_short():
     assert client.CONNECT_TIMEOUT_S <= 3
+
+
+def test_windows_config_matches_the_client():
+    """tools/windows/llm: the model id llama-swap serves is the one SMTrading asks for, on the port it calls, with
+    the approved flags and ttl; install.ps1 pins v280."""
+    from pathlib import Path
+    from urllib.parse import urlparse
+
+    import yaml
+
+    from smtrading.newsllm.client import BASE_URL, MODEL
+
+    root = Path(__file__).resolve().parents[4] / "tools" / "windows" / "llm"
+    cfg = yaml.safe_load((root / "config.yaml").read_text(encoding="utf-8"))
+    m = cfg["models"][MODEL]
+    assert m["ttl"] == 600
+    assert "-ngl 99 -c 4096 -fa on -ctk q8_0 -ctv q8_0 -ub 256" in m["cmd"]
+    assert "--host 127.0.0.1" in m["cmd"] and "${PORT}" in m["cmd"]
+    ps = (root / "install.ps1").read_text(encoding="utf-8")
+    assert f'$Listen = "127.0.0.1:{urlparse(BASE_URL).port}"' in ps
+    assert '$Version = "280"' in ps
+    assert "1ae52ba9677996de6397e32adafaaf4eaad7e114730f461bf06997ab2cef8b2c" in ps
