@@ -186,7 +186,7 @@ PRICE_SOURCE_LABELS: dict[str, str] = {
     "alpaca": "Alpaca", "kraken": "Kraken", "yahoo": "Yahoo", "etoro": "eToro",
     "binance": "Binance", "finnhub": "Finnhub", "twelvedata": "Twelve Data",
     "coingecko": "CoinGecko", "revolutx": "Revolut X", "frankfurter": "Frankfurter (cambi)",
-    "rssnews": "Notizie RSS",
+    "rssnews": "Notizie RSS", "alpaca_options": "Alpaca opzioni",
 }
 
 # the free data sources (`smtrading.datasources.DATA_SOURCES`) -> display name, all behind
