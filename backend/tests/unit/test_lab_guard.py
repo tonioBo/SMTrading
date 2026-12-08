@@ -42,7 +42,7 @@ def test_clean_report_keeps_the_known_fields_and_stamps_the_check():
                  "five_hour_pct": 12, "five_hour_resets_at": "2026-12-08T23:00:00+00:00",
                  "fetched_at": "2026-12-08T20:50:00+00:00", "state": "pausa",
                  "since": "2026-12-08T20:40:00+00:00", "reason": "settimana 72% >= 70%",
-                 "checked_at": T}
+                 "paused_for": None, "checked_at": T}
 
 
 def test_clean_report_since_carried_or_stamped():
@@ -89,10 +89,13 @@ def test_clean_report_usage_may_be_unknown_and_reason_is_cut():
 
 def test_dto_without_a_report():
     d = guard.guard_dto(None, None, NOW)
-    assert d == {"threshold": 70, "threshold_min": 30, "threshold_max": 100, "week_pct": None,
+    assert d == {"threshold": 70, "threshold_min": 30, "threshold_max": 100,
+                 "five_hour_threshold": 95, "five_hour_threshold_min": 50,
+                 "five_hour_threshold_max": 100, "week_pct": None,
                  "week_resets_at": None, "five_hour_pct": None, "five_hour_resets_at": None,
                  "fetched_at": None, "data_age_min": None, "data_old": True, "state": None,
-                 "since": None, "reason": None, "checked_at": None, "stale": True}
+                 "since": None, "reason": None, "paused_for": None, "checked_at": None,
+                 "stale": True}
 
 
 def test_dto_ages_fresh_and_old():
@@ -107,3 +110,68 @@ def test_dto_ages_fresh_and_old():
     late = guard.guard_dto(None, st, NOW + guard.STALE_AFTER + timedelta(minutes=1))
     assert late["stale"] is True                                        # the guard is not running
     assert guard.guard_dto(None, {"state": "boh", "checked_at": "x"}, NOW)["state"] is None
+
+
+# --- the 5-hour threshold (owner, 08/12): default 95, an integer 50-100 ---
+
+@pytest.mark.parametrize("value", [50, 95, 100])
+def test_parse_five_hour_threshold_accepts_integers_50_to_100(value):
+    assert guard.parse_five_hour_threshold(value) == value
+
+
+@pytest.mark.parametrize("value", [49, 101, 0, 95.5, "95", True, None])
+def test_parse_five_hour_threshold_rejects_the_rest(value):
+    with pytest.raises(SMTError) as e:
+        guard.parse_five_hour_threshold(value)
+    assert "5 ore" in e.value.message and "50" in e.value.message and "100" in e.value.message
+
+
+@pytest.mark.parametrize("raw,want", [
+    (None, 95), ({}, 95), ({"threshold": 70}, 95),                  # stored before the 5 hours
+    ({"threshold": 70, "five_hour_threshold": 80}, 80),
+    ({"five_hour_threshold": 30}, 95), ({"five_hour_threshold": "x"}, 95), ("junk", 95),
+])
+def test_stored_five_hour_threshold_falls_back_to_95(raw, want):
+    assert guard.stored_five_hour_threshold(raw) == want
+
+
+def test_merge_settings_keeps_the_value_not_given():
+    old = {"threshold": 75}
+    assert guard.merge_settings(old, {"five_hour_threshold": 90}) == {
+        "threshold": 75, "five_hour_threshold": 90}
+    assert guard.merge_settings(old, {"threshold": 80}) == {
+        "threshold": 80, "five_hour_threshold": 95}
+    assert guard.merge_settings(None, {"threshold": 40, "five_hour_threshold": 60}) == {
+        "threshold": 40, "five_hour_threshold": 60}
+
+
+@pytest.mark.parametrize("change", [{}, {"threshold": 20}, {"five_hour_threshold": 40},
+                                    {"threshold": 70, "five_hour_threshold": 101}, "x"])
+def test_merge_settings_rejects_bad_or_empty_changes(change):
+    with pytest.raises(SMTError):
+        guard.merge_settings({"threshold": 70}, change)
+
+
+def test_dto_carries_the_five_hour_threshold():
+    d = guard.guard_dto({"threshold": 80, "five_hour_threshold": 90}, None, NOW)
+    assert d["threshold"] == 80 and d["five_hour_threshold"] == 90
+
+
+@pytest.mark.parametrize("paused_for", ["week", "five_hour"])
+def test_report_paused_for_kept_while_paused(paused_for):
+    s = guard.clean_report({"five_hour_pct": 96, "state": "pausa", "paused_for": paused_for},
+                           None, NOW)
+    assert s["paused_for"] == paused_for
+    d = guard.guard_dto(None, s, NOW)
+    assert d["paused_for"] == paused_for
+    nums = guard.clean_report({"five_hour_pct": 97}, s, NOW)       # a usage-only report
+    assert nums["paused_for"] == paused_for
+
+
+def test_report_paused_for_only_with_a_pause():
+    s = guard.clean_report({"state": "attiva", "paused_for": "five_hour"}, None, NOW)
+    assert s["paused_for"] is None
+    assert guard.guard_dto(None, {"state": "attiva", "paused_for": "five_hour"}, NOW)[
+        "paused_for"] is None
+    with pytest.raises(SMTError):
+        guard.clean_report({"state": "pausa", "paused_for": "mese"}, None, NOW)

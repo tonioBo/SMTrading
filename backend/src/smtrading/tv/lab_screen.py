@@ -18,7 +18,8 @@ for every user (cached in-process for TTL_S: every TV polls it).
 - laboratorio: {name, code, equity_eur, positions (count)} | null;
 - guard: the usage guard in one line {threshold, week_pct, state (attiva | pausa | spenta |
   null: never reported), since, stale (the guard silent for an hour), data_old (the usage
-  older than 30 minutes)} (`lab.guard`).
+  older than 30 minutes), five_hour_threshold, five_hour_pct, five_hour_resets_at, paused_for
+  (week | five_hour | null)} (`lab.guard`).
 
 Metrics are the key ones only (return, max drawdown, trades). A failed trial's reason is one
 line: a traceback's last line (the exception), else the first line, without the error code.
@@ -49,7 +50,8 @@ DESCRIPTION_MAX = 120
 KEY_METRICS = ("total_return_pct", "max_drawdown_pct", "trades")
 GROUPS = (("in_prova", ("in_prova",)), ("attive", ("sperimentale", "new", "new_reale")),
           ("scartate", ("respinta", "ritirata")))
-GUARD_KEYS = ("threshold", "week_pct", "state", "since", "stale", "data_old")
+GUARD_KEYS = ("threshold", "week_pct", "state", "since", "stale", "data_old",
+              "five_hour_threshold", "five_hour_pct", "five_hour_resets_at", "paused_for")
 NIGHT_STATUSES = (lab_nightly.NIGHT_OK, lab_nightly.ERROR, lab_nightly.GABBIA)
 
 _cache = TtlCache(TTL_S)

@@ -376,6 +376,18 @@ export interface TvLabData {
   laboratorio: { name: string; code: string | null; equity_eur: string | null; positions: number } | null;
   /** the usage guard (`lab.guard`): state null = never reported; stale = the guard silent for an hour; data_old = the
    * usage older than 30 minutes. Optional: absent from a server older than the guard. */
-  guard?: { threshold: number; week_pct: number | null; state: "attiva" | "pausa" | "spenta" | null; since: string | null; stale: boolean; data_old: boolean };
+  guard?: {
+    threshold: number;
+    week_pct: number | null;
+    state: "attiva" | "pausa" | "spenta" | null;
+    since: string | null;
+    stale: boolean;
+    data_old: boolean;
+    /** the 5-hour window (optional: absent from a server older than the 5-hour threshold) */
+    five_hour_threshold?: number;
+    five_hour_pct?: number | null;
+    five_hour_resets_at?: string | null;
+    paused_for?: "week" | "five_hour" | null;
+  };
   notes: string[];
 }

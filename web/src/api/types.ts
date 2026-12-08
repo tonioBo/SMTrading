@@ -3179,13 +3179,17 @@ export interface LabNightRow {
   message: string | null;
 }
 
-/** The Sperimentatore's usage guard (`GET /api/lab/guard`, also `guard` in `GET /api/lab`): the weekly usage % of the
- * subscription over which the nightly research stops (an admin sets it, `PUT /api/lab/guard {threshold}`) and the host
- * guard's last report. Times are ISO; `state` null = the guard never reported. */
+/** The Sperimentatore's usage guard (`GET /api/lab/guard`, also `guard` in `GET /api/lab`): the weekly and the 5-hour
+ * usage % of the subscription over which the nightly research stops (an admin sets them, `PUT /api/lab/guard
+ * {threshold?, five_hour_threshold?}`) and the host guard's last report. Times are ISO; `state` null = the guard never
+ * reported. */
 export interface LabGuard {
   threshold: number;
   threshold_min: number;
   threshold_max: number;
+  five_hour_threshold: number;
+  five_hour_threshold_min: number;
+  five_hour_threshold_max: number;
   week_pct: number | null;
   week_resets_at: string | null;
   five_hour_pct: number | null;
@@ -3199,6 +3203,8 @@ export interface LabGuard {
   state: "attiva" | "pausa" | "spenta" | null;
   since: string | null;
   reason: string | null;
+  /** the window that paused it (only with «pausa») */
+  paused_for: "week" | "five_hour" | null;
   checked_at: string | null;
   /** the guard silent for over an hour (it runs every 20 minutes) */
   stale: boolean;

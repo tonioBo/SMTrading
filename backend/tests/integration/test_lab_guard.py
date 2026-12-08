@@ -68,6 +68,36 @@ async def test_viewer_reads_admin_sets_the_threshold(sm, client):
         rows = list(await s.scalars(select(McpAuditLog.params)
                                     .where(McpAuditLog.method == "admin:lab_guard")))
     assert len(rows) == 1 and rows[0]["threshold"] == 85 and rows[0]["previous"] == 70
+    assert rows[0]["five_hour_threshold"] == 95 and rows[0]["previous_five_hour"] == 95
+
+
+async def test_admin_sets_the_five_hour_threshold(sm, client):
+    c, _ = client
+    await _world(sm, f"viewer-{uuid.uuid4().hex[:8]}@example.com")
+    await _login(c, await _admin(sm))
+    c.headers["X-CSRF-Token"] = c.cookies["smt_csrf"]
+    g = (await c.get("/api/lab/guard")).json()
+    assert g["five_hour_threshold"] == 95
+    assert (g["five_hour_threshold_min"], g["five_hour_threshold_max"]) == (50, 100)
+    r = await c.put("/api/lab/guard", json={"five_hour_threshold": 90})
+    assert r.status_code == 200, r.text
+    assert r.json()["five_hour_threshold"] == 90 and r.json()["threshold"] == 70
+    r = await c.put("/api/lab/guard", json={"threshold": 80, "five_hour_threshold": 85})
+    assert r.status_code == 200, r.text
+    assert (r.json()["threshold"], r.json()["five_hour_threshold"]) == (80, 85)
+    for bad in ({"five_hour_threshold": 49}, {"five_hour_threshold": 101}, {},
+                {"threshold": 80, "five_hour_threshold": 40}):
+        assert (await c.put("/api/lab/guard", json=bad)).status_code == 400, bad
+    for bad in ({"five_hour_threshold": "x"}, {"five_hour_threshold": 90.5}):
+        assert (await c.put("/api/lab/guard", json=bad)).status_code in (400, 422)
+    g = (await c.get("/api/lab/guard")).json()
+    assert (g["threshold"], g["five_hour_threshold"]) == (80, 85)
+    async with sm() as s:
+        rows = list(await s.scalars(select(McpAuditLog.params)
+                                    .where(McpAuditLog.method == "admin:lab_guard")
+                                    .order_by(McpAuditLog.id)))
+    assert [(r["threshold"], r["previous"], r["five_hour_threshold"], r["previous_five_hour"])
+            for r in rows] == [(70, 70, 90, 95), (80, 70, 85, 90)]
 
 
 async def test_the_host_guard_reads_the_threshold_and_reports(sm, client, redis_url):
@@ -75,16 +105,22 @@ async def test_the_host_guard_reads_the_threshold_and_reports(sm, client, redis_
     viewer = f"viewer-{uuid.uuid4().hex[:8]}@example.com"
     await _world(sm, viewer)
     code, out = await _cli(sm, redis_url, "lab-guard", "threshold")
-    assert code == 0 and json.loads(out) == {"threshold": 70}
+    assert code == 0 and json.loads(out) == {"threshold": 70, "five_hour_threshold": 95}
     async with sm() as s:
         await guard.store_threshold(s, 75)
         await s.commit()
-    assert json.loads((await _cli(sm, redis_url, "lab-guard", "threshold"))[1]) == {"threshold": 75}
+    assert json.loads((await _cli(sm, redis_url, "lab-guard", "threshold"))[1]) == {
+        "threshold": 75, "five_hour_threshold": 95}
+    async with sm() as s:
+        await guard.store_settings(s, {"five_hour_threshold": 90})
+        await s.commit()
+    assert json.loads((await _cli(sm, redis_url, "lab-guard", "threshold"))[1]) == {
+        "threshold": 75, "five_hour_threshold": 90}
 
     now = datetime.now(UTC).isoformat()
     report = {"week_pct": 77.5, "week_resets_at": "2026-12-11T09:00:00+00:00",
               "five_hour_pct": 12, "fetched_at": now, "state": "pausa",
-              "reason": "settimana 78% >= 75%"}
+              "reason": "settimana 78% ≥ 75%", "paused_for": "week"}
     code, out = await _cli(sm, redis_url, "lab-guard", "report", "--state", json.dumps(report))
     assert code == 0, out
     assert json.loads(out)["state"] == "pausa"
@@ -97,10 +133,12 @@ async def test_the_host_guard_reads_the_threshold_and_reports(sm, client, redis_
     g = (await c.get("/api/lab")).json()["guard"]
     assert g["threshold"] == 75 and g["week_pct"] == 77.5 and g["state"] == "pausa"
     assert g["since"] and g["stale"] is False and g["data_old"] is False
-    assert g["reason"] == "settimana 78% >= 75%"
+    assert g["reason"] == "settimana 78% ≥ 75%" and g["paused_for"] == "week"
 
     lab_screen.clear_cache()
     token = await _link(sm, viewer)
     tv = (await c.get("/api/tv-display/lab", headers={"X-SMT-TV-Token": token})).json()
     assert tv["guard"] == {"threshold": 75, "week_pct": 77.5, "state": "pausa",
-                           "since": g["since"], "stale": False, "data_old": False}
+                           "since": g["since"], "stale": False, "data_old": False,
+                           "five_hour_threshold": 90, "five_hour_pct": 12,
+                           "five_hour_resets_at": None, "paused_for": "week"}

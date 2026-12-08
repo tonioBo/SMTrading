@@ -188,6 +188,19 @@ describe("«Sperimentatore» on the TV", () => {
     expect(await screen.findByRole("status", { name: "Guardia del consumo" })).toHaveTextContent("Guardia del consumo: nessun controllo ancora · si ferma oltre il 70%");
   });
 
+  it("the usage guard paused for the 5 hours", async () => {
+    const resets = new Date(Date.now() + 2 * 3600_000).toISOString();
+    body = lab({
+      guard: {
+        threshold: 70, week_pct: 41.6, state: "pausa", since: "2026-12-07T20:40:00Z", stale: false, data_old: false,
+        five_hour_threshold: 95, five_hour_pct: 96.2, five_hour_resets_at: resets, paused_for: "five_hour",
+      },
+    });
+    render(<LabScreen />);
+    const line = await screen.findByRole("status", { name: "Guardia del consumo" });
+    expect(line).toHaveTextContent(/^Ricerca notturna in pausa per le 5 ore fino alle (\d\d\/\d\d )?\d\d:\d\d · 5 ore 96%, si ferma oltre il 95%$/);
+  });
+
   it("nothing to press: no buttons, no links", async () => {
     body = lab();
     render(<LabScreen />);

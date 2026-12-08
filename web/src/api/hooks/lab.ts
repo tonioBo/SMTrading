@@ -22,11 +22,12 @@ export function useLabCode(ref: string, enabled: boolean) {
   });
 }
 
-/** The usage guard's threshold (admin only; the server checks the range and audits it). */
+/** The usage guard's thresholds, weekly and/or 5-hour (admin only; the server checks the ranges and audits them). */
 export function useSaveLabGuardThreshold() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (threshold: number) => apiFetch<LabGuard>("/api/lab/guard", { method: "PUT", body: { threshold } }),
+    mutationFn: (body: { threshold?: number; five_hour_threshold?: number }) =>
+      apiFetch<LabGuard>("/api/lab/guard", { method: "PUT", body }),
     onSuccess: (guard) => {
       qc.setQueryData<LabOverview>(["lab"], (old) => (old ? { ...old, guard } : old));
       void qc.invalidateQueries({ queryKey: ["lab"] });

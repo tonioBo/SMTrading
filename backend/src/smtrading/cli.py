@@ -50,12 +50,13 @@
                              /api/portfolios/{id}/auto-rules, audited)
     lab-setup                (the Laboratorio portfolio of the lab strategies, smtrading.lab.setup)
     lab-guard threshold      (the Sperimentatore's usage guard, smtrading.lab.guard: prints
-                             {"threshold": N}, the weekly usage % over which the nightly
-                             research stops; set on the portal by an admin)
+                             {"threshold": N, "five_hour_threshold": M}, the weekly and
+                             the 5-hour usage % over which the nightly research stops; set
+                             on the portal by an admin)
     lab-guard report --state JSON
                              (the host guard's report: {week_pct, week_resets_at,
                              five_hour_pct, five_hour_resets_at, fetched_at, state, since,
-                             reason}, every field optional; prints the stored report. Run
+                             reason, paused_for: week | five_hour}, every field optional; prints the stored report. Run
                              by ~/smtrading-tools/sperimentatore_guard.py through
                              `docker exec -i smtrading-api-1`: no portal session, no key)
     twins-setup              («Gemelli senza agenti», smtrading.twins.setup: creates the
@@ -283,7 +284,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("lab-setup", help="create the Laboratorio portfolio (once; idempotent)")
     lg = sub.add_parser("lab-guard", help="the Sperimentatore's usage guard (host guard's side)")
     lg_sub = lg.add_subparsers(dest="lab_guard_command", required=True)
-    lg_sub.add_parser("threshold", help="print the threshold")
+    lg_sub.add_parser("threshold", help="print the thresholds (weekly, 5 hours)")
     lg_sub.add_parser("report", help="store the guard's report").add_argument(
         "--state", required=True, help="the report, JSON")
     sub.add_parser("twins-setup",
@@ -689,7 +690,7 @@ async def execute_telegram(args: argparse.Namespace, session: AsyncSession) -> o
 
 async def execute_lab_guard(args: argparse.Namespace, session: AsyncSession) -> object:
     if args.lab_guard_command == "threshold":
-        return {"threshold": await lab_guard.load_threshold(session)}
+        return await lab_guard.load_settings(session)
     try:
         body = json.loads(args.state)
     except ValueError:
