@@ -184,6 +184,8 @@ def exit_reason(order: Order, hints: _Hints) -> str:
         return "admin"
     if order.source == "system" and (order.client_order_id or "").startswith("opt-close-"):
         return "option_close_before"
+    if order.source == "system" and (order.client_order_id or "").startswith("opt-exercise-"):
+        return "option_exercise"  # the shares a put's exercise sold
     if order.source == "system":
         return "plan_close" if order.reduce_only and order.type == OrderType.market \
             else "system"
