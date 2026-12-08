@@ -71,7 +71,11 @@ ALERT_TITLES = {
     "credentials_rejected": "credenziali rifiutate",
     "monitor_failed": "controllo del conto reale non riuscito",
     "reconcile_unexplained": "riconciliazione non verificabile",
+    "daily_loss": "perdita giornaliera",
 }
+DAILY_LOSS_SENTENCE = (
+    "Aperture bloccate fino a mezzanotte; le posizioni aperte restano: decidi tu.")
+MAX_LOSS_POSITIONS = 30  # positions listed in a daily loss alert; the rest are counted
 TYPE_LABELS = {
     "market": "mercato", "limit": "limite", "stop": "stop", "stop_limit": "stop limite",
     "trailing_stop": "trailing stop",
@@ -121,6 +125,45 @@ def _order_line(d: dict) -> str:
     elif kind == "limit" and _dec(d.get("limit_price")) is not None:
         label = f"limite {it_number(d['limit_price'])}"
     return f"{what} · {label}" if label else what
+
+
+def _round(value: Any, places: str) -> Decimal | None:
+    d = _dec(value)
+    return None if d is None else d.quantize(Decimal(places))
+
+
+def _eur(value: Any, *, signed: bool = False) -> str:
+    d = _round(value, "0.01")
+    if d is None:
+        return "?"
+    text = it_number(d)
+    return f"+{text} €" if signed and d > 0 else f"{text} €"
+
+
+def _daily_loss_lines(data: dict) -> list[str]:
+    """The body of a `live.daily_loss` alert: loss, limit, open positions, the sentence."""
+    loss = f"Perdita di oggi: {_eur(data.get('loss_eur'))}"
+    if (pct := _round(data.get("loss_pct"), "0.01")) is not None:
+        loss += f" ({it_number(pct)}% dell'equity di inizio giornata)"
+    limit = f"Limite giornaliero: {_eur(data.get('limit_eur'))}"
+    if (pct := _round(data.get("limit_pct"), "0.01")) is not None:
+        limit += f" ({it_number(pct)}%)"
+    if (used := _round(data.get("limit_used_pct"), "1")) is not None:
+        limit += f" · raggiunto al {it_number(used)}%"
+    lines = [loss, limit]
+    positions = [p for p in data.get("positions") or [] if isinstance(p, dict)]
+    if positions:
+        lines.append("Posizioni aperte (P&L non realizzato):")
+        for p in positions[:MAX_LOSS_POSITIONS]:
+            symbol = clean_text(str(p.get("symbol") or "?"))[:32]
+            lines.append(f"• {symbol} {it_number(p.get('qty'))}: "
+                         f"{_eur(p.get('unrealized_pnl_eur'), signed=True)}")
+        if len(positions) > MAX_LOSS_POSITIONS:
+            lines.append(f"… e altre {len(positions) - MAX_LOSS_POSITIONS} posizioni")
+    else:
+        lines.append("Nessuna posizione aperta.")
+    lines.append(DAILY_LOSS_SENTENCE)
+    return lines
 
 
 def _who(a: Activity, names: Names) -> str | None:
@@ -175,7 +218,9 @@ def render_live_activity(a: Activity, names: Names, tz: str,
         lines.append(f"🔴 REALE · {ALERT_TITLES.get(kind, kind)}")
         if portfolio:
             lines.append(portfolio)
-        if a.summary:
+        if kind == "daily_loss":
+            lines += _daily_loss_lines(data)
+        elif a.summary:
             lines.append(clean_text(a.summary))
     lines += extra or []
     tail = [t for t in (_who(a, names), when) if t]
