@@ -8,6 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from smtrading.common.logsetup import redact_log_text
+from smtrading.instruments.market_hours import market_status
 from smtrading.paperclip import cycles as paperclip_cycles
 from smtrading.paperclip.issues import CLOSED_STATUSES
 from smtrading.sentinel.engine import Finding
@@ -399,3 +400,38 @@ def leak_findings(rows: list[tuple[int, Any, str | None, str]], now: datetime,
         out.append(Finding(key=f"leak:{key}:{last}", kind="leak", event=True,
                            title=title, detail=f"Tipi: {types}"))
     return out
+
+
+# 8. the local model's news sentinel («sentinella cieca», spec notizie-modello-locale)
+BLIND_AFTER = timedelta(hours=2)
+BLIND_MARKETS = ("NYSE", "MTA")  # US or Milan open
+
+
+def markets_open(now: datetime) -> bool:
+    return any(market_status(m, now).is_open for m in BLIND_MARKETS)
+
+
+def newsllm_findings(switches: dict[str, bool], state: dict[str, Any], is_open: bool, now: datetime,
+                     tz: str) -> list[Finding] | None:
+    """One notice once the local model has not answered for BLIND_AFTER while a market is open (no reminders), its
+    end when it answers again or is switched off. Markets closed and the model still silent: None (not covered: a
+    notice already told stays open, none starts)."""
+    if not (switches.get("modello") and switches.get("classificazione")):
+        return []
+    raw = state.get("unreachable_since") if isinstance(state, dict) else None
+    try:
+        since = datetime.fromisoformat(raw) if isinstance(raw, str) else None
+    except ValueError:
+        since = None
+    if since is None:
+        return []
+    if not is_open:
+        return None
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=UTC)
+    if now - since < BLIND_AFTER:
+        return []
+    hhmm = since.astimezone(ZoneInfo(tz)).strftime("%H:%M")
+    return [Finding(key="newsllm:cieca", kind="newsllm",
+                    title=f"sentinella notizie ferma: modello locale non raggiungibile da {hhmm}",
+                    level="warning", remind=False, resolved_title="Sentinella notizie di nuovo attiva")]

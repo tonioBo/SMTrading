@@ -42,6 +42,7 @@ KIND_LABELS = {
     "burst": "Più identità in un minuto",
     "author": "Autore delle decisioni",
     "leak": "Dati visibili agli agenti",
+    "newsllm": "Sentinella notizie (modello locale)",
 }
 
 
@@ -55,6 +56,10 @@ class Finding:
     after_s: float = 0
     event: bool = False
     signature: str | None = None
+    # a condition told once: no reminder while it lasts (the local model's «sentinella cieca»)
+    remind: bool = True
+    # the line of its end instead of «Risolto: <title>» (e.g. «Sentinella notizie di nuovo attiva»)
+    resolved_title: str | None = None
 
 
 @dataclass(frozen=True)
@@ -66,6 +71,7 @@ class Note:
     level: str
     kind: str
     since: datetime
+    resolved_title: str | None = None
 
 
 def fresh_state() -> dict[str, Any]:
@@ -126,7 +132,7 @@ def step(state: dict[str, Any], findings: list[Finding], now: datetime,
                 entry.update(signature=f.signature, told_at=now.isoformat())
                 notes.append(Note("update", f.title, f.detail, f.level, f.kind,
                                   _ts(entry["since"]) or now))
-            elif now - last >= REMINDER_EVERY:
+            elif entry.get("remind", True) and now - last >= REMINDER_EVERY:
                 entry["told_at"] = now.isoformat()
                 notes.append(Note("reminder", f.title, f.detail, f.level, f.kind,
                                   _ts(entry["since"]) or now))
@@ -139,14 +145,15 @@ def step(state: dict[str, Any], findings: list[Finding], now: datetime,
         pending.pop(f.key, None)
         opened[f.key] = {"kind": f.kind, "title": f.title, "detail": f.detail,
                          "level": f.level, "since": first.isoformat(),
-                         "told_at": now.isoformat(), "signature": f.signature}
+                         "told_at": now.isoformat(), "signature": f.signature,
+                         "remind": f.remind, "resolved_title": f.resolved_title}
         remember(f.kind)
         notes.append(Note("start", f.title, f.detail, f.level, f.kind, first))
 
     for key in [k for k, e in opened.items() if k not in seen and e.get("kind") in covered]:
         e = opened.pop(key)
         notes.append(Note("resolved", e.get("title") or key, "", e.get("level") or "warning",
-                          e.get("kind") or "", _ts(e.get("since")) or now))
+                          e.get("kind") or "", _ts(e.get("since")) or now, e.get("resolved_title")))
     for key in [k for k, w in pending.items() if k not in seen
                 and (w.get("kind") if isinstance(w, dict) else None) in covered]:
         pending.pop(key, None)
@@ -182,6 +189,8 @@ def _detail(text: str) -> str:
 def _line(n: Note, now: datetime, tz: str) -> str:
     icon = _ICON.get(n.level, "🟠")
     if n.what == "resolved":
+        if n.resolved_title:
+            return f"🟢 {n.resolved_title} (ferma per {ago(now - n.since)})"
         return f"🟢 Risolto: {n.title} (durato {ago(now - n.since)})"
     if n.what == "start":
         head = f"{icon} Nuovo problema: {n.title}"
