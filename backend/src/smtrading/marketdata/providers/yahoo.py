@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from smtrading.instruments.models import AssetClass
+from smtrading.instruments.models import BASE_ASSET_CLASSES, AssetClass
 from smtrading.marketdata.provider import DataProvider
 from smtrading.marketdata.registry import register
 from smtrading.marketdata.types import (
@@ -396,7 +396,7 @@ class YahooProvider(DataProvider):
             Capability.screener,
         }
     )
-    asset_classes = frozenset(AssetClass)
+    asset_classes = frozenset(BASE_ASSET_CLASSES)  # every class but the options
     requires_key = False
     default_rate_limit_per_min = 60
     default_hourly_budget = 2000  # unofficial API: a soft limit of our own

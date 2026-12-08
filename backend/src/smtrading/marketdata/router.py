@@ -441,8 +441,7 @@ class MarketDataRouter:
             if conn is None or not conn.enabled:
                 continue
             # the options data: never called while the options system switch is off
-            if AssetClass.us_option in cls.asset_classes and not (
-                    await options_switch(session)).on:
+            if asset_class == AssetClass.us_option and not (await options_switch(session)).on:
                 continue
             rate = (
                 conn.rate_limit_per_min
