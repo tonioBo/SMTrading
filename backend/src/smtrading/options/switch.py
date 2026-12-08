@@ -96,7 +96,38 @@ async def set_options_switch(session: AsyncSession, *, actor: str, **changes: An
     invalidate_options_switch()
     if value != current:
         log.info("options switch changed by %s: %s -> %s", actor, current, value)
+    if current["on"] and not value["on"]:
+        n = await cancel_option_opens(session)
+        if n:
+            log.info("options switched off: %s resting option buys canceled", n)
     return parse_switch(value)
+
+
+async def cancel_option_opens(session: AsyncSession) -> int:
+    """Switching the system off (spec opzioni §1: «solo vendere per chiudere»): every open
+    buy on an option is canceled, portfolio by portfolio under its lock (the sells to
+    close stay). In the caller's transaction; how many."""
+    from smtrading.engine.models import OPEN_STATUSES, Order, OrderSide
+    from smtrading.engine.service import cancel_orders
+    from smtrading.instruments.models import AssetClass, Instrument
+    from smtrading.portfolios.locks import lock_portfolio
+
+    def opens():
+        return (select(Order).join(Instrument, Instrument.symbol == Order.symbol)
+                .where(Instrument.asset_class == AssetClass.us_option,
+                       Order.side == OrderSide.buy, Order.status.in_(OPEN_STATUSES)))
+
+    pids = sorted(set(await session.scalars(opens().with_only_columns(Order.portfolio_id))),
+                  key=str)
+    n = 0
+    for pid in pids:
+        await lock_portfolio(session, pid)
+        orders = list(await session.scalars(
+            opens().where(Order.portfolio_id == pid).order_by(Order.created_at, Order.id)
+            .with_for_update(of=Order).execution_options(populate_existing=True)))
+        await cancel_orders(session, orders, by="system")
+        n += len(orders)
+    return n
 
 
 async def options_allowed(session: AsyncSession, portfolio: Any, profile: Any) -> str | None:

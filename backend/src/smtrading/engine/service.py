@@ -518,7 +518,12 @@ async def _admit(
     market = market_status(instrument.market, now)
     memo = await _memo(session, qs, portfolio.id, [instrument.symbol])
     if instrument.asset_class == AssetClass.us_option:
-        req = await _option_request(session, memo, req, portfolio)
+        req = _option_shape(req)
+        prior = await _market_close_retry(session, req, portfolio.id, instrument.symbol)
+        if prior is not None:  # the bid it was priced at may have moved since: same order
+            return _Admission(req, portfolio, instrument, market, now, memo, redis,
+                              existing=prior)
+        req = await _option_market_close(session, memo, req, portfolio)
     sized = await _fee_sized(session, portfolio, instrument, req)
     req = _implied_day_trade(req, portfolio, instrument)
     sized = dataclasses.replace(sized, day_trade=req.day_trade)
@@ -566,15 +571,10 @@ def refuse_option_shape(instrument: Instrument, what: str) -> None:
         raise _option_shape_error(what)
 
 
-async def _option_request(session: AsyncSession, qs: QuoteSource, req: PlaceOrderRequest,
-                          portfolio: Portfolio) -> PlaceOrderRequest:
+def _option_shape(req: PlaceOrderRequest) -> PlaceOrderRequest:
     """An option order's shape (spec opzioni §4): limit or market, `day` only; no notional,
     stop, trailing, valid_until, day_trade. A sell only closes (reduce-only, phases 1-2);
-    a market sell becomes a limit at the current bid, only with a bid and a spread within
-    the profile's; a market buy is refused (open = limit only)."""
-    from smtrading.options.risk import spread_pct
-    from smtrading.risk.profiles import effective_risk_profile
-
+    a market buy is refused (open = limit only)."""
     if req.notional is not None:
         raise _option_shape_error("importo (notional)")
     if req.type in (OrderType.stop, OrderType.stop_limit, OrderType.trailing_stop):
@@ -587,11 +587,37 @@ async def _option_request(session: AsyncSession, qs: QuoteSource, req: PlaceOrde
         raise _option_shape_error("day_trade")
     if req.side == OrderSide.sell:
         req = dataclasses.replace(req, reduce_only=True)
-    if req.type != OrderType.market:
-        return req
-    if req.side == OrderSide.buy:
+    if req.type == OrderType.market and req.side == OrderSide.buy:
         raise SMTError(ErrorCode.OPTION_RULE, "per aprire un'opzione serve un ordine a limite",
                        {"rule": "limit_only"})
+    return req
+
+
+async def _market_close_retry(session: AsyncSession, req: PlaceOrderRequest,
+                              portfolio_id: UUID, symbol: str) -> Order | None:
+    """The order a market sell-to-close with this client_order_id already became (a limit
+    at the bid of then): its retry is that order, whatever the bid is now. None otherwise
+    (then the usual idempotency check runs)."""
+    if req.client_order_id is None or req.type != OrderType.market:
+        return None
+    prior = await session.scalar(select(Order).where(
+        Order.portfolio_id == portfolio_id, Order.client_order_id == req.client_order_id))
+    if prior is None or prior.type != OrderType.limit:
+        return None
+    as_placed = dataclasses.replace(req, type=OrderType.limit, limit_price=prior.limit_price)
+    return prior if _same_params(prior, as_placed, symbol) else None
+
+
+async def _option_market_close(session: AsyncSession, qs: QuoteSource,
+                               req: PlaceOrderRequest, portfolio: Portfolio
+                               ) -> PlaceOrderRequest:
+    """A market sell (to close) becomes a limit at the current bid, only with a bid and a
+    spread within the profile's."""
+    from smtrading.options.risk import spread_pct
+    from smtrading.risk.profiles import effective_risk_profile
+
+    if req.type != OrderType.market:
+        return req
     quote = await _try_quote(qs, req.symbol)
     if quote is None or quote.bid is None or quote.bid <= 0:
         raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE,
