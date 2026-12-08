@@ -591,8 +591,8 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
     """Protection alarm, goal alerts, plan closer, pre-open check, hand-off watchdog,
     broker reconciliation, the broker tradability refresh, the weekly PDF report, the
     market screener, the personal price alerts, the system sentinel, the intraday job,
-    the nightly exports to Sestante, the twins without agents and the nightly lab signals
-    start only once the startup gate opens; the other jobs start at once."""
+    the nightly exports to Sestante, the twins without agents, the nightly lab signals and
+    the local model's news reading start only once the startup gate opens; the other jobs start at once."""
     waits: list[int] = []
     before: list = []
     release = asyncio.Event()
@@ -648,15 +648,15 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
                  "TradabilityRefresher", "IntradayJob", "NeurographExportJob", "NeurographBarsJob",
                  "NeurographPortfolioJob", "NeurographRaccoltaJob", "TwinsJob", "TwinsRecap",
                  "StoricoJob", "StoricoDatiJob", "NeurographStoricoJob", "LiquidityJob",
-                 "LabNightly", "LabSnapshotJob"):
+                 "LabNightly", "LabSnapshotJob", "NewsLlmJob"):
         monkeypatch.setattr(worker, name, job(name))
     await asyncio.wait_for(worker.run(), 2)
-    assert before == [[], 24]
+    assert before == [[], 25]
     assert sorted(started) == ["GoalAlerts", "HandoffWatchdog", "IntradayJob", "LabNightly", "LabSnapshotJob",
                                "LiquidityJob",
                                "NeurographBarsJob",
                                "NeurographExportJob", "NeurographPortfolioJob",
-                               "NeurographRaccoltaJob", "NeurographStoricoJob", "PersonalAlerts",
+                               "NeurographRaccoltaJob", "NeurographStoricoJob", "NewsLlmJob", "PersonalAlerts",
                                "PlanCloser", "PreopenCheck", "ProtectionAlarm",
                                "ReconciliationJob", "ScreenerJob", "StoricoDatiJob", "StoricoJob",
                                "SystemSentinel", "TradabilityRefresher", "TwinsJob", "TwinsRecap", "WeeklyReport"]

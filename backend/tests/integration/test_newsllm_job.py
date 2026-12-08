@@ -7,6 +7,7 @@ portal and the system sentinel read."""
 from datetime import UTC, datetime, timedelta
 
 import httpx
+from sqlalchemy import delete as sa_delete
 from sqlalchemy import func, select
 from test_newsllm_classify import env  # noqa: F401
 
@@ -14,6 +15,7 @@ from smtrading.connectors.models import Connector
 from smtrading.newsllm import settings
 from smtrading.newsllm.job import NewsLlmJob
 from smtrading.newsllm.models import NewsClassification
+from smtrading.storico.dati_models import NewsRow
 
 DAY = datetime(2026, 12, 8, 15, 0, tzinfo=UTC)  # 16:00 in Rome
 NIGHT = datetime(2026, 12, 9, 1, 0, tzinfo=UTC)  # 02:00 in Rome
@@ -143,3 +145,43 @@ async def test_a_failing_tick_never_raises(env, monkeypatch):
     monkeypatch.setattr(job_mod, "classify_batch", boom)
     await switches(env, classificazione=True)
     assert await job(env, Clock(DAY)).safe_tick() is None
+
+
+async def test_a_failed_round_does_not_stay_failed_when_nothing_new(env):
+    """A round that fails after a good probe (llama-swap killed mid-round), then rounds with nothing new: a reachable
+    probe and a clean round end the failure (no false «sentinella cieca»), and the night's backfill is not held."""
+    await switches(env, classificazione=True, recupero=True)
+    await env.news("Tesla news", DAY - timedelta(hours=1))
+    env.replies.append(httpx.ConnectError("refused"))
+    clock = Clock(DAY)
+    j = job(env, clock)
+    await j.tick()
+    st = await state(env)
+    assert st["round_failed"] is True and st["unreachable_since"] == DAY.isoformat()
+    async with env.sm() as s:  # the news is gone from the queue (e.g. classified by an older round)
+        await s.execute(sa_delete(NewsRow))
+        await s.commit()
+    clock.t = DAY + timedelta(minutes=16)
+    await j.tick()  # model reachable, an empty round
+    st = await state(env)
+    assert st["round_failed"] is False and st["unreachable_since"] is None
+    await env.news("Old Tesla news", NIGHT - timedelta(days=30), seen=NIGHT - timedelta(days=30))
+    clock.t = NIGHT
+    await j.tick()
+    assert await count(env) == 1  # the backfill ran
+
+
+async def test_a_failed_backfill_batch_does_not_stop_the_backfill(env):
+    """Recupero on, classificazione off: one failed batch, the next minutes go on."""
+    await switches(env, recupero=True)
+    for d in (1, 2):
+        await env.news(f"Old news {d}", NIGHT - timedelta(days=30 + d), seen=NIGHT - timedelta(days=30 + d))
+    env.replies.append(httpx.ConnectError("refused"))
+    clock = Clock(NIGHT)
+    j = job(env, clock)
+    await j.tick()
+    assert await count(env) == 0
+    clock.t = NIGHT + timedelta(minutes=1)
+    await j.tick()
+    assert await count(env) == 2
+    assert (await state(env))["unreachable_since"] is None

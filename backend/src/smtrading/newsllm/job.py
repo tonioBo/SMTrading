@@ -12,8 +12,8 @@
 
 The state (`settings.STATE_KEY`): `modello` {raggiungibile, caricato, controllato_at}, `last_round_at`,
 `ultimo_giro` {at, classificate, errori, secondi_medi, esito}, `ultima_risposta`, `unreachable_since` (since when the
-model does not answer: the system sentinel's «sentinella cieca»; cleared by an answer, or by a reachable probe when the
-last round did not fail), `round_failed`, `ultimo_errore`, `avvisi` {giorno, inviati}, `recupero` {notte, classificate,
+model does not answer: the system sentinel's «sentinella cieca»; cleared by a batch that went through, an empty one
+included, or by a reachable probe when the last batch did not fail), `round_failed`, `ultimo_errore`, `avvisi` {giorno, inviati}, `recupero` {notte, classificate,
 errori, ultimo_at, finito}, `version`. Times ISO in UTC.
 
 A PC switched off costs one connection attempt of at most CONNECT_TIMEOUT_S per tick; nothing raises out of `run`,
@@ -147,7 +147,7 @@ class NewsLlmJob:
                 prev = state.get("avvisi") if isinstance(state.get("avvisi"), dict) else {}
                 inviati = (prev.get("inviati", 0) if prev.get("giorno") == day else 0) + told["avvisi"]
                 state["avvisi"] = {"giorno": day, "inviati": inviati}
-        if (sw["recupero"] and reachable and not state.get("round_failed") and in_backfill_window(now)):
+        if sw["recupero"] and reachable and in_backfill_window(now):  # a failed batch is retried next minute
             res = await classify_batch(self._sm, self._redis, recent=False, now=now, limit=BACKFILL_BATCH)
             self._after(state, res, now)
             night = now.astimezone(ROME).date().isoformat()
@@ -176,6 +176,6 @@ class NewsLlmJob:
             state["round_failed"] = True
             state["unreachable_since"] = state.get("unreachable_since") or _iso(now)
             state["ultimo_errore"] = res.error
-        elif res.classified or res.errors:
+        elif res.error is None:  # the batch went through (an empty queue included): the failure is over
             state["round_failed"] = False
             state["unreachable_since"] = None
