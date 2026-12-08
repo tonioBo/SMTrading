@@ -217,6 +217,15 @@ async def link_portfolio(
             raise SMTError(ErrorCode.FORBIDDEN, USE_LIVE_FLOW_MESSAGE, {"field": "link_id"})
     if link_id == pf.broker_link_id:
         return pf
+    if link_id is not None and pf.options_enabled:
+        # spec opzioni §10: refused rather than the flag cleared behind the admin's back
+        from smtrading.options.switch import link_refuses_options
+
+        reason = link_refuses_options(target.kind)
+        if reason:
+            raise SMTError(ErrorCode.INVALID_ORDER,
+                           f"{reason}: togli prima «Opzioni ammesse» dal portafoglio",
+                           {"field": "link_id", "portfolio_id": str(pf.id)})
     await check_relink(session, pf, link_id)
     previous = await session.get(BrokerLink, pf.broker_link_id) if pf.broker_link_id else None
     pf.broker_link_id = link_id
