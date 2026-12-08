@@ -9,7 +9,12 @@ cuts on ``known_at`` for the look-ahead check, so these rules decide what «the 
 - events: the expected values (forecast, previous) at ``first_seen_at`` if earlier than the
   day before the event, else the day before; the actual value at the event's time (or day);
 - the nightly snapshot (``lab.snapshot``): fundamentals at ``collected_at``, Sestante's
-  answers at ``answered_at`` (the rows of a failed call are not given).
+  answers at ``answered_at`` (the rows of a failed call are not given);
+- the news classified by the local model (``notizie_classificate``, smtrading.newsllm): when SMTrading could
+  have read it, ``max(published_at, first_seen_at)`` + 15 minutes (the round's period), the same for the news
+  classified later by the backfill (the reading depends on the headline only, and the model knows nothing after
+  its training: owner-approved spec of 08/12); only the current version (prompt + model), only the readings that
+  succeeded, for the universe's symbols (verified, or the provider's tags) and the market-wide news (no symbol).
 
 The heavy sets (minute bars, ticks) are streamed from the database in chunks of
 :data:`CHUNK_ROWS` into one Parquet per symbol, ``data/<set>/<symbol>.parquet`` (the cage reads
@@ -90,6 +95,15 @@ def _period_end(obs: date, period: str | None, freq: str | None) -> date:
     return obs
 
 
+NEWS_CLASS_LAG = timedelta(minutes=15)
+
+
+def news_class_known_at(published_at: datetime, first_seen_at: datetime | None) -> datetime:
+    """When a news item's classification could have been known: published (or first seen, when later) + 15 min."""
+    base = published_at if first_seen_at is None else max(published_at, first_seen_at)
+    return base + NEWS_CLASS_LAG
+
+
 def macro_known_at(obs: date, period: str | None, freq: str | None) -> datetime:
     end = _period_end(obs, period, freq)
     return _utc(end + timedelta(days=_LAG.get(freq or "", 30)))
@@ -159,21 +173,33 @@ _FUND_DAILY_WHERE = ("FROM fundamentals_snapshots WHERE symbol = ANY(:u) AND day
                      "AND day <= :db")
 _SESTANTE_WHERE = ("FROM sestante_snapshots WHERE symbol = ANY(:u) AND day >= :da AND day <= :db "
                    "AND status = 'ok' AND answered_at IS NOT NULL")
-_LIGHT_WHERE = {"news": _NEWS_WHERE, "macro": _MACRO_WHERE, "sentiment": _SENTIMENT_WHERE,
+_NEWSCLASS_WHERE = ("FROM news_classifications c JOIN news_items n ON n.id = c.news_id "
+                    "WHERE c.version = :v AND c.esito = 'ok' AND n.published_at >= :a AND n.published_at < :b "
+                    "AND (c.simbolo = ANY(:u) OR n.symbols && CAST(:u AS varchar[]) OR c.simbolo IS NULL)")
+_LIGHT_WHERE = {"news": _NEWS_WHERE, "notizie_classificate": _NEWSCLASS_WHERE, "macro": _MACRO_WHERE, "sentiment": _SENTIMENT_WHERE,
                 "predictions": _PREDICTIONS_WHERE, "events": _EVENTS_WHERE,
                 "fundamentals_daily": _FUND_DAILY_WHERE, "sestante": _SESTANTE_WHERE}
 
 
-def _params(decl: Declaration, start: date, end: date) -> dict:
+def _params(decl: Declaration, start: date, end: date, version: str = "") -> dict:
     return {"u": decl.universe, "a": _utc(start), "b": _utc(end + timedelta(days=1)),
-            "da": start, "db": end, "s": [s.upper() for s in decl.macro_series]}
+            "da": start, "db": end, "s": [s.upper() for s in decl.macro_series], "v": version}
+
+
+async def _version(session: AsyncSession, decl: Declaration) -> str:
+    """The local model's current version (only read when the set is declared)."""
+    if "notizie_classificate" not in decl.sets:
+        return ""
+    from smtrading.newsllm.settings import current_version
+
+    return await current_version(session)
 
 
 async def count_rows(session: AsyncSession, decl: Declaration, start: date, end: date
                      ) -> dict[str, int]:
     """Rows of every light set declared (built in memory); the heavy sets are streamed and
     capped by bytes instead."""
-    p = _params(decl, start, end)
+    p = _params(decl, start, end, await _version(session, decl))
     counts = {"bars_1d": await _count(
         session, "SELECT count(*) FROM bars_1d WHERE symbol = ANY(:u) AND day >= :da "
                  "AND day <= :db", p)}
@@ -220,7 +246,7 @@ async def build_job_data(session: AsyncSession, decl: Declaration, start: date, 
     :data:`MAX_LIGHT_ROWS` rows of another light set, and as soon as the files pass it over
     :data:`MAX_BYTES`; a refused job leaves no data folder."""
     check_caps(await count_rows(session, decl, start, end))
-    p = _params(decl, start, end)
+    p = _params(decl, start, end, await _version(session, decl))
     a, b = p["a"], p["b"]
     frames: dict[str, pd.DataFrame] = {}
     rows = await _rows(session, "SELECT DISTINCT ON (symbol, day) symbol, day, open, high, low, "
@@ -235,6 +261,16 @@ async def build_job_data(session: AsyncSession, decl: Declaration, start: date, 
         frames["news"] = await asyncio.to_thread(
             _frame, ({**r, "symbols": list(r["symbols"] or []), "known_at": r["published_at"]}
                      for r in rows))
+    if "notizie_classificate" in decl.sets:
+        rows = await _rows(session, "SELECT n.published_at, n.title, n.source, n.provider, n.symbols, c.simbolo, "
+                                    "c.simbolo_modello, c.tipo, c.direzione, c.importanza, c.grave_modello, "
+                                    "c.grave_regola, c.motivo, c.version AS versione, n.first_seen_at "
+                           + _NEWSCLASS_WHERE + " ORDER BY n.published_at, c.id", p)
+        frames["notizie_classificate"] = await asyncio.to_thread(_frame, (
+            {**{k: v for k, v in r.items() if k not in ("first_seen_at", "motivo", "versione")},
+             "symbols": list(r["symbols"] or []), "grave": bool(r["grave_modello"] or r["grave_regola"]),
+             "motivo": r["motivo"], "versione": r["versione"],
+             "known_at": news_class_known_at(r["published_at"], r["first_seen_at"])} for r in rows))
     if "macro" in decl.sets:
         rows = await _rows(session, "SELECT source, series, obs_date, period, frequency, value, "
                                     "unit " + _MACRO_WHERE + " ORDER BY series, obs_date", p)
@@ -335,6 +371,7 @@ __all__ = [
     "event_known_at",
     "heavy_file",
     "macro_known_at",
+    "news_class_known_at",
     "prediction_known_at",
     "sentiment_known_at",
 ]

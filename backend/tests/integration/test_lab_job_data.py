@@ -217,3 +217,34 @@ async def test_snapshot_sets_are_counted(db_session):
                               "sets": ["fundamentals_daily", "sestante"]})
     counts = await count_rows(db_session, decl, date(2024, 3, 1), date(2024, 3, 5))
     assert counts == {"bars_1d": 2, "fundamentals_daily": 2, "sestante": 1}
+
+
+async def test_notizie_classificate_only_current_version(db_session, tmp_path):
+    from smtrading.newsllm.models import NewsClassification
+    from smtrading.newsllm.settings import current_version
+    await _seed(db_session)
+    await db_session.execute(text(
+        "INSERT INTO news_items (link_key, title_key, title, provider, published_at, first_seen_at, symbols) VALUES "
+        "('lc1', 'tc1', 'AAA taglia le stime', 'yahoo', '2024-03-04T12:00Z', '2024-03-04T12:05Z', ARRAY['ZZZ']), "
+        "('lc2', 'tc2', 'Fed alza i tassi', 'yahoo', '2024-03-05T12:00Z', '2024-03-05T12:00Z', '{}'), "
+        "('lc3', 'tc3', 'BBB news', 'yahoo', '2024-03-05T13:00Z', '2024-03-05T13:00Z', ARRAY['BBB'])"))
+    ids = dict((await db_session.execute(text(
+        "SELECT title_key, id FROM news_items WHERE title_key IN ('tc1', 'tc2', 'tc3')"))).all())
+    v = await current_version(db_session)
+    for key, sym, version, esito in (("tc1", "AAA", v, "ok"), ("tc1", "AAA", "vecchia|m", "ok"),
+                                     ("tc2", None, v, "ok"), ("tc3", "BBB", v, "ok")):
+        db_session.add(NewsClassification(news_id=ids[key], version=version, model="m", esito=esito,
+                                          simbolo=sym, simbolo_modello=sym, tipo="stime_guidance",
+                                          direzione="negativa", importanza=3, grave_regola=True, motivo="Taglio"))
+    await db_session.flush()
+    decl = parse_declaration({"universe": ["AAA"], "description": "Prova delle notizie classificate.",
+                              "sets": ["notizie_classificate"]})
+    counts = await build_job_data(db_session, decl, date(2024, 3, 1), date(2024, 3, 5), tmp_path)
+    assert counts["notizie_classificate"] == 2  # AAA's (current version only) and the market-wide one, not BBB's
+    df = pd.read_parquet(tmp_path / "data" / "notizie_classificate.parquet")
+    assert list(df.columns) == ["published_at", "title", "source", "provider", "symbols", "simbolo",
+                                "simbolo_modello", "tipo", "direzione", "importanza", "grave_modello",
+                                "grave_regola", "grave", "motivo", "versione", "known_at"]
+    assert set(df["versione"]) == {v}
+    assert list(df["known_at"]) == [pd.Timestamp("2024-03-04T12:20Z"), pd.Timestamp("2024-03-05T12:15Z")]
+    assert df["grave"].tolist() == [True, True]
