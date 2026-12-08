@@ -1,6 +1,6 @@
 """The router's quote quality guard and provider quotas (plan 25), with fake providers."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from typing import ClassVar
 
@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from smtrading.common.db import make_engine
 from smtrading.connectors.models import Connector, ProviderPriority
 from smtrading.instruments.models import AssetClass, Instrument
-from smtrading.marketdata import quality, quota
+from smtrading.marketdata import quality, quota, served
 from smtrading.marketdata.cache import read_quote
 from smtrading.marketdata.provider import DataProvider
 from smtrading.marketdata.registry import PROVIDERS
@@ -27,6 +27,7 @@ class _P(DataProvider):
     asset_classes = frozenset({AssetClass.us_equity})
     price: ClassVar[object] = D(100)
     bid_ask: ClassVar[tuple | None] = None
+    lag: ClassVar[timedelta] = timedelta(0)  # a delayed feed: its quotes' age
     calls: ClassVar[list] = []
 
     def _default_symbol(self, symbol, asset_class):
@@ -40,7 +41,8 @@ class _P(DataProvider):
         if p is None:
             return {}
         bid, ask = type(self).bid_ask or (None, None)
-        return {s: Quote(s, bid, ask, p, datetime.now(UTC), self.name) for s, _ in items}
+        ts = datetime.now(UTC) - type(self).lag
+        return {s: Quote(s, bid, ask, p, ts, self.name) for s, _ in items}
 
 
 class QA(_P):
@@ -64,6 +66,7 @@ async def env(fresh_db, redis_url, monkeypatch):
         monkeypatch.setitem(PROVIDERS, cls.name, cls)
         monkeypatch.setattr(cls, "price", D(100))
         monkeypatch.setattr(cls, "bid_ask", None)
+        monkeypatch.setattr(cls, "lag", timedelta(0))
         monkeypatch.setattr(cls, "calls", [])
     engine = make_engine(fresh_db)
     sm = async_sessionmaker(engine, expire_on_commit=False)
@@ -242,8 +245,11 @@ async def test_every_admitted_call_is_counted(env):
     assert used["qb"].day == 0
 
 
-async def test_provider_near_its_daily_budget_is_demoted(env):
+async def test_provider_near_its_daily_budget_is_demoted(env, monkeypatch):
+    """The 90% rule alone: the day's pace (test_daily_budget_ahead_of_pace_goes_last) would
+    demote a 10-call budget after 2 calls at midnight, after 6 at 10:00 UTC."""
     router, _redis, sm = env
+    monkeypatch.setattr(quota, "ahead_of_pace", lambda *_a: False)
     await _set_budget(sm, "qa", per_day=10)
     for _ in range(8):
         await _quote(router)
@@ -304,8 +310,9 @@ async def test_daily_429_provider_is_not_called_at_all(env):
         await _quote(router)
     assert QA.calls == []
     assert "quota exhausted (429)" in ei.value.details["errors"]["qa"]
-    served = await redis.xrange("flow:served")
-    assert sum(1 for _, f in served if f.get("c") == "qa" and f.get("o") == "error") == 1
+    now = datetime.now(UTC)  # the connectors' calls are counted per minute (flow.pulses)
+    rows = await served.read(redis, now - timedelta(minutes=2), now + timedelta(minutes=2), 100)
+    assert sum(r.n for r in rows if r.connector == "qa" and r.outcome == served.ERROR) == 1
 
 
 async def test_daily_budget_used_up_is_skipped_even_when_alone(env):
@@ -329,3 +336,23 @@ async def test_daily_budget_ahead_of_pace_goes_last(env):
     assert (await _quote(router)).provider == "qb"
     QB.price = QC.price = RuntimeError("down")
     assert (await _quote(router)).provider == "qa"  # still the last resort
+
+
+async def test_a_delayed_answer_confirms_a_newer_cached_quote(env):
+    """08/12/2026: a newer quote from a real-time fallback in the cache and the first
+    provider 15 min delayed: its answer could not replace the cached quote, fetched_at never
+    moved and every reader asked the provider again (EUNL.DE: Yahoo every second from the
+    engine's sweep). The answer now dates the cached quote: the next read within max_age_s
+    is a cache hit."""
+    from smtrading.marketdata.cache import write_quote
+
+    router, redis, _ = env
+    now = datetime.now(UTC)
+    fallback = Quote("NVDA", None, None, D(101), now - timedelta(minutes=1), "qb")
+    await write_quote(redis, fallback, fetched_at=now - timedelta(minutes=1))
+    QA.lag = timedelta(minutes=15)
+    await router.get_quotes(["NVDA"], max_age_s=5)
+    assert len(QA.calls) == 1
+    again = (await router.get_quotes(["NVDA"], max_age_s=5))["NVDA"]
+    assert len(QA.calls) == 1  # a cache hit: the newer quote, still the latest known
+    assert again.provider == "qb" and again.last == D(101)

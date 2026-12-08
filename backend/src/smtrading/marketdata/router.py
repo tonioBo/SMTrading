@@ -835,8 +835,9 @@ class MarketDataRouter:
         return events
 
     async def _store_quote(self, q: Quote) -> None:
+        """A provider's answer: written, or (older than the cached quote) dating it."""
         try:
-            await write_quote(self._redis, q)
+            await write_quote(self._redis, q, confirm=True)
         except Exception:
             log.warning("quote cache write failed for %s", q.symbol, exc_info=True)
 
