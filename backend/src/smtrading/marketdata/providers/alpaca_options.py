@@ -74,6 +74,8 @@ class AlpacaOptionsProvider(DataProvider):
     default_rate_limit_per_min = 30
     shares_credentials_with = "alpaca"
     quote_batch_max = QUOTE_BATCH
+    # awaited before each request outside the router (options.chain: rate limit and quota)
+    before_request = None
 
     def _default_symbol(self, symbol: str, asset_class: AssetClass) -> str:
         if asset_class == AssetClass.us_option:
@@ -91,6 +93,8 @@ class AlpacaOptionsProvider(DataProvider):
         return {"APCA-API-KEY-ID": str(key_id), "APCA-API-SECRET-KEY": str(secret)}
 
     async def _get(self, url: str, params: dict) -> dict:
+        if self.before_request is not None:
+            await self.before_request()
         resp = await self.http.get(url, params=params, headers=self._headers(),
                                    timeout=TIMEOUT_S)
         if resp.status_code in (403, 422) and "feed" in params:
