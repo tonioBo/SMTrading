@@ -69,6 +69,7 @@ LABELS: dict[str, str] = {
     "agents.watchlist_remove_symbol": "Rimozione simbolo dalla watchlist",
     "agents.watchlist_delete": "Eliminazione watchlist",
     "agents.alert_cancel": "Annullamento avviso",
+    "agents.lab_guard": "Soglie di consumo dello Sperimentatore",
     # fees
     "fees.rule_create": "Creazione regola commissioni",
     "fees.rule_update": "Modifica regola commissioni",
@@ -123,6 +124,7 @@ LABELS: dict[str, str] = {
     "markets.neurograph_indirizzo": "Modifica dell'indirizzo di Sestante",
     "markets.neurograph_indirizzo_prova": "Prova del collegamento con il Sestante",
     "markets.neurograph_storico": "Modifica dell'invio dello storico dei prezzi al Sestante",
+    "markets.lab_istantanea": "Istantanea del laboratorio: interruttore Sestante",
     "markets.auto_add": "Aggiunta automatica strumenti",
     "markets.instrument_create": "Creazione strumento",
     "markets.instrument_update": "Modifica strumento",
@@ -215,6 +217,7 @@ ROUTE_ACTIONS: dict[tuple[str, str], str] = {
         "agents.watchlist_remove_symbol",
     ("DELETE", "/api/agents/{agent_id}/watchlists/{watchlist_id}"): "agents.watchlist_delete",
     ("POST", "/api/agents/{agent_id}/alerts/{alert_id}/cancel"): "agents.alert_cancel",
+    ("PUT", "/api/lab/guard"): "agents.lab_guard",
     ("POST", "/api/fee-rules"): "fees.rule_create",
     ("PATCH", "/api/fee-rules/{rule_id}"): "fees.rule_update",
     ("DELETE", "/api/fee-rules/{rule_id}"): "fees.rule_deactivate",
@@ -303,6 +306,7 @@ ROUTE_ACTIONS: dict[tuple[str, str], str] = {
     ("PUT", "/api/neurograph-indirizzo"): "markets.neurograph_indirizzo",
     ("POST", "/api/neurograph-indirizzo/prova"): "markets.neurograph_indirizzo_prova",
     ("PUT", "/api/storico-prezzi/neurograph"): "markets.neurograph_storico",
+    ("PUT", "/api/lab-istantanea"): "markets.lab_istantanea",
 }
 
 LOGIN = ("POST", "/api/auth/login")
