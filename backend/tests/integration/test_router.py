@@ -338,6 +338,28 @@ async def test_partial_quotes_merge(env):
     assert FakeB.calls == [("quote", ["ETH-USD"])]
 
 
+async def test_poll_quotes_keeps_the_quotes_it_got_and_reports_the_rest(env):
+    """A symbol no provider serves does not cost the batch its other quotes (the poller:
+    08/12/2026, 50 EU symbols backed off because Yahoo's bucket refused and the fallbacks
+    missed a few)."""
+    router, _ = env
+    FakeA.mode = {"BTC-USD"}
+    FakeB.mode = set()
+    with pytest.raises(SMTError):
+        await router.get_quotes(["BTC-USD", "ETH-USD"], max_age_s=0)
+    got, err = await router.poll_quotes(["BTC-USD", "ETH-USD"])
+    assert set(got) == {"BTC-USD"} and got["BTC-USD"].provider == "fake_a"
+    assert err is not None and err.code == ErrorCode.PROVIDER_UNAVAILABLE
+    assert err.details["symbols"] == ["ETH-USD"]
+    assert err.details["errors"] == {"fake_a": "missing: ETH-USD", "fake_b": "missing: ETH-USD"}
+
+
+async def test_poll_quotes_all_served_no_error(env):
+    router, _ = env
+    got, err = await router.poll_quotes(["BTC-USD", "ETH-USD"])
+    assert set(got) == {"BTC-USD", "ETH-USD"} and err is None
+
+
 async def test_fx_same_currency_returns_one(env):
     router, _ = env
     assert await router.get_fx_rate("eur", "EUR") == Decimal(1)

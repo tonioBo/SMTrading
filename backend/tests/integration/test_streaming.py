@@ -634,6 +634,59 @@ async def test_failed_chunk_backs_off_5_10_20_40_60_then_resets(env, monkeypatch
     assert len(FakePoll.polls) == n + 1  # polled again at the next cycle
 
 
+async def test_partial_poll_keeps_good_quotes_and_backs_off_only_the_missing(
+    env, monkeypatch, caplog
+):
+    """One symbol no provider serves backs off alone: the others' quotes are cached and they
+    are polled again at the next cycle (08/12/2026: 50 EU symbols backed off together). The
+    warning names the providers' errors."""
+    from datetime import timedelta
+
+    router, redis, sm = env
+    async with sm() as s:
+        s.add(Instrument(symbol="MSFT", name="Microsoft", asset_class=AssetClass.us_equity,
+                         market="us", currency="USD"))
+        await s.commit()
+    real = FakePoll.get_quotes
+
+    async def partial(self, items):
+        return {k: v for k, v in (await real(self, items)).items() if k != "MSFT"}
+
+    monkeypatch.setattr(FakePoll, "get_quotes", partial)
+    now = [datetime(2026, 11, 16, 15, 0, tzinfo=UTC)]  # Monday, New York open
+    mgr = StreamManager(router, redis, sm, now=lambda: now[0])
+    await track(redis, ["AAPL", "MSFT"], source="positions")
+    await mgr.reconcile()
+    with caplog.at_level("WARNING", logger="smtrading.marketdata.streaming"):
+        await mgr.poll()
+    assert (await read_quote(redis, "AAPL")).last == Decimal(190)
+    assert "AAPL" not in mgr._poll_backoff and "MSFT" in mgr._poll_backoff
+    text = caplog.text
+    assert "MSFT" in text and "fake_poll" in text and "missing: MSFT" in text
+    assert "1 of 2" in text
+    FakePoll.polls.clear()
+    now[0] += timedelta(seconds=1)
+    await mgr.poll()
+    assert FakePoll.polls == [["AAPL"]]  # MSFT waits its 5 s, AAPL does not
+
+
+async def test_failed_poll_logs_the_provider_errors(env, monkeypatch, caplog):
+    router, redis, sm = env
+
+    async def down(self, items):
+        raise RuntimeError("yahoo said no")
+
+    monkeypatch.setattr(FakePoll, "get_quotes", down)
+    mgr = StreamManager(router, redis, sm,
+                        now=lambda: datetime(2026, 11, 16, 15, 0, tzinfo=UTC))
+    await track(redis, ["AAPL"], source="positions")
+    await mgr.reconcile()
+    with caplog.at_level("WARNING", logger="smtrading.marketdata.streaming"):
+        await mgr.poll()
+    assert "AAPL" in mgr._poll_backoff
+    assert "fake_poll" in caplog.text and "RuntimeError: yahoo said no" in caplog.text
+
+
 async def test_asset_class_groups_polled_concurrently(env, monkeypatch):
     router, redis, sm = env
     barrier = asyncio.Barrier(2)  # each group waits for the other: sequential would hang
