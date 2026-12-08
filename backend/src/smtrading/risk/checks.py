@@ -26,6 +26,7 @@ uses unrounded values (valuation *_raw fields, Ruling R8).
   order is clamped first, so it never flips.
 """
 
+import dataclasses
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal, localcontext
@@ -57,6 +58,7 @@ from smtrading.intraday.models import day_scope
 from smtrading.ledger.models import Account, AccountBalance, AccountKind
 from smtrading.marketdata.quality import SUSPECT_REASON
 from smtrading.marketdata.types import Quote
+from smtrading.options.risk import OptionOrderFacts, check_option_order
 from smtrading.options.switch import options_allowed
 from smtrading.portfolios.models import ARCHIVED_MESSAGE, Portfolio, PortfolioStatus
 from smtrading.risk.halts import covering_halt, halt_message
@@ -261,6 +263,27 @@ async def _check_broker_buying_power(
     )
 
 
+async def _check_option(session: AsyncSession, qs: QuoteSource, profile: RiskProfile | None,
+                        instrument: Instrument, valuation: PortfolioValuation,
+                        facts: OptionOrderFacts) -> None:
+    """The options' own rules (options.risk), with the portfolio's cash in EUR (cash only:
+    premium and fees are never paid with leverage)."""
+    from types import SimpleNamespace
+
+    from smtrading.options.models import OptionContract
+    from smtrading.options.switch import OPTION_PROFILE_DEFAULTS
+
+    cash = Decimal(0)
+    for ccy, amount in valuation.cash.items():
+        cash += amount * await qs.get_fx_rate(ccy, EUR)
+    contract = await session.get(OptionContract, instrument.symbol)
+    rules = profile if profile is not None else SimpleNamespace(**OPTION_PROFILE_DEFAULTS)
+    try:
+        check_option_order(rules, contract, dataclasses.replace(facts, cash_eur=cash))
+    except SMTError as e:
+        raise _Reject(e.code, e.message, e.details) from None
+
+
 async def _run(
     session: AsyncSession, qs: QuoteSource, *, portfolio: Portfolio, instrument: Instrument,
     side: OrderSide, qty: Decimal | None, notional: Decimal | None, order_type: OrderType,
@@ -305,6 +328,7 @@ async def _run(
     before = next(
         (p.qty for p in valuation.positions if p.symbol == instrument.symbol), Decimal(0)
     )
+    requested = qty  # before the reduce-only clamp (the options' naked-sell rule)
     with localcontext() as ctx:
         ctx.prec = _PREC
         if reduce_only:  # clamped to the position at fill (Ruling R22)
@@ -383,6 +407,14 @@ async def _run(
         bp_after = valuation.buying_power_raw - costs
         if increases:
             bp_after -= notional_eur
+
+    if instrument.asset_class == AssetClass.us_option:  # spec opzioni §4, §8
+        await _check_option(session, qs, profile, instrument, valuation, OptionOrderFacts(
+            side=side, order_type=order_type, qty=requested, before=before,
+            limit_price=limit_price, bid=quote.bid if quote is not None else None,
+            ask=quote.ask if quote is not None else None, premium_eur=notional_eur,
+            fees_eur=costs, options_value_eur=valuation.options_value_raw,
+            equity_eur=valuation.equity_raw, cash_eur=Decimal(0), now=now or datetime.now(UTC)))
 
     if live_link is not None:  # real money: before the position and buying power limits
         est_fees = await to_currency(qs, fee, rule.currency, base) + await to_currency(

@@ -87,6 +87,8 @@ class PortfolioValuation:
     stale_symbols: list[str] = field(default_factory=list)
     # (spec opzioni §7) the stale symbols that are options: they block only option orders
     stale_option_symbols: list[str] = field(default_factory=list)
+    # the market value of the options held (EUR, unrounded): never collateral
+    options_value_raw: Decimal = Decimal(0)
 
     def margin_level(self) -> MarginLevel:
         if self.exposure_raw == 0:
@@ -385,5 +387,5 @@ async def value_portfolio(
         equity_raw=equity, exposure_raw=exposure, initial_req_raw=initial,
         maint_req_raw=maint, warn_req_raw=warn, buying_power_raw=buying_power,
         stale_symbols=sorted(stale),
-        stale_option_symbols=sorted(stale & options),
+        stale_option_symbols=sorted(stale & options), options_value_raw=opt_mv,
     )

@@ -517,6 +517,8 @@ async def _admit(
     instrument = await get_instrument(session, req.symbol)
     market = market_status(instrument.market, now)
     memo = await _memo(session, qs, portfolio.id, [instrument.symbol])
+    if instrument.asset_class == AssetClass.us_option:
+        req = await _option_request(session, memo, req, portfolio)
     sized = await _fee_sized(session, portfolio, instrument, req)
     req = _implied_day_trade(req, portfolio, instrument)
     sized = dataclasses.replace(sized, day_trade=req.day_trade)
@@ -548,6 +550,62 @@ async def _admit(
     if check:
         await _check_admission(session, adm)
     return adm
+
+
+OPTION_SHAPE = "{what} non ammesso per le opzioni (solo ordini a limite, durata day)"
+
+
+def _option_shape_error(what: str) -> SMTError:
+    return SMTError(ErrorCode.OPTION_RULE, OPTION_SHAPE.format(what=what),
+                    {"rule": "shape", "value": what})
+
+
+def refuse_option_shape(instrument: Instrument, what: str) -> None:
+    """Brackets and OCO groups on an option: refused (spec opzioni §4)."""
+    if instrument.asset_class == AssetClass.us_option:
+        raise _option_shape_error(what)
+
+
+async def _option_request(session: AsyncSession, qs: QuoteSource, req: PlaceOrderRequest,
+                          portfolio: Portfolio) -> PlaceOrderRequest:
+    """An option order's shape (spec opzioni §4): limit or market, `day` only; no notional,
+    stop, trailing, valid_until, day_trade. A sell only closes (reduce-only, phases 1-2);
+    a market sell becomes a limit at the current bid, only with a bid and a spread within
+    the profile's; a market buy is refused (open = limit only)."""
+    from smtrading.options.risk import spread_pct
+    from smtrading.risk.profiles import effective_risk_profile
+
+    if req.notional is not None:
+        raise _option_shape_error("importo (notional)")
+    if req.type in (OrderType.stop, OrderType.stop_limit, OrderType.trailing_stop):
+        raise _option_shape_error(f"ordine {req.type.value}")
+    if req.tif != TimeInForce.day:
+        raise _option_shape_error(f"durata {req.tif.value}")
+    if req.valid_until is not None:
+        raise _option_shape_error("valid_until")
+    if req.day_trade:
+        raise _option_shape_error("day_trade")
+    if req.side == OrderSide.sell:
+        req = dataclasses.replace(req, reduce_only=True)
+    if req.type != OrderType.market:
+        return req
+    if req.side == OrderSide.buy:
+        raise SMTError(ErrorCode.OPTION_RULE, "per aprire un'opzione serve un ordine a limite",
+                       {"rule": "limit_only"})
+    quote = await _try_quote(qs, req.symbol)
+    if quote is None or quote.bid is None or quote.bid <= 0:
+        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE,
+                       "nessun bid per l'opzione: chiusura a mercato impossibile, usa un limite",
+                       {"rule": "no_bid", "symbol": req.symbol})
+    profile = await effective_risk_profile(session, portfolio)
+    cap = profile.options_max_spread_pct if profile is not None else Decimal(15)
+    spread = spread_pct(quote.bid, quote.ask)
+    if spread is None or spread > cap:
+        raise SMTError(ErrorCode.OPTION_RULE,
+                       "spread troppo largo per chiudere a mercato: usa un limite",
+                       {"rule": "spread", "limit": str(cap),
+                        "value": None if spread is None else str(spread.quantize(Decimal("0.01")))})
+    return dataclasses.replace(req, type=OrderType.limit, limit_price=quote.bid)
 
 
 async def _fee_sized(session: AsyncSession, portfolio: Portfolio, instrument: Instrument,
@@ -1012,6 +1070,7 @@ async def place_bracket_order(
     _positive("take_profit", take_profit)
     _positive("stop_loss", stop_loss)
     instrument = await get_instrument(session, req.symbol)
+    refuse_option_shape(instrument, "ordine bracket")
     validate_price(instrument, take_profit)
     validate_price(instrument, stop_loss)
 
@@ -1103,6 +1162,7 @@ async def place_oco_order(
         raise _invalid("OCO legs cannot be market orders")
     if a.client_order_id is not None and a.client_order_id == b.client_order_id:
         raise _invalid("OCO legs need distinct client_order_id values")
+    refuse_option_shape(await get_instrument(session, a.symbol), "ordine OCO")
     adm_a = await _admit(session, qs, a, now, redis, entry=False)
     adm_b = await _admit(session, adm_a.qs, b, now, redis, entry=False)
     if adm_a.instrument.symbol != adm_b.instrument.symbol:

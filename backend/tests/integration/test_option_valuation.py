@@ -74,12 +74,12 @@ async def _portfolio(session):
     return p
 
 
-def _qs(option_age_s=0, bid=D("2.30"), ask=D("2.40")):
+def _qs(option_age_s=0, bid="2.30", ask="2.40"):
     q = FakeQuoteSource()
     q.set_fx("EUR", "USD", D("1.25"))
     q.set_quote("AAPL", D("219.90"), D("220.10"), D("220.00"))
     ts = datetime.now(UTC) - timedelta(seconds=option_age_s)
-    q.set_quote(OCC, bid, ask, None, ts=ts)
+    q.set_quote(OCC, None if bid is None else D(bid), D(ask), None, ts=ts)
     q.set_quote(OCC2, D("1.10"), D("1.20"), None)
     return q
 
@@ -95,10 +95,10 @@ async def test_option_marked_at_mid_or_bid(db_session, seeded):
     v = await value_portfolio(db_session, _qs(), p.id)
     pos = {x.symbol: x for x in v.positions}
     assert pos[OCC].mark == D("2.35") and pos[OCC].market_value == D("235")
-    v = await value_portfolio(db_session, _qs(bid=D("1.00"), ask=D("2.00")), p.id)
+    v = await value_portfolio(db_session, _qs(bid="1.00", ask="2.00"), p.id)
     assert {x.symbol: x for x in v.positions}[OCC].mark == D("1.00")
     # no bid: intrinsic value from the underlying (220 - 200 = 20), never above the ask
-    v = await value_portfolio(db_session, _qs(bid=None, ask=D("25")), p.id)
+    v = await value_portfolio(db_session, _qs(bid=None, ask="25"), p.id)
     assert {x.symbol: x for x in v.positions}[OCC].mark == D("20.00")
 
 
