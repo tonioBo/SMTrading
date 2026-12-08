@@ -45,6 +45,7 @@ from smtrading.neurograph.barre import NeurographBarsJob
 from smtrading.neurograph.job import NeurographExportJob
 from smtrading.neurograph.portafoglio import NeurographPortfolioJob
 from smtrading.neurograph.raccolta_job import NeurographRaccoltaJob
+from smtrading.newsllm.job import NewsLlmJob
 from smtrading.paperclip.reader import PaperclipReader
 from smtrading.paperclip.watchdog import HandoffWatchdog
 from smtrading.positions.protection import ProtectionAlarm
@@ -337,6 +338,8 @@ async def run() -> None:
                         gate, lambda: LabNightly(sessionmaker, redis).run()))),
                     tg.create_task(supervise("lab istantanea", lambda: gated(
                         gate, lambda: LabSnapshotJob(sessionmaker, router, redis, settings=settings).run()))),
+                    tg.create_task(supervise("notizie modello locale", lambda: gated(
+                        gate, lambda: NewsLlmJob(sessionmaker, redis).run()))),
                     tg.create_task(supervise("broker reconciliation", lambda: gated(
                         gate, lambda: ReconciliationJob(
                             sessionmaker, router, http,

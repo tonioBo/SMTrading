@@ -272,3 +272,10 @@ def test_lab_snapshot_job_has_a_pass_interval_behind_the_gate():
     from smtrading.admin.system_health import GATED_JOBS, JOB_INTERVALS
     from smtrading.lab.snapshot import CHECK_S
     assert JOB_INTERVALS["lab istantanea"] == CHECK_S and "lab istantanea" in GATED_JOBS
+
+
+def test_local_model_job_has_a_pass_interval_behind_the_gate():
+    """The local model's news reading passes every newsllm.job.CHECK_S (a tick per news item while a round works)."""
+    from smtrading.admin.system_health import GATED_JOBS, JOB_INTERVALS
+    from smtrading.newsllm.job import CHECK_S
+    assert JOB_INTERVALS["notizie modello locale"] == CHECK_S and "notizie modello locale" in GATED_JOBS

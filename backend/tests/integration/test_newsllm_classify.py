@@ -39,8 +39,13 @@ async def env(fresh_db, redis_url, monkeypatch):
     await pulses.clear(redis)
     calls: list[dict] = []
     replies: list = []
+    probe = {"down": False, "running": []}
 
     def handler(req: httpx.Request) -> httpx.Response:
+        if probe["down"]:
+            raise httpx.ConnectError("refused")
+        if req.url.path == "/running":
+            return httpx.Response(200, json={"running": probe["running"]})
         calls.append(json.loads(req.content))
         r = replies.pop(0) if replies else answer()
         if isinstance(r, Exception):
@@ -59,7 +64,7 @@ async def env(fresh_db, redis_url, monkeypatch):
         pass
 
     e = Env()
-    e.sm, e.redis, e.calls, e.replies = sm, redis, calls, replies
+    e.sm, e.redis, e.calls, e.replies, e.probe = sm, redis, calls, replies, probe
 
     async def news(title, published, seen=None, tags=("BNP.PA",)) -> int:
         async with sm() as s:

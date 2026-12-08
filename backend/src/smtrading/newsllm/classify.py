@@ -29,6 +29,7 @@ from smtrading.newsllm.client import LlmUnavailable, LocalLlm
 from smtrading.newsllm.models import NewsClassification
 from smtrading.newsllm.settings import CONNECTOR, version_of
 from smtrading.storico.dati_models import NewsRow
+from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger(__name__)
 
@@ -132,6 +133,7 @@ async def classify_batch(sm: async_sessionmaker[AsyncSession], redis, *, recent:
             for n in news:
                 try:
                     await _read_one(sm, src, n, version, out)  # type: ignore[arg-type]
+                    await job_tick()  # a long round is not a frozen job («Salute del sistema»)
                 except (LlmUnavailable, SMTError) as e:
                     out.unreachable = isinstance(e, LlmUnavailable)
                     out.error = str(getattr(e, "message", None) or e)[:300]
