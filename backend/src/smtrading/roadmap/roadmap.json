@@ -1292,6 +1292,17 @@
             "docs/superpowers/specs/2026-12-08-lab-universo-storico-design.md",
             "docs/superpowers/plans/2026-12-08-lab-universo-storico.md"
           ]
+        },
+        {
+          "title": "Notizie lette dal modello locale (GPU)",
+          "status": "in_corso",
+          "detail": "Decisione di Matteo dell'08/12 (scheda video Radeon appena montata): un modello linguistico locale (Qwen3 4B con llama-swap, acceso solo quando serve) classifica ogni 15 minuti tutte le notizie raccolte. Usi: sentinella che avvisa su Telegram di notizie gravi sui titoli dei conti reali, e archivio di notizie classificate per il laboratorio, con le notizie passate recuperate di notte. Area «Elaborazioni GPU» nel portale con interruttori; non decide nulla di trading. Prova dei modelli fatta l'08/12, costruzione in corso.",
+          "refs": [
+            "docs/superpowers/specs/2026-12-08-notizie-modello-locale-design.md",
+            "docs/superpowers/specs/2026-12-08-notizie-modello-locale-prova.md"
+          ],
+          "owner": "entrambi",
+          "kind": "lavoro"
         }
       ]
     }
@@ -1496,6 +1507,10 @@
     {
       "term": "MACD",
       "meaning": "Indicatore di tendenza: la differenza tra due medie mobili del prezzo (una veloce e una lenta), confrontata con la sua stessa media. Quando la incrocia verso l'alto è un segnale di acquisto."
+    },
+    {
+      "term": "GPU",
+      "meaning": "La scheda video del PC: qui serve a far girare il modello linguistico locale che legge le notizie, senza usare l'abbonamento Claude."
     }
   ]
 }
