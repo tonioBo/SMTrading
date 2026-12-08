@@ -354,7 +354,7 @@ async def test_screener_job_idempotent_and_gated(portal):
         return open_gate["v"]
 
     job = ScreenerJob(portal.sm, portal.qs, clock=lambda: now, chunk=40, gate=gate)
-    # the first ever run of every group is due at once; busy providers: nothing asked
+    # the latest run of every group, never completed, is due at once; busy providers: nothing asked
     assert await job.tick() == 0
     open_gate["v"] = True
     total, ticks = 0, 0
@@ -366,8 +366,9 @@ async def test_screener_job_idempotent_and_gated(portal):
         done = set(await s.scalars(select(JobRun.key).where(JobRun.job == JOB)))
     assert set(cryptos) <= set(rows) and total == len(rows)
     assert "2026-11-22:crypto" in done
-    # equities have no bars in the fake: given up after MAX_ATTEMPTS, then the day is done
-    assert "2026-11-22:us" in done and "2026-11-22:eu" in done
+    # equities have no bars in the fake: given up after MAX_ATTEMPTS, then the run is done
+    # (on a Sunday the latest equity runs are Friday's)
+    assert "2026-11-20:us" in done and "2026-11-20:eu" in done
     row = rows[cryptos[0]]
     assert row.as_of == date(2026, 11, 21) and row.rsi14 < 30
     # done for the day: another tick asks nothing
@@ -394,6 +395,58 @@ async def test_screener_job_idempotent_and_gated(portal):
     assert D(snap["sectors"][0]["avg_change_pct"]) < 0 and snap["losers"]
     assert (await portal.client.get("/api/markets/snapshot",
                                     params={"period": "5y"})).status_code == 400
+
+
+async def test_screener_us_run_resumes_after_utc_midnight(portal):
+    """The US run starts at 22:00 UTC and, with a large catalog, outlives UTC midnight: it
+    is Monday's run (key «<monday>:us») until it completes, resumes after midnight where
+    it stopped (rows already computed are not asked again) and records Monday's key; the
+    next run is Tuesday's from 22:00. (Before: after midnight the key became Tuesday's,
+    not due before 22:00, so the run was dropped and restarted from scratch every night.)"""
+    from smtrading.instruments.models import AssetClass, Instrument
+    from smtrading.marketsportal.models import MarketScreenRow
+    from smtrading.marketsportal.screener import JOB, ScreenerJob
+    from smtrading.risk.models import JobRun
+
+    async with portal.sm() as s:
+        us = list(await s.scalars(select(Instrument.symbol).where(
+            Instrument.asset_class == AssetClass.us_equity, Instrument.active.is_(True))))
+        # the other groups are done for their days, and US ran before (not a first deploy)
+        for k in ("2026-12-04:us", "2026-12-07:eu", "2026-12-08:eu", "2026-12-07:crypto",
+                  "2026-12-08:crypto"):
+            s.add(JobRun(job=JOB, key=k))
+        await s.commit()
+    assert len(us) > 10
+    rising = [100 + n for n in range(260)]
+    for sym in us:
+        portal.qs.set_bars(sym, _daily(rising, date(2026, 12, 7)))
+    clock = {"now": datetime(2026, 12, 7, 22, 0, tzinfo=UTC)}  # Monday
+
+    async def gate():
+        return True
+
+    job = ScreenerJob(portal.sm, portal.qs, clock=lambda: clock["now"], chunk=5, gate=gate)
+    assert await job.tick() == 5
+    assert await job.tick() == 5
+    first = clock["now"]
+    clock["now"] = datetime(2026, 12, 8, 0, 10, tzinfo=UTC)  # Tuesday, after UTC midnight
+    assert [k for _, k, _ in await job._due(clock["now"])] == ["2026-12-07:us"]
+    job._chunk = 500  # the seeded catalog holds thousands of US titles
+    ticks = 0
+    while await job._due(clock["now"]) and ticks < 500:
+        await job.tick()
+        ticks += 1
+    async with portal.sm() as s:
+        rows = {r.symbol: r for r in await s.scalars(select(MarketScreenRow).where(
+            MarketScreenRow.symbol.in_(us)))}
+        done = set(await s.scalars(select(JobRun.key).where(JobRun.job == JOB)))
+    assert set(rows) == set(us)
+    assert sum(r.computed_at == first for r in rows.values()) == 10  # not asked again
+    assert "2026-12-07:us" in done and "2026-12-08:us" not in done
+    clock["now"] = datetime(2026, 12, 8, 15, 0, tzinfo=UTC)
+    assert await job._due(clock["now"]) == []
+    clock["now"] = datetime(2026, 12, 8, 22, 0, tzinfo=UTC)
+    assert [k for _, k, _ in await job._due(clock["now"])] == ["2026-12-08:us"]
 
 
 # ------------------------------------------------------------------ fundamentals, calendar

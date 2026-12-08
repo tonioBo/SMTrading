@@ -11,10 +11,12 @@ rows — `eu` (EU equities) from EU_AT, `us` (US equities) from US_AT, on weekda
 `crypto` from CRYPTO_AT every day — CHUNK symbols per tick (daily bars only, through
 the market data router: its cache, rate limits and quotas), pausing while the gate says
 the providers are busy (`quota_gate`: Yahoo's hourly use under QUOTA_SHARE of its
-budget). A row computed after the group's start time today is skipped, so a restart
-resumes where it stopped; when no row is left the group is marked done for the day in
-`job_runs` (idempotent). A symbol whose bars fail is retried on later ticks at most
-MAX_ATTEMPTS times. A group never completed is computed at once (first deploy).
+budget). Each run is keyed by the day of the start it belongs to (`cycle`: the US run
+started Monday 22:00 UTC is Monday's even after UTC midnight) and stays due until it
+completes; a row computed after the run's start is skipped, so a restart or the next
+tick resumes where it stopped; when no row is left the run is marked done in `job_runs`
+(key «<day>:<group>», idempotent). A symbol whose bars fail is retried on later ticks at
+most MAX_ATTEMPTS times. A group's latest run never completed is computed at once.
 """
 
 import asyncio
@@ -35,7 +37,6 @@ from smtrading.marketdata import indicators, quota
 from smtrading.marketdata.indicators_service import fetch_bars
 from smtrading.marketdata.types import Bar, Timeframe
 from smtrading.marketsportal.models import MarketScreenRow
-from smtrading.risk.models import JobRun
 from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger(__name__)
@@ -54,6 +55,18 @@ GROUPS: dict[str, tuple[tuple[AssetClass, ...], time, bool]] = {
     "crypto": ((AssetClass.crypto,), CRYPTO_AT, False),
 }
 _Q = Decimal("0.01")
+
+
+def cycle(now: datetime, at: time, weekdays: bool) -> date:
+    """The day of a group's latest run: the last day whose start time (`at`, UTC) is not
+    after `now`, a weekday when the group runs on weekdays only. The run keeps that day
+    (its `job_runs` key) until it completes, so one started at 22:00 UTC that outlives UTC
+    midnight resumes after it, and the next starts at the next start time."""
+    now = now.astimezone(UTC)
+    day = now.date() if now.time() >= at else now.date() - timedelta(days=1)
+    while weekdays and day.weekday() >= 5:
+        day -= timedelta(days=1)
+    return day
 
 
 def _q(d: Decimal | None) -> Decimal | None:
@@ -217,22 +230,15 @@ class ScreenerJob:
             await asyncio.sleep(self._tick_s)
 
     async def _due(self, now: datetime) -> list[tuple[str, str, datetime]]:
-        """(group, day key, start instant) of the groups to work on now."""
+        """(group, day key, start instant) of the groups to work on now: each group's
+        latest run (`cycle`) while it is not complete."""
         out = []
-        today = now.date()
         async with self._sm() as session:
-            for group, (classes, at, weekdays) in GROUPS.items():
-                key = f"{today.isoformat()}:{group}"
-                if await job_done(session, JOB, key):
-                    continue
-                start = datetime.combine(today, at, UTC)
-                ever = await session.scalar(
-                    select(JobRun.key).where(JobRun.job == JOB,
-                                             JobRun.key.like(f"%:{group}")).limit(1))
-                if ever is None:  # never completed (first deploy): from today's midnight
-                    out.append((group, key, datetime.combine(today, time(0), UTC)))
-                elif now >= start and not (weekdays and today.weekday() >= 5):
-                    out.append((group, key, start))
+            for group, (_classes, at, weekdays) in GROUPS.items():
+                day = cycle(now, at, weekdays)
+                key = f"{day.isoformat()}:{group}"
+                if not await job_done(session, JOB, key):
+                    out.append((group, key, datetime.combine(day, at, UTC)))
         return out
 
     async def _pending(self, group: str, key: str, since: datetime) -> list[str]:

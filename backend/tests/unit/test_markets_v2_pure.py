@@ -80,6 +80,27 @@ def test_screener_on_synthetic_series():
     assert hits == {"rsi_oversold", "below_sma200", "new_low", "volume_spike", "near_low"}
 
 
+def test_screener_cycle_is_the_trading_day_it_covers():
+    """A group's run is keyed by the day of the start it belongs to, not by the UTC date:
+    the US run started Monday 22:00 is still Monday's at Tuesday 01:00 (it resumes after
+    midnight), and weekends belong to Friday's run."""
+    us, eu, cr = (screener.GROUPS[g][1:] for g in ("us", "eu", "crypto"))
+    mon = date(2026, 12, 7)
+    at = lambda d, h, m=0: datetime(d.year, d.month, d.day, h, m, tzinfo=UTC)
+    tue, sat, sun = mon + timedelta(1), mon - timedelta(2), mon - timedelta(1)
+    assert screener.cycle(at(mon, 22), *us) == mon
+    assert screener.cycle(at(tue, 0, 10), *us) == mon  # after UTC midnight: still Monday's
+    assert screener.cycle(at(tue, 21, 59), *us) == mon
+    assert screener.cycle(at(tue, 22), *us) == tue
+    assert screener.cycle(at(mon, 21), *us) == mon - timedelta(3)  # Friday's
+    assert screener.cycle(at(sat, 12), *us) == mon - timedelta(3)
+    assert screener.cycle(at(sun, 23), *us) == mon - timedelta(3)
+    assert screener.cycle(at(mon, 16), *eu) == mon - timedelta(3)
+    assert screener.cycle(at(mon, 17), *eu) == mon
+    assert screener.cycle(at(sun, 0, 29), *cr) == sat  # every day
+    assert screener.cycle(at(sun, 0, 30), *cr) == sun
+
+
 def test_fundamentals_parse():
     today = date(2026, 11, 21)
     ts = lambda d: int(datetime(d.year, d.month, d.day, 14, tzinfo=UTC).timestamp())
