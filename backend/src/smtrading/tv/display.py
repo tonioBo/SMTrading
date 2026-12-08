@@ -26,6 +26,7 @@ for admins). No secret, no free text of an alert: titles and times only.
                       the instant of each day's value (its end; now for today): the TV
                       draws the gain in EUR since the start against the goal's pace, as
                       the dashboard «Andamento»
+    lab_screen        «Sperimentatore»: in `tv.lab_screen` (the Laboratorio at a glance)
 
 The campaign goal of both campaign screens also carries `expected_eur`: for a min goal
 the expected gain in EUR from its start today (`performance.history.goal_pace`: target x

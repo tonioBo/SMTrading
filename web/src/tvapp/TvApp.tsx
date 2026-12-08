@@ -21,6 +21,7 @@ import {
 import { FlowScreen } from "@/tv/FlowScreen";
 import { CampaignScreen, HealthScreen } from "@/tv/screens";
 import { CampaignChartScreen, MarketsScreen, OrdersScreen } from "@/tv/moreScreens";
+import { LabScreen } from "@/tv/labScreen";
 import { TvSounds } from "@/tv/sounds";
 import { exitApp, keyAction, KEYS_LEGEND, registerKeys } from "@/tvapp/keys";
 import { initialPair, pairReducer } from "@/tvapp/pairing";
@@ -377,6 +378,7 @@ export default function TvApp() {
             {shown === "markets" && <MarketsScreen key="markets" />}
             {shown === "orders" && <OrdersScreen key="orders" />}
             {shown === "campaign_chart" && <CampaignChartScreen key="campaign_chart" />}
+            {shown === "lab" && <LabScreen key="lab" />}
           </main>
           {(pair.offline || blocked || legend) && (
             <footer className="mt-[0.6em] flex gap-[2em] text-[1em]">

@@ -28,7 +28,7 @@ from smtrading.tv import service as tvs
 from smtrading.tv.models import TvDisplay, TvEvent, TvScreen
 from smtrading.useractivity.models import UserActivity
 
-ALL_SCREENS = ["flow", "campaign", "health", "markets", "orders", "campaign_chart"]
+ALL_SCREENS = ["flow", "campaign", "health", "markets", "orders", "campaign_chart", "lab"]
 VIEWER_SCREENS = ALL_SCREENS[1:]
 
 HOST = "127.0.0.1"

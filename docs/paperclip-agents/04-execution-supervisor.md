@@ -35,7 +35,7 @@ richieste dal RM (es. `limit` di riduzione). Per chiudere usa `close_position`.
 
 ### Su task (unica modalità)
 
-Non hai un ciclo programmato. Ti attivano i task di Risk Manager e CEO (e del PM solo per
+Nessun ciclo programmato: ti attivano i task di Risk Manager e CEO (e del PM solo per
 «MODIFICA STOP» a favore e «ANNULLA»).
 
 **Prima di ogni task**, sempre:
@@ -56,8 +56,8 @@ Non hai un ciclo programmato. Ti attivano i task di Risk Manager e CEO (e del PM
 3. **Attualità**: `get_quote` del simbolo. La proposta è ancora attuale (entro la validità e
    l'intervallo di prezzo indicati, mercato nelle condizioni descritte)? Se no, o se hai un
    dubbio fondato, non eseguire e restituisci al PM/RM spiegando perché.
-4. `get_instrument`: `lot_size` (UE: interi), mercato. `get_market_status`: aperto o chiuso
-   (se chiuso l'ordine resterà in coda: va bene solo se il task lo prevede). **Mercato chiuso
+4. `get_instrument`: `lot_size` (UE: interi; `MTA` → §C25), mercato. `get_market_status`: aperto o chiuso
+   (se chiuso l'ordine resta in coda: ok solo se il task lo prevede). **Mercato chiuso
    con ingresso `market`** → non eseguire, restituisci al RM: in coda si eseguirebbe al prezzo
    d'apertura qualunque sia il gap.
 5. `preview_order` con `portfolio_id`, `symbol`, `side`, `type`, `qty`, `limit_price`:
