@@ -1,6 +1,7 @@
 # Laboratorio: titoli scelti con i dati di allora e più storico nei dati
 
-Data: 08/12/2026. Stato: **proposta da approvare** (nessun codice scritto, produzione non toccata).
+Data: 08/12/2026. Stato: **approvata da Matteo l'08/12** con le decisioni della sezione «Decisioni (08/12)», che
+prevalgono sul resto del testo. Piano: `docs/superpowers/plans/2026-12-08-lab-universo-storico.md`.
 Riguarda lo Sperimentatore (spec `2026-12-05-strategie-sperimentali-design.md`). Numeri letti dal database
 di produzione l'08/12, in sola lettura.
 
@@ -56,6 +57,20 @@ grandi e liquidi, che falliscono più di rado). Strade:
 Proposta per A3: provare Alpaca; fino ad allora le prove con universo a regola partono **dal 2016** (prima
 il bacino è incompleto, vedi sopra) e la pagina del risultato dice in chiaro «senza titoli delistati».
 
+**Esito della prova Alpaca (08/12).** Le barre ci sono: barre giornaliere SIP complete dal 2016 fino al
+delisting per tutti i simboli provati (SIVB, FRC, TWTR, ATVI, XLNX, CTXS, LNKD, YHOO), una richiesta per
+simbolo. L'elenco no: `GET /v2/assets?status=inactive` ha 19.132 voci (2.104 simboli semplici delle borse
+principali) ma mancano SIVB, FRC, BBBY, LNKD, YHOO (fallimenti passati all'OTC, delisting 2016-17), quindi
+serve un elenco esterno. Insidie: le barre sono per simbolo, non per società (un simbolo riusato mescola due
+società: BBBY, FB, MON, VXX); un cambio di nome duplica la storia (SQ e XYZ portano entrambi tutta la serie);
+l'API non dà data né motivo del delisting (acquisita o fallita) né CUSIP. Stima: ~1.400 delistati con almeno
+100.000 $ al giorno, ~1,9 milioni di barre, 10-40 minuti a metà del limite di 200 al minuto. Siccome
+`instruments.symbol` è la chiave, un simbolo riusato prende un suffisso (es. `MON~2018`), con la mappa del
+fornitore, la data di delisting che taglia la serie (un buco di oltre 10 giorni = un'altra società),
+`active = false`, solo Alpaca, fuori dal router Yahoo/eToro e dal recupero e dalle riparazioni dello storico
+(Yahoo risponderebbe con la società nuova). Lavoro: **4-6 giorni**. Alpaca parte dal 2016: anche con i
+delistati le prove a regola restano dal 2016.
+
 ## B) Più storico nei dati
 
 Regola del laboratorio: almeno 3 anni di sviluppo prima dei 12 mesi della prova finale, quindi un dato
@@ -84,7 +99,58 @@ capitalizzazione per A1), sentiment, notizie.
 4. La lista fissa di simboli resta possibile, ma il risultato porta l'avviso «titoli scelti a mano: può
    contenere il senno di poi» e non conta per la promozione.
 
-## Domande per Matteo
+## Decisioni (08/12)
+
+Risposte di Matteo alle domande qui sotto; valgono sul resto del documento.
+
+1. **Universo a regola (A1) è la via normale.** Le prove a regola partono dal **04/01/2016** (prima il bacino
+   è incompleto). La lista fissa di simboli resta possibile, ma il risultato porta l'avviso «titoli scelti a
+   mano: può contenere il senno di poi» e la strategia **non conta mai per la promozione**.
+2. **Niente dati a pagamento per ora.** Prima Alpaca (gratis): la prova è riuscita per le barre ma non per
+   l'elenco (vedi A3); i delistati entrano nel piano come gruppo di compiti dopo A1/A2, con un elenco esterno
+   (Alpaca inattivi + EDGAR + cambi storici dell'S&P 500).
+3. **Nomi coperti nella gabbia (A2): sì.** Per i codici nuovi; i codici già congelati restano come sono.
+4. **Storico nuovo: tutto.** Istantanea notturna da subito (fondamentali Yahoo e risposte di Sestante, con
+   l'ora di raccolta); fondamentali SEC EDGAR dal 2009 per data di deposito, delistati compresi, che danno la
+   capitalizzazione di allora; indici di paura storici (VIX dal 1990, CFTC dal 1986, Fear & Greed); notizie
+   storiche dal 2015 (titoli Alpaca/Benzinga, tono GDELT).
+5. **Solo azioni USA all'inizio.**
+6. **Istantanee di Sestante: 300 titoli a notte** con `get_forecast`, `get_regime`, `get_trend_status`
+   (900 chiamate). Prima di accenderle si chiede a Sestante se ritmo e finestra vanno bene: il messaggio lo
+   approva Matteo prima che parta. Si chiede anche se «utili e stime» del loro archivio sono datati da quando
+   erano noti.
+7. **Regola 3 anni + 12 mesi.** I dati nuovi (fondamentali salvati, Sestante, previsioni) si possono usare
+   nelle prove del laboratorio e si vedono sulla pagina, ma quelle prove **non pesano per la promozione**
+   finché il dato non ha almeno 3 anni di storia prima dei 12 mesi della prova finale.
+8. **Scarichi storici nei limiti delle condizioni d'uso** di ogni fornitore. EDGAR: User-Agent dichiarato con
+   il nome generico del progetto (mai nome o email di una persona), al massimo 10 richieste al secondo; per lo
+   storico si usa l'archivio in blocco `companyfacts.zip` (una richiesta).
+
+**Conseguenze sul testo sopra.**
+- A3: «prova Alpaca» è fatta (esito sopra); i delistati sono un gruppo di compiti, non più una prova.
+- B, Sentiment: il Fear & Greed che raccogliamo oggi è quello **crypto** di alternative.me (storico dal
+  2018, scaricabile). Il Fear & Greed di **CNN** non ha un'API pubblica: si scarica solo se le sue condizioni
+  d'uso lo permettono (verifica nel compito); altrimenti si rinuncia e lo si dice.
+- B, Sentiment: le posizioni CFTC sono del martedì ma pubblicate il venerdì: nel laboratorio sono «note» dal
+  sabato (oggi risultano note dal mercoledì: da correggere).
+- B, Notizie: il tono GDELT storico si prende solo se l'API lo dà per date passate (verifica nel compito);
+  le notizie storiche Alpaca/Benzinga restano in SMTrading e non vanno nello storico mandato a Sestante finché
+  Matteo non decide (licenza del fornitore).
+- B, Capitalizzazione: le azioni in circolazione di EDGAR sono «grezze», i prezzi del database sono corretti
+  per i frazionamenti: serve una tabella dei frazionamenti per calcolare la capitalizzazione di allora (e
+  per una regola «prezzo > 5 $», che sui prezzi corretti escluderebbe a torto, ad esempio, NVDA nel 2016).
+
+**Domande ancora aperte per Matteo** (non bloccano i primi compiti):
+- EDGAR chiede un User-Agent con un contatto («Nome società email»). Oggi mandiamo «SMTrading research bot
+  (contact via project)», senza email. Se SEC rifiutasse lo scarico in blocco, serve un indirizzo di
+  contatto del progetto (non personale) da mettere in `SMT_SEC_USER_AGENT`.
+- Istantanea dei fondamentali Yahoo: solo USA (decisione 5) o anche UE? È storia che non si ricupera.
+- Le strategie del laboratorio già create con la lista fissa: restano come sono (le regole valgono per i
+  codici nuovi) o perdono anche loro il peso per la promozione?
+- Rendimento al delisting per i falliti: proposta −30 % dall'ultima chiusura quando il motivo non è
+  un'acquisizione (valore tipico della letteratura); va bene?
+
+## Domande per Matteo (con le risposte sopra)
 
 1. Va bene che con l'universo a regola le prove partano dal 2016 finché non abbiamo i delistati? E la lista
    fissa: la teniamo con l'avviso o la togliamo del tutto?
