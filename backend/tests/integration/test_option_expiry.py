@@ -242,3 +242,30 @@ async def test_unfilled_close_is_sent_again_next_day(db_session, seeded, qs, mon
     events = (await db_session.scalars(select(OptionEvent).where(
         OptionEvent.portfolio_id == p.id))).all()
     assert len(events) == 2
+
+
+async def test_catch_up_settles_at_the_expiry_day_close(db_session, seeded):
+    """Minor 2: a missed expiry run caught up later settles at the underlying's close of
+    the expiry day (daily bar), not at today's price."""
+    from smtrading.engine.quotesource import FakeMarketData
+    from smtrading.marketdata.types import Bar
+
+    md = FakeMarketData()
+    md.set_fx("EUR", "USD", D("1.25"))
+    md.set_quote("AAPL", D("259.90"), D("260.10"), D("260.00"))  # Monday 21st
+    md.set_bars("AAPL", [
+        Bar(datetime(2026, 12, 17, 5, tzinfo=UTC), D(200), D(220), D(199), D(205), D(1)),
+        Bar(datetime(2026, 12, 18, 5, tzinfo=UTC), D(205), D(215), D(204), D(210), D(1)),
+    ])
+    p = await _portfolio(db_session, [(CALL, 100, "5")])
+    monday = datetime(2026, 12, 21, 22, 0, tzinfo=UTC)
+    assert await expiry.settle_expired(db_session, md, date(2026, 12, 21), now=monday) == 1
+    ev = await _event(db_session, p.id, CALL)
+    assert ev.kind == "cash_settle" and ev.underlying_price == D(210)
+
+
+async def test_catch_up_without_bars_uses_the_current_price(db_session, seeded, qs):
+    p = await _portfolio(db_session, [(CALL, 100, "5")])
+    monday = datetime(2026, 12, 21, 22, 0, tzinfo=UTC)
+    assert await expiry.settle_expired(db_session, qs, date(2026, 12, 21), now=monday) == 1
+    assert (await _event(db_session, p.id, CALL)).underlying_price == D("220.00")
