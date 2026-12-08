@@ -20,9 +20,9 @@ GRAVE_KW = re.compile(
     r"|investigat|\bprobe\b|subpoena|charged|\bfraud|bankrupt|chapter 11|insolven|delist|halted|suspend"
     r"|public offering|share offering|dilut|capital raise|rights issue"
     r"|taglia (le )?(stime|guidance)|abbassa (le )?(stime|guidance)|indagin|aumento di capitale|sospes|fallimento|frode"
-    r"|declass|bocciat|bancarotta|insolvenza", re.I)
+    r"|declass|bocciat|bancarotta|insolvenza", re.IGNORECASE)
 # only with direzione = negativa (spike: «BNP Paribas Sends Brutal Warning on Tesla Stock» had no keyword)
-SOFT_KW = re.compile(r"\bwarn(ing|s)?\b|\bbrutal\b|\bslash\w*|\bplung\w*|\btumbl\w*|\bcrolla|\bcrollo\b", re.I)
+SOFT_KW = re.compile(r"\bwarn(ing|s)?\b|\bbrutal\b|\bslash\w*|\bplung\w*|\btumbl\w*|\bcrolla|\bcrollo\b", re.IGNORECASE)
 GRAVE_TIPI = frozenset({"stime_guidance", "capitale_dividendi", "legale_regolatorio"})
 
 # English words that are also tickers: never a citation by themselves
