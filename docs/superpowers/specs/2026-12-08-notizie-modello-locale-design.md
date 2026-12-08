@@ -1,6 +1,6 @@
 # Notizie lette da un modello locale: sentinella sui conti reali e archivio per il laboratorio
 
-Data: 08/12/2026. Stato: **bozza da approvare da Matteo** (rivista dopo il controllo di un costruttore esterno).
+Data: 08/12/2026. Stato: **approvata da Matteo l'08/12 («vai»)**, con le «Scelte fatte da me».
 
 ## Perché
 
