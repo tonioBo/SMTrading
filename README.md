@@ -676,6 +676,25 @@ gruppo diventa supergruppo l'ID viene aggiornato da solo. Con Telegram non confi
 disattivato gli eventi diretti sono scartati (vedi sopra), i messaggi già in coda
 aspettano e i riepiloghi non partono.
 
+### Opzioni (spente)
+
+Opzioni su azioni ed ETF USA (spec `docs/superpowers/specs/2026-12-08-opzioni-design.md`): costruite ma
+**spente**. Con l'interruttore di sistema spento SMTrading si comporta come prima: nessuna richiesta di dati
+delle opzioni, nessuno strumento `us_option` creato, catalogo MCP identico (stessa impronta), interfaccia
+delle opzioni nascosta nel portale (resta solo l'interruttore).
+
+Per un ordine su un'opzione servono tre interruttori: sistema (*Impostazioni* → «Opzioni»), profilo di
+rischio («Opzioni ammesse» e i limiti) e portafoglio («Opzioni ammesse»). Fase 1: solo acquisti per aprire
+(a limite, durata giornata) e vendite per chiudere, pagati con la liquidità, simulati; il denaro reale e le
+vendite coperte restano rifiutati in attesa della decisione di Matteo.
+
+Strumenti MCP (solo con l'interruttore acceso; nessun ruolo li riceve ancora, li vede solo un agente senza
+ruolo): `get_option_expirations`, `get_option_chain`, `preview_option_order`, `place_option_order`
+(quantità in contratti: 1 contratto = 100 azioni). Spenti, non compaiono e chiamarli risponde come a uno
+strumento sconosciuto. `place_order` su un simbolo di opzione rimanda a `place_option_order`;
+`close_position` chiude un'opzione con un limite al bid; `get_positions` mostra contratti, scadenza,
+strike, tipo e giorni alla scadenza.
+
 ### Agenti e Paperclip
 
 Token e permessi si gestiscono in *Agenti* (il token è mostrato una sola volta; *Rigenera

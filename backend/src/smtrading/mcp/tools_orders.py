@@ -107,6 +107,23 @@ async def _decision(ctx: ToolCtx, decision_id: Any) -> int | None:
     return did
 
 
+OPTION_TOOL = ("option contracts are ordered with place_option_order (contracts, action "
+               "buy_to_open or sell_to_close) and checked with preview_option_order; "
+               "close_position closes a held option")
+
+
+async def _not_an_option(ctx: ToolCtx, symbol: Any) -> None:
+    """With options on, an OCC symbol is for the option tools (INVALID_ORDER, field symbol);
+    with them off it goes on: the engine refuses an open («opzioni non attive») and lets a
+    sell that only closes through (spec opzioni §1)."""
+    from smtrading.options.occ import is_occ
+    from smtrading.options.switch import options_switch
+
+    if (isinstance(symbol, str) and is_occ(symbol.strip().upper())
+            and (await options_switch(ctx.session)).on):
+        raise _invalid("symbol", OPTION_TOOL)
+
+
 DAY_TRADE_OFF = ("day_trade is accepted only on a portfolio in day mode (get_risk_limits "
                  "shows day_trading); place the order without it")
 DAY_TRADE_SELL = "day_trade marks a buy entry only; send sells without it"
@@ -283,6 +300,7 @@ def register(mcp: MCPServer) -> None:
 
         async def fn(ctx: ToolCtx) -> Any:
             pid = await _portfolio(ctx, portfolio_id, "read")
+            await _not_an_option(ctx, symbol)
             req = _request(
                 ctx, pid, symbol, side, type, qty=qty, notional=notional,
                 limit_price=limit_price, stop_price=stop_price, trail_pct=trail_pct,
@@ -333,6 +351,7 @@ def register(mcp: MCPServer) -> None:
 
         async def fn(ctx: ToolCtx) -> Any:
             pid = await _portfolio(ctx, portfolio_id, "trade")
+            await _not_an_option(ctx, symbol)
             req = _request(
                 ctx, pid, symbol, side, type, qty=qty, notional=notional,
                 limit_price=limit_price, stop_price=stop_price, trail_pct=trail_pct,

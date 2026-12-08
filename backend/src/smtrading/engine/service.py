@@ -1645,6 +1645,9 @@ async def _close(
     if limit_price is not None:
         req = dataclasses.replace(req, type=OrderType.limit, limit_price=limit_price,
                                   tif=TimeInForce.day)
+    elif (await get_instrument(session, symbol)).asset_class == AssetClass.us_option:
+        # an option closes `day` only: the market close becomes a limit at the bid (§4)
+        req = dataclasses.replace(req, tif=TimeInForce.day)
     order, created = await _place(session, qs, req, now, redis)
     if order.status != OrderStatus.rejected:
         await _cancel_exits(session, portfolio_id, symbol, by=source)

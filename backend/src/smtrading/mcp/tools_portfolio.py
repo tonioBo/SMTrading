@@ -6,7 +6,7 @@ portfolio with `intraday_enabled`: the others' answer is unchanged.
 `portfolio_snapshot` is shared with the portfolio:// resource (mcp/resources.py).
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal, localcontext
 from typing import Any
 from uuid import UUID
@@ -21,7 +21,7 @@ from smtrading.brokers.models import BrokerLink
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.money import quantize_money
 from smtrading.goals.plans import open_closures
-from smtrading.instruments.models import Instrument
+from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.instruments.service import floor_to_lot
 from smtrading.intraday.calendar import session_window
 from smtrading.intraday.day_positions import day_quantities
@@ -42,6 +42,9 @@ from smtrading.mcp.dto import (
     valuation_dto,
 )
 from smtrading.mcp.runtime import ToolCtx, run_tool
+from smtrading.options.models import OptionContract
+from smtrading.options.occ import OPTION_MULTIPLIER
+from smtrading.options.risk import days_to_expiry
 from smtrading.performance import service as performance
 from smtrading.portfolios.mode import PortfolioMode, mode_fields, portfolio_links
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
@@ -158,16 +161,31 @@ async def _positions(ctx: ToolCtx, portfolio_id: str | None) -> list[dict]:
         select(Instrument).where(Instrument.symbol.in_(symbols)))) if symbols else []
     ext = await extended_hours(ctx.router, instrs)  # US positions only: gap risk, info only
     lots = {i.symbol: i.lot_size for i in instrs}
+    options = await _option_facts(ctx, [i.symbol for i in instrs
+                                        if i.asset_class == AssetClass.us_option])
     out = []
     for p in valuation.positions:
         if floor_to_lot(abs(p.qty), lots.get(p.symbol)) <= 0:
             continue  # a residue below one lot is no open position (positions.holds_a_lot)
         row = {**position_valuation_dto(p), "side": "long" if p.qty > 0 else "short",
                "plan_closing": p.symbol in closing}
+        if p.symbol in options:  # an option: in contracts too (1 contract = qty 100)
+            row |= {"contracts": int(p.qty / OPTION_MULTIPLIER), **options[p.symbol]}
         if p.symbol in ext:
             row["extended"] = ext[p.symbol]
         out.append(row)
     return out
+
+
+async def _option_facts(ctx: ToolCtx, symbols: list[str]) -> dict[str, dict]:
+    """{symbol: {underlying, expiry, strike, right, dte}} of the option contracts held."""
+    if not symbols:
+        return {}
+    now = datetime.now(UTC)
+    rows = await ctx.session.scalars(select(OptionContract).where(OptionContract.symbol.in_(symbols)))
+    return {c.symbol: {"underlying": c.underlying, "expiry": c.expiry.isoformat(),
+                       "strike": c.strike, "right": c.right,
+                       "dte": days_to_expiry(c.expiry, now)} for c in rows}
 
 
 def _parse_types(v: str | list[str] | None) -> list[JournalType] | None:
