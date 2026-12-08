@@ -44,6 +44,7 @@ const FIELD_LABELS: Record<string, Record<string, string>> = {
   alpaca: { key_id: "Key ID", secret_key: "Secret Key", historical_feed: "Feed dello storico (facoltativo: sip = completo)" },
   revolutx: { api_key: "Chiave API", private_key_pem: "Chiave privata (PEM)" },
   fred: { api_key: "Chiave API (gratuita, da fred.stlouisfed.org)" },
+  local_llm: { base_url: "Indirizzo del modello (llama-swap sul PC di casa)", model: "Modello", timeout_s: "Attesa massima per notizia (secondi)" },
 };
 const COMMON_FIELD_LABELS: Record<string, string> = { api_key: "Chiave API", ws_url: "Indirizzo WebSocket" };
 const fieldLabel = (name: string, key: string) => FIELD_LABELS[name]?.[key] ?? COMMON_FIELD_LABELS[key] ?? key;

@@ -1,6 +1,7 @@
 import {
   Bell,
   Compass,
+  Cpu,
   ChevronDown,
   BookOpen,
   Bot,
@@ -96,6 +97,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/broker", label: "Broker", icon: Landmark },
       { to: "/riconciliazione", label: "Riconciliazione", icon: Scale },
       { to: "/connettori", label: "Connettori", icon: Cable },
+      { to: "/elaborazioni-gpu", label: "Elaborazioni GPU", icon: Cpu, adminOnly: true },
       { to: "/commissioni", label: "Commissioni", icon: Percent },
       { to: "/rischio", label: "Rischio e margine", icon: Gauge },
       { to: "/registro-attivita", label: "Registro attività", icon: ScrollText, adminOnly: true },

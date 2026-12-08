@@ -21,6 +21,7 @@ import Markets from "@/pages/Markets";
 import McpLog from "@/pages/McpLog";
 import NeurographLab from "@/pages/NeurographLab";
 import FlowRiver from "@/pages/FlowRiver";
+import ElaborazioniGpu from "@/pages/ElaborazioniGpu";
 import Decisions from "@/pages/Decisions";
 import Notifications from "@/pages/Notifications";
 import PortfolioDetail from "@/pages/PortfolioDetail";
@@ -82,6 +83,7 @@ export const routes: RouteObject[] = [
           { path: "regole-automatiche", element: <AutoRules /> },
           { path: "log-mcp", element: <McpLog /> },
           { path: "fiume-flussi", element: <FlowRiver /> },
+          { path: "elaborazioni-gpu", element: <ElaborazioniGpu /> },
           { path: "sestante", element: <NeurographLab /> },
           { path: "neurograph", element: <OldNeurographLink /> },
           { path: "roadmap", element: <Roadmap /> },
