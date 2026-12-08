@@ -83,7 +83,7 @@ async def test_the_lab_screen_data(sm, client):
     body = r.json()
     assert set(body) == {"screen", "now", "groups", "runs", "night", "next_night",
                          "night_running", "cage", "slots_free", "slots", "laboratorio",
-                         "notes"}
+                         "notes", "guard"}
     assert body["screen"] == "lab"
 
     groups = body["groups"]
@@ -137,6 +137,8 @@ async def test_the_lab_screen_data(sm, client):
     assert body["laboratorio"]["name"] == "Laboratorio"
     assert Decimal(body["laboratorio"]["equity_eur"]) == Decimal(20000)
     assert body["laboratorio"]["positions"] == 0
+    assert body["guard"] == {"threshold": 70, "week_pct": None, "state": None, "since": None,
+                             "stale": True, "data_old": True}
 
 
 async def test_an_empty_lab(sm, client):

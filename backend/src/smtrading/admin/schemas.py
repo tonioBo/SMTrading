@@ -340,3 +340,10 @@ class AutoBacktestIn(BaseModel):
     # the broker's fees: the fee rules of this portfolio, or the preset of this link
     portfolio_id: uuid.UUID | None = None
     broker_link_id: uuid.UUID | None = None
+
+
+class LabGuardIn(BaseModel):
+    """The Sperimentatore's usage guard: the weekly usage % over which the nightly research
+    stops (lab.guard; the range is checked there, a 400 with its message)."""
+
+    threshold: StrictInt

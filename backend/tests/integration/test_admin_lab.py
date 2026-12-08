@@ -148,7 +148,7 @@ async def test_lab_overview_shape(sm, client):
     assert r.status_code == 200, r.text
     body = r.json()
     assert set(body) == {"strategies", "recent_runs", "nights", "laboratorio", "consumption",
-                         "cage", "slots_free"}
+                         "cage", "slots_free", "guard"}
     by = {x["ref"]: x for x in body["strategies"]}
     a, b, cc = by[w["a"]], by[w["b"]], by[w["c"]]
     assert a["status"] == "sperimentale" and a["active"] is True
@@ -179,6 +179,7 @@ async def test_lab_overview_shape(sm, client):
     cage = body["cage"]
     assert cage["queued_jobs"] == 2 and cage["up"] is True and cage["last_night"] == "2026-12-04"
     assert cage["last_error"]["ref"] == w["a"]
+    assert body["guard"]["threshold"] == 70 and body["guard"]["state"] is None
 
 
 async def test_code_endpoint_read_only(sm, client):

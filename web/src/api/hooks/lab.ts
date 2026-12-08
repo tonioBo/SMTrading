@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/api/client";
-import type { LabCode, LabOverview } from "@/api/types";
+import type { LabCode, LabGuard, LabOverview } from "@/api/types";
 
 /** «Sperimentatore»: the Laboratorio's strategies, runs, nights and cage (`GET /api/lab`,
  * read only, every portal user), read again every minute. */
@@ -19,5 +19,17 @@ export function useLabCode(ref: string, enabled: boolean) {
     queryFn: () => apiFetch<LabCode>(`/api/lab/${encodeURIComponent(ref)}/code`),
     enabled,
     staleTime: Infinity,
+  });
+}
+
+/** The usage guard's threshold (admin only; the server checks the range and audits it). */
+export function useSaveLabGuardThreshold() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (threshold: number) => apiFetch<LabGuard>("/api/lab/guard", { method: "PUT", body: { threshold } }),
+    onSuccess: (guard) => {
+      qc.setQueryData<LabOverview>(["lab"], (old) => (old ? { ...old, guard } : old));
+      void qc.invalidateQueries({ queryKey: ["lab"] });
+    },
   });
 }

@@ -374,5 +374,8 @@ export interface TvLabData {
   slots_free: number;
   slots: number;
   laboratorio: { name: string; code: string | null; equity_eur: string | null; positions: number } | null;
+  /** the usage guard (`lab.guard`): state null = never reported; stale = the guard silent for an hour; data_old = the
+   * usage older than 30 minutes. Optional: absent from a server older than the guard. */
+  guard?: { threshold: number; week_pct: number | null; state: "attiva" | "pausa" | "spenta" | null; since: string | null; stale: boolean; data_old: boolean };
   notes: string[];
 }

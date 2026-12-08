@@ -3179,6 +3179,31 @@ export interface LabNightRow {
   message: string | null;
 }
 
+/** The Sperimentatore's usage guard (`GET /api/lab/guard`, also `guard` in `GET /api/lab`): the weekly usage % of the
+ * subscription over which the nightly research stops (an admin sets it, `PUT /api/lab/guard {threshold}`) and the host
+ * guard's last report. Times are ISO; `state` null = the guard never reported. */
+export interface LabGuard {
+  threshold: number;
+  threshold_min: number;
+  threshold_max: number;
+  week_pct: number | null;
+  week_resets_at: string | null;
+  five_hour_pct: number | null;
+  five_hour_resets_at: string | null;
+  /** when the usage numbers were read at their source */
+  fetched_at: string | null;
+  data_age_min: number | null;
+  /** the usage numbers older than 30 minutes (or of unknown age) */
+  data_old: boolean;
+  /** attiva | pausa (by the guard) | spenta (by hand, not by the guard) */
+  state: "attiva" | "pausa" | "spenta" | null;
+  since: string | null;
+  reason: string | null;
+  checked_at: string | null;
+  /** the guard silent for over an hour (it runs every 20 minutes) */
+  stale: boolean;
+}
+
 /** `GET /api/lab`: the «Sperimentatore» area (read only, every portal user). */
 export interface LabOverview {
   strategies: LabStrategy[];
@@ -3195,6 +3220,7 @@ export interface LabOverview {
   } | null;
   consumption: { attempts_this_month: number; runs_today: number };
   cage: { up: boolean | null; queued_jobs: number | null; last_night: string | null; last_error: { ref: string; day: string; message: string | null } | null };
+  guard: LabGuard;
 }
 
 /** `GET /api/lab/{ref}/code`: the frozen code of a lab strategy. */

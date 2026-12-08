@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useLabCode, useLabOverview } from "@/api/hooks/lab";
 import type { LabCriteria, LabOverview, LabRecentRun, LabRunSummary, LabStrategy } from "@/api/types";
+import { LabGuardBox } from "@/components/LabGuardBox";
 import { Money } from "@/components/Money";
 import { PageHeader } from "@/components/PageHeader";
 import { Pnl } from "@/components/Pnl";
@@ -442,12 +443,13 @@ export default function Sperimentatore() {
       <PageHeader title="Sperimentatore" />
       <p className="text-sm text-muted">
         Le strategie che lo Sperimentatore scrive in codice e prova sullo storico; il CEO decide quali vanno nel portafoglio Laboratorio
-        (al massimo {CRITERIA.slots}, {formatDecimal(String(CRITERIA.shareEur), 0)} € ciascuna) e quali promuovere. Pagina in sola lettura.
+        (al massimo {CRITERIA.slots}, {formatDecimal(String(CRITERIA.shareEur), 0)} € ciascuna) e quali promuovere. Pagina in sola lettura, tranne la soglia del consumo (solo amministratori).
       </p>
       {isError && <p className="text-loss">Impossibile leggere il Laboratorio</p>}
       {isLoading && <p className="text-sm text-muted">Caricamento…</p>}
       {data && (
         <>
+          <LabGuardBox guard={data.guard} />
           <Section title="In prova" note="Scritte e provate di recente, senza una decisione del CEO; le respinte con il motivo.">
             <StrategyList items={inTrial} empty="Nessuna strategia in prova" label="Strategie in prova" />
             <RecentRuns runs={data.recent_runs} />
