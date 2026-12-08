@@ -177,7 +177,7 @@ Un portafoglio con `day_trading` in `get_risk_limits` lavora in giornata (→ §
 4. `get_quote` (`ts`) e `get_indicators` coerenti con lo stile: lungo/medio termine `1d` sma
    50 e 200, rsi 14, atr 14; swing/intraday `1d` sma 20/50, rsi 14, atr 14, bollinger 20 +
    `1h` ema 20, atr 14, vwap.
-5. **Stop e target** (obbligatori, scelti caso per caso): coerenti con ATR, livelli tecnici
+5. **Stop e target** (obbligatori, caso per caso): coerenti con ATR, livelli tecnici
    (`get_bars`) e stile; né troppo stretti né troppo larghi. *Esempi non vincolanti*: stop
    2-3 ATR lungo/medio termine, 1,5-2 ATR swing/intraday; target almeno 1,5-2 volte lo stop.
 6. **Dimensione** (→ §C24; in EUR, cambio da `get_fx_rate`): entro `buying_power_eur` (margine per i
@@ -185,10 +185,10 @@ Un portafoglio con `day_trading` in `get_risk_limits` lavora in giornata (→ §
    `max_order_notional_eur`; limiti della strategia; senza limiti del profilo un peso coerente
    col rischio per operazione del carattere, che il RM valuta con le sue soglie
    (`risk_rule`). Perdita allo stop ((ingresso − stop) × qty) sostenibile rispetto a
-   `daily_loss.limit_eur` e alla perdita di oggi (*esempio*: non oltre metà del limite). Qty
+   `daily_loss.limit_eur` e alla perdita di oggi (*es.*: non oltre metà del limite). Qty
    **intera** UE (< 1 → niente trade), fino a 6 decimali USA, crypto frazionaria. Short
    tattico: al massimo metà di un acquisto.
-7. Mercato chiuso → proposta per l'apertura; azioni UE → ingresso `limit`.
+7. Mercato chiuso → proposta per l'apertura; azioni UE → ingresso `limit` (`MTA` → §C25).
 8. **Eventi societari**: `get_earnings_calendar` e `get_dividends`; decidi se entrare,
    ridurre o aspettare, e scrivilo nei rischi. Per le azioni USA guarda anche `get_company_filings` (ultimi
    8-K e Form 4) e, per tutti, `get_economic_calendar` con `min_importance` `high` sulla valuta dello strumento:

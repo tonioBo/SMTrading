@@ -15,8 +15,9 @@ AGENT_FACING = [*sorted(DOCS.glob("[01][0-9]-*.md")), DOCS / "HANDOFFS.md"]
 # the portfolios that are not archived (and the former names): keep up to date when the
 # admins add or rename one, so the instructions never hardcode it
 PORTFOLIO_NAMES = ["Portafoglio eToro", "Portafoglio Alpaca", "Portafoglio Moderato",
-                   "Portafoglio Prudente", "Portafoglio Aggressivo"]
-PORTFOLIO_CODES = ["PRU", "AGG", "MOD"]
+                   "Portafoglio Prudente", "Portafoglio Aggressivo", "Portafoglio Reale Alpaca",
+                   "Portafoglio Reale Italia"]
+PORTFOLIO_CODES = ["PRU", "AGG", "MOD", "REA", "RIT"]
 # a count of portfolios («3 portafogli», «i due portafogli»); «tra due portafogli attivi»
 # (any two of them) is a generic rule and allowed
 COUNT = re.compile(r"(?i)\b(\d+|tre|quattro|cinque)\s+portafogli\b"
