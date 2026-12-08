@@ -8,7 +8,7 @@ thinner than the comets it carries.
            ended in error, the tools (MCP calls) or labels most seen on it
     nodes  {key: per_min}  events touching the node, per minute
     head   calls_per_min (agents' MCP calls), orders_today (orders created today, local
-           time, portfolios in the totals), errors_window, mcp_latency_ms (mean, or None),
+           time, portfolios in the totals and real-money ones), errors_window, mcp_latency_ms (mean, or None),
            truncated (the window held more events than read: the counts are a floor)
 
 `flow_tools` (the lens): per family every catalog tool with its calls, errors and mean
@@ -31,7 +31,7 @@ from smtrading.common.config import get_settings
 from smtrading.engine.models import Order
 from smtrading.flow.events import collect_window
 from smtrading.flow.map import destination, families, family, link_key
-from smtrading.portfolios.models import total_portfolio_ids
+from smtrading.portfolios.models import shown_portfolio_ids
 
 WINDOWS = (1, 5, 15)
 TODAY = "today"
@@ -85,7 +85,7 @@ async def _orders_today(session: AsyncSession, now: datetime, tz: str) -> int:
     return await session.scalar(
         select(func.count()).select_from(Order)
         .where(Order.created_at >= midnight, Order.created_at <= now,
-               Order.portfolio_id.in_(total_portfolio_ids()))) or 0
+               Order.portfolio_id.in_(shown_portfolio_ids()))) or 0
 
 
 def _merge(events: list[dict], extra: list[dict] | None) -> list[dict]:

@@ -285,6 +285,10 @@ class _Writer:
         if outside:
             self.text("Fuori dai totali (pagina a parte, non sommati qui): "
                       + ", ".join(p["name"] for p in outside), 9)
+        real = (d.get("real_money") or {}).get("portfolios") or []
+        if real:
+            self.text("Conti reali (pagina a parte, mai sommati): "
+                      + ", ".join(p["name"] for p in real), 9)
         self.text(f"Generato il {when(d['generated_at'], self.zone)} "
                   f"(ora di {d['timezone']})", 8, color=MUTED)
 
@@ -425,22 +429,27 @@ class _Writer:
         self.table(["Data", "Tipo", "Agente", "Portafoglio", "Decisione"], rows,
                    [18, 26, 28, 26, 84], "LLLLL")
 
-    def outside_totals(self) -> None:
-        """The portfolios left out of the totals (`in_totals` false), on a page of their
-        own: never summed with the report's numbers."""
-        section = self.data.get("outside_totals") or {}
+    def outside_totals(self, key: str = "outside_totals",
+                       heading: str = "Portafogli fuori dai totali",
+                       note: str = ("Questi portafogli non sono conteggiati nei totali del "
+                                    "resoconto né negli obiettivi sul totale: i loro numeri "
+                                    "sono qui a parte."),
+                       total_label: str = "Totale fuori dai totali") -> None:
+        """The portfolios left out of the totals (`in_totals` false; with `key`
+        `real_money` the real-money ones), on a page of their own: never summed with the
+        report's numbers."""
+        section = self.data.get(key) or {}
         items = section.get("portfolios") or []
         if not items:
             return
         self.pdf.add_page()
-        self.heading("Portafogli fuori dai totali")
-        self.text("Questi portafogli non sono conteggiati nei totali del resoconto né negli "
-                  "obiettivi sul totale: i loro numeri sono qui a parte.", 8.5, color=MUTED)
+        self.heading(heading)
+        self.text(note, 8.5, color=MUTED)
         rows = [[p["name"], money(p["start_eur"]), money(p["end_eur"]),
                  signed_money(p["change_eur"]), pct(p["return_pct"]),
                  pct(p["max_drawdown_pct"])] for p in items]
         t = section["total"]
-        rows.append(["Totale fuori dai totali", money(t["start_eur"]), money(t["end_eur"]),
+        rows.append([total_label, money(t["start_eur"]), money(t["end_eur"]),
                      signed_money(t["change_eur"]), pct(t["return_pct"]),
                      pct(t["max_drawdown_pct"])])
         self.table(["Portafoglio", "Inizio", "Fine", "Variazione", "Rend.", "Max DD"], rows,
@@ -477,6 +486,11 @@ class _Writer:
         self.lessons()
         self.decisions()
         self.outside_totals()
+        self.outside_totals(
+            "real_money", "Conti reali",
+            "Portafogli con denaro vero sul broker: mostrati come gli altri, mai sommati "
+            "ai totali del resoconto né agli altri portafogli fuori dai totali. Importi "
+            "in euro.", "Totale conti reali")
         self.agents_vs_rules()
         return bytes(self.pdf.output())
 
@@ -493,7 +507,8 @@ def _verdict(diff: Decimal | None) -> str:
 
 def render_pdf(data: dict[str, Any]) -> bytes:
     """The PDF bytes of a `reports.period.period_report` result (with an optional
-    `outside_totals`, a `reports.period.portfolio_section`: a page of its own)."""
+    `outside_totals` and `real_money`, each a `reports.period.portfolio_section`: a
+    page of its own)."""
     return _Writer(data).render()
 
 

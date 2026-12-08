@@ -410,3 +410,74 @@ async def test_markets_indices_followed_titles_and_sectors(env, monkeypatch):
     assert p.name not in str(body)
     async with env.sm() as s:
         assert (await s.scalar(select(Position.qty).where(Position.symbol == sym))) == 3
+
+
+# -- the real-money portfolios (owner 08/12: shown like the others, never summed) --------
+
+
+async def _real_portfolio(sm) -> Portfolio:
+    from smtrading.brokers.models import BrokerLink
+
+    async with sm() as s:
+        link = BrokerLink(name=f"R-{uuid.uuid4().hex[:8]}", kind="etoro_live",
+                          live_state="armed")
+        s.add(link)
+        await s.flush()
+        real = Portfolio(name=f"R-{uuid.uuid4().hex[:8]}", in_totals=False,
+                         broker_link_id=link.id)
+        s.add(real)
+        await s.commit()
+        return real
+
+
+async def test_orders_screen_shows_the_real_money_portfolios_flagged(env):
+    _, _, _, _, v = await _links(env)
+    sym, agent_id, camp, hidden = await _world(env.sm)
+    real = await _real_portfolio(env.sm)
+    now = datetime.now(UTC)
+    did, oid = await _decision_order_fill(env.sm, sym, agent_id, camp, now - timedelta(seconds=6))
+    rdid, roid = await _decision_order_fill(env.sm, sym, agent_id, real.id,
+                                            now - timedelta(seconds=5), reason="conto vero")
+    await _decision_order_fill(env.sm, sym, agent_id, hidden, now - timedelta(seconds=4),
+                               reason="prova nascosta")
+    body = (await v.get("/api/tv-display/orders")).json()
+    assert [(d["id"], d["real"]) for d in body["decisions"]] == [(rdid, True), (did, False)]
+    assert [(o["id"], o["real"]) for o in body["orders"]] == [(str(roid), True),
+                                                             (str(oid), False)]
+    assert body["decisions"][0]["orders"][0]["real"] is True
+    assert [(f["order_id"], f["real"]) for f in body["fills"]] == [(str(roid), True),
+                                                                  (str(oid), False)]
+    assert "prova nascosta" not in str(body)
+
+
+async def test_campaign_screens_show_the_real_money_portfolios_never_summed(env, monkeypatch):
+    from zoneinfo import ZoneInfo
+
+    _, _, _, _, v = await _links(env)
+    zone = ZoneInfo(get_settings().tz)
+    today = datetime.now(UTC).astimezone(zone).date()
+    start = today - timedelta(days=1)
+    data = load_roadmap()
+    data["campaign"] = {**data["campaign"], "start": start.isoformat(),
+                        "end": (today + timedelta(days=10)).isoformat()}
+    monkeypatch.setattr(display, "load_roadmap", lambda: data)
+    noon = lambda d: datetime(d.year, d.month, d.day, 12, tzinfo=zone)
+    sym, agent_id, camp, _ = await _world(env.sm)
+    real = await _real_portfolio(env.sm)
+    async with env.sm() as s:
+        s.add_all([_snap(camp, noon(start), 1000), _snap(real.id, noon(start), 500)])
+        s.add(Position(portfolio_id=real.id, symbol=sym, qty=D(3), avg_price=D(10)))
+        await s.commit()
+    await _decision_order_fill(env.sm, sym, agent_id, real.id, datetime.now(UTC))
+    chart = (await v.get("/api/tv-display/campaign_chart")).json()
+    by_name = {p["name"]: p for p in chart["portfolios"]}
+    assert by_name[real.name]["real"] is True
+    assert [D(x) for x in by_name[real.name]["values"]] == [500, 500]
+    assert all(not p["real"] for n, p in by_name.items() if n != real.name)
+    assert [D(x) for x in chart["total"]] == [1000, 1000]  # the real 500 never summed
+    screen = (await v.get("/api/tv-display/campaign")).json()
+    ports = {p["name"]: p for p in screen["portfolios"]}
+    assert ports[real.name]["real"] is True and D(ports[real.name]["equity_eur"]) == 500
+    assert [(p["symbol"], p["real"]) for p in screen["positions"]
+            if p["portfolio"] == real.name] == [(sym, True)]
+    assert [f["real"] for f in screen["fills"] if f["portfolio"] == real.name] == [True]

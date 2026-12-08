@@ -50,6 +50,7 @@ const server = setupServer(
       portfolio("p1", "Alfa", { code: "ALF", equity_eur: "12345.6", day_pnl_eur: "-50", day_pnl_pct: "-0.4", leverage: "2.5" }),
       portfolio("p2", "Beta", { status: "reduce_only", equity_eur: null, day_pnl_eur: null, valuation_error: "NO_QUOTE", in_totals: false }),
       portfolio("p3", "Gemello · Alfa", { in_totals: false, twin_of_id: "p1" }),
+      portfolio("p4", "Reale Italia", { in_totals: false, mode: "reale", live_state: "armed", broker_kind: "etoro_live", mode_label: "🔴 eToro · reale" }),
       ...(new URL(request.url).searchParams.get("include_archived") === "1"
         ? [portfolio("p9", "Vecchio", { status: "archived", archived_at: "2026-11-13T10:00:00Z", archived_by: "admin@example.com" })]
         : []),
@@ -112,6 +113,9 @@ describe("Portfolios", () => {
     // only «Beta» is left out of the totals
     expect(within(table).getAllByText("fuori dai totali")).toHaveLength(1);
     expect(within(table).getByText("fuori dai totali").closest("tr")).toHaveTextContent("Beta");
+    // a real-money portfolio: «denaro reale, non sommato», not «fuori dai totali»
+    expect(within(table).getByText("non sommato").closest("tr")).toHaveTextContent("Reale Italia");
+    expect(within(table).getByText("non sommato")).toHaveAttribute("title", expect.stringContaining("mai sommato"));
     // a twin without agents is labelled as such
     expect(within(table).getByText("gemello senza agenti").closest("tr")).toHaveTextContent("Gemello · Alfa");
   });
@@ -124,7 +128,7 @@ describe("Portfolios", () => {
     await user.click(within(table).getByRole("button", { name: "Nome" }));
     await user.click(within(table).getByRole("button", { name: "Nome" }));
     const names = within(table).getAllByRole("link").map((a) => a.textContent);
-    expect(names).toEqual(["Gemello · Alfa", "Beta", "Alfa"]);
+    expect(names).toEqual(["Reale Italia", "Gemello · Alfa", "Beta", "Alfa"]);
   });
 
   it("shows a duplicate name error next to the field, then creates the portfolio", async () => {

@@ -9,7 +9,7 @@ import type { TvCampaignChartData, TvMarketsData, TvOrder, TvOrdersData } from "
 import { formatClock, formatDecimal, formatMoney, formatPct, formatQty, signTone } from "@/lib/format";
 import { chartNumber, signedNumber, type ChartPoint } from "@/lib/lineChart";
 import { campaignTrend } from "@/tv/campaignTrend";
-import { Empty, Panel, TV_COLORS, Waiting } from "@/tv/screens";
+import { Empty, Panel, RealTag, TV_COLORS, Waiting } from "@/tv/screens";
 import { usePoll } from "@/tv/usePoll";
 
 export const MARKETS_MS = 30_000;
@@ -183,6 +183,7 @@ export function OrdersScreen() {
                     <span className="num text-[0.8em] text-[#a9b5dc]">{formatClock(d.at, now)}</span>
                     <b style={{ color: d.orders[0] ? sideColor(d.orders[0].side) : "#ffffff" }}>{d.action}</b>
                     <b>{d.symbols.join(", ")}</b>
+                    <RealTag on={d.real} />
                     {d.confidence != null && <span className="num text-[#cfd8f5]">fiducia {d.confidence}%</span>}
                     {expectedText(d.expected) && <span className="num text-[#cfd8f5]">{expectedText(d.expected)}</span>}
                     <span className="ml-auto truncate text-[0.75em] text-[#a9b5dc]">{d.agent}</span>
@@ -216,6 +217,7 @@ export function OrdersScreen() {
                     <span className="truncate" style={{ color: STATUS_COLOR[o.status] }}>
                       {orderLine(o)}
                     </span>
+                    <RealTag on={o.real} />
                   </li>
                 ))}
               </ul>
@@ -230,6 +232,7 @@ export function OrdersScreen() {
                   <li key={`${f.at}|${f.order_id}|${i}`} className="flex justify-between gap-[0.8em]">
                     <span>
                       <span className="num text-[#a9b5dc]">{formatClock(f.at, now)}</span> <b style={{ color: sideColor(f.side) }}>{f.side_label}</b> {f.symbol}
+                      <RealTag on={f.real} />
                     </span>
                     <span className="num whitespace-nowrap">
                       {formatQty(f.qty)} × {formatDecimal(f.price, 2)}
@@ -419,6 +422,24 @@ export function CampaignChartScreen() {
           </ol>
         )}
         {twins.size > 0 && <p className="mt-[0.6em] text-[0.95em] text-[#a9b5dc]">gemello senza agenti: parte dal valore del suo originale e applica solo le regole approvate</p>}
+        {trend && trend.real.rows.length > 0 && (
+          <section className="mt-[0.8em]" data-testid="tv-real-section" aria-label="Conti reali, a parte">
+            <div className="text-[1.1em] text-[#cfd8f5]">
+              Conti reali <RealTag on /> <span className="text-[0.85em] text-[#a9b5dc]">denaro vero, non sommati nel totale</span>
+            </div>
+            <ol className="mt-[0.3em] flex flex-col gap-[0.4em]" aria-label="Conti reali">
+              {trend.real.rows.map((r) => (
+                <li key={r.id} className="flex items-baseline justify-between gap-[0.6em] text-[1.15em]" data-testid="tv-real-row">
+                  <span className="truncate">{r.name}</span>
+                  <span className="num whitespace-nowrap">
+                    <b style={{ color: toneOf(r.change_eur) }}>{signedEur(r.change_eur)}</b>
+                    {r.change_pct != null && <span className="ml-[0.4em] text-[0.8em] text-[#a9b5dc]">{signedPct(r.change_pct)}</span>}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
         {data.notes.length > 0 && (
           <ul className="mt-auto pt-[0.5em] text-[0.95em] text-[#a9b5dc]">
             {data.notes.map((n) => (

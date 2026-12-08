@@ -241,6 +241,25 @@ async def test_laboratorio_orders_show_though_out_of_the_totals(db_session, agen
     assert events[f"fill:{f.id}"]["path"] == ["eng", "sim"]
 
 
+async def test_real_money_orders_show_though_out_of_the_totals(db_session, agent, symbol):
+    """Owner 08/12: a real-money portfolio (out of the totals, not exported to Sestante)
+    is drawn in the river like the others, and its orders count in «ordini oggi»."""
+    link = BrokerLink(name=f"L-{uuid.uuid4().hex[:8]}", kind="alpaca_live",
+                      live_state="armed")
+    db_session.add(link)
+    await db_session.flush()
+    real = await _portfolio(db_session, agent, in_totals=False, link=link)
+    o = await _order(db_session, real, symbol, link=link, sent_at=T)
+    f = await _fill(db_session, o, at=T + S, source="broker")
+    events = {e["id"] for e in await flow_events(db_session, after=None, limit=500,
+                                                 now=T + 5 * S)}
+    assert {f"order:{o.id}:sent", f"fill:{f.id}"} <= events
+    o.created_at = T - 20 * S
+    await db_session.flush()
+    out = await flow_summary(db_session, window_min=1, now=T, tz=TZ)
+    assert out["head"]["orders_today"] == 1
+
+
 async def test_rejections(db_session, agent, symbol):
     link = await _link(db_session, "etoro_demo")
     p = await _portfolio(db_session, agent, link=link)

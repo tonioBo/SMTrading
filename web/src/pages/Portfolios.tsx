@@ -45,7 +45,14 @@ const baseColumns: Column<Portfolio>[] = [
             gemello senza agenti
           </span>
         )}
-        {p.in_totals === false && !p.twin_of_id && (
+        {p.live_state ? (
+          <span
+            className="ml-2 inline-flex items-center rounded-md border border-border px-2 py-0.5 text-xs text-muted"
+            title="Denaro vero: mostrato come gli altri, mai sommato ai totali né agli obiettivi complessivi"
+          >
+            non sommato
+          </span>
+        ) : p.in_totals === false && !p.twin_of_id && (
           <span
             className="ml-2 inline-flex items-center rounded-md border border-border px-2 py-0.5 text-xs text-muted"
             title="Non conteggiato negli obiettivi complessivi (resta nell'equity totale)"

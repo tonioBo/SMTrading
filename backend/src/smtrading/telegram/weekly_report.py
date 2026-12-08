@@ -8,7 +8,9 @@ the agents' cost.
 - Period: local Monday 00:00 → now.
 - Portfolios: those counted in the totals (`total_portfolio_ids`); the other live
   portfolios (`in_totals` false) on a page of their own, clearly labelled, never summed
-  with the totals. Archived portfolios are left out.
+  with the totals; the real-money ones (`real_money_portfolio_ids`, owner 08/12) on
+  another page, «Conti reali», never summed with the simulated money. Archived
+  portfolios are left out.
 - «Agenti contro regole»: one line per portfolio of the active campaigns with a twin
   («Gemelli senza agenti», `twins.compare`): the change of the original (the agents)
   and of its twin (the rules alone) from the twin's start, in the caption and on the
@@ -40,7 +42,12 @@ from smtrading.engine.quotesource import QuoteSource
 from smtrading.goals.progress import REACHED, goal_progress
 from smtrading.goals.service import weekly_goal
 from smtrading.jobs.runs import job_done, run_job_once
-from smtrading.portfolios.models import Portfolio, live_portfolio_ids, total_portfolio_ids
+from smtrading.portfolios.models import (
+    Portfolio,
+    live_portfolio_ids,
+    real_money_portfolio_ids,
+    total_portfolio_ids,
+)
 from smtrading.reports.pdf import _num, pct, render_pdf, signed_money
 from smtrading.reports.period import period_report, portfolio_section
 from smtrading.telegram.config import is_ready, load_config
@@ -71,31 +78,41 @@ def filename(start: date, end: date) -> str:
     return f"resoconto-settimanale-{start.isoformat()}-{end.isoformat()}.pdf"
 
 
-async def _ids(session: AsyncSession) -> tuple[list, list]:
-    """(the portfolios counted in the totals, the other live ones), by name."""
+async def _ids(session: AsyncSession) -> tuple[list, list, list]:
+    """(the portfolios counted in the totals, the other live simulated ones, the
+    real-money ones), by name."""
+    real_ids = real_money_portfolio_ids()
     inside = list(await session.scalars(
-        select(Portfolio.id).where(Portfolio.id.in_(total_portfolio_ids()))
+        select(Portfolio.id).where(Portfolio.id.in_(total_portfolio_ids()),
+                                   Portfolio.id.not_in(real_ids))
         .order_by(Portfolio.name)))
     outside = list(await session.scalars(
         select(Portfolio.id).where(Portfolio.id.in_(live_portfolio_ids()),
                                    Portfolio.in_totals.is_(False),
-                                   Portfolio.twin_of_id.is_(None))
+                                   Portfolio.twin_of_id.is_(None),
+                                   Portfolio.id.not_in(real_ids))
         .order_by(Portfolio.name)))
-    return inside, outside
+    real = list(await session.scalars(
+        select(Portfolio.id).where(Portfolio.id.in_(real_ids)).order_by(Portfolio.name)))
+    return inside, outside, real
 
 
 async def build_report(session: AsyncSession, qs: QuoteSource, now: datetime,
                        zone: ZoneInfo) -> dict[str, Any]:
     """The week's report data, with `outside_totals` (the portfolios left out of the
-    totals) and `weekly_goal` (None, or {"target_pct", "pct", "reached"})."""
+    totals), `real_money` (the real-money ones, never summed) and `weekly_goal` (None,
+    or {"target_pct", "pct", "reached"})."""
     start, end = week_start(now.astimezone(zone)), now.astimezone(zone).date()
-    inside, outside = await _ids(session)
+    inside, outside, real = await _ids(session)
     data = await period_report(session, qs, start=start, end=end, portfolio_ids=inside,
                                now=now, zone=zone)
     data["title"] = TITLE
     data["outside_totals"] = (await portfolio_section(
         session, qs, start=start, end=end, portfolio_ids=outside, now=now, zone=zone)
         if outside else None)
+    data["real_money"] = (await portfolio_section(
+        session, qs, start=start, end=end, portfolio_ids=real, now=now, zone=zone)
+        if real else None)
     data["agents_vs_rules"] = await agents_vs_rules(session, now)
     goal = await weekly_goal(session)
     if goal is not None and goal.active:
@@ -139,6 +156,9 @@ def caption(data: dict[str, Any]) -> str:
     outside = (data.get("outside_totals") or {}).get("portfolios") or []
     if outside:
         lines.append(f"Fuori dai totali: {len(outside)} portafogli (pagina a parte)")
+    real = (data.get("real_money") or {}).get("portfolios") or []
+    if real:
+        lines.append(f"Conti reali: {len(real)} (pagina a parte, mai sommati)")
     versus = data.get("agents_vs_rules") or []
     if versus:
         lines.append("Agenti contro regole (dalla partenza di ogni gemello, stesso valore "

@@ -43,6 +43,11 @@ def test_caption_not_reached_and_unknown_values():
     assert utf16_len(text) < CAPTION_MAX_LEN
 
 
+def test_caption_names_the_real_money_page():
+    text = caption(_data(real_money={"portfolios": [{"name": "R"}]}))
+    assert text.endswith("Conti reali: 1 (pagina a parte, mai sommati)")
+
+
 def test_filename():
     assert filename(date(2027, 3, 8), date(2027, 3, 12)) == (
         "resoconto-settimanale-2027-03-08-2027-03-12.pdf")

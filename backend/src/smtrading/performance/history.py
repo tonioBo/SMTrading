@@ -47,6 +47,9 @@ midnight to now, one point per day like `1m`, each series opening on the goal's 
 the «Totale» change is the goal's progress; without a focus goal it is `1m`. With
 `portfolio_id` (the portfolio page) the focus goal is that portfolio's own first active
 min goal running today (none: `1m`), so its change over `goal` is that goal's progress.
+`real` (each portfolio): true for a portfolio on a real-money link
+(`portfolios.mode.real_money_portfolio_ids`, owner 08/12): listed and drawn like the
+others, the client shows it apart as «reale» and never sums it in the «Totale».
 `in_totals` (each portfolio): false for a portfolio left out of the total
 (`portfolios.in_totals`): the client leaves it out of the «Totale» line; the total goals'
 `base_eur` and the weekly `goal` leave it out too (`goals.progress.portfolio_periods`).
@@ -76,7 +79,7 @@ from smtrading.goals.progress import (
     visible_goals,
 )
 from smtrading.performance.service import MAX_SERIES_POINTS, downsample
-from smtrading.portfolios.models import Portfolio, PortfolioStatus
+from smtrading.portfolios.models import Portfolio, PortfolioStatus, real_money_portfolio_ids
 from smtrading.risk.models import EquitySnapshot, SnapshotKind
 from smtrading.telegram.weekly_goal import (
     goal_target,
@@ -332,14 +335,15 @@ def _thin(points: list[Point]) -> list[Point]:
     return [points[0], *downsample(points[1:], MAX_SERIES_POINTS - 1)]
 
 
-def _item(p: Portfolio, points: list[Point], goal: dict[str, Any] | None) -> dict[str, Any]:
+def _item(p: Portfolio, points: list[Point], goal: dict[str, Any] | None,
+          real: bool = False) -> dict[str, Any]:
     first = points[0][1] if points else None
     last = points[-1][1] if points else None
     change_pct = None
     if first is not None and first > 0:
         change_pct = ((last / first - 1) * 100).quantize(_Q2, rounding=ROUND_HALF_EVEN)
     return {
-        "id": p.id, "name": p.name, "in_totals": p.in_totals,
+        "id": p.id, "name": p.name, "in_totals": p.in_totals, "real": real,
         "series": [{"ts": ts, "equity_eur": _eur(eq)} for ts, eq in _thin(points)],
         "first_eur": _eur(first), "last_eur": _eur(last),
         "change_eur": None if first is None else _eur(last - first),
@@ -379,9 +383,12 @@ async def equity_history(session: AsyncSession, range_: str, *, now: datetime,
                        else (None, {}))
     lines, benchmarks = await _goal_lines(session, portfolios, portfolio_id is not None,
                                           start, now, zone)
+    real = set(await session.scalars(
+        real_money_portfolio_ids().where(Portfolio.id.in_(ids)))) if ids else set()
     return {
         "range": range_, "start": start, "end": now, "goal_pct": goal_pct,
-        "portfolios": [_item(p, series.get(p.id, []), goals.get(p.id)) for p in portfolios],
+        "portfolios": [_item(p, series.get(p.id, []), goals.get(p.id), p.id in real)
+                       for p in portfolios],
         "goals": lines, "benchmarks": benchmarks,
         "focus_goal_id": None if focus is None else focus[0].id,
     }

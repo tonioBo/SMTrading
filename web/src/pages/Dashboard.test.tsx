@@ -201,6 +201,30 @@ describe("Dashboard", () => {
     expect(screen.getByTestId("excluded-from-goals")).toHaveTextContent("di cui fuori dagli obiettivi: Portafoglio Sfida 1.036,42 €");
   });
 
+  it("the real-money portfolios are named apart under «Equity totale», never summed in it", async () => {
+    current = {
+      ...dashboard,
+      total_equity_eur: "13382.02",
+      excluded_from_goals: [{ id: "p9", name: "Portafoglio Sfida", equity_eur: "1036.42" }],
+      real_money: [
+        { id: "r1", name: "Portafoglio Reale Alpaca", equity_eur: "91.84" },
+        { id: "r2", name: "Portafoglio Reale Italia", equity_eur: null },
+      ],
+      real_equity_eur: "91.84",
+    };
+    renderApp("/");
+    expect(await screen.findByText("13.382,02 €")).toBeInTheDocument();
+    const real = screen.getByTestId("real-money");
+    expect(real).toHaveTextContent("🔴 denaro reale, a parte (non sommato): Portafoglio Reale Alpaca 91,84 €, Portafoglio Reale Italia n.d.");
+    expect(screen.getByTestId("excluded-from-goals")).not.toHaveTextContent("Reale");
+  });
+
+  it("no real-money portfolio: no «denaro reale» line", async () => {
+    renderApp("/");
+    expect(await screen.findByText("12.345,60 €")).toBeInTheDocument();
+    expect(screen.queryByTestId("real-money")).toBeNull();
+  });
+
   it("shows amber and red worker heartbeat states", async () => {
     current = { ...dashboard, worker_heartbeat_age_s: 60 };
     const { unmount } = renderApp("/");

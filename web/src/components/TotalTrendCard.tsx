@@ -5,7 +5,7 @@ import { TotalTrendChart } from "@/components/charts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { chartNumber, signedNumber, timeLabel } from "@/lib/lineChart";
-import { focusGoal, goalTrajectory, headline, ranking, totalGainPoints, type GoalPace } from "@/lib/totalTrend";
+import { focusGoal, goalTrajectory, headline, ranking, realPortfolios, totalGainPoints, type GoalPace, type RankRow } from "@/lib/totalTrend";
 
 const CHANGE_HINT = "include depositi e prelievi, come gli obiettivi";
 
@@ -35,6 +35,33 @@ export function GoalLine({ g }: { g: GoalPace }) {
   );
 }
 
+/** One ranking: a row per portfolio (linked), its bar on the list's own scale around 0 €. */
+function RankList({ rank, label, rowTestId }: { rank: { rows: RankRow[]; axis: number }; label: string; rowTestId: string }) {
+  return (
+    <ol className="space-y-1.5" aria-label={label}>
+      {rank.rows.map((r) => (
+        <li key={r.id} className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_auto] items-center gap-2 text-sm sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto]" data-testid={rowTestId}>
+          <Link to={`/portafogli/${r.id}`} className="truncate hover:underline" title={r.name}>
+            {r.name}
+          </Link>
+          <span className="relative h-3 rounded-sm bg-border/40" aria-hidden="true">
+            {rank.axis > 0 && <span className="absolute inset-y-[-2px] w-px bg-muted" style={{ left: `${rank.axis}%` }} />}
+            <span
+              className={`absolute inset-y-0 rounded-sm ${r.change_eur < 0 ? "bg-loss" : "bg-gain"}`}
+              style={{ left: `${r.left}%`, width: `${Math.max(r.width, r.change_eur === 0 ? 0 : 0.5)}%` }}
+              data-testid="trend-rank-bar"
+            />
+          </span>
+          <span className="num whitespace-nowrap text-right">
+            <span className={`font-medium ${tone(r.change_eur)}`}>{eur(r.change_eur)}</span>
+            {r.change_pct != null && <span className="ml-1.5 text-xs text-muted">{pct(r.change_pct)}</span>}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /**
  * The dashboard's «Andamento»: at a glance how much the portfolios counted in the totals
  * gained (€ and %), whether that is on the goal's pace, and which portfolio does better.
@@ -45,6 +72,8 @@ export function GoalLine({ g }: { g: GoalPace }) {
  *   gain dashed (where the range overlaps its period).
  * - «Portafogli»: each counted portfolio's gain over the range, best first, as bars on one
  *   scale around 0 €, each linking to its page.
+ * - «Conti reali» (owner 08/12): the real-money portfolios the same way, on their own
+ *   scale, marked REALE and never summed in the «Totale» (only when there are any).
  * The portfolio detail has the same language for one portfolio (PortfolioTrendCard).
  */
 export function TotalTrendCard() {
@@ -53,7 +82,7 @@ export function TotalTrendCard() {
   const view = useMemo(() => {
     if (!data) return null;
     const gain = totalGainPoints(data);
-    return { gain, goal: goalTrajectory(data, focusGoal(data), gain), head: headline(data, range), rank: ranking(data) };
+    return { gain, goal: goalTrajectory(data, focusGoal(data), gain), head: headline(data, range), rank: ranking(data), real: ranking(data, realPortfolios(data)) };
   }, [data, range]);
 
   return (
@@ -99,28 +128,19 @@ export function TotalTrendCard() {
               <h3 id="trend-ranking" className="mb-2 text-sm font-medium">
                 Portafogli <span className="font-normal text-muted">({view.head.since})</span>
               </h3>
-              <ol className="space-y-1.5" aria-label="Classifica dei portafogli">
-                {view.rank.rows.map((r) => (
-                  <li key={r.id} className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_auto] items-center gap-2 text-sm sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto]" data-testid="trend-rank-row">
-                    <Link to={`/portafogli/${r.id}`} className="truncate hover:underline" title={r.name}>
-                      {r.name}
-                    </Link>
-                    <span className="relative h-3 rounded-sm bg-border/40" aria-hidden="true">
-                      {view.rank.axis > 0 && <span className="absolute inset-y-[-2px] w-px bg-muted" style={{ left: `${view.rank.axis}%` }} />}
-                      <span
-                        className={`absolute inset-y-0 rounded-sm ${r.change_eur < 0 ? "bg-loss" : "bg-gain"}`}
-                        style={{ left: `${r.left}%`, width: `${Math.max(r.width, r.change_eur === 0 ? 0 : 0.5)}%` }}
-                        data-testid="trend-rank-bar"
-                      />
-                    </span>
-                    <span className="num whitespace-nowrap text-right">
-                      <span className={`font-medium ${tone(r.change_eur)}`}>{eur(r.change_eur)}</span>
-                      {r.change_pct != null && <span className="ml-1.5 text-xs text-muted">{pct(r.change_pct)}</span>}
-                    </span>
-                  </li>
-                ))}
-              </ol>
+              <RankList rank={view.rank} label="Classifica dei portafogli" rowTestId="trend-rank-row" />
             </section>
+            {view.real.rows.length > 0 && (
+              <section aria-labelledby="trend-real-title" data-testid="trend-real">
+                <h3 id="trend-real-title" className="mb-2 text-sm font-medium">
+                  Conti reali <span className="ml-1 whitespace-nowrap text-xs font-semibold text-loss">🔴 REALE</span>{" "}
+                  <span className="font-normal text-muted">
+                    ({view.head.since}; denaro vero, non sommati nel totale)
+                  </span>
+                </h3>
+                <RankList rank={view.real} label="Conti reali" rowTestId="trend-real-row" />
+              </section>
+            )}
             <p className="text-xs text-muted">{CHANGE_HINT}</p>
           </>
         )}
