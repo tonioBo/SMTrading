@@ -50,6 +50,8 @@ events above out of a window):
     pc_task          a task for an agent  Sorveglianza → Paperclip (goal alerts, protections)
     pc_read          the Paperclip reader Paperclip → Database («costi e cicli»)
     tv_read          a TV reading a screen  Database or Prezzi («Mercati di oggi») → Schermo TV
+    news_llm         the local model      Modello locale (GPU) → Storico prezzi («classificate: N notizie»,
+                                          «recupero: …», «modello locale non raggiungibile»)
 
 Orders, fills and automatic trades only of the portfolios counted in the totals, flagged
 `neurograph_export` (as the Sestante export) or the Laboratorio (`river_portfolio_ids`: hidden
@@ -425,6 +427,13 @@ PC_TASK_IT = {"goals": "avviso sull'obiettivo", "protection": "compito sulle pro
 PC_READ_IT = {"costs": "costi e cicli"}
 
 
+def news_llm_label(mode: str, n: int, ok: bool) -> str:
+    """The local model's round (`nuove`) or backfill batch (`recupero`) on the river."""
+    if not ok:
+        return "modello locale non raggiungibile"
+    return f"recupero: {n} notizie classificate" if mode == "recupero" else f"classificate: {n} notizie"
+
+
 def storico_label(ticks: int, bars: int) -> str:
     """«storico: 1200 prezzi, 3 candele» (a part at zero left out)."""
     parts = [f"{ticks} prezzi"] if ticks else []
@@ -462,6 +471,8 @@ def _pulse_event(p: pulses.Pulse) -> dict | None:
         return _pulse(p, "px", ["px", "twins"], "candele chiuse per i gemelli")
     if p.kind == pulses.LIQUIDITY:
         return _pulse(p, "px", ["px", "db"], "controllo mensile della liquidità")
+    if p.kind == pulses.NEWS_LLM and v:
+        return _pulse(p, "gpu", ["gpu", "sp"], news_llm_label(v[0], p.n, p.outcome != pulses.ERROR))
     if p.kind == pulses.TV_READ and v:
         src = "px" if v[0] == "markets" else "db"
         return _pulse(p, src, [src, "tv"], f"schermata {TV_SCREEN_IT.get(v[0], v[0])}")

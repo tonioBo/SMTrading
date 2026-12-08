@@ -289,6 +289,7 @@ _DYNAMIC_LINKS = {
     frozenset(p) for p in (
         # Telegram messages: drawn from the node that sends them (telegram.outbox.ORIGINS)
         ("eng", "tg"), ("sorv", "tg"), ("sync", "tg"), ("rules", "tg"), ("portal", "tg"), ("twins", "tg"),
+        ("gpu", "tg"),  # the news sentinel of the local model (origin `gpu`)
         ("sorv", "eng"),  # a system order: ["sorv", *path]
         ("portal", "eng"), ("portal", "db"),  # a portal action (PORTAL_ROUTES)
         ("px", "ng"),  # NG_SEND_ROUTE
@@ -321,3 +322,33 @@ def test_the_price_history_tells_the_lab_snapshot():
     """The lab's nightly snapshot (lab.snapshot) writes into the history the lab reads: the node says so."""
     from smtrading.flow.map import STATIC_NODES
     assert "istantanea notturna per il Laboratorio" in STATIC_NODES["sp"]["description"]
+
+
+def test_gpu_node_links_and_origin():
+    """«Modello locale (GPU)»: reads the news from the history and writes the classifications back (sp|gpu, the
+    write travelling backwards), sends the news sentinel's alerts to Telegram (origin `gpu`), its connector around
+    it; the lab reads the classifications from the history (sp → gabbia)."""
+    from smtrading.flow.map import CONNECTOR_HUBS, STATIC_LINKS, connector_hub, link_key
+    from smtrading.telegram.outbox import ORIGINS
+
+    gpu = STATIC_NODES["gpu"]
+    assert gpu["label"] == "Modello locale (GPU)" and gpu["column"] == 3
+    assert ("sp", "gpu") in STATIC_LINKS and ("gpu", "tg") in STATIC_LINKS and ("sp", "gabbia") in STATIC_LINKS
+    assert link_key("gpu", "sp") == "sp|gpu"
+    assert "gpu" in ORIGINS and "gpu" in CONNECTOR_HUBS and connector_hub("local_llm") == "gpu"
+    assert link_key("conn:local_llm", "gpu") == "conn:local_llm|gpu"
+
+
+def test_news_llm_pulse_event():
+    from datetime import UTC, datetime
+
+    from smtrading.flow.events import _pulse_event
+    from smtrading.flow.pulses import NEWS_LLM, Pulse
+
+    end = datetime(2026, 12, 8, 21, 1, tzinfo=UTC)
+    e = _pulse_event(Pulse(100, end, NEWS_LLM, ("nuove",), "ok", 12))
+    assert e["path"] == ["gpu", "sp"] and e["hops"] == ["classificate: 12 notizie"] and e["count"] == 12
+    e = _pulse_event(Pulse(100, end, NEWS_LLM, ("recupero",), "ok", 15))
+    assert e["hops"] == ["recupero: 15 notizie classificate"]
+    e = _pulse_event(Pulse(100, end, NEWS_LLM, ("nuove",), "error", 1))
+    assert e["hops"] == ["modello locale non raggiungibile"] and e["outcome"] == "error"

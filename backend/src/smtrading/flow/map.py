@@ -39,7 +39,9 @@ Sestante: its nightly «storico» files; MCP → Storico prezzi: get_price_histo
 node keeps the news and the free data sources' answers (`smtrading.storico.dati`): Prezzi → Storico for the news of
 the router's providers and the earnings dates, Fonti dati → Storico for the macro series, sentiment, prediction
 quotes, GDELT's news and the calendars (per minute totals, `pulses.STORICO_D`); MCP → Storico: get_news_history,
-get_macro_history, get_sentiment_history, get_events_history.
+get_macro_history, get_sentiment_history, get_events_history. Storico prezzi → Modello locale (GPU) (08/12): the local
+model on the home PC reads the news every 15 minutes and writes its classifications back (per minute totals,
+`pulses.NEWS_LLM`, drawn backwards), its alerts go to Telegram; its connector `local_llm` sits around it.
 
 High-volume flows (a connector's call, the price history's writes and reads, the TV's reads, the
 Sestante sends that keep no row, the Paperclip tasks and reads) are counted per minute in Redis
@@ -374,6 +376,10 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
     # the Laboratorio's cage (smtrading.lab): the data of a run or of a night read from the price history,
     # the code run in the cage, the signals and the run's result written to the database
     ("sp", "gabbia"), ("gabbia", "db"),
+    # the local model on the home PC's GPU (smtrading.newsllm): the news read from the history, the classifications
+    # written back to it (the link travelled backwards; the lab reads them through sp → gabbia), the news sentinel's
+    # alerts on Telegram (origin `gpu`)
+    ("sp", "gpu"), ("gpu", "tg"),
 )
 
 
