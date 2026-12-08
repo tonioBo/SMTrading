@@ -221,3 +221,46 @@ def test_flat_sleeve_has_no_correlation():
     out = run({"A": bars([100] * 6), "B": bars([100, 101, 99, 102, 98, 103])},
               [{"strategy": BH, "symbols": ["A"]}, {"strategy": BH, "symbols": ["B"]}])
     assert out["correlation"]["matrix"][0][1] is None
+
+
+def _lab_sleeve_after_a_loss():
+    """A lab sleeve on 4000 (the lab's cash) with the «Default globale» fee on a USD stock
+    (1 EUR ~ 1.09 USD fixed + 0.10% + 0.25% fx): bought at 10 (790 notional, 20% of the
+    equity), sold at 5 (about -10% of the equity), then a buy signal again."""
+    from dataclasses import replace
+
+    fee = replace(zero_fee_rule(), fixed=D("1.09"), pct=D("0.35"))
+    data = {"A": bars([10, 10, 5, 5, 5, 5])}
+    sigs = {"A": ["buy", "hold", "sell", "buy", "sell", "hold"]}
+    sleeve = [{"strategy": "lab", "signals": sigs, "symbols": ["A"]}]
+    return data, sleeve, {"initial_cash": D(4000), "fee_rule": fee}
+
+
+def test_default_cost_check_traps_a_small_sleeve_after_a_loss_and_warns():
+    data, sleeve, kw = _lab_sleeve_after_a_loss()
+    out = run(data, sleeve, **kw)
+    assert len(out["trades"]) == 1  # the second buy is refused: 2 x 3.59 > 1% of 715
+    assert out["metrics"]["refused_min_size"] == 1
+    assert "refused_entries:min_size:1" in out["warnings"]
+    last_entry = out["trades"][0]["entry_ts"].date().isoformat()
+    assert f"no_entries_after:{last_entry}:refused:1" in out["warnings"]
+
+
+def test_lab_sizing_keeps_trading_after_a_loss():
+    from smtrading.lab.runner import LAB_SIZING
+
+    data, sleeve, kw = _lab_sleeve_after_a_loss()
+    out = run(data, sleeve, sizing=LAB_SIZING, **kw)
+    assert out["sizing"]["max_cost_pct"] == D(100)
+    assert out["sizing"]["stop_pct"] == D(5)  # the rest of the sizing as by default
+    assert out["metrics"]["refused_min_size"] == 0
+    assert [t["entry_price"] for t in out["trades"]] == [D(10), D(5)]
+    assert all(t["fees"] > 0 for t in out["trades"])  # fees still charged
+    assert not [w for w in out["warnings"] if w.startswith(("refused_entries",
+                                                             "no_entries_after"))]
+
+
+def test_no_refusal_no_warning():
+    out = run({"A": bars([100] * 4)}, [{"strategy": BH, "symbols": ["A"]}])
+    assert not [w for w in out["warnings"] if w.startswith(("refused_entries",
+                                                             "no_entries_after"))]

@@ -37,6 +37,12 @@ if TYPE_CHECKING:
 
 Kind = Literal["sviluppo", "holdout"]
 LAB_CASH = Decimal(4000)
+# The portfolio simulator's sizing for lab runs (several symbols): the defaults, but without
+# the round-trip cost check. Fees are still charged on every trade; on a 4000 sleeve with
+# entries at ~20% of the equity the default check (round trip <= 1% of the notional) refuses
+# every entry once the equity falls ~9%, so a run froze out of the market for good
+# (LAB-7, LAB-9; Matteo 08/12).
+LAB_SIZING = {"max_cost_pct": 100}
 HOLDOUT_DAYS = 365
 CAGE_WAIT_S = 7000.0
 log = logging.getLogger(__name__)
@@ -285,7 +291,8 @@ async def _compute_lab(runner: "BacktestRunner", backtest_id: UUID, state: dict
             run_portfolio_backtest, sliced_bars,
             [{"strategy": "lab", "signals": sliced_sigs, "symbols": sorted(sliced_bars),
               **stop}],
-            initial_cash=cash, fee_rule=fee_rules, slippage_bps=slippage, lot_by_symbol=lots)
+            initial_cash=cash, fee_rule=fee_rules, slippage_bps=slippage, lot_by_symbol=lots,
+            sizing=LAB_SIZING)
     warnings += result.get("warnings", [])
     result["slippage_bps"] = slippage
     result["lab"] = {"ref": bt.params["lab_ref"], "sha256": sha, "kind": kind,
@@ -301,6 +308,6 @@ async def lab_backtest_count_today(session: AsyncSession, agent_id: UUID | None)
         "AND created_at >= :s"), {"a": agent_id, "s": start}) or 0)
 
 
-__all__ = ["CAGE_WAIT_S", "HOLDOUT_DAYS", "LAB_CASH", "LAB_TIMEOUT_S", "attempts_this_month",
+__all__ = ["CAGE_WAIT_S", "HOLDOUT_DAYS", "LAB_CASH", "LAB_SIZING", "LAB_TIMEOUT_S", "attempts_this_month",
            "code_sha", "compute_lab", "create_lab_strategy", "data_start", "enqueue_lab_backtest",
            "get_lab_strategy", "lab_backtest_count_today", "lab_period", "lab_portfolio"]
