@@ -8,7 +8,10 @@
   reconciliation of every enabled paper/demo broker link (real-money links, with a
   `live_state`, are reconciled every 60 s by brokers.live.monitor.LiveMonitor);
 - every 15 minutes, with an http client: the broker fees charged apart from the orders
-  (Alpaca's regulatory fees, brokers.fee_activities), booked once each.
+  (Alpaca's regulatory fees, brokers.fee_activities), booked once each;
+- options (spec opzioni §6), also with the options switch off: every 5 minutes the
+  sell-to-close before expiry, daily after the New York close (21:45 UTC) the simulated
+  expiry of the contracts expired that day or before. Nothing to do without options.
 
 Archived portfolios (Task 13) are frozen: every job leaves them out.
 
@@ -36,6 +39,7 @@ from smtrading.corporate.interest import run_interest
 from smtrading.corporate.snapshots import ensure_day_open, take_snapshots
 from smtrading.engine.quotesource import QuoteSource
 from smtrading.jobs.runs import job_done
+from smtrading.options.expiry import EXPIRY_JOB, close_before_expiry, ny_today, run_option_expiry
 from smtrading.portfolios.models import Portfolio, PortfolioStatus, live_portfolio_ids
 from smtrading.risk.daily_loss import reset_daily
 from smtrading.risk.margin import margin_sweep
@@ -53,6 +57,8 @@ MARGIN_SWEEP_INTERVAL_S = 60
 SNAPSHOT_INTERVAL_S = 300
 RECONCILE_INTERVAL_S = 300
 ACTIVITY_FLUSH_INTERVAL_S = 60  # the coalesced rows of the anonymous rate limit
+OPTION_CLOSE_INTERVAL_S = 300
+OPTION_EXPIRY_AT = time(21, 45)  # UTC: after 16:30 New York, summer and winter
 DAILY_RETRY_S = 300
 CATCH_UP_DAYS = 7
 
@@ -90,6 +96,9 @@ class JobScheduler:
             "corporate", CORPORATE_AT, now, now.date(),
             lambda session, qs, day: run_corporate_actions(session, qs, day, redis=self._redis),
         )
+        await self._every("option close before expiry", OPTION_CLOSE_INTERVAL_S, now,
+                          self._option_close)
+        await self._daily(EXPIRY_JOB, OPTION_EXPIRY_AT, now, ny_today(now), run_option_expiry)
         await self._every(
             "margin sweep", MARGIN_SWEEP_INTERVAL_S, now,
             lambda: margin_sweep(self._sm, self._qs, self._redis, clock=self._clock),
@@ -184,6 +193,11 @@ class JobScheduler:
             # an SMTError's details say which provider failed and why
             details = getattr(exc, "details", None)
             log.exception("%s %s failed%s", job, key, f": {details}" if details else "")
+
+    async def _option_close(self) -> None:
+        async with self._sm() as session:
+            if await close_before_expiry(session, self._qs, self._clock()):
+                await session.commit()
 
     async def _day_open(self) -> None:
         """Lift expired daily-loss blocks; `day_open` snapshot of every portfolio (archived
