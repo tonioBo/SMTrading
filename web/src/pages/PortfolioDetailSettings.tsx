@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { usePatchPortfolio, useRiskProfiles } from "@/api/hooks/portfolios";
+import { useAppSettings } from "@/api/hooks/risk";
 import type { Portfolio } from "@/api/types";
 import { AdminOnly } from "@/components/AdminOnly";
 import { FormField, selectClass } from "@/components/FormField";
@@ -196,6 +197,49 @@ function NeurographExportToggle({ portfolio }: { portfolio: Portfolio }) {
   );
 }
 
+/** eToro and Trading 212 have no options in their API (spec opzioni §10). */
+export function optionsLinkRefusal(brokerKind: string | null | undefined): string | null {
+  if (!brokerKind || brokerKind.startsWith("alpaca")) return null;
+  return "il broker collegato non ha opzioni: le opzioni non si possono ammettere";
+}
+
+/** «Opzioni ammesse» (`options_enabled`), saved on change; shown only with the options
+ * system switch on (or while still on here, to switch it off). */
+function OptionsToggle({ portfolio }: { portfolio: Portfolio }) {
+  const settings = useAppSettings();
+  const patch = usePatchPortfolio(portfolio.id);
+  const checked = portfolio.options_enabled === true;
+  if (settings.data?.options?.on !== true && !checked) return null;
+  const refusal = checked ? null : optionsLinkRefusal(portfolio.broker_kind);
+  return (
+    <div className="mt-4 space-y-1.5 border-t border-border pt-4">
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={patch.isPending || refusal !== null}
+          onChange={(e) =>
+            patch.mutate(
+              { options_enabled: e.target.checked },
+              { onSuccess: () => toast.success(e.target.checked ? "Opzioni ammesse" : "Opzioni non più ammesse") },
+            )
+          }
+          className="h-4 w-4 accent-[rgb(var(--accent))]"
+        />
+        Opzioni ammesse
+      </label>
+      <p className="text-xs text-muted">
+        {refusal ?? "Serve anche un profilo di rischio che ammetta le opzioni. Togliendolo, le opzioni aperte si possono solo chiudere."}
+      </p>
+      {patch.error && (
+        <p role="alert" className="text-sm text-loss">
+          {errorMessage(patch.error)}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function PortfolioSettings({ portfolio }: { portfolio: Portfolio }) {
   // remount with the saved values once the portfolio is refetched after a save
   const key = FIELDS.map((f) => initialForm(portfolio)[f]).join("\u0000");
@@ -229,6 +273,7 @@ export function PortfolioSettings({ portfolio }: { portfolio: Portfolio }) {
           </>
         )}
         <AdminOnly>
+          {portfolio.options_enabled !== undefined && !portfolio.twin_of_id && <OptionsToggle portfolio={portfolio} />}
           <IntradaySettings portfolio={portfolio} />
           <AutoBrakesSettings portfolio={portfolio} />
         </AdminOnly>

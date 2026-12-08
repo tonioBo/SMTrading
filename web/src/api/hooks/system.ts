@@ -48,6 +48,18 @@ export function useSaveMcpHideMode() {
   });
 }
 
+/** The options system switch (spec opzioni §1); real money and covered sales stay off. */
+export function useSaveOptionsSwitch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) => apiFetch<AppSettings>("/api/settings/app", { method: "PUT", body: { options: { on } } }),
+    onSuccess: (data) => {
+      qc.setQueryData(appSettingsKey, data);
+      void qc.invalidateQueries({ queryKey: appSettingsKey });
+    },
+  });
+}
+
 /** The Telegram extras: weekly goal, pre-open check, hand-off watchdog and weekly PDF
  * report (partial updates). */
 export function useSaveTelegramExtras() {
