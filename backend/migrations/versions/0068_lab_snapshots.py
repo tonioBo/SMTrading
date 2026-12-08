@@ -5,14 +5,14 @@ read), `sestante_snapshots` (Sestante's answers for the 300 of the month, with t
 
 Downgrade: the three tables dropped (their history with them).
 
-Revision ID: 0067
+Revision ID: 0068
 """
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0067"
-down_revision = "0066"
+revision = "0068"
+down_revision = "0067"
 branch_labels = None
 depends_on = None
 

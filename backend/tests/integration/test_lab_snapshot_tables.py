@@ -1,4 +1,4 @@
-"""Tables of the nightly snapshot for the lab (migration 0067): Yahoo fundamentals, Sestante answers, the 300 of a month."""
+"""Tables of the nightly snapshot for the lab (migration 0068): Yahoo fundamentals, Sestante answers, the 300 of a month."""
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -48,3 +48,15 @@ async def test_sestante_status_is_checked(db_session):
                                     status="boh"))
     with pytest.raises(IntegrityError, match="ck_sestante_snapshots_status"):
         await db_session.flush()
+
+
+def test_migration_chain_is_single_after_the_tv_lab_screen():
+    """0068 follows 0067 («Schermo TV»: the «Sperimentatore» screen, merged first): one head only."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+    from conftest import BACKEND_DIR
+
+    script = ScriptDirectory.from_config(Config(str(BACKEND_DIR / "alembic.ini")))
+    assert script.get_heads() == ["0068"]
+    assert script.get_revision("0068").down_revision == "0067"
+    assert script.get_revision("0068").path.endswith("0068_lab_snapshots.py")

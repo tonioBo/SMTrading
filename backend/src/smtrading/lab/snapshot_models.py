@@ -1,4 +1,4 @@
-"""Tables of the nightly snapshot for the Laboratorio (migration 0067, owner decision of 08/12/2026).
+"""Tables of the nightly snapshot for the Laboratorio (migration 0068, owner decision of 08/12/2026).
 
 - `fundamentals_snapshots`: the Yahoo fundamentals of every US and European stock, one row per trading day and
   symbol, with the time SMTrading read them (`collected_at`: the lab's `known_at`).
