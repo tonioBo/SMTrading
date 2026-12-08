@@ -153,6 +153,41 @@ async def test_write_quote_future_ts_cannot_freeze_the_symbol(r):
     assert (await read_quote(r, "AAPL")).last == Decimal(2)
 
 
+async def test_older_quote_confirming_a_newer_one_refreshes_its_fetch_time(r):
+    """08/12/2026: Yahoo's Xetra quotes lag ~15 min; after a real-time fallback (eToro) wrote
+    a newer one, every Yahoo answer was refused and fetched_at never moved, so the cache
+    stayed «old» and the engine's 1-s sweep asked Yahoo again every second (60 calls a
+    minute for one symbol). `confirm`: a refused write still dates the stored quote
+    `fetched_at` (it is still the latest known); the stored quote is not changed."""
+    from datetime import timedelta
+
+    from smtrading.marketdata.cache import read_quote_meta
+
+    now = datetime.now(UTC)
+    newer = Quote("EUNL.DE", None, None, Decimal("128.6"), now - timedelta(minutes=1), "etoro")
+    assert await write_quote(r, newer, fetched_at=now - timedelta(minutes=1)) is True
+    delayed = Quote("EUNL.DE", None, None, Decimal("128.5"), now - timedelta(minutes=15), "yahoo")
+    assert await write_quote(r, delayed) is False  # by default nothing moves
+    assert (await read_quote_meta(r, "EUNL.DE"))[1] == now - timedelta(minutes=1)
+    assert await write_quote(r, delayed, fetched_at=now, confirm=True) is False
+    q, fetched = await read_quote_meta(r, "EUNL.DE")
+    assert q == newer and fetched == now
+
+
+async def test_confirm_never_refreshes_a_suspect_quote(r):
+    from datetime import timedelta
+
+    from smtrading.marketdata.cache import read_quote_meta
+
+    now = datetime.now(UTC)
+    bad = Quote("SIE.DE", None, None, Decimal(1), now - timedelta(minutes=1), "etoro",
+                suspect="jump")
+    await write_quote(r, bad, fetched_at=now - timedelta(minutes=1))
+    old = Quote("SIE.DE", None, None, Decimal(2), now - timedelta(minutes=15), "yahoo")
+    assert await write_quote(r, old, fetched_at=now, confirm=True) is False
+    assert (await read_quote_meta(r, "SIE.DE"))[1] == now - timedelta(minutes=1)
+
+
 async def test_token_bucket_reserve_kept_for_others(r):
     """A background caller (the price history's fetches) may not take the bucket below
     `reserve`: the last tokens stay for the quotes. A refused call consumes nothing."""
