@@ -54,6 +54,7 @@ def test_migration_chain_is_single_after_the_tv_lab_screen():
     """0068 follows 0067 («Schermo TV»: the «Sperimentatore» screen, merged first): one head only."""
     from alembic.config import Config
     from alembic.script import ScriptDirectory
+
     from conftest import BACKEND_DIR
 
     script = ScriptDirectory.from_config(Config(str(BACKEND_DIR / "alembic.ini")))
