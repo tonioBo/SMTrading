@@ -668,6 +668,21 @@ async def _check_status(
         raise SMTError(ErrorCode.TRADING_HALTED, halt_message(halt), details)
 
 
+INDICATIVE_NOTE = "prezzo indicativo"
+
+
+async def _indicative_option_feed(session: AsyncSession) -> bool:
+    """The options data come from Alpaca's free `indicative` feed (spec opzioni §2)."""
+    from smtrading.connectors.service import get_connector_config
+    from smtrading.marketdata.providers.alpaca_options import DEFAULT_FEED
+
+    try:
+        config = await get_connector_config(session, "alpaca_options")
+    except Exception:  # noqa: BLE001 - no connector row: the default feed
+        config = {}
+    return str(config.get("feed") or DEFAULT_FEED) == DEFAULT_FEED
+
+
 async def execute_fill(
     session: AsyncSession,
     qs: QuoteSource,
@@ -849,6 +864,9 @@ async def execute_fill(
         "author_type": "system", "author_id": order.agent_id,
         "order_id": order.id, "fill_id": fill_id,
     }
+    if (source == "sim" and instrument.asset_class == AssetClass.us_option
+            and await _indicative_option_feed(session)):
+        post["reason"] = INDICATIVE_NOTE
     if legs:
         journals.append(await post_journal(
             session, type=JournalType.FX, lines=await _fx_lines(accts, legs), **post,
@@ -917,10 +935,14 @@ async def execute_fill(
     # fills are never blocked; broker fills already happened.
     if check_power:
         valuation = await value_portfolio(session, qs, portfolio.id, redis=redis)
-        if valuation.stale_symbols:  # retryable: the processor leaves the order resting
+        # a stale option blocks only option fills (spec opzioni §7)
+        stale = [s for s in valuation.stale_symbols
+                 if instrument.asset_class == AssetClass.us_option
+                 or s not in valuation.stale_option_symbols]
+        if stale:  # retryable: the processor leaves the order resting
             raise SMTError(
                 ErrorCode.PROVIDER_UNAVAILABLE,
-                "valuation uses cached quotes for " + ", ".join(valuation.stale_symbols),
+                "valuation uses cached quotes for " + ", ".join(stale),
                 {"portfolio_id": str(portfolio.id), "symbol": symbol},
             )
         if valuation.buying_power_raw < 0:

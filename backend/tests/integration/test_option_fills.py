@@ -1,0 +1,186 @@
+# ruff: noqa: C408
+"""Simulated option fills (spec opzioni §5): limits on the book's own side, regular session
+only, day orders expire at the close, «prezzo indicativo» on the indicative feed, the
+ledger in share-equivalents (1 contract = 100 × premium)."""
+
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from redis.asyncio import Redis
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from smtrading.common.db import make_engine
+from smtrading.engine.models import Fill, Order, OrderSide, OrderStatus, OrderType, TimeInForce
+from smtrading.engine.processor import OrderProcessor
+from smtrading.engine.quotesource import FakeQuoteSource
+from smtrading.engine.service import PlaceOrderRequest, place_order
+from smtrading.instruments.models import AssetClass, Instrument, InstrumentSource
+from smtrading.ledger.models import Journal
+from smtrading.options import switch
+from smtrading.options.models import OptionContract
+from smtrading.portfolios.service import create_portfolio, get_cash_balances
+from smtrading.positions.models import Position
+from smtrading.risk.models import RiskProfile
+from smtrading.seed import run_seed
+
+D = Decimal
+OCC = "AAPL270115C00200000"
+NOW = datetime(2026, 12, 9, 16, 0, tzinfo=UTC)  # Wednesday 11:00 in New York
+
+
+class Clock:
+    def __init__(self, now):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+@pytest.fixture(autouse=True)
+def _switch_cache():
+    switch.invalidate_options_switch()
+    yield
+    switch.invalidate_options_switch()
+
+
+@pytest.fixture
+async def maker(fresh_db):
+    engine = make_engine(fresh_db)
+    sm = async_sessionmaker(engine, expire_on_commit=False)
+    async with sm() as s:
+        await run_seed(s)
+        s.add(Instrument(symbol=OCC, name=OCC, asset_class=AssetClass.us_option, market="NASDAQ",
+                         currency="USD", lot_size=D(100), tick_size=D("0.01"), shortable=False,
+                         active=True, provider_symbols={}, source=InstrumentSource.auto))
+        await s.flush()
+        s.add(OptionContract(symbol=OCC, underlying="AAPL", root="AAPL", expiry=date(2027, 1, 15),
+                             strike=D(200), right="call", style="american", multiplier=100,
+                             standard=True, penny=True, tradable=True))
+        await switch.set_options_switch(s, on=True, actor="t")
+        await s.commit()
+    yield sm
+    await engine.dispose()
+
+
+@pytest.fixture
+async def redis(redis_url):
+    r = Redis.from_url(redis_url)
+    await r.flushdb()
+    yield r
+    await r.aclose()
+
+
+@pytest.fixture
+def qs():
+    q = FakeQuoteSource()
+    q.set_fx("EUR", "USD", D("1.25"))
+    q.set_quote("AAPL", D("219.90"), D("220.10"), D("220.00"), ts=NOW)
+    q.set_quote(OCC, D("2.30"), D("2.40"), None, ts=NOW, provider="alpaca_options")
+    return q
+
+
+async def _portfolio(maker):
+    async with maker() as s:
+        prof = RiskProfile(name=f"F-{uuid.uuid4().hex[:6]}", options_enabled=True)
+        s.add(prof)
+        p = await create_portfolio(s, name=f"F-{uuid.uuid4().hex[:8]}", initial_cash=D(10000))
+        await s.flush()
+        p.risk_profile_id, p.options_enabled = prof.id, True
+        await s.commit()
+        return p.id
+
+
+async def _place(maker, qs, pid, now=NOW, **kw):
+    base = dict(portfolio_id=pid, symbol=OCC, side=OrderSide.buy, type=OrderType.limit,
+                tif=TimeInForce.day, qty=D(100), limit_price=D("2.20"), source="admin")
+    async with maker() as s:
+        o = await place_order(s, qs, PlaceOrderRequest(**{**base, **kw}), now=now)
+        await s.commit()
+        return o.id
+
+
+async def _order(maker, oid) -> Order:
+    async with maker() as s:
+        return await s.get(Order, oid)
+
+
+def _tick(qs, bid, ask, ts):
+    qs.set_quote(OCC, None if bid is None else D(bid), None if ask is None else D(ask), None,
+                 ts=ts, provider="alpaca_options")
+    return qs._quotes[OCC]
+
+
+async def test_limit_buy_fills_at_ask_when_ask_le_limit(maker, redis, qs):
+    pid = await _portfolio(maker)
+    oid = await _place(maker, qs, pid)
+    assert (await _order(maker, oid)).status == OrderStatus.pending
+    clock = Clock(NOW + timedelta(seconds=5))
+    proc = OrderProcessor(maker, redis, qs, clock=clock)
+    # a wide book (normal for options) is still a book: the ask decides
+    assert await proc.on_tick(OCC, _tick(qs, "1.50", "2.20", clock.now)) == 1
+    o = await _order(maker, oid)
+    assert o.status == OrderStatus.filled and o.avg_fill_price == D("2.20")
+
+
+async def test_limit_buy_waits_without_ask(maker, redis, qs):
+    pid = await _portfolio(maker)
+    oid = await _place(maker, qs, pid)
+    clock = Clock(NOW + timedelta(seconds=5))
+    proc = OrderProcessor(maker, redis, qs, clock=clock)
+    assert await proc.on_tick(OCC, _tick(qs, "2.00", None, clock.now)) == 0
+    assert (await _order(maker, oid)).status == OrderStatus.pending
+
+
+async def test_sell_to_close_fills_at_bid(maker, redis, qs):
+    pid = await _portfolio(maker)
+    await _place(maker, qs, pid, limit_price=D("2.40"))  # fills at once on the ask
+    oid = await _place(maker, qs, pid, side=OrderSide.sell, limit_price=D("2.50"))
+    clock = Clock(NOW + timedelta(seconds=5))
+    proc = OrderProcessor(maker, redis, qs, clock=clock)
+    assert await proc.on_tick(OCC, _tick(qs, "2.55", "2.70", clock.now)) == 1
+    o = await _order(maker, oid)
+    assert o.status == OrderStatus.filled and o.avg_fill_price == D("2.55")
+
+
+async def test_no_fill_outside_regular_session(maker, redis, qs):
+    pid = await _portfolio(maker)
+    oid = await _place(maker, qs, pid)
+    late = datetime(2026, 12, 9, 22, 0, tzinfo=UTC)  # 17:00 in New York
+    clock = Clock(late)
+    proc = OrderProcessor(maker, redis, qs, clock=clock)
+    _tick(qs, "2.00", "2.10", late)
+    await proc.sweep()
+    o = await _order(maker, oid)
+    assert o.status != OrderStatus.filled
+
+
+async def test_day_order_expires_at_close(maker, redis, qs):
+    pid = await _portfolio(maker)
+    oid = await _place(maker, qs, pid)
+    o = await _order(maker, oid)
+    assert o.expires_at == datetime(2026, 12, 9, 21, 0, tzinfo=UTC)  # 16:00 New York
+
+
+async def test_fill_note_indicative_feed(maker, redis, qs):
+    pid = await _portfolio(maker)
+    oid = await _place(maker, qs, pid, limit_price=D("2.40"))
+    async with maker() as s:
+        fill = await s.scalar(select(Fill).where(Fill.order_id == oid))
+        journal = await s.get(Journal, fill.journal_id)
+    assert journal.reason == "prezzo indicativo"
+
+
+async def test_ledger_value_is_qty_times_premium(maker, redis, qs):
+    pid = await _portfolio(maker)
+    qs.set_quote(OCC, D("2.30"), D("2.35"), None, ts=NOW, provider="alpaca_options")
+    oid = await _place(maker, qs, pid, limit_price=D("2.35"))
+    async with maker() as s:
+        fill = await s.scalar(select(Fill).where(Fill.order_id == oid))
+        pos = await s.scalar(select(Position).where(Position.portfolio_id == pid))
+        cash = await get_cash_balances(s, pid)
+    assert (fill.qty, fill.price, pos.qty) == (D(100), D("2.35"), D(100))
+    # 235 USD = 188 EUR of premium, plus the fee
+    assert D(10000) - cash["EUR"] >= D(188)
