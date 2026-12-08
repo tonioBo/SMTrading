@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ApiError } from "@/api/client";
 import { useInstrumentSearch } from "@/api/hooks/markets";
@@ -18,6 +18,9 @@ import { isTotpMissing } from "@/lib/live";
 
 const ORDER_TYPES: OrderType[] = ["market", "limit", "stop", "stop_limit", "trailing_stop"];
 const TIFS: TimeInForce[] = ["gtc", "day"];
+const NO_INSTRUMENT_MESSAGE = "Scegli uno strumento dal catalogo";
+/** the symbol field has text but no instrument was taken from the list */
+const PICK_FROM_LIST_MESSAGE = "Scegli lo strumento dall'elenco sotto il campo";
 const NOW_REAL_MESSAGE = "Il portafoglio ora è collegato al denaro reale: rifai l'anteprima";
 const NEEDS_LIMIT: ReadonlySet<OrderType> = new Set(["limit", "stop_limit"]);
 const NEEDS_STOP: ReadonlySet<OrderType> = new Set(["stop", "stop_limit"]);
@@ -79,7 +82,7 @@ function positive(input: string): { value: string } | { error: string } {
 function buildOrder(d: Draft): { body: OrderInput; errors: null } | { body: null; errors: FieldErrors } {
   const errors: FieldErrors = {};
   const body: OrderInput = { symbol: d.instrument?.symbol ?? "", side: d.side, type: d.type, tif: d.tif };
-  if (!d.instrument) errors.symbol = "Scegli uno strumento dal catalogo";
+  if (!d.instrument) errors.symbol = NO_INSTRUMENT_MESSAGE;
   const set = (field: Field, input: string) => {
     const r = positive(input);
     if ("value" in r) (body as unknown as Record<string, string>)[field] = r.value;
@@ -121,14 +124,26 @@ function estimatedAmount(p: Previewed): { value: string; currency: string; eurEs
   return value ? { value, currency: p.currency, eurEstimate: p.result.estimated_notional_eur } : null;
 }
 
-/** The instrument picker: a search on the catalogue (GET /api/instruments), no instrument is created. */
+/**
+ * The instrument picker: a search on the catalogue (GET /api/instruments), no instrument is created.
+ * A symbol typed exactly (any case) is taken when the search finds just that one instrument with it.
+ */
 function SymbolPicker({ selected, error, onPick }: { selected: Instrument | null; error?: string; onPick: (i: Instrument | null) => void }) {
   const [text, setText] = useState(selected?.symbol ?? "");
   const searching = !selected && text.trim().length > 0;
-  const { data, isFetching } = useInstrumentSearch(searching ? text : "");
+  const { data, isFetching, isPlaceholderData } = useInstrumentSearch(searching ? text : "");
+  const typed = text.trim().toUpperCase();
+  const exact = searching && data && !isPlaceholderData ? data.items.filter((i) => i.symbol.toUpperCase() === typed) : [];
+  const match = exact.length === 1 ? exact[0] : null;
+  useEffect(() => {
+    if (!match) return;
+    setText(match.symbol);
+    onPick(match);
+  }, [match, onPick]);
+  const shownError = error === NO_INSTRUMENT_MESSAGE && text.trim() ? PICK_FROM_LIST_MESSAGE : error;
   return (
     <div className="space-y-1.5">
-      <FormField label="Simbolo" error={error} hint={selected ? `${selected.name} · ${selected.market} · ${selected.currency}` : "Cerca per simbolo o nome"}>
+      <FormField label="Simbolo" error={shownError} hint={selected ? `${selected.name} · ${selected.market} · ${selected.currency}` : "Cerca per simbolo o nome"}>
         <Input
           autoComplete="off"
           value={text}
