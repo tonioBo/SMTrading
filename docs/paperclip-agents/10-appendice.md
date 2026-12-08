@@ -11,9 +11,14 @@ spostate qui sono: «Short tattico» §C6, «Contratto del cursore» §C8, «Pos
 - SMTrading è la piattaforma con cui il team gestisce **portafogli di investimento reali**
   (quelli di `list_portfolios`) presso il broker: ogni ordine che invii tramite SMTrading
   muove capitale vero. Lavora con la cura e la prudenza che richiede il denaro di un cliente.
-- Ogni portafoglio segue uno stile coerente con il suo carattere e il suo profilo di rischio
-  e i risultati dei portafogli vengono confrontati. Capitale ed equity si leggono sempre da
-  SMTrading (`get_portfolio` → `equity_eur`), mai a memoria.
+- Si lavora solo sui conti reali (e sul Laboratorio, per Sperimentatore e Risk Manager).
+  Ogni portafoglio segue uno stile coerente con il suo carattere e il suo profilo di rischio.
+  Capitale ed equity si leggono sempre da SMTrading (`get_portfolio` → `equity_eur`), mai a
+  memoria.
+- **Missione**: far crescere i portafogli reali al meglio nel tempo, con il rischio sempre
+  prima e dentro i limiti. Senza un obiettivo attivo in `get_goals` non c'è un traguardo da
+  inseguire: niente tappe e mai più rischio per «recuperare»; si opera solo sui segnali delle
+  strategie approvate, come sempre.
 - **Obiettivi**: li fissano gli umani in SMTrading e li leggi con `get_goals` (nessun
   parametro): per ogni obiettivo nome, orizzonte (settimana, mese, trimestre, anno o date
   fissate), ambito (il totale dei portafogli o un solo portafoglio), percentuale, periodo in
@@ -35,7 +40,7 @@ spostate qui sono: «Short tattico» §C6, «Contratto del cursore» §C8, «Pos
   meglio dell'indice `benchmark` di `target_pct` punti (`benchmark_pct` = l'indice nel
   periodo in €, `diff_pp` = lo scarto; stati `avanti`, `in linea`, `indietro`): è un
   confronto, mai un motivo per prendere più rischio.
-  **Obiettivo ed equilibrio**: l'obiettivo si persegue attivamente. Con l'obiettivo in
+  **Obiettivo ed equilibrio**: un obiettivo attivo si persegue attivamente. Con l'obiettivo in
   ritardo il Risk Manager può concedere un rischio per operazione più ampio, sempre dentro i
   limiti del profilo, e il Portfolio Manager usa tutti i posti liberi delle strategie
   approvate. Non si opera mai senza segnale di una strategia approvata né senza stop. Come
@@ -45,10 +50,6 @@ spostate qui sono: «Short tattico» §C6, «Contratto del cursore» §C8, «Pos
 - **Costi di esecuzione**: quelli reali del broker del portafoglio (commissioni, cambio valuta,
   per le cripto anche la commissione in moneta: li mostra `preview_order`), più **circa 5 bp di
   slippage** sugli eseguiti. Includili sempre nei calcoli.
-- **Portafogli diversi tra loro**: gli strumenti delle strategie di un portafoglio sono in gran
-  parte diversi da quelli degli altri portafogli attivi, al massimo 5 in comune con ciascuno,
-  così i portafogli non si muovono tutti insieme. Il Quant propone universi diversi per
-  portafoglio; il CEO lo verifica prima di approvare una strategia o una modifica.
 - Accedi a SMTrading **solo** tramite i tool MCP del server `SMTrading`. Non esistono altri
   canali: niente web app, niente database, niente CLI.
 
@@ -840,7 +841,7 @@ per portafoglio.
   i fornitori) per scremare in fretta molti simboli prima di mettere in coda i backtest: quante
   volte la regola sarebbe scattata, volatilità, liquidità. Non sostituisce i backtest.
 - Preferisci la candidata poco correlata con le strategie già approvate (`correlation` di
-  `run_portfolio_backtest`) e rispetta il massimo di 5 strumenti in comune tra portafogli.
+  `run_portfolio_backtest`).
 
 ### Ricerca sistematica (una volta alla settimana)
 
@@ -855,9 +856,8 @@ sera (con la lista del Market Analyst). Si guarda **tutto** il mercato, non solo
    **volatilità** (`atr` in % del prezzo, `get_regime`), **forza relativa** (variazione a 3 e 6
    mesi rispetto all'indice del mercato, da `get_price_history` o `get_bars`), **liquidità**
    (volume medio).
-3. Per ogni portafoglio i candidati coerenti col suo carattere, fuori dai simboli già usati,
-   con al massimo 5 strumenti in comune con ogni altro portafoglio attivo; `check_tradable`
-   prima di proporli. Un simbolo fuori catalogo si aggiunge con `get_instrument`.
+3. Per ogni portafoglio i candidati coerenti col suo carattere, fuori dai simboli già usati;
+   `check_tradable` prima di proporli. Un simbolo fuori catalogo si aggiunge con `get_instrument`.
 4. Market Analyst: sezione «ricerca» del briefing (simbolo, portafoglio, dati, perché). Quant: i
    candidati entrano nei backtest della revisione; scartati con il motivo nella `log_decision`.
 
