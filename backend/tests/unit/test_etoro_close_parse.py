@@ -1,6 +1,7 @@
+from datetime import UTC, datetime
 from decimal import Decimal
 
-from smtrading.brokers.etoro_core import close_fee, close_fill
+from smtrading.brokers.etoro_core import close_fee, close_fee_pending, close_fill
 
 # Close order read from the eToro demo API on 21/11/2026 (BTC, order 395843503).
 REAL = {"orderID": 395843503, "statusID": 3, "instrumentID": 100000,
@@ -34,3 +35,15 @@ def test_close_fee_is_gross_minus_proceeds():
 
 def test_close_fee_unknown_without_proceeds():
     assert close_fee({"statusID": 3, "positions": [{"units": "1", "rate": "10"}]}) is None
+
+
+def test_close_fee_pending_only_for_a_fresh_close_without_its_fee():
+    fresh = {"statusID": 3, "positions": [{"units": "1", "rate": "10",
+                                           "occurred": "2026-12-08T13:00:45.03Z"}]}
+    soon = datetime(2026, 12, 8, 13, 0, 47, tzinfo=UTC)
+    later = datetime(2026, 12, 8, 13, 2, 0, tzinfo=UTC)
+    assert close_fee_pending(fresh, soon) is True
+    assert close_fee_pending(fresh, later) is False
+    assert close_fee_pending({**fresh, "proceeds": "9"}, soon) is False  # fee known
+    no_time = {"statusID": 3, "positions": [{"units": "1", "rate": "10"}]}
+    assert close_fee_pending(no_time, soon) is False
