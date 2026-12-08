@@ -6,6 +6,7 @@ export const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
   eu_equity: "Azioni EU",
   crypto: "Crypto",
   forex: "Forex",
+  us_option: "Opzioni USA",
 };
 
 export function assetClassLabel(value: string): string {

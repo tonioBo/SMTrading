@@ -700,7 +700,7 @@ export interface InterestRate {
   annual_pct: string;
 }
 
-export type AssetClass = "us_equity" | "eu_equity" | "crypto" | "forex";
+export type AssetClass = "us_equity" | "eu_equity" | "crypto" | "forex" | "us_option";
 
 /** Weekly goal line of the Telegram summaries; `pct` a decimal string ("2.0"). */
 export interface WeeklyGoal {

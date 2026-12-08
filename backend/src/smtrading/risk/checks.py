@@ -57,6 +57,7 @@ from smtrading.intraday.models import day_scope
 from smtrading.ledger.models import Account, AccountBalance, AccountKind
 from smtrading.marketdata.quality import SUSPECT_REASON
 from smtrading.marketdata.types import Quote
+from smtrading.options.switch import options_allowed
 from smtrading.portfolios.models import ARCHIVED_MESSAGE, Portfolio, PortfolioStatus
 from smtrading.risk.halts import covering_halt, halt_message
 from smtrading.risk.live_checks import fx_fee_eur, live_link_of, live_pre_trade, to_currency
@@ -281,6 +282,11 @@ async def _run(
         raise _Reject(ErrorCode.PORTFOLIO_LOCKED, "portfolio is locked")
     profile = await effective_risk_profile(session, portfolio)
     _check_whitelist(profile, instrument)
+    # options (spec opzioni §1): never implied by an empty class list, never admitted by
+    # the list alone; with a switch off only a strictly reducing order (sell to close)
+    # passes, refused below once the quantity is known
+    options_refusal = (await options_allowed(session, portfolio, profile)
+                       if instrument.asset_class == AssetClass.us_option else None)
 
     # 4-5: order shape, then the price estimate
     _check_order_shape(instrument, order_type, qty, notional, limit_price, stop_price,
@@ -312,6 +318,9 @@ async def _run(
         raise _kill_switch()
     if halt is not None and not reduces:
         raise _halted(halt)
+    if options_refusal is not None and not reduces:
+        raise _Reject(ErrorCode.SYMBOL_NOT_ALLOWED, options_refusal,
+                      {"reason": "options", "symbol": instrument.symbol})
     if valuation.stale_symbols and not reduces:
         raise _Reject(
             ErrorCode.PROVIDER_UNAVAILABLE,

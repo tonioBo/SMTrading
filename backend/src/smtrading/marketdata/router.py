@@ -36,7 +36,7 @@ from smtrading.connectors.service import (
 )
 from smtrading.flow import pulses
 from smtrading.instruments.market_hours import market_status
-from smtrading.instruments.models import AssetClass, Instrument
+from smtrading.instruments.models import BASE_ASSET_CLASSES, AssetClass, Instrument
 from smtrading.instruments.service import canonical_symbol, get_instrument
 from smtrading.marketdata import quality, quota, serialization, served
 from smtrading.marketdata.bar_close import bar_is_closed, bars_cache_ttl
@@ -1439,7 +1439,7 @@ class MarketDataRouter:
             raise _invalid("query must not be empty")
         q = query.strip()
         hits = await self._across_classes(
-            Capability.search, list(AssetClass), {"query": q, "limit": limit},
+            Capability.search, list(BASE_ASSET_CLASSES), {"query": q, "limit": limit},
             CACHE_TTL["search"], lambda p: p.search(q, limit),
             _dumps_list, _loads_list(InstrumentHit), {"query": q},
         )
@@ -1456,7 +1456,7 @@ class MarketDataRouter:
         if not isinstance(f, ScreenFilter):
             raise _invalid("filter must be a ScreenFilter")
         _positive(f.limit, "limit")
-        classes = [f.asset_class] if f.asset_class is not None else list(AssetClass)
+        classes = [f.asset_class] if f.asset_class is not None else list(BASE_ASSET_CLASSES)
         rows = await self._across_classes(
             Capability.screener, classes, {"filter": f}, CACHE_TTL["screener"],
             lambda p: p.screen(f), _dumps_rows, _loads_rows, {},

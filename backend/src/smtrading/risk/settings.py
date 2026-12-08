@@ -7,8 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from smtrading.instruments.models import AssetClass
 from smtrading.risk.models import AppSetting, SystemState
 
-DEFAULT_STALE_QUOTE_S = {"us_equity": 120, "eu_equity": 1200, "crypto": 60, "forex": 600}
-DEFAULT_SPREAD_BPS = {"us_equity": 2, "eu_equity": 5, "crypto": 5, "forex": 1}
+DEFAULT_STALE_QUOTE_S = {"us_equity": 120, "eu_equity": 1200, "crypto": 60, "forex": 600,
+                         "us_option": 900}
+# us_option: never used (no side is ever synthesized for an option, spec opzioni §5)
+DEFAULT_SPREAD_BPS = {"us_equity": 2, "eu_equity": 5, "crypto": 5, "forex": 1, "us_option": 0}
 KILL_SWITCH_KEY = "kill_switch"
 MCP_HIDE_MODE_KEY = "mcp_hide_mode"
 

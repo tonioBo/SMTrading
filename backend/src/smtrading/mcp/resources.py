@@ -16,7 +16,7 @@ from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.fees.calculator import FeeRuleData
 from smtrading.fees.resolver import load_rules, resolve_rule
 from smtrading.instruments.market_hours import all_market_status
-from smtrading.instruments.models import AssetClass
+from smtrading.instruments.models import BASE_ASSET_CLASSES, AssetClass
 from smtrading.mcp.runtime import ToolCtx, run_tool
 from smtrading.mcp.tools_portfolio import portfolio_snapshot
 
@@ -63,7 +63,7 @@ async def _fee_schedule(ctx: ToolCtx) -> dict:
                 "portfolio_id": pid,
                 "rules": {
                     ac.value: {side: _resolve_or_none(rules, pid, ac, side) for side in _SIDES}
-                    for ac in AssetClass
+                    for ac in BASE_ASSET_CLASSES
                 },
             }
             for pid in await agent_portfolio_ids(ctx.session, ctx.agent_id)

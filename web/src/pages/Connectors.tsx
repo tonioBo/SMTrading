@@ -35,6 +35,7 @@ const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
   eu_equity: "Azioni UE",
   crypto: "Crypto",
   forex: "Forex",
+  us_option: "Opzioni USA",
 };
 /** Field labels of a connector (the config key otherwise). */
 const FIELD_LABELS: Record<string, Record<string, string>> = {

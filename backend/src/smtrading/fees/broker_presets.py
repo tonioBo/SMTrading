@@ -29,7 +29,7 @@ NAME_SEP = " – "
 CLASS_SEP = " · "
 MAX_NAME_LEN = 128
 CLASS_LABELS = {"crypto": "Crypto", "us_equity": "Azioni USA", "eu_equity": "Azioni UE",
-                "forex": "Forex"}
+                "forex": "Forex", "us_option": "Opzioni USA"}
 
 
 @dataclass(frozen=True)

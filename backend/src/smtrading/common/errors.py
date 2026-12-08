@@ -33,6 +33,10 @@ class ErrorCode(StrEnum):
     LIVE_CASH_LIMIT = "LIVE_CASH_LIMIT"
     VERSION_CONFLICT = "VERSION_CONFLICT"  # a stale base version (admin editors, HTTP 409)
     PASSWORD_CHANGE_REQUIRED = "PASSWORD_CHANGE_REQUIRED"  # temporary password (HTTP 403)
+    # options (spec opzioni): a malformed OCC symbol; the system switch off; an options rule
+    INVALID_SYMBOL = "INVALID_SYMBOL"
+    OPTIONS_DISABLED = "OPTIONS_DISABLED"
+    OPTION_RULE = "OPTION_RULE"
 
 
 class SMTError(Exception):

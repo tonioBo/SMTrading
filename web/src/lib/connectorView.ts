@@ -40,6 +40,7 @@ const ASSET_CLASS_LABELS: Record<string, string> = {
   eu_equity: "azioni UE",
   crypto: "crypto",
   forex: "forex",
+  us_option: "opzioni USA",
 };
 
 const capitalize = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
