@@ -110,9 +110,9 @@ const DATA: LabOverview = {
   consumption: { attempts_this_month: 7, runs_today: 3 },
   cage: { up: false, queued_jobs: 1, last_night: "2026-12-04", last_error: { ref: "LAB-2", day: "2026-12-02", message: "ZeroDivisionError" } },
   guard: {
-    threshold: 75, threshold_min: 30, threshold_max: 100, week_pct: 77.4, week_resets_at: "2026-12-11T09:00:00+00:00",
+    threshold: 75, threshold_min: 30, threshold_max: 100, five_hour_threshold: 95, five_hour_threshold_min: 50, five_hour_threshold_max: 100, week_pct: 77.4, week_resets_at: "2026-12-11T09:00:00+00:00",
     five_hour_pct: null, five_hour_resets_at: null, fetched_at: null, data_age_min: 10, data_old: false, state: "pausa",
-    since: "2026-12-07T20:40:00+00:00", reason: "settimana 77% >= 75%", checked_at: null, stale: false,
+    since: "2026-12-07T20:40:00+00:00", reason: "settimana 77% ≥ 75%", paused_for: "week", checked_at: null, stale: false,
   },
 };
 
@@ -166,7 +166,8 @@ describe("Sperimentatore", () => {
     expect(within(cage).getByRole("list", { name: "Ultime notti" })).toHaveTextContent("gabbia ferma");
     const guard = screen.getByRole("group", { name: "Consumo dell'abbonamento" });
     expect(guard).toHaveTextContent("77%");
-    expect(guard).toHaveTextContent("Si ferma oltre il 75%"); // a viewer: read only
+    expect(guard).toHaveTextContent("Settimana: si ferma oltre il 75%"); // a viewer: read only
+    expect(guard).toHaveTextContent("5 ore: si ferma oltre il 95%");
     expect(guard).toHaveTextContent("in pausa per consumo dal 07/12 21:40");
     // nothing on the page writes
     expect(screen.queryByRole("button", { name: /^(promuovi|ritira|approva|elimina|salva)\b/i })).not.toBeInTheDocument();

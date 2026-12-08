@@ -138,7 +138,9 @@ async def test_the_lab_screen_data(sm, client):
     assert Decimal(body["laboratorio"]["equity_eur"]) == Decimal(20000)
     assert body["laboratorio"]["positions"] == 0
     assert body["guard"] == {"threshold": 70, "week_pct": None, "state": None, "since": None,
-                             "stale": True, "data_old": True}
+                             "stale": True, "data_old": True, "five_hour_threshold": 95,
+                             "five_hour_pct": None, "five_hour_resets_at": None,
+                             "paused_for": None}
 
 
 async def test_an_empty_lab(sm, client):

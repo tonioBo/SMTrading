@@ -66,16 +66,26 @@ export function nextNightText(iso: string, now: Date): string {
   return `${weekday} ${dayLabel(day)} alle ${time}`;
 }
 
-/** The usage guard in one line: the nightly research's state, the week's usage and the threshold. */
+/** The usage guard in one line: the nightly research's state, the usage and the threshold (of the 5 hours when the
+ * 5-hour window paused it, else of the week). */
 function guardText(g: NonNullable<TvLabData["guard"]>): { text: string; color?: string } {
+  const fiveHour = g.state === "pausa" && g.paused_for === "five_hour";
   const week = g.week_pct == null ? "" : ` · settimana ${Math.round(g.week_pct)}%,`;
-  const tail = `${week || " ·"} si ferma oltre il ${g.threshold}%`;
+  const five = g.five_hour_pct == null ? "" : ` · 5 ore ${Math.round(g.five_hour_pct)}%,`;
+  const tail = fiveHour
+    ? `${five || " ·"} si ferma oltre il ${g.five_hour_threshold ?? 95}%`
+    : `${week || " ·"} si ferma oltre il ${g.threshold}%`;
   const warnings = [g.state && g.data_old ? "dato vecchio" : "", g.state && g.stale ? "guardia senza controlli recenti" : ""].filter(Boolean);
   const extra = warnings.length ? ` (${warnings.join(", ")})` : "";
   switch (g.state) {
     case "attiva":
       return { text: `Ricerca notturna attiva${tail}${extra}`, color: warnings.length ? TV_COLORS.warn : undefined };
     case "pausa":
+      if (fiveHour)
+        return {
+          text: `Ricerca notturna in pausa per le 5 ore${g.five_hour_resets_at ? ` fino alle ${formatClock(g.five_hour_resets_at)}` : ""}${tail}${extra}`,
+          color: TV_COLORS.warn,
+        };
       return { text: `Ricerca notturna in pausa per consumo${g.since ? ` dal ${formatClock(g.since, new Date(0))}` : ""}${tail}${extra}`, color: TV_COLORS.warn };
     case "spenta":
       return { text: `Ricerca notturna spenta a mano${tail}${extra}`, color: TV_COLORS.warn };

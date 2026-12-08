@@ -343,7 +343,9 @@ class AutoBacktestIn(BaseModel):
 
 
 class LabGuardIn(BaseModel):
-    """The Sperimentatore's usage guard: the weekly usage % over which the nightly research
-    stops (lab.guard; the range is checked there, a 400 with its message)."""
+    """The Sperimentatore's usage guard: the weekly usage % and the 5-hour usage % over which
+    the nightly research stops, either or both (lab.guard; the ranges and «at least one» are
+    checked there, a 400 with its message)."""
 
-    threshold: StrictInt
+    threshold: StrictInt | None = None
+    five_hour_threshold: StrictInt | None = None

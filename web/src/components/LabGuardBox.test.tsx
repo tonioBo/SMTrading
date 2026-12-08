@@ -19,6 +19,9 @@ const GUARD: LabGuard = {
   threshold: 70,
   threshold_min: 30,
   threshold_max: 100,
+  five_hour_threshold: 95,
+  five_hour_threshold_min: 50,
+  five_hour_threshold_max: 100,
   week_pct: 41.6,
   week_resets_at: "2026-12-11T09:00:00+00:00",
   five_hour_pct: 12,
@@ -29,6 +32,7 @@ const GUARD: LabGuard = {
   state: "attiva",
   since: iso(600),
   reason: "settimana 42% < 70%",
+  paused_for: null,
   checked_at: iso(3),
   stale: false,
 };
@@ -42,9 +46,9 @@ const puts: unknown[] = [];
 const server = setupServer(
   http.get("*/api/auth/me", () => HttpResponse.json({ email: "x@example.com", role, totp_enabled: false })),
   http.put("*/api/lab/guard", async ({ request }) => {
-    const body = (await request.json()) as { threshold: number };
+    const body = (await request.json()) as { threshold?: number; five_hour_threshold?: number };
     puts.push(body);
-    return HttpResponse.json({ ...GUARD, threshold: body.threshold });
+    return HttpResponse.json({ ...GUARD, ...body });
   }),
   ...commonHandlers,
 );
@@ -61,7 +65,9 @@ describe("LabGuardBox", () => {
     renderWithProviders(<LabGuardBox guard={GUARD} />);
     const box = screen.getByRole("group", { name: "Consumo dell'abbonamento" });
     expect(box).toHaveTextContent("42%");
-    expect(box).toHaveTextContent("Si ferma oltre il 70%");
+    expect(box).toHaveTextContent("Settimana: si ferma oltre il 70%");
+    expect(box).toHaveTextContent("5 ore: si ferma oltre il 95%");
+    expect(box).toHaveTextContent("5 ore 12%");
     expect(box).toHaveTextContent("ricerca attiva");
     expect(box).toHaveTextContent("dato di 5 min fa");
     await screen.findByText(/ricerca attiva/);
@@ -74,6 +80,23 @@ describe("LabGuardBox", () => {
     const box = screen.getByRole("group", { name: "Consumo dell'abbonamento" });
     expect(box).toHaveTextContent(/in pausa per consumo dal 08\/12 21:40/);
     expect(box).toHaveTextContent("riprende da sola");
+  });
+
+  it("the 5-hour usage with its reset time", () => {
+    const resets = new Date(NOW + 2 * 3600_000).toISOString();
+    renderWithProviders(<LabGuardBox guard={{ ...GUARD, five_hour_pct: 63, five_hour_resets_at: resets }} />);
+    const box = screen.getByRole("group", { name: "Consumo dell'abbonamento" });
+    expect(box).toHaveTextContent(/5 ore 63% \(si azzera alle (\d\d\/\d\d )?\d\d:\d\d\)/);
+  });
+
+  it("paused for the 5 hours: until the 5-hour reset", () => {
+    const resets = new Date(NOW + 2 * 3600_000).toISOString();
+    renderWithProviders(
+      <LabGuardBox guard={{ ...GUARD, five_hour_pct: 96, five_hour_resets_at: resets, state: "pausa", paused_for: "five_hour", since: iso(10) }} />,
+    );
+    const box = screen.getByRole("group", { name: "Consumo dell'abbonamento" });
+    expect(box).toHaveTextContent(/in pausa per le 5 ore fino alle (\d\d\/\d\d )?\d\d:\d\d/);
+    expect(box).not.toHaveTextContent("azzeramento della settimana");
   });
 
   it("old data and a silent guard are warned about", () => {
@@ -110,5 +133,24 @@ describe("LabGuardBox", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await user.click(save);
     await vi.waitFor(() => expect(puts).toEqual([{ threshold: 85 }]));
+  });
+
+  it("an admin edits the 5-hour threshold, 50–100 checked before saving", async () => {
+    role = "admin";
+    const user = userEvent.setup();
+    renderWithProviders(<LabGuardBox guard={GUARD} />);
+    const input = await screen.findByRole("spinbutton", { name: "Soglia di consumo delle 5 ore (%)" });
+    expect(input).toHaveValue(95);
+    const save = screen.getByRole("button", { name: "Salva soglia delle 5 ore" });
+    expect(save).toBeDisabled();
+    await user.clear(input);
+    await user.type(input, "49");
+    expect(screen.getByRole("alert")).toHaveTextContent("un numero intero da 50 a 100");
+    expect(save).toBeDisabled();
+    await user.clear(input);
+    await user.type(input, "90");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.click(save);
+    await vi.waitFor(() => expect(puts).toEqual([{ five_hour_threshold: 90 }]));
   });
 });

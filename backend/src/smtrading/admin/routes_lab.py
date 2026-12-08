@@ -19,8 +19,9 @@ viewer), never MCP. The decisions stay with the CEO and the Sperimentatore.
         guard: the usage guard (`lab.guard.guard_dto`): the threshold over which the nightly
             research stops and the host guard's last report.
     GET /api/lab/guard   the same `guard`.
-    PUT /api/lab/guard   {threshold} -> as GET: admin only, audited (`admin:lab_guard`); an
-        integer THRESHOLD_MIN–THRESHOLD_MAX (400 otherwise). The host guard reads it (and writes
+    PUT /api/lab/guard   {threshold?, five_hour_threshold?} (at least one) -> as GET: admin
+        only, audited (`admin:lab_guard`, with the previous values); integers
+        THRESHOLD_MIN–THRESHOLD_MAX and FIVE_HOUR_MIN–FIVE_HOUR_MAX (400 otherwise). The host guard reads it (and writes
         its report) through the CLI in the api container: `lab-guard threshold|report`.
     GET /api/lab/{ref}/code   {ref, sha256, code}: the frozen code (404 when unknown).
 """
@@ -174,11 +175,14 @@ async def get_lab_guard(session: DbSession) -> dict[str, Any]:
 @router.put("/lab/guard", dependencies=[Depends(require_admin)])
 async def put_lab_guard(body: LabGuardIn, user: CurrentUser, session: DbSession,
                         redis: RedisClient) -> dict[str, Any]:
-    previous = await guard.load_threshold(session)
+    previous = await guard.load_settings(session)
     async with _transaction(session, redis):
-        n = await guard.store_threshold(session, body.threshold)
+        new = await guard.store_settings(session, body.model_dump())
         await write_audit(session, agent_id=None, method="admin:lab_guard",
-                          params={"by": user.email, "threshold": n, "previous": previous},
+                          params={"by": user.email, "threshold": new["threshold"],
+                                  "previous": previous["threshold"],
+                                  "five_hour_threshold": new[guard.FIVE_HOUR_KEY],
+                                  "previous_five_hour": previous[guard.FIVE_HOUR_KEY]},
                           outcome="ok", latency_ms=0)
     return await guard.load_guard(session, datetime.now(UTC))
 
