@@ -392,3 +392,49 @@ async def test_eu_listing_quote_in_its_own_currency(provider):
     q = out["A2A.MI"]
     assert (q.bid, q.ask, q.last) == (Decimal("2.199"), Decimal("2.2"), Decimal("2.199"))
     assert q.provider == "etoro"
+
+
+def test_quotes_priced_by_their_http_requests(provider, _clock):
+    """Production 08/12/2026, eToro first for eu_equity: the router charged a token per
+    symbol while one `instruments/rates` request serves 100 ids, and the poller kept chunks
+    of 5 (no batch declared): 63 EU symbols every 20 s were ~190 tokens a minute against
+    eToro's 60, so most chunks were refused («etoro: rate_limited») and fell to Yahoo one
+    request per chunk. A rates request costs one token for up to RATES_BATCH ids, plus one
+    per instrument search still to be made (at most MAX_LOOKUPS_PER_CALL)."""
+    assert EtoroProvider.quote_batch_max == etoro.RATES_BATCH == 100
+    cache = instrument_cache("data")
+    known = [(f"K{i:03d}", f"K{i:03d}") for i in range(150)]
+    for i, (_, ps) in enumerate(known):
+        cache.put(ps, 20_000 + i)
+    assert provider.quote_cost(known[:63]) == 1
+    assert provider.quote_cost(known) == 2
+    # the same instrument twice is one id
+    assert provider.quote_cost([("A2A.MI", "K001"), ("K001", "K001")]) == 1
+    # symbols still to look up: one search each, capped like _instrument_ids
+    new = [(f"N{i:02d}", f"N{i:02d}") for i in range(3)]
+    assert provider.quote_cost(known[:10] + new) == 1 + 3
+    many = [(f"M{i:02d}", f"M{i:02d}") for i in range(25)]
+    assert provider.quote_cost(many) == 1 + etoro.MAX_LOOKUPS_PER_CALL
+    # a symbol eToro does not list (negative cache) costs nothing: it is never asked
+    etoro._missing["QDVG.DE"] = _clock["mono"]
+    assert provider.quote_cost(known[:5] + [("QDVG.DE", "QDVG.DE")]) == 1
+    # nothing known at all: still at least the one request
+    etoro._missing.update({"X1": _clock["mono"]})
+    assert provider.quote_cost([("X1", "X1")]) == 1
+
+
+@respx.mock  # assert_all_mocked (default): any unmocked request fails
+async def test_429_names_the_status_so_the_router_demotes_etoro(provider):
+    """A 429 from eToro reaches the router's quota guard (marketdata.quota.is_quota_error),
+    which demotes eToro in Redis for every process (worker and API), not only in this
+    process's own block."""
+    from smtrading.marketdata import quota
+
+    instrument_cache("data").put("AAPL", 1001)
+    respx.get(f"{MD}/instruments/rates").mock(return_value=httpx.Response(
+        429, json={"errorMessage": "Too many requests"}, headers={"Retry-After": "30"}))
+    with pytest.raises(RuntimeError) as ei:
+        await provider.get_quotes([("AAPL", "AAPL")])
+    text = str(ei.value)
+    assert text.startswith("etoro: rate limited")
+    assert quota.is_quota_error(ei.value, text)

@@ -562,6 +562,100 @@ async def test_eu_open_polls_59_yahoo_symbols_within_its_budget(env, monkeypatch
         assert q is not None and q.provider == "yahoo" and q.bid == Decimal("10.4")
 
 
+async def test_eu_poll_with_etoro_first_one_request_each_per_poll(env, monkeypatch):
+    """Production 08/12/2026 from 11:21 UTC (eu_equity quotes: etoro, yahoo, finnhub): eToro
+    declared no batch, so 63 EU symbols went in chunks of 5 at a token per symbol (~190
+    tokens a minute against 60): most chunks were refused, and every chunk with a symbol
+    eToro does not list (Madrid, Brussels, Helsinki, two Xetra ETFs) made its own Yahoo
+    request (~28 a minute). Now the whole class is one chunk: one eToro rates request and
+    one Yahoo v7 request for the leftovers per poll, and eToro's bucket keeps most of its
+    tokens for the other readers."""
+    from datetime import timedelta
+
+    import respx
+
+    import smtrading.marketdata.providers  # noqa: F401
+    import smtrading.marketdata.providers.yahoo as yahoo_mod
+    import smtrading.marketdata.router as router_mod
+    from smtrading.brokers.etoro_core import instrument_cache
+    from smtrading.marketdata import quota, streaming
+    from smtrading.marketdata.providers import etoro as etoro_md
+
+    monkeypatch.setattr(yahoo_mod, "_YF", _EuYF)
+    monkeypatch.setattr(_EuYF, "batches", [])
+    real_config = router_mod.get_connector_config
+
+    async def config(session, name):
+        if name == "etoro":
+            return {"api_key": "CANARYAPIKEY0002", "user_key": "CANARYUSERKEY-poll"}
+        return await real_config(session, name)
+
+    monkeypatch.setattr(router_mod, "get_connector_config", config)
+    router, redis, sm = env
+    listed = ([f"L{i:02d}.MI" for i in range(20)] + [f"L{i:02d}.DE" for i in range(20)]
+              + [f"L{i:02d}.PA" for i in range(15)])
+    unlisted = ["QDVG.DE", "SXRV.DE"]  # eToro's search finds nothing
+    unmappable = ["ITX.MC", "IBE.MC", "SAN.MC", "BBVA.MC", "ABI.BR", "NOKIA.HE"]
+    symbols = sorted(listed + unlisted + unmappable)
+    cache = instrument_cache("data")
+    ids = {sym: 30_000 + i for i, sym in enumerate(listed)}
+    for sym, iid in ids.items():
+        cache.put(sym, iid)
+    for sym in unlisted:
+        etoro_md._missing[sym] = etoro_md._clock()
+    async with sm() as s:
+        etoro_row = await s.get(Connector, "etoro")  # a migration may have created it
+        if etoro_row is None:
+            s.add(Connector(name="etoro", enabled=True))
+        else:
+            etoro_row.enabled, etoro_row.rate_limit_per_min = True, None  # default: 60
+        s.add_all([
+            Connector(name="yahoo", enabled=True),
+            ProviderPriority(asset_class=AssetClass.eu_equity, capability=Capability.quote,
+                             providers=["etoro", "yahoo"]),
+            ProviderPriority(asset_class=AssetClass.eu_equity, capability=Capability.stream,
+                             providers=[]),
+            *[Instrument(symbol=sym, name=sym, asset_class=AssetClass.eu_equity,
+                         market="XETRA", currency="EUR") for sym in symbols],
+        ])
+        await s.commit()
+
+    def rates(request):
+        wanted = [int(x) for x in request.url.params["instrumentIds"].split(",")]
+        assert len(wanted) <= 100
+        date = datetime.now(UTC).isoformat()
+        return httpx.Response(200, json={"rates": [
+            {"instrumentID": iid, "bid": 10.4, "ask": 10.6, "lastExecution": 10.5,
+             "conversionRateBid": 1.09, "conversionRateAsk": 1.09, "date": date}
+            for iid in wanted]})
+
+    every = streaming.OPEN_POLL_EVERY_S["eu_equity"]
+    start = datetime(2026, 11, 16, 9, 0, tzinfo=UTC)  # Monday, Xetra open
+    now = [start]
+    mgr = StreamManager(router, redis, sm, now=lambda: now[0])
+    await track(redis, symbols, source="positions")
+    await mgr.reconcile()
+    with respx.mock(assert_all_mocked=False, assert_all_called=False) as mock:
+        mock.route(host="localhost").pass_through()
+        route = mock.get("https://public-api.etoro.com/api/v1/market-data/instruments/rates")
+        route.mock(side_effect=rates)
+        for _ in range(120):  # two minutes in 1-s steps
+            await mgr.poll()
+            now[0] += timedelta(seconds=1)
+    rounds = int(120 // every) + (1 if 120 % every else 0)
+    assert not mgr._poll_backoff  # no symbol refused
+    assert route.call_count == rounds  # one rates request per poll
+    assert len(_EuYF.batches) == rounds  # one Yahoo request per poll, the leftovers only
+    assert all(sorted(b) == sorted(unlisted + unmappable) for b in _EuYF.batches)
+    for sym in symbols:
+        q = await read_quote(redis, sym)
+        assert q is not None
+        assert q.provider == ("etoro" if sym in ids else "yahoo")
+    # one token a poll each (3 a minute at 20 s), far inside eToro's and Yahoo's 60
+    used = await quota.usage(redis, ["etoro", "yahoo"])
+    assert used["etoro"].day == rounds and used["yahoo"].day == rounds
+
+
 async def test_per_symbol_provider_keeps_small_chunks(env):
     """Without a fixed-price batch the poller keeps POLL_CHUNK_SIZE (fallback providers:
     a big batch would need their whole bucket at once)."""
