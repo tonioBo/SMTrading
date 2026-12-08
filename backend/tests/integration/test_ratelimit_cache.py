@@ -151,3 +151,15 @@ async def test_write_quote_future_ts_cannot_freeze_the_symbol(r):
     later = Quote("AAPL", None, None, Decimal(2), now + timedelta(seconds=6), "yahoo")
     assert await write_quote(r, later) is True  # beats the clamped bad quote
     assert (await read_quote(r, "AAPL")).last == Decimal(2)
+
+
+async def test_token_bucket_reserve_kept_for_others(r):
+    """A background caller (the price history's fetches) may not take the bucket below
+    `reserve`: the last tokens stay for the quotes. A refused call consumes nothing."""
+    assert await acquire(r, "y", 4, cost=2, now=0.0) is True  # 2 left
+    assert await acquire(r, "y", 4, reserve=2, now=0.0) is False  # would leave 1 < 2
+    assert await acquire(r, "y", 4, now=0.0) is True  # a quote still gets one
+    assert await acquire(r, "y", 4, now=0.0) is True
+    assert await acquire(r, "y", 4, reserve=1, now=60.0) is True  # refilled: 4 -> 3 >= 1
+    # a reserve never blocks the whole bucket: capped below the capacity
+    assert await acquire(r, "w", 1, reserve=5, now=0.0) is True

@@ -433,6 +433,37 @@ async def test_unexpected_error_is_logged_and_does_not_stop_next_order(
     assert any(r.exc_info and "boom" in str(r.exc_info[1]) for r in caplog.records)
 
 
+async def test_cached_valuation_waits_with_a_warning_not_an_error(
+    maker, redis, qs, monkeypatch, caplog
+):
+    """08/12/2026: a fill whose portfolio valuation used a cached quote of another symbol
+    (NOKIA.HE, Yahoo out of tokens) raised PROVIDER_UNAVAILABLE and was logged as an ERROR
+    with a traceback, though the order only waits and fills on a later pass. A provider that
+    does not answer is a routine wait: one WARNING per order a minute, no traceback, and the
+    order stays as it was."""
+    from smtrading.common.errors import ErrorCode, SMTError
+
+    pid = await _portfolio(maker)
+    oid = await _place(maker, redis, qs, pid, type=OrderType.limit, limit_price=D("95.00"))
+
+    async def stale(session, qs_, order_id, **kw):
+        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "valuation uses cached quotes for X.HE")
+
+    monkeypatch.setattr(processor_module, "execute_fill", stale)
+    clock = Clock(OPEN)
+    proc = _proc(maker, redis, qs, clock)
+    with caplog.at_level(logging.INFO, logger="smtrading.engine.processor"):
+        for _ in range(3):
+            assert await proc.on_tick("AAPL", _tick(qs, "94.40", "94.50", clock.now)) == 0
+            clock.now += timedelta(seconds=5)
+    assert (await _order(maker, oid)).status == OrderStatus.pending
+    mine = [r for r in caplog.records if r.name == "smtrading.engine.processor"]
+    assert not [r for r in mine if r.levelno >= logging.ERROR or r.exc_info]
+    waits = [r for r in mine if "waits" in r.getMessage()]
+    assert len(waits) == 1 and waits[0].levelno == logging.WARNING
+    assert "valuation uses cached quotes for X.HE" in waits[0].getMessage()
+
+
 async def test_run_consumes_ticks_from_redis(maker, redis, qs):
     pid = await _portfolio(maker)
     oid = await _place(maker, redis, qs, pid, type=OrderType.limit, limit_price=D("95.00"))

@@ -57,7 +57,10 @@ whose OCO sibling is being executed at the broker waits (`oco_in_flight`).
 Errors: a business SMTError (`REJECTING_CODES`) rejects the order with its code in a new
 transaction, cancels its held bracket children (Ruling R17) and notifies the portfolio.
 Any other error (provider outage, rate limit, bugs) is rolled back and logged; the order
-is left as it was and retried on a later pass.
+is left as it was and retried on a later pass. A provider that does not answer
+(`WAITING_CODES`: e.g. a portfolio valuation that would use a cached quote of another
+symbol) is a routine wait, logged as a WARNING without traceback at most once per order
+every WAIT_NOTE_EVERY; anything else is logged with its traceback.
 """
 
 import asyncio
@@ -110,6 +113,9 @@ TICKS_PATTERN = "ticks:*"
 STALE_REJECT_AFTER_OPEN = timedelta(minutes=10)
 FAILING_SYMBOL_BACKOFF = timedelta(seconds=60)
 SUSPECT_NOTE_EVERY = timedelta(hours=1)
+# errors that only make the order wait for a later pass (a provider that does not answer)
+WAITING_CODES = frozenset({ErrorCode.PROVIDER_UNAVAILABLE, ErrorCode.RATE_LIMITED})
+WAIT_NOTE_EVERY = timedelta(minutes=1)
 REJECTING_CODES = frozenset({
     ErrorCode.INSUFFICIENT_BUYING_POWER, ErrorCode.SHORT_NOT_ALLOWED,
     ErrorCode.SYMBOL_NOT_FOUND, ErrorCode.INVALID_ORDER, ErrorCode.REDUCE_ONLY,
@@ -246,6 +252,7 @@ class OrderProcessor:
         self._margin_checked: dict[UUID, datetime] = {}
         self._margin_dirty: set[str] = set()  # ticked symbols with a margin check due
         self._suspect_noted: dict[UUID, datetime] = {}  # order -> last suspect activity
+        self._wait_noted: dict[UUID, datetime] = {}  # order -> last «waits» warning
 
     # -- loops -----------------------------------------------------------------------
 
@@ -487,6 +494,15 @@ class OrderProcessor:
                     continue
                 if await self._process(c, quote, ctx):
                     done += 1
+            except SMTError as e:
+                if e.code not in WAITING_CODES:
+                    log.exception("processing order %s failed", c.id)
+                    continue
+                last = self._wait_noted.get(c.id)
+                if last is None or ctx.now - last >= WAIT_NOTE_EVERY:
+                    self._wait_noted[c.id] = ctx.now
+                    log.warning("order %s waits for a later pass: %s %s", c.id, e.code,
+                                e.message)
             except Exception:
                 log.exception("processing order %s failed", c.id)
         return done

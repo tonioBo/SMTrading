@@ -118,11 +118,16 @@ class _Slot:
 
 
 # Asset classes served by polling only (no price stream): the poller refreshes them every
-# streaming.OPEN_POLL_EVERY_S, so a cached quote that young counts as fresh for any caller
+# streaming.OPEN_POLL_EVERY_S (shorter), so a cached quote this young counts as fresh for any caller
 # that did not ask for an explicit refresh (max_age_s=0). Otherwise every short-max_age
 # reader (the engine's order/stop checks, every ~1.5 s) refetches from Yahoo one symbol at a
 # time and drains its 60-a-minute bucket.
 POLL_ONLY_FRESH_S: dict[str, int] = {"eu_equity": 30}
+
+# The share of a provider's per-minute bucket a background fetch (the price history's backfill and
+# evening refresh: history_bars, history_bars_many) must leave for the others: the quotes of open
+# markets keep their tokens (Yahoo: 15 of 60).
+BACKGROUND_RESERVE = 0.25
 
 
 @dataclass
@@ -525,13 +530,15 @@ class MarketDataRouter:
         batch: list | None = None,
         timeout: float | None = None,
         cost: Callable[[DataProvider, list], int] | None = None,
+        background: bool = False,
     ) -> Any:
         """One provider call. Returns the result or _MISS (outcome annotated).
 
         `batch`, when given, is filled by `call` with the items it sends: the call then costs
         len(batch) rate-limit tokens (or `cost(provider, batch)`: a multi-symbol request is
         priced by its HTTP requests) and its timeout scales with the batch size. `timeout`
-        replaces the default one (one token: history_bars_many's paged request).
+        replaces the default one (one token: history_bars_many's paged request). `background`:
+        the call leaves BACKGROUND_RESERVE of the provider's bucket for the others.
         """
         outcome.attempted = True
         if slot.build_error is not None:
@@ -552,7 +559,7 @@ class MarketDataRouter:
                 outcome.errors[slot.name] = result
                 return _MISS
             return result[0]
-        result = await self._attempt_uncached(slot, outcome, call, batch, timeout, cost)
+        result = await self._attempt_uncached(slot, outcome, call, batch, timeout, cost, background)
         if memo is not None:
             if result is not _MISS:
                 memo[slot.name] = (result,)
@@ -562,11 +569,13 @@ class MarketDataRouter:
                 memo[slot.name] = ProviderUnsupported()
         return result
 
-    async def _acquire(self, slot: _Slot, cost: int) -> bool:
+    async def _acquire(self, slot: _Slot, cost: int, *, background: bool = False) -> bool:
         """Rate-limit gate. A Redis failure fails open: the call proceeds. An admitted
-        call is counted against the provider's quota (marketdata.quota)."""
+        call is counted against the provider's quota (marketdata.quota). A background call
+        leaves BACKGROUND_RESERVE of the bucket."""
+        reserve = int(slot.rate_limit * BACKGROUND_RESERVE) if background else 0
         try:
-            ok = await acquire(self._redis, slot.name, slot.rate_limit, cost=cost)
+            ok = await acquire(self._redis, slot.name, slot.rate_limit, cost=cost, reserve=reserve)
         except Exception:
             log.warning("rate limiter unavailable for %s; proceeding", slot.name, exc_info=True)
             return True
@@ -592,6 +601,7 @@ class MarketDataRouter:
         batch: list | None,
         timeout: float | None = None,
         cost: Callable[[DataProvider, list], int] | None = None,
+        background: bool = False,
     ) -> Any:
         assert slot.provider is not None
         coro = None
@@ -599,7 +609,7 @@ class MarketDataRouter:
             coro = call(slot.provider)  # symbol mapping happens here (may be unsupported)
             size = len(batch) if batch else 1
             tokens = cost(slot.provider, batch) if cost is not None and batch else size
-            if not await self._acquire(slot, tokens):
+            if not await self._acquire(slot, tokens, background=background):
                 outcome.errors[slot.name] = RATE_LIMITED
                 return _MISS
             awaitable, coro = coro, None
@@ -1084,7 +1094,8 @@ class MarketDataRouter:
             if slot.provider is not None and allow is not None and not await allow(slot.name, slot.budget):
                 skipped.append(slot.name)
                 continue
-            got = await self._attempt(slot, outcome, call, timeout=BARS_MANY_TIMEOUT_S)  # paged answers
+            got = await self._attempt(slot, outcome, call, timeout=BARS_MANY_TIMEOUT_S,  # paged answers
+                                      background=True)
             if got is _MISS:
                 continue
             complete, rank = coverage(got)
@@ -1141,7 +1152,7 @@ class MarketDataRouter:
                     return p.get_bars_many(items, tf, start, end)
 
                 outcome = _Outcome()
-                got = await self._attempt(slot, outcome, call, timeout=BARS_MANY_TIMEOUT_S)
+                got = await self._attempt(slot, outcome, call, timeout=BARS_MANY_TIMEOUT_S, background=True)
                 requests += 1 if not outcome.unsupported else 0
                 if got is _MISS:
                     continue

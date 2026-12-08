@@ -33,6 +33,11 @@ class FakeYF:
             "SPY": fx("fast_info_AAPL"),
         }
         self.extended: dict[str, dict] = {}
+        self.rows: dict[str, dict] = {}  # v7 quote rows by Yahoo symbol
+
+    def batch_quote(self, syms, fields=None):
+        self.calls.append(("batch_quote", tuple(syms)))
+        return [self.rows[s] for s in syms if s in self.rows]
 
     def fast_info(self, sym):
         self.calls.append(("fast_info", sym))
@@ -100,7 +105,13 @@ def test_map_symbol(provider):
         m("EUR", AssetClass.forex, None)
 
 
+def _row(sym, price, *, bid=None, ask=None, t=1794517201, qt="EQUITY"):
+    return {"symbol": sym, "regularMarketPrice": price, "bid": bid, "ask": ask,
+            "regularMarketTime": t, "quoteType": qt}
+
+
 async def test_quotes_with_bid_ask(provider):
+    provider._yf.rows["AAPL"] = _row("AAPL", 354.88, bid=355.09, ask=361.4)
     q = (await provider.get_quotes([("AAPL", "AAPL")]))["AAPL"]
     assert q.last == Decimal("354.88") and isinstance(q.last, Decimal)
     assert q.bid == Decimal("355.09") and q.ask == Decimal("361.4")
@@ -108,26 +119,65 @@ async def test_quotes_with_bid_ask(provider):
     assert q.provider == "yahoo"
 
 
+async def test_quotes_are_one_v7_request_for_many_symbols(provider):
+    """08/12/2026: two requests per symbol (fast_info + info) priced one token each drained
+    Yahoo's 60 a minute with 59 EU symbols polled every 30 s. One v7 quote request serves
+    up to QUOTE_BATCH symbols, price, book and time, and costs one token."""
+    for s in ("SAN.MC", "BAS.DE", "NOKIA.HE"):
+        provider._yf.rows[s] = _row(s, 10.5, bid=10.4, ask=10.6)
+    items = [("SAN.MC", "SAN.MC"), ("BAS.DE", "BAS.DE"), ("NOKIA.HE", "NOKIA.HE")]
+    got = await provider.get_quotes(items)
+    assert set(got) == {"SAN.MC", "BAS.DE", "NOKIA.HE"}
+    assert [c for c in provider._yf.calls if c[0] != "batch_quote"] == []
+    assert provider._yf.calls == [("batch_quote", ("SAN.MC", "BAS.DE", "NOKIA.HE"))]
+    assert provider.quote_cost(items) == 1
+    assert YahooProvider.quote_batch_max == 50
+
+
+async def test_quotes_chunked_by_fifty_and_priced_by_requests(provider):
+    items = [(f"S{i}.DE", f"S{i}.DE") for i in range(120)]
+    for _, ps in items:
+        provider._yf.rows[ps] = _row(ps, 1.0)
+    got = await provider.get_quotes(items)
+    assert len(got) == 120
+    sizes = [len(c[1]) for c in provider._yf.calls if c[0] == "batch_quote"]
+    assert sizes == [50, 50, 20]
+    assert provider.quote_cost(items) == 3
+    assert provider.quote_cost(items[:50]) == 1 and provider.quote_cost(items[:51]) == 2
+    # one provider symbol serving two canonical symbols is asked once
+    provider._yf.calls.clear()
+    got = await provider.get_quotes([("A", "S1.DE"), ("B", "S1.DE")])
+    assert set(got) == {"A", "B"} and got["A"].symbol == "A" and got["B"].symbol == "B"
+    assert provider._yf.calls == [("batch_quote", ("S1.DE",))]
+    assert provider.quote_cost([("A", "S1.DE"), ("B", "S1.DE")]) == 1
+
+
 async def test_quotes_missing_bid_ask_and_time(provider):
-    # ENI.MI has no info in the fake: no bid/ask/regularMarketTime -> None / now
+    provider._yf.rows["ENI.MI"] = _row("ENI.MI", 24.7, t=None)
     before = datetime.now(UTC)
     q = (await provider.get_quotes([("ENI.MI", "ENI.MI")]))["ENI.MI"]
-    assert q.bid is None and q.ask is None and q.last is not None
+    assert q.bid is None and q.ask is None and q.last == Decimal("24.7")
     assert before <= q.ts <= datetime.now(UTC)
 
 
 async def test_quotes_zero_bid_ask_and_nan_price(provider):
-    provider._yf.infos["AAPL"] = {**fx("info_AAPL"), "bid": 0, "ask": 0.0}
+    provider._yf.rows["AAPL"] = _row("AAPL", 354.88, bid=0, ask=0.0)
     q = (await provider.get_quotes([("AAPL", "AAPL")]))["AAPL"]
     assert q.bid is None and q.ask is None
-    provider._yf.fasts["AAPL"] = {"lastPrice": None}
+    provider._yf.rows["AAPL"] = _row("AAPL", None)
     assert await provider.get_quotes([("AAPL", "AAPL")]) == {}
 
 
-async def test_forex_quote(provider):
-    q = (await provider.get_quotes([("EURUSD", "EURUSD=X")]))["EURUSD"]
-    assert q.last > 0 and q.bid is None and q.ask is None
-    assert ("info", "EURUSD=X") not in provider._yf.calls
+async def test_forex_and_crypto_quotes_have_no_book(provider):
+    # Yahoo's forex book can be crossed and crypto has none: price and time only, as before
+    provider._yf.rows["EURUSD=X"] = _row("EURUSD=X", 1.0869, bid=1.0829, ask=1.0823,
+                                         qt="CURRENCY")
+    provider._yf.rows["BTC-USD"] = _row("BTC-USD", 47680.6, bid=47000, ask=48000,
+                                        qt="CRYPTOCURRENCY")
+    got = await provider.get_quotes([("EURUSD", "EURUSD=X"), ("BTC-USD", "BTC-USD")])
+    assert got["EURUSD"].last == Decimal("1.0869") and got["EURUSD"].bid is None
+    assert got["EURUSD"].ask is None
+    assert got["BTC-USD"].bid is None and got["BTC-USD"].ask is None
 
 
 async def test_bars_interval_mapping_and_conversion(provider):
@@ -284,51 +334,20 @@ async def test_health_check(provider):
         await provider.health_check()
 
 
-async def test_info_failure_still_yields_quote(provider):
-    def boom(sym):
-        raise RuntimeError("429")
+async def test_a_failing_chunk_drops_its_symbols_only(provider):
+    items = [(f"S{i}.DE", f"S{i}.DE") for i in range(60)]
+    for _, ps in items:
+        provider._yf.rows[ps] = _row(ps, 1.0)
+    orig = provider._yf.batch_quote
 
-    provider._yf.info = boom
-    q = (await provider.get_quotes([("AAPL", "AAPL")]))["AAPL"]
-    assert q.last is not None and q.bid is None and q.ask is None
-
-
-async def test_failing_symbol_is_dropped_others_returned(provider):
-    orig = provider._yf.fast_info
-
-    def flaky(sym):
-        if sym == "ENI.MI":
+    def flaky(syms, fields):
+        if "S55.DE" in syms:
             raise RuntimeError("boom")
-        return orig(sym)
+        return orig(syms, fields)
 
-    provider._yf.fast_info = flaky
-    quotes = await provider.get_quotes(
-        [("AAPL", "AAPL"), ("ENI.MI", "ENI.MI"), ("EURUSD", "EURUSD=X")]
-    )
-    assert set(quotes) == {"AAPL", "EURUSD"}
-
-
-async def test_quote_concurrency_is_bounded(provider):
-    import threading
-    import time
-
-    lock = threading.Lock()
-    state = {"now": 0, "max": 0}
-    orig = provider._yf.fast_info
-
-    def slow(sym):
-        with lock:
-            state["now"] += 1
-            state["max"] = max(state["max"], state["now"])
-        time.sleep(0.05)
-        with lock:
-            state["now"] -= 1
-        return orig("AAPL")
-
-    provider._yf.fast_info = slow
-    quotes = await provider.get_quotes([(f"S{i}", f"S{i}") for i in range(12)])
-    assert len(quotes) == 12
-    assert 1 < state["max"] <= 4
+    provider._yf.batch_quote = flaky
+    got = await provider.get_quotes(items)
+    assert set(got) == {f"S{i}.DE" for i in range(50)}
 
 
 async def test_calendar_dividend_currency_falls_back_to_none(provider):
@@ -405,18 +424,19 @@ async def test_calendar_one_symbol_failing_fails_the_call(provider):
 
 
 async def test_all_quotes_failing_raises(provider):
-    def boom(sym):
+    def boom(syms, fields):
         raise RuntimeError("yahoo down")
 
-    provider._yf.fast_info = boom
+    provider._yf.batch_quote = boom
     with pytest.raises(RuntimeError, match="yahoo down"):
         await provider.get_quotes([("AAPL", "AAPL"), ("ENI.MI", "ENI.MI")])
 
 
 async def test_no_price_without_errors_returns_empty(provider):
     # no exception raised: an empty answer means "no data", not an outage
-    provider._yf.fasts["AAPL"] = {"lastPrice": None}
+    provider._yf.rows["AAPL"] = _row("AAPL", None)
     assert await provider.get_quotes([("AAPL", "AAPL")]) == {}
+    assert await provider.get_quotes([("ENI.MI", "ENI.MI")]) == {}  # absent from the answer
 
 
 async def test_fx_rate_from_fast_info(provider):
@@ -510,8 +530,6 @@ async def test_crypto_yahoo_does_not_have_is_skipped_for_a_while(provider, monke
     yahoo._missing.clear()
     calls = provider._yf.calls
     provider._yf.history = lambda sym, interval, start, end: calls.append(("history", sym)) or []
-    provider._yf.fasts["NEW-USD"] = {"lastPrice": None}
-    provider._yf.fasts["GONE"] = {"lastPrice": None}
     start, end = datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 6, 1, tzinfo=UTC)
 
     # a short daily range can be empty for a listed coin (today's bar not out yet)
@@ -523,12 +541,16 @@ async def test_crypto_yahoo_does_not_have_is_skipped_for_a_while(provider, monke
         await provider.get_bars("NEW-USD", "NEW-USD", Timeframe.d1, start, end)
     with pytest.raises(ProviderUnsupported):
         await provider.get_quotes([("NEW-USD", "NEW-USD")])
-    assert ("fast_info", "NEW-USD") not in calls  # remembered from the bars
-    assert [c for c in calls if c[1] == "NEW-USD"] == [("history", "NEW-USD")]
+    assert [c for c in calls if "NEW-USD" in c[1]] == [("history", "NEW-USD")]
 
     assert await provider.get_quotes([("GONE", "GONE")]) == {}
     assert await provider.get_quotes([("GONE", "GONE")]) == {}
-    assert calls.count(("fast_info", "GONE")) == 2  # equities: never remembered
+    assert calls.count(("batch_quote", ("GONE",))) == 2  # equities: never remembered
+
+    # a coin absent from the v7 answer is remembered too
+    assert await provider.get_quotes([("OLD-USD", "OLD-USD")]) == {}
+    with pytest.raises(ProviderUnsupported):
+        await provider.get_quotes([("OLD-USD", "OLD-USD")])
 
     t["now"] += yahoo.MISS_TTL_S + 1
     assert await provider.get_bars("NEW-USD", "NEW-USD", Timeframe.d1, start, end) == []

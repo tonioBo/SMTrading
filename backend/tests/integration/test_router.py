@@ -573,7 +573,7 @@ async def test_total_yahoo_outage_is_provider_unavailable(env, monkeypatch):
     import smtrading.marketdata.providers.yahoo as yahoo_mod
 
     class DownYF:
-        def fast_info(self, sym):
+        def batch_quote(self, syms, fields=None):
             raise RuntimeError("yahoo down")
 
     monkeypatch.setattr(yahoo_mod, "_YF", DownYF)
@@ -1131,7 +1131,7 @@ async def test_poll_only_class_cached_quote_fresh_up_to_poll_interval(env):
     from smtrading.marketdata import streaming
     from smtrading.marketdata.router import POLL_ONLY_FRESH_S
 
-    assert POLL_ONLY_FRESH_S["eu_equity"] == streaming.OPEN_POLL_EVERY_S["eu_equity"] == 30
+    assert POLL_ONLY_FRESH_S["eu_equity"] == 30 > streaming.OPEN_POLL_EVERY_S["eu_equity"]
     router, sm = env
     async with sm() as s:
         s.add(Instrument(symbol="EUNL.DE", name="iShares Core MSCI World",

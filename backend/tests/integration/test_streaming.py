@@ -493,6 +493,75 @@ async def test_batch_priced_provider_polls_every_symbol_within_its_budget(env, m
         assert (await read_quote(redis, sym)) is not None
 
 
+class _EuYF:
+    """Yahoo's transport for the EU poll test: the v7 batch and the old per-symbol calls."""
+
+    batches: ClassVar[list[list[str]]] = []
+
+    def batch_quote(self, syms, fields=None):
+        type(self).batches.append(list(syms))
+        t = int(datetime.now(UTC).timestamp())
+        return [{"symbol": s, "regularMarketPrice": 10.5, "bid": 10.4, "ask": 10.6,
+                 "regularMarketTime": t, "quoteType": "EQUITY"} for s in syms]
+
+    def fast_info(self, sym):
+        return {"lastPrice": 10.5, "quoteType": "EQUITY"}
+
+    def info(self, sym):
+        return {"bid": 10.4, "ask": 10.6}
+
+
+async def test_eu_open_polls_59_yahoo_symbols_within_its_budget(env, monkeypatch):
+    """Production 08/12/2026 at the EU open: 59 EU symbols (Yahoo first, 60 tokens a minute)
+    polled every 30 s in chunks of 5, a token per symbol (two Yahoo requests each): 118
+    tokens a minute, so most chunks were refused («no provider available for quote») and
+    held EU positions went without a fresh quote. Yahoo now serves a chunk of up to 50 in one
+    v7 request for one token: every symbol is polled at every interval and the bucket holds."""
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    import smtrading.marketdata.providers.yahoo as yahoo_mod
+    from smtrading.marketdata import streaming
+    from smtrading.marketdata.router import POLL_ONLY_FRESH_S
+
+    monkeypatch.setattr(yahoo_mod, "_YF", _EuYF)
+    monkeypatch.setattr(_EuYF, "batches", [])
+    router, redis, sm = env
+    symbols = [f"E{i:02d}.DE" for i in range(59)]
+    async with sm() as s:
+        s.add_all([
+            Connector(name="yahoo", enabled=True),  # its default: 60 tokens a minute
+            ProviderPriority(asset_class=AssetClass.eu_equity, capability=Capability.quote,
+                             providers=["yahoo"]),
+            ProviderPriority(asset_class=AssetClass.eu_equity, capability=Capability.stream,
+                             providers=[]),
+            *[Instrument(symbol=sym, name=sym, asset_class=AssetClass.eu_equity,
+                         market="XETRA", currency="EUR") for sym in symbols],
+        ])
+        await s.commit()
+        assert (await s.scalar(select(Connector.rate_limit_per_min)
+                               .where(Connector.name == "yahoo"))) is None
+    every = streaming.OPEN_POLL_EVERY_S["eu_equity"]
+    # the poller refreshes a quote before the readers stop taking it from the cache
+    assert every < POLL_ONLY_FRESH_S["eu_equity"]
+    start = datetime(2026, 11, 16, 9, 0, tzinfo=UTC)  # Monday, Xetra open
+    now = [start]
+    mgr = StreamManager(router, redis, sm, now=lambda: now[0])
+    await track(redis, symbols, source="positions")
+    await mgr.reconcile()
+    for _ in range(120):  # two minutes in 1-s steps
+        await mgr.poll()
+        now[0] += timedelta(seconds=1)
+    rounds = int(120 // every) + (1 if 120 % every else 0)
+    assert not mgr._poll_backoff  # no chunk refused
+    assert len(_EuYF.batches) == 2 * rounds  # 50 + 9 symbols, every interval
+    assert sorted(s for b in _EuYF.batches[:2] for s in b) == symbols
+    for sym in symbols:
+        q = await read_quote(redis, sym)
+        assert q is not None and q.provider == "yahoo" and q.bid == Decimal("10.4")
+
+
 async def test_per_symbol_provider_keeps_small_chunks(env):
     """Without a fixed-price batch the poller keeps POLL_CHUNK_SIZE (fallback providers:
     a big batch would need their whole bucket at once)."""
@@ -507,7 +576,7 @@ async def test_open_market_poll_paced_per_asset_class(env, monkeypatch):
 
     from smtrading.marketdata import streaming
 
-    assert streaming.OPEN_POLL_EVERY_S["eu_equity"] == 30.0
+    assert streaming.OPEN_POLL_EVERY_S["eu_equity"] == 20.0
     monkeypatch.setattr(streaming, "OPEN_POLL_EVERY_S", {"us_equity": 30.0})
     router, redis, sm = env
     start = datetime(2026, 11, 16, 15, 0, tzinfo=UTC)  # Monday, New York open
