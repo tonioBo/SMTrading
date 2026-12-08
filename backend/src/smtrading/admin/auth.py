@@ -1,8 +1,9 @@
 """Admin authentication: argon2 passwords, optional TOTP, Redis sessions, CSRF double-submit.
 
 Sessions live in Redis at `adm:sess:{id}` as JSON {admin_id, csrf, created_at, fp} with a
-12h idle TTL renewed on every authenticated request, and an absolute lifetime of 24h from
-`created_at` whatever the activity. Each admin's session ids are indexed in the set
+31-day idle TTL renewed on every authenticated request, and an absolute lifetime of 31 days from
+`created_at` whatever the activity (owner, 08/12/2026: at least a month without asking the
+credentials again). Each admin's session ids are indexed in the set
 `adm:sess_idx:{admin_id}` (to close the other sessions). `fp` fingerprints the admin's credentials
 (password hash + TOTP state): changing either invalidates every session issued before. The session id travels in the httpOnly
 `smt_session` cookie; the CSRF token in the JS-readable `smt_csrf` cookie, which the web
@@ -52,7 +53,7 @@ log = logging.getLogger(__name__)
 SESSION_COOKIE = "smt_session"
 CSRF_COOKIE = "smt_csrf"
 CSRF_HEADER = "X-CSRF-Token"
-SESSION_TTL_S = 24 * 3600  # idle (user decision 2026-11-15)
+SESSION_TTL_S = 31 * 24 * 3600  # idle (user decision 2026-12-08: at least a month; was 24 h)
 SESSION_MAX_AGE_S = 31 * 24 * 3600  # absolute, from created_at (user decision 2026-11-15)
 LOGIN_FAIL_LIMIT = 5
 LOGIN_FAIL_WINDOW_S = 15 * 60

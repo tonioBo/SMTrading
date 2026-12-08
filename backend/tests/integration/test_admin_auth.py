@@ -175,10 +175,12 @@ async def test_session_ttl_is_sliding(admin_app, admin_user, redis_url):
     key = f"adm:sess:{client.cookies['smt_session']}"
     redis = Redis.from_url(redis_url)
     try:
-        assert 12 * 3600 < await redis.ttl(key) <= 24 * 3600  # idle: 24 h
+        # idle: a month, as the absolute lifetime (owner, 08/12: closing and reopening
+        # SMTrading must not ask the credentials again for at least a month)
+        assert 30 * 24 * 3600 < await redis.ttl(key) <= 31 * 24 * 3600
         await redis.expire(key, 60)
         assert (await client.get("/api/auth/me")).status_code == 200
-        assert await redis.ttl(key) > 24 * 3600 - 60
+        assert await redis.ttl(key) > 31 * 24 * 3600 - 120
     finally:
         await redis.aclose()
 
