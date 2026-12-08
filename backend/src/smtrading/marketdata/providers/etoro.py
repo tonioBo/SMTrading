@@ -13,9 +13,15 @@ Docs: https://api-portal.etoro.com/llms.txt (consulted 2026-11-15).
   count at most 1000);
 - instrument ids: `search`, exact `internalSymbolFull` only, cached 24 h (`"data"` scope,
   never the broker links' caches), misses for 1 h;
-- quota: 60 GET a minute per user key. The provider never waits: once exhausted
-  (`RateLimit-Remaining: 0` or a 429) it fails at once until the reset (at most 60 s)
-  and the router moves on to the next source.
+- quota: 60 GET a minute per user key (and family: market data has its own; a broker
+  link's key, demo or real, is another key with its own counters). The provider never
+  waits: once exhausted (`RateLimit-Remaining: 0` or a 429) it fails at once until the
+  reset (at most 60 s) and the router moves on to the next source; a 429's message names
+  the status, so the router also demotes eToro in Redis for every process.
+- price: one token per HTTP request (`quote_cost`): a rates request for up to RATES_BATCH
+  ids, plus the instrument searches still to be made; the poller sends up to RATES_BATCH
+  symbols a chunk (`quote_batch_max`; 08/12/2026: a token a symbol in chunks of 5 kept the
+  bucket empty and sent every chunk's leftovers to Yahoo one request each).
 """
 
 import json
@@ -55,6 +61,8 @@ INVALID_KEY = "etoro: chiave non valida"
 # the catalog's EU listings (all in EUR): eToro's `internalSymbolFull` is the same symbol
 EU_SUFFIXES = (".MI", ".DE", ".PA")
 RATE_LIMITED = "etoro: rate limited"
+# a 429 itself: the status in the text, for the router's quota guard (quota.is_quota_error)
+RATE_LIMITED_429 = RATE_LIMITED + " (HTTP 429)"
 
 INTERVALS: dict[Timeframe, tuple[str, timedelta]] = {
     Timeframe.m1: ("OneMinute", timedelta(minutes=1)),
@@ -156,7 +164,7 @@ class EtoroProvider(DataProvider):
             wait = reset if reset is not None and reset > 0 else MAX_BLOCK_S
             _blocked_until[account] = _clock() + min(wait, MAX_BLOCK_S)
         if resp.status_code == 429:
-            raise RuntimeError(RATE_LIMITED)
+            raise RuntimeError(RATE_LIMITED_429)
         if resp.status_code in (401, 403):
             raise RuntimeError(INVALID_KEY)
         if 300 <= resp.status_code < 400:  # never follow to another host
@@ -200,6 +208,28 @@ class EtoroProvider(DataProvider):
         return out
 
     # --- capabilities --------------------------------------------------------------
+
+    quote_batch_max = RATES_BATCH
+
+    def quote_cost(self, items: list[tuple[str, str]]) -> int:
+        """HTTP requests of get_quotes(items): a rates request per RATES_BATCH known ids,
+        plus a search per symbol still to look up (at most MAX_LOOKUPS_PER_CALL; a symbol
+        eToro does not list, in the negative cache, is never asked). At least one."""
+        cache = instrument_cache("data")
+        known: set[int] = set()
+        lookups = 0
+        for ps in dict.fromkeys(ps for _, ps in items):
+            entry = cache.fresh(ps)
+            if entry is not None and entry["instrument_id"] is not None:
+                known.add(entry["instrument_id"])
+                continue
+            missed = _missing.get(ps)
+            if missed is not None and _clock() - missed < MISS_TTL_S:
+                continue
+            lookups += 1
+        lookups = min(lookups, MAX_LOOKUPS_PER_CALL)
+        rates = -(-(len(known) + lookups) // RATES_BATCH)
+        return max(1, rates + lookups)
 
     async def get_quotes(self, items: list[tuple[str, str]]) -> dict[str, Quote]:
         ids = await self._instrument_ids([ps for _, ps in items])

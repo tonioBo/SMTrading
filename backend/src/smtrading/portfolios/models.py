@@ -22,6 +22,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from smtrading.brokers.live import LIVE_KINDS
+from smtrading.brokers.models import BrokerLink
 from smtrading.common.db import Base
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.ledger.models import NUM, str_enum
@@ -137,13 +139,32 @@ def neurograph_portfolio_ids() -> Select:
         or_(Portfolio.in_totals.is_(True), Portfolio.neurograph_export.is_(True)))
 
 
+def real_money_portfolio_ids() -> Select:
+    """The ids of the live (not archived) portfolios on a real-money link (LIVE_KINDS,
+    any live state). Owner 08/12: shown everywhere like the others (charts, lists,
+    TV, Telegram), flagged «reale», never summed with the simulated money."""
+    return (live_portfolio_ids()
+            .join(BrokerLink, BrokerLink.id == Portfolio.broker_link_id)
+            .where(BrokerLink.kind.in_(LIVE_KINDS)))
+
+
+def shown_portfolio_ids() -> Select:
+    """The ids of the portfolios a team-wide list shows (`total_portfolio_ids`, counted
+    in the totals) plus the real-money ones (`real_money_portfolio_ids`), which are
+    listed but never summed: hidden tests, twins, the Laboratorio and archived ones
+    left out."""
+    return live_portfolio_ids().where(or_(
+        Portfolio.in_totals.is_(True), Portfolio.id.in_(real_money_portfolio_ids())))
+
+
 def river_portfolio_ids() -> Select:
     """The ids of the portfolios drawn in the «Fiume dei flussi»: those exported to Sestante
-    (`neurograph_portfolio_ids`) and the Laboratorio (`lab`, out of the totals but real
-    traffic of the Sperimentatore's strategies); hidden test and archived ones left out."""
+    (`neurograph_portfolio_ids`), the Laboratorio (`lab`, out of the totals but real
+    traffic of the Sperimentatore's strategies) and the real-money ones
+    (`real_money_portfolio_ids`, owner 08/12); hidden test and archived ones left out."""
     return live_portfolio_ids().where(
         or_(Portfolio.in_totals.is_(True), Portfolio.neurograph_export.is_(True),
-            Portfolio.lab.is_(True)))
+            Portfolio.lab.is_(True), Portfolio.id.in_(real_money_portfolio_ids())))
 
 
 def twin_portfolio_ids() -> Select:

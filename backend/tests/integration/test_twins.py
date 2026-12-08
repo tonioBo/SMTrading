@@ -343,8 +343,8 @@ async def test_twin_is_outside_totals_summaries_and_agents(env):
     text = "\n".join(t for t, _ in parts)
     assert env.twin.name not in text
     # the weekly report: neither in the totals nor on the page of those left out
-    inside, outside = await _ids(env.s)
-    assert env.twin.id not in inside and env.twin.id not in outside
+    inside, outside, real = await _ids(env.s)
+    assert env.twin.id not in inside + outside + real
     # the TV chart: the total and the portfolio list leave it out, it is only the twin of
     # its original
     body = await _chart_body(env.s, datetime(2026, 11, 26, 9, tzinfo=UTC))

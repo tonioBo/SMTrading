@@ -417,6 +417,12 @@ export default function Dashboard() {
                     {data.excluded_from_goals!.map((p) => `${p.name} ${p.equity_eur == null ? "n.d." : formatMoney(p.equity_eur, "EUR")}`).join(", ")}
                   </p>
                 )}
+                {(data.real_money ?? []).length > 0 && (
+                  <p className="mt-1 text-xs font-normal text-muted" data-testid="real-money">
+                    <span className="font-semibold text-loss">🔴 denaro reale</span>, a parte (non sommato):{" "}
+                    {data.real_money!.map((p) => `${p.name} ${p.equity_eur == null ? "n.d." : formatMoney(p.equity_eur, "EUR")}`).join(", ")}
+                  </p>
+                )}
               </Kpi>
               <Kpi title="P&L del giorno">
                 <Pnl value={data.day_pnl_eur} pct={data.day_pnl_pct} />

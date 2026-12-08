@@ -18,6 +18,17 @@ export const TV_COLORS = {
   muted: "#a9b5dc",
 };
 
+/** The mark of a real-money portfolio's row (owner 08/12: shown like the others, never
+ * summed): «🔴 REALE», small, in the alert colour. */
+export function RealTag({ on }: { on?: boolean }) {
+  if (!on) return null;
+  return (
+    <span data-testid="tv-real" className="ml-[0.4em] whitespace-nowrap text-[0.7em] font-semibold" style={{ color: TV_COLORS.bad }}>
+      🔴 REALE
+    </span>
+  );
+}
+
 const tone = (v: string | null | undefined) => {
   const t = signTone(v);
   return t === "gain" ? TV_COLORS.ok : t === "loss" ? TV_COLORS.bad : undefined;
@@ -102,7 +113,10 @@ export function CampaignScreen() {
           <ul className="flex flex-col gap-[0.35em]">
             {data.portfolios.map((p) => (
               <li key={p.id} className="flex items-baseline justify-between gap-[1em] text-[1.35em]">
-                <span className="truncate">{p.name}</span>
+                <span className="truncate">
+                  <span>{p.name}</span>
+                  <RealTag on={p.real} />
+                </span>
                 <span className="num whitespace-nowrap">
                   {p.equity_eur ? formatMoney(p.equity_eur, "EUR") : "—"}{" "}
                   <b style={{ color: tone(p.day_change_eur) }}>
@@ -133,7 +147,10 @@ export function CampaignScreen() {
               {data.positions.slice(0, 12).map((p) => (
                 <tr key={`${p.portfolio}|${p.symbol}`}>
                   <td className="font-semibold">{p.symbol}</td>
-                  <td className="truncate text-[#cfd8f5]">{p.portfolio}</td>
+                  <td className="truncate text-[#cfd8f5]">
+                    {p.portfolio}
+                    <RealTag on={p.real} />
+                  </td>
                   <td className="num text-right">{formatQty(p.qty)}</td>
                   <td className="num text-right">{formatDecimal(p.avg_price, 2)}</td>
                   <td className="num text-right" style={{ color: p.stop_price || p.trail_pct ? undefined : TV_COLORS.warn }}>
@@ -160,6 +177,7 @@ export function CampaignScreen() {
                 <span>
                   <span className="num text-[#a9b5dc]">{formatClock(f.at, new Date(data.now))}</span>{" "}
                   <b style={{ color: f.side === "buy" ? TV_COLORS.ok : TV_COLORS.bad }}>{f.side === "buy" ? "acquisto" : "vendita"}</b> {f.symbol}
+                  <RealTag on={f.real} />
                 </span>
                 <span className="num whitespace-nowrap">
                   {formatQty(f.qty)} × {formatDecimal(f.price, 2)}

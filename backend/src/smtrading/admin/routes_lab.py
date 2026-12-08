@@ -15,7 +15,13 @@ viewer), never MCP. The decisions stay with the CEO and the Sperimentatore.
         laboratorio: {portfolio_id, name, code, equity_eur, cash_eur, positions} | null;
         consumption: {attempts_this_month (codes written this month, every agent),
             runs_today (lab runs queued today)};
-        cage: {up, queued_jobs, last_night, last_error} (the «Laboratorio» health section).
+        cage: {up, queued_jobs, last_night, last_error} (the «Laboratorio» health section);
+        guard: the usage guard (`lab.guard.guard_dto`): the threshold over which the nightly
+            research stops and the host guard's last report.
+    GET /api/lab/guard   the same `guard`.
+    PUT /api/lab/guard   {threshold} -> as GET: admin only, audited (`admin:lab_guard`); an
+        integer THRESHOLD_MIN–THRESHOLD_MAX (400 otherwise). The host guard reads it (and writes
+        its report) through the CLI in the api container: `lab-guard threshold|report`.
     GET /api/lab/{ref}/code   {ref, sha256, code}: the frozen code (404 when unknown).
 """
 
@@ -27,10 +33,13 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select, text
 
 from smtrading.activity.models import Decision, DecisionKind
-from smtrading.admin.auth import DbSession, RedisClient, require_access
-from smtrading.admin.common import DisplayQuotes
+from smtrading.admin.auth import CurrentUser, DbSession, RedisClient, require_access, require_admin
+from smtrading.admin.common import DisplayQuotes, _transaction
+from smtrading.admin.schemas import LabGuardIn
 from smtrading.admin.system_health import lab_health
+from smtrading.agents.service import write_audit
 from smtrading.backtest.models import Backtest
+from smtrading.lab import guard
 from smtrading.lab.lifecycle import NEW, REJECTED, RETIRED, LabState
 from smtrading.lab.models import LabNight, LabSignal, LabStrategy
 from smtrading.lab.runner import ROME, get_lab_strategy, lab_portfolio
@@ -153,7 +162,25 @@ async def lab_overview(session: DbSession, redis: RedisClient, qs: DisplayQuotes
         "consumption": await _consumption(session),
         "cage": {"up": health.get("cage_up"), "queued_jobs": health.get("queued_jobs"),
                  "last_night": health.get("last_night"), "last_error": health.get("last_error")},
+        "guard": await guard.load_guard(session, datetime.now(UTC)),
     })
+
+
+@router.get("/lab/guard")
+async def get_lab_guard(session: DbSession) -> dict[str, Any]:
+    return await guard.load_guard(session, datetime.now(UTC))
+
+
+@router.put("/lab/guard", dependencies=[Depends(require_admin)])
+async def put_lab_guard(body: LabGuardIn, user: CurrentUser, session: DbSession,
+                        redis: RedisClient) -> dict[str, Any]:
+    previous = await guard.load_threshold(session)
+    async with _transaction(session, redis):
+        n = await guard.store_threshold(session, body.threshold)
+        await write_audit(session, agent_id=None, method="admin:lab_guard",
+                          params={"by": user.email, "threshold": n, "previous": previous},
+                          outcome="ok", latency_ms=0)
+    return await guard.load_guard(session, datetime.now(UTC))
 
 
 @router.get("/lab/{ref}/code")

@@ -485,3 +485,43 @@ async def test_goal_range_of_a_portfolio_is_its_own_goal(env, monkeypatch):
         assert body["focus_goal_id"] is None  # the total goal is never a portfolio's focus
         assert body["goals"] == []
         assert datetime.fromisoformat(body["start"]) == NOW - timedelta(days=30)
+
+
+async def _real_money(sm, pid, *, kind="alpaca_live", state="armed") -> None:
+    """Links `pid` to a keyless real-money link (nothing real), out of the totals as the
+    real accounts are (owner 08/12)."""
+    import uuid
+
+    from smtrading.brokers.models import BrokerLink
+
+    async with sm() as s:
+        link = BrokerLink(name=f"R-{uuid.uuid4().hex[:8]}", kind=kind, live_state=state)
+        s.add(link)
+        await s.flush()
+        await s.execute(update(Portfolio).where(Portfolio.id == pid)
+                        .values(broker_link_id=link.id, in_totals=False))
+        await s.commit()
+
+
+async def test_real_money_portfolios_are_listed_flagged_real(env, monkeypatch):
+    """Owner 08/12, «i conti reali si vedano come gli altri»: a real-money portfolio (any
+    live state) is in the chart with its series, flagged `real` (the client draws it
+    apart, never in the «Totale»); the others are `real: false`."""
+    _clock(monkeypatch)
+    a = await _portfolio(env.sm, "Conta A")
+    rea = await _portfolio(env.sm, "Reale R")
+    rit = await _portfolio(env.sm, "Reale Italia")
+    await _real_money(env.sm, rea)
+    await _real_money(env.sm, rit, kind="etoro_live", state="dry_run")
+    for pid, eq in ((a, "600"), (rea, "90"), (rit, "500")):
+        await _snap(env.sm, pid, rome(FRI, 9), eq)
+        await _snap(env.sm, pid, rome(FRI, 17), str(int(eq) + 1))
+
+    body = (await _get(env, range="1d")).json()
+    by_name = {p["name"]: p for p in body["portfolios"]}
+    assert {n: (p["real"], p["in_totals"]) for n, p in by_name.items()} == {
+        "Conta A": (False, True), "Reale R": (True, False), "Reale Italia": (True, False)}
+    assert [v for _, v in _points(by_name["Reale R"])] == [D(90), D(91)]
+    assert D(by_name["Reale R"]["change_eur"]) == D(1)
+    one = (await _get(env, range="1d", portfolio_id=str(rea))).json()
+    assert [(p["name"], p["real"]) for p in one["portfolios"]] == [("Reale R", True)]

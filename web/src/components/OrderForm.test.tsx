@@ -28,6 +28,8 @@ const aapl: Instrument = {
 };
 
 const btc: Instrument = { ...aapl, symbol: "BTC-USD", name: "Bitcoin", asset_class: "crypto", market: "CRYPTO" };
+const enel: Instrument = { ...aapl, symbol: "ENEL.MI", name: "Enel S.p.A.", asset_class: "eu_equity", market: "MTA", currency: "EUR" };
+const enelx: Instrument = { ...enel, symbol: "ENEL.MIX", name: "Enel test" };
 
 const okPreview: OrderPreview = {
   ok: true,
@@ -53,7 +55,7 @@ const server = setupServer(
   http.get("*/api/instruments", ({ request }) => {
     const q = new URL(request.url).searchParams.get("query") ?? "";
     searches.push(q);
-    const items = "AAPL".startsWith(q.toUpperCase()) ? [aapl] : "BTC-USD".startsWith(q.toUpperCase()) ? [btc] : [];
+    const items = [aapl, btc, enel, enelx].filter((i) => i.symbol.startsWith(q.toUpperCase()));
     return HttpResponse.json({ items, total: items.length, offset: 0, limit: 10 });
   }),
   http.post("*/api/portfolios/p1/orders/preview", async ({ request }) => {
@@ -151,8 +153,62 @@ describe("OrderForm", () => {
     expect(within(dialog).getByText("Nessuno strumento trovato").closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
     await user.type(within(dialog).getByLabelText("Quantità"), "1");
     await user.click(within(dialog).getByRole("button", { name: "Anteprima" }));
+    expect(within(dialog).getByLabelText("Simbolo")).toHaveAccessibleDescription("Scegli lo strumento dall'elenco sotto il campo");
+    expect(previews).toEqual([]);
+  });
+
+  it("asks for an instrument when the symbol field is empty", async () => {
+    const { user, dialog } = setup();
+    await user.type(within(dialog).getByLabelText("Quantità"), "1");
+    await user.click(within(dialog).getByRole("button", { name: "Anteprima" }));
     expect(within(dialog).getByLabelText("Simbolo")).toHaveAccessibleDescription("Scegli uno strumento dal catalogo");
     expect(previews).toEqual([]);
+  });
+
+  it("selects the instrument whose symbol is typed exactly, in any case", async () => {
+    const { user, dialog } = setup();
+    await user.type(within(dialog).getByLabelText("Simbolo"), "enel.mi");
+    expect(await within(dialog).findByText("Enel S.p.A. · MTA · EUR")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Simbolo")).toHaveValue("ENEL.MI");
+    expect(within(dialog).queryByRole("list", { name: "Strumenti trovati" })).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Quantità"), "10");
+    await user.click(within(dialog).getByRole("button", { name: "Anteprima" }));
+    await within(dialog).findByLabelText("Anteprima dell'ordine");
+    expect(previews).toEqual([{ symbol: "ENEL.MI", side: "buy", type: "market", tif: "gtc", qty: "10" }]);
+  });
+
+  it("an exact symbol typed then Enter runs the preview", async () => {
+    const { user, dialog } = setup();
+    await user.type(within(dialog).getByLabelText("Quantità"), "3");
+    await user.type(within(dialog).getByLabelText("Simbolo"), "AAPL");
+    expect(await within(dialog).findByText("Apple Inc. · US · USD")).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Simbolo"), "{Enter}");
+    await within(dialog).findByLabelText("Anteprima dell'ordine");
+    expect(previews).toEqual([{ symbol: "AAPL", side: "buy", type: "market", tif: "gtc", qty: "3" }]);
+  });
+
+  it("partial text still needs a click on the list", async () => {
+    const { user, dialog } = setup();
+    await user.type(within(dialog).getByLabelText("Simbolo"), "enel");
+    const list = await within(dialog).findByRole("list", { name: "Strumenti trovati" });
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(2));
+    await user.type(within(dialog).getByLabelText("Quantità"), "1");
+    await user.click(within(dialog).getByRole("button", { name: "Anteprima" }));
+    expect(within(dialog).getByLabelText("Simbolo")).toHaveAccessibleDescription("Scegli lo strumento dall'elenco sotto il campo");
+    expect(within(dialog).getByLabelText("Simbolo")).toHaveValue("enel");
+    expect(previews).toEqual([]);
+    await user.click(within(list).getByRole("button", { name: /ENEL\.MI Enel S\.p\.A\./ }));
+    expect(within(dialog).getByLabelText("Simbolo")).toHaveValue("ENEL.MI");
+  });
+
+  it("editing a selected symbol drops the selection", async () => {
+    const { user, dialog } = setup();
+    await user.type(within(dialog).getByLabelText("Simbolo"), "aapl");
+    await waitFor(() => expect(within(dialog).getByLabelText("Simbolo")).toHaveValue("AAPL"));
+    await user.type(within(dialog).getByLabelText("Simbolo"), "{Backspace}");
+    expect(within(dialog).getByLabelText("Simbolo")).toHaveValue("AAP");
+    expect(within(dialog).getByText("Cerca per simbolo o nome")).toBeInTheDocument();
+    expect(await within(dialog).findByRole("button", { name: /AAPL/ })).toBeInTheDocument();
   });
 
   it("changing a field invalidates preview", async () => {

@@ -20,7 +20,9 @@ POLL_CHUNK_SIZE (a provider's token bucket admits a batch all or nothing: a big 
 could starve forever while single-symbol reads take the tokens), or of the first quote
 provider's `quote_batch_max` when it prices a multi-symbol request by its HTTP requests
 (Alpaca: every due US symbol in one chunk, 2 tokens; Yahoo: 50 symbols a v7 request, one
-token); the symbols of a chunk that no provider served wait before their next poll,
+token; eToro: 100 ids a rates request, one token); a chunk's leftovers go to the fallback
+providers in one call each (router._quotes; a per-symbol one in small batches), so a poll costs a
+Yahoo request for every symbol eToro does not list, not one per chunk; the symbols of a chunk that no provider served wait before their next poll,
 5 -> 10 -> 20 -> 40 -> 60 s (POLL_BACKOFF_*), reset on a success; the quotes the chunk did get
 are kept and cached (router.poll_quotes), and the warning names each provider's error.
 

@@ -1107,12 +1107,15 @@
         },
         {
           "title": "Opzioni su Alpaca",
-          "status": "futuro",
-          "detail": "Opzioni su azioni ed ETF, anche fuori dall'orario normale (sul reale dal 4/12/2026). Oggi SMTrading non ha opzioni: catalogo, prezzi, ordini, rischio e strumenti degli agenti sono da costruire. Progetto separato, solo dopo il passaggio al reale sulle azioni.",
+          "status": "prossimo",
+          "detail": "Decisione di Matteo dell'08/12: costruire l'integrazione e tenerla spenta. Progetto e piano pronti l'08/12: un contratto diventa uno strumento come gli altri, contato in azioni equivalenti (1 contratto = 100); prima solo acquisto e vendita di call e put in un portafoglio simulato, con prezzi, greche e volatilità di Alpaca, chiusura automatica il giorno prima della scadenza, limiti di rischio e commissioni per contratto; poi il conto di prova, poi call coperte e put coperte da contanti. Mai opzioni vendute senza copertura né margine. Quattro interruttori (sistema, profilo, portafoglio, denaro vero), tutti spenti: da spente gli agenti non vedono nessuno strumento nuovo.",
           "refs": [
-            "docs/readiness/2026-12-campagna-prontezza.md"
+            "docs/readiness/2026-12-campagna-prontezza.md",
+            "docs/superpowers/specs/2026-12-08-opzioni-design.md",
+            "docs/superpowers/plans/2026-12-08-opzioni.md"
           ],
-          "owner": "entrambi"
+          "owner": "entrambi",
+          "kind": "lavoro"
         },
         {
           "title": "Storico dei prezzi nel database",

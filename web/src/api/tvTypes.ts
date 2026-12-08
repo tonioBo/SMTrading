@@ -184,9 +184,12 @@ export interface TvCampaignData {
      * older servers) */
     expected_eur?: string | null;
   } | null;
-  portfolios: { id: string; name: string; code: string; equity_eur: string | null; day_change_eur: string | null; day_change_pct: string | null; as_of: string | null }[];
+  /** `real`: a real-money portfolio, shown like the others, never summed (owner 08/12;
+   * absent from older servers) */
+  portfolios: { id: string; name: string; code: string; real?: boolean; equity_eur: string | null; day_change_eur: string | null; day_change_pct: string | null; as_of: string | null }[];
   positions: {
     portfolio: string;
+    real?: boolean;
     symbol: string;
     qty: string;
     avg_price: string;
@@ -195,7 +198,7 @@ export interface TvCampaignData {
     stop_type: "stop" | "stop_limit" | "trailing_stop" | null;
     trail_pct: string | null;
   }[];
-  fills: { portfolio: string; symbol: string; side: "buy" | "sell"; qty: string; price: string; at: string }[];
+  fills: { portfolio: string; real?: boolean; symbol: string; side: "buy" | "sell"; qty: string; price: string; at: string }[];
   notes: string[];
 }
 
@@ -239,6 +242,8 @@ export interface TvOrder {
   id: string;
   at: string;
   portfolio: string | null;
+  /** on a real-money portfolio (absent from older servers) */
+  real?: boolean;
   symbol: string;
   side: "buy" | "sell";
   side_label: string;
@@ -266,6 +271,7 @@ export interface TvOrdersData {
     at: string;
     agent: string;
     portfolio: string | null;
+    real?: boolean;
     kind: string;
     kind_label: string;
     action: string;
@@ -277,7 +283,7 @@ export interface TvOrdersData {
     orders: TvOrder[];
   }[];
   orders: TvOrder[];
-  fills: { portfolio: string; symbol: string; side: "buy" | "sell"; side_label: string; qty: string; price: string; at: string; order_id: string }[];
+  fills: { portfolio: string; real?: boolean; symbol: string; side: "buy" | "sell"; side_label: string; qty: string; price: string; at: string; order_id: string }[];
   notes: string[];
 }
 
@@ -306,7 +312,7 @@ export interface TvCampaignChartData {
   /** the total value each day (null before any value) */
   total: (string | null)[];
   /** each portfolio: `start_eur` its value at the campaign start (the last before it) */
-  portfolios: { id: string; name: string; code: string | null; values: (string | null)[]; start_eur?: string | null; twin?: TvChartTwin | null }[];
+  portfolios: { id: string; name: string; code: string | null; values: (string | null)[]; start_eur?: string | null; twin?: TvChartTwin | null; real?: boolean }[];
   goal: {
     label: string;
     start_eur: string;
@@ -368,5 +374,8 @@ export interface TvLabData {
   slots_free: number;
   slots: number;
   laboratorio: { name: string; code: string | null; equity_eur: string | null; positions: number } | null;
+  /** the usage guard (`lab.guard`): state null = never reported; stale = the guard silent for an hour; data_old = the
+   * usage older than 30 minutes. Optional: absent from a server older than the guard. */
+  guard?: { threshold: number; week_pct: number | null; state: "attiva" | "pausa" | "spenta" | null; since: string | null; stale: boolean; data_old: boolean };
   notes: string[];
 }

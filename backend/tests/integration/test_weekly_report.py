@@ -310,3 +310,33 @@ async def test_document_send_error_keeps_the_file_for_the_retry(maker):
     assert (row.status, row.attempts) == ("pending", 1)
     assert "file too big" in row.last_error
     assert await _document(maker, row.id) == b"%PDF-1"
+
+
+async def test_real_money_portfolios_on_their_own_page_never_summed(maker):
+    """Owner 08/12: a real-money portfolio (out of the totals) is shown on a page of its
+    own, «Conti reali», never summed: not in the totals nor in the «fuori dai totali» page
+    (with the simulated drills)."""
+    from smtrading.brokers.models import BrokerLink
+
+    await _configure(maker)
+    await _week(maker)
+    real = await _portfolio(maker, "Conto Vero C", [(rome(8, 10), "90"), (rome(12, 20), "92")],
+                            in_totals=False)
+    async with maker() as s:
+        link = BrokerLink(name="Reale", kind="alpaca_live", live_state="armed")
+        s.add(link)
+        await s.flush()
+        await s.execute(update(Portfolio).where(Portfolio.id == real)
+                        .values(broker_link_id=link.id))
+        await s.commit()
+    await _job(maker, Clock(rome(12, 22, 30))).tick()
+    [row] = await _rows(maker)
+    lines = row.text.split("\n")
+    assert lines[1] == "P&L totale: +30,00 € (+3,00%)"  # the real 2 € not summed
+    assert "Fuori dai totali: 1 portafogli (pagina a parte)" in lines
+    assert "Conti reali: 1 (pagina a parte, mai sommati)" in lines
+    pages = _pdf_pages(await _document(maker, row.id))
+    outside = next(p for p in pages if "Portafogli fuori dai totali" in p)
+    assert "Esperimento B" in outside and "Conto Vero C" not in outside
+    real_page = next(p for p in pages if "Conti reali" in p and "denaro vero" in p)
+    assert "Conto Vero C" in real_page and "Totale conti reali" in real_page

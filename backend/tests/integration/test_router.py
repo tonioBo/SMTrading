@@ -360,6 +360,53 @@ async def test_poll_quotes_all_served_no_error(env):
     assert set(got) == {"BTC-USD", "ETH-USD"} and err is None
 
 
+async def test_poll_quotes_leave_a_reserve_for_the_readers(env):
+    """The poller is a background caller: it leaves BACKGROUND_RESERVE of a provider's
+    bucket to the on-demand reads (an order's price, the live risk checks of a real
+    account), which must never wait behind the quotes polling (08/12/2026: eToro's bucket
+    saturated by the EU poll while a real eToro account was armed)."""
+    router, sm = env
+    await _update_connector(sm, "fake_a", rate_limit_per_min=4)  # reserve: 1 token
+    got, _ = await router.poll_quotes(["BTC-USD", "ETH-USD"])  # 2 of 4 tokens
+    assert {q.provider for q in got.values()} == {"fake_a"}
+    got, _ = await router.poll_quotes(["BTC-USD", "ETH-USD"])  # 2 left: 1 is the reserve
+    assert {q.provider for q in got.values()} == {"fake_b"}
+    # a reader still gets fake_a's last tokens
+    q = await router.get_quotes(["BTC-USD", "ETH-USD"], max_age_s=0)
+    assert {x.provider for x in q.values()} == {"fake_a"}
+
+
+async def test_per_symbol_fallback_gets_small_batches(env):
+    """A big polled chunk (the first provider serves 100 symbols a request) leaves its
+    leftovers to the fallbacks: a provider priced per symbol (no quote_batch_max) gets them
+    in batches of PER_SYMBOL_QUOTE_BATCH, each admitted on its own, never the whole
+    leftover set in one all-or-nothing batch (its bucket could never admit it)."""
+    from smtrading.marketdata.router import PER_SYMBOL_QUOTE_BATCH
+
+    router, sm = env
+    symbols = [f"C{i:02d}-USD" for i in range(12)]
+    async with sm() as s:
+        s.add_all([Instrument(symbol=sym, name=sym, asset_class=AssetClass.crypto,
+                              market="crypto", currency="USD") for sym in symbols])
+        await s.commit()
+    FakeA.mode = "error"
+    got, err = await router.poll_quotes(symbols)
+    assert err is None and set(got) == set(symbols)
+    batches = [b for kind, b in FakeB.calls if kind == "quote"]
+    assert PER_SYMBOL_QUOTE_BATCH == 5
+    assert [len(b) for b in batches] == [5, 5, 2]
+    # a batch-priced provider gets the leftovers in one call
+    FakeB.calls.clear()
+    FakeA.calls.clear()
+    FakeA.mode = "error"
+    FakeB.quote_batch_max = 50
+    try:
+        got, err = await router.poll_quotes(symbols)
+    finally:
+        del FakeB.quote_batch_max
+    assert err is None and [len(b) for k, b in FakeB.calls if k == "quote"] == [12]
+
+
 async def test_fx_same_currency_returns_one(env):
     router, _ = env
     assert await router.get_fx_rate("eur", "EUR") == Decimal(1)
