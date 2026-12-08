@@ -346,14 +346,36 @@ async def test_identity_burst_and_decision_author_mismatch(env):
         s.add(Decision(agent_id=agents[0], kind="other", summary="y",
                        details={"by": "risk manager"}, symbols=[]))
         await s.commit()
-    await _sentinel(env, Clock(now)).tick()
+    clock = Clock(now)
+    await _sentinel(env, clock).tick()
     rows = await _outbox(sm)
     assert len(rows) == 1 and rows[0].level == "critical"
-    # none of the four has a Paperclip run at that time (the fake has no runs)
-    assert "Chiamate a SMTrading senza un ciclo in corso" in rows[0].text
-    assert "Analyst, CEO, Executor, Risk Manager" in rows[0].text
+    # none of the four has a Paperclip run at that time (the fake has no runs): one open
+    # problem each; only «Risk Manager» is a Paperclip agent of the fake
+    for name in ("Analyst", "CEO", "Executor", "Risk Manager"):
+        assert f"Chiamate a SMTrading senza un ciclo in corso: {name}" in rows[0].text
+    assert "nessun agente Paperclip si chiama «Executor»" in rows[0].text
+    assert "nessun agente Paperclip si chiama «Risk Manager»" not in rows[0].text
     assert "firmata da Executor ma scritta «da» Risk Manager" in rows[0].text
     assert "firmata da Risk Manager" not in rows[0].text
+    # the same calls a pass later: nothing new (no alert per minute any more)
+    async with sm() as s:
+        s.add(McpAuditLog(agent_id=agents[2], method="get_quote", params={}, outcome="ok",
+                          latency_ms=1, created_at=now + timedelta(minutes=4)))
+        await s.commit()
+    clock.t = now + timedelta(minutes=5)
+    await _sentinel(env, clock).tick()
+    assert len(await _outbox(sm)) == 1
+    # Paperclip unreadable: the open problems are kept, not resolved by the fallback
+    clock.t = now + timedelta(minutes=60)
+    broken = FakePaperclip()
+    broken.fail = "non raggiungibile"
+    await _sentinel(env, clock, broken).tick()
+    assert len(await _outbox(sm)) == 1
+    # read again, 30 min without such calls: resolved
+    await _sentinel(env, clock).tick()
+    rows = await _outbox(sm)
+    assert len(rows) == 2 and rows[1].text.count("Risolto: Chiamate a SMTrading") == 4
 
 
 # -- 7. leaks -------------------------------------------------------------------------------------

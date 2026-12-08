@@ -83,6 +83,31 @@ def test_failed_runs_of_the_last_30_minutes_are_events():
     assert "zz" in found["run:r4"].title
 
 
+def test_runs_failed_on_the_subscription_limit_are_one_open_problem():
+    """04/12 19:18-22:15: the subscription's session limit failed 25 runs (Paperclip woke
+    PM and QR again and again): 25 alerts for one cause. Now one open problem while such
+    failures keep coming; any other failure is still one event per run."""
+    def quota_run(i, agent, minutes):
+        return {"id": f"q{i}", "agentId": agent, "status": "failed",
+                "errorCode": "provider_quota",
+                "error": "ACP agent reported a terminal limit failure. You've hit your "
+                         "session limit · resets 10:40pm (UTC)",
+                "finishedAt": _iso(NOW - timedelta(minutes=minutes))}
+    runs = [quota_run(1, "a2", 20), quota_run(2, "a6", 12), quota_run(3, "a2", 3),
+            quota_run(4, "a2", 45),  # too old
+            {"id": "r9", "agentId": "a6", "status": "failed", "errorCode": "setup_failed",
+             "error": "Issue is blocked by unresolved blockers",
+             "finishedAt": _iso(NOW - timedelta(minutes=5))}]
+    found = {f.key: f for f in checks.agent_findings(AGENTS, runs, NOW) if f.kind == "run"}
+    assert set(found) == {"run:quota", "run:r9"}
+    q = found["run:quota"]
+    assert not q.event and q.level == "warning"
+    assert q.title == "Cicli degli agenti fermati dal limite dell'abbonamento"
+    assert q.detail.startswith("3 cicli non riusciti in 30 min (CEO, Executor): ")
+    assert "session limit" in q.detail
+    assert found["run:r9"].event
+
+
 def test_blocked_issues_after_30_minutes():
     issues = [{"id": "i1", "identifier": "SMT-1", "title": "PROTEGGI · X", "status": "blocked"},
               {"id": "i2", "identifier": "SMT-2", "title": "Y", "status": "todo"}]
@@ -222,8 +247,48 @@ def test_agents_working_together_in_their_runs_are_not_an_alarm():
             {"agentId": "pc2", "startedAt": "2026-11-23T20:50:00Z", "finishedAt": "2026-11-23T21:01:00Z"}]
     calls = [(minute, n) for n in ("RM", "NA", "CEO", "PM")]
     (f,) = checks.unexplained_calls(calls, "Europe/Rome", checks.run_spans(agents, runs))
-    assert f.level == "critical" and f.title.endswith("(22:00)")
-    assert f.detail.startswith("PM:")  # the only one without a run of its own
+    assert f.level == "critical"
+    assert f.key == "identity:PM"  # the only one without a run of its own
+    assert f.detail.startswith("1 minuto (22:00) con chiamate MCP di PM")
+
+
+def test_calls_without_a_run_are_one_open_problem_per_agent_not_one_per_minute():
+    """06/12 01:24-02:08: the installation test polled with the Sperimentatore's token for
+    45 minutes before its Paperclip agent existed: 45 critical alerts, one per minute.
+    Now one open problem per agent (reminded every 2 h, resolved 30 min after the last
+    such call), and a new agent is told at once."""
+    from smtrading.sentinel import engine
+
+    start = datetime(2026, 12, 6, 0, 24, tzinfo=UTC)
+    known = {"Portfolio Manager"}  # no Paperclip agent «Sperimentatore» yet
+    notes = []
+    state = engine.fresh_state()
+    for step in range(0, 50, 5):  # a pass every 5 min, calls every minute
+        now = start + timedelta(minutes=step)
+        calls = [(start + timedelta(minutes=m), "Sperimentatore") for m in range(step + 1)
+                 if now - (start + timedelta(minutes=m)) <= checks.SECURITY_WINDOW]
+        found = checks.unexplained_calls(calls, "Europe/Rome", {}, known)
+        notes += engine.step(state, found, now, {"identity"})
+    assert [n.what for n in notes] == ["start"]
+    (f,) = checks.unexplained_calls([(start, "Sperimentatore"),
+                                     (start + timedelta(minutes=7), "Sperimentatore"),
+                                     (start + timedelta(minutes=7), "Portfolio Manager")],
+                                    "Europe/Rome", {"Portfolio Manager": [
+                                        (start + timedelta(minutes=6), None)]}, known)
+    assert (f.key, f.kind, f.event, f.level) == (
+        "identity:Sperimentatore", "identity", False, "critical")
+    assert f.title == "Chiamate a SMTrading senza un ciclo in corso: Sperimentatore"
+    assert "2 minuti (01:24-01:31)" in f.detail
+    assert "nessun agente Paperclip si chiama «Sperimentatore»" in f.detail
+    # a Paperclip agent with no run at that time: no «nessun agente» note
+    (g,) = checks.unexplained_calls([(start, "Portfolio Manager")], "Europe/Rome", {}, known)
+    assert "nessun agente Paperclip" not in g.detail and "1 minuto (01:24)" in g.detail
+
+
+def test_the_burst_fallback_has_its_own_kind():
+    minute = datetime(2026, 11, 23, 9, 41, tzinfo=UTC)
+    (f,) = checks.identity_findings([(minute, 6)], "Europe/Rome")
+    assert f.kind == "burst"
 
 
 def test_role_initials_are_the_same_author():
@@ -243,6 +308,25 @@ def test_quota_only_attention_is_not_a_problem_to_report():
     view["reasons"].append("worker: job «plan closer» in ritardo")
     (f,) = checks.health_findings(view)
     assert "plan closer" in f.detail and "twelvedata" not in f.detail
+
+
+def test_every_quota_wording_of_the_health_page_is_not_a_problem_to_report():
+    """04/12 16:24: «twelvedata: quota giornaliera esaurita, non viene più chiamato fino al
+    reset» alone opened an «attenzione» (the wording added on 02/12 did not end like the
+    others). Every demoted-provider text of the health page is quota-only."""
+    from smtrading.admin.system_health import _demoted_text
+    from smtrading.marketdata import quota
+
+    texts = [_demoted_text("twelvedata", {"exhausted": True, "demoted_reason": quota.DAY}),
+             _demoted_text("yahoo", {"exhausted": False, "demoted_reason": quota.QUOTA_429}),
+             _demoted_text("fmp", {"exhausted": False, "demoted_reason": quota.DAY,
+                                   "pct_day": 104, "pct_hour": 0}),
+             _demoted_text("alpaca", {"exhausted": False, "demoted_reason": "hour",
+                                      "pct_day": 0, "pct_hour": 101})]
+    assert checks.health_findings({"status": "attenzione", "reasons": texts}) == []
+    (f,) = checks.health_findings({"status": "attenzione",
+                                   "reasons": [*texts, "10 quotazioni vecchie (us_equity)"]})
+    assert "quotazioni vecchie" in f.detail and "twelvedata" not in f.detail
 
 
 def test_decision_author_mismatch():
