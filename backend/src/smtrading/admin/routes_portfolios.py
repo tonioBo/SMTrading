@@ -44,6 +44,7 @@ from smtrading.admin.routes_intraday import (
     day_values,
 )
 from smtrading.admin.schemas import (
+    BrokerFeeIn,
     CashMoveIn,
     PortfolioCreateIn,
     PortfolioPatchIn,
@@ -718,6 +719,50 @@ async def withdraw_cash(
     redis: RedisClient, idem: Annotated[Idempotency, Depends(idempotent("withdraw"))],
 ):
     return await _cash_move(withdraw, portfolio_id, body, admin, session, redis, idem)
+
+
+@router.post("/portfolios/{portfolio_id}/broker-fees")
+async def book_broker_fee(
+    portfolio_id: UUID, body: BrokerFeeIn, admin: CurrentAdmin, session: DbSession,
+    redis: RedisClient, qs: Quotes,
+    idem: Annotated[Idempotency, Depends(idempotent("broker_fee"))],
+):
+    """«Commissione manuale del broker» (08/12): a broker fee the sync missed, booked as a
+    FEE journal (brokers.manual_fee: converted from the base currency when its cash is
+    short). A real-money portfolio needs the step-up TOTP, before any write. Audited
+    (`admin:portfolio.broker_fee`). {journals, cash}."""
+    from smtrading.brokers.live.service import _require_totp_enabled, _verify_totp
+    from smtrading.brokers.manual_fee import book_manual_fee
+    from smtrading.risk.live_checks import live_link_of
+
+    async def run() -> dict:
+        async with _transaction(session, redis):
+            portfolio = await lock_live_portfolio(session, portfolio_id)
+            real = await live_link_of(session, portfolio) is not None
+            if real:
+                _require_totp_enabled(admin)
+                await _verify_totp(redis, admin, body.totp)
+            amount = parse_decimal(body.amount, "amount")
+            journals = await book_manual_fee(
+                session, qs, portfolio_id, amount=amount, currency=body.currency,
+                reason=body.reason, order_id=body.order_id, author_id=admin.email)
+            fee = journals[-1]
+            await write_audit(
+                session, agent_id=None, method="admin:portfolio.broker_fee",
+                params={"portfolio_id": portfolio_id, "amount": amount,
+                        "currency": body.currency.strip().upper(),
+                        "reason": body.reason.strip(), "order_id": body.order_id,
+                        "real": real, "by": admin.email,
+                        "journal_ids": [j.id for j in journals]},
+                outcome="ok", latency_ms=0)
+            out = {
+                "journals": [journal_dto(j) for j in journals],
+                "journal": journal_dto(fee),
+                "cash": to_jsonable(await get_cash_balances(session, portfolio_id)),
+            }
+        return out
+
+    return await idem.run(run)
 
 
 @router.post("/journals/{journal_id}/reverse")

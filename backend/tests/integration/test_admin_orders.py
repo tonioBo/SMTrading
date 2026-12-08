@@ -488,3 +488,106 @@ async def test_admin_order_valid_until(admin):
     assert r.status_code == 400, r.text
     assert r.json()["details"]["field"] == "valid_until"
     assert len(await _orders(admin.sm, pid)) == 1
+
+
+# -- manual broker fee (owner decision, 08/12) --------------------------------------------
+
+def _fee(**kw) -> dict:
+    return {"amount": "1", "currency": "USD", "reason": "chiusura eToro senza commissione",
+            **kw}
+
+
+async def _cash(c, pid) -> dict:
+    r = await c.get(f"/api/portfolios/{pid}/valuation")
+    assert r.status_code == 200, r.text
+    return {k: D(v) for k, v in r.json()["cash"].items()}
+
+
+async def test_broker_fee_books_a_fee_converted_from_the_base_cash(admin):
+    """A USD fee on a EUR portfolio with no USD: FX from EUR (with its FX fee), then a FEE
+    journal into system_fees (a cost, not a withdrawal); shown among the movements with
+    its reason; audited; once per Idempotency-Key."""
+    c = admin.client
+    pid = await _portfolio(c)
+    key = {"Idempotency-Key": "fee-" + uuid.uuid4().hex}
+    r = await c.post(f"/api/portfolios/{pid}/broker-fees", json=_fee(), headers=key)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    fx, fee = out["journals"]
+    assert fx["type"] == "FX" and fee["type"] == "FEE" and out["journal"] == fee
+    assert fee["author_type"] == "admin" and fee["author_id"] == admin.email
+    assert fee["reason"] == "commissione manuale del broker: chiusura eToro senza commissione"
+    cash = {k: D(v) for k, v in out["cash"].items()}
+    # 1 USD at 1,25 = 0,80 EUR; the seeded FX fee (0,25 %) rounds to 0 on it
+    assert cash["USD"] == 0 and cash["EUR"] == D("9999.20")
+    assert fx["order_id"] is None and fee["order_id"] is None
+    again = await c.post(f"/api/portfolios/{pid}/broker-fees", json=_fee(), headers=key)
+    assert again.status_code == 200 and again.json()["journal"]["id"] == fee["id"]
+    r = await c.get(f"/api/portfolios/{pid}/transactions", params={"type": "FEE"})
+    (item,) = r.json()["items"]
+    assert item["id"] == fee["id"] and item["reason"] == fee["reason"]
+    (audit,) = await _audits(admin.sm, "admin:portfolio.broker_fee")
+    p = audit.params
+    assert p["amount"] == "1" and p["currency"] == "USD" and p["real"] is False
+    assert p["reason"] == "chiusura eToro senza commissione" and p["by"] == admin.email
+    # USD cash on hand: no conversion
+    r = await c.post(f"/api/portfolios/{pid}/deposit", json={"amount": "5", "currency": "USD"})
+    assert r.status_code == 200, r.text
+    r = await c.post(f"/api/portfolios/{pid}/broker-fees", json=_fee(amount="0.5"))
+    assert r.status_code == 200, r.text
+    assert [j["type"] for j in r.json()["journals"]] == ["FEE"]
+    assert D(r.json()["cash"]["USD"]) == D("4.5")
+
+
+async def test_broker_fee_refusals(admin):
+    c = admin.client
+    pid, other = await _portfolio(c), await _portfolio(c)
+    for amount in ("0", "-1", "50.01"):
+        r = await c.post(f"/api/portfolios/{pid}/broker-fees", json=_fee(amount=amount))
+        assert r.status_code == 400 and r.json()["code"] == "INVALID_AMOUNT", r.text
+    r = await c.post(f"/api/portfolios/{pid}/broker-fees", json=_fee(reason="  "))
+    assert r.status_code == 400 and r.json()["details"]["field"] == "reason", r.text
+    r = await c.post(f"/api/portfolios/{other}/orders", json=_aapl())
+    assert r.status_code == 200, r.text
+    r = await c.post(f"/api/portfolios/{pid}/broker-fees",
+                     json=_fee(order_id=r.json()["id"]))
+    assert r.status_code == 404 and r.json()["details"]["field"] == "order_id", r.text
+    assert (await c.post(f"/api/portfolios/{pid}/archive")).status_code == 200
+    r = await c.post(f"/api/portfolios/{pid}/broker-fees", json=_fee())
+    assert r.status_code >= 400 and r.json()["code"] == "PORTFOLIO_ARCHIVED", r.text
+    assert await _audits(admin.sm, "admin:portfolio.broker_fee") == []
+
+
+async def test_broker_fee_with_order_carries_it(admin):
+    """With an order of the portfolio: the FEE journal carries the order and its fill
+    (the «Strategie» costs count it)."""
+    c = admin.client
+    pid = await _portfolio(c)
+    r = await c.post(f"/api/portfolios/{pid}/orders", json=_aapl())
+    assert r.status_code == 200 and r.json()["status"] == "filled", r.text
+    oid = r.json()["id"]
+    r = await c.post(f"/api/portfolios/{pid}/broker-fees", json=_fee(order_id=oid))
+    assert r.status_code == 200, r.text
+    fee = r.json()["journal"]
+    assert fee["order_id"] == oid and fee["fill_id"] is not None
+
+
+async def test_broker_fee_on_a_real_portfolio_needs_the_totp(admin):
+    pid = await _live(admin)
+    for totp in (None, "000000"):
+        r = await admin.client.post(f"/api/portfolios/{pid}/broker-fees", json=_fee(totp=totp))
+        assert r.status_code == 403, r.text
+        assert r.json()["code"] == "FORBIDDEN" and r.json()["details"]["field"] == "totp"
+    r = await admin.plain.post(f"/api/portfolios/{pid}/broker-fees",
+                               json=_fee(totp=admin.codes.totp.now()))
+    assert r.status_code == 403 and r.json()["details"]["field"] == "totp", r.text
+    async with admin.sm() as s:
+        from smtrading.ledger.models import Journal, JournalType
+
+        assert await s.scalar(select(func.count()).select_from(Journal).where(
+            Journal.type == JournalType.FEE)) == 0
+    r = await admin.client.post(f"/api/portfolios/{pid}/broker-fees",
+                                json=_fee(totp=await admin.codes.fresh()))
+    assert r.status_code == 200, r.text
+    (audit,) = await _audits(admin.sm, "admin:portfolio.broker_fee")
+    assert audit.params["real"] is True and "totp" not in audit.params

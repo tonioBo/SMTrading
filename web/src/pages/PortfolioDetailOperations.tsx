@@ -1,7 +1,7 @@
-import { ArrowDownToLine, ArrowUpFromLine, RotateCcw } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Receipt, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { useCashMove, useIdempotencyKey, useResetPortfolio } from "@/api/hooks/portfolios";
+import { useBrokerFee, useCashMove, useIdempotencyKey, useResetPortfolio } from "@/api/hooks/portfolios";
 import type { Portfolio } from "@/api/types";
 import { AmountPreview } from "@/components/AmountPreview";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -81,6 +81,109 @@ function CashMoveDialog({ portfolio, kind, onClose }: { portfolio: Portfolio; ki
   );
 }
 
+/** The highest broker fee the server accepts (in the fee's currency). */
+const MAX_BROKER_FEE = 50;
+
+/** «Commissione del broker»: a fee the broker charged and the sync missed, booked as a cost
+ * (FEE journal; converted from the base currency when that cash is short). A real-money
+ * portfolio asks for the TOTP code. One Idempotency-Key per opening. */
+function BrokerFeeDialog({ portfolio, onClose }: { portfolio: Portfolio; onClose: () => void }) {
+  const key = useIdempotencyKey();
+  const fee = useBrokerFee(portfolio.id);
+  const real = Boolean(portfolio.live_state);
+  const [amount, setAmount] = useState("");
+  const [currency, setCurrency] = useState("USD");
+  const [reason, setReason] = useState("");
+  const [orderId, setOrderId] = useState("");
+  const [totp, setTotp] = useState("");
+  const [errors, setErrors] = useState<{ amount?: string; reason?: string; totp?: string }>({});
+  const serverField = errorField(fee.error);
+  const fieldError = (name: string, local?: string) =>
+    local ?? (fee.error && serverField === name ? errorMessage(fee.error) : undefined);
+  const shownFields = ["amount", "reason", "order_id", "totp"];
+
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title="Commissione del broker"
+      description={`Registra come costo una commissione che il broker ha addebitato e che la sincronizzazione non ha registrato (portafoglio ${portfolio.name}). Resta nei movimenti con la motivazione.`}
+      confirmLabel="Registra commissione"
+      pending={fee.isPending}
+      error={fee.error && !shownFields.includes(serverField ?? "") ? errorMessage(fee.error) : null}
+      onConfirm={() => {
+        const value = normalizeAmount(amount);
+        const positive = value !== null && /[1-9]/.test(value);
+        const next = {
+          amount: !positive
+            ? amountError(amount) === AMBIGUOUS_AMOUNT_MESSAGE
+              ? AMBIGUOUS_AMOUNT_MESSAGE
+              : "Inserisci un importo positivo"
+            : Number(value) > MAX_BROKER_FEE
+              ? `Al massimo ${MAX_BROKER_FEE} per commissione`
+              : undefined,
+          reason: reason.trim() ? undefined : "La motivazione è obbligatoria",
+          totp: real && !/^\d{6}$/.test(totp.trim()) ? "Inserisci il codice TOTP a 6 cifre" : undefined,
+        };
+        setErrors(next);
+        if (next.amount || next.reason || next.totp) return;
+        const ccy = currency.trim().toUpperCase();
+        fee.mutate(
+          {
+            body: {
+              amount: value!,
+              currency: ccy,
+              reason: reason.trim(),
+              ...(orderId.trim() ? { order_id: orderId.trim() } : {}),
+              ...(real ? { totp: totp.trim() } : {}),
+            },
+            key,
+          },
+          {
+            onSuccess: () => {
+              toast.success(`Commissione del broker registrata: ${formatMoney(value!, ccy)}`);
+              onClose();
+            },
+          },
+        );
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <FormField label="Importo" error={fieldError("amount", errors.amount)} hint={<AmountPreview input={amount} currency={currency} />}>
+          <Input
+            value={amount}
+            onChange={(e) => {
+              setAmount(e.target.value);
+              setErrors((x) => ({ ...x, amount: undefined }));
+            }}
+            inputMode="decimal"
+            placeholder="1,00"
+            autoFocus
+          />
+        </FormField>
+        <FormField label="Valuta">
+          <Input value={currency} onChange={(e) => setCurrency(e.target.value)} />
+        </FormField>
+        <div className="sm:col-span-2">
+          <FormField label="Motivazione" error={fieldError("reason", errors.reason)}>
+            <Input value={reason} onChange={(e) => setReason(e.target.value)} />
+          </FormField>
+        </div>
+        <div className="sm:col-span-2">
+          <FormField label="Ordine (facoltativo)" error={fieldError("order_id")} hint="L'id dell'ordine di questo portafoglio a cui appartiene la commissione">
+            <Input value={orderId} onChange={(e) => setOrderId(e.target.value)} autoComplete="off" />
+          </FormField>
+        </div>
+        {real && (
+          <FormField label="Codice TOTP" error={fieldError("totp", errors.totp)} hint="Portafoglio con denaro reale: serve il codice">
+            <Input value={totp} onChange={(e) => setTotp(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
+          </FormField>
+        )}
+      </div>
+    </ConfirmDialog>
+  );
+}
+
 function ResetDialog({ portfolio, onClose }: { portfolio: Portfolio; onClose: () => void }) {
   const key = useIdempotencyKey();
   const reset = useResetPortfolio(portfolio.id);
@@ -149,7 +252,7 @@ function ResetDialog({ portfolio, onClose }: { portfolio: Portfolio; onClose: ()
   );
 }
 
-type Dialog = "deposit" | "withdraw" | "reset" | null;
+type Dialog = "deposit" | "withdraw" | "reset" | "broker-fee" | null;
 
 export function Operations({ portfolio }: { portfolio: Portfolio }) {
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -193,6 +296,19 @@ export function Operations({ portfolio }: { portfolio: Portfolio }) {
           </Button>
         </CardContent>
       </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Commissione del broker</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm text-muted">
+          <p>Registra una commissione addebitata dal broker e mancata nella sincronizzazione.</p>
+          <Button variant="outline" onClick={() => setDialog("broker-fee")}>
+            <Receipt />
+            Registra commissione
+          </Button>
+        </CardContent>
+      </Card>
+      {dialog === "broker-fee" && <BrokerFeeDialog portfolio={portfolio} onClose={close} />}
       {(dialog === "deposit" || dialog === "withdraw") && <CashMoveDialog portfolio={portfolio} kind={dialog} onClose={close} />}
       {dialog === "reset" && <ResetDialog portfolio={portfolio} onClose={close} />}
     </div>

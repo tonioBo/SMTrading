@@ -104,6 +104,15 @@ class CashMoveIn(BaseModel):
     reason: str | None = None
 
 
+class BrokerFeeIn(BaseModel):
+    """A broker fee the sync missed, booked by hand (POST /portfolios/{id}/broker-fees)."""
+    amount: Num
+    currency: Annotated[str, Field(max_length=16)]
+    reason: Annotated[str, Field(max_length=500)]
+    order_id: uuid.UUID | None = None
+    totp: TotpCode | None = None  # a real-money portfolio: the step-up code
+
+
 class ReverseIn(BaseModel):
     reason: str = ""
 
