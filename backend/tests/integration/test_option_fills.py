@@ -28,6 +28,7 @@ from smtrading.seed import run_seed
 
 D = Decimal
 OCC = "AAPL270115C00200000"
+PUT = "AAPL270115P00250000"
 NOW = datetime(2026, 12, 9, 16, 0, tzinfo=UTC)  # Wednesday 11:00 in New York
 
 
@@ -59,6 +60,13 @@ async def maker(fresh_db):
         s.add(OptionContract(symbol=OCC, underlying="AAPL", root="AAPL", expiry=date(2027, 1, 15),
                              strike=D(200), right="call", style="american", multiplier=100,
                              standard=True, penny=True, tradable=True))
+        s.add(Instrument(symbol=PUT, name=PUT, asset_class=AssetClass.us_option, market="NASDAQ",
+                         currency="USD", lot_size=D(100), tick_size=D("0.01"), shortable=False,
+                         active=True, provider_symbols={}, source=InstrumentSource.auto))
+        await s.flush()
+        s.add(OptionContract(symbol=PUT, underlying="AAPL", root="AAPL", expiry=date(2027, 1, 15),
+                             strike=D(250), right="put", style="american", multiplier=100,
+                             standard=True, penny=True, tradable=True))
         await switch.set_options_switch(s, on=True, actor="t")
         await s.commit()
     yield sm
@@ -79,14 +87,16 @@ def qs():
     q.set_fx("EUR", "USD", D("1.25"))
     q.set_quote("AAPL", D("219.90"), D("220.10"), D("220.00"), ts=NOW)
     q.set_quote(OCC, D("2.30"), D("2.40"), None, ts=NOW, provider="alpaca_options")
+    q.set_quote(PUT, D("30.00"), D("30.20"), None, ts=NOW, provider="alpaca_options")
     return q
 
 
-async def _portfolio(maker):
+async def _portfolio(maker, cash=10000):
     async with maker() as s:
-        prof = RiskProfile(name=f"F-{uuid.uuid4().hex[:6]}", options_enabled=True)
+        prof = RiskProfile(name=f"F-{uuid.uuid4().hex[:6]}", options_enabled=True,
+                           options_max_pct=D(50), options_max_premium_trade_eur=D(5000))
         s.add(prof)
-        p = await create_portfolio(s, name=f"F-{uuid.uuid4().hex[:8]}", initial_cash=D(10000))
+        p = await create_portfolio(s, name=f"F-{uuid.uuid4().hex[:8]}", initial_cash=D(cash))
         await s.flush()
         p.risk_profile_id, p.options_enabled = prof.id, True
         await s.commit()
@@ -225,3 +235,69 @@ async def test_report_and_strategies_close_an_option_settled_at_expiry(maker, re
     assert ops["trades_closed"] == 1
     assert ops["options"]["fills"] == 0 and ops["options"]["realized_pnl_eur"] > 0
     assert rows and rows[0].closed_trades == 1 and rows[0].open_positions == 0
+
+
+def _rows(rows, pid, symbol):
+    return [r for r in rows if r.portfolio_id == pid and r.symbol == symbol]
+
+
+async def test_exercised_put_sells_the_shares_with_a_fill(maker, redis, qs):
+    """I3: the shares an exercise sells are a fill (system order), so the fill-based
+    journal closes the shares' trade at the underlying's price, reason «Esercitata»."""
+    from smtrading.options import expiry
+    from smtrading.performance.journal import trade_rows
+
+    pid = await _portfolio(maker, cash=40000)
+    await _place(maker, qs, pid, symbol="AAPL", type=OrderType.market, limit_price=None)
+    await _place(maker, qs, pid, symbol=PUT, limit_price=D("30.20"))
+    async with maker() as s:
+        assert await expiry.settle_expired(s, qs, date(2027, 1, 15)) >= 1
+        await s.commit()
+    async with maker() as s:
+        fill = await s.scalar(select(Fill).where(Fill.portfolio_id == pid,
+                                                 Fill.symbol == "AAPL",
+                                                 Fill.side == OrderSide.sell))
+        assert fill is not None and (fill.qty, fill.price) == (D(100), D("220.00"))
+        order = await s.get(Order, fill.order_id)
+        assert (order.source, order.status, order.filled_qty) == (
+            "system", OrderStatus.filled, D(100))
+        rows = await trade_rows(s, qs)
+    [shares] = _rows(rows, pid, "AAPL")
+    assert shares.outcome != "open" and shares.open_qty == 0
+    assert shares.exit_price == D("220.00") and shares.exit_reason == "option_exercise"
+    [put] = _rows(rows, pid, PUT)
+    assert put.open_qty == 0 and put.exit_price == D(30)
+    # minor 1: the journal rows of an option speak in contracts too
+    assert (put.contracts, put.open_contracts) == (1, 0)
+    assert (shares.contracts, shares.open_contracts) == (None, None)
+
+
+async def test_exercised_call_buys_the_shares_with_a_fill(maker, redis, qs):
+    """I3: the shares an exercise buys open a trade in the fills, so selling them later
+    closes it (no phantom short)."""
+    from smtrading.ledger.models import AccountKind, JournalType
+    from smtrading.ledger.service import LineSpec, get_or_create_account, post_journal
+    from smtrading.options import expiry
+    from smtrading.performance.journal import trade_rows
+
+    pid = await _portfolio(maker)
+    await _place(maker, qs, pid, limit_price=D("2.40"))
+    async with maker() as s:  # USD for the shares (as a USD-funded portfolio would have)
+        acct = await get_or_create_account(s, portfolio_id=pid, asset="USD",
+                                           kind=AccountKind.cash)
+        eq = await get_or_create_account(s, portfolio_id=None, asset="USD",
+                                         kind=AccountKind.system_equity)
+        await post_journal(s, type=JournalType.DEPOSIT, lines=[
+            LineSpec(acct.id, D(30000)), LineSpec(eq.id, D(-30000))],
+            author_type="system", author_id=None)
+        assert await expiry.settle_expired(s, qs, date(2027, 1, 15)) >= 1
+        await s.commit()
+    async with maker() as s:
+        [shares] = _rows(await trade_rows(s, qs), pid, "AAPL")
+    assert (shares.direction, shares.outcome, shares.open_qty) == ("long", "open", D(100))
+    assert shares.entry_price == D("220.00")
+    await _place(maker, qs, pid, symbol="AAPL", side=OrderSide.sell, type=OrderType.market,
+                 limit_price=None)
+    async with maker() as s:
+        [shares] = _rows(await trade_rows(s, qs), pid, "AAPL")
+    assert shares.direction == "long" and shares.open_qty == 0 and shares.outcome != "open"

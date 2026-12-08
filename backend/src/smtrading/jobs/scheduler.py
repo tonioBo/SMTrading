@@ -61,8 +61,8 @@ SNAPSHOT_INTERVAL_S = 300
 RECONCILE_INTERVAL_S = 300
 ACTIVITY_FLUSH_INTERVAL_S = 60  # the coalesced rows of the anonymous rate limit
 OPTION_CLOSE_INTERVAL_S = 300
-OPTION_EXPIRY_AT = time(21, 45)
-OPTION_REFRESH_AT = time(12)  # UTC, before the New York open  # UTC: after 16:30 New York, summer and winter
+OPTION_EXPIRY_AT = time(21, 45)  # UTC: after 16:30 New York, summer and winter
+OPTION_REFRESH_AT = time(12)  # UTC, before the New York open
 DAILY_RETRY_S = 300
 CATCH_UP_DAYS = 7
 

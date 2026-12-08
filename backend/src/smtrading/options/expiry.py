@@ -9,14 +9,19 @@ options, also with the system switch off (a position never stays open past its e
   expired on or before `day`. Out of the money (intrinsic < 0.01): `expire`, the position
   to zero at price 0. In the money: `exercise` when the portfolio can (a call: the USD
   cash for the shares; a put: the shares), recorded as the option closed at its intrinsic
-  value and the shares bought/sold at the underlying's price (cash at the strike, net);
+  value and the shares bought/sold at the underlying's price (cash at the strike, net),
+  the shares' leg also as a filled `system` order with its fill (`opt-exercise-<symbol>`)
+  so the fill-based views (trade journal, Resoconto, strategies) see the shares move;
   otherwise `cash_settle` at the intrinsic value with a note. The contract's instrument is
-  deactivated.
+  deactivated. The underlying's price is the current one on the expiry day (the job runs
+  after the close); a run caught up on a later day uses the expiry day's close (daily
+  bar), or the current price when no bar is available.
 
 Portfolios linked to a broker are left to the broker (its own activities, spec §6).
 """
 
 import logging
+import uuid
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, localcontext
 from zoneinfo import ZoneInfo
@@ -26,9 +31,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.common.errors import SMTError
 from smtrading.common.money import decimal_to_str, quantize_money
-from smtrading.engine.models import OPEN_STATUSES, Order, OrderSide, OrderType, TimeInForce
+from smtrading.engine.models import (
+    OPEN_STATUSES,
+    Fill,
+    Order,
+    OrderSide,
+    OrderStatus,
+    OrderType,
+    TimeInForce,
+)
 from smtrading.engine.quotesource import QuoteSource
-from smtrading.events import notify
+from smtrading.events import notify, queue_track, queue_untrack
 from smtrading.instruments.market_hours import session_on
 from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.ledger.models import AccountKind, JournalType
@@ -161,6 +174,34 @@ async def close_before_expiry(session: AsyncSession, qs: QuoteSource, now: datet
     return sent
 
 
+async def _expiry_close(qs: QuoteSource, symbol: str, expiry: date) -> Decimal | None:
+    """The underlying's close of the expiry day (its daily bar), for a settlement caught up
+    on a later day; None when the source has no bars or none for that day."""
+    get_bars = getattr(qs, "get_bars", None)
+    if get_bars is None:
+        return None
+    from smtrading.marketdata.types import Timeframe
+
+    start = datetime.combine(expiry, time(0), NY).astimezone(UTC)
+    try:
+        bars = await get_bars(symbol, Timeframe.d1, start, start + timedelta(days=1))
+    except Exception:  # noqa: BLE001 - a data error must not stop the settlement
+        log.warning("%s: no daily bar for %s, settling at the current price", symbol, expiry)
+        return None
+    return bars[-1].close if bars and bars[-1].close > 0 else None
+
+
+async def _settlement_price(qs: QuoteSource, contract: OptionContract,
+                            now: datetime) -> Decimal | None:
+    """The underlying's price the expiry settles at: the current one on the expiry day
+    (the job runs after the close), the expiry day's close when caught up later."""
+    if ny_today(now) > contract.expiry:
+        close = await _expiry_close(qs, contract.underlying, contract.expiry)
+        if close is not None:
+            return close
+    return await _spot(qs, contract.underlying)
+
+
 async def _spot(qs: QuoteSource, symbol: str) -> Decimal | None:
     try:
         q = (await qs.get_quotes([symbol])).get(symbol)
@@ -208,12 +249,29 @@ async def _close_option_position(session: AsyncSession, position: Position,
     await session.flush()
 
 
+EXERCISE_PREFIX = "opt-exercise-"
+
+
+def _exercise_order(portfolio: Portfolio, symbol: str, contract: OptionContract,
+                    qty: Decimal, spot: Decimal) -> Order:
+    """The `system` order, already filled, of the shares an exercise buys (call) or sells
+    (put) at the underlying's price: the ledger books them in the expiry's journal, the
+    order and its fill let the fill-based views (trade journal, Resoconto, strategies)
+    see them. The trade journal names it «Esercitata»."""
+    side = OrderSide.buy if contract.right == "call" else OrderSide.sell
+    return Order(
+        portfolio_id=portfolio.id, agent_id=None, symbol=contract.underlying, side=side,
+        type=OrderType.market, tif=TimeInForce.day, qty=qty, filled_qty=qty,
+        avg_fill_price=spot, status=OrderStatus.filled, source="system",
+        reduce_only=side == OrderSide.sell, client_order_id=f"{EXERCISE_PREFIX}{symbol}")
+
+
 async def _settle_one(session: AsyncSession, qs: QuoteSource, position: Position,
-                      contract: OptionContract, portfolio: Portfolio) -> str:
+                      contract: OptionContract, portfolio: Portfolio, now: datetime) -> str:
     await lock_portfolio(session, portfolio.id)
     qty = position.qty
     contracts = int(abs(qty) / OPTION_MULTIPLIER)
-    spot = await _spot(qs, contract.underlying)
+    spot = await _settlement_price(qs, contract, now)
     value = intrinsic(contract.right, contract.strike, spot) if spot is not None else Decimal(0)
     if spot is None:
         log.error("option %s of %s: underlying price unknown at expiry, settled as worthless",
@@ -249,14 +307,31 @@ async def _settle_one(session: AsyncSession, qs: QuoteSource, position: Position
                        else "azioni non possedute"))
     reason = {"expire": "scadenza", "exercise": "esercizio a scadenza",
               "cash_settle": "liquidazione a scadenza"}[kind]
-    await post_journal(
+    stock_order = None
+    if kind == "exercise":  # the shares' leg is a fill too (the fill-based views see it)
+        stock_order = _exercise_order(portfolio, position.symbol, contract, qty, spot)
+        session.add(stock_order)
+        await session.flush()
+    fill_id = uuid.uuid4() if stock_order is not None else None
+    journal = await post_journal(
         session, type=JournalType.CORPORATE_ACTION, lines=lines, author_type="system",
         author_id=AUTHOR, reason=f"{reason} {position.symbol}",
+        order_id=stock_order.id if stock_order is not None else None, fill_id=fill_id,
         allow_negative=frozenset({AccountKind.position}) if qty < 0 else frozenset())
     await _close_option_position(session, position, price)
-    if kind == "exercise":
-        stock_side = OrderSide.buy if contract.right == "call" else OrderSide.sell
-        await upsert_position(session, portfolio.id, contract.underlying, stock_side, qty, spot)
+    if stock_order is not None:
+        stock = await upsert_position(session, portfolio.id, contract.underlying,
+                                      stock_order.side, qty, spot)
+        if stock.qty == 0:
+            queue_untrack(session, contract.underlying, "positions")
+        elif stock.qty == qty and stock_order.side == OrderSide.buy:
+            queue_track(session, contract.underlying, "positions")
+        session.add(Fill(
+            id=fill_id, order_id=stock_order.id, portfolio_id=portfolio.id,
+            symbol=contract.underlying, side=stock_order.side, qty=qty, price=spot,
+            quote_last=spot, source="sim", fee_amount=Decimal(0), fee_currency="USD",
+            fee_rule_id=None, journal_id=journal.id))
+        await session.flush()
     session.add(OptionEvent(
         portfolio_id=portfolio.id, symbol=position.symbol, kind=kind, contracts=contracts,
         strike=contract.strike, underlying_price=spot, source="sim", note=note))
@@ -268,10 +343,12 @@ async def _settle_one(session: AsyncSession, qs: QuoteSource, position: Position
     return kind
 
 
-async def settle_expired(session: AsyncSession, qs: QuoteSource, day: date) -> int:
+async def settle_expired(session: AsyncSession, qs: QuoteSource, day: date,
+                         now: datetime | None = None) -> int:
     """Settles every position on a contract expired on or before `day` (so a missed day is
-    settled by the next run as well); deactivates the expired contracts. Each position in a
-    savepoint; does not commit."""
+    settled by the next run as well, at the expiry day's close); deactivates the expired
+    contracts. Each position in a savepoint; does not commit."""
+    now = now or datetime.now(UTC)
     n = 0
     for position, contract, portfolio in await _held_options(session):
         if contract.expiry > day:
@@ -279,7 +356,7 @@ async def settle_expired(session: AsyncSession, qs: QuoteSource, day: date) -> i
         symbol, pid = position.symbol, portfolio.id
         try:
             async with session.begin_nested():
-                kind = await _settle_one(session, qs, position, contract, portfolio)
+                kind = await _settle_one(session, qs, position, contract, portfolio, now)
         except Exception:
             log.exception("option %s of %s not settled", symbol, pid)
             continue
@@ -293,11 +370,6 @@ async def settle_expired(session: AsyncSession, qs: QuoteSource, day: date) -> i
         inst.active = False
     await session.flush()
     return n
-
-
-def settle_due(now: datetime) -> bool:
-    """After 16:30 New York."""
-    return now.astimezone(NY).time() >= time(16, 30)
 
 
 def ny_today(now: datetime | None = None) -> date:

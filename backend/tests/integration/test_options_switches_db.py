@@ -90,6 +90,36 @@ async def test_portfolio_flag(admin):  # noqa: F811
     assert r.status_code == 400 and "opzioni" in r.text
 
 
+async def test_flagged_portfolio_not_linked_to_a_broker_without_options(admin):  # noqa: F811
+    """Minor 5: a portfolio admitting options cannot be linked to eToro / Trading 212 (no
+    options in their API): the link is refused until the flag is removed; Alpaca is fine."""
+    from smtrading.brokers.live.account import encrypt_live_config
+    from smtrading.brokers.models import BrokerLink
+    from smtrading.brokers.service import link_portfolio
+    from smtrading.common.errors import SMTError
+    from smtrading.portfolios.models import Portfolio
+
+    c = admin.client
+    p = await _portfolio(c)
+    assert (await c.patch(f"/api/portfolios/{p['id']}",
+                          json={"options_enabled": True})).status_code == 200
+    pid = uuid.UUID(p["id"])
+    async with admin.sm() as s:
+        t212 = BrokerLink(name="T212b", kind="t212_demo", live_state="dry_run",
+                          health_failures=0, config_encrypted=encrypt_live_config(
+                              {"api_key": "K", "api_secret": "S"}))
+        s.add(t212)
+        await s.flush()
+        try:
+            await link_portfolio(s, pid, t212.id)
+            raise AssertionError("linked")
+        except SMTError as e:
+            assert "opzioni" in e.message and e.details.get("field") == "link_id"
+        await s.rollback()
+    async with admin.sm() as s:
+        assert (await s.get(Portfolio, pid)).broker_link_id is None
+
+
 def _alembic(url: str, *args: str) -> None:
     import subprocess
 

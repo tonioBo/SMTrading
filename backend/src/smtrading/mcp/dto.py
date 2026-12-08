@@ -98,7 +98,15 @@ _AGENT_KINDS = {"admin.watch_changed": "watch_changed"}
 
 
 def order_dto(o: Order) -> dict[str, Any]:
-    return _pick(o, ORDER_FIELDS)
+    """ORDER_FIELDS; an option order adds `contracts` and `filled_contracts` (its qty in
+    contracts: the ledger counts 100 per contract, spec opzioni §3)."""
+    from smtrading.options.occ import OPTION_MULTIPLIER, is_occ
+
+    out = _pick(o, ORDER_FIELDS)
+    if is_occ(o.symbol):
+        out["contracts"] = None if o.qty is None else int(o.qty / OPTION_MULTIPLIER)
+        out["filled_contracts"] = int((o.filled_qty or 0) / OPTION_MULTIPLIER)
+    return out
 
 
 def is_admin_actor(v: Any) -> bool:

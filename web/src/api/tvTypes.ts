@@ -261,6 +261,8 @@ export interface TvOrder {
   avg_fill_price: string | null;
   role: string | null;
   decision_id: number | null;
+  /** an option order: its qty in contracts (missing otherwise) */
+  contracts?: number;
 }
 
 export interface TvOrdersData {

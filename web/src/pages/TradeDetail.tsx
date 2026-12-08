@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { errorMessage } from "@/lib/errors";
 import { formatDateTime, formatHolding, formatMoney, formatQty } from "@/lib/format";
+import { contractsLabel } from "@/lib/options";
 import { cn } from "@/lib/utils";
 import { NO_STRATEGY } from "@/lib/trades";
 import { chartMoney, fillMarkers, protectionLines, toCandles, tradeChartWindow, type PriceLine } from "@/lib/priceChart";
@@ -120,7 +121,7 @@ function OrdersTable({ orders }: { orders: TradeOrder[] }) {
               </TableCell>
               <TableCell className="num whitespace-nowrap">{formatDateTime(o.created_at)}</TableCell>
               <TableCell>{`${SIDE_LABELS[o.side] ?? o.side} ${TYPE_LABELS[o.type] ?? o.type}`}</TableCell>
-              <TableCell className="num text-right">{o.qty == null ? "—" : formatQty(o.qty)}</TableCell>
+              <TableCell className="num text-right">{o.contracts != null ? contractsLabel(o.contracts) : o.qty == null ? "—" : formatQty(o.qty)}</TableCell>
               <TableCell className="num text-right">{o.limit_price ?? o.stop_price ?? (o.avg_fill_price ? formatQty(o.avg_fill_price) : "—")}</TableCell>
               <TableCell>{STATUS_LABELS[o.status] ?? o.status}</TableCell>
               <TableCell>{o.agent ?? SOURCE_LABELS[o.source] ?? o.source}</TableCell>
@@ -271,7 +272,7 @@ export default function TradeDetail() {
                 </Fact>
                 <Fact label="Strategia">{t.strategy_ref ? `${t.strategy_ref}${t.strategy_name ? ` · ${t.strategy_name}` : ""}` : NO_STRATEGY}</Fact>
                 <Fact label="Proposta">{t.proposal_ref ?? "—"}</Fact>
-                <Fact label="Ingresso">{`${formatQty(t.qty)} × ${money(t.entry_price, t.currency)}`}</Fact>
+                <Fact label="Ingresso">{`${t.contracts != null ? contractsLabel(t.contracts) : formatQty(t.qty)} × ${money(t.entry_price, t.currency)}`}</Fact>
                 <Fact label={t.closed_at ? "Uscita" : "Prezzo attuale"}>{t.closed_at ? money(t.exit_price, t.currency) : money(t.mark, t.currency)}</Fact>
                 <Fact label="Aperta">{formatDateTime(t.opened_at)}</Fact>
                 <Fact label="Chiusa">{t.closed_at ? formatDateTime(t.closed_at) : "ancora aperta"}</Fact>

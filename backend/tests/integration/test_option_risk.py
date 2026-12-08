@@ -127,6 +127,44 @@ async def test_market_close_becomes_limit_at_bid(db_session, seeded, qs):
     assert e.value.code == ErrorCode.PROVIDER_UNAVAILABLE
 
 
+async def test_market_close_retry_with_same_client_order_id_is_idempotent(
+        db_session, seeded, qs):
+    """Minor 6: a market sell-to-close retried with its client_order_id after the bid moved
+    (or vanished) gives back the first order, not «reused with different parameters»."""
+    p = await _portfolio(db_session, held=200)
+    req = _req(p, side=OrderSide.sell, type=OrderType.market, limit_price=None,
+               client_order_id="close-opt-1")
+    first = await place_order(db_session, qs, req, now=NOW)
+    qs.set_quote(OCC, D("1.35"), D("1.45"), None, ts=NOW)
+    assert (await place_order(db_session, qs, req, now=NOW)).id == first.id
+    qs.set_quote(OCC, None, D("1.45"), None, ts=NOW)
+    assert (await place_order(db_session, qs, req, now=NOW)).id == first.id
+    # a different quantity under the same id is still refused
+    qs.set_quote(OCC, D("1.35"), D("1.45"), None, ts=NOW)
+    with pytest.raises(SMTError) as e:
+        await place_order(db_session, qs, _req(p, side=OrderSide.sell, type=OrderType.market,
+                                               limit_price=None, qty=D(200),
+                                               client_order_id="close-opt-1"), now=NOW)
+    assert "reused" in e.value.message
+
+
+async def test_switching_off_cancels_resting_buy_to_open(db_session, seeded, qs):
+    """Minor 4: switching the system off cancels the resting option buys (opens); the
+    sells to close stay."""
+    from smtrading.engine.models import OPEN_STATUSES, OrderStatus
+
+    p = await _portfolio(db_session, held=100)
+    buy = await place_order(db_session, qs, _req(p), now=NOW)  # 1.30 < ask 1.50: rests
+    sell = await place_order(db_session, qs, _req(p, side=OrderSide.sell,
+                                                   limit_price=D("1.90")), now=NOW)
+    assert buy.status in OPEN_STATUSES and sell.status in OPEN_STATUSES
+    await switch.set_options_switch(db_session, on=False, actor="t")
+    await db_session.refresh(buy)
+    await db_session.refresh(sell)
+    assert buy.status == OrderStatus.canceled
+    assert sell.status in OPEN_STATUSES
+
+
 async def test_naked_sell_refused(db_session, seeded, qs):
     p = await _portfolio(db_session)
     res = await pre_trade_check(

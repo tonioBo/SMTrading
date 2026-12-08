@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { errorMessage } from "@/lib/errors";
 import { formatDateTime, formatDecimal, formatHolding, formatMoney, formatQty } from "@/lib/format";
+import { contractsLabel } from "@/lib/options";
 import { NO_STRATEGY, OUTCOME_LABELS, PERIOD_LABELS } from "@/lib/trades";
 
 const PERIODS = Object.keys(PERIOD_LABELS) as TradePeriod[];
@@ -53,6 +54,11 @@ function detailLink(t: TradeRow): string {
   return `/diario-operazioni/${encodeURIComponent(t.key)}`;
 }
 
+/** The trade's quantity: an option in contracts (spec opzioni §3). */
+function tradeQty(t: TradeRow): string {
+  return t.contracts != null ? contractsLabel(t.contracts) : formatQty(t.qty);
+}
+
 function TradesTable({ rows }: { rows: TradeRow[] }) {
   return (
     <Table aria-label="Operazioni">
@@ -89,8 +95,8 @@ function TradesTable({ rows }: { rows: TradeRow[] }) {
               <Strategy t={t} />
             </TableCell>
             <TableCell className="num text-right">
-              {formatQty(t.qty)}
-              {t.outcome === "open" && t.open_qty !== t.qty && <span className="ml-1 text-xs text-muted">{`(aperte ${formatQty(t.open_qty)})`}</span>}
+              {tradeQty(t)}
+              {t.outcome === "open" && t.open_qty !== t.qty && <span className="ml-1 text-xs text-muted">{`(aperte ${t.open_contracts != null ? t.open_contracts : formatQty(t.open_qty)})`}</span>}
             </TableCell>
             <TableCell className="num text-right">{price(t.entry_price, t.currency)}</TableCell>
             <TableCell className="num text-right">{t.closed_at ? price(t.exit_price, t.currency) : price(t.mark, t.currency)}</TableCell>
@@ -133,7 +139,7 @@ function TradeCards({ rows }: { rows: TradeRow[] }) {
             <dt className="text-muted">Aperta</dt>
             <dd className="num text-right">{formatDateTime(t.opened_at)}</dd>
             <dt className="text-muted">Ingresso</dt>
-            <dd className="num text-right">{`${formatQty(t.qty)} × ${price(t.entry_price, t.currency)}`}</dd>
+            <dd className="num text-right">{`${tradeQty(t)} × ${price(t.entry_price, t.currency)}`}</dd>
             <dt className="text-muted">Uscita</dt>
             <dd className="text-right">
               <Exit t={t} />

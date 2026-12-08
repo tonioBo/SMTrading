@@ -337,6 +337,9 @@ export interface Order {
   broker_order_id?: string | null;
   /** opened as a day trade (intraday) */
   day_trade?: boolean;
+  /** an option order: qty and filled_qty in contracts (1 = 100 in qty); missing otherwise */
+  contracts?: number | null;
+  filled_contracts?: number;
 }
 
 export type OrderType = "market" | "limit" | "stop" | "stop_limit" | "trailing_stop";
@@ -2175,6 +2178,9 @@ export interface TradeRow {
   exit_reason: string | null;
   exit_reason_label: string | null;
   exit_reasons: string[];
+  /** an option: qty / open_qty in contracts (1 = 100 in qty); null or missing otherwise */
+  contracts?: number | null;
+  open_contracts?: number | null;
 }
 
 export interface TradesResponse {
@@ -2239,6 +2245,9 @@ export interface TradeOrder {
   reject_code: string | null;
   reject_message: string | null;
   cancel_reason: string | null;
+  /** an option order: qty / filled_qty in contracts; missing otherwise */
+  contracts?: number | null;
+  filled_contracts?: number | null;
 }
 
 export interface TradeFx {

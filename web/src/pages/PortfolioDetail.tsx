@@ -284,10 +284,19 @@ function Orders({ portfolio, readOnly }: { portfolio: Portfolio; readOnly: boole
       key: "qty",
       header: "Quantità",
       align: "right",
-      cell: (o) => <span className="num">{o.qty ? formatQty(o.qty) : o.notional ? `${formatQty(o.notional)} (nozionale)` : "—"}</span>,
+      cell: (o) => (
+        <span className="num">
+          {o.contracts != null ? contractsLabel(o.contracts) : o.qty ? formatQty(o.qty) : o.notional ? `${formatQty(o.notional)} (nozionale)` : "—"}
+        </span>
+      ),
     },
     { key: "price", header: "Prezzo", align: "right", cell: (o) => <span className="num">{orderPrice(o)}</span> },
-    { key: "filled", header: "Eseguita", align: "right", cell: (o) => <span className="num">{formatQty(o.filled_qty)}</span> },
+    {
+      key: "filled",
+      header: "Eseguita",
+      align: "right",
+      cell: (o) => <span className="num">{o.filled_contracts != null ? o.filled_contracts : formatQty(o.filled_qty)}</span>,
+    },
     {
       key: "status",
       header: "Stato",

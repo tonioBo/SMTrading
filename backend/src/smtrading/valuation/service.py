@@ -8,7 +8,8 @@ totals or PortfolioValuation.margin_level(), which compare unrounded values.
 Ruling R23 (I4): when the batch quote fetch fails, symbols are fetched one by one; a
 symbol still without a quote is marked with the last cached quote (marketdata cache,
 only when `redis` is given) and flagged `stale` (listed in `stale_symbols`). Only a
-symbol without any cached quote raises PROVIDER_UNAVAILABLE.
+symbol without any cached quote raises PROVIDER_UNAVAILABLE, except an option: marked
+prudently (`_unquoted_option_mark`) and flagged stale, it blocks only option orders.
 
 A quote the quality guard marked `suspect` (marketdata.quality) is flagged `stale` too and,
 when `redis` is given and has one, marked at the symbol's last accepted price instead: a
@@ -151,6 +152,14 @@ def option_mark(bid: Decimal | None, ask: Decimal | None, last: Decimal | None,
     return value
 
 
+def _unquoted_option_mark(qty: Decimal, avg: Decimal, intrinsic: Decimal) -> Decimal:
+    """An option with no quote at all (none cached either): a long at its intrinsic value
+    (0 when the underlying's price is unknown too: never more than it surely is worth), a
+    short at least at its opening price (never less than it may cost)."""
+    value = max(intrinsic, Decimal(0))
+    return value if qty > 0 else max(value, avg)
+
+
 async def _option_intrinsic(session: AsyncSession, qs: QuoteSource, symbol: str) -> Decimal:
     """The intrinsic value of an option from its underlying's price (0 when unknown)."""
     from smtrading.options.greeks import intrinsic
@@ -206,9 +215,10 @@ async def _balances(
 
 
 async def _quotes(
-    qs: QuoteSource, symbols: list[str], redis, portfolio_id: UUID
+    qs: QuoteSource, symbols: list[str], redis, portfolio_id: UUID,
+    optional: frozenset[str] | set[str] = frozenset(),
 ) -> tuple[dict[str, Quote], set[str]]:
-    quotes, stale = await _fetch_quotes(qs, symbols, redis, portfolio_id)
+    quotes, stale = await _fetch_quotes(qs, symbols, redis, portfolio_id, optional)
     for sym, q in list(quotes.items()):
         if q.suspect is None:
             continue
@@ -226,9 +236,12 @@ async def _quotes(
 
 
 async def _fetch_quotes(
-    qs: QuoteSource, symbols: list[str], redis, portfolio_id: UUID
+    qs: QuoteSource, symbols: list[str], redis, portfolio_id: UUID,
+    optional: frozenset[str] | set[str] = frozenset(),
 ) -> tuple[dict[str, Quote], set[str]]:
-    """(quotes, stale symbols): batch, then one by one, then the cache (Ruling R23)."""
+    """(quotes, stale symbols): batch, then one by one, then the cache (Ruling R23). An
+    `optional` symbol (an option) without any of them is left out of `quotes` and listed
+    stale instead of failing the valuation."""
     try:
         return await qs.get_quotes(symbols), set()
     except SMTError:
@@ -242,6 +255,11 @@ async def _fetch_quotes(
         except SMTError as e:
             error = e
         cached = await read_quote(redis, sym) if redis is not None else None
+        if cached is None and sym in optional:
+            log.warning("portfolio %s: %s has no quote nor cached quote (%s): marked "
+                        "prudently", portfolio_id, sym, error.code)
+            stale.add(sym)
+            continue
         if cached is None:
             raise SMTError(
                 ErrorCode.PROVIDER_UNAVAILABLE, "quote unavailable", {"symbol": sym}
@@ -314,13 +332,15 @@ async def value_portfolio(
                 .where(Position.portfolio_id == portfolio_id, Position.symbol.in_(symbols))
             )).all()
         )
-        quotes, stale = await _quotes(qs, symbols, redis, portfolio_id)
+        quotes, stale = await _quotes(qs, symbols, redis, portfolio_id, options)
 
     fx = _Fx(qs)
     positions: list[PositionValuation] = []
     for sym in symbols:
         quote = quotes.get(sym)
-        if quote is None:
+        if quote is None and sym in options:
+            stale.add(sym)  # blocks only option orders (spec opzioni §7)
+        elif quote is None:
             raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "quote unavailable", {"symbol": sym})
         qty = held[sym]
         ccy = currencies.get(sym)
@@ -333,7 +353,9 @@ async def value_portfolio(
                 sym, portfolio_id,
             )
             avg = Decimal(0)
-        if sym in options:
+        if sym in options and quote is None:
+            mark = _unquoted_option_mark(qty, avg, await _option_intrinsic(session, qs, sym))
+        elif sym in options:
             intrinsic = (await _option_intrinsic(session, qs, sym)
                          if quote.bid is None or quote.bid <= 0 else Decimal(0))
             mark = option_mark(quote.bid, quote.ask, quote.last, intrinsic)

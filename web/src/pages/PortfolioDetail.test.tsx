@@ -778,6 +778,19 @@ describe("PortfolioDetail", () => {
     );
   });
 
+  it("an option order in contracts (qty 200 = 2 contracts)", async () => {
+    server.use(
+      http.get("*/api/portfolios/p1/orders", () =>
+        HttpResponse.json([{ ...openOrder, symbol: "AAPL270115C00200000", qty: "200", filled_qty: "100", contracts: 2, filled_contracts: 1 }]),
+      ),
+    );
+    await openTab("Ordini");
+    const table = await screen.findByRole("table", { name: "Ordini" });
+    const row = (await within(table).findByText("AAPL270115C00200000")).closest("tr") as HTMLElement;
+    expect(within(row).getByText("2 contratti")).toBeInTheDocument();
+    expect(within(row).queryByText("200")).toBeNull();
+  });
+
   it("shows the broker state of routed orders and marks the simulated ones", async () => {
     current = { ...portfolio, broker_link_id: "b1" };
     server.use(

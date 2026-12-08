@@ -464,7 +464,17 @@ def _order_dto(o: Order, portfolio: str | None, real: set | frozenset = frozense
             "qty": o.qty, "notional": o.notional, "limit_price": o.limit_price,
             "stop_price": o.stop_price, "status": status,
             "status_label": STATUS_IT.get(status, status), "filled_qty": o.filled_qty,
-            "avg_fill_price": o.avg_fill_price, "role": o.role, "decision_id": o.decision_id}
+            "avg_fill_price": o.avg_fill_price, "role": o.role, "decision_id": o.decision_id,
+            **_order_contracts(o)}
+
+
+def _order_contracts(o: Order) -> dict[str, Any]:
+    """An option order's qty in contracts (spec opzioni §3); nothing for another order."""
+    from smtrading.options.occ import OPTION_MULTIPLIER, is_occ
+
+    if o.qty is None or not is_occ(o.symbol):
+        return {}
+    return {"contracts": int(o.qty / OPTION_MULTIPLIER)}
 
 
 def _expected(e: Any) -> dict | None:
