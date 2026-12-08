@@ -123,3 +123,22 @@ async def test_stale_option_quote_blocks_option_open(db_session, seeded, market_
         limit_price=D("1.20"), stop_price=None)
     assert res.ok is False and res.code == ErrorCode.PROVIDER_UNAVAILABLE
     assert OCC in res.message
+
+
+async def test_option_without_any_quote_is_marked_at_intrinsic_and_flagged(
+        db_session, seeded, market_open):
+    """Minor 3: an option with no quote and nothing cached does not stop the valuation
+    (nor stock orders): a long is marked at its intrinsic value, flagged stale, and only
+    option orders are blocked."""
+    p = await _portfolio(db_session)
+    qs = _qs()
+    del qs._quotes[OCC]
+    v = await value_portfolio(db_session, qs, p.id)
+    pos = {x.symbol: x for x in v.positions}
+    assert pos[OCC].mark == D(20) and pos[OCC].stale is True  # 220 - 200
+    assert v.stale_option_symbols == [OCC]
+    res = await pre_trade_check(
+        db_session, qs, portfolio=p, instrument=await db_session.get(Instrument, "AAPL"),
+        side=OrderSide.buy, qty=D(1), notional=None, order_type=OrderType.limit,
+        limit_price=D("220.10"), stop_price=None)
+    assert res.ok, res.message
