@@ -114,17 +114,23 @@ Regole:
 Fonte: Alpaca.
 - **Elenco dei contratti** (API di trading, `GET /v2/options/contracts`, filtri per sottostante, scadenza,
   tipo, strike): simbolo, scadenza, strike, tipo, stile, moltiplicatore, negoziabile, interesse aperto,
-  chiusura del giorno prima. Letto **una volta per sottostante e per giorno** (cache 12 ore); il
+  chiusura del giorno prima, consegna (`show_deliverables=true`) e `ppind` (contratto del programma «penny»).
+  Pagine da 1.000 righe (`next_page_token`): AAPL fra 7 e 45 giorni ne ha più di 1.000, quindi si filtra
+  anche per fascia di strike e si leggono le pagine. Letto **una volta per sottostante e per giorno** (cache 12 ore); il
   dettaglio di un contratto (`GET /v2/options/contracts/{simbolo}`) quando serve crearne lo strumento.
 - **Istantanee della catena** (API dati, `GET /v1beta1/options/snapshots/{sottostante}` con filtri di scadenza,
-  tipo e strike): ultimo prezzo, bid/ask, greche (delta, gamma, theta, vega, rho), volatilità implicita.
+  tipo e strike): ultimo prezzo, bid/ask con dimensioni, barre del giorno e del minuto, greche (delta, gamma,
+  theta, vega, rho), volatilità implicita. Anche qui pagine da 1.000; nella prova solo 475 contratti su 1.000
+  avevano greche e volatilità (mancano sui contratti molto nel denaro o senza scambi).
   Cache 60 secondi per (sottostante, scadenza, tipo, fascia di strike).
 - **Prezzi dei contratti tenuti o negli ordini aperti** (`/v1beta1/options/quotes/latest` e
   `/trades/latest`, fino a 100 simboli per richiesta): passano dal router come le altre quotazioni, classe
   `us_option`, capacità `quote`, unico fornitore `alpaca_options`.
-- **Feed**: il piano gratuito dà il feed `indicative` (scambi in ritardo di 15 minuti e quotazioni «indicative»,
-  non il libro vero; da confermare nel compito 0); il feed vero `opra` richiede l'abbonamento a pagamento (lo
-  stesso, Algo Trader Plus, che darebbe anche i prezzi delle azioni in tempo reale chiesti dalla voce di roadmap
+- **Feed**: il piano gratuito dà il feed `indicative` (scambi in ritardo di 15 minuti; quotazioni «indicative»,
+  derivate e non il libro OPRA vero: confermato dalla documentazione e dalla prova dell'08/12); il feed vero
+  `opra` oggi risponde 403 «OPRA agreement is not signed» e richiede l'abbonamento a pagamento (probabilmente
+  lo stesso, Algo Trader Plus, da confermare quando si decide; darebbe anche i prezzi delle azioni in tempo
+  reale chiesti dalla voce di roadmap
   «Lavoro in giornata con prezzi in tempo reale»). Il connettore ha il campo `feed` (`indicative` di default).
   Con `indicative` ogni esecuzione simulata e ogni valutazione porta l'avviso «prezzo indicativo».
 - **Greche mancanti** (contratti senza scambi, feed indicativo): calcolate da noi con Black-Scholes
@@ -143,16 +149,20 @@ Fonte: Alpaca.
   strike × 1000 su 8 cifre. `AAPL250117C00150000` = call AAPL, scadenza 17/01/2025, strike 150. Parser e
   formattatore puri in `options/occ.py` (radici con cifre come `BRKB`/`BRK.B` e contratti «aggiustati» tipo
   `AAPL1…` compresi: la radice non è sempre il sottostante, il sottostante viene dal contratto di Alpaca).
+  Alpaca usa proprio questo formato (`AAPL261216C00270000`, nome «AAPL Dec 16 2026 270 Call»).
 - Riga in `instruments`: `asset_class = us_option`, `market` = mercato del sottostante (`NYSE`/`NASDAQ`, stesso
   calendario; niente orari estesi), `currency = USD`, `lot_size = 100`, `tick_size = 0.01`, `shortable =
   false`, `name` in italiano «AAPL call 150 · 17/01/2025», `source = auto`, `active = false` dopo la scadenza.
+  Scatti di prezzo: Alpaca non li dà; `ppind = true` (programma «penny») → 0,01 $ sotto i 3 $ e 0,05 $ sopra
+  (SPY, QQQ, IWM 0,01 $ sempre), `ppind = false` → 0,05 $ sotto i 3 $ e 0,10 $ sopra. Il limite si arrotonda
+  allo scatto valido (in acquisto verso il basso, in vendita verso l'alto: mai peggio di quanto chiesto).
   Creata solo quando serve (un ordine, una posizione, un preferito): mai tutto il listino (centinaia di migliaia
   di contratti).
 - Tabella nuova `option_contracts` (chiave `symbol` → `instruments.symbol`): `underlying` (→
   `instruments.symbol`), `root`, `expiry` (data), `strike`, `right` (`call|put`), `style`
   (`american|european`), `multiplier` (100), `standard` (false per i contratti aggiustati dopo frazionamenti o
-  fusioni: consegna diversa da 100 azioni), `broker_id` (id del contratto Alpaca), `open_interest`,
-  `oi_date`, `updated_at`.
+  fusioni: consegna diversa da 100 azioni, letta da `deliverables`), `penny` (da `ppind`), `broker_id` (id del
+  contratto Alpaca), `open_interest`, `oi_date`, `updated_at`.
 - **Quantità**: `qty` = contratti × 100 («azioni equivalenti»); prezzo = premio per azione. Valore =
   `qty × prezzo` come per le azioni. Il broker e le persone parlano in contratti: la conversione è ai bordi
   (adattatore Alpaca, strumenti MCP, portale, report).
@@ -165,7 +175,8 @@ Fasi 1–2 (solo lato lungo):
 - Tipo: **a limite** per aprire. Per chiudere: a limite, oppure «a mercato» solo se c'è un bid e lo spread è
   entro il limite del profilo; nel simulatore e verso Alpaca un ordine «a mercato» di chiusura diventa un
   limite al bid (mai un ordine a mercato vero su un libro largo).
-- Durata: solo `day` (Alpaca accetta solo `day` per le opzioni; da confermare nel compito 0). Niente `gtc`,
+- Durata: solo `day` (Alpaca: tipi «market» e «limit», durata `day`, quantità intera, niente orari estesi né
+  nozionale; documentazione letta l'08/12). Niente `gtc`,
   `valid_until`, stop, trailing, bracket, OCO, nozionale, frazioni: rifiutati con un messaggio chiaro.
 - Quantità in contratti interi (multipli di 100 di `qty`), al massimo `options_max_contracts_order`.
 
@@ -197,6 +208,12 @@ Stesso motore (`engine/`), con tre regole proprie della classe:
 Regola base: **chiudiamo prima della scadenza**, così nel caso normale non c'è mai esercizio né consegna di
 azioni (che sul conto cash piccolo non sarebbe nemmeno pagabile: 100 azioni × strike).
 
+- **Regole di Alpaca il giorno della scadenza** (documentazione, 08/12): dalle 15:30 di New York non accetta più
+  ordini che aprono o aumentano posizioni; una lunga nel denaro viene esercitata se ci sono potere d'acquisto
+  (call) o azioni (put), altrimenti **Alpaca la vende lui** mentre è ancora nel denaro; alla pari o fuori dal
+  denaro di norma scade, ma qualcuna appena fuori può essere venduta; le vendute coperte nel denaro vengono
+  assegnate dopo la chiusura. Le richieste di esercizio fuori seduta sono rifiutate; «non esercitare» (DNE)
+  solo il giorno della scadenza.
 - **Chiusura prima della scadenza** (lavoro del worker ogni 5 minuti in seduta): `options_close_days_before`
   giorni di borsa prima della scadenza (default 1: il giorno prima), dalle 15:00 di New York, per ogni
   posizione lunga aperta manda «vendere per chiudere» a limite al bid (sorgente `system`, notifica). Senza bid
@@ -217,7 +234,9 @@ azioni (che sul conto cash piccolo non sarebbe nemmeno pagabile: 100 azioni × s
   cash_settle`, contratti, strike, prezzo del sottostante, sorgente `sim|broker`, id dell'attività Alpaca) e
   scritture nel registro con il suo motivo; notifica e riga nel registro attività.
 - **Broker** (fase 2): Alpaca gestisce scadenza, esercizio e assegnazione da sé e li comunica come attività
-  non di scambio (`OPEXP`, `OPEXC`, `OPASN`, da confermare nel compito 0). SMTrading le legge (come le
+  non di scambio: `OPEXP` (scadenza), `OPEXC` (esercizio), `OPASN` (assegnazione), più `OPTRD`, lo scambio di
+  azioni abbinato a esercizio e assegnazione (codici della documentazione; il filtro con questi quattro tipi è
+  accettato dall'API, il conto di prova non ne ha ancora). SMTrading le legge (come le
   commissioni `FEE` di oggi), le riporta nel registro come `option_events` con sorgente `broker` e la
   riconciliazione controlla. Se Alpaca chiude da sé una posizione il giorno di scadenza (conto senza potere
   d'acquisto per l'esercizio), l'ordine non nostro viene adottato come già si fa per le chiusure del broker.
@@ -265,10 +284,16 @@ E sempre, senza campo:
 
 ## 9. Commissioni
 
-- Alpaca: **nessuna commissione** sulle opzioni per i conti autogestiti; ci sono costi regolamentari per
-  contratto girati al cliente: Options Regulatory Fee (ORF, ~0,03 $ per contratto, entrambi i lati), costo di
-  compensazione OCC (~0,02 $), FINRA TAF sulle vendite (~0,003 $), SEC sulle vendite (sul controvalore). Cifre
-  da **verificare sul listino ufficiale nel compito 0** e scritte con fonte e data come gli altri preset.
+- Alpaca (listino ufficiale «Alpaca Brokerage Fee Schedule», rivisto il 17/11/2026,
+  files.alpaca.markets/disclosures/library/BrokFeeSched.pdf, letto l'08/12): **nessuna commissione** sulle
+  opzioni su azioni ed ETF per i clienti al dettaglio (0,50 $ a contratto solo sulle opzioni su indici, escluse
+  qui; commissioni anche per chi supera 390 ordini di opzioni al giorno in media, «professional»). Costi girati:
+  ORF **0,015 $** a contratto (acquisti e vendite), compensazione OCC **0,025 $** a contratto (acquisti e
+  vendite), CAT 0,000003 $ per azione equivalente (= 0,0003 $ a contratto, acquisti e vendite), FINRA TAF
+  **0 $** sulle opzioni, SEC 0,0000206 × controvalore solo sulle vendite. Totale ≈ **0,04 $ a contratto per
+  lato** più la SEC sulle vendite (0,05 $ su una vendita di 1 contratto a 2,35 $).
+- Preset: `per_lot` = 0,0403 $ (ORF + OCC + CAT), entrambi i lati; la SEC sulle vendite (pochi centesimi) non
+  entra nel preset: arriva vera dal broker sul conto di prova e reale, come oggi per le azioni.
 - Modello: nuova colonna `fee_rules.per_lot` (importo per lotto dello strumento: per le opzioni = per
   contratto), `fee = fisso + per_lot × qty / lot_size + nozionale × pct`. Nuova voce del preset Alpaca per la
   classe `us_option`.
@@ -280,10 +305,13 @@ E sempre, senza campo:
   acceso. Ordine: simbolo OCC, `qty` = contratti (`qty / 100`), `type = limit`, `time_in_force = day`, niente
   `notional`; esecuzioni, posizioni e ordini aperti riconvertiti ×100. Negoziabilità dal contratto Alpaca
   (`tradable`, `status`). Prima di mandare: livello opzioni del conto (`options_approved_level`,
-  `options_trading_level` da `GET /v2/account`) ≥ 2 per comprare, ≥ 1 per le vendite coperte.
+  `options_trading_level` da `GET /v2/account`) ≥ 2 per comprare, ≥ 1 per le vendite coperte. Il conto di prova
+  ha livello **3** (approvato e in uso) ed è un conto **a margine** (`multiplier` 2): non riproduce i limiti del
+  conto reale cash, quindi i nostri controlli (solo contanti, niente scoperto) valgono anche lì.
 - **Alpaca reale** (fase 4): stesso codice, in più `options.live_on`, il cancello del reale di oggi e un tetto
-  di premio reale nel profilo. Il conto è cash: livello 1–2 al massimo (da verificare: quale livello Alpaca
-  concede a un conto cash).
+  di premio reale nel profilo. Il conto è cash. Che livello Alpaca conceda a un conto cash la documentazione
+  non lo dice e il conto reale non è stato letto nella prova (solo chiavi del conto di prova, per scelta):
+  si controlla in fase 4 con `GET /v2/account` in sola lettura e, se serve, chiedendo l'autorizzazione.
 - **eToro, Trading 212**: `us_option` non supportata; un portafoglio collegato a loro non può accendere le
   opzioni (il portale lo spiega).
 
@@ -349,9 +377,8 @@ Tutto nascosto con l'interruttore spento, tranne l'interruttore stesso.
 
 ## 15. Messa in opera
 
-1. **Fase 0** — prova in sola lettura con le chiavi del conto di prova (compito 0): endpoint, feed gratuito,
-   campi del contratto, attività di scadenza, livelli di autorizzazione dei due conti, listino dei costi.
-   L'esito si scrive in questa spec.
+1. **Fase 0** — prova in sola lettura con le chiavi del conto di prova (compito 0): fatta l'08/12, esito nella
+   sezione «Esito della prova (08/12)».
 2. **Fase 1** — dati, strumento, ordini simulati, scadenza simulata, rischio, commissioni, portale, MCP
    nascosto. In linea **spento**. Matteo può accenderlo per un solo portafoglio simulato di prova con un
    profilo piccolo.
@@ -376,6 +403,32 @@ Ogni fase si mette in linea ad agenti fermi, come gli altri rilasci.
   profilo con l'elenco vuoto.
 - **Scadenza**: un lavoro che non gira (worker fermo) il giorno prima della scadenza lascia la posizione
   all'esercizio simulato o, sul broker, ad Alpaca. Il lavoro recupera al riavvio e una notifica avvisa.
+
+## Esito della prova (08/12)
+
+Prova in sola lettura (compito 0, `backend/src/smtrading/devtools/options_probe.py`) l'08/12 alle 14:50 circa
+(ora italiana, prima dell'apertura di New York), con le chiavi del collegamento Alpaca **di prova**, solo
+richieste GET, nessun ordine; più la documentazione Alpaca e il listino dei costi.
+
+- **Conto di prova**: attivo, livello opzioni approvato e in uso **3**, potere d'acquisto opzioni ~30.000 $,
+  conto a margine (`multiplier` 2).
+- **Contratti** (`/v2/options/contracts`, 100–430 ms): AAPL e SPY con 1.000 righe e altre pagine fra 7 e 45
+  giorni; scadenze anche giornaliere (SPY) e non solo il venerdì; tutti `american`, `multiplier` e `size` 100,
+  consegna 100 azioni regolate T+1; `open_interest` e `close_price` a volte vuoti (contratti nuovi), altrove
+  presenti (data del giorno di borsa prima). Nessun contratto aggiustato trovato fra AAPL, TSLA, NVDA, GOOGL,
+  AMZN, WMT, AVGO (prima pagina): il caso si prova nei test con dati finti.
+- **Istantanee** (`/v1beta1/options/snapshots/AAPL`, feed `indicative`, ~640 ms per 1.000): quotazioni con
+  dimensioni e borsa, ultimo scambio, barre; greche e IV su 475 contratti su 1.000. Feed `opra`: **403**
+  «OPRA agreement is not signed».
+- **Quotazioni** (`/quotes/latest`, 100 simboli): una sola richiesta, 100 risposte, ~110 ms. **Ultimi scambi**:
+  68 su 100 (gli altri non hanno scambi): l'ultimo prezzo spesso manca o è di ieri, non va usato da solo.
+- **Attività** (`OPEXP,OPASN,OPEXC,OPTRD`): filtro accettato (200), nessuna attività sul conto di prova.
+- **Regole degli ordini** (documentazione): «market» e «limit», `day`, quantità intera, niente orari estesi;
+  giorno di scadenza come al §6.
+- **Costi**: listino del 17/11/2026, vedi §9.
+- **Conseguenze**: §2 (pagine, greche mancanti frequenti), §3 (scatti di prezzo da `ppind`, colonna `penny`),
+  §4 (tipi e durata confermati), §6 (regole del giorno di scadenza, codici delle attività), §9 (cifre), §10
+  (conto di prova a margine e livello 3; livello del conto reale ancora da leggere in fase 4).
 
 ## Scelte del costruttore (decise qui, si possono cambiare)
 
