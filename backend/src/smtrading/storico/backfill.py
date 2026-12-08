@@ -36,8 +36,9 @@ years): a daily row done short of its target gets a probe day (`probe_on`). From
 a pass, at most one row per PROBE_CALLS requests of the pass) it is pending again from its first stored bar, and its
 step asks every provider for the window before that bar (the router's walk: the first complete answer, else the
 widest). Older bars from the row's own provider (a better feed) are added; older bars from another provider are not
-joined to the stored series: Alpaca's bars are raw (no `adjustment`), Yahoo's split-adjusted, so their closes differ by
-every later split. The whole series, [target, today), is taken from that provider alone (`_whole`, router `only`) in
+joined to the stored series: Alpaca's daily bars were raw until 08/12/2026 (no `adjustment`; the series stored then
+were taken again split-adjusted by `storico.adjust`), Yahoo's are split-adjusted, and two providers' closes never
+quite agree. The whole series, [target, today), is taken from that provider alone (`_whole`, router `only`) in
 place of the stored one: one provider per daily series (the evening refresh's last REFRESH_DAYS bars apart). A done
 row whose stored series has a seam (`_seams`: two providers' consecutive closes more than SEAM_SHARE apart, left by
 earlier nights) is taken whole from the split-adjusted provider (ADJUSTED_1D, Yahoo), never from a raw one: when Yahoo
@@ -100,7 +101,9 @@ WHOLE_SLACK = timedelta(days=7)  # a whole series may start this much later than
 WHOLE_SHARE = 0.99  # ... must have this share of the stored days
 WHOLE_RECENT = timedelta(days=400)  # ... and every stored day of this last stretch
 LEVEL_DAYS = 20  # ... and its last closes shared with the stored series within ADJUST_SHARE of them
-RAW_1D = ("alpaca",)  # daily closes as traded: every split is a jump (no `adjustment` asked)
+# never takes a series holding Yahoo's bars whole: daily closes as traded until 08/12/2026 (every split a jump; since
+# then asked split-adjusted, `adjustment=split`), and Yahoo goes deeper
+RAW_1D = ("alpaca",)
 ADJUSTED_1D = "yahoo"  # split-adjusted daily closes: seams are repaired from it
 CHUNK_1M = timedelta(days=7)
 MAX_EMPTY_1M = 3
@@ -350,8 +353,8 @@ async def _advance(session: AsyncSession, router: Any, row: PriceBackfill, now: 
     bars = [b for b in ans.bars if lo <= b.ts < hi]
     if kind == "1d" and bars and row.provider is not None and row.cursor_ts is not None \
             and ans.provider != row.provider:
-        # older bars from another provider: not joined to the stored series (Alpaca's raw closes and Yahoo's
-        # split-adjusted ones differ by every later split), the whole series from it instead; a crypto series keeps
+        # older bars from another provider: not joined to the stored series (Alpaca's closes, raw until 08/12/2026,
+        # and Yahoo's split-adjusted ones never quite agree), the whole series from it instead; a crypto series keeps
         # its provider (Binance's and Kraken's days and volumes are not Yahoo's): nothing older for it
         out.done += 1
         if await _crypto(session, row.symbol):
@@ -472,6 +475,24 @@ async def mark_stale_days(session: AsyncSession, kind: str, days: list[date]) ->
             "AND status = 'confirmed'"), {"k": kind, "d": days[i:i + 5000]})
 
 
+def changed_days(old: dict[date, Any], new: dict[date, Bar]) -> list[date]:
+    """The days whose bar a whole series `new` changes in the stored one `old` (days -> rows/bars): gone, new or
+    different."""
+    return sorted({d for d in old if d not in new} | {d for d, b in new.items() if d not in old or not _same(old[d], b)})
+
+
+async def replace_daily(session: AsyncSession, symbol: str, provider: str, bars: list[Bar], *, since: datetime,
+                        first: datetime, end: datetime, changed: list[date], redis: Any) -> int:
+    """The stored daily bars of [since, end) replaced by `bars` of `provider` (not committed; the bars older than
+    `since` kept), covered from `first`, the `changed` days sent again to Sestante. Returns the bars written."""
+    await store.drop_history(session, symbol, "1d", before=end, since=since)
+    n = await store.write_bars(session, "1d", store.bar_rows(symbol, provider, bars))
+    await count_rows(redis, "1d", n)
+    await store.add_coverage(session, symbol, "1d", first, end)
+    await mark_stale_days(session, "1d", changed)
+    return n
+
+
 async def _whole(session: AsyncSession, router: Any, row: PriceBackfill, now: datetime, allow, out: PassResult,
                  redis: Any, provider: str) -> tuple[bool, bool]:
     """The whole daily series of the row's symbol, [target, today), from `provider` alone, in place of the stored
@@ -504,14 +525,10 @@ async def _whole(session: AsyncSession, router: Any, row: PriceBackfill, now: da
         log.warning("storico: whole daily history of %s from %s refused (%s): kept", row.symbol, provider, why)
         row.empty_chunks += 1
         return False, False
-    changed = sorted({d for d in old if d not in new} | {d for d, b in new.items()
-                                                         if d not in old or not _same(old[d], b)})
+    changed = changed_days(old, new)
     first = row.target_ts if ans.complete else min(b.ts for b in bars)
-    await store.drop_history(session, row.symbol, "1d", before=end, since=row.target_ts)  # older ones kept
-    n = await store.write_bars(session, "1d", store.bar_rows(row.symbol, provider, bars))
-    await count_rows(redis, "1d", n)
-    await store.add_coverage(session, row.symbol, "1d", first, end)
-    await mark_stale_days(session, "1d", changed)
+    n = await replace_daily(session, row.symbol, provider, bars, since=row.target_ts, first=first, end=end,
+                            changed=changed, redis=redis)
     row.provider, row.cursor_ts, row.status, row.bars = provider, first, "done", row.bars + n
     row.note = None if ans.complete else _note(f"storia del fornitore {provider} dal {first:%d/%m/%Y} (serie intera)")
     out.bars += n

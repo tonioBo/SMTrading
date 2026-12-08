@@ -59,6 +59,15 @@
                              that replaces the day there); one JSON line per file with
                              its result; exit 1 unless every file is confirmed or without
                              SMT_NEUROGRAPH_EXPORT_KEY. The key is never printed)
+    storico-split-adjust [--apply] [--all] [--symbol S ...] [--limit N]
+                             (the daily series stored while Alpaca's bars were raw, a
+                             split as a fake jump, taken again split-adjusted:
+                             smtrading.storico.adjust. Without --apply a dry run: it
+                             asks Alpaca, writes nothing and prints one JSON line per
+                             symbol (days that would change) and a summary. --all:
+                             every series held by Alpaca alone, not only those with a
+                             jump; --symbol: only these. Only the days that change are
+                             sent again to Sestante; run again it changes nothing)
 
 A temporary password is printed only by `users create` / `users reset-password`, once.
 A token is printed only by `agent create` / `agent rotate`, once: it is never stored in
@@ -76,7 +85,7 @@ import dataclasses
 import json
 import re
 import sys
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
@@ -114,6 +123,7 @@ from smtrading.neurograph.sender import send_day as neurograph_send_day
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.positions.service import get_positions
 from smtrading.risk.models import RiskProfile
+from smtrading.storico.adjust import split_adjust
 from smtrading.telegram.settings import apply_config
 from smtrading.twins.setup import setup_text, setup_twins
 from smtrading.valuation.service import value_portfolio
@@ -269,6 +279,14 @@ def build_parser() -> argparse.ArgumentParser:
     ng.add_argument("--day", required=True, type=_day)
     ng.add_argument("--type", dest="kind", choices=NEUROGRAPH_KINDS)
     ng.add_argument("--version", type=_version, default=1)
+    adj = sub.add_parser("storico-split-adjust",
+                         help="daily series stored raw by Alpaca taken again split-adjusted (dry run "
+                              "unless --apply)")
+    adj.add_argument("--apply", action="store_true", help="write (default: a dry run)")
+    adj.add_argument("--all", dest="every", action="store_true",
+                     help="every series held by Alpaca alone, not only those with a jump")
+    adj.add_argument("--symbol", dest="symbols", action="append", help="only this symbol (repeatable)")
+    adj.add_argument("--limit", type=int, help="at most this many symbols")
     return parser
 
 
@@ -771,6 +789,18 @@ async def run_neurograph_export(
     return code, "\n".join(lines)
 
 
+async def run_storico_split_adjust(
+    args: argparse.Namespace, sessionmaker: async_sessionmaker[AsyncSession], router, redis,
+    now: datetime | None = None,
+) -> tuple[int, str]:
+    """(exit code, one JSON line per symbol then the summary); exit 1 when Alpaca refused the feed."""
+    report = await split_adjust(sessionmaker, router, now or datetime.now(UTC), apply=args.apply,
+                                every=args.every, symbols=args.symbols, limit=args.limit, redis=redis)
+    lines = [json.dumps(p.as_dict(), ensure_ascii=False) for p in report.plans]
+    lines.append(json.dumps({"riepilogo": report.summary()}, ensure_ascii=False))
+    return (1 if report.stopped else 0), "\n".join(lines)
+
+
 async def run(args: argparse.Namespace) -> int:
     if args.command == "neurograph-export":
         async with httpx.AsyncClient() as http:
@@ -782,7 +812,10 @@ async def run(args: argparse.Namespace) -> int:
     try:
         async with httpx.AsyncClient() as http:
             router = MarketDataRouter(get_sessionmaker(), redis, http)
-            code, out = await run_command(args, get_sessionmaker(), router, redis)
+            if args.command == "storico-split-adjust":
+                code, out = await run_storico_split_adjust(args, get_sessionmaker(), router, redis)
+            else:
+                code, out = await run_command(args, get_sessionmaker(), router, redis)
             print(out)
             return code
     finally:
