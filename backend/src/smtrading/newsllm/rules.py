@@ -14,13 +14,14 @@ import re
 
 from smtrading.newsllm.prompt import Card
 
+# every alternative starts at a word boundary («supercharged», «discharged», «unhalted» are not grave)
 GRAVE_KW = re.compile(
-    r"downgrad|\bcuts? .{0,40}\bto (underperform|underweight|sell|neutral|hold|equal[- ]weight|market perform)"
+    r"\b(?:downgrad|cuts? .{0,40}\bto (underperform|underweight|sell|neutral|hold|equal[- ]weight|market perform)"
     r"|profit warning|(cuts?|lowers?|slash\w*|trims?|withdraws?) .{0,30}(guidance|outlook|forecast)"
-    r"|investigat|\bprobe\b|subpoena|charged|\bfraud|bankrupt|chapter 11|insolven|delist|halted|suspend"
+    r"|investigat|probe\b|subpoena|charged\b|fraud|bankrupt|chapter 11|insolven|delist|halted\b|suspend"
     r"|public offering|share offering|dilut|capital raise|rights issue"
     r"|taglia (le )?(stime|guidance)|abbassa (le )?(stime|guidance)|indagin|aumento di capitale|sospes|fallimento|frode"
-    r"|declass|bocciat|bancarotta|insolvenza", re.IGNORECASE)
+    r"|declass|bocciat|bancarotta|insolvenza)", re.IGNORECASE)
 # only with direzione = negativa (spike: «BNP Paribas Sends Brutal Warning on Tesla Stock» had no keyword)
 SOFT_KW = re.compile(r"\bwarn(ing|s)?\b|\bbrutal\b|\bslash\w*|\bplung\w*|\btumbl\w*|\bcrolla|\bcrollo\b", re.IGNORECASE)
 GRAVE_TIPI = frozenset({"stime_guidance", "capitale_dividendi", "legale_regolatorio"})

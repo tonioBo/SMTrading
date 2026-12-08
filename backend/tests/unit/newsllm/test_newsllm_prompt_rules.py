@@ -64,6 +64,16 @@ def test_rule_grave_keywords():
                                 None)
 
 
+def test_rule_grave_keywords_are_whole_words():
+    """«charged», «halted», «suspend»… only as words (or their start): a positive headline is not a real-money alert."""
+    for title in ("Tesla's supercharged sales lift the stock", "Apple's recharged iPhone cycle",
+                  "Patient discharged early thanks to new device", "Nvidia unhalted rally continues"):
+        assert not rules.rule_grave(title, card(direzione="positiva"), "TSLA"), title
+    for title in ("Former CFO charged with fraud", "Trading in Acme halted", "Acme suspends dividend",
+                  "Banca sospesa dalle negoziazioni"):
+        assert rules.rule_grave(title, card(direzione="negativa"), None), title
+
+
 def test_verify_free_symbol_beats_wrong_tag():
     title = "Tesla Falls 3% as BNP Paribas Downgrades on SpaceX Merger Collapse"
     assert rules.verify_symbol("TSLA", ["BNP.PA"], title, {"TSLA": "Tesla, Inc."}) == "TSLA"
