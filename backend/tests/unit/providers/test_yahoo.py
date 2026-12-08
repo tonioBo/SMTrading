@@ -341,6 +341,69 @@ async def test_calendar_dividend_currency_falls_back_to_none(provider):
     assert divs and all(e.data["currency"] is None for e in divs)
 
 
+def _slow_calendar_yf(provider, delay=0.05):
+    """Every calendar call sleeps and counts how many run at once; the fixtures are tagged
+    per symbol so the merged output can be checked."""
+    import threading
+    import time
+
+    lock = threading.Lock()
+    state = {"now": 0, "max": 0}
+    yf = provider._yf
+
+    def slow(fn):
+        def wrapped(sym):
+            with lock:
+                state["now"] += 1
+                state["max"] = max(state["max"], state["now"])
+            time.sleep(delay)
+            with lock:
+                state["now"] -= 1
+            return fn(sym)
+        return wrapped
+
+    yf.calendar = slow(yf.calendar)
+    yf.dividends = slow(yf.dividends)
+    yf.splits = slow(yf.splits)
+    yf.fast_info = slow(lambda sym: fx("fast_info_AAPL"))
+    return state
+
+
+async def test_calendar_symbols_fetched_concurrently_and_bounded(provider):
+    from smtrading.marketdata.providers.yahoo import MAX_CONCURRENT_CALLS
+
+    symbols = [(f"S{i}", f"S{i}.MI") for i in range(12)]
+    start, end = date(2020, 1, 1), date(2027, 12, 31)
+    state = _slow_calendar_yf(provider)
+    ev = await provider.get_calendar(symbols, start, end)
+    assert 1 < state["max"] <= MAX_CONCURRENT_CALLS
+    # identical to asking one symbol at a time and merging (same events, same sort)
+    expected = []
+    for item in symbols:
+        expected.extend(await provider.get_calendar([item], start, end))
+    expected.sort(key=lambda e: (e.date, e.symbol, e.kind))
+    assert ev == expected
+    assert {e.symbol for e in ev} == {c for c, _ in symbols}
+
+
+async def test_calendar_one_symbol_failing_fails_the_call(provider):
+    """As before the concurrency: a symbol whose call raises fails the whole call (the router
+    then tries the next provider)."""
+    orig = provider._yf.dividends
+
+    def flaky(sym):
+        if sym == "BAD.MI":
+            raise RuntimeError("boom")
+        return orig(sym)
+
+    provider._yf.dividends = flaky
+    with pytest.raises(RuntimeError, match="boom"):
+        await provider.get_calendar(
+            [("AAPL", "AAPL"), ("BAD", "BAD.MI"), ("ENI", "ENI.MI")],
+            date(2026, 1, 1), date(2026, 12, 31),
+        )
+
+
 async def test_all_quotes_failing_raises(provider):
     def boom(sym):
         raise RuntimeError("yahoo down")

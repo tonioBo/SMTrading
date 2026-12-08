@@ -624,6 +624,37 @@ async def test_quote_timeout_scales_with_batch(env, monkeypatch):
     assert router_mod._batch_timeout(1) == 2 and router_mod._batch_timeout(7) == 14
 
 
+async def test_calendar_timeout_scales_with_group(env, monkeypatch):
+    """Yahoo asks one symbol at a time: a calendar call of n symbols gets
+    max(PROVIDER_TIMEOUT_S, CALENDAR_TIMEOUT_PER_SYMBOL_S * n), the other capabilities keep
+    theirs (the 07/12 failure: 23 EU symbols cut at 10 s)."""
+    import smtrading.marketdata.router as router_mod
+
+    router, _ = env
+    seen: list[tuple[str, float]] = []
+    real = asyncio.wait_for
+
+    async def spy(aw, timeout):
+        name = getattr(aw, "__qualname__", "")
+        if name.startswith(("_Fake.", "MarketDataRouter._provider_")):  # provider calls only
+            seen.append((name.split(".")[1], timeout))
+        return await real(aw, timeout)
+
+    monkeypatch.setattr(router_mod.asyncio, "wait_for", spy)
+    monkeypatch.setattr(router_mod, "PROVIDER_TIMEOUT_S", 1)
+    monkeypatch.setattr(router_mod, "CALENDAR_TIMEOUT_PER_SYMBOL_S", 3)
+    await router.get_calendar(["BTC-USD", "ETH-USD"], date(2026, 2, 1), date(2026, 3, 1))
+    await router.get_calendar(["BTC-USD"], date(2026, 2, 2), date(2026, 3, 1))
+    await router.get_news(["BTC-USD", "ETH-USD"], 5)
+    await router.get_fx_rate("EUR", "USD")
+    assert seen == [
+        ("_provider_calendar", 6),  # 2 symbols x 3 s
+        ("_provider_calendar", 3),
+        ("_provider_news", 1),
+        ("get_fx_rate", 1),
+    ]
+
+
 async def test_rate_limiter_redis_error_fails_open(env, monkeypatch, caplog):
     import logging
 

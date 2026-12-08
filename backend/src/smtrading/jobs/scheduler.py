@@ -180,8 +180,10 @@ class JobScheduler:
                 log.info("%s %s: %s journals", job, key, journals)
             if done:
                 self._done.add((job, key))
-        except Exception:
-            log.exception("%s %s failed", job, key)
+        except Exception as exc:
+            # an SMTError's details say which provider failed and why
+            details = getattr(exc, "details", None)
+            log.exception("%s %s failed%s", job, key, f": {details}" if details else "")
 
     async def _day_open(self) -> None:
         """Lift expired daily-loss blocks; `day_open` snapshot of every portfolio (archived

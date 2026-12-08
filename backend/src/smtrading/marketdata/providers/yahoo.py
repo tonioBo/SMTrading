@@ -609,44 +609,68 @@ class YahooProvider(DataProvider):
     async def get_calendar(
         self, symbols: list[tuple[str, str]], start: date, end: date
     ) -> list[CalendarEvent]:
+        """Up to MAX_CONCURRENT_CALLS symbols at a time (each makes 3-4 blocking yfinance
+        calls, one after the other). The events are merged in the order of `symbols` before
+        the sort, so the output is the one of the one-at-a-time loop. A symbol whose call
+        raises fails the whole call, as before: the other symbols' tasks are cancelled and
+        the first exception raised propagates."""
+        sem = asyncio.Semaphore(MAX_CONCURRENT_CALLS)
+
+        async def one(canonical: str, ps: str) -> list[CalendarEvent]:
+            async with sem:
+                return await self._symbol_calendar(canonical, ps, start, end)
+
+        tasks = [asyncio.ensure_future(one(c, ps)) for c, ps in symbols]
+        try:
+            per_symbol = await asyncio.gather(*tasks)
+        except BaseException:
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
+        events = [e for evs in per_symbol for e in evs]
+        return sorted(events, key=lambda e: (e.date, e.symbol, e.kind))
+
+    async def _symbol_calendar(
+        self, canonical: str, ps: str, start: date, end: date
+    ) -> list[CalendarEvent]:
         events: list[CalendarEvent] = []
 
         def keep(d: date) -> bool:
             return start <= d <= end
 
-        for canonical, ps in symbols:
-            currency: str | None = None
-            currency_known = False
-            cal = await self._call(self._yf.calendar, ps)
-            for iso in cal.get("Earnings Date") or []:
-                d = date.fromisoformat(str(iso)[:10])
-                if keep(d):
-                    data = {
-                        k: str(v)
-                        for k, name in (
-                            ("eps_estimate", "Earnings Average"),
-                            ("revenue_estimate", "Revenue Average"),
-                        )
-                        if (v := _dec(cal.get(name))) is not None
-                    }
-                    events.append(CalendarEvent(canonical, "earnings", d, data))
-            for r in await self._call(self._yf.dividends, ps):
-                d = date.fromisoformat(r["date"])
-                amount = _dec(r.get("amount"))
-                if keep(d) and amount is not None:
-                    if not currency_known:  # only looked up when a dividend is reported
-                        currency, currency_known = await self._currency(ps), True
-                    events.append(
-                        CalendarEvent(
-                            canonical, "dividend", d, {"amount": str(amount), "currency": currency}
-                        )
+        currency: str | None = None
+        currency_known = False
+        cal = await self._call(self._yf.calendar, ps)
+        for iso in cal.get("Earnings Date") or []:
+            d = date.fromisoformat(str(iso)[:10])
+            if keep(d):
+                data = {
+                    k: str(v)
+                    for k, name in (
+                        ("eps_estimate", "Earnings Average"),
+                        ("revenue_estimate", "Revenue Average"),
                     )
-            for r in await self._call(self._yf.splits, ps):
-                d = date.fromisoformat(r["date"])
-                ratio = _dec(r.get("ratio"))
-                if keep(d) and ratio is not None:
-                    events.append(CalendarEvent(canonical, "split", d, {"ratio": str(ratio)}))
-        return sorted(events, key=lambda e: (e.date, e.symbol, e.kind))
+                    if (v := _dec(cal.get(name))) is not None
+                }
+                events.append(CalendarEvent(canonical, "earnings", d, data))
+        for r in await self._call(self._yf.dividends, ps):
+            d = date.fromisoformat(r["date"])
+            amount = _dec(r.get("amount"))
+            if keep(d) and amount is not None:
+                if not currency_known:  # only looked up when a dividend is reported
+                    currency, currency_known = await self._currency(ps), True
+                events.append(
+                    CalendarEvent(
+                        canonical, "dividend", d, {"amount": str(amount), "currency": currency}
+                    )
+                )
+        for r in await self._call(self._yf.splits, ps):
+            d = date.fromisoformat(r["date"])
+            ratio = _dec(r.get("ratio"))
+            if keep(d) and ratio is not None:
+                events.append(CalendarEvent(canonical, "split", d, {"ratio": str(ratio)}))
+        return events
 
     async def _currency(self, ps: str) -> str | None:
         """Trading currency from fast_info (falls back to None: callers use the

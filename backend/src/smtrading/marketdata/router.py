@@ -75,6 +75,12 @@ log = logging.getLogger(__name__)
 PROVIDER_TIMEOUT_S = 10
 BARS_MANY_TIMEOUT_S = 120  # history_bars_many: one request of many symbols, every page
 QUOTE_TIMEOUT_PER_ITEM_S = 2  # batch quote calls: timeout grows with the batch size
+# Calendar calls: timeout grows with the symbols of the group. Finnhub answers a group in one
+# request, but Yahoo (the only calendar provider for eu_equity) makes up to 4 blocking calls
+# per symbol (calendar, dividends, splits, plus fast_info when a dividend falls in range),
+# typically 0.3-1 s each: 3 s a symbol covers even the one-at-a-time worst case, so 23 symbols
+# get 69 s instead of the flat 10 s that cut the 06:00 corporate-actions job (07-08/12).
+CALENDAR_TIMEOUT_PER_SYMBOL_S = 3
 BARS_FLOOR_MAX = timedelta(hours=1)
 # How late a provider's first bar may start, past the requested start, and still count as
 # covering the range: 2 bar intervals, plus weekends/holidays for markets that close.
@@ -265,6 +271,10 @@ _TF_DURATION = {
 
 def _batch_timeout(items: int) -> float:
     return max(PROVIDER_TIMEOUT_S, QUOTE_TIMEOUT_PER_ITEM_S * items)
+
+
+def _calendar_timeout(symbols: int) -> float:
+    return max(PROVIDER_TIMEOUT_S, CALENDAR_TIMEOUT_PER_SYMBOL_S * symbols)
 
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -627,6 +637,7 @@ class MarketDataRouter:
         outcome: _Outcome,
         memo: dict[str, Any] | None = None,
         coverage: Callable[[Any], tuple[bool, Any]] | None = None,
+        timeout: float | None = None,
     ) -> Any:
         """Cache → providers in priority order → cache. Returns the result or _MISS.
 
@@ -636,6 +647,8 @@ class MarketDataRouter:
         `coverage`, when given, maps a result to (complete, rank): an incomplete result does
         not stop the walk; if no provider is complete, the lowest rank wins (ties: the earlier
         provider) and is what gets cached.
+
+        `timeout`, when given, replaces each provider call's default one.
         """
         key = _cache_key(capability, {"asset_class": asset_class, **key_args})
 
@@ -651,7 +664,7 @@ class MarketDataRouter:
             best_rank: Any = None
             best_slot = ""
             for slot in await self._plan(asset_class, capability):
-                result = await self._attempt(slot, local, call, memo)
+                result = await self._attempt(slot, local, call, memo, timeout=timeout)
                 if result is _MISS:
                     continue
                 if coverage is not None:
@@ -1163,9 +1176,11 @@ class MarketDataRouter:
         self, capability: Capability, symbols: list[str], key_args: dict, ttl: int,
         make_call, dumps, loads,
         coverage: Callable[[Any], tuple[bool, Any]] | None = None,
+        timeout_for: Callable[[int], float] | None = None,
     ) -> list:
         """Fetch per asset class and merge. A class with no enabled provider for the
-        capability (nothing attempted) contributes nothing; a real failure raises."""
+        capability (nothing attempted) contributes nothing; a real failure raises.
+        `timeout_for`, when given, maps a group's symbol count to its provider timeout."""
         instrs = await self._resolve(symbols)
         merged: list = []
         for asset_class, group in self._by_class(instrs).items():
@@ -1174,6 +1189,7 @@ class MarketDataRouter:
             got = await self._fetch(
                 capability, asset_class, {"symbols": syms, **key_args}, ttl,
                 make_call(group), dumps, loads, outcome, coverage=coverage,
+                timeout=timeout_for(len(syms)) if timeout_for is not None else None,
             )
             if got is _MISS:
                 if not outcome.attempted:
@@ -1235,6 +1251,7 @@ class MarketDataRouter:
             CACHE_TTL["calendar"],
             lambda group: lambda p: self._provider_calendar(p, group, start, end),
             _dumps_list, _loads_list(CalendarEvent),
+            timeout_for=_calendar_timeout,
         )
         return sorted(events, key=lambda e: (e.date, e.symbol, e.kind))
 
