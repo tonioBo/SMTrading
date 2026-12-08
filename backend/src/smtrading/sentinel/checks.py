@@ -368,8 +368,9 @@ def leak_findings(rows: list[tuple[int, Any, str | None, str]], now: datetime,
     activity rows written for a portfolio no agent can access, or global rows with no
     agent visible to every agent.
 
-    A portfolio no agent can access (the owner's hidden drills, where the automatic rules
-    trade) is told once per portfolio per local day: its key is the day, so the rows of the
+    The owner's drills (outside the totals, no agent) never reach here (owner's decision of
+    08/12, filtered by the job's query). A portfolio of the totals no agent can access is
+    told once per portfolio per local day: its key is the day, so the rows of the
     later passes of that day are the same event and are not told again. A global row is a
     real leak: told at every new batch (its key is the batch's last row)."""
     day = now.astimezone(ZoneInfo(tz)).date().isoformat()

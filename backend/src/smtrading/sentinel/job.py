@@ -12,9 +12,10 @@ checks an external watcher used to run, inside SMTrading. Each pass:
 6. MCP calls of an agent with no Paperclip run of its own (one open problem per agent;
    identity bursts when the runs cannot be read) and decisions signed by one agent but
    written «by» another;
-7. activity rows the agents could see but should not: rows of a portfolio no agent can
-   access (told once per portfolio per local day: the owner's drills write there at every
-   pass), global rows with no agent that are not meant for every agent (every batch).
+7. activity rows the agents could see but should not: rows of a portfolio of the totals
+   no agent can access (told once per portfolio per local day), global rows with no agent
+   that are not meant for every agent (every batch). The owner's drills (outside the
+   totals, no agent) are never told: owner's decision of 08/12.
 
 What to tell is decided by `sentinel.engine` (one message at the start, a reminder every
 2 h, one «Risolto»); the state lives in `app_settings["system_sentinel_state"]`, so a
@@ -222,8 +223,11 @@ class SystemSentinel:
         owner = aliased(Portfolio)
         twin = exists().where(owner.id == Activity.portfolio_id,
                               owner.twin_of_id.is_not(None))
+        # owner's decision of 08/12: the owner's drills (outside the totals, no agent) are
+        # not told; no agent's feed returns their rows (`activity.service._visible`)
+        drill = exists().where(owner.id == Activity.portfolio_id, owner.in_totals.is_(False))
         leak = or_(
-            and_(Activity.portfolio_id.is_not(None), no_agent, ~twin),
+            and_(Activity.portfolio_id.is_not(None), no_agent, ~twin, ~drill),
             and_(Activity.portfolio_id.is_(None), Activity.agent_id.is_(None),
                  ~Activity.type.like("live.%"), Activity.type.notin_(checks.GLOBAL_TYPES)))
         conditions = [Activity.ts >= now - checks.LEAK_WINDOW]

@@ -132,9 +132,9 @@ async def _agent(sm, name) -> uuid.UUID:
         return a.id
 
 
-async def _portfolio(sm, name, agent_id=None) -> uuid.UUID:
+async def _portfolio(sm, name, agent_id=None, *, in_totals=True) -> uuid.UUID:
     async with sm() as s:
-        p = Portfolio(name=name)
+        p = Portfolio(name=name, in_totals=in_totals)
         s.add(p)
         await s.flush()
         if agent_id is not None:
@@ -410,14 +410,19 @@ async def test_activity_rows_no_agent_can_see_are_leaks_once(env):
 
 async def test_twin_rows_are_not_leaks(env):
     """«Gemelli senza agenti»: a twin has no agent by design; its engine rows (orders and
-    fills of the rules) are expected, never a leak, while a drill portfolio still is."""
+    fills of the rules) are expected, never a leak, while a portfolio in the totals with no
+    agent still is.
+
+    Owner's decision of 08/12: this test used to assert that a drill portfolio (outside the
+    totals, no agent) still counted as a leak; it no longer does (see
+    test_owner_drill_portfolio_rows_are_not_leaks)."""
     sm, _ = env
     original = await _portfolio(sm, "Portafoglio Originale")
     twin = await _portfolio(sm, "Gemello · Portafoglio Originale")
-    drill = await _portfolio(sm, "Prova C3")
+    orphan = await _portfolio(sm, "Prova C3")
     async with sm() as s:
         (await s.get(Portfolio, twin)).twin_of_id = original
-        for pid in (twin, drill):
+        for pid in (twin, orphan):
             s.add(Activity(type="order.filled", level="info", portfolio_id=pid,
                            agent_id=None, summary="s", data={}))
         await s.commit()
@@ -427,9 +432,51 @@ async def test_twin_rows_are_not_leaks(env):
     assert not any("Gemello" in t for t in texts)
 
 
+async def test_owner_drill_portfolio_rows_are_not_leaks(env):
+    """Owner's decision of 08/12: the owner's drill/test portfolios (outside the totals, no
+    agent linked: «Prova B», «Verifica conto A2», «Prova blocco 05/12») are not «Dati
+    visibili agli agenti». No agent's feed returns their rows (`activity.service._visible`
+    gives an agent only its linked portfolios), so the alert claimed something untrue.
+    The same rows in a portfolio of the totals with no agent, and a global row with no
+    agent (which every agent does see), are still told."""
+    sm, _ = env
+    drill = await _portfolio(sm, "Prova blocco 05/12", in_totals=False)
+    orphan = await _portfolio(sm, "Squadra senza agente")
+    async with sm() as s:
+        for pid, type_ in ((drill, "order.filled"), (drill, "broker.reconciliation_diff"),
+                           (orphan, "order.filled"), (None, "portfolio.cash")):
+            s.add(Activity(type=type_, level="info", portfolio_id=pid, agent_id=None,
+                           summary="s", data={}))
+        await s.commit()
+    await _sentinel(env, Clock(_now() + timedelta(seconds=5))).tick()
+    (text,) = await _texts(sm)
+    assert "Prova blocco" not in text
+    assert "«Squadra senza agente», un portafoglio a cui nessun agente ha accesso" in text
+    assert "1 riga del registro visibile a tutti gli agenti" in text
+
+
+async def test_owner_drill_portfolio_alone_sends_nothing(env):
+    """Owner's decision of 08/12: a drill writing rows at every pass sends no message at
+    all, and its rows stay."""
+    sm, _ = env
+    drill = await _portfolio(sm, "Verifica conto A2", in_totals=False)
+    clock = Clock(datetime(2026, 11, 30, 8, 0, tzinfo=UTC))
+    for _ in range(3):
+        clock.t += timedelta(minutes=5)
+        async with sm() as s:
+            s.add(Activity(type="order.filled", level="info", portfolio_id=drill,
+                           agent_id=None, summary="s", data={},
+                           ts=clock.t - timedelta(seconds=30)))
+            await s.commit()
+        await _sentinel(env, clock).tick()
+    assert await _texts(sm) == []
+    assert await _activity_count(sm) == 3
+
+
 async def test_drill_portfolio_leak_told_once_per_rome_day(env):
-    """A hidden drill portfolio writing rows at every pass: one message the first time in a
-    Rome day, nothing more that day, one again the next day; the rows stay."""
+    """A portfolio of the totals with no agent writing rows at every pass: one message the
+    first time in a Rome day, nothing more that day, one again the next day; the rows stay.
+    (A drill outside the totals sends nothing: owner's decision of 08/12.)"""
     sm, _ = env
     pid = await _portfolio(sm, "Prova B2")
     start = datetime(2026, 11, 30, 8, 0, tzinfo=UTC)  # 09:00 in Rome
