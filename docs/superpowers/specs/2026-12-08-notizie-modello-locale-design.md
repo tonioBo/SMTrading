@@ -112,8 +112,12 @@ in `/tmp/claude-1000/s/771029346491/scratchpad/spike/` (temporanei).
   passate** (di notte, a basso ritmo) serve davvero ai backtest da febbraio in poi. Il laboratorio vede **una sola
   versione** (domanda + modello) per volta, quella corrente: cambiando versione si riclassifica tutto l'archivio di
   notte e la versione vecchia resta in tabella ma fuori dal laboratorio.
-- **Portale**: una sezione (pagina Notizie o Strumenti) con stato del modello, ultimo giro, contatori del
-  giorno, ultime notizie gravi; filtro per tipo/direzione sulle notizie.
+- **Portale: area riservata «Elaborazioni GPU»** (aggiunta di Matteo, 08/12): pagina propria, solo admin, voce
+  nel menu laterale, pensata come casa di questa e delle future elaborazioni sulla GPU locale (una scheda per
+  lavoro). Mostra: stato del modello locale (raggiungibile, acceso o a riposo, modello e versione, ultima
+  risposta); lavoro di classificazione (ultimo giro, coda, classificate oggi, errori, secondi per notizia);
+  sentinella (ultime notizie gravi e avvisi mandati, stato «sentinella cieca»); avanzamento del recupero; filtri
+  sulle notizie classificate (tipo, direzione, importanza, titolo).
 
 ## Cosa resta al costruttore
 
