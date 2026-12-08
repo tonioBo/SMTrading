@@ -1279,6 +1279,16 @@
             "docs/superpowers/plans/2026-12-05-strategie-sperimentali.md",
             "docs/paperclip-agents/11-sperimentatore.md"
           ]
+        },
+        {
+          "title": "Laboratorio: titoli scelti con i dati di allora e più storico",
+          "status": "in_corso",
+          "kind": "lavoro",
+          "detail": "Le strategie del Laboratorio sceglieranno i titoli con una regola calcolata da SMTrading sui dati di quel momento (non una lista scritta da chi sa già com'è andata), con i nomi coperti nella gabbia e, più avanti, anche i titoli usciti dal listino. Primo passo, pronto: un'istantanea ogni notte dei fondamentali delle azioni USA ed europee e, quando Sestante dirà di sì, delle sue risposte per i 300 titoli USA più scambiati, con l'ora in cui sono arrivate. Poi lo storico dei fondamentali SEC dal 2009, degli indici di paura e delle notizie dal 2015.",
+          "refs": [
+            "docs/superpowers/specs/2026-12-08-lab-universo-storico-design.md",
+            "docs/superpowers/plans/2026-12-08-lab-universo-storico.md"
+          ]
         }
       ]
     }
