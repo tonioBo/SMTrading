@@ -28,7 +28,7 @@ const aapl: Instrument = {
 };
 
 const btc: Instrument = { ...aapl, symbol: "BTC-USD", name: "Bitcoin", asset_class: "crypto", market: "CRYPTO" };
-const enel: Instrument = { ...aapl, symbol: "ENEL.MI", name: "Enel S.p.A.", asset_class: "it_equity", market: "MTA", currency: "EUR" };
+const enel: Instrument = { ...aapl, symbol: "ENEL.MI", name: "Enel S.p.A.", asset_class: "eu_equity", market: "MTA", currency: "EUR" };
 const enelx: Instrument = { ...enel, symbol: "ENEL.MIX", name: "Enel test" };
 
 const okPreview: OrderPreview = {
