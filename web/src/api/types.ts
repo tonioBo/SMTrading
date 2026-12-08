@@ -3229,3 +3229,69 @@ export interface LabCode {
   sha256: string;
   code: string;
 }
+
+/** «Lavori notturni»: how a night job went (`GET /api/lavori-notturni`). */
+export type NightOutcome = "ok" | "in_corso" | "in_attesa" | "saltato" | "errore" | "non_previsto" | "nessuna_traccia";
+
+/** One night job: a program of the worker, an agent's Paperclip routine or a job of the PC. */
+export interface NightJob {
+  id: string;
+  nome: string;
+  chi: "programma" | "agente" | "PC";
+  agente: string | null;
+  orario: string;
+  cosa: string;
+  traccia: string;
+  continuo: boolean;
+  previsto: { inizio: string; fine: string }[];
+  prossimo_avvio: string | null;
+  esito: NightOutcome;
+  motivo: string | null;
+  inizio: string | null;
+  fine: string | null;
+  durata_s: number | null;
+  quantita: string | null;
+}
+
+export interface NightLimit {
+  nome: string;
+  valore: string;
+}
+
+export interface NightPortfolio {
+  id: string;
+  nome: string;
+  codice: string | null;
+  stato: string;
+  conto: string;
+  limiti: NightLimit[];
+  originale?: string | null;
+  freni?: NightLimit[];
+}
+
+export interface NightStrategyGroup {
+  tipo: "laboratorio" | "gemelli" | "regole_automatiche" | "agenti";
+  nome: string;
+  quando: string;
+  regole: string[];
+  portafogli: NightPortfolio[];
+  voci: { nome: string; stato: string; dettaglio?: string; simboli?: number; crypto?: boolean; limiti?: NightLimit[] }[];
+  vuoto: string | null;
+}
+
+export interface LavoriNotturni {
+  ora: string;
+  notte: { inizio: string; fine: string; in_corso: boolean };
+  lavori: NightJob[];
+  paperclip: { letto_alle: string | null; errore: string | null };
+  strategie: {
+    globali: {
+      kill_switch: boolean;
+      blocco_globale: { motivo: string; da: string; dal: string } | null;
+      blocchi_portafoglio: { portafoglio: string | null; motivo: string; dal: string }[];
+      solo_chiusure: { portafoglio: string; motivo: string | null; fino: string | null }[];
+      silenzio_telegram: string;
+    };
+    gruppi: NightStrategyGroup[];
+  };
+}

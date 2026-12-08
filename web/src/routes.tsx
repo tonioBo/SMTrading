@@ -30,6 +30,7 @@ import Positions from "@/pages/Positions";
 import Risk from "@/pages/Risk";
 import Roadmap from "@/pages/Roadmap";
 import Sperimentatore from "@/pages/Sperimentatore";
+import LavoriNotturni from "@/pages/LavoriNotturni";
 import Settings from "@/pages/Settings";
 import Signals from "@/pages/Signals";
 import Strategies from "@/pages/Strategies";
@@ -67,6 +68,7 @@ export const routes: RouteObject[] = [
           { path: "costi-agenti", element: <AgentCosts /> },
           { path: "risultati-agenti", element: <AgentResults /> },
           { path: "sperimentatore", element: <Sperimentatore /> },
+          { path: "lavori-notturni", element: <LavoriNotturni /> },
           { path: "istruzioni-agenti", element: <AgentDocs /> },
           { path: "commissioni", element: <Fees /> },
           { path: "rischio", element: <Risk /> },
