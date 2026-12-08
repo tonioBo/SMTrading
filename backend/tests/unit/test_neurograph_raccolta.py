@@ -348,7 +348,7 @@ async def test_router_tees_a_fresh_result_once(monkeypatch):
         async def _plan(self, asset_class, capability):
             return [SimpleNamespace(name="alpaca")]
 
-        async def _attempt(self, slot, outcome, call, memo):
+        async def _attempt(self, slot, outcome, call, memo, **kwargs):
             return [1, 2]
 
     rt = R()

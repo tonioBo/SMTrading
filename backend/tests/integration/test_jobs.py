@@ -342,6 +342,25 @@ async def test_scheduler_logs_errors_and_keeps_going(sm, qs, monkeypatch, caplog
         assert await session.get(JobRun, ("corporate", "2026-11-13")) is not None
 
 
+async def test_scheduler_failure_log_names_the_provider_errors(sm, qs, monkeypatch, caplog):
+    """An SMTError's details (which provider failed, and why) reach the log: the 07/12
+    corporate failure said only «no provider available for calendar»."""
+    from smtrading.common.errors import ErrorCode, SMTError
+
+    async def unavailable(*args, **kwargs):
+        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "no provider available for calendar",
+                       {"errors": {"yahoo": "TimeoutError: "}})
+
+    monkeypatch.setattr("smtrading.jobs.scheduler.run_corporate_actions", unavailable)
+    clock = _Clock(datetime(2026, 11, 13, 7, 0, tzinfo=UTC))
+    scheduler = JobScheduler(sm, qs, None, clock=clock)
+    with caplog.at_level(logging.ERROR, logger="smtrading.jobs.scheduler"):
+        await scheduler.tick()
+    failed = [r.getMessage() for r in caplog.records if "corporate 2026-11-13 failed" in
+              r.getMessage()]
+    assert failed and "yahoo" in failed[0] and "TimeoutError" in failed[0]
+
+
 # --- I5 / Ruling R21: splits cancel open orders ---------------------------------------
 
 
