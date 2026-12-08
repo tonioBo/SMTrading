@@ -204,3 +204,24 @@ async def test_journal_closes_an_option_settled_at_expiry(maker, redis, qs):
     assert row.exit_reason_label in ("Regolata al valore intrinseco", "Esercitata")
     assert row.exit_price == D(20)  # AAPL 220, strike 200
     assert row.closed_at is not None
+
+
+async def test_report_and_strategies_close_an_option_settled_at_expiry(maker, redis, qs):
+    """The Resoconto and the strategy stats see the expiry too (not only the journal): the
+    settled option is a closed trade with its P&L, in a period without option fills."""
+    from smtrading.options import expiry
+    from smtrading.performance.strategies import strategy_performance
+    from smtrading.reports.period import _operations
+
+    pid = await _portfolio(maker)
+    await _place(maker, qs, pid, limit_price=D("2.40"))
+    start = datetime.now(UTC)  # the period starts after the buy: no option fill in it
+    async with maker() as s:
+        assert await expiry.settle_expired(s, qs, date(2027, 1, 15)) >= 1
+        await s.commit()
+    async with maker() as s:
+        ops = await _operations(s, qs, [pid], {pid: "F"}, start, start + timedelta(days=1))
+        rows = [r for r in await strategy_performance(s, qs) if r.portfolio_id == pid]
+    assert ops["trades_closed"] == 1
+    assert ops["options"]["fills"] == 0 and ops["options"]["realized_pnl_eur"] > 0
+    assert rows and rows[0].closed_trades == 1 and rows[0].open_positions == 0

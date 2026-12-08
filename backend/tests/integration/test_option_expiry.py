@@ -212,3 +212,33 @@ async def test_option_events_reach_telegram(db_session, seeded, qs):
     assert any("2 contr. AAPL call 200" in t and "in chiusura prima della scadenza" in t
                for t in texts), texts
     assert any("scaduta senza valore" in t for t in texts), texts
+
+
+async def test_unfilled_close_is_sent_again_next_day(db_session, seeded, qs, monkeypatch):
+    """Yesterday's close-before-expiry did not fill (expired at the close): on expiry day a
+    new close is sent, the position closes, one event per order sent."""
+    from smtrading.engine import service
+    from smtrading.engine.models import OrderStatus
+
+    p = await _portfolio(db_session, [(CALL, 100, "5")])
+    real = service.place_order
+    after_close = datetime(2026, 12, 17, 22, 0, tzinfo=UTC)  # 17:00 New York: it rests
+
+    async def resting(session, qs_, req, *, now=None, redis=None):
+        return await real(session, qs_, req, now=after_close, redis=redis)
+
+    monkeypatch.setattr(service, "place_order", resting)
+    assert await expiry.close_before_expiry(db_session, qs, THU_1530) == 1
+    monkeypatch.setattr(service, "place_order", real)
+    old = await db_session.scalar(select(Order).where(Order.portfolio_id == p.id))
+    assert old.status != OrderStatus.filled
+    old.status = OrderStatus.expired  # unfilled at Thursday's close
+    await db_session.flush()
+    fri_1530 = datetime(2026, 12, 18, 20, 30, tzinfo=UTC)
+    qs.set_quote(CALL, D("19.70"), D("20.10"), None, ts=fri_1530)
+    assert await expiry.close_before_expiry(db_session, qs, fri_1530) == 1
+    assert await _qty(db_session, p.id, CALL) == 0
+    assert await expiry.close_before_expiry(db_session, qs, fri_1530) == 0
+    events = (await db_session.scalars(select(OptionEvent).where(
+        OptionEvent.portfolio_id == p.id))).all()
+    assert len(events) == 2

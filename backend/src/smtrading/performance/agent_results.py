@@ -53,7 +53,14 @@ from smtrading.common.config import get_settings
 from smtrading.engine.quotesource import QuoteSource
 from smtrading.paperclip.config import load_config, load_state, match_agent, smt_agents
 from smtrading.paperclip.models import AgentCostDay
-from smtrading.performance.strategies import _fills, _money, _Rates, _sum, fifo_trades
+from smtrading.performance.strategies import (
+    _fills,
+    _money,
+    _Rates,
+    _sum,
+    fifo_trades,
+    settle_option_trades,
+)
 from smtrading.signals.service import strategy_states
 from smtrading.strategies.attribution import order_attributor
 
@@ -226,6 +233,7 @@ async def _strategies(session: AsyncSession, qs: QuoteSource, since: datetime | 
     trades = fifo_trades(fills)
     if not trades:
         return [], executed
+    await settle_option_trades(session, trades)
     attribute = await order_attributor(session, [orders[t.order_id] for t in trades])
     cache: dict[uuid.UUID, str | None] = {}
     for t in trades:

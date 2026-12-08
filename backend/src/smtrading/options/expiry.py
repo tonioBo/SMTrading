@@ -128,27 +128,34 @@ async def close_before_expiry(session: AsyncSession, qs: QuoteSource, now: datet
                         portfolio.id)
             continue
         symbol, qty = position.symbol, position.qty
+        # one automatic close per trading day: an unfilled one (expired at the close, or
+        # canceled by a person) is sent again the next day, never twice the same day
+        coid = f"opt-close-{symbol}-{today.isoformat()}"
+        if await session.scalar(select(Order.id).where(
+                Order.portfolio_id == portfolio.id, Order.client_order_id == coid)) is not None:
+            continue
         try:
             async with session.begin_nested():
                 order = await place_order(session, qs, PlaceOrderRequest(
                     portfolio_id=portfolio.id, symbol=symbol, side=OrderSide.sell,
                     type=OrderType.limit, tif=TimeInForce.day, qty=qty,
                     limit_price=q.bid, source="system", reduce_only=True,
-                    client_order_id=f"opt-close-{symbol}-{contract.expiry}"), now=now)
+                    client_order_id=coid), now=now)
+                contracts = int(qty / OPTION_MULTIPLIER)
+                payload = {"symbol": symbol, "contracts": contracts,
+                           "limit_price": decimal_to_str(q.bid),
+                           "expiry": contract.expiry.isoformat(), "order_id": str(order.id)}
+                await notify(session, portfolio_id=portfolio.id, kind="option_close_before",
+                             payload=payload)
+                await _tell(session, "option_close_before", payload, portfolio)
+                session.add(OptionEvent(
+                    portfolio_id=portfolio.id, symbol=symbol, kind="close_before",
+                    contracts=contracts, strike=contract.strike, source="sim",
+                    order_id=order.id, note="chiusura prima della scadenza"))
         except SMTError as e:
             log.warning("option %s of %s not closed before expiry: %s", symbol,
                         portfolio.id, e.message)
             continue
-        contracts = int(qty / OPTION_MULTIPLIER)
-        payload = {"symbol": symbol, "contracts": contracts, "limit_price": decimal_to_str(q.bid),
-                   "expiry": contract.expiry.isoformat(), "order_id": str(order.id)}
-        await notify(session, portfolio_id=portfolio.id, kind="option_close_before",
-                     payload=payload)
-        await _tell(session, "option_close_before", payload, portfolio)
-        session.add(OptionEvent(
-            portfolio_id=portfolio.id, symbol=symbol, kind="close_before", contracts=contracts,
-            strike=contract.strike, source="sim", order_id=order.id,
-            note="chiusura prima della scadenza"))
         await session.flush()
         sent += 1
     return sent

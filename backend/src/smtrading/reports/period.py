@@ -47,7 +47,14 @@ from smtrading.options.occ import OPTION_MULTIPLIER, is_occ
 from smtrading.paperclip.models import AgentCostDay
 from smtrading.performance.agent_results import _strategies
 from smtrading.performance.service import _max_drawdown_pct, _return_pct, _sharpe
-from smtrading.performance.strategies import _fills, _money, _Rates, _sum, fifo_trades
+from smtrading.performance.strategies import (
+    _fills,
+    _money,
+    _Rates,
+    _sum,
+    fifo_trades,
+    settle_option_trades,
+)
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.risk.models import EquitySnapshot, SnapshotKind
 
@@ -186,7 +193,9 @@ async def _operations(session: AsyncSession, qs: QuoteSource, ids: list[UUID],
     fee_values = []
     for f in period_fills:
         fee_values.append(_sum([await rates.eur(a, c) for c, a in sorted(f.costs.items())]))
-    trades = [t for t in fifo_trades(fills) if within(t.opened_at) or within(t.closed_at)]
+    trades = fifo_trades(fills)
+    await settle_option_trades(session, trades)  # expired/exercised options are closed
+    trades = [t for t in trades if within(t.opened_at) or within(t.closed_at)]
     trades.sort(key=lambda t: (t.closed_at or t.opened_at), reverse=True)
     items, reals, costs = [], [], []
     for t in trades:
@@ -216,9 +225,9 @@ async def _operations(session: AsyncSession, qs: QuoteSource, ids: list[UUID],
     }
     # options: a line only when the period had option operations (spec opzioni §11)
     option_fills = [f for f in period_fills if is_occ(f.symbol)]
-    if option_fills:
-        option_reals = [r for t, r in zip([t for t in trades if within(t.closed_at)], reals,
-                                          strict=True) if is_occ(t.symbol)]
+    option_reals = [r for t, r in zip([t for t in trades if within(t.closed_at)], reals,
+                                      strict=True) if is_occ(t.symbol)]
+    if option_fills or option_reals:
         out["options"] = {
             "fills": len(option_fills),
             "contracts": int(sum(abs(f.qty) for f in option_fills) / OPTION_MULTIPLIER),
