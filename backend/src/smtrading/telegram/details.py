@@ -160,7 +160,7 @@ async def _stops(session: AsyncSession, portfolio_id: uuid.UUID) -> dict[tuple[s
 async def open_positions_lines(session: AsyncSession, qs, *, redis=None,
                                ids: Select | None = None) -> list[str]:
     """One line per open position of the portfolios that are not archived (of `ids`, a
-    select of portfolio ids, when given: the summaries pass `total_portfolio_ids`):
+    select of portfolio ids, when given: the summaries pass `shown_portfolio_ids`):
     `AMZN 0,51 · 131,40 € · -0,35 € (-0,27%) · stop 242,20 USD — Aggressivo`
     (`stop nessuno` when unprotected); a portfolio whose valuation fails gets one
     «valori non disponibili» line. [] when there is no position."""

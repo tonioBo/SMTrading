@@ -121,12 +121,17 @@ export interface MarginAlert {
 }
 
 export interface Dashboard {
-  /** every non-archived portfolio, also those out of the goals */
+  /** every non-archived portfolio, also those out of the goals, but the real-money ones */
   total_equity_eur: string;
   /** the equity of the portfolios counted in the goals (`in_totals`) */
   goals_equity_eur?: string;
   /** the portfolios left out of the goals (`in_totals` false); equity null when not valued */
   excluded_from_goals?: { id: string; name: string; equity_eur: string | null }[];
+  /** the real-money portfolios: listed, never summed in the totals above (owner 08/12);
+   * equity null when not valued; absent from older servers */
+  real_money?: { id: string; name: string; equity_eur: string | null }[];
+  /** their equity summed apart, null without any */
+  real_equity_eur?: string | null;
   day_pnl_eur: string;
   day_pnl_pct: string | null;
   portfolios: DashboardPortfolio[];

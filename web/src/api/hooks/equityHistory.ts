@@ -45,6 +45,9 @@ export interface EquityHistoryPortfolio {
   /** false: left out of the totals (`portfolios.in_totals`): no part of the «Totale» line
    * nor of the total goals' base */
   in_totals?: boolean;
+  /** true: on a real-money link: shown apart («Conti reali»), never in the «Totale»
+   * (absent from older servers) */
+  real?: boolean;
 }
 
 /** An active goal whose current period overlaps the range (every range): dashboard =

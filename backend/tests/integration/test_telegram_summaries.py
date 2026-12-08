@@ -417,6 +417,61 @@ async def test_summary_counts_only_the_portfolios_in_the_totals(maker):
         assert "Squadra" in text, kind
 
 
+async def _real_money(maker, pid) -> None:
+    """Links `pid` to a keyless real-money link (nothing real), out of the totals as the
+    real accounts are."""
+    from smtrading.brokers.models import BrokerLink
+
+    async with maker() as s:
+        link = BrokerLink(name=f"R-{uuid.uuid4().hex[:8]}", kind="alpaca_live",
+                          live_state="armed")
+        s.add(link)
+        await s.flush()
+        await s.execute(update(Portfolio).where(Portfolio.id == pid)
+                        .values(broker_link_id=link.id, in_totals=False))
+        await s.commit()
+
+
+async def test_summary_shows_the_real_money_portfolios_apart(maker):
+    """Owner 08/12: a real-money portfolio (out of the totals) is shown like the others:
+    its orders, events, decisions and positions are listed, its ranking row comes after
+    the counted ones under «denaro reale»; a hidden test portfolio stays out."""
+    team = await _portfolio(maker, "Squadra", cash=10000)
+    real = await _portfolio(maker, "Conto Reale", cash=10000)
+    await _fill(maker, real, rome(FRI, 9))  # an open AAPL position (before the link)
+    await _real_money(maker, real)
+    h = timedelta(hours=1)
+    now = rome(FRI, 18)
+    await _snaps(maker, team, [(now - 5 * h, "100"), (now - h, "101")])
+    await _snaps(maker, real, [(now - 5 * h, "100"), (now - h, "110")])
+    await _activity(maker, summary="Ordine eseguito: squadra", ts=rome(FRI, 10),
+                    portfolio_id=team)
+    await _activity(maker, summary="Ordine eseguito: reale", ts=rome(FRI, 10, 5),
+                    portfolio_id=real)
+    await _activity(maker, type="live.alert", level="critical", summary="Critico reale",
+                    ts=rome(FRI, 11), portfolio_id=real)
+    await _decisions(maker, [{"kind": "strategy", "summary": "Strategia reale",
+                              "portfolio_id": real}], at=rome(FRI, 11))
+    async with maker() as s:
+        rows = await ranking(s, period="1d", since=rome(FRI, 0), now=now)
+    assert [(r.portfolio, r.real) for r in rows] == [("Squadra", False), ("Conto Reale", True)]
+    assert rows[1].trades == 1
+    table = ranking_table(rows)
+    assert table.index("denaro reale") < table.index("Conto Reale")
+    assert table.index("Squadra") < table.index("denaro reale")
+    qs = FakeQuoteSource()
+    qs.set_fx("EUR", "USD", D("1.25"))
+    qs.set_quote("AAPL", D("199.90"), D("200.00"), D("199.95"))
+    async with maker() as s:
+        parts = await build_summary(s, "daily", now, tz=TZ, qs=qs)
+    text = "\n".join(t for t, _ in parts)
+    assert "Ordini eseguiti: 3 · rifiutati: 0 · eventi critici: 1" in text
+    assert "Ordine eseguito: reale" in text and "Critico reale" in text
+    assert "Strategia reale" in text
+    assert any(line.startswith("AAPL") and line.endswith("— Conto Reale")
+               for line in text.split("\n"))
+
+
 async def test_long_summary_split_with_pre_entities(maker):
     now = rome(FRI, 18)
     pids = [await _portfolio(maker, f"Test 250 n.{i:02d}") for i in range(60)]

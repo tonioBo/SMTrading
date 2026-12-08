@@ -21,7 +21,11 @@ non-archived portfolio (owner decision), also those out of the goals (`in_totals
 listed with that flag): those are listed in `excluded_from_goals` ([{id, name,
 equity_eur}], equity null when it could not be valued) and `goals_equity_eur` is the
 equity of the portfolios counted in the goals (the total goals, the piano, the weekly
-goal and the «Andamento» «Totale» line leave the others out).
+goal and the «Andamento» «Totale» line leave the others out). The real-money portfolios
+(`real_money_portfolio_ids`, each item `real: true`) are the exception (owner 08/12:
+real money is never summed with the simulated one): listed with their equity and day P&L
+like the others, left out of every total and of `excluded_from_goals`, and summed apart
+in `real_money` ([{id, name, equity_eur}]) and `real_equity_eur` (null without any).
 
 Archived portfolios (Task 13) are left out of everything: totals, list, margin alerts and
 the equity curves (their whole history).
@@ -59,6 +63,7 @@ from smtrading.portfolios.models import (
     Portfolio,
     PortfolioStatus,
     live_portfolio_ids,
+    real_money_portfolio_ids,
 )
 from smtrading.portfolios.queries import day_pnl_detail
 from smtrading.positions.models import Position, holds_a_lot
@@ -125,17 +130,23 @@ async def _dashboard(session, redis, qs) -> dict[str, Any]:
     pct_base = Decimal(0)
     goals_equity = Decimal(0)
     excluded: list[dict[str, Any]] = []
+    real_money: list[dict[str, Any]] = []
+    real_equity: Decimal | None = None
     items = []
     links = await portfolio_links(session, portfolios)
+    real_ids = set(await session.scalars(real_money_portfolio_ids()))
     for p in portfolios:
+        real = p.id in real_ids
         item: dict[str, Any] = {
             "id": str(p.id), "name": p.name, "status": to_jsonable(p.status),
             **to_jsonable(admin_mode_fields(p, links.get(p.broker_link_id))),
             "equity_eur": None, "day_pnl_eur": None, "day_pnl_pct": None,
-            "stale_symbols": [], "error": None, "in_totals": p.in_totals,
+            "stale_symbols": [], "error": None, "in_totals": p.in_totals, "real": real,
         }
         items.append(item)
-        if not p.in_totals:
+        if real:
+            real_money.append({"id": str(p.id), "name": p.name, "equity_eur": None})
+        elif not p.in_totals:
             excluded.append({"id": str(p.id), "name": p.name, "equity_eur": None})
         try:
             v = await value_portfolio(session, qs, p.id, redis=redis)
@@ -147,6 +158,10 @@ async def _dashboard(session, redis, qs) -> dict[str, Any]:
             equity_eur=to_jsonable(v.equity_eur), day_pnl_eur=to_jsonable(pnl),
             day_pnl_pct=to_jsonable(pct), stale_symbols=list(v.stale_symbols),
         )
+        if real:  # shown, never summed with the simulated money
+            real_money[-1]["equity_eur"] = to_jsonable(quantize_money(v.equity_eur, "EUR"))
+            real_equity = (real_equity or Decimal(0)) + v.equity_eur
+            continue
         if p.in_totals:
             goals_equity += v.equity_eur
         else:  # counted in the totals, left out of the goals
@@ -184,6 +199,9 @@ async def _dashboard(session, redis, qs) -> dict[str, Any]:
         "day_pnl_pct": to_jsonable(total_pct),
         "goals_equity_eur": to_jsonable(quantize_money(goals_equity, "EUR")),
         "excluded_from_goals": excluded,
+        "real_money": real_money,
+        "real_equity_eur": (None if real_equity is None
+                            else to_jsonable(quantize_money(real_equity, "EUR"))),
         "portfolios": items,
         "modes": modes,
         "mode_counts": mode_counts((p, links.get(p.broker_link_id)) for p in portfolios),
@@ -278,10 +296,11 @@ async def dashboard_equity(session: DbSession, period: str = "1m") -> dict[str, 
     for pid, ts, equity in rows:
         per_portfolio.setdefault(pid, []).append((ts, equity))
         by_bucket.setdefault(ts, {})[pid] = equity
-    latest = dict(seeds)
+    real_ids = set(await session.scalars(real_money_portfolio_ids()))
+    latest = {pid: eq for pid, eq in seeds.items() if pid not in real_ids}
     total: list[tuple[datetime, Decimal]] = []
     for ts in sorted(by_bucket):
-        latest.update(by_bucket[ts])
+        latest.update({pid: eq for pid, eq in by_bucket[ts].items() if pid not in real_ids})
         total.append((ts, sum(latest.values(), Decimal(0))))
 
     names = dict((await session.execute(

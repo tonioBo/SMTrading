@@ -3,7 +3,8 @@
  * `campaign_chart` screen data shaped as an `equity-history` response, then the same
  * maths — the «Totale» gain in € since the campaign start, the campaign goal's expected
  * gain (its `pace`, dashed) and the gap today (AVANTI/INDIETRO), each portfolio's gain as
- * a ranking. Pure.
+ * a ranking. Pure. A real-money portfolio (`real`, owner 08/12) is never summed: out of
+ * the «Totale» and of the ranking, ranked apart (`real`).
  *
  * Each portfolio's series opens on its value at the campaign start (`start_eur`, the last
  * before it) at `start_at`, then its value of each day at that day's end (`day_ends`: now
@@ -13,7 +14,7 @@
 import type { EquityHistory, EquityHistoryGoalLine, EquityHistoryPortfolio } from "@/api/hooks/equityHistory";
 import type { TvCampaignChartData } from "@/api/tvTypes";
 import type { ChartPoint } from "@/lib/lineChart";
-import { focusGoal, goalTrajectory, headline, ranking, totalGainPoints, type Headline, type RankRow } from "@/lib/totalTrend";
+import { focusGoal, goalTrajectory, headline, ranking, realPortfolios, totalGainPoints, type Headline, type RankRow } from "@/lib/totalTrend";
 
 const CAMPAIGN_GOAL = "campaign";
 
@@ -41,7 +42,8 @@ export function campaignHistory(data: TvCampaignChartData): EquityHistory | null
     return {
       id: p.id,
       name: p.name,
-      in_totals: true,
+      in_totals: !p.real,
+      real: p.real === true,
       series,
       first_eur: first,
       last_eur: last,
@@ -82,6 +84,8 @@ export interface CampaignTrend {
   goal: ChartPoint[];
   head: Headline;
   rank: { rows: RankRow[]; axis: number };
+  /** the real-money portfolios, ranked apart on their own scale */
+  real: { rows: RankRow[]; axis: number };
   /** the x axis: the campaign's first and last local midnight (ms) */
   from: number;
   to: number;
@@ -102,6 +106,7 @@ export function campaignTrend(data: TvCampaignChartData): CampaignTrend | null {
     goal: goalTrajectory(h, focusGoal(h), gain),
     head: { ...head, since: `dal ${d}/${m}` },
     rank: ranking(h),
+    real: ranking(h, realPortfolios(h)),
     from,
     to: Math.max(to, gain[gain.length - 1].t),
   };

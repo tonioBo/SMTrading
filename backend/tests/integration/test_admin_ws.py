@@ -559,3 +559,48 @@ async def test_dashboard_totals_count_every_portfolio_and_list_those_out_of_goal
     curve = (await server.client.get("/api/dashboard/equity", params={"period": "1d"})).json()
     assert sorted(p["name"] for p in curve["portfolios"]) == ["Sfida", "Squadra"]
     assert curve["series"][-1]["equity_eur"] == "3000"
+
+
+async def test_dashboard_lists_real_money_apart_never_summed(server):
+    """Owner 08/12: a real-money portfolio (any live state) is listed like the others
+    (`real: true`, its equity) but never summed with the simulated money: out of «Equity
+    totale», of the day P&L, of the total equity series and of `excluded_from_goals`;
+    summed apart in `real_money` / `real_equity_eur`."""
+    from smtrading.brokers.models import BrokerLink
+    from smtrading.portfolios.service import create_portfolio
+    from smtrading.risk.models import EquitySnapshot, SnapshotKind
+
+    async with server.sm() as s:
+        team = await create_portfolio(s, name="Squadra", initial_cash=D(2000), timezone="UTC")
+        sfida = await create_portfolio(s, name="Sfida", initial_cash=D(1000), timezone="UTC")
+        sfida.in_totals = False
+        real = await create_portfolio(s, name="Reale", initial_cash=D(500), timezone="UTC")
+        link = BrokerLink(name=f"R-{uuid.uuid4().hex[:8]}", kind="etoro_live",
+                          live_state="armed")
+        s.add(link)
+        await s.flush()
+        real.broker_link_id, real.in_totals = link.id, False
+        await s.commit()
+    now = datetime.now(UTC) - timedelta(minutes=10)
+    async with server.sm() as s:
+        for p, equity in ((team, "2000"), (sfida, "1000"), (real, "500")):
+            s.add(EquitySnapshot(
+                portfolio_id=p.id, ts=now, kind=SnapshotKind.periodic, local_date=None,
+                equity_eur=D(equity), cash_eur=D(equity), exposure_eur=D(0),
+                margin_used_eur=D(0),
+            ))
+        await s.commit()
+
+    body = (await server.client.get("/api/dashboard")).json()
+    by_name = {p["name"]: p for p in body["portfolios"]}
+    assert {n: p["real"] for n, p in by_name.items()} == {
+        "Squadra": False, "Sfida": False, "Reale": True}
+    assert by_name["Reale"]["equity_eur"] == "500"
+    assert body["total_equity_eur"] == "3000"  # the real 500 is not summed
+    assert body["goals_equity_eur"] == "2000"
+    assert [p["name"] for p in body["excluded_from_goals"]] == ["Sfida"]
+    assert body["real_money"] == [{"id": str(real.id), "name": "Reale", "equity_eur": "500"}]
+    assert body["real_equity_eur"] == "500"
+    curve = (await server.client.get("/api/dashboard/equity", params={"period": "1d"})).json()
+    assert sorted(p["name"] for p in curve["portfolios"]) == ["Reale", "Sfida", "Squadra"]
+    assert curve["series"][-1]["equity_eur"] == "3000"

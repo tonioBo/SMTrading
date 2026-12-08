@@ -7,7 +7,7 @@
  * portfolios summed (default: the counted ones) and the goal's scope (default: total).
  *
  * - The gain is the «Totale»: Σ equity of the counted portfolios (`in_totals`, not
- *   archived; the twins are never counted) minus Σ their first point in the range, in €.
+ *   archived; the twins and the real-money portfolios are never counted) minus Σ their first point in the range, in €.
  *   Over the `goal` range the series open on the goal's own start, so it is the goal's
  *   progress (the headline uses the goal's own `current_eur − base_eur` there: the figure
  *   of the Goals page). Like the goals, it includes deposits and withdrawals.
@@ -21,9 +21,16 @@ import type { EquityHistory, EquityHistoryGoalLine, EquityHistoryPortfolio, Equi
 import type { GoalScope } from "@/api/types";
 import { nearestIndex, timeLabel, type ChartPoint } from "@/lib/lineChart";
 
-/** The portfolios of the «Totale»: counted in the totals, with data in the range. */
+/** The portfolios of the «Totale»: counted in the totals, with data in the range; a
+ * real-money one (`real`) never, whatever its flag (real money is never summed with the
+ * simulated one). */
 export function countedPortfolios(data: EquityHistory): EquityHistoryPortfolio[] {
-  return data.portfolios.filter((p) => p.in_totals !== false && p.series.length > 0);
+  return data.portfolios.filter((p) => p.in_totals !== false && !p.real && p.series.length > 0);
+}
+
+/** The real-money portfolios (`real`) with data in the range: shown apart, never summed. */
+export function realPortfolios(data: EquityHistory): EquityHistoryPortfolio[] {
+  return data.portfolios.filter((p) => p.real === true && p.series.length > 0);
 }
 
 const cents = (v: string | number) => Math.round(Number(v) * 100);
@@ -178,12 +185,13 @@ export interface RankRow {
 }
 
 /**
- * «Portafogli»: the counted portfolios by € gained over the range, best first. The bars
- * share one scale: the zero axis sits where the largest loss ends (0% without losses),
- * a gain grows right of it, a loss left.
+ * «Portafogli»: the counted portfolios (or `portfolios`: the real-money ones, ranked
+ * apart) by € gained over the range, best first. The bars share one scale: the zero
+ * axis sits where the largest loss ends (0% without losses), a gain grows right of it,
+ * a loss left.
  */
-export function ranking(data: EquityHistory): { rows: RankRow[]; axis: number } {
-  const items = countedPortfolios(data)
+export function ranking(data: EquityHistory, portfolios: EquityHistoryPortfolio[] = countedPortfolios(data)): { rows: RankRow[]; axis: number } {
+  const items = portfolios
     .filter((p) => p.change_eur != null)
     .map((p) => ({ id: p.id, name: p.name, change_eur: cents(p.change_eur!) / 100, change_pct: p.change_pct == null ? null : Number(p.change_pct) }))
     .sort((a, b) => b.change_eur - a.change_eur || a.name.localeCompare(b.name, "it"));

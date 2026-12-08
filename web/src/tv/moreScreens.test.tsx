@@ -2,8 +2,9 @@ import { render, screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { TvCampaignChartData, TvMarketsData, TvOrdersData } from "@/api/tvTypes";
+import type { TvCampaignChartData, TvCampaignData, TvMarketsData, TvOrdersData } from "@/api/tvTypes";
 import { CampaignChartScreen, changeBg, MarketsScreen, OrdersScreen, SECTOR_TILES_MAX } from "@/tv/moreScreens";
+import { CampaignScreen } from "@/tv/screens";
 
 const NOW = "2026-11-28T14:00:00Z";
 
@@ -80,11 +81,12 @@ const chart = (over: Partial<TvCampaignChartData> = {}): TvCampaignChartData => 
   ...over,
 });
 
-let body: TvMarketsData | TvOrdersData | TvCampaignChartData | null = null;
+let body: TvMarketsData | TvOrdersData | TvCampaignChartData | TvCampaignData | null = null;
 const server = setupServer(
   http.get("*/api/tv-display/markets", () => HttpResponse.json(body)),
   http.get("*/api/tv-display/orders", () => HttpResponse.json(body)),
   http.get("*/api/tv-display/campaign_chart", () => HttpResponse.json(body)),
+  http.get("*/api/tv-display/campaign", () => HttpResponse.json(body)),
 );
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => server.resetHandlers());
@@ -150,6 +152,57 @@ describe("«Ordini ed esecuzioni»", () => {
     expect(screen.getByText("Nessuna decisione")).toBeInTheDocument();
     expect(screen.getByText("Nessun ordine")).toBeInTheDocument();
     expect(screen.getByText("Nessuna esecuzione")).toBeInTheDocument();
+  });
+});
+
+describe("the real-money portfolios (owner 08/12: shown like the others, never summed)", () => {
+  it("«Ordini ed esecuzioni»: a real-money decision, order and fill marked REALE", async () => {
+    const real = { ...order, id: "o2", portfolio: "Reale Italia", real: true, decision_id: 8 };
+    const base = orders();
+    body = orders({
+      decisions: [{ ...base.decisions[0], id: 8, portfolio: "Reale Italia", real: true, orders: [real] }, base.decisions[0]],
+      orders: [real, order],
+      fills: [{ ...base.fills[0], portfolio: "Reale Italia", order_id: "o2", real: true }, base.fills[0]],
+    });
+    render(<OrdersScreen />);
+    await screen.findByRole("status", { name: "Giorno mostrato" });
+    // one tag on the decision, one on the order, one on the fill; none on the others
+    expect(screen.getAllByTestId("tv-real")).toHaveLength(3);
+    expect(screen.getAllByTestId("tv-real")[0]).toHaveTextContent("REALE");
+  });
+
+  it("«Andamento della campagna»: the real-money portfolio out of the Totale and of the ranking, in «Conti reali»", async () => {
+    const base = chart();
+    body = chart({ portfolios: [...base.portfolios, { id: "r1", name: "Reale Italia", code: "RIT", start_eur: "500", values: ["500", "510", "520"], real: true }] });
+    render(<CampaignChartScreen />);
+    expect(await screen.findByTestId("tv-trend-headline")).toHaveTextContent("Totale:+250,00 € (+2,50%)");
+    expect(screen.getAllByTestId("tv-rank-row").map((r) => within(r).getByText(/Azioni|Cripto|Reale/).textContent)).toEqual(["Azioni", "Cripto"]);
+    const real = screen.getByRole("list", { name: "Conti reali" });
+    expect(within(real).getAllByTestId("tv-real-row")).toHaveLength(1);
+    expect(within(real).getByTestId("tv-real-row")).toHaveTextContent("Reale Italia+20,00 €+4,00%");
+    expect(screen.getByTestId("tv-real-section")).toHaveTextContent("non sommati nel totale");
+  });
+
+  it("«Campagna»: the real-money portfolio, its position and its fill marked REALE", async () => {
+    const campaign: TvCampaignData = {
+      screen: "campaign",
+      now: NOW,
+      campaign: null,
+      equity: { current_eur: "10250", as_of: NOW, portfolios: 2 },
+      goal: null,
+      portfolios: [
+        { id: "p1", name: "Azioni", code: "AZ", real: false, equity_eur: "6200", day_change_eur: "10", day_change_pct: "0.16", as_of: NOW },
+        { id: "r1", name: "Reale Italia", code: "RIT", real: true, equity_eur: "520", day_change_eur: "10", day_change_pct: "1.96", as_of: NOW },
+      ],
+      positions: [{ portfolio: "Reale Italia", real: true, symbol: "ENI.MI", qty: "10", avg_price: "14.2", opened_at: NOW, stop_price: null, stop_type: null, trail_pct: null }],
+      fills: [{ portfolio: "Reale Italia", real: true, symbol: "ENI.MI", side: "buy", qty: "10", price: "14.2", at: NOW }],
+      notes: [],
+    } as TvCampaignData;
+    body = campaign;
+    render(<CampaignScreen />);
+    expect(await screen.findByText("Reale Italia", { selector: "li span" })).toBeInTheDocument();
+    expect(screen.getAllByTestId("tv-real")).toHaveLength(3);
+    expect(screen.getByText("Azioni").closest("li")).not.toHaveTextContent("REALE");
   });
 });
 

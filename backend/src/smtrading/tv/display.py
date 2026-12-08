@@ -33,8 +33,10 @@ elapsed business time, the pace of the Goals page), else null; the chart's goal 
 `elapsed_pct`, the whole `pace` ([{ts, eur}]) and `period_start`/`period_end` as the
 instants of its local midnights.
 
-Every portfolio scope is `total_portfolio_ids` (hidden test and archived portfolios left
-out, like the totals). The three new screens are the same for every user: cached
+Every portfolio scope is `shown_portfolio_ids`: the portfolios counted in the totals and
+the real-money ones (owner 08/12: shown like the others, each item `real: true`, never
+summed: the chart's `total` and the campaign's values leave them out); hidden test,
+twin, Laboratorio and archived portfolios left out. The three new screens are the same for every user: cached
 in-process (`*_TTL_S`), every TV polls them.
 """
 
@@ -67,7 +69,7 @@ from smtrading.goals.periods import Period, elapsed_pct
 from smtrading.goals.progress import local_midnight
 from smtrading.neurograph.export import day_bounds
 from smtrading.performance.history import goal_pace
-from smtrading.portfolios.models import Portfolio, total_portfolio_ids
+from smtrading.portfolios.models import Portfolio, real_money_portfolio_ids, shown_portfolio_ids
 from smtrading.positions.models import Position, holds_a_lot
 from smtrading.risk.models import EquitySnapshot, SnapshotKind
 from smtrading.roadmap.service import live_numbers, load_roadmap
@@ -143,10 +145,11 @@ async def flow_screen(session: AsyncSession, redis, *, after: datetime | None,
 async def _portfolios(session: AsyncSession, now: datetime, today: date) -> list[dict]:
     rows = (await session.execute(
         select(Portfolio.id, Portfolio.name, Portfolio.code)
-        .where(Portfolio.id.in_(total_portfolio_ids())).order_by(Portfolio.name))).all()
+        .where(Portfolio.id.in_(shown_portfolio_ids())).order_by(Portfolio.name))).all()
     if not rows:
         return []
     ids = [r.id for r in rows]
+    real = set(await session.scalars(real_money_portfolio_ids()))
     latest = {pid: (eq, ts) for pid, eq, ts in (await session.execute(
         select(EquitySnapshot.portfolio_id, EquitySnapshot.equity_eur, EquitySnapshot.ts)
         .ext(distinct_on(EquitySnapshot.portfolio_id))
@@ -164,7 +167,7 @@ async def _portfolios(session: AsyncSession, now: datetime, today: date) -> list
         base = opens.get(r.id)
         change = (equity - base) if equity is not None and base is not None else None
         pct = ((change / base) * 100).quantize(_PCT) if change is not None and base else None
-        out.append({"id": str(r.id), "name": r.name, "code": r.code,
+        out.append({"id": str(r.id), "name": r.name, "code": r.code, "real": r.id in real,
                     "equity_eur": equity.quantize(_PCT) if equity is not None else None,
                     "day_change_eur": change.quantize(_PCT) if change is not None else None,
                     "day_change_pct": pct, "as_of": ts})
@@ -176,10 +179,11 @@ async def _positions(session: AsyncSession) -> list[dict]:
         select(Position.portfolio_id, Portfolio.name, Position.symbol, Position.qty,
                Position.avg_price, Position.opened_at)
         .join(Portfolio, Portfolio.id == Position.portfolio_id)
-        .where(Position.portfolio_id.in_(total_portfolio_ids()), holds_a_lot())
+        .where(Position.portfolio_id.in_(shown_portfolio_ids()), holds_a_lot())
         .order_by(Portfolio.name, Position.symbol).limit(POSITIONS_MAX))).all()
     if not rows:
         return []
+    real = set(await session.scalars(real_money_portfolio_ids()))
     stops = (await session.execute(
         select(Order.portfolio_id, Order.symbol, Order.side, Order.type, Order.stop_price,
                Order.trail_pct, Order.created_at)
@@ -193,8 +197,8 @@ async def _positions(session: AsyncSession) -> list[dict]:
     for r in rows:
         side = OrderSide.sell if r.qty > 0 else OrderSide.buy  # the closing side
         s = stop_of.get((r.portfolio_id, r.symbol, side))
-        out.append({"portfolio": r.name, "symbol": r.symbol, "qty": r.qty,
-                    "avg_price": r.avg_price, "opened_at": r.opened_at,
+        out.append({"portfolio": r.name, "real": r.portfolio_id in real,
+                    "symbol": r.symbol, "qty": r.qty, "avg_price": r.avg_price, "opened_at": r.opened_at,
                     "stop_price": s.stop_price if s is not None else None,
                     "stop_type": str(s.type) if s is not None else None,
                     "trail_pct": s.trail_pct if s is not None else None})
@@ -203,11 +207,13 @@ async def _positions(session: AsyncSession) -> list[dict]:
 
 async def _fills(session: AsyncSession) -> list[dict]:
     rows = (await session.execute(
-        select(Fill.symbol, Fill.side, Fill.qty, Fill.price, Fill.created_at, Portfolio.name)
+        select(Fill.symbol, Fill.side, Fill.qty, Fill.price, Fill.created_at, Portfolio.name,
+               Fill.portfolio_id)
         .join(Portfolio, Portfolio.id == Fill.portfolio_id)
-        .where(Fill.portfolio_id.in_(total_portfolio_ids()))
+        .where(Fill.portfolio_id.in_(shown_portfolio_ids()))
         .order_by(Fill.created_at.desc()).limit(FILLS_MAX))).all()
-    return [{"portfolio": r.name, "symbol": r.symbol, "side": str(r.side), "qty": r.qty,
+    real = set(await session.scalars(real_money_portfolio_ids())) if rows else set()
+    return [{"portfolio": r.name, "real": r.portfolio_id in real, "symbol": r.symbol, "side": str(r.side), "qty": r.qty,
              "price": r.price, "at": r.created_at} for r in rows]
 
 
@@ -405,10 +411,11 @@ STATUS_IT = {"new": "nuovo", "held": "in attesa dell'ingresso", "queued": "in co
 
 
 def _decision_scope():
-    """Decisions on a portfolio in the totals, or general ones of an agent linked to one."""
+    """Decisions on a portfolio shown (in the totals or real money), or general ones of
+    an agent linked to one."""
     linked = exists().where(AgentPortfolio.agent_id == Decision.agent_id,
-                            AgentPortfolio.portfolio_id.in_(total_portfolio_ids()))
-    return or_(Decision.portfolio_id.in_(total_portfolio_ids()),
+                            AgentPortfolio.portfolio_id.in_(shown_portfolio_ids()))
+    return or_(Decision.portfolio_id.in_(shown_portfolio_ids()),
                and_(Decision.portfolio_id.is_(None), linked))
 
 
@@ -424,7 +431,7 @@ async def _latest_before(session: AsyncSession, start: datetime) -> datetime | N
                              .where(Decision.created_at < start, _decision_scope()))
     o = await session.scalar(select(func.max(Order.created_at))
                              .where(Order.created_at < start,
-                                    Order.portfolio_id.in_(total_portfolio_ids())))
+                                    Order.portfolio_id.in_(shown_portfolio_ids())))
     return max((t for t in (d, o) if t is not None), default=None)
 
 
@@ -435,13 +442,15 @@ async def _has_any(session: AsyncSession, start: datetime, end: datetime) -> boo
         return True
     o = await session.scalar(select(Order.id).where(
         Order.created_at >= start, Order.created_at < end,
-        Order.portfolio_id.in_(total_portfolio_ids())).limit(1))
+        Order.portfolio_id.in_(shown_portfolio_ids())).limit(1))
     return o is not None
 
 
-def _order_dto(o: Order, portfolio: str | None) -> dict[str, Any]:
+def _order_dto(o: Order, portfolio: str | None, real: set | frozenset = frozenset()
+               ) -> dict[str, Any]:
     side, status = str(o.side), str(o.status)
-    return {"id": str(o.id), "at": o.created_at, "portfolio": portfolio, "symbol": o.symbol,
+    return {"id": str(o.id), "at": o.created_at, "portfolio": portfolio,
+            "real": o.portfolio_id in real, "symbol": o.symbol,
             "side": side, "side_label": SIDE_IT.get(side, side), "type": str(o.type),
             "qty": o.qty, "notional": o.notional, "limit_price": o.limit_price,
             "stop_price": o.stop_price, "status": status,
@@ -466,6 +475,7 @@ async def _orders_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
         if latest is not None:
             day, is_today = latest.astimezone(zone).date(), False
             start, end = day_bounds(day, tz)
+    real = set(await session.scalars(real_money_portfolio_ids()))
     drows = (await session.execute(
         select(Decision, Agent.name, Portfolio.name)
         .join(Agent, Agent.id == Decision.agent_id)
@@ -479,9 +489,9 @@ async def _orders_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
         for o, pname in (await session.execute(
                 select(Order, Portfolio.name).join(Portfolio, Portfolio.id == Order.portfolio_id)
                 .where(Order.decision_id.in_(ids),
-                       Order.portfolio_id.in_(total_portfolio_ids()))
+                       Order.portfolio_id.in_(shown_portfolio_ids()))
                 .order_by(Order.created_at, Order.id))).all():
-            linked.setdefault(o.decision_id, []).append(_order_dto(o, pname))
+            linked.setdefault(o.decision_id, []).append(_order_dto(o, pname, real))
     decisions = []
     for d, agent, pname in drows:
         orders = linked.get(d.id, [])
@@ -489,21 +499,21 @@ async def _orders_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
                   else KIND_IT.get(d.kind, d.kind))
         decisions.append({
             "id": d.id, "at": d.created_at, "agent": agent, "portfolio": pname,
-            "kind": d.kind, "kind_label": KIND_IT.get(d.kind, d.kind), "action": action,
+            "real": d.portfolio_id in real, "kind": d.kind, "kind_label": KIND_IT.get(d.kind, d.kind), "action": action,
             "symbols": list(d.symbols or [])[:6], "confidence": d.confidence,
             "expected": _expected(d.expected), "reason": _short(d.reason or d.summary),
             "outcome": d.outcome, "orders": orders})
     orows = (await session.execute(
         select(Order, Portfolio.name).join(Portfolio, Portfolio.id == Order.portfolio_id)
         .where(Order.created_at >= start, Order.created_at < end,
-               Order.portfolio_id.in_(total_portfolio_ids()))
+               Order.portfolio_id.in_(shown_portfolio_ids()))
         .order_by(Order.created_at.desc(), Order.id.desc()).limit(ORDERS_MAX))).all()
     frows = (await session.execute(
         select(Fill.symbol, Fill.side, Fill.qty, Fill.price, Fill.created_at, Fill.order_id,
-               Portfolio.name)
+               Portfolio.name, Fill.portfolio_id)
         .join(Portfolio, Portfolio.id == Fill.portfolio_id)
         .where(Fill.created_at >= start, Fill.created_at < end,
-               Fill.portfolio_id.in_(total_portfolio_ids()))
+               Fill.portfolio_id.in_(shown_portfolio_ids()))
         .order_by(Fill.created_at.desc()).limit(DAY_FILLS_MAX))).all()
     notes = []
     if not is_today:
@@ -511,8 +521,8 @@ async def _orders_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
     elif not drows and not orows:
         notes.append("Nessuna decisione e nessun ordine finora.")
     return {"screen": "orders", "now": now, "day": day, "today": is_today,
-            "decisions": decisions, "orders": [_order_dto(o, p) for o, p in orows],
-            "fills": [{"portfolio": r.name, "symbol": r.symbol, "side": str(r.side),
+            "decisions": decisions, "orders": [_order_dto(o, p, real) for o, p in orows],
+            "fills": [{"portfolio": r.name, "real": r.portfolio_id in real, "symbol": r.symbol, "side": str(r.side),
                        "side_label": SIDE_IT.get(str(r.side), str(r.side)), "qty": r.qty,
                        "price": r.price, "at": r.created_at, "order_id": str(r.order_id)}
                       for r in frows],
@@ -589,8 +599,9 @@ async def _chart_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
     days = [start + timedelta(days=k) for k in range((last - start).days + 1)]
     ports = (await session.execute(
         select(Portfolio.id, Portfolio.name, Portfolio.code)
-        .where(Portfolio.id.in_(total_portfolio_ids())).order_by(Portfolio.name))).all()
+        .where(Portfolio.id.in_(shown_portfolio_ids())).order_by(Portfolio.name))).all()
     ids = [p.id for p in ports]
+    real = set(await session.scalars(real_money_portfolio_ids())) if ids else set()
     values = await _daily_values(session, ids, start, last, tz) if ids and days else {}
     seeds: dict[Any, Decimal] = {}
     if ids and days:
@@ -611,7 +622,8 @@ async def _chart_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
         series[pid] = line
     total: list[Decimal | None] = []
     for k in range(len(days)):
-        vals = [series[pid][k] for pid in ids if series[pid][k] is not None]
+        vals = [series[pid][k] for pid in ids
+                if pid not in real and series[pid][k] is not None]  # real: never summed
         total.append(sum(vals, Decimal(0)).quantize(_PCT) if vals else None)
     twins = await _chart_twins(session, ports, start, days, now, tz) if ids else {}
     goal = live["goal"]
@@ -638,7 +650,7 @@ async def _chart_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
         "end_at": local_midnight(end + timedelta(days=1), zone),
         "day_ends": [min(now, local_midnight(d + timedelta(days=1), zone)) for d in days],
         "portfolios": [{"id": str(p.id), "name": p.name, "code": p.code,
-                        "start_eur": seeds[p.id].quantize(_PCT) if p.id in seeds else None,
+                        "real": p.id in real, "start_eur": seeds[p.id].quantize(_PCT) if p.id in seeds else None,
                         "values": series[p.id], "twin": twins.get(p.id)} for p in ports],
         "goal": chart_goal,
         "equity": live["equity"], "notes": notes,

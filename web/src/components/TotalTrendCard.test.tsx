@@ -9,7 +9,7 @@ import type { EquityHistory, EquityHistoryGoalLine } from "@/api/hooks/equityHis
 import { TotalTrendCard } from "@/components/TotalTrendCard";
 import { createQueryClient } from "@/queryClient";
 import { charts } from "@/test/lightweightCharts";
-import { goalTrajectory, headline, interpolate, ranking, totalGainPoints, trendTip } from "@/lib/totalTrend";
+import { countedPortfolios, goalTrajectory, headline, interpolate, ranking, realPortfolios, totalGainPoints, trendTip } from "@/lib/totalTrend";
 
 const T0 = "2026-11-23T00:01:00Z";
 const T1 = "2026-11-30T00:01:00Z";
@@ -159,6 +159,16 @@ describe("totalTrend", () => {
     expect(ranking(history({ portfolios: [portfolio("p2", "Moderato", ["1", "2", "3"])] })).axis).toBe(0);
   });
 
+  it("a real-money portfolio is never summed, even when flagged in the totals, and is ranked apart", () => {
+    const real = { ...portfolio("r1", "Portafoglio Reale Italia", ["500.00", "520.00", "540.00"]), real: true };
+    const data = history({ portfolios: [...history().portfolios, real] });
+    expect(countedPortfolios(data).map((p) => p.id)).toEqual(["p1", "p2", "p3"]);
+    expect(totalGainPoints(data).at(-1)).toEqual({ t: Date.parse(NOW), v: 71 });
+    expect(realPortfolios(data).map((p) => p.id)).toEqual(["r1"]);
+    expect(ranking(data).rows.map((r) => r.id)).toEqual(["p2", "p3", "p1"]);
+    expect(ranking(data, realPortfolios(data)).rows.map((r) => [r.id, r.change_eur])).toEqual([["r1", 40]]);
+  });
+
   it("tooltip: total, goal and gap at the nearest point", () => {
     const data = history();
     const gain = totalGainPoints(data);
@@ -235,6 +245,33 @@ describe("TotalTrendCard", () => {
     expect(parseFloat(bars[2].style.left)).toBeCloseTo(0, 6);
     expect(parseFloat(bars[0].style.left)).toBeCloseTo((12 / 64) * 100, 4);
     expect(screen.queryByText("Gemello · Moderato")).toBeNull();
+  });
+
+  it("«Conti reali»: the real-money portfolios ranked apart, linked, marked REALE, out of the «Totale»", async () => {
+    current = history({
+      portfolios: [
+        ...history().portfolios,
+        { ...portfolio("r1", "Portafoglio Reale Alpaca", ["92.36", "92.61", "91.84"], false), real: true },
+        { ...portfolio("r2", "Portafoglio Reale Italia", ["500.00", "500.00", "500.00"], false), real: true },
+      ],
+    });
+    renderCard();
+    const list = await screen.findByRole("list", { name: "Conti reali" });
+    const rows = within(list).getAllByTestId("trend-real-row");
+    expect(rows.map((r) => within(r).getByRole("link").textContent)).toEqual(["Portafoglio Reale Italia", "Portafoglio Reale Alpaca"]);
+    expect(within(rows[1]).getByRole("link")).toHaveAttribute("href", "/portafogli/r1");
+    expect(rows[1]).toHaveTextContent("-0,52 €");
+    expect(screen.getByTestId("trend-real")).toHaveTextContent("REALE");
+    expect(screen.getByTestId("trend-real")).toHaveTextContent("non sommati nel totale");
+    const counted = within(screen.getByRole("list", { name: "Classifica dei portafogli" })).getAllByTestId("trend-rank-row");
+    expect(counted).toHaveLength(3);
+    expect(screen.getByTestId("trend-headline")).toHaveTextContent("+71,00 €");
+  });
+
+  it("no real-money portfolio: no «Conti reali» section", async () => {
+    renderCard();
+    await screen.findByRole("list", { name: "Classifica dei portafogli" });
+    expect(screen.queryByTestId("trend-real")).toBeNull();
   });
 
   it("another range: the gain since its start, the goal line still from the goal", async () => {
