@@ -184,8 +184,11 @@ FORBIDDEN: dict[str, frozenset[str]] = {
     "experimenter": _ORDERS | {"send_telegram", "set_trading_halt"},
 }
 
-# registered tools no role gets (none today; a tool for the portal only would go here)
-NO_ROLE: frozenset[str] = frozenset()
+# registered tools no role gets: the option tools (listed only with the options switch on,
+# to an agent without a role) — which roles get them is a «decisione di Matteo attesa»
+NO_ROLE: frozenset[str] = frozenset({
+    "get_option_expirations", "get_option_chain", "preview_option_order", "place_option_order",
+})
 
 # the agents' names in SMTrading (lower case) -> role
 AGENT_ROLES: dict[str, str] = {

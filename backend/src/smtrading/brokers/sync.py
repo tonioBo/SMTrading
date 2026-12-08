@@ -241,7 +241,7 @@ from smtrading.events import (
 )
 from smtrading.fees.resolver import load_rules
 from smtrading.instruments.market_hours import market_status
-from smtrading.instruments.models import Instrument
+from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.instruments.service import carries, floor_to_lot, whole_sell
 from smtrading.ledger.models import Account, AccountBalance, AccountKind, JournalType
 from smtrading.marketdata.types import Quote
@@ -1341,7 +1341,7 @@ class BrokerSync:
             return False
         try:
             bid, ask = effective_bid_ask(
-                fair_view(quote),
+                fair_view(quote, synthesize=instrument.asset_class != AssetClass.us_option),
                 await get_default_spread_bps(session, instrument.asset_class))
         except SMTError:
             return False

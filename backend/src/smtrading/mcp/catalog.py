@@ -10,33 +10,48 @@ import hashlib
 import json
 
 from mcp.server.mcpserver import MCPServer
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 
-async def catalog_fingerprint(mcp: MCPServer) -> str:
-    """Over the full catalog (no agent: `list_tools` is not filtered) and the tools per
-    role (`mcp.roles.ROLE_TOOLS`): one fingerprint for every agent, so a change of either
+async def catalog_fingerprint(mcp: MCPServer, *, options_on: bool = False) -> str:
+    """Over the full catalog (no agent: not filtered by role) and the tools per role
+    (`mcp.roles.ROLE_TOOLS`): one fingerprint for every agent, so a change of either
     refreshes every agent's session (a role's catalog is the full one filtered by a map
-    that is code too; per-role fingerprints would refresh the same sessions)."""
+    that is code too; per-role fingerprints would refresh the same sessions). The option
+    tools count only with `options_on` (the options system switch): switched off, the
+    catalog and its fingerprint are today's."""
     from smtrading.mcp.roles import roles_map
+    from smtrading.mcp.tools_options import OPTIONS_TOOLS
 
     tools = sorted(
         ({"name": t.name, "description": t.description, "input_schema": t.input_schema}
-         for t in await mcp.list_tools()),
+         for t in await MCPServer.list_tools(mcp)
+         if options_on or t.name not in OPTIONS_TOOLS),
         key=lambda t: t["name"])
     blob = json.dumps({"tools": tools, "roles": roles_map()}, sort_keys=True,
                       separators=(",", ":"), ensure_ascii=False, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()
 
 
-_cached: str | None = None
+_cached: dict[bool, str] = {}
 
 
-async def tool_catalog_fingerprint() -> str:
+async def tool_catalog_fingerprint(options_on: bool = False) -> str:
     """The fingerprint of the SMTrading MCP server (the one the API serves), computed once
-    per process (the catalog is code: it changes only with a new release)."""
-    global _cached
-    if _cached is None:
+    per process and options switch state (the catalog is code: it changes only with a new
+    release, or with the options switch)."""
+    if options_on not in _cached:
         from smtrading.mcp.server import build_mcp  # lazy: the worker imports this module
 
-        _cached = await catalog_fingerprint(build_mcp())
-    return _cached
+        _cached[options_on] = await catalog_fingerprint(build_mcp(), options_on=options_on)
+    return _cached[options_on]
+
+
+async def current_catalog_fingerprint(sessionmaker: async_sessionmaker) -> str:
+    """The fingerprint of the catalog the agents see now: with the options switch read from
+    the database (switching options on or off refreshes the agents' sessions)."""
+    from smtrading.options.switch import options_switch
+
+    async with sessionmaker() as session:
+        on = (await options_switch(session)).on
+    return await tool_catalog_fingerprint(on)

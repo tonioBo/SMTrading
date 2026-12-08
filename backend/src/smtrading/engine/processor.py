@@ -96,7 +96,7 @@ from smtrading.events import (
     queue_untrack,
 )
 from smtrading.instruments.market_hours import market_status
-from smtrading.instruments.models import Instrument
+from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.instruments.service import floor_to_lot, lot_of
 from smtrading.marketdata.quality import is_wide
 from smtrading.marketdata.serialization import loads_quote
@@ -558,11 +558,18 @@ class OrderProcessor:
         # a book wider than MAX_SPREAD (an opening or thin quote) is no price: the last
         # trade decides, and without one the order waits (24/11: a stop fired on such a
         # bid); an Alpaca (IEX) book through fair_view, as its fill is priced
-        if quote.last is None and is_wide(quote):
-            return False
-        view = fair_view(quote)
-        if view.bid is not None and view.ask is not None and is_wide(quote):
-            view = QuoteView(None, None, quote.last, quote.ts)  # the other providers
+        if instrument.asset_class == AssetClass.us_option:
+            # an option (spec opzioni §5): its own book, wide or not; a missing side
+            # never triggers (0 / infinity), without both it waits
+            if quote.bid is None and quote.ask is None:
+                return False
+            view = fair_view(quote, synthesize=False)
+        else:
+            if quote.last is None and is_wide(quote):
+                return False
+            view = fair_view(quote)
+            if view.bid is not None and view.ask is not None and is_wide(quote):
+                view = QuoteView(None, None, quote.last, quote.ts)  # the other providers
         bid, ask = effective_bid_ask(view, spread)
         if _decide(order, bid, ask).action == TriggerAction.none:
             return False

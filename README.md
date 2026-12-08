@@ -676,6 +676,49 @@ gruppo diventa supergruppo l'ID viene aggiornato da solo. Con Telegram non confi
 disattivato gli eventi diretti sono scartati (vedi sopra), i messaggi già in coda
 aspettano e i riepiloghi non partono.
 
+### Opzioni (spente)
+
+Opzioni su azioni ed ETF USA (spec `docs/superpowers/specs/2026-12-08-opzioni-design.md`): costruite ma
+**spente**. Con l'interruttore di sistema spento SMTrading si comporta come prima: nessuna richiesta di dati
+delle opzioni, nessuno strumento `us_option` creato, catalogo MCP identico (stessa impronta), interfaccia
+delle opzioni nascosta nel portale (resta solo l'interruttore).
+
+Per un ordine su un'opzione servono tre interruttori: sistema (*Impostazioni* → «Opzioni»), profilo di
+rischio («Opzioni ammesse» e i limiti) e portafoglio («Opzioni ammesse»). Fase 1: solo acquisti per aprire
+(a limite, durata giornata) e vendite per chiudere, pagati con la liquidità, simulati; il denaro reale e le
+vendite coperte restano rifiutati in attesa della decisione di Matteo.
+
+Strumenti MCP (solo con l'interruttore acceso; nessun ruolo li riceve ancora, li vede solo un agente senza
+ruolo): `get_option_expirations`, `get_option_chain`, `preview_option_order`, `place_option_order`
+(quantità in contratti: 1 contratto = 100 azioni). Spenti, non compaiono e chiamarli risponde come a uno
+strumento sconosciuto. `place_order` su un simbolo di opzione rimanda a `place_option_order`;
+`close_position` chiude un'opzione con un limite al bid; `get_positions` mostra contratti, scadenza,
+strike, tipo e giorni alla scadenza.
+
+Dove si vedono: *Posizioni* e la scheda del portafoglio indicano «N contratti», la scadenza e i giorni che
+mancano; la TV scrive «2 contr. AAPL call 150 · 15/01»; il diario chiude un'opzione alla chiusura del giorno
+prima della scadenza, alla scadenza senza valore, all'esercizio o alla regolazione al valore intrinseco; il
+Resoconto ha una riga «Opzioni» solo nei periodi con operazioni su opzioni; gli eventi di scadenza arrivano
+su Telegram. Catena delle opzioni e modulo d'ordine compaiono nella scheda del titolo (*Mercati*) solo a
+interruttore acceso, per i titoli USA.
+
+#### Messa in funzione (fase 1, simulata)
+
+Niente di questo lo fa il codice né il rilascio: lo fa una persona, dopo la decisione di Matteo.
+
+1. Rilascio con gli agenti fermi (migrazioni 0070–0072: interruttore, contratti, commissione per
+   contratto; tutto nasce spento).
+2. Una persona crea il portafoglio simulato «Opzioni prova» da 10.000 €, fuori dai totali, con un profilo di
+   rischio «Opzioni prova» con «Opzioni ammesse» e i limiti predefiniti, e accende «Opzioni ammesse» sul
+   portafoglio.
+3. In *Connettori* abilita `alpaca_options` (dati gratuiti di Alpaca; servono le chiavi del connettore
+   `alpaca`).
+4. In *Impostazioni* → «Opzioni» accende l'interruttore di sistema (chiede conferma). Spegnerlo riporta il
+   catalogo MCP all'impronta di oggi; le posizioni aperte si possono solo chiudere e la chiusura del giorno
+   prima della scadenza continua.
+5. Nessun ruolo riceve ancora gli strumenti delle opzioni (decisione di Matteo); il denaro reale e le vendite
+   coperte restano rifiutati.
+
 ### Agenti e Paperclip
 
 Token e permessi si gestiscono in *Agenti* (il token è mostrato una sola volta; *Rigenera

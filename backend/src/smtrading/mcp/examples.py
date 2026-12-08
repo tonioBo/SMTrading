@@ -135,10 +135,26 @@ EXAMPLES: dict[str, dict[str, Any]] = {
     "send_telegram": {"text": "Riepilogo pronto", "level": "info"},
 }
 
+# the option tools (mcp.tools_options): apart, as they are listed only with options on
+OCC = "<OCC symbol from get_option_chain, e.g. AAPL270115C00200000>"
+OPTION_EXAMPLES: dict[str, dict[str, Any]] = {
+    "get_option_expirations": {"underlying": "AAPL"},
+    "get_option_chain": {"underlying": "AAPL", "expiry": "2027-01-15", "right": "call",
+                         "strikes_around": 10},
+    "preview_option_order": {"portfolio_id": PID, "symbol": OCC, "contracts": 1,
+                             "action": "buy_to_open", "limit_price": "4.20"},
+    "place_option_order": {"portfolio_id": PID, "symbol": OCC, "contracts": 1,
+                           "action": "buy_to_open", "limit_price": "4.20"},
+}
+
+
+def _example(tool: str) -> dict[str, Any] | None:
+    return EXAMPLES.get(tool, OPTION_EXAMPLES.get(tool))
+
 
 def example_call(tool: str) -> str | None:
     """`tool {json}` for the error text, None for a tool without an example."""
-    args = EXAMPLES.get(tool)
+    args = _example(tool)
     if args is None:
         return None
     return f"{tool} {json.dumps(args, ensure_ascii=False)}"
@@ -151,5 +167,5 @@ def with_example(tool: str, message: str, details: dict | None) -> tuple[str, di
     details = dict(details or {})
     if call is None or "example" in details:
         return message, details
-    details["example"] = {"tool": tool, "arguments": EXAMPLES[tool]}
+    details["example"] = {"tool": tool, "arguments": _example(tool)}
     return f"{message}. Example of a correct call: {call}", details

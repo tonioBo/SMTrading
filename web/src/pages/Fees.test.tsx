@@ -231,6 +231,26 @@ describe("Fees", () => {
     });
   });
 
+  it("edits the fee per contract and shows it in the list", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("*/api/fee-rules", () =>
+        HttpResponse.json([{ ...rule, fixed: "0", pct: "0", min_fee: null, per_lot: "0.0403", currency: "USD" }]),
+      ),
+    );
+    renderApp("/commissioni");
+    expect(await screen.findByText(/0,0403.*per contratto/)).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Modifica Globale" }));
+    const dialog = await screen.findByRole("dialog", { name: "Regola di commissione" });
+    const field = within(dialog).getByLabelText("Per contratto (opzioni)");
+    expect(field).toHaveValue("0,0403");
+    await user.clear(field);
+    await user.type(field, "0,65");
+    await user.click(within(dialog).getByRole("button", { name: "Salva" }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toMatchObject({ per_lot: "0.65" });
+  });
+
   it("refuses an ambiguous tier limit with the it-IT hint", async () => {
     const user = userEvent.setup();
     const dialog = await openEditor(user);

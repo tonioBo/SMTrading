@@ -14,6 +14,7 @@ import { chartMoney, fillMarkers, positionLines, sma, toCandles } from "@/lib/pr
 import { INDEX_LABELS } from "@/components/markets/labels";
 import { FavoriteStar } from "@/components/markets/FavoriteStar";
 import { FundamentalsSection } from "@/components/markets/Fundamentals";
+import { OptionChain } from "@/components/markets/OptionChain";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -217,6 +218,11 @@ export function InstrumentSheet({ symbol, onClose }: { symbol: string | null; on
         {symbol && i && i.asset_class !== "forex" && (
           <Section title="Dati fondamentali">
             <FundamentalsSection symbol={symbol} currency={i.currency} />
+          </Section>
+        )}
+        {symbol && o?.options_available === true && (
+          <Section title="Opzioni">
+            <OptionChain underlying={symbol} />
           </Section>
         )}
         {i && (

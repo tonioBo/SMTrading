@@ -69,6 +69,7 @@ from smtrading.performance.strategies import (
     _Rates,
     _sum,
     fifo_trades,
+    settle_option_trades,
 )
 from smtrading.portfolios.models import Portfolio
 from smtrading.signals.service import strategy_states
@@ -87,6 +88,11 @@ EXIT_LABELS = {
     "agent_close": "Chiusura degli agenti (CHIUDI)",
     "system": "Ordine del sistema",
     "other": "Ordine opposto",
+    # options (spec opzioni §6): the close the day before expiry, and the expiry itself
+    "option_close_before": "Chiusa prima della scadenza",
+    "option_expire": "Scaduta",
+    "option_exercise": "Esercitata",
+    "option_cash_settle": "Regolata al valore intrinseco",
 }
 ROLE_LABELS = {"entry": "ingresso", "take_profit": "target", "stop_loss": "stop loss",
                LIQUIDATION_ROLE: "liquidazione"}
@@ -176,6 +182,8 @@ def exit_reason(order: Order, hints: _Hints) -> str:
         return "plan_close"
     if order.source == "admin":
         return "admin"
+    if order.source == "system" and (order.client_order_id or "").startswith("opt-close-"):
+        return "option_close_before"
     if order.source == "system":
         return "plan_close" if order.reduce_only and order.type == OrderType.market \
             else "system"
@@ -256,6 +264,7 @@ async def _build(session: AsyncSession, qs: QuoteSource, *, redis=None,
     trades = fifo_trades(fills)
     if not trades:
         return _Built([], {}, orders, portfolios)
+    settled = await settle_option_trades(session, trades)
     attribute = await order_attributor(session, [orders[t.order_id] for t in trades])
     cache: dict[uuid.UUID, str | None] = {}
     for t in trades:
@@ -294,6 +303,8 @@ async def _build(session: AsyncSession, qs: QuoteSource, *, redis=None,
             pct = (pnl / entry_eur * 100).quantize(_PCT) \
                 if pnl is not None and entry_eur else None
         exits = [reasons[f.order_id] for f, _, kind in t.legs if kind == "exit"]
+        if id(t) in settled:
+            exits.append(settled[id(t)])
         distinct = list(dict.fromkeys(exits))
         last = exits[-1] if exits else None
         outcome = "open" if t.open_qty else ("win" if pnl is not None and pnl > 0 else "loss")

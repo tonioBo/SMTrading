@@ -39,7 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.common.config import get_settings
 from smtrading.flow import pulses
-from smtrading.mcp.catalog import tool_catalog_fingerprint
+from smtrading.mcp.catalog import current_catalog_fingerprint
 from smtrading.paperclip import budget, cycles, model_costs
 from smtrading.paperclip.client import MAX_RUNS, PaperclipClient, PaperclipError
 from smtrading.paperclip.config import PaperclipConfig, load_config, load_state, save_state
@@ -190,7 +190,7 @@ class PaperclipReader:
         self._client_factory = client_factory or (lambda cfg: PaperclipClient(cfg))
         self._clock = clock or (lambda: datetime.now(UTC))
         self._interval_s = interval_s
-        self._fingerprint = fingerprint or tool_catalog_fingerprint
+        self._fingerprint = fingerprint or (lambda: current_catalog_fingerprint(sessionmaker))
         # an injected fingerprint is a test harness: no probe of the real API
         ready = api_ready or (_always_ready if fingerprint is not None else None)
         self._sessions = SessionRefresher(sessionmaker, client_factory=session_client_factory,

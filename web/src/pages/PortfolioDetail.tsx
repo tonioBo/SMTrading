@@ -41,6 +41,7 @@ import { BROKER_STATUS_LABELS } from "@/lib/broker";
 import { subtractDecimal } from "@/lib/decimal";
 import { errorMessage } from "@/lib/errors";
 import { formatClock, formatDateTime, formatDecimal, formatMoney, formatQty } from "@/lib/format";
+import { contractsLabel } from "@/lib/options";
 import { LIVE_BADGE, LIVE_STATE_LABELS, TRAILING_NOTE, isLiveReason, reduceOnlyReasonLabel } from "@/lib/live";
 import { Movements } from "@/pages/PortfolioDetailMovements";
 import { Operations } from "@/pages/PortfolioDetailOperations";
@@ -150,7 +151,7 @@ function Positions({ portfolioId, liveState }: { portfolioId: string; liveState?
       ),
     },
     { key: "side", header: "Lato", cell: (p) => (p.side === "long" ? "Long" : "Short") },
-    { key: "qty", header: "Quantità", align: "right", cell: (p) => <span className="num">{formatQty(p.qty)}</span> },
+    { key: "qty", header: "Quantità", align: "right", cell: (p) => <span className="num">{p.option ? contractsLabel(p.option.contracts) : formatQty(p.qty)}</span> },
     { key: "avg", header: "Prezzo medio", align: "right", cell: (p) => <Money value={p.avg_price} currency={p.currency} /> },
     {
       key: "price",

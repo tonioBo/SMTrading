@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 import smtrading.marketdata.providers  # noqa: F401
-from smtrading.instruments.models import AssetClass
+from smtrading.instruments.models import BASE_ASSET_CLASSES, AssetClass
 from smtrading.marketdata.provider import ProviderUnsupported
 from smtrading.marketdata.providers.yahoo import YahooProvider, screen_query
 from smtrading.marketdata.registry import PROVIDERS
@@ -90,7 +90,7 @@ def test_registered_and_capabilities():
         Capability.quote, Capability.bars, Capability.news, Capability.fundamentals,
         Capability.calendar, Capability.fx, Capability.search, Capability.screener,
     }  # fmt: skip
-    assert p.asset_classes == frozenset(AssetClass)
+    assert p.asset_classes == frozenset(BASE_ASSET_CLASSES)  # never us_option (ruling, opzioni Task 4)
     assert p.requires_key is False and p.default_rate_limit_per_min == 60
 
 

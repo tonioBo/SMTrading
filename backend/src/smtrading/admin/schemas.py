@@ -96,6 +96,8 @@ class PortfolioPatchIn(BaseModel):
     # mode B: the portfolio's brakes (autorules.models.validate_brakes, level "portfolio");
     # decimals as strings, null or {}: the defaults
     auto_brakes: dict[str, Any] | None = None
+    # options admitted (spec opzioni §1); refused on a portfolio linked to eToro/T212
+    options_enabled: StrictBool | None = None
 
 
 class CashMoveIn(BaseModel):
@@ -161,6 +163,7 @@ class FeeRuleCreateIn(BaseModel):
     max_fee: Num | None = None
     tiers: list[FeeTierIn] | None = None
     fx_pct: Num = 0
+    per_lot: Num = 0  # per lot of the instrument (per option contract)
     priority: int = 0
     active: bool = True
 
@@ -180,6 +183,7 @@ class FeeRulePatchIn(BaseModel):
     max_fee: Num | None = None
     tiers: list[FeeTierIn] | None = None
     fx_pct: Num | None = None
+    per_lot: Num | None = None
     priority: int | None = None
     active: bool | None = None
 
@@ -221,6 +225,16 @@ class RiskProfileCreateIn(BaseModel):
     short_allowed: bool = True
     description: str | None = None
     # max_live_orders_per_hour (the R8.1 fuse) removed 03/12/2026: ignored if sent
+    # options (spec opzioni §8), validated in options.switch.clean_option_limits
+    options_enabled: StrictBool | None = None
+    options_max_premium_trade_eur: Num | None = None
+    options_max_pct: Num | None = None
+    options_max_contracts_order: StrictInt | None = None
+    options_min_dte: StrictInt | None = None
+    options_max_dte: StrictInt | None = None
+    options_max_spread_pct: Num | None = None
+    options_close_days_before: StrictInt | None = None
+    options_short_covered: StrictBool | None = None
 
 
 class RiskProfilePatchIn(BaseModel):
@@ -237,6 +251,16 @@ class RiskProfilePatchIn(BaseModel):
     short_allowed: bool | None = None
     description: str | None = None
     day_close_limit_margin_pct: Num | None = None  # 0 < x <= 5
+    # options (spec opzioni §8), validated in options.switch.clean_option_limits
+    options_enabled: StrictBool | None = None
+    options_max_premium_trade_eur: Num | None = None
+    options_max_pct: Num | None = None
+    options_max_contracts_order: StrictInt | None = None
+    options_min_dte: StrictInt | None = None
+    options_max_dte: StrictInt | None = None
+    options_max_spread_pct: Num | None = None
+    options_close_days_before: StrictInt | None = None
+    options_short_covered: StrictBool | None = None
 
 
 class InterestRateIn(BaseModel):
@@ -283,6 +307,9 @@ class AppSettingsIn(BaseModel):
     handoff_watchdog: HandoffWatchdogIn | None = None
     weekly_report_pdf: WeeklyReportIn | None = None
     system_sentinel: SystemSentinelIn | None = None
+    # the options system switch (spec opzioni §1): {"on"}; live_on and short_covered_on
+    # stay off in phase 1 (validated in options.switch)
+    options: dict[str, Any] | None = None
 
 
 class NeurographRaccoltaIn(BaseModel):

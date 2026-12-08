@@ -70,6 +70,49 @@ describe("Risk", () => {
     });
   });
 
+  it("hides profile option fields while off", async () => {
+    const user = userEvent.setup();
+    renderApp("/rischio");
+    await user.click(await screen.findByRole("button", { name: "Nuovo profilo" }));
+    const dialog = await screen.findByRole("dialog", { name: "Nuovo profilo di rischio" });
+    expect(within(dialog).queryByLabelText("Opzioni ammesse")).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Nome"), "Senza");
+    await user.click(within(dialog).getByRole("button", { name: "Salva" }));
+    await waitFor(() => expect(profilePosts).toHaveLength(1));
+    expect(Object.keys(profilePosts[0] as object).some((k) => k.startsWith("options_"))).toBe(false);
+  });
+
+  it("shows and saves profile option fields while on", async () => {
+    server.use(
+      http.get("*/api/settings/app", () =>
+        HttpResponse.json({ stale_quote_s: {}, default_spread_bps: {}, timezone: "Europe/Rome", options: { on: true, live_on: false, short_covered_on: false } }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp("/rischio");
+    await user.click(await screen.findByRole("button", { name: "Nuovo profilo" }));
+    const dialog = await screen.findByRole("dialog", { name: "Nuovo profilo di rischio" });
+    await user.type(within(dialog).getByLabelText("Nome"), "Opzioni prova");
+    await user.click(await within(dialog).findByLabelText("Opzioni ammesse"));
+    const premium = within(dialog).getByLabelText("Premio massimo per ordine (EUR)");
+    expect(premium).toHaveValue("200");
+    await user.clear(premium);
+    await user.type(premium, "300");
+    expect(within(dialog).getByLabelText("Giorni minimi alla scadenza")).toHaveValue("7");
+    await user.click(within(dialog).getByRole("button", { name: "Salva" }));
+    await waitFor(() => expect(profilePosts).toHaveLength(1));
+    expect(profilePosts[0]).toMatchObject({
+      options_enabled: true,
+      options_max_premium_trade_eur: "300",
+      options_max_pct: "5",
+      options_max_contracts_order: 5,
+      options_min_dte: 7,
+      options_max_dte: 120,
+      options_max_spread_pct: "15",
+      options_close_days_before: 1,
+    });
+  });
+
   it("edits the \"Quando usarlo\" description", async () => {
     const user = userEvent.setup();
     renderApp("/rischio");

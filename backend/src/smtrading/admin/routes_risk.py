@@ -37,6 +37,8 @@ from smtrading.common.money import decimal_to_str
 from smtrading.engine.service import set_kill_switch_and_cancel
 from smtrading.instruments.models import AssetClass
 from smtrading.mcp.dto import parse_decimal, parse_enum, to_jsonable
+from smtrading.options import switch as options_switch
+from smtrading.options.switch import OPTION_PROFILE_FIELDS
 from smtrading.paperclip import watchdog_settings
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.risk.models import AppSetting, InterestKind, InterestRate, RiskProfile
@@ -48,6 +50,7 @@ from smtrading.risk.settings import (
 )
 from smtrading.sentinel import settings as sentinel_settings
 from smtrading.telegram import preopen_settings, weekly_goal, weekly_report_settings
+from smtrading.useractivity import context as activity
 
 router = APIRouter(prefix="/api", tags=["risk"], dependencies=[Depends(require_access)])
 # protective actions every user may take, viewers included: the kill switch towards «on»
@@ -62,7 +65,7 @@ _CURRENCY = re.compile(r"^[A-Z0-9]{2,16}$")
 PROFILE_FIELDS = (
     "id", "name", "max_order_notional_eur", "max_position_pct", "max_daily_loss_pct",
     "max_daily_loss_eur", "allowed_symbols", "allowed_asset_classes", "allowed_markets",
-    "short_allowed", "description", "day_close_limit_margin_pct",
+    "short_allowed", "description", "day_close_limit_margin_pct", *OPTION_PROFILE_FIELDS,
 )
 _LIMIT_FIELDS = (
     "max_order_notional_eur", "max_position_pct", "max_daily_loss_pct", "max_daily_loss_eur",
@@ -131,6 +134,8 @@ async def _validated_profile(
         out[MARGIN_FIELD] = margin
     for cls in out["allowed_asset_classes"]:
         parse_enum(AssetClass, cls, "allowed_asset_classes")
+    out.update(options_switch.clean_option_limits(
+        {f: raw[f] for f in OPTION_PROFILE_FIELDS if raw.get(f) is not None}))
     taken = select(RiskProfile.id).where(RiskProfile.name == name)
     if exclude is not None:
         taken = taken.where(RiskProfile.id != exclude)
@@ -189,7 +194,7 @@ async def patch_risk_profile(
     for f in body.model_fields_set:
         raw[f] = getattr(body, f)
     for f in ("name", "short_allowed", MARGIN_FIELD,
-              *_LIST_FIELDS):
+              *_LIST_FIELDS, *OPTION_PROFILE_FIELDS):
         if raw[f] is None:
             raise _invalid(f, f"{f} non può essere nullo")
     try:
@@ -276,6 +281,7 @@ async def _app_settings(session: AsyncSession) -> dict[str, Any]:
             stored.get(weekly_report_settings.SETTINGS_KEY)),
         "system_sentinel": sentinel_settings.sentinel_dto(
             stored.get(sentinel_settings.SETTINGS_KEY)),
+        "options": options_switch.switch_dto(stored.get(options_switch.SETTINGS_KEY)),
     }
 
 
@@ -298,7 +304,9 @@ async def get_app_settings(session: DbSession) -> dict:
 
 
 @router.put("/settings/app")
-async def put_app_settings(body: AppSettingsIn, session: DbSession, redis: RedisClient) -> dict:
+async def put_app_settings(
+    body: AppSettingsIn, session: DbSession, redis: RedisClient, user: CurrentUser,
+) -> dict:
     updates: dict[str, Any] = {}
     current = await _app_settings(session)
     if body.stale_quote_s is not None:
@@ -331,9 +339,19 @@ async def put_app_settings(body: AppSettingsIn, session: DbSession, redis: Redis
     if body.system_sentinel is not None:
         updates[sentinel_settings.SETTINGS_KEY] = sentinel_settings.clean_sentinel(
             body.system_sentinel.model_dump(), current["system_sentinel"])
+    options = None
+    if body.options is not None:
+        options = options_switch.clean_switch(body.options, current["options"])
+        for key in ("live_on", "short_covered_on"):  # phases 3-4, Matteo's decision
+            if options[key] and not current["options"][key]:
+                raise _invalid(f"options.{key}", "interruttore non ancora disponibile: "
+                                                 "decisione di Matteo attesa")
     async with _transaction(session, redis):
         for key, value in updates.items():
             await _store_setting(session, key, value)
+        if options is not None and options != current["options"]:
+            await options_switch.set_options_switch(session, actor=user.email, **options)
+            activity.set_action("options.switch")
         if weekly is not None:
             today = datetime.now(ZoneInfo(get_settings().tz)).date()
             await weekly_goal.store_weekly_goal(session, weekly, today)

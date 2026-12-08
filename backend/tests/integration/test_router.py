@@ -823,7 +823,7 @@ def test_router_import_registers_providers():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                          check=True)
     expected = {"yahoo", "kraken", "binance", "coingecko", "frankfurter", "alpaca", "finnhub",
-                "twelvedata", "revolutx", "etoro", "rssnews"}
+                "twelvedata", "revolutx", "etoro", "rssnews", "alpaca_options"}
     assert set(out.stdout.strip().split(",")) == expected
 
 

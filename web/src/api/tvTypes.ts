@@ -197,6 +197,9 @@ export interface TvCampaignData {
     stop_price: string | null;
     stop_type: "stop" | "stop_limit" | "trailing_stop" | null;
     trail_pct: string | null;
+    /** an option: «2 contr. AAPL call 150 · 17/01» and its contracts (missing otherwise) */
+    label?: string;
+    contracts?: number;
   }[];
   fills: { portfolio: string; real?: boolean; symbol: string; side: "buy" | "sell"; qty: string; price: string; at: string }[];
   notes: string[];

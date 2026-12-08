@@ -33,6 +33,7 @@ let searches: string[] = [];
 let lists: string[] = [];
 let quotes: string[] = [];
 let snapshots: string[] = [];
+let optionsOn = false;
 const server = setupServer(
   ...commonHandlers,
   http.get("*/api/auth/me", () => HttpResponse.json({ email: "vera@example.com", totp_enabled: false, role: "viewer", must_change_password: false })),
@@ -129,6 +130,7 @@ const server = setupServer(
   http.get("*/api/instruments/:symbol/overview", ({ params }) =>
     HttpResponse.json({
       instrument: params.symbol === "AAPL" ? AAPL : { ...ENI, symbol: String(params.symbol) },
+      options_available: optionsOn && params.symbol === "AAPL",
       market_status: { market: "NASDAQ", is_open: true, next_open: null, next_close: null },
       positions: [{ portfolio_id: "p1", portfolio_name: "Prudente", qty: "2", avg_price: "180", opened_at: null }],
       open_orders: [{ id: "o1", portfolio_id: "p1", portfolio_name: "Prudente", side: "sell", type: "stop", qty: "2", notional: null, limit_price: null, stop_price: "150", role: "stop_loss", status: "pending", created_at: "2026-11-19T10:00:00Z" }],
@@ -165,6 +167,7 @@ const server = setupServer(
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => {
   server.resetHandlers();
+  optionsOn = false;
   localStorage.clear();
   searches = [];
   lists = [];
@@ -246,9 +249,25 @@ describe("Markets: search, sheet, filters, sector map", () => {
     expect(strategies).toHaveTextContent("STR-007");
     expect(within(strategies).getByText("segnale attivo")).toBeInTheDocument();
     expect(within(sheet).getByText("CEO: Tech")).toBeInTheDocument();
+    expect(within(sheet).queryByRole("region", { name: "Opzioni" })).not.toBeInTheDocument(); // options off
     expect(within(sheet).getByRole("link", { name: /Apple presenta qualcosa/ })).toHaveAttribute("href", "https://example.com/a");
     await user.click(within(sheet).getByRole("button", { name: "Orario" }));
     expect(within(sheet).getByRole("button", { name: "Orario" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("shows the «Opzioni» section of a US stock only with options on", async () => {
+    optionsOn = true;
+    server.use(
+      http.get("*/api/options/AAPL/expirations", () => HttpResponse.json({ underlying: "AAPL", expirations: [{ date: "2027-01-15", dte: 38 }] })),
+      http.get("*/api/options/AAPL/chain", () => HttpResponse.json({ underlying: "AAPL", expiry: "2027-01-15", dte: 38, spot: "200", feed: "indicative", indicative: true, rows: [] })),
+    );
+    const user = userEvent.setup();
+    renderApp("/mercati");
+    const table = await screen.findByRole("table", { name: "Strumenti" });
+    await user.click(await within(table).findByRole("button", { name: "Scheda AAPL" }));
+    const sheet = await screen.findByRole("dialog");
+    const section = await within(sheet).findByRole("region", { name: "Opzioni" });
+    expect(await within(section).findByRole("table", { name: /Catena delle opzioni/ })).toBeInTheDocument();
   });
 
   it("shows the page's prices and today's change from one batch request, never quotes", async () => {

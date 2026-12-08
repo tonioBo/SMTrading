@@ -26,6 +26,7 @@ const extras = () => ({
   handoff_watchdog: { on: true },
   system_sentinel: { on: true },
   weekly_report_pdf: { on: true, weekday: 4, at: "22:30" },
+  options: { on: false, live_on: false, short_covered_on: false },
 });
 let stored: Record<string, unknown> = extras();
 const server = setupServer(
@@ -55,7 +56,7 @@ const server = setupServer(
   http.put("*/api/settings/app", async ({ request }) => {
     const body = (await request.json()) as Record<string, unknown>;
     tzPuts.push(body);
-    for (const key of ["weekly_goal", "preopen_check", "handoff_watchdog", "weekly_report_pdf", "system_sentinel"]) {
+    for (const key of ["weekly_goal", "preopen_check", "handoff_watchdog", "weekly_report_pdf", "system_sentinel", "options"]) {
       if (body[key]) stored = { ...stored, [key]: { ...(stored[key] as object), ...(body[key] as object) } };
     }
     return HttpResponse.json({ stale_quote_s: {}, default_spread_bps: {}, ...body, ...stored });
@@ -328,5 +329,39 @@ describe("Settings", () => {
     await waitFor(() => expect(success).toHaveBeenCalledWith("Chiuse 2 altre sessioni"));
     expect(posted).toBe(1);
     success.mockRestore();
+  });
+  it("shows the options switch off by default", async () => {
+    renderApp("/impostazioni");
+    const card = await screen.findByRole("region", { name: "Opzioni" });
+    const sys = within(card).getByLabelText(/Opzioni attive/);
+    expect(sys).not.toBeChecked();
+    const live = within(card).getByLabelText(/Opzioni con denaro reale/);
+    expect(live).not.toBeChecked();
+    expect(live).toBeDisabled();
+    expect(within(card).getByText(/decisione di Matteo/)).toBeInTheDocument();
+    expect(within(card).queryByLabelText(/vendite coperte/i)).not.toBeInTheDocument();
+  });
+
+  it("asks confirmation before switching on", async () => {
+    const user = userEvent.setup();
+    renderApp("/impostazioni");
+    const card = await screen.findByRole("region", { name: "Opzioni" });
+    await user.click(within(card).getByLabelText(/Opzioni attive/));
+    const dialog = await screen.findByRole("dialog");
+    expect(tzPuts).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Accendi le opzioni" }));
+    await waitFor(() => expect(tzPuts).toEqual([{ options: { on: true } }]));
+    await waitFor(() => expect(within(card).getByLabelText(/Opzioni attive/)).toBeChecked());
+  });
+
+  it("switches options off without a dialog", async () => {
+    stored = { ...stored, options: { on: true, live_on: false, short_covered_on: false } };
+    const user = userEvent.setup();
+    renderApp("/impostazioni");
+    const card = await screen.findByRole("region", { name: "Opzioni" });
+    const box = within(card).getByLabelText(/Opzioni attive/);
+    await waitFor(() => expect(box).toBeChecked());
+    await user.click(box);
+    await waitFor(() => expect(tzPuts).toEqual([{ options: { on: false } }]));
   });
 });

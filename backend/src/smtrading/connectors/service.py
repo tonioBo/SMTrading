@@ -51,6 +51,9 @@ DEFAULT_PRIORITIES: dict[tuple[AssetClass, Capability], list[str]] = {
     (_FX, _C.search): ["yahoo"],
     (_US, _C.screener): ["yahoo"],
     (_EU, _C.screener): ["yahoo"],
+    # options (spec opzioni §2): one provider, its connector born OFF; never called while
+    # the options system switch is off (marketdata.router)
+    (AssetClass.us_option, _C.quote): ["alpaca_options"],
 }
 
 # the free data sources of the agents' read-only tools (smtrading.datasources): connectors

@@ -5,8 +5,9 @@ import { assetClassLabel } from "@/lib/labels";
 const isZero = (v: string) => /^-?0*([.,]0*)?$/.test(v.trim());
 
 /** «commissione 0% · cambio valuta 0,15%» (the fixed part only when not zero). */
-export function feeSummary(p: { pct: string; fixed: string; fx_pct: string }): string {
-  const commission = `commissione ${formatQty(p.pct)}%${isZero(p.fixed) ? "" : ` + ${formatQty(p.fixed)} fissi`}`;
+export function feeSummary(p: { pct: string; fixed: string; fx_pct: string; per_lot?: string; currency?: string | null }): string {
+  const perLot = p.per_lot && !isZero(p.per_lot) ? ` + ${formatQty(p.per_lot)}${p.currency ? ` ${p.currency}` : ""} per contratto` : "";
+  const commission = `commissione ${formatQty(p.pct)}%${isZero(p.fixed) ? "" : ` + ${formatQty(p.fixed)} fissi`}${perLot}`;
   return `${commission} · cambio valuta ${formatQty(p.fx_pct)}%`;
 }
 

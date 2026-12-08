@@ -43,10 +43,18 @@ from smtrading.goals.benchmark import benchmark_change, benchmark_series, local_
 from smtrading.goals.models import BENCHMARKS, Goal
 from smtrading.goals.periods import Period, goal_period
 from smtrading.goals.progress import period_progress
+from smtrading.options.occ import OPTION_MULTIPLIER, is_occ
 from smtrading.paperclip.models import AgentCostDay
 from smtrading.performance.agent_results import _strategies
 from smtrading.performance.service import _max_drawdown_pct, _return_pct, _sharpe
-from smtrading.performance.strategies import _fills, _money, _Rates, _sum, fifo_trades
+from smtrading.performance.strategies import (
+    _fills,
+    _money,
+    _Rates,
+    _sum,
+    fifo_trades,
+    settle_option_trades,
+)
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.risk.models import EquitySnapshot, SnapshotKind
 
@@ -185,7 +193,9 @@ async def _operations(session: AsyncSession, qs: QuoteSource, ids: list[UUID],
     fee_values = []
     for f in period_fills:
         fee_values.append(_sum([await rates.eur(a, c) for c, a in sorted(f.costs.items())]))
-    trades = [t for t in fifo_trades(fills) if within(t.opened_at) or within(t.closed_at)]
+    trades = fifo_trades(fills)
+    await settle_option_trades(session, trades)  # expired/exercised options are closed
+    trades = [t for t in trades if within(t.opened_at) or within(t.closed_at)]
     trades.sort(key=lambda t: (t.closed_at or t.opened_at), reverse=True)
     items, reals, costs = [], [], []
     for t in trades:
@@ -204,7 +214,7 @@ async def _operations(session: AsyncSession, qs: QuoteSource, ids: list[UUID],
             "net_pnl_eur": _money(None if None in (real, cost) else real - cost),
         })
     real_sum, cost_sum = _sum(reals), _sum(costs)
-    return {
+    out = {
         "fills": len(period_fills),
         "fees_eur": _money(_sum(fee_values)),
         "trades_opened": sum(1 for t in trades if within(t.opened_at)),
@@ -213,6 +223,17 @@ async def _operations(session: AsyncSession, qs: QuoteSource, ids: list[UUID],
         "net_pnl_eur": _money(None if None in (real_sum, cost_sum) else real_sum - cost_sum),
         "trades": items[:MAX_TRADES], "trades_total": len(items),
     }
+    # options: a line only when the period had option operations (spec opzioni §11)
+    option_fills = [f for f in period_fills if is_occ(f.symbol)]
+    option_reals = [r for t, r in zip([t for t in trades if within(t.closed_at)], reals,
+                                      strict=True) if is_occ(t.symbol)]
+    if option_fills or option_reals:
+        out["options"] = {
+            "fills": len(option_fills),
+            "contracts": int(sum(abs(f.qty) for f in option_fills) / OPTION_MULTIPLIER),
+            "realized_pnl_eur": _money(_sum(option_reals)),
+        }
+    return out
 
 
 async def _goals(session: AsyncSession, ids: list[UUID], names: dict[UUID, str],

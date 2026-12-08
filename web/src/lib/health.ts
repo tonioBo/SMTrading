@@ -58,6 +58,7 @@ export const ASSET_CLASS_LABELS: Record<string, string> = {
   eu_equity: "Azioni Europa",
   crypto: "Cripto",
   forex: "Valute",
+  us_option: "Opzioni USA",
 };
 
 /** Seconds as «45 s», «12 min», «3,5 h». */

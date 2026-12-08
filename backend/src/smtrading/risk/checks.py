@@ -26,6 +26,7 @@ uses unrounded values (valuation *_raw fields, Ruling R8).
   order is clamped first, so it never flips.
 """
 
+import dataclasses
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal, localcontext
@@ -42,7 +43,7 @@ from smtrading.common.money import decimal_to_str, quantize_money
 from smtrading.engine.models import OrderSide, OrderType
 from smtrading.engine.pricing import fair_view, fill_price, notional_to_qty
 from smtrading.engine.quotesource import QuoteSource
-from smtrading.fees.calculator import compute_trade_fee
+from smtrading.fees.calculator import compute_trade_fee, lots_of
 from smtrading.fees.resolver import FeeQuote, load_rules, resolve_rule
 from smtrading.goals.plans import adds_to, open_closure, plan_closing_error
 from smtrading.instruments.models import AssetClass, Instrument
@@ -57,6 +58,8 @@ from smtrading.intraday.models import day_scope
 from smtrading.ledger.models import Account, AccountBalance, AccountKind
 from smtrading.marketdata.quality import SUSPECT_REASON
 from smtrading.marketdata.types import Quote
+from smtrading.options.risk import OptionOrderFacts, check_option_order
+from smtrading.options.switch import options_allowed
 from smtrading.portfolios.models import ARCHIVED_MESSAGE, Portfolio, PortfolioStatus
 from smtrading.risk.halts import covering_halt, halt_message
 from smtrading.risk.live_checks import fx_fee_eur, live_link_of, live_pre_trade, to_currency
@@ -201,7 +204,8 @@ async def _estimate_price(
         raise _Reject(ErrorCode.PROVIDER_UNAVAILABLE, "quote unavailable")
     spread = await get_default_spread_bps(session, instrument.asset_class)
     price = fill_price(
-        OrderType.market, side, fair_view(quote),
+        OrderType.market, side,
+        fair_view(quote, synthesize=instrument.asset_class != AssetClass.us_option),
         limit_price=None, slippage_bps=portfolio.slippage_bps,
         default_spread_bps=spread, tick=instrument.tick_size,
     )
@@ -259,6 +263,27 @@ async def _check_broker_buying_power(
     )
 
 
+async def _check_option(session: AsyncSession, qs: QuoteSource, profile: RiskProfile | None,
+                        instrument: Instrument, valuation: PortfolioValuation,
+                        facts: OptionOrderFacts) -> None:
+    """The options' own rules (options.risk), with the portfolio's cash in EUR (cash only:
+    premium and fees are never paid with leverage)."""
+    from types import SimpleNamespace
+
+    from smtrading.options.models import OptionContract
+    from smtrading.options.switch import OPTION_PROFILE_DEFAULTS
+
+    cash = Decimal(0)
+    for ccy, amount in valuation.cash.items():
+        cash += amount * await qs.get_fx_rate(ccy, EUR)
+    contract = await session.get(OptionContract, instrument.symbol)
+    rules = profile if profile is not None else SimpleNamespace(**OPTION_PROFILE_DEFAULTS)
+    try:
+        check_option_order(rules, contract, dataclasses.replace(facts, cash_eur=cash))
+    except SMTError as e:
+        raise _Reject(e.code, e.message, e.details) from None
+
+
 async def _run(
     session: AsyncSession, qs: QuoteSource, *, portfolio: Portfolio, instrument: Instrument,
     side: OrderSide, qty: Decimal | None, notional: Decimal | None, order_type: OrderType,
@@ -281,6 +306,11 @@ async def _run(
         raise _Reject(ErrorCode.PORTFOLIO_LOCKED, "portfolio is locked")
     profile = await effective_risk_profile(session, portfolio)
     _check_whitelist(profile, instrument)
+    # options (spec opzioni §1): never implied by an empty class list, never admitted by
+    # the list alone; with a switch off only a strictly reducing order (sell to close)
+    # passes, refused below once the quantity is known
+    options_refusal = (await options_allowed(session, portfolio, profile)
+                       if instrument.asset_class == AssetClass.us_option else None)
 
     # 4-5: order shape, then the price estimate
     _check_order_shape(instrument, order_type, qty, notional, limit_price, stop_price,
@@ -298,6 +328,7 @@ async def _run(
     before = next(
         (p.qty for p in valuation.positions if p.symbol == instrument.symbol), Decimal(0)
     )
+    requested = qty  # before the reduce-only clamp (the options' naked-sell rule)
     with localcontext() as ctx:
         ctx.prec = _PREC
         if reduce_only:  # clamped to the position at fill (Ruling R22)
@@ -312,10 +343,17 @@ async def _run(
         raise _kill_switch()
     if halt is not None and not reduces:
         raise _halted(halt)
-    if valuation.stale_symbols and not reduces:
+    if options_refusal is not None and not reduces:
+        raise _Reject(ErrorCode.SYMBOL_NOT_ALLOWED, options_refusal,
+                      {"reason": "options", "symbol": instrument.symbol})
+    # a stale option blocks only the option orders of the portfolio (spec opzioni §7)
+    is_option = instrument.asset_class == AssetClass.us_option
+    blocking = [s for s in valuation.stale_symbols
+                if is_option or s not in valuation.stale_option_symbols]
+    if blocking and not reduces:
         raise _Reject(
             ErrorCode.PROVIDER_UNAVAILABLE,
-            "valuation uses cached quotes for " + ", ".join(valuation.stale_symbols),
+            "valuation uses cached quotes for " + ", ".join(blocking),
         )
 
     if qty > 0 and adds_to(before, side == OrderSide.buy, qty):  # a flip included
@@ -357,7 +395,7 @@ async def _run(
     rule_to_eur = await qs.get_fx_rate(rule.currency, EUR)
     with localcontext() as ctx:
         ctx.prec = _PREC
-        fee = compute_trade_fee(rule, order_notional * to_rule_ccy)
+        fee = compute_trade_fee(rule, order_notional * to_rule_ccy, lots_of(instrument, qty))
         fee_eur = fee * rule_to_eur
     fx_fee = Decimal(0)
     if side == OrderSide.buy:  # the formula the live cash cap uses too
@@ -369,6 +407,14 @@ async def _run(
         bp_after = valuation.buying_power_raw - costs
         if increases:
             bp_after -= notional_eur
+
+    if instrument.asset_class == AssetClass.us_option:  # spec opzioni §4, §8
+        await _check_option(session, qs, profile, instrument, valuation, OptionOrderFacts(
+            side=side, order_type=order_type, qty=requested, before=before,
+            limit_price=limit_price, bid=quote.bid if quote is not None else None,
+            ask=quote.ask if quote is not None else None, premium_eur=notional_eur,
+            fees_eur=costs, options_value_eur=valuation.options_value_raw,
+            equity_eur=valuation.equity_raw, cash_eur=Decimal(0), now=now or datetime.now(UTC)))
 
     if live_link is not None:  # real money: before the position and buying power limits
         est_fees = await to_currency(qs, fee, rule.currency, base) + await to_currency(

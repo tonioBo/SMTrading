@@ -126,6 +126,13 @@ TOOL_DEST: dict[str, str] = {
     "get_sentiment": _DS, "get_news_world": _DS, "get_predictions": _DS,
 }
 
+# the option tools (tools_options): listed only with the options switch on, so kept apart
+# from TOOL_DEST/TOOL_FAMILY (the switched-off catalog, counted on the page)
+OPTION_TOOL_DEST: dict[str, str] = {
+    "get_option_expirations": _PX, "get_option_chain": _PX,
+    "preview_option_order": _ENG, "place_option_order": _ENG,
+}
+
 # MCP resources (audited as `resource:<uri>`): URI scheme -> destination
 RESOURCE_DEST: dict[str, str] = {"portfolio": _DB, "fees": _DB, "markets": _PX}
 
@@ -186,7 +193,7 @@ PRICE_SOURCE_LABELS: dict[str, str] = {
     "alpaca": "Alpaca", "kraken": "Kraken", "yahoo": "Yahoo", "etoro": "eToro",
     "binance": "Binance", "finnhub": "Finnhub", "twelvedata": "Twelve Data",
     "coingecko": "CoinGecko", "revolutx": "Revolut X", "frankfurter": "Frankfurter (cambi)",
-    "rssnews": "Notizie RSS",
+    "rssnews": "Notizie RSS", "alpaca_options": "Alpaca opzioni",
 }
 
 # the free data sources (`smtrading.datasources.DATA_SOURCES`) -> display name, all behind
@@ -419,19 +426,25 @@ def served_label(what: str) -> str:
     return SERVED_IT.get(what, what)
 
 
+OPTION_TOOL_FAMILY: dict[str, str] = {
+    "get_option_expirations": _MKT, "get_option_chain": _MKT,
+    "preview_option_order": _ORD, "place_option_order": _ORD,
+}
+
+
 def destination(method: str) -> str:
     """Where an audited MCP method goes: a tool by TOOL_DEST, a resource by its URI scheme,
     anything unknown ends at the MCP."""
     if method.startswith("resource:"):
         return RESOURCE_DEST.get(method.removeprefix("resource:").split("://", 1)[0], "mcp")
-    return TOOL_DEST.get(method, "mcp")
+    return TOOL_DEST.get(method) or OPTION_TOOL_DEST.get(method, "mcp")
 
 
 def family(method: str) -> str | None:
     """The lens family of an audited MCP method (None: unknown)."""
     if method.startswith("resource:"):
         return RESOURCE_FAMILY.get(method.removeprefix("resource:").split("://", 1)[0])
-    return TOOL_FAMILY.get(method)
+    return TOOL_FAMILY.get(method) or OPTION_TOOL_FAMILY.get(method)
 
 
 def price_source_label(name: str) -> str:

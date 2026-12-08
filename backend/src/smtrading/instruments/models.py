@@ -15,6 +15,15 @@ class AssetClass(enum.StrEnum):
     eu_equity = "eu_equity"
     crypto = "crypto"
     forex = "forex"
+    # (spec opzioni §3) an option contract: OCC symbol, lot 100, qty in share-equivalents;
+    # admitted only with the options switches on (options.switch), never by an empty list
+    us_option = "us_option"
+
+
+# every class but the options: the lists agents and searches walk (unchanged while the
+# options are off, spec opzioni §1)
+BASE_ASSET_CLASSES: tuple["AssetClass", ...] = (
+    AssetClass.us_equity, AssetClass.eu_equity, AssetClass.crypto, AssetClass.forex)
 
 
 class InstrumentSource(enum.StrEnum):

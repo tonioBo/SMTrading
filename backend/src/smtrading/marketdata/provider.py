@@ -72,6 +72,9 @@ class DataProvider:
     # further config fields the portal shows even when empty, never required
     optional_config_fields: ClassVar[tuple[str, ...]] = ()
     default_rate_limit_per_min: ClassVar[int] = 60
+    # another connector whose API keys this one uses when it has none of its own
+    # (`alpaca_options` and `alpaca`: the same Alpaca account)
+    shares_credentials_with: ClassVar[str | None] = None
     # the provider's own allowance beyond the minute (marketdata.quota): None = none known
     default_hourly_budget: ClassVar[int | None] = None
     default_daily_budget: ClassVar[int | None] = None

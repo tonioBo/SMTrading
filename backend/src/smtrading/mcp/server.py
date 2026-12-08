@@ -24,6 +24,7 @@ from smtrading.mcp import (
     tools_lab,
     tools_market,
     tools_market_link,
+    tools_options,
     tools_orders,
     tools_portfolio,
     tools_portfolio_risk,
@@ -49,8 +50,9 @@ _TOOL_MODULES = (
     tools_research, tools_activity, tools_telegram, tools_halt, tools_goals, tools_docs, tools_forecast,
     tools_bracket, tools_regime, tools_market_link, tools_short, tools_trend, tools_decision_costs, tools_target_cost,
     tools_portfolio_risk, tools_lab,
-    tools_datasources, tools_storico, tools_storico_dati, tools_signals, resources,
+    tools_datasources, tools_storico, tools_storico_dati, tools_signals, tools_options, resources,
 )
+_OPTIONS_TOOLS = frozenset(tools_options.OPTIONS_TOOLS)
 # tools whose audit row must not keep the raw arguments (also when the schema rejects them)
 _AUDIT_PARAMS = {
     "send_telegram": tools_telegram.audit_params,
@@ -68,10 +70,15 @@ class SMTradingServer(MCPServer):
       schema check;
     - argument-schema failures (missing argument, wrong type) answered like every other
       tool error: INVALID_ORDER JSON with `details.field` and a correct example call,
-      audited."""
+      audited;
+    - the option tools (`tools_options`) only while the options system switch is on: off
+      (or without a runtime) they are not listed and a call answers like an unknown tool,
+      so the switched-off catalog is today's (spec opzioni §1)."""
 
     async def list_tools(self):
         tools = await super().list_tools()
+        if not await tools_options.options_visible():
+            tools = [t for t in tools if t.name not in _OPTIONS_TOOLS]
         role = await agent_role(current_agent.get())
         return tools if role is None else [t for t in tools if allowed(role, t.name)]
 
@@ -81,6 +88,8 @@ class SMTradingServer(MCPServer):
         def audited(args: dict[str, Any]) -> dict[str, Any]:
             return reduce(args) if reduce else args
 
+        if name in _OPTIONS_TOOLS and not await tools_options.options_visible():
+            raise ToolError(f"Unknown tool: {name}")  # exactly the SDK's answer
         tool = self._tool_manager.get_tool(name)
         if tool is not None:
             agent_id = current_agent.get()

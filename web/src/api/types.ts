@@ -191,6 +191,8 @@ export interface Portfolio {
   archived_by?: string | null;
   /** false: left out of the totals and of the total goals / piano (`portfolios.in_totals`) */
   in_totals?: boolean;
+  /** options admitted (spec opzioni §1; missing on an older api) */
+  options_enabled?: boolean;
   /** outside the totals, its data still go to Sestante's nightly export, tagged «prova_intraday» */
   neurograph_export?: boolean;
   /** «Gemelli senza agenti»: the original this twin copies (simulated, no agent, outside the totals) */
@@ -223,6 +225,7 @@ export interface PortfolioCreate {
 
 export interface PortfolioPatch {
   status?: "active" | "locked";
+  options_enabled?: boolean;
   name?: string;
   leverage?: string;
   maintenance_margin_pct?: string;
@@ -257,6 +260,8 @@ export interface PositionValuation {
 
 export interface Position extends PositionValuation {
   side: "long" | "short";
+  /** only for an option (missing on an older api) */
+  option?: OptionPositionInfo;
 }
 
 export type MarginLevel = "ok" | "warning" | "maintenance";
@@ -466,7 +471,7 @@ export interface ResetResult {
   deposit_journal_id: string | null;
 }
 
-export interface RiskProfile {
+export interface RiskProfile extends RiskProfileOptions {
   id: string;
   name: string;
   max_order_notional_eur: string | null;
@@ -484,6 +489,18 @@ export interface RiskProfile {
   portfolios_count?: number;
   /** only in a save response: set when the name has a word the agents should not see */
   name_warning?: string | null;
+}
+
+/** The options limits of a risk profile (spec opzioni §8; missing on an older api). */
+export interface RiskProfileOptions {
+  options_enabled?: boolean;
+  options_max_premium_trade_eur?: string;
+  options_max_pct?: string;
+  options_max_contracts_order?: number;
+  options_min_dte?: number;
+  options_max_dte?: number;
+  options_max_spread_pct?: string;
+  options_close_days_before?: number;
 }
 
 export type AgentPermission = "read" | "trade";
@@ -605,6 +622,8 @@ export interface FeeRule {
   max_fee: string | null;
   tiers: FeeTier[] | null;
   fx_pct: string;
+  /** per lot of the instrument (per option contract); "0" on every other rule */
+  per_lot?: string;
   priority: number;
   active: boolean;
   created_at: string;
@@ -618,6 +637,9 @@ export interface BrokerFeePresetEntry {
   pct: string;
   fixed: string;
   fx_pct: string;
+  /** per lot (per option contract), in `currency` when set */
+  per_lot?: string;
+  currency?: string | null;
   note: string;
   /** how sure the figures are («listino pubblico, da verificare»…) */
   source_note: string;
@@ -678,7 +700,7 @@ export interface FeeSimulation {
   fx_fee_eur: string | null;
 }
 
-export interface RiskProfileInput {
+export interface RiskProfileInput extends RiskProfileOptions {
   name: string;
   max_order_notional_eur: string | null;
   max_position_pct: string | null;
@@ -700,7 +722,7 @@ export interface InterestRate {
   annual_pct: string;
 }
 
-export type AssetClass = "us_equity" | "eu_equity" | "crypto" | "forex";
+export type AssetClass = "us_equity" | "eu_equity" | "crypto" | "forex" | "us_option";
 
 /** Weekly goal line of the Telegram summaries; `pct` a decimal string ("2.0"). */
 export interface WeeklyGoal {
@@ -737,6 +759,14 @@ export interface AppSettings {
   /** «Sentinella di sistema» (missing on an older api) */
   system_sentinel?: { on: boolean };
   weekly_report_pdf?: WeeklyReportPdf;
+  /** the options switches (spec opzioni §1), all off by default (missing on an older api) */
+  options?: OptionsSwitch;
+}
+
+export interface OptionsSwitch {
+  on: boolean;
+  live_on: boolean;
+  short_covered_on: boolean;
 }
 
 export interface Connector {
@@ -1612,7 +1642,20 @@ export interface ProtectiveLeg {
 
 export type Protection = "ok" | "senza stop" | "copre parziale" | "scade oggi";
 
+/** An option position's columns (spec opzioni §3): 1 contract = qty 100. */
+export interface OptionPositionInfo {
+  /** signed, like qty */
+  contracts: number;
+  underlying: string;
+  expiry: string;
+  strike: string;
+  right: "call" | "put";
+  dte: number;
+}
+
 export interface OpenPosition {
+  /** only for an option (missing on an older api) */
+  option?: OptionPositionInfo;
   portfolio_id: string;
   portfolio_name: string;
   symbol: string;

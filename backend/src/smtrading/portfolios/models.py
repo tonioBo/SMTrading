@@ -120,6 +120,10 @@ class Portfolio(Base):
     # (`smtrading.twins`); None for every other portfolio
     twin_of_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("portfolios.id", name="fk_portfolios_twin_of_id"))
+    # (0069) options admitted here (spec opzioni §1): also needs the system switch and the
+    # profile's; never on a portfolio linked to eToro or Trading 212
+    options_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false())
 
 
 def live_portfolio_ids() -> Select:

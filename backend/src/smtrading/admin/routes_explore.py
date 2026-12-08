@@ -241,8 +241,14 @@ async def overview(symbol: str, session: DbSession, redis: RedisClient) -> dict:
                             "triggered_now": row.get("triggered_now"),
                             "position": row.get("position"), "as_of": row.get("as_of"),
                         })
+    from smtrading.options.switch import options_switch
+
+    # the portal's «Opzioni» section: a US stock/ETF with the options switch on
+    options_available = (instr.asset_class == AssetClass.us_equity
+                         and (await options_switch(session)).on)
     return to_jsonable({
         "instrument": {**_dto(instr), "provider_symbols": dict(instr.provider_symbols or {})},
+        "options_available": options_available,
         "market_status": status,
         "positions": [
             {"portfolio_id": p.portfolio_id, "portfolio_name": name, "qty": p.qty,

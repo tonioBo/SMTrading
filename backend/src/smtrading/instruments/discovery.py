@@ -35,6 +35,7 @@ from smtrading.instruments.market_hours import EU_SUFFIXES
 from smtrading.instruments.models import AssetClass, Instrument, InstrumentSource
 from smtrading.instruments.service import canonical_symbol
 from smtrading.marketdata.types import InstrumentHit, Quote
+from smtrading.options.occ import is_occ
 from smtrading.risk.models import AppSetting
 
 log = logging.getLogger(__name__)
@@ -66,6 +67,8 @@ _SIZES = {
     AssetClass.us_equity: (Decimal("0.000001"), Decimal("0.0001"), True),
     AssetClass.eu_equity: (Decimal(1), Decimal("0.0001"), True),
     AssetClass.crypto: (Decimal("0.00000001"), Decimal("0.00000001"), False),
+    # one contract = 100 share-equivalents; the real tick comes from options.occ.option_tick
+    AssetClass.us_option: (Decimal(100), Decimal("0.01"), False),
 }
 
 
@@ -129,6 +132,8 @@ def _only_missing(e: SMTError) -> bool:
 def classify_symbol(raw: str) -> Shape:
     """Classify a canonical (or Yahoo-style) symbol by its syntax; raises Unsupported."""
     symbol = canonical_symbol(raw)
+    if is_occ(symbol):  # an option contract: never searched, created by options.contracts
+        return Shape(symbol, AssetClass.us_option, None, "USD")
     if m := _FX.match(symbol):
         base, quote = m.group(1), m.group(2)
         if base in _FX_CURRENCIES and quote in _FX_CURRENCIES and base != quote:
@@ -261,6 +266,8 @@ async def discover(
         raise _unknown(canonical) from None
     except Unsupported as e:
         raise unsupported_error(canonical, str(e)) from None
+    if shape.asset_class == AssetClass.us_option:  # never searched (spec opzioni §3)
+        return await _discover_option(session, canonical)
     if shape.symbol != canonical:  # "EURUSD=X" -> "EURUSD"
         return await discover(
             session, router, shape.symbol, actor=actor, agent_id=agent_id, redis=redis)
@@ -288,6 +295,17 @@ async def discover(
         return existing if existing is not None and existing.active else None
     await _record(session, instrument, agent_id)
     return instrument
+
+
+async def _discover_option(session: AsyncSession, symbol: str) -> Instrument | None:
+    """An option contract is created from Alpaca's contract (options.contracts), only with
+    the options system switch on."""
+    from smtrading.options.switch import OFF_REASON, options_switch
+
+    if not (await options_switch(session)).on:
+        raise SMTError(ErrorCode.OPTIONS_DISABLED, OFF_REASON, {"symbol": symbol})
+    raise SMTError(ErrorCode.SYMBOL_NOT_FOUND, "contratto di opzione non ancora disponibile",
+                   {"symbol": symbol})
 
 
 async def _create(

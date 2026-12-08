@@ -62,6 +62,8 @@ export interface InstrumentListPage {
 
 export interface InstrumentOverview {
   instrument: Instrument;
+  /** a US stock/ETF with the options switch on: the «Opzioni» section (missing on an older api) */
+  options_available?: boolean;
   market_status: { market: string; is_open: boolean; next_open: string | null; next_close: string | null } | null;
   positions: { portfolio_id: string; portfolio_name: string; qty: string; avg_price: string; opened_at: string | null }[];
   open_orders: {

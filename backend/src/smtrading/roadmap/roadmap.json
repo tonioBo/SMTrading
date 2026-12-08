@@ -1107,8 +1107,8 @@
         },
         {
           "title": "Opzioni su Alpaca",
-          "status": "prossimo",
-          "detail": "Decisione di Matteo dell'08/12: costruire l'integrazione e tenerla spenta. Progetto e piano pronti l'08/12: un contratto diventa uno strumento come gli altri, contato in azioni equivalenti (1 contratto = 100); prima solo acquisto e vendita di call e put in un portafoglio simulato, con prezzi, greche e volatilità di Alpaca, chiusura automatica il giorno prima della scadenza, limiti di rischio e commissioni per contratto; poi il conto di prova, poi call coperte e put coperte da contanti. Mai opzioni vendute senza copertura né margine. Quattro interruttori (sistema, profilo, portafoglio, denaro vero), tutti spenti: da spente gli agenti non vedono nessuno strumento nuovo.",
+          "status": "in_corso",
+          "detail": "Decisione di Matteo dell'08/12: costruire l'integrazione e tenerla spenta. Progetto e piano pronti l'08/12: un contratto diventa uno strumento come gli altri, contato in azioni equivalenti (1 contratto = 100); prima solo acquisto e vendita di call e put in un portafoglio simulato, con prezzi, greche e volatilità di Alpaca, chiusura automatica il giorno prima della scadenza, limiti di rischio e commissioni per contratto; poi il conto di prova, poi call coperte e put coperte da contanti. Mai opzioni vendute senza copertura né margine. Quattro interruttori (sistema, profilo, portafoglio, denaro vero), tutti spenti: da spente gli agenti non vedono nessuno strumento nuovo. Fase 1 (simulata) costruita l'08/12 su un ramo, spenta, in attesa di revisione e rilascio; poi una persona crea il portafoglio «Opzioni prova».",
           "refs": [
             "docs/readiness/2026-12-campagna-prontezza.md",
             "docs/superpowers/specs/2026-12-08-opzioni-design.md",

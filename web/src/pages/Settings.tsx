@@ -2,8 +2,9 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { useIsAdmin } from "@/api/hooks/auth";
 import { useAppSettings } from "@/api/hooks/risk";
-import { useBackups, useDownloadBackup, useSaveMcpHideMode, useSaveTimezone, useVerifyIntegrity } from "@/api/hooks/system";
-import type { BackupFile } from "@/api/types";
+import { useBackups, useDownloadBackup, useSaveMcpHideMode, useSaveOptionsSwitch, useSaveTimezone, useVerifyIntegrity } from "@/api/hooks/system";
+import type { BackupFile, OptionsSwitch } from "@/api/types";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ChangePasswordSection } from "@/components/ChangePasswordSection";
 import { PaperclipSection } from "@/components/PaperclipSection";
 import { SessionsSection } from "@/components/SessionsSection";
@@ -76,6 +77,63 @@ function McpHideModeSection({ initial }: { initial: boolean }) {
             {errorMessage(save.error)}
           </p>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** «Opzioni»: the system switch (confirmed before switching on); real money shown off and
+ * disabled until Matteo decides; covered sales hidden until phase 3. */
+function OptionsSection({ value }: { value: OptionsSwitch }) {
+  const save = useSaveOptionsSwitch();
+  const admin = useIsAdmin();
+  const [confirm, setConfirm] = useState(false);
+  const set = (on: boolean) =>
+    save.mutate(on, {
+      onSuccess: () => {
+        setConfirm(false);
+        toast.success(on ? "Opzioni accese" : "Opzioni spente");
+      },
+    });
+  return (
+    <Card role="region" aria-label="Opzioni" className="mt-6">
+      <CardHeader>
+        <CardTitle>Opzioni</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={value.on}
+            disabled={save.isPending || !admin}
+            onChange={(e) => (e.target.checked ? setConfirm(true) : set(false))}
+            className="h-4 w-4 accent-[rgb(var(--accent))]"
+          />
+          Opzioni attive (sistema)
+        </label>
+        <p className="text-muted">
+          Spente, SMTrading non chiede dati delle opzioni e agenti e portale non le vedono. Per un ordine servono anche il profilo di rischio e il portafoglio con «Opzioni ammesse». Spegnendo, le posizioni aperte si possono solo chiudere.
+        </p>
+        <label className="flex items-center gap-2 text-muted">
+          <input type="checkbox" checked={value.live_on} disabled className="h-4 w-4" />
+          Opzioni con denaro reale
+        </label>
+        <p className="text-muted">Non ancora disponibile: decisione di Matteo.</p>
+        {save.error && (
+          <p role="alert" className="text-loss">
+            {errorMessage(save.error)}
+          </p>
+        )}
+        <ConfirmDialog
+          open={confirm}
+          onOpenChange={setConfirm}
+          title="Accendere le opzioni?"
+          description="SMTrading comincerà a chiedere ad Alpaca i dati delle opzioni su richiesta; gli ordini restano possibili solo nei portafogli e nei profili che le ammettono."
+          confirmLabel="Accendi le opzioni"
+          pending={save.isPending}
+          error={save.error ? errorMessage(save.error) : null}
+          onConfirm={() => set(true)}
+        />
       </CardContent>
     </Card>
   );
@@ -169,6 +227,7 @@ export default function Settings() {
         </CardContent>
       </Card>
       {data && <McpHideModeSection initial={data.mcp_hide_mode} />}
+      {data?.options && <OptionsSection value={data.options} />}
       <PaperclipSection />
       {data?.weekly_goal && data.preopen_check && <TelegramExtrasSection goal={data.weekly_goal} preopen={data.preopen_check} watchdog={data.handoff_watchdog} sentinel={data.system_sentinel} report={data.weekly_report_pdf} />}
       <ChangePasswordSection />

@@ -15,6 +15,7 @@ import { errorMessage } from "@/lib/errors";
 import { budgetText, buildConnectorPatch, isSecret } from "@/lib/connectorPatch";
 import {
   CONNECTOR_GROUPS,
+  alpacaBudgetWarning,
   capabilitySummary,
   connectorGroup,
   connectorStatus,
@@ -35,6 +36,7 @@ const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
   eu_equity: "Azioni UE",
   crypto: "Crypto",
   forex: "Forex",
+  us_option: "Opzioni USA",
 };
 /** Field labels of a connector (the config key otherwise). */
 const FIELD_LABELS: Record<string, Record<string, string>> = {
@@ -453,10 +455,12 @@ function PrioritySection() {
 export default function Connectors() {
   const { data, isLoading, isError } = useConnectors();
   const stream = useStreamStatus();
+  const alpacaWarning = alpacaBudgetWarning(data ?? []);
   return (
     <div>
       <PageHeader title="Connettori" />
       {isError && <p className="text-loss">Impossibile caricare i connettori</p>}
+      {alpacaWarning && <p className="mb-3 text-sm text-warn">{alpacaWarning}</p>}
       {isLoading && <p className="text-muted">Caricamento…</p>}
       {CONNECTOR_GROUPS.map((g) => {
         const list = sortConnectors((data ?? []).filter((c) => connectorGroup(c) === g.id));

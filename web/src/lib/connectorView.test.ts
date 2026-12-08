@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Connector } from "@/api/types";
-import { capabilitySummary, connectorGroup, connectorStatus, keyState, keyText } from "@/lib/connectorView";
+import { alpacaBudgetWarning, capabilitySummary, connectorGroup, connectorStatus, keyState, keyText } from "@/lib/connectorView";
 
 const c = (over: Partial<Connector>): Connector => ({
   name: "x",
@@ -61,5 +61,21 @@ describe("capabilitySummary", () => {
       "Prezzi, storico e streaming di crypto e azioni USA",
     );
     expect(capabilitySummary(c({ capabilities: ["sentiment cripto"], asset_classes: [] }))).toBe("Sentiment cripto");
+  });
+});
+
+describe("alpacaBudgetWarning", () => {
+  const conn = (name: string, enabled: boolean, rate: number | null) =>
+    ({ name, enabled, rate_limit_per_min: rate }) as unknown as Connector;
+
+  it("warns when Alpaca's two connectors together exceed 200 requests a minute", () => {
+    expect(alpacaBudgetWarning([conn("alpaca", true, null), conn("alpaca_options", true, null)])).toBe(
+      "Alpaca conta 200 richieste al minuto per conto: alpaca (200) + alpaca_options (30) = 230",
+    );
+  });
+
+  it("is silent while the options connector is off or within the account's budget", () => {
+    expect(alpacaBudgetWarning([conn("alpaca", true, null), conn("alpaca_options", false, null)])).toBeNull();
+    expect(alpacaBudgetWarning([conn("alpaca", true, 170), conn("alpaca_options", true, 30)])).toBeNull();
   });
 });

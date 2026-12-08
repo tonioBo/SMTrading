@@ -240,6 +240,42 @@ class _Rates:
             return amount * rate
 
 
+async def settle_option_trades(session: AsyncSession, trades: list[Trade]) -> dict[int, str]:
+    """An option trade still open in the fills but expired, exercised or settled (an
+    `option_events` row after its opening; no fill: the ledger moved): closed at the
+    intrinsic value at the event, its reason `option_<kind>`. Mutates the trades."""
+    from smtrading.options.greeks import intrinsic
+    from smtrading.options.models import OptionEvent
+    from smtrading.options.occ import is_occ, parse_occ
+
+    open_options = [t for t in trades if t.open_qty and is_occ(t.symbol)]
+    if not open_options:
+        return {}
+    events = list(await session.scalars(
+        select(OptionEvent).where(
+            OptionEvent.symbol.in_({t.symbol for t in open_options}),
+            OptionEvent.kind.in_(("expire", "exercise", "cash_settle")))
+        .order_by(OptionEvent.at)))
+    out: dict[int, str] = {}
+    for t in open_options:
+        ev = next((e for e in events if e.portfolio_id == t.portfolio_id
+                   and e.symbol == t.symbol and e.at >= t.opened_at), None)
+        if ev is None:
+            continue
+        o = parse_occ(t.symbol)
+        price = (Decimal(0) if ev.kind == "expire" or ev.underlying_price is None
+                 else intrinsic(o.right, o.strike, ev.underlying_price))
+        sign = 1 if t.direction == "long" else -1
+        with localcontext() as ctx:
+            ctx.prec = _PREC
+            t.realized += (price * t.open_qty - t.open_value) * sign
+            t.exit_value += price * t.open_qty
+            t.exit_qty += t.open_qty
+        t.open_qty, t.open_value, t.closed_at = Decimal(0), Decimal(0), ev.at
+        out[id(t)] = f"option_{ev.kind}"
+    return out
+
+
 def _sum(values: Iterable[Decimal | None]) -> Decimal | None:
     total = Decimal(0)
     for v in values:
@@ -308,6 +344,7 @@ async def strategy_performance(
     strategia» last)."""
     fills, portfolios, orders = await _fills(session)
     trades = fifo_trades(fills)
+    await settle_option_trades(session, trades)
     attribute = await order_attributor(session, [orders[t.order_id] for t in trades])
     strategy: dict[uuid.UUID, str | None] = {}
     for t in trades:  # only the opening orders matter

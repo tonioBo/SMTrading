@@ -165,3 +165,35 @@ describe("PortfolioSettings: lavoro in giornata", () => {
     expect(screen.queryByRole("form", { name: "Freni delle regole automatiche" })).not.toBeInTheDocument();
   });
 });
+
+describe("PortfolioSettings: opzioni", () => {
+  const withOptions = (on: boolean) =>
+    server.use(
+      http.get("*/api/settings/app", () =>
+        HttpResponse.json({ stale_quote_s: {}, default_spread_bps: {}, timezone: "Europe/Rome", mcp_hide_mode: false, options: { on, live_on: false, short_covered_on: false } }),
+      ),
+    );
+
+  it("hides the portfolio options flag while options are off", async () => {
+    withOptions(false);
+    setup({ ...portfolio, options_enabled: false } as Portfolio);
+    await screen.findByRole("checkbox", { name: "Sveglia dell'agente (modo A)" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("checkbox", { name: "Opzioni ammesse" })).not.toBeInTheDocument();
+  });
+
+  it("sends the portfolio options flag", async () => {
+    withOptions(true);
+    const { user } = setup({ ...portfolio, options_enabled: false } as Portfolio);
+    await user.click(await screen.findByRole("checkbox", { name: "Opzioni ammesse" }));
+    await waitFor(() => expect(patches).toEqual([{ options_enabled: true }]));
+  });
+
+  it("portfolio flag disabled for eToro", async () => {
+    withOptions(true);
+    setup({ ...portfolio, options_enabled: false, broker_kind: "etoro_demo" } as Portfolio);
+    const box = await screen.findByRole("checkbox", { name: "Opzioni ammesse" });
+    expect(box).toBeDisabled();
+    expect(screen.getByText(/il broker collegato non ha opzioni/)).toBeInTheDocument();
+  });
+});

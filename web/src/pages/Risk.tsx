@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { useAppSettings, useInterestRates, useSaveAppSettings, useSaveInterestRates, useSaveRiskProfile } from "@/api/hooks/risk";
 import { useRiskProfiles } from "@/api/hooks/portfolios";
-import type { AppSettings, AssetClass, InterestKind, InterestRate, RiskProfile, RiskProfileInput } from "@/api/types";
+import type { AppSettings, AssetClass, InterestKind, InterestRate, RiskProfile, RiskProfileInput, RiskProfileOptions } from "@/api/types";
 import { FormField, selectClass } from "@/components/FormField";
 import { HaltSection } from "@/components/HaltSection";
 import { KillSwitchButton } from "@/components/KillSwitchButton";
@@ -46,7 +46,59 @@ const DAY_MARGIN_MAX = 5;
 const DAY_MARGIN_DEFAULT = "0.5";
 const DAY_MARGIN_ERROR = `Inserisci un valore maggiore di 0 e al massimo ${DAY_MARGIN_MAX}`;
 
+// --- options limits (spec opzioni §8), shown only with the options system switch on ----
+
+type OptionField = Exclude<keyof RiskProfileOptions, "options_enabled">;
+const OPTION_LIMITS: { field: OptionField; label: string; int: boolean; fallback: string }[] = [
+  { field: "options_max_premium_trade_eur", label: "Premio massimo per ordine (EUR)", int: false, fallback: "200" },
+  { field: "options_max_pct", label: "Opzioni in portafoglio al massimo (% del patrimonio)", int: false, fallback: "5" },
+  { field: "options_max_contracts_order", label: "Contratti massimi per ordine", int: true, fallback: "5" },
+  { field: "options_min_dte", label: "Giorni minimi alla scadenza", int: true, fallback: "7" },
+  { field: "options_max_dte", label: "Giorni massimi alla scadenza", int: true, fallback: "120" },
+  { field: "options_max_spread_pct", label: "Spread massimo denaro-lettera (%)", int: false, fallback: "15" },
+  { field: "options_close_days_before", label: "Chiusura automatica: giorni di borsa prima della scadenza", int: true, fallback: "1" },
+];
+const OPTION_FIELDS = ["options_enabled", ...OPTION_LIMITS.map((o) => o.field)];
+
+function OptionsFields({
+  enabled,
+  setEnabled,
+  values,
+  setValues,
+  fieldError,
+}: {
+  enabled: boolean;
+  setEnabled: (v: boolean) => void;
+  values: Record<OptionField, string>;
+  setValues: (f: (v: Record<OptionField, string>) => Record<OptionField, string>) => void;
+  fieldError: (field: string) => string | null | undefined;
+}) {
+  return (
+    <fieldset className="grid gap-3 rounded-md border border-border p-3 sm:col-span-2 sm:grid-cols-2">
+      <legend className="px-1 text-sm font-medium">Opzioni</legend>
+      <div className="flex items-center gap-2 sm:col-span-2">
+        <input id="risk-options" type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="h-4 w-4 accent-[rgb(var(--accent))]" />
+        <label htmlFor="risk-options">Opzioni ammesse</label>
+      </div>
+      {OPTION_LIMITS.map(({ field, label, int }) => (
+        <FormField key={field} label={label} error={fieldError(field)}>
+          <Input value={values[field]} inputMode={int ? "numeric" : "decimal"} onChange={(e) => setValues((v) => ({ ...v, [field]: e.target.value }))} />
+        </FormField>
+      ))}
+      <p className="text-xs text-muted sm:col-span-2">Solo acquisti per aprire e vendite per chiudere, pagati con la liquidità; il portafoglio deve ammettere le opzioni.</p>
+    </fieldset>
+  );
+}
+
 function ProfileDialog({ profile, onClose }: { profile: RiskProfile | null; onClose: () => void }) {
+  const optionsOn = useAppSettings().data?.options?.on === true;
+  const [optionsEnabled, setOptionsEnabled] = useState(profile?.options_enabled ?? false);
+  const [optionValues, setOptionValues] = useState<Record<OptionField, string>>(
+    () => Object.fromEntries(OPTION_LIMITS.map(({ field, int, fallback }) => {
+      const v = profile?.[field];
+      return [field, v === undefined || v === null ? (int ? fallback : toInputDecimal(fallback)) : int ? String(v) : toInputDecimal(String(v))];
+    })) as Record<OptionField, string>,
+  );
   const [name, setName] = useState(profile?.name ?? "");
   const [limits, setLimits] = useState<Record<LimitField, string>>(() => ({
     max_order_notional_eur: toInputDecimal(profile?.max_order_notional_eur),
@@ -67,7 +119,7 @@ function ProfileDialog({ profile, onClose }: { profile: RiskProfile | null; onCl
 
   const serverField = errorField(save.error);
   const fieldError = (field: string) => errors[field] ?? (save.error && serverField === field ? errorMessage(save.error) : null);
-  const generalError = save.error && (!serverField || !PROFILE_FIELDS.includes(serverField)) ? errorMessage(save.error) : null;
+  const generalError = save.error && (!serverField || ![...PROFILE_FIELDS, ...(optionsOn ? OPTION_FIELDS : [])].includes(serverField)) ? errorMessage(save.error) : null;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -82,6 +134,22 @@ function ProfileDialog({ profile, onClose }: { profile: RiskProfile | null; onCl
     }
     const margin = normalizeAmount(dayMargin);
     if (margin === null || !(Number(margin) > 0 && Number(margin) <= DAY_MARGIN_MAX)) errs.day_close_limit_margin_pct = DAY_MARGIN_ERROR;
+    const options: RiskProfileOptions = {};
+    if (optionsOn) {
+      const out: Record<string, string | number | boolean> = { options_enabled: optionsEnabled };
+      for (const { field, int } of OPTION_LIMITS) {
+        const raw = optionValues[field].trim();
+        if (int) {
+          if (!/^\d+$/.test(raw)) errs[field] = "Inserisci un numero intero";
+          else out[field] = Number(raw);
+        } else {
+          const n = normalizeAmount(raw);
+          if (n === null || !(Number(n) > 0)) errs[field] = "Importo non valido";
+          else out[field] = n;
+        }
+      }
+      Object.assign(options, out);
+    }
     setErrors(errs);
     if (Object.keys(errs).length) return;
     const input: RiskProfileInput = {
@@ -93,6 +161,7 @@ function ProfileDialog({ profile, onClose }: { profile: RiskProfile | null; onCl
       short_allowed: short,
       description: description.trim() || null,
       day_close_limit_margin_pct: margin ?? DAY_MARGIN_DEFAULT,
+      ...options,
     };
     save.mutate(
       { id: profile?.id ?? null, profile: input },
@@ -152,6 +221,7 @@ function ProfileDialog({ profile, onClose }: { profile: RiskProfile | null; onCl
           >
             <Input value={dayMargin} inputMode="decimal" onChange={(e) => setDayMargin(e.target.value)} />
           </FormField>
+          {optionsOn && <OptionsFields enabled={optionsEnabled} setEnabled={setOptionsEnabled} values={optionValues} setValues={setOptionValues} fieldError={fieldError} />}
           <div className="flex items-center gap-2 sm:col-span-2">
             <input id="risk-short" type="checkbox" checked={short} onChange={(e) => setShort(e.target.checked)} className="h-4 w-4 accent-[rgb(var(--accent))]" />
             <label htmlFor="risk-short">Vendite allo scoperto consentite</label>

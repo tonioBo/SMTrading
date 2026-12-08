@@ -13,6 +13,7 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -50,6 +51,23 @@ class RiskProfile(Base):
     day_close_limit_margin_pct: Mapped[Decimal] = mapped_column(
         NUM, default=Decimal("0.5"), server_default=text("0.5")
     )
+    # (0069) options (spec opzioni §8): the profile's switch and limits, off by default
+    options_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"))
+    options_max_premium_trade_eur: Mapped[Decimal] = mapped_column(
+        NUM, default=Decimal(200), server_default=text("200"))
+    options_max_pct: Mapped[Decimal] = mapped_column(
+        NUM, default=Decimal(5), server_default=text("5"))
+    options_max_contracts_order: Mapped[int] = mapped_column(
+        Integer, default=5, server_default=text("5"))
+    options_min_dte: Mapped[int] = mapped_column(Integer, default=7, server_default=text("7"))
+    options_max_dte: Mapped[int] = mapped_column(Integer, default=120, server_default=text("120"))
+    options_max_spread_pct: Mapped[Decimal] = mapped_column(
+        NUM, default=Decimal(15), server_default=text("15"))
+    options_close_days_before: Mapped[int] = mapped_column(
+        Integer, default=1, server_default=text("1"))
+    options_short_covered: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"))
 
 
 class InterestKind(enum.StrEnum):

@@ -36,7 +36,7 @@ from smtrading.connectors.service import (
 )
 from smtrading.flow import pulses
 from smtrading.instruments.market_hours import market_status
-from smtrading.instruments.models import AssetClass, Instrument
+from smtrading.instruments.models import BASE_ASSET_CLASSES, AssetClass, Instrument
 from smtrading.instruments.service import canonical_symbol, get_instrument
 from smtrading.marketdata import quality, quota, serialization, served
 from smtrading.marketdata.bar_close import bar_is_closed, bars_cache_ttl
@@ -65,6 +65,7 @@ from smtrading.marketdata.types import (
     Timeframe,
 )
 from smtrading.neurograph import raccolta
+from smtrading.options.switch import options_switch
 from smtrading.risk.settings import get_stale_threshold
 from smtrading.storico import dati as storico_dati
 from smtrading.storico import runtime as storico
@@ -419,6 +420,10 @@ class MarketDataRouter:
         ):
             return cached[0]
         config = await get_connector_config(session, name)
+        if cls.shares_credentials_with and not (config.get("key_id") and config.get("secret_key")):
+            shared = await get_connector_config(session, cls.shares_credentials_with)
+            config = {**config, "key_id": shared.get("key_id"),
+                      "secret_key": shared.get("secret_key")}
         inst = cls(config, self._http)
         self._instances[name] = (inst, self._clock())
         return inst
@@ -434,6 +439,9 @@ class MarketDataRouter:
                 continue
             conn = await session.get(Connector, name)
             if conn is None or not conn.enabled:
+                continue
+            # the options data: never called while the options system switch is off
+            if asset_class == AssetClass.us_option and not (await options_switch(session)).on:
                 continue
             rate = (
                 conn.rate_limit_per_min
@@ -1439,7 +1447,7 @@ class MarketDataRouter:
             raise _invalid("query must not be empty")
         q = query.strip()
         hits = await self._across_classes(
-            Capability.search, list(AssetClass), {"query": q, "limit": limit},
+            Capability.search, list(BASE_ASSET_CLASSES), {"query": q, "limit": limit},
             CACHE_TTL["search"], lambda p: p.search(q, limit),
             _dumps_list, _loads_list(InstrumentHit), {"query": q},
         )
@@ -1456,7 +1464,7 @@ class MarketDataRouter:
         if not isinstance(f, ScreenFilter):
             raise _invalid("filter must be a ScreenFilter")
         _positive(f.limit, "limit")
-        classes = [f.asset_class] if f.asset_class is not None else list(AssetClass)
+        classes = [f.asset_class] if f.asset_class is not None else list(BASE_ASSET_CLASSES)
         rows = await self._across_classes(
             Capability.screener, classes, {"filter": f}, CACHE_TTL["screener"],
             lambda p: p.screen(f), _dumps_rows, _loads_rows, {},

@@ -38,9 +38,9 @@ MAX_PRIORITY = 1_000_000
 _CURRENCY = re.compile(r"^[A-Z0-9]{2,16}$")
 RULE_FIELDS = (
     "id", "name", "scope", "scope_ref", "asset_class", "side", "currency", "fixed", "pct", "min_fee",
-    "max_fee", "tiers", "fx_pct", "priority", "active", "created_at",
+    "max_fee", "tiers", "fx_pct", "per_lot", "priority", "active", "created_at",
 )
-_VALUE_FIELDS = ("fixed", "pct", "min_fee", "max_fee", "fx_pct")
+_VALUE_FIELDS = ("fixed", "pct", "min_fee", "max_fee", "fx_pct", "per_lot")
 
 
 def _rule_dto(rule: FeeRule) -> dict[str, Any]:
@@ -123,7 +123,7 @@ async def _validated(session: AsyncSession, raw: dict[str, Any], exclude: UUID |
     if not _CURRENCY.match(currency):
         raise _invalid("currency", "valuta non valida")
     values = {f: _non_negative(raw[f], f) for f in _VALUE_FIELDS}
-    for f in ("fixed", "pct", "fx_pct"):
+    for f in ("fixed", "pct", "fx_pct", "per_lot"):
         if values[f] is None:
             values[f] = Decimal(0)
     lo, hi = values["min_fee"], values["max_fee"]
@@ -209,7 +209,8 @@ async def patch_fee_rule(
     for f in body.model_fields_set:
         raw[f] = getattr(body, f)
     raw["tiers"] = _tier_dicts(body.tiers) if "tiers" in body.model_fields_set else rule.tiers
-    for f in ("name", "scope", "side", "currency", "fixed", "pct", "fx_pct", "priority", "active"):
+    for f in ("name", "scope", "side", "currency", "fixed", "pct", "fx_pct", "per_lot", "priority",
+              "active"):
         if raw[f] is None:
             raise _invalid(f, f"{f} non può essere nullo")
     try:
