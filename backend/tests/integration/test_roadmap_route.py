@@ -11,10 +11,12 @@ from sqlalchemy import update
 from test_admin_users import _app_routes, env  # noqa: F401
 
 from smtrading.events import discard_post_commit
+from smtrading.flow.map import TOOL_DEST
 from smtrading.goals.models import Goal
 from smtrading.portfolios.models import Portfolio
 from smtrading.portfolios.service import create_portfolio
 from smtrading.risk.models import EquitySnapshot, SnapshotKind
+from smtrading.roadmap.service import load_roadmap
 
 D = Decimal
 ROME = ZoneInfo("Europe/Rome")
@@ -71,11 +73,21 @@ async def test_admin_and_viewer_read_the_same_roadmap(env, monkeypatch):
     assert live["campaign"] == {"start": "2026-11-23", "end": "2026-12-22", "day": 6,
                                 "total_days": 30, "state": "in_corso"}
     assert live["go_no_go"] == {"date": "2026-12-23", "days_left": 25}
-    assert live["neurograph"] == {"tools": ["get_bracket_odds", "get_forecast", "get_market_link", "get_regime",
-                                                  "get_short_check", "get_trend_status"], "count": 6}
+    # The Sestante tools come from the flow map (`TOOL_DEST`), not from the curated JSON:
+    # compare with it rather than a hardcoded list that drifts each time a tool is added.
+    ng_tools = sorted(name for name, dest in TOOL_DEST.items() if dest == "ng")
+    assert live["neurograph"] == {"tools": ng_tools, "count": len(ng_tools)}
+    assert {"get_forecast", "get_bracket_odds", "get_regime", "get_market_link",
+            "get_short_check", "get_trend_status", "get_portfolio_risk"} <= set(ng_tools)
     assert live["drills"]["planned"] >= 8
     assert 0 < live["drills"]["done"] < live["drills"]["planned"]
-    assert live["drills"]["next"]["date"] == "2026-11-29"
+    # The roadmap is a living log (drills get marked done as they happen): the next one is
+    # the first not done on or after the frozen day, read from the same data.
+    drills = sorted((i for st in load_roadmap()["stages"] for i in st["items"]
+                     if i.get("kind") == "esercitazione"), key=lambda i: i["date"])
+    upcoming = [i for i in drills if i["status"] != "fatto" and i["date"] >= "2026-11-28"]
+    assert upcoming and live["drills"]["next"] == {"title": upcoming[0]["title"],
+                                                   "date": upcoming[0]["date"]}
 
 
 async def test_no_goal_and_no_snapshot_is_a_dash_not_an_error(env, monkeypatch):
