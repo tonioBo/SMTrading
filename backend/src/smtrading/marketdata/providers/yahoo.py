@@ -31,6 +31,12 @@ log = logging.getLogger(__name__)
 # symbol) replaces it, and real failures still surface through the router's errors.
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 MAX_CONCURRENT_CALLS = 4
+# quotes: one v7 quote request for up to QUOTE_BATCH symbols, one rate-limit token each
+# (08/12/2026: fast_info + info per symbol, a token per symbol, drained the 60 a minute with
+# 59 EU symbols polled every 30 s; the v7 answer has price, book and time in one request)
+QUOTE_BATCH = 50
+QUOTE_FIELDS = "symbol,regularMarketPrice,regularMarketTime,bid,ask,quoteType"
+DAY_CHANGE_FIELDS = "symbol,regularMarketPrice,regularMarketPreviousClose,regularMarketTime"
 # a coin Yahoo does not list is not asked again for MISS_TTL_S (crypto only: Yahoo is a
 # late fallback there, while a glitch on an equity must never hide it)
 MISS_TTL_S = 6 * 3600
@@ -316,12 +322,10 @@ class _YF:
             )
         }
 
-    def batch_quote(self, syms: list[str]) -> list[dict]:
-        """One v7 quote request for many symbols (yfinance adds the crumb): symbol, regular
-        price, previous close and time of each symbol Yahoo knows."""
+    def batch_quote(self, syms: list[str], fields: str = DAY_CHANGE_FIELDS) -> list[dict]:
+        """One v7 quote request for many symbols (yfinance adds the crumb): the `fields` of
+        each symbol Yahoo knows (absent symbols are left out of the answer)."""
         from yfinance.data import YfData
-
-        fields = "symbol,regularMarketPrice,regularMarketPreviousClose,regularMarketTime"
 
         def once() -> list[dict]:
             data = YfData(session=_session()).get_raw_json(
@@ -411,59 +415,61 @@ class YahooProvider(DataProvider):
     async def _call(self, fn, *args):
         return await asyncio.to_thread(fn, *args)
 
+    quote_batch_max = QUOTE_BATCH
+
+    @staticmethod
+    def _quote_chunks(items: list[tuple[str, str]]) -> list[list[str]]:
+        syms = list(dict.fromkeys(ps for _, ps in items))
+        return [syms[i:i + QUOTE_BATCH] for i in range(0, len(syms), QUOTE_BATCH)]
+
+    def quote_cost(self, items: list[tuple[str, str]]) -> int:
+        """One token per v7 request: QUOTE_BATCH symbols each."""
+        return max(1, len(self._quote_chunks(items)))
+
     async def get_quotes(self, items: list[tuple[str, str]]) -> dict[str, Quote]:
-        sem = asyncio.Semaphore(MAX_CONCURRENT_CALLS)
+        """v7 quote requests of up to QUOTE_BATCH symbols: the regular-market price, the book
+        (none for forex and crypto, as fast_info gave) and its time (else the fetch time). A
+        symbol absent from the answer or without a price is left out; a failing request drops
+        its symbols only, and raises when nothing at all came back."""
         items = [(c, ps) for c, ps in items if not _known_missing(ps)]
         if not items:
             raise self._unsupported("symbols Yahoo does not list")
-
-        async def one(canonical: str, ps: str) -> tuple[str, Quote | None]:
-            try:
-                async with sem:
-                    fast = await self._call(self._yf.fast_info, ps)
-            except KeyError:  # yfinance on a symbol Yahoo does not know ('currency')
-                _remember_missing(ps)
-                _note_miss(ps)
-                return canonical, None
-            last = _dec(fast.get("lastPrice"))
-            if last is None:
-                _remember_missing(ps)
-                return canonical, None
-            info: dict = {}
-            # forex and crypto have no meaningful bid/ask/time in info: skip the extra call.
-            if fast.get("quoteType") not in _NO_INFO_QUOTE_TYPES:
-                try:
-                    async with sem:
-                        info = await self._call(self._yf.info, ps) or {}
-                except Exception as exc:  # noqa: BLE001 - info is best-effort enrichment
-                    log.warning("yahoo info failed for %s: %s", ps, exc)
-            # fast_info carries no timestamp: use info["regularMarketTime"] (epoch) if present,
-            # otherwise the fetch time.
-            rmt = info.get("regularMarketTime")
-            ts = (
-                datetime.fromtimestamp(int(rmt), UTC)
-                if isinstance(rmt, (int, float))
-                else datetime.now(UTC)
-            )
-            return canonical, Quote(
-                symbol=canonical,
-                bid=_positive(info.get("bid")),
-                ask=_positive(info.get("ask")),
-                last=last,
-                ts=ts,
-                provider=self.name,
-            )
-
-        results = await asyncio.gather(*(one(c, ps) for c, ps in items), return_exceptions=True)
-        out: dict[str, Quote] = {}
+        by_ps: dict[str, list[str]] = {}
+        for canonical, ps in items:
+            by_ps.setdefault(ps, []).append(canonical)
+        rows: dict[str, dict] = {}
         first_error: BaseException | None = None
-        for (canonical, _), res in zip(items, results, strict=True):
-            if isinstance(res, BaseException):
-                log.warning("yahoo quote failed for %s: %s", canonical, res)
-                first_error = first_error or res
-            elif res[1] is not None:
-                out[canonical] = res[1]
-        # nothing at all and at least one call raised: an outage, not missing symbols
+        for chunk in self._quote_chunks(items):
+            try:
+                got = await self._call(self._yf.batch_quote, chunk, QUOTE_FIELDS)
+            except Exception as exc:  # noqa: BLE001 - this chunk only
+                log.warning("yahoo quotes failed for %s: %s", ",".join(chunk), exc)
+                first_error = first_error or exc
+                continue
+            for r in got:
+                rows[str(r.get("symbol"))] = r
+        out: dict[str, Quote] = {}
+        now = datetime.now(UTC)
+        for ps, canonicals in by_ps.items():
+            r = rows.get(ps)
+            last = _positive(r.get("regularMarketPrice")) if r is not None else None
+            if last is None:
+                if r is not None or first_error is None:
+                    _remember_missing(ps)
+                    _note_miss(ps)
+                continue
+            booked = r.get("quoteType") not in _NO_INFO_QUOTE_TYPES
+            t = r.get("regularMarketTime")
+            ts = (datetime.fromtimestamp(int(t), UTC)
+                  if isinstance(t, (int, float)) and not isinstance(t, bool) else now)
+            for canonical in canonicals:
+                out[canonical] = Quote(
+                    symbol=canonical,
+                    bid=_positive(r.get("bid")) if booked else None,
+                    ask=_positive(r.get("ask")) if booked else None,
+                    last=last, ts=ts, provider=self.name,
+                )
+        # nothing at all and at least one request raised: an outage, not missing symbols
         if not out and first_error is not None:
             raise first_error
         return out

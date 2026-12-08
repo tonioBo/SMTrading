@@ -212,3 +212,24 @@ async def test_the_widest_answer_names_every_provider_skipped(hist):
 
     ans = await router.history_bars("BTC-USD", Timeframe.d1, start, end, allow=allow)
     assert ans.provider == "fake_a" and not ans.complete and ans.skipped == ["fake_b"] and ans.rate_limited
+
+
+async def test_history_fetches_leave_a_reserve_of_the_bucket_for_quotes(hist):
+    """08/12/2026: Yahoo's 60 tokens a minute are shared by the EU quotes and the price history's fetches: a
+    background fetch may not take the bucket below BACKGROUND_RESERVE of it, so the quotes keep their tokens."""
+    from test_router import _update_connector
+
+    router, sm, _rt = hist
+    end = datetime(2026, 11, 1, tzinfo=UTC)
+    start = end - timedelta(days=3)
+    FakeA.mode = [bar(start)]
+    FakeB.mode = "error"
+    await _update_connector(sm, "fake_a", rate_limit_per_min=4)  # reserve: 1 token
+    assert router_mod.BACKGROUND_RESERVE == 0.25
+    for _ in range(3):
+        ans = await router.history_bars("BTC-USD", Timeframe.d1, start, end, only="fake_a")
+        assert ans.provider == "fake_a"
+    ans = await router.history_bars("BTC-USD", Timeframe.d1, start, end, only="fake_a")
+    assert ans.bars is None and ans.rate_limited  # the last token is the quotes'
+    q = await router.get_quotes(["BTC-USD"], max_age_s=0)
+    assert q["BTC-USD"].provider == "fake_a"

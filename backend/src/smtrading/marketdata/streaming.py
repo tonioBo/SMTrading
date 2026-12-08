@@ -19,7 +19,8 @@ Polling skips symbols whose market is closed, refreshing them only every
 POLL_CHUNK_SIZE (a provider's token bucket admits a batch all or nothing: a big batch
 could starve forever while single-symbol reads take the tokens), or of the first quote
 provider's `quote_batch_max` when it prices a multi-symbol request by its HTTP requests
-(Alpaca: every due US symbol in one chunk, 2 tokens); a chunk that fails waits
+(Alpaca: every due US symbol in one chunk, 2 tokens; Yahoo: 50 symbols a v7 request, one
+token); a chunk that fails waits
 before its next poll, 5 -> 10 -> 20 -> 40 -> 60 s (POLL_BACKOFF_*), reset on a success.
 
 Every stream tick passes the router's quote quality guard (marketdata.quality) before it
@@ -93,9 +94,12 @@ POLL_CHUNK_SIZE = 5  # symbols per polled batch: well within a provider's token 
 POLL_BACKOFF_FIRST_S = 5.0
 POLL_BACKOFF_MAX_S = 60.0
 # asset classes polled every time with the market open would overrun the only provider that
-# serves them (eu_equity: Yahoo, 60 tokens a minute, ~13 symbols): polled at most this often.
-# Well inside the stale-quote threshold of the checks before an order.
-OPEN_POLL_EVERY_S: dict[str, float] = {"eu_equity": 30.0}
+# serves them (eu_equity: Yahoo, 60 tokens a minute): polled at most this often. Shorter than
+# the router's POLL_ONLY_FRESH_S, so a polled quote is refreshed before the readers stop
+# taking it from the cache (each miss is a fetch of its own); Yahoo's v7 batch makes it cheap
+# (59 symbols: 2 tokens a poll, 6 a minute). Well inside the stale-quote threshold of the
+# checks before an order.
+OPEN_POLL_EVERY_S: dict[str, float] = {"eu_equity": 20.0}
 CONFIRM_EVERY_S = 30
 DEFAULT_AUTO_RULES_RESERVE = 10
 CAP_COOLDOWN_S = 1800  # a cap learnt from a «symbol limit» refusal is dropped after this
