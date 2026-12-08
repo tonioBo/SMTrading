@@ -38,7 +38,8 @@ KIND_LABELS = {
     "issue": "Task bloccati",
     "mcp": "Errori MCP ripetuti",
     "errlog": "Errori nei log",
-    "identity": "Più identità in un minuto",
+    "identity": "Chiamate senza un ciclo in corso",
+    "burst": "Più identità in un minuto",
     "author": "Autore delle decisioni",
     "leak": "Dati visibili agli agenti",
 }

@@ -9,7 +9,9 @@ checks an external watcher used to run, inside SMTrading. Each pass:
    reader) after CYCLE_GRACE;
 4. repeated MCP errors (one agent, one tool) and any internal MCP error;
 5. the ERROR/CRITICAL records per logger of the api and the worker (`sentinel.errorlog`);
-6. identity bursts on MCP and decisions signed by one agent but written «by» another;
+6. MCP calls of an agent with no Paperclip run of its own (one open problem per agent;
+   identity bursts when the runs cannot be read) and decisions signed by one agent but
+   written «by» another;
 7. activity rows the agents could see but should not: rows of a portfolio no agent can
    access (told once per portfolio per local day: the owner's drills write there at every
    pass), global rows with no agent that are not meant for every agent (every batch).
@@ -119,7 +121,7 @@ class SystemSentinel:
         await guarded("paperclip", (), lambda: self._check_paperclip(now, covered, errors))
         await guarded("mcp", ("mcp",), lambda: self._check_mcp(now))
         await guarded("log", ("errlog",), lambda: self._check_errlog(now))
-        await guarded("identità", ("identity", "author"), lambda: self._check_security(now))
+        await guarded("identità", ("author",), lambda: self._check_security(now, covered))
         await guarded("registro", ("leak",), lambda: self._check_leaks(now, cursor, cursors))
         await self._record(now, findings, covered, errors, cursors)
 
@@ -177,7 +179,10 @@ class SystemSentinel:
     async def _check_errlog(self, now: datetime) -> list[Finding]:
         return checks.errlog_findings(await errorlog.read_counts(self._redis, now.timestamp()))
 
-    async def _check_security(self, now: datetime) -> list[Finding]:
+    async def _check_security(self, now: datetime, covered: set[str]) -> list[Finding]:
+        """Adds its identity kind to `covered` itself: «identity» (calls without a run,
+        open problems) only when Paperclip's runs were read, else the «burst» fallback,
+        so a pass that could not read the runs never resolves an open «identity»."""
         since = now - checks.SECURITY_WINDOW
         minute = func.date_trunc("minute", McpAuditLog.created_at)
         async with self._sm() as session:
@@ -199,10 +204,14 @@ class SystemSentinel:
                 .where(Decision.created_at >= since, Decision.details.has_key("by"))
                 .order_by(Decision.id))).all()
         if self._paperclip is not None:
+            agents, runs = self._paperclip
             identity = checks.unexplained_calls(
-                [(m, n) for m, n in calls], self._tz, checks.run_spans(*self._paperclip))
+                [(m, n) for m, n in calls], self._tz, checks.run_spans(agents, runs),
+                {str(a.get("name")) for a in agents if a.get("name")})
+            covered.add("identity")
         else:
             identity = checks.identity_findings([(m, int(n)) for m, n in bursts], self._tz)
+            covered.add("burst")
         return (identity
                 + checks.author_findings([(int(i), n, b or "") for i, n, b in decisions]))
 

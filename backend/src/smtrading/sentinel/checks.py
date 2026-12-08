@@ -21,6 +21,8 @@ AGENT_OK_STATUSES = frozenset({"active", "idle", "running", "pending_approval"})
 AGENT_GONE_STATUSES = frozenset({"terminated", "archived", "deleted"})
 RUN_FAILED_STATUSES = {"failed": "fallito", "error": "errore", "timed_out": "tempo scaduto"}
 RUN_WINDOW = timedelta(minutes=30)  # a failed run is told when it ended this recently
+# a run failed on the subscription's limit: one cause for every agent until the reset
+RUN_QUOTA_CODES = frozenset({"provider_quota"})
 BLOCKED_AFTER_S = 30 * 60
 # 3. missed cycles
 CYCLE_GRACE = timedelta(minutes=20)  # an execution may start this late
@@ -62,8 +64,10 @@ def _local(t: datetime, tz: str) -> str:
     return t.astimezone(ZoneInfo(tz)).strftime("%H:%M")
 
 
-# the health reason of a provider demoted for its quota (admin/system_health.py)
-QUOTA_REASON_SUFFIX = "usato per ultimo fino al reset"
+# the health reasons of a provider demoted or out of its quota (admin/system_health.py
+# `_demoted_text`): the others serve, nothing to act on
+QUOTA_REASON_SUFFIXES = ("usato per ultimo fino al reset",
+                         "non viene più chiamato fino al reset")
 
 # -- 1. «Salute del sistema» ----------------------------------------------------------------
 
@@ -74,7 +78,7 @@ def health_findings(view: dict[str, Any]) -> list[Finding]:
     reasons = [str(r) for r in view.get("reasons") or []]
     if status == "attenzione":
         # a provider over its quota is demoted and the others serve: nothing to act on
-        reasons = [r for r in reasons if not r.endswith(QUOTA_REASON_SUFFIX)]
+        reasons = [r for r in reasons if not r.endswith(QUOTA_REASON_SUFFIXES)]
         if not reasons:
             return []
     lines = [f"• {r}" for r in reasons[:HEALTH_MAX_REASONS]]
@@ -118,15 +122,27 @@ def agent_findings(agents: list[dict], runs: list[dict], now: datetime) -> list[
         out.append(Finding(key=f"agent:{aid}", kind="agent",
                            title=f"Agente {names.get(aid, aid)} {label}", detail=detail,
                            after_s=AGENT_BAD_AFTER_S, signature=status))
+    quota: list[dict] = []
     for r in failed:
         end = _run_end(r)
         if not r.get("id") or end is None or end < now - RUN_WINDOW:
             continue
         agent = str(r.get("agentId") or "?")
+        if str(r.get("errorCode") or "").lower() in RUN_QUOTA_CODES:
+            quota.append(r)
+            continue
         status = RUN_FAILED_STATUSES[str(r.get("status")).lower()]
         out.append(Finding(key=f"run:{r['id']}", kind="run", event=True,
                            title=f"Ciclo dell'agente {names.get(agent, agent)} non riuscito "
                                  f"({status})", detail=_run_error(r)))
+    if quota:
+        who = ", ".join(sorted({names.get(str(r.get("agentId")), str(r.get("agentId")))
+                                for r in quota}))
+        out.append(Finding(key="run:quota", kind="run",
+                           title="Cicli degli agenti fermati dal limite dell'abbonamento",
+                           detail=f"{len(quota)} cicli non riusciti in "
+                                  f"{int(RUN_WINDOW.total_seconds() // 60)} min ({who}): "
+                                  f"{_run_error(quota[-1])}"))
     return out
 
 
@@ -279,27 +295,42 @@ def run_spans(agents: list[dict], runs: list[dict]) -> dict[str, list[tuple[date
 
 
 def unexplained_calls(calls: list[tuple[datetime, str]], tz: str,
-                      spans: dict[str, list[tuple[datetime, datetime | None]]]) -> list[Finding]:
-    """`calls`: (minute, agent name) with MCP calls. Several agents working in the same
-    minute is normal (routines start together); a call from an agent with no Paperclip
-    run of its own around that time is not: someone else is using its identity."""
-    by_minute: dict[datetime, list[str]] = defaultdict(list)
+                      spans: dict[str, list[tuple[datetime, datetime | None]]],
+                      known: set[str] | None = None) -> list[Finding]:
+    """`calls`: (minute, agent name) with MCP calls of SECURITY_WINDOW; `known`: the
+    names of the Paperclip agents. Several agents working in the same minute is normal
+    (routines start together); a call from an agent with no Paperclip run of its own
+    around that time is not: someone else is using its identity.
+
+    One open problem per agent (not one event per minute: a token used outside Paperclip
+    for 45 minutes made 45 alerts on 06/12): told when it starts, reminded every 2 h,
+    resolved when SECURITY_WINDOW passes with no such call."""
+    by_agent: dict[str, set[datetime]] = defaultdict(set)
     for minute, name in calls:
         if not _in_run(minute, spans.get(name, [])):
-            by_minute[minute].append(name)
-    return [Finding(key=f"identity:{minute.isoformat()}", kind="identity", event=True,
-                    level="critical",
-                    title=f"Chiamate a SMTrading senza un ciclo in corso ({_local(minute, tz)})",
-                    detail=f"{', '.join(sorted(set(names)))}: nessuna esecuzione Paperclip "
-                           "di questi agenti in quel momento. Controlla che ogni agente usi "
-                           "solo il suo token.")
-            for minute, names in sorted(by_minute.items())]
+            by_agent[name].add(minute)
+    out = []
+    for name, minutes in sorted(by_agent.items()):
+        first, last = min(minutes), max(minutes)
+        n = len(minutes)
+        when = _local(first, tz) + (f"-{_local(last, tz)}" if last != first else "")
+        detail = (f"{n} {'minuto' if n == 1 else 'minuti'} ({when}) con chiamate MCP di "
+                  f"{name} senza una sua esecuzione Paperclip in quel momento.")
+        if known is not None and name not in known:
+            detail += (f" Ora nessun agente Paperclip si chiama «{name}»: le chiamate "
+                       "vengono da fuori Paperclip (uno script, una prova, un token "
+                       "copiato).")
+        out.append(Finding(key=f"identity:{name}", kind="identity", level="critical",
+                           title=f"Chiamate a SMTrading senza un ciclo in corso: {name}",
+                           detail=detail + " Controlla che ogni agente usi solo il suo "
+                                           "token."))
+    return out
 
 
 def identity_findings(rows: list[tuple[datetime, int]], tz: str) -> list[Finding]:
     """`rows`: (minute, distinct agents calling MCP in it); used when Paperclip's runs
     cannot be read."""
-    return [Finding(key=f"identity:{minute.isoformat()}", kind="identity", event=True,
+    return [Finding(key=f"identity:{minute.isoformat()}", kind="burst", event=True,
                     level="critical",
                     title=f"{n} identità di agenti diverse in un solo minuto su MCP "
                           f"({_local(minute, tz)})",
