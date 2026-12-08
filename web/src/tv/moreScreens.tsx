@@ -151,7 +151,7 @@ const sideColor = (side: string) => (side === "buy" ? TV_COLORS.ok : TV_COLORS.b
 const STATUS_COLOR: Record<string, string> = { filled: TV_COLORS.ok, rejected: TV_COLORS.bad, canceled: TV_COLORS.off, expired: TV_COLORS.off };
 
 function orderLine(o: TvOrder): string {
-  const size = o.qty ? formatQty(o.qty) : o.notional ? formatMoney(o.notional, "USD") : "";
+  const size = o.contracts != null ? `${o.contracts} contr.` : o.qty ? formatQty(o.qty) : o.notional ? formatMoney(o.notional, "USD") : "";
   const filled = o.avg_fill_price && Number(o.filled_qty) > 0 ? ` a ${formatDecimal(o.avg_fill_price, 2)}` : "";
   return `${size} ${o.symbol} · ${o.status_label}${filled}`.trim();
 }

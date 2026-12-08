@@ -145,6 +145,13 @@ describe("«Ordini ed esecuzioni»", () => {
     expect(screen.getByText("2 × 230,10")).toBeInTheDocument();
   });
 
+  it("an option order in contracts, not in the ledger's 100 per contract", async () => {
+    const opt = { ...order, id: "o9", symbol: "AAPL270115C00200000", qty: "200", filled_qty: "0", status: "pending", status_label: "in attesa", avg_fill_price: null, contracts: 2 };
+    body = orders({ orders: [opt], decisions: [], fills: [] });
+    render(<OrdersScreen />);
+    expect(await screen.findByText("2 contr. AAPL270115C00200000 · in attesa")).toBeInTheDocument();
+  });
+
   it("nothing today: the previous trading day, said; empty lists", async () => {
     body = orders({ today: false, day: "2026-11-27", decisions: [], orders: [], fills: [] });
     render(<OrdersScreen />);

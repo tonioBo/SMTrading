@@ -183,3 +183,18 @@ def test_parse_ts_and_int():
         with pytest.raises(SMTError) as e:
             dto.parse_int(bad, "limit", 1, 10)
         assert e.value.details["field"] == "limit"
+
+
+def test_order_dto_of_an_option_speaks_in_contracts():
+    """Minor 1: an option order carries its quantity in contracts too (1 = 100 in the
+    ledger); other orders keep exactly ORDER_FIELDS."""
+    o = Order(
+        id=uuid.uuid4(), portfolio_id=uuid.uuid4(), symbol="AAPL270115C00200000",
+        side=OrderSide.buy, type=OrderType.limit, tif=TimeInForce.day, qty=Decimal(200),
+        limit_price=Decimal("2.3"), filled_qty=Decimal(100), status=OrderStatus.partially_filled,
+        source="agent", reduce_only=False, created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        updated_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    d = dto.order_dto(o)
+    assert d["qty"] == "200" and d["contracts"] == 2 and d["filled_contracts"] == 1
+    assert set(d) == {*dto.ORDER_FIELDS, "contracts", "filled_contracts"}

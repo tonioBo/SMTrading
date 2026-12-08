@@ -60,6 +60,7 @@ from smtrading.engine.quotesource import QuoteSource
 from smtrading.goals.models import PlanClosure
 from smtrading.instruments.models import Instrument
 from smtrading.ledger.models import Account, AccountKind, Journal, JournalLine, JournalType
+from smtrading.options.occ import OPTION_MULTIPLIER, is_occ
 from smtrading.performance.strategies import (
     _PREC,
     FillIn,
@@ -111,6 +112,13 @@ _HINT_WINDOW = timedelta(days=1)
 _PCT = Decimal("0.01")
 _STOP_TYPES = (OrderType.stop, OrderType.stop_limit, OrderType.trailing_stop)
 _AUDIT_METHODS = ("modify_order", "cancel_order")
+
+
+def _contracts(symbol: str, qty: Decimal | None) -> int | None:
+    """An option's quantity in contracts (spec opzioni §3); None for another symbol."""
+    if qty is None or not is_occ(symbol):
+        return None
+    return int(qty / OPTION_MULTIPLIER)
 
 
 def base_ref(client_order_id: str | None) -> str | None:
@@ -247,6 +255,9 @@ class TradeRow:
     exit_reason: str | None
     exit_reason_label: str | None
     exit_reasons: list[str] = field(default_factory=list)
+    # an option's qty / open_qty in contracts (1 = 100 in the ledger); None otherwise
+    contracts: int | None = None
+    open_contracts: int | None = None
 
 
 @dataclass
@@ -326,6 +337,7 @@ async def _build(session: AsyncSession, qs: QuoteSource, *, redis=None,
             holding_s=max(0, round((end - t.opened_at).total_seconds())),
             exit_reason=last, exit_reason_label=EXIT_LABELS.get(last) if last else None,
             exit_reasons=distinct,
+            contracts=_contracts(t.symbol, t.qty), open_contracts=_contracts(t.symbol, t.open_qty),
         ))
         by_key[key] = t
     rows.sort(key=lambda r: (r.opened_at, r.key), reverse=True)
@@ -575,6 +587,9 @@ async def trade_detail(session: AsyncSession, qs: QuoteSource, key: str, *, redi
             "created_at": o.created_at, "updated_at": o.updated_at,
             "reject_code": o.reject_code, "reject_message": o.reject_message,
             "cancel_reason": reason,
+            **({"contracts": _contracts(o.symbol, o.qty),
+                "filled_contracts": _contracts(o.symbol, o.filled_qty)}
+               if is_occ(o.symbol) else {}),
         })
     audit_dtos = [{
         "id": a.id, "ts": a.created_at, "method": a.method, "outcome": a.outcome,

@@ -140,6 +140,15 @@ describe("TradeJournal", () => {
     expect(within(cards).getAllByRole("listitem")).toHaveLength(2);
   });
 
+  it("an option's quantity in contracts", async () => {
+    const opt = trade({ key: "o5", order_id: "o5", symbol: "AAPL270115C00200000", qty: "200", open_qty: "100", outcome: "open", closed_at: null, exit_price: null, mark: "2.3", contracts: 2, open_contracts: 1 });
+    server.use(http.get("*/api/trades", () => HttpResponse.json(list({ items: [opt], total: 1 }))));
+    renderApp("/diario-operazioni");
+    const table = await screen.findByRole("table", { name: "Operazioni" });
+    const [row] = within(table).getAllByRole("row").slice(1);
+    expect(within(row).getAllByRole("cell")[4]).toHaveTextContent(/^2 contratti\(aperte 1\)$/);
+  });
+
   it("filters by the query string and the selects, and resets the page", async () => {
     renderApp("/diario-operazioni?strategy=STR-7&page=2");
     await screen.findByRole("table", { name: "Operazioni" });

@@ -267,6 +267,9 @@ async def test_exercised_put_sells_the_shares_with_a_fill(maker, redis, qs):
     assert shares.exit_price == D("220.00") and shares.exit_reason == "option_exercise"
     [put] = _rows(rows, pid, PUT)
     assert put.open_qty == 0 and put.exit_price == D(30)
+    # minor 1: the journal rows of an option speak in contracts too
+    assert (put.contracts, put.open_contracts) == (1, 0)
+    assert (shares.contracts, shares.open_contracts) == (None, None)
 
 
 async def test_exercised_call_buys_the_shares_with_a_fill(maker, redis, qs):
