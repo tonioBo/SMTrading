@@ -118,6 +118,9 @@ in `/tmp/claude-1000/s/771029346491/scratchpad/spike/` (temporanei).
   risposta); lavoro di classificazione (ultimo giro, coda, classificate oggi, errori, secondi per notizia);
   sentinella (ultime notizie gravi e avvisi mandati, stato «sentinella cieca»); avanzamento del recupero; filtri
   sulle notizie classificate (tipo, direzione, importanza, titolo).
+  **Interruttori** (aggiunta di Matteo, 08/12): uno generale per tutta la funzione e uno per lavoro
+  (classificazione, avvisi della sentinella, recupero notturno), con conferma, registrati nelle attività; spento =
+  nessun lavoro e nessuna chiamata al modello. Dopo la messa in linea tutto spento finché non lo accendiamo.
 
 ## Cosa resta al costruttore
 
