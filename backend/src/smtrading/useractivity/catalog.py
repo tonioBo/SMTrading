@@ -21,6 +21,7 @@ CATEGORIES: dict[str, str] = {
     "paperclip": "Paperclip",
     "tv": "Schermo TV",
     "system": "Sistema",
+    "options": "Opzioni",
     "other": "Altro",
 }
 
@@ -174,6 +175,7 @@ LABELS: dict[str, str] = {
     "system.backup": "Download del backup",
     "system.backup_run": "Backup automatico avviato",
     "system.app_settings": "Impostazioni dell'app",
+    "options.switch": "Interruttore delle opzioni",
     # other
     "other.request": "Altra azione",
     "other.unknown": "Richiesta a una route inesistente",

@@ -47,6 +47,8 @@ _APP_SETTINGS = {
     "stale_quote_s": dict(DEFAULT_STALE_QUOTE_S),
     "default_spread_bps": dict(DEFAULT_SPREAD_BPS),
     "mcp_hide_mode": {"on": True},
+    # options (spec opzioni §1): built and switched off
+    "options": {"on": False, "live_on": False, "short_covered_on": False},
 }
 _SYSTEM_STATE = {"kill_switch": {"on": False}}
 

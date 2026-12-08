@@ -75,6 +75,7 @@ from smtrading.mcp.dto import (
     to_jsonable,
     valuation_dto,
 )
+from smtrading.options.switch import link_refuses_options
 from smtrading.performance.service import get_performance
 from smtrading.portfolios.locks import lock_broker_link, lock_live_portfolio
 from smtrading.portfolios.mode import admin_mode_fields
@@ -223,6 +224,7 @@ PORTFOLIO_FIELDS = (
     "warning_margin_pct", "slippage_bps", "status", "timezone", "risk_profile_id",
     "reduce_only_reason", "reduce_only_until", "created_at", "broker_link_id",
     "archived_at", "archived_by", "in_totals", "neurograph_export", *DAY_FIELDS, "auto_brakes",
+    "options_enabled",
     "twin_of_id",  # «Gemelli senza agenti»: the original of a twin, else null
 )
 
@@ -408,6 +410,16 @@ async def patch_portfolio(
                         params={"portfolio_id": p.id,
                                 "neurograph_export": body.neurograph_export, "by": by},
                         outcome="ok", latency_ms=0)
+            if "options_enabled" in fields:
+                if body.options_enabled is None:
+                    raise _invalid("options_enabled", "options_enabled deve essere vero o falso")
+                if body.options_enabled and not p.options_enabled:
+                    link = (await session.get(BrokerLink, p.broker_link_id)
+                            if p.broker_link_id else None)
+                    reason = link_refuses_options(link.kind if link else None)
+                    if reason:
+                        raise _invalid("options_enabled", reason)
+                p.options_enabled = body.options_enabled
             if "status" in fields:
                 status = parse_enum(PortfolioStatus, body.status, "status")
                 if status is None or status.value not in _PATCH_STATUSES:
