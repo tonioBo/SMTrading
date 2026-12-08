@@ -18,6 +18,14 @@ class QuoteView:
     ask: Decimal | None
     last: Decimal | None
     ts: datetime
+    # False for an option (spec opzioni §5): a missing side is never synthesized, a wide
+    # book is traded on its sides
+    synthesize: bool = True
+
+
+NO_SIDE = Decimal(0)  # an option without a bid: a sell limit (bid >= limit) never triggers
+NO_ASK = Decimal("Infinity")  # an option without an ask: a buy limit never triggers
+OPTION_NO_BOOK = "nessun bid/ask per l'opzione"
 
 
 # the providers whose wide book is a ghost (Alpaca's free IEX feed: a thin venue's top of
@@ -25,8 +33,8 @@ class QuoteView:
 GHOST_BOOK_PROVIDERS = frozenset({"alpaca"})
 
 
-def fair_view(quote) -> QuoteView:
-    """The quote (a `Quote`) as the engine prices it. From a GHOST_BOOK_PROVIDERS source,
+def fair_view(quote, *, synthesize: bool = True) -> QuoteView:
+    """`synthesize=False` (an option): the book as it is, never a ghost. The quote (a `Quote`) as the engine prices it. From a GHOST_BOOK_PROVIDERS source,
     a book wider than
     MAX_SPREAD of its mid (an opening or thin quote, the IEX feed: 27/11 JPM bid 305.04 /
     ask 338.63, last 324.17) is no price: with a last trade only the last is kept (the
@@ -36,6 +44,8 @@ def fair_view(quote) -> QuoteView:
     farther one-sided quote keeps only the last. The kept last is clamped into
     [bid, ask]: a stale last outside the book never gives a better-than-book fill nor
     holds back (or fires) a stop the book does not."""
+    if not synthesize:
+        return QuoteView(quote.bid, quote.ask, quote.last, quote.ts, synthesize=False)
     if getattr(quote, "provider", None) in GHOST_BOOK_PROVIDERS and quote.last is not None:
         if quote.bid is not None and quote.ask is not None and is_wide(quote):
             return QuoteView(None, None, min(max(quote.last, quote.bid), quote.ask), quote.ts)
@@ -54,7 +64,16 @@ def effective_bid_ask(q: QuoteView, default_spread_bps: int) -> tuple[Decimal, D
     - without `last`, or when the side synthesised from `last` would cross (or touch)
       the side that is present: the present side -+ present * bps / 10000 (full spread).
     A synthesised side never crosses the present one.
+
+    A view with `synthesize=False` (an option) keeps the book: a missing bid is NO_SIDE (0),
+    a missing ask NO_ASK (infinity), so a limit never triggers on the missing side;
+    without both PROVIDER_UNAVAILABLE.
     """
+    if not q.synthesize:
+        if q.bid is None and q.ask is None:
+            raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, OPTION_NO_BOOK)
+        return (q.bid if q.bid is not None else NO_SIDE,
+                q.ask if q.ask is not None else NO_ASK)
     with localcontext() as ctx:
         ctx.prec = _PREC
         bid, ask, last = q.bid, q.ask, q.last
@@ -78,6 +97,13 @@ def effective_bid_ask(q: QuoteView, default_spread_bps: int) -> tuple[Decimal, D
 def market_price(
     side: OrderSide, q: QuoteView, *, slippage_bps: int, default_spread_bps: int
 ) -> Decimal:
+    if not q.synthesize:  # an option: only the book's own side (spec opzioni §5)
+        if side == OrderSide.buy and q.ask is None:
+            raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "nessun ask per l'opzione: "
+                                                           "non si compra")
+        if side == OrderSide.sell and q.bid is None:
+            raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "nessun bid per l'opzione: "
+                                                           "non si vende")
     bid, ask = effective_bid_ask(q, default_spread_bps)
     with localcontext() as ctx:
         ctx.prec = _PREC

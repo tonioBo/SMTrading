@@ -102,7 +102,8 @@ def _halt(p: dict) -> str:
     return f"Aperture sospese{where}: {_v(p, 'reason')}{tail}"
 
 
-QUOTE_SUSPECT_REASONS = {"jump": "salto improvviso", "disagree": "fonti in disaccordo"}
+QUOTE_SUSPECT_REASONS = {"jump": "salto improvviso", "disagree": "fonti in disaccordo",
+                         "invalid_book": "libro dell'opzione non valido"}
 
 # event type -> (level, direct, summary)
 _EVENTS: dict[str, tuple[ActivityLevel, bool, Callable[[dict], str]]] = {

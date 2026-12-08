@@ -81,7 +81,7 @@ from smtrading.events import queue_event, queue_track, queue_untrack
 from smtrading.fees.calculator import FeeRuleData, compute_fx_fee, compute_trade_fee
 from smtrading.fees.resolver import load_rules, resolve_rule
 from smtrading.goals.plans import adds_to, open_closure, plan_closing_error
-from smtrading.instruments.models import Instrument
+from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.instruments.service import floor_to_lot, lot_of
 from smtrading.ledger.models import Account, AccountBalance, AccountKind, Journal, JournalType
 from smtrading.ledger.service import LineSpec, get_balance, get_or_create_account, post_journal
@@ -739,7 +739,8 @@ async def execute_fill(
     else:
         spread = await get_default_spread_bps(session, instrument.asset_class)
         price = fill_price_of(
-            order.type, side, fair_view(quote),
+            order.type, side,
+            fair_view(quote, synthesize=instrument.asset_class != AssetClass.us_option),
             limit_price=order.limit_price, slippage_bps=portfolio.slippage_bps,
             default_spread_bps=spread, tick=instrument.tick_size,
         )

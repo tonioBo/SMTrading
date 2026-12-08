@@ -49,7 +49,8 @@ from smtrading.marketdata.types import Quote
 log = logging.getLogger(__name__)
 
 OK, WIDE_SPREAD, JUMP, DISAGREE, STALE = "ok", "wide_spread", "jump", "disagree", "stale"
-REASONS = (WIDE_SPREAD, JUMP, DISAGREE, STALE)
+INVALID_BOOK = "invalid_book"  # an option's crossed book or non-positive prices
+REASONS = (WIDE_SPREAD, JUMP, DISAGREE, STALE, INVALID_BOOK)
 SUSPECT_REASON = "suspect_quote"  # details.reason of the STALE_QUOTE error on a suspect
 
 # a spread wider than this share of the mid is not a fair price (valuation.mark_price)
@@ -137,7 +138,16 @@ def confirms(q: Quote, p: Decimal, ref: Seen, pending: Seen | None, now: float) 
 
 def problems(q: Quote, asset_class: AssetClass | str, ctx: Context | None, now: float
              ) -> list[str]:
-    """`jump` and/or `disagree` (pure); [] when the quote can be accepted alone."""
+    """`jump` and/or `disagree` (pure); [] when the quote can be accepted alone.
+
+    An option (spec opzioni §7) is checked only for a crossed book or non-positive
+    prices (`invalid_book`): moves of 30-50 % are normal for it."""
+    if str(asset_class) == "us_option":
+        present = [v for v in (q.bid, q.ask, q.last) if v is not None]
+        crossed = q.bid is not None and q.ask is not None and q.bid > q.ask
+        if crossed or any(v < 0 for v in present) or (present and all(v <= 0 for v in present)):
+            return [INVALID_BOOK]
+        return []
     p = price_of(q)
     if p is None or ctx is None:
         return []

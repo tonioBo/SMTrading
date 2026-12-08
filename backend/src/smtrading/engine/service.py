@@ -340,7 +340,8 @@ async def _bid_ask(
     session: AsyncSession, instrument: Instrument, quote: Quote
 ) -> tuple[Decimal, Decimal]:
     spread = await get_default_spread_bps(session, instrument.asset_class)
-    return effective_bid_ask(fair_view(quote), spread)
+    return effective_bid_ask(
+        fair_view(quote, synthesize=instrument.asset_class != AssetClass.us_option), spread)
 
 
 def _day_expiry(

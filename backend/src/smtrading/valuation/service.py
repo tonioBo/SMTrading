@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.money import quantize_money
 from smtrading.engine.quotesource import QuoteSource
-from smtrading.instruments.models import Instrument
+from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.ledger.models import Account, AccountBalance, AccountKind
 from smtrading.marketdata.cache import read_quote
 from smtrading.marketdata.quality import MAX_SPREAD, last_accepted
@@ -85,6 +85,8 @@ class PortfolioValuation:
     warn_req_raw: Decimal
     buying_power_raw: Decimal
     stale_symbols: list[str] = field(default_factory=list)
+    # (spec opzioni §7) the stale symbols that are options: they block only option orders
+    stale_option_symbols: list[str] = field(default_factory=list)
 
     def margin_level(self) -> MarginLevel:
         if self.exposure_raw == 0:
@@ -123,6 +125,49 @@ def mark_price(quote: Quote) -> Decimal:
     raise SMTError(
         ErrorCode.PROVIDER_UNAVAILABLE, "quote has no price", {"symbol": quote.symbol}
     )
+
+
+OPTION_WIDE_SPREAD = Decimal("0.5")  # of the mid: wider, an option is marked at its bid
+
+
+def option_mark(bid: Decimal | None, ask: Decimal | None, last: Decimal | None,
+                intrinsic: Decimal) -> Decimal:
+    """A long option's mark (spec opzioni §7): the mid when the spread is at most 50 % of
+    it, else the bid (prudent); without a bid the intrinsic value (at least 0); never above
+    the ask. The last trade is not used (often missing or from yesterday)."""
+    if bid is not None and bid > 0:
+        if ask is not None and ask >= bid:
+            with localcontext() as ctx:
+                ctx.prec = _PREC
+                mid = (bid + ask) / 2
+                if ask - bid <= mid * OPTION_WIDE_SPREAD:
+                    return mid
+        return bid
+    value = max(intrinsic, Decimal(0))
+    if ask is not None and ask < value:
+        return ask
+    return value
+
+
+async def _option_intrinsic(session: AsyncSession, qs: QuoteSource, symbol: str) -> Decimal:
+    """The intrinsic value of an option from its underlying's price (0 when unknown)."""
+    from smtrading.options.greeks import intrinsic
+    from smtrading.options.models import OptionContract
+
+    contract = await session.get(OptionContract, symbol)
+    if contract is None:
+        return Decimal(0)
+    try:
+        q = (await qs.get_quotes([contract.underlying])).get(contract.underlying)
+    except SMTError:
+        return Decimal(0)
+    if q is None:
+        return Decimal(0)
+    try:
+        spot = mark_price(q)
+    except SMTError:
+        return Decimal(0)
+    return intrinsic(contract.right, contract.strike, spot)
 
 
 class _Fx:
@@ -206,6 +251,23 @@ async def _fetch_quotes(
     return quotes, stale
 
 
+async def _option_quote_old(session: AsyncSession, symbol: str, quote: Quote) -> bool:
+    """An option quote older than the class threshold (900 s) while its market is open;
+    out of session the close's quote is not old (spec opzioni §7)."""
+    from smtrading.instruments.market_hours import market_status
+    from smtrading.risk.settings import get_stale_threshold
+
+    now = datetime.now(UTC)
+    threshold = await get_stale_threshold(session, AssetClass.us_option)
+    if (now - quote.ts).total_seconds() <= threshold:
+        return False
+    market = await session.scalar(select(Instrument.market).where(Instrument.symbol == symbol))
+    try:
+        return bool(market) and market_status(market, now).is_open
+    except Exception:  # noqa: BLE001 - an unknown calendar: not old
+        return False
+
+
 async def held_symbols(session: AsyncSession, portfolio_ids: list[UUID]) -> list[str]:
     """The symbols with a non-zero position balance in any of the portfolios (one query):
     what value_portfolio will quote, so a page valuing many portfolios can fetch them in
@@ -233,16 +295,17 @@ async def value_portfolio(
     symbols = sorted(held)
 
     currencies: dict[str, str] = {}
+    options: set[str] = set()
     avg_prices: dict[str, Decimal] = {}
     quotes: dict[str, Quote] = {}
     stale: set[str] = set()
     if symbols:
-        currencies = dict(
-            (await session.execute(
-                select(Instrument.symbol, Instrument.currency)
-                .where(Instrument.symbol.in_(symbols))
-            )).all()
-        )
+        rows = (await session.execute(
+            select(Instrument.symbol, Instrument.currency, Instrument.asset_class)
+            .where(Instrument.symbol.in_(symbols))
+        )).all()
+        currencies = {sym: ccy for sym, ccy, _ac in rows}
+        options = {sym for sym, _ccy, ac in rows if ac == AssetClass.us_option}
         avg_prices = dict(
             (await session.execute(
                 select(Position.symbol, Position.avg_price)
@@ -268,7 +331,14 @@ async def value_portfolio(
                 sym, portfolio_id,
             )
             avg = Decimal(0)
-        mark = mark_price(quote)
+        if sym in options:
+            intrinsic = (await _option_intrinsic(session, qs, sym)
+                         if quote.bid is None or quote.bid <= 0 else Decimal(0))
+            mark = option_mark(quote.bid, quote.ask, quote.last, intrinsic)
+            if await _option_quote_old(session, sym, quote):
+                stale.add(sym)
+        else:
+            mark = mark_price(quote)
         with localcontext() as ctx:
             ctx.prec = _PREC
             mv = qty * mark
@@ -296,10 +366,15 @@ async def value_portfolio(
         exposure = sum((abs(p.market_value_eur) for p in positions), Decimal(0))
         equity = cash_eur + other_eur + market_eur
         lev = portfolio.leverage
-        initial = exposure / lev
+        # options (spec opzioni §7-§8): paid in full, never collateral for the leverage
+        # (no effect without options, nor at leverage 1)
+        opt_mv = sum((p.market_value_eur for p in positions if p.symbol in options), Decimal(0))
+        opt_exp = sum((abs(p.market_value_eur) for p in positions if p.symbol in options),
+                      Decimal(0))
+        initial = (exposure - opt_exp) / lev + opt_exp
         maint = initial * portfolio.maintenance_margin_pct / 100
         warn = initial * portfolio.warning_margin_pct / 100
-        buying_power = equity * lev - exposure
+        buying_power = (equity - opt_mv) * lev - (exposure - opt_exp)
 
     return PortfolioValuation(
         portfolio_id=portfolio_id, base_currency=portfolio.base_currency,
@@ -310,4 +385,5 @@ async def value_portfolio(
         equity_raw=equity, exposure_raw=exposure, initial_req_raw=initial,
         maint_req_raw=maint, warn_req_raw=warn, buying_power_raw=buying_power,
         stale_symbols=sorted(stale),
+        stale_option_symbols=sorted(stale & options),
     )

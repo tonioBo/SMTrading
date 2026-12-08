@@ -202,7 +202,8 @@ async def _estimate_price(
         raise _Reject(ErrorCode.PROVIDER_UNAVAILABLE, "quote unavailable")
     spread = await get_default_spread_bps(session, instrument.asset_class)
     price = fill_price(
-        OrderType.market, side, fair_view(quote),
+        OrderType.market, side,
+        fair_view(quote, synthesize=instrument.asset_class != AssetClass.us_option),
         limit_price=None, slippage_bps=portfolio.slippage_bps,
         default_spread_bps=spread, tick=instrument.tick_size,
     )
@@ -321,10 +322,14 @@ async def _run(
     if options_refusal is not None and not reduces:
         raise _Reject(ErrorCode.SYMBOL_NOT_ALLOWED, options_refusal,
                       {"reason": "options", "symbol": instrument.symbol})
-    if valuation.stale_symbols and not reduces:
+    # a stale option blocks only the option orders of the portfolio (spec opzioni §7)
+    is_option = instrument.asset_class == AssetClass.us_option
+    blocking = [s for s in valuation.stale_symbols
+                if is_option or s not in valuation.stale_option_symbols]
+    if blocking and not reduces:
         raise _Reject(
             ErrorCode.PROVIDER_UNAVAILABLE,
-            "valuation uses cached quotes for " + ", ".join(valuation.stale_symbols),
+            "valuation uses cached quotes for " + ", ".join(blocking),
         )
 
     if qty > 0 and adds_to(before, side == OrderSide.buy, qty):  # a flip included
