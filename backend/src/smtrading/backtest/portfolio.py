@@ -149,6 +149,10 @@ def validate_sizing(sizing: Any) -> dict[str, Any]:
     return out
 
 
+def _refused(counts: dict[str, int]) -> int:
+    return sum(n for k, n in counts.items() if k.startswith("refused_"))
+
+
 def _corr(a: list[Decimal], b: list[Decimal]) -> Decimal | None:
     n = len(a)
     if n < 3:
@@ -224,6 +228,8 @@ def run_portfolio_backtest(
     day_start = initial_cash
     blocked_day: date | None = None
     blocked_index = -1
+    last_entry: datetime | None = None
+    refused_before_last_entry = 0
 
     def marked() -> Decimal:
         return cash + sum((p["qty"] * last_close.get(s, p["price"])
@@ -300,6 +306,8 @@ def run_portfolio_backtest(
                 continue
             cash -= qty * price + fee
             fees[pair[0]] += fee
+            last_entry = ts
+            refused_before_last_entry = _refused(counts)
             own = sleeves[pair[0]].get("stop_pct")  # a lab sleeve: its own stop or none
             lab = sleeves[pair[0]]["strategy"] == precomputed.LAB
             pos[pair] = {"qty": qty, "price": price, "fee": fee, "ts": ts,
@@ -384,6 +392,12 @@ def run_portfolio_backtest(
     trades.sort(key=lambda x: (x["entry_ts"], x["sleeve"], x["symbol"]))
     if len(trades) > MAX_TRADES:
         warnings.append(f"trades_truncated:{MAX_TRADES}")
+    warnings += [f"refused_entries:{k.removeprefix('refused_')}:{n}"
+                 for k, n in counts.items() if k.startswith("refused_") and n]
+    after = _refused(counts) - refused_before_last_entry
+    if after:  # entries kept being refused after the last one that went through
+        since = last_entry.date().isoformat() if last_entry is not None else "start"
+        warnings.append(f"no_entries_after:{since}:refused:{after}")
     return {
         "metrics": metrics,
         "equity": _downsample(points, MAX_EQUITY_POINTS),

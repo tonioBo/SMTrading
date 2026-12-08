@@ -125,7 +125,9 @@ dizionario giorno → segnale; i giorni mancanti valgono `hold`).
 - Valori: solo `"buy"`, `"sell"`, `"hold"` (minuscolo). **Solo long**: `buy` apre, `sell`
   chiude; `buy` con posizione già aperta e `sell` senza posizione sono ignorati.
 - Il segnale del giorno D nasce **alla chiusura di D** e si esegue **all'apertura del giorno
-  di borsa dopo**, con i costi del Laboratorio, su una quota di 4.000 €.
+  di borsa dopo**, con i costi del Laboratorio, su una quota di 4.000 nella valuta dei titoli
+  (dollari per le azioni USA; nessun cambio). Con più simboli ogni ingresso vale circa il 20%
+  dell'equity.
 - Il segnale di D può usare **solo dati fino a D compreso**. SMTrading riesegue il codice
   su dati tagliati a date scelte a caso: se un segnale cambia quando si aggiungono i giorni
   dopo, la strategia è respinta con simbolo e giorno («usa informazioni future»); anche due
@@ -177,7 +179,7 @@ dall'ora della risposta (vuoto finché l'istantanea non è accesa). Sono dati gi
 che li usano si vedono ma per anni non bastano a una promozione. Risposta: `lab_ref` (LAB-n), `backtest_id`,
 `attempts_this_month`, `warnings`. Poi `get_backtest` come per ogni backtest: metriche
 `total_return_pct`, `cagr_pct`, `max_drawdown_pct`, `sharpe`, `win_rate_pct`, `trades`,
-`exposure_pct`, e `warnings`.
+`exposure_pct`, gli ingressi rifiutati (`refused_*`, con più simboli) e `warnings`.
 
 **Tentativi.** Ogni codice nuovo (impronta SHA-256 diversa, anche per una virgola) è un
 tentativo del mese, e i tentativi alzano l'asticella del CEO (Sharpe richiesto sul periodo
@@ -308,6 +310,7 @@ al CEO.
 |---|---|
 | `INVALID_ORDER` (`details.field`: code, universe, sets, macro_series, description, from_date…) | Correggi il campo (il messaggio dice come). |
 | `warnings` «periodo accorciato» | Lo sviluppo si ferma prima del periodo nascosto: normale. |
+| Molti `refused_min_size` con equity piatta dopo una data (`warnings` `no_entries_after:<data>`) | Il risultato copre solo fino a quella data: dillo al CEO, non è un motivo per scartare l'idea. |
 | `failed` «usa informazioni future» / «non è deterministica» | Il segnale di quel simbolo e giorno dipende dal futuro o dal caso: correggi l'idea (nuovo codice). |
 | `failed` «è andato in errore» (traccia Python) | Errore del tuo codice: correggi (nuovo codice). |
 | `failed` «tempo esaurito» / «memoria esaurita» | Oltre 30 minuti o 16 GiB per esecuzione: meno simboli, periodo più corto, calcoli più leggeri. |
