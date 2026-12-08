@@ -158,7 +158,9 @@ sperimentale (in Laboratorio) → new | ritirata**.
 2. **Proposta al CEO** — «APPROVA SPERIMENTALE · <ref>» con `backtest_id`, walk-forward e **numero di tentativi**
    dello Sperimentatore nel mese (ogni codice provato conta 1): il CEO applica i criteri d'approvazione di
    oggi più una **penalità per i tentativi** (al builder: soglia di Sharpe fuori campione che sale con il
-   numero di tentativi, es. +0,1 ogni 10 tentativi nel mese; da scrivere nelle istruzioni del CEO).
+   numero di tentativi; da scrivere nelle istruzioni del CEO). Regola decisa dal proprietario l'08/12: cresce col
+   logaritmo dei tentativi N del mese, 0-9 → +0; 10-39 → +0,1; 40-159 → +0,2; 160-639 → +0,3; 640 e oltre → +0,4
+   (+0,1 × parte intera di log₄(N / 2,5)), come lo Sharpe "sgonfiato" per prove multiple; prima era +0,1 ogni 10.
 3. **Laboratorio** — approvata come `sperimentale`: il codice viene **congelato** (impronta SHA-256 del file;
    nessuna modifica: una versione nuova è una strategia nuova). Ogni sera dopo la chiusura (e prima del ciclo
    serale dello Sperimentatore) il worker ricalcola i segnali nella gabbia sui dati del giorno; lo

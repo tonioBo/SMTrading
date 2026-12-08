@@ -2012,10 +2012,12 @@ tale anche quando un posto si libera, finché il CEO non la decide di nuovo.
    il profilo del Laboratorio, confronto con il semplice possesso; il **periodo nascosto
    sostituisce il walk-forward** (per il codice non c'è).
 3. **Penalità per i tentativi**: Sharpe del periodo nascosto richiesto = soglia di oggi +
-   0,1 ogni 10 tentativi del mese (es. 35 tentativi → +0,3). «Soglia di oggi» = lo Sharpe
-   che chiederesti oggi a una strategia del Quant per lo stesso carattere; i tentativi
-   contano a decine intere (0-9 → +0; 10-19 → +0,1; 35 → +0,3). Scrivi soglia, tentativi e
-   Sharpe richiesto in `details.rationale`.
+   penalità, che dipende dai tentativi N del mese: 0-9 → +0; 10-39 → +0,1; 40-159 → +0,2;
+   160-639 → +0,3; 640 e oltre → +0,4 (cioè +0,1 × parte intera di log₄(N / 2,5) da 10 in
+   su; es. 30 tentativi → +0,1, 50 → +0,2). Come lo Sharpe "sgonfiato" per prove multiple:
+   la soglia cresce col logaritmo dei tentativi. «Soglia di oggi» = lo Sharpe che chiederesti
+   oggi a una strategia del Quant per lo stesso carattere. Scrivi soglia, tentativi e Sharpe
+   richiesto in `details.rationale`.
 4. Tentativi: il numero del task. `attempts_this_month` di `get_lab_status` conta i codici
    di **chi chiama** (per il CEO è 0): verificalo contando le strategie di `get_lab_status`
    con `created_at` nel mese.
@@ -2047,9 +2049,9 @@ Esempi:
 ```json
 {"kind": "strategy", "summary": "LAB-7 approvata come sperimentale",
  "outcome": "sperimentale", "subject": "Strategia LAB-7 nel Laboratorio",
- "reason": "Sharpe 1,1 sul periodo nascosto sopra la soglia 0,9 (0,6 + 0,3 per 35 tentativi)",
+ "reason": "Sharpe 1,1 sul periodo nascosto sopra la soglia 0,8 (0,6 + 0,2 per 50 tentativi)",
  "details": {"ref": "LAB-7", "status": "sperimentale", "by": "CEO",
-             "rationale": "soglia 0,6 + 0,3 (35 tentativi) = 0,9; nascosto 1,1; 31 operazioni"}}
+             "rationale": "soglia 0,6 + 0,2 (50 tentativi) = 0,8; nascosto 1,1; 31 operazioni"}}
 ```
 
 ```json
