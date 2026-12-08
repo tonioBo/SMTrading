@@ -33,6 +33,7 @@ from smtrading.instruments.liquidity import LiquidityJob
 from smtrading.intraday.job import IntradayJob
 from smtrading.jobs.scheduler import JobScheduler
 from smtrading.lab.nightly import LabNightly
+from smtrading.lab.snapshot import LabSnapshotJob
 from smtrading.marketdata.router import MarketDataRouter
 from smtrading.marketdata.streaming import StreamManager
 from smtrading.marketdata.suspect_alarm import SuspectAlarm
@@ -334,6 +335,8 @@ async def run() -> None:
                         gate, lambda: TwinsRecap(sessionmaker).run()))),
                     tg.create_task(supervise("lab nightly", lambda: gated(
                         gate, lambda: LabNightly(sessionmaker, redis).run()))),
+                    tg.create_task(supervise("lab istantanea", lambda: gated(
+                        gate, lambda: LabSnapshotJob(sessionmaker, router, redis, settings=settings).run()))),
                     tg.create_task(supervise("broker reconciliation", lambda: gated(
                         gate, lambda: ReconciliationJob(
                             sessionmaker, router, http,

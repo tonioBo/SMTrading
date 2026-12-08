@@ -664,6 +664,7 @@ class MarketDataRouter:
         memo: dict[str, Any] | None = None,
         coverage: Callable[[Any], tuple[bool, Any]] | None = None,
         timeout: float | None = None,
+        background: bool = False,
     ) -> Any:
         """Cache → providers in priority order → cache. Returns the result or _MISS.
 
@@ -674,7 +675,8 @@ class MarketDataRouter:
         not stop the walk; if no provider is complete, the lowest rank wins (ties: the earlier
         provider) and is what gets cached.
 
-        `timeout`, when given, replaces each provider call's default one.
+        `timeout`, when given, replaces each provider call's default one. `background`: each provider call leaves
+        BACKGROUND_RESERVE of the provider's bucket for the others (the lab's nightly snapshot).
         """
         key = _cache_key(capability, {"asset_class": asset_class, **key_args})
 
@@ -690,7 +692,7 @@ class MarketDataRouter:
             best_rank: Any = None
             best_slot = ""
             for slot in await self._plan(asset_class, capability):
-                result = await self._attempt(slot, local, call, memo, timeout=timeout)
+                result = await self._attempt(slot, local, call, memo, timeout=timeout, background=background)
                 if result is _MISS:
                     continue
                 if coverage is not None:
@@ -717,11 +719,12 @@ class MarketDataRouter:
         self, capability: Capability, asset_class: AssetClass, key_args: dict, ttl: int,
         call, dumps, loads, details: dict,
         coverage: Callable[[Any], tuple[bool, Any]] | None = None,
+        background: bool = False,
     ) -> Any:
         outcome = _Outcome()
         result = await self._fetch(
             capability, asset_class, key_args, ttl, call, dumps, loads, outcome,
-            coverage=coverage,
+            coverage=coverage, background=background,
         )
         if result is _MISS:
             raise outcome.error(capability, details)
@@ -1216,7 +1219,9 @@ class MarketDataRouter:
         return out, requests
 
     @_guard
-    async def get_fundamentals(self, symbol: str) -> Fundamentals:
+    async def get_fundamentals(self, symbol: str, *, background: bool = False) -> Fundamentals:
+        """`background`: a bulk reader (the lab's nightly snapshot) leaves BACKGROUND_RESERVE of the bucket to the
+        quotes and the other readers."""
         instr = (await self._resolve([symbol]))[canonical_symbol(symbol)]
 
         def call(p: DataProvider):
@@ -1226,7 +1231,7 @@ class MarketDataRouter:
         return await self._fetch_one(
             Capability.fundamentals, instr.asset_class, {"symbol": instr.symbol},
             CACHE_TTL["fundamentals"], call, serialization.dumps,
-            lambda s: serialization.loads(s, Fundamentals), {"symbol": instr.symbol},
+            lambda s: serialization.loads(s, Fundamentals), {"symbol": instr.symbol}, background=background,
         )
 
     # ---------------------------------------------------------------- multi symbol
