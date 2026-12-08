@@ -3,13 +3,13 @@ lot of the instrument (per contract for an option), 0 on every existing rule.
 
 Downgrade: the column dropped.
 
-Revision ID: 0071
+Revision ID: 0072
 """
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0071"
-down_revision = "0070"
+revision = "0072"
+down_revision = "0071"
 branch_labels = None
 depends_on = None
 

@@ -4,13 +4,13 @@ and the system switch `app_settings["options"]` (inserted if missing, off).
 
 Downgrade: the columns dropped, the system switch row deleted.
 
-Revision ID: 0069
+Revision ID: 0070
 """
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0069"
-down_revision = "0068"
+revision = "0070"
+down_revision = "0069"
 branch_labels = None
 depends_on = None
 

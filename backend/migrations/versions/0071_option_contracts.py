@@ -4,14 +4,14 @@ exercised, assigned, settled at intrinsic value; simulated or from the broker).
 
 Downgrade: both tables dropped (the option instruments stay in `instruments`).
 
-Revision ID: 0070
+Revision ID: 0071
 """
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0070"
-down_revision = "0069"
+revision = "0071"
+down_revision = "0070"
 branch_labels = None
 depends_on = None
 

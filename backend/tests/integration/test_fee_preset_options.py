@@ -1,5 +1,5 @@
 """Per-contract fees through the admin API (spec opzioni §9): the Alpaca preset's options
-rule (USD, 0.0403 per contract, both sides), `per_lot` on a hand-made rule, the 0071
+rule (USD, 0.0403 per contract, both sides), `per_lot` on a hand-made rule, the 0072
 migration's default."""
 
 import uuid
@@ -58,7 +58,7 @@ async def test_per_lot_on_a_rule(admin):  # noqa: F811
     assert all(x["per_lot"] == "0" for i, x in listed.items() if i != rid)
 
 
-async def test_0071_round_trip(fresh_db):
+async def test_0072_round_trip(fresh_db):
     import asyncio
 
     from sqlalchemy import text
@@ -66,7 +66,7 @@ async def test_0071_round_trip(fresh_db):
 
     from smtrading.common.db import make_engine
 
-    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0070")
+    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0071")
     engine = make_engine(fresh_db)
     q = text("select column_name from information_schema.columns where table_name='fee_rules'")
     async with engine.connect() as conn:

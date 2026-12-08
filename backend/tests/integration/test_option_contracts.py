@@ -134,7 +134,7 @@ async def test_expired_contract_deactivated(db_session, on):
     assert len(fake.calls) == calls  # an expired contract is not read again
 
 
-async def test_0070_round_trip(fresh_db):
+async def test_0071_round_trip(fresh_db):
     import asyncio
 
     from sqlalchemy import text
@@ -142,7 +142,7 @@ async def test_0070_round_trip(fresh_db):
 
     from smtrading.common.db import make_engine
 
-    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0069")
+    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0070")
     engine = make_engine(fresh_db)
     async with engine.connect() as conn:
         assert await conn.scalar(text("select to_regclass('option_contracts')")) is None

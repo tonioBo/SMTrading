@@ -99,14 +99,14 @@ def _alembic(url: str, *args: str) -> None:
                    check=True, capture_output=True, text=True)
 
 
-async def test_0069_round_trip(fresh_db):
+async def test_0070_round_trip(fresh_db):
     import asyncio
 
     from sqlalchemy import text
 
     from smtrading.common.db import make_engine
 
-    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0068")
+    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0069")
     engine = make_engine(fresh_db)
     async with engine.connect() as conn:
         cols = {r[0] for r in await conn.execute(text(
