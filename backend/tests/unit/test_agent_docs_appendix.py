@@ -71,3 +71,15 @@ def test_instructions_loaded_every_run_are_at_most_45_percent_of_before():
         slug = p.stem[3:]
         size = len(full_instructions(common, p.read_text("utf-8")))
         assert size <= 0.45 * BEFORE[slug], (slug, size)
+
+
+# the attempts penalty of the Laboratorio (owner, 08/12): it grows with the logarithm of the
+# month's attempts, +0,1 × floor(log4(N / 2,5)) from 10 on, no longer +0,1 every 10
+PENALTY = "0-9 → +0; 10-39 → +0,1; 40-159 → +0,2; 160-639 → +0,3; 640 e oltre → +0,4"
+
+
+@pytest.mark.parametrize("name", ["01-ceo.md", "10-appendice.md", "11-sperimentatore.md"])
+def test_attempts_penalty_is_the_logarithmic_one(name):
+    text = " ".join((DOCS / name).read_text("utf-8").split())
+    assert PENALTY in text, name
+    assert not re.search(r"ogni 10 tentativi|decine intere|35 tentativi|\+0,1 ogni", text), name

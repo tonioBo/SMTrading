@@ -76,8 +76,9 @@ singoli ordini.
 10. **«APPROVA SPERIMENTALE · LAB-n»** (dallo Sperimentatore) → §LAB2: `get_lab_status`
     `lab_ref`; `slots_free` 0 → respingi (ripresentabile). Criteri di oggi (regole 1-2), con
     il periodo nascosto al posto del walk-forward, più la **penalità per i tentativi**:
-    Sharpe del periodo nascosto richiesto = soglia di oggi + 0,1 ogni 10 tentativi del mese
-    (es. 35 tentativi → +0,3). `log_decision` `strategy`, `details.ref` LAB-n,
+    Sharpe del periodo nascosto richiesto = soglia di oggi + penalità per i tentativi del
+    mese: 0-9 → +0; 10-39 → +0,1; 40-159 → +0,2; 160-639 → +0,3; 640 e oltre → +0,4
+    (cresce col logaritmo dei tentativi). `log_decision` `strategy`, `details.ref` LAB-n,
     `details.status` `"sperimentale"` o `"respinta"`; rispondi e chiudi.
 11. **«PROMUOVI · LAB-n · …»** e **«SENZA SEGNALI · LAB-n»** (dallo Sperimentatore; e nella
     revisione del venerdì, `get_lab_status`): `all_met` → `new` (poi «STRATEGIA APPROVATA

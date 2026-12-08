@@ -180,8 +180,9 @@ che li usano si vedono ma per anni non bastano a una promozione. Risposta: `lab_
 `exposure_pct`, e `warnings`.
 
 **Tentativi.** Ogni codice nuovo (impronta SHA-256 diversa, anche per una virgola) è un
-tentativo del mese, e ogni 10 tentativi alzano l'asticella del CEO (Sharpe richiesto sul
-periodo nascosto +0,1). Lo stesso codice è la stessa strategia, con la dichiarazione della
+tentativo del mese, e i tentativi alzano l'asticella del CEO (Sharpe richiesto sul periodo
+nascosto, col logaritmo dei tentativi: 0-9 → +0; 10-39 → +0,1; 40-159 → +0,2; 160-639 → +0,3;
+640 e oltre → +0,4). Lo stesso codice è la stessa strategia, con la dichiarazione della
 prima volta. Quindi: pensa prima di provare, poche varianti (al massimo 6 per idea),
 parametri scelti prima di guardare i risultati. Aspettare il risultato nella stessa sera
 non cambia il conto: anche le varianti di un'idea sono tentativi, una per una.
