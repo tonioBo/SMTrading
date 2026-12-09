@@ -848,18 +848,24 @@ class MarketDataRouter:
             self._stale_s = (now, values)
         return self._stale_s[1]
 
+    async def _outdated(self, q: Quote, instr: _Instr, now: datetime) -> bool:
+        """Older than its class's «quota vecchia» threshold while its market is open (False
+        when that cannot be told)."""
+        try:
+            limit = (await self._stale_thresholds()).get(str(instr.asset_class))
+            return limit is not None and (now - q.ts).total_seconds() > limit \
+                and (instr.market is None or market_status(instr.market, now).is_open)
+        except Exception:
+            log.debug("stale check of %s skipped", q.symbol, exc_info=True)
+            return False
+
     async def _note_quality(self, q: Quote, instr: _Instr, now: datetime) -> list[tuple]:
         """The counted-only classes of an accepted quote: `wide_spread`, `stale`."""
         events = []
         if quality.is_wide(q):
             events.append((q.provider, q.symbol, quality.WIDE_SPREAD))
-        try:
-            limit = (await self._stale_thresholds()).get(str(instr.asset_class))
-            if limit is not None and (now - q.ts).total_seconds() > limit \
-                    and (instr.market is None or market_status(instr.market, now).is_open):
-                events.append((q.provider, q.symbol, quality.STALE))
-        except Exception:
-            log.debug("stale check of %s skipped", q.symbol, exc_info=True)
+        if await self._outdated(q, instr, now):
+            events.append((q.provider, q.symbol, quality.STALE))
         return events
 
     async def _store_quote(self, q: Quote) -> None:
@@ -875,6 +881,10 @@ class MarketDataRouter:
         """Cached quotes first, then the providers in priority order. Each provider quote
         passes the quality guard (marketdata.quality): a `jump` or `disagree` one waits
         for the next providers' consensus and, unconfirmed, is returned `suspect`.
+        An outdated one (older than the «quota vecchia» threshold, market open) lets the next
+        providers answer: the first of theirs that is not outdated wins, else the freshest
+        outdated one goes through the guard as before (09/12/2026 ERG.MI: eToro's rate
+        frozen since 06/11 kept Yahoo's current price from ever being asked).
 
         Each provider gets every symbol still pending in one call (a batch-priced one splits
         it into its own requests and is charged for them), except a provider priced per
@@ -902,6 +912,7 @@ class MarketDataRouter:
             outcome = _Outcome()  # per asset class: errors never mix across groups
             pending = {i.symbol: i for i in group}
             contests: dict[str, quality.Contest] = {}
+            outdated: dict[str, Quote] = {}  # the freshest outdated answer of each symbol
             events: list[tuple] = []
             accepted: list[Quote] = []
 
@@ -936,6 +947,10 @@ class MarketDataRouter:
                     answered.add(sym)
                     if q.symbol != sym or q.suspect is not None:
                         q = replace(q, symbol=sym, suspect=None)
+                    if await self._outdated(q, instrs[sym], now):
+                        if sym not in outdated or q.ts > outdated[sym].ts:
+                            outdated[sym] = q
+                        continue
                     probs = quality.problems(q, asset_class, contexts.get(sym), guard.now())
                     contest = contests.get(sym)
                     if contest is None:
@@ -959,6 +974,14 @@ class MarketDataRouter:
                     outcome.errors[slot.name] = "missing: " + ",".join(missing)
                 if {i.symbol for i in todo} - {s for s, _ in sent}:  # the rest it cannot map
                     outcome.unsupported = True
+            for sym, q in outdated.items():  # no fresher answer: the freshest outdated one
+                if sym not in pending or sym in contests:
+                    continue
+                probs = quality.problems(q, asset_class, contexts.get(sym), guard.now())
+                if probs:
+                    contests[sym] = quality.Contest([(q, probs)])
+                else:
+                    await accept(q)
             for sym, contest in contests.items():  # no consensus: passed on as suspect
                 q = contest.suspect()
                 result[sym] = q

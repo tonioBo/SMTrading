@@ -60,6 +60,23 @@ def test_disagree_with_another_recent_provider_not_with_itself():
                     NOW) == []
 
 
+def test_disagree_ignores_a_price_quoted_long_before_this_one():
+    """09/12/2026 ERG.MI: eToro's rate frozen since 06/11 (22.16), accepted a moment ago,
+    made every Yahoo quote (23.36, the market) a `disagree` suspect for hours. Another
+    source's price counts by its quote time, not when we received it."""
+    month_old = Context(others=[Seen(D("22.16"), NOW - 10, "etoro", ts=NOW - 33 * 86400)])
+    assert problems(q("23.36", provider="yahoo"), "eu_equity", month_old, NOW) == []
+    lag = quality.DISAGREE_MAX_LAG_S
+    late = Context(others=[Seen(D("22.16"), NOW - 10, "etoro", ts=NOW - lag - 1)])
+    assert problems(q("23.36", provider="yahoo"), "eu_equity", late, NOW) == []
+    delayed = Context(others=[Seen(D("22.16"), NOW - 10, "etoro", ts=NOW - lag + 60)])
+    assert problems(q("23.36", provider="yahoo"), "eu_equity", delayed, NOW) \
+        == [quality.DISAGREE]
+    unknown = Context(others=[Seen(D("22.16"), NOW - 10, "etoro")])  # an older entry
+    assert problems(q("23.36", provider="yahoo"), "eu_equity", unknown, NOW) \
+        == [quality.DISAGREE]
+
+
 def test_a_lone_jump_that_holds_is_confirmed():
     """A genuine gap from one source reaches the stops in bounded time: once every quote
     of the run stayed beyond the limit on the same side for CONFIRM_JUMP_S."""

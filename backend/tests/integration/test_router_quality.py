@@ -356,3 +356,63 @@ async def test_a_delayed_answer_confirms_a_newer_cached_quote(env):
     again = (await router.get_quotes(["NVDA"], max_age_s=5))["NVDA"]
     assert len(QA.calls) == 1  # a cache hit: the newer quote, still the latest known
     assert again.provider == "qb" and again.last == D(101)
+
+
+@pytest.fixture
+def market_open(monkeypatch):
+    """The instruments' market open (True) or closed (False), whatever the clock says."""
+    from types import SimpleNamespace
+
+    from smtrading.marketdata import router as router_mod
+
+    state = {"open": True}
+    monkeypatch.setattr(router_mod, "market_status",
+                        lambda market, at: SimpleNamespace(is_open=state["open"]))
+    return state
+
+
+async def test_an_outdated_answer_falls_through_to_a_fresher_provider(env, market_open):
+    """09/12/2026 ERG.MI: eToro, first for Milan, answered a rate frozen since 06/11 and the
+    walk stopped there: Yahoo's current price was never asked. A quote older than the
+    class's «quota vecchia» threshold while the market is open lets the next providers
+    answer; the freshest is kept."""
+    router, redis, _ = env
+    QA.lag, QA.price = timedelta(days=33), D("94.8")
+    q = await _quote(router)
+    assert q.provider == "qb" and q.suspect is None and q.last == D(100)
+    assert (await read_quote(redis, "NVDA")).provider == "qb"
+    others = (await router.guard.contexts(["NVDA"]))["NVDA"].others
+    assert [o.provider for o in others] == ["qb"]  # the frozen rate is not remembered
+    assert QB.calls == [["NVDA"]] and QC.calls == []
+
+
+async def test_the_freshest_of_outdated_answers_is_kept(env, market_open):
+    router, _redis, _ = env
+    QA.lag = timedelta(days=33)
+    QB.lag, QB.price = timedelta(minutes=40), D(101)
+    QC.lag, QC.price = timedelta(minutes=10), D("100.5")
+    q = await _quote(router)
+    assert q.provider == "qc" and q.suspect is None
+    QB.price = QC.price = None
+    q = await _quote(router)  # no fresher source: the outdated answer, as before
+    assert q.provider == "qa" and q.suspect is None
+
+
+async def test_an_old_answer_ends_the_walk_when_the_market_is_closed(env, market_open):
+    router, _redis, _ = env
+    market_open["open"] = False
+    QA.lag = timedelta(days=3)  # the last close, over a weekend
+    q = await _quote(router)
+    assert q.provider == "qa" and QB.calls == []
+
+
+async def test_a_frozen_price_does_not_make_the_market_price_suspect(env, market_open):
+    """The frozen rate accepted when no other source answered must not mark the next
+    source's current price `disagree` (ERG.MI: Yahoo suspect from 10:16 to the evening)."""
+    router, _redis, _ = env
+    QA.lag, QA.price = timedelta(days=33), D("94.8")
+    QB.price = QC.price = None
+    assert (await _quote(router)).provider == "qa"
+    QA.price, QB.price = None, D(100)
+    q = await _quote(router)
+    assert q.provider == "qb" and q.suspect is None
