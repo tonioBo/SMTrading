@@ -31,6 +31,7 @@ from smtrading.marketdata.types import CalendarEvent
 from smtrading.portfolios.locks import lock_live_portfolio, lock_portfolio
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.portfolios.service import clean_currency, deposit
+from smtrading.risk.halts import clear_portfolio_halts
 from smtrading.risk.models import EquitySnapshot, SnapshotKind
 
 log = logging.getLogger("smtrading.admin.portfolio_ops")
@@ -236,6 +237,7 @@ async def archive_portfolio(session: AsyncSession, portfolio_id: UUID, *, by: st
     """Archive a portfolio: hidden from lists, agents and dashboards, read-only, skipped
     by every job; its ledger, positions and agent assignments stay as they are.
 
+    Its own trading halts are cleared («cleared on archive», ids in the audit row).
     Refused (INVALID_ORDER) with open orders, a broker link, a short position or a margin
     loan (no interest is charged while archived). Idempotent: an archived
     portfolio is returned unchanged. The current status is kept for `unarchive_portfolio`.
@@ -270,7 +272,11 @@ async def archive_portfolio(session: AsyncSession, portfolio_id: UUID, *, by: st
     portfolio.archived_at = datetime.now(UTC)
     portfolio.archived_by = by
     await session.flush()
-    await _audit(session, "admin:portfolio.archive", portfolio, by, prior_status=prior)
+    # owner 09/12: its own halts go with it (never an «Aperture sospese» of an archived one)
+    cleared = await clear_portfolio_halts(
+        session, portfolio.id, by=f"admin:{by}" if "@" in by and ":" not in by else by)
+    await _audit(session, "admin:portfolio.archive", portfolio, by, prior_status=prior,
+                 cleared_halts=cleared)
     queue_event(session, "portfolio.archived", {"portfolio_id": portfolio.id})
     return portfolio
 

@@ -58,11 +58,7 @@ from smtrading.instruments.market_hours import manual_closure, session_on
 from smtrading.jobs.runs import job_done, run_job_once
 from smtrading.paperclip import config as paperclip_config
 from smtrading.paperclip.reader import ERRORS_BEFORE_ALERT as PAPERCLIP_ERRORS
-from smtrading.portfolios.models import (
-    Portfolio,
-    PortfolioStatus,
-    general_portfolio_ids,
-)
+from smtrading.portfolios.models import Portfolio, PortfolioStatus, live_portfolio_ids
 from smtrading.positions.models import Position, holds_a_lot
 from smtrading.risk import halts
 from smtrading.risk.models import RiskProfile
@@ -174,12 +170,12 @@ def render_closed(day: date) -> str:
 async def _symbols(session: AsyncSession) -> list[str]:
     held = list(await session.scalars(
         select(Position.symbol).distinct()
-        .where(Position.portfolio_id.in_(general_portfolio_ids()), holds_a_lot())
+        .where(Position.portfolio_id.in_(live_portfolio_ids()), holds_a_lot())
         .order_by(Position.symbol)))
-    allowed = await session.scalars(  # owner 09/12: the general views' portfolios only
+    allowed = await session.scalars(
         select(RiskProfile.allowed_symbols)
         .join(Portfolio, Portfolio.risk_profile_id == RiskProfile.id)
-        .where(Portfolio.id.in_(general_portfolio_ids()))
+        .where(Portfolio.status != PortfolioStatus.archived)
         .order_by(RiskProfile.name))
     extra = sorted({s for symbols in allowed for s in (symbols or []) if isinstance(s, str)})
     out = list(dict.fromkeys(held + extra))
