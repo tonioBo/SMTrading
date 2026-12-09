@@ -236,6 +236,17 @@ describe("Agents", () => {
     );
   });
 
+  it("does not offer a hidden test portfolio (no agents)", async () => {
+    server.use(http.get("*/api/portfolios", () => HttpResponse.json([...portfolios, { id: "p4", name: "Opzioni prova", hidden: true }])));
+    const user = userEvent.setup();
+    renderApp("/agenti");
+    await screen.findByText("Bot uno");
+    await user.click(screen.getByRole("button", { name: "Portafogli Bot uno" }));
+    const dialog = await screen.findByRole("dialog", { name: /Portafogli assegnati/ });
+    expect(await within(dialog).findByLabelText("Permesso Gamma")).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("Permesso Opzioni prova")).not.toBeInTheDocument();
+  });
+
   it("keeps the assignments of archived portfolios (not listed) when saving", async () => {
     server.use(
       http.get("*/api/agents", () =>

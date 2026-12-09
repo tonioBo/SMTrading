@@ -184,6 +184,26 @@ def night_portfolio_ids() -> Select:
         Portfolio.twin_of_id.is_not(None)))
 
 
+def hidden_portfolio_ids() -> Select:
+    """The ids of the hidden test portfolios (owner 09/12, «Opzioni prova»): live,
+    simulated (no real-money link), outside the totals, not exported to Sestante, not the
+    Laboratorio and not a twin. Shown only on their own pages (detail, the option order
+    form) and the configuration pickers; never in the mode banner, the goals' «Modelli»
+    and pickers, the agents' and campaigns' pickers, nor in Riconciliazione's main list
+    (a collapsed «Portafogli nascosti» group, unless a check found a difference)."""
+    return live_portfolio_ids().where(
+        Portfolio.in_totals.is_(False), Portfolio.neurograph_export.is_(False),
+        Portfolio.lab.is_(False), Portfolio.twin_of_id.is_(None),
+        Portfolio.id.not_in(real_money_portfolio_ids()))
+
+
+def is_hidden_portfolio(p: Portfolio, link: BrokerLink | None) -> bool:
+    """`hidden_portfolio_ids` for one portfolio and its broker link (None: no link)."""
+    return (p.status != PortfolioStatus.archived and not p.in_totals
+            and not p.neurograph_export and not p.lab and p.twin_of_id is None
+            and not (link is not None and link.kind in LIVE_KINDS))
+
+
 def twin_portfolio_ids() -> Select:
     """The ids of the twins («Gemelli senza agenti»), archived ones included."""
     return select(Portfolio.id).where(Portfolio.twin_of_id.is_not(None))

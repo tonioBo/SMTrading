@@ -2,7 +2,12 @@
 of its broker account (smtrading.reconciliation), one portfolio's history, and «Riconcilia
 ora» (admins only, by require_access; read-only broker calls, own sessions, no
 transaction open across the broker I/O). A portfolio without a broker link is listed as
-not linked; a real-money link is read through its live gate."""
+not linked; a real-money link is read through its live gate.
+
+A hidden test portfolio (`is_hidden_portfolio`, owner 09/12 «Opzioni prova») is listed
+with `hidden: true` (the web app keeps it out of the main list, in a collapsed «Portafogli
+nascosti» group) unless its last check found a difference (mismatch or warning): then it is
+`hidden: false`, visible like the others. It is never dropped: this is a safety view."""
 
 import asyncio
 from collections import Counter
@@ -22,8 +27,8 @@ from smtrading.brokers.live import LIVE_KINDS
 from smtrading.brokers.models import BrokerLink
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.mcp.dto import parse_int, to_jsonable
-from smtrading.portfolios.models import Portfolio, PortfolioStatus
-from smtrading.reconciliation.compare import UNVERIFIABLE
+from smtrading.portfolios.models import Portfolio, PortfolioStatus, is_hidden_portfolio
+from smtrading.reconciliation.compare import MISMATCH, UNVERIFIABLE, WARNING
 from smtrading.reconciliation.models import ReconciliationCheck
 from smtrading.reconciliation.service import check_all, check_link
 
@@ -78,6 +83,8 @@ async def _portfolio_dto(session: AsyncSession, p: Portfolio,
             "live": link.kind in LIVE_KINDS, "enabled": link.enabled},
         "latest": check_dto(latest),
         "last_verified_at": None if verified is None else verified.ts,
+        "hidden": is_hidden_portfolio(p, link)
+        and (latest is None or latest.status not in (MISMATCH, WARNING)),
     }
 
 

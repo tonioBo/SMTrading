@@ -207,9 +207,25 @@ export default function Reconciliation() {
   const run = useRunReconciliation();
   const [chosen, setChosen] = useState<string | null>(null);
   const rows = list.data;
-  const firstLinked = rows?.find((p) => p.linked)?.portfolio_id ?? null;
+  // a hidden test portfolio («Opzioni prova») is never dropped (a safety view): it waits in a collapsed group, and the
+  // api leaves it in the main list as soon as a check finds a difference
+  const shown = rows?.filter((p) => !p.hidden);
+  const hiddenRows = rows?.filter((p) => p.hidden) ?? [];
+  const firstLinked = shown?.find((p) => p.linked)?.portfolio_id ?? null;
   const selected = chosen ?? firstLinked;
   const runningFor = run.isPending ? (run.variables ?? "all") : null;
+
+  const card = (p: ReconciliationPortfolio) => (
+    <StatusCard
+      key={p.portfolio_id}
+      p={p}
+      admin={admin}
+      selected={p.portfolio_id === selected}
+      onSelect={() => setChosen(p.portfolio_id)}
+      onRun={() => runNow(p.portfolio_id)}
+      running={runningFor === p.portfolio_id || runningFor === "all"}
+    />
+  );
 
   function runNow(portfolioId: string | null) {
     run.mutate(portfolioId, {
@@ -236,20 +252,18 @@ export default function Reconciliation() {
       </p>
       {list.isError && <p className="text-sm text-loss">{errorMessage(list.error, "Impossibile caricare la riconciliazione")}</p>}
       {list.isLoading && <p className="text-sm text-muted">Caricamento…</p>}
-      {rows && rows.length === 0 && <p className="text-sm text-muted">Nessun portafoglio</p>}
+      {shown && shown.length === 0 && <p className="text-sm text-muted">Nessun portafoglio</p>}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {rows?.map((p) => (
-          <StatusCard
-            key={p.portfolio_id}
-            p={p}
-            admin={admin}
-            selected={p.portfolio_id === selected}
-            onSelect={() => setChosen(p.portfolio_id)}
-            onRun={() => runNow(p.portfolio_id)}
-            running={runningFor === p.portfolio_id || runningFor === "all"}
-          />
-        ))}
+        {shown?.map((p) => card(p))}
       </div>
+      {hiddenRows.length > 0 && (
+        <details className="mt-4 rounded-lg border border-border px-3 py-2" aria-label="Portafogli nascosti">
+          <summary className="cursor-pointer text-sm text-muted">
+            Portafogli nascosti ({hiddenRows.length}): portafogli di prova, senza differenze
+          </summary>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{hiddenRows.map((p) => card(p))}</div>
+        </details>
+      )}
       {selected && <Detail portfolioId={selected} />}
     </div>
   );

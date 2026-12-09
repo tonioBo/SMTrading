@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.goals.models import BENCHMARKS, HORIZONS, KINDS, MAX_NAME_LEN, SCOPES, Goal
-from smtrading.portfolios.models import Portfolio, PortfolioStatus
+from smtrading.portfolios.models import Portfolio, PortfolioStatus, hidden_portfolio_ids
 from smtrading.risk.models import RiskProfile
 
 MAX_PCT = Decimal(1000)
@@ -371,13 +371,15 @@ async def goal_templates(session: AsyncSession, *, today: date) -> list[dict[str
     """The «Modelli» of the Obiettivi page: [{key, label, body, exists}], `body` a create
     body to prefill the dialog (the admin confirms; `closes_positions` true unless an
     active piano already covers it); week to year on the total, the
-    per-portfolio ones once per live portfolio, by name, with prudent or dynamic values
+    per-portfolio ones once per live portfolio (not the hidden test ones,
+    `hidden_portfolio_ids`), by name, with prudent or dynamic values
     from its profile's daily-loss breaker (`_dynamic`); `exists` when an active goal already is the same (kind, horizon,
     scope, portfolio, target, benchmark, recurring; the name aside)."""
     portfolios = list(await session.execute(
         select(Portfolio.id, Portfolio.name, RiskProfile.max_daily_loss_pct)
         .outerjoin(RiskProfile, RiskProfile.id == Portfolio.risk_profile_id)
-        .where(Portfolio.status != PortfolioStatus.archived).order_by(Portfolio.name)))
+        .where(Portfolio.status != PortfolioStatus.archived,
+               Portfolio.id.not_in(hidden_portfolio_ids())).order_by(Portfolio.name)))
     out = [
         {"key": "weekly_total", "label": "Settimanale +2% totale",
          "body": _body("settimanale", "week", "2", today=today)},
