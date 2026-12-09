@@ -15,12 +15,12 @@ def card(**kw) -> Card:
     return Card(**{**base, **kw})
 
 
-def test_body_has_free_symbol_schema_and_eleven_examples():
+def test_body_has_free_symbol_schema_and_twelve_examples():
     body = prompt.request_body("qwen3-4b-instruct-2507", "Tesla Falls 3% as BNP Paribas Downgrades", ["BNP.PA"])
     assert body["model"] == "qwen3-4b-instruct-2507"
     assert body["temperature"] == 0
     msgs = body["messages"]
-    assert len(msgs) == 24 and msgs[0]["role"] == "system"
+    assert len(msgs) == 26 and msgs[0]["role"] == "system"
     assert msgs[-1] == {"role": "user", "content": "Titolo: Tesla Falls 3% as BNP Paribas Downgrades\n"
                                                     "Etichette della fonte: BNP.PA"}
     schema = body["response_format"]["json_schema"]["schema"]
@@ -35,6 +35,12 @@ def test_body_has_free_symbol_schema_and_eleven_examples():
     i = next(i for i, m in enumerate(msgs) if m["role"] == "user" and "Barclays cuts Ford" in m["content"])
     assert "Etichette della fonte: BARC.L" in msgs[i]["content"]
     assert json.loads(msgs[i + 1]["content"])["simbolo"] == "F"
+    assert json.loads(msgs[i + 1]["content"])["grave_negativa"] is True
+    # the same bank cutting only the price target: same subject, not grave
+    j = next(i for i, m in enumerate(msgs) if m["role"] == "user" and "Barclays cuts Ford price target" in m["content"])
+    assert json.loads(msgs[j + 1]["content"]) | {"motivo": ""} == {
+        "motivo": "", "simbolo": "F", "tipo": "giudizio_analisti", "direzione": "negativa", "grave_negativa": False,
+        "importanza": 2}
     assert "mai la banca" in msgs[0]["content"]
     assert prompt.PROMPT_VERSION == "r2-libero-2"
     assert prompt.request_body("m", "t", [])["messages"][-1]["content"].endswith("Etichette della fonte: nessuna")

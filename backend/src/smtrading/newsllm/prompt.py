@@ -52,6 +52,10 @@ FEWSHOT: tuple[tuple[str, str, dict[str, Any]], ...] = (
     ("Barclays cuts Ford to Underweight after weak margins", "BARC.L",
      {"motivo": "Downgrade di Ford da Barclays", "simbolo": "F", "tipo": "giudizio_analisti",
       "direzione": "negativa", "grave_negativa": True, "importanza": 3}),
+    # the same bank cutting only the price target: not grave (without it «RBC Cuts Price Target on Oracle» became grave)
+    ("Barclays cuts Ford price target to $10, keeps Equal Weight", "BARC.L",
+     {"motivo": "Target price di Ford tagliato, rating invariato", "simbolo": "F", "tipo": "giudizio_analisti",
+      "direzione": "negativa", "grave_negativa": False, "importanza": 2}),
     ("Jefferies raises Adobe price target to $520 from $480, keeps Hold", "ADBE",
      {"motivo": "Target price alzato, rating invariato", "simbolo": "ADBE", "tipo": "giudizio_analisti",
       "direzione": "positiva", "grave_negativa": False, "importanza": 2}),
