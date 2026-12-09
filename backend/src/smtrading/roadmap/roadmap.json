@@ -1,6 +1,6 @@
 {
-  "updated": "2026-12-08",
-  "summary": "La campagna di dicembre si è chiusa in anticipo l'08/12: Matteo ha deciso di tenere solo i conti reali (Alpaca e eToro Italia) più il Laboratorio; i tre portafogli di prova e i loro gemelli sono stati chiusi e archiviati. Gli agenti lavorano ora solo sul denaro vero, senza un obiettivo numerico: far crescere i conti nel tempo, rischio prima di tutto.",
+  "updated": "2026-12-09",
+  "summary": "La campagna di dicembre si è chiusa in anticipo l'08/12: Matteo ha deciso di tenere solo i conti reali (Alpaca e eToro Italia) più il Laboratorio. Il 09/12 i portafogli di prova e i loro gemelli sono stati svuotati e archiviati, con le loro strategie, i blocchi e l'obiettivo «Mensile +5%». Da allora il portale, la TV, i report e Telegram mostrano solo i due conti reali, e Sestante riceve ogni notte i loro dati. Gli agenti lavorano solo sul denaro vero, senza un obiettivo numerico: far crescere i conti nel tempo, rischio prima di tutto. Le notizie sono lette da un modello sul computer di casa, che avvisa su Telegram se una notizia grave riguarda un titolo in portafoglio.",
   "campaign": {
     "name": "Campagna di dicembre",
     "start": "2026-11-23",
@@ -810,6 +810,16 @@
           ],
           "date": "2026-12-04",
           "kind": "lavoro"
+        },
+        {
+          "title": "Conti reali nell'invio notturno",
+          "status": "fatto",
+          "kind": "lavoro",
+          "owner": "entrambi",
+          "detail": "Dal 09/12, con l'ok di Matteo, l'invio notturno a Sestante contiene i due conti reali al posto dei portafogli di prova. Sestante calcola su di loro stress, concentrazione, costi ed uscite. La misura «agenti contro gemelli» si è fermata con il ritiro dei gemelli, dopo 5 giorni di dati.",
+          "refs": [
+            "backend/src/smtrading/neurograph/export.py"
+          ]
         }
       ]
     },
@@ -1108,7 +1118,7 @@
         {
           "title": "Opzioni su Alpaca",
           "status": "in_corso",
-          "detail": "Decisione di Matteo dell'08/12: costruire l'integrazione e tenerla spenta. Progetto e piano pronti l'08/12: un contratto diventa uno strumento come gli altri, contato in azioni equivalenti (1 contratto = 100); prima solo acquisto e vendita di call e put in un portafoglio simulato, con prezzi, greche e volatilità di Alpaca, chiusura automatica il giorno prima della scadenza, limiti di rischio e commissioni per contratto; poi il conto di prova, poi call coperte e put coperte da contanti. Mai opzioni vendute senza copertura né margine. Quattro interruttori (sistema, profilo, portafoglio, denaro vero), tutti spenti: da spente gli agenti non vedono nessuno strumento nuovo. Fase 1 (simulata) costruita l'08/12 su un ramo, spenta, in attesa di revisione e rilascio; poi una persona crea il portafoglio «Opzioni prova».",
+          "detail": "Decisione di Matteo dell'08/12: costruire l'integrazione e tenerla spenta. Progetto e piano pronti l'08/12: un contratto diventa uno strumento come gli altri, contato in azioni equivalenti (1 contratto = 100); prima solo acquisto e vendita di call e put in un portafoglio simulato, con prezzi, greche e volatilità di Alpaca, chiusura automatica il giorno prima della scadenza, limiti di rischio e commissioni per contratto; poi il conto di prova, poi call coperte e put coperte da contanti. Mai opzioni vendute senza copertura né margine. Quattro interruttori (sistema, profilo, portafoglio, denaro vero), tutti spenti: da spente gli agenti non vedono nessuno strumento nuovo. Fase 1 (simulata) costruita l'08/12 su un ramo, spenta, in attesa di revisione e rilascio; poi una persona crea il portafoglio «Opzioni prova». Il 09/12 è stato creato il portafoglio simulato «Opzioni prova» (10.000 €), nascosto e fuori dai totali, con le opzioni ancora spente e senza agenti.",
           "refs": [
             "docs/readiness/2026-12-campagna-prontezza.md",
             "docs/superpowers/specs/2026-12-08-opzioni-design.md",
@@ -1276,7 +1286,7 @@
           "title": "Strategie scritte dagli agenti: lo Sperimentatore e il Laboratorio",
           "status": "in_corso",
           "kind": "lavoro",
-          "detail": "In rilascio: un agente nuovo, lo Sperimentatore, scrive strategie in Python oltre i tipi già pronti. SMTrading le esegue in una gabbia senza rete, controlla che non usino dati futuri, le misura sullo storico e una sola volta sugli ultimi 12 mesi tenuti nascosti. Approvate dal CEO, operano solo nel portafoglio «Laboratorio» (20.000 €, mai collegato a un conto, al massimo 5 insieme); salgono agli altri portafogli solo con criteri fissi misurati da SMTrading, e al conto reale dopo altri 20 giorni. Codice, pagina «Sperimentatore» e istruzioni degli agenti pronti; mancano la messa in linea, il portafoglio, l'agente in Paperclip e la verifica sul sistema vero.",
+          "detail": "In rilascio: un agente nuovo, lo Sperimentatore, scrive strategie in Python oltre i tipi già pronti. SMTrading le esegue in una gabbia senza rete, controlla che non usino dati futuri, le misura sullo storico e una sola volta sugli ultimi 12 mesi tenuti nascosti. Approvate dal CEO, operano solo nel portafoglio «Laboratorio» (20.000 €, mai collegato a un conto, al massimo 5 insieme); salgono agli altri portafogli solo con criteri fissi misurati da SMTrading, e al conto reale dopo altri 20 giorni. In linea: lo Sperimentatore lavora nel Laboratorio e le sue strategie sono misurate ogni notte. L'08/12 è stata corretta la soglia dei costi che bloccava gli ingressi del Laboratorio.",
           "refs": [
             "docs/superpowers/specs/2026-12-05-strategie-sperimentali-design.md",
             "docs/superpowers/plans/2026-12-05-strategie-sperimentali.md",
@@ -1295,8 +1305,8 @@
         },
         {
           "title": "Notizie lette dal modello locale (GPU)",
-          "status": "in_corso",
-          "detail": "Decisione di Matteo dell'08/12 (scheda video Radeon appena montata): un modello linguistico locale (Qwen3 4B con llama-swap, acceso solo quando serve) classifica ogni 15 minuti tutte le notizie raccolte. Usi: sentinella che avvisa su Telegram di notizie gravi sui titoli dei conti reali, e archivio di notizie classificate per il laboratorio, con le notizie passate recuperate di notte. Area «Elaborazioni GPU» nel portale con interruttori; non decide nulla di trading. Prova dei modelli fatta l'08/12, costruzione in corso.",
+          "status": "fatto",
+          "detail": "Decisione di Matteo dell'08/12 (scheda video Radeon appena montata): un modello linguistico locale (Qwen3 4B con llama-swap, acceso solo quando serve) classifica ogni 15 minuti tutte le notizie raccolte, circa 3,5 secondi l'una. In linea dal 09/12 mattina. Dopo i primi giri sono state corrette tre cose: la banca che dà un giudizio non diventa il titolo della notizia, le parole legali contano solo se la notizia è negativa, e l'avvertimento di un commentatore citato non è una notizia grave. Dalle 12 del 09/12 è accesa la sentinella, che avvisa su Telegram quando una notizia grave e verificata riguarda un titolo dei conti reali. Dalla notte del 09/12 è acceso anche il recupero delle notizie passate, dalle 00:30 alle 06:30. Area «Elaborazioni GPU» nel portale con gli interruttori; il modello non decide nulla di trading.",
           "refs": [
             "docs/superpowers/specs/2026-12-08-notizie-modello-locale-design.md",
             "docs/superpowers/specs/2026-12-08-notizie-modello-locale-prova.md",
@@ -1304,6 +1314,48 @@
           ],
           "owner": "entrambi",
           "kind": "lavoro"
+        },
+        {
+          "title": "Ritiro dei portafogli di prova",
+          "status": "fatto",
+          "kind": "lavoro",
+          "owner": "smtrading",
+          "detail": "Decisione di Matteo dell'08/12, eseguita il 09/12: i conti demo Alpaca ed eToro, il Moderato e i tre gemelli sono stati svuotati, scollegati e archiviati. Sono state tolte anche le loro strategie, i diritti degli agenti, i blocchi delle aperture e l'obiettivo «Mensile +5%». Restano attivi solo i due conti reali e il Laboratorio.",
+          "refs": [
+            "backend/src/smtrading/portfolios/models.py"
+          ]
+        },
+        {
+          "title": "Solo i conti reali in tutte le pagine",
+          "status": "fatto",
+          "kind": "lavoro",
+          "owner": "smtrading",
+          "detail": "Dal 09/12 la home (Andamento, valore e risultato del giorno), Posizioni, Diario, Segnali, Strategie, Risultati agenti, Decisioni, Resoconto, Fiume dei flussi, TV e messaggi Telegram mostrano solo Reale Alpaca e Reale Italia. Il Laboratorio e i portafogli simulati restano nelle loro pagine e nelle impostazioni. I blocchi dei portafogli archiviati non compaiono più e non mandano messaggi.",
+          "refs": [
+            "backend/src/smtrading/portfolios/models.py",
+            "web/src/components/TotalTrendCard.tsx",
+            "backend/tests/integration/general_view.py"
+          ]
+        },
+        {
+          "title": "Conto reale: protezione dalle letture vuote del broker",
+          "status": "fatto",
+          "kind": "lavoro",
+          "owner": "smtrading",
+          "detail": "Il 09/12 Alpaca ha risposto due volte «nessuna posizione» mentre il conto aveva un'azione di Motorola, e SMTrading ha messo il conto in sola riduzione. Ora una lettura vuota viene riletta subito, e il blocco scatta solo dopo 3 letture vuote in almeno 5 minuti. Le differenze vere bloccano come prima.",
+          "refs": [
+            "backend/src/smtrading/brokers/live/reconcile.py"
+          ]
+        },
+        {
+          "title": "Strategia del conto Italia valutata davvero",
+          "status": "fatto",
+          "kind": "lavoro",
+          "owner": "smtrading",
+          "detail": "L'unica strategia del conto Reale Italia risultava «dati incompleti», perché tipo e periodo erano registrati in un formato che la pagina Segnali non leggeva, e dall'08/12 non dava segnali. Dal 09/12 viene valutata su tutti i 36 titoli, e il CEO riceve un avviso se registra una strategia incompleta.",
+          "refs": [
+            "backend/src/smtrading/signals/service.py"
+          ]
         }
       ]
     }
