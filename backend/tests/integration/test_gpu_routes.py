@@ -65,11 +65,15 @@ async def test_list_filters_and_paging(env):
             await s.flush()
             s.add(NewsClassification(news_id=n.id, version=v, model="m", esito="ok", simbolo=sym,
                                      simbolo_modello=sym, tipo=tipo, direzione=direzione, importanza=importanza,
-                                     grave_regola=grave, motivo="m"))
+                                     grave_regola=grave, motivo="m",
+                                     **({"avviso": "inviato", "avvisato_at": now, "avviso_per": "osservazione"}
+                                        if grave else {})))
         await s.commit()
     items = (await c.get("/api/elaborazioni-gpu/notizie")).json()["items"]
     assert [i["titolo"] for i in items] == ["Notizia 0", "Notizia 1", "Notizia 2"]
     assert items[0]["etichette"] == ["X"] and items[0]["grave_regola"] is True
+    assert items[0]["avviso"] == "inviato" and items[0]["avviso_per"] == "osservazione"
+    assert items[1]["avviso_per"] is None
     assert [i["tipo"] for i in (await c.get("/api/elaborazioni-gpu/notizie", params={"tipo": "macro"})).json()[
         "items"]] == ["macro"]
     assert [i["simbolo"] for i in (await c.get("/api/elaborazioni-gpu/notizie",

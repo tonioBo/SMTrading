@@ -61,7 +61,7 @@ const SWITCHES: Record<GpuSwitch, { label: string; on: string; off: string; what
     label: "Avvisi della sentinella",
     on: "Accendere gli avvisi della sentinella notizie?",
     off: "Spegnere gli avvisi della sentinella notizie?",
-    what: "Una notizia grave su un titolo dei portafogli reali (REA, RIT) manda un messaggio Telegram: al massimo uno ogni 6 ore per titolo, mai per notizie di oltre 24 ore, in silenzio di notte.",
+    what: "Una notizia grave su un titolo dei portafogli reali (REA, RIT), in posizione o in osservazione (segnale d'ingresso di una loro strategia, ordine d'ingresso aperto), manda un messaggio Telegram: al massimo uno ogni 6 ore per titolo, mai per notizie di oltre 24 ore, in silenzio di notte.",
   },
   recupero: {
     label: "Recupero notturno",
@@ -101,12 +101,23 @@ function grave(n: GpuNotizia): boolean {
   return Boolean(n.grave_modello || n.grave_regola);
 }
 
+const AVVISO: Record<string, string> = { inviato: "avviso", in_riepilogo: "in riepilogo", riepilogato: "nel riepilogo" };
+const AVVISO_PER = {
+  portafoglio: { tone: "danger", title: "Titolo in posizione su un conto reale" },
+  osservazione: { tone: "warn", title: "Titolo in osservazione: segnale d'ingresso o ordine d'ingresso aperto su un conto reale" },
+} as const;
+
 function NewsLine({ n }: { n: GpuNotizia }) {
   return (
     <li className="space-y-0.5 border-b border-border py-2 text-sm last:border-0">
       <div className="flex flex-wrap items-center gap-2">
         {n.simbolo && <span className="font-mono font-semibold">{n.simbolo}</span>}
         {grave(n) && <StatusBadge tone="danger">grave</StatusBadge>}
+        {n.avviso && n.avviso_per && (
+          <StatusBadge tone={AVVISO_PER[n.avviso_per].tone} title={AVVISO_PER[n.avviso_per].title}>
+            {`${AVVISO[n.avviso] ?? n.avviso} · ${n.avviso_per}`}
+          </StatusBadge>
+        )}
         {n.tipo && <span className="text-muted">{TIPI[n.tipo] ?? n.tipo}</span>}
         {n.direzione && <span className="text-muted">· {DIREZIONI[n.direzione] ?? n.direzione}</span>}
         {n.importanza != null && <span className="text-muted">· importanza {n.importanza}</span>}

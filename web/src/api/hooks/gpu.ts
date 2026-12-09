@@ -24,6 +24,8 @@ export interface GpuNotizia {
   grave_regola: boolean | null;
   motivo: string | null;
   avviso: string | null;
+  /** the sentinel's case: a title held on a real-money account, or in watch there (entry signal, open entry order) */
+  avviso_per?: "portafoglio" | "osservazione" | null;
   classificata: string | null;
 }
 

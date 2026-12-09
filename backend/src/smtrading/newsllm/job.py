@@ -5,7 +5,7 @@
 2. `classificazione` on, a round due (ROUND_S after the last one: the spec's 15 minutes) and the model reachable →
    a round of the new news (`classify.classify_batch`, at most ROUND_MAX); while the model does not answer the
    round stays due and runs as soon as it answers again;
-3. `sentinella` on → after each round, the alerts on the real-money holdings (`alerts.sentinel_alerts`);
+3. `sentinella` on → after each round, the alerts on the real-money holdings and watch (`alerts.sentinel_alerts`);
 4. `recupero` on, Rome time in [BACKFILL_FROM, BACKFILL_TO) and the model answering → a backfill batch of
    BACKFILL_BATCH past news (newest first; after a change of version this reclassifies the whole archive), one batch
    per tick (about 15 news a minute at 3–4 s each: «a basso ritmo»).
