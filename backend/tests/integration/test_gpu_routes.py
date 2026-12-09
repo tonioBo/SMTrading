@@ -58,12 +58,13 @@ async def test_list_filters_and_paging(env):
         for i, (tipo, direzione, grave, sym) in enumerate((("giudizio_analisti", "negativa", True, "TSLA"),
                                                            ("macro", "neutra", False, None),
                                                            ("utili", "positiva", False, "AAPL"))):
+            importanza = 3 if i == 0 else 2
             n = NewsRow(link_key=f"l{i}", title_key=f"t{i}", title=f"Notizia {i}", provider="yahoo",
                         published_at=now - timedelta(hours=i), link=f"https://example.test/{i}", symbols=["X"])
             s.add(n)
             await s.flush()
             s.add(NewsClassification(news_id=n.id, version=v, model="m", esito="ok", simbolo=sym,
-                                     simbolo_modello=sym, tipo=tipo, direzione=direzione, importanza=2,
+                                     simbolo_modello=sym, tipo=tipo, direzione=direzione, importanza=importanza,
                                      grave_regola=grave, motivo="m"))
         await s.commit()
     items = (await c.get("/api/elaborazioni-gpu/notizie")).json()["items"]
@@ -80,6 +81,19 @@ async def test_list_filters_and_paging(env):
     rest = (await c.get("/api/elaborazioni-gpu/notizie", params={"limit": 2, "prima_di": page["prossimo"]})).json()
     assert [i["titolo"] for i in rest["items"]] == ["Notizia 2"] and rest["prossimo"] is None
     assert (await c.get("/api/elaborazioni-gpu/notizie", params={"tipo": "boh"})).status_code == 400
+    assert [i["importanza"] for i in (await c.get("/api/elaborazioni-gpu/notizie",
+                                                 params={"importanza": 3})).json()["items"]] == [3]
+    assert (await c.get("/api/elaborazioni-gpu/notizie", params={"importanza": 4})).status_code == 400
+    assert [i["titolo"] for i in (await c.get("/api/elaborazioni-gpu/notizie",
+                                             params={"q": "notizia 1"})).json()["items"]] == ["Notizia 1"]
+    async with env.sm() as s:  # a past news classified by tonight's backfill: not in the day's round counts
+        old = NewsRow(link_key="lold", title_key="told", title="Vecchia", provider="yahoo",
+                      published_at=now - timedelta(days=90), first_seen_at=now - timedelta(days=90))
+        s.add(old)
+        await s.flush()
+        s.add(NewsClassification(news_id=old.id, version=v, model="m", esito="ok", tipo="macro",
+                                 direzione="neutra", importanza=1, motivo="m"))
+        await s.commit()
     b = (await c.get("/api/elaborazioni-gpu")).json()
     assert b["classificazione"]["oggi"] == 3 and b["classificazione"]["gravi_oggi"] == 1
     assert [g["simbolo"] for g in b["sentinella"]["ultime_gravi"]] == ["TSLA"]

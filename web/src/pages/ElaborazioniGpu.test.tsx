@@ -82,5 +82,9 @@ describe("Elaborazioni GPU", () => {
     show();
     await userEvent.selectOptions(screen.getByLabelText("Tipo"), "giudizio_analisti");
     expect(hooks.useGpuNews).toHaveBeenLastCalledWith(expect.objectContaining({ tipo: "giudizio_analisti" }));
+    await userEvent.selectOptions(screen.getByLabelText("Importanza"), "3");
+    await userEvent.type(screen.getByLabelText("Cerca nel titolo"), "Barclays");
+    expect(hooks.useGpuNews).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tipo: "giudizio_analisti", importanza: "3", q: "Barclays" }));
   });
 });

@@ -10,8 +10,8 @@ the PC: the model's status is what the worker job last saw.
                            massimo_per_giro},
          sentinella: {cieca: attiva | ferma | spenta, da, avvisi_oggi, ultime_gravi: [notizia]},
          recupero: {fatte, da_fare, finestra, per_minuto, ultima_notte}}
-        «oggi»: since midnight in Rome, current version only.
-    GET /api/elaborazioni-gpu/notizie?tipo&direzione&grave&simbolo&limit&prima_di
+        «oggi»: since midnight in Rome, current version only, the rounds' news (not the night's backfill).
+    GET /api/elaborazioni-gpu/notizie?tipo&direzione&grave&simbolo&importanza&q&limit&prima_di
         {items: [notizia], prossimo: id | null}: the classified news of the current version, newest published first
     PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?} -> as GET;
         `modello` is the `local_llm` connector's `enabled`; audited («admin:elaborazioni_gpu»)
@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, StrictBool
-from sqlalchemy import func, or_, select, tuple_
+from sqlalchemy import and_, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.admin.auth import CurrentUser, DbSession, require_admin
@@ -78,7 +78,9 @@ async def _dto(session: AsyncSession) -> dict[str, Any]:
     version = settings.version_of(model)
     probe = st.get("modello") if isinstance(st.get("modello"), dict) else {}
     cur = NewsClassification.version == version
-    today = NewsClassification.classified_at >= midnight
+    # the day's rounds: news seen in the rounds' window (the night's backfill has its own counts)
+    today = and_(NewsClassification.classified_at >= midnight,
+                 NewsClassification.news_id.in_(select(NewsRow.id).where(NewsRow.first_seen_at >= now - classify.RECENT)))
     grave_rows = (await session.execute(
         select(NewsClassification, NewsRow).join(NewsRow, NewsRow.id == NewsClassification.news_id)
         .where(cur, NewsClassification.esito == "ok", _grave(), NewsClassification.simbolo.is_not(None))
@@ -124,6 +126,7 @@ async def get_gpu(session: DbSession) -> dict:
 @router.get("/notizie")
 async def get_news(session: DbSession, tipo: str | None = None, direzione: str | None = None,
                    grave: bool | None = None, simbolo: str | None = None,
+                   importanza: int | None = Query(None, ge=1, le=3), q: str | None = Query(None, max_length=100),
                    limit: int = Query(50, ge=1, le=MAX_LIMIT), prima_di: int | None = None) -> dict:
     if tipo is not None and tipo not in TIPI:
         raise _invalid("tipo", "tipo sconosciuto")
@@ -139,6 +142,11 @@ async def get_news(session: DbSession, tipo: str | None = None, direzione: str |
         where.append(_grave() if grave else ~_grave())
     if simbolo and simbolo.strip():
         where.append(NewsClassification.simbolo == simbolo.strip().upper())
+    if importanza is not None:
+        where.append(NewsClassification.importanza == importanza)
+    if q and q.strip():  # words of the headline, in order, case ignored
+        like = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        where.append(NewsRow.title.ilike(like, escape="\\"))
     if prima_di is not None:  # the page after the item `prima_di`, in the same order
         at = await session.scalar(select(NewsRow.published_at).join(
             NewsClassification, NewsClassification.news_id == NewsRow.id).where(NewsClassification.id == prima_di))

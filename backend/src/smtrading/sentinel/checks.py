@@ -414,10 +414,10 @@ def markets_open(now: datetime) -> bool:
 def newsllm_findings(switches: dict[str, bool], state: dict[str, Any], is_open: bool, now: datetime,
                      tz: str) -> list[Finding] | None:
     """One notice once the local model has not answered for BLIND_AFTER while a market is open (no reminders), its
-    end when it answers again or is switched off. Markets closed and the model still silent: None (not covered: a
+    end when it answers again. Switched off, or markets closed with the model still silent: None (not covered: a
     notice already told stays open, none starts)."""
     if not (switches.get("modello") and switches.get("classificazione")):
-        return []
+        return None  # switched off: nothing starts, and an open notice does not end with «di nuovo attiva»
     raw = state.get("unreachable_since") if isinstance(state, dict) else None
     try:
         since = datetime.fromisoformat(raw) if isinstance(raw, str) else None

@@ -57,9 +57,12 @@ def test_back_active_resolves():
     assert checks.newsllm_findings(ON, st(None), True, T, TZ) == []
 
 
-def test_switched_off_resolves_nothing_started():
+def test_switched_off_starts_nothing_and_does_not_say_active_again():
+    """Switched off while blind: not covered (None) — no «di nuovo attiva» line for a sentinel that was switched off;
+    it comes when it is on and answering again."""
     for sw in ({**ON, "modello": False}, {**ON, "classificazione": False}):
-        assert checks.newsllm_findings(sw, st(T - timedelta(hours=5)), True, T, TZ) == []
+        assert checks.newsllm_findings(sw, st(T - timedelta(hours=5)), True, T, TZ) is None
+        assert checks.newsllm_findings(sw, st(None), True, T, TZ) is None
 
 
 def test_markets_open():

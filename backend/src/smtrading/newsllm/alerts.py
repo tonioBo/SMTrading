@@ -26,6 +26,7 @@ from smtrading.portfolios.models import Portfolio, real_money_portfolio_ids
 from smtrading.positions.models import Position
 from smtrading.storico.dati_models import NewsRow
 from smtrading.telegram.outbox import LIVE_CATEGORY, enqueue
+from smtrading.telegram.render import utf16_len
 from smtrading.valuation.service import mark_price
 
 log = logging.getLogger(__name__)
@@ -68,14 +69,14 @@ def render_alert(*, symbol: str, title: str, link: str | None, tipo: str | None,
 def render_summary(items: list[tuple[str, str]]) -> str:
     """`items`: (symbol, title) of the grave news held back in the last rounds."""
     lines = ["🗞 Altre notizie gravi già segnalate (ultime 6 ore):"]
-    size = len(lines[0])
+    size = utf16_len(lines[0])  # Telegram's units (the outbox checks the same)
     for i, (sym, title) in enumerate(items):
         line = f"• {sym}: {title[:SUMMARY_TITLE_MAX]}"
-        if size + len(line) + 1 > SUMMARY_MAX - 60:
+        if size + utf16_len(line) + 1 > SUMMARY_MAX - 60:
             lines.append(f"… e altre {len(items) - i}.")
             break
         lines.append(line)
-        size += len(line) + 1
+        size += utf16_len(line) + 1
     lines.append(FOOTER)
     return "\n".join(lines)
 
@@ -120,8 +121,8 @@ async def _summary(session: AsyncSession) -> int:
     return len(waiting)
 
 
-async def sentinel_alerts(session: AsyncSession, redis: Any, row_ids: list[int], *, now: datetime,
-                          tz: str) -> dict[str, int]:
+async def sentinel_alerts(session: AsyncSession, redis: Any, row_ids: list[int], *,
+                          now: datetime) -> dict[str, int]:
     """Sends the waiting summary, then the alerts of the rows `row_ids` (this round's). The caller commits."""
     told_n = await _summary(session)
     sent = 0

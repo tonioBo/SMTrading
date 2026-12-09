@@ -103,7 +103,9 @@ def test_windows_config_matches_the_client():
     assert m["ttl"] == 600
     assert "-ngl 99 -c 4096 -fa on -ctk q8_0 -ctv q8_0 -ub 256" in m["cmd"]
     assert "--host 127.0.0.1" in m["cmd"] and "${PORT}" in m["cmd"]
-    ps = (root / "install.ps1").read_text(encoding="utf-8")
+    raw = (root / "install.ps1").read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")  # UTF-8 with BOM: Windows PowerShell 5.1 reads it right («», à)
+    ps = raw.decode("utf-8-sig")
     assert f'$Listen = "127.0.0.1:{urlparse(BASE_URL).port}"' in ps
     assert '$Version = "280"' in ps
     assert "1ae52ba9677996de6397e32adafaaf4eaad7e114730f461bf06997ab2cef8b2c" in ps

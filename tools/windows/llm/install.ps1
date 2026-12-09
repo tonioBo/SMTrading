@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Installs llama-swap v280 for SMTrading's local model (news reading) and starts it hidden at logon.
 

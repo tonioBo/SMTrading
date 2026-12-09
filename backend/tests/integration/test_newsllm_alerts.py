@@ -22,7 +22,6 @@ from smtrading.storico.dati_models import NewsRow
 from smtrading.telegram.models import TelegramOutbox
 
 NOW = datetime(2026, 12, 8, 15, 0, tzinfo=UTC)
-TZ = "Europe/Rome"
 
 
 @pytest.fixture
@@ -73,7 +72,7 @@ async def test_alert_for_grave_news_on_real_holding(db_session, redis):
     await held(db_session)
     await write_quote(redis, Quote("TSLA", D(439), D(441), D(440), NOW, "t"))
     c = await grave(db_session, "BNP Paribas cuts Tesla to Underperform")
-    out = await alerts.sentinel_alerts(db_session, redis, [c.id], now=NOW, tz=TZ)
+    out = await alerts.sentinel_alerts(db_session, redis, [c.id], now=NOW)
     assert out == {"avvisi": 1, "riepilogo": 0}
     [m] = await outbox(db_session)
     assert m.category == "live" and m.text.startswith("🗞 REALE · notizia grave su TSLA")
@@ -85,12 +84,12 @@ async def test_alert_for_grave_news_on_real_holding(db_session, redis):
 async def test_one_alert_per_symbol_per_6h_rest_in_summary(db_session, redis):
     await held(db_session)
     rows = [await grave(db_session, f"Tesla downgrade by BNP, take {i}", hours_ago=i) for i in range(1, 5)]
-    out = await alerts.sentinel_alerts(db_session, redis, [r.id for r in rows], now=NOW, tz=TZ)
+    out = await alerts.sentinel_alerts(db_session, redis, [r.id for r in rows], now=NOW)
     assert out == {"avvisi": 1, "riepilogo": 0}
     assert [r.avviso for r in rows] == ["inviato", "in_riepilogo", "in_riepilogo", "in_riepilogo"]
     # the next round: the summary of the three, no new alert even for a new grave news item within 6 h
     later = await grave(db_session, "Another Tesla downgrade", hours_ago=0)
-    out = await alerts.sentinel_alerts(db_session, redis, [later.id], now=NOW + timedelta(minutes=15), tz=TZ)
+    out = await alerts.sentinel_alerts(db_session, redis, [later.id], now=NOW + timedelta(minutes=15))
     assert out == {"avvisi": 0, "riepilogo": 3}
     msgs = await outbox(db_session)
     assert len(msgs) == 2 and msgs[1].text.startswith("🗞 Altre notizie gravi già segnalate")
@@ -98,15 +97,14 @@ async def test_one_alert_per_symbol_per_6h_rest_in_summary(db_session, redis):
     assert later.avviso == "in_riepilogo"
     # after 6 hours a new grave news item is an alert again
     fresh = await grave(db_session, "Tesla probe opened", hours_ago=0)
-    out = await alerts.sentinel_alerts(db_session, redis, [fresh.id], now=NOW + timedelta(hours=6, minutes=1),
-                                       tz=TZ)
+    out = await alerts.sentinel_alerts(db_session, redis, [fresh.id], now=NOW + timedelta(hours=6, minutes=1))
     assert out["avvisi"] == 1
 
 
 async def test_no_alert_for_news_older_than_24h(db_session, redis):
     await held(db_session)
     c = await grave(db_session, "Old Tesla downgrade", hours_ago=25)
-    out = await alerts.sentinel_alerts(db_session, redis, [c.id], now=NOW, tz=TZ)
+    out = await alerts.sentinel_alerts(db_session, redis, [c.id], now=NOW)
     assert out == {"avvisi": 0, "riepilogo": 0} and c.avviso is None and await outbox(db_session) == []
 
 
@@ -126,7 +124,7 @@ async def test_no_second_alert_for_the_same_news_after_a_version_change(db_sessi
         db_session.add(c)
         again.append(c)
     await db_session.flush()
-    out = await alerts.sentinel_alerts(db_session, redis, [c.id for c in again], now=NOW, tz=TZ)
+    out = await alerts.sentinel_alerts(db_session, redis, [c.id for c in again], now=NOW)
     assert out == {"avvisi": 0, "riepilogo": 0} and await outbox(db_session) == []
     assert [c.avviso for c in again] == [None, None]
 
@@ -137,7 +135,7 @@ async def test_no_alert_without_verified_symbol_or_not_held_or_paper_portfolio(d
     b = await grave(db_session, "Nvidia downgrade", symbol="NVDA")  # not held
     c = await grave(db_session, "Apple downgrade", symbol="AAPL")  # held on paper only
     d = await grave(db_session, "Tesla news", grave_regola=False)  # not grave
-    out = await alerts.sentinel_alerts(db_session, redis, [a.id, b.id, c.id, d.id], now=NOW, tz=TZ)
+    out = await alerts.sentinel_alerts(db_session, redis, [a.id, b.id, c.id, d.id], now=NOW)
     assert out == {"avvisi": 0, "riepilogo": 0} and await outbox(db_session) == []
 
 

@@ -74,6 +74,9 @@ export interface GpuNewsFilters {
   direzione?: string;
   grave?: "true" | "false";
   simbolo?: string;
+  importanza?: "1" | "2" | "3";
+  /** words of the headline */
+  q?: string;
   prima_di?: number;
 }
 

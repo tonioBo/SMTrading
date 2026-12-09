@@ -46,7 +46,7 @@ async def state(env) -> dict:
 
 
 def job(env, clock) -> NewsLlmJob:
-    return NewsLlmJob(env.sm, env.redis, clock=clock, tz="Europe/Rome")
+    return NewsLlmJob(env.sm, env.redis, clock=clock)
 
 
 async def test_master_off_no_call(env):
@@ -118,7 +118,7 @@ async def test_alerts_only_when_sentinel_on(env, monkeypatch):
 
     seen = []
 
-    async def fake_alerts(session, redis, row_ids, *, now, tz):
+    async def fake_alerts(session, redis, row_ids, *, now):
         seen.append(list(row_ids))
         return {"avvisi": 0, "riepilogo": 0}
 

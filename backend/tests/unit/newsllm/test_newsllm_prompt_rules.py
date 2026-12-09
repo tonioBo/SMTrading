@@ -107,3 +107,12 @@ def test_cited_generic_first_word_not_enough():
     assert rules.cited("Bank of America raises dividend", "BAC", name)
     assert rules.cited("Tesla Falls 3%", "TSLA", "Tesla, Inc.")
     assert rules.name_core("Intesa Sanpaolo S.p.A.") == "intesa sanpaolo"
+
+
+def test_summary_fits_telegram_in_utf16_units():
+    """Telegram counts UTF-16 units: a summary of emoji-heavy titles still fits the outbox's limit."""
+    from smtrading.newsllm.alerts import SUMMARY_MAX, render_summary
+    from smtrading.telegram.render import utf16_len
+
+    text = render_summary([(f"S{i}", "🚀" * 120) for i in range(60)])
+    assert utf16_len(text) <= SUMMARY_MAX and "… e altre" in text

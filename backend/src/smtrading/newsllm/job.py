@@ -29,7 +29,6 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from smtrading.common.config import get_settings
 from smtrading.common.errors import SMTError
 from smtrading.connectors.service import record_health
 from smtrading.datasources import gateway
@@ -70,12 +69,10 @@ def in_backfill_window(now: datetime) -> bool:
 
 class NewsLlmJob:
     def __init__(self, sessionmaker: async_sessionmaker[AsyncSession], redis: Any, *,
-                 clock: Callable[[], datetime] = lambda: datetime.now(UTC), tz: str | None = None,
-                 check_s: float = CHECK_S) -> None:
+                 clock: Callable[[], datetime] = lambda: datetime.now(UTC), check_s: float = CHECK_S) -> None:
         self._sm = sessionmaker
         self._redis = redis
         self._clock = clock
-        self._tz = tz
         self._check_s = check_s
 
     async def run(self) -> None:
@@ -140,8 +137,7 @@ class NewsLlmJob:
             result["giro"] = res.classified
             if sw["sentinella"]:
                 async with self._sm() as s:
-                    told = await sentinel_alerts(s, self._redis, res.rows, now=now,
-                                                 tz=self._tz or get_settings().tz)
+                    told = await sentinel_alerts(s, self._redis, res.rows, now=now)
                     await s.commit()
                 day = now.astimezone(ROME).date().isoformat()
                 prev = state.get("avvisi") if isinstance(state.get("avvisi"), dict) else {}

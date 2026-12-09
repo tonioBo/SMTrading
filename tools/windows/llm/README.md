@@ -33,7 +33,10 @@ Lo script:
 2. controlla che `llama-server.exe` e il file del modello ci siano;
 3. scrive `D:\llm\llama-swap\config.yaml` e lo fa controllare a llama-swap (`-validate`);
 4. registra l'attività pianificata **«SMTrading llama-swap»**: all'accesso dell'utente, senza finestra
-   (`conhost --headless`), riavviata se si ferma.
+   (`conhost --headless`), con il riavvio automatico di Utilità di pianificazione se l'attività finisce in errore.
+   Che un llama-swap chiuso da Bitdefender o dal Task Manager conti come «errore» dietro `conhost` non è ancora
+   provato: la prima volta, chiuderlo a mano e guardare se riparte entro un minuto; se no, basta disconnettersi e
+   rientrare (o `Start-ScheduledTask -TaskName "SMTrading llama-swap"`).
 
 Prova (sul PC): `curl http://127.0.0.1:8091/health` → `OK`; `http://127.0.0.1:8091/ui` mostra modelli e log.
 

@@ -150,7 +150,7 @@ async def classify_batch(sm: async_sessionmaker[AsyncSession], redis, *, recent:
                     break
     except SMTError as e:  # never expected (failures are caught above): the batch ends quietly
         out.error = str(e.message)[:300]
-    failed = out.error is not None
+    failed = out.unreachable  # a stop for another reason (rate limit) is not «non raggiungibile» on the river
     if out.classified or failed:
         await pulses.add(redis, pulses.NEWS_LLM, "nuove" if recent else "recupero", ok=not failed,
                          n=max(out.classified, 1))

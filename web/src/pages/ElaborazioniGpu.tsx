@@ -159,6 +159,19 @@ function NewsTable() {
             </select>
           </div>
           <div className="space-y-1">
+            <Label htmlFor="gpu-importanza">Importanza</Label>
+            <select id="gpu-importanza" className={`${selectClass} w-28`} value={filters.importanza ?? ""} onChange={set("importanza")}>
+              <option value="">Tutte</option>
+              <option value="3">3 (alta)</option>
+              <option value="2">2</option>
+              <option value="1">1 (bassa)</option>
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="gpu-q">Cerca nel titolo</Label>
+            <Input id="gpu-q" className="w-48" value={filters.q ?? ""} onChange={set("q")} />
+          </div>
+          <div className="space-y-1">
             <Label htmlFor="gpu-simbolo">Simbolo</Label>
             <Input id="gpu-simbolo" className="w-28" value={filters.simbolo ?? ""} onChange={set("simbolo")} />
           </div>

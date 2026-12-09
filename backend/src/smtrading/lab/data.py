@@ -14,7 +14,7 @@ cuts on ``known_at`` for the look-ahead check, so these rules decide what «the 
   have read it, ``max(published_at, first_seen_at)`` + 15 minutes (the round's period), the same for the news
   classified later by the backfill (the reading depends on the headline only, and the model knows nothing after
   its training: owner-approved spec of 08/12); only the current version (prompt + model), only the readings that
-  succeeded, for the universe's symbols (verified, or the provider's tags) and the market-wide news (no symbol).
+  succeeded, for the universe's symbols (verified, or the provider's tags) and the market-wide news (the model named no company).
 
 The heavy sets (minute bars, ticks) are streamed from the database in chunks of
 :data:`CHUNK_ROWS` into one Parquet per symbol, ``data/<set>/<symbol>.parquet`` (the cage reads
@@ -175,7 +175,7 @@ _SESTANTE_WHERE = ("FROM sestante_snapshots WHERE symbol = ANY(:u) AND day >= :d
                    "AND status = 'ok' AND answered_at IS NOT NULL")
 _NEWSCLASS_WHERE = ("FROM news_classifications c JOIN news_items n ON n.id = c.news_id "
                     "WHERE c.version = :v AND c.esito = 'ok' AND n.published_at >= :a AND n.published_at < :b "
-                    "AND (c.simbolo = ANY(:u) OR n.symbols && CAST(:u AS varchar[]) OR c.simbolo IS NULL)")
+                    "AND (c.simbolo = ANY(:u) OR n.symbols && CAST(:u AS varchar[]) OR c.simbolo_modello IS NULL)")
 _LIGHT_WHERE = {"news": _NEWS_WHERE, "notizie_classificate": _NEWSCLASS_WHERE, "macro": _MACRO_WHERE, "sentiment": _SENTIMENT_WHERE,
                 "predictions": _PREDICTIONS_WHERE, "events": _EVENTS_WHERE,
                 "fundamentals_daily": _FUND_DAILY_WHERE, "sestante": _SESTANTE_WHERE}
