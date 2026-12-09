@@ -319,3 +319,72 @@ def test_render_alert_watch_layout():
         "Tipo: giudizio analisti",
         "Informazione, non un ordine.",
     ]
+
+
+# --- the alerts reach the agents (owner decision of 09/12 22:30) ---------------------------------------------------
+# Every alert sent (not the summaries) is also a `news.grave` row of the activity feed of each real-money portfolio it
+# names that an agent can access (the PM and the Risk Manager read the feed at every cycle): already told on Telegram
+# (`already_sent`), so the Notifier never repeats it; no row for a portfolio no agent can access (never a leak).
+
+
+async def agent_on(session, p, name=None):
+    from smtrading.agents import service as agents
+
+    agent, _ = await agents.create_agent(session, name or f"pm-{uuid.uuid4().hex[:6]}")
+    await agents.assign_portfolio(session, agent.id, p.id, "trade")
+    await session.flush()
+    return agent
+
+
+async def feed_rows(session):
+    from smtrading.activity.models import Activity
+
+    return list((await session.scalars(select(Activity).where(Activity.type == alerts.AGENT_ACTIVITY_TYPE)
+                                       .order_by(Activity.id))).all())
+
+
+async def test_alert_reaches_the_agents_of_the_real_portfolio(db_session, redis):
+    from smtrading.activity import service as activity
+
+    p = await held(db_session)
+    agent = await agent_on(db_session, p)
+    await write_quote(redis, Quote("TSLA", D(439), D(441), D(440), NOW, "t"))
+    c = await grave(db_session, "BNP Paribas cuts Tesla to Underperform")
+    await alerts.sentinel_alerts(db_session, redis, [c.id], now=NOW)
+    [m] = await outbox(db_session)
+    [row] = await feed_rows(db_session)
+    assert row.portfolio_id == p.id and row.agent_id is None and row.level == "warning"
+    assert row.telegram == "queued" and row.outbox_id == m.id
+    assert row.summary.startswith("NOTIZIA GRAVE · TSLA · in portafoglio")
+    assert "BNP Paribas cuts Tesla to Underperform" in row.summary
+    assert row.data == {"symbol": "TSLA", "caso": "portafoglio", "titolo": "BNP Paribas cuts Tesla to Underperform",
+                        "link": "https://example.test/n", "tipo": "giudizio_analisti",
+                        "motivo": "Downgrade a Underperform", "qty": "10", "risultato_pct": "10.0",
+                        "news_id": c.news_id, "nota": alerts.AGENT_NOTE}
+    items, _ = await activity.list_feed(db_session, agent.id, limit=10)
+    [seen] = [i for i in items if i["type"] == alerts.AGENT_ACTIVITY_TYPE]
+    assert seen["already_sent"] is True and seen["portfolio_id"] == p.id
+
+
+async def test_watch_alert_reaches_the_agents_and_no_row_without_an_agent(db_session, redis):
+    p = await portfolio(db_session)
+    lonely = await portfolio(db_session, code="RIT")  # no agent can access it: no row (never a leak)
+    await agent_on(db_session, p)
+    await instrument(db_session, "NVDA")
+    await signals_cache(redis, (p, "STR-406", "NVDA", True, False), (lonely, "STR-9", "NVDA", True, False))
+    c = await grave(db_session, "Nvidia sued by the SEC for fraud", symbol="NVDA")
+    await alerts.sentinel_alerts(db_session, redis, [c.id], now=NOW)
+    [row] = await feed_rows(db_session)
+    assert row.portfolio_id == p.id and row.data["caso"] == "osservazione"
+    assert row.data["osservazione"] == ["segnale d'ingresso STR-406 (scatterebbe ora)"]
+    assert "qty" not in row.data and row.summary.startswith("NOTIZIA GRAVE · NVDA · in osservazione")
+
+
+async def test_held_back_news_and_summaries_add_no_feed_rows(db_session, redis):
+    p = await held(db_session)
+    await agent_on(db_session, p)
+    first = await grave(db_session, "Tesla recalls 2 million cars")
+    second = await grave(db_session, "Tesla sued over recall", hours_ago=2)
+    await alerts.sentinel_alerts(db_session, redis, [first.id, second.id], now=NOW)
+    await alerts.sentinel_alerts(db_session, redis, [], now=NOW + timedelta(minutes=15))  # the summary
+    assert len(await outbox(db_session)) == 2 and len(await feed_rows(db_session)) == 1

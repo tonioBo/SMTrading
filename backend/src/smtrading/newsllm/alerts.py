@@ -19,6 +19,13 @@ message at the next round (`riepilogato`). At night the alerts ring too (owner 0
 Category `live` (a real-money message: never dropped as stale), origin `gpu` (the river's «Modello locale (GPU)»
 node). Informative only: no trading decision follows from an alert.
 
+The agents (owner 09/12 22:30): each alert sent (never a summary) is also a `news.grave` row (AGENT_ACTIVITY_TYPE)
+of the activity feed of each real-money portfolio it names that an agent can access, the PM and the Risk Manager
+reading the feed at every cycle: the portfolio's own case (portafoglio with its qty and result, or osservazione with
+its reasons), the headline, link, tipo and motivo. Marked as already told on Telegram (`queued`, the alert's outbox
+row): the Notifier never repeats it, the planner never sends it again. A portfolio no agent can access gets no row
+(it would be a leak, `sentinel.checks`). Bounded like the alerts: one per symbol every ALERT_EVERY.
+
 The position's result is read from the quote cache (no provider call): «risultato non disponibile» without a quote."""
 
 import logging
@@ -31,6 +38,10 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from smtrading.activity.mapping import MAX_SUMMARY
+from smtrading.activity.models import Activity, ActivityLevel, TelegramState
+from smtrading.activity.service import jsonb_safe
+from smtrading.agents.access import portfolios_with_agents
 from smtrading.engine.models import FILLABLE_STATUSES, Order, OrderSide
 from smtrading.marketdata.cache import read_quote
 from smtrading.newsllm import rules
@@ -38,6 +49,7 @@ from smtrading.newsllm.models import NewsClassification
 from smtrading.portfolios.models import Portfolio, real_money_portfolio_ids
 from smtrading.positions.models import Position
 from smtrading.storico.dati_models import NewsRow
+from smtrading.telegram.models import TelegramOutbox
 from smtrading.telegram.outbox import LIVE_CATEGORY, enqueue
 from smtrading.telegram.render import utf16_len
 from smtrading.valuation.service import mark_price
@@ -56,6 +68,10 @@ Holding = tuple[str, Decimal, Decimal | None]  # (portfolio, qty, result % or No
 Watch = tuple[str, str]  # (portfolio, why: «segnale d'ingresso STR-406 (scatterebbe ora)» | «ordine d'ingresso aperto»)
 HELD, WATCHED = "portafoglio", "osservazione"
 WATCH_NOTE = "Da tenere presente per l'ingresso: non è in posizione su un conto reale."
+AGENT_ACTIVITY_TYPE = "news.grave"
+AGENT_TITLE_MAX = 300
+AGENT_NOTE = ("Avviso della sentinella notizie (modello locale), già inviato su Telegram: è l'opinione del modello, "
+              "non un ordine. Verifica la notizia prima di agire.")
 
 
 def _qty(q: Decimal) -> str:
@@ -180,8 +196,49 @@ async def _watch(session: AsyncSession, redis: Any, symbols: set[str]) -> dict[s
     return out
 
 
-async def _send(session: AsyncSession, text: str) -> None:
-    await enqueue(session, source=SOURCE, category=LIVE_CATEGORY, level="warning", text=text)
+async def _send(session: AsyncSession, text: str) -> TelegramOutbox:
+    return await enqueue(session, source=SOURCE, category=LIVE_CATEGORY, level="warning", text=text)
+
+
+async def _tell_agents(session: AsyncSession, *, symbol: str, c: NewsClassification, n: NewsRow,
+                       holdings: list[Holding], watch: list[Watch], sent: TelegramOutbox) -> int:
+    """The alert's `news.grave` feed rows, one per named real-money portfolio an agent can access."""
+    held = {name: (qty, pct) for name, qty, pct in holdings}
+    watched: dict[str, list[str]] = defaultdict(list)
+    for name, why in watch:
+        if why not in watched[name]:
+            watched[name].append(why)
+    labels = set(held) | set(watched)
+    if not labels:
+        return 0
+    found = (await session.execute(
+        select(Portfolio.id, Portfolio.code, Portfolio.name)
+        .where(Portfolio.id.in_(real_money_portfolio_ids()),
+               or_(Portfolio.code.in_(labels), Portfolio.name.in_(labels))))).all()
+    by_label = {(code or name): pid for pid, code, name in found if (code or name) in labels}
+    reachable = await portfolios_with_agents(session, by_label.values())
+    title = (n.title or "")[:AGENT_TITLE_MAX]
+    rows = 0
+    for label, pid in sorted(by_label.items()):
+        if pid not in reachable:
+            continue
+        data: dict[str, Any] = {"symbol": symbol, "caso": HELD if label in held else WATCHED, "titolo": title,
+                                "link": n.link, "tipo": c.tipo, "motivo": c.motivo}
+        if label in held:
+            qty, pct = held[label]
+            data["qty"] = format(qty.normalize(), "f")
+            data["risultato_pct"] = (format(pct.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP), "f")
+                                     if pct is not None else None)
+        if watched.get(label):
+            data["osservazione"] = watched[label]
+        data["news_id"] = n.id
+        data["nota"] = AGENT_NOTE
+        case = "in portafoglio" if label in held else "in osservazione"
+        session.add(Activity(type=AGENT_ACTIVITY_TYPE, level=ActivityLevel.warning.value, agent_id=None,
+                             portfolio_id=pid, summary=f"NOTIZIA GRAVE · {symbol} · {case} · {title}"[:MAX_SUMMARY],
+                             data=jsonb_safe(data), telegram=TelegramState.queued.value, outbox_id=sent.id))
+        rows += 1
+    return rows
 
 
 async def _summary(session: AsyncSession) -> int:
@@ -229,8 +286,9 @@ async def sentinel_alerts(session: AsyncSession, redis: Any, row_ids: list[int],
             rest = items
             if last is None or now - last >= ALERT_EVERY:
                 c, n = items[0]
-                await _send(session, render_alert(symbol=symbol, title=n.title, link=n.link, tipo=c.tipo,
-                                                  motivo=c.motivo, holdings=holdings, watch=watch))
+                row = await _send(session, render_alert(symbol=symbol, title=n.title, link=n.link, tipo=c.tipo,
+                                                        motivo=c.motivo, holdings=holdings, watch=watch))
+                await _tell_agents(session, symbol=symbol, c=c, n=n, holdings=holdings, watch=watch, sent=row)
                 c.avviso, c.avvisato_at, c.avviso_per = "inviato", now, kind
                 sent += 1
                 rest = items[1:]
@@ -247,5 +305,5 @@ async def alerts_today(session: AsyncSession, since: datetime) -> int:
         NewsClassification.avviso == "inviato", NewsClassification.avvisato_at >= since)) or 0)
 
 
-__all__ = ["ALERT_EVERY", "HELD", "MAX_AGE", "WATCHED", "alerts_today", "render_alert", "render_summary",
+__all__ = ["AGENT_ACTIVITY_TYPE", "AGENT_NOTE", "ALERT_EVERY", "HELD", "MAX_AGE", "WATCHED", "alerts_today", "render_alert", "render_summary",
            "sentinel_alerts"]

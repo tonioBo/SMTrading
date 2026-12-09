@@ -52,6 +52,7 @@ from smtrading.datasources.predictions import TOPICS as PREDICTION_TOPICS
 from smtrading.marketdata.types import Capability
 from smtrading.mcp.runtime import ToolCtx, get_runtime, run_tool
 from smtrading.mcp.tools_market import _date, _int, _invalid, _str
+from smtrading.newsllm import agenti as news_agenti
 from smtrading.storico import dati as storico_dati
 
 MAX_FILINGS = 50
@@ -464,6 +465,15 @@ async def _rss_news(ctx: ToolCtx, q: str, n_days: int, n: int) -> list[dict] | N
         return None
 
 
+async def _classified(ctx: ToolCtx, provider: str, articles: list[dict]) -> list[dict]:
+    """Each article (title, url, domain, seen_at) with the local model's `classificazione` when it has read the
+    story SMTrading kept for it; the cached list itself is never changed."""
+    cards = await news_agenti.by_rows(ctx.session, [
+        storico_dati.news_row(provider, a.get("title"), a.get("url"), a.get("domain"), a.get("seen_at"))
+        if isinstance(a, dict) else None for a in articles])
+    return [{**a, news_agenti.FIELD: c} if c is not None else a for a, c in zip(articles, cards, strict=True)]
+
+
 async def _news_world(ctx: ToolCtx, query: Any, days: Any, limit: Any, language: Any) -> dict:
     """GDELT; when it does not answer (it throttles whole addresses), the RSS feeds."""
     q = _query(query)
@@ -480,10 +490,11 @@ async def _news_world(ctx: ToolCtx, query: Any, days: Any, limit: Any, language:
         if articles is None:
             raise
         return {"source": NEWS_RSS_SOURCE, "query": q, "language": lang, "days": n_days,
-                "count": len(articles), "articles": articles, "tone": None,
+                "count": len(articles), "articles": await _classified(ctx, "rssnews", articles), "tone": None,
                 "gdelt_unavailable": e.message, "note": NEWS_RSS_NOTE}
     return {"source": "GDELT", "query": q, "language": lang, "days": n_days,
-            "count": len(out["articles"]), **out, "attribution": gdelt.ATTRIBUTION,
+            "count": len(out["articles"]), **out, "articles": await _classified(ctx, "gdelt", out["articles"]),
+            "attribution": gdelt.ATTRIBUTION,
             "note": NEWS_WORLD_NOTE}
 
 
@@ -624,7 +635,9 @@ def register(mcp: MCPServer) -> None:
         articles newest first (title, link, site, language, country, seen_at; `limit` 1-50,
         default 20) and the average tone of the coverage (below 0 = negative). `language`:
         a source language in English, e.g. "english", "italian". One search every 5 seconds
-        at most, cached 15 minutes. Carries GDELT's attribution. Read only."""
+        at most, cached 15 minutes. Carries GDELT's attribution. An article the local model
+        has read carries `classificazione` (as in get_news: its opinion, verify the
+        headline). Read only."""
         params = {"query": query, "days": days, "limit": limit, "language": language}
         return await run_tool("get_news_world", params,
                               lambda ctx: _news_world(ctx, query, days, limit, language))

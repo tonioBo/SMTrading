@@ -16,10 +16,13 @@ from sqlalchemy import text
 
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.money import decimal_to_str
-from smtrading.mcp.dto import parse_int
+from smtrading.mcp.dto import parse_flag, parse_int
 from smtrading.mcp.runtime import ToolCtx, run_tool
+from smtrading.newsllm import agenti as news_agenti
+from smtrading.newsllm.settings import current_version
 
 MAX_NEWS = 200
+MAX_GRAVE_SCAN = 2000  # solo_gravi: the model's grave candidates read in the period, at most
 MAX_POINTS = 5000
 MAX_EVENTS = 500
 MAX_SERIES = 10
@@ -100,36 +103,60 @@ def _enum(v: Any, field: str, allowed: tuple[str, ...]) -> str | None:
 # --- get_news_history ---------------------------------------------------------------------------------------------
 
 
-async def _news(ctx: ToolCtx, symbol: Any, query: Any, since: Any, until: Any, limit: Any, source: Any) -> dict:
+async def _news(ctx: ToolCtx, symbol: Any, query: Any, since: Any, until: Any, limit: Any, source: Any,
+                solo_gravi: Any = None) -> dict:
     start, end = _range(since, until, NEWS_DAYS)
     n = _limit(limit, 50, MAX_NEWS)
-    where, params = ["published_at >= :a", "published_at < :b"], {"a": start, "b": end, "n": n + 1}
+    only_grave = parse_flag(solo_gravi, "solo_gravi")
+    where, params = ["n.published_at >= :a", "n.published_at < :b"], {"a": start, "b": end, "n": n + 1}
     sym = None
     if symbol is not None and str(symbol).strip():
         if not isinstance(symbol, str):
             raise _invalid("symbol", "symbol: un simbolo, es. \"AAPL\"")
         sym = symbol.strip().upper()
-        where.append("symbols @> ARRAY[CAST(:sym AS varchar)]")
+        tagged = "n.symbols @> ARRAY[CAST(:sym AS varchar)]"
+        # solo_gravi: also a story the model tied to the symbol (its verified symbol)
+        where.append(f"({tagged} OR c.simbolo = :sym)" if only_grave else tagged)
         params["sym"] = sym
     q = None
     if query is not None and str(query).strip():
         q = str(query).strip()
         if len(q) < 2 or len(q) > 200:
             raise _invalid("query", "query: da 2 a 200 caratteri")
-        where.append("to_tsvector('simple', title) @@ plainto_tsquery('simple', :q)")
+        where.append("to_tsvector('simple', n.title) @@ plainto_tsquery('simple', :q)")
         params["q"] = q
     if source is not None and str(source).strip():
-        where.append("(lower(provider) = :src OR lower(source) = :src)")
+        where.append("(lower(n.provider) = :src OR lower(n.source) = :src)")
         params["src"] = str(source).strip().lower()
+    join = ""
+    if only_grave:
+        # the model's candidates; the opinion pieces are dropped below (rules.final_grave), so read them all
+        join = ("JOIN news_classifications c ON c.news_id = n.id AND c.version = :v AND c.esito = 'ok' "
+                "AND (c.grave_regola OR c.grave_modello) ")
+        params["v"] = await current_version(ctx.session)
+        params["n"] = MAX_GRAVE_SCAN
     rows = (await ctx.session.execute(text(
-        "SELECT title, source, provider, published_at, first_seen_at, link, symbols, language, country, tone "
-        f"FROM news_items WHERE {' AND '.join(where)} ORDER BY published_at DESC, id DESC LIMIT :n"), params)).all()
-    items = [{"published_at": _iso(r.published_at), "title": r.title, "site": r.source, "link": r.link,
-              "symbols": list(r.symbols or []), "language": r.language, "country": r.country, "tone": _num(r.tone),
-              "provider": r.provider, "first_seen_at": _iso(r.first_seen_at)} for r in rows[:n]]
-    return {"symbol": sym, "query": q, "from": start.isoformat(), "to": end.isoformat(), "count": len(items),
-            "truncated": len(rows) > n, "items": items,
-            "note": "Headline, site, time, link and symbols only (never the article: open the link). " + NOTE}
+        "SELECT n.id, n.title, n.source, n.provider, n.published_at, n.first_seen_at, n.link, n.symbols, "
+        f"n.language, n.country, n.tone FROM news_items n {join}WHERE {' AND '.join(where)} "
+        "ORDER BY n.published_at DESC, n.id DESC LIMIT :n"), params)).all()
+    cards = await news_agenti.by_news_ids(ctx.session, [r.id for r in rows] if only_grave else
+                                          [r.id for r in rows[:n]])
+    if only_grave:
+        rows = [r for r in rows if (cards.get(r.id) or {}).get("grave")]
+    items = []
+    for r in rows[:n]:
+        item = {"published_at": _iso(r.published_at), "title": r.title, "site": r.source, "link": r.link,
+                "symbols": list(r.symbols or []), "language": r.language, "country": r.country,
+                "tone": _num(r.tone), "provider": r.provider, "first_seen_at": _iso(r.first_seen_at)}
+        if r.id in cards:
+            item[news_agenti.FIELD] = cards[r.id]
+        items.append(item)
+    out = {"symbol": sym, "query": q, "from": start.isoformat(), "to": end.isoformat(), "count": len(items),
+           "truncated": len(rows) > n, "items": items,
+           "note": "Headline, site, time, link and symbols only (never the article: open the link). " + NOTE}
+    if only_grave:
+        out["solo_gravi"] = True
+    return out
 
 
 # --- get_macro_history --------------------------------------------------------------------------------------------
@@ -280,16 +307,20 @@ def register(mcp: MCPServer) -> None:
     @mcp.tool(structured_output=False)
     async def get_news_history(
         symbol: str | None = None, query: str | None = None, since: str | None = None, until: str | None = None,
-        limit: int | str | None = 50, source: str | None = None,
+        limit: int | str | None = 50, source: str | None = None, solo_gravi: bool | str | None = False,
     ) -> CallToolResult:
         """News SMTrading has read (its own database; no source is called): headline, site, published time, link,
         symbols, language and country when known, newest first. Filters: `symbol` (e.g. "AAPL"), `query` (words of
         the headline), `source` (provider or site), `since` / `until` (dates or ISO timestamps; default the last 7
         days), `limit` 1-200 (default 50; `truncated` true when more exist). Never the article text: open the link.
-        Read only."""
-        params = {"symbol": symbol, "query": query, "since": since, "until": until, "limit": limit, "source": source}
+        An item the local model has read carries `classificazione` {tipo, grave, direzione, motivo,
+        simbolo_verificato, classificata_at} (absent: not read yet): the model's opinion, not a fact; verify the
+        headline before acting. `solo_gravi` true: only the items it read as grave (with `symbol`: tagged with it
+        or tied to it by the model). Read only."""
+        params = {"symbol": symbol, "query": query, "since": since, "until": until, "limit": limit, "source": source,
+                  "solo_gravi": solo_gravi}
         return await run_tool("get_news_history", params,
-                              lambda ctx: _news(ctx, symbol, query, since, until, limit, source))
+                              lambda ctx: _news(ctx, symbol, query, since, until, limit, source, solo_gravi))
 
     @mcp.tool(structured_output=False)
     async def get_macro_history(
