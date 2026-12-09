@@ -121,6 +121,8 @@ JOB_INTERVALS: dict[str, float] = {
     # the lab's nightly snapshot (Yahoo fundamentals, Sestante): a pass every lab.snapshot.CHECK_S, a tick per symbol
     # while it works (idle outside the night window)
     "lab istantanea": 60,
+    # the local model's news reading (smtrading.newsllm.job): a pass every CHECK_S, also with its switches off
+    "notizie modello locale": 60,
 }
 SCALPER = "scalper"
 LATE_FACTOR = 3  # a pass later than 3 intervals is late
@@ -128,7 +130,7 @@ GATED_JOBS = ("protection alarm", "goal alerts", "plan closer", "pre-open check"
               "hand-off watchdog", "weekly report", "system sentinel",
               "broker tradability", "scalper", "intraday", "neurograph export", "neurograph barre1m",
               "neurograph portafoglio", "twins", "twins recap", "catalog liquidity",
-              "lab nightly", "lab istantanea")
+              "lab nightly", "lab istantanea", "notizie modello locale")
 GATE_GRACE_S = 15 * 60  # the gated jobs may wait for the startup gate this long
 CONNECTOR_CHECK_LATE_S = 15 * 60
 PAPERCLIP_LATE_S = 15 * 60

@@ -124,6 +124,7 @@ class SystemSentinel:
         await guarded("log", ("errlog",), lambda: self._check_errlog(now))
         await guarded("identità", ("author",), lambda: self._check_security(now, covered))
         await guarded("registro", ("leak",), lambda: self._check_leaks(now, cursor, cursors))
+        await guarded("notizie", ("newsllm",), lambda: self._check_newsllm(now))
         await self._record(now, findings, covered, errors, cursors)
 
     # -- checks ----------------------------------------------------------------------------
@@ -245,6 +246,15 @@ class SystemSentinel:
                 .order_by(Activity.id).limit(LEAK_MAX_ROWS))).all()
         cursors["activity"] = int(top)
         return checks.leak_findings([tuple(r) for r in rows], now, self._tz)
+
+    async def _check_newsllm(self, now: datetime) -> list[Finding] | None:
+        """«Sentinella cieca»: the local model's job state (smtrading.newsllm)."""
+        from smtrading.newsllm import settings as newsllm_settings
+
+        async with self._sm() as session:
+            switches = await newsllm_settings.load_switches(session)
+            state = await newsllm_settings.load_state(session)
+        return checks.newsllm_findings(switches, state, checks.markets_open(now), now, self._tz)
 
     # -- state and messages ----------------------------------------------------------------
 

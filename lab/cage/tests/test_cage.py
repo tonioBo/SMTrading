@@ -479,3 +479,22 @@ def signals(data):
     r = result(job)
     assert set(r["full"]["signals"]["AAA"].values()) == {"buy"}
     assert set(r["cut-2024-01-08"]["signals"]["AAA"].values()) == {"hold"}
+
+
+def test_cut_hides_classified_news_known_after_cutoff(tmp_path):
+    """The local model's classified news (notizie_classificate) is a light set cut on known_at like the others."""
+    nc = pd.DataFrame({"title": ["AAA taglia le stime", "AAA indagine"], "simbolo": ["AAA", "AAA"],
+                       "grave": [True, True], "known_at": pd.to_datetime(["2024-01-05T12:20Z", "2024-01-09T00:10Z"])})
+    code = '''
+def signals(data):
+    seen = len(data.notizie_classificate)
+    sig = "buy" if seen == 2 else "hold" if seen == 1 else "sell"
+    return {s: [sig] * len(data.days(s)) for s in data.universe}
+'''
+    job = make_job(tmp_path, code, [{"name": "full", "cutoff": None},
+                                    {"name": "cut-2024-01-08", "cutoff": "2024-01-08"}],
+                   days=10, extra={"notizie_classificate": nc})
+    process_job(job, LIMITS)
+    r = result(job)
+    assert set(r["full"]["signals"]["AAA"].values()) == {"buy"}
+    assert set(r["cut-2024-01-08"]["signals"]["AAA"].values()) == {"hold"}

@@ -16,5 +16,6 @@ from smtrading.datasources import (  # noqa: F401  (registration)
     sec_edgar,
 )
 from smtrading.datasources.base import DATA_SOURCES
+from smtrading.newsllm import client as _local_llm  # noqa: F401  (registration: the local model)
 
 __all__ = ["DATA_SOURCES"]

@@ -126,6 +126,7 @@ LABELS: dict[str, str] = {
     "markets.neurograph_indirizzo_prova": "Prova del collegamento con il Sestante",
     "markets.neurograph_storico": "Modifica dell'invio dello storico dei prezzi al Sestante",
     "markets.lab_istantanea": "Istantanea del laboratorio: interruttore Sestante",
+    "system.gpu_switches": "Elaborazioni GPU: interruttori",
     "markets.auto_add": "Aggiunta automatica strumenti",
     "markets.instrument_create": "Creazione strumento",
     "markets.instrument_update": "Modifica strumento",
@@ -309,6 +310,7 @@ ROUTE_ACTIONS: dict[tuple[str, str], str] = {
     ("POST", "/api/neurograph-indirizzo/prova"): "markets.neurograph_indirizzo_prova",
     ("PUT", "/api/storico-prezzi/neurograph"): "markets.neurograph_storico",
     ("PUT", "/api/lab-istantanea"): "markets.lab_istantanea",
+    ("PUT", "/api/elaborazioni-gpu/interruttori"): "system.gpu_switches",
 }
 
 LOGIN = ("POST", "/api/auth/login")

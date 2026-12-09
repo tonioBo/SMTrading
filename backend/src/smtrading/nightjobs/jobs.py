@@ -397,6 +397,31 @@ async def _snapshot_plan(ctx: Ctx) -> Plan | None:
     return Plan(at=time(23, 45), until=time(5, 0), weekdays=WEEKDAYS)
 
 
+async def _news_backfill_plan(ctx: Ctx) -> Plan | None:
+    from smtrading.newsllm import job as newsllm_job
+    from smtrading.newsllm.settings import load_switches
+    sw = await load_switches(ctx.session)
+    if not (sw["modello"] and sw["recupero"]):
+        return None
+    return Plan(at=newsllm_job.BACKFILL_FROM, until=newsllm_job.BACKFILL_TO)
+
+
+async def _news_backfill(ctx: Ctx, occ) -> Outcome:
+    """The local model's backfill of the past news (smtrading.newsllm.job): its state of that night."""
+    from smtrading.newsllm.settings import load_state
+    st = await load_state(ctx.session)
+    rec = st.get("recupero") if isinstance(st.get("recupero"), dict) else {}
+    if rec.get("notte") == _local_date(occ[0][0], ROME).isoformat():
+        qty = f"{_num(int(rec.get('classificate') or 0))} notizie classificate, {int(rec.get('errori') or 0)} errori"
+        if rec.get("finito"):
+            qty += " (recupero completato)"
+        esito = OK if ctx.now >= occ[0][1] or rec.get("finito") else IN_CORSO
+        return Outcome(esito, inizio=occ[0][0], fine=_aware(rec.get("ultimo_at")), quantita=qty)
+    missing = ("modello locale non raggiungibile" if st.get("unreachable_since")
+               else "nessuna notizia classificata stanotte")
+    return pending(ctx, occ, timedelta(minutes=30), missing)
+
+
 async def _lab_snapshot(ctx: Ctx, occ) -> Outcome:
     day = _local_date(occ[0][0], ROME).isoformat()
     rows = [r for r in await ctx.runs("lab.snapshot") if r.key.startswith(day + ":")]
@@ -525,6 +550,10 @@ JOBS: tuple[Job, ...] = (
         "Riempie lo storico delle barre (giornaliere e al minuto) degli anni passati",
         "Redis «storico:lavoro» (ultima passata)",
         Plan(at=time(0, 30), until=time(7, 30)), _storico_night),
+    Job("notizie_recupero", "Notizie: recupero col modello locale", PROGRAMMA, "ogni giorno 00:30–06:30",
+        "Fa leggere al modello locale (GPU di casa) le notizie passate, 15 al minuto, per l'archivio e il Laboratorio",
+        "app_settings «newsllm.state» (recupero della notte)",
+        _news_backfill_plan, _news_backfill, off_reason="spento dalla pagina Elaborazioni GPU"),
     Job("screener_crypto", "Screener tecnico: crypto", PROGRAMMA, "ogni giorno 00:30 UTC (01:30)",
         "Ricalcola gli indicatori dello screener per le crypto",
         "job_runs «market screener» (chiave giorno:crypto)",

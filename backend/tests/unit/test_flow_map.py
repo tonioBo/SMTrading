@@ -51,12 +51,12 @@ def test_every_broker_kind_has_a_label():
 
 def test_static_nodes():
     assert set(STATIC_NODES) == {"pc", "portal", "mcp", "rules", "ng", "eng", "db", "px", "sync", "sim", "tg",
-                                 "tv", "twins", "wake", "sorv", "ds", "sp", "gabbia"}
+                                 "tv", "twins", "wake", "sorv", "ds", "sp", "gabbia", "gpu"}
     columns = {k: n["column"] for k, n in STATIC_NODES.items()}
     assert columns == {"pc": 1, "portal": 1, "mcp": 2, "rules": 2, "twins": 2, "wake": 2, "sorv": 2,
                        "ng": 3, "eng": 3,
                        "db": 3,
-                       "px": 3, "ds": 3, "sp": 3, "gabbia": 3,
+                       "px": 3, "ds": 3, "sp": 3, "gabbia": 3, "gpu": 3,
                        "sync": 4, "sim": 4, "tg": 4, "tv": 4}
     kinds = {"agent", "core", "db", "data", "ng", "tg", "tv", "broker"}
     for n in STATIC_NODES.values():
@@ -160,8 +160,10 @@ def test_data_sources_node_is_real():
     assert {"FINRA", "Eurostat", "CFTC", "GDELT"} <= set(DATA_SOURCE_LABELS.values())
     ds = STATIC_NODES["ds"]
     assert ds["label"] == "Fonti dati" and ds["kind"] == "data"
-    for label in DATA_SOURCE_LABELS.values():
-        assert label in ds["description"], label
+    from smtrading.flow.map import connector_hub
+    for name, label in DATA_SOURCE_LABELS.items():
+        if connector_hub(name) == "ds":  # the local model sits around its own node «Modello locale (GPU)»
+            assert label in ds["description"], label
     assert ("mcp", "ds") in STATIC_LINKS and link_key("ds", "mcp") == "mcp|ds"
     # the MCP reads it; since 04/12 its answers are also kept in the history (storico.dati)
     assert [p for p in STATIC_LINKS if "ds" in p] == [("mcp", "ds"), ("ds", "sp")]
@@ -287,6 +289,7 @@ _DYNAMIC_LINKS = {
     frozenset(p) for p in (
         # Telegram messages: drawn from the node that sends them (telegram.outbox.ORIGINS)
         ("eng", "tg"), ("sorv", "tg"), ("sync", "tg"), ("rules", "tg"), ("portal", "tg"), ("twins", "tg"),
+        ("gpu", "tg"),  # the news sentinel of the local model (origin `gpu`)
         ("sorv", "eng"),  # a system order: ["sorv", *path]
         ("portal", "eng"), ("portal", "db"),  # a portal action (PORTAL_ROUTES)
         ("px", "ng"),  # NG_SEND_ROUTE
@@ -319,3 +322,33 @@ def test_the_price_history_tells_the_lab_snapshot():
     """The lab's nightly snapshot (lab.snapshot) writes into the history the lab reads: the node says so."""
     from smtrading.flow.map import STATIC_NODES
     assert "istantanea notturna per il Laboratorio" in STATIC_NODES["sp"]["description"]
+
+
+def test_gpu_node_links_and_origin():
+    """«Modello locale (GPU)»: reads the news from the history and writes the classifications back (sp|gpu, the
+    write travelling backwards), sends the news sentinel's alerts to Telegram (origin `gpu`), its connector around
+    it; the lab reads the classifications from the history (sp → gabbia)."""
+    from smtrading.flow.map import CONNECTOR_HUBS, STATIC_LINKS, connector_hub, link_key
+    from smtrading.telegram.outbox import ORIGINS
+
+    gpu = STATIC_NODES["gpu"]
+    assert gpu["label"] == "Modello locale (GPU)" and gpu["column"] == 3
+    assert ("sp", "gpu") in STATIC_LINKS and ("gpu", "tg") in STATIC_LINKS and ("sp", "gabbia") in STATIC_LINKS
+    assert link_key("gpu", "sp") == "sp|gpu"
+    assert "gpu" in ORIGINS and "gpu" in CONNECTOR_HUBS and connector_hub("local_llm") == "gpu"
+    assert link_key("conn:local_llm", "gpu") == "conn:local_llm|gpu"
+
+
+def test_news_llm_pulse_event():
+    from datetime import UTC, datetime
+
+    from smtrading.flow.events import _pulse_event
+    from smtrading.flow.pulses import NEWS_LLM, Pulse
+
+    end = datetime(2026, 12, 8, 21, 1, tzinfo=UTC)
+    e = _pulse_event(Pulse(100, end, NEWS_LLM, ("nuove",), "ok", 12))
+    assert e["path"] == ["gpu", "sp"] and e["hops"] == ["classificate: 12 notizie"] and e["count"] == 12
+    e = _pulse_event(Pulse(100, end, NEWS_LLM, ("recupero",), "ok", 15))
+    assert e["hops"] == ["recupero: 15 notizie classificate"]
+    e = _pulse_event(Pulse(100, end, NEWS_LLM, ("nuove",), "error", 1))
+    assert e["hops"] == ["modello locale non raggiungibile"] and e["outcome"] == "error"

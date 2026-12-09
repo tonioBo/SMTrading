@@ -21,6 +21,7 @@ import smtrading.lab.snapshot_models
 import smtrading.ledger.models
 import smtrading.marketsportal.models
 import smtrading.neurograph.models
+import smtrading.newsllm.models
 import smtrading.options.models
 import smtrading.paperclip.models
 import smtrading.portfolios.models

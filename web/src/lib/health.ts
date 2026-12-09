@@ -51,6 +51,7 @@ export const JOB_LABELS: Record<string, string> = {
   "neurograph storico": "Sestante: storico dei prezzi e dei dati",
   "data source warm-up": "Preriscaldamento fonti dati",
   "lab nightly": "Segnali del Laboratorio",
+  "notizie modello locale": "Notizie: modello locale (GPU)",
 };
 
 export const ASSET_CLASS_LABELS: Record<string, string> = {

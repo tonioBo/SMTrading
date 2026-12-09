@@ -73,3 +73,21 @@ def test_signal_shape_errors(raw, needle):
     with pytest.raises(SMTError) as e:
         parse_signals(raw, DAYS)
     assert e.value.code == ErrorCode.INVALID_ORDER and needle in e.value.message
+
+
+def test_classified_news_set_is_declarable():
+    d = parse_declaration(decl(sets=["notizie_classificate", "news"]))
+    assert d.sets == ["bars_1d", "news", "notizie_classificate"]
+
+
+def test_classified_news_known_at():
+    from datetime import UTC, datetime
+
+    from smtrading.lab.data import news_class_known_at
+    pub = datetime(2026, 12, 8, 10, 0, tzinfo=UTC)
+    assert news_class_known_at(pub, datetime(2026, 12, 8, 10, 5, tzinfo=UTC)) == datetime(2026, 12, 8, 10, 20,
+                                                                                         tzinfo=UTC)
+    # a news item found later (the backfill of a provider's archive): when SMTrading saw it + 15 minutes
+    seen = datetime(2027, 3, 1, 9, 0, tzinfo=UTC)
+    assert news_class_known_at(pub, seen) == datetime(2027, 3, 1, 9, 15, tzinfo=UTC)
+    assert news_class_known_at(pub, None) == datetime(2026, 12, 8, 10, 15, tzinfo=UTC)

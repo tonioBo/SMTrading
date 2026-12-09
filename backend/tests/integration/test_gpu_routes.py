@@ -1,0 +1,106 @@
+"""`/api/elaborazioni-gpu`: the admin page of the local GPU jobs (all off after deploy; the master switch is the
+`local_llm` connector), its audited switches and the classified news with filters."""
+
+# ruff: noqa: F811  (the `env` fixture of test_admin_users, imported then requested)
+
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
+from test_admin_users import env  # noqa: F401
+
+from smtrading.agents.models import McpAuditLog
+from smtrading.connectors.models import Connector
+from smtrading.newsllm.models import NewsClassification
+from smtrading.newsllm.settings import current_version
+from smtrading.storico.dati_models import NewsRow
+from smtrading.useractivity.catalog import ROUTE_ACTIONS
+
+
+async def admin_client(env):
+    email, _ = await env.add_user("admin")
+    return await env.client(email)
+
+
+async def test_get_defaults_all_off(env):
+    c = await admin_client(env)
+    r = await c.get("/api/elaborazioni-gpu")
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert b["interruttori"] == {"modello": False, "classificazione": False, "sentinella": False,
+                                 "recupero": False}
+    assert b["modello"]["indirizzo"] == "http://host.docker.internal:8091"
+    assert b["modello"]["nome"] == "qwen3-4b-instruct-2507" and b["modello"]["raggiungibile"] is None
+    assert b["classificazione"]["ogni_minuti"] == 15 and b["classificazione"]["in_coda"] == 0
+    assert b["sentinella"]["cieca"] == "spenta" and b["sentinella"]["ultime_gravi"] == []
+    assert b["recupero"]["finestra"] == "00:30–06:30" and b["recupero"]["da_fare"] == 0
+
+
+async def test_put_switches_audited_and_master_drives_connector(env):
+    c = await admin_client(env)
+    r = await c.put("/api/elaborazioni-gpu/interruttori", json={"modello": True, "classificazione": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["interruttori"] == {"modello": True, "classificazione": True, "sentinella": False,
+                                        "recupero": False}
+    async with env.sm() as s:
+        assert (await s.get(Connector, "local_llm")).enabled is True
+        audit = (await s.scalars(select(McpAuditLog).where(McpAuditLog.method == "admin:elaborazioni_gpu"))).all()
+    assert audit and audit[-1].params["modello"] is True and audit[-1].params["by"]
+    assert (await c.put("/api/elaborazioni-gpu/interruttori", json={})).status_code == 400
+    assert (await c.put("/api/elaborazioni-gpu/interruttori", json={"modello": "si"})).status_code in (400, 422)
+    assert ROUTE_ACTIONS[("PUT", "/api/elaborazioni-gpu/interruttori")] == "system.gpu_switches"
+
+
+async def test_list_filters_and_paging(env):
+    c = await admin_client(env)
+    now = datetime.now(UTC)
+    async with env.sm() as s:
+        v = await current_version(s)
+        for i, (tipo, direzione, grave, sym) in enumerate((("giudizio_analisti", "negativa", True, "TSLA"),
+                                                           ("macro", "neutra", False, None),
+                                                           ("utili", "positiva", False, "AAPL"))):
+            importanza = 3 if i == 0 else 2
+            n = NewsRow(link_key=f"l{i}", title_key=f"t{i}", title=f"Notizia {i}", provider="yahoo",
+                        published_at=now - timedelta(hours=i), link=f"https://example.test/{i}", symbols=["X"])
+            s.add(n)
+            await s.flush()
+            s.add(NewsClassification(news_id=n.id, version=v, model="m", esito="ok", simbolo=sym,
+                                     simbolo_modello=sym, tipo=tipo, direzione=direzione, importanza=importanza,
+                                     grave_regola=grave, motivo="m"))
+        await s.commit()
+    items = (await c.get("/api/elaborazioni-gpu/notizie")).json()["items"]
+    assert [i["titolo"] for i in items] == ["Notizia 0", "Notizia 1", "Notizia 2"]
+    assert items[0]["etichette"] == ["X"] and items[0]["grave_regola"] is True
+    assert [i["tipo"] for i in (await c.get("/api/elaborazioni-gpu/notizie", params={"tipo": "macro"})).json()[
+        "items"]] == ["macro"]
+    assert [i["simbolo"] for i in (await c.get("/api/elaborazioni-gpu/notizie",
+                                              params={"grave": "true"})).json()["items"]] == ["TSLA"]
+    assert len((await c.get("/api/elaborazioni-gpu/notizie", params={"direzione": "positiva",
+                                                                      "simbolo": "aapl"})).json()["items"]) == 1
+    page = (await c.get("/api/elaborazioni-gpu/notizie", params={"limit": 2})).json()
+    assert len(page["items"]) == 2 and page["prossimo"]
+    rest = (await c.get("/api/elaborazioni-gpu/notizie", params={"limit": 2, "prima_di": page["prossimo"]})).json()
+    assert [i["titolo"] for i in rest["items"]] == ["Notizia 2"] and rest["prossimo"] is None
+    assert (await c.get("/api/elaborazioni-gpu/notizie", params={"tipo": "boh"})).status_code == 400
+    assert [i["importanza"] for i in (await c.get("/api/elaborazioni-gpu/notizie",
+                                                 params={"importanza": 3})).json()["items"]] == [3]
+    assert (await c.get("/api/elaborazioni-gpu/notizie", params={"importanza": 4})).status_code == 400
+    assert [i["titolo"] for i in (await c.get("/api/elaborazioni-gpu/notizie",
+                                             params={"q": "notizia 1"})).json()["items"]] == ["Notizia 1"]
+    async with env.sm() as s:  # a past news classified by tonight's backfill: not in the day's round counts
+        old = NewsRow(link_key="lold", title_key="told", title="Vecchia", provider="yahoo",
+                      published_at=now - timedelta(days=90), first_seen_at=now - timedelta(days=90))
+        s.add(old)
+        await s.flush()
+        s.add(NewsClassification(news_id=old.id, version=v, model="m", esito="ok", tipo="macro",
+                                 direzione="neutra", importanza=1, motivo="m"))
+        await s.commit()
+    b = (await c.get("/api/elaborazioni-gpu")).json()
+    assert b["classificazione"]["oggi"] == 3 and b["classificazione"]["gravi_oggi"] == 1
+    assert [g["simbolo"] for g in b["sentinella"]["ultime_gravi"]] == ["TSLA"]
+
+
+async def test_non_admin_forbidden(env):
+    email, _ = await env.add_user("viewer")
+    c = await env.client(email)
+    assert (await c.get("/api/elaborazioni-gpu")).status_code == 403
+    assert (await c.put("/api/elaborazioni-gpu/interruttori", json={"modello": True})).status_code == 403

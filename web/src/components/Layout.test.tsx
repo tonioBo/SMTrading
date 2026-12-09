@@ -93,6 +93,7 @@ describe("Layout", () => {
       "Broker",
       "Riconciliazione",
       "Connettori",
+      "Elaborazioni GPU",
       "Commissioni",
       "Rischio e margine",
       "Registro attività",

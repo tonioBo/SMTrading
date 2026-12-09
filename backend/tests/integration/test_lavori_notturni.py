@@ -227,3 +227,47 @@ async def test_every_portal_user_reads_it(sm, client):
                         "esito", "motivo", "inizio", "fine", "durata_s", "quantita"}
     assert [g["tipo"] for g in body["strategie"]["gruppi"]] == [
         "laboratorio", "gemelli", "regole_automatiche", "agenti"]
+
+
+async def _newsllm(sm, switches: dict | None, state: dict | None) -> dict:
+    from smtrading.connectors.models import Connector
+    async with sm() as s:
+        if switches is not None:
+            s.add(AppSetting(key="newsllm.switches", value=switches))
+            conn = await s.get(Connector, "local_llm")
+            conn.enabled = bool(switches.get("modello"))
+        if state is not None:
+            s.add(AppSetting(key="newsllm.state", value=state))
+        await s.commit()
+    return {}
+
+
+async def _recupero(sm, redis_url, now) -> dict:
+    redis = await _redis(redis_url)
+    try:
+        async with sm() as s:
+            out = await lavori_notturni(s, redis, now, _Settings())
+    finally:
+        await redis.delete(JOBS_KEY, "storico:lavoro")
+        await redis.aclose()
+    return {r["id"]: r for r in out["lavori"]}["notizie_recupero"]
+
+
+async def test_news_backfill_off_then_done(sm, redis_url):
+    """«Notizie: recupero col modello locale» (00:30–06:30): off until switched on from «Elaborazioni GPU»; then
+    judged on the job's state (newsllm.state.recupero of that night)."""
+    job = await _recupero(sm, redis_url, NOW.astimezone(UTC))
+    assert job["esito"] == "non_previsto" and job["motivo"] == "spento dalla pagina Elaborazioni GPU"
+    await _newsllm(sm, {"modello": True, "classificazione": True, "sentinella": False, "recupero": True},
+                   {"recupero": {"notte": "2026-12-08", "classificate": 600, "errori": 3,
+                                 "ultimo_at": rome(8, 6, 29).isoformat(), "finito": False}})
+    job = await _recupero(sm, redis_url, NOW.astimezone(UTC))
+    assert job["esito"] == "ok" and job["quantita"] == "600 notizie classificate, 3 errori"
+
+
+async def test_news_backfill_nothing_when_model_away(sm, redis_url):
+    await _newsllm(sm, {"modello": True, "classificazione": True, "sentinella": False, "recupero": True},
+                   {"unreachable_since": rome(7, 20).isoformat(),
+                    "recupero": {"notte": "2026-12-07", "classificate": 15, "errori": 0, "finito": False}})
+    job = await _recupero(sm, redis_url, NOW.astimezone(UTC))
+    assert job["esito"] == "saltato" and job["motivo"] == "modello locale non raggiungibile"

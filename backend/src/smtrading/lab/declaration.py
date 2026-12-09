@@ -11,7 +11,7 @@ from smtrading.backtest import precomputed
 from smtrading.common.errors import ErrorCode, SMTError
 
 SETS = ("bars_1d", "bars_1m", "ticks", "news", "macro", "sentiment", "predictions", "events",
-        "fundamentals_daily", "sestante")
+        "fundamentals_daily", "sestante", "notizie_classificate")
 MAX_SYMBOLS = 50
 MAX_WARMUP = 2000
 DESC_MIN, DESC_MAX = 20, 1000

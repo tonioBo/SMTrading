@@ -5,7 +5,7 @@ worker's OutboxSender.
 «Fiume dei flussi» node that sends it (ORIGINS): `sorv` the monitoring jobs (sentinel, alarms, goal alerts,
 summaries, backups, Paperclip watchdog, Sestante sends), `sync` the broker side, `eng` messages about an order
 (the activity feed's fills and orders, protections, the day and plan closes), `rules` the automatic rules, `wake`
-the day wake without an agent, `portal` a portal action. A plain "system" (older rows) is read as `sorv`."""
+the day wake without an agent, `portal` a portal action, `gpu` the local model's news sentinel (smtrading.newsllm). A plain "system" (older rows) is read as `sorv`."""
 
 import uuid
 from datetime import timedelta
@@ -29,7 +29,7 @@ MAX_DOCUMENT_BYTES = 20 * 1024 * 1024  # a document row: at most 20 MB
 CAPTION_MAX_LEN = 1024  # Telegram's limit of a caption, in UTF-16 units
 DOCUMENT_NAME_MAX = 128
 SYSTEM = "system"
-ORIGINS = ("sorv", "sync", "eng", "rules", "wake", "portal")
+ORIGINS = ("sorv", "sync", "eng", "rules", "wake", "portal", "gpu")
 
 
 def loud_at_night(row: TelegramOutbox) -> bool:

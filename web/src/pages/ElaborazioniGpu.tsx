@@ -1,0 +1,301 @@
+/**
+ * «Elaborazioni GPU» (admin only): the jobs that run on the GPU of the home PC. Today one, the local model reading the
+ * news (classification every 15 minutes, the sentinel on the real holdings, the nightly backfill); later jobs get
+ * their own card here. Every switch asks first; all of them are off after deploy.
+ */
+import { type ReactNode, useState } from "react";
+import { toast } from "sonner";
+import { ApiError } from "@/api/client";
+import {
+  type GpuNewsFilters,
+  type GpuNotizia,
+  type GpuStatus,
+  type GpuSwitch,
+  useGpu,
+  useGpuNews,
+  useSaveGpuSwitches,
+} from "@/api/hooks/gpu";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { selectClass } from "@/components/FormField";
+import { PageHeader } from "@/components/PageHeader";
+import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { formatDateTime, formatDecimal } from "@/lib/format";
+
+const num = (n: number) => formatDecimal(String(n), 0);
+const when = (iso: string | null | undefined) => (iso ? formatDateTime(iso).slice(0, 16) : "mai");
+
+export const TIPI: Record<string, string> = {
+  utili: "utili",
+  stime_guidance: "stime e previsioni",
+  acquisizione_fusione: "acquisizione o fusione",
+  giudizio_analisti: "giudizio analisti",
+  legale_regolatorio: "legale o regolatorio",
+  prodotto_contratto: "prodotto o contratto",
+  management: "management",
+  capitale_dividendi: "capitale e dividendi",
+  macro: "macro",
+  mercato_generale: "mercato in generale",
+  altro: "altro",
+};
+const DIREZIONI: Record<string, string> = { positiva: "positiva", negativa: "negativa", neutra: "neutra" };
+
+const SWITCHES: Record<GpuSwitch, { label: string; on: string; off: string; what: string }> = {
+  modello: {
+    label: "Modello locale",
+    on: "Accendere il modello locale?",
+    off: "Spegnere il modello locale?",
+    what: "È l'interruttore generale (il connettore «Modello locale»): spento, SMTrading non chiama mai il PC di casa e nessun lavoro qui sotto parte.",
+  },
+  classificazione: {
+    label: "Classificazione delle notizie",
+    on: "Accendere la classificazione delle notizie?",
+    off: "Spegnere la classificazione delle notizie?",
+    what: "Ogni 15 minuti il modello legge i titoli delle notizie nuove (al massimo 60 a giro) e li classifica.",
+  },
+  sentinella: {
+    label: "Avvisi della sentinella",
+    on: "Accendere gli avvisi della sentinella notizie?",
+    off: "Spegnere gli avvisi della sentinella notizie?",
+    what: "Una notizia grave su un titolo dei portafogli reali (REA, RIT) manda un messaggio Telegram: al massimo uno ogni 6 ore per titolo, mai per notizie di oltre 24 ore, in silenzio di notte.",
+  },
+  recupero: {
+    label: "Recupero notturno",
+    on: "Accendere il recupero notturno delle notizie passate?",
+    off: "Spegnere il recupero notturno?",
+    what: "Fra le 00:30 e le 06:30 il modello legge le notizie passate, 15 al minuto, per l'archivio e il Laboratorio.",
+  },
+};
+
+const BLIND: Record<GpuStatus["sentinella"]["cieca"], { label: string; tone: StatusTone }> = {
+  attiva: { label: "attiva", tone: "ok" },
+  ferma: { label: "ferma: il modello non risponde", tone: "warn" },
+  spenta: { label: "spenta", tone: "neutral" },
+};
+
+function Row({ label, children, testId }: { label: string; children: ReactNode; testId?: string }) {
+  return (
+    <div className="flex flex-wrap justify-between gap-x-4 text-sm">
+      <span className="text-muted">{label}</span>
+      <span data-testid={testId} className="text-right">{children}</span>
+    </div>
+  );
+}
+
+function SwitchLine({ name, s, onAsk }: { name: GpuSwitch; s: GpuStatus; onAsk: (n: GpuSwitch, on: boolean) => void }) {
+  const on = s.interruttori[name];
+  const disabled = name !== "modello" && !s.interruttori.modello;
+  return (
+    <label className="flex items-center gap-2 text-sm">
+      <Switch checked={on} disabled={disabled} onCheckedChange={(v) => onAsk(name, v)} aria-label={SWITCHES[name].label} />
+      <span>{SWITCHES[name].label}: {on ? "acceso" : "spento"}</span>
+    </label>
+  );
+}
+
+function grave(n: GpuNotizia): boolean {
+  return Boolean(n.grave_modello || n.grave_regola);
+}
+
+function NewsLine({ n }: { n: GpuNotizia }) {
+  return (
+    <li className="space-y-0.5 border-b border-border py-2 text-sm last:border-0">
+      <div className="flex flex-wrap items-center gap-2">
+        {n.simbolo && <span className="font-mono font-semibold">{n.simbolo}</span>}
+        {grave(n) && <StatusBadge tone="danger">grave</StatusBadge>}
+        {n.tipo && <span className="text-muted">{TIPI[n.tipo] ?? n.tipo}</span>}
+        {n.direzione && <span className="text-muted">· {DIREZIONI[n.direzione] ?? n.direzione}</span>}
+        {n.importanza != null && <span className="text-muted">· importanza {n.importanza}</span>}
+        <span className="ml-auto text-xs text-muted">{when(n.pubblicata)}</span>
+      </div>
+      <div>
+        {n.link ? (
+          <a className="underline-offset-2 hover:underline" href={n.link} target="_blank" rel="noreferrer">{n.titolo}</a>
+        ) : n.titolo}
+      </div>
+      {n.motivo && <div className="text-xs text-muted">{n.motivo}</div>}
+    </li>
+  );
+}
+
+function NewsTable() {
+  const [filters, setFilters] = useState<GpuNewsFilters>({});
+  const [pages, setPages] = useState<number[]>([]);
+  const q = useGpuNews({ ...filters, prima_di: pages.at(-1) });
+  const set = (k: keyof GpuNewsFilters) => (e: { target: { value: string } }) => {
+    setPages([]);
+    setFilters((f) => ({ ...f, [k]: e.target.value || undefined }));
+  };
+  const items = q.data?.items ?? [];
+  return (
+    <Card>
+      <CardHeader><CardTitle>Notizie classificate</CardTitle></CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="space-y-1">
+            <Label htmlFor="gpu-tipo">Tipo</Label>
+            <select id="gpu-tipo" className={`${selectClass} w-48`} value={filters.tipo ?? ""} onChange={set("tipo")}>
+              <option value="">Tutti</option>
+              {Object.entries(TIPI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="gpu-direzione">Direzione</Label>
+            <select id="gpu-direzione" className={`${selectClass} w-36`} value={filters.direzione ?? ""} onChange={set("direzione")}>
+              <option value="">Tutte</option>
+              {Object.entries(DIREZIONI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="gpu-grave">Gravità</Label>
+            <select id="gpu-grave" className={`${selectClass} w-36`} value={filters.grave ?? ""} onChange={set("grave")}>
+              <option value="">Tutte</option>
+              <option value="true">solo gravi</option>
+              <option value="false">non gravi</option>
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="gpu-importanza">Importanza</Label>
+            <select id="gpu-importanza" className={`${selectClass} w-28`} value={filters.importanza ?? ""} onChange={set("importanza")}>
+              <option value="">Tutte</option>
+              <option value="3">3 (alta)</option>
+              <option value="2">2</option>
+              <option value="1">1 (bassa)</option>
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="gpu-q">Cerca nel titolo</Label>
+            <Input id="gpu-q" className="w-48" value={filters.q ?? ""} onChange={set("q")} />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="gpu-simbolo">Simbolo</Label>
+            <Input id="gpu-simbolo" className="w-28" value={filters.simbolo ?? ""} onChange={set("simbolo")} />
+          </div>
+        </div>
+        {q.isLoading && <p className="text-sm text-muted">Caricamento…</p>}
+        {!q.isLoading && items.length === 0 && <p className="text-sm text-muted">Nessuna notizia classificata.</p>}
+        <ul>{items.map((n) => <NewsLine key={n.id} n={n} />)}</ul>
+        <div className="flex gap-2">
+          {pages.length > 0 && <Button variant="outline" size="sm" onClick={() => setPages((p) => p.slice(0, -1))}>Più recenti</Button>}
+          {q.data?.prossimo != null && (
+            <Button variant="outline" size="sm" onClick={() => setPages((p) => [...p, q.data!.prossimo!])}>Meno recenti</Button>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+export default function ElaborazioniGpu() {
+  const q = useGpu();
+  const save = useSaveGpuSwitches();
+  const [asking, setAsking] = useState<{ name: GpuSwitch; on: boolean } | null>(null);
+  const s = q.data;
+  const confirm = () => {
+    if (!asking) return;
+    const { name, on } = asking;
+    save.mutate({ [name]: on }, {
+      onSuccess: () => {
+        setAsking(null);
+        toast.success(`${SWITCHES[name].label}: ${on ? "acceso" : "spento"}`);
+      },
+      onError: (e) => toast.error(e instanceof ApiError ? e.message : "Salvataggio non riuscito"),
+    });
+  };
+  const m = s?.modello;
+  const c = s?.classificazione;
+  const sen = s?.sentinella;
+  const r = s?.recupero;
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Elaborazioni GPU" />
+      <p className="max-w-3xl text-sm text-muted">
+        I lavori che girano sulla scheda video del PC di casa. Se il PC è spento o il modello non risponde, SMTrading
+        va avanti come sempre: i lavori aspettano e riprendono da soli.
+      </p>
+      {q.isLoading && <p className="text-sm text-muted">Caricamento…</p>}
+      {q.error && <p className="text-sm text-loss">Pagina non leggibile: {(q.error as Error).message}</p>}
+      {s && m && c && sen && r && (
+        <>
+          <Card>
+            <CardHeader><CardTitle>Notizie lette dal modello locale</CardTitle></CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap gap-x-6 gap-y-2">
+                {(Object.keys(SWITCHES) as GpuSwitch[]).map((n) => (
+                  <SwitchLine key={n} name={n} s={s} onAsk={(name, on) => setAsking({ name, on })} />
+                ))}
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold">Modello</h3>
+                  <Row label="Modello">{m.nome}</Row>
+                  <Row label="Indirizzo"><span className="font-mono text-xs">{m.indirizzo}</span></Row>
+                  <Row label="Raggiungibile">
+                    {m.raggiungibile == null ? "non controllato" : m.raggiungibile ? "sì" : "no"}
+                    {m.raggiungibile ? (m.caricato ? " · caricato" : " · a riposo") : ""}
+                  </Row>
+                  <Row label="Ultima risposta">{when(m.ultima_risposta)}</Row>
+                  {m.irraggiungibile_da && <Row label="Non risponde da">{when(m.irraggiungibile_da)}</Row>}
+                  {m.ultimo_errore && <Row label="Ultimo errore">{m.ultimo_errore}</Row>}
+                  <Row label="Versione"><span className="font-mono text-xs">{m.versione}</span></Row>
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold">Classificazione (ogni {c.ogni_minuti} minuti, al massimo {c.massimo_per_giro} a giro)</h3>
+                  <Row label="Ultimo giro">
+                    {c.ultimo_giro ? `${when(c.ultimo_giro.at)} · ${c.ultimo_giro.esito ?? ""}` : "mai"}
+                  </Row>
+                  <Row label="In coda" testId="gpu-coda">{num(c.in_coda)}</Row>
+                  <Row label="Oggi">{num(c.oggi)} classificate, {num(c.gravi_oggi)} gravi, {num(c.errori_oggi)} errori</Row>
+                  <Row label="Secondi per notizia">
+                    {c.secondi_per_notizia == null ? "—" : c.secondi_per_notizia.toLocaleString("it-IT")}
+                  </Row>
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold">Sentinella notizie</h3>
+                  <Row label="Stato" testId="gpu-cieca">
+                    <StatusBadge tone={BLIND[sen.cieca].tone}>{BLIND[sen.cieca].label}</StatusBadge>
+                    {sen.da ? ` dalle ${when(sen.da)}` : ""}
+                  </Row>
+                  <Row label="Avvisi oggi">{num(sen.avvisi_oggi)}</Row>
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold">Recupero notturno ({r.finestra}, {r.per_minuto} al minuto)</h3>
+                  <Row label="Notizie passate" testId="gpu-recupero">{num(r.fatte)} fatte, {num(r.da_fare)} da fare</Row>
+                  <Row label="Ultima notte">
+                    {r.ultima_notte?.notte
+                      ? `${r.ultima_notte.notte}: ${num(r.ultima_notte.classificate ?? 0)} classificate, ${num(r.ultima_notte.errori ?? 0)} errori${r.ultima_notte.finito ? " (completato)" : ""}`
+                      : "nessuna"}
+                  </Row>
+                </div>
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold">Ultime notizie gravi</h3>
+                {sen.ultime_gravi.length === 0
+                  ? <p className="text-sm text-muted">Nessuna.</p>
+                  : <ul>{sen.ultime_gravi.map((n) => <NewsLine key={n.id} n={n} />)}</ul>}
+              </div>
+            </CardContent>
+          </Card>
+          <NewsTable />
+        </>
+      )}
+      {asking && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setAsking(null)}
+          title={asking.on ? SWITCHES[asking.name].on : SWITCHES[asking.name].off}
+          description={SWITCHES[asking.name].what}
+          confirmLabel={asking.on ? "Accendi" : "Spegni"}
+          destructive={!asking.on}
+          pending={save.isPending}
+          error={save.error ? (save.error instanceof ApiError ? save.error.message : "Salvataggio non riuscito") : null}
+          onConfirm={confirm}
+        />
+      )}
+    </div>
+  );
+}
