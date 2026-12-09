@@ -72,10 +72,12 @@ async def backlog_length(session: AsyncSession, version: str, now: datetime) -> 
         _missing(version), NewsRow.first_seen_at < now - RECENT)) or 0)
 
 
-async def _catalog(session: AsyncSession, symbol: str | None) -> dict[str, str]:
+async def _catalog(session: AsyncSession, symbol: str | None, tags: list[str]) -> dict[str, str]:
+    """The names of the model's candidate symbols and of the provider's tags (`rules.verify_symbol`)."""
     cands = rules.candidates(symbol)
     if not cands:
         return {}
+    cands += [t.strip().upper() for t in tags if t and t.strip()]
     rows = (await session.execute(select(Instrument.symbol, Instrument.name)
                                   .where(Instrument.symbol.in_(cands)))).all()
     return {s: n for s, n in rows}
@@ -139,7 +141,7 @@ async def _read_one(sm, src: LocalLlm, news: NewsRow, version: str, out: BatchRe
         out.errors += 1
         return
     async with sm() as s:
-        catalog = await _catalog(s, card.simbolo)
+        catalog = await _catalog(s, card.simbolo, tags)
         verified = rules.verify_symbol(card.simbolo, tags, news.title, catalog)
         if verified and card.tipo == "giudizio_analisti":  # the bank giving the rating is never the subject
             verified = await _rated_company(s, verified, tags, news.title)

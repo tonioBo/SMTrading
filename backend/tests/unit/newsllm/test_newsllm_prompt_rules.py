@@ -172,7 +172,7 @@ def test_pick_subject_prefers_a_tag_then_a_unique_catalog_company():
 def test_verify_free_symbol_beats_wrong_tag():
     title = "Tesla Falls 3% as BNP Paribas Downgrades on SpaceX Merger Collapse"
     assert rules.verify_symbol("TSLA", ["BNP.PA"], title, {"TSLA": "Tesla, Inc."}) == "TSLA"
-    assert rules.verify_symbol("BNP.PA", ["BNP.PA"], "BNP Paribas profit rises", {}) == "BNP.PA"
+    assert rules.verify_symbol("BNP.PA", ["BNP.PA"], "BNP Paribas profit rises", {"BNP.PA": "BNP Paribas SA"}) == "BNP.PA"
 
 
 def test_verify_rejects_invented_ticker_not_cited():
@@ -181,8 +181,47 @@ def test_verify_rejects_invented_ticker_not_cited():
 
 
 def test_verify_keeps_mi_suffix():
-    assert rules.verify_symbol("STLA", ["STLA.MI"], "Stellantis taglia le stime", {}) == "STLA.MI"
+    assert rules.verify_symbol("STLA", ["STLA.MI"], "Stellantis taglia le stime",
+                               {"STLA.MI": "Stellantis N.V."}) == "STLA.MI"
     assert rules.verify_symbol("ISP", [], "Intesa Sanpaolo, utile record", {"ISP.MI": "Intesa Sanpaolo"}) == "ISP.MI"
+
+
+def test_verify_a_tag_alone_is_not_enough():
+    """Live round of 09/12: the model kept a wrong source tag («Ducommun…» tagged AIR.PA, «NICE…» tagged A2A.MI). A
+    tag verifies only when the headline names the company too (its name, a distinctive first word, its ticker)."""
+    assert rules.verify_symbol("AIR.PA", ["AIR.PA"], "Ducommun: 3 Key Takeaways for Long-Term Investors",
+                               {"AIR.PA": "Airbus SE"}) is None
+    assert rules.verify_symbol("A2A.MI", ["A2A.MI"],
+                               "Should Customer AI Rollout Require Action From NICE (TASE:NICE) Investors?",
+                               {"A2A.MI": "A2A S.p.A."}) is None
+    assert rules.verify_symbol("DIA", ["DIA"], "My Market Outlook For 2027: More Bearish Than Most",
+                               {"DIA": "State Street SPDR Dow Jones Industrial Average ETF Trust"}) is None
+    # named: by the whole name, the first word, the ticker; a tag not in the catalog by its ticker only
+    assert rules.verify_symbol("DECK", ["DECK"], "Williams Trading Downgrades Deckers Outdoor to Hold",
+                               {"DECK": "Deckers Outdoor Corporation"}) == "DECK"
+    assert rules.verify_symbol("DASH", ["DASH"], "DoorDash Director Files Intent to Sell Shares",
+                               {"DASH": "DoorDash, Inc."}) == "DASH"
+    assert rules.verify_symbol("CSX", ["CSX"], "Jefferies Downgrades CSX to Hold", {}) == "CSX"
+    assert rules.verify_symbol("AIR.PA", ["AIR.PA"], "Airbus deliveries beat forecasts", {}) is None
+    assert rules.verify_symbol("A2A", ["A2A.MI"], "A2A, utile in crescita", {"A2A.MI": "A2A S.p.A."}) == "A2A.MI"
+    # the name written with its punctuation, or its first two words («Capital One»: «capital» alone is generic)
+    assert rules.verify_symbol("SPGI", ["SPGI"], "RBC Raises Price Target on S&P Global to $562",
+                               {"SPGI": "S&P Global Inc."}) == "SPGI"
+    assert rules.verify_symbol("COF", ["COF"], "Capital One Announces Over $12 Million in Grants",
+                               {"COF": "Capital One Financial Corporation"}) == "COF"
+    # a few well-known brands that are not the listed company's name (14 days of tagged headlines)
+    for sym, name, title in (("GOOGL", "Alphabet Inc.", "Google Is Planning Its Next Big Move for Search"),
+                             ("G.MI", "Assicurazioni Generali S.p.A.", "Generali 9-month profit tops estimates"),
+                             ("MC.PA", "LVMH Moët Hennessy - Louis Vuitton", "Louis Vuitton’s incoming CEO faces a race"),
+                             ("LLY", "Eli Lilly and Company", "Lilly Presents New Hematology Data"),
+                             ("AMZN", "Amazon.com, Inc.", "AWS Expands AI Partnerships with OpenAI"),
+                             ("BMPS.MI", "Banca Monte dei Paschi di Siena S.p.A.",
+                              "Intesa launches tender offer for Monte dei Paschi")):
+        assert rules.verify_symbol(sym, [sym], title, {sym: name}) == sym, sym
+    assert rules.verify_symbol("GOOGL", ["GOOGL"], "2 AI Infrastructure Stocks That Could Help Make You a Fortune",
+                               {"GOOGL": "Alphabet Inc."}) is None
+    assert rules.verify_symbol("COF", ["COF"], "Capital markets slow down in December",
+                               {"COF": "Capital One Financial Corporation"}) is None
 
 
 def test_verify_not_in_catalog_nor_tags():

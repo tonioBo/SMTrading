@@ -218,3 +218,18 @@ async def test_rating_subject_prefers_a_provider_tag(env):
     await classify.classify_batch(env.sm, env.redis, recent=True, now=NOW, limit=10)
     [r] = await rows(env.sm)
     assert (r.simbolo_modello, r.simbolo) == ("BARC.L", "F")
+
+
+async def test_a_source_tag_alone_does_not_verify(env):
+    """Live round of 09/12: «Ducommun…» tagged AIR.PA, read as AIR.PA. The headline must name the company too."""
+    async with env.sm() as s:
+        s.add(Instrument(symbol="AIR.PA", name="Airbus SE", asset_class=AssetClass.eu_equity, market="EPA",
+                         currency="EUR"))
+        await s.commit()
+    duco = await env.news("Ducommun: 3 Key Takeaways for Investors", NOW - timedelta(hours=1), tags=("AIR.PA",))
+    airbus = await env.news("Airbus deliveries beat forecasts", NOW - timedelta(hours=2), tags=("AIR.PA",))
+    env.replies.extend([answer(simbolo="AIR.PA", tipo="altro"), answer(simbolo="AIR.PA", tipo="altro")])
+    await classify.classify_batch(env.sm, env.redis, recent=True, now=NOW, limit=10)
+    got = {r.news_id: r for r in await rows(env.sm)}
+    assert (got[duco].simbolo_modello, got[duco].simbolo) == ("AIR.PA", None)
+    assert got[airbus].simbolo == "AIR.PA"

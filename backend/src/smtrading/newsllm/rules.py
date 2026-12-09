@@ -4,9 +4,10 @@
   of the 7 grave cases with no false alarm). Keywords in English and Italian on the headline; a few soft words
   («warning», «slashes», «plunges») count only when the model read the news as negative; a negative guidance,
   capital or legal news on a verified symbol counts without a keyword.
-- `verify_symbol`: the symbol the model named freely is kept only when it is one of the provider's tags (a tag with
-  the same base keeps its suffix: STLA → STLA.MI), or when it is in the catalog and the headline cites it (its ticker
-  as a word, or the company's name). An invented ticker (Ducommun → DUK, Duke Energy) is dropped: no alert ever
+- `verify_symbol`: the symbol the model named freely is kept only when the headline cites it (its ticker as a word,
+  or the company's name) and it is one of the provider's tags (a tag with the same base keeps its suffix: STLA →
+  STLA.MI) or in the catalog. A tag alone is not enough (live round of 09/12: «Ducommun…» tagged AIR.PA, «NICE…»
+  tagged A2A.MI, kept by the model). An invented ticker (Ducommun → DUK, Duke Energy) is dropped: no alert ever
   goes to a title the headline does not talk about.
 - `rating_subject` / `pick_subject`: on an analyst's rating the subject is the rated company, never the firm giving
   the rating. «BNP Paribas cuts Tesla to Underperform» tagged BNP.PA by the source became BNP.PA (verified, being a
@@ -48,6 +49,14 @@ GENERIC_WORDS = frozenset({
     "banca", "banco", "credit", "trust", "group", "real", "public", "great", "western", "eastern", "pacific",
     "atlantic", "standard", "federal", "southern", "northern", "data", "technologies", "technology", "air",
 })
+# brands a headline uses instead of the listed company's name (the base ticker → lowercase words)
+BRANDS: dict[str, tuple[str, ...]] = {
+    "GOOGL": ("google", "youtube", "waymo"), "GOOG": ("google", "youtube", "waymo"),
+    "META": ("facebook", "instagram", "whatsapp"), "AMZN": ("aws",), "LLY": ("lilly",),
+    "G": ("generali",), "MC": ("lvmh", "louis vuitton"), "BMPS": ("monte dei paschi", "mps"),
+}
+# never the first two words of a name by themselves («United States Steel», «Bank of America»)
+_NOT_A_START = frozenset({"of", "and", "the", "de", "di", "la", "le", "del", "states", "kingdom", "arab", "for"})
 _SUFFIXES = frozenset({
     "inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited", "plc", "spa", "s", "p", "a",
     "nv", "sa", "ag", "se", "group", "holding", "holdings", "the", "class", "b", "c", "adr", "llc", "lp", "oyj",
@@ -81,32 +90,39 @@ def _word_in(text: str, phrase: str, flags: int = 0) -> bool:
 
 def cited(title: str, symbol: str, name: str | None) -> bool:
     """True when the headline cites the instrument: its ticker (base, before the suffix) as a whole word, written
-    as a ticker (upper case, not a common English word), or its name (the whole core, or its first word when
-    distinctive)."""
+    as a ticker (upper case, not a common English word), or its name, compared without punctuation («S&P Global»):
+    the whole core, its first two words («Capital One») or its first word, when distinctive; or a known brand
+    (`BRANDS`: «Google» for GOOGL)."""
     base = symbol.split(".")[0]
     if len(base) >= 2 and base not in COMMON_WORDS and _word_in(title, base):
+        return True
+    low = " ".join(re.sub(r"[^\w\s]", " ", title.lower()).split())
+    if any(_word_in(low, b) for b in BRANDS.get(base, ())):
         return True
     core = name_core(name or "")
     if not core:
         return False
-    low = title.lower()
     if _word_in(low, core):
         return True
-    first = core.split()[0]
+    words = core.split()
+    if (len(words) >= 3 and words[0] not in _NOT_A_START and len(words[1]) >= 3
+            and words[1] not in GENERIC_WORDS and words[1] not in _NOT_A_START
+            and _word_in(low, f"{words[0]} {words[1]}")):
+        return True
+    first = words[0]
     return len(first) >= 4 and first not in GENERIC_WORDS and _word_in(low, first)
 
 
 def verify_symbol(model_symbol: str | None, tags: list[str], title: str, catalog: dict[str, str]) -> str | None:
-    """The verified symbol, or None. `catalog`: the candidate symbols found in the catalog (the model's symbol and
-    the same + «.MI») → the instrument's name."""
+    """The verified symbol, or None. `catalog`: the candidate symbols found in the catalog (the model's symbol, the
+    same + «.MI», the provider's tags) → the instrument's name. A tag alone is not enough: the headline must name it
+    too (`cited`; a tag not in the catalog only by its ticker)."""
     if not model_symbol:
         return None
     sym = model_symbol.strip().upper()
     upper_tags = [t.strip().upper() for t in tags if t and t.strip()]
-    if sym in upper_tags:
-        return sym
     for t in upper_tags:
-        if "." in t and t.split(".")[0] == sym:
+        if (t == sym or ("." in t and t.split(".")[0] == sym)) and cited(title, t, catalog.get(t)):
             return t
     for cand in (sym, f"{sym}.MI"):
         if cand in catalog and cited(title, cand, catalog[cand]):
