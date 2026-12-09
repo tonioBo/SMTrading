@@ -49,18 +49,36 @@ export function totalGainPoints(data: EquityHistory): ChartPoint[] {
   return gainPoints(countedPortfolios(data));
 }
 
-/** The gain in € since the range start of `portfolios` summed (see totalGainPoints). */
-export function gainPoints(portfolios: EquityHistoryPortfolio[]): ChartPoint[] {
-  const series = portfolios.filter((p) => p.series.length > 0).map((p) => p.series.map((s) => ({ t: Date.parse(s.ts), v: cents(s.equity_eur) })));
+/** The gain in € since the range start of `portfolios` summed (see totalGainPoints);
+ * `net`: less each portfolio's deposits and withdrawals (`flows`) made by then, so a
+ * deposit is not a gain («Conti reali»). */
+export function gainPoints(portfolios: EquityHistoryPortfolio[], { net = false }: { net?: boolean } = {}): ChartPoint[] {
+  const shown = portfolios.filter((p) => p.series.length > 0);
+  const series = shown.map((p) => p.series.map((s) => ({ t: Date.parse(s.ts), v: cents(s.equity_eur) })));
+  const flows = shown.map((p) => (net ? (p.flows ?? []) : []).map((f) => ({ t: Date.parse(f.ts), v: cents(f.eur) })).sort((a, b) => a.t - b.t));
   const times = [...new Set(series.flatMap((s) => s.map((p) => p.t)))].filter(Number.isFinite).sort((a, b) => a - b);
   const at = series.map(() => -1);
   return times.map((t) => {
     let gain = 0;
     series.forEach((s, i) => {
       while (at[i] + 1 < s.length && s[at[i] + 1].t <= t) at[i] += 1;
-      if (at[i] >= 0) gain += s[at[i]].v - s[0].v;
+      if (at[i] >= 0) gain += s[at[i]].v - s[0].v - flows[i].filter((f) => f.t <= t).reduce((sum, f) => sum + f.v, 0);
     });
     return { t, v: gain / 100 };
+  });
+}
+
+/**
+ * `portfolios` with their change net of deposits and withdrawals (`flows_eur`): change −
+ * flows in €, and in % of their first point; unchanged without `flows_eur` (an older
+ * server, or no rate). For ranking() and headline() in «Conti reali».
+ */
+export function netPortfolios(portfolios: EquityHistoryPortfolio[]): EquityHistoryPortfolio[] {
+  return portfolios.map((p) => {
+    if (p.change_eur == null || p.flows_eur == null) return p;
+    const change = cents(p.change_eur) - cents(p.flows_eur);
+    const first = p.series.length > 0 ? cents(p.series[0].equity_eur) : 0;
+    return { ...p, change_eur: (change / 100).toFixed(2), change_pct: first > 0 ? ((change / first) * 100).toFixed(2) : null };
   });
 }
 

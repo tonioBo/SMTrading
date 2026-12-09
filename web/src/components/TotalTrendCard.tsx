@@ -1,13 +1,34 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { HOURLY_RANGES, TOTAL_TREND_RANGES, useEquityHistory, type EquityHistoryRange } from "@/api/hooks/equityHistory";
+import { EQUITY_HISTORY_RANGES, HOURLY_RANGES, TOTAL_TREND_RANGES, useEquityHistory, type EquityHistory, type EquityHistoryRange } from "@/api/hooks/equityHistory";
 import { TotalTrendChart } from "@/components/charts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { chartNumber, signedNumber, timeLabel } from "@/lib/lineChart";
-import { focusGoal, goalTrajectory, headline, ranking, realPortfolios, totalGainPoints, type GoalPace, type RankRow } from "@/lib/totalTrend";
+import { countedPortfolios, focusGoal, gainPoints, goalTrajectory, headline, netPortfolios, ranking, realPortfolios, totalGainPoints, type GoalPace, type RankRow } from "@/lib/totalTrend";
 
 const CHANGE_HINT = "include depositi e prelievi, come gli obiettivi";
+const REAL_HINT = "depositi e prelievi esclusi: non sono guadagni";
+
+const RealMark = () => <span className="ml-1 whitespace-nowrap text-xs font-semibold text-loss">🔴 REALE</span>;
+
+/** No portfolio counted in the totals but real-money ones (owner 09/12: only the real
+ * accounts): the card is theirs, «Conti reali». */
+const realOnly = (data: EquityHistory) => countedPortfolios(data).length === 0 && realPortfolios(data).length > 0;
+
+/** The card offers «Obiettivo» only with a focus goal over counted portfolios. */
+const goalOffered = (data: EquityHistory) => focusGoal(data) != null && !realOnly(data);
+
+function trendView(data: EquityHistory, range: EquityHistoryRange) {
+  const real = realPortfolios(data);
+  if (realOnly(data)) {
+    const net = netPortfolios(real);
+    const head = headline(data, range, { portfolios: net });
+    return { realOnly: true, gain: gainPoints(real, { net: true }), goal: [], head: head && { ...head, goal: null }, rank: { rows: [], axis: 0 }, real: ranking(data, net) };
+  }
+  const gain = totalGainPoints(data);
+  return { realOnly: false, gain, goal: goalTrajectory(data, focusGoal(data), gain), head: headline(data, range), rank: ranking(data), real: ranking(data, real) };
+}
 
 const eur = (v: number) => `${signedNumber(v, 2)} €`;
 const pct = (v: number) => `${signedNumber(v, 2)}%`;
@@ -63,6 +84,12 @@ function RankList({ rank, label, rowTestId }: { rank: { rows: RankRow[]; axis: n
 }
 
 /**
+ * Owner 09/12, only the real accounts: with no portfolio counted in the totals but
+ * real-money ones (the dashboard now lists only those), the card is «Conti reali»: their
+ * summed gain in € net of deposits and withdrawals (% on their summed first points), its
+ * chart, and their bars marked REALE. Without a focus goal «Obiettivo» is not offered and
+ * the range is the last 30 days (the server answers `goal` with `1m`).
+ *
  * The dashboard's «Andamento»: at a glance how much the portfolios counted in the totals
  * gained (€ and %), whether that is on the goal's pace, and which portfolio does better.
  * - Headline: the «Totale» gain over the range (default `goal`: the focus goal's period,
@@ -78,20 +105,21 @@ function RankList({ rank, label, rowTestId }: { rank: { rows: RankRow[]; axis: n
  */
 export function TotalTrendCard() {
   const [range, setRange] = useState<EquityHistoryRange>("goal");
-  const { data, isLoading, isError } = useEquityHistory(range);
-  const view = useMemo(() => {
-    if (!data) return null;
-    const gain = totalGainPoints(data);
-    return { gain, goal: goalTrajectory(data, focusGoal(data), gain), head: headline(data, range), rank: ranking(data), real: ranking(data, realPortfolios(data)) };
-  }, [data, range]);
+  // the last answer's: the buttons stay put while another range loads
+  const [withGoal, setWithGoal] = useState(true);
+  const active = range === "goal" && !withGoal ? "1m" : range;
+  const { data, isLoading, isError } = useEquityHistory(active);
+  if (data && goalOffered(data) !== withGoal) setWithGoal(goalOffered(data));
+  const ranges = withGoal ? TOTAL_TREND_RANGES : EQUITY_HISTORY_RANGES;
+  const view = useMemo(() => (data ? trendView(data, active) : null), [data, active]);
 
   return (
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <CardTitle>Andamento</CardTitle>
         <div className="flex flex-wrap gap-1" role="group" aria-label="Periodo">
-          {TOTAL_TREND_RANGES.map((r) => (
-            <Button key={r.value} size="sm" variant={r.value === range ? "secondary" : "ghost"} aria-pressed={r.value === range} onClick={() => setRange(r.value)}>
+          {ranges.map((r) => (
+            <Button key={r.value} size="sm" variant={r.value === active ? "secondary" : "ghost"} aria-pressed={r.value === active} onClick={() => setRange(r.value)}>
               {r.label}
             </Button>
           ))}
@@ -108,40 +136,44 @@ export function TotalTrendCard() {
           <>
             <div className="space-y-1">
               <p className="text-base sm:text-lg" data-testid="trend-headline">
-                <span className="font-medium">Totale: </span>
+                <span className="font-medium">{view.realOnly ? "Conti reali" : "Totale"}: </span>
                 <span className={`num font-semibold ${tone(view.head.gain_eur)}`}>
                   {eur(view.head.gain_eur)}
                   {view.head.gain_pct != null && ` (${pct(view.head.gain_pct)})`}
                 </span>
                 <span className="text-sm text-muted"> {view.head.since}</span>
+                {view.realOnly && <RealMark />}
               </p>
               {view.head.goal && <GoalLine g={view.head.goal} />}
             </div>
             <TotalTrendChart
               gain={view.gain}
               goal={view.goal}
-              daily={!HOURLY_RANGES.has(range)}
-              resetKey={range}
-              ariaLabel={`Guadagno del totale in euro ${view.head.since}${view.goal.length > 0 ? ", con la linea dell'obiettivo" : ""}`}
+              daily={!HOURLY_RANGES.has(active)}
+              resetKey={active}
+              label={view.realOnly ? "Conti reali" : undefined}
+              ariaLabel={`Guadagno ${view.realOnly ? "dei conti reali" : "del totale"} in euro ${view.head.since}${view.goal.length > 0 ? ", con la linea dell'obiettivo" : ""}`}
             />
-            <section aria-labelledby="trend-ranking">
-              <h3 id="trend-ranking" className="mb-2 text-sm font-medium">
-                Portafogli <span className="font-normal text-muted">({view.head.since})</span>
-              </h3>
-              <RankList rank={view.rank} label="Classifica dei portafogli" rowTestId="trend-rank-row" />
-            </section>
+            {!view.realOnly && (
+              <section aria-labelledby="trend-ranking">
+                <h3 id="trend-ranking" className="mb-2 text-sm font-medium">
+                  Portafogli <span className="font-normal text-muted">({view.head.since})</span>
+                </h3>
+                <RankList rank={view.rank} label="Classifica dei portafogli" rowTestId="trend-rank-row" />
+              </section>
+            )}
             {view.real.rows.length > 0 && (
               <section aria-labelledby="trend-real-title" data-testid="trend-real">
                 <h3 id="trend-real-title" className="mb-2 text-sm font-medium">
-                  Conti reali <span className="ml-1 whitespace-nowrap text-xs font-semibold text-loss">🔴 REALE</span>{" "}
+                  Conti reali <RealMark />{" "}
                   <span className="font-normal text-muted">
-                    ({view.head.since}; denaro vero, non sommati nel totale)
+                    ({view.head.since}; denaro vero{view.realOnly ? "" : ", non sommati nel totale"})
                   </span>
                 </h3>
                 <RankList rank={view.real} label="Conti reali" rowTestId="trend-real-row" />
               </section>
             )}
-            <p className="text-xs text-muted">{CHANGE_HINT}</p>
+            <p className="text-xs text-muted">{view.realOnly ? REAL_HINT : CHANGE_HINT}</p>
           </>
         )}
       </CardContent>

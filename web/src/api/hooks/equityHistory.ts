@@ -48,6 +48,10 @@ export interface EquityHistoryPortfolio {
   /** true: on a real-money link: shown apart («Conti reali»), never in the «Totale»
    * (absent from older servers) */
   real?: boolean;
+  /** its deposits and withdrawals after its first point, in € (absent from older
+   * servers; null: a currency without a rate): taken out of the change in «Conti reali» */
+  flows?: { ts: string; eur: string }[] | null;
+  flows_eur?: string | null;
 }
 
 /** An active goal whose current period overlaps the range (every range): dashboard =
