@@ -175,6 +175,15 @@ def river_portfolio_ids() -> Select:
     return general_portfolio_ids()
 
 
+def night_portfolio_ids() -> Select:
+    """The ids of the portfolios with night work, listed on «Lavori notturni": the
+    real-money ones, the Laboratorio and the live twins; a hidden test portfolio
+    (simulated, no link, owner 09/12 «Opzioni prova») has none and stays off the page."""
+    return live_portfolio_ids().where(or_(
+        Portfolio.id.in_(real_money_portfolio_ids()), Portfolio.lab.is_(True),
+        Portfolio.twin_of_id.is_not(None)))
+
+
 def twin_portfolio_ids() -> Select:
     """The ids of the twins («Gemelli senza agenti»), archived ones included."""
     return select(Portfolio.id).where(Portfolio.twin_of_id.is_not(None))

@@ -8,6 +8,7 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
+from general_view import link_real_money
 from redis.asyncio import Redis
 from sqlalchemy import select
 from test_admin_lab import _login, _world, client, sm  # noqa: F401  (the fixtures)
@@ -18,6 +19,7 @@ from smtrading.lab.models import LabNight
 from smtrading.neurograph.models import NeurographExportNight
 from smtrading.nightjobs.plan import ROME
 from smtrading.nightjobs.service import lavori_notturni
+from smtrading.portfolios.models import PortfolioStatus
 from smtrading.portfolios.service import create_portfolio
 from smtrading.risk.models import AppSetting, JobRun, TradingHalt
 from smtrading.storico.models import StoricoSend
@@ -178,6 +180,17 @@ async def test_the_night_strategies_with_their_limits(sm, redis_url):
                               brakes={"max_consecutive_losses": 2}, created_by="admin"))
         s.add(TradingHalt(scope="portfolio", portfolio_id=original.id, reason="prova del blocco",
                           set_by="admin@example.com"))
+        await link_real_money(s, original.id, auto.id)
+        lab = await create_portfolio(s, name="Laboratorio", initial_cash=Decimal(20000))
+        lab.lab = True
+        # owner 09/12: a hidden test portfolio (simulated, out of the totals, no link, not
+        # the Laboratorio, not a twin) has no night work and is listed nowhere on the page
+        hidden = await create_portfolio(s, name="Opzioni prova", initial_cash=Decimal(1000))
+        hidden.in_totals = False
+        s.add(TradingHalt(scope="portfolio", portfolio_id=hidden.id, reason="blocco nascosto",
+                          set_by="admin@example.com"))
+        hidden.status = PortfolioStatus.reduce_only
+        hidden.reduce_only_reason = "prova"
         await s.commit()
     redis = Redis.from_url(redis_url)
     try:
@@ -208,6 +221,9 @@ async def test_the_night_strategies_with_their_limits(sm, redis_url):
     agents = {p["nome"]: p for p in groups["agenti"]["portafogli"]}
     assert "blocco aperture: prova del blocco" in agents["Portafoglio Alpaca"]["stato"]
     assert "Gemello · Portafoglio Alpaca" not in agents
+    assert [p["nome"] for p in groups["laboratorio"]["portafogli"]] == ["Laboratorio"]
+    assert "Opzioni prova" not in json.dumps(st, default=str)
+    assert [h["portafoglio"] for h in st["globali"]["blocchi_portafoglio"]] == ["Portafoglio Alpaca"]
 
 
 async def test_every_portal_user_reads_it(sm, client):
