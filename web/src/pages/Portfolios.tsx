@@ -48,9 +48,9 @@ const baseColumns: Column<Portfolio>[] = [
         {p.live_state ? (
           <span
             className="ml-2 inline-flex items-center rounded-md border border-border px-2 py-0.5 text-xs text-muted"
-            title="Denaro vero: mostrato come gli altri, mai sommato ai totali né agli obiettivi complessivi"
+            title="Denaro vero: i portafogli mostrati sono i conti reali, fuori dai totali e dagli obiettivi complessivi"
           >
-            non sommato
+            🔴 conto reale
           </span>
         ) : p.in_totals === false && !p.twin_of_id && (
           <span
@@ -267,12 +267,19 @@ function CreatePortfolioDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+/**
+ * «Portafogli»: the general views' portfolios (owner 09/12: only the real-money ones);
+ * «Mostra anche gli altri» adds the simulated ones that are not archived (the Laboratorio,
+ * a test portfolio), «Mostra archiviati» every portfolio.
+ */
 export default function Portfolios() {
   const [showArchived, setShowArchived] = useState(false);
-  const { data, isLoading, isError } = usePortfolios({ includeArchived: showArchived });
+  const [showOthers, setShowOthers] = useState(false);
+  const { data, isLoading, isError } = usePortfolios({ includeArchived: showArchived, all: showOthers });
   const [creating, setCreating] = useState(false);
   const [archiving, setArchiving] = useState<Portfolio | null>(null);
   const toggleId = useId();
+  const othersId = useId();
   const admin = useIsAdmin();
 
   const columns: Column<Portfolio>[] = [
@@ -300,6 +307,17 @@ export default function Portfolios() {
     <div>
       <PageHeader title="Portafogli">
         <div className="flex flex-wrap items-center justify-end gap-4">
+          <div className="flex items-center gap-2 text-sm">
+            <input
+              id={othersId}
+              type="checkbox"
+              checked={showOthers || showArchived}
+              disabled={showArchived}
+              onChange={(e) => setShowOthers(e.target.checked)}
+              className="h-4 w-4 accent-[rgb(var(--accent))]"
+            />
+            <label htmlFor={othersId}>Mostra anche gli altri</label>
+          </div>
           <div className="flex items-center gap-2 text-sm">
             <input
               id={toggleId}

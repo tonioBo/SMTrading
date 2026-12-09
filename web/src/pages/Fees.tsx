@@ -81,7 +81,7 @@ function RuleDialog({ rule, onClose }: { rule: FeeRule | null; onClose: () => vo
   const [form, setForm] = useState(() => initialForm(rule));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [tierErrors, setTierErrors] = useState<Record<number, string>>({});
-  const portfolios = usePortfolios();
+  const portfolios = usePortfolios({ all: true });
   const save = useSaveFeeRule();
 
   const set = <K extends keyof FormState>(field: K, value: FormState[K]) => setForm((f) => ({ ...f, [field]: value }));
@@ -319,7 +319,7 @@ const CURRENCIES = ["EUR", "USD", "GBP", "CHF", "JPY"];
 
 /** «Simula commissione»: the rule that wins and its amounts for a hypothetical trade. */
 function Simulator() {
-  const portfolios = usePortfolios(); // active ones only
+  const portfolios = usePortfolios({ all: true }); // every active one (configuration)
   const simulate = useSimulateFeeRule();
   const [portfolioId, setPortfolioId] = useState("");
   const [assetClass, setAssetClass] = useState<AssetClass>("us_equity");

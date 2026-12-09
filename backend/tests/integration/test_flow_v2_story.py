@@ -6,6 +6,8 @@ outcome) and of a refused MCP call without an order."""
 from datetime import timedelta
 from decimal import Decimal as D
 
+import pytest
+from general_view import any_river  # noqa: F401  (the fixture)
 from test_flow_events import (  # noqa: F401  (agent, symbol: fixtures)
     S,
     T,
@@ -22,6 +24,8 @@ from smtrading.activity.models import Activity, Decision
 from smtrading.engine.models import Order, OrderSide, OrderStatus, OrderType
 from smtrading.flow.story import NO_DECISION, mcp_story, order_story
 from smtrading.telegram.models import TelegramOutbox
+
+pytestmark = pytest.mark.usefixtures("any_river")  # owner 09/12: see general_view
 
 
 async def _decision(db_session, agent, p):

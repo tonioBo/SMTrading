@@ -112,7 +112,7 @@ function PortfolioOrder({ portfolioId, pick, action, limit, contracts, onClose }
  * qty = contracts × 100 (`toOptionQty`), `day` only; `qty` is never shown.
  */
 export function OptionOrderForm({ pick, initialAction, onClose }: { pick: OptionPick; initialAction: OptionAction; onClose: () => void }) {
-  const portfolios = usePortfolios();
+  const portfolios = usePortfolios({ all: true });
   const allowed = (portfolios.data ?? []).filter((p) => p.options_enabled === true);
   const [portfolioId, setPortfolioId] = useState<string>("");
   const pid = portfolioId || allowed[0]?.id || "";

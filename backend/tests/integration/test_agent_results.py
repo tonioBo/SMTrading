@@ -11,6 +11,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
+from general_view import link_real_money
 from redis.asyncio import Redis
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -141,6 +142,14 @@ async def _setup(env):
     return pid, ag
 
 
+
+async def _real(env, pid) -> None:
+    """Owner 09/12: the team's results read the general views' portfolios (the real
+    accounts): the portfolio goes on a keyless real-money link after its sim trades."""
+    async with env.sm() as s:
+        await link_real_money(s, pid)
+        await s.commit()
+
 async def test_empty(env):
     async with env.sm() as s:
         r = await agent_results(s, env.qs, "week")
@@ -157,6 +166,7 @@ async def test_agents_strategies_and_team(env):
     o1 = await _trade(env, pid, "buy", 2, "199", "200", coid="PROP-AGG-1", agent=es)
     o2 = await _trade(env, pid, "sell", 2, "250", "251", agent=es)  # closes STR-7: a win
     await _trade(env, pid, "buy", 1, "204", "205")  # admin: «Senza strategia», open
+    await _real(env, pid)
 
     async with env.sm() as s:
         r = await agent_results(s, env.qs, "week")
@@ -223,6 +233,7 @@ async def test_closed_before_the_period_is_out(env):
     pid, _ = await _setup(env)
     await _trade(env, pid, "buy", 1, "199", "200", coid="PROP-AGG-1")
     await _trade(env, pid, "sell", 1, "250", "251")
+    await _real(env, pid)
     async with env.sm() as s:
         await s.execute(update(Fill).values(created_at=datetime.now(UTC) - OLD))
         await s.commit()
@@ -243,6 +254,7 @@ async def test_api_viewer_reads_and_bad_period(env, redis_url):
     pid, ag = await _setup(env)
     await _trade(env, pid, "buy", 1, "199", "200", coid="PROP-AGG-1",
                  agent=str(ag["es"].id))
+    await _real(env, pid)
     email = f"viewer-{uuid.uuid4().hex[:8]}@example.com"
     async with env.sm() as s:
         s.add(AdminUser(email=email, password_hash=await hash_password(PASSWORD),
@@ -292,3 +304,12 @@ async def test_api_viewer_reads_and_bad_period(env, redis_url):
     [strat] = body["strategies"]
     assert strat["ref"] == "STR-7" and strat["open_positions"] == 1
     assert strat["trades_opened"] == 1 and strat["trades_closed"] == 0
+
+
+async def test_a_simulated_portfolio_is_left_out(env):
+    """Owner 09/12: only the real accounts' trades count in the team's results."""
+    pid, _ = await _setup(env)
+    await _trade(env, pid, "buy", 1, "199", "200", coid="PROP-AGG-1")
+    async with env.sm() as s:
+        r = await agent_results(s, env.qs, "all")
+    assert r.strategies == [] and r.team.orders_executed == 0

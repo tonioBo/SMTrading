@@ -46,7 +46,6 @@ from smtrading.jobs.runs import run_job_once
 from smtrading.performance.service import get_performance
 from smtrading.portfolios.models import (
     Portfolio,
-    PortfolioStatus,
     real_money_portfolio_ids,
     shown_portfolio_ids,
 )
@@ -165,9 +164,12 @@ def ranking_table(rows: list[RankRow]) -> str:
 
     out = [line("Portafoglio", "Rend. %", "Max DD %", "Op.")]
     width = len(out[0])
+    # owner 09/12: only real accounts listed, so no «a parte»
+    only_real = bool(rows) and all(r.real for r in rows)
+    label = "— conti reali, denaro reale —" if only_real else "— denaro reale, a parte —"
     for i, r in enumerate(rows):
         if r.real and (i == 0 or not rows[i - 1].real):
-            out.append(f"{'— denaro reale, a parte —':^{width}}")
+            out.append(f"{label:^{width}}")
         out.append(line(_one_line(r.portfolio)[:NAME_WIDTH], format_pct(r.return_pct),
                         format_pct(r.max_drawdown_pct), str(r.trades)))
     if not rows:
@@ -267,22 +269,24 @@ async def _decision_section(session: AsyncSession, kind: Kind, since: datetime,
 async def build_digest(session: AsyncSession, now: datetime, *,
                        tz: str | None = None) -> Parts | None:
     """The night digest of the activity rows marked `digest`, or None when there are none.
-    Rows of portfolios archived meanwhile are marked `skipped` and left out. Queues its messages (category `digest`) and marks the rows `queued` with the outbox id
+    Rows of portfolios archived meanwhile, or out of the general views (owner 09/12: only
+    the real-money ones), are marked `skipped` and left out. Queues its messages (category `digest`) and marks the rows `queued` with the outbox id
     of the first message, in the caller's transaction; returns the queued parts."""
     zone = ZoneInfo(tz or get_settings().tz)
     rows = list(await session.scalars(
         select(Activity).where(Activity.telegram == TelegramState.digest)
         .order_by(Activity.id).with_for_update(skip_locked=True)
     ))
-    archived = set(await session.scalars(
-        select(Portfolio.id).where(
-            Portfolio.id.in_({a.portfolio_id for a in rows if a.portfolio_id}),
-            Portfolio.status == PortfolioStatus.archived)
-    )) if rows else set()
+    pids = {a.portfolio_id for a in rows if a.portfolio_id}
+    shown = set(await session.scalars(
+        select(Portfolio.id).where(Portfolio.id.in_(pids),
+                                   Portfolio.id.in_(shown_portfolio_ids()))
+    )) if pids else set()
+    left_out = pids - shown  # archived, or out of the general views (owner 09/12)
     for a in rows:
-        if a.portfolio_id in archived:  # the same rule as the summaries: left out
+        if a.portfolio_id in left_out:  # the same rule as the summaries: left out
             a.telegram = TelegramState.skipped
-    rows = [a for a in rows if a.portfolio_id not in archived]
+    rows = [a for a in rows if a.portfolio_id not in left_out]
     if not rows:
         return None
     names = await _portfolio_names(session, rows)

@@ -455,6 +455,31 @@ async def test_owner_drill_portfolio_rows_are_not_leaks(env):
     assert "1 riga del registro visibile a tutti gli agenti" in text
 
 
+async def test_archived_portfolio_rows_and_admin_halt_rows_are_not_leaks(env):
+    """Owner 09/12: clearing the halts left on archived portfolios told «1 riga nel registro
+    degli agenti per «Portafoglio Alpaca» … Tipi: halt.cleared». An archived portfolio's
+    rows are never a leak, nor an admin's halt.set / halt.cleared rows; another row of a
+    live portfolio with no agent still is."""
+    sm, _ = env
+    archived = await _portfolio(sm, "Portafoglio Alpaca archiviato")
+    orphan = await _portfolio(sm, "Squadra senza agente")
+    async with sm() as s:
+        (await s.get(Portfolio, archived)).status = "archived"
+        for pid, type_, by in ((archived, "halt.cleared", "admin"),
+                               (archived, "order.filled", None),
+                               (orphan, "halt.cleared", "admin"),
+                               (orphan, "halt.set", "admin"),
+                               (orphan, "order.filled", None)):
+            s.add(Activity(type=type_, level="info", portfolio_id=pid, agent_id=None,
+                           summary="s", data={"by": by} if by else {}))
+        await s.commit()
+    await _sentinel(env, Clock(_now() + timedelta(seconds=5))).tick()
+    (text,) = await _texts(sm)
+    assert "archiviato" not in text
+    assert "1 riga nel registro degli agenti per «Squadra senza agente»" in text
+    assert "Tipi: order.filled" in text and "halt" not in text
+
+
 async def test_owner_drill_portfolio_alone_sends_nothing(env):
     """Owner's decision of 08/12: a drill writing rows at every pass sends no message at
     all, and its rows stay."""

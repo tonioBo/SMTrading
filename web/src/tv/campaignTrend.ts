@@ -4,7 +4,9 @@
  * maths — the «Totale» gain in € since the campaign start, the campaign goal's expected
  * gain (its `pace`, dashed) and the gap today (AVANTI/INDIETRO), each portfolio's gain as
  * a ranking. Pure. A real-money portfolio (`real`, owner 08/12) is never summed: out of
- * the «Totale» and of the ranking, ranked apart (`real`).
+ * the «Totale» and of the ranking, ranked apart (`real`). With only real accounts (owner
+ * 09/12) the gain, headline and ranking are theirs (`realOnly`, «Conti reali»); the TV data
+ * carries no deposits, so a deposit there reads as a gain.
  *
  * Each portfolio's series opens on its value at the campaign start (`start_eur`, the last
  * before it) at `start_at`, then its value of each day at that day's end (`day_ends`: now
@@ -14,7 +16,7 @@
 import type { EquityHistory, EquityHistoryGoalLine, EquityHistoryPortfolio } from "@/api/hooks/equityHistory";
 import type { TvCampaignChartData } from "@/api/tvTypes";
 import type { ChartPoint } from "@/lib/lineChart";
-import { focusGoal, goalTrajectory, headline, ranking, realPortfolios, totalGainPoints, type Headline, type RankRow } from "@/lib/totalTrend";
+import { countedPortfolios, focusGoal, gainPoints, goalTrajectory, headline, ranking, realPortfolios, totalGainPoints, type Headline, type RankRow } from "@/lib/totalTrend";
 
 const CAMPAIGN_GOAL = "campaign";
 
@@ -86,6 +88,9 @@ export interface CampaignTrend {
   rank: { rows: RankRow[]; axis: number };
   /** the real-money portfolios, ranked apart on their own scale */
   real: { rows: RankRow[]; axis: number };
+  /** owner 09/12: no counted portfolio, only real accounts: the gain, headline and
+   * ranking are theirs («Conti reali»), `real` is empty */
+  realOnly: boolean;
   /** the x axis: the campaign's first and last local midnight (ms) */
   from: number;
   to: number;
@@ -95,8 +100,10 @@ export interface CampaignTrend {
 export function campaignTrend(data: TvCampaignChartData): CampaignTrend | null {
   const h = campaignHistory(data);
   if (!h) return null;
-  const gain = totalGainPoints(h);
-  const head = headline(h, "1m");
+  const real = realPortfolios(h);
+  const realOnly = countedPortfolios(h).length === 0 && real.length > 0;
+  const gain = realOnly ? gainPoints(real) : totalGainPoints(h);
+  const head = realOnly ? headline(h, "1m", { portfolios: real }) : headline(h, "1m");
   if (!head || gain.length === 0) return null;
   const from = Date.parse(h.start!);
   const to = data.end_at ? Date.parse(data.end_at) : localMidnight(data.campaign.end, 1);
@@ -105,8 +112,9 @@ export function campaignTrend(data: TvCampaignChartData): CampaignTrend | null {
     gain,
     goal: goalTrajectory(h, focusGoal(h), gain),
     head: { ...head, since: `dal ${d}/${m}` },
-    rank: ranking(h),
-    real: ranking(h, realPortfolios(h)),
+    rank: realOnly ? ranking(h, real) : ranking(h),
+    real: realOnly ? { rows: [], axis: 0 } : ranking(h, real),
+    realOnly,
     from,
     to: Math.max(to, gain[gain.length - 1].t),
   };

@@ -39,6 +39,7 @@ ADMIN_ONLY_CLEAR = "Blocco impostato dal sistema: un agente non può revocarlo"
 ADMIN_ONLY_REPLACE = "Blocco impostato dal sistema: un agente non può modificarlo"
 SCOPES = tuple(s.value for s in HaltScope)
 _LOCK_KEY = "smtrading.trading_halts"
+CLEARED_ON_ARCHIVE = "cleared on archive"
 
 
 def _invalid(field: str, message: str) -> SMTError:
@@ -256,6 +257,29 @@ def _covers(portfolio_ids: list[uuid.UUID] | None):
     )
 
 
+def _not_archived():
+    """A global halt, or one on a portfolio that is not archived (owner 09/12: a halt left
+    on an archived portfolio is never listed)."""
+    return or_(TradingHalt.scope == HaltScope.global_.value,
+               TradingHalt.portfolio_id.in_(live_portfolio_ids()))
+
+
+async def clear_portfolio_halts(session: AsyncSession, portfolio_id: uuid.UUID, *,
+                                by: str) -> list[int]:
+    """Clear the active halts on that portfolio (archiving it, owner 09/12), each with a
+    `halt.cleared` activity whose reason is «cleared on archive»; returns their ids. The
+    global halts stay."""
+    await _lock(session)
+    rows = list(await session.scalars(
+        select(TradingHalt).where(TradingHalt.active,
+                                  TradingHalt.scope == HaltScope.portfolio.value,
+                                  TradingHalt.portfolio_id == portfolio_id)
+        .order_by(TradingHalt.id)))
+    for halt in rows:
+        await _clear(session, halt, by, None, CLEARED_ON_ARCHIVE)
+    return [h.id for h in rows]
+
+
 async def covering_halt(session: AsyncSession, portfolio_id: uuid.UUID) -> TradingHalt | None:
     """The active halt covering the portfolio (the most recent one), or None."""
     return await session.scalar(
@@ -267,9 +291,10 @@ async def covering_halt(session: AsyncSession, portfolio_id: uuid.UUID) -> Tradi
 async def active_halts(
     session: AsyncSession, portfolio_ids: list[uuid.UUID] | None = None
 ) -> list[TradingHalt]:
-    """Active halts, newest first: all of them, or those covering the given portfolios."""
+    """Active halts, newest first: all of them, or those covering the given portfolios;
+    never one on an archived portfolio."""
     return list(await session.scalars(
-        select(TradingHalt).where(_covers(portfolio_ids))
+        select(TradingHalt).where(_covers(portfolio_ids), _not_archived())
         .order_by(TradingHalt.set_at.desc(), TradingHalt.id.desc())
     ))
 

@@ -37,7 +37,7 @@ from smtrading.admin.common import page_lock
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.intraday.models import INTRADAY_TIMEFRAMES
 from smtrading.mcp.dto import to_jsonable
-from smtrading.portfolios.models import Portfolio
+from smtrading.portfolios.models import Portfolio, general_portfolio_ids
 from smtrading.signals.service import StrategySignal, SymbolSignal, strategy_signals
 
 log = logging.getLogger("smtrading.admin.signals")
@@ -81,7 +81,14 @@ def _payload(items: list[StrategySignal], as_of: datetime,
 
 @router.get("/signals")
 async def signals(request: Request, session: DbSession, redis: RedisClient) -> dict:
-    return await signals_body(request, session, redis)
+    """The page's and the dashboard's: the general views' portfolios only (owner 09/12,
+    the real-money ones; a group without a portfolio stays); the cached body the other
+    readers share keeps every portfolio."""
+    body = await signals_body(request, session, redis)
+    general = {str(i) for i in await session.scalars(general_portfolio_ids())}
+    return {**body, "portfolios": [g for g in body.get("portfolios", [])
+                                   if g.get("portfolio_id") is None
+                                   or str(g["portfolio_id"]) in general]}
 
 
 async def cached_signals(redis) -> dict | None:

@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 import respx
+from general_view import link_real_money
 from sqlalchemy import select, update
 from sqlalchemy import text as sql
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -103,10 +104,14 @@ async def _configure(maker, **kw) -> None:
         await s.commit()
 
 
-async def _portfolio(maker, name: str, cash=0) -> uuid.UUID:
+async def _portfolio(maker, name: str, cash=0, *, general: bool = True) -> uuid.UUID:
+    """`general` (default): on a keyless real-money link, so the recaps list it (owner
+    09/12: only the real-money portfolios), its `in_totals` untouched."""
     async with maker() as s:
         p = await create_portfolio(s, name=name, initial_cash=D(cash))
         discard_post_commit(s)
+        if general:
+            await link_real_money(s, p.id)
         await s.commit()
         return p.id
 
@@ -206,10 +211,10 @@ async def test_ranking_order_and_none_last(maker):
         rows = await ranking(s, period="1d", since=since, now=now)
     assert [r.portfolio for r in rows] == ["Test 250 A", "Test 250 D", "Test 250 B",
                                            "Test 250 C"]
-    assert rows[0] == RankRow("Test 250 A", D("2.0000"), D("0.0000"), 0)
+    assert rows[0] == RankRow("Test 250 A", D("2.0000"), D("0.0000"), 0, True)
     assert rows[1].return_pct == D("0.5000")
-    assert rows[2] == RankRow("Test 250 B", D("-1.0000"), D("-1.9802"), 2)
-    assert rows[3] == RankRow("Test 250 C", None, None, 0)
+    assert rows[2] == RankRow("Test 250 B", D("-1.0000"), D("-1.9802"), 2, True)
+    assert rows[3] == RankRow("Test 250 C", None, None, 0, True)
 
 
 def test_ranking_table_format():
@@ -389,7 +394,7 @@ async def test_summary_counts_only_the_portfolios_in_the_totals(maker):
     its orders, events, decisions, positions or ranking rows are counted (found on 27/11:
     73 executed orders and Prova B's positions in the daily summary)."""
     team = await _portfolio(maker, "Squadra", cash=10000)
-    hidden = await _portfolio(maker, "Prova nascosta", cash=10000)
+    hidden = await _portfolio(maker, "Prova nascosta", cash=10000, general=False)
     async with maker() as s:
         await s.execute(update(Portfolio).where(Portfolio.id == hidden)
                         .values(in_totals=False))
@@ -433,11 +438,12 @@ async def _real_money(maker, pid) -> None:
 
 
 async def test_summary_shows_the_real_money_portfolios_apart(maker):
-    """Owner 08/12: a real-money portfolio (out of the totals) is shown like the others:
-    its orders, events, decisions and positions are listed, its ranking row comes after
-    the counted ones under «denaro reale»; a hidden test portfolio stays out."""
-    team = await _portfolio(maker, "Squadra", cash=10000)
-    real = await _portfolio(maker, "Conto Reale", cash=10000)
+    """Owner 08/12: a real-money portfolio (out of the totals) is shown: its orders,
+    events, decisions and positions are listed, its ranking row under «denaro reale».
+    Owner 09/12: only those — a simulated portfolio, even counted in the totals, stays
+    out."""
+    team = await _portfolio(maker, "Squadra", cash=10000, general=False)
+    real = await _portfolio(maker, "Conto Reale", cash=10000, general=False)
     await _fill(maker, real, rome(FRI, 9))  # an open AAPL position (before the link)
     await _real_money(maker, real)
     h = timedelta(hours=1)
@@ -454,18 +460,18 @@ async def test_summary_shows_the_real_money_portfolios_apart(maker):
                               "portfolio_id": real}], at=rome(FRI, 11))
     async with maker() as s:
         rows = await ranking(s, period="1d", since=rome(FRI, 0), now=now)
-    assert [(r.portfolio, r.real) for r in rows] == [("Squadra", False), ("Conto Reale", True)]
-    assert rows[1].trades == 1
+    assert [(r.portfolio, r.real) for r in rows] == [("Conto Reale", True)]
+    assert rows[0].trades == 1
     table = ranking_table(rows)
     assert table.index("denaro reale") < table.index("Conto Reale")
-    assert table.index("Squadra") < table.index("denaro reale")
+    assert "Squadra" not in table
     qs = FakeQuoteSource()
     qs.set_fx("EUR", "USD", D("1.25"))
     qs.set_quote("AAPL", D("199.90"), D("200.00"), D("199.95"))
     async with maker() as s:
         parts = await build_summary(s, "daily", now, tz=TZ, qs=qs)
     text = "\n".join(t for t, _ in parts)
-    assert "Ordini eseguiti: 3 · rifiutati: 0 · eventi critici: 1" in text
+    assert "Ordini eseguiti: 2 · rifiutati: 0 · eventi critici: 1" in text  # not the team's
     assert "Ordine eseguito: reale" in text and "Critico reale" in text
     assert "Strategia reale" in text
     assert any(line.startswith("AAPL") and line.endswith("— Conto Reale")
@@ -496,8 +502,10 @@ async def test_long_summary_split_with_pre_entities(maker):
         assert block == block.strip("\n") and block.split("\n")[-1].strip()
         pre_lines += block.split("\n")
     assert pre_lines[0].startswith("Portafoglio")
-    assert len(pre_lines) == 61  # header + 60 portfolios, none lost or duplicated
-    assert pre_lines[1].startswith("Test 250 n.59")  # best return first
+    # header + «conti reali» (owner 09/12: all real accounts) + 60 portfolios, none lost
+    assert len(pre_lines) == 62
+    assert pre_lines[1].strip() == "— conti reali, denaro reale —"
+    assert pre_lines[2].startswith("Test 250 n.59")  # best return first
     assert "… e altri 5" in "".join(text for text, _ in parts)  # sections are capped at 20 lines
 
 
@@ -580,7 +588,8 @@ async def test_night_fill_reaches_group_in_0700_digest(maker):
     """Across the tasks: a fill at 23:30 → planner `digest` → SummaryScheduler at 07:00 →
     OutboxSender sends it with sound (disable_notification false)."""
     await _configure(maker)
-    pid = await _portfolio(maker, "Test 250 A", cash=10_000)
+    # simulated: a real-money portfolio's fill is told by its live.order.* row
+    pid = await _portfolio(maker, "Test 250 A", cash=10_000, general=False)
     await _fill(maker, pid, rome(THU, 23, 30))
     clock = Clock(rome(THU, 23, 30, 5))
     assert await TelegramPlanner(maker, clock=clock, tz=TZ).tick() == 1
@@ -588,6 +597,14 @@ async def test_night_fill_reaches_group_in_0700_digest(maker):
         [row] = list(await s.scalars(select(Activity).where(Activity.type == "order.filled")))
     assert row.telegram == "digest"
     assert await _outbox(maker) == []
+    # the account goes real before the digest (owner 09/12: the digest names only the
+    # general views' portfolios); a simulated one's night event is left out
+    async with maker() as s:
+        await link_real_money(s, pid)
+        await s.commit()
+    lab = await _portfolio(maker, "Laboratorio", general=False)
+    lab_row = await _activity(maker, summary="Ordine eseguito: laboratorio",
+                              ts=rome(THU, 23, 40), portfolio_id=lab, telegram="digest")
 
     route = respx.post(f"{API_URL}/bot{TOKEN}/sendMessage").mock(
         return_value=httpx.Response(200, json={"ok": True, "result": {"message_id": 7}}))
@@ -602,6 +619,9 @@ async def test_night_fill_reaches_group_in_0700_digest(maker):
     assert body["disable_notification"] is False
     [msg] = await _outbox(maker)
     assert (msg.category, msg.status, msg.telegram_message_id) == ("digest", "sent", 7)
+    assert "laboratorio" not in body["text"]
+    async with maker() as s:
+        assert (await s.get(Activity, lab_row)).telegram == "skipped"
 
 
 async def test_digest_without_events_sends_nothing(maker):

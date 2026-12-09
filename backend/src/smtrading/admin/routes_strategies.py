@@ -50,6 +50,7 @@ from smtrading.backtest.research_runner import run_view
 from smtrading.mcp.dto import to_jsonable
 from smtrading.performance.expectations import MIN_TRADES, strategy_expectations
 from smtrading.performance.strategies import strategy_performance
+from smtrading.portfolios.models import general_portfolio_ids
 from smtrading.strategies.approved import approved_by_portfolio
 
 log = logging.getLogger("smtrading.admin.strategies")
@@ -63,6 +64,15 @@ CACHE_TTL_S = 60
 
 @router.get("/strategies/performance")
 async def performance(session: DbSession, redis: RedisClient, qs: DisplayQuotes) -> dict[str, Any]:
+    """The rows of the general views' portfolios only (owner 09/12: the real-money ones);
+    the cache, like `lab.criteria`, keeps every portfolio's."""
+    body = await _performance(session, redis, qs)
+    general = {str(i) for i in await session.scalars(general_portfolio_ids())}
+    return {**body, "strategies": [r for r in body["strategies"]
+                                   if str(r["portfolio_id"]) in general]}
+
+
+async def _performance(session, redis, qs) -> dict[str, Any]:
     try:
         cached = await redis.get(CACHE_KEY)
     except RedisError:

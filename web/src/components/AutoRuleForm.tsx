@@ -41,7 +41,7 @@ function ParamField({ p, value, error, extra, onChange }: { p: ModelParam; value
 
 /** The rule form: new (portfolio, symbol, model) or a new version of a rule that is not active. */
 export function AutoRuleForm({ models, rule, onDone }: { models: ModelSpec[]; rule?: AutoRule; onDone: () => void }) {
-  const portfolios = usePortfolios();
+  const portfolios = usePortfolios({ all: true });
   const create = useCreateAutoRule();
   const update = useUpdateAutoRule(rule?.id ?? "");
   const pending = create.isPending || update.isPending;

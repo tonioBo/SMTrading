@@ -30,6 +30,9 @@ import { zonedDayEnd, zonedDayStart } from "@/lib/zonedDate";
 export const portfoliosKey = ["portfolios"] as const;
 /** the list including the archived portfolios (`?include_archived=1`) */
 const portfoliosWithArchivedKey = ["portfolios-with-archived"] as const;
+/** every portfolio that is not archived (`?all=1`): under `portfoliosKey`, so its
+ * invalidations reach it */
+const allPortfoliosKey = ["portfolios", { all: true }] as const;
 const portfolioKey = (id: string) => ["portfolios", id] as const;
 
 export const POSITIONS_REFRESH_MS = 10_000;
@@ -50,11 +53,16 @@ export function isReversible(tx: Transaction): boolean {
 /** Open (non-final) order statuses: these can be canceled. */
 export const OPEN_ORDER_STATUSES: ReadonlySet<string> = new Set(["new", "held", "queued", "pending", "triggered", "partially_filled"]);
 
-/** The portfolios; archived ones only with `includeArchived`. */
-export function usePortfolios({ includeArchived = false }: { includeArchived?: boolean } = {}) {
+/**
+ * The portfolios of the general views: only the real-money ones (owner 09/12, the
+ * server's `general_portfolio_ids`). `all`: every portfolio that is not archived (the
+ * configuration pages and their pickers: the Laboratorio, a test portfolio);
+ * `includeArchived`: every portfolio, archived ones too.
+ */
+export function usePortfolios({ includeArchived = false, all = false }: { includeArchived?: boolean; all?: boolean } = {}) {
   return useQuery({
-    queryKey: includeArchived ? portfoliosWithArchivedKey : portfoliosKey,
-    queryFn: () => apiFetch<Portfolio[]>(includeArchived ? "/api/portfolios?include_archived=1" : "/api/portfolios"),
+    queryKey: includeArchived ? portfoliosWithArchivedKey : all ? allPortfoliosKey : portfoliosKey,
+    queryFn: () => apiFetch<Portfolio[]>(includeArchived ? "/api/portfolios?include_archived=1" : all ? "/api/portfolios?all=1" : "/api/portfolios"),
   });
 }
 
@@ -160,6 +168,7 @@ function useInvalidatePortfolio(id?: string) {
   return () => {
     void qc.invalidateQueries({ queryKey: id ? portfolioKey(id) : portfoliosKey });
     void qc.invalidateQueries({ queryKey: portfoliosKey, exact: true });
+    void qc.invalidateQueries({ queryKey: allPortfoliosKey, exact: true });
     void qc.invalidateQueries({ queryKey: portfoliosWithArchivedKey });
     void qc.invalidateQueries({ queryKey: dashboardKey });
   };

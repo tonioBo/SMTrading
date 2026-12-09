@@ -96,6 +96,10 @@ export interface DashboardPortfolio {
   day_pnl_pct: string | null;
   stale_symbols: string[];
   error: string | null;
+  /** out of the totals (`portfolios.in_totals`); absent from older servers */
+  in_totals?: boolean;
+  /** on a real-money link: never summed with the simulated money (owner 08/12) */
+  real?: boolean;
 }
 
 export interface ModeCount {
@@ -132,6 +136,10 @@ export interface Dashboard {
   real_money?: { id: string; name: string; equity_eur: string | null }[];
   /** their equity summed apart, null without any */
   real_equity_eur?: string | null;
+  /** their day P&L summed apart (owner 09/12), and over their day_open equity; null
+   * without any; absent from older servers */
+  real_day_pnl_eur?: string | null;
+  real_day_pnl_pct?: string | null;
   day_pnl_eur: string;
   day_pnl_pct: string | null;
   portfolios: DashboardPortfolio[];

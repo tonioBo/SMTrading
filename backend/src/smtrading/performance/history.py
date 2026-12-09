@@ -61,9 +61,10 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.money import quantize_money
@@ -78,8 +79,14 @@ from smtrading.goals.progress import (
     round_cents,
     visible_goals,
 )
+from smtrading.ledger.models import Account, AccountKind, Journal, JournalLine, JournalType
 from smtrading.performance.service import MAX_SERIES_POINTS, downsample
-from smtrading.portfolios.models import Portfolio, PortfolioStatus, real_money_portfolio_ids
+from smtrading.portfolios.models import (
+    Portfolio,
+    PortfolioStatus,
+    general_portfolio_ids,
+    real_money_portfolio_ids,
+)
 from smtrading.risk.models import EquitySnapshot, SnapshotKind
 from smtrading.telegram.weekly_goal import (
     goal_target,
@@ -115,8 +122,51 @@ async def _portfolios(session: AsyncSession, portfolio_id: UUID | None) -> list[
                            {"portfolio_id": str(portfolio_id)})
         return [p]
     return list(await session.scalars(
-        select(Portfolio).where(Portfolio.status != PortfolioStatus.archived)
+        select(Portfolio).where(Portfolio.status != PortfolioStatus.archived,
+                                Portfolio.id.in_(general_portfolio_ids()))
         .order_by(Portfolio.name)))
+
+
+async def _flows(session: AsyncSession, qs: Any, series: dict[UUID, list[Point]],
+                 now: datetime) -> dict[UUID, list[dict[str, Any]] | None]:
+    """Each portfolio's deposits and withdrawals after its first point up to `now`
+    ([{ts, eur}], one per journal, in EUR at today's rate as `risk.daily_loss.
+    net_cash_flows_eur` values them; a reversal of one counts too): what the client takes
+    out of the change so a deposit is not a gain. None for a portfolio whose currency has
+    no rate."""
+    firsts = {pid: pts[0][0] for pid, pts in series.items() if pts}
+    if not firsts:
+        return {}
+    flow_types = (JournalType.DEPOSIT, JournalType.WITHDRAWAL)
+    reversed_journal = aliased(Journal)
+    rows = (await session.execute(
+        select(Account.portfolio_id, Journal.id, Journal.created_at, Account.asset,
+               func.sum(JournalLine.quantity))
+        .join(JournalLine, JournalLine.account_id == Account.id)
+        .join(Journal, Journal.id == JournalLine.journal_id)
+        .outerjoin(reversed_journal, reversed_journal.id == Journal.reversed_journal_id)
+        .where(Account.portfolio_id.in_(list(firsts)), Account.kind == AccountKind.cash,
+               or_(Journal.type.in_(flow_types),
+                   and_(Journal.type == JournalType.REVERSAL,
+                        reversed_journal.type.in_(flow_types))),
+               Journal.created_at > min(firsts.values()), Journal.created_at <= now)
+        .group_by(Account.portfolio_id, Journal.id, Journal.created_at, Account.asset)
+        .order_by(Journal.created_at, Journal.id))).all()
+    out: dict[UUID, list[dict[str, Any]] | None] = {pid: [] for pid in firsts}
+    rates: dict[str, Decimal | None] = {}
+    for pid, _, ts, ccy, qty in rows:
+        if ts <= firsts[pid] or out[pid] is None:
+            continue
+        if ccy not in rates:
+            try:
+                rates[ccy] = Decimal(await qs.get_fx_rate(ccy, "EUR"))
+            except SMTError:
+                rates[ccy] = None
+        if rates[ccy] is None:
+            out[pid] = None
+            continue
+        out[pid].append({"ts": ts, "eur": _eur(Decimal(qty) * rates[ccy])})
+    return out
 
 
 async def _all_rows(session: AsyncSession, ids: list[UUID], start: datetime | None,
@@ -336,7 +386,7 @@ def _thin(points: list[Point]) -> list[Point]:
 
 
 def _item(p: Portfolio, points: list[Point], goal: dict[str, Any] | None,
-          real: bool = False) -> dict[str, Any]:
+          real: bool = False, flows: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     first = points[0][1] if points else None
     last = points[-1][1] if points else None
     change_pct = None
@@ -349,11 +399,15 @@ def _item(p: Portfolio, points: list[Point], goal: dict[str, Any] | None,
         "change_eur": None if first is None else _eur(last - first),
         "change_pct": change_pct,
         "goal": goal,
+        "flows": flows,
+        "flows_eur": (None if flows is None
+                      else _eur(sum((f["eur"] for f in flows), Decimal(0)))),
     }
 
 
 async def equity_history(session: AsyncSession, range_: str, *, now: datetime,
-                         zone: ZoneInfo, portfolio_id: UUID | None = None) -> dict[str, Any]:
+                         zone: ZoneInfo, portfolio_id: UUID | None = None,
+                         qs: Any = None) -> dict[str, Any]:
     if range_ not in SPANS:
         raise SMTError(
             ErrorCode.INVALID_ORDER, f"range must be one of {list(RANGES)}",
@@ -385,9 +439,11 @@ async def equity_history(session: AsyncSession, range_: str, *, now: datetime,
                                           start, now, zone)
     real = set(await session.scalars(
         real_money_portfolio_ids().where(Portfolio.id.in_(ids)))) if ids else set()
+    flows = await _flows(session, qs, series, now) if qs is not None else {}
     return {
         "range": range_, "start": start, "end": now, "goal_pct": goal_pct,
-        "portfolios": [_item(p, series.get(p.id, []), goals.get(p.id), p.id in real)
+        "portfolios": [_item(p, series.get(p.id, []), goals.get(p.id), p.id in real,
+                             flows.get(p.id))
                        for p in portfolios],
         "goals": lines, "benchmarks": benchmarks,
         "focus_goal_id": None if focus is None else focus[0].id,

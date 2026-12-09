@@ -102,7 +102,7 @@ function GoalDialog({ goal, template, goals, onClose }: { goal: Goal | null; tem
   const [form, setForm] = useState<FormState>(() => initialForm(goal ?? template ?? null));
   const [planTouched, setPlanTouched] = useState(false);
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
-  const portfolios = usePortfolios();
+  const portfolios = usePortfolios({ all: true });
   const create = useCreateGoal();
   const patch = usePatchGoal();
   const mutation = goal ? patch : create;

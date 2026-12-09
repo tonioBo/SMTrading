@@ -10,6 +10,7 @@ import uuid
 import httpx
 import pytest
 import respx
+from general_view import link_real_money
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -462,6 +463,13 @@ async def test_decisions_filters(admin):
         a2, _ = await agents.create_agent(s, "Beta")
         pid = (await s.scalars(select(Portfolio.id))).first()
         await agents.assign_portfolio(s, a1.id, pid, "read")
+        await link_real_money(s, pid)  # owner 09/12: the general list shows real accounts
+        sim = Portfolio(name="Simulato")
+        s.add(sim)
+        await s.flush()
+        await agents.assign_portfolio(s, a2.id, sim.id, "read")
+        hidden = await log_decision(s, a2.id, kind="proposal", summary="sim",
+                                    portfolio_id=sim.id)
         d1 = await log_decision(s, a1.id, kind="proposal", summary="compra", portfolio_id=pid,
                                 symbols=["AAPL"])
         d2 = await log_decision(s, a2.id, kind="veto", summary="no")
@@ -480,6 +488,9 @@ async def test_decisions_filters(admin):
             ["items"]] == [d1.id]
     assert [i["id"] for i in (await c.get(f"/api/decisions?before_id={d2.id}")).json()
             ["items"]] == [d1.id]
+    # a simulated portfolio's decision: only from its own filter
+    assert [i["id"] for i in (await c.get(f"/api/decisions?portfolio_id={sim.id}")).json()
+            ["items"]] == [hidden.id]
     assert (await c.get("/api/decisions?kind=loud")).status_code == 400
 
 

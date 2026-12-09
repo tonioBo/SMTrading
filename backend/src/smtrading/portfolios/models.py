@@ -152,23 +152,27 @@ def real_money_portfolio_ids() -> Select:
             .where(BrokerLink.kind.in_(LIVE_KINDS)))
 
 
+def general_portfolio_ids() -> Select:
+    """The ids of the portfolios the portal's general views show (dashboard, Andamento,
+    portfolio list and pickers, positions, risk, reports, Fiume, TV, Telegram recaps).
+    Owner 09/12, «ora i conti da far apparire ovunque solo quelli reali»: only the
+    real-money ones (`real_money_portfolio_ids`); the simulated ones (the Laboratorio, a
+    test portfolio) stay reachable from their own pages, archived ones never. The one
+    place to change if the general views ever widen again."""
+    return real_money_portfolio_ids()
+
+
 def shown_portfolio_ids() -> Select:
-    """The ids of the portfolios a team-wide list shows (`total_portfolio_ids`, counted
-    in the totals) plus the real-money ones (`real_money_portfolio_ids`), which are
-    listed but never summed: hidden tests, twins, the Laboratorio and archived ones
-    left out."""
-    return live_portfolio_ids().where(or_(
-        Portfolio.in_totals.is_(True), Portfolio.id.in_(real_money_portfolio_ids())))
+    """The ids of the portfolios a team-wide list shows: the general views'
+    (`general_portfolio_ids`, owner 09/12: the real-money ones only)."""
+    return general_portfolio_ids()
 
 
 def river_portfolio_ids() -> Select:
-    """The ids of the portfolios drawn in the «Fiume dei flussi»: those exported to Sestante
-    (`neurograph_portfolio_ids`), the Laboratorio (`lab`, out of the totals but real
-    traffic of the Sperimentatore's strategies) and the real-money ones
-    (`real_money_portfolio_ids`, owner 08/12); hidden test and archived ones left out."""
-    return live_portfolio_ids().where(
-        or_(Portfolio.in_totals.is_(True), Portfolio.neurograph_export.is_(True),
-            Portfolio.lab.is_(True), Portfolio.id.in_(real_money_portfolio_ids())))
+    """The ids of the portfolios drawn in the «Fiume dei flussi»: the general views'
+    (`general_portfolio_ids`, owner 09/12: the real-money ones only; until then also the
+    Sestante-exported ones and the Laboratorio)."""
+    return general_portfolio_ids()
 
 
 def twin_portfolio_ids() -> Select:

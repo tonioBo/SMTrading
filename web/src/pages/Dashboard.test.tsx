@@ -219,6 +219,35 @@ describe("Dashboard", () => {
     expect(screen.getByTestId("excluded-from-goals")).not.toHaveTextContent("Reale");
   });
 
+  it("only real accounts (owner 09/12): «Equity conti reali» and their day P&L, marked REALE", async () => {
+    const real = (id: string, name: string, equity: string, pnl: string) => ({
+      ...dashboard.portfolios[0], id, name, real: true, in_totals: false, equity_eur: equity, day_pnl_eur: pnl, day_pnl_pct: null,
+    });
+    current = {
+      ...dashboard,
+      total_equity_eur: "0.00",
+      day_pnl_eur: "0.00",
+      day_pnl_pct: null,
+      portfolios: [real("r1", "Portafoglio Reale Alpaca", "96.56", "0.50"), real("r2", "Portafoglio Reale Italia", "498.13", "-1.00")],
+      real_money: [
+        { id: "r1", name: "Portafoglio Reale Alpaca", equity_eur: "96.56" },
+        { id: "r2", name: "Portafoglio Reale Italia", equity_eur: "498.13" },
+      ],
+      real_equity_eur: "594.69",
+      real_day_pnl_eur: "-0.50",
+      real_day_pnl_pct: "-0.08",
+    };
+    renderApp("/");
+    const kpi = (await screen.findByText("Equity conti reali", { selector: "div" })).closest("div.rounded-lg") as HTMLElement;
+    expect(within(kpi).getByText("594,69 €")).toBeInTheDocument();
+    expect(kpi).toHaveTextContent("REALE");
+    expect(kpi).toHaveTextContent("Portafoglio Reale Alpaca 96,56 €, Portafoglio Reale Italia 498,13 €");
+    expect(screen.queryByText("Equity totale")).toBeNull();
+    const pnl = screen.getByText("P&L del giorno", { selector: "div" }).closest("div.rounded-lg") as HTMLElement;
+    expect(within(pnl).getByText("-0,50 €")).toHaveClass("loss");
+    expect(pnl).toHaveTextContent("-0,08%");
+  });
+
   it("no real-money portfolio: no «denaro reale» line", async () => {
     renderApp("/");
     expect(await screen.findByText("12.345,60 €")).toBeInTheDocument();

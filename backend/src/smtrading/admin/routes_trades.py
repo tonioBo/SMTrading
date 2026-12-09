@@ -29,6 +29,7 @@ from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.mcp.dto import to_jsonable
 from smtrading.performance.agent_results import PERIODS, period_bounds
 from smtrading.performance.journal import NO_STRATEGY, OUTCOMES, trade_detail, trade_rows
+from smtrading.portfolios.models import general_portfolio_ids
 
 log = logging.getLogger("smtrading.admin.trades")
 router = APIRouter(prefix="/api", tags=["trades"], dependencies=[Depends(require_access)])
@@ -106,6 +107,9 @@ async def list_trades(
             raise _invalid("portfolio_id", "portfolio_id non valido") from None
     body = await _rows(session, redis, qs)
     rows: list[dict] = body["rows"]
+    if portfolio_id is None:  # owner 09/12: the general views' portfolios only
+        general = {str(i) for i in await session.scalars(general_portfolio_ids())}
+        rows = [r for r in rows if r["portfolio_id"] in general]
     _, since = period_bounds(period, datetime.now(UTC), get_settings().tz)
     picked = []
     for r in rows:

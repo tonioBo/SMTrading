@@ -107,7 +107,7 @@ async def test_portfolio_crud(admin):
     assert created["status"] == "active" and created["base_currency"] == "EUR"
     assert created["equity_eur"] == "10000"
 
-    listed = (await c.get("/api/portfolios")).json()
+    listed = (await c.get("/api/portfolios", params={"all": 1})).json()
     mine = next(p for p in listed if p["id"] == pid)
     assert mine["equity_eur"] == "10000"
     assert "day_pnl_eur" in mine and "Demo" in {p["name"] for p in listed}
@@ -167,7 +167,7 @@ async def test_portfolio_code(admin):
     a = await _create(c, code="xa1")
     assert a["code"] == "XA1"
     assert (await _create(c))["code"] is None
-    listed = (await c.get("/api/portfolios")).json()
+    listed = (await c.get("/api/portfolios", params={"all": 1})).json()
     assert next(p for p in listed if p["id"] == a["id"])["code"] == "XA1"
 
     for bad in ("X", "TOOLONG7", "A-B", "àè"):
@@ -604,7 +604,7 @@ async def test_archive_hides_freezes_and_restores(admin):
     assert body["archived_at"] is not None and body["equity_eur"] == "10000"
     assert (await c.post(f"/api/portfolios/{pid}/archive")).status_code == 200  # idempotent
 
-    assert pid not in {x["id"] for x in (await c.get("/api/portfolios")).json()}
+    assert pid not in {x["id"] for x in (await c.get("/api/portfolios", params={"all": 1})).json()}
     listed = (await c.get("/api/portfolios", params={"include_archived": 1})).json()
     assert next(x for x in listed if x["id"] == pid)["status"] == "archived"
     assert (await c.get(f"/api/portfolios/{pid}")).json()["status"] == "archived"
@@ -630,7 +630,7 @@ async def test_archive_hides_freezes_and_restores(admin):
     r = await c.post(f"/api/portfolios/{pid}/unarchive")
     assert r.status_code == 200 and r.json()["status"] == "active"
     assert r.json()["archived_at"] is None
-    assert pid in {x["id"] for x in (await c.get("/api/portfolios")).json()}
+    assert pid in {x["id"] for x in (await c.get("/api/portfolios", params={"all": 1})).json()}
     async with admin.sm() as s:
         methods = list(await s.scalars(
             select(McpAuditLog.method).where(McpAuditLog.method.like("admin:portfolio.%"))
@@ -697,12 +697,15 @@ async def test_admin_portfolio_dto_has_mode_label(admin):
         (await s.get(Portfolio, uuid.UUID(real["id"]))).broker_link_id = link.id
         await s.commit()
 
-    listed = {p["id"]: p for p in (await c.get("/api/portfolios")).json()}
+    listed = {p["id"]: p for p in (await c.get("/api/portfolios", params={"all": 1})).json()}
     fields = ("mode", "live_state", "broker_kind", "mode_label")
     assert tuple(listed[sim["id"]][f] for f in fields) == (
         "simulazione", None, None, "SMTrading (simulato)")
     expected_real = ("paper", "dry_run", "t212_live", "🔴 Trading 212 · reale · prova a secco")
     assert tuple(listed[real["id"]][f] for f in fields) == expected_real
+    # owner 09/12: the default list is the general views' — the real-money ones only
+    general = [p["id"] for p in (await c.get("/api/portfolios")).json()]
+    assert real["id"] in general and sim["id"] not in general
     got = (await c.get(f"/api/portfolios/{real['id']}")).json()
     assert tuple(got[f] for f in fields) == expected_real
     assert sim["mode_label"] == "SMTrading (simulato)" and sim["broker_kind"] is None
@@ -868,6 +871,21 @@ async def test_tradability_of_a_linked_portfolio(admin, monkeypatch):
 # --- portal speed: display freshness, one quote batch, the short dashboard cache -------
 
 
+async def _real_money(sm, *pids: str) -> None:
+    """Links `pids` to a keyless real-money link (nothing real): the general views
+    (owner 09/12: only the real-money portfolios) list them."""
+    from smtrading.brokers.models import BrokerLink
+    from smtrading.portfolios.models import Portfolio
+
+    async with sm() as s:
+        link = BrokerLink(name=f"R-{uuid.uuid4().hex[:8]}", kind="alpaca_live", live_state="armed")
+        s.add(link)
+        await s.flush()
+        for pid in pids:
+            (await s.get(Portfolio, uuid.UUID(pid))).broker_link_id = link.id
+        await s.commit()
+
+
 def _spy_quotes(qs, monkeypatch) -> list[tuple[list[str], int]]:
     calls: list[tuple[list[str], int]] = []
     real = qs.get_quotes
@@ -889,6 +907,7 @@ async def test_read_pages_use_display_freshness_and_one_quote_batch(admin, monke
         await admin.client.post(f"/api/portfolios/{pid}/deposit", json={"amount": "100000"})
     await _fill(admin.sm, admin.qs, a["id"], "AAPL", "buy", "1")
     await _fill(admin.sm, admin.qs, b["id"], "BTC-USD", "buy", "1")
+    await _real_money(admin.sm, a["id"], b["id"])  # the dashboard and positions list them
     calls = _spy_quotes(admin.qs, monkeypatch)
 
     r = await admin.client.get("/api/portfolios")
@@ -913,8 +932,10 @@ async def test_dashboard_cached_briefly_and_dropped_on_writes_and_events(admin, 
     from smtrading.events import publish_event
 
     pid = (await _create(admin.client, "Cache"))["id"]
+    other = (await _create(admin.client, "Altro"))["id"]
     await admin.client.post(f"/api/portfolios/{pid}/deposit", json={"amount": "1000"})
     await _fill(admin.sm, admin.qs, pid, "AAPL", "buy", "1")
+    await _real_money(admin.sm, pid)  # the dashboard values the general views' only
     calls = _spy_quotes(admin.qs, monkeypatch)
     first = (await admin.client.get("/api/dashboard")).json()
     n = len(calls)
@@ -923,10 +944,12 @@ async def test_dashboard_cached_briefly_and_dropped_on_writes_and_events(admin, 
     bodies = await asyncio.gather(*(admin.client.get("/api/dashboard") for _ in range(5)))
     assert all(b.json() == first for b in bodies) and len(calls) == n
 
-    # an admin write drops it
-    await admin.client.post(f"/api/portfolios/{pid}/deposit", json={"amount": "10"})
-    second = (await admin.client.get("/api/dashboard")).json()
-    assert len(calls) > n and second["total_equity_eur"] != first["total_equity_eur"]
+    # an admin write drops it (a deposit on a simulated portfolio: a real-money one
+    # would ask the broker)
+    r = await admin.client.post(f"/api/portfolios/{other}/deposit", json={"amount": "10"})
+    assert r.status_code == 200, r.text
+    await admin.client.get("/api/dashboard")
+    assert len(calls) > n
 
     # an event from anyone (worker fill, agent order) drops it too
     n = len(calls)

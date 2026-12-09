@@ -16,7 +16,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.instruments.models import AssetClass, Instrument
-from smtrading.portfolios.models import Portfolio, PortfolioStatus
+from smtrading.portfolios.models import Portfolio, general_portfolio_ids
 from smtrading.positions.models import Position
 from smtrading.watch.models import WatchlistItem
 
@@ -68,11 +68,12 @@ async def equities(session: AsyncSession) -> list[Instrument]:
 
 
 async def held(session: AsyncSession) -> dict[str, list[str]]:
-    """symbol -> the non-archived portfolios holding it (open position)."""
+    """symbol -> the general views' portfolios holding it (open position; owner 09/12:
+    `general_portfolio_ids`, the real-money ones)."""
     rows = (await session.execute(
         select(Position.symbol, Portfolio.name)
         .join(Portfolio, Portfolio.id == Position.portfolio_id)
-        .where(Position.qty != 0, Portfolio.status != PortfolioStatus.archived)
+        .where(Position.qty != 0, Portfolio.id.in_(general_portfolio_ids()))
         .order_by(Portfolio.name))).all()
     out: dict[str, list[str]] = defaultdict(list)
     for sym, name in rows:

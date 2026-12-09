@@ -9,7 +9,7 @@ import type { EquityHistory, EquityHistoryGoalLine } from "@/api/hooks/equityHis
 import { TotalTrendCard } from "@/components/TotalTrendCard";
 import { createQueryClient } from "@/queryClient";
 import { charts } from "@/test/lightweightCharts";
-import { countedPortfolios, goalTrajectory, headline, interpolate, ranking, realPortfolios, totalGainPoints, trendTip } from "@/lib/totalTrend";
+import { countedPortfolios, gainPoints, goalTrajectory, headline, interpolate, netPortfolios, ranking, realPortfolios, totalGainPoints, trendTip } from "@/lib/totalTrend";
 
 const T0 = "2026-11-23T00:01:00Z";
 const T1 = "2026-11-30T00:01:00Z";
@@ -79,6 +79,21 @@ function history(over: Partial<EquityHistory> = {}): EquityHistory {
     focus_goal_id: "g1",
     ...over,
   };
+}
+
+/** Owner 09/12, only the real accounts: the two real-money portfolios, out of the totals,
+ * Alpaca with a 4,30 € deposit between its 2nd and 3rd point (its 4,20 € change is a loss
+ * of 0,10 € once the deposit is taken out), no goal. */
+function realOnly(over: Partial<EquityHistory> = {}): EquityHistory {
+  return history({
+    portfolios: [
+      { ...portfolio("r1", "Portafoglio Reale Alpaca", ["92.36", "92.40", "96.56"], false), real: true, flows: [{ ts: "2026-12-01T10:00:00Z", eur: "4.30" }], flows_eur: "4.30" },
+      { ...portfolio("r2", "Portafoglio Reale Italia", ["500.00", "499.00", "498.13"], false), real: true, flows: [], flows_eur: "0.00" },
+    ],
+    goals: [],
+    focus_goal_id: null,
+    ...over,
+  });
 }
 
 let current: EquityHistory = history();
@@ -167,6 +182,26 @@ describe("totalTrend", () => {
     expect(realPortfolios(data).map((p) => p.id)).toEqual(["r1"]);
     expect(ranking(data).rows.map((r) => r.id)).toEqual(["p2", "p3", "p1"]);
     expect(ranking(data, realPortfolios(data)).rows.map((r) => [r.id, r.change_eur])).toEqual([["r1", 40]]);
+  });
+
+  it("net of deposits and withdrawals: a deposit is not a gain, on the chart from its time on", () => {
+    const data = realOnly();
+    const net = netPortfolios(realPortfolios(data));
+    expect(net.map((p) => [p.id, p.change_eur, p.change_pct])).toEqual([
+      ["r1", "-0.10", "-0.11"],
+      ["r2", "-1.87", "-0.37"],
+    ]);
+    expect(gainPoints(realPortfolios(data), { net: true })).toEqual([
+      { t: Date.parse(T0), v: 0 },
+      { t: Date.parse(T1), v: -0.96 },
+      { t: Date.parse(NOW), v: -1.97 },
+    ]);
+    // without flows (an older server, or no rate): the plain change
+    const plain = netPortfolios([{ ...realPortfolios(data)[0], flows: undefined, flows_eur: undefined }]);
+    expect(plain[0].change_eur).toBe("4.20");
+    const h = headline(data, "1m", { portfolios: net })!;
+    expect(h.gain_eur).toBe(-1.97);
+    expect(h.gain_pct).toBeCloseTo((-1.97 / 592.36) * 100, 6);
   });
 
   it("tooltip: total, goal and gap at the nearest point", () => {
@@ -282,6 +317,45 @@ describe("TotalTrendCard", () => {
     expect(requests.at(-1)).toBe("1w");
     expect(screen.getByTestId("trend-headline")).toHaveTextContent("+71,00 € (+0,24%)");
     expect(screen.getByTestId("trend-goal")).toHaveTextContent("INDIETRO di 529,00 €");
+  });
+
+  it("only real accounts (owner 09/12): «Conti reali» headline net of deposits, their chart, their bars marked REALE", async () => {
+    current = realOnly();
+    renderCard();
+    const head = await screen.findByTestId("trend-headline");
+    expect(head).toHaveTextContent("Conti reali: -1,97 € (-0,33%) negli ultimi 30 giorni");
+    expect(head).toHaveTextContent("REALE");
+    expect(within(head).getByText(/-1,97/)).toHaveClass("text-loss");
+    expect(screen.queryByText(/^Totale/)).toBeNull();
+    expect(screen.queryByRole("list", { name: "Classifica dei portafogli" })).toBeNull();
+    const list = screen.getByRole("list", { name: "Conti reali" });
+    const rows = within(list).getAllByTestId("trend-real-row");
+    expect(rows.map((r) => within(r).getByRole("link").textContent)).toEqual(["Portafoglio Reale Alpaca", "Portafoglio Reale Italia"]);
+    expect(rows[0]).toHaveTextContent("-0,10 €-0,11%");
+    expect(screen.getByTestId("trend-real")).toHaveTextContent("REALE");
+    expect(screen.getByTestId("trend-real")).not.toHaveTextContent("non sommati nel totale");
+    expect(screen.getByText(/depositi e prelievi esclusi/)).toBeInTheDocument();
+    await waitFor(() => expect(charts.at(-1)?.series.length).toBe(1));
+    expect(charts.at(-1)!.series[0].data.at(-1)).toEqual({ time: sec(NOW), value: -1.97 });
+  });
+
+  it("no goal: no «Obiettivo» button, the last 30 days pressed and asked for", async () => {
+    current = realOnly();
+    renderCard();
+    await screen.findByTestId("trend-headline");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Obiettivo" })).toBeNull());
+    expect(screen.getByRole("button", { name: "1m" })).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(requests.at(-1)).toBe("1m"));
+    await userEvent.click(screen.getByRole("button", { name: "tutto" }));
+    await waitFor(() => expect(screen.getByTestId("trend-headline")).toHaveTextContent("dall'inizio"));
+    expect(requests.at(-1)).toBe("all");
+  });
+
+  it("with a goal and counted portfolios the «Obiettivo» button stays and opens the card", async () => {
+    renderCard();
+    await screen.findByTestId("trend-headline");
+    expect(screen.getByRole("button", { name: "Obiettivo" })).toHaveAttribute("aria-pressed", "true");
+    expect(requests).toEqual(["goal"]);
   });
 
   it("empty and error states", async () => {

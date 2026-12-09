@@ -5,6 +5,7 @@ repeated across pages), the «oggi» width window and the tool statistics of the
 from datetime import UTC, datetime
 
 import pytest
+from general_view import any_river  # noqa: F401  (the fixture)
 from test_flow_events import (  # noqa: F401  (agent, symbol: fixtures)
     TZ,
     S,
@@ -20,6 +21,8 @@ from test_flow_events import (  # noqa: F401  (agent, symbol: fixtures)
 
 from smtrading.flow.events import decode_cursor, encode_cursor, replay_events
 from smtrading.flow.summary import flow_summary, flow_tools, today_start
+
+pytestmark = pytest.mark.usefixtures("any_river")  # owner 09/12: see general_view
 
 
 async def _pages(session, since, until, limit):

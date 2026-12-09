@@ -2,8 +2,10 @@
 cash moves, reversals, reset and archive. Every route requires an admin session (router
 level).
 
-Archived portfolios (Task 13) are left out of the list unless `include_archived=1`; they
-stay readable by id, and every change (settings, cash moves, reversals touching them,
+The list is the general views' (`general_portfolio_ids`, owner 09/12: only the real-money
+portfolios); `all=1` lists every portfolio that is not archived (the configuration pages and
+pickers: the Laboratorio, a test portfolio), `include_archived=1` the archived ones too.
+Archived portfolios (Task 13) stay readable by id, and every change (settings, cash moves, reversals touching them,
 reset) is refused with PORTFOLIO_ARCHIVED until they are restored.
 
 Handlers commit; on an error the session is rolled back and the queued post-commit
@@ -83,7 +85,12 @@ from smtrading.options.switch import link_refuses_options
 from smtrading.performance.service import get_performance
 from smtrading.portfolios.locks import lock_broker_link, lock_live_portfolio
 from smtrading.portfolios.mode import admin_mode_fields
-from smtrading.portfolios.models import CODE_PATTERN, Portfolio, PortfolioStatus
+from smtrading.portfolios.models import (
+    CODE_PATTERN,
+    Portfolio,
+    PortfolioStatus,
+    general_portfolio_ids,
+)
 from smtrading.portfolios.queries import day_pnl, list_portfolio_journals
 from smtrading.portfolios.service import (
     create_portfolio,
@@ -273,11 +280,14 @@ def _with_name_warning(out: dict[str, Any]) -> dict[str, Any]:
 
 @router.get("/portfolios")
 async def list_portfolios(
-    session: DbSession, redis: RedisClient, qs: DisplayQuotes, include_archived: bool = False
+    session: DbSession, redis: RedisClient, qs: DisplayQuotes, include_archived: bool = False,
+    all: bool = False,
 ) -> list[dict]:
     query = select(Portfolio).order_by(Portfolio.name)
     if not include_archived:
         query = query.where(Portfolio.status != PortfolioStatus.archived)
+        if not all:
+            query = query.where(Portfolio.id.in_(general_portfolio_ids()))
     portfolios = list(await session.scalars(query))
     # one quote batch for every portfolio instead of one (or one per symbol) each
     await qs.prefetch(await held_symbols(session, [p.id for p in portfolios]), set())

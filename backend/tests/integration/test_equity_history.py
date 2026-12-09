@@ -29,12 +29,17 @@ def rome(day: int, h: int, m: int = 0) -> datetime:
 NOW = rome(FRI, 18)
 
 
-async def _portfolio(sm, name: str):
+async def _portfolio(sm, name: str, *, general: bool = True):
+    """A portfolio; `general` (default): on a keyless real-money link (nothing real), so the
+    dashboard lists it (owner 09/12: the general views show only the real-money ones), its
+    `in_totals` untouched."""
     async with sm() as s:
         p = await create_portfolio(s, name=name, initial_cash=D(0))
         discard_post_commit(s)
         await s.commit()
-        return p.id
+    if general:
+        await _real_money(sm, p.id, in_totals=None)
+    return p.id
 
 
 async def _snap(sm, pid, ts, equity: str, kind=SnapshotKind.periodic) -> None:
@@ -487,9 +492,10 @@ async def test_goal_range_of_a_portfolio_is_its_own_goal(env, monkeypatch):
         assert datetime.fromisoformat(body["start"]) == NOW - timedelta(days=30)
 
 
-async def _real_money(sm, pid, *, kind="alpaca_live", state="armed") -> None:
+async def _real_money(sm, pid, *, kind="alpaca_live", state="armed",
+                      in_totals: bool | None = False) -> None:
     """Links `pid` to a keyless real-money link (nothing real), out of the totals as the
-    real accounts are (owner 08/12)."""
+    real accounts are (owner 08/12; `in_totals=None`: left as it is)."""
     import uuid
 
     from smtrading.brokers.models import BrokerLink
@@ -498,30 +504,74 @@ async def _real_money(sm, pid, *, kind="alpaca_live", state="armed") -> None:
         link = BrokerLink(name=f"R-{uuid.uuid4().hex[:8]}", kind=kind, live_state=state)
         s.add(link)
         await s.flush()
-        await s.execute(update(Portfolio).where(Portfolio.id == pid)
-                        .values(broker_link_id=link.id, in_totals=False))
+        values: dict = {"broker_link_id": link.id}
+        if in_totals is not None:
+            values["in_totals"] = in_totals
+        await s.execute(update(Portfolio).where(Portfolio.id == pid).values(**values))
         await s.commit()
 
 
 async def test_real_money_portfolios_are_listed_flagged_real(env, monkeypatch):
     """Owner 08/12, «i conti reali si vedano come gli altri»: a real-money portfolio (any
     live state) is in the chart with its series, flagged `real` (the client draws it
-    apart, never in the «Totale»); the others are `real: false`."""
+    apart, never in the «Totale»). Owner 09/12, «ora i conti da far apparire ovunque solo
+    quelli reali»: the dashboard lists only them (`general_portfolio_ids`); a simulated
+    one (the Laboratorio, a test portfolio) is left out, still readable on its own page."""
     _clock(monkeypatch)
-    a = await _portfolio(env.sm, "Conta A")
-    rea = await _portfolio(env.sm, "Reale R")
-    rit = await _portfolio(env.sm, "Reale Italia")
+    a = await _portfolio(env.sm, "Conta A", general=False)
+    lab = await _portfolio(env.sm, "Laboratorio", general=False)
+    rea = await _portfolio(env.sm, "Reale R", general=False)
+    rit = await _portfolio(env.sm, "Reale Italia", general=False)
     await _real_money(env.sm, rea)
     await _real_money(env.sm, rit, kind="etoro_live", state="dry_run")
-    for pid, eq in ((a, "600"), (rea, "90"), (rit, "500")):
+    async with env.sm() as s:
+        await s.execute(update(Portfolio).where(Portfolio.id == lab).values(in_totals=False))
+        await s.commit()
+    for pid, eq in ((a, "600"), (lab, "20000"), (rea, "90"), (rit, "500")):
         await _snap(env.sm, pid, rome(FRI, 9), eq)
         await _snap(env.sm, pid, rome(FRI, 17), str(int(eq) + 1))
 
     body = (await _get(env, range="1d")).json()
     by_name = {p["name"]: p for p in body["portfolios"]}
     assert {n: (p["real"], p["in_totals"]) for n, p in by_name.items()} == {
-        "Conta A": (False, True), "Reale R": (True, False), "Reale Italia": (True, False)}
+        "Reale R": (True, False), "Reale Italia": (True, False)}
     assert [v for _, v in _points(by_name["Reale R"])] == [D(90), D(91)]
     assert D(by_name["Reale R"]["change_eur"]) == D(1)
     one = (await _get(env, range="1d", portfolio_id=str(rea))).json()
     assert [(p["name"], p["real"]) for p in one["portfolios"]] == [("Reale R", True)]
+    for pid, name in ((a, "Conta A"), (lab, "Laboratorio")):
+        own = (await _get(env, range="1d", portfolio_id=str(pid))).json()
+        assert [(p["name"], p["real"]) for p in own["portfolios"]] == [(name, False)]
+
+
+async def test_flows_are_the_deposits_and_withdrawals_after_the_first_point(env, monkeypatch):
+    """Each portfolio carries its deposits and withdrawals (and a reversal of one) after
+    its first point up to now, in EUR (`flows`, `flows_eur`): the client takes them out
+    of the change so a deposit is not a gain. One before the first point is not in the
+    range. (The ledger is immutable: the points are placed around the journals' times.)"""
+    from smtrading.portfolios.service import deposit, withdraw
+
+    a = await _portfolio(env.sm, "Con versamenti")
+    b = await _portfolio(env.sm, "Senza")
+    times = []
+    for move, amount in ((deposit, "100"), (deposit, "50"), (withdraw, "10")):
+        async with env.sm() as s:
+            j = await move(s, a, D(amount), "EUR", author_id="test")
+            discard_post_commit(s)
+            await s.commit()
+            times.append(j.created_at)
+    us = timedelta(microseconds=1)
+    await _snap(env.sm, a, times[0] + us, "100")  # after the opening deposit
+    await _snap(env.sm, a, times[1] + us, "150")
+    await _snap(env.sm, a, times[2] + us, "141")
+    await _snap(env.sm, b, times[0] + us, "10")
+    _clock(monkeypatch, times[2] + 2 * us)
+
+    body = (await _get(env, range="1d")).json()
+    by_name = {p["name"]: p for p in body["portfolios"]}
+    flows = by_name["Con versamenti"]["flows"]
+    assert [(datetime.fromisoformat(f["ts"]), D(f["eur"])) for f in flows] == [
+        (times[1], D(50)), (times[2], D(-10))]
+    assert D(by_name["Con versamenti"]["flows_eur"]) == D(40)
+    assert D(by_name["Con versamenti"]["change_eur"]) == D(41)  # 1 € gained, 40 € moved in
+    assert by_name["Senza"]["flows"] == [] and D(by_name["Senza"]["flows_eur"]) == D(0)

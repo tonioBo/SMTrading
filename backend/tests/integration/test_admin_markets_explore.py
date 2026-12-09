@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
+from general_view import link_real_money
 from redis.asyncio import Redis
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -172,6 +173,7 @@ async def _setup_holdings(admin):
 
     async with admin.sm() as s:
         p = await create_portfolio(s, name="Prudente", initial_cash=D(1000))
+        await link_real_money(s, p.id)  # owner 09/12: held = the real accounts'
         ceo, _ = await agents.create_agent(s, "CEO")
         s.add(Position(portfolio_id=p.id, symbol="AAPL", qty=D(2), avg_price=D(180)))
         s.add(Order(portfolio_id=p.id, symbol="AAPL", side=OrderSide.sell,
@@ -267,6 +269,7 @@ async def test_overview_fills(admin):
     admin.qs.set_quote("MSFT", D("419"), D("420"), None)
     async with admin.sm() as s:
         await close_position(s, admin.qs, p.id, "MSFT", D(4), now=opened)
+        await link_real_money(s, p.id)  # owner 09/12: the real accounts' fills
         discard_post_commit(s)
         await s.commit()
     o = (await admin.client.get("/api/instruments/MSFT/overview")).json()

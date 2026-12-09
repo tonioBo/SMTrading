@@ -4,10 +4,11 @@ CLI `agent halt-permission`."""
 import asyncio
 import json
 import uuid
+from decimal import Decimal
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from smtrading.common.config import get_settings
@@ -194,3 +195,52 @@ async def test_cli_agent_halt_permission(admin, monkeypatch):
     assert [p["can_halt"] for p in await _audits(admin, "admin:agent.halt")] == [True, False]
     code, _ = await run("agent", "halt-permission", "Nessuno", "on")
     assert code == 1
+
+
+async def test_archive_clears_the_portfolio_halts_and_lists_ignore_archived(admin):
+    """Owner 09/12 (the dashboard showed «Aperture sospese» of archived test portfolios):
+    archiving a portfolio clears its own halts, with a `halt.cleared` activity whose reason
+    is «cleared on archive» and the cleared ids in the archive's audit row; a global halt
+    stays. A portfolio halt left active on an archived portfolio (older data) is ignored
+    by every listing (`active_halts`: the banner, /api/halts, the pre-open check)."""
+    from smtrading.activity.models import Activity
+    from smtrading.events import discard_post_commit
+    from smtrading.portfolios.models import Portfolio, PortfolioStatus
+    from smtrading.portfolios.service import create_portfolio
+    from smtrading.risk import halts
+    from smtrading.risk.models import TradingHalt
+
+    c = admin.client
+    async with admin.sm() as s:
+        test = await create_portfolio(s, name="Prova archiviata", initial_cash=Decimal(0))
+        old = await create_portfolio(s, name="Vecchia prova", initial_cash=Decimal(0))
+        discard_post_commit(s)
+        await s.commit()
+    for pid, reason in ((test.id, "Solo prova"), (old.id, "Prova vecchia")):
+        r = await c.post("/api/halts", json={"scope": "portfolio", "portfolio_id": str(pid),
+                                             "reason": reason})
+        assert r.status_code == 200, r.text
+    assert (await c.post("/api/halts", json={"reason": "Tutti"})).status_code == 200
+
+    r = await c.post(f"/api/portfolios/{test.id}/archive")
+    assert r.status_code == 200, r.text
+    async with admin.sm() as s:
+        [own] = list(await s.scalars(select(TradingHalt).where(
+            TradingHalt.portfolio_id == test.id)))
+        assert own.active is False and own.cleared_by == f"admin:{admin.email}"
+        cleared = list(await s.scalars(select(Activity).where(
+            Activity.type == "halt.cleared")))
+        assert [(a.data or {}).get("reason") for a in cleared] == ["cleared on archive"]
+    [audit] = await _audits(admin, "admin:portfolio.archive")
+    assert audit["cleared_halts"] == [own.id]
+
+    # an archived portfolio whose halt is still active (rows from before this fix)
+    async with admin.sm() as s:
+        await s.execute(update(Portfolio).where(Portfolio.id == old.id)
+                        .values(status=PortfolioStatus.archived))
+        await s.commit()
+    listed = (await c.get("/api/halts")).json()
+    assert [(h["scope"], h["reason"]) for h in listed["active"]] == [("global", "Tutti")]
+    async with admin.sm() as s:
+        assert [h.reason for h in await halts.active_halts(s)] == ["Tutti"]
+        assert [h.reason for h in await halts.active_halts(s, [old.id])] == ["Tutti"]

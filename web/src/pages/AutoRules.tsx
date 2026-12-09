@@ -149,7 +149,7 @@ function PurgeDialog({ portfolioId, name, onClose }: { portfolioId: string; name
 }
 
 function PurgeSection() {
-  const portfolios = usePortfolios();
+  const portfolios = usePortfolios({ all: true });
   const [id, setId] = useState("");
   const [open, setOpen] = useState(false);
   const chosen = portfolios.data?.find((p) => p.id === id);
@@ -279,7 +279,7 @@ function Trades({ rules }: { rules: AutoRule[] }) {
 
 function RulesAdmin() {
   const models = useAutoRuleModels();
-  const portfolios = usePortfolios();
+  const portfolios = usePortfolios({ all: true });
   const [portfolioId, setPortfolioId] = useState("");
   const rules = useAutoRules(portfolioId || undefined);
   // «new» opens the empty form, a rule opens its edit form

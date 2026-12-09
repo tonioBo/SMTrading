@@ -39,7 +39,7 @@ function CashRefusal({ error, currency }: { error: unknown; currency: string | n
 }
 
 function LinkDialog({ link, onClose }: { link: LiveLink; onClose: () => void }) {
-  const portfolios = usePortfolios();
+  const portfolios = usePortfolios({ all: true });
   const setPf = useSetLivePortfolio();
   const [selected, setSelected] = useState("");
   const preset = useBrokerFeePreset(link.kind);
@@ -145,7 +145,7 @@ function UnlinkButton({ link, pf }: { link: LiveLink; pf: LiveLinkPortfolio }) {
  * is possible in dry run or armed; unlinking needs no open real positions. Admins only act.
  */
 export function LiveLinkPortfolios({ link }: { link: LiveLink }) {
-  const portfolios = usePortfolios();
+  const portfolios = usePortfolios({ all: true });
   const admin = useIsAdmin();
   const [linking, setLinking] = useState(false);
   const canLink = link.live_state === "dry_run" || link.live_state === "armed";

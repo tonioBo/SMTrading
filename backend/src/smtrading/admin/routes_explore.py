@@ -61,7 +61,7 @@ from smtrading.marketdata.indicators_service import fetch_bars
 from smtrading.marketdata.types import Timeframe
 from smtrading.marketsportal.models import MarketScreenRow
 from smtrading.mcp.dto import instrument_dto, quote_dto, to_jsonable
-from smtrading.portfolios.models import Portfolio, PortfolioStatus
+from smtrading.portfolios.models import Portfolio, general_portfolio_ids
 from smtrading.positions.models import Position
 from smtrading.watch.models import Watchlist, WatchlistItem
 
@@ -197,7 +197,7 @@ async def overview(symbol: str, session: DbSession, redis: RedisClient) -> dict:
         status = market_status(instr.market, datetime.now(UTC))
     except SMTError:
         status = None
-    live = Portfolio.status != PortfolioStatus.archived
+    live = Portfolio.id.in_(general_portfolio_ids())  # owner 09/12: the general views'
     positions = (await session.execute(
         select(Position, Portfolio.name).join(Portfolio, Portfolio.id == Position.portfolio_id)
         .where(Position.symbol == sym, Position.qty != 0, live)

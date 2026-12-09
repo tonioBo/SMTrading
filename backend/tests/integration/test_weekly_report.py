@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 import respx
+from general_view import link_real_money
 from pypdf import PdfReader
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -95,11 +96,15 @@ async def _setting(maker, value: dict) -> None:
 
 
 async def _portfolio(maker, name: str, points: list[tuple[datetime, str]], *,
-                     in_totals: bool = True) -> uuid.UUID:
+                     in_totals: bool = True, general: bool = True) -> uuid.UUID:
+    """`general` (default): on a keyless real-money link, so the report lists it (owner
+    09/12: only the real-money portfolios, on the «Conti reali» page)."""
     async with maker() as s:
         p = await create_portfolio(s, name=name, initial_cash=D(0))
         p.in_totals = in_totals
         discard_post_commit(s)
+        if general:
+            await link_real_money(s, p.id)
         for ts, equity in points:
             s.add(EquitySnapshot(portfolio_id=p.id, ts=ts, kind=SnapshotKind.periodic,
                                  equity_eur=D(equity), cash_eur=D(equity),
@@ -109,11 +114,11 @@ async def _portfolio(maker, name: str, points: list[tuple[datetime, str]], *,
 
 
 async def _week(maker) -> None:
-    """A (in the totals) +3% over the week, B out of the totals, the weekly goal +2%,
-    agents' costs of the week."""
+    """A (a real account) +3% over the week, B a simulated one out of the totals (owner
+    09/12: not in the report), the weekly goal +2%, agents' costs of the week."""
     await _portfolio(maker, "Squadra A", [(rome(8, 10), "1000"), (rome(12, 20), "1030")])
     await _portfolio(maker, "Esperimento B", [(rome(8, 10), "500"), (rome(12, 20), "490")],
-                     in_totals=False)
+                     in_totals=False, general=False)
     async with maker() as s:
         await set_weekly_goal(s, on=True, pct=D(2), today=MONDAY)
         s.add_all([
@@ -158,21 +163,18 @@ async def test_friday_report_is_queued_once_and_sent_as_a_document(maker):
     [row] = await _rows(maker)
     assert (row.category, row.status, row.source, row.document_name) == (
         "weekly", "pending", "system:sorv", "resoconto-settimanale-2027-03-08-2027-03-12.pdf")
-    assert row.text.split("\n") == [
-        "📄 Resoconto settimanale — 08/03–12/03/2027",
-        "P&L totale: +30,00 € (+3,00%)",
-        "Obiettivo settimanale +2,0%: raggiunto ✅ (ora +3,00%)",
-        "Costo agenti: 3,50 USD",
-        "Fuori dai totali: 1 portafogli (pagina a parte)",
-    ]
+    lines = row.text.split("\n")
+    assert lines[:2] == ["📄 Resoconto settimanale — 08/03–12/03/2027",
+                         "P&L conti reali: +30,00 € (+3,00%)"]
+    assert "Costo agenti: 3,50 USD" in lines
+    assert "Conti reali: 1 (pagina a parte, mai sommati)" in lines
+    assert not any("Fuori dai totali" in line for line in lines)
     body = await _document(maker, row.id)
     assert body is not None and body.startswith(b"%PDF")
     pages = _pdf_pages(body)
     assert "Resoconto settimanale" in pages[0]
-    assert "Squadra A" in pages[0]
-    assert "Portafogli fuori dai totali" in pages[-1] and "Esperimento B" in pages[-1]
-    assert "Totale fuori dai totali" in pages[-1]
-    assert not any("Portafogli fuori dai totali" in p for p in pages[:-1])
+    assert any("Squadra A" in p for p in pages)
+    assert not any("Esperimento B" in p or "Portafogli fuori dai totali" in p for p in pages)
 
     # idempotent per week: a restarted worker (new instance) sends nothing more
     clock.t = rome(12, 23, 30)
@@ -192,7 +194,7 @@ async def test_friday_report_is_queued_once_and_sent_as_a_document(maker):
     assert call.request.headers["content-type"].startswith("multipart/form-data")
     assert b'filename="resoconto-settimanale-2027-03-08-2027-03-12.pdf"' in content
     assert body in content
-    assert "P&L totale: +30,00 €".encode() in content
+    assert "P&L conti reali: +30,00 €".encode() in content
     assert b'name="disable_notification"\r\n\r\ntrue' in content  # 23:30: quiet hours
     [row] = await _rows(maker)
     assert (row.status, row.telegram_message_id) == ("sent", 42)
@@ -252,7 +254,7 @@ async def test_without_goal_or_outside_portfolios(maker):
     await _job(maker, Clock(rome(12, 22, 30))).tick()
     [row] = await _rows(maker)
     lines = row.text.split("\n")
-    assert lines[1] == "P&L totale: −10,00 € (−1,00%)"
+    assert lines[1] == "P&L conti reali: −10,00 € (−1,00%)"
     assert lines[2] == "Obiettivo settimanale: nessuno attivo"
     assert not any("Fuori dai totali" in line for line in lines)
     pages = _pdf_pages(await _document(maker, row.id))
@@ -314,14 +316,14 @@ async def test_document_send_error_keeps_the_file_for_the_retry(maker):
 
 async def test_real_money_portfolios_on_their_own_page_never_summed(maker):
     """Owner 08/12: a real-money portfolio (out of the totals) is shown on a page of its
-    own, «Conti reali», never summed: not in the totals nor in the «fuori dai totali» page
-    (with the simulated drills)."""
+    own, «Conti reali», never summed with the simulated money. Owner 09/12: the report
+    shows only those; their P&L is the caption's, the simulated drills are left out."""
     from smtrading.brokers.models import BrokerLink
 
     await _configure(maker)
     await _week(maker)
     real = await _portfolio(maker, "Conto Vero C", [(rome(8, 10), "90"), (rome(12, 20), "92")],
-                            in_totals=False)
+                            in_totals=False, general=False)
     async with maker() as s:
         link = BrokerLink(name="Reale", kind="alpaca_live", live_state="armed")
         s.add(link)
@@ -332,11 +334,12 @@ async def test_real_money_portfolios_on_their_own_page_never_summed(maker):
     await _job(maker, Clock(rome(12, 22, 30))).tick()
     [row] = await _rows(maker)
     lines = row.text.split("\n")
-    assert lines[1] == "P&L totale: +30,00 € (+3,00%)"  # the real 2 € not summed
-    assert "Fuori dai totali: 1 portafogli (pagina a parte)" in lines
-    assert "Conti reali: 1 (pagina a parte, mai sommati)" in lines
+    # A (+30 €) and C (+2 €) from 1 090 €: +2,94%; B (simulated) left out
+    assert lines[1] == "P&L conti reali: +32,00 € (+2,94%)"
+    assert not any("Fuori dai totali" in line for line in lines)
+    assert "Conti reali: 2 (pagina a parte, mai sommati)" in lines
     pages = _pdf_pages(await _document(maker, row.id))
-    outside = next(p for p in pages if "Portafogli fuori dai totali" in p)
-    assert "Esperimento B" in outside and "Conto Vero C" not in outside
+    assert not any("Portafogli fuori dai totali" in p or "Esperimento B" in p for p in pages)
     real_page = next(p for p in pages if "Conti reali" in p and "denaro vero" in p)
-    assert "Conto Vero C" in real_page and "Totale conti reali" in real_page
+    assert "Conto Vero C" in real_page and "Squadra A" in real_page
+    assert "Totale conti reali" in real_page

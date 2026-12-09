@@ -8,6 +8,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
+from general_view import link_real_money
 from redis.asyncio import Redis
 from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
@@ -102,7 +103,10 @@ async def _setting(sm, key: str, value: dict) -> None:
 
 
 async def _portfolio(sm, name: str, *, symbols: list[str] | None = None,
-                     status: PortfolioStatus = PortfolioStatus.active) -> uuid.UUID:
+                     status: PortfolioStatus = PortfolioStatus.active,
+                     general: bool = False) -> uuid.UUID:
+    """`general`: a real account (on the keyless real-money link «Reale»): the check names
+    the general views' portfolios only (owner 09/12)."""
     async with sm() as s:
         profile_id = None
         if symbols is not None:
@@ -113,6 +117,12 @@ async def _portfolio(sm, name: str, *, symbols: list[str] | None = None,
         p = await create_portfolio(s, name=name, initial_cash=D(1000),
                                    risk_profile_id=profile_id)
         p.status = status
+        if general:
+            link = await s.scalar(select(BrokerLink).where(BrokerLink.name == "Reale"))
+            if link is None:
+                await link_real_money(s, p.id, name="Reale")
+            else:
+                p.broker_link_id = link.id
         discard_post_commit(s)
         await s.commit()
         return p.id
@@ -196,9 +206,11 @@ async def test_problems_are_listed(env):
     sm, _, _ = env
     await _configure(sm)
     await _portfolio(sm, "Test 260 A", symbols=["AAPL", "MSFT"])
-    await _portfolio(sm, "Test 260 Bloccato", status=PortfolioStatus.locked)
-    await _portfolio(sm, "Test 260 Riduzione", status=PortfolioStatus.reduce_only)
+    await _portfolio(sm, "Test 260 Bloccato", status=PortfolioStatus.locked, general=True)
+    await _portfolio(sm, "Test 260 Riduzione", status=PortfolioStatus.reduce_only,
+                     general=True)
     await _portfolio(sm, "Test 260 Archiviato", status=PortfolioStatus.archived)
+    await _portfolio(sm, "Laboratorio bloccato", status=PortfolioStatus.locked, general=False)
     async with sm() as s:
         await set_kill_switch(s, True)
         await halts.set_halt(s, scope="global", portfolio_id=None, reason="verifica dati",
@@ -225,8 +237,9 @@ async def test_problems_are_listed(env):
         "• Blocco aperture globale attivo: verifica dati",
         "• Portafogli bloccati: Test 260 Bloccato",
         "• Portafogli in sola riduzione: Test 260 Riduzione",
+        "• Collegamento broker Reale: nessun dato del conto",
     }, msg.text
-    assert "Archiviato" not in msg.text
+    assert "Archiviato" not in msg.text and "Laboratorio" not in msg.text
     assert await _activity_count(sm) == before
 
 
@@ -317,7 +330,8 @@ async def test_many_halts_and_portfolios_fit_in_telegram(env):
     await _configure(sm)
     pids = [await _portfolio(sm, f"Test 260 Portafoglio {i:02d}") for i in range(30)]
     for i in range(8):
-        await _portfolio(sm, f"Test 260 Bloccato {i}", status=PortfolioStatus.locked)
+        await _portfolio(sm, f"Test 260 Bloccato {i}", status=PortfolioStatus.locked,
+                         general=True)
     async with sm() as s:
         for pid in pids:
             await halts.set_halt(s, scope="portfolio", portfolio_id=pid, reason="x" * 400,

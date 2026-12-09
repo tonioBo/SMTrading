@@ -61,6 +61,7 @@ from smtrading.performance.strategies import (
     fifo_trades,
     settle_option_trades,
 )
+from smtrading.portfolios.models import general_portfolio_ids
 from smtrading.signals.service import strategy_states
 from smtrading.strategies.attribution import order_attributor
 
@@ -361,7 +362,9 @@ async def agent_results(session: AsyncSession, qs: QuoteSource, period: str,
             r.paperclip_names.append(name)
 
     # strategies and executed orders
-    strategies, executed = await _strategies(session, qs, since)
+    # owner 09/12: the general views' portfolios (the real-money ones), never the lab's
+    general = list(await session.scalars(general_portfolio_ids()))
+    strategies, executed = await _strategies(session, qs, since, portfolio_ids=general)
     per_agent = Counter(executed.values())
     for r in rows.values():
         r.orders_executed = per_agent.get(str(r.agent_id), 0)

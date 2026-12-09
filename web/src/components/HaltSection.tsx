@@ -19,7 +19,7 @@ function where(h: TradingHalt): string {
 }
 
 function HaltForm() {
-  const { data: portfolios } = usePortfolios();
+  const { data: portfolios } = usePortfolios({ all: true });
   const targets = portfolios?.filter((p) => p.status !== "archived");
   const [target, setTarget] = useState(GLOBAL);
   const [reason, setReason] = useState("");

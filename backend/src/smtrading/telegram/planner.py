@@ -51,7 +51,7 @@ from smtrading.brokers.models import BrokerLink
 from smtrading.common.config import get_settings
 from smtrading.engine.models import Order
 from smtrading.instruments.models import Instrument
-from smtrading.portfolios.models import Portfolio
+from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.telegram.config import TelegramConfig, is_ready, load_config
 from smtrading.telegram.details import FILL_TYPES, fill_lines
 from smtrading.telegram.outbox import LIVE_CATEGORY, STALE_AFTER, enqueue
@@ -106,6 +106,22 @@ async def _of_twins(session: AsyncSession, rows: list[Activity]) -> set[int]:
         select(Portfolio.id).where(Portfolio.id.in_(pids), Portfolio.twin_of_id.is_not(None))))
     return {a.id for a in rows
             if a.portfolio_id in twins and a.level != ActivityLevel.critical}
+
+
+HALT_TYPES = ("halt.set", "halt.cleared")
+
+
+async def _halts_of_archived(session: AsyncSession, rows: list[Activity]) -> set[int]:
+    """Ids of the batch's halt rows of an archived portfolio (owner 09/12: clearing the
+    halts left on archived test portfolios sent a critical «Aperture riattivate» each;
+    archiving a portfolio clears its halts silently)."""
+    pids = {a.portfolio_id for a in rows if a.portfolio_id and a.type in HALT_TYPES}
+    if not pids:
+        return set()
+    archived = set(await session.scalars(
+        select(Portfolio.id).where(Portfolio.id.in_(pids),
+                                   Portfolio.status == PortfolioStatus.archived)))
+    return {a.id for a in rows if a.type in HALT_TYPES and a.portfolio_id in archived}
 
 
 async def _covered_by_live(session: AsyncSession, rows: list[Activity]) -> set[int]:
@@ -232,6 +248,7 @@ class TelegramPlanner:
             names = await _names(session, rows)
             covered = await _covered_by_live(session, rows)
             twins = await _of_twins(session, rows)
+            gone = await _halts_of_archived(session, rows)
             for a in rows:
                 activity_id = a.id  # read before a rollback can expire the row
                 try:
@@ -246,6 +263,8 @@ class TelegramPlanner:
                             a.telegram = TelegramState.skipped  # its live.daily_loss says it
                         elif a.id in twins:
                             a.telegram = TelegramState.skipped  # a twin: comparison only
+                        elif a.id in gone:
+                            a.telegram = TelegramState.skipped  # an archived portfolio's
                         else:
                             await self._plan(session, cfg, a, names, quiet, stale_before)
                 except Exception:

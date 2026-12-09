@@ -182,5 +182,5 @@ async def test_routes_refuse_to_link_count_or_assign_a_twin(env):
         twin = await s.get(Portfolio, twin_id)
         assert twin.in_totals is False and twin.broker_link_id is None
         assert twin.neurograph_export is True
-    listed = {p["id"]: p for p in (await c.get("/api/portfolios")).json()}
+    listed = {p["id"]: p for p in (await c.get("/api/portfolios?all=1")).json()}
     assert listed[str(twin_id)]["twin_of_id"] is not None

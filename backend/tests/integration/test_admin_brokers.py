@@ -349,19 +349,20 @@ async def test_portfolio_mode_follows_the_broker_link(admin, fake_alpaca):
     link = await _link(c)
     pf = await _portfolio(c)
     assert (await c.get(f"/api/portfolios/{pf['id']}")).json()["mode"] == "simulazione"
-    dash = (await c.get("/api/dashboard")).json()
-    sim_before = dash["modes"]["simulazione"]
-    assert dash["modes"]["paper"] == 0 and dash["modes"]["reale"] == 0
-    assert {p["id"]: p["mode"] for p in dash["portfolios"]}[pf["id"]] == "simulazione"
+    # owner 09/12: the dashboard lists only the real accounts; the safety banner's
+    # counts (/dashboard/modes) and the full list (?all=1) still see every portfolio
+    modes = (await c.get("/api/dashboard/modes")).json()
+    sim_before = modes["simulazione"]
+    assert modes["paper"] == 0 and modes["reale"] == 0
+    assert pf["id"] not in {p["id"] for p in (await c.get("/api/dashboard")).json()["portfolios"]}
 
     r = await c.put(f"/api/portfolios/{pf['id']}/broker-link",
                     json={"broker_link_id": link["id"]})
     assert r.status_code == 200 and r.json()["mode"] == "paper"
-    listed = {p["id"]: p["mode"] for p in (await c.get("/api/portfolios")).json()}
+    listed = {p["id"]: p["mode"] for p in (await c.get("/api/portfolios?all=1")).json()}
     assert listed[pf["id"]] == "paper"
-    dash = (await c.get("/api/dashboard")).json()
-    assert dash["modes"] == {"simulazione": sim_before - 1, "paper": 1, "reale": 0}
-    assert {p["id"]: p["mode"] for p in dash["portfolios"]}[pf["id"]] == "paper"
+    assert (await c.get("/api/dashboard/modes")).json() == {
+        "simulazione": sim_before - 1, "paper": 1, "reale": 0}
 
 
 async def test_dashboard_mode_counts(admin, fake_alpaca):
@@ -374,16 +375,16 @@ async def test_dashboard_mode_counts(admin, fake_alpaca):
                     json={"broker_link_id": link["id"]})
     assert r.status_code == 200 and r.json()["mode_label"] == "Alpaca · prova"
     assert r.json()["broker_kind"] == "alpaca_paper"
-    dash = (await c.get("/api/dashboard")).json()
-    assert dash["mode_counts"] == [
-        {"label": "SMTrading (simulato)", "count": 2, "live": False},
-        {"label": "Alpaca · prova", "count": 1, "live": False},
-    ]
-    row = {p["id"]: p for p in dash["portfolios"]}[pf["id"]]
+    row = {p["id"]: p for p in (await c.get("/api/portfolios?all=1")).json()}[pf["id"]]
     assert (row["mode"], row["broker_kind"], row["mode_label"]) == (
         "paper", "alpaca_paper", "Alpaca · prova")
-    assert dash["modes"] == {"simulazione": 2, "paper": 1, "reale": 0}
-    assert (await c.get("/api/dashboard/modes")).json() == dash["modes"]
+    # owner 09/12: the dashboard counts its own rows, the real accounts (none here); the
+    # safety banner (/dashboard/modes) still counts every live portfolio
+    dash = (await c.get("/api/dashboard")).json()
+    assert dash["mode_counts"] == [] and dash["modes"] == {"simulazione": 0, "paper": 0,
+                                                           "reale": 0}
+    assert (await c.get("/api/dashboard/modes")).json() == {"simulazione": 2, "paper": 1,
+                                                            "reale": 0}
 
 
 class SMTFailAlpaca(FakeAlpaca):

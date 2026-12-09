@@ -187,6 +187,49 @@ async def test_fill_reaches_group(maker, http):
     assert pid is not None
 
 
+async def test_halts_of_archived_portfolios_are_never_told(maker):
+    """Owner 09/12: clearing the halts left on 6 archived test portfolios sent 6 critical
+    «🔴 Aperture riattivate — <portfolio>». A halt.set / halt.cleared row of an archived
+    portfolio (archiving clears its halts: silent too) is skipped; a live portfolio's halt
+    and a global halt are still told."""
+    from smtrading.admin.portfolio_ops import archive_portfolio
+    from smtrading.risk.halts import clear_halt_by_id, set_halt
+
+    await _configure(maker)
+    async with maker() as s:
+        live = await create_portfolio(s, name="Conto vivo", initial_cash=Decimal(0))
+        gone = await create_portfolio(s, name="Prova archiviata", initial_cash=Decimal(0))
+        old = await create_portfolio(s, name="Prova vecchia", initial_cash=Decimal(0))
+        halts = {}
+        for p in (live, gone, old):
+            halts[p.id], _, _ = await set_halt(s, scope="portfolio", portfolio_id=p.id,
+                                               reason="prova", by="admin:a@example.com")
+        discard_post_commit(s)
+        await s.commit()
+    clock = Clock(DAY)
+    assert await TelegramPlanner(maker, clock=clock, tz=TZ).tick() == 3  # all live then
+    async with maker() as s:
+        await archive_portfolio(s, gone.id, by="a@example.com")  # clears its halt
+        (await s.get(type(old), old.id)).status = "archived"  # archived before the fix
+        await s.flush()
+        await clear_halt_by_id(s, halts[old.id].id, by="admin:a@example.com")
+        await clear_halt_by_id(s, halts[live.id].id, by="admin:a@example.com")
+        await set_halt(s, scope="global", portfolio_id=None, reason="Tutti",
+                       by="admin:a@example.com")
+        discard_post_commit(s)
+        await s.commit()
+    await TelegramPlanner(maker, clock=clock, tz=TZ).tick()
+    async with maker() as s:
+        rows = list(await s.scalars(select(Activity).where(
+            Activity.type.in_(("halt.set", "halt.cleared")), Activity.id > 0)
+            .order_by(Activity.id)))
+    told = {(a.type, a.portfolio_id): a.telegram for a in rows[3:]}
+    assert told == {("halt.cleared", gone.id): "skipped",
+                    ("halt.cleared", old.id): "skipped",
+                    ("halt.cleared", live.id): "queued",
+                    ("halt.set", None): "queued"}
+
+
 @respx.mock
 @pytest.mark.parametrize("cfg", [{"enabled": False}, {"bot_token": None}, {"chat_id": None},
                                  None])

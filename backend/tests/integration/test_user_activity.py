@@ -284,7 +284,7 @@ async def test_logging_failure_never_breaks_the_action(env, monkeypatch):
     for name in ("Uno", "Due"):
         r = await a.post("/api/portfolios", json={"name": name, "initial_cash": "100"})
         assert r.status_code == 200, r.text
-    names = [p["name"] for p in (await a.get("/api/portfolios")).json()]
+    names = [p["name"] for p in (await a.get("/api/portfolios?all=1")).json()]
     assert {"Uno", "Due"} <= set(names)
     alerts = [t for t in await _outbox_texts(env.sm) if "Registro attività" in t]
     assert len(alerts) == 1  # once, not per request
