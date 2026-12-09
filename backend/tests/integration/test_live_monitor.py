@@ -1025,3 +1025,190 @@ async def test_adverse_fx_move_never_explains_a_loss(maker, fake):
     assert (p.status, p.reduce_only_reason) == (PortfolioStatus.reduce_only,
                                                 "live_cash_shortfall")
     assert await _activities(maker, "live.fx_drift") == []
+
+
+# -- «lettura vuota sospetta» (09/12) -------------------------------------------------------
+# Alpaca answered GET /v2/positions with nothing on two passes a minute apart while the
+# account held a position: an empty read while we hold positions is re-read in the same
+# pass and, if still empty, confirmed only after EMPTY_READ_PASSES passes over at least
+# EMPTY_READ_WINDOW.
+
+class _EmptyReads(FakeLiveBroker):
+    """The next `empty` positions reads answer an empty list (Alpaca and Trading 212).
+    An Alpaca pass reads the positions twice (the count in get_account, then the
+    positions), a Trading 212 pass once (the account read's, reused)."""
+
+    def __init__(self):
+        super().__init__()
+        self.empty = 0
+        self.reads = 0
+
+    def _blank(self) -> bool:
+        self.reads += 1
+        if self.empty > 0:
+            self.empty -= 1
+            return True
+        return False
+
+    def _alpaca(self, method, path, params, body):
+        if (method, path) == ("GET", "/v2/positions") and self._blank():
+            return httpx.Response(200, json=[])
+        return super()._alpaca(method, path, params, body)
+
+    def _t212(self, method, path, body):
+        if (method, path) == ("GET", "/api/v0/equity/positions") and self._blank():
+            return httpx.Response(200, json=[])
+        return super()._t212(method, path, body)
+
+
+async def _holding(maker, qs, fake) -> tuple[uuid.UUID, uuid.UUID]:
+    """An Alpaca link whose portfolio holds 1 AAPL, matching the broker."""
+    pid, link_id = await _live(maker)
+    await _fill(maker, qs, pid, link_id)
+    fake.alpaca.positions["AAPL"] = D(1)
+    fake.alpaca.cash = D("900")
+    return pid, link_id
+
+
+async def _age_empty_streak(maker, link_id, minutes: float) -> None:
+    """As if the first suspect read of the streak had been `minutes` earlier."""
+    async with maker() as s:
+        row = await s.scalar(select(Reconciliation)
+                             .where(Reconciliation.broker_link_id == link_id)
+                             .order_by(Reconciliation.ts.desc(), Reconciliation.id.desc())
+                             .limit(1))
+        out = []
+        for d in row.diffs:
+            if "lettura_vuota" in d:
+                since = datetime.fromisoformat(d["lettura_vuota"]["since"])
+                d = {**d, "lettura_vuota": {
+                    **d["lettura_vuota"],
+                    "since": (since - timedelta(minutes=minutes)).isoformat()}}
+            out.append(d)
+        row.diffs = out
+        await s.commit()
+
+
+async def test_empty_read_reread_in_the_same_pass_returning_positions_is_no_suspect(
+        maker, qs):
+    fake = _EmptyReads()
+    pid, link_id = await _holding(maker, qs, fake)
+    fake.empty = 2
+    row = await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)
+    assert fake.reads == 3  # read once more in the same pass
+    assert row.ok and row.diffs == []
+    assert (await _get(maker, Portfolio, pid)).status == PortfolioStatus.active
+
+
+async def test_empty_read_once_then_normal_never_trips(maker, qs):
+    fake = _EmptyReads()
+    pid, link_id = await _holding(maker, qs, fake)
+    fake.empty = 3  # the reads and the re-read of one pass
+    row = await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)
+    assert not row.ok  # recorded, as suspect
+    (entry,) = [d for d in row.diffs if "symbol" in d]
+    assert entry["broker"] == "0" and entry["lettura_vuota"]["passes"] == 1
+    row = await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)
+    assert row.ok and row.diffs == []
+    assert (await _get(maker, Portfolio, pid)).status == PortfolioStatus.active
+    assert await _activities(maker, "live.reduce_only") == []
+
+
+async def test_empty_reads_three_passes_within_5_min_do_not_trip_yet(maker, qs):
+    fake = _EmptyReads()
+    pid, link_id = await _holding(maker, qs, fake)
+    fake.empty = 1000
+    for n in range(1, 5):
+        row = await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)
+        (entry,) = [d for d in row.diffs if "symbol" in d]
+        assert entry["lettura_vuota"]["passes"] == min(n, 3)
+    assert (await _get(maker, Portfolio, pid)).status == PortfolioStatus.active
+    assert await _activities(maker, "live.reduce_only") == []
+
+
+async def test_empty_reads_three_passes_over_5_min_trip_reduce_only(maker, qs):
+    fake = _EmptyReads()
+    pid, link_id = await _holding(maker, qs, fake)
+    fake.empty = 1000
+    for _ in range(2):
+        await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)
+    await _age_empty_streak(maker, link_id, 6)  # the first suspect read 6 minutes ago
+    assert (await _get(maker, Portfolio, pid)).status == PortfolioStatus.active
+    await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)  # the third pass
+    p = await _get(maker, Portfolio, pid)
+    assert (p.status, p.reduce_only_reason) == (PortfolioStatus.reduce_only,
+                                                "live_reconcile_diff")
+    (alert,) = await _activities(maker, "live.reduce_only")
+    assert alert.data["cause"] == "reconcile_diff" and alert.level == "critical"
+
+
+async def test_empty_reads_over_5_min_but_two_passes_only_do_not_trip(maker, qs):
+    fake = _EmptyReads()
+    pid, link_id = await _holding(maker, qs, fake)
+    fake.empty = 1000
+    await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)
+    await _age_empty_streak(maker, link_id, 10)
+    await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)
+    assert (await _get(maker, Portfolio, pid)).status == PortfolioStatus.active
+    await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)
+    assert (await _get(maker, Portfolio, pid)).status == PortfolioStatus.reduce_only
+
+
+async def test_a_non_empty_read_resets_the_empty_streak(maker, qs):
+    fake = _EmptyReads()
+    pid, link_id = await _holding(maker, qs, fake)
+    fake.empty = 6  # two suspect passes
+    for _ in range(2):
+        await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)
+    await _age_empty_streak(maker, link_id, 10)
+    assert (await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)).ok
+    fake.empty = 1000
+    row = await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)
+    (entry,) = [d for d in row.diffs if "symbol" in d]
+    assert entry["lettura_vuota"]["passes"] == 1  # a new streak
+    await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)
+    assert (await _get(maker, Portfolio, pid)).status == PortfolioStatus.active
+
+
+async def test_partial_mismatch_keeps_the_two_pass_debounce(maker, qs):
+    """The broker answers positions, not ours: first pass, confirmed on the next."""
+    fake = _EmptyReads()
+    pid, link_id = await _holding(maker, qs, fake)
+    fake.alpaca.positions = {"MSFT": D(1)}
+    row = await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)
+    assert fake.reads == 2  # no re-read
+    assert not row.ok and all("lettura_vuota" not in d for d in row.diffs)
+    assert (await _get(maker, Portfolio, pid)).status == PortfolioStatus.active
+    await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)
+    assert (await _get(maker, Portfolio, pid)).reduce_only_reason == "live_reconcile_diff"
+
+
+async def test_partial_mismatch_after_a_suspect_read_is_a_first_pass(maker, qs):
+    fake = _EmptyReads()
+    pid, link_id = await _holding(maker, qs, fake)
+    fake.empty = 3
+    await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)  # suspect
+    fake.alpaca.positions = {"MSFT": D(1)}  # AAPL missing again, but a real answer
+    await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)
+    assert (await _get(maker, Portfolio, pid)).status == PortfolioStatus.active
+    await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)
+    assert (await _get(maker, Portfolio, pid)).reduce_only_reason == "live_reconcile_diff"
+
+
+async def test_empty_account_with_nothing_held_is_no_suspect(maker, qs):
+    fake = _EmptyReads()
+    _, link_id = await _live(maker)
+    row = await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)
+    assert row.ok and fake.reads == 2
+
+
+async def test_t212_empty_read_reread_in_the_same_pass(maker, qs):
+    """Shared code: Trading 212's positions_after_account answer, empty, is read again."""
+    fake = _EmptyReads()
+    pid, link_id = await _live(maker, kind="t212_live")
+    fake.t212.positions["AAPL_US_EQ"] = D(1)
+    await _fill(maker, qs, pid, link_id)
+    fake.empty = 1
+    row = await reconcile_live(maker, link_id, _factory(maker, fake), qs=qs)
+    assert fake.reads == 2
+    assert [d for d in row.diffs if "symbol" in d] == []

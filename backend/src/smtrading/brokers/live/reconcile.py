@@ -38,6 +38,16 @@ FOR NO KEY UPDATE, then the portfolio through `trip_reduce_only`):
   (`Reconciliation(ok=False)`), a portfolio goes reduce-only (`reconcile_diff` /
   `cash_shortfall`) only for a diff (by symbol and sign of the difference; cash short)
   found again in its previous row;
+- «lettura vuota sospetta» (09/12: Alpaca answered no positions on two passes a minute
+  apart while the account held them): a positions read that is empty for the whole
+  account while the linked portfolios hold a position is read once more in the same
+  pass (same adapter, after the account read); still empty, the symbol entries carry
+  `lettura_vuota` {since, passes} (the first suspect read, the consecutive suspect
+  passes, capped at EMPTY_READ_PASSES) and are confirmed only once the streak has
+  EMPTY_READ_PASSES passes and is at least EMPTY_READ_WINDOW old, not by the previous
+  row. Any pass without a suspect read ends the streak; a suspect row never confirms a
+  normal diff (and the other way round); a broker answer that is not empty keeps the
+  two-pass debounce above;
 - an `explained` or `skipped` symbol (or cash) that lasts more than UNEXPLAINED_ALERT_AFTER
   sends one critical `live.reconcile_unexplained` per episode (its `since` is carried in
   the stored rows);
@@ -96,6 +106,9 @@ CASH_TOLERANCE_PCT = Decimal("0.001")
 FX_BAND_PCT = Decimal("0.01")
 QTY_EPSILON = Decimal("1e-8")
 UNEXPLAINED_ALERT_AFTER = timedelta(minutes=30)
+EMPTY_READ_PASSES = 3  # «lettura vuota sospetta»: consecutive passes before it counts
+EMPTY_READ_WINDOW = timedelta(minutes=5)  # ... and the age of its first read
+EMPTY_READ = "lettura_vuota"
 HEARTBEAT = timedelta(hours=1)
 INFLIGHT = "ordine in corso"
 NO_FX = "cambio non disponibile"
@@ -287,6 +300,12 @@ async def reconcile_live(
         await adapter.prepare(instruments)
         snap = await adapter.get_account()
         broker = await adapter.positions_after_account()  # T212: the positions just read
+        empty_read = not broker and bool(before.positions)
+        if empty_read:  # «lettura vuota sospetta»: read once more before believing it
+            log.warning("live link %s: the broker answered no positions while we hold %s: "
+                        "reading them again", link_id, sorted(before.positions))
+            broker = await _reread_positions(adapter, link_id)
+            empty_read = not broker
         await adapter.load_fee_dust(set(before.positions) | set(broker))
     except Exception as e:
         if isinstance(e, RateLimited) or _RATE.search(str(e)):
@@ -323,7 +342,8 @@ async def reconcile_live(
         rows = []
         for pid in pids:
             rows.append(await _record(session, link, pid, _entries_of(diffs, pid), now,
-                                      fx_drift=cash == _CASH_FX_DRIFT))
+                                      fx_drift=cash == _CASH_FX_DRIFT,
+                                      empty_read=empty_read and not broker))
         if kind in CASH_ONLY_KINDS and snap.account_type != "cash":  # R8.10 (no multiplier too)
             for pid in pids:
                 await trip_reduce_only(session, pid, cause="margin_account",
@@ -331,6 +351,19 @@ async def reconcile_live(
                                                 "account_type": snap.account_type})
         await session.commit()
     return rows[0] if rows else None
+
+
+async def _reread_positions(adapter, link_id: UUID) -> dict[str, Decimal]:
+    """The positions read once more after an empty answer; a rate limit on this extra
+    read keeps the empty answer (still suspect, never a failed pass)."""
+    try:
+        return await adapter.get_positions()
+    except Exception as e:
+        if isinstance(e, RateLimited) or _RATE.search(str(e)):
+            log.warning("live link %s: positions re-read rate limited: the empty read "
+                        "stands, as suspect", link_id)
+            return {}
+        raise
 
 
 def _stale_since(snapshot: dict, read_at: datetime) -> bool:
@@ -484,7 +517,8 @@ def _signature(diffs: list[dict]) -> list:
         elif "cash" in d:
             out.append(["cash", d["cash"].get("skipped", "short"), d.get("since")])
         else:
-            out.append([d["symbol"], d.get("ours"), d.get("broker"), _pending(d), d.get("since")])
+            out.append([d["symbol"], d.get("ours"), d.get("broker"), _pending(d), d.get("since"),
+                        d.get(EMPTY_READ)])
     return out
 
 
@@ -495,12 +529,33 @@ async def _previous(session: AsyncSession, link_id: UUID, pid: UUID) -> Reconcil
         .order_by(Reconciliation.ts.desc(), Reconciliation.id.desc()).limit(1))
 
 
+def _empty_streak(prev_diffs: list[dict]) -> tuple[str, int] | None:
+    """(since, passes) of the «lettura vuota sospetta» streak the previous row carries."""
+    marks = [d[EMPTY_READ] for d in prev_diffs
+             if isinstance(d.get(EMPTY_READ), dict) and d[EMPTY_READ].get("since")]
+    if not marks:
+        return None
+    return min(m["since"] for m in marks), max(int(m.get("passes") or 1) for m in marks)
+
+
+def _empty_confirmed(mark: dict, now: datetime) -> bool:
+    """The streak is long enough: EMPTY_READ_PASSES passes over EMPTY_READ_WINDOW."""
+    try:
+        since = datetime.fromisoformat(mark["since"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return mark.get("passes", 0) >= EMPTY_READ_PASSES and now - since >= EMPTY_READ_WINDOW
+
+
 async def _record(session: AsyncSession, link: BrokerLink, pid: UUID, diffs: list[dict],
-                  now: datetime, *, fx_drift: bool = False) -> Reconciliation:
+                  now: datetime, *, fx_drift: bool = False,
+                  empty_read: bool = False) -> Reconciliation:
     """Records the portfolio's entries (`_entries_of`); debounce per symbol (R8.7): only
     the diffs also found, same key and sign, in the portfolio's previous row are
     confirmed: a confirmed symbol trips `reconcile_diff`, a confirmed cash shortfall
-    `cash_shortfall` (the details list the confirmed entries only)."""
+    `cash_shortfall` (the details list the confirmed entries only). `empty_read`: the
+    broker answered no positions at all, twice (module docstring, «lettura vuota
+    sospetta»): its symbol diffs are confirmed by the streak alone."""
     previous = await _previous(session, link.id, pid)
     prev_diffs = previous.diffs if previous is not None and isinstance(previous.diffs, list) \
         else []
@@ -517,8 +572,19 @@ async def _record(session: AsyncSession, link: BrokerLink, pid: UUID, diffs: lis
         if state is not None:
             d = {**d, "since": since.get((_key(d), state)) or now.isoformat()}
         entries.append(d)
+    mark = None
+    if empty_read:
+        streak = _empty_streak(prev_diffs) if previous is not None else None
+        first, passes = streak if streak is not None else (now.isoformat(), 0)
+        mark = {"since": first, "passes": min(passes + 1, EMPTY_READ_PASSES)}
+        entries = [{**d, EMPTY_READ: mark} if "symbol" in d and _action_key(d) is not None
+                   else d for d in entries]
+    suspect = _actionable([d for d in entries if EMPTY_READ in d])
     actionable = _actionable(entries)
-    confirmed = actionable & _actionable(prev_diffs) if previous is not None else set()
+    confirmed = (actionable - suspect) & _actionable(
+        [d for d in prev_diffs if EMPTY_READ not in d]) if previous is not None else set()
+    if suspect and _empty_confirmed(mark, now):
+        confirmed |= suspect
     row = Reconciliation(broker_link_id=link.id, portfolio_id=pid, diffs=entries,
                          ok=not actionable)
     changed = previous is None or _signature(prev_diffs) != _signature(entries) \
@@ -536,9 +602,16 @@ async def _record(session: AsyncSession, link: BrokerLink, pid: UUID, diffs: lis
             await trip_reduce_only(session, pid, cause="cash_shortfall",
                                    details={"link_id": link.id,
                                             "diffs": [d for d in done if "cash" in d]})
+    if suspect:
+        log.warning("live link %s: «lettura vuota sospetta»: no positions at the broker "
+                    "while portfolio %s holds some (suspect pass %d of %d, since %s): %s",
+                    link.id, pid, mark["passes"], EMPTY_READ_PASSES, mark["since"],
+                    "confirmed" if suspect & confirmed else
+                    f"not confirmed before {EMPTY_READ_WINDOW} and {EMPTY_READ_PASSES} passes")
     if actionable:
         log.warning("live link %s: reconciliation differs (%s): %s", link.id,
-                    "confirmed" if confirmed else "first pass", entries)
+                    "confirmed" if confirmed else "suspect empty read" if suspect
+                    else "first pass", entries)
     for d in entries:
         await _unexplained_alert(session, link, pid, d, now)
         if fx_drift and _is_fx_drift(d):
