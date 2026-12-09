@@ -14,6 +14,7 @@ from decimal import Decimal as D
 import httpx
 import pytest
 from fake_samsung_tv import FakeSamsungTv
+from general_view import link_real_money
 from sqlalchemy import select
 from test_admin_users import env  # noqa: F401  (the fixture)
 
@@ -461,7 +462,7 @@ async def test_screens_data_and_what_a_viewer_sees(env, tv):
     assert sel["screen"] == "campaign" and sel["screens"] == VIEWER_SCREENS
 
 
-async def _fill(sm, *, role=None, otype=OrderType.market, side=OrderSide.buy, at):
+async def _fill(sm, *, role=None, otype=OrderType.market, side=OrderSide.buy, at, real=True):
     async with sm() as s:
         sym = f"TV{uuid.uuid4().hex[:6].upper()}"
         s.add(Instrument(symbol=sym, name=sym, asset_class=AssetClass.us_equity,
@@ -469,6 +470,8 @@ async def _fill(sm, *, role=None, otype=OrderType.market, side=OrderSide.buy, at
         p = Portfolio(name=f"TV-{uuid.uuid4().hex[:8]}", in_totals=True)
         s.add(p)
         await s.flush()
+        if real:  # owner 09/12: only the real accounts' fills ring
+            await link_real_money(s, p.id)
         o = Order(portfolio_id=p.id, symbol=sym, side=side, type=otype, qty=D(1),
                   status=OrderStatus.filled, role=role, source="agent",
                   stop_price=D(90) if otype != OrderType.market else None)
@@ -507,6 +510,7 @@ async def test_sounds_settings_and_events_with_stable_ids(env, tv):
                        at=now)
     target = await _fill(env.sm, role="take_profit", otype=OrderType.limit,
                          side=OrderSide.sell, at=now)
+    await _fill(env.sm, at=now, real=False)  # a simulated portfolio's fill: silent
     sel = (await bare.get("/api/tv-display/selection",
                           params={"after": cursor})).json()
     kinds = {e["id"]: e["kind"] for e in sel["sound_events"] if e["id"].startswith("fill:")}
