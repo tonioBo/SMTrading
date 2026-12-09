@@ -42,7 +42,7 @@ from smtrading.common.config import get_settings
 from smtrading.paperclip import cycles as paperclip_cycles
 from smtrading.paperclip.client import PaperclipClient, PaperclipError
 from smtrading.paperclip.config import PaperclipConfig, load_config
-from smtrading.portfolios.models import Portfolio
+from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.risk.models import AppSetting
 from smtrading.sentinel import checks, engine, errorlog
 from smtrading.sentinel.engine import Finding
@@ -227,8 +227,15 @@ class SystemSentinel:
         # owner's decision of 08/12: the owner's drills (outside the totals, no agent) are
         # not told; no agent's feed returns their rows (`activity.service._visible`)
         drill = exists().where(owner.id == Activity.portfolio_id, owner.in_totals.is_(False))
+        # owner 09/12: an archived portfolio's rows, and an admin's halt rows (the admin
+        # set or cleared it: no agent wrote or needs it), are never a leak
+        archived = exists().where(owner.id == Activity.portfolio_id,
+                                  owner.status == PortfolioStatus.archived)
+        admin_halt = and_(Activity.type.in_(("halt.set", "halt.cleared")),
+                          Activity.data["by"].astext == "admin")
         leak = or_(
-            and_(Activity.portfolio_id.is_not(None), no_agent, ~twin, ~drill),
+            and_(Activity.portfolio_id.is_not(None), no_agent, ~twin, ~drill, ~archived,
+                 ~admin_halt),
             and_(Activity.portfolio_id.is_(None), Activity.agent_id.is_(None),
                  ~Activity.type.like("live.%"), Activity.type.notin_(checks.GLOBAL_TYPES)))
         conditions = [Activity.ts >= now - checks.LEAK_WINDOW]
