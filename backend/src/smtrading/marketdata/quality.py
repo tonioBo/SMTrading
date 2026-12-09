@@ -8,7 +8,10 @@ Every quote a provider returns (router `get_quotes`, stream ticks) is classified
 - `jump`: its price moved more than JUMP_PCT (by asset class) from the last accepted
   price of the symbol, if that is at most JUMP_WINDOW_S old.
 - `disagree`: another provider's price of the symbol, at most DISAGREE_WINDOW_S old,
-  differs by more than DISAGREE_PCT.
+  differs by more than DISAGREE_PCT. A price whose quote time is more than
+  DISAGREE_MAX_LAG_S before this quote's is not compared: a frozen feed is not a second
+  opinion (09/12/2026 ERG.MI: eToro's rate of 06/11, received a moment ago, made Yahoo's
+  current price a suspect for hours).
 - `stale`: older than the «quota vecchia» threshold while its market is open. Counted
   only: the consumers already refuse stale quotes.
 
@@ -25,7 +28,8 @@ the stops in bounded time) as soon as either:
 
 Redis (fails open: a Redis error never blocks a quote):
 - `mdq:ref:{sym}` the last accepted price (JSON {p, at}), TTL JUMP_WINDOW_S;
-- `mdq:prov:{sym}` hash provider -> "price|epoch" of accepted quotes;
+- `mdq:prov:{sym}` hash provider -> "price|epoch|quote epoch" of accepted quotes (older
+  entries: "price|epoch");
 - `mdq:ev:{YYYYMMDDHH}` hash "provider|symbol|reason" -> count (hourly, kept 25 h);
 - `mdq:suspects` sorted set of suspect quotes (score: epoch), trimmed to 24 h;
 - `mdq:suspect_since:{sym}` when the symbol's current suspect run began (cleared by the
@@ -62,6 +66,7 @@ JUMP_PCT: dict[str, Decimal] = {
 JUMP_WINDOW_S = 30 * 60
 DISAGREE_PCT = Decimal("0.03")
 DISAGREE_WINDOW_S = 120
+DISAGREE_MAX_LAG_S = 30 * 60  # another source quoted this long before is not compared
 CONFIRM_JUMP_S = 120  # a lone source's jump holding this long is accepted
 SUSPECT_ALERT_AFTER_S = 15 * 60
 EVENTS_KEEP_S = 25 * 3600
@@ -112,7 +117,7 @@ class Seen:
     price: Decimal
     at: float
     provider: str | None = None
-    ts: float | None = None  # the quote time (epoch), for a pending level
+    ts: float | None = None  # the quote time (epoch): a pending level, another source
 
 
 @dataclass
@@ -158,8 +163,11 @@ def problems(q: Quote, asset_class: AssetClass | str, ctx: Context | None, now: 
             and not confirms(q, p, ref, ctx.pending, now):
         out.append(JUMP)
     for o in ctx.others:
-        if o.provider != q.provider and now - o.at <= DISAGREE_WINDOW_S \
-                and moved(p, o.price) > DISAGREE_PCT:
+        if o.provider == q.provider or now - o.at > DISAGREE_WINDOW_S:
+            continue
+        if o.ts is not None and q.ts.timestamp() - o.ts > DISAGREE_MAX_LAG_S:
+            continue
+        if moved(p, o.price) > DISAGREE_PCT:
             out.append(DISAGREE)
             break
     return out
@@ -235,8 +243,9 @@ class QuoteGuard:
                     d = json.loads(_s(pending))
                     ctx.pending = Seen(Decimal(d["p"]), float(d["at"]), ts=float(d["ts"]))
                 for name, v in prov.items():
-                    price, _, at = _s(v).partition("|")
-                    ctx.others.append(Seen(Decimal(price), float(at), _s(name)))
+                    price, at, *ts = _s(v).split("|")
+                    ctx.others.append(Seen(Decimal(price), float(at), _s(name),
+                                           float(ts[0]) if ts else None))
             except Exception:
                 log.warning("quote guard: bad context for %s", s, exc_info=True)
                 ctx = Context()
@@ -264,7 +273,8 @@ class QuoteGuard:
                 for q, p in todo:
                     pipe.set(REF_KEY.format(q.symbol), json.dumps({"p": str(p), "at": now}),
                              ex=JUMP_WINDOW_S)
-                    pipe.hset(PROV_KEY.format(q.symbol), q.provider, f"{p}|{now}")
+                    pipe.hset(PROV_KEY.format(q.symbol), q.provider,
+                              f"{p}|{now}|{q.ts.timestamp()}")
                     pipe.expire(PROV_KEY.format(q.symbol), 10 * DISAGREE_WINDOW_S)
                     pipe.delete(SINCE_KEY.format(q.symbol))
                     pipe.delete(PENDING_KEY.format(q.symbol))
