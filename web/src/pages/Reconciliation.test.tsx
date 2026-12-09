@@ -81,10 +81,10 @@ afterEach(() => {
 afterAll(() => server.close());
 
 describe("Reconciliation", () => {
-  it("is in the «Sistema» group right after «Broker»", async () => {
+  it("is in the «Conti e rischio» group right after «Broker»", async () => {
     renderApp("/riconciliazione");
     const nav = await screen.findByRole("navigation", { name: "Navigazione principale" });
-    const links = within(within(nav).getByRole("group", { name: "Sistema" }))
+    const links = within(within(nav).getByRole("group", { name: "Conti e rischio" }))
       .getAllByRole("link")
       .map((a) => a.textContent);
     const broker = links.indexOf("Broker");

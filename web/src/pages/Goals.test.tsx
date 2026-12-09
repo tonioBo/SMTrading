@@ -143,11 +143,11 @@ function reset() {
 }
 
 describe("Obiettivi", () => {
-  it("is in the Trading menu right after «Strategie»", async () => {
+  it("is in the «Strategie e ricerca» menu group right after «Strategie»", async () => {
     reset();
     renderApp("/obiettivi");
     const nav = await screen.findByRole("navigation", { name: "Navigazione principale" });
-    const trading = within(nav).getAllByRole("group")[0];
+    const trading = within(nav).getByRole("group", { name: "Strategie e ricerca" });
     const links = within(trading).getAllByRole("link").map((a) => a.textContent);
     expect(links.indexOf("Obiettivi")).toBe(links.indexOf("Strategie") + 1);
     expect(within(trading).getByRole("link", { name: "Obiettivi" })).toHaveAttribute("href", "/obiettivi");

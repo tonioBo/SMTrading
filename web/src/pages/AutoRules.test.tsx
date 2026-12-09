@@ -134,6 +134,7 @@ describe("AutoRules", () => {
     rules = [rule({ stream: "none", stream_it: "senza flusso" })];
     const user = userEvent.setup();
     renderApp("/");
+    await user.click(await screen.findByRole("button", { name: "Strategie e ricerca" })); // closed menu group
     await user.click(await screen.findByRole("link", { name: "Regole automatiche" }));
     expect(await screen.findByText("Prove: le regole lavorano solo sui portafogli con l'interruttore acceso. Il kill switch ferma tutto.")).toBeInTheDocument();
     const table = await screen.findByRole("table", { name: "Regole automatiche" });
