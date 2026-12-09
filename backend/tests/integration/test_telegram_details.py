@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
+from general_view import link_real_money
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -82,6 +83,13 @@ async def _portfolio(maker, name="Aggressivo") -> uuid.UUID:
         discard_post_commit(s)
         await s.commit()
         return p.id
+
+
+async def _general(maker, *pids) -> None:
+    """Owner 09/12: the recaps list the general views' portfolios (the real-money ones)."""
+    async with maker() as s:
+        await link_real_money(s, *pids)
+        await s.commit()
 
 
 async def _proposal(maker, pid, strategy="STR-103") -> None:
@@ -262,7 +270,8 @@ async def test_plain_fill_has_no_extra_lines(maker, qs):
 async def test_daily_and_weekly_list_open_positions(maker, qs):
     pid = await _portfolio(maker)
     await _bracket(maker, qs, pid)
-    await _portfolio(maker, "Prudente")  # no position: no line
+    await _general(maker, pid, await _portfolio(maker, "Prudente"))  # no position: no line
+    await _portfolio(maker, "Laboratorio")  # simulated: not in the recaps (owner 09/12)
     for kind in ("daily", "weekly"):
         async with maker() as s:
             parts = await build_summary(s, kind, NOW, tz=TZ, qs=qs)
@@ -284,6 +293,7 @@ async def test_no_positions_no_section(maker, qs):
 async def test_unprotected_position_and_unavailable_quote(maker, qs):
     pid = await _portfolio(maker)
     await _market(maker, qs, pid)
+    await _general(maker, pid)
     async with maker() as s:
         parts = await build_summary(s, "daily", NOW, tz=TZ, qs=qs)
     assert "stop nessuno — Aggressivo" in "\n".join(t for t, _ in parts)
@@ -312,6 +322,7 @@ async def test_summary_stop_follows_the_protection_rules(maker, qs):
 
     pid = await _portfolio(maker)
     await _market(maker, qs, pid)  # long 1 AAPL
+    await _general(maker, pid)
     async with maker() as s:
         s.add_all([
             Order(portfolio_id=pid, symbol="AAPL", side=OrderSide.sell, type=OrderType.stop,

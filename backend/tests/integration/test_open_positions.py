@@ -48,8 +48,20 @@ class Env:
                     shortable=True, lot_size=D("0.000001")))
         await self.s.flush()
 
-    async def portfolio(self, name, **kw) -> Portfolio:
-        return await create_portfolio(self.s, name=name, initial_cash=D(100000), **kw)
+    async def portfolio(self, name, *, general: bool = True, **kw) -> Portfolio:
+        """`general` (default): on a keyless real-money link (nothing real), so the view
+        lists it (owner 09/12: the general views show only the real-money portfolios)."""
+        p = await create_portfolio(self.s, name=name, initial_cash=D(100000), **kw)
+        if general:
+            from smtrading.brokers.models import BrokerLink
+
+            link = BrokerLink(name=f"R-{uuid.uuid4().hex[:8]}", kind="alpaca_live",
+                              live_state="dry_run")
+            self.s.add(link)
+            await self.s.flush()
+            p.broker_link_id = link.id
+            await self.s.flush()
+        return p
 
     async def fill(self, p, sym, side, qty, price):
         self.qs.set_quote(sym, D(price), D(price), D(price))
@@ -189,9 +201,14 @@ async def test_day_open_equity_sets_the_pct_limit_and_archived_is_hidden(env):
     old.status = PortfolioStatus.archived
     await env.s.flush()
 
+    sim = await env.portfolio("ZZ Laboratorio", general=False)  # owner 09/12: not listed
+    await env.fill(sim, "ZZAMZ", OrderSide.buy, "1", 100)
+
     out = await open_positions(env.s, env.qs, NOW)
     [t] = [t for t in out["portfolios"] if t["portfolio_id"] == p.id]
     assert t["daily_loss_limit_eur"] == D("40.00")  # 5% of 800 < 1000
+    assert all(r["portfolio_id"] != sim.id for r in out["positions"])
+    assert all(t["portfolio_id"] != sim.id for t in out["portfolios"])
     assert t["risk_at_stop_eur"] == D("8.00") and t["risk_pct_of_limit"] == D("20.00")
     assert all(r["portfolio_id"] != old.id for r in out["positions"])
     assert all(t["portfolio_id"] != old.id for t in out["portfolios"])

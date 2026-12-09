@@ -148,8 +148,14 @@ def caption(data: dict[str, Any]) -> str:
     """The short caption of the document (pure, plain text, well under 1024)."""
     t = data["total"]
     week = f"{data['from']:%d/%m}–{data['to']:%d/%m/%Y}"
-    lines = [f"📄 {TITLE} — {week}",
-             f"P&L totale: {signed_money(t['change_eur'])} ({pct(t['return_pct'])})"]
+    real = (data.get("real_money") or {}).get("portfolios") or []
+    lines = [f"📄 {TITLE} — {week}"]
+    if not data.get("portfolios") and real:  # owner 09/12: only the real accounts
+        r = data["real_money"]["total"]
+        lines.append(f"P&L conti reali: {signed_money(r['change_eur'])} "
+                     f"({pct(r['return_pct'])})")
+    else:
+        lines.append(f"P&L totale: {signed_money(t['change_eur'])} ({pct(t['return_pct'])})")
     g = data.get("weekly_goal")
     if g is None:
         lines.append("Obiettivo settimanale: nessuno attivo")
@@ -161,7 +167,6 @@ def caption(data: dict[str, Any]) -> str:
     outside = (data.get("outside_totals") or {}).get("portfolios") or []
     if outside:
         lines.append(f"Fuori dai totali: {len(outside)} portafogli (pagina a parte)")
-    real = (data.get("real_money") or {}).get("portfolios") or []
     if real:
         lines.append(f"Conti reali: {len(real)} (pagina a parte, mai sommati)")
     versus = data.get("agents_vs_rules") or []

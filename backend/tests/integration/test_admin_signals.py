@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
+from general_view import link_real_money
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -78,7 +79,7 @@ async def admin(fresh_db, redis_url, monkeypatch):
         await engine.dispose()
 
 
-async def _strategy(admin, symbols):
+async def _strategy(admin, symbols, *, general: bool = True):
     from smtrading.activity.models import Decision
     from smtrading.agents import service as agents
     from smtrading.portfolios.service import create_portfolio
@@ -86,6 +87,8 @@ async def _strategy(admin, symbols):
     async with admin.sm() as s:
         p = await create_portfolio(s, name="Portafoglio Prudente", initial_cash=D(500))
         p.code = "PRU"
+        if general:  # owner 09/12: the general views list the real-money ones only
+            await link_real_money(s, p.id)
         ceo, _ = await agents.create_agent(s, "CEO")
         s.add(Decision(agent_id=ceo.id, kind="strategy", summary="Approvata STR-001",
                        portfolio_id=p.id, symbols=symbols, details={
@@ -158,6 +161,7 @@ async def test_signals_intraday_flag(admin):
         on = await create_portfolio(s, name="Giornata", initial_cash=D(500))
         on.intraday_enabled = True
         off = await create_portfolio(s, name="Campagna", initial_cash=D(500))
+        await link_real_money(s, on.id, off.id)
         ceo, _ = await agents.create_agent(s, "CEO")
         for i, (p, tf) in enumerate([(on, "15m"), (on, "1d"), (off, "15m")]):
             s.add(Decision(agent_id=ceo.id, kind="strategy", summary=f"S{i}",
@@ -170,6 +174,14 @@ async def test_signals_intraday_flag(admin):
     flags = {st["ref"]: st["intraday"] for port in body["portfolios"]
              for st in port["strategies"]}
     assert flags == {"STR-0": True, "STR-1": False, "STR-2": False}
+
+
+async def test_a_simulated_portfolio_is_left_out_of_the_page(admin):
+    """Owner 09/12: the page and the dashboard card show the general views' portfolios
+    (the real-money ones); a simulated one (the Laboratorio, a test) is left out."""
+    await _strategy(admin, ["BTC-USD"], general=False)
+    body = (await admin.client.get("/api/signals")).json()
+    assert body["portfolios"] == []
 
 
 async def test_signals_show_the_position(admin):
@@ -203,6 +215,7 @@ async def test_open_positions_route(admin):
     admin.qs.set_fx("EUR", "USD", D(1))
     async with admin.sm() as s:
         p = await create_portfolio(s, name="Portafoglio Crypto", initial_cash=D(1000))
+        await link_real_money(s, p.id)
         o = Order(portfolio_id=p.id, symbol="BTC-USD", side=OrderSide.buy,
                   type=OrderType.market, qty=D(1), status=OrderStatus.new)
         s.add(o)

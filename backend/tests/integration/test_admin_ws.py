@@ -11,6 +11,7 @@ from decimal import Decimal
 import httpx
 import pytest
 import uvicorn
+from general_view import link_real_money
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from websockets.asyncio.client import connect
@@ -268,6 +269,7 @@ async def test_dashboard_values_with_two_portfolios(server):
         p1 = await create_portfolio(s, name="Alpha", initial_cash=D(10000), timezone="UTC")
         p2 = await create_portfolio(s, name="Beta", initial_cash=D(5000), timezone="UTC")
         p3 = await create_portfolio(s, name="Gamma", initial_cash=D(100), timezone="UTC")
+        await link_real_money(s, p1.id, p2.id, p3.id)  # owner 09/12: real accounts only
         s.add(Connector(name="zz_test", enabled=True, health_status="ok"))
         await s.commit()
         now = datetime.now(UTC)  # after the initial deposits: they are not P&L flows
@@ -287,10 +289,12 @@ async def test_dashboard_values_with_two_portfolios(server):
     r = await server.client.get("/api/dashboard")
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["total_equity_eur"] == "15100"
-    assert body["day_pnl_eur"] == "600"
+    # real money only (owner 09/12): summed apart, never in the simulated totals
+    assert (body["total_equity_eur"], body["day_pnl_eur"]) == ("0", "0")
+    assert body["real_equity_eur"] == "15100"
+    assert body["real_day_pnl_eur"] == "600"
     # Gamma's day_open equity is 0 (no %): it is out of the % base, 500 / 14500
-    assert body["day_pnl_pct"] == "3.4483"
+    assert body["real_day_pnl_pct"] == "3.4483"
     by_name = {p["name"]: p for p in body["portfolios"]}
     assert set(by_name) == {"Alpha", "Beta", "Gamma"}
     assert by_name["Gamma"]["day_pnl_eur"] == "100" and by_name["Gamma"]["day_pnl_pct"] is None
@@ -326,7 +330,8 @@ async def test_dashboard_reports_unvaluable_portfolio_without_failing(server, mo
 
     async with server.sm() as s:
         broken = await create_portfolio(s, name="Broken", initial_cash=D(100), timezone="UTC")
-        await create_portfolio(s, name="Fine", initial_cash=D(200), timezone="UTC")
+        fine = await create_portfolio(s, name="Fine", initial_cash=D(200), timezone="UTC")
+        await link_real_money(s, broken.id, fine.id)
         await s.commit()
     real = routes_dashboard.value_portfolio
 
@@ -340,8 +345,8 @@ async def test_dashboard_reports_unvaluable_portfolio_without_failing(server, mo
     by_name = {p["name"]: p for p in body["portfolios"]}
     assert by_name["Broken"]["error"] == "STALE_QUOTE"
     assert by_name["Broken"]["equity_eur"] is None
-    assert body["total_equity_eur"] == "200"
-    assert body["day_pnl_pct"] is None  # no day_open taken
+    assert body["real_equity_eur"] == "200"
+    assert body["real_day_pnl_pct"] is None  # no day_open taken
 
 
 async def test_dashboard_equity_buckets_and_sums(server):
@@ -476,6 +481,7 @@ async def test_dashboard_leaves_archived_portfolios_out(server):
 
     async with server.sm() as s:
         live = await create_portfolio(s, name="Live", initial_cash=D(2000), timezone="UTC")
+        await link_real_money(s, live.id)
         await s.commit()
     archived = await _archived_portfolio(server, "Old")
     now = datetime.now(UTC) - timedelta(minutes=10)
@@ -500,12 +506,12 @@ async def test_dashboard_leaves_archived_portfolios_out(server):
     assert [p["name"] for p in body["portfolios"]] == ["Live"]
     assert "ZZARCH" not in body["held_symbols"]  # an archived position is not followed
     modes = (await server.client.get("/api/dashboard/modes")).json()
-    assert modes == {"simulazione": 1, "paper": 0, "reale": 0}
-    assert body["total_equity_eur"] == "2000"
+    assert modes == {"simulazione": 0, "paper": 1, "reale": 0}  # a keyless dry run
+    assert body["real_equity_eur"] == "2000"
     assert body["margin_alerts"] == []
     curve = (await server.client.get("/api/dashboard/equity", params={"period": "1d"})).json()
     assert [p["name"] for p in curve["portfolios"]] == ["Live"]
-    assert curve["series"][-1]["equity_eur"] == "2000"
+    assert curve["series"][-1]["equity_eur"] == "0"  # real money: never in that sum
 
 
 async def test_dashboard_lists_the_held_symbols_of_live_portfolios(server):
@@ -515,75 +521,50 @@ async def test_dashboard_lists_the_held_symbols_of_live_portfolios(server):
 
     async with server.sm() as s:
         p = await create_portfolio(s, name="Holder", initial_cash=D(1000), timezone="UTC")
-        for sym in ("ZZHELD", "ZZFLAT"):
+        await link_real_money(s, p.id)
+        sim = await create_portfolio(s, name="Simulato", initial_cash=D(1000), timezone="UTC")
+        for sym in ("ZZHELD", "ZZFLAT", "ZZSIM"):
             s.add(Instrument(symbol=sym, name="x", asset_class=AssetClass.us_equity,
                              market="NASDAQ", currency="USD"))
         await s.flush()
         s.add(Position(portfolio_id=p.id, symbol="ZZHELD", qty=D(2), avg_price=D(1)))
         s.add(Position(portfolio_id=p.id, symbol="ZZFLAT", qty=D(0), avg_price=D(0)))
+        s.add(Position(portfolio_id=sim.id, symbol="ZZSIM", qty=D(1), avg_price=D(1)))
         await s.commit()
     body = (await server.client.get("/api/dashboard")).json()
     assert "ZZHELD" in body["held_symbols"] and "ZZFLAT" not in body["held_symbols"]
+    assert "ZZSIM" not in body["held_symbols"]  # owner 09/12: real accounts only
 
 
-async def test_dashboard_totals_count_every_portfolio_and_list_those_out_of_goals(server):
-    """«Equity totale» and the total equity series count every non-archived portfolio,
-    also one with in_totals false (owner decision); that one is listed in
-    `excluded_from_goals` and left out of `goals_equity_eur`."""
-    from smtrading.portfolios.service import create_portfolio
-    from smtrading.risk.models import EquitySnapshot, SnapshotKind
-
-    async with server.sm() as s:
-        team = await create_portfolio(s, name="Squadra", initial_cash=D(2000), timezone="UTC")
-        sfida = await create_portfolio(s, name="Sfida", initial_cash=D(1000), timezone="UTC")
-        sfida.in_totals = False
-        await s.commit()
-    now = datetime.now(UTC) - timedelta(minutes=10)
-    async with server.sm() as s:
-        for p, equity in ((team, "2000"), (sfida, "1000")):
-            s.add(EquitySnapshot(
-                portfolio_id=p.id, ts=now, kind=SnapshotKind.periodic, local_date=None,
-                equity_eur=D(equity), cash_eur=D(equity), exposure_eur=D(0),
-                margin_used_eur=D(0),
-            ))
-        await s.commit()
-
-    body = (await server.client.get("/api/dashboard")).json()
-    by_name = {p["name"]: p for p in body["portfolios"]}
-    assert (by_name["Squadra"]["in_totals"], by_name["Sfida"]["in_totals"]) == (True, False)
-    assert by_name["Sfida"]["equity_eur"] == "1000"
-    assert body["total_equity_eur"] == "3000"  # both, as before p23
-    assert body["goals_equity_eur"] == "2000"
-    assert body["excluded_from_goals"] == [
-        {"id": str(sfida.id), "name": "Sfida", "equity_eur": "1000"}]
-    curve = (await server.client.get("/api/dashboard/equity", params={"period": "1d"})).json()
-    assert sorted(p["name"] for p in curve["portfolios"]) == ["Sfida", "Squadra"]
-    assert curve["series"][-1]["equity_eur"] == "3000"
-
-
-async def test_dashboard_lists_real_money_apart_never_summed(server):
-    """Owner 08/12: a real-money portfolio (any live state) is listed like the others
-    (`real: true`, its equity) but never summed with the simulated money: out of «Equity
-    totale», of the day P&L, of the total equity series and of `excluded_from_goals`;
-    summed apart in `real_money` / `real_equity_eur`."""
+async def test_dashboard_shows_only_the_real_accounts(server):
+    """Owner 09/12, «in Equity totale vedo solo il portafoglio di Laboratorio e in realtà
+    dovrei vedere i reali»: the summary lists, values and sums only the general views'
+    portfolios (the real-money ones, any live state), apart in `real_money` /
+    `real_equity_eur`; a simulated one counted in the totals and the Laboratorio (out of
+    them) are left out of everything, the simulated totals are 0. The equity curve
+    (`/dashboard/equity`, no longer drawn) is unchanged: every simulated portfolio."""
     from smtrading.brokers.models import BrokerLink
     from smtrading.portfolios.service import create_portfolio
     from smtrading.risk.models import EquitySnapshot, SnapshotKind
 
     async with server.sm() as s:
         team = await create_portfolio(s, name="Squadra", initial_cash=D(2000), timezone="UTC")
-        sfida = await create_portfolio(s, name="Sfida", initial_cash=D(1000), timezone="UTC")
-        sfida.in_totals = False
+        lab = await create_portfolio(s, name="Laboratorio", initial_cash=D(1000), timezone="UTC")
+        lab.in_totals, lab.lab = False, True
         real = await create_portfolio(s, name="Reale", initial_cash=D(500), timezone="UTC")
+        alpaca = await create_portfolio(s, name="Reale Alpaca", initial_cash=D(90),
+                                        timezone="UTC")
         link = BrokerLink(name=f"R-{uuid.uuid4().hex[:8]}", kind="etoro_live",
                           live_state="armed")
         s.add(link)
         await s.flush()
         real.broker_link_id, real.in_totals = link.id, False
+        await link_real_money(s, alpaca.id)
+        alpaca.in_totals = False
         await s.commit()
     now = datetime.now(UTC) - timedelta(minutes=10)
     async with server.sm() as s:
-        for p, equity in ((team, "2000"), (sfida, "1000"), (real, "500")):
+        for p, equity in ((team, "2000"), (lab, "1000"), (real, "500"), (alpaca, "90")):
             s.add(EquitySnapshot(
                 portfolio_id=p.id, ts=now, kind=SnapshotKind.periodic, local_date=None,
                 equity_eur=D(equity), cash_eur=D(equity), exposure_eur=D(0),
@@ -593,14 +574,13 @@ async def test_dashboard_lists_real_money_apart_never_summed(server):
 
     body = (await server.client.get("/api/dashboard")).json()
     by_name = {p["name"]: p for p in body["portfolios"]}
-    assert {n: p["real"] for n, p in by_name.items()} == {
-        "Squadra": False, "Sfida": False, "Reale": True}
+    assert {n: p["real"] for n, p in by_name.items()} == {"Reale": True, "Reale Alpaca": True}
     assert by_name["Reale"]["equity_eur"] == "500"
-    assert body["total_equity_eur"] == "3000"  # the real 500 is not summed
-    assert body["goals_equity_eur"] == "2000"
-    assert [p["name"] for p in body["excluded_from_goals"]] == ["Sfida"]
-    assert body["real_money"] == [{"id": str(real.id), "name": "Reale", "equity_eur": "500"}]
-    assert body["real_equity_eur"] == "500"
+    assert (body["total_equity_eur"], body["goals_equity_eur"]) == ("0", "0")
+    assert body["excluded_from_goals"] == []
+    assert body["real_money"] == [
+        {"id": str(real.id), "name": "Reale", "equity_eur": "500"},
+        {"id": str(alpaca.id), "name": "Reale Alpaca", "equity_eur": "90"}]
+    assert body["real_equity_eur"] == "590"
     curve = (await server.client.get("/api/dashboard/equity", params={"period": "1d"})).json()
-    assert sorted(p["name"] for p in curve["portfolios"]) == ["Reale", "Sfida", "Squadra"]
     assert curve["series"][-1]["equity_eur"] == "3000"

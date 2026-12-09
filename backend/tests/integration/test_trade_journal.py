@@ -333,6 +333,21 @@ async def test_api_filters_and_pages(env, book, redis_url):
                 assert r.status_code == 200, r.text
                 return r.json()
 
+            # owner 09/12: without a portfolio, the general views' portfolios only (the
+            # real-money ones); a simulated one stays readable by its id
+            assert (await get())["total"] == 0
+            assert (await get(portfolio_id=str(book["pid"])))["total"] == 4
+            from smtrading.brokers.models import BrokerLink
+            from smtrading.portfolios.models import Portfolio
+
+            async with env.sm() as s:
+                link = BrokerLink(name="Reale", kind="alpaca_live", live_state="dry_run")
+                s.add(link)
+                await s.flush()
+                await s.execute(update(Portfolio).where(Portfolio.id == book["pid"])
+                                .values(broker_link_id=link.id))
+                await s.commit()
+
             body = await get()
             assert body["total"] == 4 and len(body["items"]) == 4
             assert body["summary"]["open"] == 1 and body["summary"]["closed"] == 3
