@@ -179,3 +179,57 @@ async def test_backfill_takes_only_older_news(env):
     assert res.classified == 1 and [r.news_id for r in await rows(env.sm)] == [old]
     assert recent not in {r.news_id for r in await rows(env.sm)}
     assert await pulses.counted(env.redis, pulses.NEWS_LLM) == [("recupero", "ok", 1)]
+
+
+async def test_the_bank_giving_the_rating_is_never_the_subject(env):
+    """Live round of 09/12: «BNP Paribas cuts Tesla to Underperform», tagged BNP.PA, read as BNP.PA. On an analyst's
+    rating the firm cited right before the verb is replaced by the company named after it (here from the catalog),
+    or dropped when there is none; the same symbol on another kind of news stays."""
+    async with env.sm() as s:
+        s.add(Instrument(symbol="BNP.PA", name="BNP Paribas SA", asset_class=AssetClass.eu_equity, market="EPA",
+                         currency="EUR"))
+        s.add(Instrument(symbol="TSLT", name="T-Rex 2X Long Tesla Daily Target ETF",
+                         asset_class=AssetClass.us_equity, market="NASDAQ", currency="USD"))
+        await s.commit()
+    cut = await env.news("BNP Paribas cuts Tesla to Underperform after SpaceX talks",
+                         NOW - timedelta(hours=1))
+    vague = await env.news("BNP Paribas Sends Brutal Warning on Some Stocks", NOW - timedelta(hours=2))
+    own = await env.news("BNP Paribas raises its dividend after record profit", NOW - timedelta(hours=3))
+    env.replies.extend([answer(simbolo="BNP.PA"), answer(simbolo="BNP.PA"),
+                        answer(simbolo="BNP.PA", tipo="capitale_dividendi", direzione="positiva")])
+    res = await classify.classify_batch(env.sm, env.redis, recent=True, now=NOW, limit=10)
+    assert res.classified == 3
+    got = {r.news_id: r for r in await rows(env.sm)}
+    assert (got[cut].simbolo_modello, got[cut].simbolo) == ("BNP.PA", "TSLA")
+    assert got[cut].grave_regola is True
+    assert (got[vague].simbolo_modello, got[vague].simbolo) == ("BNP.PA", None)
+    assert got[own].simbolo == "BNP.PA"
+
+
+async def test_rating_subject_prefers_a_provider_tag(env):
+    """Two catalog names start with «Ford»: alone they would be ambiguous, the provider's tag decides."""
+    async with env.sm() as s:
+        for sym, name in (("BARC.L", "Barclays PLC"), ("F", "Ford Motor Company"), ("FMCC", "Ford Credit Trust")):
+            s.add(Instrument(symbol=sym, name=name, asset_class=AssetClass.us_equity, market="NYSE", currency="USD"))
+        await s.commit()
+    await env.news("Barclays cuts Ford to Underweight after weak margins", NOW - timedelta(hours=1),
+                   tags=("BARC.L", "F"))
+    env.replies.append(answer(simbolo="BARC.L"))
+    await classify.classify_batch(env.sm, env.redis, recent=True, now=NOW, limit=10)
+    [r] = await rows(env.sm)
+    assert (r.simbolo_modello, r.simbolo) == ("BARC.L", "F")
+
+
+async def test_a_source_tag_alone_does_not_verify(env):
+    """Live round of 09/12: «Ducommun…» tagged AIR.PA, read as AIR.PA. The headline must name the company too."""
+    async with env.sm() as s:
+        s.add(Instrument(symbol="AIR.PA", name="Airbus SE", asset_class=AssetClass.eu_equity, market="EPA",
+                         currency="EUR"))
+        await s.commit()
+    duco = await env.news("Ducommun: 3 Key Takeaways for Investors", NOW - timedelta(hours=1), tags=("AIR.PA",))
+    airbus = await env.news("Airbus deliveries beat forecasts", NOW - timedelta(hours=2), tags=("AIR.PA",))
+    env.replies.extend([answer(simbolo="AIR.PA", tipo="altro"), answer(simbolo="AIR.PA", tipo="altro")])
+    await classify.classify_batch(env.sm, env.redis, recent=True, now=NOW, limit=10)
+    got = {r.news_id: r for r in await rows(env.sm)}
+    assert (got[duco].simbolo_modello, got[duco].simbolo) == ("AIR.PA", None)
+    assert got[airbus].simbolo == "AIR.PA"

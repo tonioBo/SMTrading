@@ -3,10 +3,11 @@ first) or a batch of the nightly backfill (`recent=False`: the older ones, newes
 row of the current version.
 
 Each news item: the question (`prompt.request_body`), the card (`prompt.parse_answer`), the symbol verified against
-the provider's tags and the catalog (`rules.verify_symbol`), the rule (`rules.rule_grave`), one row committed. An
-answer that cannot be read is an `errore` row (not asked again). The first failure to reach the model (PC off,
-timeout, rate limit) ends the batch at once: the remaining news stay in the queue for the next one. Every request
-goes through the connector (`datasources.gateway`: off = nothing done, rate limit, health, the river's pulse).
+the provider's tags and the catalog (`rules.verify_symbol`; on an analyst's rating never the firm giving it,
+`rules.rating_subject`), the rule (`rules.rule_grave`), one row committed. An answer that cannot be read is an
+`errore` row (not asked again). The first failure to reach the model (PC off, timeout, rate limit) ends the batch at
+once: the remaining news stay in the queue for the next one. Every request goes through the connector
+(`datasources.gateway`: off = nothing done, rate limit, health, the river's pulse).
 
 A news story told by several sources with the same headline is one `news_items` row (`title_key` is unique), so it is
 read once."""
@@ -16,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -71,13 +72,42 @@ async def backlog_length(session: AsyncSession, version: str, now: datetime) -> 
         _missing(version), NewsRow.first_seen_at < now - RECENT)) or 0)
 
 
-async def _catalog(session: AsyncSession, symbol: str | None) -> dict[str, str]:
+async def _catalog(session: AsyncSession, symbol: str | None, tags: list[str]) -> dict[str, str]:
+    """The names of the model's candidate symbols and of the provider's tags (`rules.verify_symbol`)."""
     cands = rules.candidates(symbol)
     if not cands:
         return {}
+    cands += [t.strip().upper() for t in tags if t and t.strip()]
     rows = (await session.execute(select(Instrument.symbol, Instrument.name)
                                   .where(Instrument.symbol.in_(cands)))).all()
     return {s: n for s, n in rows}
+
+
+async def _names(session: AsyncSession, symbols: list[str]) -> dict[str, str]:
+    if not symbols:
+        return {}
+    rows = (await session.execute(select(Instrument.symbol, Instrument.name)
+                                  .where(Instrument.symbol.in_(symbols)))).all()
+    return {s: n for s, n in rows}
+
+
+async def _rated_company(session: AsyncSession, symbol: str, tags: list[str], title: str) -> str | None:
+    """`symbol` unless it is the firm giving an analyst's rating (`rules.rating_subject`): then the company named
+    after the rating verb (`rules.pick_subject`: a tag, else the catalog), or None."""
+    tag_names = await _names(session, [t.strip().upper() for t in tags if t and t.strip()] + [symbol])
+    subject = rules.rating_subject(title, symbol, tag_names.get(symbol))
+    if subject is None:
+        return symbol
+    words = rules.name_words(subject)
+    catalog: dict[str, str] = {}
+    if words:
+        rows = (await session.execute(select(Instrument.symbol, Instrument.name).where(
+            or_(*[func.lower(Instrument.name).startswith(w, autoescape=True) for w in words])).limit(500))).all()
+        catalog = {s: n for s, n in rows}
+    catalog.setdefault(symbol, tag_names.get(symbol) or "")
+    tag_map: dict[str, str | None] = {t.strip().upper(): tag_names.get(t.strip().upper())
+                                      for t in tags if t and t.strip()}
+    return rules.pick_subject(subject, tag_map, catalog, firm=symbol)
 
 
 async def _store(sm: async_sessionmaker[AsyncSession], values: dict) -> int | None:
@@ -111,8 +141,10 @@ async def _read_one(sm, src: LocalLlm, news: NewsRow, version: str, out: BatchRe
         out.errors += 1
         return
     async with sm() as s:
-        catalog = await _catalog(s, card.simbolo)
-    verified = rules.verify_symbol(card.simbolo, tags, news.title, catalog)
+        catalog = await _catalog(s, card.simbolo, tags)
+        verified = rules.verify_symbol(card.simbolo, tags, news.title, catalog)
+        if verified and card.tipo == "giudizio_analisti":  # the bank giving the rating is never the subject
+            verified = await _rated_company(s, verified, tags, news.title)
     rid = await _store(sm, {**base, "esito": "ok", "simbolo_modello": card.simbolo, "simbolo": verified,
                             "tipo": card.tipo, "direzione": card.direzione, "importanza": card.importanza,
                             "grave_modello": card.grave, "grave_regola": rules.rule_grave(news.title, card, verified),
