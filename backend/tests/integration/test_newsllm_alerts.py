@@ -139,6 +139,34 @@ async def test_no_alert_without_verified_symbol_or_not_held_or_paper_portfolio(d
     assert out == {"avvisi": 0, "riepilogo": 0} and await outbox(db_session) == []
 
 
+async def test_models_grave_on_an_opinion_piece_is_no_alert(db_session, redis):
+    """Live round of 09/12 13:00-14:00: grave by the model only on valuation and commentary pieces. The model's flag
+    stays stored; the sentinel does not act on it. The rule's grave, or the model's on an event, still alerts."""
+    p = await held(db_session, "TSLA")
+    for sym in ("IVG.MI", "MONC.MI"):
+        if await db_session.get(Instrument, sym) is None:
+            db_session.add(Instrument(symbol=sym, name=f"{sym} S.p.A.", asset_class=AssetClass.us_equity,
+                                      market="MTA", currency="EUR"))
+            await db_session.flush()
+        db_session.add(Position(portfolio_id=p.id, symbol=sym, qty=D(10), avg_price=D(10)))
+    await db_session.flush()
+    opinion = [await grave(db_session, t, symbol=s, grave_modello=True, grave_regola=False) for s, t in (
+        ("IVG.MI", "Iveco Group (BIT:IVG) Could Be 22% Below Fair Value After Tata Motors Bid"),
+        ("MONC.MI", "Did Flat Quarterly Revenue Just Shift Moncler's (BIT:MONC) Investment Narrative?"))]
+    event = await grave(db_session, "Tesla Loses EU Court Challenge on Autopilot Ads", grave_modello=True,
+                        grave_regola=False)
+    out = await alerts.sentinel_alerts(db_session, redis, [c.id for c in opinion] + [event.id], now=NOW)
+    assert out == {"avvisi": 1, "riepilogo": 0}
+    [m] = await outbox(db_session)
+    assert "notizia grave su TSLA" in m.text
+    assert [c.avviso for c in opinion] == [None, None] and all(c.grave_modello for c in opinion)
+    # the rule's grave on the same headline shape still alerts
+    ruled = await grave(db_session, "Why Moncler Stock Is Down Today After a Downgrade", symbol="MONC.MI",
+                        grave_modello=True, grave_regola=True)
+    out = await alerts.sentinel_alerts(db_session, redis, [ruled.id], now=NOW)
+    assert out["avvisi"] == 1 and ruled.avviso == "inviato"
+
+
 def test_render_alert_layout():
     text = alerts.render_alert(
         symbol="TSLA", title="BNP Paribas cuts Tesla to Underperform", link="https://example.test/a",

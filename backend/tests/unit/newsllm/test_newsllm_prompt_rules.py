@@ -316,3 +316,132 @@ def test_summary_fits_telegram_in_utf16_units():
 
     text = render_summary([(f"S{i}", "🚀" * 120) for i in range(60)])
     assert utf16_len(text) <= SUMMARY_MAX and "… e altre" in text
+
+
+# the real Italian account's universe (decision 506), with the catalog's names, and how headlines name them
+ITALIAN_NAMES = (
+    ("CPR.MI", "Davide Campari-Milano N.V.",
+     "Campari Shares Fall After Company Warns U.S. Sales Squeezed by Competition, Supply Issues"),
+    ("STLAM.MI", "Stellantis N.V.", "Stellantis recalls 300,000 vehicles"),
+    ("BMPS.MI", "Banca Monte dei Paschi di Siena S.p.A.", "Monte dei Paschi board approves the plan"),
+    ("BMPS.MI", "Banca Monte dei Paschi di Siena S.p.A.", "MPS shares slide after Consob probe"),
+    ("MB.MI", "Mediobanca Banca di Credito Finanziario S.p.A.", "Mediobanca profit beats estimates"),
+    ("BAMI.MI", "Banco BPM S.p.A.", "Banco BPM, utile in crescita"),
+    ("BAMI.MI", "Banco BPM S.p.A.", "BPM shares jump on merger talk"),
+    ("G.MI", "Assicurazioni Generali S.p.A.", "Generali 9-month profit tops estimates"),
+    ("LDO.MI", "Leonardo S.p.a.", "Leonardo wins helicopter contract"),
+    ("PRY.MI", "Prysmian S.p.A.", "Prysmian raises guidance"),
+    ("MONC.MI", "Moncler S.p.A.", "Moncler shares slide to near three-week low after Morgan Stanley downgrade"),
+    ("TEN.MI", "Tenaris S.A.", "Tenaris cuts outlook on weak demand"),
+    ("PIRC.MI", "Pirelli & C. S.p.A.", "Pirelli board meets on Sinochem"),
+    ("NEXI.MI", "Nexi S.p.A.", "Nexi shares fall on buyback pause"),
+    ("AMP.MI", "Amplifon S.p.A.", "Amplifon cuts 2026 guidance"),
+    ("INW.MI", "Infrastrutture Wireless Italiane S.p.A.", "Inwit shares drop after guidance cut"),
+    ("STMMI.MI", "STMicroelectronics N.V.", "STMicroelectronics cuts revenue outlook"),
+    ("STMMI.MI", "STMicroelectronics N.V.", "STMicro shares tumble on weak auto demand"),
+    ("SPM.MI", "Saipem SpA", "Saipem annuncia aumento di capitale da 1 miliardo"),
+    ("IG.MI", "Italgas S.p.A.", "Italgas completes 2i Rete Gas deal"),
+    ("AZM.MI", "Azimut Holding S.p.A.", "Azimut net inflows rise"),
+    ("UNI.MI", "Unipol Assicurazioni S.p.A.", "Unipol profit rises"),
+    ("IP.MI", "Interpump Group S.p.A.", "Interpump lowers guidance"),
+    ("BC.MI", "Brunello Cucinelli S.p.A.", "Brunello Cucinelli shares fall after short seller report"),
+    ("BC.MI", "Brunello Cucinelli S.p.A.", "Cucinelli revenue grows 10%"),
+    ("DIA.MI", "DiaSorin S.p.A.", "DiaSorin cuts guidance"),
+    ("IVG.MI", "Iveco Group N.V.", "Iveco Group agrees to Tata Motors bid"),
+    ("TRN.MI", "Terna S.p.A.", "Terna boosts investment plan"),
+    ("SRG.MI", "Snam S.p.A.", "Snam sells bonds"),
+    ("PST.MI", "Poste Italiane S.p.A.", "Poste Italiane raises stake in TIM"),
+    ("PST.MI", "Poste Italiane S.p.A.", "Poste raises dividend"),
+    ("FBK.MI", "FinecoBank Banca Fineco S.p.A.", "FinecoBank net sales rise"),
+    ("FBK.MI", "FinecoBank Banca Fineco S.p.A.", "Fineco shares fall after results"),
+    ("BMED.MI", "Banca Mediolanum S.p.A.", "Banca Mediolanum inflows slow"),
+    ("BMED.MI", "Banca Mediolanum S.p.A.", "Mediolanum shares drop"),
+    ("HER.MI", "Hera S.p.A.", "Hera profit grows"),
+    ("A2A.MI", "A2A S.p.A.", "A2A, utile in crescita"),
+    ("ERG.MI", "ERG S.p.A.", "ERG sells wind assets"),
+    ("ENEL.MI", "Enel SpA", "Enel cuts capex plan"),
+    ("ENI.MI", "Eni S.p.A.", "Eni sells stake in Plenitude"),
+    ("ISP.MI", "Intesa Sanpaolo", "Intesa Sanpaolo, utile record"),
+    ("ISP.MI", "Intesa Sanpaolo", "Intesa launches tender offer"),
+    ("UCG.MI", "UniCredit S.p.A.", "UniCredit raises stake in Commerzbank"),
+    ("BPE.MI", "BPER Banca SpA", "BPER completes Pop Sondrio deal"),
+)
+
+
+@pytest.mark.parametrize(("symbol", "name", "title"), ITALIAN_NAMES)
+def test_verify_italian_names_as_headlines_write_them(symbol, name, title):
+    """Live round of 09/12 13:00: «Campari Shares Fall…» (model and tag CPR.MI) lost its symbol, the catalog's name
+    being «Davide Campari-Milano N.V.». Every title of the real Italian account is cited by its usual name."""
+    base = symbol.split(".")[0]
+    assert rules.verify_symbol(symbol, [symbol], title, {symbol: name}) == symbol
+    assert rules.verify_symbol(base, [], title, {symbol: name}) == symbol
+
+
+def test_italian_aliases_do_not_cite_other_companies():
+    # an alias is the Italian listing's: a US listing with the same base ticker is not cited by it
+    assert not rules.cited("Cucinelli revenue grows 10%", "BC", "Brunswick Corporation")
+    assert not rules.cited("Fineco shares fall after results", "FBK", "FB Financial Corporation")
+    # «Banca Generali» is not cited by «Generali» alone, nor Banca Mediolanum by «Banca» alone
+    assert rules.verify_symbol("BGN.MI", ["BGN.MI"], "Generali 9-month profit tops estimates",
+                               {"BGN.MI": "Banca Generali S.p.A."}) is None
+    assert rules.verify_symbol("BMED.MI", ["BMED.MI"], "Banca shares fall",
+                               {"BMED.MI": "Banca Mediolanum S.p.A."}) is None
+
+
+# live round of 09/12 13:00-14:00: grave by the model only, on opinion and valuation pieces
+OPINION_PIECES = (
+    "Iveco Group (BIT:IVG) Could Be 22% Below Fair Value After Tata Motors Bid",
+    "Amplifon’s Big Bet Has Investors Hearing Alarm Bells",
+    "Did Flat Quarterly Revenue Just Shift Moncler's (BIT:MONC) Investment Narrative?",
+    "Is Campari Undervalued After Its Share Price Slide?",
+    "Prysmian Looks Overvalued After the Rally",
+    "Here's Why Stellantis Stock Could Keep Falling",
+    "Should You Buy Nexi Stock Right Now",
+    "Why Tesla Stock Is Down Today",
+    "What Leonardo's Order Book Means for Investors",
+)
+# grave events: never an opinion piece
+GRAVE_EVENTS = (
+    "Moncler shares slide to near three-week low after Morgan Stanley downgrade",
+    "Meta Platforms Loses EU Court Challenge to Ban on Behavioral Advertising",
+    "EU sues IBM over airport border delays",
+    "Campari Shares Fall After Company Warns U.S. Sales Squeezed by Competition, Supply Issues",
+    "Truist Securities Downgrades Motorola Solutions to Hold",
+    "BNP Paribas cuts Tesla to Underperform after SpaceX merger talks end",
+    "Stellantis taglia le stime 2026, il titolo crolla in Borsa",
+    "Consob apre un'indagine su Bialetti, sospesa la quotazione",
+    "NVIDIA Files Form NT 10-Q Disclosing Material Weaknesses in Financial Reporting",
+    # an opinion's shape with a hard or legal keyword: the keyword wins
+    "Why Moncler Stock Is Down Today After a Downgrade",
+    "Is Amplifon Under Investigation by Consob?",
+    "Could Iveco Face a Rights Issue?",
+)
+
+
+@pytest.mark.parametrize("title", OPINION_PIECES)
+def test_opinion_piece_drops_the_models_grave(title):
+    assert rules.opinion_piece(title)
+    assert not rules.final_grave(title, grave_modello=True, grave_regola=False)
+    # the rule's own grave stays
+    assert rules.final_grave(title, grave_modello=True, grave_regola=True)
+    assert rules.final_grave(title, grave_modello=False, grave_regola=True)
+
+
+@pytest.mark.parametrize("title", GRAVE_EVENTS)
+def test_grave_events_are_not_opinion_pieces(title):
+    assert not rules.opinion_piece(title)
+    assert rules.final_grave(title, grave_modello=True, grave_regola=False)
+    assert not rules.final_grave(title, grave_modello=False, grave_regola=False)
+
+
+def test_rule_grave_tipo_alone_does_not_count_on_an_opinion_piece():
+    """Live round of 09/12: «Did Flat Quarterly Revenue Just Shift Moncler's (BIT:MONC) Investment Narrative?» read
+    as stime_guidance, negativa, on a verified MONC.MI — grave by the rule's tipo path, without a keyword."""
+    neg = card(direzione="negativa", tipo="stime_guidance", grave=True)
+    narrative = "Did Flat Quarterly Revenue Just Shift Moncler's (BIT:MONC) Investment Narrative?"
+    assert not rules.rule_grave(narrative, neg, "MONC.MI")
+    assert not rules.final_grave(narrative, grave_modello=True,
+                                 grave_regola=rules.rule_grave(narrative, neg, "MONC.MI"))
+    # the keywords still count on an opinion's shape; the tipo path on an event too
+    assert rules.rule_grave("Why Moncler Stock Is Down Today After a Downgrade", neg, "MONC.MI")
+    assert rules.rule_grave("Moncler Group’s Q3 revenue flat as European demand weakens", neg, "MONC.MI")

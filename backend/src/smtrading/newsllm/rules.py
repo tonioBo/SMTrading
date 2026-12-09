@@ -3,12 +3,16 @@
 - `rule_grave`: the «grave» flag computed in code (spike round 2: with the model's own flag, «model OR rule» found 6
   of the 7 grave cases with no false alarm). Keywords in English and Italian on the headline; a few soft words
   («warning», «slashes», «plunges») count only when the model read the news as negative; a negative guidance,
-  capital or legal news on a verified symbol counts without a keyword. The soft words do not count in a
+  capital or legal news on a verified symbol counts without a keyword (not on an opinion piece, `opinion_piece`). The soft words do not count in a
   commentator's attribution («…, Warns M.G. Siegler.», «“…” says Jim Cramer»): an opinion, not a company event;
   when a quoted statement is credited mid-headline («“an Albatross,” Says Top VC Steve Jurvetson. That’s a
   Warning»), not anywhere in that headline. A negative capital/dividend news counts without a hard keyword only with
   a capital or dividend event in the headline (cut, suspended, offering, buyback halted…): «…Pushing Its Dividend
   Yield to 2%» is the price falling, not a company event.
+- `opinion_piece` / `final_grave`: the model's grave flag does not count on a question, a valuation estimate or a
+  commentary («…Could Be 22% Below Fair Value…», «…Has Investors Hearing Alarm Bells», «Did … Investment
+  Narrative?»: grave by the model only in the live round of 09/12 13:00) unless a hard or legal keyword is there too;
+  the sentinel and the lab's `grave` act on `final_grave`, the model's flag stays stored as it said.
 - `verify_symbol`: the symbol the model named freely is kept only when the headline cites it (its ticker as a word,
   or the company's name) and it is one of the provider's tags (a tag with the same base keeps its suffix: STLA →
   STLA.MI) or in the catalog. A tag alone is not enough (live round of 09/12: «Ducommun…» tagged AIR.PA, «NICE…»
@@ -77,11 +81,16 @@ GENERIC_WORDS = frozenset({
     "banca", "banco", "credit", "trust", "group", "real", "public", "great", "western", "eastern", "pacific",
     "atlantic", "standard", "federal", "southern", "northern", "data", "technologies", "technology", "air",
 })
-# brands a headline uses instead of the listed company's name (the base ticker → lowercase words)
+# brands a headline uses instead of the listed company's name (the base ticker, or the whole symbol for a name of
+# one listing only → lowercase words). The Italian titles of the real account (decision 506) whose usual name is not
+# the start of the catalog's: «Campari» for «Davide Campari-Milano N.V.» (live round of 09/12 13:00: the grave news
+# lost its symbol), «Fineco» for «FinecoBank Banca Fineco», «Inwit» for «Infrastrutture Wireless Italiane»…
 BRANDS: dict[str, tuple[str, ...]] = {
     "GOOGL": ("google", "youtube", "waymo"), "GOOG": ("google", "youtube", "waymo"),
     "META": ("facebook", "instagram", "whatsapp"), "AMZN": ("aws",), "LLY": ("lilly",),
     "G": ("generali",), "MC": ("lvmh", "louis vuitton"), "BMPS": ("monte dei paschi", "mps"),
+    "CPR.MI": ("campari",), "FBK.MI": ("fineco",), "INW.MI": ("inwit",), "BMED.MI": ("mediolanum",),
+    "BC.MI": ("cucinelli",), "BAMI.MI": ("bpm",), "STMMI.MI": ("stmicro", "st microelectronics"),
 }
 # never the first two words of a name by themselves («United States Steel», «Bank of America»)
 _NOT_A_START = frozenset({"of", "and", "the", "de", "di", "la", "le", "del", "states", "kingdom", "arab", "for"})
@@ -100,7 +109,37 @@ def rule_grave(title: str, card: Card, verified: str | None) -> bool:
         return True
     if card.tipo == "capitale_dividendi" and not CAPITAL_EVENT_KW.search(title):
         return False
+    if opinion_piece(title):  # the tipo alone is the model's reading: not on a question or a valuation piece
+        return False
     return bool(neg and verified and card.tipo in GRAVE_TIPI)
+
+
+# opinion, valuation and commentary pieces: not a company event (live round of 09/12 13:00-14:00, grave by the model
+# only: «Iveco Group (BIT:IVG) Could Be 22% Below Fair Value After Tata Motors Bid», «Amplifon’s Big Bet Has
+# Investors Hearing Alarm Bells», «Did Flat Quarterly Revenue Just Shift Moncler's (BIT:MONC) Investment Narrative?»)
+OPINION_KW = re.compile(
+    r"\?|^\W*(?:did|is|are|could|should|would|will|can|does|do|has|have|why|what|how)\b"
+    r"|\bhere(?:'|’)?s\b|\bhere is\b|\bthis is why\b"
+    r"|\bfair value\b|\bundervalued\b|\bovervalued\b|\bintrinsic value\b|\bupside\b"
+    r"|\bnarrative\b|\balarm bells?\b|\bbig bet\b|\bshould you\b|\bis it time to\b|\bbuy the dip\b"
+    r"|\bstocks? to (?:buy|sell|avoid|watch|own|hold)\b|\breasons? (?:to|why)\b|\b(?:investment|bull|bear) (?:thesis|case)\b"
+    r"|\b(?:means|mean) for investors\b|\bwhat investors (?:need to|should) know\b|\btop picks?\b",
+    re.IGNORECASE)
+
+
+def opinion_piece(title: str) -> bool:
+    """True for a question, a valuation estimate or a commentary («here's why», «should you buy», «narrative»,
+    «alarm bells»), unless the headline also has a hard or legal keyword (`GRAVE_KW`, `LEGAL_KW`: «Why Moncler Is
+    Down After a Downgrade» stays an event). The model's grave flag does not count on one (`final_grave`)."""
+    if GRAVE_KW.search(title) or LEGAL_KW.search(title):
+        return False
+    return OPINION_KW.search(title.strip()) is not None
+
+
+def final_grave(title: str, *, grave_modello: bool, grave_regola: bool) -> bool:
+    """The grave the sentinel acts on: the rule's, or the model's when the headline is not an opinion piece. The
+    model's flag stays stored as it said (the lab compares it)."""
+    return grave_regola or (grave_modello and not opinion_piece(title))
 
 
 def _without_commentary(title: str) -> str:
@@ -131,12 +170,12 @@ def cited(title: str, symbol: str, name: str | None) -> bool:
     """True when the headline cites the instrument: its ticker (base, before the suffix) as a whole word, written
     as a ticker (upper case, not a common English word), or its name, compared without punctuation («S&P Global»):
     the whole core, its first two words («Capital One») or its first word, when distinctive; or a known brand
-    (`BRANDS`: «Google» for GOOGL)."""
+    (`BRANDS`: «Google» for GOOGL, «Campari» for CPR.MI)."""
     base = symbol.split(".")[0]
     if len(base) >= 2 and base not in COMMON_WORDS and _word_in(title, base):
         return True
     low = " ".join(re.sub(r"[^\w\s]", " ", title.lower()).split())
-    if any(_word_in(low, b) for b in BRANDS.get(base, ())):
+    if any(_word_in(low, b) for b in BRANDS.get(symbol.upper(), ()) + BRANDS.get(base, ())):
         return True
     core = name_core(name or "")
     if not core:

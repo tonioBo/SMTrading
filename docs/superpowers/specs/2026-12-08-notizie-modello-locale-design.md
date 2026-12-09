@@ -92,7 +92,8 @@ in `/tmp/claude-1000/s/771029346491/scratchpad/spike/` (temporanei).
      notizia, modello, versione, campi, grave_modello, grave_regola, simbolo_verificato, istante).
   Se il modello non risponde: il giro finisce subito, senza errori rumorosi; le notizie restano in coda per il
   giro dopo. Le notizie raggruppate come stessa storia (stesso `title_key`) si classificano una volta.
-- **Sentinella**: dopo ogni giro, per ogni notizia nuova con (grave_modello OPPURE grave_regola) E simbolo
+- **Sentinella**: dopo ogni giro, per ogni notizia nuova con (grave_regola OPPURE grave_modello su un titolo che non
+  è un'opinione — domanda, stima di valore, commento: `rules.final_grave`, dal 09/12) E simbolo
   verificato E posizione aperta su REA o RIT → un avviso Telegram (titolo, portafoglio, posizione e suo
   risultato, tipo, motivo, link, «informazione, non un ordine»). **Al massimo un avviso per titolo ogni 6 ore**:
   le altre notizie gravi sullo stesso titolo in quelle 6 ore (la stessa storia scritta da più fonti, come i 4
