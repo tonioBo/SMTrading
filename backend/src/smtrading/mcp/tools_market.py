@@ -33,20 +33,23 @@ from smtrading.marketdata.indicators_service import (
     indicator_bars,
     indicators_from_bars,
 )
-from smtrading.marketdata.types import ScreenFilter, Timeframe
+from smtrading.marketdata.types import NewsItem, ScreenFilter, Timeframe
 from smtrading.mcp.dto import (
     instrument_dto,
     parse_decimal,
     parse_enum,
+    parse_flag,
     parse_int,
     parse_ts,
     quote_dto,
 )
 from smtrading.mcp.instruments import ensure_instrument
 from smtrading.mcp.runtime import ToolCtx, run_tool
+from smtrading.newsllm import agenti as news_agenti
 from smtrading.portfolios.models import live_portfolio_ids
 from smtrading.positions.models import Position, holds_a_lot
 from smtrading.risk.settings import get_stale_threshold
+from smtrading.storico import dati as storico_dati
 
 QUOTE_BATCH = 50  # symbols per provider request of get_quote (any number per call)
 MAX_BARS = 1000
@@ -56,6 +59,7 @@ _PERIOD_PARAMS = frozenset({"period", "fast", "slow", "signal"})
 MAX_SEARCH = 50
 MAX_LIST = 200
 DEFAULT_BAR_COUNT = 200
+GRAVI_DAYS = 7  # get_news(solo_gravi): the grave news of the last week
 
 _TF_DELTA = {
     Timeframe.m1: timedelta(minutes=1),
@@ -382,10 +386,32 @@ async def _held_symbols(ctx: ToolCtx) -> list[str]:
     return sorted(rows)
 
 
-async def _get_news(ctx: ToolCtx, symbols: Any, limit: Any) -> list:
+def _news_dto(n: NewsItem) -> dict:
+    return {"id": n.id, "ts": n.ts, "headline": n.headline, "summary": n.summary, "url": n.url,
+            "source": n.source, "symbols": list(n.symbols)}
+
+
+async def _get_news(ctx: ToolCtx, symbols: Any, limit: Any, solo_gravi: Any = None) -> list:
+    """The providers' latest news, each with the local model's `classificazione` when it has read it; `solo_gravi`:
+    the grave ones (kept by SMTrading in the last GRAVI_DAYS days) instead, from the database only."""
     n = _int(limit, "limit", 20, MAX_LIST)
+    only_grave = parse_flag(solo_gravi, "solo_gravi")
     syms = _symbols(symbols) if symbols is not None else await _held_symbols(ctx)
-    return await _router(ctx).get_news(syms, n)
+    if only_grave:
+        found = await news_agenti.gravi(ctx.session, syms, datetime.now(UTC) - timedelta(days=GRAVI_DAYS), n)
+        return [{"id": f"smt:{row.id}", "ts": row.published_at, "headline": row.title, "summary": None,
+                 "url": row.link, "source": row.source or row.provider, "symbols": list(row.symbols or []),
+                 news_agenti.FIELD: card} for row, card in found]
+    items = await _router(ctx).get_news(syms, n)
+    cards = await news_agenti.by_rows(ctx.session, [
+        storico_dati.news_row("mcp", i.headline, i.url, i.source, i.ts) for i in items])
+    out = []
+    for i, card in zip(items, cards, strict=True):
+        d = _news_dto(i)
+        if card is not None:
+            d[news_agenti.FIELD] = card
+        out.append(d)
+    return out
 
 
 async def _calendar(
@@ -528,12 +554,18 @@ def register(mcp: MCPServer) -> None:
 
     @mcp.tool(structured_output=False)
     async def get_news(
-        symbols: list[str] | None = None, limit: int | str | None = 20
+        symbols: list[str] | None = None, limit: int | str | None = 20,
+        solo_gravi: bool | str | None = False,
     ) -> CallToolResult:
         """Latest news, newest first, for the given symbols (default: the symbols held in
-        your portfolios)."""
-        return await run_tool("get_news", {"symbols": symbols, "limit": limit},
-                              lambda ctx: _get_news(ctx, symbols, limit))
+        your portfolios). An item the local model has read carries `classificazione`
+        {tipo, grave, direzione, motivo, simbolo_verificato, classificata_at} (absent: not
+        read yet): the model's opinion, not a fact; verify the headline before acting.
+        solo_gravi=true: only the items it read as grave on these symbols, from the news
+        SMTrading kept in the last 7 days (fewer tokens; summary null)."""
+        params = {"symbols": symbols, "limit": limit, "solo_gravi": solo_gravi}
+        return await run_tool("get_news", params,
+                              lambda ctx: _get_news(ctx, symbols, limit, solo_gravi))
 
     @mcp.tool(structured_output=False)
     async def get_fundamentals(symbol: str) -> CallToolResult:

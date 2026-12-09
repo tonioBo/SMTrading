@@ -50,7 +50,7 @@ EXAMPLES: dict[str, dict[str, Any]] = {
                        "indicators": [{"name": "rsi", "params": {"period": 14}},
                                       {"name": "sma", "params": {"period": 200}}]},
     "get_fx_rate": {"base": "EUR", "quote": "USD"},
-    "get_news": {"symbols": ["AAPL"], "limit": 10},
+    "get_news": {"symbols": ["AAPL"], "limit": 10, "solo_gravi": False},
     "get_fundamentals": {"symbol": "AAPL"},
     "get_earnings_calendar": {"from_date": "2026-12-01", "to_date": "2026-12-31",
                               "symbols": ["AAPL"]},
@@ -59,7 +59,7 @@ EXAMPLES: dict[str, dict[str, Any]] = {
     "get_price_history": {"symbol": "AAPL", "timeframe": "1d", "limit": 500},
     "get_ticks": {"symbol": "AAPL", "limit": 100},
     # the kept news and data (storico dei dati)
-    "get_news_history": {"symbol": "AAPL", "since": "2026-12-01", "limit": 20},
+    "get_news_history": {"symbol": "AAPL", "since": "2026-12-01", "limit": 20, "solo_gravi": True},
     "get_macro_history": {"series": "DGS10,IT_DE_10Y", "since": "2025-01-01"},
     "get_sentiment_history": {"series": "fear_greed", "since": "2026-11-01"},
     "get_events_history": {"kind": "macro", "currency": "USD", "min_importance": "high"},

@@ -712,6 +712,29 @@ precedente ed effettivo).
 - Una risposta vuota vuol dire «non letto in quel periodo», non «non è successo nulla».
 - Quant: contesto per scegliere periodi e simboli da provare; non sono dati per i backtest.
 
+**Notizie lette dal modello locale** (dal 10/12/2026): SMTrading fa leggere le notizie a un modello
+linguistico sul proprio PC. In `get_news`, `get_news_history` e `get_news_world` una notizia già letta ha
+`classificazione`: `tipo` (es. `legale`, `giudizio_analisti`), `grave` (true/false, la stessa regola degli
+avvisi), `direzione` e `motivo` se ci sono, `simbolo_verificato` (il simbolo controllato sul titolo; null =
+nessuno), `classificata_at`. Senza `classificazione`: non ancora letta (succede, non è un errore).
+- È l'**opinione del modello**, utile per scegliere cosa leggere prima, **non un fatto**: prima di agire
+  leggi il titolo e verifica la notizia (link, seconda fonte). Mai un ordine o un veto solo per `grave`.
+- `solo_gravi: true` (`get_news` sugli ultimi 7 giorni, `get_news_history` nel periodo): solo le notizie
+  gravi dei tuoi simboli, poche righe al posto di 20. Il controllo economico di ogni ciclo; l'elenco completo
+  quando serve il contesto.
+- **Avvisi della sentinella** (`news.grave` nel feed, portafogli reali): notizia grave su un titolo in
+  portafoglio (`caso: portafoglio`, con `qty` e `risultato_pct`) o in osservazione (`caso: osservazione`:
+  segnale d'ingresso o ordine d'ingresso aperto, in `osservazione`). Al più uno per titolo ogni 6 ore; le
+  altre notizie gravi dello stesso titolo con `get_news` `solo_gravi`. Già inviato agli umani su Telegram
+  (`already_sent: true`): non ripeterlo. Nello stesso ciclo leggi il titolo e verificalo (link,
+  `get_news` sul simbolo, o «VERIFICA NOTIZIE» al NA), poi:
+  - **PM**: come una «NOTIZIA» del NA. In portafoglio → tenere, ridurre o chiudere («CHIUSURA» al RM),
+    stop più stretto («MODIFICA STOP» all'ES); in osservazione → rivedi l'ingresso (segnale, ordine
+    d'ingresso aperto). Scrivi la scelta nel report.
+  - **RM**: come una «NOTIZIA» urgente sulle posizioni (chiusura, riduzione, stop più stretto o nessuna
+    azione motivata); in osservazione: tienine conto se arriva la proposta d'ingresso.
+  - Mai un ordine, una chiusura o un veto solo per l'avviso: decidi sulla notizia verificata.
+
 ## §C23 · Short, tendenza e costi
 
 Chi rimanda qui può usare `get_short_check`, `get_trend_status`, `get_market_link`,

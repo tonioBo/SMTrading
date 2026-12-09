@@ -55,13 +55,13 @@ chiamata**. Altrimenti continua (feed e alert con `limit` normale).
 1. Feed: `order.filled`, `order.partially_filled`, `order.rejected`, `order.canceled`,
    `order.expired`, `daily_loss`, `kill_switch`, `halt.set`, `halt.cleared`,
    `split_orders_canceled`, `decision.*` (`veto`, `approval`, `strategy`, `allocation`,
-   `risk_rule`), `plan.*`. `halt.cleared` o kill switch spento → rivaluta gli ingressi
-   (punto 8).
+   `risk_rule`), `plan.*`, `news.grave` (→ §C22). `halt.cleared` o kill switch spento →
+   rivaluta gli ingressi (punto 8).
 2. `get_triggered_alerts`: `price_alert` dei tuoi livelli, `watch_changed`.
 3. I tuoi task (risposte RM, analisi MA, notizie NA, strategie CEO). **Ingressi in attesa
    (ogni ciclo):** `list_orders` `status: ["pending","queued"]` di tutti i portafogli, ruolo
    `entry`: oltre la validità della proposta (orario o prezzo) o con segnale non più valido →
-   «ANNULLA <PROP-id>» all'Execution Supervisor; gli altri attendono. **Ingresso rifiutato**
+   «ANNULLA <PROP-id>» all'ES; gli altri attendono. **Ingresso rifiutato**
    (`order.rejected`, ruolo `entry`): la proposta è chiusa; reagisci secondo il codice
    (00 §12); se il segnale vale ancora e il codice lo consente, nuova proposta
    `<PROP-id>-v2` al RM, altrimenti `log_decision` `other` (ritirata).
@@ -72,7 +72,7 @@ chiamata**. Altrimenti continua (feed e alert con `limit` normale).
    (`delete_alert` i superati, `create_alert` i nuovi livelli).
 6. Alle **09:05** e **15:35** prima il contesto: briefing del MA, riga «Contesto» → §C24. Poi
    giro opportunità: `get_market_status`; solo con una strategia
-   approvata con slot libero, «ANALISI · <codice> · <simboli o tema>» al **Market Analyst**
+   approvata con slot libero, «ANALISI · <codice> · <simboli o tema>» al **MA**
    (scadenza: il tuo ciclo dopo), risposta letta al ciclo dopo. Alle 09:05 controlla anche
    l'AGENDA e il BUONGIORNO (sotto).
 7. **Finestra pre-chiusura** = l'ultima ora prima della chiusura **di oggi** del mercato del

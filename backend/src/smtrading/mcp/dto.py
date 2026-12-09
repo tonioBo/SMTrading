@@ -464,6 +464,20 @@ def parse_ts(v: str | None, field: str) -> datetime | None:
     return ts if ts.tzinfo else ts.replace(tzinfo=UTC)
 
 
+_TRUE = ("true", "1", "yes", "si", "sì", "on")
+_FALSE = ("false", "0", "no", "off", "")
+
+
+def parse_flag(v: Any, field: str) -> bool:
+    """None -> False; a boolean, or a string/number meaning one ("true", "1", "no"...)."""
+    if v is None or isinstance(v, bool):
+        return bool(v)
+    s = str(v).strip().lower()
+    if s in _TRUE or s in _FALSE:
+        return s in _TRUE
+    raise _invalid(field, f"{field} must be true or false")
+
+
 def parse_int(v: Any, field: str, lo: int, hi: int | None = None) -> int | None:
     """None -> None; an integral number (or numeric string) within [lo, hi]."""
     d = parse_decimal(v, field)
