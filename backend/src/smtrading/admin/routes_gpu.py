@@ -12,6 +12,8 @@ last saw.
          sentinella: {cieca: attiva | ferma | spenta, da, avvisi_oggi, ultime_gravi: [notizia]},
          recupero: {fatte, da_fare, finestra, per_minuto, ultima_notte}}
         «oggi»: since midnight in Rome, current version only, the rounds' news (not the night's backfill).
+        notizia: {id, …, avviso: inviato | in_riepilogo | riepilogato | null, avviso_per: portafoglio |
+                  osservazione | null (the sentinel's case: a title held on a real-money account, or in watch there)}
     GET /api/elaborazioni-gpu/notizie?tipo&direzione&grave&simbolo&importanza&q&limit&prima_di
         {items: [notizia], prossimo: id | null}: the classified news of the current version, newest published first
     PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?} -> as GET;
@@ -59,7 +61,8 @@ def _item(c: NewsClassification, n: NewsRow) -> dict[str, Any]:
             "pubblicata": _iso(n.published_at), "simbolo": c.simbolo, "simbolo_modello": c.simbolo_modello,
             "etichette": list(n.symbols or []), "tipo": c.tipo, "direzione": c.direzione,
             "importanza": c.importanza, "grave_modello": c.grave_modello, "grave_regola": c.grave_regola,
-            "motivo": c.motivo, "avviso": c.avviso, "classificata": _iso(c.classified_at)}
+            "motivo": c.motivo, "avviso": c.avviso, "avviso_per": c.avviso_per,
+            "classificata": _iso(c.classified_at)}
 
 
 def _grave():

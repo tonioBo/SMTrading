@@ -1,7 +1,9 @@
-"""The sentinel on the real-money holdings: one Telegram alert for a grave, verified news item on a title held on a
-real-money portfolio, at most one per title every 6 hours (the rest in the next round's summary), never for news
-older than 24 hours."""
+"""The sentinel on the real-money holdings and watch: one Telegram alert for a grave, verified news item on a title held
+on a real-money portfolio («📌 IN PORTAFOGLIO») or in watch there (an entry signal of a real-money portfolio's strategy
+in the cached signals, or an open entry order: «👀 IN OSSERVAZIONE»), at most one per title every 6 hours whatever
+the kind (the rest in the next round's summary), never for news older than 24 hours."""
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
@@ -10,7 +12,9 @@ import pytest
 from redis.asyncio import Redis
 from sqlalchemy import select
 
+from smtrading.admin.routes_signals import CACHE_KEY
 from smtrading.brokers.models import BrokerLink
+from smtrading.engine.models import Order, OrderSide, OrderStatus, OrderType
 from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.marketdata.cache import write_quote
 from smtrading.marketdata.types import Quote
@@ -28,23 +32,52 @@ NOW = datetime(2026, 12, 8, 15, 0, tzinfo=UTC)
 async def redis(redis_url):
     r = Redis.from_url(redis_url)
     yield r
-    await r.delete("quote:TSLA")
+    await r.delete("quote:TSLA", CACHE_KEY)
     await r.aclose()
 
 
-async def held(session, symbol="TSLA", *, live=True, qty="10", avg="400") -> Portfolio:
+async def instrument(session, symbol):
     if await session.get(Instrument, symbol) is None:
         session.add(Instrument(symbol=symbol, name=f"{symbol} Inc.", asset_class=AssetClass.us_equity,
                                market="NASDAQ", currency="USD"))
+        await session.flush()
+
+
+async def portfolio(session, *, live=True, code="REA") -> Portfolio:
     link = BrokerLink(name=f"L-{uuid.uuid4().hex[:8]}", kind="alpaca_live" if live else "alpaca_paper")
     session.add(link)
     await session.flush()
-    p = Portfolio(name=f"REA-{uuid.uuid4().hex[:6]}", code="REA", broker_link_id=link.id)
+    p = Portfolio(name=f"{code}-{uuid.uuid4().hex[:6]}", code=code, broker_link_id=link.id)
     session.add(p)
     await session.flush()
+    return p
+
+
+async def held(session, symbol="TSLA", *, live=True, qty="10", avg="400") -> Portfolio:
+    await instrument(session, symbol)
+    p = await portfolio(session, live=live)
     session.add(Position(portfolio_id=p.id, symbol=symbol, qty=D(qty), avg_price=D(avg)))
     await session.flush()
     return p
+
+
+async def signals_cache(redis, *entries) -> None:
+    """The cached GET /api/signals answer: `entries` (portfolio, ref, symbol, triggered_now, triggered_closed)."""
+    groups: dict = {}
+    for p, ref, sym, now_, closed in entries:
+        g = groups.setdefault(p.id, {"portfolio_id": str(p.id), "portfolio_name": p.name,
+                                     "portfolio_code": p.code, "strategies": []})
+        g["strategies"].append({"ref": ref, "name": ref, "symbols": [
+            {"symbol": sym, "triggered_now": now_, "triggered_closed": closed, "position": None,
+             "open_entry": False}]})
+    await redis.set(CACHE_KEY, json.dumps({"as_of": NOW.isoformat(), "portfolios": list(groups.values())}))
+
+
+async def entry_order(session, p, symbol, *, status=OrderStatus.new, side=OrderSide.buy) -> None:
+    await instrument(session, symbol)
+    session.add(Order(portfolio_id=p.id, symbol=symbol, side=side, type=OrderType.limit, qty=D(1),
+                      limit_price=D(100), status=status, role="entry"))
+    await session.flush()
 
 
 async def grave(session, title, *, symbol="TSLA", hours_ago=1, grave_modello=False, grave_regola=True,
@@ -75,10 +108,99 @@ async def test_alert_for_grave_news_on_real_holding(db_session, redis):
     out = await alerts.sentinel_alerts(db_session, redis, [c.id], now=NOW)
     assert out == {"avvisi": 1, "riepilogo": 0}
     [m] = await outbox(db_session)
-    assert m.category == "live" and m.text.startswith("🗞 REALE · notizia grave su TSLA")
+    assert m.category == "live" and m.text.startswith("📌 IN PORTAFOGLIO · REA · 10 TSLA\n🗞 REALE · notizia grave su TSLA")
     assert "BNP Paribas cuts Tesla to Underperform" in m.text and "+10,0%" in m.text
     assert m.text.endswith("Informazione, non un ordine.")
-    assert c.avviso == "inviato" and c.avvisato_at == NOW
+    assert c.avviso == "inviato" and c.avvisato_at == NOW and c.avviso_per == "portafoglio"
+
+
+async def test_watch_by_entry_signal_of_a_real_money_strategy(db_session, redis):
+    p = await portfolio(db_session)
+    await instrument(db_session, "NVDA")
+    await signals_cache(redis, (p, "STR-406", "NVDA", True, False))
+    c = await grave(db_session, "Nvidia downgraded to Sell", symbol="NVDA")
+    out = await alerts.sentinel_alerts(db_session, redis, [c.id], now=NOW)
+    assert out == {"avvisi": 1, "riepilogo": 0}
+    [m] = await outbox(db_session)
+    lines = m.text.splitlines()
+    assert lines[0] == "👀 IN OSSERVAZIONE · REA · segnale d'ingresso STR-406 (scatterebbe ora)"
+    assert lines[1] == "🗞 REALE · notizia grave su NVDA"
+    assert "Da tenere presente per l'ingresso: non è in posizione su un conto reale." in lines
+    assert "in posizione," not in m.text
+    assert c.avviso == "inviato" and c.avviso_per == "osservazione"
+
+
+async def test_watch_by_signal_triggered_at_the_close(db_session, redis):
+    p = await portfolio(db_session)
+    await instrument(db_session, "NVDA")
+    await signals_cache(redis, (p, "STR-406", "NVDA", True, True), (p, "LAB-12", "NVDA", False, False))
+    c = await grave(db_session, "Nvidia downgraded to Sell", symbol="NVDA")
+    await alerts.sentinel_alerts(db_session, redis, [c.id], now=NOW)
+    [m] = await outbox(db_session)
+    assert m.text.splitlines()[0] == "👀 IN OSSERVAZIONE · REA · segnale d'ingresso STR-406 (scattato alla chiusura)"
+
+
+async def test_watch_by_open_entry_order_on_a_real_account(db_session, redis):
+    p = await portfolio(db_session)
+    await entry_order(db_session, p, "NVDA")
+    await entry_order(db_session, p, "AMD", status=OrderStatus.filled)  # filled: no longer waiting
+    c = await grave(db_session, "Nvidia downgraded to Sell", symbol="NVDA")
+    d = await grave(db_session, "AMD downgraded to Sell", symbol="AMD")
+    out = await alerts.sentinel_alerts(db_session, redis, [c.id, d.id], now=NOW)
+    assert out == {"avvisi": 1, "riepilogo": 0}
+    [m] = await outbox(db_session)
+    assert m.text.splitlines()[0] == "👀 IN OSSERVAZIONE · REA · ordine d'ingresso aperto"
+    assert c.avviso_per == "osservazione" and d.avviso is None
+
+
+async def test_without_signals_cache_only_holdings_alert(db_session, redis):
+    await held(db_session)
+    await portfolio(db_session, code="RIT")
+    await instrument(db_session, "NVDA")
+    a = await grave(db_session, "Tesla downgraded to Sell")
+    b = await grave(db_session, "Nvidia downgraded to Sell", symbol="NVDA")
+    out = await alerts.sentinel_alerts(db_session, redis, [a.id, b.id], now=NOW)
+    assert out == {"avvisi": 1, "riepilogo": 0}
+    [m] = await outbox(db_session)
+    assert m.text.startswith("📌 IN PORTAFOGLIO") and b.avviso is None
+
+
+async def test_strategies_and_orders_of_simulated_portfolios_are_not_watched(db_session, redis):
+    lab = await portfolio(db_session, live=False, code="LAB")
+    await instrument(db_session, "NVDA")
+    await signals_cache(redis, (lab, "LAB-7", "NVDA", True, True))
+    await entry_order(db_session, lab, "AMD")
+    c = await grave(db_session, "Nvidia downgraded to Sell", symbol="NVDA")
+    d = await grave(db_session, "AMD downgraded to Sell", symbol="AMD")
+    out = await alerts.sentinel_alerts(db_session, redis, [c.id, d.id], now=NOW)
+    assert out == {"avvisi": 0, "riepilogo": 0} and await outbox(db_session) == []
+
+
+async def test_held_and_watched_is_in_portafoglio_with_the_signal(db_session, redis):
+    p = await held(db_session)
+    await signals_cache(redis, (p, "STR-406", "TSLA", False, True))
+    c = await grave(db_session, "Tesla downgraded to Sell")
+    await alerts.sentinel_alerts(db_session, redis, [c.id], now=NOW)
+    [m] = await outbox(db_session)
+    lines = m.text.splitlines()
+    assert lines[0] == "📌 IN PORTAFOGLIO · REA · 10 TSLA"
+    assert "Anche in osservazione: REA · segnale d'ingresso STR-406 (scattato alla chiusura)" in lines
+    assert c.avviso_per == "portafoglio"
+
+
+async def test_one_alert_per_6h_across_kinds(db_session, redis):
+    """A title told as held 1 hour ago, now only watched (position closed, signal on): no second alert for 6 hours."""
+    p = await portfolio(db_session)
+    await signals_cache(redis, (p, "STR-406", "TSLA", True, False))
+    await instrument(db_session, "TSLA")
+    before = await grave(db_session, "Tesla downgrade", hours_ago=2)
+    before.avviso, before.avvisato_at, before.avviso_per = "inviato", NOW - timedelta(hours=1), "portafoglio"
+    c = await grave(db_session, "Tesla downgraded again")
+    out = await alerts.sentinel_alerts(db_session, redis, [c.id], now=NOW)
+    assert out == {"avvisi": 0, "riepilogo": 0} and await outbox(db_session) == []
+    assert c.avviso == "in_riepilogo" and c.avviso_per == "osservazione"
+    out = await alerts.sentinel_alerts(db_session, redis, [], now=NOW + timedelta(minutes=15))
+    assert out == {"avvisi": 0, "riepilogo": 1}
 
 
 async def test_one_alert_per_symbol_per_6h_rest_in_summary(db_session, redis):
@@ -172,11 +294,28 @@ def test_render_alert_layout():
         symbol="TSLA", title="BNP Paribas cuts Tesla to Underperform", link="https://example.test/a",
         tipo="giudizio_analisti", motivo="Downgrade", holdings=[("REA", D(10), D("-3.25")), ("RIT", D(2), None)])
     assert text.splitlines() == [
+        "📌 IN PORTAFOGLIO · REA · 10 TSLA; RIT · 2 TSLA",
         "🗞 REALE · notizia grave su TSLA",
         "BNP Paribas cuts Tesla to Underperform",
         "REA: 10 in posizione, -3,3%",
         "RIT: 2 in posizione, risultato non disponibile",
         "Tipo: giudizio analisti · Downgrade",
         "https://example.test/a",
+        "Informazione, non un ordine.",
+    ]
+
+
+def test_render_alert_watch_layout():
+    text = alerts.render_alert(
+        symbol="NVDA", title="Nvidia downgraded", link=None, tipo="giudizio_analisti", motivo=None, holdings=[],
+        watch=[("REA", "segnale d'ingresso STR-406 (scatterebbe ora)"), ("REA", "ordine d'ingresso aperto"),
+               ("RIT", "segnale d'ingresso STR-9 (scattato alla chiusura)")])
+    assert text.splitlines() == [
+        ("👀 IN OSSERVAZIONE · REA · segnale d'ingresso STR-406 (scatterebbe ora), ordine d'ingresso aperto; "
+         "RIT · segnale d'ingresso STR-9 (scattato alla chiusura)"),
+        "🗞 REALE · notizia grave su NVDA",
+        "Nvidia downgraded",
+        "Da tenere presente per l'ingresso: non è in posizione su un conto reale.",
+        "Tipo: giudizio analisti",
         "Informazione, non un ordine.",
     ]

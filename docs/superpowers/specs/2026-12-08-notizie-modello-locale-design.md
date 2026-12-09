@@ -41,7 +41,8 @@ in `/tmp/claude-1000/s/771029346491/scratchpad/spike/` (temporanei).
 ## Obiettivi
 
 - Ogni notizia raccolta viene classificata entro ~15 minuti, quando il PC e il modello sono disponibili.
-- Sentinella: avviso su Telegram per notizia grave, verificata, su un titolo in posizione su un conto reale.
+- Sentinella: avviso su Telegram per notizia grave, verificata, su un titolo in posizione su un conto reale o, dal
+  09/12, in osservazione (segnale d'ingresso di una strategia di un portafoglio reale, ordine d'ingresso aperto).
 - Archivio: le classificazioni sono un insieme di dati del laboratorio, con l'istante in cui erano note.
 - Il modello occupa la GPU solo quando lavora: libera il resto del tempo (scelta di Matteo).
 
@@ -94,8 +95,20 @@ in `/tmp/claude-1000/s/771029346491/scratchpad/spike/` (temporanei).
   giro dopo. Le notizie raggruppate come stessa storia (stesso `title_key`) si classificano una volta.
 - **Sentinella**: dopo ogni giro, per ogni notizia nuova con (grave_regola OPPURE grave_modello su un titolo che non
   è un'opinione — domanda, stima di valore, commento: `rules.final_grave`, dal 09/12) E simbolo
-  verificato E posizione aperta su REA o RIT → un avviso Telegram (titolo, portafoglio, posizione e suo
-  risultato, tipo, motivo, link, «informazione, non un ordine»). **Al massimo un avviso per titolo ogni 6 ore**:
+  verificato E titolo in posizione o in osservazione su REA o RIT → un avviso Telegram (titolo, portafoglio,
+  posizione e suo risultato, tipo, motivo, link, «informazione, non un ordine»). La prima riga dice quale caso:
+  «📌 IN PORTAFOGLIO · REA · 10 TSLA» (posizione aperta, qty ≠ 0, su un conto reale) oppure, dal 09/12 (richiesta di
+  Matteo), «👀 IN OSSERVAZIONE · REA · segnale d'ingresso STR-406 (scatterebbe ora | scattato alla chiusura)» /
+  «… · ordine d'ingresso aperto» con la riga «Da tenere presente per l'ingresso: non è in posizione su un conto
+  reale.». **In osservazione** = non in posizione su un conto reale, ma una strategia di un portafoglio reale mostra
+  un segnale d'ingresso sul titolo nei segnali in cache (la risposta di GET /api/signals, `cached_signals`:
+  `triggered_closed` o `triggered_now`; la sentinella non fa mai calcolare i segnali: senza cache nessun segnale
+  conta) OPPURE c'è un ordine d'ingresso aperto (acquisto non eseguito né annullato, non riduzione, non gamba OCO)
+  su un conto reale, letto dal database. Le strategie dei portafogli simulati (Laboratorio) non contano. Un titolo
+  in posizione e con un segnale è IN PORTAFOGLIO, con la riga «Anche in osservazione: …». Solo informazione: nessuna
+  decisione di trading segue da un avviso. Ogni riga avvisata registra il caso (`avviso_per`: portafoglio |
+  osservazione, migrazione 0074), mostrato nella pagina «Elaborazioni GPU». **Al massimo un avviso per titolo ogni 6
+  ore**, qualunque sia il caso:
   le altre notizie gravi sullo stesso titolo in quelle 6 ore (la stessa storia scritta da più fonti, come i 4
   titoli su BNP che declassa Tesla) si aggiungono come righe al riepilogo del giro successivo, senza un nuovo
   avviso. Notizie con `published_at` più vecchio di 24 ore (recuperi dopo uno spegnimento) non avvisano: vanno

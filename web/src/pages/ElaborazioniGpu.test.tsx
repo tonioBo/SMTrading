@@ -17,7 +17,7 @@ const NEWS: GpuNotizia = {
   id: 7, news_id: 70, titolo: "Tesla, Barclays taglia il giudizio", link: "https://example.test/7", fonte: "Yahoo",
   pubblicata: "2026-12-08T14:00:00Z", simbolo: "TSLA", simbolo_modello: "TSLA", etichette: ["TSLA"],
   tipo: "giudizio_analisti", direzione: "negativa", importanza: 3, grave_modello: true, grave_regola: true,
-  motivo: "Barclays declassa", avviso: "inviato", classificata: "2026-12-08T14:05:00Z",
+  motivo: "Barclays declassa", avviso: "inviato", avviso_per: "portafoglio", classificata: "2026-12-08T14:05:00Z",
 };
 
 function status(over: Partial<GpuStatus> = {}): GpuStatus {
@@ -75,6 +75,20 @@ describe("Elaborazioni GPU", () => {
     show();
     expect(screen.getByTestId("gpu-cieca")).toHaveTextContent(/ferma/);
     expect(screen.getByRole("switch", { name: "Classificazione delle notizie" })).not.toBeDisabled();
+  });
+
+  it("tells which case each sentinel alert was about", () => {
+    const watched: GpuNotizia = { ...NEWS, id: 8, simbolo: "NVDA", titolo: "Nvidia downgraded", avviso: "in_riepilogo", avviso_per: "osservazione" };
+    const quiet: GpuNotizia = { ...NEWS, id: 9, simbolo: "AMD", titolo: "AMD downgraded", avviso: null, avviso_per: null };
+    hooks.useGpu.mockReturnValue({ data: status({
+      sentinella: { cieca: "attiva", da: null, avvisi_oggi: 1, ultime_gravi: [NEWS, watched, quiet] },
+    }), isLoading: false });
+    hooks.useGpuNews.mockReturnValue({ data: { items: [], prossimo: null }, isLoading: false });
+    show();
+    const lines = screen.getAllByRole("listitem");
+    expect(within(lines[0]).getByText("avviso · portafoglio")).toBeInTheDocument();
+    expect(within(lines[1]).getByText("in riepilogo · osservazione")).toBeInTheDocument();
+    expect(within(lines[2]).queryByText(/portafoglio|osservazione/)).not.toBeInTheDocument();
   });
 
   it("filters the classified news", async () => {

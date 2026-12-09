@@ -1,13 +1,23 @@
-"""The sentinel on the real-money holdings: after a round, a grave news item on a title held on a real-money portfolio
-(REA, RIT: `real_money_portfolio_ids`) reaches Matteo on Telegram (spec «Sentinella»).
+"""The sentinel on the real-money accounts: after a round, a grave news item on a title held on a real-money portfolio
+(REA, RIT: `real_money_portfolio_ids`), or in watch there, reaches Matteo on Telegram (spec «Sentinella»).
 
 A row alerts when: grave (`rules.final_grave`: grave_regola, or grave_modello on a headline that is not an opinion or
-valuation piece) AND a verified symbol AND an open position (qty ≠ 0) on a
-real-money portfolio AND `published_at` within MAX_AGE (a backfill after a shutdown only fills the archive).
-At most one alert per symbol every ALERT_EVERY: the other grave rows of the symbol in that time (the same story told
-by several sources) wait (`in_riepilogo`) and are told together, as lines, in one summary message at the next round
-(`riepilogato`). The night is silent by the sender's quiet hours, as every other message. Category `live` (a
-real-money message: never dropped as stale), origin `gpu` (the river's «Modello locale (GPU)» node).
+valuation piece) AND a verified symbol AND `published_at` within MAX_AGE (a backfill after a shutdown only fills the
+archive) AND the title is
+- held: an open position (qty ≠ 0) on a real-money portfolio → «📌 IN PORTAFOGLIO · REA · 10 TSLA», or
+- in watch (owner 09/12): not held on a real-money portfolio, but a strategy of a real-money portfolio shows an entry
+  signal on it in the cached signals (the GET /api/signals answer, `cached_signals`: `triggered_closed` «scattato
+  alla chiusura», else `triggered_now` «scatterebbe ora»; never computed from here: without a cache no signal
+  counts), or an entry order of it rests there (a buy, FILLABLE_STATUSES, not reduce-only, not an OCO leg, role entry
+  or none: the signals page's `open_entry`, read from the database) → «👀 IN OSSERVAZIONE · REA · segnale
+  d'ingresso STR-406 (scatterebbe ora)» and «da tenere presente per l'ingresso». A held title with a signal too is
+  IN PORTAFOGLIO, with a line «Anche in osservazione: …».
+The row keeps which case it was (`avviso_per`: portafoglio | osservazione, the page «Elaborazioni GPU» shows it).
+At most one alert per symbol every ALERT_EVERY, whatever the case: the other grave rows of the symbol in that time
+(the same story told by several sources) wait (`in_riepilogo`) and are told together, as lines, in one summary
+message at the next round (`riepilogato`). The night is silent by the sender's quiet hours, as every other message.
+Category `live` (a real-money message: never dropped as stale), origin `gpu` (the river's «Modello locale (GPU)»
+node). Informative only: no trading decision follows from an alert.
 
 The position's result is read from the quote cache (no provider call): «risultato non disponibile» without a quote."""
 
@@ -21,6 +31,7 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from smtrading.engine.models import FILLABLE_STATUSES, Order, OrderSide
 from smtrading.marketdata.cache import read_quote
 from smtrading.newsllm import rules
 from smtrading.newsllm.models import NewsClassification
@@ -42,6 +53,9 @@ SUMMARY_MAX = 3800
 FOOTER = "Informazione, non un ordine."
 
 Holding = tuple[str, Decimal, Decimal | None]  # (portfolio, qty, result % or None)
+Watch = tuple[str, str]  # (portfolio, why: «segnale d'ingresso STR-406 (scatterebbe ora)» | «ordine d'ingresso aperto»)
+HELD, WATCHED = "portafoglio", "osservazione"
+WATCH_NOTE = "Da tenere presente per l'ingresso: non è in posizione su un conto reale."
 
 
 def _qty(q: Decimal) -> str:
@@ -54,12 +68,32 @@ def _pct(p: Decimal) -> str:
     return f"{'+' if v > 0 else ''}{format(v, 'f').replace('.', ',')}%"
 
 
+def _watch_text(watch: list[Watch]) -> str:
+    """«REA · segnale d'ingresso STR-406 (scatterebbe ora), ordine d'ingresso aperto; RIT · …» (per portfolio, in
+    order of appearance)."""
+    per: dict[str, list[str]] = {}
+    for name, why in watch:
+        if why not in per.setdefault(name, []):
+            per[name].append(why)
+    return "; ".join(f"{name} · {', '.join(whys)}" for name, whys in per.items())
+
+
 def render_alert(*, symbol: str, title: str, link: str | None, tipo: str | None, motivo: str | None,
-                 holdings: list[Holding]) -> str:
-    lines = [f"🗞 REALE · notizia grave su {symbol}", title[:TITLE_MAX]]
+                 holdings: list[Holding], watch: list[Watch] | None = None) -> str:
+    """Held (`holdings` not empty): «📌 IN PORTAFOGLIO», the signals in `watch` mentioned; else «👀 IN OSSERVAZIONE»."""
+    watch = watch or []
+    if holdings:
+        head = "📌 IN PORTAFOGLIO · " + "; ".join(f"{name} · {_qty(qty)} {symbol}" for name, qty, _ in holdings)
+    else:
+        head = "👀 IN OSSERVAZIONE · " + _watch_text(watch)
+    lines = [head, f"🗞 REALE · notizia grave su {symbol}", title[:TITLE_MAX]]
     for name, qty, pct in holdings:
         lines.append(f"{name}: {_qty(qty)} in posizione, "
                      + (_pct(pct) if pct is not None else "risultato non disponibile"))
+    if holdings and watch:
+        lines.append(f"Anche in osservazione: {_watch_text(watch)}")
+    elif not holdings:
+        lines.append(WATCH_NOTE)
     kind = (tipo or "altro").replace("_", " ")
     lines.append(f"Tipo: {kind} · {motivo}" if motivo else f"Tipo: {kind}")
     if link:
@@ -106,6 +140,46 @@ async def _holdings(session: AsyncSession, redis: Any, symbol: str) -> list[Hold
     return out
 
 
+async def _watch(session: AsyncSession, redis: Any, symbols: set[str]) -> dict[str, list[Watch]]:
+    """Per symbol, the real-money portfolios' entry signals in the cached signals and their resting entry orders."""
+    if not symbols:
+        return {}
+    real = {str(i) for i in await session.scalars(real_money_portfolio_ids())}
+    out: dict[str, list[Watch]] = defaultdict(list)
+    body = None
+    if redis is not None and real:
+        # imported here: the admin package imports much (the worker needs only this reader)
+        from smtrading.admin.routes_signals import cached_signals
+
+        try:
+            body = await cached_signals(redis)
+        except Exception:  # a broken cache never stops the alerts on the holdings
+            log.warning("news sentinel: signals cache unreadable", exc_info=True)
+    for g in (body or {}).get("portfolios") or []:
+        if str(g.get("portfolio_id")) not in real:
+            continue
+        name = g.get("portfolio_code") or g.get("portfolio_name") or "?"
+        for st in g.get("strategies") or []:
+            for row in st.get("symbols") or []:
+                sym = str(row.get("symbol") or "").upper()
+                if sym not in symbols:
+                    continue
+                when = ("scattato alla chiusura" if row.get("triggered_closed")
+                        else "scatterebbe ora" if row.get("triggered_now") else None)
+                if when:
+                    out[sym].append((name, f"segnale d'ingresso {st.get('ref')} ({when})"))
+    if real:
+        orders = (await session.execute(
+            select(Order.symbol, Portfolio.code, Portfolio.name).join(Portfolio, Portfolio.id == Order.portfolio_id)
+            .where(Order.portfolio_id.in_(real_money_portfolio_ids()), Order.symbol.in_(symbols),
+                   Order.side == OrderSide.buy, Order.status.in_(FILLABLE_STATUSES), Order.reduce_only.is_(False),
+                   Order.oco_group_id.is_(None), Order.role.is_(None) | (Order.role == "entry"))
+            .distinct().order_by(Portfolio.name))).all()
+        for sym, code, name in orders:
+            out[sym].append((code or name, "ordine d'ingresso aperto"))
+    return out
+
+
 async def _send(session: AsyncSession, text: str) -> None:
     await enqueue(session, source=SOURCE, category=LIVE_CATEGORY, level="warning", text=text)
 
@@ -143,22 +217,25 @@ async def sentinel_alerts(session: AsyncSession, redis: Any, row_ids: list[int],
         for c, n in cands:
             if rules.final_grave(n.title, grave_modello=c.grave_modello, grave_regola=c.grave_regola):
                 groups[c.simbolo].append((c, n))
+        watching = await _watch(session, redis, set(groups))
         for symbol, items in groups.items():
             holdings = await _holdings(session, redis, symbol)
-            if not holdings:
+            watch = watching.get(symbol, [])
+            if not holdings and not watch:
                 continue
+            kind = HELD if holdings else WATCHED
             last = await session.scalar(select(func.max(NewsClassification.avvisato_at)).where(
                 NewsClassification.simbolo == symbol, NewsClassification.avviso == "inviato"))
             rest = items
             if last is None or now - last >= ALERT_EVERY:
                 c, n = items[0]
                 await _send(session, render_alert(symbol=symbol, title=n.title, link=n.link, tipo=c.tipo,
-                                                  motivo=c.motivo, holdings=holdings))
-                c.avviso, c.avvisato_at = "inviato", now
+                                                  motivo=c.motivo, holdings=holdings, watch=watch))
+                c.avviso, c.avvisato_at, c.avviso_per = "inviato", now, kind
                 sent += 1
                 rest = items[1:]
             for c, _ in rest:
-                c.avviso = "in_riepilogo"
+                c.avviso, c.avviso_per = "in_riepilogo", kind
     await session.flush()
     if sent or told_n:
         log.info("news sentinel: %d alert(s), %d news in a summary", sent, told_n)
@@ -170,4 +247,5 @@ async def alerts_today(session: AsyncSession, since: datetime) -> int:
         NewsClassification.avviso == "inviato", NewsClassification.avvisato_at >= since)) or 0)
 
 
-__all__ = ["ALERT_EVERY", "MAX_AGE", "alerts_today", "render_alert", "render_summary", "sentinel_alerts"]
+__all__ = ["ALERT_EVERY", "HELD", "MAX_AGE", "WATCHED", "alerts_today", "render_alert", "render_summary",
+           "sentinel_alerts"]

@@ -2,7 +2,8 @@
 local model's reading. `esito` ok | errore (an answer that could not be read: kept so it is not asked again every
 round, never given to the lab). `simbolo_modello` is what the model named (free), `simbolo` the symbol verified in
 code (`rules.verify_symbol`; null: none). `avviso`: the sentinel's outcome on a grave row (inviato: an alert sent at
-`avvisato_at`; in_riepilogo: waiting for the next round's summary; riepilogato: told in a summary)."""
+`avvisato_at`; in_riepilogo: waiting for the next round's summary; riepilogato: told in a summary) and `avviso_per`
+which case (migration 0074): portafoglio (held on a real-money account) | osservazione (in watch there)."""
 
 from datetime import datetime
 from decimal import Decimal
@@ -27,6 +28,7 @@ from smtrading.common.db import Base
 
 ESITI = ("ok", "errore")
 AVVISI = ("inviato", "in_riepilogo", "riepilogato")
+AVVISO_PER = ("portafoglio", "osservazione")
 
 
 class NewsClassification(Base):
@@ -36,6 +38,8 @@ class NewsClassification(Base):
         CheckConstraint("esito in ('ok', 'errore')", name="ck_news_classifications_esito"),
         CheckConstraint("avviso is null or avviso in ('inviato', 'in_riepilogo', 'riepilogato')",
                         name="ck_news_classifications_avviso"),
+        CheckConstraint("avviso_per is null or avviso_per in ('portafoglio', 'osservazione')",
+                        name="ck_news_classifications_avviso_per"),
         Index("ix_news_classifications_classified_at", "classified_at"),
         Index("ix_news_classifications_version_simbolo", "version", "simbolo"),
     )
@@ -58,3 +62,4 @@ class NewsClassification(Base):
     classified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     avviso: Mapped[str | None] = mapped_column(String(16))
     avvisato_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    avviso_per: Mapped[str | None] = mapped_column(String(16))
