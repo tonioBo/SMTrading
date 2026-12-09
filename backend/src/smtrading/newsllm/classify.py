@@ -25,7 +25,7 @@ from smtrading.common.errors import SMTError
 from smtrading.datasources import gateway
 from smtrading.flow import pulses
 from smtrading.instruments.models import Instrument
-from smtrading.newsllm import prompt, rules
+from smtrading.newsllm import adesso, prompt, rules
 from smtrading.newsllm.client import LlmRejected, LlmUnavailable, LocalLlm
 from smtrading.newsllm.models import NewsClassification
 from smtrading.newsllm.settings import CONNECTOR, version_of
@@ -168,11 +168,14 @@ async def classify_batch(sm: async_sessionmaker[AsyncSession], redis, *, recent:
         news = await pending_news(s, version, recent=recent, now=now, limit=limit)
     if not news:
         return out
+    lavoro = "giro" if recent else "recupero"  # the panel «Adesso» (`adesso`): cleared below, whatever happens
+    await adesso.inizia(redis, lavoro, totale=len(news))
     try:
         async with gateway.use_source(prep, sm, redis) as src:
             for n in news:
                 try:
                     await _read_one(sm, src, n, version, out)  # type: ignore[arg-type]
+                    await adesso.avanza(redis, lavoro, fatti=out.classified + out.errors)
                     await job_tick()  # a long round is not a frozen job («Salute del sistema»)
                 except (LlmUnavailable, SMTError) as e:
                     out.unreachable = isinstance(e, LlmUnavailable)
@@ -182,6 +185,8 @@ async def classify_batch(sm: async_sessionmaker[AsyncSession], redis, *, recent:
                     break
     except SMTError as e:  # never expected (failures are caught above): the batch ends quietly
         out.error = str(e.message)[:300]
+    finally:
+        await adesso.finisci(redis, lavoro)
     failed = out.unreachable  # a stop for another reason (rate limit) is not «non raggiungibile» on the river
     if out.classified or failed:
         await pulses.add(redis, pulses.NEWS_LLM, "nuove" if recent else "recupero", ok=not failed,

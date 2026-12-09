@@ -14,6 +14,8 @@ last saw.
         «oggi»: since midnight in Rome, current version only, the rounds' news (not the night's backfill).
         notizia: {id, …, avviso: inviato | in_riepilogo | riepilogato | null, avviso_per: portafoglio |
                   osservazione | null (the sentinel's case: a title held on a real-money account, or in watch there)}
+    GET /api/elaborazioni-gpu/adesso
+        the panel «Adesso»: the work running now, the next one, the model, tonight's backfill (`gpu_adesso`)
     GET /api/elaborazioni-gpu/notizie?tipo&direzione&grave&simbolo&importanza&q&limit&prima_di
         {items: [notizia], prossimo: id | null}: the classified news of the current version, newest published first
     PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?, podcast?, podcast_ita?,
@@ -30,8 +32,9 @@ from pydantic import BaseModel, StrictBool
 from sqlalchemy import and_, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from smtrading.admin.auth import CurrentUser, DbSession, require_access, require_admin
+from smtrading.admin.auth import CurrentUser, DbSession, RedisClient, require_access, require_admin
 from smtrading.admin.common import _invalid
+from smtrading.admin.gpu_adesso import adesso_dto
 from smtrading.agents.service import write_audit
 from smtrading.newsllm import classify, job, settings
 from smtrading.newsllm.alerts import alerts_today
@@ -129,6 +132,11 @@ async def _dto(session: AsyncSession) -> dict[str, Any]:
 @router.get("")
 async def get_gpu(session: DbSession) -> dict:
     return await _dto(session)
+
+
+@router.get("/adesso")
+async def get_now(session: DbSession, redis: RedisClient) -> dict:
+    return await adesso_dto(session, redis, datetime.now(UTC))
 
 
 @router.get("/notizie")

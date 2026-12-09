@@ -114,3 +114,78 @@ export function useSaveGpuSwitches() {
     onSuccess: (data) => qc.setQueryData(key, data),
   });
 }
+
+/** The panel «Adesso» (`/api/elaborazioni-gpu/adesso`, viewer included): the work running now on the GPU, the next
+ * one, the model and tonight's backfill. Polled every ADESSO_POLL_MS while the tab is visible, never while hidden. */
+export type GpuLavoro = "giro" | "recupero" | "podcast";
+
+export interface GpuAdesso {
+  ora: string;
+  lavori: {
+    lavoro: GpuLavoro;
+    iniziato_at: string | null;
+    aggiornato_at: string | null;
+    fatti: number | null;
+    totale: number | null;
+    /** the podcast's: fatti | testo | voce | invio | salvataggio */
+    fase: string | null;
+    edizione: string | null;
+  }[];
+  prossimo: {
+    giro_at: string | null;
+    recupero_at: string | null;
+    podcast: { edizione: string; nome: string; bandiera: string; at: string } | null;
+  };
+  modello: {
+    stato: "caricato" | "dormiente" | "irraggiungibile" | "spento" | "sconosciuto";
+    controllato_at: string | null;
+    ultima_risposta: string | null;
+    irraggiungibile_da: string | null;
+    secondi_medi: number | null;
+  };
+  stanotte: {
+    finestra: string;
+    dalle: string;
+    alle: string;
+    in_corso: boolean;
+    acceso: boolean;
+    fatte: number;
+    da_fare: number;
+    totale: number;
+    classificate: number;
+    errori: number;
+    per_minuto: number;
+    /** true: tonight's measured rate; false: the nominal one */
+    misurato: boolean;
+    fine_stimata: string | null;
+    /** the nights left at this rate (0: done; null: no rate) */
+    notti: number | null;
+    avvisi_oggi: number;
+  };
+  ultima_ora: { classificate: number; errori: number };
+  ultime: {
+    id: number;
+    titolo: string;
+    simbolo: string | null;
+    tipo: string | null;
+    esito: "ok" | "errore";
+    grave: boolean;
+    classificata: string | null;
+  }[];
+}
+
+export const ADESSO_POLL_MS = 10_000;
+
+function tabHidden(): boolean {
+  return typeof document !== "undefined" && document.visibilityState === "hidden";
+}
+
+export function useGpuAdesso() {
+  return useQuery({
+    queryKey: [...key, "adesso"],
+    queryFn: () => apiFetch<GpuAdesso>("/api/elaborazioni-gpu/adesso"),
+    refetchInterval: () => (tabHidden() ? false : ADESSO_POLL_MS),
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+  });
+}
