@@ -31,8 +31,8 @@ def test_strips_thinking_and_quotes():
     "- " + GOOD_NEWS,
     "**Notizie** " + GOOD_NEWS,
     "Too short.",
-    "Uber was downgraded to sell by Arete Research and the shares fell sharply in the session today as markets "
-    "weighed the outlook for ride hailing companies across the world after a long rally in the sector.",
+    ("Uber was downgraded to sell by Arete Research and the shares fell sharply in the session today as markets "
+     "weighed the outlook for ride hailing companies across the world after a long rally in the sector."),
     "x" * 2000,
 ])
 def test_rejects(bad):

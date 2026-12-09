@@ -4,8 +4,10 @@ Switches (owner's request of 08/12: «la possibilità di accendere e spegnere»)
 - `modello` — the master: the `local_llm` connector's `enabled` (off: no job does anything, no call to the PC);
 - `classificazione` — the 15-minute reading of the new news;
 - `sentinella` — the alerts on the real-money holdings;
-- `recupero` — the nightly reading of the past news (and of the whole archive after a change of version).
-The last three live in SWITCHES_KEY; a missing key is off.
+- `recupero` — the nightly reading of the past news (and of the whole archive after a change of version);
+- `podcast` — the daily audio podcast (smtrading.podcast, owner 09/12), ON by default: it runs with the master off
+  too (then without the model's narration, templates only); `podcast_ita` / `podcast_usa` each edition (ON too).
+The last six live in SWITCHES_KEY; a missing key is off, `podcast`'s on (SWITCH_DEFAULTS).
 
 State (STATE_KEY, written by `newsllm.job`, read by the portal, the system sentinel and «Lavori notturni»): plain
 JSON, see `job.py`.
@@ -27,7 +29,8 @@ from smtrading.risk.models import AppSetting
 CONNECTOR = "local_llm"
 SWITCHES_KEY = "newsllm.switches"
 STATE_KEY = "newsllm.state"
-SWITCH_NAMES = ("classificazione", "sentinella", "recupero")
+SWITCH_NAMES = ("classificazione", "sentinella", "recupero", "podcast", "podcast_ita", "podcast_usa")
+SWITCH_DEFAULTS = {"podcast": True, "podcast_ita": True, "podcast_usa": True}
 MASTER = "modello"
 
 
@@ -45,7 +48,12 @@ async def load_switches(session: AsyncSession) -> dict[str, bool]:
     stored = await _get(session, SWITCHES_KEY)
     stored = stored if isinstance(stored, dict) else {}
     return {MASTER: bool(conn is not None and conn.enabled),
-            **{n: stored.get(n) is True for n in SWITCH_NAMES}}
+            **{n: _on(stored, n) for n in SWITCH_NAMES}}
+
+
+def _on(stored: dict[str, Any], name: str) -> bool:
+    v = stored.get(name)
+    return v if isinstance(v, bool) else SWITCH_DEFAULTS.get(name, False)
 
 
 async def save_switches(session: AsyncSession, changes: dict[str, bool]) -> dict[str, bool]:
@@ -56,7 +64,7 @@ async def save_switches(session: AsyncSession, changes: dict[str, bool]) -> dict
     if rest:
         stored = await _get(session, SWITCHES_KEY)
         stored = stored if isinstance(stored, dict) else {}
-        await _put(session, SWITCHES_KEY, {**{n: stored.get(n) is True for n in SWITCH_NAMES}, **rest})
+        await _put(session, SWITCHES_KEY, {**{n: _on(stored, n) for n in SWITCH_NAMES}, **rest})
     await session.flush()
     return await load_switches(session)
 

@@ -9,19 +9,19 @@ from smtrading.podcast.edizioni import ITA, USA
 
 
 def _fatti(**kw) -> cp.Fatti:
-    base = dict(
-        edizione=USA, giorno=date(2026, 12, 9),
-        indici=[cp.Indice("l'Esse e Pi cinquecento", "SPY", Decimal("0.42")), cp.Indice("il Nasdaq cento", "QQQ", Decimal("-1.6"))],
-        conti=[cp.Conto("Portafoglio Reale Alpaca", Decimal("12.40"), Decimal("0.31"))],
-        posizioni=[cp.Posizione("MSI", "Motorola Solutions", Decimal("0.035"), Decimal("-0.35"), Decimal("-1.8"),
-                                Decimal("540"), "USD", "Portafoglio Reale Alpaca")],
-        operazioni=[cp.Operazione("MSI", "Motorola Solutions", "buy", Decimal("1"), Decimal("564.55"), "USD",
+    base = {
+        "edizione": USA, "giorno": date(2026, 12, 9),
+        "indici": [cp.Indice("l'Esse e Pi cinquecento", "SPY", Decimal("0.42")), cp.Indice("il Nasdaq cento", "QQQ", Decimal("-1.6"))],
+        "conti": [cp.Conto("Portafoglio Reale Alpaca", Decimal("12.40"), Decimal("0.31"))],
+        "posizioni": [cp.Posizione("MSI", "Motorola Solutions", Decimal("0.035"), Decimal("-0.35"), Decimal("-1.8"),
+                                Decimal(540), "USD", "Portafoglio Reale Alpaca")],
+        "operazioni": [cp.Operazione("MSI", "Motorola Solutions", "buy", Decimal(1), Decimal("564.55"), "USD",
                                   "Portafoglio Reale Alpaca")],
-        segnali=[cp.Segnale("AAPL", "Apple", "Momentum", True), cp.Segnale("UBER", "Uber", "Breakout", False)],
-        decisioni=[cp.Decisione("Approvata la strategia Momentum", "approvata")],
-        notizie=[cp.Notizia("Arete Research Downgrades Uber Technologies to Sell", "UBER", "Uber",
+        "segnali": [cp.Segnale("AAPL", "Apple", "Momentum", True), cp.Segnale("UBER", "Uber", "Breakout", False)],
+        "decisioni": [cp.Decisione("Approvata la strategia Momentum", "approvata")],
+        "notizie": [cp.Notizia("Arete Research Downgrades Uber Technologies to Sell", "UBER", "Uber",
                             "giudizio_analisti", "negativa", True, True)],
-    )
+    }
     base.update(kw)
     return cp.Fatti(**base)
 

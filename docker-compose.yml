@@ -73,6 +73,17 @@ services:
     volumes:
       - lab_jobs:/lab_jobs  # jobs for the cage of the Laboratorio (data in, signals out)
 
+  # Podcast voice: Italian TTS (Kokoro, if_sara) + synthesised jingles + ffmpeg mix -> MP3.
+  # Internal only (http://voce:8095), no env_file (no secrets), no published port.
+  # Healthcheck (GET /salute) is in the Dockerfile.
+  voce:
+    build: ./voce
+    image: smtrading-voce:local
+    restart: unless-stopped
+    networks: [smtrading-net]
+    cpus: 8  # leave room for the rest
+    mem_limit: 4g
+
   # The cage of the Laboratorio: runs the Sperimentatore's strategy code. No network at all,
   # read-only root, no env_file (no secrets), only the job folder shared with the worker.
   laboratorio:

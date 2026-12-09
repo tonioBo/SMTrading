@@ -1,0 +1,8 @@
+kokoro-onnx==0.6.1
+onnxruntime==1.32.0
+numpy==2.5.5
+phonemizer==3.6.0
+espeakng-loader==0.2.4
+fastapi==0.166.0
+pydantic==2.14.4
+uvicorn==0.56.0

@@ -1,0 +1,34 @@
+# «voce»: Italian TTS (Kokoro-82M, voice if_sara) + synthesised jingles + ffmpeg mix -> MP3 episodes.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# ffmpeg for resampling/loudnorm/MP3; espeak-ng as system fallback (kokoro-onnx bundles its own via espeakng-loader).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg espeak-ng curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+# Model files (Apache-2.0), pinned release + sha256.
+ARG KOKORO_URL=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
+RUN mkdir -p /models \
+ && curl -fsSL -o /models/kokoro-v1.0.onnx "$KOKORO_URL/kokoro-v1.0.onnx" \
+ && curl -fsSL -o /models/voices-v1.0.bin "$KOKORO_URL/voices-v1.0.bin" \
+ && echo "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5  /models/kokoro-v1.0.onnx" | sha256sum -c - \
+ && echo "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d  /models/voices-v1.0.bin" | sha256sum -c -
+
+WORKDIR /app
+COPY requirements.txt requirements-dev.txt ./
+RUN pip install -r requirements.txt -r requirements-dev.txt
+
+COPY app ./app
+COPY tests ./tests
+COPY pytest.ini ./
+
+RUN useradd --system --uid 10095 --home /app voce
+USER voce
+
+ENV VOCE_MODELLO=/models/kokoro-v1.0.onnx VOCE_VOCI=/models/voices-v1.0.bin VOCE_THREADS=8
+EXPOSE 8095
+HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8095/salute', timeout=4).status == 200 else 1)"
+CMD ["uvicorn", "app.server:app", "--host", "0.0.0.0", "--port", "8095", "--workers", "1"]

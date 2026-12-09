@@ -44,8 +44,8 @@ def test_soldi(v, ccy, text):
 
 
 def test_quantita():
-    assert parole.quantita(Decimal("1")) == "un'azione"
-    assert parole.quantita(Decimal("10")) == "dieci azioni"
+    assert parole.quantita(Decimal(1)) == "un'azione"
+    assert parole.quantita(Decimal(10)) == "dieci azioni"
     assert parole.quantita(Decimal("0.035")) == "una frazione di azione"
     assert parole.quantita(Decimal("2.5")) == "circa tre azioni"
 

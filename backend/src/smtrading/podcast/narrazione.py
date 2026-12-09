@@ -133,6 +133,6 @@ async def narra(sm: async_sessionmaker[AsyncSession], redis, f: Fatti) -> dict[s
                          "accepted" if ok else "rejected")
                 if ok:
                     out[parte] = ok
-    except Exception:  # noqa: BLE001 - the episode goes out with the templates
+    except Exception:
         log.warning("podcast: local model narration failed", exc_info=True)
     return out
