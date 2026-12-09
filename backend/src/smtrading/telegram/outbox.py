@@ -22,9 +22,10 @@ AGENT_WINDOW_S = 60
 STALE_AFTER = timedelta(hours=24)  # R7.1: older non-critical news is not sent any more
 STALE_MESSAGE = "Non inviato: in pausa da più di 24 ore"
 LIVE_CATEGORY = "live"  # real-money messages: never stale-skipped (Ruling R8.4)
-# real-money messages that ring in the quiet hours too (owner decision of 08/12: the daily
-# loss limit of a real portfolio); every other message is sent silent at night
-LOUD_LIVE_HEADS = ("🔴 REALE · perdita giornaliera",)
+# real-money messages that ring in the quiet hours too (owner decisions: 08/12 the daily loss limit of a real
+# portfolio; 09/12 the news sentinel's alerts, held or in watch — its summary stays silent); every other message
+# is sent silent at night
+LOUD_LIVE_HEADS = ("🔴 REALE · perdita giornaliera", "📌 IN PORTAFOGLIO", "👀 IN OSSERVAZIONE")
 MAX_DOCUMENT_BYTES = 20 * 1024 * 1024  # a document row: at most 20 MB
 CAPTION_MAX_LEN = 1024  # Telegram's limit of a caption, in UTF-16 units
 DOCUMENT_NAME_MAX = 128
