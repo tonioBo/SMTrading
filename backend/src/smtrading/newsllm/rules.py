@@ -4,7 +4,11 @@
   of the 7 grave cases with no false alarm). Keywords in English and Italian on the headline; a few soft words
   («warning», «slashes», «plunges») count only when the model read the news as negative; a negative guidance,
   capital or legal news on a verified symbol counts without a keyword. The soft words do not count in a
-  commentator's attribution («…, Warns M.G. Siegler.», «“…” says Jim Cramer»): an opinion, not a company event.
+  commentator's attribution («…, Warns M.G. Siegler.», «“…” says Jim Cramer»): an opinion, not a company event;
+  when a quoted statement is credited mid-headline («“an Albatross,” Says Top VC Steve Jurvetson. That’s a
+  Warning»), not anywhere in that headline. A negative capital/dividend news counts without a hard keyword only with
+  a capital or dividend event in the headline (cut, suspended, offering, buyback halted…): «…Pushing Its Dividend
+  Yield to 2%» is the price falling, not a company event.
 - `verify_symbol`: the symbol the model named freely is kept only when the headline cites it (its ticker as a word,
   or the company's name) and it is one of the provider's tags (a tag with the same base keeps its suffix: STLA →
   STLA.MI) or in the catalog. A tag alone is not enough (live round of 09/12: «Ducommun…» tagged AIR.PA, «NICE…»
@@ -39,11 +43,25 @@ SOFT_KW = re.compile(r"\bwarn(ing|s)?\b|\bbrutal\b|\bslash\w*|\bplung\w*|\btumbl
 # Searches” Like Web Searches, Warns M.G. Siegler.»): a trailing «, warns <Name>» / «— says <Name>», and a quoted
 # statement attributed that way, are removed before looking for the soft words. Only the soft words: the hard and
 # legal keywords count wherever they are.
-_SPEAKER = (r"(?:(?i:analyst|strategist|economist|investor|commentator|expert|billionaire|veteran|former|famed)\s+)*"
+_SPEAKER = (r"(?:(?i:analyst|strategist|economist|investor|commentator|expert|billionaire|veteran|former|famed"
+            r"|top|vc|legendary|star|short\s+seller|fund\s+manager)\s+)*"
             r"(?!(?i:of|on|about|over|against|that|the|an?|its|it|investors|shareholders|customers)\b)"
             r"[A-Z][\w.'’-]*(?:\s+[A-Z][\w.'’-]*){0,3}")
 _ATTRIBUTION = re.compile(rf"(?:\s*[,—–-]|(?<=[”\"]))\s*(?i:warns|says|cautions)\s+{_SPEAKER}[\s.!]*$")
 _QUOTED = re.compile(r"[“\"][^”\"]{3,}[”\"]")
+# a quoted statement credited right after its closing quote, anywhere in the headline (live round of 09/12 11:00:
+# «Waymo’s Sensor Stack Is “an Albatross,” Says Top VC Steve Jurvetson. That’s a Warning»): the soft words do not
+# count anywhere in that headline
+_QUOTE_CREDIT = re.compile(rf"[“\"][^”\"]{{3,}}[”\"]\s*[,—–-]?\s*(?i:warns|says|cautions)\s+{_SPEAKER}")
+# a capital or dividend event: the capitale_dividendi tipo counts without a hard keyword only with one of these
+# (live round of 09/12: «Oracle Stock Is Down 55% in a Year, Pushing Its Dividend Yield to 2%» is not one)
+CAPITAL_EVENT_KW = re.compile(
+    r"(?<!-)\b(?:(?:cuts?|cutting|slash\w*|omit\w*|reduc\w*|eliminat\w*|scrap\w*|halt\w*|pause\w*|suspen\w*)"
+    r"\W+(?:\w+\W+){0,3}?(?:dividend|payout|buyback|repurchase)"
+    r"|(?:dividend|payout|buyback|repurchase)s?\s+(?:cut|suspen\w*|omission|reduc\w*|halt\w*|paus\w*|elimination)"
+    r"|offering|dilut|capital raise|rights issue|aumento di capitale"
+    r"|(?:taglio|sospensione|riduzione)\W+(?:\w+\W+){0,2}?(?:dividendo|cedola|buyback)"
+    r"|(?:taglia|sospende|riduce)\W+(?:\w+\W+){0,2}?(?:dividendo|cedola|buyback))", re.IGNORECASE)
 GRAVE_TIPI = frozenset({"stime_guidance", "capitale_dividendi", "legale_regolatorio"})
 
 # English words that are also tickers: never a citation by themselves
@@ -80,11 +98,16 @@ def rule_grave(title: str, card: Card, verified: str | None) -> bool:
         return True
     if neg and (LEGAL_KW.search(title) or SOFT_KW.search(_without_commentary(title))):
         return True
+    if card.tipo == "capitale_dividendi" and not CAPITAL_EVENT_KW.search(title):
+        return False
     return bool(neg and verified and card.tipo in GRAVE_TIPI)
 
 
 def _without_commentary(title: str) -> str:
-    """The headline without a commentator's attribution and, when there is one, without the quoted statements."""
+    """The headline without a commentator's attribution and, when there is one, without the quoted statements; empty
+    when a quoted statement is credited mid-headline (`_QUOTE_CREDIT`)."""
+    if _QUOTE_CREDIT.search(title):
+        return ""
     stripped = _ATTRIBUTION.sub("", title)
     return _QUOTED.sub(" ", stripped) if stripped != title else title
 

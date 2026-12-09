@@ -125,6 +125,53 @@ def test_rule_grave_soft_keyword_in_a_commentators_quote_is_not_grave():
         assert rules.rule_grave(title, neg, "TSLA"), title
 
 
+
+def test_rule_grave_quoted_statement_credited_mid_headline_is_not_grave():
+    """Live round of 09/12 11:00-12:40: a commentator's quote credited mid-headline («“…,” Says Top VC Steve
+    Jurvetson.») followed by another sentence: the soft words anywhere in that headline («That’s a Warning») do not
+    count. Hard and legal keywords still do."""
+    neg = card(direzione="negativa", tipo="management")
+    for title in (("Waymo\u2019s Sensor Stack Is \u201can Albatross,\u201d Says Top VC Steve Jurvetson. "
+                   "That\u2019s a Warning"),
+                  "\u201cThe Stock Will Plunge,\u201d Warns Investor Michael Burry. Here\u2019s Why",
+                  "Tesla Is \"in a Brutal Spot\" \u2014 Says Analyst Dan Ives, Shares Tumble"):
+        assert not rules.rule_grave(title, neg, "GOOGL"), title
+    for title in ("\u201cWe Are Bankrupt,\u201d Says Acme CEO John Doe. That\u2019s a Warning",
+                  "\u201cIt\u2019s a fraud,\u201d Says Short Seller Carson Block. Acme Shares Plunge",
+                  "Acme Warns of Weak Demand, Shares Plunge",
+                  "\u201cDemand is weak\u201d: Acme Warns of Lower Profit"):
+        assert rules.rule_grave(title, neg, "ACME"), title
+
+
+def test_rule_grave_capital_tipo_needs_a_capital_or_dividend_event():
+    """Live round of 09/12: «Oracle Stock Is Down 55% in a Year, Pushing Its Dividend Yield to 2%» (capitale_dividendi,
+    negativa, verified ORCL) was grave by rule only: a yield rising because the price fell is not a capital event.
+    The capital/dividend tipo counts without a hard keyword only with an event word in the headline; the guidance
+    and legal tipi are unchanged."""
+    cap = card(direzione="negativa", tipo="capitale_dividendi")
+    assert not rules.rule_grave("Oracle Stock Is Down 55% in a Year, Pushing Its Dividend Yield to 2%", cap, "ORCL")
+    assert not rules.rule_grave("Acme declares quarterly dividend of $0.25", cap, "ACME")
+    for title in ("Acme suspends dividend", "Acme cuts dividend by 50%", "Acme Slashes Quarterly Dividend",
+                  "Acme omits dividend", "Acme announces dividend cut", "Acme reduces its dividend",
+                  "Acme prices $500 million offering", "Acme halts share buyback", "Acme pauses buyback program",
+                  "Saipem annuncia aumento di capitale da 1 miliardo", "Eni, taglio del dividendo",
+                  "Acme, sospensione del dividendo", "Acme taglia il dividendo"):
+        assert rules.rule_grave(title, cap, "ACME"), title
+    # the other grave tipi on a verified symbol: unchanged
+    assert rules.rule_grave("Moody\u2019s revises Stellantis outlook to negative on cash burn and margin risks",
+                            card(direzione="negativa", tipo="legale_regolatorio", grave=True), "STLA")
+    assert rules.rule_grave("Aon updates full-year outlook", card(direzione="negativa", tipo="stime_guidance"), "AON")
+
+
+def test_rule_grave_live_round_graves_stay_grave():
+    neg = card(direzione="negativa", tipo="legale_regolatorio")
+    assert rules.rule_grave("NVIDIA Files Form NT 10-Q Disclosing Material Weaknesses in Financial Reporting", neg,
+                            "NVDA")
+    assert rules.rule_grave("JPMorgan Chase Investigates Alleged Dark Web Data Leak", neg, "JPM")
+    assert rules.rule_grave("Truist Securities Downgrades Motorola Solutions to Hold",
+                            card(direzione="negativa", tipo="giudizio_analisti"), "MSI")
+    assert rules.rule_grave("Acme suspends dividend", card(direzione="negativa"), None)
+
 def test_rule_grave_hyphenated_compound_is_not_the_keyword():
     """«Anti-Fraud», «anti-investigation»: a compound, not the word (even when read as negative)."""
     for title in ("Acme launches Anti-Fraud tool for banks", "Acme wins anti-fraud contract",
