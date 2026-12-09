@@ -1,7 +1,8 @@
 """The sentinel on the real-money holdings: after a round, a grave news item on a title held on a real-money portfolio
 (REA, RIT: `real_money_portfolio_ids`) reaches Matteo on Telegram (spec «Sentinella»).
 
-A row alerts when: (grave_modello OR grave_regola) AND a verified symbol AND an open position (qty ≠ 0) on a
+A row alerts when: grave (`rules.final_grave`: grave_regola, or grave_modello on a headline that is not an opinion or
+valuation piece) AND a verified symbol AND an open position (qty ≠ 0) on a
 real-money portfolio AND `published_at` within MAX_AGE (a backfill after a shutdown only fills the archive).
 At most one alert per symbol every ALERT_EVERY: the other grave rows of the symbol in that time (the same story told
 by several sources) wait (`in_riepilogo`) and are told together, as lines, in one summary message at the next round
@@ -21,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from smtrading.marketdata.cache import read_quote
+from smtrading.newsllm import rules
 from smtrading.newsllm.models import NewsClassification
 from smtrading.portfolios.models import Portfolio, real_money_portfolio_ids
 from smtrading.positions.models import Position
@@ -139,7 +141,8 @@ async def sentinel_alerts(session: AsyncSession, redis: Any, row_ids: list[int],
             .order_by(NewsRow.published_at.desc(), NewsClassification.id))).all()
         groups: dict[str, list[tuple[NewsClassification, NewsRow]]] = defaultdict(list)
         for c, n in cands:
-            groups[c.simbolo].append((c, n))
+            if rules.final_grave(n.title, grave_modello=c.grave_modello, grave_regola=c.grave_regola):
+                groups[c.simbolo].append((c, n))
         for symbol, items in groups.items():
             holdings = await _holdings(session, redis, symbol)
             if not holdings:

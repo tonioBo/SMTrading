@@ -42,6 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.lab.declaration import Declaration
+from smtrading.newsllm.rules import final_grave
 
 MAX_ROWS = 80_000_000  # daily bars, built in memory (counted up front)
 MAX_LIGHT_ROWS = 5_000_000  # every other light set (news, macro, ...), each counted up front
@@ -268,7 +269,9 @@ async def build_job_data(session: AsyncSession, decl: Declaration, start: date, 
                            + _NEWSCLASS_WHERE + " ORDER BY n.published_at, c.id", p)
         frames["notizie_classificate"] = await asyncio.to_thread(_frame, (
             {**{k: v for k, v in r.items() if k not in ("first_seen_at", "motivo", "versione")},
-             "symbols": list(r["symbols"] or []), "grave": bool(r["grave_modello"] or r["grave_regola"]),
+             "symbols": list(r["symbols"] or []),
+             "grave": final_grave(r["title"], grave_modello=bool(r["grave_modello"]),
+                                  grave_regola=bool(r["grave_regola"])),
              "motivo": r["motivo"], "versione": r["versione"],
              "known_at": news_class_known_at(r["published_at"], r["first_seen_at"])} for r in rows))
     if "macro" in decl.sets:
