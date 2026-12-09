@@ -3,9 +3,9 @@ queues it after any classification in progress): `in_breve`, two or three warm s
 `notizie`, the day's news (titles often in English) told in Italian as a podcast host would.
 
 The model never writes a number: every figure of the episode comes from SMTrading's templates (`copione`). An answer
-is accepted only if it is Italian prose of the expected length, without digits, number words of a figure («per
-cento», «virgola», «miliardi»…), markdown or lists, and without the model's thinking; otherwise that piece falls back
-to the template. The model switched off (`modello` off on «Elaborazioni GPU»), unreachable or slow: the templates
+keeps only its sentences without digits or number words of a figure («per cento», «virgola», «miliardi»…), list
+markers, markdown and the model's thinking removed, and is accepted only as Italian prose of the expected length;
+otherwise the model is asked once more, then that piece falls back to the template. The model switched off (`modello` off on «Elaborazioni GPU»), unreachable or slow: the templates
 alone, the episode still goes out."""
 
 import dataclasses
@@ -28,6 +28,7 @@ MAX_NOTIZIE = 6
 LIMITI = {"in_breve": (60, 450), "notizie": (150, 1800)}
 MAX_TOKENS = {"in_breve": 220, "notizie": 700}
 TIMEOUT_S = 150.0
+TENTATIVI = 2
 
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _VIETATE = re.compile(
@@ -80,13 +81,19 @@ def pulisci(text: str) -> str:
     return " ".join(text.split()).strip().strip('"«»').strip()
 
 
+_FRASI = re.compile(r"(?<=[.!?…])\s+")
+_ELENCO = re.compile(r"^\s*(?:[-•*]|\d+[.)])\s+", re.MULTILINE)
+
+
 def valida(parte: str, text: str) -> str | None:
-    """The accepted text of a piece, None when the answer must be thrown away (see the module)."""
-    text = pulisci(text)
+    """The accepted text of a piece, None when the answer must be thrown away (see the module). A sentence with a
+    number or a forbidden mark is dropped (the rest is kept); list markers and markdown emphasis are removed."""
+    raw = _THINK.sub("", text or "").replace("<think>", "").replace("</think>", "")
+    raw = _ELENCO.sub("", raw).replace("**", "").replace("__", "")
+    frasi = [f for f in _FRASI.split(pulisci(raw)) if f and not _VIETATE.search(f)]
+    text = " ".join(frasi).strip()
     lo, hi = LIMITI[parte]
     if not lo <= len(text) <= hi:
-        return None
-    if _VIETATE.search(text):
         return None
     words = set(re.findall(r"[a-zàèéìòù]+", text.lower()))
     if len(words & _ITALIANE) < 3:
@@ -98,8 +105,8 @@ def valida(parte: str, text: str) -> str | None:
     return text
 
 
-def _body(model: str, parte: str, prompt: str) -> dict[str, Any]:
-    return {"model": model, "temperature": 0.4, "max_tokens": MAX_TOKENS[parte],
+def _body(model: str, parte: str, prompt: str, attempt: int = 0) -> dict[str, Any]:
+    return {"model": model, "temperature": 0.4 if attempt == 0 else 0.2, "max_tokens": MAX_TOKENS[parte],
             "messages": [{"role": "system", "content": SISTEMA}, {"role": "user", "content": prompt}]}
 
 
@@ -119,21 +126,24 @@ async def narra(sm: async_sessionmaker[AsyncSession], redis, f: Fatti) -> dict[s
     if f.notizie:
         pieces.append(("notizie", _prompt_notizie(f)))
     out: dict[str, str] = {}
-    try:
+    try:  # an unreachable model (LlmUnavailable) ends the narration: templates for the rest
         async with gateway.use_source(prep, sm, redis) as src:
             for parte, prompt in pieces:
-                try:
-                    text, secs = await src.chat(_body(src.model, parte, prompt))  # type: ignore[attr-defined]
-                except (LlmUnavailable, LlmRejected) as e:
-                    log.info("podcast: local model did not answer for %s (%s)", parte, e)
-                    if isinstance(e, LlmUnavailable):
+                for attempt in range(TENTATIVI):
+                    try:
+                        text, secs = await src.chat(  # type: ignore[attr-defined]
+                            _body(src.model, parte, prompt, attempt))
+                    except LlmRejected as e:
+                        log.info("podcast: local model refused %s (%s)", parte, e)
                         break
-                    continue
-                ok = valida(parte, text)
-                log.info("podcast: %s from the local model in %.1f s: %s", parte, secs,
-                         "accepted" if ok else "rejected")
-                if ok:
-                    out[parte] = ok
+                    ok = valida(parte, text)
+                    log.info("podcast: %s from the local model in %.1f s: %s", parte, secs,
+                             "accepted" if ok else "rejected")
+                    if ok:
+                        out[parte] = ok
+                        break
+    except LlmUnavailable as e:
+        log.info("podcast: local model not answering (%s): templates for the rest", e)
     except Exception:
         log.warning("podcast: local model narration failed", exc_info=True)
     return out

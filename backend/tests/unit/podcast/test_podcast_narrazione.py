@@ -23,19 +23,28 @@ def test_strips_thinking_and_quotes():
     assert nr.valida("notizie", f"<think>ragiono…</think>\n«{GOOD_NEWS}»") == GOOD_NEWS
 
 
+@pytest.mark.parametrize("extra", [
+    " Il titolo perde il 3%.", " Il titolo perde tre per cento.", " Un affare da due miliardi.",
+    " Prezzo a cento dollari.",
+])
+def test_sentences_with_numbers_are_dropped(extra):
+    assert nr.valida("notizie", GOOD_NEWS + extra) == GOOD_NEWS
+
+
+def test_list_markers_and_bold_removed():
+    lines = "\n".join(f"- **{s}**" for s in GOOD_NEWS.split(". "))
+    out = nr.valida("notizie", lines)
+    assert out is not None and "-" not in out[:2] and "**" not in out and "Uber" in out
+
+
 @pytest.mark.parametrize("bad", [
-    GOOD_NEWS + " Il titolo perde il 3%.",
-    GOOD_NEWS + " Il titolo perde tre per cento.",
-    GOOD_NEWS + " Un affare da due miliardi.",
-    GOOD_NEWS + " Prezzo a cento dollari.",
-    "- " + GOOD_NEWS,
-    "**Notizie** " + GOOD_NEWS,
+    "Il titolo perde il 3%. Un affare da due miliardi.",
     "Too short.",
     ("Uber was downgraded to sell by Arete Research and the shares fell sharply in the session today as markets "
      "weighed the outlook for ride hailing companies across the world after a long rally in the sector."),
     "x" * 2000,
 ])
-def test_rejects(bad):
+def test_rejects(bad):  # nothing left, English, too long
     assert nr.valida("notizie", bad) is None
 
 

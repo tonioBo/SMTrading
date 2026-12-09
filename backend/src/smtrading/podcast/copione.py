@@ -253,7 +253,7 @@ def _notizie_modello(f: Fatti) -> str:
         frase = f"una notizia {verso} {chi}, riguardo {tema}".replace("  ", " ")
         if n.nostra:
             frase += ": un titolo che seguiamo da vicino"
-        out.append(("Attenzione: " if n.grave else "") + frase[0].upper() + frase[1:] + ".")
+        out.append(("Attenzione: " + frase if n.grave else frase[0].upper() + frase[1:]) + ".")
     return " ".join(out)
 
 

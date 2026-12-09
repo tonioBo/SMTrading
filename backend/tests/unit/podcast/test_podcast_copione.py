@@ -83,7 +83,7 @@ def test_news_narration_used_when_given_else_template():
     assert "Giornata difficile per Uber" in with_llm.segmenti[3].testo
     assert "In breve: una giornata tranquilla." in with_llm.segmenti[0].testo
     plain = cp.componi(f)
-    assert ("Attenzione: Una notizia negativa su Uber, riguardo i giudizi degli analisti: "
+    assert ("Attenzione: una notizia negativa su Uber, riguardo i giudizi degli analisti: "
             "un titolo che seguiamo da vicino.") in plain.segmenti[3].testo
     assert "In breve: oggi un'operazione eseguita, una posizione aperta" in plain.segmenti[0].testo
     assert "nessuna notizia di rilievo" in cp.componi(_fatti(notizie=[])).segmenti[3].testo
