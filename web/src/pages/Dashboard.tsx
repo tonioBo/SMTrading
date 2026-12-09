@@ -375,6 +375,10 @@ function PortfolioTable({ portfolios }: { portfolios: DashboardData["portfolios"
   );
 }
 
+/** Owner 09/12, only the real accounts: every listed portfolio is real money, so the
+ * KPIs are theirs (summed apart by the server), never a simulated «Equity totale». */
+const realOnly = (data: DashboardData) => data.portfolios.length > 0 && data.portfolios.every((p) => p.real) && (data.real_money ?? []).length > 0;
+
 export default function Dashboard() {
   const { data, isError, live, dataUpdatedAt } = useDashboard();
   const goals = useGoalsProgress().data;
@@ -409,24 +413,41 @@ export default function Dashboard() {
         ) : (
           <>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <Kpi title="Equity totale">
-                <Money value={data.total_equity_eur} />
-                {(data.excluded_from_goals ?? []).length > 0 && (
-                  <p className="mt-1 text-xs font-normal text-muted" data-testid="excluded-from-goals">
-                    di cui fuori dagli obiettivi:{" "}
-                    {data.excluded_from_goals!.map((p) => `${p.name} ${p.equity_eur == null ? "n.d." : formatMoney(p.equity_eur, "EUR")}`).join(", ")}
-                  </p>
-                )}
-                {(data.real_money ?? []).length > 0 && (
-                  <p className="mt-1 text-xs font-normal text-muted" data-testid="real-money">
-                    <span className="font-semibold text-loss">🔴 denaro reale</span>, a parte (non sommato):{" "}
-                    {data.real_money!.map((p) => `${p.name} ${p.equity_eur == null ? "n.d." : formatMoney(p.equity_eur, "EUR")}`).join(", ")}
-                  </p>
-                )}
-              </Kpi>
-              <Kpi title="P&L del giorno">
-                <Pnl value={data.day_pnl_eur} pct={data.day_pnl_pct} />
-              </Kpi>
+              {realOnly(data) ? (
+                <>
+                  <Kpi title="Equity conti reali">
+                    <Money value={data.real_equity_eur ?? null} />
+                    <p className="mt-1 text-xs font-normal text-muted" data-testid="real-money">
+                      <span className="font-semibold text-loss">🔴 REALE</span> ·{" "}
+                      {data.real_money!.map((p) => `${p.name} ${p.equity_eur == null ? "n.d." : formatMoney(p.equity_eur, "EUR")}`).join(", ")}
+                    </p>
+                  </Kpi>
+                  <Kpi title="P&L del giorno">
+                    <Pnl value={data.real_day_pnl_eur ?? null} pct={data.real_day_pnl_pct ?? null} />
+                  </Kpi>
+                </>
+              ) : (
+                <>
+                <Kpi title="Equity totale">
+                  <Money value={data.total_equity_eur} />
+                  {(data.excluded_from_goals ?? []).length > 0 && (
+                    <p className="mt-1 text-xs font-normal text-muted" data-testid="excluded-from-goals">
+                      di cui fuori dagli obiettivi:{" "}
+                      {data.excluded_from_goals!.map((p) => `${p.name} ${p.equity_eur == null ? "n.d." : formatMoney(p.equity_eur, "EUR")}`).join(", ")}
+                    </p>
+                  )}
+                  {(data.real_money ?? []).length > 0 && (
+                    <p className="mt-1 text-xs font-normal text-muted" data-testid="real-money">
+                      <span className="font-semibold text-loss">🔴 denaro reale</span>, a parte (non sommato):{" "}
+                      {data.real_money!.map((p) => `${p.name} ${p.equity_eur == null ? "n.d." : formatMoney(p.equity_eur, "EUR")}`).join(", ")}
+                    </p>
+                  )}
+                </Kpi>
+                <Kpi title="P&L del giorno">
+                  <Pnl value={data.day_pnl_eur} pct={data.day_pnl_pct} />
+                </Kpi>
+                </>
+              )}
               <Kpi title="Portafogli">
                 <span className="num">{data.portfolios.length}</span>
                 <ModeCounts counts={data.mode_counts} />

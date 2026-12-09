@@ -27,6 +27,14 @@ real money is never summed with the simulated one): listed with their equity and
 like the others, left out of every total and of `excluded_from_goals`, and summed apart
 in `real_money` ([{id, name, equity_eur}]) and `real_equity_eur` (null without any).
 
+Owner 09/12 («ora i conti da far apparire ovunque solo quelli reali»): the summary, its
+list, margin alerts and held symbols cover only the general views' portfolios
+(`general_portfolio_ids`: the real-money ones), so the simulated totals are 0 and the
+real accounts are summed apart in `real_equity_eur`, `real_day_pnl_eur` and
+`real_day_pnl_pct` (their day P&L over their day_open equity; null without any).
+`/dashboard/modes` (the safety banner) still counts every live portfolio and
+`/dashboard/equity` (no longer drawn by the web app) is unchanged.
+
 Archived portfolios (Task 13) are left out of everything: totals, list, margin alerts and
 the equity curves (their whole history).
 """
@@ -62,6 +70,7 @@ from smtrading.portfolios.mode import (
 from smtrading.portfolios.models import (
     Portfolio,
     PortfolioStatus,
+    general_portfolio_ids,
     live_portfolio_ids,
     real_money_portfolio_ids,
 )
@@ -119,7 +128,7 @@ async def dashboard(session: DbSession, redis: RedisClient, qs: DisplayQuotes) -
 
 async def _dashboard(session, redis, qs) -> dict[str, Any]:
     portfolios = list(await session.scalars(
-        select(Portfolio).where(Portfolio.status != PortfolioStatus.archived)
+        select(Portfolio).where(Portfolio.id.in_(general_portfolio_ids()))
         .order_by(Portfolio.name)
     ))
     # one quote batch for every portfolio instead of one (or one per symbol) each
@@ -132,6 +141,8 @@ async def _dashboard(session, redis, qs) -> dict[str, Any]:
     excluded: list[dict[str, Any]] = []
     real_money: list[dict[str, Any]] = []
     real_equity: Decimal | None = None
+    real_pnl: Decimal | None = None
+    real_pct_pnl = real_pct_base = Decimal(0)
     items = []
     links = await portfolio_links(session, portfolios)
     real_ids = set(await session.scalars(real_money_portfolio_ids()))
@@ -161,6 +172,11 @@ async def _dashboard(session, redis, qs) -> dict[str, Any]:
         if real:  # shown, never summed with the simulated money
             real_money[-1]["equity_eur"] = to_jsonable(quantize_money(v.equity_eur, "EUR"))
             real_equity = (real_equity or Decimal(0)) + v.equity_eur
+            if pnl is not None:
+                real_pnl = (real_pnl or Decimal(0)) + pnl
+            if pct is not None:
+                real_pct_pnl += pnl
+                real_pct_base += base
             continue
         if p.in_totals:
             goals_equity += v.equity_eur
@@ -188,7 +204,7 @@ async def _dashboard(session, redis, qs) -> dict[str, Any]:
         select(Notification)
         .where(
             Notification.kind.in_(MARGIN_ALERT_KINDS),
-            Notification.portfolio_id.in_(live_portfolio_ids()),
+            Notification.portfolio_id.in_(general_portfolio_ids()),
         )
         .order_by(Notification.created_at.desc(), Notification.id.desc())
         .limit(MAX_MARGIN_ALERTS)
@@ -202,6 +218,10 @@ async def _dashboard(session, redis, qs) -> dict[str, Any]:
         "real_money": real_money,
         "real_equity_eur": (None if real_equity is None
                             else to_jsonable(quantize_money(real_equity, "EUR"))),
+        "real_day_pnl_eur": (None if real_pnl is None
+                             else to_jsonable(quantize_money(real_pnl, "EUR"))),
+        "real_day_pnl_pct": (to_jsonable((real_pct_pnl / real_pct_base * 100).quantize(_PCT_Q))
+                             if real_pct_base > 0 else None),
         "portfolios": items,
         "modes": modes,
         "mode_counts": mode_counts((p, links.get(p.broker_link_id)) for p in portfolios),
@@ -219,7 +239,7 @@ async def _dashboard(session, redis, qs) -> dict[str, Any]:
         # the web app follows their quotes (WS) to refresh the values in real time
         "held_symbols": list(await session.scalars(
             select(Position.symbol).distinct()
-            .where(Position.portfolio_id.in_(live_portfolio_ids()), holds_a_lot())
+            .where(Position.portfolio_id.in_(general_portfolio_ids()), holds_a_lot())
             .order_by(Position.symbol)
         )),
         "worker_heartbeat_age_s": await _heartbeat_age(redis),
