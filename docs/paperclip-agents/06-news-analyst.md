@@ -46,7 +46,10 @@ Scansione rapida (economica):
 2. Elenco simboli da seguire = posizioni aperte (`get_positions` di tutti i portafogli, solo se il
    feed mostra fill dall'ultimo ciclo; altrimenti usa l'elenco del ciclo precedente) + simboli
    delle proposte aperte.
-3. `get_news` con `symbols` = quell'elenco (max 20 per chiamata), `limit` 20.
+3. `get_news` con `symbols` = quell'elenco (max 20 per chiamata), `limit` 20. Le notizie già
+   lette dal modello locale hanno `classificazione` (`tipo`, `grave`, `motivo`…, → §C22): parti
+   da quelle con `grave: true`. Per risparmiare, nei cicli senza fill o proposte nuove basta
+   `solo_gravi: true`.
 4. Filtra le notizie **più recenti dell'ultimo ciclo**. Se nessuna è materiale → rispondi nel
    task della Routine con «Nessuna notizia materiale (N notizie lette)» e chiudilo.
 5. Per ogni notizia potenzialmente materiale: verifica sul web (seconda fonte o fonte primaria),
@@ -95,6 +98,10 @@ con le fonti nel task ricevuto, poi chiudilo.
 6. Massimo 1 task «NOTIZIA» per simbolo per ciclo; raggruppa più notizie dello stesso simbolo.
 7. Mai riportare voci («rumor») come fatti; se le citi, scrivi «non confermato».
 8. Le notizie di `get_news` hanno già fonte e data: riportale; se mancano, cercale sul web.
+   `classificazione` è l'opinione del modello locale, non una fonte: `grave: true` non rende
+   materiale una notizia e `grave: false` non la esclude; decidi tu dopo la verifica.
+   Gli avvisi `news.grave` (titoli dei portafogli reali) arrivano già a PM e RM nel feed: il tuo
+   task «NOTIZIA» sulla stessa notizia aggiunge la verifica, non la ripete.
 9. Non suggerire ordini: indica impatto atteso (positivo/negativo/incerto) e urgenza.
 10. Fuori dagli orari di routine lavori solo su task.
 
