@@ -5,8 +5,10 @@
  * gain (its `pace`, dashed) and the gap today (AVANTI/INDIETRO), each portfolio's gain as
  * a ranking. Pure. A real-money portfolio (`real`, owner 08/12) is never summed: out of
  * the «Totale» and of the ranking, ranked apart (`real`). With only real accounts (owner
- * 09/12) the gain, headline and ranking are theirs (`realOnly`, «Conti reali»); the TV data
- * carries no deposits, so a deposit there reads as a gain.
+ * 09/12) the gain, headline and ranking are theirs (`realOnly`, «Conti reali»). The real
+ * accounts count net of deposits and withdrawals (each portfolio's `flows`), as the
+ * dashboard's «Conti reali»: a deposit is not a gain (older servers: no flows, the plain
+ * change). The campaign goal's own figures (AVANTI/INDIETRO) are the goal's.
  *
  * Each portfolio's series opens on its value at the campaign start (`start_eur`, the last
  * before it) at `start_at`, then its value of each day at that day's end (`day_ends`: now
@@ -16,7 +18,7 @@
 import type { EquityHistory, EquityHistoryGoalLine, EquityHistoryPortfolio } from "@/api/hooks/equityHistory";
 import type { TvCampaignChartData } from "@/api/tvTypes";
 import type { ChartPoint } from "@/lib/lineChart";
-import { countedPortfolios, focusGoal, gainPoints, goalTrajectory, headline, ranking, realPortfolios, totalGainPoints, type Headline, type RankRow } from "@/lib/totalTrend";
+import { countedPortfolios, focusGoal, gainPoints, goalTrajectory, headline, netPortfolios, ranking, realPortfolios, totalGainPoints, type Headline, type RankRow } from "@/lib/totalTrend";
 
 const CAMPAIGN_GOAL = "campaign";
 
@@ -52,6 +54,10 @@ export function campaignHistory(data: TvCampaignChartData): EquityHistory | null
       change_eur: change == null ? null : change.toFixed(2),
       change_pct: change != null && Number(first) > 0 ? ((change / Number(first)) * 100).toFixed(2) : null,
       goal: null,
+      ...(p.flows !== undefined && {
+        flows: p.flows,
+        flows_eur: p.flows == null ? null : (p.flows.reduce((sum, f) => sum + cents(f.eur), 0) / 100).toFixed(2),
+      }),
     };
   });
   const g = data.goal;
@@ -101,9 +107,10 @@ export function campaignTrend(data: TvCampaignChartData): CampaignTrend | null {
   const h = campaignHistory(data);
   if (!h) return null;
   const real = realPortfolios(h);
+  const realNet = netPortfolios(real);
   const realOnly = countedPortfolios(h).length === 0 && real.length > 0;
-  const gain = realOnly ? gainPoints(real) : totalGainPoints(h);
-  const head = realOnly ? headline(h, "1m", { portfolios: real }) : headline(h, "1m");
+  const gain = realOnly ? gainPoints(real, { net: true }) : totalGainPoints(h);
+  const head = realOnly ? headline(h, "1m", { portfolios: realNet }) : headline(h, "1m");
   if (!head || gain.length === 0) return null;
   const from = Date.parse(h.start!);
   const to = data.end_at ? Date.parse(data.end_at) : localMidnight(data.campaign.end, 1);
@@ -112,8 +119,8 @@ export function campaignTrend(data: TvCampaignChartData): CampaignTrend | null {
     gain,
     goal: goalTrajectory(h, focusGoal(h), gain),
     head: { ...head, since: `dal ${d}/${m}` },
-    rank: realOnly ? ranking(h, real) : ranking(h),
-    real: realOnly ? { rows: [], axis: 0 } : ranking(h, real),
+    rank: realOnly ? ranking(h, realNet) : ranking(h),
+    real: realOnly ? { rows: [], axis: 0 } : ranking(h, realNet),
     realOnly,
     from,
     to: Math.max(to, gain[gain.length - 1].t),

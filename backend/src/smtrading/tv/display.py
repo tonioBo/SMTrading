@@ -23,7 +23,9 @@ for admins). No secret, no free text of an alert: titles and times only.
                       change since the start beside the original's; never in `total`)
                       and `start_eur` (its value at the campaign start: the last before
                       it); `start_at`/`end_at` the campaign's local midnights, `day_ends`
-                      the instant of each day's value (its end; now for today): the TV
+                      the instant of each day's value (its end; now for today), `flows`
+                      its deposits and withdrawals after its first point ([{ts, eur}], as
+                      `equity-history`: the real accounts' gain is net of them): the TV
                       draws the gain in EUR since the start against the goal's pace, as
                       the dashboard «Andamento»
     lab_screen        «Sperimentatore»: in `tv.lab_screen` (the Laboratorio at a glance)
@@ -71,7 +73,7 @@ from smtrading.goals.progress import local_midnight
 from smtrading.neurograph.export import day_bounds
 from smtrading.options.display import contracts_of, option_label
 from smtrading.options.models import OptionContract
-from smtrading.performance.history import goal_pace
+from smtrading.performance.history import goal_pace, portfolio_flows
 from smtrading.portfolios.models import Portfolio, real_money_portfolio_ids, shown_portfolio_ids
 from smtrading.positions.models import Position, holds_a_lot
 from smtrading.risk.models import EquitySnapshot, SnapshotKind
@@ -606,7 +608,28 @@ async def _chart_twins(session: AsyncSession, ports, start: date, days: list[dat
     return out
 
 
-async def _chart_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
+async def _chart_flows(session: AsyncSession, qs: Any, ids: list, seeds: dict,
+                       series: dict[Any, list[Decimal | None]], start_at: datetime,
+                       day_ends: list[datetime], now: datetime) -> dict[Any, Any]:
+    """portfolio -> its deposits and withdrawals after its first point on the chart
+    (`start_at` with a value before the start, else the end of its first day), [{ts, eur}]
+    in EUR as `equity-history` carries them (`performance.history.portfolio_flows`; None:
+    a currency without a rate): the TV takes them out of the change of the real accounts,
+    as the dashboard's «Conti reali». Empty without the quotes."""
+    if qs is None:
+        return {}
+    firsts: dict[Any, list] = {}
+    for pid in ids:
+        if pid in seeds:
+            firsts[pid] = [(start_at, seeds[pid])]
+        else:
+            k = next((k for k, v in enumerate(series[pid]) if v is not None), None)
+            if k is not None:
+                firsts[pid] = [(day_ends[k], series[pid][k])]
+    return await portfolio_flows(session, qs, firsts, now)
+
+
+async def _chart_body(session: AsyncSession, now: datetime, qs: Any = None) -> dict[str, Any]:
     tz = get_settings().tz
     zone = ZoneInfo(tz)
     data = load_roadmap()
@@ -661,6 +684,9 @@ async def _chart_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
             "elapsed_pct": elapsed_pct(period, now.astimezone(zone)),
             "pace": pace, "expected_eur": _expected_today(pace),
         }
+    start_at = local_midnight(start, zone)
+    day_ends = [min(now, local_midnight(d + timedelta(days=1), zone)) for d in days]
+    flows = await _chart_flows(session, qs, ids, seeds, series, start_at, day_ends, now)
     notes = list(live["notes"])
     if days and all(v is None for v in total):
         notes.append("Nessun valore registrato nei giorni della campagna.")
@@ -668,16 +694,18 @@ async def _chart_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
         "screen": "campaign_chart", "now": now,
         "campaign": {"name": await _campaign_name(session, c), **live["campaign"]},
         "days": days, "total": total, "total_real": only_real,
-        "start_at": local_midnight(start, zone),
+        "start_at": start_at,
         "end_at": local_midnight(end + timedelta(days=1), zone),
-        "day_ends": [min(now, local_midnight(d + timedelta(days=1), zone)) for d in days],
+        "day_ends": day_ends,
         "portfolios": [{"id": str(p.id), "name": p.name, "code": p.code,
                         "real": p.id in real, "start_eur": seeds[p.id].quantize(_PCT) if p.id in seeds else None,
-                        "values": series[p.id], "twin": twins.get(p.id)} for p in ports],
+                        "values": series[p.id], "twin": twins.get(p.id),
+                        "flows": flows.get(p.id, [])} for p in ports],
         "goal": chart_goal,
         "equity": live["equity"], "notes": notes,
     }
 
 
-async def campaign_chart_screen(session: AsyncSession, *, now: datetime) -> dict[str, Any]:
-    return await _chart_cache.get("chart", lambda: _chart_body(session, now))
+async def campaign_chart_screen(session: AsyncSession, *, now: datetime,
+                                qs: Any = None) -> dict[str, Any]:
+    return await _chart_cache.get("chart", lambda: _chart_body(session, now, qs))

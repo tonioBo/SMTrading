@@ -5,9 +5,15 @@ import { GoalLine } from "@/components/TotalTrendCard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { signedNumber } from "@/lib/lineChart";
-import { focusGoal, gainPoints, goalTrajectory, headline } from "@/lib/totalTrend";
+import { portfolioTrend, type PortfolioTrend } from "@/lib/totalTrend";
 
 const CHANGE_HINT = "include depositi e prelievi, come gli obiettivi";
+const NET_HINT = "al netto di depositi e prelievi";
+const FLOWS_LABEL: Record<NonNullable<PortfolioTrend["flows"]>["kind"], string> = {
+  deposit: "depositi",
+  withdrawal: "prelievi",
+  both: "depositi e prelievi",
+};
 
 const eur = (v: number) => `${signedNumber(v, 2)} €`;
 const pct = (v: number) => `${signedNumber(v, 2)}%`;
@@ -16,7 +22,9 @@ const tone = (v: number) => (Number(v.toFixed(2)) < 0 ? "text-loss" : "text-gain
 /**
  * The portfolio page's «Andamento», in the dashboard's language (TotalTrendCard) for one
  * portfolio:
- * - Headline: «Portafoglio: +X € (+Y%)» since the range start and, when the portfolio has
+ * - Headline: «Portafoglio: +X € (+Y%)» since the range start (without its own goal net of
+ *   deposits and withdrawals, as the dashboard's «Conti reali», with the period's flows on
+ *   a line of their own; with it, the goal's measure: lib/totalTrend portfolioTrend) and, when the portfolio has
  *   its own active «at least» goal running today (the server's `focus_goal_id` with
  *   `portfolio_id`), where that goal says it should be today and the gap in €.
  * - Chart: the portfolio's gain in € (green above 0, red below), that goal's pace dashed.
@@ -33,13 +41,7 @@ export function PortfolioTrendCard({ portfolioId }: { portfolioId: string }) {
   if (data && (data.focus_goal_id != null) !== ownGoal) setOwnGoal(data.focus_goal_id != null);
   const ranges = ownGoal ? TOTAL_TREND_RANGES : EQUITY_HISTORY_RANGES;
   const active = range === "goal" && !ownGoal ? "1m" : range;
-  const view = useMemo(() => {
-    if (!data) return null;
-    const mine = data.portfolios.filter((p) => p.id === portfolioId);
-    const gain = gainPoints(mine);
-    const goal = focusGoal(data, "portfolio");
-    return { gain, goal: goalTrajectory(data, goal, gain, mine), head: headline(data, range, { portfolios: mine, scope: "portfolio" }) };
-  }, [data, range, portfolioId]);
+  const view = useMemo(() => (data ? portfolioTrend(data, range, portfolioId) : null), [data, range, portfolioId]);
 
   return (
     <Card>
@@ -71,6 +73,11 @@ export function PortfolioTrendCard({ portfolioId }: { portfolioId: string }) {
                 </span>
                 <span className="text-sm text-muted"> {view.head.since}</span>
               </p>
+              {view.flows && (
+                <p className="text-sm text-muted" data-testid="trend-flows">
+                  {FLOWS_LABEL[view.flows.kind]} nel periodo: <span className="num">{eur(view.flows.eur)}</span>
+                </p>
+              )}
               {view.head.goal && <GoalLine g={view.head.goal} />}
             </div>
             <TotalTrendChart
@@ -81,7 +88,7 @@ export function PortfolioTrendCard({ portfolioId }: { portfolioId: string }) {
               label="Portafoglio"
               ariaLabel={`Guadagno del portafoglio in euro ${view.head.since}${view.goal.length > 0 ? ", con la linea dell'obiettivo" : ""}`}
             />
-            <p className="text-xs text-muted">{CHANGE_HINT}</p>
+            <p className="text-xs text-muted">{view.net ? NET_HINT : CHANGE_HINT}</p>
           </>
         )}
       </CardContent>

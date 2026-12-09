@@ -239,3 +239,38 @@ export function trendTip(gain: ChartPoint[], trajectory: ChartPoint[], t: number
   const goal = interpolate(trajectory, p.t);
   return { total: p.v, goal: goal == null ? null : round2(goal), gap: goal == null ? null : round2(p.v - goal) };
 }
+
+export interface PortfolioTrend {
+  gain: ChartPoint[];
+  goal: ChartPoint[];
+  head: Headline | null;
+  /** true: the gain and the headline are net of deposits and withdrawals */
+  net: boolean;
+  /** when net and there were some in the range: their sum in € and what they were */
+  flows: { eur: number; kind: "deposit" | "withdrawal" | "both" } | null;
+}
+
+/**
+ * The portfolio page's «Andamento» (PortfolioTrendCard) for `portfolioId`. Owner 09/12:
+ * without its own goal the change is net of deposits and withdrawals (`flows`), as the
+ * dashboard's «Conti reali» counts it — the cards of the real accounts sum to that
+ * figure over the same range. With its own goal it is the goal's measure (deposits
+ * included, as the Goals page), so the gain and the goal's pace stay on one scale.
+ * Without `flows_eur` (an older server, a currency without a rate) the plain change.
+ */
+export function portfolioTrend(data: EquityHistory, range: EquityHistoryRange, portfolioId: string): PortfolioTrend {
+  const mine = data.portfolios.filter((p) => p.id === portfolioId);
+  const goal = focusGoal(data, "portfolio");
+  const net = goal == null && mine.length > 0 && mine.every((p) => p.flows_eur != null);
+  const gain = gainPoints(mine, { net });
+  const head = headline(data, range, { portfolios: net ? netPortfolios(mine) : mine, scope: "portfolio" });
+  let flows: PortfolioTrend["flows"] = null;
+  if (net) {
+    const total = mine.reduce((sum, p) => sum + cents(p.flows_eur!), 0);
+    const moves = mine.flatMap((p) => p.flows ?? []).map((f) => cents(f.eur));
+    const ins = moves.some((v) => v > 0);
+    const outs = moves.some((v) => v < 0);
+    if (total !== 0 || (ins && outs)) flows = { eur: total / 100, kind: ins && outs ? "both" : total < 0 ? "withdrawal" : "deposit" };
+  }
+  return { gain, goal: goalTrajectory(data, goal, gain, mine), head, net, flows };
+}

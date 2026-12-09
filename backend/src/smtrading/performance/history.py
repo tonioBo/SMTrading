@@ -127,13 +127,13 @@ async def _portfolios(session: AsyncSession, portfolio_id: UUID | None) -> list[
         .order_by(Portfolio.name)))
 
 
-async def _flows(session: AsyncSession, qs: Any, series: dict[UUID, list[Point]],
-                 now: datetime) -> dict[UUID, list[dict[str, Any]] | None]:
+async def portfolio_flows(session: AsyncSession, qs: Any, series: dict[UUID, list[Point]],
+                          now: datetime) -> dict[UUID, list[dict[str, Any]] | None]:
     """Each portfolio's deposits and withdrawals after its first point up to `now`
     ([{ts, eur}], one per journal, in EUR at today's rate as `risk.daily_loss.
     net_cash_flows_eur` values them; a reversal of one counts too): what the client takes
     out of the change so a deposit is not a gain. None for a portfolio whose currency has
-    no rate."""
+    no rate. Only the first point of each series is read (the TV chart passes just that)."""
     firsts = {pid: pts[0][0] for pid, pts in series.items() if pts}
     if not firsts:
         return {}
@@ -439,7 +439,7 @@ async def equity_history(session: AsyncSession, range_: str, *, now: datetime,
                                           start, now, zone)
     real = set(await session.scalars(
         real_money_portfolio_ids().where(Portfolio.id.in_(ids)))) if ids else set()
-    flows = await _flows(session, qs, series, now) if qs is not None else {}
+    flows = await portfolio_flows(session, qs, series, now) if qs is not None else {}
     return {
         "range": range_, "start": start, "end": now, "goal_pct": goal_pct,
         "portfolios": [_item(p, series.get(p.id, []), goals.get(p.id), p.id in real,

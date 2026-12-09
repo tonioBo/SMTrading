@@ -283,6 +283,26 @@ describe("«Andamento della campagna»", () => {
     expect(screen.getAllByTestId("tv-rank-row")).toHaveLength(2);
   });
 
+  it("the real accounts net of deposits (owner 09/12): a deposit is not a gain, as on the dashboard", async () => {
+    const ports = chart().portfolios.map((p) => ({ ...p, real: true, flows: [] as { ts: string; eur: string }[] }));
+    ports[0] = { ...ports[0], flows: [{ ts: chart().day_ends![1], eur: "160.00" }] };
+    body = chart({ portfolios: ports, total_real: true });
+    render(<CampaignChartScreen />);
+    // +250 € of which 160 € deposited
+    expect(await screen.findByTestId("tv-trend-headline")).toHaveTextContent("Conti reali:+90,00 € (+0,90%)");
+    const rows = screen.getAllByTestId("tv-rank-row");
+    expect(rows.map((r) => within(r).getByText(/Azioni|Cripto/).textContent)).toEqual(["Cripto", "Azioni"]);
+    expect(rows[1]).toHaveTextContent("+40,00 €");
+  });
+
+  it("a real account beside the counted ones: ranked apart net of its deposits", async () => {
+    body = chart({ portfolios: [...chart().portfolios, { id: "r1", name: "Reale Italia", code: "RIT", start_eur: "500", values: ["500", "510", "520"], real: true, flows: [{ ts: chart().day_ends![1], eur: "15.00" }] }] });
+    render(<CampaignChartScreen />);
+    const real = await screen.findByRole("list", { name: "Conti reali" });
+    expect(within(real).getByTestId("tv-real-row")).toHaveTextContent("Reale Italia+5,00 €+1,00%");
+    expect(screen.getByTestId("tv-trend-headline")).toHaveTextContent("Totale:+250,00 €");
+  });
+
   it("an older server (no instants, no pace): the gain from the first values, no goal line", async () => {
     const old = chart({ start_at: undefined, end_at: undefined, day_ends: undefined });
     body = { ...old, portfolios: old.portfolios.map((p) => ({ ...p, start_eur: undefined })), goal:{ label: "+10%", start_eur: "10000", target_eur: "11000", current_eur: "10250", pct: "2.5", target_pct: "10" } };
