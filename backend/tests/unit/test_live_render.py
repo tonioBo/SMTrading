@@ -165,8 +165,8 @@ def test_news_alerts_are_loud_at_night():
     from smtrading.telegram.models import TelegramOutbox
     from smtrading.telegram.outbox import LIVE_CATEGORY, loud_at_night
 
-    common = dict(symbol="MSI", title="Truist Securities Downgrades Motorola Solutions to Hold", link=None,
-                  tipo="giudizio_analisti", motivo="Downgrade")
+    common = {"symbol": "MSI", "title": "Truist Securities Downgrades Motorola Solutions to Hold", "link": None,
+              "tipo": "giudizio_analisti", "motivo": "Downgrade"}
     held = render_alert(**{**common, "holdings": [("REA", Decimal("0.035"), Decimal(553))], "watch": []})
     watched = render_alert(**{**common, "holdings": [], "watch": [("REA", "segnale d'ingresso STR-406 (scatterebbe ora)")]})
     assert held.startswith("📌 IN PORTAFOGLIO") and watched.startswith("👀 IN OSSERVAZIONE")
