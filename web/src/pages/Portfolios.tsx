@@ -48,9 +48,9 @@ const baseColumns: Column<Portfolio>[] = [
         {p.live_state ? (
           <span
             className="ml-2 inline-flex items-center rounded-md border border-border px-2 py-0.5 text-xs text-muted"
-            title="Denaro vero: mostrato come gli altri, mai sommato ai totali né agli obiettivi complessivi"
+            title="Denaro vero: i portafogli mostrati sono i conti reali, fuori dai totali e dagli obiettivi complessivi"
           >
-            non sommato
+            🔴 conto reale
           </span>
         ) : p.in_totals === false && !p.twin_of_id && (
           <span

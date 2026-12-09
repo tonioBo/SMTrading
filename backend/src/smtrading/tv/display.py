@@ -639,10 +639,13 @@ async def _chart_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
             carried = own.get(d, carried)
             line.append(carried.quantize(_PCT) if carried is not None else None)
         series[pid] = line
+    # owner 09/12: only real accounts listed: the total is theirs (nothing simulated to
+    # mix with); otherwise the real ones are never summed
+    only_real = bool(ids) and all(pid in real for pid in ids)
     total: list[Decimal | None] = []
     for k in range(len(days)):
         vals = [series[pid][k] for pid in ids
-                if pid not in real and series[pid][k] is not None]  # real: never summed
+                if (only_real or pid not in real) and series[pid][k] is not None]
         total.append(sum(vals, Decimal(0)).quantize(_PCT) if vals else None)
     twins = await _chart_twins(session, ports, start, days, now, tz) if ids else {}
     goal = live["goal"]
@@ -664,7 +667,7 @@ async def _chart_body(session: AsyncSession, now: datetime) -> dict[str, Any]:
     return {
         "screen": "campaign_chart", "now": now,
         "campaign": {"name": await _campaign_name(session, c), **live["campaign"]},
-        "days": days, "total": total,
+        "days": days, "total": total, "total_real": only_real,
         "start_at": local_midnight(start, zone),
         "end_at": local_midnight(end + timedelta(days=1), zone),
         "day_ends": [min(now, local_midnight(d + timedelta(days=1), zone)) for d in days],

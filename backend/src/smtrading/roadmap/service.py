@@ -14,8 +14,9 @@ The file (written by hand in every SMTrading work, in plain Italian):
 `status` fatto | in_corso | prossimo | futuro; `owner` smtrading | neurograph | entrambi |
 matteo; item `kind` lavoro | esercitazione | esperimento | strumento | criterio | prova.
 
-Live numbers (`live_numbers`): the campaign day, the equity in EUR of the portfolios in the
-totals (`total_portfolio_ids`, latest snapshot each) and the progress of the campaign goal
+Live numbers (`live_numbers`): the campaign day, the equity in EUR of the general views'
+portfolios (`general_portfolio_ids`, owner 09/12: the real accounts; latest snapshot
+each) and the progress of the campaign goal
 (the active goal on the total matching `campaign.goal`), the drills done / planned (items
 `kind: esercitazione`), the days to the decision, the MCP tools that call Sestante
 (`flow.map.TOOL_DEST`). A missing goal or snapshot is None with a short note, never an
@@ -36,7 +37,7 @@ from smtrading.common.config import get_settings
 from smtrading.flow.map import TOOL_DEST
 from smtrading.goals.models import Goal
 from smtrading.goals.progress import goal_progress
-from smtrading.portfolios.models import total_portfolio_ids
+from smtrading.portfolios.models import general_portfolio_ids
 from smtrading.risk.models import EquitySnapshot
 
 STATUSES = ("fatto", "in_corso", "prossimo", "futuro")
@@ -249,9 +250,10 @@ async def _campaign_goal(session: AsyncSession, spec: dict) -> Goal | None:
 
 
 async def _equity(session: AsyncSession, now: datetime) -> dict | None:
-    """The latest snapshot of each portfolio in the totals, summed (EUR)."""
+    """The latest snapshot of each general views' portfolio, summed (EUR): owner 09/12,
+    the real-money ones (`general_portfolio_ids`; until then those in the totals)."""
     latest = (select(EquitySnapshot.portfolio_id, func.max(EquitySnapshot.ts).label("ts"))
-              .where(EquitySnapshot.portfolio_id.in_(total_portfolio_ids()),
+              .where(EquitySnapshot.portfolio_id.in_(general_portfolio_ids()),
                      EquitySnapshot.ts <= now)
               .group_by(EquitySnapshot.portfolio_id).subquery())
     rows = list(await session.execute(

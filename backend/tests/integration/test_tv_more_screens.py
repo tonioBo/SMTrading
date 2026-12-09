@@ -10,6 +10,7 @@ from decimal import Decimal as D
 
 import httpx
 import pytest
+from general_view import link_real_money
 from sqlalchemy import select
 from test_admin_tv import ALL_SCREENS, VIEWER_SCREENS, _client, _page, _token
 from test_admin_users import env  # noqa: F401  (the fixture)
@@ -122,6 +123,7 @@ async def _world(sm):
         hidden = Portfolio(name=f"H-{uuid.uuid4().hex[:8]}", in_totals=False)
         s.add_all([agent, camp, hidden])
         await s.flush()
+        await link_real_money(s, camp.id)  # owner 09/12: the TV shows the real accounts
         s.add(AgentPortfolio(agent_id=agent.id, portfolio_id=camp.id, permission="trade"))
         await s.commit()
         return sym, agent.id, camp.id, hidden.id
@@ -242,6 +244,7 @@ async def test_campaign_chart_day_by_day_without_test_portfolios(env, monkeypatc
         hidden = Portfolio(name=f"H-{uuid.uuid4().hex[:8]}", in_totals=False)
         s.add_all([a, b, hidden])
         await s.flush()
+        await link_real_money(s, a.id, b.id)  # owner 09/12: real accounts only
         s.add_all([
             _snap(a.id, noon(start) - timedelta(days=5), 900),  # before: carried in
             _snap(a.id, noon(start), 1000), _snap(a.id, noon(start) + timedelta(hours=3), 1010),
@@ -251,8 +254,9 @@ async def test_campaign_chart_day_by_day_without_test_portfolios(env, monkeypatc
         await s.commit()
         names = {a.name, b.name}
     body = (await v.get("/api/tv-display/campaign_chart")).json()
-    assert set(body) == {"screen", "now", "campaign", "days", "total", "portfolios", "goal",
-                         "equity", "notes", "start_at", "end_at", "day_ends"}
+    assert set(body) == {"screen", "now", "campaign", "days", "total", "total_real",
+                         "portfolios", "goal", "equity", "notes", "start_at", "end_at",
+                         "day_ends"}
     assert body["days"] == [(start + timedelta(days=k)).isoformat() for k in range(3)]
     num = lambda vs: [D(x) if x is not None else None for x in vs]
     mine = {p["name"]: num(p["values"]) for p in body["portfolios"] if p["name"] in names}
@@ -271,6 +275,7 @@ async def test_campaign_chart_day_by_day_without_test_portfolios(env, monkeypatc
     assert hidden.name not in {p["name"] for p in body["portfolios"]}
     # only these two portfolios have snapshots in this database
     assert num(body["total"]) == [1010, 1510, 1510]
+    assert body["total_real"] is True  # only real accounts: their sum
     assert {"name", "day", "total_days", "state"} <= set(body["campaign"])
 
 
@@ -380,6 +385,7 @@ async def test_markets_indices_followed_titles_and_sectors(env, monkeypatch):
         p = Portfolio(name=f"C-{uuid.uuid4().hex[:8]}", in_totals=True)
         s.add(p)
         await s.flush()
+        await link_real_money(s, p.id)
         s.add(Position(portfolio_id=p.id, symbol=sym, qty=D(3), avg_price=D(10)))
         await s.commit()
     env.qs.set_day_change(sym, D(102), D(100))
@@ -441,12 +447,13 @@ async def test_orders_screen_shows_the_real_money_portfolios_flagged(env):
     await _decision_order_fill(env.sm, sym, agent_id, hidden, now - timedelta(seconds=4),
                                reason="prova nascosta")
     body = (await v.get("/api/tv-display/orders")).json()
-    assert [(d["id"], d["real"]) for d in body["decisions"]] == [(rdid, True), (did, False)]
+    # owner 09/12: only real accounts (the campaign's one is real too), all flagged
+    assert [(d["id"], d["real"]) for d in body["decisions"]] == [(rdid, True), (did, True)]
     assert [(o["id"], o["real"]) for o in body["orders"]] == [(str(roid), True),
-                                                             (str(oid), False)]
+                                                             (str(oid), True)]
     assert body["decisions"][0]["orders"][0]["real"] is True
     assert [(f["order_id"], f["real"]) for f in body["fills"]] == [(str(roid), True),
-                                                                  (str(oid), False)]
+                                                                  (str(oid), True)]
     assert "prova nascosta" not in str(body)
 
 
@@ -473,8 +480,9 @@ async def test_campaign_screens_show_the_real_money_portfolios_never_summed(env,
     by_name = {p["name"]: p for p in chart["portfolios"]}
     assert by_name[real.name]["real"] is True
     assert [D(x) for x in by_name[real.name]["values"]] == [500, 500]
-    assert all(not p["real"] for n, p in by_name.items() if n != real.name)
-    assert [D(x) for x in chart["total"]] == [1000, 1000]  # the real 500 never summed
+    assert all(p["real"] for p in by_name.values())  # owner 09/12: real accounts only
+    # nothing simulated listed: the total is the real accounts' (1 000 + 500)
+    assert [D(x) for x in chart["total"]] == [1500, 1500] and chart["total_real"] is True
     screen = (await v.get("/api/tv-display/campaign")).json()
     ports = {p["name"]: p for p in screen["portfolios"]}
     assert ports[real.name]["real"] is True and D(ports[real.name]["equity_eur"]) == 500

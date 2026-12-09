@@ -334,7 +334,7 @@ export function CampaignChartScreen() {
   const pace = head?.goal;
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[2.1fr_1fr] gap-[1em]">
-      <Panel title="Guadagno del totale">
+      <Panel title={trend?.realOnly ? "Guadagno dei conti reali" : "Guadagno del totale"}>
         {!trend || !head ? (
           <>
             <div className="mb-[0.3em] text-[1.3em] text-[#cfd8f5]">{state}</div>
@@ -343,7 +343,7 @@ export function CampaignChartScreen() {
         ) : (
           <>
             <div className="flex flex-wrap items-baseline gap-x-[0.6em] text-[1.4em]" data-testid="tv-trend-headline">
-              <span className="font-medium">Totale:</span>
+              <span className="font-medium">{trend.realOnly ? "Conti reali:" : "Totale:"}</span>
               <span className="num text-[2em] font-semibold leading-none" style={{ color: toneOf(head.gain_eur) }}>
                 {signedEur(head.gain_eur)}
                 {head.gain_pct != null && <span className="text-[0.6em]"> ({signedPct(head.gain_pct)})</span>}
@@ -373,7 +373,7 @@ export function CampaignChartScreen() {
             <div className="mt-[0.3em] flex flex-wrap gap-x-[1.5em] text-[1.05em] text-[#cfd8f5]">
               <span className="flex items-center gap-[0.4em]">
                 <span className="inline-block h-[0.25em] w-[1.6em] rounded" style={{ background: TV_COLORS.ok }} aria-hidden />
-                guadagno del totale (rosso sotto zero)
+                {trend.realOnly ? "guadagno dei conti reali" : "guadagno del totale"} (rosso sotto zero)
               </span>
               {trend.goal.length > 0 && (
                 <span className="flex items-center gap-[0.4em]">
@@ -381,7 +381,11 @@ export function CampaignChartScreen() {
                   dove dovremmo essere, giorno per giorno
                 </span>
               )}
-              {data.equity && <span className="num ml-auto text-[#a9b5dc]">valore totale {formatMoney(data.equity.current_eur, "EUR")}</span>}
+              {data.equity && (
+                <span className="num ml-auto text-[#a9b5dc]">
+                  {trend.realOnly ? "valore dei conti reali" : "valore totale"} {formatMoney(data.equity.current_eur, "EUR")}
+                </span>
+              )}
             </div>
           </>
         )}

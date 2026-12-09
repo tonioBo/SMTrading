@@ -116,9 +116,9 @@ describe("Portfolios", () => {
     // only «Beta» is left out of the totals
     expect(within(table).getAllByText("fuori dai totali")).toHaveLength(1);
     expect(within(table).getByText("fuori dai totali").closest("tr")).toHaveTextContent("Beta");
-    // a real-money portfolio: «denaro reale, non sommato», not «fuori dai totali»
-    expect(within(table).getByText("non sommato").closest("tr")).toHaveTextContent("Reale Italia");
-    expect(within(table).getByText("non sommato")).toHaveAttribute("title", expect.stringContaining("mai sommato"));
+    // a real-money portfolio: «conto reale» (owner 09/12: the list shows only them), not «fuori dai totali»
+    expect(within(table).getByText("🔴 conto reale").closest("tr")).toHaveTextContent("Reale Italia");
+    expect(within(table).getByText("🔴 conto reale")).toHaveAttribute("title", expect.stringContaining("Denaro vero"));
     // a twin without agents is labelled as such
     expect(within(table).getByText("gemello senza agenti").closest("tr")).toHaveTextContent("Gemello · Alfa");
   });

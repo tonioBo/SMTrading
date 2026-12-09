@@ -1,7 +1,7 @@
 """The sounds of the TV screens: only real events, each with a stable id (the page plays a
 sound once per id; it synthesises the sounds itself, Web Audio).
 
-    fill_buy | fill_sell   an order filled (`fill:<id>`), portfolios counted in the totals
+    fill_buy | fill_sell   an order filled (`fill:<id>`), the general views' portfolios (owner 09/12: real)
     stop | target          the fill of a stop-loss / take-profit (role, or a stop type)
     health_bad             something turned red, once per incident
                            (`health:<key>:<since>:bad`)
@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from smtrading.admin.common import _invalid
 from smtrading.common.config import get_settings
 from smtrading.engine.models import Fill, Order, OrderType
-from smtrading.portfolios.models import total_portfolio_ids
+from smtrading.portfolios.models import general_portfolio_ids
 from smtrading.risk.models import AppSetting
 from smtrading.tv.models import TvDisplay
 
@@ -79,7 +79,7 @@ async def fill_events(session: AsyncSession, since: datetime, until: datetime) -
         select(Fill.id, Fill.symbol, Fill.side, Fill.created_at, Order.role, Order.type)
         .join(Order, Order.id == Fill.order_id)
         .where(Fill.created_at > since, Fill.created_at <= until,
-               Fill.portfolio_id.in_(total_portfolio_ids()))
+               Fill.portfolio_id.in_(general_portfolio_ids()))  # owner 09/12: real fills ring
         .order_by(Fill.created_at, Fill.id).limit(EVENTS_MAX))).all()
     out = []
     for r in rows:

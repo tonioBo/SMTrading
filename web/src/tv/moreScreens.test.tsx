@@ -275,6 +275,14 @@ describe("«Andamento della campagna»", () => {
     expect(screen.getByTestId("tv-trend-headline")).toHaveTextContent("+250,00 €");
   });
 
+  it("only real accounts (owner 09/12): the headline and the line are theirs, «Conti reali»", async () => {
+    body = chart({ portfolios: chart().portfolios.map((p) => ({ ...p, real: true })), total_real: true });
+    render(<CampaignChartScreen />);
+    expect(await screen.findByTestId("tv-trend-headline")).toHaveTextContent("Conti reali:+250,00 €");
+    expect(screen.getByText("Guadagno dei conti reali")).toBeInTheDocument();
+    expect(screen.getAllByTestId("tv-rank-row")).toHaveLength(2);
+  });
+
   it("an older server (no instants, no pace): the gain from the first values, no goal line", async () => {
     const old = chart({ start_at: undefined, end_at: undefined, day_ends: undefined });
     body = { ...old, portfolios: old.portfolios.map((p) => ({ ...p, start_eur: undefined })), goal:{ label: "+10%", start_eur: "10000", target_eur: "11000", current_eur: "10250", pct: "2.5", target_pct: "10" } };

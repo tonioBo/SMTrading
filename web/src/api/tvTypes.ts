@@ -316,6 +316,8 @@ export interface TvCampaignChartData {
   days: string[];
   /** the total value each day (null before any value) */
   total: (string | null)[];
+  /** owner 09/12: only real accounts listed, `total` is their sum */
+  total_real?: boolean;
   /** each portfolio: `start_eur` its value at the campaign start (the last before it) */
   portfolios: { id: string; name: string; code: string | null; values: (string | null)[]; start_eur?: string | null; twin?: TvChartTwin | null; real?: boolean }[];
   goal: {
