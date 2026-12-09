@@ -10,11 +10,17 @@ when the latest of those is approvata or modificata: a modificata keeps what the
 previous approval said and overrides it with its own fields (params...); a later
 sospesa / revocata / respinta removes it. Missing fields come from the backtest of
 `details.backtest_id`, then from the latest Quant registration (`other` decision) of the
-same ref (`details.ref` or `details.strategy_id`):
-- type: `details.strategy` | backtest.strategy | quant.strategy
-- params: `details.params` | backtest.params | quant.params
-- timeframe: `details.timeframe` | backtest.timeframe | quant.timeframe
-- symbols: the decision's symbols | backtest.symbols
+same ref (`details.ref` or `details.strategy_id`). `details.backtest_id` may also name a
+research run (a portfolio backtest, `research_runs`), and `details.walk_forward_id` names
+one: "run" below is that of backtest_id (when it is not a backtest), then that of
+walk_forward_id (seen live 08/12 on STR-501: type only on the walk-forward run, timeframe
+only inside params):
+- type: `details.strategy` | backtest.strategy | run.strategy | quant.strategy
+- params: `details.params` | backtest.params | quant.params (EXECUTION_KEYS such as
+  timeframe are left out before the parameters are validated)
+- timeframe: `details.timeframe` | `details.params.timeframe` | backtest.timeframe |
+  run.timeframe | quant.timeframe
+- symbols: the decision's symbols | backtest.symbols | run.symbols
 - portfolios: the decision's portfolio_id plus the portfolio ids in `details.portfolios`
   (codes like "PRU" are not ids and are ignored) | backtest.portfolio_id; archived
   portfolios are left out (a strategy only on archived portfolios disappears).
@@ -87,7 +93,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.activity.models import Decision, DecisionKind
 from smtrading.backtest import strategy_types as extra
-from smtrading.backtest.models import Backtest
+from smtrading.backtest.models import Backtest, ResearchRun
 from smtrading.backtest.strategies import (
     IMMEDIATE,
     STRATEGIES,
@@ -301,12 +307,19 @@ async def _approved(session: AsyncSession) -> list[_Approved]:
         det = d.details or {}
         bt_id = _uuid(det.get("backtest_id"))
         bt = await session.get(Backtest, bt_id) if bt_id else None
+        # research runs: backtest_id may name one (a portfolio backtest), walk_forward_id too
+        runs = [r for r in [
+            await session.get(ResearchRun, u) if u else None
+            for u in (bt_id if bt is None else None, _uuid(det.get("walk_forward_id")))
+        ] if r is not None]
         q = quant.get(ref, {})
+        nested = det.get("params") if isinstance(det.get("params"), dict) else {}
         params = _first(det.get("params"), bt.params if bt else None, q.get("params"))
         if params is None and any(isinstance(x, dict) for x in (
                 det.get("params"), bt.params if bt else None, q.get("params"))):
             params = {}  # explicitly empty (e.g. buy_and_hold)
-        symbols = _first(d.symbols, bt.symbols if bt else None) or []
+        symbols = _first(d.symbols, bt.symbols if bt else None,
+                         *(r.symbols for r in runs)) or []
         ids = [d.portfolio_id] if d.portfolio_id else []
         listed = det.get("portfolios")
         if isinstance(listed, list):
@@ -324,15 +337,37 @@ async def _approved(session: AsyncSession) -> list[_Approved]:
             ref=ref,
             name=_text(d.subject) or d.summary,
             type=_text(_first(det.get("strategy"), bt.strategy if bt else None,
-                              q.get("strategy"))),
+                              *(_text(r.strategy) for r in runs), q.get("strategy"))),
             params=params if isinstance(params, dict) else None,
-            timeframe=_text(_first(det.get("timeframe"), bt.timeframe if bt else None,
-                                   q.get("timeframe"))),
+            timeframe=_text(_first(det.get("timeframe"), _text(nested.get("timeframe")),
+                                   bt.timeframe if bt else None,
+                                   *(_text(r.timeframe) for r in runs), q.get("timeframe"))),
             symbols=list(dict.fromkeys(canonical_symbol(s) for s in symbols)),
             portfolios=[p for p in portfolios if p.status != PortfolioStatus.archived],
             details=det, decision=d.decision, approved_at=d.approved_at,
         ))
     return out
+
+
+async def approval_gaps(session: AsyncSession, decision: Decision) -> list[str]:
+    """What the signals cannot resolve for the strategy a just-logged `strategy` decision
+    approves (`type`, `timeframe`; `ref` when it has none), with the chain above: such a
+    strategy is «dati incompleti» and gives no signals. Empty for other decisions, for a
+    complete strategy and for one left out (only on archived portfolios)."""
+    if decision.kind != DecisionKind.strategy or _status(decision) not in APPROVALS:
+        return []
+    ref = _ref(decision)
+    if ref is None:
+        return ["ref"]
+    a = next((a for a in await _approved(session) if a.ref == ref), None)
+    if a is None:
+        return []
+    gaps = [] if a.type else ["type"]
+    try:
+        Timeframe(a.timeframe or "")
+    except ValueError:
+        gaps.append("timeframe")
+    return gaps
 
 
 async def approved_strategies(session: AsyncSession) -> list[_Approved]:

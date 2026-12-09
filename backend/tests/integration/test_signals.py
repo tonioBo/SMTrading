@@ -10,7 +10,7 @@ import pytest
 
 from smtrading.activity.models import Decision
 from smtrading.agents import service as agents
-from smtrading.backtest.models import Backtest, BacktestStatus
+from smtrading.backtest.models import Backtest, BacktestStatus, ResearchKind, ResearchRun
 from smtrading.engine.quotesource import FakeMarketData
 from smtrading.instruments.market_hours import set_closures
 from smtrading.instruments.models import AssetClass, Instrument
@@ -74,6 +74,15 @@ class Env:
         self.s.add(b)
         await self.s.flush()
         return b
+
+    async def research(self, kind, strategy, symbols, portfolio=None, timeframe="1d"):
+        r = ResearchRun(kind=kind, strategy=strategy, symbols=symbols, timeframe=timeframe,
+                        start=NOW - DAY * 900, end=NOW - DAY * 10, initial_cash=D(500),
+                        spec={}, portfolio_id=portfolio.id if portfolio else None,
+                        status=BacktestStatus.completed)
+        self.s.add(r)
+        await self.s.flush()
+        return r
 
     async def run(self):
         return await strategy_signals(self.s, self.qs, now=NOW)
@@ -280,6 +289,54 @@ async def test_fields_from_backtest_and_quant(env):
     s = out["STR-104"]
     assert (s.status, s.type, s.timeframe) == ("ok", "sma_cross", "1d")
     assert s.params == {"fast": 2, "slow": 5} and s.symbols[0].indicator == "SMA 2 / SMA 5"
+
+
+async def test_str501_shape_type_from_the_walk_forward_timeframe_from_params(env):
+    """STR-501 live 08/12 (decision 506): no `strategy`, no top-level timeframe; params
+    {fast, slow, timeframe}; backtest_id is a portfolio research run (strategy null),
+    walk_forward_id a walk-forward run of sma_cross; the Quant's registration (505) has no
+    strategy either. It was «dati incompleti»: it must be evaluated."""
+    env.qs.set_bars("ZZQQQ", _bars(list(range(100, 130))))
+    env.qs.set_quote("ZZQQQ", None, None, D(129), NOW)
+    port = await env.research(ResearchKind.portfolio, None, ["ZZQQQ"], env.pru)
+    wf = await env.research(ResearchKind.walk_forward, "sma_cross", ["ZZQQQ"], env.pru)
+    q = await env.decision(kind="other", agent=env.quant, portfolio=env.pru,
+                           symbols=["ZZQQQ"], outcome="informativa", ref="STR-501",
+                           by="Quant Researcher", wf={"research_id": str(wf.id)})
+    await env.decision(
+        portfolio=env.pru, symbols=["ZZQQQ"], outcome="approvata",
+        by="CEO", ts="2026-12-08", ref="STR-501", limits={"stop_pct": 8},
+        params={"fast": 2, "slow": 5, "timeframe": "1d"}, status="approvata",
+        rationale="r", review_by="2027-01-08", backtest_id=str(port.id),
+        walk_forward_id=str(wf.id), quant_decision_id=q.id, review_also_after="10 trade")
+    [s] = await env.run()
+    assert (s.status, s.type, s.timeframe) == ("ok", "sma_cross", "1d")
+    assert s.params == {"fast": 2, "slow": 5}
+    assert [x.symbol for x in s.symbols] == ["ZZQQQ"]
+
+
+async def test_fields_from_the_research_run_of_backtest_id(env):
+    """backtest_id naming a research run: its strategy, timeframe and symbols fill the gaps
+    (a decision's own fields still come first)."""
+    env.qs.set_bars("ZZSPY", _bars(list(range(100, 130))))
+    env.qs.set_quote("ZZSPY", None, None, D(129), NOW)
+    run = await env.research(ResearchKind.walk_forward, "rsi_reversion", ["ZZSPY"])
+    await env.decision(ref="STR-502", status="approvata", portfolio=env.pru,
+                       params={"period": 2, "buy_below": 10, "sell_above": 70},
+                       backtest_id=str(run.id))
+    other = await env.research(ResearchKind.walk_forward, "sma_cross", ["ZZQQQ"],
+                               timeframe="1h")
+    await env.decision(ref="STR-503", status="approvata", portfolio=env.pru,
+                       symbols=["ZZSPY"], strategy="rsi_reversion", timeframe="1d",
+                       params={"period": 2, "buy_below": 10, "sell_above": 70},
+                       walk_forward_id=str(other.id))
+    out = _by_ref(await env.run())
+    s = out["STR-502"]
+    assert (s.status, s.type, s.timeframe) == ("ok", "rsi_reversion", "1d")
+    assert [x.symbol for x in s.symbols] == ["ZZSPY"]
+    s = out["STR-503"]
+    assert (s.status, s.type, s.timeframe) == ("ok", "rsi_reversion", "1d")
+    assert [x.symbol for x in s.symbols] == ["ZZSPY"]
 
 
 async def test_incomplete_unsupported_and_archived(env):

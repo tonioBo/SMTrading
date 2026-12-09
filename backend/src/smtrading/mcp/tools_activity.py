@@ -24,6 +24,7 @@ from smtrading.agents.service import require_permission
 from smtrading.mcp.dto import decision_dto, parse_enum, parse_int, parse_ts, parse_uuid
 from smtrading.mcp.runtime import ToolCtx, run_tool
 from smtrading.portfolios.models import Portfolio
+from smtrading.signals.service import approval_gaps
 
 MAX_DECISIONS = 200
 MAX_FEED = 200
@@ -47,7 +48,24 @@ async def _log_decision(ctx: ToolCtx, kind: Any, summary: Any, portfolio_id: Any
         confidence=confidence, expected=expected,
     )
     await ctx.session.refresh(decision, ["created_at"])
-    return {"decision_id": decision.id, "created_at": decision.created_at}
+    out: dict = {"decision_id": decision.id, "created_at": decision.created_at}
+    gaps = await approval_gaps(ctx.session, decision)
+    if gaps == ["ref"]:
+        out["warning"] = ("Logged, but without details.ref (STR-...) the signals ignore this "
+                          "approval: log it again with its ref.")
+    elif gaps:
+        out["warning"] = (
+            f"Logged, but the signals cannot resolve {' and '.join(gaps)} of "
+            f"{_text_ref(decision)}: it will show as «dati incompleti» and give no signals. "
+            "Log a modificata of the same ref with details.strategy (the type, e.g. "
+            "sma_cross) and details.timeframe (e.g. 1d), or a backtest_id / "
+            "walk_forward_id whose run has them.")
+    return out
+
+
+def _text_ref(decision) -> str | None:
+    ref = (decision.details or {}).get("ref") or (decision.details or {}).get("strategy_id")
+    return ref.strip() if isinstance(ref, str) and ref.strip() else None
 
 
 async def _agent_filter(ctx: ToolCtx, agent: str) -> uuid.UUID | None:
