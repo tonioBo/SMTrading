@@ -129,7 +129,7 @@ def nome_titolo(symbol: str, name: str | None) -> str:
         prev = None
         while prev != clean:
             prev = clean
-            clean = _SUFFISSI.sub("", clean).strip(" ,.-")
+            clean = _SUFFISSI.sub("", clean).strip(" ,.-&")
         if clean:
             return clean
     base = symbol.split(".")[0].upper()
