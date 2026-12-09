@@ -53,3 +53,31 @@ modello locale: prepara, legge, riassume, segnala; decidono gli agenti con le re
 ## Ordine proposto
 A1 → B4/B5 → C6/C7 → D11/D12 → E17/E18, il resto quando serve. Da decidere con Matteo all'arrivo della scheda.
 Prima: cambiare il motore (llama.cpp Vulkan → CUDA) e ricontrollare i limiti di memoria.
+
+## F. Con due schede (2 × 16 GB = 32 GB): «molto di più» (Matteo, 09/12)
+Spazio e alimentazione verificati: ASUS PRIME Z490M-PLUS (secondo slot x16 fisico, x4 dal chipset), Corsair RM1000i,
+Fractal Node 804 (5 aperture). Modelli da ~30–32B (ragionano e usano gli strumenti molto meglio) oppure due modelli
+in parallelo, uno per scheda.
+23. Squadra di agenti locali in Paperclip per i ruoli di routine (Notifier, News Analyst, briefing del Market Analyst,
+    controlli del Performance Auditor), in sola lettura; Claude resta su CEO, Portfolio Manager, Risk Manager, Quant.
+    Prima in parallelo con gli agenti Claude, confrontando i risultati.
+24. Secondo parere indipendente: ogni proposta d'ingresso degli agenti Claude viene riletta dal modello locale «avvocato
+    del diavolo»; se non è d'accordo lo scrive nella decisione e il Risk Manager lo vede. Non blocca, avvisa.
+25. Laboratorio notturno autonomo: il modello locale genera ipotesi di strategia e il codice, le prova nella gabbia con
+    backtest in massa e walk-forward; solo le poche promettenti arrivano allo Sperimentatore e al Quant (Claude).
+26. Modello addestrato su di noi: messa a punto (LoRA) di un modello piccolo sulle nostre notizie classificate e su
+    come ha reagito il prezzo dopo; un classificatore specializzato, più preciso e veloce del modello generico.
+27. Notizie in tempo reale in più lingue (italiano, tedesco, spagnolo, francese per i titoli europei in osservazione),
+    articoli interi e social, non solo i titoli.
+28. Lettura di documenti con immagini: presentazioni agli investitori, bilanci in PDF, grafici.
+29. Assistente vocale completo su Telegram: domanda a voce, risposta a voce con la voce del podcast.
+30. Podcast a due voci vere con dialogo, edizione settimanale lunga e «telegiornale» video per la TV (grafici del giorno
+    + voce), generati di notte.
+31. Revisore notturno locale: legge i log e lo stato del sistema e prepara il riassunto delle anomalie; un modello per
+    il codice (es. Qwen3-Coder) per i lavori di manutenzione semplici, con test, sempre rivisti prima della messa in
+    linea. Meno abbonamento consumato anche per la manutenzione.
+32. Più dati per Sestante: sentiment, previsioni e riassunti per titolo e giorno nell'invio notturno (da proporre in
+    posta, se Sestante li vuole).
+
+Ordine con due schede: modello ~32B → 23 (agenti locali in parallelo) → 24 (secondo parere) → 25 (Laboratorio
+notturno) → 26 (modello nostro); il resto a seguire.
