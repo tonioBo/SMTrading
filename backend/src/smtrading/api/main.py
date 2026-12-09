@@ -291,7 +291,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
     app.include_router(neurograph_posta_router)  # «Posta di Sestante»: read only, every user, never MCP
     app.include_router(neurograph_raccolta_router)  # «Raccolta per il Sestante»: admin only, never MCP
     app.include_router(lab_snapshot_router)  # the lab's nightly snapshot (Sestante switch): admin only, never MCP
-    app.include_router(gpu_router)  # «Elaborazioni GPU» (the local model): admin only, never MCP
+    app.include_router(gpu_router)  # «Elaborazioni GPU» (the local model): reads for every user, switches admin only; never MCP
     app.include_router(options_router)  # the option chain (404 while options are off): portal only, never MCP
     app.include_router(storico_router)  # «Storico dei prezzi»: admin only, never MCP
     app.include_router(telegram_router)

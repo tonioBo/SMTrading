@@ -1,6 +1,7 @@
 """Admin API of the page «Elaborazioni GPU» (owner's request of 08/12): the jobs that run on the GPU of the home PC,
-today the local model's news reading (`smtrading.newsllm`). Admin only, portal only, never MCP. Nothing here calls
-the PC: the model's status is what the worker job last saw.
+today the local model's news reading (`smtrading.newsllm`). Reads for every portal user (viewer included), the
+switches admin only; portal only, never MCP. Nothing here calls the PC: the model's status is what the worker job
+last saw.
 
     GET /api/elaborazioni-gpu
         {interruttori: {modello, classificazione, sentinella, recupero},
@@ -26,7 +27,7 @@ from pydantic import BaseModel, StrictBool
 from sqlalchemy import and_, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from smtrading.admin.auth import CurrentUser, DbSession, require_admin
+from smtrading.admin.auth import CurrentUser, DbSession, require_access, require_admin
 from smtrading.admin.common import _invalid
 from smtrading.agents.service import write_audit
 from smtrading.newsllm import classify, job, settings
@@ -35,7 +36,7 @@ from smtrading.newsllm.models import NewsClassification
 from smtrading.newsllm.prompt import DIREZIONI, TIPI
 from smtrading.storico.dati_models import NewsRow
 
-router = APIRouter(prefix="/api/elaborazioni-gpu", tags=["gpu"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/elaborazioni-gpu", tags=["gpu"], dependencies=[Depends(require_access)])
 
 ROME = ZoneInfo("Europe/Rome")
 LATEST_GRAVE = 10
@@ -160,7 +161,7 @@ async def get_news(session: DbSession, tipo: str | None = None, direzione: str |
     return {"items": items, "prossimo": items[-1]["id"] if len(rows) > limit else None}
 
 
-@router.put("/interruttori")
+@router.put("/interruttori", dependencies=[Depends(require_admin)])
 async def put_switches(body: SwitchesIn, user: CurrentUser, session: DbSession) -> dict:
     changes = {k: v for k, v in body.model_dump().items() if k in body.model_fields_set and v is not None}
     if not changes:

@@ -99,8 +99,13 @@ async def test_list_filters_and_paging(env):
     assert [g["simbolo"] for g in b["sentinella"]["ultime_gravi"]] == ["TSLA"]
 
 
-async def test_non_admin_forbidden(env):
+async def test_viewer_reads_but_cannot_switch(env):
+    """Every read accepts a viewer (the portal rule); the switches stay admin-only."""
     email, _ = await env.add_user("viewer")
     c = await env.client(email)
-    assert (await c.get("/api/elaborazioni-gpu")).status_code == 403
-    assert (await c.put("/api/elaborazioni-gpu/interruttori", json={"modello": True})).status_code == 403
+    assert (await c.get("/api/elaborazioni-gpu")).status_code == 200
+    assert (await c.get("/api/elaborazioni-gpu/notizie")).status_code == 200
+    r = await c.put("/api/elaborazioni-gpu/interruttori", json={"modello": True})
+    assert r.status_code == 403 and r.json()["code"] == "FORBIDDEN"
+    r = await (await admin_client(env)).get("/api/elaborazioni-gpu")
+    assert r.json()["interruttori"]["modello"] is False
