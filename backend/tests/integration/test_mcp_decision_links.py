@@ -227,3 +227,28 @@ async def test_deleting_decision_unlinks_order(env):
         n = await s.scalar(select(func.count()).select_from(Order)
                            .where(Order.decision_id.is_(None)))
     assert n == 1
+
+
+async def test_an_approved_strategy_without_type_or_timeframe_gets_a_warning(env):
+    """STR-501 (08/12) was approved with neither a type nor a timeframe the signals could
+    resolve: logged anyway, but the tool says so, to be fixed at the source."""
+    is_error, r = await env["call"]("log_decision", {
+        "kind": "strategy", "summary": "approvo", "portfolio_id": env["pid"],
+        "symbols": [SYM], "outcome": "approvata",
+        "details": {"ref": "STR-W1", "status": "approvata", "params": {"fast": 50}}})
+    assert not is_error, r
+    assert r["decision_id"] and "STR-W1" in r["warning"]
+    assert "type" in r["warning"] and "timeframe" in r["warning"]
+    assert await env["decision"](r["decision_id"]) is not None
+
+
+async def test_a_resolvable_or_not_approved_strategy_has_no_warning(env):
+    for details, outcome in (
+            ({"ref": "STR-W2", "status": "approvata", "strategy": "sma_cross",
+              "params": {"fast": 50, "slow": 200, "timeframe": "1d"}}, "approvata"),
+            ({"ref": "STR-W3", "params": {"fast": 50}}, "informativa")):
+        is_error, r = await env["call"]("log_decision", {
+            "kind": "strategy", "summary": "s", "portfolio_id": env["pid"],
+            "symbols": [SYM], "outcome": outcome, "details": details})
+        assert not is_error, r
+        assert "warning" not in r, r
