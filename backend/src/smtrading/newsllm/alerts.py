@@ -15,7 +15,7 @@ archive) AND the title is
 The row keeps which case it was (`avviso_per`: portafoglio | osservazione, the page «Elaborazioni GPU» shows it).
 At most one alert per symbol every ALERT_EVERY, whatever the case: the other grave rows of the symbol in that time
 (the same story told by several sources) wait (`in_riepilogo`) and are told together, as lines, in one summary
-message at the next round (`riepilogato`). The night is silent by the sender's quiet hours, as every other message.
+message at the next round (`riepilogato`). At night the alerts ring too (owner 09/12: `LOUD_LIVE_HEADS`); the summary is sent silent.
 Category `live` (a real-money message: never dropped as stale), origin `gpu` (the river's «Modello locale (GPU)»
 node). Informative only: no trading decision follows from an alert.
 

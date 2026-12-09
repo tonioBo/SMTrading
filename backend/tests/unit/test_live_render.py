@@ -155,3 +155,21 @@ def test_daily_loss_alert_is_loud_at_night():
                  data={}, ts=TS), NAMES, TZ)
     assert not loud_at_night(TelegramOutbox(category=LIVE_CATEGORY, text=other))
     assert not loud_at_night(TelegramOutbox(category="event", text=text))
+
+
+def test_news_alerts_are_loud_at_night():
+    """Owner 09/12: the sentinel's news alerts (held or in watch) ring at night too; the summary stays silent."""
+    from decimal import Decimal
+
+    from smtrading.newsllm.alerts import render_alert, render_summary
+    from smtrading.telegram.models import TelegramOutbox
+    from smtrading.telegram.outbox import LIVE_CATEGORY, loud_at_night
+
+    common = dict(symbol="MSI", title="Truist Securities Downgrades Motorola Solutions to Hold", link=None,
+                  tipo="giudizio_analisti", motivo="Downgrade")
+    held = render_alert(**{**common, "holdings": [("REA", Decimal("0.035"), Decimal(553))], "watch": []})
+    watched = render_alert(**{**common, "holdings": [], "watch": [("REA", "segnale d'ingresso STR-406 (scatterebbe ora)")]})
+    assert held.startswith("📌 IN PORTAFOGLIO") and watched.startswith("👀 IN OSSERVAZIONE")
+    assert loud_at_night(TelegramOutbox(category=LIVE_CATEGORY, text=held))
+    assert loud_at_night(TelegramOutbox(category=LIVE_CATEGORY, text=watched))
+    assert not loud_at_night(TelegramOutbox(category=LIVE_CATEGORY, text=render_summary([("MSI", "t")])))
