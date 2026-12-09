@@ -81,3 +81,9 @@ in parallelo, uno per scheda.
 
 Ordine con due schede: modello ~32B → 23 (agenti locali in parallelo) → 24 (secondo parere) → 25 (Laboratorio
 notturno) → 26 (modello nostro); il resto a seguire.
+33. Chat locale nel portale e su Telegram, collegata ai nostri dati (posizioni, ordini, decisioni, notizie, segnali):
+    modello «a esperti» (es. Qwen3-30B-A3B) per risposte veloci; niente dati fuori casa, niente abbonamento; le
+    domande difficili vengono girate agli agenti.
+34. Modello per il codice (es. Qwen3-Coder-30B, Devstral) solo per lavori piccoli e circoscritti, con test, sempre
+    ricontrollati da Claude prima della messa in linea; mai codice di ordini, rischio o conti reali. Lo sviluppo vero
+    resta a Claude (contesto del progetto troppo grande per i modelli locali).
