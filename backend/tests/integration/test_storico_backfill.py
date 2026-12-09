@@ -963,3 +963,31 @@ async def test_a_deactivated_instrument_does_not_block_the_probes(env):
         await s.commit()
     async with sm() as s:
         assert await backfill._probe(s, NOW, 20) == 1  # AAPL's
+
+
+async def test_minute_rows_of_a_deactivated_instrument_are_paused_not_to_do(env):
+    """09/12: the catalog's liquidity check (05/12) deactivated BGB-USD, CRO-USD and WBT-USD while their minute rows
+    were half way; the pass skips inactive instruments, so those rows stayed «da fare» for ever («3 serie bloccate»).
+    «Salute del sistema» counts them apart (`sospesi`), out of the to-do, errors and «arrivato al»; reactivated, they
+    resume where they stopped."""
+    from smtrading.storico.status import storico_status
+
+    sm, _ = env
+    async with sm() as s:
+        await backfill.seed(s, NOW)
+        await s.execute(text("UPDATE price_backfill SET status = 'done' WHERE symbol = 'AAPL'"))
+        await s.execute(text("UPDATE price_backfill SET status = 'done' WHERE symbol = 'MSFT' AND kind = '1d'"))
+        await s.execute(text("UPDATE price_backfill SET cursor_ts = :c WHERE symbol = 'MSFT' AND kind = '1m'"),
+                        {"c": datetime(2020, 1, 6, tzinfo=UTC)})
+        await s.execute(text("UPDATE instruments SET active = false WHERE symbol = 'MSFT'"))
+        await s.commit()
+    async with sm() as s:
+        k = (await storico_status(s, None, NOW, settings=object()))["recupero"]["1m"]
+    assert (k["simboli"], k["fatti"], k["da_fare"], k["errori"], k["sospesi"]) == (2, 1, 0, 0, 1)
+    assert k["fino_a"] is None and k["percentuale"] == 100.0
+    async with sm() as s:
+        await s.execute(text("UPDATE instruments SET active = true WHERE symbol = 'MSFT'"))
+        await s.commit()
+    async with sm() as s:
+        k = (await storico_status(s, None, NOW, settings=object()))["recupero"]["1m"]
+    assert (k["da_fare"], k["sospesi"]) == (1, 0) and k["fino_a"].startswith("2020-01-06")

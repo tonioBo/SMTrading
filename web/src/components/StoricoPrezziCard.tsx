@@ -69,7 +69,8 @@ function Backfill({ label, k }: { label: string; k: StoricoBackfillKind }) {
   return (
     <li>
       <span className="font-medium">{label}</span>: {k.percentuale == null ? "non iniziato" : `${String(k.percentuale).replace(".", ",")}% dei simboli`} ·{" "}
-      {n(k.fatti)} fatti, {n(k.da_fare)} da fare{k.errori > 0 && `, ${n(k.errori)} in errore`} · {n(k.candele)} candele in {n(k.chiamate)} chiamate
+      {n(k.fatti)} fatti, {n(k.da_fare)} da fare{k.errori > 0 && `, ${n(k.errori)} in errore`}
+      {(k.sospesi ?? 0) > 0 && `, ${n(k.sospesi ?? 0)} sospesi (titolo tolto dal catalogo)`} · {n(k.candele)} candele in {n(k.chiamate)} chiamate
       {k.fino_a && <> · arrivato al {date(k.fino_a)}</>}
       {k.con_nota > 0 && <> · {n(k.con_nota)} con una nota</>}
     </li>

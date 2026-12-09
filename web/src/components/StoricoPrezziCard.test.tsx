@@ -21,7 +21,7 @@ const STATUS: StoricoStatus = {
   byte_totali: 3 * 1024 * 1024 * 1024 + 712 * 1024 * 1024,
   recupero: {
     "1d": kind({ simboli: 900, fatti: 450, da_fare: 450, candele: 1_100_000, chiamate: 450, percentuale: 50 }),
-    "1m": kind({ simboli: 900, fatti: 9, da_fare: 880, errori: 11, candele: 2_000_000, chiamate: 1200, percentuale: 1, fino_a: "2026-10-01T00:00:00+00:00", con_nota: 3 }),
+    "1m": kind({ simboli: 900, fatti: 9, da_fare: 880, errori: 11, sospesi: 3, candele: 2_000_000, chiamate: 1200, percentuale: 1, fino_a: "2026-10-01T00:00:00+00:00", con_nota: 3 }),
   },
   aggiornamento_serale: { giorno: "2026-12-01", aggiornati: 899, simboli: 900 },
   righe_oggi: { prezzi: 123456, "1m": 7890, "1d": 900 },
@@ -59,8 +59,8 @@ describe("StoricoPrezziCard", () => {
     expect(space).toHaveTextContent("Prezzi ricevuti: 3 GB, circa 12.000.000 righe");
     expect(card).toHaveTextContent("Scritte oggi: 123.456 prezzi, 7890 candele al minuto, 900 giornaliere");
     const rec = within(card).getByRole("list", { name: "Recupero" });
-    expect(rec).toHaveTextContent("Giornaliere (fin dove c'è, al massimo 40 anni): 50% dei simboli · 450 fatti, 450 da fare");
-    expect(rec).toHaveTextContent("Al minuto (1 anno per tutto il catalogo, 5 anni per i titoli seguiti): 1% dei simboli · 9 fatti, 880 da fare, 11 in errore");
+    expect(rec).toHaveTextContent("Giornaliere (fin dove c'è, al massimo 40 anni): 50% dei simboli · 450 fatti, 450 da fare · ");
+    expect(rec).toHaveTextContent("Al minuto (1 anno per tutto il catalogo, 5 anni per i titoli seguiti): 1% dei simboli · 9 fatti, 880 da fare, 11 in errore, 3 sospesi (titolo tolto dal catalogo) · 2.000.000 candele");
     expect(rec).toHaveTextContent("arrivato al 01/10/2026 · 3 con una nota");
     expect(card).toHaveTextContent("Aggiornamento serale delle giornaliere (01/12/2026): 899 di 900 simboli");
     expect(card).toHaveTextContent("worker 100.000 prezzi scritti, 12 in coda");
