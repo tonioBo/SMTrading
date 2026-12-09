@@ -106,6 +106,25 @@ def test_rule_grave_legal_keywords_need_a_negative_reading():
     assert rules.rule_grave("BofA lowers Renault to Sell on structural earnings decline", card(), "RNO.PA")
 
 
+def test_rule_grave_soft_keyword_in_a_commentators_quote_is_not_grave():
+    """Live round of 09/12 10:30: a pundit's opinion quoted in the headline («…, Warns M.G. Siegler.») is not a
+    company event — the soft words do not count when the warning is attributed to a commentator after a quote. A
+    warning by the company, a rating bank's warning on the stock, a plunge stay grave; hard and legal keywords too."""
+    neg = card(direzione="negativa", tipo="altro")
+    for title in ("Google Is \u201cNot Monetizing Those Searches\u201d Like Web Searches, Warns M.G. Siegler.",
+                  "Google Is \"Not Monetizing Those Searches\" Like Web Searches, Warns M.G. Siegler",
+                  "AI spending is a bubble \u2014 warns Michael Burry",
+                  "\u201cThe stock will plunge,\u201d says Jim Cramer",
+                  "\"Tesla is in a brutal spot\", warns analyst Dan Ives"):
+        assert not rules.rule_grave(title, neg, "GOOGL"), title
+    for title in ("BNP Paribas Sends Brutal Warning on Tesla Stock", "XYZ warns of lower profit",
+                  "Company issues profit warning", "Tesla plunges 8% after recall",
+                  "Acme cuts jobs, warns of weaker demand", "Acme Cuts Jobs, Warns Of Weaker Demand",
+                  "Acme Slashes Jobs, Warns Investors", "Acme slashes jobs, warns CEO", "Acme warns, shares tumble",
+                  "Acme Is Bankrupt, Warns M.G. Siegler", "SEC opens fraud probe into Acme, warns investor group"):
+        assert rules.rule_grave(title, neg, "TSLA"), title
+
+
 def test_rule_grave_hyphenated_compound_is_not_the_keyword():
     """«Anti-Fraud», «anti-investigation»: a compound, not the word (even when read as negative)."""
     for title in ("Acme launches Anti-Fraud tool for banks", "Acme wins anti-fraud contract",

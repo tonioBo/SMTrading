@@ -3,7 +3,8 @@
 - `rule_grave`: the «grave» flag computed in code (spike round 2: with the model's own flag, «model OR rule» found 6
   of the 7 grave cases with no false alarm). Keywords in English and Italian on the headline; a few soft words
   («warning», «slashes», «plunges») count only when the model read the news as negative; a negative guidance,
-  capital or legal news on a verified symbol counts without a keyword.
+  capital or legal news on a verified symbol counts without a keyword. The soft words do not count in a
+  commentator's attribution («…, Warns M.G. Siegler.», «“…” says Jim Cramer»): an opinion, not a company event.
 - `verify_symbol`: the symbol the model named freely is kept only when the headline cites it (its ticker as a word,
   or the company's name) and it is one of the provider's tags (a tag with the same base keeps its suffix: STLA →
   STLA.MI) or in the catalog. A tag alone is not enough (live round of 09/12: «Ducommun…» tagged AIR.PA, «NICE…»
@@ -34,6 +35,15 @@ GRAVE_KW = re.compile(
 LEGAL_KW = re.compile(r"(?<!-)\b(?:investigat|probe\b|subpoena|charged\b|fraud|indagin|frode)", re.IGNORECASE)
 # only with direzione = negativa (spike: «BNP Paribas Sends Brutal Warning on Tesla Stock» had no keyword)
 SOFT_KW = re.compile(r"\bwarn(ing|s)?\b|\bbrutal\b|\bslash\w*|\bplung\w*|\btumbl\w*|\bcrolla|\bcrollo\b", re.IGNORECASE)
+# a commentator's opinion, not a company event (live round of 09/12 10:30: «Google Is “Not Monetizing Those
+# Searches” Like Web Searches, Warns M.G. Siegler.»): a trailing «, warns <Name>» / «— says <Name>», and a quoted
+# statement attributed that way, are removed before looking for the soft words. Only the soft words: the hard and
+# legal keywords count wherever they are.
+_SPEAKER = (r"(?:(?i:analyst|strategist|economist|investor|commentator|expert|billionaire|veteran|former|famed)\s+)*"
+            r"(?!(?i:of|on|about|over|against|that|the|an?|its|it|investors|shareholders|customers)\b)"
+            r"[A-Z][\w.'’-]*(?:\s+[A-Z][\w.'’-]*){0,3}")
+_ATTRIBUTION = re.compile(rf"(?:\s*[,—–-]|(?<=[”\"]))\s*(?i:warns|says|cautions)\s+{_SPEAKER}[\s.!]*$")
+_QUOTED = re.compile(r"[“\"][^”\"]{3,}[”\"]")
 GRAVE_TIPI = frozenset({"stime_guidance", "capitale_dividendi", "legale_regolatorio"})
 
 # English words that are also tickers: never a citation by themselves
@@ -68,9 +78,15 @@ def rule_grave(title: str, card: Card, verified: str | None) -> bool:
     neg = card.direzione == "negativa"
     if GRAVE_KW.search(title):
         return True
-    if neg and (LEGAL_KW.search(title) or SOFT_KW.search(title)):
+    if neg and (LEGAL_KW.search(title) or SOFT_KW.search(_without_commentary(title))):
         return True
     return bool(neg and verified and card.tipo in GRAVE_TIPI)
+
+
+def _without_commentary(title: str) -> str:
+    """The headline without a commentator's attribution and, when there is one, without the quoted statements."""
+    stripped = _ATTRIBUTION.sub("", title)
+    return _QUOTED.sub(" ", stripped) if stripped != title else title
 
 
 def name_core(name: str) -> str:
