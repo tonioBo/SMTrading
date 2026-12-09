@@ -245,9 +245,11 @@ async def orders(owner: Owner, session: DbSession, redis: RedisClient) -> dict:
 
 
 @router.get("/campaign_chart")
-async def campaign_chart(owner: Owner, session: DbSession, redis: RedisClient) -> dict:
+async def campaign_chart(owner: Owner, session: DbSession, redis: RedisClient,
+                         qs: DisplayQuotes) -> dict:
     await pulses.add(redis, pulses.TV_READ, "campaign_chart")
-    return to_jsonable(await display.campaign_chart_screen(session, now=datetime.now(UTC)))
+    return to_jsonable(await display.campaign_chart_screen(session, now=datetime.now(UTC),
+                                                           qs=qs))
 
 
 @router.get("/lab")

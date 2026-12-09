@@ -6,7 +6,7 @@ import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { EquityHistory, EquityHistoryGoalLine } from "@/api/hooks/equityHistory";
 import { PortfolioTrendCard } from "@/components/PortfolioTrendCard";
-import { gainPoints, goalTrajectory, headline } from "@/lib/totalTrend";
+import { gainPoints, goalTrajectory, headline, netPortfolios, portfolioTrend, realPortfolios } from "@/lib/totalTrend";
 import { createQueryClient } from "@/queryClient";
 import { charts } from "@/test/lightweightCharts";
 
@@ -125,6 +125,62 @@ describe("totalTrend for one portfolio", () => {
   });
 });
 
+describe("portfolioTrend: net of deposits and withdrawals (owner 09/12)", () => {
+  /** A real account: 4,61 € deposited at T1, so of its +4,20 € only −0,41 € is gain. */
+  const alpaca = () => ({
+    ...portfolio("ra", "Reale Alpaca", ["100.00", "104.61", "104.20"], false),
+    real: true,
+    flows: [{ ts: T1, eur: "4.61" }],
+    flows_eur: "4.61",
+  });
+  const italia = () => ({ ...portfolio("ri", "Reale Italia", ["200.00", "199.00", "198.13"], false), real: true, flows: [], flows_eur: "0.00" });
+
+  it("without its own goal: the change and the chart less the flows, the flows apart", () => {
+    const h = history({ portfolios: [alpaca()], goals: [], focus_goal_id: null });
+    const v = portfolioTrend(h, "1m", "ra");
+    expect(v.net).toBe(true);
+    expect(v.flows).toEqual({ eur: 4.61, kind: "deposit" });
+    expect(v.head!.gain_eur).toBe(-0.41);
+    expect(v.head!.gain_pct).toBeCloseTo(-0.41, 6);
+    expect(v.gain.map((p) => p.v)).toEqual([0, 0, -0.41]);
+    expect(v.goal).toEqual([]);
+  });
+
+  it("the two real accounts' cards sum to the dashboard's «Conti reali» over the same range", () => {
+    const h = history({ portfolios: [alpaca(), italia()], goals: [], focus_goal_id: null });
+    const home = headline(h, "1w", { portfolios: netPortfolios(realPortfolios(h)) })!;
+    const cards = ["ra", "ri"].map((id) => portfolioTrend({ ...h, portfolios: h.portfolios.filter((p) => p.id === id) }, "1w", id).head!.gain_eur);
+    expect(cards).toEqual([-0.41, -1.87]);
+    expect(Math.round((cards[0] + cards[1]) * 100) / 100).toBe(home.gain_eur);
+    expect(home.gain_eur).toBe(-2.28);
+  });
+
+  it("with its own goal: as the goal measures it (deposits included), unchanged", () => {
+    const h = history({ portfolios: [{ ...portfolio("p1", "Aggressivo", ["2000.00", "2010.00", "2030.00"]), flows: [{ ts: T1, eur: "10.00" }], flows_eur: "10.00" }] });
+    const v = portfolioTrend(h, "1m", "p1");
+    expect(v.net).toBe(false);
+    expect(v.flows).toBeNull();
+    expect(v.head!.gain_eur).toBe(30);
+    expect(v.gain.map((p) => p.v)).toEqual([0, 10, 30]);
+  });
+
+  it("an older server (no flows) or a currency without a rate: the plain change, not called net", () => {
+    for (const flows_eur of [undefined, null]) {
+      const h = history({ portfolios: [{ ...portfolio("r1", "Reale", ["500.00", "490.00", "480.50"], false), flows_eur }], goals: [], focus_goal_id: null });
+      const v = portfolioTrend(h, "1m", "r1");
+      expect(v.net).toBe(false);
+      expect(v.head!.gain_eur).toBe(-19.5);
+    }
+  });
+
+  it("withdrawals, and both", () => {
+    const out = { ...portfolio("r1", "Reale", ["500.00", "490.00", "480.50"], false), flows: [{ ts: T1, eur: "-20.00" }], flows_eur: "-20.00" };
+    expect(portfolioTrend(history({ portfolios: [out], goals: [], focus_goal_id: null }), "1m", "r1").flows).toEqual({ eur: -20, kind: "withdrawal" });
+    const both = { ...out, flows: [{ ts: T1, eur: "-20.00" }, { ts: NOW, eur: "5.00" }], flows_eur: "-15.00" };
+    expect(portfolioTrend(history({ portfolios: [both], goals: [], focus_goal_id: null }), "1m", "r1").flows).toEqual({ eur: -15, kind: "both" });
+  });
+});
+
 describe("PortfolioTrendCard", () => {
   it("with its own goal: «Obiettivo» by default, the gain in € and AVANTI, the pace dashed", async () => {
     renderCard();
@@ -164,6 +220,37 @@ describe("PortfolioTrendCard", () => {
     await waitFor(() => expect(screen.getByTestId("trend-headline")).toHaveTextContent("negli ultimi 7 giorni"));
     expect(requests.at(-1)!.get("range")).toBe("1w");
     expect(screen.getByRole("button", { name: "1s" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("a real account without its own goal: net of the deposit, said so, the deposit on its own line", async () => {
+    current = history({
+      portfolios: [{ ...portfolio("ra", "Reale Alpaca", ["100.00", "104.61", "104.20"], false), real: true, flows: [{ ts: T1, eur: "4.61" }], flows_eur: "4.61" }],
+      goals: [],
+      focus_goal_id: null,
+    });
+    renderCard("ra");
+    expect(await screen.findByTestId("trend-headline")).toHaveTextContent("Portafoglio: -0,41 € (-0,41%) negli ultimi 30 giorni");
+    expect(screen.getByTestId("trend-flows")).toHaveTextContent("depositi nel periodo: +4,61 €");
+    expect(screen.getByText("al netto di depositi e prelievi")).toBeInTheDocument();
+    expect(screen.queryByText(/include depositi e prelievi/)).toBeNull();
+    await waitFor(() => expect(charts.at(-1)?.series.length).toBe(1));
+    expect(charts.at(-1)!.series[0].data.map((d) => (d as { value: number }).value)).toEqual([0, 0, -0.41]);
+  });
+
+  it("net with no flows in the range: no flows line", async () => {
+    current = history({ portfolios: [{ ...portfolio("ri", "Reale Italia", ["200.00", "199.00", "198.13"], false), real: true, flows: [], flows_eur: "0.00" }], goals: [], focus_goal_id: null });
+    renderCard("ri");
+    expect(await screen.findByTestId("trend-headline")).toHaveTextContent("Portafoglio: -1,87 €");
+    expect(screen.getByText("al netto di depositi e prelievi")).toBeInTheDocument();
+    expect(screen.queryByTestId("trend-flows")).toBeNull();
+  });
+
+  it("with its own goal: the goal's measure, deposits included, as before", async () => {
+    current = history({ portfolios: [{ ...portfolio("p1", "Aggressivo", ["2000.00", "2010.00", "2030.00"]), flows: [{ ts: T1, eur: "10.00" }], flows_eur: "10.00" }] });
+    renderCard();
+    expect(await screen.findByTestId("trend-headline")).toHaveTextContent("Portafoglio: +30,00 €");
+    expect(screen.getByText("include depositi e prelievi, come gli obiettivi")).toBeInTheDocument();
+    expect(screen.queryByTestId("trend-flows")).toBeNull();
   });
 
   it("behind its goal: red INDIETRO", async () => {

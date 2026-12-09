@@ -489,3 +489,45 @@ async def test_campaign_screens_show_the_real_money_portfolios_never_summed(env,
     assert [(p["symbol"], p["real"]) for p in screen["positions"]
             if p["portfolio"] == real.name] == [(sym, True)]
     assert [f["real"] for f in screen["fills"] if f["portfolio"] == real.name] == [True]
+
+
+async def test_campaign_chart_carries_each_portfolios_deposits_after_its_first_point(
+        env, monkeypatch):
+    """Owner 09/12: the TV «Andamento» counts like the dashboard's «Conti reali», net of
+    deposits and withdrawals: each portfolio carries its `flows` ([{ts, eur}], EUR) after
+    its first point on the chart (`start_at` with a value before the start, else the end
+    of its first day), as `equity-history` does."""
+    from zoneinfo import ZoneInfo
+
+    from smtrading.events import discard_post_commit
+    from smtrading.portfolios.service import create_portfolio, deposit
+
+    _, _, _, _, v = await _links(env)
+    zone = ZoneInfo(get_settings().tz)
+    today = datetime.now(UTC).astimezone(zone).date()
+    start = today - timedelta(days=2)
+    data = load_roadmap()
+    data["campaign"] = {**data["campaign"], "start": start.isoformat(),
+                        "end": (today + timedelta(days=10)).isoformat()}
+    monkeypatch.setattr(display, "load_roadmap", lambda: data)
+    noon = lambda d: datetime(d.year, d.month, d.day, 12, tzinfo=zone)
+    async with env.sm() as s:
+        a = await create_portfolio(s, name=f"A-{uuid.uuid4().hex[:8]}", initial_cash=D(0))
+        b = await create_portfolio(s, name=f"B-{uuid.uuid4().hex[:8]}", initial_cash=D(0))
+        discard_post_commit(s)
+        await s.commit()
+    async with env.sm() as s:
+        await link_real_money(s, a.id, b.id)
+        s.add_all([_snap(a.id, noon(start) - timedelta(days=1), 100),
+                   _snap(b.id, noon(start), 200)])
+        await s.commit()
+    async with env.sm() as s:
+        j = await deposit(s, a.id, D(50), "EUR", author_id="test")
+        discard_post_commit(s)
+        await s.commit()
+        at = j.created_at
+    body = (await v.get("/api/tv-display/campaign_chart")).json()
+    by_name = {p["name"]: p for p in body["portfolios"]}
+    flows = by_name[a.name]["flows"]
+    assert [(datetime.fromisoformat(f["ts"]), D(f["eur"])) for f in flows] == [(at, D(50))]
+    assert by_name[b.name]["flows"] == []

@@ -318,8 +318,10 @@ export interface TvCampaignChartData {
   total: (string | null)[];
   /** owner 09/12: only real accounts listed, `total` is their sum */
   total_real?: boolean;
-  /** each portfolio: `start_eur` its value at the campaign start (the last before it) */
-  portfolios: { id: string; name: string; code: string | null; values: (string | null)[]; start_eur?: string | null; twin?: TvChartTwin | null; real?: boolean }[];
+  /** each portfolio: `start_eur` its value at the campaign start (the last before it);
+   * `flows` its deposits and withdrawals after its first point, in € (absent from older
+   * servers, null: a currency without a rate): out of the real accounts' gain */
+  portfolios: { id: string; name: string; code: string | null; values: (string | null)[]; start_eur?: string | null; twin?: TvChartTwin | null; real?: boolean; flows?: { ts: string; eur: string }[] | null }[];
   goal: {
     label: string;
     start_eur: string;
