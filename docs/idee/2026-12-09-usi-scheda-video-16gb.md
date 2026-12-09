@@ -93,3 +93,57 @@ agenti, chat e riassunti, senza attese tra i due. Il secondo slot (x4) rallenta 
 
 Ordine proposto con due schede: modello ~32B → 22 (agenti locali in parallelo) → 23 (secondo parere) → 25
 (Laboratorio notturno) → 26 (modello nostro); il resto a seguire.
+
+## 3. Idee in più, anche le più esotiche (Matteo, 09/12: «mettiamoci tutto il possibile»)
+Da valutare una per una: alcune sono esperimenti, alcune potrebbero non rendere. Stessa regola: niente decisioni di
+trading al modello locale; ogni segnale nuovo passa dal Laboratorio con walk-forward prima di contare qualcosa.
+
+### Con una scheda (16 GB)
+33. Banche centrali: discorsi e conferenze stampa di Fed e BCE trascritti in diretta, con un punteggio «falco /
+    colomba» e cosa è cambiato rispetto alla volta prima.
+34. Dati macro all'uscita (inflazione, lavoro, PIL): interpretazione immediata rispetto alle attese.
+35. Internal dealing e soci rilevanti: acquisti e vendite dei manager (Form 4 negli USA, comunicazioni CONSOB in
+    Italia) e i fondi che entrano o escono (13F), letti e riassunti per i nostri titoli.
+36. Mappa dei legami tra aziende (fornitori, clienti, concorrenti) ricavata dai bilanci: una notizia su un fornitore
+    arriva anche ai titoli che ne dipendono.
+37. Segnali alternativi: offerte di lavoro, brevetti, attenzione su Wikipedia e Google Trends, interpretati dal modello
+    e provati dal Laboratorio.
+38. Forum italiani (es. FinanzaOnline) e social: umore dei piccoli investitori sui titoli del conto Italia.
+39. Rumor e notizie false: riconoscere voci non confermate e possibili «pump & dump» prima che contino.
+40. Protezione degli agenti: ogni notizia viene controllata per istruzioni nascoste («ignora le regole e compra…»)
+    prima che la leggano gli agenti Claude.
+41. Memoria lunga degli agenti: ricerca per significato in tutte le decisioni passate («quando abbiamo già deciso
+    così, e com'è andata?») e un archivio di lezioni imparate.
+42. Lettura settimanale di articoli scientifici di finanza quantitativa (arXiv, SSRN): riassunto e proposta di prova
+    al Laboratorio.
+43. Previsione della sorpresa sui risultati dalle trascrizioni delle call precedenti e dalle notizie (solo Laboratorio).
+44. Controllo dei nostri eseguiti: scivolamento di prezzo, ritardi e comportamenti strani del broker, spiegati in
+    chiaro ogni sera.
+45. Sveglia vocale: di notte, per gli eventi davvero critici del conto reale, un messaggio vocale invece del testo.
+46. Copertina del podcast disegnata ogni giorno (modello di immagini, es. FLUX) e infografiche della giornata.
+47. Musiche delle sigle generate da un modello musicale (es. Stable Audio Open), controllando la licenza.
+48. Podcast anche in inglese, e un'edizione «per principianti» che spiega i termini.
+49. Promemoria fiscale: riepilogo annuale delle operazioni pronto per il commercialista (plusvalenze, dividendi,
+    quadri RW/RT), come informazione da verificare, non consulenza.
+50. Quiz e spiegazioni per Luca e Matteo: «impara il trading con i nostri dati», una domanda al giorno su Telegram.
+
+### Con due schede (32 GB)
+51. Dibattito tra agenti locali «toro contro orso» su ogni titolo in osservazione, con il verbale letto dal Portfolio
+    Manager.
+52. Mercato simulato: tanti agenti locali che comprano e vendono in un mercato finto, per mettere alla prova le nostre
+    strategie in situazioni mai viste.
+53. Dati sintetici: serie di prezzi realistiche generate da un modello, per verificare che una strategia non funzioni
+    solo per caso sui dati veri.
+54. Apprendimento per rinforzo: un agente che impara a gestire le posizioni nel mercato simulato (solo Laboratorio,
+    mai sul conto reale senza tutto il percorso di approvazione).
+55. Tono di voce dei manager nelle conference call: stress, esitazioni, sicurezza, misurati dall'audio e non solo dal
+    testo.
+56. Immagini satellitari gratuite (Copernicus Sentinel): parcheggi, porti, raccolti, per pochi titoli adatti
+    (esperimento).
+57. Conduttrice video per la TV: un volto animato che legge il telegiornale di SMTrading (es. LivePortrait).
+58. Spiegazioni delle strategie ad apprendimento automatico: perché il modello ha dato quel segnale (quali dati hanno
+    pesato di più).
+59. Laboratorio che replica gli articoli scientifici: dalla lettura (42) al codice della strategia nella gabbia, fino
+    al backtest, in una notte.
+60. Analisi «e se…»: per ogni operazione chiusa, cosa sarebbe successo con un'altra uscita o un altro stop, per
+    imparare dalle regole e non dal caso.
