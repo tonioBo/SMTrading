@@ -205,6 +205,8 @@ export interface Portfolio {
   neurograph_export?: boolean;
   /** «Gemelli senza agenti»: the original this twin copies (simulated, no agent, outside the totals) */
   twin_of_id?: string | null;
+  /** a hidden test portfolio (owner 09/12 «Opzioni prova»): only on its own pages and the configuration pickers */
+  hidden?: boolean;
   /** only in a save response: set when the name has a word the agents should not see */
   name_warning?: string | null;
   /** intraday mode A (agent wake on a signal); off by default */
@@ -1116,6 +1118,8 @@ export interface ReconciliationPortfolio {
   link: { id: string; name: string; kind: string; live: boolean; enabled: boolean } | null;
   latest: ReconciliationCheck | null;
   last_verified_at: string | null;
+  /** a hidden test portfolio without differences: in the collapsed «Portafogli nascosti» group, not the main list */
+  hidden?: boolean;
 }
 
 export interface ReconciliationDetail extends ReconciliationPortfolio {

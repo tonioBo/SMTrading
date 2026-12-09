@@ -128,6 +128,28 @@ describe("Reconciliation", () => {
     await waitFor(() => expect(runs).toEqual([{ portfolio_id: "p1" }, {}]));
   });
 
+  it("keeps a hidden test portfolio in the collapsed «Portafogli nascosti» group", async () => {
+    const opz: ReconciliationPortfolio = { portfolio_id: "p3", portfolio_name: "Opzioni prova", linked: false, link: null, latest: null, last_verified_at: null, hidden: true };
+    server.use(http.get("*/api/reconciliation", () => HttpResponse.json({ portfolios: [...portfolios(), opz] })));
+    renderApp("/riconciliazione");
+    await screen.findByRole("region", { name: "Riconciliazione Aggressivo" });
+    const group = screen.getByRole("group", { name: "Portafogli nascosti" });
+    expect(group).not.toHaveAttribute("open");
+    expect(within(group).getByText("Portafogli nascosti (1): portafogli di prova, senza differenze")).toBeInTheDocument();
+    const card = screen.getByRole("region", { name: "Riconciliazione Opzioni prova", hidden: true });
+    expect(group).toContainElement(card);
+    expect(group).not.toContainElement(screen.getByRole("region", { name: "Riconciliazione Sim" }));
+  });
+
+  it("shows a test portfolio with a difference in the main list", async () => {
+    const opz: ReconciliationPortfolio = { ...portfolios()[0], portfolio_id: "p3", portfolio_name: "Opzioni prova", hidden: false };
+    server.use(http.get("*/api/reconciliation", () => HttpResponse.json({ portfolios: [...portfolios(), opz] })));
+    renderApp("/riconciliazione");
+    const card = await screen.findByRole("region", { name: "Riconciliazione Opzioni prova" });
+    expect(within(card).getByText("Differenze")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Portafogli nascosti" })).not.toBeInTheDocument();
+  });
+
   it("hides «Riconcilia ora» from a viewer", async () => {
     role = "viewer";
     renderApp("/riconciliazione");

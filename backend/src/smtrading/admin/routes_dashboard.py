@@ -32,7 +32,8 @@ list, margin alerts and held symbols cover only the general views' portfolios
 (`general_portfolio_ids`: the real-money ones), so the simulated totals are 0 and the
 real accounts are summed apart in `real_equity_eur`, `real_day_pnl_eur` and
 `real_day_pnl_pct` (their day P&L over their day_open equity; null without any).
-`/dashboard/modes` (the safety banner) still counts every live portfolio and
+`/dashboard/modes` (the safety banner) still counts every live portfolio but the hidden
+test ones (`hidden_portfolio_ids`, owner 09/12 «Opzioni prova») and
 `/dashboard/equity` (no longer drawn by the web app) is unchanged.
 
 Archived portfolios (Task 13) are left out of everything: totals, list, margin alerts and
@@ -71,6 +72,7 @@ from smtrading.portfolios.models import (
     Portfolio,
     PortfolioStatus,
     general_portfolio_ids,
+    hidden_portfolio_ids,
     live_portfolio_ids,
     real_money_portfolio_ids,
 )
@@ -93,10 +95,12 @@ _PCT_Q = Decimal("0.0001")
 
 @router.get("/dashboard/modes")
 async def dashboard_modes(session: DbSession) -> dict[str, int]:
-    """Live portfolios per mode (cheap: no valuation), for the global mode banner."""
+    """Live portfolios per mode (cheap: no valuation), for the global mode banner; the
+    hidden test ones (`hidden_portfolio_ids`) are left out."""
     modes = {m.value: 0 for m in PortfolioMode}
     portfolios = list(await session.scalars(
-        select(Portfolio).where(Portfolio.status != PortfolioStatus.archived)
+        select(Portfolio).where(Portfolio.status != PortfolioStatus.archived,
+                                Portfolio.id.not_in(hidden_portfolio_ids()))
     ))
     links = await portfolio_links(session, portfolios)
     for p in portfolios:

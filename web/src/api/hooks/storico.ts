@@ -15,6 +15,8 @@ export interface StoricoBackfillKind {
   fatti: number;
   da_fare: number;
   errori: number;
+  /** rows not done of instruments taken out of the catalog: skipped, resumed if reactivated (missing on an older api) */
+  sospesi?: number;
   candele: number;
   chiamate: number;
   con_nota: number;

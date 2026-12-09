@@ -104,6 +104,7 @@ const server = setupServer(
     HttpResponse.json([
       { id: "p1", name: "Alfa", status: "active" },
       { id: "p2", name: "Beta", status: "active" },
+      { id: "p3", name: "Opzioni prova", status: "active", hidden: true },
     ]),
   ),
   http.get("*/api/goals", () => HttpResponse.json(goals)),
@@ -191,7 +192,10 @@ describe("Obiettivi", () => {
     fireEvent.change(within(dialog).getByLabelText("Al"), { target: { value: "2026-12-24" } });
     expect(within(dialog).queryByLabelText("Portafoglio")).not.toBeInTheDocument();
     await user.selectOptions(within(dialog).getByLabelText("Ambito"), "portfolio");
-    await user.selectOptions(await within(dialog).findByLabelText("Portafoglio"), "p2");
+    const picker = await within(dialog).findByLabelText("Portafoglio");
+    // the hidden test portfolio («Opzioni prova», owner 09/12) is not offered
+    expect(within(picker).getAllByRole("option").map((o) => o.textContent)).toEqual(["Scegli…", "Alfa", "Beta"]);
+    await user.selectOptions(picker, "p2");
     await user.clear(within(dialog).getByLabelText("Obiettivo (%)"));
     await user.type(within(dialog).getByLabelText("Obiettivo (%)"), "3,5");
     await user.selectOptions(within(dialog).getByLabelText("Tipo"), "cap");

@@ -90,6 +90,7 @@ from smtrading.portfolios.models import (
     Portfolio,
     PortfolioStatus,
     general_portfolio_ids,
+    is_hidden_portfolio,
 )
 from smtrading.portfolios.queries import day_pnl, list_portfolio_journals
 from smtrading.portfolios.service import (
@@ -242,9 +243,12 @@ PORTFOLIO_FIELDS = (
 
 def _portfolio_dto(p: Portfolio, link: BrokerLink | None = None) -> dict[str, Any]:
     """PORTFOLIO_FIELDS plus `mode`, `live_state`, `broker_kind` and `mode_label` (from
-    `link`, the portfolio's broker link: `reale` only for an armed real-money link)."""
+    `link`, the portfolio's broker link: `reale` only for an armed real-money link) and
+    `hidden` (a hidden test portfolio, `is_hidden_portfolio`: left out of the general
+    pickers)."""
     out = {f: to_jsonable(getattr(p, f)) for f in PORTFOLIO_FIELDS}
     out.update(to_jsonable(admin_mode_fields(p, link)))
+    out["hidden"] = is_hidden_portfolio(p, link)
     return out
 
 

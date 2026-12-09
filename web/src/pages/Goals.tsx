@@ -224,7 +224,7 @@ function GoalDialog({ goal, template, goals, onClose }: { goal: Goal | null; tem
             <FormField label="Portafoglio" error={fieldError("portfolio_id")}>
               <select className={selectClass} value={form.portfolio_id} onChange={(e) => set("portfolio_id", e.target.value)}>
                 <option value="">Scegli…</option>
-                {portfolios.data?.map((p) => (
+                {portfolios.data?.filter((p) => !p.hidden || p.id === form.portfolio_id).map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
                   </option>

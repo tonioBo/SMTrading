@@ -82,6 +82,7 @@ const server = setupServer(
     HttpResponse.json([
       { id: "p2", name: "Beta", status: "active", mode: "simulazione", mode_label: "SMTrading (simulato)", broker_link_id: null },
       { id: "p9", name: "Reale", status: "active", mode: "reale", mode_label: "Alpaca (reale)", broker_link_id: "l9" },
+      { id: "p8", name: "Opzioni prova", status: "active", mode: "simulazione", mode_label: "SMTrading (simulato)", broker_link_id: null, hidden: true },
     ]),
   ),
   http.get("*/api/risk-profiles", () => HttpResponse.json([{ id: "r1", name: "Prudente" }])),
@@ -169,9 +170,10 @@ describe("Campagne", () => {
     await user.type(within(dialog).getByLabelText("Nome della campagna"), "Prova dicembre");
     await user.click(within(dialog).getByRole("button", { name: "Avanti" }));
 
-    // step 2: a new portfolio on a paper account, an existing one; real-money ones never offered
+    // step 2: a new portfolio on a paper account, an existing one; real-money and hidden test ones never offered
     expect(within(dialog).getByText(/Passo 2 di 4/)).toBeInTheDocument();
     expect(within(dialog).queryByText("Reale")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/Opzioni prova/)).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Avanti" }));
     expect(within(dialog).getByRole("alert")).toHaveTextContent("Crea o scegli almeno un portafoglio");
     await user.click(within(dialog).getByRole("button", { name: /Aggiungi portafoglio/ }));

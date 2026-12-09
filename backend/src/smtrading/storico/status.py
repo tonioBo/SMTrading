@@ -1,5 +1,6 @@
 """What the portal shows of the price history («Salute del sistema»): the space of the three tables, the rows written
-today, the backfill per kind and its targets (years of daily bars, days of minutes, the feed of the US bars), the
+today, the backfill per kind (`sospesi`: rows of instruments taken out of the catalog before they were done, apart from
+the to-do and the percentage) and its targets (years of daily bars, days of minutes, the feed of the US bars), the
 evening refresh, the writers of each process and the job's last pass; and of the kept data (`storico.dati`, `dati`):
 per kind its rows, space and last write, the rows written today, the macro backfill and the collector's last steps."""
 
@@ -27,10 +28,13 @@ FROM pg_class p LEFT JOIN pg_inherits i ON i.inhparent = p.oid LEFT JOIN pg_clas
 WHERE p.relname IN ('price_ticks', 'bars_1m', 'bars_1d') AND p.relkind = 'p'
 GROUP BY p.relname
 """
+# `paused`: a row not done whose instrument is no longer active (the catalog's liquidity check, `instruments.liquidity`,
+# or the admin): the pass skips it (`backfill.due_rows`), so it is neither to do nor stuck; reactivated, it resumes
 _BACKFILL = """
-SELECT kind, status, count(*) AS n, COALESCE(sum(bars), 0)::bigint AS bars, COALESCE(sum(calls), 0)::bigint AS calls,
-       min(cursor_ts) AS cursor, min(target_ts) AS target, count(*) FILTER (WHERE note IS NOT NULL) AS notes
-FROM price_backfill GROUP BY kind, status
+SELECT b.kind, b.status, (b.status <> 'done' AND NOT COALESCE(i.active, false)) AS paused, count(*) AS n,
+       COALESCE(sum(b.bars), 0)::bigint AS bars, COALESCE(sum(b.calls), 0)::bigint AS calls,
+       min(b.cursor_ts) AS cursor, min(b.target_ts) AS target, count(*) FILTER (WHERE b.note IS NOT NULL) AS notes
+FROM price_backfill b LEFT JOIN instruments i ON i.symbol = b.symbol GROUP BY 1, 2, 3
 """
 
 
@@ -87,7 +91,7 @@ async def storico_status(session: AsyncSession, redis: Any = None, now: datetime
     for r in (await session.execute(text(_SPACE))).all():
         space[r.tabella] = {"byte": int(r.byte), "righe_stimate": int(r.righe_stimate), "partizioni": int(r.partizioni)}
     kinds: dict[str, dict[str, Any]] = {
-        k: {"simboli": 0, "fatti": 0, "da_fare": 0, "errori": 0, "candele": 0, "chiamate": 0, "con_nota": 0,
+        k: {"simboli": 0, "fatti": 0, "da_fare": 0, "errori": 0, "sospesi": 0, "candele": 0, "chiamate": 0, "con_nota": 0,
             "fino_a": None, "obiettivo": None} for k in ("1d", "1m")}
     for r in (await session.execute(text(_BACKFILL))).all():
         k = kinds[r.kind]
@@ -95,13 +99,15 @@ async def storico_status(session: AsyncSession, redis: Any = None, now: datetime
         k["candele"] += int(r.bars)
         k["chiamate"] += int(r.calls)
         k["con_nota"] += int(r.notes)
-        k["fatti" if r.status == "done" else "errori" if r.status == "error" else "da_fare"] += r.n
-        if r.status == "pending" and r.cursor is not None:
+        k["sospesi" if r.paused else "fatti" if r.status == "done" else "errori" if r.status == "error"
+          else "da_fare"] += r.n
+        if r.status == "pending" and not r.paused and r.cursor is not None:
             k["fino_a"] = min(filter(None, [k["fino_a"], r.cursor.isoformat()]))
         if r.target is not None:
             k["obiettivo"] = min(filter(None, [k["obiettivo"], r.target.isoformat()]))
     for k in kinds.values():
-        k["percentuale"] = round(100 * k["fatti"] / k["simboli"], 1) if k["simboli"] else None
+        counted = k["simboli"] - k["sospesi"]
+        k["percentuale"] = round(100 * k["fatti"] / counted, 1) if counted else None
     today_rome = now.astimezone(ZoneInfo("Europe/Rome"))
     refreshed = await session.scalar(text(
         "SELECT count(*) FILTER (WHERE refreshed_on >= :d) FROM price_backfill WHERE kind = '1d'"),

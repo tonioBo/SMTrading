@@ -26,7 +26,9 @@ the first are added to the provider's quota counters too), at most `context.per_
 DAY_SHARE of its daily one (`allow`). The minutes of a provider that keeps only recent ones (MINUTE_DEPTH: Yahoo,
 about 30 days) stop at its limit, written in the row's note. The row is done when the cursor reaches the target, or
 when the provider's history ends: an answer that starts late (coverage from its first bar), or MAX_EMPTY_1M empty
-minute chunks in a row; a symbol no provider supports is done with a note. Errors leave the row pending with the last
+minute chunks in a row; a symbol no provider supports is done with a note. Only active instruments are
+asked: a row left half way by an instrument taken out of the catalog (`instruments.liquidity`) stays as it is, counted
+«sospeso» by `storico.status`, and resumes from its cursor if the instrument comes back. Errors leave the row pending with the last
 error as note (retried in a later pass, after the others). Between steps the pass gives way to this process's live
 writes (`_yield_live`), and its transactions do not wait for the disk flush (`store.relaxed`).
 

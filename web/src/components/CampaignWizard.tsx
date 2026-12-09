@@ -112,7 +112,7 @@ export function CampaignWizard({ onClose, onCreated }: { onClose: () => void; on
   const loadTemplates = useCampaignTemplates();
   const create = useCreateCampaign();
 
-  const candidates = (portfolios.data ?? []).filter((p) => p.mode !== "reale" && p.status !== "archived");
+  const candidates = (portfolios.data ?? []).filter((p) => p.mode !== "reale" && p.status !== "archived" && !p.hidden);
   const names: Record<string, string> = {
     ...Object.fromEntries(candidates.map((p) => [p.id, p.name])),
     ...Object.fromEntries(fresh.map((p) => [p.key, p.name.trim() || "nuovo portafoglio"])),
