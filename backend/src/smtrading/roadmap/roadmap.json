@@ -1326,6 +1326,17 @@
           "kind": "lavoro"
         },
         {
+          "title": "Menu del portale riorganizzato",
+          "status": "fatto",
+          "detail": "Decisione di Matteo del 09/12 («niente proposte, fallo tu»): le voci del menu sono raggruppate per quello che si fa (Oggi, Conti e rischio, Strategie e ricerca, Agenti, Dati e modelli, Sistema), i gruppi si aprono e si chiudono e il browser ricorda la scelta; chi è in sola lettura non vede le voci da amministratore. Gli indirizzi delle pagine non cambiano.",
+          "refs": [
+            "docs/superpowers/specs/2026-12-09-menu-design.md",
+            "web/src/components/navConfig.ts"
+          ],
+          "owner": "entrambi",
+          "kind": "lavoro"
+        },
+        {
           "title": "Nuova scheda video più potente: usi da sviluppare",
           "status": "futuro",
           "detail": "Idea di Matteo del 09/12: con una scheda video più potente (16 gigabyte di memoria) il modello locale passa da 4 a circa 14 miliardi di parametri e si aprono 22 usi nuovi, annotati nel documento collegato: notizie e podcast più precisi (anche a due voci), riassunti per gli agenti e giri di routine fatti in locale per risparmiare abbonamento, fonti italiane e comunicati societari, trascrizione delle conference call, previsioni da modelli già addestrati e backtest in massa per il Laboratorio, domande e messaggi vocali su Telegram, telegiornale sulla TV, resoconto mensile. Si parte all'arrivo della scheda: prima il motore per la nuova scheda e il modello più grande, poi l'ordine si sceglie con Matteo. Il modello locale prepara e segnala, non decide mai operazioni.",
