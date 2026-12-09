@@ -58,3 +58,11 @@ orari, voce installata (una sola: nulla da scegliere), ultimi episodi con lettor
 
 Più voci o una durata configurabile (oggi una voce sola, durata data dal contenuto: 3–5 minuti), musica vera, un feed
 RSS. Nessun ordine viene mai piazzato o modificato.
+
+## Voce: valutazione del 09/12
+
+Confrontate sullo stesso testo, su CPU: Kokoro-82M `if_sara` (circa 1,5 minuti per un episodio di 4 minuti, Apache-2.0),
+Coqui XTTS-v2 (circa 11 minuti, licenza CPML non commerciale), Chatterbox Multilingual (circa 30 minuti, sillabe perse).
+Scelta di Matteo dopo l'ascolto: **Kokoro**. Nell'immagine `voce` c'è solo Kokoro; l'API accetta un `motore` ma
+elenca e usa solo quelli installati. Ritocchi di naturalezza: velocità 0,93, pause fra frasi e paragrafi, leggero
+calore (equalizzazione e compressione) sulla voce, uno stacchetto diverso per ogni capitolo.
