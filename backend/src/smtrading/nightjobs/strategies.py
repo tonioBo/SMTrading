@@ -29,7 +29,7 @@ from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.lab import guard
 from smtrading.lab.lifecycle import MAX_EXPERIMENTAL, lab_lifecycle
 from smtrading.lab.models import LabStrategy
-from smtrading.portfolios.models import Portfolio, PortfolioStatus
+from smtrading.portfolios.models import Portfolio, night_portfolio_ids
 from smtrading.risk.models import RiskProfile, TradingHalt
 from smtrading.risk.settings import is_kill_switch_on
 from smtrading.telegram.quiet import QUIET_END, QUIET_START
@@ -114,13 +114,20 @@ def _brakes_text(raw: dict | None, level: str) -> list[dict[str, str]]:
 
 async def night_strategies(session: AsyncSession, now: datetime,
                            agent_cycles: list[str]) -> dict[str, Any]:
-    """`agent_cycles`: the agents' night cycles («Chiusura USA (serale) lun-ven 22:15», …)."""
+    """`agent_cycles`: the agents' night cycles («Chiusura USA (serale) lun-ven 22:15», …).
+    Only the portfolios with night work (`night_portfolio_ids`: real-money, the Laboratorio,
+    live twins); every other one (a hidden test portfolio) is left out, halts included."""
     rows = (await session.execute(
         select(Portfolio, RiskProfile).outerjoin(RiskProfile, RiskProfile.id == Portfolio.risk_profile_id)
-        .where(Portfolio.status != PortfolioStatus.archived).order_by(Portfolio.name))).all()
-    halts_all = list(await session.scalars(select(TradingHalt).where(TradingHalt.active.is_(True))))
-    halts = {h.portfolio_id: h for h in halts_all if h.portfolio_id is not None}
+        .where(Portfolio.id.in_(night_portfolio_ids())).order_by(Portfolio.name))).all()
     names = {p.id: p.name for p, _ in rows}
+    halts_all = [h for h in await session.scalars(select(TradingHalt).where(TradingHalt.active.is_(True)))
+                 if h.portfolio_id is None or h.portfolio_id in names]
+    halts = {h.portfolio_id: h for h in halts_all if h.portfolio_id is not None}
+    # a twin's original is named even when it is not listed itself
+    originals = {p.twin_of_id for p, _ in rows if p.twin_of_id is not None} - set(names)
+    original_names = names | {pid: n for pid, n in (await session.execute(
+        select(Portfolio.id, Portfolio.name).where(Portfolio.id.in_(list(originals) or [None])))).all()}
     links = {b.id: b for b in await session.scalars(select(BrokerLink))}
 
     # the Laboratorio
@@ -164,7 +171,7 @@ async def night_strategies(session: AsyncSession, now: datetime,
         "regole": ["Solo le regole delle strategie approvate del portafoglio originale, nessun agente",
                    "Ordini simulati, fuori dai totali della campagna",
                    "Lo stesso profilo di rischio dell'originale"],
-        "portafogli": [{**_pf(p, rp, halts, links), "originale": names.get(p.twin_of_id)} for p, rp in twins],
+        "portafogli": [{**_pf(p, rp, halts, links), "originale": original_names.get(p.twin_of_id)} for p, rp in twins],
         "voci": [],
         "vuoto": "Nessun gemello attivo" if not twins else None,
     })
