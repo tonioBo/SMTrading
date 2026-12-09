@@ -212,7 +212,7 @@ function SecretsForm({ link }: { link: BrokerLink }) {
 }
 
 function PortfolioLinks({ link }: { link: BrokerLink }) {
-  const portfolios = usePortfolios();
+  const portfolios = usePortfolios({ all: true });
   const setLink = useSetPortfolioBroker();
   const [selected, setSelected] = useState("");
   const preset = useBrokerFeePreset(link.kind);

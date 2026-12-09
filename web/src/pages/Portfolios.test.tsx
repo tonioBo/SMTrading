@@ -51,6 +51,9 @@ const server = setupServer(
       portfolio("p2", "Beta", { status: "reduce_only", equity_eur: null, day_pnl_eur: null, valuation_error: "NO_QUOTE", in_totals: false }),
       portfolio("p3", "Gemello · Alfa", { in_totals: false, twin_of_id: "p1" }),
       portfolio("p4", "Reale Italia", { in_totals: false, mode: "reale", live_state: "armed", broker_kind: "etoro_live", mode_label: "🔴 eToro · reale" }),
+      ...(["all", "include_archived"].some((k) => new URL(request.url).searchParams.get(k) === "1")
+        ? [portfolio("p5", "Laboratorio", { in_totals: false })]
+        : []),
       ...(new URL(request.url).searchParams.get("include_archived") === "1"
         ? [portfolio("p9", "Vecchio", { status: "archived", archived_at: "2026-11-13T10:00:00Z", archived_by: "admin@example.com" })]
         : []),
@@ -205,6 +208,22 @@ describe("Portfolios", () => {
     await user.click(screen.getByLabelText("Mostra archiviati"));
     expect(await within(table).findByText("Vecchio")).toBeInTheDocument();
     expect(within(table).getByText("Archiviato")).toBeInTheDocument();
+  });
+
+  it("lists the general views' portfolios until 'Mostra anche gli altri' is ticked (owner 09/12)", async () => {
+    const user = userEvent.setup();
+    renderApp("/portafogli");
+    const table = await screen.findByRole("table", { name: "Portafogli" });
+    await within(table).findByText("Alfa");
+    expect(within(table).queryByText("Laboratorio")).not.toBeInTheDocument();
+    await user.click(screen.getByLabelText("Mostra anche gli altri"));
+    expect(await within(table).findByText("Laboratorio")).toBeInTheDocument();
+    await user.click(screen.getByLabelText("Mostra anche gli altri"));
+    await waitFor(() => expect(within(table).queryByText("Laboratorio")).not.toBeInTheDocument());
+    await user.click(screen.getByLabelText("Mostra archiviati"));
+    expect(await within(table).findByText("Laboratorio")).toBeInTheDocument();
+    expect(screen.getByLabelText("Mostra anche gli altri")).toBeChecked();
+    expect(screen.getByLabelText("Mostra anche gli altri")).toBeDisabled();
   });
 
   it("archives after confirmation and shows the server refusal", async () => {

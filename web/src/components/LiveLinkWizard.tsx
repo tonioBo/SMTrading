@@ -382,7 +382,7 @@ function DryRunStep({ link }: { link: LiveLink }) {
 
 /** The arm dialog with {liquidità} and {profilo} of the linked portfolio. */
 function ArmWithPortfolio({ link, portfolioId, onClose }: { link: LiveLink; portfolioId: string; onClose: () => void }) {
-  const portfolios = usePortfolios();
+  const portfolios = usePortfolios({ all: true });
   const profiles = useRiskProfiles();
   const valuation = useValuation(portfolioId);
   const pf = portfolios.data?.find((p) => p.id === portfolioId);
@@ -399,7 +399,7 @@ function profileName(id: string | null | undefined, profiles: RiskProfile[] | un
 
 /** Several portfolios on the account: {liquidità} is the sum of their quotas, {profilo} each one's profile. */
 function ArmWithPortfolios({ link, onClose }: { link: LiveLink; onClose: () => void }) {
-  const portfolios = usePortfolios();
+  const portfolios = usePortfolios({ all: true });
   const profiles = useRiskProfiles();
   const n = link.portfolios.length;
   const total = link.quotas_total != null && link.currency ? formatMoney(link.quotas_total, link.currency) : "non disponibile";

@@ -105,7 +105,7 @@ function CreateAgentDialog({ onClose, onCreated }: { onClose: () => void; onCrea
 type Permission = AgentPermission | "none";
 
 function AssignmentsDialog({ agent, onClose }: { agent: Agent; onClose: () => void }) {
-  const { data: portfolios } = usePortfolios();
+  const { data: portfolios } = usePortfolios({ all: true });
   const save = useSetAgentPortfolios(agent.id);
   const [perms, setPerms] = useState<Record<string, Permission>>(() =>
     Object.fromEntries(agent.portfolios.map((p) => [p.portfolio_id, p.permission])),
