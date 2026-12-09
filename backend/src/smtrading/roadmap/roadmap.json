@@ -1326,9 +1326,9 @@
           "kind": "lavoro"
         },
         {
-          "title": "Nuova scheda video da 16 GB: usi da sviluppare",
+          "title": "Nuova scheda video più potente: usi da sviluppare",
           "status": "futuro",
-          "detail": "Idea di Matteo del 09/12: con una scheda NVIDIA da 16 GB (RTX 5060 Ti) il modello locale passa da 4 a circa 14 miliardi di parametri e si aprono 22 usi nuovi, annotati nel documento collegato: notizie e podcast più precisi (anche a due voci), riassunti per gli agenti e giri di routine fatti in locale per risparmiare abbonamento, fonti italiane e comunicati societari, trascrizione delle conference call, previsioni da modelli già addestrati e backtest in massa per il Laboratorio, domande e messaggi vocali su Telegram, telegiornale sulla TV, resoconto mensile. Si parte all'arrivo della scheda: prima il motore per NVIDIA e il modello più grande, poi l'ordine si sceglie con Matteo. Il modello locale prepara e segnala, non decide mai operazioni.",
+          "detail": "Idea di Matteo del 09/12: con una scheda video più potente (16 gigabyte di memoria) il modello locale passa da 4 a circa 14 miliardi di parametri e si aprono 22 usi nuovi, annotati nel documento collegato: notizie e podcast più precisi (anche a due voci), riassunti per gli agenti e giri di routine fatti in locale per risparmiare abbonamento, fonti italiane e comunicati societari, trascrizione delle conference call, previsioni da modelli già addestrati e backtest in massa per il Laboratorio, domande e messaggi vocali su Telegram, telegiornale sulla TV, resoconto mensile. Si parte all'arrivo della scheda: prima il motore per la nuova scheda e il modello più grande, poi l'ordine si sceglie con Matteo. Il modello locale prepara e segnala, non decide mai operazioni.",
           "refs": [
             "docs/idee/2026-12-09-usi-scheda-video-16gb.md"
           ],
