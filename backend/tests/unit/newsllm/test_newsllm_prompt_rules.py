@@ -15,12 +15,12 @@ def card(**kw) -> Card:
     return Card(**{**base, **kw})
 
 
-def test_body_has_free_symbol_schema_and_ten_examples():
+def test_body_has_free_symbol_schema_and_eleven_examples():
     body = prompt.request_body("qwen3-4b-instruct-2507", "Tesla Falls 3% as BNP Paribas Downgrades", ["BNP.PA"])
     assert body["model"] == "qwen3-4b-instruct-2507"
     assert body["temperature"] == 0
     msgs = body["messages"]
-    assert len(msgs) == 22 and msgs[0]["role"] == "system"
+    assert len(msgs) == 24 and msgs[0]["role"] == "system"
     assert msgs[-1] == {"role": "user", "content": "Titolo: Tesla Falls 3% as BNP Paribas Downgrades\n"
                                                     "Etichette della fonte: BNP.PA"}
     schema = body["response_format"]["json_schema"]["schema"]
@@ -31,6 +31,12 @@ def test_body_has_free_symbol_schema_and_ten_examples():
     delta = [json.loads(m["content"]) for m in msgs if m["role"] == "assistant"
              and "Delta" in json.loads(m["content"])["motivo"]]
     assert delta and delta[0]["simbolo"] == "DAL"
+    # an analyst's rating: the subject is the rated company, never the bank giving the rating (tagged by the source)
+    i = next(i for i, m in enumerate(msgs) if m["role"] == "user" and "Barclays cuts Ford" in m["content"])
+    assert "Etichette della fonte: BARC.L" in msgs[i]["content"]
+    assert json.loads(msgs[i + 1]["content"])["simbolo"] == "F"
+    assert "mai la banca" in msgs[0]["content"]
+    assert prompt.PROMPT_VERSION == "r2-libero-2"
     assert prompt.request_body("m", "t", [])["messages"][-1]["content"].endswith("Etichette della fonte: nessuna")
 
 
@@ -72,6 +78,89 @@ def test_rule_grave_keywords_are_whole_words():
     for title in ("Former CFO charged with fraud", "Trading in Acme halted", "Acme suspends dividend",
                   "Banca sospesa dalle negoziazioni"):
         assert rules.rule_grave(title, card(direzione="negativa"), None), title
+
+
+def test_rule_grave_legal_keywords_need_a_negative_reading():
+    """Fraud, probe, investigation… count only when the model read the news as negative: «Coinbase Participates in
+    Collaborative Anti-Fraud Sprint with UK Law Enforcement» (neutra) is not a grave news on COIN. The analyst's and
+    the capital's keywords stay as they are (a downgrade read as neutra is still grave)."""
+    coinbase = ("Coinbase Participates in Collaborative Anti-Fraud Sprint with UK Law Enforcement and Financial "
+                "Institutions")
+    for d in ("neutra", "positiva"):
+        assert not rules.rule_grave(coinbase, card(direzione=d, tipo="legale_regolatorio"), "COIN"), d
+        assert not rules.rule_grave("SEC opens fraud probe into Acme", card(direzione=d), "ACME"), d
+        assert not rules.rule_grave("Consob apre un'indagine su Bialetti", card(direzione=d), "BIA.MI"), d
+    assert rules.rule_grave("SEC opens fraud probe into Acme", card(direzione="negativa"), None)
+    assert rules.rule_grave("Consob apre un'indagine su Bialetti", card(direzione="negativa"), None)
+    assert rules.rule_grave("Former CFO charged", card(direzione="negativa"), None)
+    assert rules.rule_grave("Williams Trading Downgrades Deckers Outdoor to Hold", card(direzione="neutra"), "DECK")
+    assert rules.rule_grave("Consob apre un'indagine, sospesa la quotazione di Bialetti", card(), "BIA.MI")
+    assert rules.rule_grave("Moderna announces public offering", card(direzione="neutra"), "MRNA")
+    # live round of 09/12: caught only by the model's flag
+    assert rules.rule_grave("BofA lowers Renault to Sell on structural earnings decline", card(), "RNO.PA")
+
+
+def test_rule_grave_hyphenated_compound_is_not_the_keyword():
+    """«Anti-Fraud», «anti-investigation»: a compound, not the word (even when read as negative)."""
+    for title in ("Acme launches Anti-Fraud tool for banks", "Acme wins anti-fraud contract",
+                  "Acme backs anti-probe bill"):
+        assert not rules.rule_grave(title, card(direzione="negativa", tipo="prodotto_contratto"), None), title
+    assert rules.rule_grave("Anti-fraud unit charges Acme with fraud", card(direzione="negativa"), None)
+
+
+RATING_CASES = [
+    # (title, symbol, name, the symbol is the rating firm)
+    ("BNP Paribas cuts Tesla to Underperform after SpaceX merger talks end", "BNP.PA", "BNP Paribas SA", True),
+    ("BNP Paribas Sends Brutal Warning on Tesla Stock", "BNP.PA", "BNP Paribas SA", True),
+    ("Tesla Falls 3% as BNP Paribas Downgrades on SpaceX Merger Collapse", "BNP.PA", "BNP Paribas SA", True),
+    ("BNP Paribas Adjusts TransDigm Group Price Target to $1,500 From $1,600", "BNP.PA", "BNP Paribas SA", True),
+    ("Morgan Stanley downgrades Nike to Underweight", "MS", "Morgan Stanley", True),
+    ("MS initiates Nike at Equal-Weight", "MS", None, True),
+    ("Tesla Falls 3% as BNP Paribas Downgrades on SpaceX Merger Collapse", "TSLA", "Tesla, Inc.", False),
+    ("BNP Paribas cuts Tesla to Underperform", "TSLA", "Tesla, Inc.", False),
+    ("BNP Paribas Adjusts TransDigm Group Price Target to $1,500", "TDG", "TransDigm Group Incorporated", False),
+    ("Williams Trading Downgrades Deckers Outdoor to Hold", "DECK", "Deckers Outdoor Corporation", False),
+    ("Morgan Stanley downgrades Nike to Underweight", "NKE", "NIKE, Inc.", False),
+    ("BNP Paribas profit rises on trading", "BNP.PA", "BNP Paribas SA", False),
+    ("Intel raises full-year guidance", "INTC", "Intel Corporation", False),  # a company's own figures
+    ("Tesla Stock Falls After Downgrade", "TSLA", "Tesla, Inc.", False),
+    ("Wells Fargo Initiates Coverage of FedEx Freight", "WFC", "Wells Fargo & Company", True),
+    ("KeyBanc Maintains Buy Rating on Arista Networks", "KEY", "KeyCorp", False),  # «KeyBanc» is not «KeyCorp»
+    # the rated company followed by a second verb is not the firm
+    ("KeyBanc Maintains Buy Rating on Arista Networks and Sets Price Target at $250", "ANET", "Arista Networks Inc",
+     False),
+    ("Citi Adjusts Price Target on Nike, Raises Rating to Buy", "NKE", "NIKE, Inc.", False),
+    # a company's own news with a verb that can be an analyst's (seen on the tags of the last 14 days)
+    ("Abbott Initiates VOYAGER Clinical Trial for TAVI System", "ABT", "Abbott Laboratories", False),
+    ("Vistra Maintains Growth Outlook Amid Market Volatility", "VST", "Vistra Corp.", False),
+    ("Nokia Factory Upgrade Could Be A Big Moment For Nokian Tyres Stock", "NOKIA.HE", "Nokia Oyj", False),
+    ("Strategy Resumes Bitcoin Accumulation After 10-Week Hiatus", "MSTR", "Strategy Inc", False),
+    ("BP & Iberdrola Start a 25-MW Green Hydrogen Plant in Spain", "IBE.MC", "Iberdrola, S.A.", False),
+]
+
+
+@pytest.mark.parametrize(("title", "symbol", "name", "firm"), RATING_CASES)
+def test_rating_subject_only_when_the_symbol_gives_the_rating(title, symbol, name, firm):
+    subject = rules.rating_subject(title, symbol, name)
+    assert (subject is not None) is firm
+    if firm:
+        assert subject and not rules.cited(subject, symbol, name)
+
+
+def test_pick_subject_prefers_a_tag_then_a_unique_catalog_company():
+    subject = rules.rating_subject("BNP Paribas cuts Tesla to Underperform after SpaceX merger talks end", "BNP.PA",
+                                   "BNP Paribas SA")
+    catalog = {"TSLA": "Tesla, Inc.", "TSLT": "T-Rex 2X Long Tesla Daily Target ETF", "BNP.PA": "BNP Paribas SA",
+               "ESE.PA": "BNP Paribas Easy S&P 500 UCITS ETF EUR C"}
+    assert rules.pick_subject(subject, {}, catalog, firm="BNP.PA") == "TSLA"
+    assert rules.pick_subject(subject, {"TSLA.DE": "Tesla Inc"}, catalog, firm="BNP.PA") == "TSLA.DE"
+    # no company named after the verb, or two equally good: unverified (no alert)
+    assert rules.pick_subject("Brutal Warning on Some Stock", {}, catalog, firm="BNP.PA") is None
+    two = {"TSLA": "Tesla, Inc.", "TSLX": "Tesla"}
+    assert rules.pick_subject(subject, {}, two, firm="BNP.PA") is None
+    assert rules.pick_subject(subject, {}, {"BNP.PA": "BNP Paribas SA"}, firm="BNP.PA") is None
+    words = rules.name_words(subject)
+    assert "tesla" in words and "underperform" not in words and "bnp" not in words
 
 
 def test_verify_free_symbol_beats_wrong_tag():

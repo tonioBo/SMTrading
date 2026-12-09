@@ -1,10 +1,12 @@
 """The question asked to the local model for one headline (pure).
 
-Round 2 of the spike of 08/12 (`classify2.py`: 10 synthetic examples as user/assistant pairs, `motivo` first and at
+Round 2 of the spike of 08/12 (`classify2.py`: synthetic examples as user/assistant pairs, `motivo` first and at
 most 10 words, the JSON schema imposed by grammar) with one change the spike asked for: the symbol is **free** (the
 model names the company it reads about; the provider's tags are given as a hint that can be wrong), then verified in
 code (`rules.verify_symbol`). With the symbol restricted to the tags, all three models tried kept a wrong tag (the
-Tesla downgrades tagged BNP.PA became «grave news on BNP Paribas»).
+Tesla downgrades tagged BNP.PA became «grave news on BNP Paribas»). r2-libero-2 (first live round of 09/12: the
+free symbol still named BNP.PA on two of them): a rule and an example on analysts' ratings — the subject is the rated
+company, never the bank giving the rating.
 
 A change of SYSTEM, FEWSHOT or the schema is a new PROMPT_VERSION: the archive is then classified again at night and
 the lab sees only the current version."""
@@ -13,7 +15,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-PROMPT_VERSION = "r2-libero-1"
+PROMPT_VERSION = "r2-libero-2"
 TIPI = ("utili", "stime_guidance", "acquisizione_fusione", "giudizio_analisti", "legale_regolatorio",
         "prodotto_contratto", "management", "capitale_dividendi", "macro", "mercato_generale", "altro")
 DIREZIONI = ("positiva", "negativa", "neutra")
@@ -24,7 +26,7 @@ SYMBOL_MAX = 16
 SYSTEM = """Sei un analista finanziario. Classifichi UN titolo di notizia e rispondi SOLO con JSON compatto.
 Campi, in quest'ordine:
 - motivo: in italiano, massimo 10 parole.
-- simbolo: il ticker della società di cui parla principalmente la notizia (borse europee col suffisso, es. UCG.MI, BNP.PA). null se la notizia non parla principalmente di una società. Le "Etichette della fonte" sono un aiuto ma possono essere sbagliate: se la notizia parla di un'altra società, scrivi il ticker di quella.
+- simbolo: il ticker della società di cui parla principalmente la notizia (borse europee col suffisso, es. UCG.MI, BNP.PA). null se la notizia non parla principalmente di una società. Le "Etichette della fonte" sono un aiuto ma possono essere sbagliate: se la notizia parla di un'altra società, scrivi il ticker di quella. Nei giudizi degli analisti (rating, target price) il soggetto è la società valutata, mai la banca o la società di analisi che dà il giudizio: in «BNP Paribas cuts Tesla to Underperform» il simbolo è TSLA, non BNP.PA.
 - tipo: utili | stime_guidance | acquisizione_fusione | giudizio_analisti (rating, target price) | legale_regolatorio (indagini, cause, regole di SEC/autorità/governi, anche senza società) | prodotto_contratto | management | capitale_dividendi (aumenti di capitale, collocamenti, buyback, dividendi) | macro (banche centrali, inflazione, dati economici, geopolitica) | mercato_generale (andamento di indici, settori, cripto, materie prime) | altro (PR, sponsorizzazioni, beneficenza, articoli generici)
 - direzione: effetto probabile sul prezzo: positiva | negativa | neutra. Se il titolo non dice la direzione, neutra.
 - grave_negativa: true se la notizia è uno di: downgrade del rating, profit warning o taglio delle stime/guidance, aumento di capitale o diluizione, indagine o accusa delle autorità, frode, delisting o sospensione, fallimento. Altrimenti false. Un semplice taglio del target price senza cambio di rating NON è grave.
@@ -46,6 +48,10 @@ FEWSHOT: tuple[tuple[str, str, dict[str, Any]], ...] = (
     ("Coca-Cola sponsors youth soccer tournament, donates $2 million to charity", "KO",
      {"motivo": "Sponsorizzazione e beneficenza, nessun impatto", "simbolo": "KO", "tipo": "altro",
       "direzione": "neutra", "grave_negativa": False, "importanza": 1}),
+    # an analyst's rating tagged with the bank's ticker: the subject is the rated company (live round of 09/12)
+    ("Barclays cuts Ford to Underweight after weak margins", "BARC.L",
+     {"motivo": "Downgrade di Ford da Barclays", "simbolo": "F", "tipo": "giudizio_analisti",
+      "direzione": "negativa", "grave_negativa": True, "importanza": 3}),
     ("Jefferies raises Adobe price target to $520 from $480, keeps Hold", "ADBE",
      {"motivo": "Target price alzato, rating invariato", "simbolo": "ADBE", "tipo": "giudizio_analisti",
       "direzione": "positiva", "grave_negativa": False, "importanza": 2}),
