@@ -77,7 +77,7 @@ from smtrading.marketdata.types import Quote
 from smtrading.options.display import option_fields
 from smtrading.options.models import OptionContract
 from smtrading.portfolios.mode import admin_mode_fields, portfolio_links
-from smtrading.portfolios.models import Portfolio, PortfolioStatus
+from smtrading.portfolios.models import Portfolio, general_portfolio_ids
 from smtrading.positions.models import Position
 from smtrading.risk.models import EquitySnapshot
 from smtrading.risk.profiles import effective_risk_profile
@@ -239,8 +239,8 @@ async def open_positions(
     """{as_of, positions: [...], portfolios: [...]} (Python values; see the module doc).
     `router` (the MarketDataRouter) adds the US extended-hours prices."""
     now = now or datetime.now(UTC)
-    portfolios = list(await session.scalars(
-        select(Portfolio).where(Portfolio.status != PortfolioStatus.archived)
+    portfolios = list(await session.scalars(  # owner 09/12: the general views' only
+        select(Portfolio).where(Portfolio.id.in_(general_portfolio_ids()))
         .order_by(Portfolio.name)))
     by_id = {p.id: p for p in portfolios}
     held: dict[uuid.UUID, dict[str, Decimal]] = {}

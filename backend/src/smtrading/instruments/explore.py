@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from smtrading.instruments.models import AssetClass, Instrument, InstrumentSource
 from smtrading.instruments.taxonomy import INDICES, index_codes_matching
 from smtrading.marketsportal.models import MarketScreenRow
-from smtrading.portfolios.models import live_portfolio_ids
+from smtrading.portfolios.models import general_portfolio_ids
 from smtrading.positions.models import Position
 from smtrading.watch.models import WatchlistItem
 
@@ -186,10 +186,11 @@ async def search(session: AsyncSession, q: str, limit: int) -> list[tuple[Instru
 
 
 async def held_symbols(session: AsyncSession) -> set[str]:
-    """Symbols with an open position in a non-archived portfolio."""
+    """Symbols with an open position in a general views' portfolio (owner 09/12:
+    `general_portfolio_ids`, the real-money ones)."""
     return set(await session.scalars(
         select(Position.symbol).where(Position.qty != 0,
-                                      Position.portfolio_id.in_(live_portfolio_ids()))
+                                      Position.portfolio_id.in_(general_portfolio_ids()))
         .distinct()))
 
 

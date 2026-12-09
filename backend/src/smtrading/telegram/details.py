@@ -18,7 +18,7 @@ from smtrading.common.errors import SMTError
 from smtrading.common.money import decimal_to_str
 from smtrading.engine.models import FILLABLE_STATUSES, OPEN_STATUSES, Order, OrderSide
 from smtrading.instruments.models import Instrument
-from smtrading.portfolios.models import Portfolio, live_portfolio_ids
+from smtrading.portfolios.models import Portfolio, general_portfolio_ids
 from smtrading.positions.open_view import STOP_TYPES, is_active_exit, stop_level
 from smtrading.strategies.attribution import strategy_of_order
 from smtrading.valuation.service import value_portfolio
@@ -159,14 +159,15 @@ async def _stops(session: AsyncSession, portfolio_id: uuid.UUID) -> dict[tuple[s
 
 async def open_positions_lines(session: AsyncSession, qs, *, redis=None,
                                ids: Select | None = None) -> list[str]:
-    """One line per open position of the portfolios that are not archived (of `ids`, a
-    select of portfolio ids, when given: the summaries pass `shown_portfolio_ids`):
+    """One line per open position of the general views' portfolios (owner 09/12:
+    `general_portfolio_ids`, the real-money ones; of `ids`, a select of portfolio ids,
+    when given: the summaries pass `shown_portfolio_ids`):
     `AMZN 0,51 · 131,40 € · -0,35 € (-0,27%) · stop 242,20 USD — Aggressivo`
     (`stop nessuno` when unprotected); a portfolio whose valuation fails gets one
     «valori non disponibili» line. [] when there is no position."""
     portfolios = (await session.execute(
         select(Portfolio.id, Portfolio.name)
-        .where(Portfolio.id.in_(ids if ids is not None else live_portfolio_ids()))
+        .where(Portfolio.id.in_(ids if ids is not None else general_portfolio_ids()))
         .order_by(Portfolio.name)
     )).all()
     lines: list[str] = []

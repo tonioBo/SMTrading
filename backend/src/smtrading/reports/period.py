@@ -55,7 +55,7 @@ from smtrading.performance.strategies import (
     fifo_trades,
     settle_option_trades,
 )
-from smtrading.portfolios.models import Portfolio, PortfolioStatus
+from smtrading.portfolios.models import Portfolio, PortfolioStatus, general_portfolio_ids
 from smtrading.risk.models import EquitySnapshot, SnapshotKind
 
 MAX_DAYS = 3 * 366
@@ -87,8 +87,8 @@ def _pct2(v: Decimal | None) -> Decimal | None:
 
 async def _portfolios(session: AsyncSession, ids: list[UUID] | None) -> list[Portfolio]:
     q = select(Portfolio).order_by(Portfolio.name)
-    if ids is None:
-        q = q.where(Portfolio.status != PortfolioStatus.archived)
+    if ids is None:  # owner 09/12: the general views' portfolios (the real-money ones)
+        q = q.where(Portfolio.id.in_(general_portfolio_ids()))
     else:
         q = q.where(Portfolio.id.in_(ids))
     found = list(await session.scalars(q))

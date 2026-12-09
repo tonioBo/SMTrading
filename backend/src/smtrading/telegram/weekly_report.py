@@ -6,7 +6,9 @@ short caption: the week, the total P&L in € and %, whether the weekly goal is 
 the agents' cost.
 
 - Period: local Monday 00:00 → now.
-- Portfolios: those counted in the totals (`total_portfolio_ids`); the other live
+- Portfolios: owner 09/12, «ora i conti da far apparire ovunque solo quelli reali»: only
+  the general views' (`general_portfolio_ids`, the real-money ones), so today only the
+  «Conti reali» page. Until then: those counted in the totals (`total_portfolio_ids`); the other live
   portfolios (`in_totals` false) on a page of their own, clearly labelled, never summed
   with the totals; the real-money ones (`real_money_portfolio_ids`, owner 08/12) on
   another page, «Conti reali», never summed with the simulated money. Archived
@@ -44,6 +46,7 @@ from smtrading.goals.service import weekly_goal
 from smtrading.jobs.runs import job_done, run_job_once
 from smtrading.portfolios.models import (
     Portfolio,
+    general_portfolio_ids,
     live_portfolio_ids,
     real_money_portfolio_ids,
     total_portfolio_ids,
@@ -84,12 +87,14 @@ async def _ids(session: AsyncSession) -> tuple[list, list, list]:
     real_ids = real_money_portfolio_ids()
     inside = list(await session.scalars(
         select(Portfolio.id).where(Portfolio.id.in_(total_portfolio_ids()),
+                                   Portfolio.id.in_(general_portfolio_ids()),
                                    Portfolio.id.not_in(real_ids))
         .order_by(Portfolio.name)))
     outside = list(await session.scalars(
         select(Portfolio.id).where(Portfolio.id.in_(live_portfolio_ids()),
                                    Portfolio.in_totals.is_(False),
                                    Portfolio.twin_of_id.is_(None),
+                                   Portfolio.id.in_(general_portfolio_ids()),
                                    Portfolio.id.not_in(real_ids))
         .order_by(Portfolio.name)))
     real = list(await session.scalars(
