@@ -97,7 +97,7 @@ def soldi(v: Decimal, ccy: str | None) -> str:
     cents = int((v * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
     whole, c = divmod(cents, 100)
     if whole == 0 and c and ccy == "EUR":
-        return f"{intero(c)} centesimi"
+        return f"{intero(c)} centesimi di euro"
     unit = one if whole == 1 else many
     head = f"{'un' if whole == 1 else intero(whole)} {unit}".strip()
     if whole == 1 and unit.startswith(("s", "z")):  # uno sterlina → una sterlina

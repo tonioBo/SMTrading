@@ -18,6 +18,11 @@ LETTO_ALTO = 0.42  # bed gain with no voice
 LETTO_BASSO = 0.1  # bed gain under the voice (~ -16 dB below it)
 LUFS = -16.0
 BITRATE = "96k"
+PAUSA_PRIMA_STINGER = 0.5  # s of silence after a chapter's last word
+PAUSA_DOPO_STINGER = 0.15  # s after the sting's end (its tail rings under) before the voice restarts
+# a light «warmth» on the voice before the mix: gentle low-shelf, de-harsh the top, soft compression
+FILTRO_VOCE = ("highpass=f=70,lowshelf=f=180:g=2.5,equalizer=f=3200:t=q:w=1.2:g=-1.5,"
+               "highshelf=f=9000:g=-2,acompressor=threshold=-20dB:ratio=2.5:attack=8:release=120:makeup=1.5")
 
 
 def _ffmpeg(args: list[str], dati: bytes | None = None) -> subprocess.CompletedProcess:
@@ -25,12 +30,13 @@ def _ffmpeg(args: list[str], dati: bytes | None = None) -> subprocess.CompletedP
                           capture_output=True, check=True)
 
 
-def ricampiona(x: np.ndarray, sr_in: int, sr_out: int = SR) -> np.ndarray:
-    """High-quality resample through ffmpeg (soxr)."""
-    if sr_in == sr_out or len(x) == 0:
+def ricampiona(x: np.ndarray, sr_in: int, sr_out: int = SR, *, calore: bool = False) -> np.ndarray:
+    """High-quality resample through ffmpeg (soxr); `calore`: FILTRO_VOCE too (the voice's warmth)."""
+    if (sr_in == sr_out and not calore) or len(x) == 0:
         return x.astype(np.float32)
+    filtro = f"aresample={sr_out}:resampler=soxr" + (f",{FILTRO_VOCE}" if calore else "")
     r = _ffmpeg(["-f", "f32le", "-ar", str(sr_in), "-ac", "1", "-i", "pipe:0",
-                 "-af", f"aresample={sr_out}:resampler=soxr", "-f", "f32le", "-ac", "1", "pipe:1"],
+                 "-af", filtro, "-f", "f32le", "-ac", "1", "pipe:1"],
                 x.astype("<f4").tobytes())
     return np.frombuffer(r.stdout, dtype="<f4").astype(np.float32)
 
@@ -84,7 +90,6 @@ def componi_episodio(voci: list[tuple[str, np.ndarray]], edizione: str = "usa", 
     s = lambda sec: int(round(sec * SR))  # noqa: E731
     sigla_a = musica.sigla_apertura(edizione, seed) * G_SIGLA
     sigla_c = musica.sigla_chiusura(edizione, seed) * G_SIGLA
-    sting = musica.stinger(edizione, seed) * G_STINGER
     totale_max = len(sigla_a) + len(sigla_c) + sum(len(v) for _, v in voci) + s(6) * (len(voci) + 2)
     buf = np.zeros(totale_max, dtype=np.float64)
     buf[: len(sigla_a)] += sigla_a
@@ -94,9 +99,10 @@ def componi_episodio(voci: list[tuple[str, np.ndarray]], edizione: str = "usa", 
         if k == 0:
             inizio = fine
         else:
-            st = fine + s(0.35)
+            st = fine + s(PAUSA_PRIMA_STINGER)
+            sting = musica.stinger(edizione, seed, tipo) * G_STINGER  # the chapter's own sting
             buf[st: st + len(sting)] += sting
-            inizio = st + len(sting) - s(0.3)
+            inizio = st + len(sting) + s(PAUSA_DOPO_STINGER)
         if tipo in CON_LETTO:
             pre = s(2.5) if k == 0 else s(1.2)
             post = s(1.8)
@@ -168,7 +174,7 @@ def wav_bytes(x: np.ndarray, sr: int) -> bytes:
 def episodio(segmenti: list[tuple[str, np.ndarray]], sr_voce: int, edizione: str = "usa",
              seed: int = 0) -> tuple[bytes, float, dict[str, float]]:
     """segmenti: [(tipo, voice @ sr_voce)]. Returns (mp3, duration seconds, voice seconds per tipo)."""
-    voci = [(tipo, ricampiona(v, sr_voce)) for tipo, v in segmenti if len(v)]
+    voci = [(tipo, ricampiona(v, sr_voce, calore=True)) for tipo, v in segmenti if len(v)]
     secondi: dict[str, float] = {}
     for tipo, v in voci:
         secondi[tipo] = round(secondi.get(tipo, 0.0) + len(v) / SR, 2)

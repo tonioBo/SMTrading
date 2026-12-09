@@ -80,7 +80,8 @@ async def genera(sm: async_sessionmaker[AsyncSession], redis: Any, qs: Any, http
         row = PodcastEpisode(
             edizione=ed.codice, giorno=fatti.giorno, stato="errore" if audio is None else "pronto",
             titolo=copione.titolo, copione=copione.as_json(), sommario=copione.sommario,
-            narrazione={"parti": sorted(narrazione), "mancanti": fatti.mancanti},
+            narrazione={"parti": sorted(narrazione), "mancanti": fatti.mancanti,
+                        "frasi_modello": sum(1 for x in narrazione.get("notizie") or [] if x)},
             durata_s=audio.durata_s if audio else None, segmenti_s=audio.segmenti_s if audio else None,
             audio=audio.mp3 if audio else None, audio_bytes=len(audio.mp3) if audio else None,
             errore=errore, origine=origine)

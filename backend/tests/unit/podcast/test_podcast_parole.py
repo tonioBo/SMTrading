@@ -34,7 +34,7 @@ def test_percentuale_senza_segno():
 
 
 @pytest.mark.parametrize(("v", "ccy", "text"), [
-    ("1", "EUR", "un euro"), ("12.40", "EUR", "dodici euro e quaranta"), ("0.35", "EUR", "trentacinque centesimi"),
+    ("1", "EUR", "un euro"), ("12.40", "EUR", "dodici euro e quaranta"), ("0.35", "EUR", "trentacinque centesimi di euro"),
     ("1234.56", "EUR", "mille duecentotrentacinque euro"), ("564.55", "USD", "cinquecentosessantacinque dollari"),
     ("1", "USD", "un dollaro"), ("2.05", "USD", "due dollari e cinque"), ("-3.5", "EUR", "tre euro e cinquanta"),
     ("0", "EUR", "zero euro"), ("7", "GBP", "sette sterline"), ("7", "CHF", "sette franchi svizzeri"),

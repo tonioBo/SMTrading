@@ -193,20 +193,52 @@ def sigla_chiusura(edizione: str = "usa", seed: int = 0) -> np.ndarray:
     return _tema(edizione, seed, chiusura=True)
 
 
-def stinger(edizione: str = "usa", seed: int = 0) -> np.ndarray:
-    """~1.5 s ascending bell arpeggio over a short pad swell."""
+# Chapter stingers: one family (the theme's bell over a pad swell), a different motif and chord per chapter
+# (scale degrees, chord root): the ear learns «new chapter» and which one.
+_STINGER = {
+    "conti": ([0, 2, 4, 7], 0),  # I, rising
+    "segnali": ([3, 5, 7, 10], 3),  # IV, rising
+    "notizie": ([4, 6, 8, 11], 4),  # V, rising: tension before the news
+    "chiusura": ([9, 7, 4, 7], 5),  # vi, turning back towards home
+}
+
+
+def _fruscio(n: int, rng: np.random.Generator) -> np.ndarray:
+    """A very soft swoosh: band-limited noise swelling into the first bell."""
+    rumore = rng.standard_normal(n)
+    k = 64
+    liscio = np.convolve(rumore, np.ones(k) / k, mode="same")  # crude low-pass
+    alto = rumore - liscio  # crude high-pass of what is left
+    x = np.convolve(alto, np.ones(8) / 8, mode="same")
+    env = np.zeros(n)
+    sale = int(0.45 * n)
+    env[:sale] = np.linspace(0, 1, sale) ** 2
+    env[sale:] = np.exp(-np.linspace(0, 6, n - sale))
+    return x * env
+
+
+def stinger(edizione: str = "usa", seed: int = 0, capitolo: str = "conti") -> np.ndarray:
+    """~1.5 s chapter sting: a soft swoosh, then a bell motif over a short pad swell; motif and chord depend on
+    the chapter (`_STINGER`, unknown chapters as «conti»)."""
     cfg = _cfg(edizione)
-    rng = np.random.default_rng([seed, 2, 7])
+    capitolo = capitolo if capitolo in _STINGER else "conti"
+    gradi, radice = _STINGER[capitolo]
+    rng = np.random.default_rng([seed, 2, 7, sorted(_STINGER).index(capitolo)])
     tonica = cfg["tonica"]
     n = int(1.5 * SR)
     out = np.zeros(n)
-    for k, g in enumerate([0, 2, 4, 7]):
-        _aggiungi(out, (0.7 + 0.1 * k) * _campana(_hz(_grado(tonica + 12, g)), 1.3, 0.45), int(k * 0.09 * SR))
+    attacco = int(0.12 * SR)
+    for k, g in enumerate(gradi):
+        _aggiungi(out, (0.7 + 0.1 * k) * _campana(_hz(_grado(tonica + 12, g)), 1.2, 0.45), attacco + int(k * 0.09 * SR))
     swell = np.zeros(n)
-    for nota in _accordo(tonica - 12, 0):
+    for nota in _accordo(tonica - 12, radice):
         swell += _pad_nota(_hz(nota), 1.5, rng)
     swell *= _inviluppo(n, 0.35, 0.9)
-    mix = 0.6 * out / np.abs(out).max() + 0.4 * swell / np.abs(swell).max()
+    fr = _fruscio(int(0.5 * SR), rng)
+    soffio = np.zeros(n)
+    soffio[: len(fr)] = fr
+    mix = (0.6 * out / np.abs(out).max() + 0.4 * swell / np.abs(swell).max()
+           + 0.06 * soffio / max(np.abs(soffio).max(), 1e-9))
     mix = _riverbero(mix, rng, coda=1.0, mix=0.2)
     return _normalizza(_sfumatura_finale(mix, 0.5), PICCO * 0.85)
 

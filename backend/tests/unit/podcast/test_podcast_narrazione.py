@@ -1,8 +1,8 @@
-"""The local model's narration: accepted only as Italian prose of the right length without numbers; otherwise the
-template stays."""
+"""The local model's news: one sentence per item, each checked on its own; a refused or missing sentence leaves
+that item to its template line; nothing beyond the items survives."""
 
+import json
 from datetime import date
-from decimal import Decimal
 
 import pytest
 
@@ -10,59 +10,64 @@ from smtrading.podcast import copione as cp
 from smtrading.podcast import narrazione as nr
 from smtrading.podcast.edizioni import USA
 
-GOOD_NEWS = ("Giornata pesante per Uber, che un analista ha bocciato con un giudizio di vendita. Meta perde una "
-             "battaglia in tribunale in Europa sulla pubblicità mirata, una notizia che pesa sul titolo. Sanofi "
-             "invece taglia una parte importante dei suoi progetti di ricerca.")
+UBER = cp.Notizia("Arete Research Downgrades Uber Technologies to Sell", "UBER", "Uber Technologies",
+                  "giudizio_analisti", "negativa", True, True)
+SCHD = cp.Notizia("Suddenly, Everyone Wants To Own SCHD (Rating Upgrade)", "SCHD",
+                  "Schwab U.S. Dividend Equity ETF", "giudizio_analisti", "positiva", True, False)
+FED = cp.Notizia("Fed Expected to Hike Rates +25bps Today", None, None, "macro", "negativa", False, False)
 
 
-def test_accepts_italian_prose():
-    assert nr.valida("notizie", GOOD_NEWS) == GOOD_NEWS
+def _f(*items):
+    return cp.Fatti(edizione=USA, giorno=date(2026, 12, 9), notizie=list(items))
 
 
-def test_strips_thinking_and_quotes():
-    assert nr.valida("notizie", f"<think>ragiono…</think>\n«{GOOD_NEWS}»") == GOOD_NEWS
+def _answer(*frasi):
+    return json.dumps({"frasi": list(frasi)}, ensure_ascii=False)
 
 
-@pytest.mark.parametrize("extra", [
-    " Il titolo perde il 3%.", " Il titolo perde tre per cento.", " Un affare da due miliardi.",
-    " Prezzo a cento dollari.",
-])
-def test_sentences_with_numbers_are_dropped(extra):
-    assert nr.valida("notizie", GOOD_NEWS + extra) == GOOD_NEWS
-
-
-def test_list_markers_and_bold_removed():
-    lines = "\n".join(f"- **{s}**" for s in GOOD_NEWS.split(". "))
-    out = nr.valida("notizie", lines)
-    assert out is not None and "-" not in out[:2] and "**" not in out and "Uber" in out
+def test_one_valid_sentence_per_item():
+    out = nr.valida(_f(UBER, FED), _answer("Uber Technologies viene bocciata da un analista di Arete.",
+                                           "Il mercato si aspetta che la Fed alzi i tassi oggi."))
+    assert out == ["Uber Technologies viene bocciata da un analista di Arete.",
+                   "Il mercato si aspetta che la Fed alzi i tassi oggi."]
 
 
 @pytest.mark.parametrize("bad", [
-    "Il titolo perde il 3%. Un affare da due miliardi.",
-    "Too short.",
-    ("Uber was downgraded to sell by Arete Research and the shares fell sharply in the session today as markets "
-     "weighed the outlook for ride hailing companies across the world after a long rally in the sector."),
-    "x" * 2000,
+    "Uber perde il 3% dopo il giudizio.", "Uber perde tre per cento dopo il giudizio.",
+    "Meta ha perso una causa in Europa sulla pubblicità.",  # not the item's company
+    "Uber was downgraded to sell by Arete Research today.",  # not Italian
+    "**Uber** bocciata da un analista di Arete Research.", "Uber.",
 ])
-def test_rejects(bad):  # nothing left, English, too long
-    assert nr.valida("notizie", bad) is None
+def test_bad_sentence_falls_back(bad):
+    assert nr.valida(_f(UBER), _answer(bad)) == [None]
 
 
-def test_in_breve_gets_its_lead_and_full_stop():
-    out = nr.valida("in_breve", "oggi una giornata tranquilla per i nostri conti, con il mercato in rialzo e una "
-                                "notizia da seguire su Uber")
-    assert out is not None and out.startswith("In breve: oggi una giornata") and out.endswith(".")
+def test_extra_sentences_dropped_and_missing_ones_none():
+    assert nr.valida(_f(UBER), _answer("Uber bocciata da un analista di Arete Research.",
+                                       "La Fed ha mantenuto la sua posizione sui tassi.")) == [
+        "Uber bocciata da un analista di Arete Research."]
+    assert nr.valida(_f(UBER, FED), _answer("Uber bocciata da un analista di Arete Research.")) == [
+        "Uber bocciata da un analista di Arete Research.", None]
 
 
-def test_prompts_carry_no_numbers():
-    f = cp.Fatti(edizione=USA, giorno=date(2026, 12, 9),
-                 indici=[cp.Indice("il Nasdaq cento", "QQQ", Decimal("-1.6"))],
-                 conti=[cp.Conto("Reale Alpaca", Decimal("12.4"), Decimal("0.3"))],
-                 notizie=[cp.Notizia("Meta loses EU case", "META", "Meta", "legale_regolatorio", "negativa", True,
-                                     False)])
-    p = nr._prompt_in_breve(f)
-    assert "in ribasso" in p and "guadagno" in p and "12" not in p and "1,6" not in p
-    assert "Meta loses EU case" in nr._prompt_notizie(f)
+def test_not_json_is_refused_and_thinking_stripped():
+    assert nr.valida(_f(UBER), "Uber bocciata.") is None
+    assert nr.valida(_f(UBER), "<think>ok</think>" + _answer("Uber bocciata da un analista di Arete Research.")) == [
+        "Uber bocciata da un analista di Arete Research."]
+
+
+def test_apostrophe_fixed_and_ticker_accepted():
+    out = nr.valida(_f(SCHD), _answer("Il fondo SCHD di Schwab riceve un'aggiustamento favorevole del giudizio."))
+    assert out == ["Il fondo SCHD di Schwab riceve un aggiustamento favorevole del giudizio."]
+
+
+def test_prompt_gives_names_and_schema_fixes_count():
+    f = _f(UBER, SCHD, FED)
+    body = nr._body("m", f)
+    prompt = body["messages"][1]["content"]
+    assert "Schwab U.S. Dividend Equity ETF" in prompt and "una sola frase" in prompt
+    schema = body["response_format"]["json_schema"]["schema"]["properties"]["frasi"]
+    assert schema["minItems"] == schema["maxItems"] == 3
 
 
 async def test_narra_without_connector_returns_empty(monkeypatch):
@@ -79,5 +84,4 @@ async def test_narra_without_connector_returns_empty(monkeypatch):
             return False
 
     monkeypatch.setattr(nr.gateway, "prepare_source", off)
-    f = cp.Fatti(edizione=USA, giorno=date(2026, 12, 9))
-    assert await nr.narra(lambda: _Ctx(), None, f) == {}
+    assert await nr.narra(lambda: _Ctx(), None, _f(UBER)) == {}

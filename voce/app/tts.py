@@ -14,8 +14,8 @@ log = logging.getLogger("voce.tts")
 SR_TTS = 24000
 VOCE = "if_sara"
 LINGUA = "it"
-PAUSA_FRASE = 0.25  # seconds between sentences
-PAUSA_PARAGRAFO = 0.6  # seconds between paragraphs
+PAUSA_FRASE = 0.38  # seconds between sentences (a breath: more natural than run-on speech)
+PAUSA_PARAGRAFO = 0.65  # seconds between paragraphs
 
 _FLAG_LINGUA = re.compile(r"\([a-z]{2,3}(-[a-z]+)?\)")
 
@@ -35,7 +35,7 @@ class KokoroTTS:
         modello = modello or os.environ.get("VOCE_MODELLO", "/models/kokoro-v1.0.onnx")
         voci = voci or os.environ.get("VOCE_VOCI", "/models/voices-v1.0.bin")
         threads = threads or int(os.environ.get("VOCE_THREADS", "8"))
-        self.velocita = velocita or float(os.environ.get("VOCE_VELOCITA", "1.0"))
+        self.velocita = velocita or float(os.environ.get("VOCE_VELOCITA", "0.93"))
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = threads
         opts.inter_op_num_threads = 1

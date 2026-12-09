@@ -17,7 +17,8 @@ def _fatti(**kw) -> cp.Fatti:
                                 Decimal(540), "USD", "Portafoglio Reale Alpaca")],
         "operazioni": [cp.Operazione("MSI", "Motorola Solutions", "buy", Decimal(1), Decimal("564.55"), "USD",
                                   "Portafoglio Reale Alpaca")],
-        "segnali": [cp.Segnale("AAPL", "Apple", "Momentum", True), cp.Segnale("UBER", "Uber", "Breakout", False)],
+        "segnali": [cp.Segnale("AAPL", "Apple", "Momentum", True), cp.Segnale("MCK", "McKesson", "Momentum", True),
+                    cp.Segnale("BSX", "Boston Scientific", "Breakout", True)],
         "decisioni": [cp.Decisione("Approvata la strategia Momentum", "approvata")],
         "notizie": [cp.Notizia("Arete Research Downgrades Uber Technologies to Sell", "UBER", "Uber",
                             "giudizio_analisti", "negativa", True, True)],
@@ -51,7 +52,7 @@ def test_conti_segment():
     assert ("Il Portafoglio Reale Alpaca chiude la giornata con un guadagno di dodici euro e quaranta, "
             "più zero virgola trentuno per cento.") in t
     assert "abbiamo comprato un'azione di Motorola Solutions a cinquecentosessantacinque dollari" in t
-    assert ("Motorola Solutions, una frazione di azione: una perdita latente di trentacinque centesimi, "
+    assert ("Motorola Solutions, una frazione di azione: una perdita latente di trentacinque centesimi di euro, "
             "meno uno virgola otto per cento, con lo stop a cinquecentoquaranta dollari.") in t
 
 
@@ -69,24 +70,42 @@ def test_conto_without_pnl_and_loss():
 
 def test_segnali_and_decisions():
     t = cp.componi(_fatti()).segmenti[2].testo
-    assert "Segnale d'ingresso scattato su Apple, con la strategia Momentum." in t
-    assert "Vicini alla soglia d'ingresso: Uber." in t
+    assert ("Segnali d'ingresso scattati su Apple e McKesson, con la strategia Momentum; Boston Scientific, con la "
+            "strategia Breakout.") in t
+    assert cp.nome_strategia("Strategia momentum STR-406 su REA") == "la strategia momentum"
+    assert cp.nome_strategia("Strategia STR-410 momentum su REA") == "la strategia momentum"
+    assert cp.nome_strategia("STR-410") == "una delle nostre strategie"
+    merged = cp.componi(_fatti(segnali=[cp.Segnale("MCK", "McKesson", "Strategia momentum STR-406 su REA", True),
+                                        cp.Segnale("BSX", "Boston Scientific", "Strategia STR-410 momentum su REA",
+                                                   True)])).segmenti[2].testo
+    assert "Segnali d'ingresso scattati su McKesson e Boston Scientific, con la strategia momentum." in merged
+    assert "vicin" not in t.lower()
     assert "una decisione; quella che conta: Approvata la strategia Momentum, approvata." in t
     t = cp.componi(_fatti(segnali=[], decisioni=[])).segmenti[2].testo
-    assert "Nessun segnale" in t and "Nessuna decisione" in t
+    assert "Nessun segnale d'ingresso scattato oggi" in t and "Nessuna decisione" in t
+    t = cp.componi(_fatti(segnali=[], mancanti=["segnali"])).segmenti[2].testo
+    assert "I segnali d'ingresso stasera non sono disponibili." in t and "Nessun segnale" not in t
 
 
-def test_news_narration_used_when_given_else_template():
-    f = _fatti()
-    with_llm = cp.componi(f, {"notizie": "Giornata difficile per Uber, bocciata da un analista.",
-                              "in_breve": "In breve: una giornata tranquilla."})
-    assert "Giornata difficile per Uber" in with_llm.segmenti[3].testo
-    assert "In breve: una giornata tranquilla." in with_llm.segmenti[0].testo
-    plain = cp.componi(f)
+def test_news_one_sentence_per_item_model_or_template():
+    two = [cp.Notizia("Arete Research Downgrades Uber Technologies to Sell", "UBER", "Uber", "giudizio_analisti",
+                      "negativa", True, True),
+           cp.Notizia("Meta loses EU case", "META", "Meta", "legale_regolatorio", "negativa", False, False)]
+    f = _fatti(notizie=two)
+    t = cp.componi(f, {"notizie": ["Giornata difficile per Uber, bocciata da un analista.", None]}).segmenti[3].testo
+    assert t == ("E ora le notizie della giornata. Giornata difficile per Uber, bocciata da un analista. "
+                 "Una notizia negativa su Meta, riguardo il fronte legale e regolatorio.")
+    extra = cp.componi(f, {"notizie": ["Uno.", "Due.", "Una notizia inventata sulla Fed."]}).segmenti[3].testo
+    assert "Fed" not in extra
+    plain = cp.componi(f).segmenti[3].testo
     assert ("Attenzione: una notizia negativa su Uber, riguardo i giudizi degli analisti: "
-            "un titolo che seguiamo da vicino.") in plain.segmenti[3].testo
-    assert "In breve: oggi un'operazione eseguita, una posizione aperta" in plain.segmenti[0].testo
+            "un titolo che seguiamo da vicino.") in plain
     assert "nessuna notizia di rilievo" in cp.componi(_fatti(notizie=[])).segmenti[3].testo
+
+
+def test_in_breve_is_factual():
+    a = cp.componi(_fatti()).segmenti[0].testo
+    assert "In breve: oggi un'operazione eseguita, una posizione aperta su questo mercato e una notizia da raccontare." in a
 
 
 def test_chiusura_disclaimer_and_next_edition():

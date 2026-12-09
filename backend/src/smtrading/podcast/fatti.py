@@ -6,8 +6,8 @@ the real-money accounts only (`real_money_portfolio_ids`):
   it (`day_pnl_detail`: equity − today's day_open − net deposits);
 - `posizioni`: the open positions on the edition's markets, P&L and tightest active stop (as the Telegram summary);
 - `operazioni`: today's fills (Rome date) on the edition's markets; `ordini_aperti`: the entry orders still waiting;
-- `segnali`: the cached «Segnali» page (`cached_signals`, never recomputed here), entries triggered now or at the
-  last close, and the closest ones not triggered (distance at most VICINO_PCT);
+- `segnali`: the «Segnali» page's payload (`cached_body_within`: the cache, computed like the page when cold, at
+  most SIGNALS_WAIT_S), the entries triggered now or at the last close on the real-money portfolios (`segnali_scattati`);
 - `decisioni`: today's decisions of the agents on the real accounts or general (as the 18:00 summary);
 - `notizie`: the local model's reading of the news published since the last morning: the ones about our titles
   (held or in watch) first, then the graves, then by importance; filtered on the edition's markets.
@@ -24,7 +24,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.activity.models import Decision
-from smtrading.admin.routes_signals import cached_signals
+from smtrading.admin.routes_signals import cached_body_within, cached_signals
 from smtrading.brokers.models import BrokerLink
 from smtrading.engine.models import OPEN_STATUSES, Fill, Order
 from smtrading.instruments.models import Instrument
@@ -53,7 +53,7 @@ from smtrading.valuation.service import value_portfolio
 log = logging.getLogger(__name__)
 
 ROME = ZoneInfo("Europe/Rome")
-VICINO_PCT = Decimal(2)
+SIGNALS_WAIT_S = 90.0
 MAX_NOTIZIE = 6
 NEWS_FROM = time(6, 0)  # news published since 06:00 Rome of the day
 _NEWS_SCAN = 400
@@ -86,6 +86,24 @@ def news_market_ok(ed: Edizione, simbolo: str | None, tipo: str | None, mercato:
             return mercato in ed.mercati
         return simbolo.endswith(".MI") == (ed.codice == "ita")
     return tipo in ("macro", "mercato_generale")
+
+
+def segnali_scattati(body: dict[str, Any], real_ids: set[str]) -> list[tuple[str, str]]:
+    """(symbol, strategy name) of the entries triggered now or at the last close in the «Segnali» payload
+    (portfolios[].strategies[].symbols[]), on the real-money portfolios only, symbols already held left out; one
+    per symbol. The payload's `distance` is in the indicator's own units (no common closeness measure): the
+    entries not triggered are not told."""
+    out: dict[str, str] = {}
+    for pf in body.get("portfolios") or []:
+        if str(pf.get("portfolio_id")) not in real_ids:
+            continue
+        for st in pf.get("strategies") or []:
+            sname = _plain(st.get("name") or st.get("ref") or "", 60)
+            for sy in st.get("symbols") or []:
+                sym = sy.get("symbol")
+                if sym and not sy.get("position") and (sy.get("triggered_now") or sy.get("triggered_closed")):
+                    out.setdefault(sym, sname)
+    return list(out.items())
 
 
 class Raccoglitore:
@@ -184,30 +202,23 @@ class Raccoglitore:
                        Instrument.market.in_(ed.mercati))) or 0)
 
     async def _segnali(self, ed: Edizione, f: Fatti, now: datetime, names, markets) -> None:
-        body = await cached_signals(self._redis) if self._redis is not None else None
-        if not body:
-            f.mancanti.append("segnali (pagina non in memoria)")
+        if self._redis is None:
+            f.mancanti.append("segnali")
             return
-        found: list[tuple[str, str, bool, Decimal]] = []
-        for pf in body.get("portfolios") or []:
-            for st in pf.get("strategies") or []:
-                sname = _plain(st.get("name") or st.get("ref") or "", 60)
-                for sy in st.get("symbols") or []:
-                    sym = sy.get("symbol")
-                    if not sym or sy.get("position"):
-                        continue
-                    hit = bool(sy.get("triggered_now") or sy.get("triggered_closed"))
-                    dist = _dec(sy.get("distance"))
-                    if hit or (dist is not None and abs(dist) <= VICINO_PCT):
-                        found.append((sym, sname, hit, abs(dist) if dist is not None else Decimal(0)))
+        if self._qs is not None:  # a cold cache is computed (as the «Segnali» page), at most SIGNALS_WAIT_S
+            body = await cached_body_within(self._redis, self._sm, self._qs, SIGNALS_WAIT_S)
+        else:
+            body = await cached_signals(self._redis)
+        if not body:
+            f.mancanti.append("segnali")
+            return
         async with self._sm() as s:
+            real = {str(x) for x in (await s.scalars(real_money_portfolio_ids())).all()}
+            found = segnali_scattati(body, real)
             await self._instruments(s, {x[0] for x in found}, names, markets)
-        seen: set[tuple[str, bool]] = set()
-        for sym, sname, hit, _d in sorted(found, key=lambda x: (not x[2], x[3])):
-            if markets.get(sym) not in ed.mercati or (sym, hit) in seen:
-                continue
-            seen.add((sym, hit))
-            f.segnali.append(Segnale(sym, self._name(sym, names), sname, hit))
+        for sym, sname in found:
+            if markets.get(sym) in ed.mercati:
+                f.segnali.append(Segnale(sym, self._name(sym, names), sname, True))
 
     async def _decisioni(self, ed: Edizione, f: Fatti, now: datetime, names, markets) -> None:
         start = datetime.combine(f.giorno, time(0), tzinfo=ROME).astimezone(UTC)

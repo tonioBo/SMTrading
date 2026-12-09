@@ -1,7 +1,6 @@
 """The podcast's script, composed by SMTrading from the facts (`Fatti`): every number and fact is written here from
-templates, spoken in words (`parole`); the local model only adds two pieces of narration without numbers (`in_breve`,
-the opening's summary, and `notizie`, the news told in Italian), already validated by `narrazione`. Without them the
-templates say the same things more plainly. Pure.
+templates, spoken in words (`parole`); the local model only tells the news in Italian, one sentence per item, each
+already validated by `narrazione` (an item without a valid sentence gets its template line). Pure.
 
 Segments, in order: apertura → conti → segnali → notizie → chiusura (the voice service puts the sigla before and
 after, the music bed under the first and the last, a stinger between them). `sommario` is the written caption of
@@ -11,6 +10,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 from smtrading.podcast import parole
 from smtrading.podcast.edizioni import Edizione
@@ -20,7 +20,7 @@ MAX_OPERAZIONI = 6
 MAX_POSIZIONI = 8
 MAX_SEGNALI = 4
 MAX_DECISIONI = 3
-MAX_NOTIZIE_FALLBACK = 5
+MAX_NOTIZIE = 6
 CAPTION_MAX = 1000
 
 TIPI_PARLATI = {
@@ -141,7 +141,7 @@ def _conteggio(n: int, uno: str, molti: str) -> str:
     return uno if n == 1 else f"{parole.intero(n)} {molti}"
 
 
-def _apertura(f: Fatti, in_breve: str | None) -> str:
+def _apertura(f: Fatti) -> str:
     ed = f.edizione
     out = [f"Benvenuti a {ed.programma}, il podcast di fine giornata sui nostri conti reali.",
            f"Oggi è {parole.data_parlata(f.giorno)} e {ed.seduta} si è appena chiusa."]
@@ -155,12 +155,12 @@ def _apertura(f: Fatti, in_breve: str | None) -> str:
                 bits.append(f"{i.nome} chiude {verso}, {parole.percentuale(i.pct)}")
         text = _join(bits)
         out.append(text[0].upper() + text[1:] + ".")
-    out.append(in_breve if in_breve else _in_breve_modello(f))
+    out.append(_in_breve(f))
     out.append("Cominciamo.")
     return " ".join(out)
 
 
-def _in_breve_modello(f: Fatti) -> str:
+def _in_breve(f: Fatti) -> str:
     ops = _conteggio(len(f.operazioni), "un'operazione eseguita", "operazioni eseguite") if f.operazioni \
         else "nessuna operazione eseguita"
     pos = _conteggio(len(f.posizioni), "una posizione aperta", "posizioni aperte") if f.posizioni \
@@ -218,17 +218,32 @@ def _senza_codici(text: str) -> str:
     return " ".join(_CODICI.sub("", text).split()).rstrip(" .;:")
 
 
+_SU_CONTO = re.compile(r"\s+(?:su|per)\s+[A-Z]{2,4}$")
+_PAROLA_STRATEGIA = re.compile(r"^strategia\s+", re.IGNORECASE)
+
+
+def nome_strategia(name: str) -> str:
+    """How the voice names a strategy: «la strategia momentum» from «Strategia momentum STR-406 su REA» (codes and
+    the account's code dropped); without a usable name «una delle nostre strategie»."""
+    clean = _SU_CONTO.sub("", _senza_codici(name))
+    clean = _PAROLA_STRATEGIA.sub("", clean).strip(" ,.-")
+    return f"la strategia {clean}" if clean else "una delle nostre strategie"
+
+
 def _segnali(f: Fatti) -> str:
     out = ["Ora i segnali e le decisioni degli agenti."]
     scattati = [s for s in f.segnali if s.scattato]
-    vicini = [s for s in f.segnali if not s.scattato]
-    for s in scattati[:MAX_SEGNALI]:
-        out.append(f"Segnale d'ingresso scattato su {s.nome}, con la strategia {s.strategia}.")
-    if vicini:
-        nomi = list(dict.fromkeys(s.nome for s in vicini))[:MAX_SEGNALI]
-        out.append(f"Vicini alla soglia d'ingresso: {_join(nomi)}.")
-    if not f.segnali:
-        out.append("Nessun segnale d'ingresso scattato o vicino, oggi, su questo mercato.")
+    by_strategy: dict[str, list[str]] = {}
+    for s in scattati:
+        by_strategy.setdefault(nome_strategia(s.strategia), []).append(s.nome)
+    bits = [f"{_join(list(dict.fromkeys(nomi))[:MAX_SEGNALI])}, con {strat}" for strat, nomi in by_strategy.items()]
+    if bits:
+        head = "Segnale d'ingresso scattato su " if len(scattati) == 1 else "Segnali d'ingresso scattati su "
+        out.append(head + "; ".join(bits[:MAX_SEGNALI]) + ".")
+    elif any(m.startswith("segnali") for m in f.mancanti):
+        out.append("I segnali d'ingresso stasera non sono disponibili.")
+    else:
+        out.append("Nessun segnale d'ingresso scattato oggi su questo mercato.")
     decise = [d for d in f.decisioni if d.esito not in (None, "informativa")]
     if not f.decisioni:
         out.append("Nessuna decisione nuova degli agenti, oggi.")
@@ -244,24 +259,27 @@ def _segnali(f: Fatti) -> str:
     return " ".join(out)
 
 
-def _notizie_modello(f: Fatti) -> str:
-    out = []
-    for n in f.notizie[:MAX_NOTIZIE_FALLBACK]:
-        tema = TIPI_PARLATI.get(n.tipo or "", "altri temi")
-        verso = DIREZIONI_PARLATE.get(n.direzione or "", "")
-        chi = f"su {n.nome}" if n.nome else "sul mercato"
-        frase = f"una notizia {verso} {chi}, riguardo {tema}".replace("  ", " ")
-        if n.nostra:
-            frase += ": un titolo che seguiamo da vicino"
-        out.append(("Attenzione: " + frase if n.grave else frase[0].upper() + frase[1:]) + ".")
-    return " ".join(out)
+def riga_notizia(n: Notizia) -> str:
+    """The template line of one news item (used when the local model's sentence for it is missing or refused)."""
+    tema = TIPI_PARLATI.get(n.tipo or "", "altri temi")
+    verso = DIREZIONI_PARLATE.get(n.direzione or "", "")
+    chi = f"su {n.nome}" if n.nome else "sul mercato"
+    frase = f"una notizia {verso} {chi}, riguardo {tema}".replace("  ", " ")
+    if n.nostra:
+        frase += ": un titolo che seguiamo da vicino"
+    return ("Attenzione: " + frase if n.grave else frase[0].upper() + frase[1:]) + "."
 
 
-def _notizie(f: Fatti, racconto: str | None) -> str:
+def _notizie(f: Fatti, frasi: list[str | None] | None) -> str:
+    """One sentence per news item, in order: the local model's when it gave a valid one for that item, else the
+    template line; never more sentences than items."""
     head = "E ora le notizie della giornata."
     if not f.notizie:
         return f"{head} Oggi nessuna notizia di rilievo per i nostri titoli."
-    return f"{head} {racconto if racconto else _notizie_modello(f)}"
+    frasi = frasi or []
+    righe = [(frasi[i] if i < len(frasi) and frasi[i] else riga_notizia(n))
+             for i, n in enumerate(f.notizie[:MAX_NOTIZIE])]
+    return " ".join([head, *righe])
 
 
 def _chiusura(f: Fatti) -> str:
@@ -293,9 +311,10 @@ def sommario(f: Fatti) -> str:
     return text if len(text) <= CAPTION_MAX else text[:CAPTION_MAX - 1] + "…"
 
 
-def componi(f: Fatti, narrazione: dict[str, str] | None = None) -> Copione:
+def componi(f: Fatti, narrazione: dict[str, Any] | None = None) -> Copione:
+    """`narrazione`: {notizie: [sentence | None per news item]} from `narrazione.narra` (optional)."""
     n = narrazione or {}
-    segs = [Segmento("apertura", _apertura(f, n.get("in_breve"))), Segmento("conti", _conti(f)),
+    segs = [Segmento("apertura", _apertura(f)), Segmento("conti", _conti(f)),
             Segmento("segnali", _segnali(f)), Segmento("notizie", _notizie(f, n.get("notizie"))),
             Segmento("chiusura", _chiusura(f))]
     return Copione(titolo=titolo(f.edizione, f.giorno), segmenti=segs, sommario=sommario(f))

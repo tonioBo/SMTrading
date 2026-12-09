@@ -15,7 +15,14 @@ def _client():
 def test_salute():
     with _client() as c:
         r = c.get("/salute")
-        assert r.status_code == 200 and r.json() == {"ok": True, "voce": "if_sara", "motore": "finto"}
+        assert r.status_code == 200 and r.json() == {"ok": True, "voce": "if_sara", "motore": "finto",
+                                                     "motori": [{"motore": "finto", "voce": "if_sara"}]}
+
+
+def test_motore_non_installato_422():
+    with _client() as c:
+        assert c.post("/parla", json={"testo": "Ciao.", "motore": "xtts"}).status_code == 422
+        assert c.post("/parla", json={"testo": "Ciao.", "motore": "finto"}).status_code == 200
 
 
 def test_validazione():

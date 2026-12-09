@@ -29,6 +29,7 @@ class Segmento(BaseModel):
 
 class Episodio(BaseModel):
     edizione: Literal["usa", "ita"] = "usa"
+    motore: str | None = None  # one of /salute's `motori`; None: the default (the first installed)
     seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
     segmenti: list[Segmento] = Field(min_length=1, max_length=20)
 
@@ -45,6 +46,7 @@ class Episodio(BaseModel):
 
 class Parla(BaseModel):
     testo: str = Field(min_length=1, max_length=4000)
+    motore: str | None = None
 
 
 class Stato:
@@ -81,20 +83,24 @@ def crea_app(tts=None) -> FastAPI:
 
     app = FastAPI(title="voce", docs_url=None, redoc_url=None, lifespan=_vita)
 
-    def _pronto():
+    def _pronto(motore: str | None = None):
+        """The engine asked for (only installed ones: today Kokoro; more engines plug in here)."""
         if stato.tts is None:
             raise HTTPException(503, stato.errore or "modello in caricamento")
+        if motore is not None and motore != stato.tts.motore:
+            raise HTTPException(422, f"motore non installato: {motore}")
         return stato.tts
 
     @app.get("/salute")
     async def salute():
         if stato.tts is None:
             return JSONResponse({"ok": False, "errore": stato.errore or "modello in caricamento"}, status_code=503)
-        return {"ok": True, "voce": stato.tts.voce, "motore": stato.tts.motore}
+        return {"ok": True, "voce": stato.tts.voce, "motore": stato.tts.motore,
+                "motori": [{"motore": stato.tts.motore, "voce": stato.tts.voce}]}
 
     @app.post("/parla")
     async def parla(req: Parla):
-        t = _pronto()
+        t = _pronto(req.motore)
         async with _lock:
             audio = await asyncio.to_thread(t.sintetizza, req.testo)
         if len(audio) == 0:
@@ -103,7 +109,7 @@ def crea_app(tts=None) -> FastAPI:
 
     @app.post("/episodio")
     async def episodio(req: Episodio):
-        t = _pronto()
+        t = _pronto(req.motore)
         seed = req.seed if req.seed is not None else 0
         async with _lock:
             t0 = time.monotonic()
