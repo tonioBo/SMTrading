@@ -1,7 +1,8 @@
 /**
  * The panel «Adesso» at the top of «Elaborazioni GPU» (owner 09/12): what the GPU is doing right now (a classification
  * round, a nightly backfill batch, a podcast episode and its phase) or, idle, what comes next; the model's state; and
- * «Stanotte», the backfill window with the archive's progress and a live feed of the latest classified news.
+ * a notice when the model works on a request that is none of SMTrading's jobs (a test script, a manual request; asked
+ * to llama-swap, cached a few seconds); «Stanotte», the backfill window with the archive's progress and a live feed of the latest classified news.
  * Refreshed every 10 s while the tab is visible (`useGpuAdesso`), the countdowns every second.
  */
 import { type ReactNode, useEffect, useState } from "react";
@@ -107,6 +108,23 @@ function Lavoro({ l, now }: { l: Adesso["lavori"][number]; now: Date }) {
         <span className="text-muted">{num(fatti)} di {num(totale)}{since}</span>
       </div>
       <Bar value={fatti} max={totale} label={what} />
+    </div>
+  );
+}
+
+/** the model busy with a request outside SMTrading's planned jobs */
+function Fuori({ n }: { n: number | null }) {
+  return (
+    <div className="flex items-start gap-2 text-sm" data-testid="adesso-occupato">
+      <span role="status" aria-label="modello al lavoro" className="relative mt-1.5 flex h-2.5 w-2.5 shrink-0">
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-75" />
+        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-accent" />
+      </span>
+      <span>
+        <span className="font-medium">Il modello sta lavorando</span> — richiesta fuori dai lavori pianificati (prove o
+        richieste manuali)
+        {n != null && n > 0 && <span className="text-muted"> · {n === 1 ? "1 richiesta" : `${n} richieste`} in corso</span>}
+      </span>
     </div>
   );
 }
@@ -218,7 +236,9 @@ export function GpuAdesso() {
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <h3 className="text-sm font-semibold">In corso</h3>
-                {a.lavori.length === 0 ? (
+                {a.lavori.length === 0 && a.modello.occupato ? (
+                  <Fuori n={a.modello.richieste_in_corso} />
+                ) : a.lavori.length === 0 ? (
                   <p className="text-sm" data-testid="adesso-attesa">
                     <StatusBadge tone="neutral">in attesa</StatusBadge>
                   </p>

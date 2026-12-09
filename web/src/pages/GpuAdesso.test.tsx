@@ -23,6 +23,7 @@ function adesso(over: Partial<Adesso> = {}): Adesso {
       podcast: { edizione: "ita", nome: "Borsa Italiana", bandiera: "🇮🇹", at: "2026-12-10T17:00:00Z" },
     },
     modello: { stato: "dormiente", controllato_at: "2026-12-09T21:39:30Z", ultima_risposta: "2026-12-09T21:32:00Z",
+      occupato: false, richieste_in_corso: 0,
       irraggiungibile_da: null, secondi_medi: 3.2 },
     stanotte: { finestra: "00:30–06:30", dalle: "2026-12-09T23:30:00Z", alle: "2026-12-10T05:30:00Z", in_corso: false,
       acceso: true, fatte: 1000, da_fare: 3000, totale: 4000, classificate: 0, errori: 0, per_minuto: 15, misurato: false,
@@ -104,6 +105,29 @@ describe("Adesso", () => {
     expect(p).toHaveTextContent("🇺🇸 Wall Street in preparazione");
     expect(within(p).getByText("▶ voce e mix")).toBeInTheDocument();
     expect(within(p).getByText("testo")).toBeInTheDocument();
+  });
+
+  it("the model busy outside the planned work (a test script, a manual request)", async () => {
+    await show(adesso({ modello: { ...adesso().modello, stato: "caricato", occupato: true, richieste_in_corso: 2 } }));
+    expect(screen.queryByTestId("adesso-attesa")).not.toBeInTheDocument();
+    const busy = screen.getByTestId("adesso-occupato");
+    expect(busy).toHaveTextContent("Il modello sta lavorando — richiesta fuori dai lavori pianificati (prove o richieste manuali)");
+    expect(busy).toHaveTextContent("2 richieste in corso");
+    expect(screen.getByRole("status", { name: "modello al lavoro" })).toBeInTheDocument();
+  });
+
+  it("a planned job running while the model is busy: the job, not the outside notice", async () => {
+    await show(adesso({
+      lavori: [{ lavoro: "giro", iniziato_at: "2026-12-09T21:40:00Z", aggiornato_at: "2026-12-09T21:40:10Z", fatti: 1, totale: 4, fase: null, edizione: null }],
+      modello: { ...adesso().modello, stato: "caricato", occupato: true, richieste_in_corso: 1 },
+    }));
+    expect(screen.getByTestId("adesso-giro")).toBeInTheDocument();
+    expect(screen.queryByTestId("adesso-occupato")).not.toBeInTheDocument();
+  });
+
+  it("busy unknown: still «in attesa»", async () => {
+    await show(adesso({ modello: { ...adesso().modello, occupato: null, richieste_in_corso: null } }));
+    expect(screen.getByTestId("adesso-attesa")).toHaveTextContent("in attesa");
   });
 
   it("an unreachable model", async () => {
