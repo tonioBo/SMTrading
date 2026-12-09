@@ -24,6 +24,7 @@ import smtrading.neurograph.models
 import smtrading.newsllm.models
 import smtrading.options.models
 import smtrading.paperclip.models
+import smtrading.podcast.models
 import smtrading.portfolios.models
 import smtrading.positions.models
 import smtrading.reconciliation.models

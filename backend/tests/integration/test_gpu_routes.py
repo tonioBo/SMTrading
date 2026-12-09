@@ -27,7 +27,8 @@ async def test_get_defaults_all_off(env):
     assert r.status_code == 200, r.text
     b = r.json()
     assert b["interruttori"] == {"modello": False, "classificazione": False, "sentinella": False,
-                                 "recupero": False}
+                                 "recupero": False, "podcast": True,
+                 "podcast_ita": True, "podcast_usa": True}
     assert b["modello"]["indirizzo"] == "http://host.docker.internal:8091"
     assert b["modello"]["nome"] == "qwen3-4b-instruct-2507" and b["modello"]["raggiungibile"] is None
     assert b["classificazione"]["ogni_minuti"] == 15 and b["classificazione"]["in_coda"] == 0
@@ -40,7 +41,8 @@ async def test_put_switches_audited_and_master_drives_connector(env):
     r = await c.put("/api/elaborazioni-gpu/interruttori", json={"modello": True, "classificazione": True})
     assert r.status_code == 200, r.text
     assert r.json()["interruttori"] == {"modello": True, "classificazione": True, "sentinella": False,
-                                        "recupero": False}
+                                        "recupero": False, "podcast": True,
+                 "podcast_ita": True, "podcast_usa": True}
     async with env.sm() as s:
         assert (await s.get(Connector, "local_llm")).enabled is True
         audit = (await s.scalars(select(McpAuditLog).where(McpAuditLog.method == "admin:elaborazioni_gpu"))).all()

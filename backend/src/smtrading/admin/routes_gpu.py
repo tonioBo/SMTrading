@@ -4,7 +4,7 @@ switches admin only; portal only, never MCP. Nothing here calls the PC: the mode
 last saw.
 
     GET /api/elaborazioni-gpu
-        {interruttori: {modello, classificazione, sentinella, recupero},
+        {interruttori: {modello, classificazione, sentinella, recupero, podcast, podcast_ita, podcast_usa (the podcast's: on by default)},
          modello: {indirizzo, nome, versione, raggiungibile, caricato, controllato_at, ultima_risposta,
                    irraggiungibile_da, ultimo_errore},
          classificazione: {ultimo_giro, in_coda, oggi, errori_oggi, gravi_oggi, secondi_per_notizia, ogni_minuti,
@@ -16,7 +16,8 @@ last saw.
                   osservazione | null (the sentinel's case: a title held on a real-money account, or in watch there)}
     GET /api/elaborazioni-gpu/notizie?tipo&direzione&grave&simbolo&importanza&q&limit&prima_di
         {items: [notizia], prossimo: id | null}: the classified news of the current version, newest published first
-    PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?} -> as GET;
+    PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?, podcast?, podcast_ita?,
+        podcast_usa?} -> as GET;
         `modello` is the `local_llm` connector's `enabled`; audited («admin:elaborazioni_gpu»)
 """
 
@@ -50,6 +51,9 @@ class SwitchesIn(BaseModel):
     classificazione: StrictBool | None = None
     sentinella: StrictBool | None = None
     recupero: StrictBool | None = None
+    podcast: StrictBool | None = None
+    podcast_ita: StrictBool | None = None
+    podcast_usa: StrictBool | None = None
 
 
 def _iso(t: datetime | None) -> str | None:

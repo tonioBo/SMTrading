@@ -1,5 +1,5 @@
 """Minimal async Telegram Bot API client (getMe, getChat, getUpdates, sendMessage,
-sendDocument).
+sendDocument, sendAudio).
 
 The token is part of every URL (`/bot<token>/<method>`), so nothing that can carry the URL
 (httpx exceptions, responses, tracebacks) ever leaves this module: every failure becomes a
@@ -196,4 +196,27 @@ class TelegramClient:
         message_id = _int_or_none(r.get("message_id")) if isinstance(r, dict) else None
         if message_id is None:
             log.warning("telegram sendDocument ok without a message_id: treated as sent")
+        return message_id
+
+    async def send_audio(self, chat_id: int | str, filename: str, content: bytes, *,
+                         title: str, performer: str, duration: int | None = None,
+                         caption: str | None = None,
+                         caption_entities: list[dict[str, Any]] | None = None,
+                         disable_notification: bool = False) -> int | None:
+        """An MP3 as an audio track (Telegram's player: title, performer, duration), multipart upload, with an
+        optional plain caption. Returns the message_id, None as for `send_message`."""
+        payload: dict[str, Any] = {"chat_id": str(chat_id), "title": title, "performer": performer,
+                                   "disable_notification": json.dumps(disable_notification)}
+        if duration:
+            payload["duration"] = str(int(duration))
+        if caption:
+            payload["caption"] = caption
+        if caption_entities:
+            payload["caption_entities"] = json.dumps(caption_entities)
+        r = await self._call("sendAudio", payload,
+                             files={"audio": (filename, content, "audio/mpeg")},
+                             timeout=max(self._timeout, DOCUMENT_TIMEOUT_S))
+        message_id = _int_or_none(r.get("message_id")) if isinstance(r, dict) else None
+        if message_id is None:
+            log.warning("telegram sendAudio ok without a message_id: treated as sent")
         return message_id

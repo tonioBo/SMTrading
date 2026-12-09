@@ -53,3 +53,6 @@ class TelegramOutbox(Base):
     # lists never load it), and its name
     document: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     document_name: Mapped[str | None] = mapped_column(String(128))
+    # a document row sent as an audio track (sendAudio, migration 0075): {kind: "audio", title, performer, duration};
+    # null: a plain document (sendDocument)
+    document_meta: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
