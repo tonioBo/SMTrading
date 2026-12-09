@@ -94,6 +94,24 @@ async def enqueue_document(session: AsyncSession, *, source: str, category: str,
     return row
 
 
+AUDIO_TITLE_MAX = 64
+
+
+async def enqueue_audio(session: AsyncSession, *, source: str, category: str, level: str,
+                        caption: str, filename: str, content: bytes, title: str, performer: str,
+                        duration_s: int | None = None, cfg: TelegramConfig | None = None) -> TelegramOutbox:
+    """An MP3 sent as an audio track (sendAudio: Telegram's player, with `title` and `performer`): a document row
+    (`enqueue_document`'s rules and limits) with `document_meta` {kind: audio, title, performer, duration}."""
+    if not title or len(title) > AUDIO_TITLE_MAX or not performer or len(performer) > AUDIO_TITLE_MAX:
+        raise ValueError("telegram audio title or performer not valid")
+    row = await enqueue_document(session, source=source, category=category, level=level, caption=caption,
+                                 filename=filename, content=content, cfg=cfg)
+    row.document_meta = {"kind": "audio", "title": title, "performer": performer,
+                         "duration": int(duration_s) if duration_s else None}
+    await session.flush()
+    return row
+
+
 async def agent_sent_last_minute(session: AsyncSession, agent_id: uuid.UUID) -> int:
     """Messages the agent queued in the last 60 s. Takes a per-agent transaction lock first,
     so concurrent `send_telegram` calls of one agent count and insert one after the other."""

@@ -23,7 +23,8 @@ whose last error was chat-wide. A held sender polls the settings' `hold_version`
 token or group, a resume or «Riprova tutti i falliti» (`telegram.settings.release_hold`)
 bumps it, and the hold is dropped at once instead of waiting up to 900 s.
 
-A document row (`document_name` set) is sent with sendDocument, its text as the caption,
+A document row (`document_name` set) is sent with sendDocument (with sendAudio when its
+`document_meta` says kind audio: the podcast), its text as the caption,
 with the same rules; once sent its file is cleared from the row.
 
 Supergroup migration (400 with `migrate_to_chat_id`): the configuration takes the new
@@ -220,7 +221,16 @@ class OutboxSender:
         while True:
             self._last_send = self._clock()
             try:
-                if document is not None:
+                meta = row.document_meta if isinstance(row.document_meta, dict) else None
+                if document is not None and meta is not None and meta.get("kind") == "audio":
+                    message_id = await client.send_audio(
+                        chat_id, row.document_name or "audio.mp3", document,
+                        title=str(meta.get("title") or row.document_name or "Audio"),
+                        performer=str(meta.get("performer") or "SMTrading"),
+                        duration=meta.get("duration") if isinstance(meta.get("duration"), int) else None,
+                        caption=row.text, caption_entities=row.entities,
+                        disable_notification=silent)
+                elif document is not None:
                     message_id = await client.send_document(
                         chat_id, row.document_name or "documento.pdf", document,
                         caption=row.text, caption_entities=row.entities,

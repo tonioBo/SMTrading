@@ -843,3 +843,42 @@ async def test_error_kinds(http, response, kind):
     assert info.value.kind == kind
     assert info.value.chat_wide is (kind != "message")
     assert kind_of_message(info.value.message) == kind
+
+
+# -- audio (the podcast) -------------------------------------------------------------
+
+
+@respx.mock
+async def test_audio_row_is_sent_with_send_audio_and_its_file_cleared(maker, http):
+    await _configure(maker)
+    async with maker() as s:
+        row = await outbox_mod.enqueue_audio(
+            s, source="system:gpu", category="daily", level="info", caption="🇺🇸 SMTrading · Wall Street",
+            filename="smtrading-wall-street-2027-03-10.mp3", content=b"ID3fake-mp3",
+            title="SMTrading · Wall Street · 10/03", performer="SMTrading", duration_s=245)
+        await s.commit()
+        rid = row.id
+    audio = respx.post(f"{API_URL}/bot{TOKEN}/sendAudio").mock(return_value=_ok(91))
+    doc = respx.post(f"{API_URL}/bot{TOKEN}/sendDocument").mock(return_value=_ok(92))
+    sender, _ = _sender(maker, http, Clock(DAY))
+    await _drain(sender, 3)
+    assert audio.call_count == 1 and doc.call_count == 0
+    body = audio.calls[0].request.content
+    for part in (b'name="title"', "SMTrading · Wall Street · 10/03".encode(), b'name="performer"',
+                 b'name="duration"', b"245", b'name="audio"; filename="smtrading-wall-street-2027-03-10.mp3"',
+                 b"audio/mpeg", b"ID3fake-mp3", b'name="caption"'):
+        assert part in body
+    async with maker() as s:
+        row = await s.get(TelegramOutbox, rid)
+        assert (row.status, row.telegram_message_id) == ("sent", 91)
+        assert row.document_meta == {"kind": "audio", "title": "SMTrading · Wall Street · 10/03",
+                                     "performer": "SMTrading", "duration": 245}
+        assert await s.scalar(select(TelegramOutbox.document).where(TelegramOutbox.id == rid)) is None
+
+
+async def test_enqueue_audio_validates_title(maker):
+    await _configure(maker)
+    async with maker() as s:
+        with pytest.raises(ValueError):
+            await outbox_mod.enqueue_audio(s, source="system:gpu", category="daily", level="info", caption="x",
+                                           filename="a.mp3", content=b"x", title="", performer="SMTrading")
