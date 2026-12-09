@@ -502,9 +502,10 @@ async def test_long_summary_split_with_pre_entities(maker):
         assert block == block.strip("\n") and block.split("\n")[-1].strip()
         pre_lines += block.split("\n")
     assert pre_lines[0].startswith("Portafoglio")
-    # header + «denaro reale» (owner 09/12: all real accounts) + 60 portfolios, none lost
+    # header + «conti reali» (owner 09/12: all real accounts) + 60 portfolios, none lost
     assert len(pre_lines) == 62
-    assert pre_lines[1].startswith("Test 250 n.59")  # best return first
+    assert pre_lines[1].strip() == "— conti reali, denaro reale —"
+    assert pre_lines[2].startswith("Test 250 n.59")  # best return first
     assert "… e altri 5" in "".join(text for text, _ in parts)  # sections are capped at 20 lines
 
 
@@ -596,6 +597,14 @@ async def test_night_fill_reaches_group_in_0700_digest(maker):
         [row] = list(await s.scalars(select(Activity).where(Activity.type == "order.filled")))
     assert row.telegram == "digest"
     assert await _outbox(maker) == []
+    # the account goes real before the digest (owner 09/12: the digest names only the
+    # general views' portfolios); a simulated one's night event is left out
+    async with maker() as s:
+        await link_real_money(s, pid)
+        await s.commit()
+    lab = await _portfolio(maker, "Laboratorio", general=False)
+    lab_row = await _activity(maker, summary="Ordine eseguito: laboratorio",
+                              ts=rome(THU, 23, 40), portfolio_id=lab, telegram="digest")
 
     route = respx.post(f"{API_URL}/bot{TOKEN}/sendMessage").mock(
         return_value=httpx.Response(200, json={"ok": True, "result": {"message_id": 7}}))
@@ -610,6 +619,9 @@ async def test_night_fill_reaches_group_in_0700_digest(maker):
     assert body["disable_notification"] is False
     [msg] = await _outbox(maker)
     assert (msg.category, msg.status, msg.telegram_message_id) == ("digest", "sent", 7)
+    assert "laboratorio" not in body["text"]
+    async with maker() as s:
+        assert (await s.get(Activity, lab_row)).telegram == "skipped"
 
 
 async def test_digest_without_events_sends_nothing(maker):

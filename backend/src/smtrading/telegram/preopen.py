@@ -58,7 +58,12 @@ from smtrading.instruments.market_hours import manual_closure, session_on
 from smtrading.jobs.runs import job_done, run_job_once
 from smtrading.paperclip import config as paperclip_config
 from smtrading.paperclip.reader import ERRORS_BEFORE_ALERT as PAPERCLIP_ERRORS
-from smtrading.portfolios.models import Portfolio, PortfolioStatus, live_portfolio_ids
+from smtrading.portfolios.models import (
+    Portfolio,
+    PortfolioStatus,
+    general_portfolio_ids,
+    live_portfolio_ids,
+)
 from smtrading.positions.models import Position, holds_a_lot
 from smtrading.risk import halts
 from smtrading.risk.models import RiskProfile
@@ -211,8 +216,9 @@ async def _database_problems(session: AsyncSession,
     if len(active) > LIST_MAX:
         problems.append(f"… e altri {len(active) - LIST_MAX} blocchi aperture")
     rows = (await session.execute(
-        select(Portfolio.name, Portfolio.status)
-        .where(Portfolio.status.in_((PortfolioStatus.locked, PortfolioStatus.reduce_only)))
+        select(Portfolio.name, Portfolio.status)  # owner 09/12: the general views' only
+        .where(Portfolio.status.in_((PortfolioStatus.locked, PortfolioStatus.reduce_only)),
+               Portfolio.id.in_(general_portfolio_ids()))
         .order_by(Portfolio.name))).all()
     for status, label in ((PortfolioStatus.locked, "Portafogli bloccati"),
                           (PortfolioStatus.reduce_only, "Portafogli in sola riduzione")):

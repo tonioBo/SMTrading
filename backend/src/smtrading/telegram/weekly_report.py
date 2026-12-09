@@ -150,8 +150,8 @@ def caption(data: dict[str, Any]) -> str:
     week = f"{data['from']:%d/%m}–{data['to']:%d/%m/%Y}"
     real = (data.get("real_money") or {}).get("portfolios") or []
     lines = [f"📄 {TITLE} — {week}"]
-    if not data.get("portfolios") and real:  # owner 09/12: only the real accounts
-        r = data["real_money"]["total"]
+    r = (data.get("real_money") or {}).get("total")
+    if not data.get("portfolios") and real and r:  # owner 09/12: only the real accounts
         lines.append(f"P&L conti reali: {signed_money(r['change_eur'])} "
                      f"({pct(r['return_pct'])})")
     else:

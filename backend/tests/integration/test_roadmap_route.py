@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+from general_view import link_real_money
 from sqlalchemy import update
 from test_admin_users import _app_routes, env  # noqa: F401
 
@@ -109,6 +110,9 @@ async def test_equity_total_against_the_campaign_goal(env, monkeypatch):
     p1 = await _portfolio(env.sm, "Rm Alpaca")
     p2 = await _portfolio(env.sm, "Rm eToro")
     hidden = await _portfolio(env.sm, "Rm prova nascosta", in_totals=False)
+    async with env.sm() as s:  # owner 09/12: the equity is the real accounts'
+        await link_real_money(s, p1, p2)
+        await s.commit()
     nov1 = datetime(2026, 11, 2, 9, 0, tzinfo=ROME).astimezone(UTC)
     for pid in (p1, p2, hidden):
         await _snap(env.sm, pid, nov1, "1000", SnapshotKind.day_open)

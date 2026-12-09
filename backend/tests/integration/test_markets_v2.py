@@ -11,6 +11,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
+from general_view import link_real_money
 from redis.asyncio import Redis
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -488,6 +489,7 @@ async def test_calendar_week(portal):
     portal.raw.rows["ENI.MI"] = {"exDividendDate": int(soon.timestamp())}
     async with portal.sm() as s:
         p = await create_portfolio(s, name="Portafoglio eToro", initial_cash=D(1000))
+        await link_real_money(s, p.id)  # owner 09/12: held = the real accounts'
         s.add(Position(portfolio_id=p.id, symbol="ENI.MI", qty=D(5), avg_price=D(15)))
         await s.commit()
     r = await portal.client.get("/api/markets/calendar")
@@ -530,6 +532,7 @@ async def test_news_filters(portal):
                                     params={"portfolios": "true"})).json()["items"] == []
     async with portal.sm() as s:
         p = await create_portfolio(s, name="P", initial_cash=D(1000))
+        await link_real_money(s, p.id)  # owner 09/12: held = the real accounts'
         s.add(Position(portfolio_id=p.id, symbol="AAPL", qty=D(1), avg_price=D(1)))
         await s.commit()
     await portal.redis.delete(*[k async for k in portal.redis.scan_iter("portal:news:*")])

@@ -9,10 +9,13 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 
 import pytest
+from general_view import any_river  # noqa: F401  (the fixture)
 from redis.asyncio import Redis
 
 from smtrading.flow import pulses
 from smtrading.flow.events import collect_events, flow_events
+
+pytestmark = pytest.mark.usefixtures("any_river")  # owner 09/12: see general_view
 
 T = datetime(2031, 3, 4, 15, 0, tzinfo=UTC)  # a minute's start
 MIN = timedelta(minutes=1)

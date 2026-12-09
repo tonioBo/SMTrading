@@ -10,6 +10,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
+from general_view import link_real_money
 from redis.asyncio import Redis
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -102,6 +103,14 @@ async def _fills(env, order_id) -> list[Fill]:
         return list(await s.scalars(select(Fill).where(Fill.order_id == order_id)))
 
 
+
+async def _real(env, pid) -> None:
+    """Owner 09/12: the team's results read the general views' portfolios (the real
+    accounts): the portfolio goes on a keyless real-money link after its sim trades."""
+    async with env.sm() as s:
+        await link_real_money(s, pid)
+        await s.commit()
+
 async def test_empty(env):
     async with env.sm() as s:
         assert await strategy_performance(s, env.qs) == []
@@ -179,6 +188,7 @@ async def test_api_viewer_reads(env, redis_url):
     pid = await _portfolio(env)
     await _decisions(env, pid)
     await _trade(env, pid, "buy", 1, "199", "200", coid="PROP-AGG-1")
+    await _real(env, pid)
     email = f"viewer-{uuid.uuid4().hex[:8]}@example.com"
     async with env.sm() as s:
         s.add(AdminUser(email=email, password_hash=await hash_password(PASSWORD),

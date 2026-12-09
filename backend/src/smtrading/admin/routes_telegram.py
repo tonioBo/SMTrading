@@ -23,7 +23,7 @@ from smtrading.admin.common import _invalid, _transaction
 from smtrading.agents.models import Agent
 from smtrading.common.errors import SMTError
 from smtrading.mcp.dto import to_jsonable
-from smtrading.portfolios.models import Portfolio
+from smtrading.portfolios.models import Portfolio, general_portfolio_ids
 from smtrading.telegram.client import TelegramError
 from smtrading.telegram.config import UNREADABLE_MESSAGE, config_dto, load_config
 from smtrading.telegram.models import OutboxStatus, TelegramOutbox
@@ -244,6 +244,8 @@ async def get_decisions(
     rows: list[Decision] = await list_decisions(
         session, viewer_agent_id=None, agent_id=agent_id, portfolio_id=portfolio_id,
         kind=kind or None, before_id=before_id, limit=limit,
+        # owner 09/12: without a portfolio, the general views' (the real-money ones)
+        portfolio_ids=general_portfolio_ids() if portfolio_id is None else None,
     )
     agents = await _agent_names(session, {d.agent_id for d in rows})
     pids = {d.portfolio_id for d in rows if d.portfolio_id}

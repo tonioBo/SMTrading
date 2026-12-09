@@ -292,9 +292,15 @@ async def list_decisions(
     since: datetime | None = None,
     before_id: int | None = None,
     limit: int = 50,
+    portfolio_ids: Any = None,
 ) -> list[Decision]:
-    """Newest first. `viewer_agent_id=None` is the admin: everything is visible."""
+    """Newest first. `viewer_agent_id=None` is the admin: everything is visible.
+    `portfolio_ids` (a select of ids): only those portfolios' decisions and the ones
+    without a portfolio (the portal's general view, owner 09/12)."""
     stmt = select(Decision)
+    if portfolio_ids is not None:
+        stmt = stmt.where(or_(Decision.portfolio_id.is_(None),
+                              Decision.portfolio_id.in_(portfolio_ids)))
     if viewer_agent_id is not None:
         stmt = stmt.where(await _visible(session, Decision, viewer_agent_id))
     if portfolio_id is not None:

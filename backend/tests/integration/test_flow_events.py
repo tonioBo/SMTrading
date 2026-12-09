@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 
 import pytest
+from general_view import any_river  # noqa: F401  (the fixture)
 
 from smtrading.agents.models import Agent, AgentPortfolio, McpAuditLog
 from smtrading.autorules.tables import AutoRule, AutoTrade
@@ -22,6 +23,8 @@ from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.ledger.models import Journal, JournalType
 from smtrading.portfolios.models import Portfolio
 from smtrading.telegram.models import TelegramOutbox
+
+pytestmark = pytest.mark.usefixtures("any_river")  # owner 09/12: see general_view
 
 T = datetime(2031, 3, 4, 15, 0, tzinfo=UTC)
 S = timedelta(seconds=1)
@@ -229,8 +232,9 @@ async def test_hidden_portfolio_orders_are_hidden_but_agent_calls_show(db_sessio
 
 
 async def test_laboratorio_orders_show_though_out_of_the_totals(db_session, agent, symbol):
-    """The Laboratorio (`lab`, out of the totals, not exported to Sestante) is drawn in the
-    river: its simulated orders and fills like any counted portfolio's."""
+    """The Laboratorio (`lab`, out of the totals, not exported to Sestante) was drawn in the
+    river until owner 09/12 (`any_river`: the mechanics of its paths still hold); now left
+    out, see test_river_shows_only_the_real_accounts."""
     lab = await _portfolio(db_session, agent, in_totals=False)
     lab.lab = True
     await db_session.flush()
@@ -239,6 +243,42 @@ async def test_laboratorio_orders_show_though_out_of_the_totals(db_session, agen
     events = {e["id"]: e for e in await flow_events(db_session, after=None, limit=500,
                                                     now=T + 5 * S)}
     assert events[f"fill:{f.id}"]["path"] == ["eng", "sim"]
+
+
+async def test_river_shows_only_the_real_accounts(db_session, agent, symbol, monkeypatch):
+    """Owner 09/12, «ora i conti da far apparire ovunque solo quelli reali»: the river
+    (events, stories, «ordini oggi») draws only the real-money portfolios; a counted
+    simulated portfolio and the Laboratorio are left out."""
+    from smtrading.flow import events as flow_events_mod
+    from smtrading.flow import story, summary
+    from smtrading.flow.story import order_story
+    from smtrading.portfolios import models
+
+    monkeypatch.setattr(flow_events_mod, "river_portfolio_ids", models.river_portfolio_ids)
+    monkeypatch.setattr(story, "river_portfolio_ids", models.river_portfolio_ids)
+    monkeypatch.setattr(summary, "shown_portfolio_ids", models.shown_portfolio_ids)
+    real_link = BrokerLink(name=f"L-{uuid.uuid4().hex[:8]}", kind="alpaca_live",
+                           live_state="dry_run")
+    db_session.add(real_link)
+    await db_session.flush()
+    real = await _portfolio(db_session, agent, in_totals=False, link=real_link)
+    counted = await _portfolio(db_session, agent)
+    lab = await _portfolio(db_session, agent, in_totals=False)
+    lab.lab = True
+    await db_session.flush()
+    orders = {p.id: await _order(db_session, p, symbol) for p in (real, counted, lab)}
+    fills = {pid: await _fill(db_session, o, at=T + S) for pid, o in orders.items()}
+    events = {e["id"] for e in await flow_events(db_session, after=None, limit=500,
+                                                 now=T + 5 * S)}
+    assert f"fill:{fills[real.id].id}" in events
+    assert not {f"fill:{fills[counted.id].id}", f"fill:{fills[lab.id].id}"} & events
+    assert await order_story(db_session, orders[real.id].id) is not None
+    assert await order_story(db_session, orders[lab.id].id) is None
+    for o in orders.values():
+        o.created_at = T - 20 * S
+    await db_session.flush()
+    out = await flow_summary(db_session, window_min=1, now=T, tz=TZ)
+    assert out["head"]["orders_today"] == 1
 
 
 async def test_real_money_orders_show_though_out_of_the_totals(db_session, agent, symbol):
