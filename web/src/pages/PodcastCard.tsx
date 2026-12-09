@@ -147,7 +147,9 @@ export function PodcastCard({ s }: { s: GpuStatus }) {
             <span className="text-muted">Voce</span>
             <span data-testid="podcast-voce">
               {voce == null ? "—" : voce.raggiungibile
-                ? `${voce.voce ?? "?"} (${voce.motore ?? "?"}), italiana femminile: l'unica installata`
+                ? ((voce.motori?.length ?? 1) > 1
+                  ? `${voce.voce ?? "?"} (${voce.motore ?? "?"}), italiana femminile; installate: ${voce.motori!.map((m) => `${m.voce} (${m.motore})`).join(", ")}`
+                  : `${voce.voce ?? "?"} (${voce.motore ?? "?"}), italiana femminile: l'unica installata`)
                 : "servizio voce non raggiungibile"}
             </span>
           </div>

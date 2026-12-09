@@ -2,8 +2,9 @@
 user (viewer included), the generation on demand admin only; portal only, never MCP. Read only on the accounts.
 
     GET  /api/podcast
-        {edizioni: [{codice, nome, bandiera, ora, limite}], voce: {raggiungibile, motore, voce} (the voice service's
-         /salute: one Italian female voice today, nothing to choose), in_corso: edizione | null}
+        {edizioni: [{codice, nome, bandiera, ora, limite}], voce: {raggiungibile, motore, voce, motori: [{motore,
+         voce}]} (the voice service's /salute: the engines installed; one today, Kokoro if_sara, nothing to choose),
+         in_corso: edizione | null}
     GET  /api/podcast/episodi?limit
         {items: [{id, edizione, giorno, stato: pronto | inviato | errore, titolo, sommario, copione: [{tipo, testo}],
                   narrazione: {parti, mancanti}, durata_s, segmenti_s, audio_bytes, errore, origine, created_at}],
@@ -63,14 +64,15 @@ def _in_corso() -> str | None:
 
 @router.get("")
 async def podcast_state() -> dict:
-    voce: dict[str, Any] = {"raggiungibile": False, "motore": None, "voce": None}
+    voce: dict[str, Any] = {"raggiungibile": False, "motore": None, "voce": None, "motori": []}
     try:
         async with httpx.AsyncClient() as http:
             r = await http.get(f"{get_settings().voce_url.rstrip('/')}/salute", timeout=httpx.Timeout(4.0))
         if r.status_code == 200:
             body = r.json()
             body = body if isinstance(body, dict) else {}
-            voce = {"raggiungibile": True, "motore": body.get("motore"), "voce": body.get("voce")}
+            motori = body.get("motori") if isinstance(body.get("motori"), list) else []
+            voce = {"raggiungibile": True, "motore": body.get("motore"), "voce": body.get("voce"), "motori": motori}
     except (httpx.HTTPError, ValueError):
         pass
     return {"edizioni": [{"codice": e.codice, "nome": e.nome, "bandiera": e.bandiera, "ora": e.ora.strftime("%H:%M"),

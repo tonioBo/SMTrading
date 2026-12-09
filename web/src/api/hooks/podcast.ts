@@ -16,7 +16,8 @@ export interface PodcastEdizione {
 
 export interface PodcastState {
   edizioni: PodcastEdizione[];
-  voce: { raggiungibile: boolean; motore: string | null; voce: string | null };
+  /** `motori`: the engines installed in the voice service (one today: nothing to choose) */
+  voce: { raggiungibile: boolean; motore: string | null; voce: string | null; motori?: { motore: string; voce: string }[] };
   in_corso: Edizione | null;
 }
 
