@@ -71,7 +71,7 @@ def test_segnali_and_decisions():
     t = cp.componi(_fatti()).segmenti[2].testo
     assert "Segnale d'ingresso scattato su Apple, con la strategia Momentum." in t
     assert "Vicini alla soglia d'ingresso: Uber." in t
-    assert "una decisione" in t and "Approvata la strategia Momentum" in t
+    assert "una decisione; quella che conta: Approvata la strategia Momentum, approvata." in t
     t = cp.componi(_fatti(segnali=[], decisioni=[])).segmenti[2].testo
     assert "Nessun segnale" in t and "Nessuna decisione" in t
 
@@ -104,3 +104,12 @@ def test_caption_written_with_digits_and_short():
     assert "⚠️ Arete Research" in s and "non consiglio d'investimento" in s
     long = _fatti(notizie=[cp.Notizia("x" * 300, None, None, None, None, False, False)] * 20)
     assert len(cp.componi(long).sommario) <= cp.CAPTION_MAX
+
+
+def test_routine_decisions_are_only_counted_and_codes_dropped():
+    notes = [cp.Decisione("Ciclo mattino 09/12 (SAN-1185)", "informativa"), cp.Decisione("Sentinella", None)]
+    t = cp.componi(_fatti(decisioni=notes)).segmenti[2].testo
+    assert "registrato due note, tutte informative: nessuna strategia approvata o respinta." in t
+    assert "SAN" not in t
+    t = cp.componi(_fatti(decisioni=[*notes, cp.Decisione("Nuova strategia STR-007 (SAN-1)", "respinta")])).segmenti[2].testo
+    assert "tre decisioni; quella che conta: Nuova strategia, respinta." in t

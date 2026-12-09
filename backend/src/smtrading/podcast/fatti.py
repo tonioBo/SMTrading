@@ -254,7 +254,7 @@ class Raccoglitore:
             key = " ".join(n.title.lower().split())
             if key in titles:
                 continue
-            if c.simbolo and subjects.get(c.simbolo, 0) >= 2:  # at most two per title
+            if c.simbolo and subjects.get(c.simbolo, 0) >= 1:  # one per title
                 continue
             titles.add(key)
             if c.simbolo:

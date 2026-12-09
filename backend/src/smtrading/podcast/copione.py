@@ -7,6 +7,7 @@ Segments, in order: apertura → conti → segnali → notizie → chiusura (the
 after, the music bed under the first and the last, a stinger between them). `sommario` is the written caption of
 the Telegram audio (digits, Italian format)."""
 
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -28,6 +29,8 @@ TIPI_PARLATI = {
     "prodotto_contratto": "prodotti e contratti", "legale_regolatorio": "il fronte legale e regolatorio",
     "macro": "la macroeconomia", "mercato_generale": "il mercato in generale", "altro": "altri temi",
 }
+ESITI = {"approvata": "approvata", "respinta": "respinta", "sospesa": "sospesa", "modificata": "modificata"}
+_CODICI = re.compile(r"\s*\((?:[A-Z]{2,}-\d+|[^)]*\d{2}/\d{2}[^)]*)\)|\b[A-Z]{2,}-\d+\b")
 DIREZIONI_PARLATE = {"positiva": "positiva", "negativa": "negativa", "neutra": "neutra"}
 
 
@@ -210,6 +213,11 @@ def _conti(f: Fatti) -> str:
     return " ".join(out)
 
 
+def _senza_codici(text: str) -> str:
+    """A decision's subject without internal codes («(SAN-1185)»)."""
+    return " ".join(_CODICI.sub("", text).split()).rstrip(" .;:")
+
+
 def _segnali(f: Fatti) -> str:
     out = ["Ora i segnali e le decisioni degli agenti."]
     scattati = [s for s in f.segnali if s.scattato]
@@ -221,13 +229,18 @@ def _segnali(f: Fatti) -> str:
         out.append(f"Vicini alla soglia d'ingresso: {_join(nomi)}.")
     if not f.segnali:
         out.append("Nessun segnale d'ingresso scattato o vicino, oggi, su questo mercato.")
-    if f.decisioni:
-        out.append("Gli agenti oggi hanno preso " + _conteggio(len(f.decisioni), "una decisione", "decisioni") + ".")
-        testi = [d.testo.rstrip(".") for d in f.decisioni[:MAX_DECISIONI] if d.testo]
-        if testi:
-            out.append(("Eccola: " if len(f.decisioni) == 1 else "Tra queste: ") + "; ".join(testi) + ".")
-    else:
+    decise = [d for d in f.decisioni if d.esito not in (None, "informativa")]
+    if not f.decisioni:
         out.append("Nessuna decisione nuova degli agenti, oggi.")
+    elif not decise:
+        out.append("Gli agenti oggi hanno registrato " + _conteggio(len(f.decisioni), "una nota", "note")
+                   + (", informativa" if len(f.decisioni) == 1 else ", tutte informative")
+                   + ": nessuna strategia approvata o respinta.")
+    else:
+        out.append("Gli agenti oggi hanno registrato " + _conteggio(len(f.decisioni), "una decisione", "decisioni")
+                   + "; " + ("quella che conta: " if len(decise) == 1 else "quelle che contano: ")
+                   + "; ".join(f"{_senza_codici(d.testo)}, {ESITI.get(d.esito or '', d.esito)}"
+                               for d in decise[:MAX_DECISIONI]) + ".")
     return " ".join(out)
 
 

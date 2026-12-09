@@ -5,7 +5,9 @@ import { apiFetch } from "@/api/client";
  * model reading the news. The model's status is what the worker last saw (the portal never calls the PC). */
 
 export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero";
-export type GpuSwitches = Record<GpuSwitch, boolean>;
+/** the daily podcast's switches (on by default; they do not depend on `modello`) */
+export type PodcastSwitch = "podcast" | "podcast_ita" | "podcast_usa";
+export type GpuSwitches = Record<GpuSwitch, boolean> & Partial<Record<PodcastSwitch, boolean>>;
 
 export interface GpuNotizia {
   id: number;

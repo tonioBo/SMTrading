@@ -69,7 +69,8 @@ def _prompt_notizie(f: Fatti) -> str:
                       "titolo_che_seguiamo": n.nostra})
     return ("Racconta in italiano queste notizie della giornata, in un unico testo parlato di quattro-otto frasi, "
             "una o due frasi per notizia, partendo da quelle gravi e da quelle sui titoli che seguiamo; traduci e "
-            "riassumi i titoli inglesi senza ripeterli alla lettera, chiama le aziende per nome. Niente numeri. "
+            "riassumi i titoli inglesi senza ripeterli alla lettera, chiama le aziende per nome, la Federal Reserve «la Fed»; "
+            "distingui ciò che è atteso da ciò che è avvenuto; non ripetere la stessa notizia due volte. Niente numeri. "
             "Notizie:\n" + json.dumps(items, ensure_ascii=False, indent=1))
 
 

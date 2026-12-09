@@ -13,6 +13,8 @@ vi.mock("@/api/hooks/gpu", async (orig) => ({
   useSaveGpuSwitches: () => ({ mutate: hooks.mutate, isPending: false, error: null }),
 }));
 
+vi.mock("./PodcastCard", () => ({ PodcastCard: () => <div data-testid="podcast-card" /> }));
+
 const NEWS: GpuNotizia = {
   id: 7, news_id: 70, titolo: "Tesla, Barclays taglia il giudizio", link: "https://example.test/7", fonte: "Yahoo",
   pubblicata: "2026-12-08T14:00:00Z", simbolo: "TSLA", simbolo_modello: "TSLA", etichette: ["TSLA"],

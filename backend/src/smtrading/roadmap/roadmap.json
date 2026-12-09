@@ -1316,6 +1316,16 @@
           "kind": "lavoro"
         },
         {
+          "title": "Podcast audio giornaliero su Telegram",
+          "status": "in_corso",
+          "detail": "Richiesta di Matteo del 09/12: ogni giorno di borsa un episodio audio di qualche minuto nel gruppo Telegram, con sigla, stacchi musicali e voce italiana femminile, alle 18:00 per Borsa Italiana e alle 22:30 per Wall Street. Racconta i conti reali, le operazioni, i segnali, le decisioni degli agenti e le notizie della giornata. I numeri li scrive SMTrading; il modello locale racconta solo le notizie in italiano. La voce e la musica sono generate sul computer di casa, senza musica scaricata. Interruttori, ultimi episodi con lettore e prova a richiesta nella pagina «Elaborazioni GPU». Prima edizione: Wall Street del 09/12.",
+          "refs": [
+            "docs/superpowers/specs/2026-12-09-podcast-design.md"
+          ],
+          "owner": "smtrading",
+          "kind": "lavoro"
+        },
+        {
           "title": "Ritiro dei portafogli di prova",
           "status": "fatto",
           "kind": "lavoro",
