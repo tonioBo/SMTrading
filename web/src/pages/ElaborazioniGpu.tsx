@@ -2,7 +2,7 @@
  * «Elaborazioni GPU» (admin only): the jobs that run on the GPU of the home PC. Today one, the local model reading the
  * news (classification every 15 minutes, the sentinel on the real holdings, the nightly backfill); later jobs get
  * their own card here; the daily audio podcast has its own (`PodcastCard`, its switches on by default). Every switch
- * asks first; the news ones are off after deploy.
+ * asks first; the news ones are off after deploy. On top, the live panel «Adesso» (`GpuAdesso`).
  */
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { formatDateTime, formatDecimal } from "@/lib/format";
+import { GpuAdesso } from "./GpuAdesso";
 import { PodcastCard } from "./PodcastCard";
 
 const num = (n: number) => formatDecimal(String(n), 0);
@@ -230,6 +231,7 @@ export default function ElaborazioniGpu() {
         I lavori che girano sulla scheda video del PC di casa. Se il PC è spento o il modello non risponde, SMTrading
         va avanti come sempre: i lavori aspettano e riprendono da soli.
       </p>
+      <GpuAdesso />
       {q.isLoading && <p className="text-sm text-muted">Caricamento…</p>}
       {q.error && <p className="text-sm text-loss">Pagina non leggibile: {(q.error as Error).message}</p>}
       {s && m && c && sen && r && (

@@ -19,6 +19,7 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.common.config import get_settings
+from smtrading.newsllm import adesso
 from smtrading.podcast import voce
 from smtrading.podcast.copione import Copione, componi
 from smtrading.podcast.edizioni import Edizione
@@ -57,15 +58,18 @@ def _caption(text: str) -> str:
     return text
 
 
+@adesso.seguito  # the panel «Adesso» of «Elaborazioni GPU»: the episode in preparation and its phase
 async def genera(sm: async_sessionmaker[AsyncSession], redis: Any, qs: Any, http: httpx.AsyncClient,
                  ed: Edizione, now: datetime, *, invia: bool, origine: str, claim: Claim | None = None,
                  voce_url: str | None = None, usa_modello: bool = True, testo_se_muto: bool = True) -> Esito:
     """`testo_se_muto` False: without audio nothing is claimed nor queued (the job retries later)."""
     fatti = await Raccoglitore(sm, redis, qs).raccogli(ed, now)
+    await adesso.avanza(redis, "podcast", fase="testo")
     narrazione = await narra(sm, redis, fatti) if usa_modello else {}
     copione = componi(fatti, narrazione)
     audio: voce.Audio | None = None
     errore: str | None = None
+    await adesso.avanza(redis, "podcast", fase="voce")
     try:
         audio = await voce.episodio(http, voce_url or get_settings().voce_url, ed.codice, copione.as_json(),
                                     seed=int(fatti.giorno.strftime("%Y%m%d")))
@@ -76,6 +80,7 @@ async def genera(sm: async_sessionmaker[AsyncSession], redis: Any, qs: Any, http
     if errore:
         log.warning("podcast %s %s: no audio (%s)", ed.codice, fatti.giorno, errore)
     durata = float(audio.durata_s) if audio and audio.durata_s is not None else None
+    await adesso.avanza(redis, "podcast", fase="invio" if invia else "salvataggio")
     async with sm() as s, s.begin():
         row = PodcastEpisode(
             edizione=ed.codice, giorno=fatti.giorno, stato="errore" if audio is None else "pronto",
