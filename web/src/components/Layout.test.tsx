@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { renderApp } from "@/test/render";
 import { setTheme, THEME_KEY } from "@/theme";
 import { setOwnBuild } from "@/lib/buildVersion";
+import { MENU_GROUPS_KEY } from "@/lib/menuGroups";
 import { SIDEBAR_KEY } from "@/lib/sidebarState";
 import { commonHandlers } from "@/test/handlers";
 import { resetViewport, setViewportWidth } from "@/test/viewport";
@@ -36,6 +37,7 @@ afterEach(() => {
   setTheme("dark");
   setOwnBuild("");
   localStorage.removeItem(SIDEBAR_KEY);
+  localStorage.removeItem(MENU_GROUPS_KEY);
   resetViewport();
 });
 afterAll(() => server.close());
@@ -51,11 +53,12 @@ describe("Layout", () => {
     const user = userEvent.setup();
     renderApp("/");
     const nav = await screen.findByRole("navigation", { name: "Navigazione principale" });
-    // «Agenti» and «Sistema» start closed; their headings open them
+    // «Oggi» and «Conti e rischio» start open, the others closed; their headings open them
     expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([
-      "Dashboard", "Roadmap", "Portafogli", "Segnali", "Posizioni", "Diario operazioni", "Strategie", "Obiettivi", "Campagne", "Mercati", "Regole automatiche",
+      "Dashboard", "Portafogli", "Segnali", "Posizioni", "Diario operazioni",
+      "Broker", "Riconciliazione", "Rischio e margine", "Commissioni",
     ]);
-    for (const name of ["Agenti", "Sistema"]) {
+    for (const name of ["Strategie e ricerca", "Agenti", "Dati e modelli", "Sistema"]) {
       const heading = within(nav).getByRole("button", { name });
       expect(heading).toHaveAttribute("aria-expanded", "false");
       // what a real browser shows: the closed list must carry the «hidden» class, not only the attribute
@@ -67,44 +70,45 @@ describe("Layout", () => {
     }
     expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([
       "Dashboard",
-      "Roadmap",
       "Portafogli",
       "Segnali",
       "Posizioni",
       "Diario operazioni",
+      "Broker",
+      "Riconciliazione",
+      "Rischio e margine",
+      "Commissioni",
       "Strategie",
       "Obiettivi",
       "Campagne",
-      "Mercati",
+      "Sperimentatore",
       "Regole automatiche",
       "Agenti",
       "Istruzioni agenti",
       "Costi agenti",
       "Risultati agenti",
-      "Sperimentatore",
-      "Lavori notturni",
-      "Notifiche",
       "Decisioni e lezioni",
+      "Lavori notturni",
       "Log MCP",
       "Fiume dei flussi",
+      "Mercati",
       "Sestante",
-      "Salute del sistema",
-      "Schermo TV",
-      "Broker",
-      "Riconciliazione",
-      "Connettori",
       "Elaborazioni GPU",
-      "Commissioni",
-      "Rischio e margine",
+      "Salute del sistema",
+      "Roadmap",
+      "Notifiche",
+      "Connettori",
+      "Schermo TV",
       "Registro attività",
       "Registro denaro reale",
       "Impostazioni",
     ]);
-    // three groups: Trading, Agenti, Sistema
     const groups = within(nav).getAllByRole("group");
-    expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["Trading", "Agenti", "Sistema"]);
-    expect(within(groups[2]).getByRole("link", { name: "Broker" })).toBeInTheDocument();
-    expect(within(groups[2]).getAllByRole("link")[0]).toHaveTextContent("Salute del sistema"); // first of «Sistema»
+    expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual([
+      "Oggi", "Conti e rischio", "Strategie e ricerca", "Agenti", "Dati e modelli", "Sistema",
+    ]);
+    expect(within(groups[1]).getByRole("link", { name: "Broker" })).toBeInTheDocument();
+    expect(within(groups[5]).getAllByRole("link")[0]).toHaveTextContent("Salute del sistema"); // first of «Sistema»
     const logo = screen.getByTestId("app-logo"); // brand mark next to the name, decorative
     expect(logo).toHaveAttribute("aria-hidden", "true");
     expect(logo.parentElement).toHaveTextContent("SMTrading");
@@ -118,22 +122,43 @@ describe("Layout", () => {
     );
     renderApp("/");
     const nav = await screen.findByRole("navigation", { name: "Navigazione principale" });
-    expect(await within(nav).findByRole("link", { name: "Roadmap" })).toHaveAttribute("href", "/roadmap");
-    for (const name of ["Agenti", "Sistema"]) await user.click(within(nav).getByRole("button", { name }));
+    for (const name of ["Strategie e ricerca", "Agenti", "Dati e modelli", "Sistema"]) await user.click(await within(nav).findByRole("button", { name }));
+    expect(within(nav).getByRole("link", { name: "Roadmap" })).toHaveAttribute("href", "/roadmap");
     const links = within(nav).getAllByRole("link").map((a) => a.textContent);
     expect(links).toContain("Roadmap");
+    expect(links).toContain("Mercati"); // «Dati e modelli» keeps its one entry for everyone
     expect(links).toContain("Schermo TV"); // every user has their own TV area
     expect(links).toContain("Sperimentatore"); // read only, every user
     expect(links).toContain("Lavori notturni"); // read only, every user
-    for (const hidden of ["Regole automatiche", "Fiume dei flussi", "Sestante", "Registro attività"]) expect(links).not.toContain(hidden);
+    for (const hidden of ["Regole automatiche", "Fiume dei flussi", "Sestante", "Elaborazioni GPU", "Registro attività"]) expect(links).not.toContain(hidden);
   });
 
   it("opens by itself the closed group of the current page", async () => {
-    renderApp("/rischio");
+    renderApp("/connettori");
     const nav = await screen.findByRole("navigation", { name: "Navigazione principale" });
     expect(within(nav).getByRole("button", { name: "Sistema" })).toHaveAttribute("aria-expanded", "true");
-    expect(within(nav).getByRole("link", { name: "Rischio e margine" })).toBeVisible();
+    expect(within(nav).getByRole("link", { name: "Connettori" })).toBeVisible();
     expect(within(nav).getByRole("button", { name: "Agenti" })).toHaveAttribute("aria-expanded", "false");
+    // opened for the page, not remembered as a choice
+    expect(localStorage.getItem(MENU_GROUPS_KEY)).toBeNull();
+  });
+
+  it("remembers the groups opened and closed, for the sidebar and the phone drawer", async () => {
+    const user = userEvent.setup();
+    const first = renderApp("/");
+    const nav = await screen.findByRole("navigation", { name: "Navigazione principale" });
+    await user.click(within(nav).getByRole("button", { name: "Agenti" }));
+    await user.click(within(nav).getByRole("button", { name: "Conti e rischio" }));
+    first.unmount();
+
+    renderApp("/");
+    const again = await screen.findByRole("navigation", { name: "Navigazione principale" });
+    expect(within(again).getByRole("button", { name: "Agenti" })).toHaveAttribute("aria-expanded", "true");
+    expect(within(again).getByRole("button", { name: "Conti e rischio" })).toHaveAttribute("aria-expanded", "false");
+    await user.click(screen.getByRole("button", { name: "Apri menu" }));
+    const drawer = screen.getByRole("navigation", { name: "Navigazione principale (menu)" });
+    expect(within(drawer).getByRole("button", { name: "Agenti" })).toHaveAttribute("aria-expanded", "true");
+    expect(within(drawer).queryByRole("link", { name: "Broker" })).not.toBeInTheDocument();
   });
 
   it("shows an active kill-switch", async () => {
@@ -209,8 +234,7 @@ describe("Layout", () => {
     expect(menu()).not.toBeInTheDocument();
 
     await user.click(open);
-    await user.click(within(menu()!).getByRole("button", { name: "Sistema" }));
-    await user.click(within(menu()!).getByRole("link", { name: "Rischio e margine" }));
+    await user.click(within(menu()!).getByRole("link", { name: "Rischio e margine" })); // «Conti e rischio» starts open
     await vi.waitFor(() => expect(router.state.location.pathname).toBe("/rischio"));
     expect(menu()).not.toBeInTheDocument();
   });
@@ -347,13 +371,13 @@ describe("Layout", () => {
     const menu = screen.getByRole("navigation", { name: "Navigazione principale (menu)" });
     const sistema = within(menu).getByRole("button", { name: "Sistema" });
     expect(sistema).toHaveAttribute("aria-expanded", "false"); // closed by default
-    expect(within(menu).queryByRole("link", { name: "Broker" })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole("link", { name: "Connettori" })).not.toBeInTheDocument();
     expect(within(menu).getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
     await user.click(sistema);
     expect(sistema).toHaveAttribute("aria-expanded", "true");
-    expect(within(menu).getByRole("link", { name: "Broker" })).toBeVisible();
+    expect(within(menu).getByRole("link", { name: "Connettori" })).toBeVisible();
     await user.click(sistema);
-    expect(within(menu).queryByRole("link", { name: "Broker" })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole("link", { name: "Connettori" })).not.toBeInTheDocument();
   });
 
   it("moves focus into the drawer, keeps Tab inside and returns it to the menu button", async () => {
@@ -363,7 +387,7 @@ describe("Layout", () => {
     await user.click(open);
     const menu = screen.getByRole("navigation", { name: "Navigazione principale (menu)" });
     const links = within(menu).getAllByRole("link");
-    const first = within(menu).getByRole("button", { name: "Trading" }); // the first group's heading
+    const first = within(menu).getByRole("button", { name: "Oggi" }); // the first group's heading
     expect(first).toHaveFocus();
     await user.tab({ shift: true });
     expect(within(menu).getByRole("button", { name: "Sistema" })).toHaveFocus(); // wraps backwards (closed last group)

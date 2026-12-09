@@ -271,10 +271,10 @@ describe("Sperimentatore", () => {
     expect(codeReads).toBe(1);
   });
 
-  it("menu has Sperimentatore in the «Agenti» group, for a viewer too", async () => {
+  it("menu has Sperimentatore in the «Strategie e ricerca» group, for a viewer too", async () => {
     renderApp("/sperimentatore");
     const nav = await screen.findByRole("navigation", { name: "Navigazione principale" });
-    const group = within(nav).getAllByRole("group").find((g) => g.getAttribute("aria-label") === "Agenti")!;
+    const group = within(nav).getAllByRole("group").find((g) => g.getAttribute("aria-label") === "Strategie e ricerca")!;
     expect(within(group).getByRole("link", { name: "Sperimentatore" })).toHaveAttribute("href", "/sperimentatore");
   });
 });

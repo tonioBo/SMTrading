@@ -134,11 +134,11 @@ afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
 describe("Lavori notturni", () => {
-  it("is in the navigation for every user, next to the Sperimentatore", async () => {
+  it("is in the navigation for every user, in «Agenti» after «Decisioni e lezioni»", async () => {
     renderApp("/lavori-notturni");
     const nav = await screen.findByRole("navigation", { name: "Navigazione principale" });
-    const links = within(nav).getAllByRole("link").map((a) => a.textContent);
-    expect(links.indexOf("Lavori notturni")).toBe(links.indexOf("Sperimentatore") + 1);
+    const links = within(within(nav).getByRole("group", { name: "Agenti" })).getAllByRole("link").map((a) => a.textContent);
+    expect(links.indexOf("Lavori notturni")).toBe(links.indexOf("Decisioni e lezioni") + 1);
     expect(within(nav).getByRole("link", { name: "Lavori notturni" })).toHaveAttribute("href", "/lavori-notturni");
   });
 
