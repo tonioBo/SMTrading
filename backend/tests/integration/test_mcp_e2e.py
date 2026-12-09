@@ -29,6 +29,7 @@ ALL_TOOLS = {
     "get_indicators", "get_fx_rate", "get_news", "get_fundamentals", "get_earnings_calendar",
     "get_dividends", "screen", "get_forecast", "get_bracket_odds", "get_regime",
     "get_market_link", "get_short_check", "get_trend_status", "get_target_cost_check",
+    "get_portfolio_risk", "get_active_signals",
     # the price history kept in SMTrading's database (read only)
     "get_price_history", "get_ticks",
     # the news and data kept in SMTrading's database (read only)
@@ -47,6 +48,8 @@ ALL_TOOLS = {
     "run_walk_forward", "run_param_sweep", "run_portfolio_backtest", "run_backtest_batch",
     "get_research",
     "list_research",
+    # Laboratorio (lab strategies written as code)
+    "run_lab_backtest", "run_lab_holdout", "get_lab_status", "get_lab_code",
     # decisions, activity feed, Telegram
     "log_decision", "get_decisions", "get_activity_feed", "send_telegram", "get_decision_costs",
     # trading halt
