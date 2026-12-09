@@ -71,3 +71,7 @@ def test_nome_titolo(name, symbol, text):
 
 def test_digits_removed_from_free_text():
     assert parole.ha_cifre("cresce del 3%") and not parole.ha_cifre("cresce molto")
+
+
+def test_name_without_a_dangling_ampersand():
+    assert parole.nome_titolo("JPM", "JPMorgan Chase & Co.") == "JPMorgan Chase"
