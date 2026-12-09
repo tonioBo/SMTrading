@@ -1,13 +1,16 @@
 """The panel «Adesso» of «Elaborazioni GPU» (owner 09/12): what the GPU is doing now and how tonight's backfill goes,
 in one read for a poll every ~10 s. Reads the jobs' live records (`newsllm.adesso`, Redis), the state the worker last
-wrote (`newsllm.state`) and the classified news; never calls the PC.
+wrote (`newsllm.state`) and the classified news. The one question to the PC: is the model working now (also for
+requests that are not SMTrading's jobs, e.g. a test script), `LocalLlm.occupato`, which never makes llama-swap load
+the model; cached BUSY_TTL_S in Redis so many open tabs ask once.
 
     {ora,
      lavori: [{lavoro: giro | recupero | podcast, iniziato_at, aggiornato_at, fatti, totale, fase, edizione}],
      prossimo: {giro_at (null: classification off), recupero_at (the next window's start; null: off or running now),
                 podcast: {edizione, nome, bandiera, at} | null},
      modello: {stato: caricato | dormiente | irraggiungibile | spento | sconosciuto, controllato_at, ultima_risposta,
-               irraggiungibile_da, secondi_medi (last hour's news, else the last round's)},
+               irraggiungibile_da, secondi_medi (last hour's news, else the last round's),
+               occupato (bool; null: model off or not told), richieste_in_corso (int; null: not told)},
      stanotte: {finestra, dalle, alle (tonight's window, or the next one after 06:30), in_corso, acceso, fatte,
                 da_fare, totale (the archive: past news of the current version), classificate, errori (in that
                 window), per_minuto (tonight's measured rate, else the nominal one), misurato, fine_stimata, notti,
@@ -27,9 +30,12 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from smtrading.common.errors import SMTError
+from smtrading.datasources import gateway
 from smtrading.jobs.runs import job_done
 from smtrading.newsllm import adesso, classify, job, settings
 from smtrading.newsllm.alerts import alerts_today
+from smtrading.newsllm.client import LocalLlm
 from smtrading.newsllm.models import NewsClassification
 from smtrading.podcast import job as podcast_job
 from smtrading.podcast.edizioni import EDIZIONI
@@ -40,6 +46,8 @@ log = logging.getLogger(__name__)
 ROME = ZoneInfo("Europe/Rome")
 ARCHIVE_KEY = "gpu:adesso:archivio"
 ARCHIVE_TTL_S = 60
+BUSY_KEY = "gpu:adesso:occupato"
+BUSY_TTL_S = 5
 LATEST = 5
 NIGHT_MIN = (job.BACKFILL_TO.hour * 60 + job.BACKFILL_TO.minute) - (job.BACKFILL_FROM.hour * 60 +
                                                                      job.BACKFILL_FROM.minute)
@@ -112,6 +120,32 @@ async def _next_podcast(session: AsyncSession, sw: dict[str, bool], now: datetim
     return None
 
 
+async def _busy(session: AsyncSession, redis: Any, sw: dict[str, bool]) -> dict[str, Any]:
+    unknown: dict[str, Any] = {"occupato": None, "richieste_in_corso": None}
+    if not sw[settings.MASTER]:
+        return unknown
+    try:
+        raw = await redis.get(BUSY_KEY)
+        if raw:
+            return {**unknown, **json.loads(raw)}
+    except Exception:
+        log.debug("gpu adesso: busy cache not readable", exc_info=True)
+    try:
+        prep = await gateway.prepare_source(session, settings.CONNECTOR)
+        async with gateway.client_factory() as http:
+            out = await gateway.build(LocalLlm, prep.config, http).occupato()  # type: ignore[attr-defined]
+    except SMTError:
+        return unknown
+    except Exception:
+        log.debug("gpu adesso: busy not read", exc_info=True)
+        out = unknown
+    try:
+        await redis.set(BUSY_KEY, json.dumps(out), ex=BUSY_TTL_S)
+    except Exception:
+        log.debug("gpu adesso: busy cache not written", exc_info=True)
+    return out
+
+
 def _model_state(sw: dict[str, bool], probe: dict[str, Any]) -> str:
     if not sw[settings.MASTER]:
         return "spento"
@@ -171,7 +205,7 @@ async def adesso_dto(session: AsyncSession, redis: Any, now: datetime) -> dict[s
                      "podcast": await _next_podcast(session, sw, now)},
         "modello": {"stato": _model_state(sw, probe), "controllato_at": probe.get("controllato_at"),
                     "ultima_risposta": st.get("ultima_risposta"), "irraggiungibile_da": st.get("unreachable_since"),
-                    "secondi_medi": secondi},
+                    "secondi_medi": secondi, **await _busy(session, redis, sw)},
         "stanotte": {"finestra": f"{job.BACKFILL_FROM:%H:%M}–{job.BACKFILL_TO:%H:%M}", "dalle": _iso(dalle),
                      "alle": _iso(alle), "in_corso": in_corso, "acceso": acceso, "fatte": fatte, "da_fare": da_fare,
                      "totale": fatte + da_fare, "classificate": classificate, "errori": errori,

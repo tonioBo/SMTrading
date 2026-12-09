@@ -10,6 +10,9 @@ page and its test) but not an agent tool: only the worker job `newsllm.job` asks
   (config, default 60: the first question also loads the model, ~5 s) and CONNECT_TIMEOUT_S to connect, so a PC
   switched off ends the round at once. Any failure is `LlmUnavailable` (plain Italian, no address).
 - `running`: llama-swap's `/running` (is the model loaded now, or asleep), never raises, never loads the model.
+- `occupato`: is the model working now (the panel «Adesso»): `/running`, then llama-server's slots through
+  `/upstream/<model>/slots` only when the model is «ready» (that path would load a model that is not), BUSY_TIMEOUT_S
+  each, never raises.
 - `health_check` (the «Connettori» test): `/health`, answered by llama-swap without loading the model.
 
 Config (all optional, the portal's «Connettori» page): `base_url`, `model`, `timeout_s`."""
@@ -26,6 +29,7 @@ MODEL = "qwen3-4b-instruct-2507"
 TIMEOUT_S = 60.0
 CONNECT_TIMEOUT_S = 3.0
 STATUS_TIMEOUT_S = 3.0
+BUSY_TIMEOUT_S = 2.0
 
 
 class LlmUnavailable(SourceError):
@@ -130,6 +134,32 @@ class LocalLlm(DataSource):
             return {"raggiungibile": True, "caricato": None}
         names = {str(i.get("model") or i.get("name") or "") for i in items if isinstance(i, dict)}
         return {"raggiungibile": True, "caricato": self.model in names}
+
+    async def occupato(self) -> dict[str, Any]:
+        """{occupato, richieste_in_corso}: the slots processing a request now; both None when that cannot be told.
+        Never raises, never loads the model."""
+        unknown: dict[str, Any] = {"occupato": None, "richieste_in_corso": None}
+        try:
+            r = await self.http.get(f"{self.base_url}/running", timeout=BUSY_TIMEOUT_S)
+            body = r.json() if r.status_code < 400 else None
+        except (httpx.HTTPError, ValueError):
+            return unknown
+        items = body.get("running") if isinstance(body, dict) else None
+        if not isinstance(items, list):
+            return unknown
+        ready = any(isinstance(i, dict) and str(i.get("model") or i.get("name") or "") == self.model
+                    and i.get("state") == "ready" for i in items)
+        if not ready:  # asleep or still loading: no request is being answered, and the slots would load it
+            return {"occupato": False, "richieste_in_corso": 0}
+        try:
+            r = await self.http.get(f"{self.base_url}/upstream/{self.model}/slots", timeout=BUSY_TIMEOUT_S)
+            slots = r.json() if r.status_code < 400 else None
+        except (httpx.HTTPError, ValueError):
+            return unknown
+        if not isinstance(slots, list):
+            return unknown
+        n = sum(1 for sl in slots if isinstance(sl, dict) and sl.get("is_processing"))
+        return {"occupato": n > 0, "richieste_in_corso": n}
 
     async def health_check(self) -> None:
         try:

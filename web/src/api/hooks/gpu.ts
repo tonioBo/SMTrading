@@ -142,6 +142,9 @@ export interface GpuAdesso {
     ultima_risposta: string | null;
     irraggiungibile_da: string | null;
     secondi_medi: number | null;
+    /** the model is answering a request now, SMTrading's jobs or not (null: model off or not told) */
+    occupato: boolean | null;
+    richieste_in_corso: number | null;
   };
   stanotte: {
     finestra: string;

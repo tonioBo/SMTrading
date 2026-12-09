@@ -1,5 +1,5 @@
 """The panel «Adesso» of «Elaborazioni GPU» (owner 09/12): the live records of the running GPU jobs (Redis, cleared at
-their end), the podcast's phases, and `GET /api/elaborazioni-gpu/adesso` (viewer-readable, never a call to the PC)."""
+their end), the podcast's phases, and `GET /api/elaborazioni-gpu/adesso` (viewer-readable; asks llama-swap whether the model works, never makes it load it)."""
 
 # ruff: noqa: F811  (the `env` fixtures, imported then requested)
 
@@ -13,7 +13,7 @@ from test_admin_users import env  # noqa: F401
 from test_newsllm_classify import NOW, answer
 from test_newsllm_classify import env as cenv  # noqa: F401
 
-from smtrading.admin.gpu_adesso import ARCHIVE_KEY, stima_fine
+from smtrading.admin.gpu_adesso import ARCHIVE_KEY, BUSY_KEY, stima_fine
 from smtrading.connectors.models import Connector
 from smtrading.datasources import gateway
 from smtrading.newsllm import adesso, classify
@@ -129,12 +129,36 @@ async def _client(env, role="viewer"):
     return await env.client(email)
 
 
-@pytest.fixture
-def no_pc(monkeypatch):
-    def boom():
-        raise AssertionError("the panel never calls the PC")
+MODEL = "qwen3-4b-instruct-2507"
 
-    monkeypatch.setattr(gateway, "client_factory", boom)
+
+@pytest.fixture
+async def no_pc(monkeypatch, redis_url):
+    """A fake llama-swap: `pc.running` (what /running lists), `pc.slots`, `pc.down`; `pc.paths` the requests."""
+    pc = SimpleNamespace(running=[], slots=[], down=False, paths=[])
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        pc.paths.append(req.url.path)
+        if pc.down:
+            raise httpx.ConnectError("refused")
+        if req.url.path == "/running":
+            return httpx.Response(200, json={"running": pc.running})
+        if req.url.path == f"/upstream/{MODEL}/slots":
+            return httpx.Response(200, json=pc.slots)
+        raise AssertionError(f"the panel never asks {req.url.path}")
+
+    monkeypatch.setattr(gateway, "client_factory", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    r = Redis.from_url(redis_url)
+    await r.delete(BUSY_KEY)
+    yield pc
+    await r.delete(BUSY_KEY)
+    await r.aclose()
+
+
+async def _enable(env) -> None:
+    async with env.sm() as s:
+        (await s.get(Connector, "local_llm")).enabled = True
+        await s.commit()
 
 
 async def test_endpoint_idle_shape_for_a_viewer(env, no_pc):
@@ -145,6 +169,8 @@ async def test_endpoint_idle_shape_for_a_viewer(env, no_pc):
     assert set(b) == {"ora", "lavori", "prossimo", "modello", "stanotte", "ultima_ora", "ultime"}
     assert b["lavori"] == []
     assert b["modello"]["stato"] == "spento"
+    assert (b["modello"]["occupato"], b["modello"]["richieste_in_corso"]) == (None, None)
+    assert no_pc.paths == []  # model off: llama-swap is not asked
     assert b["prossimo"]["giro_at"] is None  # classification off
     assert b["prossimo"]["recupero_at"] is None  # backfill off
     assert b["prossimo"]["podcast"] is None or set(b["prossimo"]["podcast"]) >= {"edizione", "at"}
@@ -196,6 +222,8 @@ async def test_endpoint_tells_running_work_model_and_tonight(env, no_pc):
     assert (by["giro"]["fatti"], by["giro"]["totale"]) == (5, 12)
     assert (by["podcast"]["fase"], by["podcast"]["edizione"]) == ("voce", "usa")
     assert b["modello"]["stato"] == "dormiente" and b["modello"]["secondi_medi"] == 2.0
+    assert (b["modello"]["occupato"], b["modello"]["richieste_in_corso"]) == (False, 0)
+    assert no_pc.paths == ["/running"]  # not loaded: never the slots (that would load the model)
     giro_at = datetime.fromisoformat(b["prossimo"]["giro_at"])
     assert timedelta(minutes=9) < giro_at - now <= timedelta(minutes=10, seconds=5)
     assert b["prossimo"]["recupero_at"] is not None or b["stanotte"]["in_corso"]
@@ -216,6 +244,44 @@ async def test_unreachable_model(env, no_pc):
     b = (await (await _client(env)).get("/api/elaborazioni-gpu/adesso")).json()
     assert b["modello"]["stato"] == "irraggiungibile"
     assert b["modello"]["irraggiungibile_da"] == "2026-12-09T20:00:00+00:00"
+
+
+async def test_model_loading_is_not_asked_for_slots(env, no_pc):
+    await _enable(env)
+    no_pc.running = [{"model": MODEL, "state": "starting"}]
+    b = (await (await _client(env)).get("/api/elaborazioni-gpu/adesso")).json()
+    assert no_pc.paths == ["/running"]
+    assert (b["modello"]["occupato"], b["modello"]["richieste_in_corso"]) == (False, 0)
+
+
+async def test_model_busy_outside_the_planned_work(env, no_pc):
+    await _enable(env)
+    no_pc.running = [{"model": MODEL, "state": "ready"}]
+    no_pc.slots = [{"id": 0, "is_processing": True}, {"id": 1, "is_processing": False},
+                   {"id": 2, "is_processing": True}]
+    c = await _client(env)
+    b = (await c.get("/api/elaborazioni-gpu/adesso")).json()
+    assert b["lavori"] == []
+    assert (b["modello"]["occupato"], b["modello"]["richieste_in_corso"]) == (True, 2)
+    assert no_pc.paths == ["/running", f"/upstream/{MODEL}/slots"]
+    b = (await c.get("/api/elaborazioni-gpu/adesso")).json()  # cached a few seconds: many tabs, one question
+    assert b["modello"]["occupato"] is True and len(no_pc.paths) == 2
+
+
+async def test_model_ready_and_idle(env, no_pc):
+    await _enable(env)
+    no_pc.running = [{"model": MODEL, "state": "ready"}]
+    no_pc.slots = [{"id": 0, "is_processing": False}]
+    b = (await (await _client(env)).get("/api/elaborazioni-gpu/adesso")).json()
+    assert (b["modello"]["occupato"], b["modello"]["richieste_in_corso"]) == (False, 0)
+
+
+async def test_busy_unknown_when_the_pc_does_not_answer(env, no_pc):
+    await _enable(env)
+    no_pc.down = True
+    r = await (await _client(env)).get("/api/elaborazioni-gpu/adesso")
+    assert r.status_code == 200
+    assert (r.json()["modello"]["occupato"], r.json()["modello"]["richieste_in_corso"]) == (None, None)
 
 
 def test_estimates():
