@@ -103,7 +103,61 @@ Tests (fake Alpaca live link through `make_live_client(maker, lid, inner=fake.tr
 
 - [ ] deposit/withdraw on a live-linked portfolio queues one loud alert «Versamento registrato dal portale»; a paper portfolio none.
 
-### Task 6: roadmap and full verification
+### Task 6: movement rows, switches, last read (panel backend)
+
+Matteo's addition of 10/12 (spec «Cosa» point 4, «Pannello»).
+
+**Files:**
+- Modify: `backend/migrations/versions/0076_cash_movement_watch.py` (not deployed yet: amended) — table
+  `cash_movements` (id, link_id, broker_id, kind, category, day, amount, currency, symbol, status, journal_id,
+  portfolio_id, note, resolved_by, resolved_at, created_at; unique (link_id, broker_id); status in
+  `registrato`, `abbinato`, `solo_avviso`, `da_registrare`, `ignorato`); `cash_movement_watch` + `last_read_at`,
+  `last_outcome`, `last_error`.
+- Modify: `backend/src/smtrading/brokers/live/models.py` (`CashMovement`), `brokers/cash_movements.py`
+- Create: `backend/src/smtrading/admin/routes_cash_movements.py` (+ registration in the app)
+- Test: `backend/tests/integration/test_cash_movements.py`, `backend/tests/integration/test_admin_cash_movements.py`
+
+**Decisions:**
+- One row per movement replaces the job_runs claims: `INSERT ... ON CONFLICT (link_id, broker_id) DO NOTHING` is the
+  once-only claim; a matched journal is one no row references yet (`cash_movements.journal_id`).
+- Status: booked → `registrato`; matched → `abbinato` (journal link); first run not in the ledger, auto-booking off,
+  no single portfolio, cash short, archived → `da_registrare` (note = why); amount finer than cents or a currency the
+  ledger cannot hold → `solo_avviso`; eToro unexplained → `da_registrare` (broker_id `etoro:<read time>`, kind
+  `UNEXPLAINED`); «Registra» → `abbinato`; «Ignora» → `ignorato` with the reason.
+- Category (UI type): CSD/CSW/JNLC/ACATC and eToro by sign → `versamento` / `prelievo`, except eToro which is
+  `non_spiegato`; INT* → `interessi`; DIV*, CGD → `dividendo`.
+- Switches: `app_settings` key `cash_movements` = `{"alerts": true, "auto_book": true}` (missing = both on).
+  Alerts off: no movement alert, no first-run summary, no portal alert (the read-error notice still goes).
+- API (router default: reads for every user, writes admins only):
+  - `GET /api/cash-movements?link_id=&category=&limit=` newest first (day, id), limit ≤ 500;
+  - `GET /api/cash-movements/status` → `{accounts: [{link_id, name, kind, last_read_at, last_outcome, last_error,
+    error_since}], settings: {alerts, auto_book}}`;
+  - `PUT /api/cash-movements/settings` `{alerts?, auto_book?}`;
+  - `POST /api/cash-movements/{id}/register` `{portfolio_id?}` (idempotency key; the row locked; only
+    `da_registrare`; capital and eToro through `portfolios.service.deposit/withdraw`, income as INTEREST /
+    DIVIDEND like the job; portfolio = the given one, linked to the row's link and not archived, or the only one);
+  - `POST /api/cash-movements/{id}/ignore` `{reason}` (1–300 characters; `da_registrare` or `solo_avviso`).
+
+- [ ] Tests: rows and statuses of the job tests above; auto_book off → `da_registrare`, alerts off → no message;
+  register books once (second call refused, idempotent replay returns the same journal) and the row is `abbinato`;
+  ignore keeps the reason; a viewer gets 403 on the writes and 200 on the reads.
+
+### Task 7: the page «Movimenti dei conti reali»
+
+**Files:**
+- Create: `web/src/pages/CashMovements.tsx`, `web/src/pages/CashMovements.test.tsx`, `web/src/api/hooks/cashMovements.ts`
+- Modify: `web/src/api/types.ts`, `web/src/routes.tsx`, `web/src/components/navConfig.ts` («Conti e rischio»,
+  `/movimenti-conti-reali`)
+
+**Decision:** a new page, not a card on «Registro denaro reale»: that page is the append-only audit of the link
+steps, in the «Sistema» group, with its own filters and CSV; the movements have their own filters, row actions,
+switches and per-account status, and Matteo wants them in «Conti e rischio».
+
+- [ ] vitest: the list with statuses in Italian and the link to the matched journal's portfolio; filters send
+  `link_id` / `category`; an admin sees «Registra» (confirm dialog, POST) and «Ignora» (reason, POST) and the two
+  switches (PUT); a viewer sees none of them; the accounts' last read and error.
+
+### Task 8: roadmap and full verification
 
 - [ ] roadmap.json item refs += this plan.
 - [ ] `uv run pytest tests/unit -q`, the touched integration tests, `uv run ruff check src tests`.
