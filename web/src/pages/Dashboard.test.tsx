@@ -348,15 +348,22 @@ describe("Dashboard", () => {
     expect(await screen.findByText("Kill-switch attivo")).toBeInTheDocument();
   });
 
-  it("lists order events in the live feed", async () => {
+  it("«Ultimi eseguiti» replaces the live feed: loaded from the server, refreshed by a fill", async () => {
+    let items: unknown[] = [];
+    server.use(http.get("*/api/dashboard/recent-executions", () => HttpResponse.json({ portfolio_ids: ["p1"], items })));
     renderApp("/");
     await screen.findByText("12.345,60 €");
-    emit({ type: "order.filled", ts: "2026-11-12T10:00:00Z", symbol: "AAPL", side: "buy", qty: "2", price: "190.5", currency: "USD" });
-    emit({ type: "order.canceled", symbol: "MSFT" });
-    emit({ type: "quote_noise" });
-    const feed = screen.getByRole("list", { name: "Feed ordini" });
-    expect(within(feed).getAllByRole("listitem")).toHaveLength(2);
-    expect(within(feed).getByText(/AAPL acquisto 2 @ 190,50 \$/)).toBeInTheDocument();
+    expect(await screen.findByText("Nessun eseguito ancora")).toBeInTheDocument();
+    expect(screen.queryByText("Ordini ed eseguiti in tempo reale")).toBeNull();
+    items = [{
+      kind: "filled", order_id: "o1", portfolio_id: "p1", portfolio_name: "Alfa", real: true, ts: "2026-11-12T10:00:00Z", side: "sell",
+      symbol: "AAPL", currency: "USD", qty: "2", price: "190.5", value: "381.00", notional: null, closes: true, realized_pnl: "-10.00",
+      realized_pnl_eur: "-8.00", realized_pnl_pct: "-2.56", trade_key: "o0", reject_code: null, reject_message: null,
+    }];
+    emit({ type: "order.filled", portfolio_id: "p1", symbol: "AAPL" });
+    const list = await screen.findByRole("list", { name: "Ultimi eseguiti" });
+    expect(within(list).getByText(/vendita/).parentElement).toHaveTextContent(/AAPL\s*2\s*@ 190,50 \$/);
+    expect(within(list).getByTestId("result")).toHaveTextContent("perdita -8,00 €");
   });
 
   it("confirms the kill-switch and posts cancel_open", async () => {
