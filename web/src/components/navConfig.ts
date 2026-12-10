@@ -3,6 +3,7 @@
  * Every page of the route table is either here or in LINK_ONLY_PATHS (checked by navConfig.test.ts).
  */
 import {
+  Banknote,
   Bell,
   BookOpen,
   Bot,
@@ -70,6 +71,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: "/broker", label: "Broker", icon: Landmark },
       { to: "/riconciliazione", label: "Riconciliazione", icon: Scale },
+      { to: "/movimenti-conti-reali", label: "Movimenti dei conti reali", icon: Banknote },
       { to: "/rischio", label: "Rischio e margine", icon: Gauge },
       { to: "/commissioni", label: "Commissioni", icon: Percent },
     ],
