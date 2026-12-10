@@ -6,6 +6,7 @@ from typing import Any, ClassVar
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -92,6 +94,10 @@ class CashMovementWatch(Base):
 
 CASH_MOVEMENT_STATUSES = ("registrato", "abbinato", "solo_avviso", "da_registrare", "ignorato")
 CASH_MOVEMENT_CATEGORIES = ("versamento", "prelievo", "interessi", "dividendo", "non_spiegato")
+# the CEO's Paperclip issue of a movement (0077, spec point 5): NULL not due (under 10 %, not
+# told to the agents, value unknown), `da_avvisare` to open, `avvisato` opened, `spento` the
+# panel's «Avvisa il CEO» off, `non_inviato` given up (Paperclip off, or failing too long)
+CEO_STATUSES = ("da_avvisare", "avvisato", "spento", "non_inviato")
 
 
 class CashMovement(Base):
@@ -110,6 +116,10 @@ class CashMovement(Base):
             name="ck_cash_movements_category"),
         Index("ix_cash_movements_day", "day", "id"),
         Index("uq_cash_movements_journal_id", "journal_id", unique=True),
+        CheckConstraint("ceo_status IS NULL OR ceo_status IN (" + ", ".join(
+            f"'{s}'" for s in CEO_STATUSES) + ")", name="ck_cash_movements_ceo_status"),
+        Index("ix_cash_movements_ceo_due", "id",
+              postgresql_where=text("ceo_status = 'da_avvisare'")),
     )
     __mapper_args__: ClassVar[dict] = {"eager_defaults": True}
 
@@ -130,3 +140,15 @@ class CashMovement(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()"))
+    # (0077) the agents' `cash.movement` event and the CEO's issue (cash_movement_agents)
+    activity_id: Mapped[int | None] = mapped_column(BigInteger)
+    value_before_eur: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    value_after_eur: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    ceo_status: Mapped[str | None] = mapped_column(String(16))
+    ceo_issue_id: Mapped[str | None] = mapped_column(String(64))
+    ceo_issue_identifier: Mapped[str | None] = mapped_column(String(64))
+    ceo_error: Mapped[str | None] = mapped_column(String(200))
+    ceo_attempts: Mapped[int] = mapped_column(SmallInteger, default=0,
+                                              server_default=text("0"))
+    ceo_failure_told: Mapped[bool] = mapped_column(Boolean, default=False,
+                                                   server_default=text("false"))
