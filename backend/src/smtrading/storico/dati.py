@@ -22,6 +22,7 @@ Prezzi or Fonti dati, and the kind). A failed batch is dropped and counted, neve
 read brings the rows again)."""
 
 import hashlib
+import html
 import logging
 import re
 import unicodedata
@@ -135,14 +136,60 @@ def period_date(period: str) -> date | None:
     return None
 
 
+# the providers whose API gives a news text lawfully (their summary; Alpaca's content only with the connector's
+# news_content): never Yahoo, RSS or GDELT (no page is ever read)
+TEXT_PROVIDERS = frozenset({"alpaca", "finnhub"})
+TEXT_MAX_DEFAULT = 1500
+TEXT_STORE_MAX = 4000
+_DROP_BLOCKS = re.compile(r"<(script|style|noscript)\b[^>]*>.*?</\1\s*>", re.IGNORECASE | re.DOTALL)
+_TAG = re.compile(r"<[^>]*>")
+
+
+def text_max() -> int:
+    """`news_text_max_chars` from the settings (default TEXT_MAX_DEFAULT), within [200, TEXT_STORE_MAX]."""
+    try:
+        from smtrading.common.config import get_settings
+
+        n = int(get_settings().news_text_max_chars)
+    except Exception:  # noqa: BLE001 - no settings in this process: the default
+        n = TEXT_MAX_DEFAULT
+    return max(200, min(n, TEXT_STORE_MAX))
+
+
+def clean_text(raw: Any, limit: int) -> str | None:
+    """Plain text of a provider's news text: scripts and styles dropped, tags removed, entities decoded, spaces
+    collapsed, cut at `limit` characters on a word. None when nothing is left."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    s = _TAG.sub(" ", _DROP_BLOCKS.sub(" ", raw))
+    s = " ".join(html.unescape(s).split())
+    if len(s) > limit:
+        cut = s[:limit + 1]
+        s = cut[:cut.rfind(" ")] if " " in cut else s[:limit]
+    return s or None
+
+
+def _item_text(provider: str, item: Any) -> tuple[str, str] | None:
+    if provider not in TEXT_PROVIDERS:
+        return None
+    limit = text_max()
+    for field, fonte in (("content", "content"), ("summary", "summary")):
+        t = clean_text(getattr(item, field, None), limit)
+        if t:
+            return t, fonte
+    return None
+
+
 # --- rows (pure) --------------------------------------------------------------------------------------------------
 
 Row = dict[str, Any]
 
 
 def news_row(provider: str, title: Any, link: Any, source: Any, published_at: Any, symbols: Iterable[str] = (),
-             *, language: Any = None, country: Any = None, tone: Any = None, now: datetime | None = None) -> Row | None:
-    """One story, or None without a headline. `published_at` missing: the time it was seen."""
+             *, language: Any = None, country: Any = None, tone: Any = None, now: datetime | None = None,
+             testo: tuple[str, str] | None = None) -> Row | None:
+    """One story, or None without a headline. `published_at` missing: the time it was seen. `testo`: (text, fonte)
+    from a provider's API (`_item_text`), kept in `news_testi`."""
     t = " ".join(str(title or "").split())[:1000]
     if not t:
         return None
@@ -154,15 +201,17 @@ def news_row(provider: str, title: Any, link: Any, source: Any, published_at: An
             "link": str(link).strip()[:2000] if norm else None, "source": _cut(source, 200),
             "provider": str(provider)[:32], "published_at": ts, "language": _cut(language, 32),
             "country": _cut(country, 64), "symbols": syms, "tone": _dec(tone),
-            "_key": title_key if not norm else _hash(f"l:{norm}"), "_sig": tuple(syms)}
+            "_key": title_key if not norm else _hash(f"l:{norm}"), "_sig": tuple(syms),
+            **({"_testo": testo} if testo else {})}
 
 
 def news_rows_of_items(provider: str, items: Iterable[Any]) -> list[Row]:
-    """The router's `NewsItem`s (headline, url, source, ts, symbols): the summary is never kept."""
+    """The router's `NewsItem`s (headline, url, source, ts, symbols); the text only from TEXT_PROVIDERS' API fields
+    (`_testo`: content, else summary), cleaned and cut."""
     out = []
     for n in items or ():
         r = news_row(provider, getattr(n, "headline", None), getattr(n, "url", None), getattr(n, "source", None),
-                     getattr(n, "ts", None), getattr(n, "symbols", ()) or ())
+                     getattr(n, "ts", None), getattr(n, "symbols", ()) or (), testo=_item_text(provider, n))
         if r is not None:
             out.append(r)
     return out
@@ -400,9 +449,20 @@ WHERE (n.link_key = v.lk OR n.title_key = v.tk)
 """
 
 
+_KEEP_TEXT = """
+INSERT INTO news_testi (news_id, testo, fonte, provider)
+SELECT n.id, v.testo, v.fonte, v.provider
+FROM unnest(CAST(:lk AS varchar[]), CAST(:tk AS varchar[]), CAST(:testo AS varchar[]), CAST(:fonte AS varchar[]),
+            CAST(:provider AS varchar[])) AS v(lk, tk, testo, fonte, provider)
+JOIN news_items n ON n.link_key = v.lk OR n.title_key = v.tk
+ON CONFLICT (news_id) DO NOTHING
+"""
+
+
 async def write_news(session: AsyncSession, rows: list[Row]) -> int:
     """New stories inserted (a link or a headline of the day already kept: not again); the symbols, language and
-    country a known story did not have yet are added to it. Returns the stories inserted."""
+    country a known story did not have yet are added to it; the provider's text (`_testo`) of a story kept without
+    one (the first text stays). Returns the stories inserted."""
     rows = _last_per_key(rows, lambda r: r["link_key"])
     inserted: set[str] = set()
     for chunk in _chunks(_clean(rows)):
@@ -414,6 +474,12 @@ async def write_news(session: AsyncSession, rows: list[Row]) -> int:
             "lk": [r["link_key"] for r in chunk], "tk": [r["title_key"] for r in chunk],
             "syms": [",".join(r["symbols"]) for r in chunk], "lang": [r["language"] for r in chunk],
             "country": [r["country"] for r in chunk]})
+    with_text = [r for r in rows if r.get("_testo")]
+    for chunk in _chunks(with_text):
+        await session.execute(text(_KEEP_TEXT), {
+            "lk": [r["link_key"] for r in chunk], "tk": [r["title_key"] for r in chunk],
+            "testo": [r["_testo"][0][:TEXT_STORE_MAX] for r in chunk], "fonte": [r["_testo"][1] for r in chunk],
+            "provider": [r["provider"] for r in chunk]})
     return len(inserted)
 
 

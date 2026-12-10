@@ -225,3 +225,29 @@ async def test_collector_steps_by_time(monkeypatch, rome_hm, expected):
 async def test_collector_is_off_without_the_writer():
     assert runtime.current() is None
     assert await StubJob(T).tick() == {}
+
+
+def test_clean_text_strips_html_scripts_entities_and_cuts_at_a_word():
+    assert dati.clean_text("<p>A &amp; B</p><script>alert(1)</script><style>p{}</style>", 50) == "A & B"
+    long = "<div>" + " ".join(["parola"] * 2000) + "</div>"
+    out = dati.clean_text(long, 100)
+    assert len(out) <= 100 and out.endswith("parola") and "<" not in out
+    assert dati.clean_text("<p> </p>", 100) is None and dati.clean_text(None, 100) is None
+
+
+@dataclass(frozen=True)
+class NewsWithContent(News):
+    content: str | None = None
+
+
+def test_news_text_kept_only_from_alpaca_and_finnhub_api_fields():
+    item = NewsWithContent("Tesla cuts outlook", "https://e.com/t", "benzinga", T, ("TSLA",),
+                           summary="Tesla <b>cut</b> its outlook.", content="<p>Full &amp; long body.</p>")
+    a = dati.news_rows_of_items("alpaca", [item])[0]
+    assert a["_testo"] == ("Full & long body.", "content")
+    f = dati.news_rows_of_items("finnhub", [News("Tesla cuts", "https://e.com/f", "x", T, (), summary="S <i>x</i>")])
+    assert f[0]["_testo"] == ("S x", "summary")
+    for p in ("yahoo", "rssnews", "gdelt"):
+        assert "_testo" not in dati.news_rows_of_items(p, [item])[0]
+    assert "_testo" not in dati.news_rows_of_items("finnhub", [News("No text", "https://e.com/n", "x", T, (),
+                                                                     summary=None)])[0]

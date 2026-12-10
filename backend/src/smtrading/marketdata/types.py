@@ -74,6 +74,9 @@ class NewsItem:
     url: str | None
     source: str
     symbols: tuple[str, ...]
+    # the full article when the provider gives it lawfully through its API (Alpaca/Benzinga `include_content`, only
+    # with the connector's `news_content` on): HTML as sent, cleaned and cut by `storico.dati.clean_text`
+    content: str | None = None
 
     def __post_init__(self) -> None:
         _normalize_utc(self, "ts")

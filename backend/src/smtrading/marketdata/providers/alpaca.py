@@ -3,6 +3,7 @@ import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from typing import Any
 
 import websockets
 
@@ -149,6 +150,12 @@ def parse_alpaca_bars(msg_list: list, reverse_map: dict[str, str] | None = None)
     return out
 
 
+def news_content(config: dict) -> bool:
+    """The connector's "news_content" (portal, Connettori; default off): ask Alpaca for the article's body
+    (`include_content`, Benzinga's content). Off until the owner checks the data plan's terms allow keeping it."""
+    return str((config or {}).get("news_content") or "").strip().lower() in ("1", "true", "si", "sì", "yes", "on")
+
+
 def historical_feed(config: dict) -> str | None:
     value = str(config.get("historical_feed") or "").strip().lower()
     return value if value == "sip" else None
@@ -167,7 +174,7 @@ class AlpacaProvider(DataProvider):
     asset_classes = frozenset({AssetClass.us_equity, AssetClass.crypto})
     requires_key = True
     config_fields = ("key_id", "secret_key")  # the Alpaca account's API keys
-    optional_config_fields = ("historical_feed",)
+    optional_config_fields = ("historical_feed", "news_content")
     default_rate_limit_per_min = 200
     # its feed (fiscal.ai) tags "QQQ" on Questcorp Mining (CSE), "T" on TELUS (TSX), ...
     news_tags_unverified = True
@@ -390,10 +397,11 @@ class AlpacaProvider(DataProvider):
     async def get_news(self, symbols: list[tuple[str, str]], limit: int) -> list[NewsItem]:
         # news symbols have no slash: "BTC/USD" is "BTCUSD"
         reverse = {ps.replace("/", ""): canonical for canonical, ps in symbols}
-        data = await self._get(
-            "/v1beta1/news",
-            {"symbols": ",".join(reverse), "limit": max(1, min(limit, NEWS_MAX_LIMIT))},
-        )
+        params: dict[str, Any] = {"symbols": ",".join(reverse), "limit": max(1, min(limit, NEWS_MAX_LIMIT))}
+        content = news_content(self.config)
+        if content:  # Benzinga's article body: only with the connector's switch (off by default)
+            params["include_content"] = "true"
+        data = await self._get("/v1beta1/news", params)
         items: list[NewsItem] = []
         for n in data.get("news") or []:
             if not n.get("headline") or _ts(n.get("created_at")) is None or n.get("id") is None:
@@ -404,6 +412,7 @@ class AlpacaProvider(DataProvider):
                     ts=_ts(n["created_at"]),
                     headline=n["headline"],
                     summary=n.get("summary") or None,
+                    content=(n.get("content") or None) if content else None,
                     url=n.get("url"),
                     source=n.get("source") or "alpaca",
                     symbols=tuple(reverse[s] for s in n.get("symbols") or [] if s in reverse),

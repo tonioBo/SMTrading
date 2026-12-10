@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     # exchanges, free for bars older than 15 minutes; IEX again if the data plan refuses it) or "iex". Its own:
     # the Alpaca connector's "historical_feed" (Sestante «barre1m») is not touched
     storico_feed: str = "sip"
+    # the provider's news text kept for the local model (spec 2026-12-10-notizie-ripasso-arricchito): legal API
+    # fields only (Finnhub/Alpaca summary, Alpaca/Benzinga content with the connector's news_content), HTML
+    # stripped, cut at this many characters (what the model reads; the evaluation may lower it)
+    news_text_max_chars: int = 1500
 
 
 @lru_cache
