@@ -1347,6 +1347,16 @@
           "kind": "lavoro"
         },
         {
+          "title": "Notizie ripassate con il modello nuovo e arricchite",
+          "status": "in_corso",
+          "detail": "Decisione di Matteo del 10/12: all'arrivo della scheda nuova si sceglie il modello migliore con una prova di confronto e si ripassa di notte tutto l'archivio delle notizie. Per ogni notizia si aggiungono un riassunto in italiano, tutti i titoli coinvolti con ruolo e direzione, le notizie uguali raggruppate in un solo fatto e, dove la fonte lo permette, la lettura dell'articolo intero.",
+          "refs": [
+            "docs/superpowers/specs/2026-12-10-notizie-ripasso-arricchito-design.md"
+          ],
+          "owner": "entrambi",
+          "kind": "lavoro"
+        },
+        {
           "title": "Ritiro dei portafogli di prova",
           "status": "fatto",
           "kind": "lavoro",
