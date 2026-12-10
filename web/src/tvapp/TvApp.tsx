@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import type { FlowEvent } from "@/api/types";
 import type { TvSelection } from "@/api/tvTypes";
 import {
   CODE_LIMITED_MS,
@@ -125,6 +126,8 @@ export default function TvApp() {
   const [pair, dispatch] = useReducer(pairReducer, undefined, () => initialPair(loadStored()));
   const [sel, setSel] = useState<TvSelection | null>(null);
   const sounds = useMemo(() => new TvSounds(), []);
+  /** a comet on the Flow screen: its soft tick (the sounds decide whether it plays) */
+  const onFlow = useCallback((ev: FlowEvent) => void sounds.flowEvent(ev), [sounds]);
   const [blocked, setBlocked] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [legend, setLegend] = useState(true);
@@ -372,7 +375,7 @@ export default function TvApp() {
             <span className="num text-[2.2em] font-semibold leading-none">{clock}</span>
           </header>
           <main className="flex min-h-0 flex-1 flex-col">
-            {shown === "flow" && <FlowScreen key="flow" />}
+            {shown === "flow" && <FlowScreen key="flow" onFlow={onFlow} />}
             {shown === "campaign" && <CampaignScreen key="campaign" />}
             {shown === "health" && <HealthScreen key="health" />}
             {shown === "markets" && <MarketsScreen key="markets" />}

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import type { FlowEvent } from "@/api/types";
 import type { TvSelection } from "@/api/tvTypes";
 import {
   CODE_LIMITED_MS,
@@ -64,6 +65,8 @@ export default function TvDisplay() {
   /** a link refused or revoked (not a TV never paired): said above the code */
   const [revokedNote, setRevokedNote] = useState(false);
   const sounds = useMemo(() => new TvSounds(), []);
+  /** a comet on the Flow screen: its soft tick (the sounds decide whether it plays) */
+  const onFlow = useCallback((ev: FlowEvent) => void sounds.flowEvent(ev), [sounds]);
   const [blocked, setBlocked] = useState(false);
   const clock = useClock();
   /** bumped when a new link arrives in the fragment: the read loop starts again with it */
@@ -292,7 +295,7 @@ export default function TvDisplay() {
             <span className="num text-[2.2em] font-semibold leading-none">{clock}</span>
           </header>
           <main className="flex min-h-0 flex-1 flex-col">
-            {shown === "flow" && <FlowScreen key="flow" />}
+            {shown === "flow" && <FlowScreen key="flow" onFlow={onFlow} />}
             {shown === "campaign" && <CampaignScreen key="campaign" />}
             {shown === "health" && <HealthScreen key="health" />}
             {shown === "markets" && <MarketsScreen key="markets" />}

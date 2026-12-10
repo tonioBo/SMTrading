@@ -31,6 +31,10 @@ vi.mock("@/tv/sounds", () => ({
     unlock() {
       audio.calls.push({ op: "unlock", arg: null });
     }
+    flowEvent(e: { id: string }) {
+      audio.calls.push({ op: "flow", arg: e.id });
+      return true;
+    }
     destroy() {}
   },
 }));
@@ -41,6 +45,7 @@ vi.mock("@/components/flow/RiverCanvas", async (orig) => ({
   ...(await orig<typeof import("@/components/flow/RiverCanvas")>()),
   RiverCanvas: class {
     launch: ((e: unknown) => void) | null = null;
+    comet: ((e: unknown) => void) | null = null;
     setMap() {
       river.maps++;
     }
@@ -57,10 +62,14 @@ vi.mock("@/components/flow/RiverCanvas", async (orig) => ({
     onLaunch(cb: (e: unknown) => void) {
       this.launch = cb;
     }
+    onComet(cb: (e: unknown) => void) {
+      this.comet = cb;
+    }
     push(events: { id: string }[]) {
       events.forEach((e) => {
         river.pushed.push(e.id);
         this.launch?.(e);
+        this.comet?.(e);
       });
     }
     destroy() {}
@@ -300,6 +309,13 @@ describe("TvDisplay", () => {
     expect(river.window).toBe(1);
     expect(river.pushed).toEqual(expect.arrayContaining(["e1", "run:r1", "x:1"]));
     expect(river.states).toEqual({ pm: "lavora", ceo: "dorme" });
+  });
+
+  it("each comet of the river goes to the sounds (the soft flow tick)", async () => {
+    selection = sel({ screen: "flow" });
+    renderApp("/tv");
+    await screen.findByRole("group", { name: "Contatori" });
+    await vi.waitFor(() => expect(audio.calls.filter((c) => c.op === "flow").map((c) => c.arg)).toEqual(expect.arrayContaining(["e1", "run:r1", "x:1"])));
   });
 
   it("a link refused at the start: the revoked message, and a code to pair again", async () => {
