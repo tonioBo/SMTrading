@@ -40,6 +40,21 @@ Cash al 3,82% dall'11/12, accredito mensile), che altrimenti farebbero scattare 
    - Per ogni conto l'ultima lettura (ora ed esito) e l'ultimo errore, se c'è.
    - Chi ha solo la visione vede l'elenco, non i pulsanti né gli interruttori.
 
+5. **Gli agenti se ne accorgono da soli** (Matteo, 10/12: «mi piacerebbe che gli agenti se ne accorgessero da soli»; ha
+   scelto «Registro + sveglia al CEO»).
+   - Ogni movimento di soldi su un conto reale finisce nel registro attività degli agenti (`get_activity_feed`) come avviso
+     importante (`warning`), con il valore del conto in euro prima e dopo e la variazione in %. Vale per tutti i casi:
+     registrato in automatico, abbinato, registrato dal pannello, versamento o prelievo dal portale, eToro non spiegato.
+   - Se il movimento cambia il valore del conto di almeno il 10%, SMTrading apre da solo un compito al CEO in Paperclip,
+     una volta per movimento. Il compito informa e chiede di rivedere dimensioni e ripartizione delle strategie di quel
+     conto entro il profilo di rischio. Non chiede mai di aprire o chiudere posizioni.
+   - È l'unica scrittura di SMTrading in Paperclip: un solo percorso consentito, la creazione di un compito assegnato al
+     CEO. Se fallisce si segnala una volta e non blocca nient'altro. Nel pannello c'è un interruttore «Avvisa il CEO»,
+     acceso in partenza.
+   - Le istruzioni degli agenti spiegano cosa fare con l'avviso. PM e Risk Manager dimensionano sul nuovo valore. Il
+     limite di perdita giornaliera resta sul valore d'apertura fino al giorno dopo. Il CEO rivede appena riceve il
+     compito.
+
 ## Non obiettivi
 - Nessun movimento di soldi fatto da SMTrading: si legge e si registra soltanto.
 - I portafogli di prova sono esclusi.
