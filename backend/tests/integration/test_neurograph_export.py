@@ -230,6 +230,9 @@ async def test_general_decisions_only_of_exported_agents(db_session, world):
 
 
 async def test_the_flagged_test_portfolio_is_exported_tagged(db_session, world):
+    """The simulated portfolio flagged `neurograph_export` (out of the totals) still goes to Sestante, tagged
+    «prova_intraday»; its archived twin does not. The «Fiume dei flussi» no longer draws its fills: since 09/12 the
+    river shows only the real-money portfolios (`river_portfolio_ids` = `general_portfolio_ids`, owner 09/12)."""
     w = world
     d = await _decision(db_session, w, w.flagged)
     o = await _order(db_session, w, w.flagged)
@@ -241,7 +244,7 @@ async def test_the_flagged_test_portfolio_is_exported_tagged(db_session, world):
         assert [(r["id"], r["ambito"]) for r in rows] == [(want, "prova_intraday")], kind
     events = await flow_events(db_session, after=None, limit=500,
                                now=IN_DAY + timedelta(minutes=2))
-    assert f"fill:{f.id}" in {e["id"] for e in events}
+    assert f"fill:{f.id}" not in {e["id"] for e in events}
 
 
 async def test_the_agents_day_portfolio_is_tagged_with_its_day_orders(db_session, world):
