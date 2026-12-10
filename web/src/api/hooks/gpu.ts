@@ -4,10 +4,18 @@ import { apiFetch } from "@/api/client";
 /** «Elaborazioni GPU» (`/api/elaborazioni-gpu`, admin only): the jobs that run on the home PC's GPU, today the local
  * model reading the news. The model's status is what the worker last saw (the portal never calls the PC). */
 
-export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero";
+export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero" | "ripasso";
 /** the daily podcast's switches (on by default; they do not depend on `modello`) */
 export type PodcastSwitch = "podcast" | "podcast_ita" | "podcast_usa";
-export type GpuSwitches = Record<GpuSwitch, boolean> & Partial<Record<PodcastSwitch, boolean>>;
+export type GpuSwitches = Record<Exclude<GpuSwitch, "ripasso">, boolean> & { ripasso?: boolean }
+  & Partial<Record<PodcastSwitch, boolean>>;
+
+/** a title the news item involves, verified (prompt r3) */
+export interface GpuTitolo {
+  simbolo: string;
+  ruolo: "principale" | "concorrente" | "fornitore" | "cliente" | "acquirente" | "acquisito" | "citato";
+  direzione: "positiva" | "negativa" | "neutra";
+}
 
 export interface GpuNotizia {
   id: number;
@@ -25,9 +33,17 @@ export interface GpuNotizia {
   grave_modello: boolean | null;
   grave_regola: boolean | null;
   motivo: string | null;
+  /** the Italian summary and the titles involved (prompt r3; absent or null on older readings) */
+  riassunto?: string | null;
+  titoli?: GpuTitolo[];
+  versione?: string;
+  /** the same fact told by several sources */
+  fatto_id?: number | null;
+  n_fonti?: number | null;
   avviso: string | null;
-  /** the sentinel's case: a title held on a real-money account, or in watch there (entry signal, open entry order) */
-  avviso_per?: "portafoglio" | "osservazione" | null;
+  /** the sentinel's case: a title held on a real-money account, in watch there (entry signal, open entry order), or
+   * held and hit by a news item on another company (indiretto) */
+  avviso_per?: "portafoglio" | "osservazione" | "indiretto" | null;
   classificata: string | null;
 }
 
@@ -81,9 +97,13 @@ export interface GpuStatus {
     da_fare: number;
     finestra: string;
     per_minuto: number;
-    ultima_notte: { notte?: string; classificate?: number; errori?: number; ultimo_at?: string; finito?: boolean } | null;
+    ultima_notte: GpuNotte | null;
   };
+  /** the archive read again by the current prompt and model (absent from an older backend) */
+  ripasso?: { da_fare: number; rilette: number; finestra: string; ultima_notte: GpuNotte | null };
 }
+
+export interface GpuNotte { notte?: string; classificate?: number; errori?: number; ultimo_at?: string; finito?: boolean }
 
 export interface GpuNewsFilters {
   tipo?: string;
@@ -138,7 +158,7 @@ export function useSaveGpuModels() {
 
 /** The panel «Adesso» (`/api/elaborazioni-gpu/adesso`, viewer included): the work running now on the GPU, the next
  * one, the model and tonight's backfill. Polled every ADESSO_POLL_MS while the tab is visible, never while hidden. */
-export type GpuLavoro = "giro" | "recupero" | "podcast";
+export type GpuLavoro = "giro" | "recupero" | "ripasso" | "podcast";
 
 export interface GpuAdesso {
   ora: string;
@@ -185,6 +205,8 @@ export interface GpuAdesso {
     /** the nights left at this rate (0: done; null: no rate) */
     notti: number | null;
     avvisi_oggi: number;
+    /** the ripasso tonight (absent from an older backend) */
+    ripasso?: { acceso: boolean; da_fare: number; rilette: number; errori: number };
   };
   ultima_ora: { classificate: number; errori: number };
   ultime: {
