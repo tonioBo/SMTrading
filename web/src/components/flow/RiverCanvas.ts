@@ -1823,8 +1823,9 @@ export class RiverCanvas {
     if (l.spoke) return;
     const L = this.nodes.get(l.L)!;
     const inFocus = this.linkInFocus(l);
-    const alpha = (inFocus ? 0.3 : 0.05) + l.glow * 0.35 * (inFocus ? 1 : 0.3);
-    const edge = hexA(L.col, inFocus ? 0.22 + l.glow * 0.4 : 0.04);
+    // a quarter softer than before (Matteo 10/12: «un po' meno evidenti le connessioni»)
+    const alpha = (inFocus ? 0.22 : 0.04) + l.glow * 0.27 * (inFocus ? 1 : 0.3);
+    const edge = hexA(L.col, inFocus ? 0.16 + l.glow * 0.3 : 0.03);
     const c = live ? this.bandShape(g, l) : null;
     if (c) {
       // one alpha on both stops: the gradient at full alpha, faded as a whole (the same)
