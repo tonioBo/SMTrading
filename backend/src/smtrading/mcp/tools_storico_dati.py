@@ -19,7 +19,6 @@ from smtrading.common.money import decimal_to_str
 from smtrading.mcp.dto import parse_flag, parse_int
 from smtrading.mcp.runtime import ToolCtx, run_tool
 from smtrading.newsllm import agenti as news_agenti
-from smtrading.newsllm.settings import current_version
 
 MAX_NEWS = 200
 MAX_GRAVE_SCAN = 2000  # solo_gravi: the model's grave candidates read in the period, at most

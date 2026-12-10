@@ -71,7 +71,7 @@ def same_fact_body(model: str, a: str, b: str) -> dict[str, Any]:
 def parse_same(text: str) -> bool:
     raw = json.loads(text)
     if not isinstance(raw, dict) or not isinstance(raw.get("stesso"), bool):
-        raise ValueError("not {stesso: bool}")
+        raise ValueError("not {stesso: bool}")  # noqa: TRY004 - a bad answer, like a bad value
     return raw["stesso"]
 
 
