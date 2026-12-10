@@ -37,12 +37,37 @@ function Result({ e }: { e: RecentExecution }) {
   );
 }
 
+/** Buy or sell at a glance (Matteo 10/12: «serve più chiarezza se sono acquisti o
+ * vendite»): a coloured pill, blue for a buy and amber for a sell (not green/red, which
+ * stay for gain and loss), with an arrow and the word. */
+function SidePill({ side }: { side: string }) {
+  const buy = side === "buy";
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide",
+        buy ? "bg-sky-500/15 text-sky-700 dark:text-sky-300" : "bg-amber-500/20 text-amber-800 dark:text-amber-300",
+      )}
+      data-testid="side"
+      data-side={buy ? "buy" : "sell"}
+    >
+      <span aria-hidden="true">{buy ? "↓" : "↑"}</span>
+      {buy ? "acquisto" : "vendita"}
+    </span>
+  );
+}
+
 function Row({ e }: { e: RecentExecution }) {
   const rejected = e.kind === "rejected";
-  const side = e.side === "buy" ? "acquisto" : "vendita";
   const href = e.trade_key ? `/diario-operazioni/${encodeURIComponent(e.trade_key)}` : `/portafogli/${e.portfolio_id}`;
   return (
-    <li className={cn("space-y-0.5 py-2", rejected && "text-loss")} data-kind={e.kind}>
+    <li
+      className={cn(
+        "space-y-0.5 border-l-4 py-2 pl-3",
+        rejected ? "border-l-loss text-loss" : e.side === "buy" ? "border-l-sky-500" : "border-l-amber-500",
+      )}
+      data-kind={e.kind}
+    >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-muted">{formatDateTime(e.ts)}</span>
         <span className="font-medium">{e.portfolio_name ?? "—"}</span>
@@ -53,8 +78,8 @@ function Row({ e }: { e: RecentExecution }) {
         </Link>
       </div>
       <div className="flex flex-wrap items-center gap-x-2 num">
-        <span>{side}</span>
-        <span className="font-medium">{e.symbol}</span>
+        <SidePill side={e.side} />
+        <span className="font-semibold">{e.symbol}</span>
         {e.qty != null && <span>{formatQty(e.qty)}</span>}
         {e.qty == null && e.notional != null && <span>{formatMoney(e.notional, e.currency)}</span>}
         {e.price != null && <span>@ {formatMoney(e.price, e.currency)}</span>}
@@ -85,7 +110,8 @@ export function RecentExecutions() {
         ) : items.length === 0 ? (
           <p className="text-sm text-muted">Nessun eseguito ancora</p>
         ) : (
-          <ul className="max-h-96 divide-y divide-border overflow-auto text-sm" aria-label="Ultimi eseguiti">
+          // no inner scrollbar (Matteo 10/12): every row is shown, the card grows with them
+          <ul className="space-y-1 text-sm" aria-label="Ultimi eseguiti">
             {items.map((e) => (
               <Row key={e.order_id} e={e} />
             ))}

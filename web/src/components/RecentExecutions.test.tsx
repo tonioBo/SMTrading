@@ -110,6 +110,17 @@ describe("RecentExecutions («Ultimi eseguiti»)", () => {
     expect(rowOf(list, 0)).toHaveTextContent(/vendita\s*AAPL\s*4/);
   });
 
+  it("buy and sell read at a glance: a coloured pill and border each, no inner scrollbar", async () => {
+    body = { portfolio_ids: ["p1"], items: [gain, base] };
+    renderCard();
+    const list = await screen.findByRole("list", { name: "Ultimi eseguiti" });
+    expect(within(rowOf(list, 1)).getByTestId("side")).toHaveAttribute("data-side", "buy");
+    expect(within(rowOf(list, 0)).getByTestId("side")).toHaveAttribute("data-side", "sell");
+    expect(rowOf(list, 1).className).toContain("border-l-sky-500");
+    expect(rowOf(list, 0).className).toContain("border-l-amber-500");
+    expect(list.className).not.toMatch(/overflow|max-h/);
+  });
+
   it("a gain: green, ▲ «guadagno», € and %", async () => {
     body = { portfolio_ids: ["p1"], items: [gain] };
     renderCard();
