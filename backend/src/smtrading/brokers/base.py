@@ -143,6 +143,20 @@ class BrokerFee:
     description: str
 
 
+@dataclass(frozen=True)
+class BrokerCashActivity:
+    """Money moved on the account apart from the trades (Alpaca: the account activities
+    CSD, CSW, JNLC, INT, DIV...). Watched by brokers.cash_movements."""
+
+    id: str  # the broker's activity id (unique per account)
+    kind: str  # the broker's activity type (CSD, CSW, INT, DIV...)
+    day: date  # the activity's date
+    amount: Decimal  # signed: > 0 into the account, < 0 out of it
+    currency: str
+    symbol: str | None
+    description: str
+
+
 class BrokerAdapter:
     """Broker connection. Paper/demo adapters never talk to real-money endpoints.
     Live adapters (brokers/live) talk to them only through the live gate.
@@ -297,6 +311,11 @@ class BrokerAdapter:
         """The fees the broker charged apart from the orders from `since` on (GET only);
         none by default (a broker whose fees come with its orders, or none)."""
         return []
+
+    async def cash_activities(self, since: date) -> list[BrokerCashActivity] | None:
+        """The money moved on the account apart from the trades from `since` on (GET
+        only); None: the broker does not list it (eToro, Trading 212)."""
+        return None
 
     async def health_check(self) -> None:
         raise NotImplementedError

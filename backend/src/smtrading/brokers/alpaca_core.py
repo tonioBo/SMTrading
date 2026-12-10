@@ -71,6 +71,7 @@ from smtrading.brokers.base import (
     SYNTHETIC_TYPES,
     AccountSnapshot,
     BrokerAdapter,
+    BrokerCashActivity,
     BrokerFee,
     BrokerOpenOrder,
     BrokerOrder,
@@ -110,6 +111,12 @@ _CRYPTO_RESTING_BUYS = frozenset({OrderType.limit, OrderType.stop_limit})
 _FRACTION = re.compile(r"(\.\d{6})\d+")
 _FEE_DAY = re.compile(r"\bon (\d{4}-\d{2}-\d{2})\b")  # the trading day of a FEE activity
 _ACTIVITIES_PAGE = 100  # the API maximum
+# the cash activities watched by brokers.cash_movements (docs.alpaca.markets/docs/
+# account-activities, read on 10/12): deposits, withdrawals, cash journals and ACATS
+# cash; interest and its withholdings; dividends, their withholdings and fees, capital
+# gain distributions. FEE is booked by brokers.fee_activities, CFEE by the crypto rate.
+CASH_ACTIVITY_TYPES = ("CSD", "CSW", "JNLC", "ACATC", "INT", "INTNRA", "INTTW", "DIV",
+                       "DIVNRA", "DIVFEE", "CGD")
 
 _STATUS: dict[str, BrokerStatus] = {
     "new": "accepted",
@@ -219,6 +226,24 @@ def _broker_fee(a: dict) -> BrokerFee | None:
     return BrokerFee(id=str(a["id"]), trade_date=day, amount=-net,
                      currency=str(a.get("currency") or "USD").upper(),
                      kind=a.get("activity_sub_type"), description=text)
+
+
+def _cash_activity(a: dict) -> BrokerCashActivity | None:
+    """The BrokerCashActivity of a non-trade activity; None without an id, a non-zero
+    amount or a date."""
+    if not a.get("id") or not a.get("activity_type"):
+        return None
+    amount = _dec(a.get("net_amount"))
+    if amount is None or amount == 0:
+        return None
+    try:
+        day = date.fromisoformat(str(a.get("date"))[:10])
+    except ValueError:
+        return None
+    return BrokerCashActivity(
+        id=str(a["id"]), kind=str(a["activity_type"]).upper(), day=day, amount=amount,
+        currency=str(a.get("currency") or "USD").upper(), symbol=a.get("symbol") or None,
+        description=str(a.get("description") or ""))
 
 
 def _error_message(resp: httpx.Response) -> str:
@@ -644,6 +669,28 @@ class _AlpacaProtocol(BrokerAdapter):
                 fee = _broker_fee(a)
                 if fee is not None and fee.trade_date >= since:
                     out.append(fee)
+            if len(page) < _ACTIVITIES_PAGE or not page[-1].get("id"):
+                return out
+            params = {**params, "page_token": str(page[-1]["id"])}
+
+    async def cash_activities(self, since: date) -> list[BrokerCashActivity]:
+        """The account's cash activities (CASH_ACTIVITY_TYPES) dated `since` or later,
+        oldest first (GET only, paged by the last id)."""
+        out: list[BrokerCashActivity] = []
+        params: dict = {"activity_types": ",".join(CASH_ACTIVITY_TYPES),
+                        "after": (since - timedelta(days=1)).isoformat(),
+                        "direction": "asc", "page_size": _ACTIVITIES_PAGE}
+        while True:
+            resp = await self._request("GET", "/v2/account/activities", params=params)
+            if resp.status_code >= 300:
+                raise self._fail(resp)
+            page = self._parse(resp)
+            if not isinstance(page, list):  # not the activities list: retried next time
+                raise self._fail(resp)
+            for a in page:
+                act = _cash_activity(a)
+                if act is not None and act.day >= since:
+                    out.append(act)
             if len(page) < _ACTIVITIES_PAGE or not page[-1].get("id"):
                 return out
             params = {**params, "page_token": str(page[-1]["id"])}
