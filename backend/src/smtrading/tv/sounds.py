@@ -6,6 +6,13 @@ sound once per id; it synthesises the sounds itself, Web Audio).
     health_bad             something turned red, once per incident
                            (`health:<key>:<since>:bad`)
     health_ok              the same incident back to normal (`health:<key>:<since>:ok`)
+    order_rejected         an order refused (`activity:<id>`, the general views' portfolios)
+    cash_movement          money in or out of a real account (`cash:<movement id>`, once per
+                           movement however many portfolios share the account)
+    news_grave             a grave news item on a symbol held on a real account (the alert
+                           sent, `news:<news id>`; a symbol only watched stays silent)
+    risk_halt              the kill switch turned on, a trading halt set, a portfolio put in
+                           reduce-only by the daily loss (`activity:<id>`)
 
 Health incidents (`app_settings["tv_health_incidents"]`, shared by every TV): the
 «Salute del sistema» sections in `problema` (key `section:<name>`, every user) and the
@@ -14,17 +21,23 @@ updated when a TV with sounds on polls (from the cached health reads), the last
 HISTORY_MAX transitions kept; the first look at each scope (sections, nodes) takes what
 is already red as its baseline (no sound for it).
 
+The four kinds after health_ok (Matteo 10/12, «metti anche più suoni») are read from the
+activity feed (`activity`), the same rows the agents and Telegram get.
+
 Settings per user (`tv_displays`): on/off (off by default), volume 0–100, quiet hours
-«HH:MM»–«HH:MM» in SMT_TZ (default 22:00–08:00): `quiet_now` says whether it is quiet."""
+«HH:MM»–«HH:MM» in SMT_TZ (default 22:00–08:00): `quiet_now` says whether it is quiet;
+`flows` (0078, on by default): the Flow screen's soft tick for each flow, under the same
+switch and quiet hours (the page synthesises it from the river's own events)."""
 
 from datetime import datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from smtrading.activity.models import Activity
 from smtrading.admin.common import _invalid
 from smtrading.common.config import get_settings
 from smtrading.engine.models import Fill, Order, OrderType
@@ -38,6 +51,14 @@ EVENTS_MAX = 50
 LOOKBACK = timedelta(minutes=10)  # a cursor older than this reads from here
 STOP_TYPES = (OrderType.stop, OrderType.stop_limit, OrderType.trailing_stop)
 VOLUME_DEFAULT = 40
+# activity type -> sound kind (`activity_events`)
+ACTIVITY_SOUNDS = {"order.rejected": "order_rejected", "cash.movement": "cash_movement",
+                   "news.grave": "news_grave", "kill_switch": "risk_halt",
+                   "halt.set": "risk_halt", "daily_loss": "risk_halt"}
+# system-wide (no portfolio, or any one): every other type only on the general views' portfolios
+GLOBAL_ACTIVITY = ("kill_switch", "halt.set")
+NEWS_HELD = "portafoglio"  # newsllm.alerts.HELD: the symbol is held, not only watched
+LABEL_MAX = 160
 
 
 def clean_hhmm(raw: Any, field: str) -> str | None:
@@ -70,6 +91,7 @@ def is_quiet(start: str | None, end: str | None, now: datetime, tz: str) -> bool
 def settings_dto(d: TvDisplay, now: datetime) -> dict[str, Any]:
     tz = get_settings().tz
     return {"enabled": bool(d.sound_enabled), "volume": d.sound_volume,
+            "flows": d.sound_flows is not False,
             "quiet_start": d.quiet_start, "quiet_end": d.quiet_end, "tz": tz,
             "quiet_now": is_quiet(d.quiet_start, d.quiet_end, now, tz)}
 
@@ -92,6 +114,49 @@ async def fill_events(session: AsyncSession, since: datetime, until: datetime) -
         out.append({"id": f"fill:{r.id}", "kind": kind, "side": str(r.side),
                     "symbol": r.symbol, "at": r.created_at})
     return out
+
+
+def activity_event(row_id: int, type_: str, data: dict | None, summary: str | None,
+                   at: datetime) -> dict | None:
+    """The sound of one activity row, or None (a kill switch turned off, a news item on a
+    symbol only watched)."""
+    kind = ACTIVITY_SOUNDS.get(type_)
+    data = data if isinstance(data, dict) else {}
+    if kind is None:
+        return None
+    if type_ == "kill_switch" and not data.get("on"):
+        return None
+    if type_ == "news.grave" and data.get("caso") != NEWS_HELD:
+        return None
+    if type_ == "cash.movement" and data.get("movement_id") is not None:
+        ev_id = f"cash:{data['movement_id']}"
+    elif type_ == "news.grave" and data.get("news_id") is not None:
+        ev_id = f"news:{data['news_id']}"
+    else:
+        ev_id = f"activity:{row_id}"
+    out = {"id": ev_id, "kind": kind, "label": (summary or "")[:LABEL_MAX], "at": at}
+    if data.get("symbol"):
+        out["symbol"] = str(data["symbol"])
+    return out
+
+
+async def activity_events(session: AsyncSession, since: datetime, until: datetime) -> list[dict]:
+    """Rejected orders, money movements, grave news on a held symbol, halts and the kill
+    switch, from the activity feed; one event per id (a movement or a news item is one
+    row per portfolio)."""
+    rows = (await session.execute(
+        select(Activity.id, Activity.type, Activity.data, Activity.summary, Activity.ts)
+        .where(Activity.ts > since, Activity.ts <= until,
+               Activity.type.in_(list(ACTIVITY_SOUNDS)),
+               or_(Activity.type.in_(GLOBAL_ACTIVITY),
+                   Activity.portfolio_id.in_(general_portfolio_ids())))
+        .order_by(Activity.ts, Activity.id).limit(EVENTS_MAX * 4))).all()
+    out: dict[str, dict] = {}
+    for r in rows:
+        ev = activity_event(r.id, r.type, r.data, r.summary, r.ts)
+        if ev is not None and ev["id"] not in out:
+            out[ev["id"]] = ev
+    return list(out.values())[:EVENTS_MAX]
 
 
 def red_keys(health: dict[str, Any], flow_nodes: dict[str, dict] | None) -> dict[str, str]:

@@ -325,16 +325,36 @@ describe("Schermo TV (portal)", () => {
   it("sounds: off by default; on with volume and quiet hours", async () => {
     const user = userEvent.setup();
     renderApp("/schermo-tv");
-    const sw = await screen.findByRole("switch", { name: "Suoni accesi" });
+    const sw = await screen.findByRole("switch", { name: "Suoni degli eventi" });
     expect(sw).toHaveAttribute("aria-checked", "false");
+    // the flows' switch follows the master: off and not usable while the sounds are off
+    const flows = screen.getByRole("switch", { name: "Suoni dei flussi" });
+    expect(flows).toHaveAttribute("aria-checked", "false");
+    expect(flows).toBeDisabled();
     await user.click(sw);
+    expect(flows).toBeEnabled();
+    expect(flows).toHaveAttribute("aria-checked", "true"); // on when the sounds are on
     const start = screen.getByLabelText("Silenzio dalle");
     await user.clear(start);
     expect(screen.getByText(/sia l'inizio sia la fine/)).toBeInTheDocument();
     await user.type(start, "23:00");
     await user.click(screen.getByRole("button", { name: "Salva i suoni" }));
     expect(await screen.findByText("Suoni salvati.")).toBeInTheDocument();
-    expect(last("/api/tv/display")?.body).toEqual({ sound_enabled: true, sound_volume: 40, quiet_start: "23:00", quiet_end: "08:00" });
+    expect(last("/api/tv/display")?.body).toEqual({ sound_enabled: true, sound_flows: true, sound_volume: 40, quiet_start: "23:00", quiet_end: "08:00" });
+  });
+
+  it("sounds: the flows' own switch is saved apart from the events'", async () => {
+    const user = userEvent.setup();
+    area = { ...area, sound: { ...area.sound, enabled: true, flows: true } };
+    renderApp("/schermo-tv");
+    const flows = await screen.findByRole("switch", { name: "Suoni dei flussi" });
+    expect(flows).toHaveAttribute("aria-checked", "true");
+    await user.click(flows);
+    expect(flows).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("switch", { name: "Suoni degli eventi" })).toHaveAttribute("aria-checked", "true");
+    await user.click(screen.getByRole("button", { name: "Salva i suoni" }));
+    expect(await screen.findByText("Suoni salvati.")).toBeInTheDocument();
+    expect(last("/api/tv/display")?.body).toMatchObject({ sound_enabled: true, sound_flows: false });
   });
 
   it("the display link: create it (text and QR), then revoke it", async () => {

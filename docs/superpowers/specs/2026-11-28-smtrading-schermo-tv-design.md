@@ -75,6 +75,21 @@ riaccendono mai).
 - Il browser della TV può bloccare l'audio finché non si preme un tasto: la schermata mostra in piccolo «premi OK
   sul telecomando per attivare i suoni» quando i suoni sono accesi ma bloccati.
 
+### Aggiornamento 10/12 (Matteo: «metti anche più suoni, mi aspetto suoni anche nei flussi ad ogni flusso»)
+
+- Altri suoni degli eventi, dal registro delle attività: ordine rifiutato (un «no» breve), soldi che entrano o
+  escono da un conto reale (`cash.movement`, una moneta, una volta per movimento), notizia grave su un titolo in
+  portafoglio (`news.grave` caso «portafoglio», una campana; un titolo solo in osservazione non suona), blocco
+  delle aperture, kill switch acceso o sola riduzione per la perdita giornaliera (tre colpi bassi, il più
+  importante nell'accorpamento).
+- Suoni dei flussi: sulla schermata «Fiume dei flussi» un tocco leggero e breve per ogni cometa (note diverse per
+  scambi tra agenti, chiamate agli strumenti/MCP, ordini, notizie e fonti), circa un ottavo del volume di un
+  evento, mai sopra un evento (saltato mentre un evento suona, aspetta o è suonato da meno di 4 s), al massimo uno
+  ogni 0,4 s (una raffica è un tocco solo). Interruttore a parte nel portale, «Suoni dei flussi» (`sound_flows`,
+  acceso di default), sotto «Suoni degli eventi» e le stesse ore di silenzio.
+- Testi lunghi: ogni riquadro che può non starci scorre da solo, lento (24 px/s, 3 s di pausa in cima e in fondo,
+  poi torna su); con «riduci movimento» cambia pagina ogni 8 s.
+
 ## Vincoli
 
 - Sola lettura; il link della TV non dà accesso ad altro.

@@ -18,6 +18,7 @@ from general_view import link_real_money
 from sqlalchemy import select
 from test_admin_users import env  # noqa: F401  (the fixture)
 
+from smtrading.activity.models import Activity
 from smtrading.agents.models import McpAuditLog
 from smtrading.engine.models import Fill, Order, OrderSide, OrderStatus, OrderType
 from smtrading.flow.cache import clear_all
@@ -115,7 +116,8 @@ async def test_add_pair_and_send_wakes_the_tv_and_opens_the_link(env, tv, caplog
                                "rotation_screens": ALL_SCREENS, "interval_s": 30,
                                "version": 0, "updated_at": area["display"]["updated_at"],
                                "portal_url": None}
-    assert area["sound"] == {"enabled": False, "volume": 40, "quiet_start": "22:00",
+    assert area["sound"] == {"enabled": False, "volume": 40, "flows": True,
+                             "quiet_start": "22:00",
                              "quiet_end": "08:00", "tz": "Europe/Rome",
                              "quiet_now": area["sound"]["quiet_now"]}
     assert area["portal_url_detected"] == "https://192.168.30.7"
@@ -524,6 +526,66 @@ async def test_sounds_settings_and_events_with_stable_ids(env, tv):
     sel = (await bare.get("/api/tv-display/selection",
                           params={"after": cursor})).json()
     assert sel["sound_events"] == []
+
+
+async def _activity(sm, type_, data, *, real=True, portfolio=True, at=None):
+    async with sm() as s:
+        pid = None
+        if portfolio:
+            p = Portfolio(name=f"TV-{uuid.uuid4().hex[:8]}", in_totals=True)
+            s.add(p)
+            await s.flush()
+            if real:
+                await link_real_money(s, p.id)
+            pid = p.id
+        row = Activity(type=type_, level="warning", portfolio_id=pid, summary=f"{type_} prova",
+                       data=data, **({"ts": at} if at else {}))
+        s.add(row)
+        await s.commit()
+        return row.id
+
+
+async def test_more_sounds_from_the_activity_feed(env, tv):
+    """Matteo 10/12: a refused order, money on a real account, a grave news item on a held
+    symbol, a halt or the kill switch ring too; a movement or a news item once however many
+    portfolios share it; the simulated portfolios, a watched symbol, the kill switch turned
+    off stay silent. The flows' switch is saved and read back."""
+    c, _, _ = await _client(env)
+    r = await c.put("/api/tv/display", json={"sound_enabled": True})
+    assert r.json()["sound"]["flows"] is True  # on by default
+    r = await c.put("/api/tv/display", json={"sound_flows": False})
+    assert r.status_code == 200 and r.json()["sound"]["flows"] is False
+    bare = await _page(env, _token((await c.post("/api/tv/link/rotate")).json()["link"]["url"]))
+    first = (await bare.get("/api/tv-display/selection")).json()
+    assert first["sound"]["flows"] is False
+    cursor = first["sound_cursor"]
+    rej = await _activity(env.sm, "order.rejected", {"symbol": "AAPL", "code": "REDUCE_ONLY"})
+    await _activity(env.sm, "order.rejected", {"symbol": "MSFT"}, real=False)
+    await _activity(env.sm, "cash.movement", {"movement_id": 77, "category": "versamento"})
+    await _activity(env.sm, "cash.movement", {"movement_id": 77, "category": "versamento"})
+    await _activity(env.sm, "news.grave", {"symbol": "NVDA", "caso": "portafoglio", "news_id": 9})
+    await _activity(env.sm, "news.grave", {"symbol": "NVDA", "caso": "portafoglio", "news_id": 9})
+    await _activity(env.sm, "news.grave", {"symbol": "TSLA", "caso": "osservazione", "news_id": 10})
+    kill = await _activity(env.sm, "kill_switch", {"on": True}, portfolio=False)
+    await _activity(env.sm, "kill_switch", {"on": False}, portfolio=False)
+    halt = await _activity(env.sm, "halt.set", {"scope": "global"}, portfolio=False)
+    await _activity(env.sm, "order.accepted", {"symbol": "AAPL"})
+    sel = (await bare.get("/api/tv-display/selection", params={"after": cursor})).json()
+    got = {e["id"]: e["kind"] for e in sel["sound_events"] if not e["id"].startswith("health:")}
+    assert got == {f"activity:{rej}": "order_rejected", "cash:77": "cash_movement",
+                   "news:9": "news_grave", f"activity:{kill}": "risk_halt",
+                   f"activity:{halt}": "risk_halt"}
+    rejected = next(e for e in sel["sound_events"] if e["id"] == f"activity:{rej}")
+    assert rejected["symbol"] == "AAPL" and rejected["label"] == "order.rejected prova"
+
+
+def test_activity_event_kinds():
+    at = datetime(2026, 12, 10, 12, tzinfo=UTC)
+    assert sounds.activity_event(1, "daily_loss", {}, "x", at)["kind"] == "risk_halt"
+    assert sounds.activity_event(2, "kill_switch", {"on": False}, "x", at) is None
+    assert sounds.activity_event(3, "news.grave", {"caso": "osservazione"}, "x", at) is None
+    assert sounds.activity_event(4, "order.filled", {}, "x", at) is None
+    assert sounds.activity_event(5, "cash.movement", None, "x", at)["id"] == "activity:5"
 
 
 def test_health_incidents_once_per_incident_and_back_to_ok():
