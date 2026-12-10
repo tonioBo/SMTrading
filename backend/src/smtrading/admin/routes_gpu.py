@@ -5,6 +5,7 @@ last saw.
 
     GET /api/elaborazioni-gpu
         {interruttori: {modello, classificazione, sentinella, recupero, podcast, podcast_ita, podcast_usa (the podcast's: on by default)},
+         modelli: {scelti: {classificazione, podcast}, disponibili: [{nome, etichetta}], predefinito},
          modello: {indirizzo, nome, versione, raggiungibile, caricato, controllato_at, ultima_risposta,
                    irraggiungibile_da, ultimo_errore},
          classificazione: {ultimo_giro, in_coda, oggi, errori_oggi, gravi_oggi, secondi_per_notizia, ogni_minuti,
@@ -21,6 +22,10 @@ last saw.
     PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?, podcast?, podcast_ita?,
         podcast_usa?} -> as GET;
         `modello` is the `local_llm` connector's `enabled`; audited («admin:elaborazioni_gpu»)
+    PUT /api/elaborazioni-gpu/modelli {classificazione?, podcast?} -> as GET
+        the model of each job, one of `newsllm.client.MODELS` (owner's request of 10/12, the 16 GB card); admin only,
+        audited («admin:elaborazioni_gpu_modelli»). A new model of the classification is a new version: the lab sees
+        the news read by that model only, the archive is read again at night (`recupero`).
 """
 
 from datetime import UTC, datetime, time
@@ -36,7 +41,7 @@ from smtrading.admin.auth import CurrentUser, DbSession, RedisClient, require_ac
 from smtrading.admin.common import _invalid
 from smtrading.admin.gpu_adesso import adesso_dto
 from smtrading.agents.service import write_audit
-from smtrading.newsllm import classify, job, settings
+from smtrading.newsllm import classify, client, job, settings
 from smtrading.newsllm.alerts import alerts_today
 from smtrading.newsllm.models import NewsClassification
 from smtrading.newsllm.prompt import DIREZIONI, TIPI
@@ -57,6 +62,11 @@ class SwitchesIn(BaseModel):
     podcast: StrictBool | None = None
     podcast_ita: StrictBool | None = None
     podcast_usa: StrictBool | None = None
+
+
+class ModelsIn(BaseModel):
+    classificazione: str | None = None
+    podcast: str | None = None
 
 
 def _iso(t: datetime | None) -> str | None:
@@ -85,7 +95,9 @@ async def _dto(session: AsyncSession) -> dict[str, Any]:
     midnight = datetime.combine(now.astimezone(ROME).date(), time(0), tzinfo=ROME).astimezone(UTC)
     sw = await settings.load_switches(session)
     st = await settings.load_state(session)
-    base_url, model, _ = await settings.model_config(session)
+    base_url, default_model, _ = await settings.model_config(session)
+    models = await settings.load_models(session)
+    model = models["classificazione"]
     version = settings.version_of(model)
     probe = st.get("modello") if isinstance(st.get("modello"), dict) else {}
     cur = NewsClassification.version == version
@@ -103,6 +115,8 @@ async def _dto(session: AsyncSession) -> dict[str, Any]:
     secs = (await session.scalar(select(func.avg(NewsClassification.seconds)).where(cur, today)))
     return {
         "interruttori": sw,
+        "modelli": {"scelti": models, "predefinito": default_model,
+                    "disponibili": [{"nome": n, "etichetta": e} for n, e in client.MODELS.items()]},
         "modello": {"indirizzo": base_url, "nome": model, "versione": version,
                     "raggiungibile": probe.get("raggiungibile"), "caricato": probe.get("caricato"),
                     "controllato_at": probe.get("controllato_at"), "ultima_risposta": st.get("ultima_risposta"),
@@ -184,5 +198,20 @@ async def put_switches(body: SwitchesIn, user: CurrentUser, session: DbSession) 
     await settings.save_switches(session, changes)
     await write_audit(session, agent_id=None, method="admin:elaborazioni_gpu", params={"by": user.email, **changes},
                       outcome="ok", latency_ms=0)
+    await session.commit()
+    return await _dto(session)
+
+
+@router.put("/modelli", dependencies=[Depends(require_admin)])
+async def put_models(body: ModelsIn, user: CurrentUser, session: DbSession) -> dict:
+    changes = {k: v for k, v in body.model_dump().items() if k in body.model_fields_set and v is not None}
+    if not changes:
+        raise _invalid("modelli", "indica il modello di almeno un lavoro")
+    for k, v in changes.items():
+        if v not in client.MODELS:
+            raise _invalid(k, f"modello sconosciuto: scegline uno fra {', '.join(client.MODELS)}")
+    await settings.save_models(session, changes)
+    await write_audit(session, agent_id=None, method="admin:elaborazioni_gpu_modelli",
+                      params={"by": user.email, **changes}, outcome="ok", latency_ms=0)
     await session.commit()
     return await _dto(session)

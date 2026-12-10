@@ -28,7 +28,7 @@ from smtrading.instruments.models import Instrument
 from smtrading.newsllm import adesso, prompt, rules
 from smtrading.newsllm.client import LlmRejected, LlmUnavailable, LocalLlm
 from smtrading.newsllm.models import NewsClassification
-from smtrading.newsllm.settings import CONNECTOR, version_of
+from smtrading.newsllm.settings import prepare, version_of
 from smtrading.storico.dati_models import NewsRow
 from smtrading.worker.jobstate import job_tick
 
@@ -159,7 +159,7 @@ async def classify_batch(sm: async_sessionmaker[AsyncSession], redis, *, recent:
     out = BatchResult()
     async with sm() as s:
         try:
-            prep = await gateway.prepare_source(s, CONNECTOR)
+            prep = await prepare(s, "classificazione")  # the connector with the model chosen for this job
         except SMTError:  # switched off: nothing to do, no call
             out.error = "spento"
             return out

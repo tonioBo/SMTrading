@@ -233,3 +233,22 @@ async def test_a_source_tag_alone_does_not_verify(env):
     got = {r.news_id: r for r in await rows(env.sm)}
     assert (got[duco].simbolo_modello, got[duco].simbolo) == ("AIR.PA", None)
     assert got[airbus].simbolo == "AIR.PA"
+
+
+async def test_round_uses_the_model_chosen_for_the_classification(env):
+    """«Elaborazioni GPU» → model of the classification (10/12): the request, the row and the version are that model's;
+    a hybrid thinking model is asked without thinking and its empty <think> block does not spoil the card."""
+    from smtrading.newsllm import settings
+
+    async with env.sm() as s:
+        await settings.save_models(s, {"classificazione": "qwen3-14b", "podcast": "qwen3-30b-a3b-instruct-2507"})
+        await s.commit()
+    env.replies.append("<think>\n\n</think>\n\n" + answer())
+    await env.news("BNP Paribas cuts Tesla to Underperform", NOW - timedelta(hours=1))
+    res = await classify.classify_batch(env.sm, env.redis, recent=True, now=NOW, limit=5)
+    assert (res.classified, res.errors) == (1, 0)
+    assert res.version.endswith("|qwen3-14b")
+    assert env.calls[0]["model"] == "qwen3-14b"
+    assert env.calls[0]["chat_template_kwargs"] == {"enable_thinking": False}
+    (row,) = await rows(env.sm)
+    assert (row.model, row.version, row.esito, row.simbolo) == ("qwen3-14b", res.version, "ok", "TSLA")
