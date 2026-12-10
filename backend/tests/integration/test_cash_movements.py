@@ -14,14 +14,15 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from smtrading.brokers.cash_movements import MONEY_HEAD, watch_cash_movements
-from smtrading.brokers.live.account import LIVE_AAD, account_fingerprint
+from smtrading.brokers.cash_movements import MONEY_HEAD, save_settings, watch_cash_movements
+from smtrading.brokers.live.account import LIVE_AAD, account_fingerprint, encrypt_live_config
 from smtrading.brokers.live.fake import FakeLiveBroker
 from smtrading.brokers.live.gate import make_live_client
-from smtrading.brokers.live.models import CashMovementWatch
+from smtrading.brokers.live.models import CashMovement, CashMovementWatch
 from smtrading.brokers.models import BrokerLink
 from smtrading.common.crypto import encrypt_json
 from smtrading.common.db import make_engine
+from smtrading.corporate.interest import account_id
 from smtrading.engine.quotesource import FakeQuoteSource
 from smtrading.ledger.models import (
     Account,
@@ -31,6 +32,7 @@ from smtrading.ledger.models import (
     JournalLine,
     JournalType,
 )
+from smtrading.ledger.service import LineSpec, post_journal
 from smtrading.portfolios.service import create_portfolio, deposit
 from smtrading.seed import run_seed
 from smtrading.telegram.models import TelegramOutbox
@@ -96,7 +98,7 @@ class Broker:
                                           live_http_factory=self.factory)
 
 
-async def live_link(maker, kind="alpaca_live", *, portfolios=1, cash=D(100)):
+async def live_link(maker, kind="alpaca_live", *, portfolios=1, cash=Decimal(100)):
     async with maker() as s:
         link = BrokerLink(name=f"Reale-{uuid.uuid4().hex[:6]}", kind=kind, enabled=True,
                           status="ok", live_state="armed",
@@ -141,6 +143,15 @@ async def messages(maker) -> list[TelegramOutbox]:
         return list(await s.scalars(select(TelegramOutbox).order_by(TelegramOutbox.id)))
 
 
+async def movements(maker) -> list[tuple[str, str, Decimal, str]]:
+    """(kind, category, amount, status) of every movement row, oldest first."""
+    async with maker() as s:
+        rows = await s.execute(select(CashMovement.kind, CashMovement.category,
+                                      CashMovement.amount, CashMovement.status)
+                               .order_by(CashMovement.id))
+        return [tuple(r) for r in rows]
+
+
 async def seeded(broker, qs):
     """The first run with no past activity: nothing told, the link seeded."""
     assert await broker.run(qs) == 0
@@ -159,6 +170,8 @@ async def test_first_run_lists_only_what_the_ledger_lacks(maker, qs):
     assert "06/12/2026 Interessi +0,42 USD" in msg.text
     assert "Versamento" not in msg.text
     assert await journals(maker, pid) == [(JournalType.DEPOSIT, D(100), "admin", None)]
+    assert await movements(maker) == [("CSD", "versamento", D(100), "abbinato"),
+                                      ("INT", "interessi", D("0.42"), "da_registrare")]
     # nothing new: nothing told, nothing booked
     assert await broker.run(qs) == 0
     assert len(await messages(maker)) == 1
@@ -184,6 +197,9 @@ async def test_new_activities_booked_once_and_alerted(maker, qs):
         (JournalType.DIVIDEND, D(3), "system", "cash_movement"),
         (JournalType.DIVIDEND, D("-0.45"), "system", "cash_movement"),
     ]
+    assert [r[3] for r in await movements(maker)] == ["registrato"] * 5
+    assert [r[1] for r in await movements(maker)] == [
+        "versamento", "prelievo", "interessi", "dividendo", "dividendo"]
     msgs = await messages(maker)
     assert len(msgs) == 5 and all(loud_at_night(m) for m in msgs)
     assert msgs[0].text.startswith(f"{MONEY_HEAD} · Versamento +500,00 USD")
@@ -216,9 +232,6 @@ async def test_dividend_already_booked_is_matched(maker, qs):
     broker = Broker(maker)
     _, [pid] = await live_link(maker, cash=D(100))
     await seeded(broker, qs)
-    from smtrading.corporate.interest import account_id
-    from smtrading.ledger.service import LineSpec, post_journal
-
     async with maker() as s:
         await post_journal(s, type=JournalType.DIVIDEND, lines=[
             LineSpec(await account_id(s, pid, "USD", AccountKind.cash), D("2.50")),
@@ -243,6 +256,7 @@ async def test_two_portfolios_alert_only(maker, qs):
     assert loud_at_night(msg)
     assert "Non registrato: più portafogli collegati al conto" in msg.text
     assert "Per registrarlo: portale → Portafogli" in msg.text
+    assert [r[3] for r in await movements(maker)] == ["da_registrare"]
 
 
 async def test_withdrawal_beyond_cash_alert_only(maker, qs):
@@ -257,10 +271,42 @@ async def test_withdrawal_beyond_cash_alert_only(maker, qs):
     assert f"Preleva (/portafogli/{pid})" in msg.text
 
 
+async def test_switches_auto_book_and_alerts(maker, qs):
+    broker = Broker(maker)
+    _, [pid] = await live_link(maker, cash=D(100))
+    await seeded(broker, qs)
+    async with maker() as s:
+        await save_settings(s, auto_book=False)
+        await s.commit()
+    broker.fake.alpaca_cash_activity("CSD", D(40), "2026-12-10")
+    assert await broker.run(qs) == 0
+    assert await usd_cash(maker, pid) == D(100)
+    [msg] = await messages(maker)
+    assert "Registrazione automatica spenta" in msg.text
+    async with maker() as s:
+        await save_settings(s, alerts=False, auto_book=True)
+        await s.commit()
+    broker.fake.alpaca_cash_activity("CSD", D(60), "2026-12-10")
+    assert await broker.run(qs) == 1
+    assert len(await messages(maker)) == 1  # alerts off: nothing more told
+    assert [r[3] for r in await movements(maker)] == ["da_registrare", "registrato"]
+
+
+async def test_odd_amount_is_alert_only(maker, qs):
+    broker = Broker(maker)
+    await live_link(maker)
+    await seeded(broker, qs)
+    broker.fake.alpaca_cash_activity("INT", D("0.0042"), "2026-12-10")
+    assert await broker.run(qs) == 0
+    [msg] = await messages(maker)
+    assert "importo con più decimali" in msg.text
+    assert [r[3] for r in await movements(maker)] == ["solo_avviso"]
+
+
 async def test_read_error_told_once_and_other_links_go_on(maker, qs):
     bad, good = Broker(maker), Broker(maker)
     bad_id, _ = await live_link(maker)
-    good_id, [good_pid] = await live_link(maker)
+    _, [good_pid] = await live_link(maker)
 
     def factory(link_id):
         return (bad if link_id == bad_id else good).factory(link_id)
@@ -276,12 +322,16 @@ async def test_read_error_told_once_and_other_links_go_on(maker, qs):
     msgs = await messages(maker)
     errors = [m for m in msgs if "non riesco a controllare" in m.text]
     assert len(errors) == 1 and not loud_at_night(errors[0])
+    async with maker() as s:
+        watch = await s.get(CashMovementWatch, bad_id)
+        assert watch.last_outcome == "errore" and "503" in watch.last_error
     assert await usd_cash(maker, good_pid) == D(110)
     bad.fail = False
     await run()
     async with maker() as s:
         watch = await s.get(CashMovementWatch, bad_id)
         assert watch.error_since is None and watch.seeded_at is not None
+        assert watch.last_error is None and watch.last_read_at == NOW
 
 
 async def test_paper_links_are_left_out(maker, qs):
@@ -292,3 +342,80 @@ async def test_paper_links_are_left_out(maker, qs):
         await s.commit()
     assert await broker.run(qs) == 0
     assert broker.methods == []
+
+
+# --- eToro: no list of movements, a cash change nobody explains is deduced (spec point 2) ---
+
+ETORO_CFG = {"api_key": "CANARYETOROAPI0001", "user_key": "CANARYETOROUSER-real-do-not-use"}
+
+
+async def etoro_link(maker, cash=Decimal(1000)):
+    async with maker() as s:
+        link = BrokerLink(name=f"eToro-{uuid.uuid4().hex[:6]}", kind="etoro_live",
+                          enabled=True, status="ok", live_state="armed",
+                          config_encrypted=encrypt_live_config(ETORO_CFG))
+        s.add(link)
+        await s.flush()
+        p = await create_portfolio(s, name=f"P-{uuid.uuid4().hex[:8]}",
+                                   initial_cash=cash, base_currency="USD")
+        p.broker_link_id = link.id
+        await s.commit()
+        return link.id, p.id
+
+
+@pytest.fixture
+def broker(maker):
+    return Broker(maker)
+
+
+async def test_unexplained_credit_change_told_after_two_reads(maker, qs, broker):
+    link_id, pid = await etoro_link(maker)
+    env = broker.fake.etoro["real"]
+    await broker.run(qs)  # baseline
+    assert await messages(maker) == []
+    env.credit += D(250)
+    await broker.run(qs)  # first sight: pending
+    assert await messages(maker) == []
+    await broker.run(qs)  # confirmed
+    [msg] = await messages(maker)
+    assert loud_at_night(msg)
+    assert "movimento di cassa non spiegato +250,00 USD" in msg.text
+    assert f"Deposita (/portafogli/{pid})" in msg.text
+    async with maker() as s:
+        [row] = list(await s.scalars(select(CashMovement)))
+        assert (row.kind, row.category, row.amount, row.status) == (
+            "UNEXPLAINED", "non_spiegato", D(250), "da_registrare")
+        watch = await s.get(CashMovementWatch, link_id)
+        assert watch.pending_gap is None and watch.last_outcome.startswith("movimento")
+    assert await usd_cash(maker, pid) == D(1000)  # nothing booked
+    await broker.run(qs)
+    assert len(await messages(maker)) == 1
+    assert set(broker.methods) == {"GET"}
+
+
+async def test_a_change_our_ledger_explains_is_quiet(maker, qs, broker):
+    _, pid = await etoro_link(maker)
+    env = broker.fake.etoro["real"]
+    await broker.run(qs)
+    env.credit -= D(12)  # a fee the broker took ...
+    async with maker() as s:  # ... and that we booked
+        await post_journal(s, type=JournalType.FEE, lines=[
+            LineSpec(await account_id(s, pid, "USD", AccountKind.cash), D(-12)),
+            LineSpec(await account_id(s, None, "USD", AccountKind.system_fees), D(12))],
+            author_type="system", author_id="test")
+        await s.commit()
+    await broker.run(qs)
+    await broker.run(qs)
+    assert await messages(maker) == []
+
+
+async def test_a_blip_that_goes_away_is_quiet(maker, qs, broker):
+    await etoro_link(maker)
+    env = broker.fake.etoro["real"]
+    await broker.run(qs)
+    env.credit += D(80)
+    await broker.run(qs)
+    env.credit -= D(80)
+    await broker.run(qs)
+    await broker.run(qs)
+    assert await messages(maker) == []

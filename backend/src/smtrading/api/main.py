@@ -23,6 +23,7 @@ from smtrading.admin.routes_auto_rules import router as auto_rules_router
 from smtrading.admin.routes_backups import router as backups_router
 from smtrading.admin.routes_brokers import router as brokers_router
 from smtrading.admin.routes_campaigns import router as campaigns_router
+from smtrading.admin.routes_cash_movements import router as cash_movements_router
 from smtrading.admin.routes_connectors import router as connectors_router
 from smtrading.admin.routes_dashboard import router as dashboard_router
 from smtrading.admin.routes_equity_history import router as equity_history_router
@@ -265,6 +266,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
     app.include_router(reconciliation_router)
     app.include_router(live_router)
     app.include_router(live_emergency_router)
+    app.include_router(cash_movements_router)
     app.include_router(explore_router)  # /instruments/search before /instruments/{symbol}
     app.include_router(markets_v2_router)  # plan 30: portal only, never MCP
     app.include_router(markets_router)

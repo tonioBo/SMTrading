@@ -1,48 +1,57 @@
 """Money moving on the real accounts (spec 2026-12-10-movimenti-soldi-conti-reali-design.md,
-Matteo's decision of 10/12: «avviso + registro automatico»).
+Matteo's decisions of 10/12: «avviso + registro automatico», and the panel).
 
 `watch_cash_movements` (scheduler, every CASH_MOVEMENT_INTERVAL_S) walks the enabled
 real-money links (`WATCHED_KINDS`, `live_state` set; paper and demo links never), each
 read through its live gate (`make_live_client`) with the adapter's client wrapped in the
 reconciliation's ReadOnlyHttp: nothing but a read leaves, no transaction open meanwhile.
+Every movement seen is a `CashMovement` row, inserted once per (link, broker id): the
+insert is the claim, in the same transaction as its journal and its alert, so a movement
+is processed once whatever the restarts.
 
 Alpaca (`cash_activities`: CSD, CSW, JNLC, ACATC, INT, INTNRA, INTTW, DIV, DIVNRA, DIVFEE,
-CGD of the last LOOKBACK_DAYS). Each activity is claimed in job_runs (`cash_movement /
-<link>:<activity id>`) in the same transaction as its journal and its alert, so it is
-processed once, whatever the restarts:
+CGD of the last LOOKBACK_DAYS):
 
-- matched: a journal already in the ledger stands for it (a portal entry, the initial
+- `abbinato`: a journal already in the ledger stands for it (a portal entry, the initial
   deposit, a dividend of the corporate module before the link): same family (capital:
   DEPOSIT for money in, WITHDRAWAL for money out; INT*: INTEREST; DIV* and CGD:
   DIVIDEND), on a portfolio linked to the link, with a cash line in the activity's
   currency equal to its signed amount, dated (New York) within MATCH_WINDOW_DAYS of it,
-  not reversed and not written by this job. The journal is claimed too (`cash_movement_
-  journal / <journal id>`): it stands for one activity only. Nothing is booked;
-- otherwise booked on the link's only portfolio not archived: capital as DEPOSIT /
-  WITHDRAWAL (portfolios.service, a capital flow: the returns are not touched), interest
-  as INTEREST (contra system_interest), dividends as DIVIDEND (contra system_equity, as
-  corporate.actions); a negative one (a withholding) takes the cash out. Not booked (the
-  alert says why, with the portal path to register it): no single portfolio, a debit the
-  cash does not cover, an amount finer than the currency's cents;
-- every one sends a loud alert (`MONEY_HEAD`, `telegram.outbox.LOUD_LIVE_HEADS`: it rings
-  in the quiet hours too), category live (never stale-skipped).
+  not reversed, not written by this job and not already standing for another movement
+  (`cash_movements.journal_id` is unique). Nothing is booked;
+- `registrato`: booked on the link's only portfolio not archived (`book_movement`):
+  capital as DEPOSIT / WITHDRAWAL (portfolios.service, a capital flow: the returns are
+  not touched), interest as INTEREST (contra system_interest), dividends as DIVIDEND
+  (contra system_equity, as corporate.actions); a negative one (a withholding) takes the
+  cash out;
+- `da_registrare` (the note says why; the panel's «Registra» books it): the automatic
+  booking switched off, no single portfolio, a debit the cash does not cover, an
+  archived portfolio;
+- `solo_avviso`: an amount finer than the currency's smallest unit, or a currency the
+  ledger cannot hold: never booked here.
+
+Each one sends a loud alert (`MONEY_HEAD`, `telegram.outbox.LOUD_LIVE_HEADS`: it rings in
+the quiet hours too), category live (never stale-skipped), unless the panel's «Avvisi
+Telegram» is off (`SETTINGS_KEY`).
 
 First run of a link (`CashMovementWatch.seeded_at` empty): the activities of the last
-SEED_LOOKBACK_DAYS are claimed without alerts, the journals they match claimed too, and
-the ones not found in the ledger are listed in ONE silent message for Matteo to check;
-nothing is booked.
+SEED_LOOKBACK_DAYS become rows without alerts (`abbinato` when matched, `da_registrare`
+otherwise: nothing is booked), and the ones not found in the ledger are listed in ONE
+silent message for Matteo to check.
 
 eToro (no list of movements): `gap` = the account's credit − our cash of the link in the
 account currency. The first read sets the baseline. A gap away from the baseline by more
 than the live reconciliation's tolerance (+ 1 % of our cash in other currencies), with
 no order of the link open at the broker and no broker fill on it in the last
-BUSY_WINDOW, is kept as pending; found again at the next pass, the alert «movimento di
-cassa non spiegato» goes (loud) with the amount and the portal path, and the gap becomes
-the baseline. Nothing is booked (the amount is deduced). A gap back within the tolerance
-becomes the baseline.
+BUSY_WINDOW, is kept as pending; found again at the next pass, it becomes a
+`da_registrare` row (kind UNEXPLAINED, category `non_spiegato`, broker id
+`etoro:<read time>`) and the alert «movimento di cassa non spiegato» goes (loud) with the
+amount and the portal path; the gap becomes the baseline. Never booked here (the amount
+is deduced). A gap back within the tolerance becomes the baseline.
 
-A read failure is told once (one silent message; `error_since`), cleared at the next good
-read; a link's failure never stops the others.
+Every read records `last_read_at` and `last_outcome` (the panel). A read failure is told
+once (one silent message; `error_since`, `last_error`), cleared at the next good read; a
+link's failure never stops the others.
 
 The deposit guard (brokers.live.deposit) protects the other order: once an activity is
 booked, the same deposit registered by hand on the portal finds the broker cash already
@@ -57,18 +66,17 @@ from decimal import Decimal, InvalidOperation
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.brokers.base import BrokerAdapter, BrokerCashActivity
-from smtrading.brokers.live.models import CashMovementWatch
+from smtrading.brokers.live.models import CashMovement, CashMovementWatch
 from smtrading.brokers.models import BrokerLink
 from smtrading.brokers.service import get_adapter
 from smtrading.common.money import quantize_money
 from smtrading.engine.models import OPEN_STATUSES, Fill, Order
 from smtrading.engine.quotesource import QuoteSource
-from smtrading.jobs.runs import run_job_once
 from smtrading.ledger.models import (
     Account,
     AccountBalance,
@@ -80,14 +88,12 @@ from smtrading.ledger.models import (
 from smtrading.ledger.service import LineSpec, get_balance, get_or_create_account, post_journal
 from smtrading.portfolios.locks import lock_portfolio
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
-from smtrading.risk.models import JobRun
+from smtrading.risk.models import AppSetting
 from smtrading.telegram.outbox import LIVE_CATEGORY, enqueue
 from smtrading.telegram.render import MAX_LEN, utf16_len
 
 log = logging.getLogger("smtrading.brokers.cash_movements")
 
-JOB = "cash_movement"
-JOURNAL_JOB = "cash_movement_journal"
 AUTHOR = "cash_movement"
 SOURCE = "system:sync"
 CASH_MOVEMENT_INTERVAL_S = 300
@@ -98,6 +104,8 @@ BUSY_WINDOW = timedelta(minutes=5)
 WATCHED_KINDS = ("alpaca_live", "etoro_live")
 MONEY_HEAD = "💶 MOVIMENTO DI SOLDI"
 MARKET_TZ = ZoneInfo("America/New_York")
+SETTINGS_KEY = "cash_movements"  # app_settings: {"alerts": bool, "auto_book": bool}
+UNEXPLAINED = "UNEXPLAINED"  # the kind of an eToro unexplained cash change
 
 CAPITAL = frozenset({"CSD", "CSW", "JNLC", "ACATC"})
 INTEREST = frozenset({"INT", "INTNRA", "INTTW"})
@@ -145,20 +153,51 @@ async def _send(session: AsyncSession, text: str, *, level: str = "warning",
     await enqueue(session, source=SOURCE, category=category, level=level, text=_fit(text))
 
 
+# --- settings ---------------------------------------------------------------------------
+
+
+async def load_settings(session: AsyncSession) -> dict[str, bool]:
+    """The panel's switches, both on unless set off: `alerts` (Telegram), `auto_book`."""
+    row = await session.get(AppSetting, SETTINGS_KEY)
+    value = row.value if row is not None and isinstance(row.value, dict) else {}
+    return {"alerts": value.get("alerts") is not False,
+            "auto_book": value.get("auto_book") is not False}
+
+
+async def save_settings(session: AsyncSession, **changes: bool) -> dict[str, bool]:
+    current = await load_settings(session)
+    current.update({k: bool(v) for k, v in changes.items() if v is not None})
+    await session.execute(insert(AppSetting).values(key=SETTINGS_KEY, value=current)
+                          .on_conflict_do_update(index_elements=[AppSetting.key],
+                                                 set_={"value": current}))
+    return current
+
+
 # --- ledger -----------------------------------------------------------------------------
 
 
-def journal_type(act: BrokerCashActivity) -> JournalType | None:
-    if act.kind in CAPITAL:
-        return JournalType.DEPOSIT if act.amount > 0 else JournalType.WITHDRAWAL
-    if act.kind in INTEREST:
+def journal_type(kind: str, amount: Decimal) -> JournalType | None:
+    if kind in CAPITAL or kind == UNEXPLAINED:
+        return JournalType.DEPOSIT if amount > 0 else JournalType.WITHDRAWAL
+    if kind in INTEREST:
         return JournalType.INTEREST
-    if act.kind in DIVIDEND:
+    if kind in DIVIDEND:
         return JournalType.DIVIDEND
     return None
 
 
-async def _linked(session: AsyncSession, link_id: UUID) -> list[tuple[UUID, str, bool]]:
+def category_of(kind: str, amount: Decimal) -> str:
+    if kind == UNEXPLAINED:
+        return "non_spiegato"
+    if kind in INTEREST:
+        return "interessi"
+    if kind in DIVIDEND:
+        return "dividendo"
+    return "versamento" if amount > 0 else "prelievo"
+
+
+async def linked_portfolios(session: AsyncSession, link_id: UUID
+                            ) -> list[tuple[UUID, str, bool]]:
     """(id, name, archived) of the portfolios linked to the link."""
     rows = await session.execute(
         select(Portfolio.id, Portfolio.name, Portfolio.status)
@@ -168,7 +207,7 @@ async def _linked(session: AsyncSession, link_id: UUID) -> list[tuple[UUID, str,
 
 async def find_match(session: AsyncSession, portfolio_ids: list[UUID],
                      act: BrokerCashActivity, jtype: JournalType) -> UUID | None:
-    """A journal already in the ledger for `act` (module docstring), claimed; None."""
+    """A journal already in the ledger that stands for `act` (module docstring); None."""
     if not portfolio_ids:
         return None
     window = timedelta(days=MATCH_WINDOW_DAYS)
@@ -177,8 +216,8 @@ async def find_match(session: AsyncSession, portfolio_ids: list[UUID],
                            MARKET_TZ)
     reversed_ids = select(Journal.reversed_journal_id).where(
         Journal.reversed_journal_id.is_not(None))
-    claimed = select(JobRun.key).where(JobRun.job == JOURNAL_JOB)
-    ids = list(await session.scalars(
+    taken = select(CashMovement.journal_id).where(CashMovement.journal_id.is_not(None))
+    return await session.scalar(
         select(Journal.id)
         .join(JournalLine, JournalLine.journal_id == Journal.id)
         .join(Account, Account.id == JournalLine.account_id)
@@ -186,53 +225,85 @@ async def find_match(session: AsyncSession, portfolio_ids: list[UUID],
                Account.kind == AccountKind.cash, Account.asset == act.currency,
                JournalLine.quantity == act.amount,
                Journal.created_at >= start, Journal.created_at < end,
-               Journal.id.not_in(reversed_ids),
-               or_(Journal.author_id.is_(None), Journal.author_id != AUTHOR),
-               cast(Journal.id, String).not_in(claimed))
-        .order_by(Journal.created_at, Journal.id)))
-    for jid in ids:
-        if await run_job_once(session, JOURNAL_JOB, str(jid)):
-            return jid
-    return None
+               Journal.id.not_in(reversed_ids), Journal.id.not_in(taken),
+               or_(Journal.author_id.is_(None), Journal.author_id != AUTHOR))
+        .order_by(Journal.created_at, Journal.id).limit(1))
 
 
-async def _book(session: AsyncSession, pid: UUID, act: BrokerCashActivity,
-                jtype: JournalType, link_name: str) -> str | None:
-    """Books `act` on the portfolio; the reason it was not, else None."""
+class NotBooked(Exception):
+    """Why a movement was not booked; `final`: it never can be (solo_avviso)."""
+
+    def __init__(self, reason: str, *, final: bool = False) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.final = final
+
+
+async def book_movement(session: AsyncSession, movement: CashMovement, portfolio_id: UUID,
+                        *, author_type: str, author_id: str | None,
+                        link_name: str) -> Journal:
+    """Books `movement` on the portfolio in the session's transaction (the caller
+    commits): capital and eToro through portfolios.service deposit / withdraw, interest
+    and dividends as INTEREST / DIVIDEND. Sets the row's journal and portfolio (not its
+    status). NotBooked when it cannot."""
     from smtrading.portfolios.service import deposit, withdraw  # (circular import)
 
-    portfolio = await lock_portfolio(session, pid)
-    if portfolio.status == PortfolioStatus.archived:
-        return f"il portafoglio «{portfolio.name}» è archiviato"
+    jtype = journal_type(movement.kind, movement.amount)
+    if jtype is None:
+        raise NotBooked(f"tipo {movement.kind} non gestito", final=True)
+    ccy = movement.currency
     try:
-        amount = quantize_money(act.amount, act.currency)
+        amount = quantize_money(movement.amount, ccy)
     except (InvalidOperation, ValueError):
-        return f"valuta {act.currency} non gestita"
-    if amount != act.amount or amount == 0:
-        return "importo con più decimali della valuta"
-    cash = await get_or_create_account(session, portfolio_id=pid, asset=act.currency,
+        raise NotBooked(f"valuta {ccy} non gestita", final=True) from None
+    if amount != movement.amount or amount == 0:
+        raise NotBooked("importo con più decimali della valuta", final=True)
+    portfolio = await lock_portfolio(session, portfolio_id)
+    if portfolio.broker_link_id != movement.link_id:
+        raise NotBooked(f"il portafoglio «{portfolio.name}» non è collegato a questo conto")
+    if portfolio.status == PortfolioStatus.archived:
+        raise NotBooked(f"il portafoglio «{portfolio.name}» è archiviato")
+    cash = await get_or_create_account(session, portfolio_id=portfolio_id, asset=ccy,
                                        kind=AccountKind.cash)
     if amount < 0 and await get_balance(session, cash.id) < -amount:
-        return (f"la cassa in {act.currency} di «{portfolio.name}» non copre "
-                f"{money(-amount, act.currency, sign=False)}")
-    reason = (f"{LABELS.get(act.kind, act.kind)} {link_name} {act.kind} "
-              f"{act.day.isoformat()} [{act.id}]")
+        raise NotBooked(f"la cassa in {ccy} di «{portfolio.name}» non copre "
+                        f"{money(-amount, ccy, sign=False)}")
+    label = "Movimento di cassa non spiegato" if movement.kind == UNEXPLAINED else \
+        LABELS.get(movement.kind, movement.kind)
+    reason = (f"{label} {link_name} {movement.kind} {movement.day.isoformat()} "
+              f"[{movement.broker_id}]")
     if jtype == JournalType.DEPOSIT:
-        await deposit(session, pid, amount, act.currency, author_id=AUTHOR,
-                      author_type="system", reason=reason)
+        journal = await deposit(session, portfolio_id, amount, ccy, author_id=author_id,
+                                author_type=author_type, reason=reason)
     elif jtype == JournalType.WITHDRAWAL:
-        await withdraw(session, pid, -amount, act.currency, author_id=AUTHOR,
-                       author_type="system", reason=reason)
+        journal = await withdraw(session, portfolio_id, -amount, ccy, author_id=author_id,
+                                 author_type=author_type, reason=reason)
     else:
         contra = (AccountKind.system_interest if jtype == JournalType.INTEREST
                   else AccountKind.system_equity)
-        other = await get_or_create_account(session, portfolio_id=None,
-                                            asset=act.currency, kind=contra)
-        await post_journal(session, type=jtype,
-                           lines=[LineSpec(cash.id, amount),
-                                  LineSpec(other.id, amount.copy_negate())],
-                           author_type="system", author_id=AUTHOR, reason=reason)
-    return None
+        other = await get_or_create_account(session, portfolio_id=None, asset=ccy,
+                                            kind=contra)
+        journal = await post_journal(session, type=jtype,
+                                     lines=[LineSpec(cash.id, amount),
+                                            LineSpec(other.id, amount.copy_negate())],
+                                     author_type=author_type, author_id=author_id,
+                                     reason=reason)
+    movement.journal_id, movement.portfolio_id = journal.id, portfolio_id
+    return journal
+
+
+async def _claim(session: AsyncSession, link_id: UUID, broker_id: str, kind: str,
+                 day: date, amount: Decimal, currency: str, symbol: str | None
+                 ) -> CashMovement | None:
+    """The movement's new row (status da_registrare for now); None: seen before."""
+    new_id = await session.scalar(
+        insert(CashMovement).values(
+            link_id=link_id, broker_id=broker_id, kind=kind,
+            category=category_of(kind, amount), day=day, amount=amount,
+            currency=currency, symbol=symbol, status="da_registrare")
+        .on_conflict_do_nothing(constraint="uq_cash_movements_link_broker_id")
+        .returning(CashMovement.id))
+    return None if new_id is None else await session.get(CashMovement, new_id)
 
 
 def _head(act: BrokerCashActivity) -> str:
@@ -242,43 +313,82 @@ def _head(act: BrokerCashActivity) -> str:
 
 
 async def process_activity(session: AsyncSession, link_id: UUID, link_name: str,
-                           act: BrokerCashActivity, *, seeding: bool = False) -> str:
+                           act: BrokerCashActivity, *, seeding: bool = False,
+                           settings: dict[str, bool] | None = None) -> str:
     """One activity in the session's transaction (the caller commits): "seen" (claimed
-    before), "matched", "booked", "alert" (told, not booked) or, with `seeding`,
-    "unmatched" (claimed, no alert, nothing booked)."""
-    if not await run_job_once(session, JOB, f"{link_id}:{act.id}"):
+    before) or the new row's status. With `seeding` nothing is booked or told."""
+    row = await _claim(session, link_id, act.id, act.kind, act.day, act.amount,
+                       act.currency, act.symbol)
+    if row is None:
         return "seen"
-    linked = await _linked(session, link_id)
-    jtype = journal_type(act)
+    settings = settings or await load_settings(session)
+    linked = await linked_portfolios(session, link_id)
+    jtype = journal_type(act.kind, act.amount)
     matched = (await find_match(session, [p[0] for p in linked], act, jtype)
                if jtype is not None else None)
+    if matched is not None:
+        row.status, row.journal_id = "abbinato", matched
+        row.portfolio_id = await session.scalar(
+            select(Account.portfolio_id).join(JournalLine, JournalLine.account_id == Account.id)
+            .where(JournalLine.journal_id == matched, Account.kind == AccountKind.cash)
+            .limit(1))
     if seeding:
-        return "matched" if matched is not None else "unmatched"
+        if matched is None:
+            row.note = "movimento passato non trovato nel registro (prima lettura)"
+        await session.flush()
+        return row.status
     lines = [_head(act), f"Conto: «{link_name}» · {act.day:%d/%m/%Y}"]
+    targets = [p for p in linked if not p[2]]
     if matched is not None:
         lines.append("✅ Già nel registro (registrato prima): nessuna nuova scrittura.")
-        await _send(session, "\n".join(lines))
-        return "matched"
-    targets = [p for p in linked if not p[2]]
-    reason: str | None
-    if jtype is None:
-        reason = f"tipo {act.kind} non gestito"
-    elif len(targets) != 1:
-        reason = ("nessun portafoglio collegato al conto" if not targets
-                  else "più portafogli collegati al conto: scegli tu dove registrarlo")
+    elif not settings["auto_book"]:
+        row.note = "registrazione automatica spenta"
+        lines.append("📝 Registrazione automatica spenta: da registrare dal pannello "
+                     "«Movimenti dei conti reali».")
     else:
-        reason = await _book(session, targets[0][0], act, jtype, link_name)
-    if reason is None:
-        lines.append(f"Portafoglio: «{targets[0][1]}»")
-        lines.append(f"✅ Registrato da solo come {BOOKED_AS[jtype]}.")
+        try:
+            if len(targets) != 1:
+                raise NotBooked("nessun portafoglio collegato al conto" if not targets else
+                                "più portafogli collegati al conto: scegli tu dove registrarlo")
+            await book_movement(session, row, targets[0][0], author_type="system",
+                                author_id=AUTHOR, link_name=link_name)
+            row.status = "registrato"
+            lines.append(f"Portafoglio: «{targets[0][1]}»")
+            lines.append(f"✅ Registrato da solo come {BOOKED_AS[jtype]}.")
+        except NotBooked as e:
+            row.status = "solo_avviso" if e.final else "da_registrare"
+            row.note = e.reason
+            lines.append(f"⚠️ Non registrato: {e.reason}.")
+            if not e.final:
+                lines.append(portal_hint(
+                    (targets[0][0], targets[0][1]) if len(targets) == 1 else None,
+                    deposit=act.amount > 0))
+            log.warning("cash activity %s of %s not booked: %s", act.id, link_name, e.reason)
+    if settings["alerts"]:
         await _send(session, "\n".join(lines))
-        return "booked"
-    lines.append(f"⚠️ Non registrato: {reason}.")
-    lines.append(portal_hint((targets[0][0], targets[0][1]) if len(targets) == 1 else None,
-                             deposit=act.amount > 0))
-    await _send(session, "\n".join(lines))
-    log.warning("cash activity %s of %s not booked: %s", act.id, link_name, reason)
-    return "alert"
+    await session.flush()
+    return row.status
+
+
+async def alert_portal_move(session: AsyncSession, portfolio: Portfolio, amount: Decimal,
+                            currency: str, *, deposit: bool) -> bool:
+    """The loud alert of a deposit or withdrawal registered by hand on the portal on a
+    portfolio linked to a real-money link (spec point 3), in the caller's transaction;
+    False (nothing sent) for any other portfolio or with the alerts switched off."""
+    if portfolio.broker_link_id is None:
+        return False
+    link = await session.get(BrokerLink, portfolio.broker_link_id)
+    if link is None or link.live_state is None:
+        return False
+    if not (await load_settings(session))["alerts"]:
+        return False
+    signed = amount if deposit else -amount
+    what = "Versamento" if deposit else "Prelievo"
+    await _send(session, "\n".join([
+        f"{MONEY_HEAD} · {what} registrato dal portale {money(signed, currency)}",
+        f"Portafoglio: «{portfolio.name}» · conto «{link.name}»",
+        "Registrato a mano nel nostro registro: nessun movimento al broker."]))
+    return True
 
 
 # --- state ------------------------------------------------------------------------------
@@ -293,24 +403,32 @@ async def _watch(session: AsyncSession, link_id: UUID) -> CashMovementWatch:
                                 .with_for_update().execution_options(populate_existing=True))
 
 
+def _short_error(err: Exception) -> str:
+    text = " ".join(str(err).split()) or type(err).__name__
+    return text[:300]
+
+
 async def _read_failed(sm: async_sessionmaker[AsyncSession], link_id: UUID, name: str,
                        err: Exception, now: datetime) -> None:
     log.warning("cash movements of link %s not read: %s", link_id, err)
     async with sm() as session:
         watch = await _watch(session, link_id)
+        watch.last_read_at, watch.last_outcome = now, "errore"
+        watch.last_error = _short_error(err)
         if watch.error_since is None:
             watch.error_since = now
             await _send(session, (
-                f"⚠️ Movimenti di soldi: non riesco a controllare il conto «{name}». Riprovo ogni "
-                f"{CASH_MOVEMENT_INTERVAL_S // 60} minuti; il resto continua. Non lo ripeto "
-                "finché la lettura non torna."), category="system")
+                f"⚠️ Movimenti di soldi: non riesco a controllare il conto «{name}». Riprovo "
+                f"ogni {CASH_MOVEMENT_INTERVAL_S // 60} minuti; il resto continua. Non lo "
+                "ripeto finché la lettura non torna."), category="system")
         await session.commit()
 
 
-async def _read_ok(session: AsyncSession, watch: CashMovementWatch, name: str) -> None:
+def _read_ok(watch: CashMovementWatch, name: str, now: datetime, outcome: str) -> None:
     if watch.error_since is not None:
         log.info("cash movements of %s readable again", name)
-        watch.error_since = None
+    watch.error_since = None
+    watch.last_read_at, watch.last_outcome, watch.last_error = now, outcome[:200], None
 
 
 # --- reading ----------------------------------------------------------------------------
@@ -335,6 +453,11 @@ async def read_only_adapter(sm: async_sessionmaker[AsyncSession], link_id: UUID,
         yield adapter
 
 
+def _outcome(new: int) -> str:
+    return "ok, nessun movimento nuovo" if not new else (
+        "ok, 1 movimento nuovo" if new == 1 else f"ok, {new} movimenti nuovi")
+
+
 async def _alpaca(sm: async_sessionmaker[AsyncSession], link_id: UUID, name: str,
                   adapter: BrokerAdapter, today: date, now: datetime) -> int:
     async with sm() as session:
@@ -346,51 +469,54 @@ async def _alpaca(sm: async_sessionmaker[AsyncSession], link_id: UUID, name: str
         return 0
     if not seeded:
         return await _seed(sm, link_id, name, acts, now)
-    booked = 0
+    booked = new = 0
     for act in acts:
         try:
             async with sm() as session:
                 outcome = await process_activity(session, link_id, name, act)
                 await session.commit()
-            booked += outcome == "booked"
+            booked += outcome == "registrato"
             if outcome != "seen":
+                new += 1
                 log.info("cash activity %s of %s: %s", act.id, name, outcome)
         except Exception:
             log.exception("cash activity %s of %s not processed", act.id, name)
     async with sm() as session:
-        await _read_ok(session, await _watch(session, link_id), name)
+        _read_ok(await _watch(session, link_id), name, now, _outcome(new))
         await session.commit()
     return booked
 
 
 async def _seed(sm: async_sessionmaker[AsyncSession], link_id: UUID, name: str,
                 acts: list[BrokerCashActivity], now: datetime) -> int:
-    """First run: everything claimed without alerts, one summary (module docstring)."""
+    """First run: every past activity a row, no alert, nothing booked, one summary."""
     async with sm() as session:
         watch = await _watch(session, link_id)
         if watch.seeded_at is not None:  # another pass got there first
             await session.commit()
             return 0
+        settings = await load_settings(session)
         missing: list[BrokerCashActivity] = []
         known = 0
         for act in acts:
-            outcome = await process_activity(session, link_id, name, act, seeding=True)
-            if outcome == "unmatched":
+            outcome = await process_activity(session, link_id, name, act, seeding=True,
+                                             settings=settings)
+            if outcome == "da_registrare":
                 missing.append(act)
-            elif outcome == "matched":
+            elif outcome == "abbinato":
                 known += 1
-        if acts:
+        if acts and settings["alerts"]:
             lines = [f"💶 Conto «{name}»: controllo dei movimenti di soldi attivo.",
                      f"Movimenti passati letti: {len(acts)}; già nel registro: {known}."]
             if missing:
                 lines.append("Non trovati nel registro (non li registro da solo: "
-                             "controllali tu e, se serve, registrali dal portale):")
+                             "controllali tu nel pannello «Movimenti dei conti reali»):")
                 lines += [f"• {a.day:%d/%m/%Y} {LABELS.get(a.kind, a.kind)}"
                           f"{' ' + a.symbol if a.symbol else ''} "
                           f"{money(a.amount, a.currency)}" for a in missing]
             await _send(session, "\n".join(lines), level="info")
         watch.seeded_at = now
-        await _read_ok(session, watch, name)
+        _read_ok(watch, name, now, f"prima lettura: {len(acts)} movimenti passati")
         await session.commit()
     log.info("cash movements of %s: first run, %s past activities (%s not in the ledger)",
              name, len(acts), len(missing))
@@ -434,7 +560,7 @@ async def _busy(session: AsyncSession, link_id: UUID) -> bool:
 
 
 async def _etoro(sm: async_sessionmaker[AsyncSession], qs: QuoteSource, link_id: UUID,
-                 name: str, adapter: BrokerAdapter) -> None:
+                 name: str, adapter: BrokerAdapter, now: datetime) -> None:
     from smtrading.brokers.live.reconcile import FX_BAND_PCT, cash_tolerance
 
     snap = await adapter.get_account()
@@ -449,31 +575,41 @@ async def _etoro(sm: async_sessionmaker[AsyncSession], qs: QuoteSource, link_id:
         ours, foreign = await _our_cash(session, qs, link_id, ccy)
         eur = await qs.get_fx_rate("EUR", ccy) if ccy != "EUR" else Decimal(1)
         busy = await _busy(session, link_id)
-        linked = [p for p in await _linked(session, link_id) if not p[2]]
+        linked = [p for p in await linked_portfolios(session, link_id) if not p[2]]
+        settings = await load_settings(session)
         watch = await _watch(session, link_id)
-        await _read_ok(session, watch, name)
         gap = credit - ours
         tol = cash_tolerance(abs(ours), eur) + FX_BAND_PCT * foreign
+        outcome = "ok, cassa spiegata"
         if watch.baseline_gap is None:
             watch.baseline_gap, watch.pending_gap = gap, None
+            outcome = "prima lettura: riferimento della cassa fissato"
         elif abs(gap - watch.baseline_gap) <= tol:
             watch.baseline_gap, watch.pending_gap = gap, None
         elif busy:
             watch.pending_gap = None  # a trade being synced: wait
+            outcome = "ok, ordine in corso: controllo rimandato"
         elif watch.pending_gap is not None and abs(gap - watch.pending_gap) <= tol:
-            delta = gap - watch.baseline_gap
-            label = "entrata" if delta > 0 else "uscita"
-            only = (linked[0][0], linked[0][1]) if len(linked) == 1 else None
-            await _send(session, "\n".join([
-                f"{MONEY_HEAD} · movimento di cassa non spiegato {money(delta, ccy)}",
-                f"Conto: «{name}» (eToro): contanti in {label} che nessuna operazione o "
-                "commissione registrata spiega.",
-                "Importo dedotto dalla cassa: non lo registro da solo.",
-                portal_hint(only, deposit=delta > 0)]))
+            delta = quantize_money(gap - watch.baseline_gap, ccy)
+            await _claim(session, link_id, f"etoro:{now.isoformat()}", UNEXPLAINED,
+                         now.astimezone(MARKET_TZ).date(), delta, ccy, None)
+            outcome = f"movimento non spiegato {money(delta, ccy)}"
+            if settings["alerts"]:
+                label = "entrata" if delta > 0 else "uscita"
+                only = (linked[0][0], linked[0][1]) if len(linked) == 1 else None
+                await _send(session, "\n".join([
+                    f"{MONEY_HEAD} · movimento di cassa non spiegato {money(delta, ccy)}",
+                    (f"Conto: «{name}» (eToro): contanti in {label} che nessuna operazione o "
+                    "commissione registrata spiega."),
+                    ("Importo dedotto dalla cassa: non lo registro da solo (pannello "
+                    "«Movimenti dei conti reali», «Registra»)."),
+                    portal_hint(only, deposit=delta > 0)]))
             log.warning("eToro link %s: unexplained cash move %s %s", name, delta, ccy)
             watch.baseline_gap, watch.pending_gap = gap, None
         else:
             watch.pending_gap = gap
+            outcome = "differenza di cassa: la ricontrollo alla prossima lettura"
+        _read_ok(watch, name, now, outcome)
         await session.commit()
 
 
@@ -496,7 +632,7 @@ async def watch_cash_movements(sm: async_sessionmaker[AsyncSession], qs: QuoteSo
         try:
             async with read_only_adapter(sm, link_id, live_http_factory) as adapter:
                 if kind == "etoro_live":
-                    await _etoro(sm, qs, link_id, name, adapter)
+                    await _etoro(sm, qs, link_id, name, adapter, now)
                 else:
                     booked += await _alpaca(sm, link_id, name, adapter, today, now)
         except Exception as e:  # noqa: BLE001  (one link's failure never stops the others)

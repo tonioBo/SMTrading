@@ -9,6 +9,9 @@
   `live_state`, are reconciled every 60 s by brokers.live.monitor.LiveMonitor);
 - every 15 minutes, with an http client: the broker fees charged apart from the orders
   (Alpaca's regulatory fees, brokers.fee_activities), booked once each;
+- every 5 minutes, with an http client: the money moving on the real accounts
+  (brokers.cash_movements: Alpaca's cash activities alerted and booked once, eToro's
+  unexplained cash changes alerted), each link read through its live gate;
 - options (spec opzioni §6), also with the options switch off: every 5 minutes the
   sell-to-close before expiry, daily after the New York close (21:45 UTC) the simulated
   expiry of the contracts expired that day or before; with an http client and the
@@ -34,6 +37,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from smtrading.brokers.cash_movements import CASH_MOVEMENT_INTERVAL_S, watch_cash_movements
 from smtrading.brokers.fee_activities import FEE_SYNC_INTERVAL_S, book_broker_fees
 from smtrading.brokers.sync import reconcile_all
 from smtrading.corporate.actions import run_corporate_actions
@@ -124,6 +128,10 @@ class JobScheduler:
             await self._every(
                 "broker fees", FEE_SYNC_INTERVAL_S, now,
                 lambda: book_broker_fees(self._sm, self._http, now=now),
+            )
+            await self._every(
+                "cash movements", CASH_MOVEMENT_INTERVAL_S, now,
+                lambda: watch_cash_movements(self._sm, self._qs, now=now),
             )
             await self._daily(
                 REFRESH_JOB, OPTION_REFRESH_AT, now, now.date(),

@@ -731,6 +731,12 @@ async def _cash_move(
                 session, portfolio_id, amount, currency,
                 author_id=admin.email, reason=(body.reason or "").strip() or None,
             )
+            from smtrading.brokers.cash_movements import alert_portal_move  # (circular)
+            from smtrading.common.money import quantize_money
+
+            ccy = currency.strip().upper()
+            await alert_portal_move(session, portfolio, quantize_money(amount, ccy), ccy,
+                                    deposit=mover is deposit)
             out = {
                 "journal": journal_dto(journal),
                 "cash": to_jsonable(await get_cash_balances(session, portfolio_id)),
