@@ -973,6 +973,31 @@ giorno, niente short né leva) da `get_risk_limits`, mai a memoria. In più:
 - **Quant**: strategie su un universo `.MI` con almeno 600 barre giornaliere (`get_bars` `1d`)
   e `tradable` su eToro; solo long, posizioni di giorni o settimane, poche operazioni.
 
+## §C26 · Movimenti di soldi sui conti reali (`cash.movement`)
+
+Quando entrano o escono soldi da un conto reale (versamento, prelievo, interessi, dividendo,
+movimento di cassa non spiegato di eToro, registrazione dal portale o dal pannello) SMTrading
+mette nel feed del portafoglio **un** evento `cash.movement` (`warning`). `data`: `category`,
+`amount`, `currency`, `amount_eur`, `value_before_eur` e `value_after_eur` (valore del conto in
+EUR prima e dopo, `null` se non calcolabile), `change_pct`, `booked` (`false` = non ancora nel
+registro: lo registrano gli umani, non tu). Gli umani hanno già l'avviso su Telegram: il
+Notifier non lo ripete.
+
+- **Mai operare per un versamento o un prelievo da solo**: non è un segnale. Nessuna apertura,
+  chiusura o riduzione «per usare» o «per liberare» i soldi.
+- **PM e RM**: dalla lettura dell'evento dimensionate sul **nuovo** valore (`get_risk_limits`,
+  `get_portfolio`: `max_position_pct` e le soglie in percentuale ora valgono un altro importo).
+  Un prelievo che lascia una posizione oltre il limite si tratta come sempre (riduzione
+  proposta dal PM, valutata dal RM), non come urgenza.
+- **Perdita giornaliera**: resta calcolata sul valore d'**apertura** del giorno fino al giorno
+  dopo; i soldi entrati o usciti non sono né perdita né guadagno.
+- **CEO**: se il movimento cambia il valore del conto di almeno il 10% SMTrading ti apre un task
+  («Versamento di 550 USD sul … : capitale da 96 € a 602 €»), informativo. Rivedi **appena lo
+  ricevi** (se vedi prima l'evento, al tuo ciclo successivo) le dimensioni e la ripartizione
+  tra le strategie applicate a quel conto, entro il profilo di rischio; `log_decision`
+  `allocation` con il motivo (anche «nessun cambio»), eventuale «ALLOCAZIONE» al PM; rispondi e
+  chiudi il task. Il task non chiede mai di aprire o chiudere posizioni.
+
 ## §CEO1 · Task rari: DISACCORDO, ESCALATION in copia, SMTrading non raggiungibile, SEGNALAZIONE STRUMENTO, NON CONFORMITÀ
 
 4. **"ESCALATION"** ricevuta in copia (menzione, solo informativa): non devi rispondere né

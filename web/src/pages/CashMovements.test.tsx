@@ -37,11 +37,11 @@ const move = (id: number, over: Partial<CashMovement> = {}): CashMovement => ({
 const ROWS = [
   move(3, { kind: "UNEXPLAINED", category: "non_spiegato", link_id: "l2", link_name: "eToro reale", broker_id: "etoro:2026-12-10T10:00:00+00:00", amount: "-250", status: "da_registrare", journal_id: null, portfolio_id: null, portfolio_name: null }),
   move(2, { kind: "INT", category: "interessi", amount: "1.23", status: "abbinato", portfolio_name: "Reale" }),
-  move(1),
+  move(1, { ceo_status: "avvisato", ceo_issue_identifier: "SMT-42" }),
 ];
 
 const STATUS: CashMovementsStatus = {
-  settings: { alerts: true, auto_book: true },
+  settings: { alerts: true, auto_book: true, ceo: true },
   accounts: [
     { link_id: "l1", name: "Alpaca reale", kind: "alpaca_live", enabled: true, portfolios: [{ id: "p1", name: "Reale" }], last_read_at: "2026-12-10T10:00:00Z", last_outcome: "ok, nessun movimento nuovo", last_error: null, error_since: null },
     { link_id: "l2", name: "eToro reale", kind: "etoro_live", enabled: true, portfolios: [{ id: "p2", name: "Reale eToro" }], last_read_at: "2026-12-10T10:05:00Z", last_outcome: "errore", last_error: "HTTP 503", error_since: "2026-12-10T10:05:00Z" },
@@ -112,6 +112,9 @@ describe("CashMovements", () => {
     expect(within(rows[3]).getByText("Registrato automaticamente")).toBeInTheDocument();
     expect(within(rows[3]).getByText("+500,00 $")).toBeInTheDocument();
     expect(within(rows[3]).getByText("09/12/2026")).toBeInTheDocument();
+    // the CEO's Paperclip issue of a 10 % change
+    expect(within(rows[3]).getByText("CEO avvisato: SMT-42")).toBeInTheDocument();
+    expect(within(rows[2]).queryByText(/CEO/)).not.toBeInTheDocument();
   });
 
   it("shows each account's last read and error", async () => {
@@ -167,7 +170,7 @@ describe("CashMovements", () => {
     expect(posts[0].body).toEqual({ reason: "bonifico di prova" });
   });
 
-  it("an admin sets the two switches", async () => {
+  it("an admin sets the three switches", async () => {
     const user = userEvent.setup();
     renderApp("/movimenti-conti-reali");
     const alerts = await screen.findByRole("switch", { name: "Avvisi Telegram" });
@@ -176,6 +179,10 @@ describe("CashMovements", () => {
     expect(auto).toBeChecked();
     await user.click(auto);
     await waitFor(() => expect(puts).toEqual([{ auto_book: false }]));
+    const ceo = screen.getByRole("switch", { name: "Avvisa il CEO" });
+    expect(ceo).toBeChecked();
+    await user.click(ceo);
+    await waitFor(() => expect(puts).toEqual([{ auto_book: false }, { ceo: false }]));
   });
 
   it("a viewer sees the list but no buttons and no switches", async () => {

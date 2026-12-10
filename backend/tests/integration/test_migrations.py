@@ -1195,3 +1195,27 @@ async def test_0067_tv_lab_screen_up_down(fresh_db):
     await run("update tv_displays set screen = 'lab' where user_id = :id", id=ids[0])
     assert await run("select screen from tv_displays where user_id = :id", id=ids[0]) == [
         ("lab",)]
+
+
+async def test_0077_cash_movement_agents_up_down(fresh_db):
+    """The agents' event and the CEO's issue on cash_movements: dropped and added back."""
+    import asyncio
+
+    from smtrading.common.db import make_engine
+
+    async def columns() -> set[str]:
+        engine = make_engine(fresh_db)
+        async with engine.begin() as conn:
+            rows = (await conn.execute(text(
+                "select column_name from information_schema.columns"
+                " where table_name = 'cash_movements'"))).all()
+        await engine.dispose()
+        return {r[0] for r in rows}
+
+    new = {"activity_id", "value_before_eur", "value_after_eur", "ceo_status", "ceo_issue_id",
+           "ceo_issue_identifier", "ceo_error", "ceo_attempts", "ceo_failure_told"}
+    assert new <= await columns()
+    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0076")
+    assert not new & await columns()
+    await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
+    assert new <= await columns()

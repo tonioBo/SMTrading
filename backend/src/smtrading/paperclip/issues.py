@@ -1,5 +1,6 @@
-"""Paperclip issue writer: the one write SMTrading makes to Paperclip for the protection
-alarm (`positions.protection`). `IssuesOnlyTransport` lets through GET requests and a
+"""Paperclip issue writer: the one write SMTrading makes to Paperclip, creating an issue (the
+protection alarm `positions.protection`, goals, the intraday wake, and the CEO woken by a
+money movement on a real account, `brokers.cash_movement_agents`). `IssuesOnlyTransport` lets through GET requests and a
 POST to the company's `issues` only, refused before any network I/O otherwise; the
 reader's client stays GET-only. Errors are short Italian texts that never contain the key.
 
@@ -101,14 +102,27 @@ class PaperclipIssues:
     async def create_issue(self, *, title: str, description: str, assignee_agent_id: str,
                            priority: str = "critical") -> str:
         """The new issue's identifier (its id when the identifier is missing)."""
+        _, ident = await self.create_issue_record(
+            title=title, description=description, assignee_agent_id=assignee_agent_id,
+            priority=priority)
+        return ident
+
+    async def create_issue_record(self, *, title: str, description: str,
+                                  assignee_agent_id: str, priority: str = "critical"
+                                  ) -> tuple[str | None, str]:
+        """(the new issue's id, its identifier, else its id)."""
         body = await self._call("POST", f"{self._company_path}/issues", {
             "title": title, "description": description, "status": "todo",
             "priority": priority, "assigneeAgentId": assignee_agent_id,
         })
-        ident = (body.get("identifier") or body.get("id")) if isinstance(body, dict) else None
+        if not isinstance(body, dict):
+            raise PaperclipError("risposta inattesa")
+        if isinstance(body.get("issue"), dict):
+            body = body["issue"]
+        ident = body.get("identifier") or body.get("id")
         if not ident:
             raise PaperclipError("risposta inattesa")
-        return str(ident)
+        return (str(body["id"]) if body.get("id") else None), str(ident)
 
     async def open_issue_with_title(self, title: str) -> str | None:
         """The identifier (else id) of an open issue (not done or cancelled) titled

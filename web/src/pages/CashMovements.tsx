@@ -1,7 +1,8 @@
 /**
  * «Movimenti dei conti reali» (Matteo, 10/12): the money moved on the real accounts as the worker reads it (Alpaca's
  * deposits, withdrawals, interest and dividends; eToro's cash changes no trade explains), with what happened to each
- * one in our ledger. Admins register or ignore the ones still to register and set the two switches; viewers read.
+ * one in our ledger. Admins register or ignore the ones still to register and set the three switches; viewers read.
+ * A movement that changes an account by 10 % or more opens a Paperclip issue to the CEO: its identifier is on the row.
  */
 import { Banknote } from "lucide-react";
 import { useState, type ChangeEvent } from "react";
@@ -16,7 +17,13 @@ import {
   useSaveCashMovementSettings,
 } from "@/api/hooks/cashMovements";
 import { newKey } from "@/api/hooks/portfolios";
-import type { CashMovement, CashMovementAccount, CashMovementFilters, CashMovementStatus } from "@/api/types";
+import type {
+  CashMovement,
+  CashMovementAccount,
+  CashMovementFilters,
+  CashMovementSettings,
+  CashMovementStatus,
+} from "@/api/types";
 import { AdminOnly } from "@/components/AdminOnly";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DataTable, type Column } from "@/components/DataTable";
@@ -65,8 +72,18 @@ function StatusCell({ row }: { row: CashMovement }) {
         </Link>
       )}
       {row.note && <span className="block text-xs text-muted">{row.note}</span>}
+      <CeoLine row={row} />
     </div>
   );
+}
+
+/** The CEO's Paperclip issue of a movement that changed the account by 10 % or more. */
+function CeoLine({ row }: { row: CashMovement }) {
+  if (row.ceo_issue_identifier) return <span className="block text-xs">CEO avvisato: {row.ceo_issue_identifier}</span>;
+  if (row.ceo_status === "da_avvisare") return <span className="block text-xs text-warn">CEO da avvisare</span>;
+  if (row.ceo_status === "non_inviato")
+    return <span className="block text-xs text-loss">CEO non avvisato{row.ceo_error ? `: ${row.ceo_error}` : ""}</span>;
+  return null;
 }
 
 /** «Registra»: one dialog per opening (its own Idempotency-Key). */
@@ -164,7 +181,7 @@ function Settings() {
   const save = useSaveCashMovementSettings();
   const s = status.data?.settings;
   if (!s) return null;
-  const put = (body: { alerts?: boolean; auto_book?: boolean }, ok: string) =>
+  const put = (body: Partial<CashMovementSettings>, ok: string) =>
     save.mutate(body, {
       onSuccess: () => toast.success(ok),
       onError: (e) => toast.error(errorMessage(e, "Salvataggio non riuscito")),
@@ -190,6 +207,15 @@ function Settings() {
           aria-label="Registrazione automatica (Alpaca)"
         />
         Registrazione automatica (Alpaca)
+      </label>
+      <label className="flex items-center gap-2">
+        <Switch
+          checked={s.ceo}
+          disabled={save.isPending}
+          onCheckedChange={(on) => put({ ceo: on }, on ? "Avviso al CEO acceso" : "Avviso al CEO spento")}
+          aria-label="Avvisa il CEO"
+        />
+        Avvisa il CEO
       </label>
     </div>
   );

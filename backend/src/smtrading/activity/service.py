@@ -100,8 +100,9 @@ def record_activity(
     *,
     portfolio_id: uuid.UUID | str | None,
     agent_id: uuid.UUID | str | None,
-) -> None:
-    """Add the activity row to the session (no flush). A fact about an order announced
+) -> Activity | None:
+    """Add the activity row to the session (no flush) and return it (None: already
+    recorded in this transaction). A fact about an order announced
     twice in the same transaction (e.g. a rejection by `notify` and by `queue_event`)
     is recorded once: the first one wins. Fills are told apart by their fill_id.
 
@@ -116,7 +117,7 @@ def record_activity(
         key = (str(draft.type), str(order_id), str(data.get("fill_id")))
         seen = keys.get(key)
         if seen is not None and seen in session:  # not rolled back meanwhile
-            return
+            return None
     row = Activity(
         type=_text(draft.type, MAX_TYPE), level=_text(draft.level, MAX_LEVEL),
         agent_id=_uuid(agent_id), portfolio_id=_uuid(portfolio_id),
@@ -126,6 +127,7 @@ def record_activity(
     session.add(row)
     if order_id is not None:
         keys[key] = row
+    return row
 
 
 def clear_activity_keys(session: AsyncSession | Session) -> None:
