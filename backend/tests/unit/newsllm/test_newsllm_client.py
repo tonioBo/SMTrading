@@ -109,3 +109,141 @@ def test_windows_config_matches_the_client():
     assert f'$Listen = "127.0.0.1:{urlparse(BASE_URL).port}"' in ps
     assert '$Version = "280"' in ps
     assert "1ae52ba9677996de6397e32adafaaf4eaad7e114730f461bf06997ab2cef8b2c" in ps
+
+
+# -- the models of the 16 GB card (10/12): whitelist, hybrid thinking, the Windows config --------------------------
+
+
+def _windows_root():
+    from pathlib import Path
+
+    return Path(__file__).resolve().parents[4] / "tools" / "windows" / "llm"
+
+
+def test_whitelist_is_the_windows_config():
+    """Every model llama-swap serves is either a news model (the whitelist) or another use (code, embeddings), and the
+    other way round; the default stays 4B; the thinking classes are news models with the right server flags."""
+    import yaml
+
+    cfg = yaml.safe_load((_windows_root() / "config.yaml").read_text(encoding="utf-8"))
+    assert set(cfg["models"]) == set(client.MODELS) | set(client.OTHER_MODELS)
+    assert not set(client.MODELS) & set(client.OTHER_MODELS)
+    assert client.MODEL == "qwen3-4b-instruct-2507" and next(iter(client.MODELS)) == client.MODEL
+    assert client.HYBRID_THINKING <= set(client.MODELS) and set(client.ALWAYS_REASONING) <= set(client.MODELS)
+    assert not client.HYBRID_THINKING & set(client.ALWAYS_REASONING)
+    for name, m in cfg["models"].items():
+        assert m["ttl"] == 600 and m["checkEndpoint"] == "/health", name
+        assert "--host 127.0.0.1" in m["cmd"] and "${PORT}" in m["cmd"], name
+        if name != client.MODEL:
+            assert m["cmd"].startswith("${cuda}") and "-ngl " in m["cmd"], name
+        assert ("--reasoning off" in m["cmd"]) == (name in client.HYBRID_THINKING), name
+        assert ("--embedding" in m["cmd"]) == (client.OTHER_MODELS.get(name) == "embedding"), name
+    assert cfg["models"][client.MODEL]["cmd"].startswith("${motore}")
+    assert "--reasoning-budget 0" in cfg["models"]["lfm2.5-24b-a2b"]["cmd"]
+    assert "--n-cpu-moe 18" in cfg["models"]["qwen3-30b-a3b-instruct-2507"]["cmd"]
+    assert cfg["macros"] == {"motore": "D:/llm/llama.cpp-b13082/llama-server.exe",
+                             "cuda": "D:/llm/llama.cpp-b13132-cuda/llama-server.exe"}
+
+
+def test_vulkan_install_drops_the_cuda_block():
+    """install.ps1 -Motore vulkan (the default: today nothing changes) removes the block «solo cuda» and the `cuda`
+    macro: what is left is valid YAML with only the 4B model (same regexes as the script). Every model file the
+    config names (each part of a split one) has its size and SHA-256 in the script, and each model block is one the
+    script can leave out when its file is missing."""
+    import re
+
+    import yaml
+
+    text = (_windows_root() / "config.yaml").read_text(encoding="utf-8")
+    ps = (_windows_root() / "install.ps1").read_bytes().decode("utf-8-sig")
+    assert '[ValidateSet("vulkan", "cuda")]' in ps and '[string]$Motore = "vulkan"' in ps
+    assert '[string]$CudaDir = "D:\\llm\\llama.cpp-b13132-cuda"' in ps
+    assert 'vulkan = "D:\\llm\\llama.cpp-b13082\\llama-server.exe"' in ps
+    assert '$text.Replace("cuda: D:/llm/llama.cpp-b13132-cuda/llama-server.exe"' in ps
+    block = r"\r?\n[ \t]*# --- solo cuda: inizio.*?# --- solo cuda: fine[^\r\n]*"
+    assert "$cudaBlock = '(?s)" + block + "'" in ps
+    vulkan = re.sub(r"(?m)^[ \t]*cuda: .*\r?\n", "", re.sub(block, "", text, flags=re.DOTALL))
+    cfg = yaml.safe_load(vulkan)
+    assert list(cfg["models"]) == [client.MODEL] and list(cfg["macros"]) == ["motore"]
+    assert "${cuda}" not in vulkan
+    models = re.compile(r"(?ms)^  ([A-Za-z0-9._-]+):\r?\n    cmd: >-\r?\n.*?^    ttl: \d+[^\r\n]*\r?\n")
+    assert "$block = '" + models.pattern + "'" in ps
+    assert [m.group(1) for m in models.finditer(text)] == list(yaml.safe_load(text)["models"])
+    files = re.findall(r"D:/llm/models/(\S+\.gguf)", text)
+    for f in files:
+        parts = re.match(r"(.*)-00001-of-(\d{5})\.gguf$", f)
+        for name in ([f"{parts.group(1)}-{i:05d}-of-{parts.group(2)}.gguf" for i in range(1, int(parts.group(2)) + 1)]
+                     if parts else [f]):
+            assert re.search(rf'"{re.escape(name)}" = @\(\d+, "[0-9a-f]{{64}}"\)', ps), name
+
+
+async def test_hybrid_thinking_model_asked_without_thinking_and_think_stripped():
+    seen = {}
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(r.content)
+        return httpx.Response(200, json={"choices": [{"message": {
+            "content": '<think>\n\n</think>\n\n{"a":1}'}}]})
+
+    text, _ = await make(handler).chat({"model": "qwen3-14b", "messages": [],
+                                        "chat_template_kwargs": {"x": 1}})
+    assert text == '{"a":1}'
+    assert seen["body"]["chat_template_kwargs"] == {"x": 1, "enable_thinking": False}
+
+
+async def test_instruct_model_body_unchanged_but_think_still_stripped():
+    seen = {}
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(r.content)
+        return httpx.Response(200, json={"choices": [{"message": {
+            "content": "<think>ragiono a lungo</think> ciao"}}]})
+
+    body = {"model": "qwen3-4b-instruct-2507", "messages": []}
+    text, _ = await make(handler).chat(dict(body))
+    assert text == "ciao" and seen["body"] == body
+
+
+def test_strip_thinking():
+    assert client.strip_thinking("<THINK>a\nb</think>\n{}") == "{}"
+    assert client.strip_thinking('{"motivo": "x"}') == '{"motivo": "x"}'
+    assert client.strip_thinking("<|channel>thought\n<channel|>{}") == "{}"  # Gemma 4, thinking off
+    harmony = "<|channel|>analysis<|message|>breve<|end|><|start|>assistant<|channel|>final<|message|>{}<|return|>"
+    assert client.strip_thinking(harmony) == "{}"  # gpt-oss when its reasoning leaks into the content
+
+
+def test_always_reasoning_models_get_their_settings_and_room():
+    gpt = client.without_thinking({"model": "gpt-oss-20b", "max_tokens": 150, "messages": []})
+    assert gpt["chat_template_kwargs"] == {"reasoning_effort": "low"} and gpt["max_tokens"] == 1024
+    lfm = client.without_thinking({"model": "lfm2.5-24b-a2b", "max_tokens": 2000})
+    assert lfm == {"model": "lfm2.5-24b-a2b", "max_tokens": 2000}
+    assert client.without_thinking({"model": "gemma-4-12b-it"})["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+def test_vram_from_the_llama_server_log():
+    log = ("llama_model_loader: loaded meta data with 30 key-value pairs\n"
+           "load_tensors:        CUDA0 model buffer size =  1000.00 MiB\n"
+           "llama_model_loader: loaded meta data with 40 key-value pairs\n"
+           "load_tensors: offloaded 41/41 layers to GPU\n"
+           "load_tensors:        CUDA0 model buffer size =  8000.50 MiB\n"
+           "load_tensors:   CPU_Mapped model buffer size =   300.00 MiB\n"
+           "llama_kv_cache:        CUDA0 KV buffer size =  1360.00 MiB\n"
+           "llama_context:      CUDA0 compute buffer size =   500.00 MiB\n")
+    assert client.parse_vram(log) == {"model": 8000, "kv": 1360, "compute": 500, "totale": 9860, "strati": "41/41"}
+    assert client.parse_vram("nothing") is None
+
+
+async def test_running_any_loaded_model_counts_and_busy_reads_the_ready_one():
+    """llama-swap holds one model at a time; with a model per job the one loaded may be another job's."""
+    paths = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        paths.append(r.url.path)
+        if r.url.path == "/running":
+            return httpx.Response(200, json={"running": [{"model": "qwen3-14b", "state": "ready"}]})
+        return httpx.Response(200, json=[{"is_processing": True}, {"is_processing": False}])
+
+    src = make(handler)  # configured with the 4B default
+    assert (await src.running())["caricato"] is True
+    assert await src.occupato() == {"occupato": True, "richieste_in_corso": 1}
+    assert paths[-1] == "/upstream/qwen3-14b/slots"

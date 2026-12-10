@@ -1,8 +1,9 @@
 /**
  * «Elaborazioni GPU» (admin only): the jobs that run on the GPU of the home PC. Today one, the local model reading the
  * news (classification every 15 minutes, the sentinel on the real holdings, the nightly backfill); later jobs get
- * their own card here; the daily audio podcast has its own (`PodcastCard`, its switches on by default). Every switch
- * asks first; the news ones are off after deploy. On top, the live panel «Adesso» (`GpuAdesso`).
+ * their own card here; the daily audio podcast has its own (`PodcastCard`, its switches on by default), the model of
+ * each job its own (`GpuModelli`, 10/12: the 16 GB card). Every switch asks first; the news ones are off after
+ * deploy. On top, the live panel «Adesso» (`GpuAdesso`).
  */
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
@@ -27,6 +28,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { formatDateTime, formatDecimal } from "@/lib/format";
 import { GpuAdesso } from "./GpuAdesso";
+import { GpuModelli } from "./GpuModelli";
 import { PodcastCard } from "./PodcastCard";
 
 const num = (n: number) => formatDecimal(String(n), 0);
@@ -295,6 +297,7 @@ export default function ElaborazioniGpu() {
               </div>
             </CardContent>
           </Card>
+          <GpuModelli s={s} />
           <PodcastCard s={s} />
           <NewsTable />
         </>

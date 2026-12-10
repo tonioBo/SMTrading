@@ -15,8 +15,17 @@ page and its test) but not an agent tool: only the worker job `newsllm.job` asks
   each, never raises.
 - `health_check` (the «Connettori» test): `/health`, answered by llama-swap without loading the model.
 
-Config (all optional, the portal's «Connettori» page): `base_url`, `model`, `timeout_s`."""
+Config (all optional, the portal's «Connettori» page): `base_url`, `model`, `timeout_s`. The model of each job
+(classification, podcast) is chosen on «Elaborazioni GPU» among MODELS (`settings.job_model`), the names of
+tools/windows/llm/config.yaml.
 
+Hybrid thinking models (HYBRID_THINKING, e.g. Qwen3 14B): every request carries
+`chat_template_kwargs.enable_thinking = false` (llama-swap also starts them with `--reasoning off`); always-reasoning
+models (ALWAYS_REASONING: gpt-oss, LFM2.5) get their settings and room for the reasoning; any reasoning left in the
+answer is stripped, whatever the model (`strip_thinking`). `chat_timed` also returns llama-server's `timings`
+(tokens per second) for the evaluation (`newsllm.valuta`)."""
+
+import re
 import time
 from typing import Any
 
@@ -26,6 +35,46 @@ from smtrading.datasources.base import DataSource, SourceError, register
 
 BASE_URL = "http://host.docker.internal:8091"
 MODEL = "qwen3-4b-instruct-2507"
+# The models a news job may use (llama-swap serves them: tools/windows/llm/config.yaml, same names), in the order they
+# are worth evaluating on the 16 GB card (fully on the GPU first, then those partly in the PC's RAM). Checked on their
+# Hugging Face cards and chat templates on 10/12.
+MODELS: dict[str, str] = {
+    "qwen3-4b-instruct-2507": "Qwen3 4B Instruct 2507 (2,5 GB; anche sulla Radeon RX 580)",
+    "qwen3.5-9b": "Qwen3.5 9B (5,7 GB)",
+    "gemma-4-12b-it": "Gemma 4 12B (7,1 GB)",
+    "qwen3-14b": "Qwen3 14B (9 GB)",
+    "gpt-oss-20b": "gpt-oss 20B (13,8 GB; ragiona sempre, sforzo basso)",
+    "gemma-4-26b-a4b-it": "Gemma 4 26B-A4B (13,6 GB)",
+    "lfm2.5-24b-a2b": "LFM2.5 24B-A2B (14,9 GB; ragiona sempre, limitato)",
+    "qwen3-30b-a3b-instruct-2507": "Qwen3 30B-A3B Instruct 2507 (18,6 GB; in parte nella memoria del PC)",
+    "qwen3.6-35b-a3b": "Qwen3.6 35B-A3B (17,7 GB; in parte nella memoria del PC)",
+    "qwen3.8-27b": "Qwen3.8 27B (14,4 GB; qualche strato sul processore)",
+    "qwen3.5-27b": "Qwen3.5 27B (15 GB; qualche strato sul processore)",
+    "qwen4-35b-a3b-iq3": "Qwen4 35B-A3B IQ3 (28,7 GB; gran parte nella memoria del PC)",
+    "qwen4-35b-a3b-q4": "Qwen4 35B-A3B Q4 (35,2 GB; gran parte nella memoria del PC)",
+}
+# Served by llama-swap but never for the news: code assistants and embedding models (news grouping, later).
+OTHER_MODELS: dict[str, str] = {
+    "qwen3-coder-30b-a3b-instruct": "codice",
+    "qwen3-coder-next": "codice",
+    "qwen3-embedding-4b": "embedding",
+    "embeddinggemma-2": "embedding",
+}
+# Hybrid models whose template turns thinking off with `enable_thinking: false` (llama-swap also starts them with
+# `--reasoning off`). Gemma 4 and Qwen3.5 already default to off, Qwen3/3.6/3.8/4 default to on.
+HYBRID_THINKING = frozenset({"qwen3-14b", "qwen3.5-9b", "gemma-4-12b-it", "gemma-4-26b-a4b-it", "qwen3.6-35b-a3b",
+                             "qwen3.8-27b", "qwen3.5-27b", "qwen4-35b-a3b-iq3", "qwen4-35b-a3b-q4"})
+# Models that always reason before answering (no switch in their template): what the request adds, and room for the
+# reasoning in max_tokens (llama-server returns it apart, `reasoning_content`; the answer is `content`).
+#   gpt-oss: harmony format, `reasoning_effort` low; LFM2.5: the template always opens <think> (llama-swap caps it
+#   with `--reasoning-budget 0`).
+ALWAYS_REASONING: dict[str, dict[str, Any]] = {
+    "gpt-oss-20b": {"chat_template_kwargs": {"reasoning_effort": "low"}},
+    "lfm2.5-24b-a2b": {},
+}
+REASONING_MIN_TOKENS = 1024
+_THINK = re.compile(r"<think>.*?</think>|<\|channel>.*?<channel\|>", re.DOTALL | re.IGNORECASE)
+_HARMONY_FINAL = "<|channel|>final<|message|>"
 TIMEOUT_S = 60.0
 CONNECT_TIMEOUT_S = 3.0
 STATUS_TIMEOUT_S = 3.0
@@ -46,6 +95,54 @@ class LlmRejected(Exception):
     def __init__(self, status: int):
         super().__init__(f"HTTP {status}")
         self.status = status
+
+
+def strip_thinking(text: str) -> str:
+    """The answer without any reasoning: `<think>…</think>` (Qwen, LFM; an empty one from a hybrid model with thinking
+    off), Gemma 4's `<|channel>thought…<channel|>`, and anything before gpt-oss's final channel when it leaks into the
+    content."""
+    if "<" not in text:
+        return text
+    if _HARMONY_FINAL in text:
+        text = text.rsplit(_HARMONY_FINAL, 1)[1]
+        for end in ("<|return|>", "<|end|>"):
+            text = text.replace(end, "")
+    return _THINK.sub("", text).strip()
+
+
+def without_thinking(body: dict[str, Any]) -> dict[str, Any]:
+    """The request as the model needs it: a hybrid thinking model with thinking off, an always-reasoning one with its
+    settings and room for the reasoning; any other model's unchanged."""
+    model = body.get("model")
+    if model in HYBRID_THINKING:
+        return {**body,
+                "chat_template_kwargs": {**(body.get("chat_template_kwargs") or {}), "enable_thinking": False}}
+    if model in ALWAYS_REASONING:
+        extra = ALWAYS_REASONING[model]
+        out = {**body, "max_tokens": max(int(body.get("max_tokens") or 0), REASONING_MIN_TOKENS)}
+        if "chat_template_kwargs" in extra:
+            out["chat_template_kwargs"] = {**(body.get("chat_template_kwargs") or {}), **extra["chat_template_kwargs"]}
+        return out
+    return body
+
+
+_BUFFER = re.compile(r"CUDA0 (model|KV|compute) buffer size\s*=\s*([\d.]+) MiB")
+_OFFLOADED = re.compile(r"offloaded (\d+)/(\d+) layers to GPU")
+_LOAD_START = re.compile(r"llama_model_loader: loaded meta data")
+
+
+def parse_vram(log: str) -> dict[str, Any] | None:
+    """{model, kv, compute, totale (MiB), strati: "X/Y"} of the last model load in a llama-server log; None if none."""
+    starts = [m.end() for m in _LOAD_START.finditer(log)]
+    last = log[starts[-1]:] if starts else log
+    found: dict[str, float] = {}
+    for kind, mib in _BUFFER.findall(last):
+        found[kind.lower()] = found.get(kind.lower(), 0.0) + float(mib)
+    if not found:
+        return None
+    off = _OFFLOADED.findall(last)
+    return {**{k: round(v) for k, v in found.items()}, "totale": round(sum(found.values())),
+            "strati": f"{off[-1][0]}/{off[-1][1]}" if off else None}
 
 
 def _float(v: Any, default: float) -> float:
@@ -86,11 +183,16 @@ class LocalLlm(DataSource):
 
     async def chat(self, body: dict[str, Any]) -> tuple[str, float]:
         """(the answer's text, seconds it took)."""
+        text, secs, _ = await self.chat_timed(body)
+        return text, secs
+
+    async def chat_timed(self, body: dict[str, Any]) -> tuple[str, float, dict[str, Any]]:
+        """(the answer's text, seconds it took, llama-server's `timings` or {})."""
         if self.admit is not None:
             await self.admit()
         t0 = time.monotonic()
         try:
-            r = await self.http.post(f"{self.base_url}/v1/chat/completions", json=body,
+            r = await self.http.post(f"{self.base_url}/v1/chat/completions", json=without_thinking(body),
                                      timeout=httpx.Timeout(self.timeout_s, connect=CONNECT_TIMEOUT_S))
         except httpx.HTTPError as e:  # never the URL
             raise self._fail(type(e).__name__) from None
@@ -99,14 +201,29 @@ class LocalLlm(DataSource):
         if r.status_code >= 400:
             raise self._fail(f"HTTP {r.status_code}")
         try:
-            text = r.json()["choices"][0]["message"]["content"]
+            payload = r.json()
+            text = payload["choices"][0]["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError):
             raise self._fail("risposta non leggibile") from None
         if not isinstance(text, str):
             raise self._fail("risposta non leggibile")
+        text = strip_thinking(text)
         if self.outcome is None or self.outcome[0]:
             self.outcome = (True, None)
-        return text, time.monotonic() - t0
+        timings = payload.get("timings") if isinstance(payload, dict) else None
+        return text, time.monotonic() - t0, timings if isinstance(timings, dict) else {}
+
+    async def vram_mib(self) -> dict[str, Any] | None:
+        """What the last model load put on the GPU, read from llama-swap's log (`/logs`: llama-server's «CUDA0 model /
+        KV / compute buffer size = N MiB» and «offloaded X/Y layers»); None when the log cannot be read. Best effort,
+        never raises."""
+        try:
+            r = await self.http.get(f"{self.base_url}/logs", timeout=STATUS_TIMEOUT_S,
+                                    headers={"Accept": "text/plain"})
+            text = r.text if r.status_code < 400 else ""
+        except httpx.HTTPError:
+            return None
+        return parse_vram(text)
 
     async def serves_model(self) -> bool | None:
         """Whether llama-swap lists this model (`/v1/models`); None when that cannot be read. Never raises."""
@@ -118,7 +235,8 @@ class LocalLlm(DataSource):
         return None if ids is None else self.model in ids
 
     async def running(self) -> dict[str, Any]:
-        """{raggiungibile, caricato (None: unknown), errore?}; never raises."""
+        """{raggiungibile, caricato (None: unknown), errore?}; never raises. `caricato`: a model is loaded, this one
+        or another job's (llama-swap holds one at a time)."""
         try:
             r = await self.http.get(f"{self.base_url}/running", timeout=STATUS_TIMEOUT_S)
         except httpx.HTTPError as e:
@@ -132,12 +250,12 @@ class LocalLlm(DataSource):
         items = body.get("running") if isinstance(body, dict) else None
         if not isinstance(items, list):
             return {"raggiungibile": True, "caricato": None}
-        names = {str(i.get("model") or i.get("name") or "") for i in items if isinstance(i, dict)}
-        return {"raggiungibile": True, "caricato": self.model in names}
+        names = {str(i.get("model") or i.get("name") or "") for i in items if isinstance(i, dict)} - {""}
+        return {"raggiungibile": True, "caricato": bool(names)}
 
     async def occupato(self) -> dict[str, Any]:
-        """{occupato, richieste_in_corso}: the slots processing a request now; both None when that cannot be told.
-        Never raises, never loads the model."""
+        """{occupato, richieste_in_corso}: the slots processing a request now (of the model loaded, whichever job's
+        it is); both None when that cannot be told. Never raises, never loads a model."""
         unknown: dict[str, Any] = {"occupato": None, "richieste_in_corso": None}
         try:
             r = await self.http.get(f"{self.base_url}/running", timeout=BUSY_TIMEOUT_S)
@@ -147,12 +265,12 @@ class LocalLlm(DataSource):
         items = body.get("running") if isinstance(body, dict) else None
         if not isinstance(items, list):
             return unknown
-        ready = any(isinstance(i, dict) and str(i.get("model") or i.get("name") or "") == self.model
-                    and i.get("state") == "ready" for i in items)
-        if not ready:  # asleep or still loading: no request is being answered, and the slots would load it
+        ready = next((str(i.get("model") or i.get("name") or "") for i in items
+                      if isinstance(i, dict) and i.get("state") == "ready" and (i.get("model") or i.get("name"))), None)
+        if ready is None:  # asleep or still loading: no request is being answered, and the slots would load it
             return {"occupato": False, "richieste_in_corso": 0}
         try:
-            r = await self.http.get(f"{self.base_url}/upstream/{self.model}/slots", timeout=BUSY_TIMEOUT_S)
+            r = await self.http.get(f"{self.base_url}/upstream/{ready}/slots", timeout=BUSY_TIMEOUT_S)
             slots = r.json() if r.status_code < 400 else None
         except (httpx.HTTPError, ValueError):
             return unknown

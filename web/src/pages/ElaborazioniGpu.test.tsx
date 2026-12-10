@@ -15,6 +15,7 @@ vi.mock("@/api/hooks/gpu", async (orig) => ({
 
 vi.mock("./PodcastCard", () => ({ PodcastCard: () => <div data-testid="podcast-card" /> }));
 vi.mock("./GpuAdesso", () => ({ GpuAdesso: () => <div data-testid="gpu-adesso" /> }));
+vi.mock("./GpuModelli", () => ({ GpuModelli: () => <div data-testid="gpu-modelli" /> }));
 
 const NEWS: GpuNotizia = {
   id: 7, news_id: 70, titolo: "Tesla, Barclays taglia il giudizio", link: "https://example.test/7", fonte: "Yahoo",
@@ -51,6 +52,7 @@ describe("Elaborazioni GPU", () => {
     show();
     expect(screen.getByRole("heading", { name: "Elaborazioni GPU" })).toBeInTheDocument();
     expect(screen.getByTestId("gpu-adesso")).toBeInTheDocument();
+    expect(screen.getByTestId("gpu-modelli")).toBeInTheDocument();
     expect(screen.getByText("qwen3-4b-instruct-2507")).toBeInTheDocument();
     expect(screen.getByTestId("gpu-coda")).toHaveTextContent("4");
     expect(screen.getByTestId("gpu-recupero")).toHaveTextContent("100 fatte, 4.400 da fare");

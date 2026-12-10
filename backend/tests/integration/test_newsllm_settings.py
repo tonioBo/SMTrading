@@ -41,3 +41,37 @@ async def test_state_round_trip(db_session):
     await settings.save_state(db_session, {"unreachable_since": "2026-12-08T10:00:00+00:00"})
     await settings.save_state(db_session, {"unreachable_since": None, "x": 1})
     assert await settings.load_state(db_session) == {"unreachable_since": None, "x": 1}
+
+
+async def test_model_per_job_default_4b_whitelisted_and_versions(db_session):
+    """«Elaborazioni GPU» picks the model of each job among the whitelist (10/12, the 16 GB card); the classification's
+    model makes the version the lab sees; the podcast's does not."""
+    import dataclasses
+
+    import pytest
+
+    from smtrading.connectors.service import update_connector
+
+    assert await settings.load_models(db_session) == {"classificazione": "qwen3-4b-instruct-2507",
+                                                      "podcast": "qwen3-4b-instruct-2507"}
+    out = await settings.save_models(db_session, {"podcast": "qwen3-14b"})
+    assert out == {"classificazione": "qwen3-4b-instruct-2507", "podcast": "qwen3-14b"}
+    assert await settings.current_version(db_session) == f"{PROMPT_VERSION}|qwen3-4b-instruct-2507"
+    await settings.save_models(db_session, {"classificazione": "qwen3-30b-a3b-instruct-2507"})
+    assert await settings.job_model(db_session, "classificazione") == "qwen3-30b-a3b-instruct-2507"
+    assert await settings.current_version(db_session) == f"{PROMPT_VERSION}|qwen3-30b-a3b-instruct-2507"
+    with pytest.raises(ValueError):
+        await settings.save_models(db_session, {"podcast": "gpt-qualcosa"})
+    with pytest.raises(ValueError):
+        await settings.save_models(db_session, {"lavoro-ignoto": "qwen3-14b"})
+    # back to the default: the stored choice goes, the connector's own model is used again
+    await settings.save_models(db_session, {"classificazione": None})
+    await update_connector(db_session, "local_llm", enabled=True)
+    assert await settings.job_model(db_session, "classificazione") == "qwen3-4b-instruct-2507"
+    # the job's request: the connector's config with the job's model
+    prep = await settings.prepare(db_session, "podcast")
+    assert prep.config["model"] == "qwen3-14b" and dataclasses.is_dataclass(prep)
+    # a name no longer in the whitelist (stored by hand) falls back to the default
+    from smtrading.newsllm.settings import MODELS_KEY, _put
+    await _put(db_session, MODELS_KEY, {"podcast": "vecchio-modello"})
+    assert (await settings.load_models(db_session))["podcast"] == "qwen3-4b-instruct-2507"

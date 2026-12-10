@@ -40,8 +40,20 @@ export interface GpuGiro {
   [k: string]: unknown;
 }
 
+/** the jobs whose model is chosen on the page (backend `newsllm.settings.JOBS`) */
+export type GpuJob = "classificazione" | "podcast";
+
+export interface GpuModelli {
+  scelti: Record<GpuJob, string>;
+  /** the whitelist: the models llama-swap serves (tools/windows/llm/config.yaml) */
+  disponibili: { nome: string; etichetta: string }[];
+  predefinito: string;
+}
+
 export interface GpuStatus {
   interruttori: GpuSwitches;
+  /** absent from an older backend */
+  modelli?: GpuModelli;
   modello: {
     indirizzo: string;
     nome: string;
@@ -111,6 +123,15 @@ export function useSaveGpuSwitches() {
   return useMutation({
     mutationFn: (body: Partial<GpuSwitches>) =>
       apiFetch<GpuStatus>("/api/elaborazioni-gpu/interruttori", { method: "PUT", body }),
+    onSuccess: (data) => qc.setQueryData(key, data),
+  });
+}
+
+export function useSaveGpuModels() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Partial<Record<GpuJob, string>>) =>
+      apiFetch<GpuStatus>("/api/elaborazioni-gpu/modelli", { method: "PUT", body }),
     onSuccess: (data) => qc.setQueryData(key, data),
   });
 }

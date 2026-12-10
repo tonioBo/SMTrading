@@ -115,3 +115,46 @@ async def test_viewer_reads_but_cannot_switch(env):
     assert r.status_code == 403 and r.json()["code"] == "FORBIDDEN"
     r = await (await admin_client(env)).get("/api/elaborazioni-gpu")
     assert r.json()["interruttori"]["modello"] is False
+
+
+async def test_models_per_job_listed_chosen_audited_admin_only(env):
+    """The model of each job (10/12, the 16 GB card): the whitelist on GET, PUT admin only, audited; a new model of
+    the classification is a new version."""
+    c = await admin_client(env)
+    b = (await c.get("/api/elaborazioni-gpu")).json()
+    assert b["modelli"]["scelti"] == {"classificazione": "qwen3-4b-instruct-2507", "podcast": "qwen3-4b-instruct-2507"}
+    names = [m["nome"] for m in b["modelli"]["disponibili"]]
+    from smtrading.newsllm.client import MODELS, OTHER_MODELS
+    assert names == list(MODELS) and names[0] == "qwen3-4b-instruct-2507" and "qwen3-14b" in names
+    assert not set(names) & set(OTHER_MODELS)  # code and embedding models are never offered for the news
+    assert all(m["etichetta"] for m in b["modelli"]["disponibili"])
+    assert b["modelli"]["predefinito"] == "qwen3-4b-instruct-2507"
+
+    r = await c.put("/api/elaborazioni-gpu/modelli", json={"classificazione": "qwen3-14b"})
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert b["modelli"]["scelti"] == {"classificazione": "qwen3-14b", "podcast": "qwen3-4b-instruct-2507"}
+    assert b["modello"]["nome"] == "qwen3-14b" and b["modello"]["versione"].endswith("|qwen3-14b")
+    async with env.sm() as s:
+        audit = (await s.scalars(select(McpAuditLog).where(McpAuditLog.method == "admin:elaborazioni_gpu_modelli")
+                                 )).all()
+    assert audit and audit[-1].params["classificazione"] == "qwen3-14b" and audit[-1].params["by"]
+    assert "podcast" not in audit[-1].params
+    assert (await c.put("/api/elaborazioni-gpu/modelli", json={})).status_code == 400
+    assert (await c.put("/api/elaborazioni-gpu/modelli", json={"podcast": "qwen3-embedding-4b"})).status_code == 400
+    r = await c.put("/api/elaborazioni-gpu/modelli", json={"podcast": "gpt-qualcosa"})
+    assert r.status_code == 400 and "gpt-qualcosa" not in str(await settings_models(env))
+    assert ROUTE_ACTIONS[("PUT", "/api/elaborazioni-gpu/modelli")] == "system.gpu_models"
+
+    email, _ = await env.add_user("viewer")
+    v = await env.client(email)
+    assert (await v.get("/api/elaborazioni-gpu")).json()["modelli"]["scelti"]["classificazione"] == "qwen3-14b"
+    r = await v.put("/api/elaborazioni-gpu/modelli", json={"podcast": "qwen3-14b"})
+    assert r.status_code == 403
+
+
+async def settings_models(env) -> dict:
+    from smtrading.newsllm import settings
+
+    async with env.sm() as s:
+        return await settings.load_models(s)

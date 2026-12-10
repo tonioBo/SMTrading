@@ -33,7 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from smtrading.common.errors import SMTError
 from smtrading.datasources import gateway
 from smtrading.newsllm.client import LlmRejected, LlmUnavailable
-from smtrading.newsllm.settings import CONNECTOR
+from smtrading.newsllm.settings import prepare
 from smtrading.podcast import parole
 from smtrading.podcast.copione import DIREZIONI_PARLATE, TIPI_PARLATI, Fatti, Notizia
 
@@ -475,7 +475,7 @@ async def narra(sm: async_sessionmaker[AsyncSession], redis, f: Fatti) -> dict[s
     unreachable or gave nothing usable. Never raises."""
     try:
         async with sm() as s:
-            prep = await gateway.prepare_source(s, CONNECTOR)
+            prep = await prepare(s, "podcast")  # the model chosen for the podcast on «Elaborazioni GPU»
     except SMTError:
         return {}  # the model is switched off: templates only
     except Exception:

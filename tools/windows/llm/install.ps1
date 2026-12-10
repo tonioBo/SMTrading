@@ -1,25 +1,40 @@
 ﻿<#
 .SYNOPSIS
-  Installs llama-swap v280 for SMTrading's local model (news reading) and starts it hidden at logon.
+  Installs llama-swap v280 for SMTrading's local models (news reading, podcast) and starts it hidden at logon.
 
 .DESCRIPTION
   1. llama-swap.exe in D:\llm\llama-swap: kept when it is already the official v280 binary (SHA-256 checked),
      otherwise downloaded from the official GitHub release and checked twice (pinned SHA-256 of the zip and the
      release's checksums file) before it is unpacked.
-  2. Checks that llama-server.exe and the model file are where config.yaml expects them.
-  3. Writes D:\llm\llama-swap\config.yaml (the copy next to this script) and validates it (llama-swap -validate).
-  4. Registers the scheduled task «SMTrading llama-swap»: at logon of the current user, hidden, listening only on
+  2. Prepares config.yaml (the copy next to this script) for the engine chosen with -Motore:
+       vulkan (default, the Radeon RX 580): the 4B model on the Vulkan build; the models that need the 16 GB NVIDIA
+              card (block «solo cuda») are left out;
+       cuda   (the NVIDIA RTX 5060 Ti 16 GB): every model on the CUDA build, the 4B one included. Checks first that
+              the NVIDIA driver is installed (nvidia-smi).
+     The CUDA build is ONE folder, -CudaDir: default D:\llm\llama.cpp-b13132-cuda (b13132, 09/12); the fallback is
+     -CudaDir D:\llm\llama.cpp-b13082-cuda (b13082, 08/12).
+  3. Checks that every llama-server.exe and model file the config names is there (every part of a split model), and
+     that each known model file has its full size (a download still running or broken is refused); with -VerificaSha also its SHA-256 (slow: about
+     a minute for 18 GB).
+  4. Writes D:\llm\llama-swap\config.yaml and validates it (llama-swap -validate).
+  5. Registers the scheduled task «SMTrading llama-swap»: at logon of the current user, hidden, listening only on
      127.0.0.1:8091 (SMTrading's containers reach it as host.docker.internal:8091). Restarts if it stops.
 
-  Run it once from an ordinary PowerShell (no administrator needed): powershell -ExecutionPolicy Bypass -File install.ps1
-  It starts nothing unless -StartNow is given. Run it again to update the config; it is idempotent.
+  Run it from an ordinary PowerShell (no administrator needed): powershell -ExecutionPolicy Bypass -File install.ps1
+  The day the NVIDIA card is in: powershell -ExecutionPolicy Bypass -File install.ps1 -Motore cuda -StartNow
+  It starts nothing unless -StartNow is given (then it restarts the task, so a new config is read). Run it again to
+  update the config; it is idempotent.
 #>
 [CmdletBinding()]
 param(
+    [ValidateSet("vulkan", "cuda")]
+    [string]$Motore = "vulkan",
+    [string]$CudaDir = "D:\llm\llama.cpp-b13132-cuda",   # the CUDA build; fallback D:\llm\llama.cpp-b13082-cuda
     [string]$Dir = "D:\llm\llama-swap",
-    [string]$LlamaServer = "D:\llm\llama.cpp-b13082\llama-server.exe",
+    [string]$LlamaServer = "",   # the 4B model's llama-server.exe; empty: the one of -Motore
     [string]$Model = "D:\llm\models\qwen3-4b-instruct-2507-q4_k_m-unsloth.gguf",
     [string]$Listen = "127.0.0.1:8091",
+    [switch]$VerificaSha,
     [switch]$StartNow
 )
 $ErrorActionPreference = "Stop"
@@ -30,6 +45,35 @@ $BaseUrl = "https://github.com/mostlygeek/llama-swap/releases/download/v$Version
 $ZipSha256 = "1ae52ba9677996de6397e32adafaaf4eaad7e114730f461bf06997ab2cef8b2c"  # the release's zip
 $ExeSha256 = "72e4db880619e19aa99936d2883ccefb1756494b46dd5ab8f222100bef95d546"  # llama-swap.exe inside it
 $TaskName = "SMTrading llama-swap"
+$CudaServer = Join-Path $CudaDir "llama-server.exe"         # official win-cuda-13.5-x64 build + cudart
+$Engines = @{
+    vulkan = "D:\llm\llama.cpp-b13082\llama-server.exe"        # official b13082 win-vulkan-x64 (08/12)
+    cuda   = $CudaServer
+}
+# The model files from Hugging Face (size in bytes, SHA-256 of the LFS object): a shorter file is a download not
+# finished.
+$KnownModels = @{
+    "qwen3-4b-instruct-2507-q4_k_m-unsloth.gguf" = @(2497281120, "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597")
+    "Qwen3.5-9B-Q4_K_M.gguf" = @(5680522464, "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8")
+    "gemma-4-12b-it-Q4_K_M.gguf" = @(7121861440, "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42")
+    "Qwen3-14B-Q4_K_M.gguf" = @(9001753984, "5eaa0870bd81ed3b58a630a271234cfa604e43ffb3a19cd68e54a80dd9d52a66")
+    "gpt-oss-20b-F16.gguf" = @(13792639168, "4e4f9cd88d6456e4f389e7262eca4a8d565211e2b22ece9ca7a8556168ff3c66")
+    "gemma-4-26B-A4B-it-UD-IQ4_XS.gguf" = @(13597177568, "babd1e389d386352f71600765d37390f7dc993fbfad6725caccf996ffe34aecf")
+    "LFM2.5-24B-A2B-UD-Q4_K_XL.gguf" = @(14876901632, "a235d23638cc5549cb1ff61da7522c8a7e97f056f27093462a1e56f35aba91d8")
+    "Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf" = @(18556686752, "6c997b8af17debdfb01d890214400ccbab00db6acc0ba8da5de1cc906c4774d0")
+    "Qwen3.6-35B-A3B-UD-IQ4_XS.gguf" = @(17730509792, "649d7508507b84638732c4f52c24c8b15843c6dca2f3ff793ae07c14a67ebbb3")
+    "Qwen3.8-27B-UD-IQ4_XS.gguf" = @(14352911264, "4b194b34ecec99fdfb74caef84445ccd01c987de87d96ae8ca50dc434b4b0a38")
+    "Qwen3.5-27B-IQ4_XS.gguf" = @(14977484704, "fb829c84491b30cda875b7366e29ce3e4cede19b40daf5b824003936bfc4dbbb")
+    "Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf" = @(17214963808, "baf836c679dd4613b4a91948a70e9aa7ca7ce4f5195083f9e46b60b6c0cd9f30")
+    "Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf" = @(11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4")
+    "Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf" = @(23664328800, "d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433")
+    "Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf" = @(11520258240, "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4")
+    "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf" = @(18556689568, "fadc3e5f8d42bf7e894a785b05082e47daee4df26680389817e2093056f088ad")
+    "Qwen3-Coder-Next-UD-IQ4_XS.gguf" = @(38429272064, "abf56d7fe8a0a99c15d220c13de4aa57b69cfba6ef4c2a007b56e34d7b40cd11")
+    "Qwen3-Embedding-4B-Q8_0.gguf" = @(4279660224, "b60ae5ce2dd6a0b77f82cadf21def1f310a3e10cde380ad0081b07a9d416949d")
+    "embeddinggemma-2-UD-Q6_K_XL.gguf" = @(248812032, "dc84f042bc3ffbe6122b3b38b2fb299d66f5f37b276c9d458db85d4a4f1e6ba3")
+}
+if (-not $LlamaServer) { $LlamaServer = $Engines[$Motore] }
 
 $Exe = Join-Path $Dir "llama-swap.exe"
 $Config = Join-Path $Dir "config.yaml"
@@ -66,22 +110,73 @@ if ((Test-Path -LiteralPath $Exe) -and ((Get-Sha256 $Exe) -eq $ExeSha256)) {
     Write-Host "llama-swap v$Version installato: $Exe"
 }
 
-# 2. llama.cpp and the model
-foreach ($p in @($LlamaServer, $Model)) {
-    if (-not (Test-Path -LiteralPath $p)) { throw "Manca $p (lo usa config.yaml)." }
+# 2. the config for the engine
+if ($Motore -eq "cuda" -and -not (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) {
+    throw "-Motore cuda: nvidia-smi non trovato. Installa prima il driver NVIDIA (e riavvia), poi riprova."
+}
+$Source = Join-Path $PSScriptRoot "config.yaml"
+$text = Get-Content -Raw -Encoding UTF8 -LiteralPath $Source
+$text = $text.Replace("motore: D:/llm/llama.cpp-b13082/llama-server.exe", "motore: " + ($LlamaServer -replace '\\', '/'))
+$text = $text.Replace("D:/llm/models/qwen3-4b-instruct-2507-q4_k_m-unsloth.gguf", ($Model -replace '\\', '/'))
+$text = $text.Replace("cuda: D:/llm/llama.cpp-b13132-cuda/llama-server.exe", "cuda: " + ($CudaServer -replace '\\', '/'))
+$cudaBlock = '(?s)\r?\n[ \t]*# --- solo cuda: inizio.*?# --- solo cuda: fine[^\r\n]*'
+if (-not [regex]::IsMatch($text, $cudaBlock)) { throw "config.yaml: blocco «solo cuda» non trovato." }
+if ($Motore -eq "vulkan") {
+    $text = [regex]::Replace($text, $cudaBlock, "")
+    $text = $text -replace '(?m)^[ \t]*cuda: .*\r?\n', ''   # the macro no model uses any more
 }
 
-# 3. the config
-$Source = Join-Path $PSScriptRoot "config.yaml"
-$text = Get-Content -Raw -LiteralPath $Source
-$text = $text.Replace("D:/llm/llama.cpp-b13082/llama-server.exe", ($LlamaServer -replace '\\', '/'))
-$text = $text.Replace("D:/llm/models/qwen3-4b-instruct-2507-q4_k_m-unsloth.gguf", ($Model -replace '\\', '/'))
+# 3. every file the config names: the engines must be there; a model whose file is missing or not yet complete
+#    (a download still running) is left out of the config with a warning, except the 4B one of today
+function Get-Files([string]$Code) {
+    [regex]::Matches(($Code -split "\r?\n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n",
+                     '[A-Za-z]:/[^\s"'']+\.(exe|gguf)') | ForEach-Object {
+        $f = $_.Value
+        $split = [regex]::Match($f, '-00001-of-(\d{5})\.gguf$')   # a split model: -m names the first part
+        if ($split.Success) {
+            $n = [int]$split.Groups[1].Value
+            1..$n | ForEach-Object { $f.Replace("-00001-of-", ("-{0:D5}-of-" -f $_)) }
+        } else { $f }
+    } | Sort-Object -Unique
+}
+function Test-ModelFile([string]$File) {   # $null when fine, else why not
+    $p = $File -replace '/', '\'
+    if (-not (Test-Path -LiteralPath $p)) { return "manca $p" }
+    $known = $KnownModels[(Split-Path -Leaf $p)]
+    if ($known) {
+        $size = (Get-Item -LiteralPath $p).Length
+        if ($size -ne $known[0]) { return "$p è di $size byte invece di $($known[0]) (download non finito?)" }
+        if ($VerificaSha) {
+            Write-Host "Controllo SHA-256 di $p…"
+            if ((Get-Sha256 $p) -ne $known[1]) { return "$p ha un SHA-256 diverso da quello di Hugging Face" }
+        }
+    }
+    return $null
+}
+foreach ($f in (Get-Files $text | Where-Object { $_ -like "*.exe" })) {
+    if (-not (Test-Path -LiteralPath ($f -replace '/', '\'))) { throw "Manca $f (motore $Motore, -CudaDir $CudaDir)." }
+    Write-Host "ok: $f"
+}
+$block = '(?ms)^  ([A-Za-z0-9._-]+):\r?\n    cmd: >-\r?\n.*?^    ttl: \d+[^\r\n]*\r?\n'
+$skipped = @()
+foreach ($m in [regex]::Matches($text, $block)) {
+    $why = @(Get-Files $m.Value | Where-Object { $_ -like "*.gguf" } | ForEach-Object { Test-ModelFile $_ } |
+        Where-Object { $_ })
+    if (-not $why) { Write-Host "ok: modello $($m.Groups[1].Value)"; continue }
+    if ($m.Groups[1].Value -eq "qwen3-4b-instruct-2507") { throw "Modello di oggi non utilizzabile: $($why -join '; '). Non installo." }
+    Write-Warning "Modello $($m.Groups[1].Value) lasciato fuori: $($why -join '; ')"
+    $skipped += $m.Value
+}
+foreach ($v in $skipped) { $text = $text.Replace($v, "") }
+if ($skipped) { Write-Warning "$($skipped.Count) modelli lasciati fuori: rilanciare lo script quando i file sono completi." }
+
+# 4. the config, written and validated
 [System.IO.File]::WriteAllText($Config, $text, (New-Object System.Text.UTF8Encoding($false)))
 & $Exe -config $Config -validate
 if ($LASTEXITCODE -ne 0) { throw "config.yaml non valido (llama-swap -validate)." }
-Write-Host "Config scritto e valido: $Config"
+Write-Host "Config scritto e valido (motore $Motore): $Config"
 
-# 4. the scheduled task: hidden at logon (conhost --headless: no console window; the task's -Hidden only hides it in
+# 5. the scheduled task: hidden at logon (conhost --headless: no console window; the task's -Hidden only hides it in
 #    the Task Scheduler list), restarted if it stops
 $conhost = Join-Path $env:SystemRoot "System32\conhost.exe"
 $action = New-ScheduledTaskAction -Execute $conhost -Argument "--headless `"$Exe`" -config `"$Config`" -listen $Listen" `
@@ -96,7 +191,10 @@ Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Se
     -Force | Out-Null
 Write-Host "Attività pianificata «$TaskName» registrata (all'accesso, nascosta)."
 
-if ($StartNow) {
+if ($StartNow) {  # stopped first: a running llama-swap would keep the old config (and the old engine)
+    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    Get-Process -Name llama-server, llama-swap -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
     Start-ScheduledTask -TaskName $TaskName
     Start-Sleep -Seconds 3
     try {

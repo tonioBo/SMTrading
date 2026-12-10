@@ -78,6 +78,21 @@
                              every series held by Alpaca alone, not only those with a
                              jump; --symbol: only these. Only the days that change are
                              sent again to Sestante; run again it changes nothing)
+    newsllm-valuta (--modello NOME [--modello …] | --tutti) [--n 200] [--gravi 50] [--fino-a ISO]
+                             (candidate models of the news classification, among
+                             newsllm.client.MODELS, one after the other on the SAME sample:
+                             the n newest news already classified by the current version,
+                             published before --fino-a (default now), plus up to --gravi
+                             older grave ones, read again on the home PC and compared with
+                             the stored cards: valid JSON %, agreement on symbol/type/
+                             direction/importance/grave, seconds per news item, tokens per
+                             second and VRAM when llama-swap tells them, the «grave»
+                             disagreements to review. --tutti: every model of the whitelist.
+                             Writes NOTHING (read-only session, the model called directly,
+                             not through the connector). Prints one JSON line per model as
+                             soon as it is done, then {"confronto": [...]}; progress and the
+                             comparison table on stderr; exit 1 when a model stopped
+                             answering)
 
 A temporary password is printed only by `users create` / `users reset-password`, once.
 A token is printed only by `agent create` / `agent rotate`, once: it is never stored in
@@ -131,6 +146,8 @@ from smtrading.marketdata.router import MarketDataRouter
 from smtrading.neurograph.export import KINDS as NEUROGRAPH_KINDS
 from smtrading.neurograph.sender import CONFIRMED as NEUROGRAPH_CONFIRMED
 from smtrading.neurograph.sender import send_day as neurograph_send_day
+from smtrading.newsllm import valuta as newsllm_valuta
+from smtrading.newsllm.client import MODELS as LLM_MODELS
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.positions.service import get_positions
 from smtrading.risk.models import RiskProfile
@@ -303,7 +320,25 @@ def build_parser() -> argparse.ArgumentParser:
                      help="every series held by Alpaca alone, not only those with a jump")
     adj.add_argument("--symbol", dest="symbols", action="append", help="only this symbol (repeatable)")
     adj.add_argument("--limit", type=int, help="at most this many symbols")
+    va = sub.add_parser("newsllm-valuta",
+                        help="a candidate model of the news classification against the stored cards "
+                             "(writes nothing)")
+    which = va.add_mutually_exclusive_group(required=True)
+    which.add_argument("--modello", dest="modelli", action="append", help="one of newsllm.client.MODELS (repeatable)")
+    which.add_argument("--tutti", action="store_true", help="every model of newsllm.client.MODELS, in order")
+    va.add_argument("--n", type=int, default=200, help="newest classified news (default 200)")
+    va.add_argument("--gravi", type=int, default=50, help="older grave news added (default 50)")
+    va.add_argument("--fino-a", dest="fino_a", type=_instant,
+                    help="ISO instant: only news published before it (default now; the report prints it)")
     return parser
+
+
+def _instant(text: str) -> datetime:
+    try:
+        t = datetime.fromisoformat(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("data e ora ISO, es. 2026-12-11T08:00:00+00:00") from None
+    return t if t.tzinfo else t.replace(tzinfo=UTC)
 
 
 def _row(obj) -> dict:
@@ -830,7 +865,45 @@ async def run_storico_split_adjust(
     return (1 if report.stopped else 0), "\n".join(lines)
 
 
+async def run_newsllm_valuta(
+    args: argparse.Namespace, sessionmaker: async_sessionmaker[AsyncSession], http: httpx.AsyncClient,
+    now: datetime | None = None, out=None,
+) -> tuple[int, str]:
+    """(exit code, the last line: {"confronto": [...]}); each model's report is written to `out` (default stdout) as
+    one JSON line as soon as it is done. Nothing is written to the database: the session is rolled back."""
+    out = out or sys.stdout
+    models = list(LLM_MODELS) if getattr(args, "tutti", False) else list(args.modelli or [])
+    unknown = [m for m in models if m not in LLM_MODELS]
+    if unknown or not models:
+        return 1, json.dumps({"error": f"modello sconosciuto: {', '.join(unknown) or '(nessuno)'}",
+                              "modelli": list(LLM_MODELS)}, ensure_ascii=False)
+
+    def progress(model: str, i: int, total: int) -> None:
+        if i % 20 == 0 or i == total:
+            print(f"newsllm-valuta: {model} {i}/{total}", file=sys.stderr, flush=True)
+
+    def emit(report: dict) -> None:
+        print(json.dumps(report, ensure_ascii=False), file=out, flush=True)
+
+    async with sessionmaker() as session:
+        try:
+            reports = await newsllm_valuta.evaluate_many(
+                session, http, models, n=args.n, gravi=args.gravi, fino_a=args.fino_a or now or datetime.now(UTC),
+                progress=progress, emit=emit)
+        finally:
+            await session.rollback()
+    rows = newsllm_valuta.confronto(reports)
+    print(newsllm_valuta.tabella(rows), file=sys.stderr, flush=True)
+    code = 1 if any(r["risposte"]["non_raggiungibile"] for r in reports) else 0
+    return code, json.dumps({"confronto": rows}, ensure_ascii=False)
+
+
 async def run(args: argparse.Namespace) -> int:
+    if args.command == "newsllm-valuta":
+        async with httpx.AsyncClient() as http:
+            code, out = await run_newsllm_valuta(args, get_sessionmaker(), http)
+        print(out)
+        return code
     if args.command == "neurograph-export":
         async with httpx.AsyncClient() as http:
             code, out = await run_neurograph_export(args, get_sessionmaker(), http)

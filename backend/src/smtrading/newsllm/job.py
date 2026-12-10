@@ -92,7 +92,7 @@ class NewsLlmJob:
         """llama-swap's /running; None when the connector is off."""
         async with self._sm() as s:
             try:
-                prep = await gateway.prepare_source(s, settings.CONNECTOR)
+                prep = await settings.prepare(s, "classificazione")
             except SMTError:
                 return None
         async with gateway.client_factory() as http:

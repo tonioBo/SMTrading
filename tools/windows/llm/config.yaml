@@ -1,16 +1,237 @@
-# llama-swap v280: the local model of SMTrading («Notizie lette da un modello locale», spec 2026-12-08).
+# llama-swap v280: the local models of SMTrading («Notizie lette da un modello locale», spec 2026-12-08).
 # Written to D:\llm\llama-swap\config.yaml by install.ps1. llama-swap starts llama-server at the first request and
-# unloads it after 10 minutes without requests (ttl), so the GPU is free the rest of the time.
+# unloads it after 10 minutes without requests (ttl), so the GPU is free the rest of the time. One model at a time:
+# a request for another model unloads the current one first (a swap: a few seconds from the SSD).
 # Paths with forward slashes: llama-swap splits `cmd` like a shell, where a backslash is an escape.
-healthCheckTimeout: 120
+#
+# The news models are the backend's whitelist (smtrading.newsllm.client.MODELS), the others (code, embeddings) are
+# client.OTHER_MODELS: a unit test checks both against this file. Thinking: checked on each model's Hugging Face card
+# and chat template on 10/12 (client.HYBRID_THINKING / ALWAYS_REASONING say what the backend sends).
+#
+# Engines (macros):
+# - `motore`: the engine of the 4B model. install.ps1 -Motore vulkan (default: the Radeon RX 580, Vulkan build) or
+#   -Motore cuda (the NVIDIA card: the CUDA build). The value below is the Vulkan one; install.ps1 rewrites it.
+# - `cuda`: the CUDA build for everything else, ONE place: install.ps1 -CudaDir (default D:\llm\llama.cpp-b13132-cuda,
+#   b13132 of 09/12; fallback -CudaDir D:\llm\llama.cpp-b13082-cuda, b13082 of 08/12) rewrites it. With -Motore vulkan
+#   install.ps1 drops the block «solo cuda» below (those models need the 16 GB NVIDIA card).
+#
+# VRAM budget on the RTX 5060 Ti: 16 GB, ~0.8 GB taken by the Windows desktop, so ~15 GB for weights + KV cache +
+# compute buffers. A model that does not fit keeps part of its weights in the PC's RAM: MoE models with
+# `--n-cpu-moe N` (the experts of the first N layers on the CPU), dense ones with `-ngl N` (N layers on the GPU).
+# Tuning, for every such model: with the model loaded, read «CUDA0 model buffer size» in the log (llama-swap /ui →
+# Logs) and Task Manager → GPU → dedicated memory. More than ~1.5 GB free: lower N for --n-cpu-moe (raise it for
+# -ngl) by 2 and try again — faster; «out of memory» or the model not starting: the other way. The numbers below are
+# starting values from the file sizes and layer counts, not measured yet.
+healthCheckTimeout: 300
 logLevel: info
 
+macros:
+  motore: D:/llm/llama.cpp-b13082/llama-server.exe
+  cuda: D:/llm/llama.cpp-b13132-cuda/llama-server.exe
+
 models:
+  # Today's model (2.5 GB). On the RX 580 the flags are those that fit 4 GB (spike of 08/12); on the 16 GB card the
+  # same flags leave plenty of room.
   qwen3-4b-instruct-2507:
     cmd: >-
-      D:/llm/llama.cpp-b13082/llama-server.exe
+      ${motore}
       --host 127.0.0.1 --port ${PORT}
       -m D:/llm/models/qwen3-4b-instruct-2507-q4_k_m-unsloth.gguf
       -ngl 99 -c 4096 -fa on -ctk q8_0 -ctv q8_0 -ub 256
     checkEndpoint: /health
     ttl: 600
+
+  # --- solo cuda: inizio (install.ps1 -Motore vulkan drops everything down to «solo cuda: fine»)
+
+  # ---- news candidates, all on the GPU --------------------------------------------------------------------------
+  # Qwen3.5 9B (dense, hybrid attention: KV only on 8 of 32 layers; Q4_K_M 5.7 GB). Hybrid thinking, default off.
+  qwen3.5-9b:
+    cmd: >-
+      ${cuda}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/Qwen3.5-9B-Q4_K_M.gguf
+      -ngl 99 -c 16384 -fa on -ctk q8_0 -ctv q8_0
+      --reasoning off
+    checkEndpoint: /health
+    ttl: 600
+
+  # Gemma 4 12B (dense, sliding-window attention; Q4_K_M 7.1 GB). Hybrid thinking, default off.
+  gemma-4-12b-it:
+    cmd: >-
+      ${cuda}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/gemma-4-12b-it-Q4_K_M.gguf
+      -ngl 99 -c 16384 -fa on -ctk q8_0 -ctv q8_0
+      --reasoning off
+    checkEndpoint: /health
+    ttl: 600
+
+  # Qwen3 14B (dense, Q4_K_M 9.0 GB). Hybrid thinking, default ON: `--reasoning off` plus enable_thinking=false.
+  # VRAM: weights ~8.4 GiB + KV q8_0 16k ~1.4 GiB + compute ~0.5 GiB = ~10.5 GiB.
+  qwen3-14b:
+    cmd: >-
+      ${cuda}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/Qwen3-14B-Q4_K_M.gguf
+      -ngl 99 -c 16384 -fa on -ctk q8_0 -ctv q8_0
+      --reasoning off
+    checkEndpoint: /health
+    ttl: 600
+
+  # gpt-oss 20B (MoE 24 layers × 32 experts, MXFP4 experts + F16 rest, 13.8 GB). Harmony format, ALWAYS reasons: the
+  # backend asks reasoning_effort=low and leaves room for it; llama-server returns the reasoning apart. Should just
+  # fit; on «out of memory» add `--n-cpu-moe 2`.
+  gpt-oss-20b:
+    cmd: >-
+      ${cuda}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/gpt-oss-20b-F16.gguf
+      -ngl 99 -c 16384 -fa on -ctk q8_0 -ctv q8_0
+    checkEndpoint: /health
+    ttl: 600
+
+  # Gemma 4 26B-A4B (MoE 30 layers × 128 experts, UD-IQ4_XS 13.6 GB). Hybrid thinking, default off. Tight: 2 layers
+  # of experts on the CPU to start.
+  gemma-4-26b-a4b-it:
+    cmd: >-
+      ${cuda}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/gemma-4-26B-A4B-it-UD-IQ4_XS.gguf
+      -ngl 99 --n-cpu-moe 2 -c 16384 -fa on -ctk q8_0 -ctv q8_0
+      --reasoning off
+    checkEndpoint: /health
+    ttl: 600
+
+  # LFM2.5 24B-A2B (MoE 40 layers × 64 experts, attention on 10 of them; UD-Q4_K_XL 14.9 GB). Its template ALWAYS
+  # opens <think> (no switch): `--reasoning-budget 0` closes it at once; the backend strips what is left.
+  lfm2.5-24b-a2b:
+    cmd: >-
+      ${cuda}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/LFM2.5-24B-A2B-UD-Q4_K_XL.gguf
+      -ngl 99 --n-cpu-moe 4 -c 16384 -fa on -ctk q8_0 -ctv q8_0
+      --reasoning-budget 0
+    checkEndpoint: /health
+    ttl: 600
+
+  # ---- news candidates partly in the PC's RAM ----------------------------------------------------------------------
+  # Qwen3 30B-A3B Instruct 2507 (MoE 48 layers × 128 experts, Q4_K_M 18.6 GB; ~0.37 GB a layer). Non-thinking.
+  # Start: 18 layers of experts on the CPU (~12 GB on the GPU, ~6.5 GB of RAM).
+  qwen3-30b-a3b-instruct-2507:
+    cmd: >-
+      ${cuda}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf
+      -ngl 99 --n-cpu-moe 18 -c 16384 -fa on -ctk q8_0 -ctv q8_0
+    checkEndpoint: /health
+    ttl: 600
+
+  # Qwen3.6 35B-A3B (MoE 40 layers × 256 experts, hybrid attention; UD-IQ4_XS 17.7 GB; ~0.42 GB a layer). Hybrid
+  # thinking, default ON. Start: 10 layers of experts on the CPU (~4 GB of RAM).
+  qwen3.6-35b-a3b:
+    cmd: >-
+      ${cuda}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/Qwen3.6-35B-A3B-UD-IQ4_XS.gguf
+      -ngl 99 --n-cpu-moe 10 -c 16384 -fa on -ctk q8_0 -ctv q8_0
+      --reasoning off
+    checkEndpoint: /health
+    ttl: 600
+
+  # Qwen3.8 27B (DENSE 64 layers, hybrid attention; UD-IQ4_XS 14.4 GB; ~0.21 GB a layer). Hybrid thinking, default
+  # ON. Does not fit whole: 60 of ~65 layers on the GPU, small context. Dense layers on the CPU are slow: if 60 is too
+  # slow and memory allows, try 62.
+  qwen3.8-27b:
+    cmd: >-
+      ${cuda}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/Qwen3.8-27B-UD-IQ4_XS.gguf
+      -ngl 60 -c 8192 -fa on -ctk q8_0 -ctv q8_0
+      --reasoning off
+    checkEndpoint: /health
+    ttl: 600
+
+  # Qwen3.5 27B (DENSE 64 layers, hybrid attention; IQ4_XS 15 GB). Hybrid thinking, default off. Tighter than 3.8:
+  # 56 layers on the GPU to start, small context.
+  qwen3.5-27b:
+    cmd: >-
+      ${cuda}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/Qwen3.5-27B-IQ4_XS.gguf
+      -ngl 56 -c 8192 -fa on -ctk q8_0 -ctv q8_0
+      --reasoning off
+    checkEndpoint: /health
+    ttl: 600
+
+  # Qwen4 35B-A3B (MoE 40 layers × 256 experts; architecture «qwen4exp»). Split in two files: -m names the first,
+  # llama-server finds the second next to it. Hybrid thinking, default ON (effort «high»): `--reasoning off` plus
+  # enable_thinking=false (its template then sets effort «off»).
+  # UD-IQ3_XXS 28.7 GB (~0.68 GB a layer): 22 layers of experts on the CPU to start (~15 GB of RAM).
+  qwen4-35b-a3b-iq3:
+    cmd: >-
+      ${cuda}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf
+      -ngl 99 --n-cpu-moe 22 -c 16384 -fa on -ctk q8_0 -ctv q8_0
+      --reasoning off
+    checkEndpoint: /health
+    ttl: 600
+
+  # The same at UD-Q4_K_M, 35.2 GB (~0.85 GB a layer), better quality: 26 layers of experts on the CPU (~22 GB of RAM).
+  qwen4-35b-a3b-q4:
+    cmd: >-
+      ${cuda}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+      -ngl 99 --n-cpu-moe 26 -c 16384 -fa on -ctk q8_0 -ctv q8_0
+      --reasoning off
+    checkEndpoint: /health
+    ttl: 600
+
+  # ---- NOT for the news (not in the backend's whitelist) -----------------------------------------------------------
+  # Code assistants, for later.
+  # Qwen3 Coder 30B-A3B Instruct (MoE 48 layers × 128 experts, Q4_K_M 18.6 GB): as the 30B instruct, bigger context.
+  qwen3-coder-30b-a3b-instruct:
+    cmd: >-
+      ${cuda}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf
+      -ngl 99 --n-cpu-moe 20 -c 32768 -fa on -ctk q8_0 -ctv q8_0
+    checkEndpoint: /health
+    ttl: 600
+
+  # Qwen3 Coder Next (80B-A3B MoE, architecture «qwen3next», 48 layers × 512 experts; UD-IQ4_XS 38.4 GB, ~0.75 GB a
+  # layer): 34 layers of experts on the CPU (~26 GB of RAM).
+  qwen3-coder-next:
+    cmd: >-
+      ${cuda}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/Qwen3-Coder-Next-UD-IQ4_XS.gguf
+      -ngl 99 --n-cpu-moe 34 -c 32768 -fa on -ctk q8_0 -ctv q8_0
+    checkEndpoint: /health
+    ttl: 600
+
+  # Embedding models, for grouping similar news later (POST /v1/embeddings). The physical batch (-ub) must hold a
+  # whole input, so -b = -ub = context.
+  # Qwen3 Embedding 4B (Q8_0 4.3 GB): last-token pooling, as its card says.
+  qwen3-embedding-4b:
+    cmd: >-
+      ${cuda}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/Qwen3-Embedding-4B-Q8_0.gguf
+      --embedding --pooling last
+      -ngl 99 -c 8192 -b 8192 -ub 8192
+    checkEndpoint: /health
+    ttl: 600
+
+  # EmbeddingGemma 2 (UD-Q6_K_XL 0.25 GB, architecture «gemma-embedding2»): pooling from the file (mean).
+  embeddinggemma-2:
+    cmd: >-
+      ${cuda}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/embeddinggemma-2-UD-Q6_K_XL.gguf
+      --embedding
+      -ngl 99 -c 8192 -b 8192 -ub 8192
+    checkEndpoint: /health
+    ttl: 600
+  # --- solo cuda: fine
