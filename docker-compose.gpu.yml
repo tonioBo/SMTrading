@@ -1,0 +1,13 @@
+# «voce» on the NVIDIA card (RTX 5060 Ti, Docker Desktop + WSL2). Not active unless named explicitly:
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build voce
+# Back to the CPU image: docker compose up -d voce
+# The GPU image falls back to the CPU on its own when CUDA does not start (GET /salute -> "provider").
+# Notes in docs/superpowers/specs/2026-12-09-podcast-design.md («Voce sulla scheda video»).
+services:
+  voce:
+    build:
+      context: ./voce
+      args:
+        VARIANTE: gpu
+    image: smtrading-voce:gpu
+    gpus: all

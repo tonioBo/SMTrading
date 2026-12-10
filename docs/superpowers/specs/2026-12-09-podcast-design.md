@@ -66,3 +66,32 @@ Coqui XTTS-v2 (circa 11 minuti, licenza CPML non commerciale), Chatterbox Multil
 Scelta di Matteo dopo l'ascolto: **Kokoro**. Nell'immagine `voce` c'è solo Kokoro; l'API accetta un `motore` ma
 elenca e usa solo quelli installati. Ritocchi di naturalezza: velocità 0,93, pause fra frasi e paragrafi, leggero
 calore (equalizzazione e compressione) sulla voce, uno stacchetto diverso per ogni capitolo.
+
+## Voce sulla scheda video (pronta dal 10/12, da attivare all'arrivo della RTX 5060 Ti)
+
+Stessa immagine `voce` in variante GPU: `onnxruntime-gpu` 1.32.0 (CUDA 13 + cuDNN 9 dai pacchetti `nvidia-*`, supporta le
+Blackwell sm_120) al posto di `onnxruntime` CPU (`voce/requirements-gpu.txt`, argomento di build `VARIANTE=gpu`). Senza
+l'override l'immagine resta quella CPU di sempre. All'avvio il modello prova CUDA e, se non parte (nessuna scheda vista,
+driver o librerie mancanti), ricade da solo sulla CPU; `VOCE_PROVIDER=cpu` forza la CPU. `GET /salute` dice dove gira:
+`"provider": "CUDAExecutionProvider"` (scheda) o `"CPUExecutionProvider"`, e in `"provider_nota"` il motivo per cui non è
+sulla scheda.
+
+Il giorno dell'arrivo:
+
+1. Driver NVIDIA aggiornato su Windows (serve il ramo ≥ 580 per CUDA 13); Docker Desktop con backend WSL2. Prova:
+   `docker run --rm --gpus all ubuntu nvidia-smi` deve mostrare la RTX 5060 Ti.
+2. Dalla cartella del progetto: `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build voce`
+   (immagine `smtrading-voce:gpu`, circa 3 GB in più per le librerie CUDA).
+3. Verifica: `docker compose exec voce python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8095/salute').read().decode())"`
+   → `"provider": "CUDAExecutionProvider"`; nei log (`docker compose logs voce`) la riga «kokoro loaded (…, provider
+   CUDAExecutionProvider …)».
+4. Tempo: «Genera ora» dal portale e, nei log, la riga «episode …: …s audio, tts …s, total …s» (oggi su CPU circa 90 s
+   per un episodio di 4 minuti); da confrontare con le puntate precedenti.
+5. Se qualcosa non va: `docker compose up -d voce` torna all'immagine CPU (`smtrading-voce:local`). Se il provider resta
+   CPU con l'immagine GPU, il podcast funziona lo stesso: leggere `provider_nota`. Se invece il container non parte
+   («nvidia-container-cli: … no adapters were found») Docker non vede la scheda: tornare all'immagine CPU e controllare
+   driver e Docker Desktop (punto 1). Provata il 10/12 senza scheda: l'immagine GPU si costruisce, i test passano e, senza
+   `gpus`, sintetizza sulla CPU con `provider_nota` «CUDA non avviato».
+
+Con la voce sulla scheda si potranno riprovare voci più naturali (XTTS, Chatterbox: troppo lente su CPU il 09/12), vedi
+`docs/idee/2026-12-09-usi-scheda-video-16gb.md`, punto 2.

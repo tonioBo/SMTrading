@@ -16,7 +16,8 @@ def test_salute():
     with _client() as c:
         r = c.get("/salute")
         assert r.status_code == 200 and r.json() == {"ok": True, "voce": "if_sara", "motore": "finto",
-                                                     "motori": [{"motore": "finto", "voce": "if_sara"}]}
+                                                     "motori": [{"motore": "finto", "voce": "if_sara"}],
+                                                     "provider": "CPUExecutionProvider", "provider_nota": None}
 
 
 def test_motore_non_installato_422():

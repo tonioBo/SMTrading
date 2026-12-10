@@ -96,7 +96,10 @@ def crea_app(tts=None) -> FastAPI:
         if stato.tts is None:
             return JSONResponse({"ok": False, "errore": stato.errore or "modello in caricamento"}, status_code=503)
         return {"ok": True, "voce": stato.tts.voce, "motore": stato.tts.motore,
-                "motori": [{"motore": stato.tts.motore, "voce": stato.tts.voce}]}
+                "motori": [{"motore": stato.tts.motore, "voce": stato.tts.voce}],
+                # where the model runs: CUDAExecutionProvider (GPU) or CPUExecutionProvider, and why not the GPU
+                "provider": getattr(stato.tts, "provider", None),
+                "provider_nota": getattr(stato.tts, "provider_nota", None)}
 
     @app.post("/parla")
     async def parla(req: Parla):

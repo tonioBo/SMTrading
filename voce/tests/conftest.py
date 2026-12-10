@@ -13,6 +13,8 @@ class FintaTTS:
     motore = "finto"
     voce = "if_sara"
     sr = 24000
+    provider = "CPUExecutionProvider"
+    provider_nota = None
 
     def sintetizza(self, testo: str) -> np.ndarray:
         n = int(0.01 * len(testo.strip()) * self.sr)
