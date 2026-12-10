@@ -12,7 +12,15 @@ archive) AND the title is
   or none: the signals page's `open_entry`, read from the database) → «👀 IN OSSERVAZIONE · REA · segnale
   d'ingresso STR-406 (scatterebbe ora)» and «da tenere presente per l'ingresso». A held title with a signal too is
   IN PORTAFOGLIO, with a line «Anche in osservazione: …».
-The row keeps which case it was (`avviso_per`: portafoglio | osservazione, the page «Elaborazioni GPU» shows it).
+The row keeps which case it was (`avviso_per`: portafoglio | osservazione | indiretto, the page «Elaborazioni GPU»
+shows it).
+
+The enriched reading (spec 2026-12-10, prompt r3): the alert tells the Italian `riassunto`, the original headline
+under it («Titolo originale: …»); a news item whose principale is not ours but which names a title held on a
+real-money account as negatively hit (a secondary of `titoli`, direzione negativa) on a grave news item alerts that
+title as «indiretto» (`avviso_per` indiretto; only held, never watch); the 6-hour bound counts it on that title. The
+same fact told by several sources (`newsllm.fatti`) alerts once: a row whose fact already has a told member (an
+alert or a summary line), or a member earlier in the same round, is left alone (no alert, no summary line).
 At most one alert per symbol every ALERT_EVERY, whatever the case: the other grave rows of the symbol in that time
 (the same story told by several sources) wait (`in_riepilogo`) and are told together, as lines, in one summary
 message at the next round (`riepilogato`). At night the alerts ring too (owner 09/12: `LOUD_LIVE_HEADS`); the summary is sent silent.
@@ -34,7 +42,7 @@ from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -45,7 +53,7 @@ from smtrading.agents.access import portfolios_with_agents
 from smtrading.engine.models import FILLABLE_STATUSES, Order, OrderSide
 from smtrading.marketdata.cache import read_quote
 from smtrading.newsllm import rules
-from smtrading.newsllm.models import NewsClassification
+from smtrading.newsllm.models import NewsClassification, NewsFactMember
 from smtrading.portfolios.models import Portfolio, real_money_portfolio_ids
 from smtrading.positions.models import Position
 from smtrading.storico.dati_models import NewsRow
@@ -66,7 +74,7 @@ FOOTER = "Informazione, non un ordine."
 
 Holding = tuple[str, Decimal, Decimal | None]  # (portfolio, qty, result % or None)
 Watch = tuple[str, str]  # (portfolio, why: «segnale d'ingresso STR-406 (scatterebbe ora)» | «ordine d'ingresso aperto»)
-HELD, WATCHED = "portafoglio", "osservazione"
+HELD, WATCHED, INDIRECT = "portafoglio", "osservazione", "indiretto"
 WATCH_NOTE = "Da tenere presente per l'ingresso: non è in posizione su un conto reale."
 AGENT_ACTIVITY_TYPE = "news.grave"
 AGENT_TITLE_MAX = 300
@@ -95,14 +103,23 @@ def _watch_text(watch: list[Watch]) -> str:
 
 
 def render_alert(*, symbol: str, title: str, link: str | None, tipo: str | None, motivo: str | None,
-                 holdings: list[Holding], watch: list[Watch] | None = None) -> str:
-    """Held (`holdings` not empty): «📌 IN PORTAFOGLIO», the signals in `watch` mentioned; else «👀 IN OSSERVAZIONE»."""
+                 holdings: list[Holding], watch: list[Watch] | None = None, riassunto: str | None = None,
+                 indiretto_da: str | None = None) -> str:
+    """Held (`holdings` not empty): «📌 IN PORTAFOGLIO», the signals in `watch` mentioned; else «👀 IN OSSERVAZIONE».
+    `riassunto`: told first, the headline under it; `indiretto_da`: the news item is on that title (or «altro»), it
+    hits `symbol` indirectly."""
     watch = watch or []
     if holdings:
         head = "📌 IN PORTAFOGLIO · " + "; ".join(f"{name} · {_qty(qty)} {symbol}" for name, qty, _ in holdings)
     else:
         head = "👀 IN OSSERVAZIONE · " + _watch_text(watch)
-    lines = [head, f"🗞 REALE · notizia grave su {symbol}", title[:TITLE_MAX]]
+    what = (f"🗞 REALE · notizia grave che tocca {symbol} (indiretto: la notizia è su {indiretto_da})"
+            if indiretto_da else f"🗞 REALE · notizia grave su {symbol}")
+    lines = [head, what]
+    if riassunto:
+        lines += [riassunto[:TITLE_MAX], f"Titolo originale: {title[:TITLE_MAX]}"]
+    else:
+        lines.append(title[:TITLE_MAX])
     for name, qty, pct in holdings:
         lines.append(f"{name}: {_qty(qty)} in posizione, "
                      + (_pct(pct) if pct is not None else "risultato non disponibile"))
@@ -201,7 +218,8 @@ async def _send(session: AsyncSession, text: str) -> TelegramOutbox:
 
 
 async def _tell_agents(session: AsyncSession, *, symbol: str, c: NewsClassification, n: NewsRow,
-                       holdings: list[Holding], watch: list[Watch], sent: TelegramOutbox) -> int:
+                       holdings: list[Holding], watch: list[Watch], sent: TelegramOutbox,
+                       indiretto: bool = False) -> int:
     """The alert's `news.grave` feed rows, one per named real-money portfolio an agent can access."""
     held = {name: (qty, pct) for name, qty, pct in holdings}
     watched: dict[str, list[str]] = defaultdict(list)
@@ -224,6 +242,11 @@ async def _tell_agents(session: AsyncSession, *, symbol: str, c: NewsClassificat
             continue
         data: dict[str, Any] = {"symbol": symbol, "caso": HELD if label in held else WATCHED, "titolo": title,
                                 "link": n.link, "tipo": c.tipo, "motivo": c.motivo}
+        if c.riassunto:
+            data["riassunto"] = c.riassunto
+        if indiretto:
+            data["indiretto"] = True
+            data["simbolo_notizia"] = c.simbolo
         if label in held:
             qty, pct = held[label]
             data["qty"] = format(qty.normalize(), "f")
@@ -241,6 +264,44 @@ async def _tell_agents(session: AsyncSession, *, symbol: str, c: NewsClassificat
     return rows
 
 
+def _subject(c: NewsClassification) -> str:
+    """The title a row was told about: its principale, or the held secondary of an indirect alert."""
+    if c.avviso_per == INDIRECT:
+        return next((t["simbolo"] for t in c.titoli or [] if t.get("simbolo") != c.simbolo
+                     and t.get("direzione") == "negativa"), c.simbolo or "?")
+    return c.simbolo or "?"
+
+
+def _negative_secondaries(c: NewsClassification) -> list[str]:
+    return [t["simbolo"] for t in c.titoli or []
+            if isinstance(t, dict) and t.get("simbolo") and t.get("simbolo") != c.simbolo
+            and t.get("ruolo") != "principale" and t.get("direzione") == "negativa"]
+
+
+async def _facts(session: AsyncSession, news_ids: list[int]) -> tuple[dict[int, int], set[int]]:
+    """(news id → its fact, the facts already told: a member with a row alerted or in a summary)."""
+    if not news_ids:
+        return {}, set()
+    of = dict((await session.execute(select(NewsFactMember.news_id, NewsFactMember.fatto_id)
+                                      .where(NewsFactMember.news_id.in_(news_ids)))).all())
+    if not of:
+        return {}, set()
+    told = set((await session.scalars(
+        select(NewsFactMember.fatto_id).join(NewsClassification, NewsClassification.news_id == NewsFactMember.news_id)
+        .where(NewsFactMember.fatto_id.in_(set(of.values())), NewsClassification.avviso.is_not(None),
+               NewsFactMember.news_id.not_in(news_ids)))).all())
+    return of, told
+
+
+async def _last_alert(session: AsyncSession, symbol: str) -> datetime | None:
+    """The last alert on `symbol`: as the principale (any case but indiretto), or indirectly."""
+    return await session.scalar(select(func.max(NewsClassification.avvisato_at)).where(
+        NewsClassification.avviso == "inviato",
+        or_(and_(NewsClassification.simbolo == symbol,
+                 or_(NewsClassification.avviso_per.is_(None), NewsClassification.avviso_per != INDIRECT)),
+            and_(NewsClassification.avviso_per == INDIRECT, NewsClassification.simboli.contains([symbol])))))
+
+
 async def _summary(session: AsyncSession) -> int:
     waiting = (await session.execute(
         select(NewsClassification, NewsRow.title).join(NewsRow, NewsRow.id == NewsClassification.news_id)
@@ -248,7 +309,7 @@ async def _summary(session: AsyncSession) -> int:
         .order_by(NewsRow.published_at, NewsClassification.id))).all()
     if not waiting:
         return 0
-    await _send(session, render_summary([(c.simbolo or "?", t) for c, t in waiting]))
+    await _send(session, render_summary([(_subject(c), c.riassunto or t) for c, t in waiting]))
     for c, _ in waiting:
         c.avviso = "riepilogato"
     return len(waiting)
@@ -264,16 +325,29 @@ async def sentinel_alerts(session: AsyncSession, redis: Any, row_ids: list[int],
         cands = (await session.execute(
             select(NewsClassification, NewsRow).join(NewsRow, NewsRow.id == NewsClassification.news_id)
             .where(NewsClassification.id.in_(row_ids), NewsClassification.esito == "ok",
-                   NewsClassification.simbolo.is_not(None), NewsClassification.avviso.is_(None),
+                   NewsClassification.avviso.is_(None),
+                   or_(NewsClassification.simbolo.is_not(None), NewsClassification.simboli != []),
                    or_(NewsClassification.grave_modello.is_(True), NewsClassification.grave_regola.is_(True)),
                    NewsRow.published_at >= now - MAX_AGE,
                    ~exists().where(told.news_id == NewsClassification.news_id, told.id != NewsClassification.id,
                                    told.avviso.is_not(None)))  # already told under another version
             .order_by(NewsRow.published_at.desc(), NewsClassification.id))).all()
+        fact_of, facts_told = await _facts(session, [n.id for _, n in cands])
         groups: dict[str, list[tuple[NewsClassification, NewsRow]]] = defaultdict(list)
+        indirect: dict[str, list[tuple[NewsClassification, NewsRow]]] = defaultdict(list)
+        seen_facts: set[int] = set()
         for c, n in cands:
-            if rules.final_grave(n.title, grave_modello=c.grave_modello, grave_regola=c.grave_regola):
+            if not rules.final_grave(n.title, grave_modello=c.grave_modello, grave_regola=c.grave_regola):
+                continue
+            fid = fact_of.get(n.id)
+            if fid is not None:  # the same fact told already, or by an earlier row of this round: once only
+                if fid in facts_told or fid in seen_facts:
+                    continue
+                seen_facts.add(fid)
+            if c.simbolo:
                 groups[c.simbolo].append((c, n))
+            for sec in _negative_secondaries(c):
+                indirect[sec].append((c, n))
         watching = await _watch(session, redis, set(groups))
         for symbol, items in groups.items():
             holdings = await _holdings(session, redis, symbol)
@@ -281,19 +355,37 @@ async def sentinel_alerts(session: AsyncSession, redis: Any, row_ids: list[int],
             if not holdings and not watch:
                 continue
             kind = HELD if holdings else WATCHED
-            last = await session.scalar(select(func.max(NewsClassification.avvisato_at)).where(
-                NewsClassification.simbolo == symbol, NewsClassification.avviso == "inviato"))
+            last = await _last_alert(session, symbol)
             rest = items
             if last is None or now - last >= ALERT_EVERY:
                 c, n = items[0]
                 row = await _send(session, render_alert(symbol=symbol, title=n.title, link=n.link, tipo=c.tipo,
-                                                        motivo=c.motivo, holdings=holdings, watch=watch))
+                                                        motivo=c.motivo, holdings=holdings, watch=watch,
+                                                        riassunto=c.riassunto))
                 await _tell_agents(session, symbol=symbol, c=c, n=n, holdings=holdings, watch=watch, sent=row)
                 c.avviso, c.avvisato_at, c.avviso_per = "inviato", now, kind
                 sent += 1
                 rest = items[1:]
             for c, _ in rest:
                 c.avviso, c.avviso_per = "in_riepilogo", kind
+        for symbol, items in indirect.items():  # held titles hit by a grave news item on another company
+            items = [(c, n) for c, n in items if c.avviso is None]
+            if not items:
+                continue
+            holdings = await _holdings(session, redis, symbol)
+            if not holdings:
+                continue
+            last = await _last_alert(session, symbol)
+            if last is not None and now - last < ALERT_EVERY:
+                continue  # told in the last 6 hours: the agents find it with get_news
+            c, n = items[0]
+            row = await _send(session, render_alert(symbol=symbol, title=n.title, link=n.link, tipo=c.tipo,
+                                                    motivo=c.motivo, holdings=holdings, riassunto=c.riassunto,
+                                                    indiretto_da=c.simbolo or "altro"))
+            await _tell_agents(session, symbol=symbol, c=c, n=n, holdings=holdings, watch=[], sent=row,
+                               indiretto=True)
+            c.avviso, c.avvisato_at, c.avviso_per = "inviato", now, INDIRECT
+            sent += 1
     await session.flush()
     if sent or told_n:
         log.info("news sentinel: %d alert(s), %d news in a summary", sent, told_n)
@@ -305,5 +397,5 @@ async def alerts_today(session: AsyncSession, since: datetime) -> int:
         NewsClassification.avviso == "inviato", NewsClassification.avvisato_at >= since)) or 0)
 
 
-__all__ = ["AGENT_ACTIVITY_TYPE", "AGENT_NOTE", "ALERT_EVERY", "HELD", "MAX_AGE", "WATCHED", "alerts_today", "render_alert", "render_summary",
+__all__ = ["AGENT_ACTIVITY_TYPE", "AGENT_NOTE", "ALERT_EVERY", "HELD", "INDIRECT", "MAX_AGE", "WATCHED", "alerts_today", "render_alert", "render_summary",
            "sentinel_alerts"]

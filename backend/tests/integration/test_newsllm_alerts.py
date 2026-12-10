@@ -388,3 +388,84 @@ async def test_held_back_news_and_summaries_add_no_feed_rows(db_session, redis):
     await alerts.sentinel_alerts(db_session, redis, [first.id, second.id], now=NOW)
     await alerts.sentinel_alerts(db_session, redis, [], now=NOW + timedelta(minutes=15))  # the summary
     assert len(await outbox(db_session)) == 2 and len(await feed_rows(db_session)) == 1
+
+
+async def _fact(session, *rows):
+    """The news of `rows` as one fact told by several sources."""
+    from smtrading.newsllm.models import NewsFact, NewsFactMember
+
+    first = await session.get(NewsRow, rows[0].news_id)
+    f = NewsFact(simbolo=rows[0].simbolo, primo_news_id=first.id, prima_at=first.published_at,
+                 ultima_at=first.published_at, n_fonti=len(rows))
+    session.add(f)
+    await session.flush()
+    for i, r in enumerate(rows):
+        n = await session.get(NewsRow, r.news_id)
+        session.add(NewsFactMember(news_id=n.id, fatto_id=f.id, chiave=f"k{f.id}", simbolo=r.simbolo,
+                                   published_at=n.published_at, come="primo" if i == 0 else "simili"))
+    await session.flush()
+    return f
+
+
+async def test_same_fact_alerts_once_even_after_6_hours(db_session, redis):
+    """A grave fact told by three sources: one alert; the other sources, in the same round or later, never alert nor
+    go in a summary."""
+    await held(db_session)
+    a = await grave(db_session, "BNP Paribas cuts Tesla to Underperform", hours_ago=3)
+    b = await grave(db_session, "Tesla downgraded to Underperform at BNP", hours_ago=2)
+    c = await grave(db_session, "BNP turns bearish on Tesla, cuts to Underperform", hours_ago=1)
+    await _fact(db_session, a, b, c)
+    out = await alerts.sentinel_alerts(db_session, redis, [a.id, b.id], now=NOW)
+    assert out == {"avvisi": 1, "riepilogo": 0}
+    assert [a.avviso, b.avviso].count("inviato") == 1
+    assert "in_riepilogo" not in (a.avviso, b.avviso)
+    out = await alerts.sentinel_alerts(db_session, redis, [c.id], now=NOW + timedelta(hours=7))
+    assert out == {"avvisi": 0, "riepilogo": 0} and c.avviso is None
+    assert len(await outbox(db_session)) == 1
+
+
+async def test_secondary_negative_held_alerts_indirect(db_session, redis):
+    """A grave news item on another company that names a held title as negatively hit: an «indiretto» alert."""
+    await held(db_session, "AMD")
+    c = await grave(db_session, "Nvidia wins Microsoft order, AMD loses out after probe", symbol="NVDA")
+    c.riassunto = "Microsoft dà la commessa a Nvidia; AMD la perde."
+    c.titoli = [{"simbolo": "NVDA", "ruolo": "principale", "direzione": "positiva"},
+                {"simbolo": "AMD", "ruolo": "concorrente", "direzione": "negativa"}]
+    c.simboli = ["NVDA", "AMD"]
+    await db_session.flush()
+    out = await alerts.sentinel_alerts(db_session, redis, [c.id], now=NOW)
+    assert out == {"avvisi": 1, "riepilogo": 0}
+    [m] = await outbox(db_session)
+    lines = m.text.splitlines()
+    assert lines[0].startswith("📌 IN PORTAFOGLIO · REA · 10 AMD")
+    assert lines[1] == "🗞 REALE · notizia grave che tocca AMD (indiretto: la notizia è su NVDA)"
+    assert lines[2] == "Microsoft dà la commessa a Nvidia; AMD la perde."
+    assert lines[3] == "Titolo originale: Nvidia wins Microsoft order, AMD loses out after probe"
+    assert (c.avviso, c.avviso_per) == ("inviato", "indiretto")
+    # a second grave news hitting AMD indirectly within 6 hours: no new alert
+    d = await grave(db_session, "Nvidia takes another AMD customer amid probe", symbol="NVDA")
+    d.titoli = [{"simbolo": "AMD", "ruolo": "concorrente", "direzione": "negativa"}]
+    d.simboli = ["NVDA", "AMD"]
+    await db_session.flush()
+    out = await alerts.sentinel_alerts(db_session, redis, [d.id], now=NOW + timedelta(minutes=15))
+    assert out["avvisi"] == 0
+
+
+async def test_secondary_not_held_or_not_negative_no_alert(db_session, redis):
+    p = await held(db_session, "AMD")
+    await signals_cache(redis, (p, "STR-1", "INTC", True, False))
+    c = await grave(db_session, "Nvidia wins order amid probe", symbol="NVDA")
+    c.titoli = [{"simbolo": "AMD", "ruolo": "concorrente", "direzione": "neutra"},
+                {"simbolo": "INTC", "ruolo": "concorrente", "direzione": "negativa"}]  # INTC only watched
+    c.simboli = ["NVDA", "AMD", "INTC"]
+    await db_session.flush()
+    out = await alerts.sentinel_alerts(db_session, redis, [c.id], now=NOW)
+    assert out == {"avvisi": 0, "riepilogo": 0} and await outbox(db_session) == []
+
+
+def test_render_alert_riassunto_then_title():
+    text = alerts.render_alert(symbol="TSLA", title="BNP Paribas cuts Tesla to Underperform", link=None,
+                               tipo="giudizio_analisti", motivo="Downgrade", holdings=[("REA", D(10), None)],
+                               riassunto="BNP Paribas declassa Tesla a Underperform.")
+    assert text.splitlines()[1:4] == ["🗞 REALE · notizia grave su TSLA", "BNP Paribas declassa Tesla a Underperform.",
+                                      "Titolo originale: BNP Paribas cuts Tesla to Underperform"]

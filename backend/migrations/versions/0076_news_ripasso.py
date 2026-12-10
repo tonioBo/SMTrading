@@ -8,6 +8,8 @@
   `ok` row of each news item.
 - `news_testi`: the provider's text of a news item, from legal API fields only (Finnhub/Alpaca `summary`,
   Alpaca/Benzinga `content` when the connector's `news_content` is on), HTML stripped and cut.
+- `avviso_per` also `indiretto`: a sentinel alert on a held title the news names as negatively hit (a secondary
+  title), not the news item's principale.
 - `news_fatti` / `news_fatto_membri`: the same fact told by several sources: one fact, its members, the number of
   sources and the first one.
 
@@ -40,6 +42,9 @@ def upgrade() -> None:
     op.add_column("news_classifications", sa.Column("corrente", sa.Boolean(), nullable=False,
                                                     server_default=sa.text("false")))
     op.execute(BACKFILL_CURRENT)
+    op.drop_constraint("ck_news_classifications_avviso_per", "news_classifications", type_="check")
+    op.create_check_constraint("ck_news_classifications_avviso_per", "news_classifications",
+                               "avviso_per is null or avviso_per in ('portafoglio', 'osservazione', 'indiretto')")
     op.create_index("uq_news_classifications_corrente", "news_classifications", ["news_id"], unique=True,
                     postgresql_where=sa.text("corrente"))
     op.create_index("ix_news_classifications_simboli", "news_classifications", ["simboli"],
@@ -84,6 +89,10 @@ def downgrade() -> None:
     op.drop_table("news_fatto_membri")
     op.drop_table("news_fatti")
     op.drop_table("news_testi")
+    op.drop_constraint("ck_news_classifications_avviso_per", "news_classifications", type_="check")
+    op.execute("UPDATE news_classifications SET avviso_per = 'portafoglio' WHERE avviso_per = 'indiretto'")
+    op.create_check_constraint("ck_news_classifications_avviso_per", "news_classifications",
+                               "avviso_per is null or avviso_per in ('portafoglio', 'osservazione')")
     op.drop_index("ix_news_classifications_simboli", table_name="news_classifications")
     op.drop_index("uq_news_classifications_corrente", table_name="news_classifications")
     for col in ("corrente", "titoli_scartati", "simboli", "titoli", "riassunto"):

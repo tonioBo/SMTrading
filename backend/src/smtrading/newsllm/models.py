@@ -16,11 +16,11 @@ from decimal import Decimal
 from sqlalchemy import (
     BigInteger,
     Boolean,
-    Integer,
     CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     Numeric,
     SmallInteger,
     String,
@@ -35,7 +35,7 @@ from smtrading.common.db import Base
 
 ESITI = ("ok", "errore")
 AVVISI = ("inviato", "in_riepilogo", "riepilogato")
-AVVISO_PER = ("portafoglio", "osservazione")
+AVVISO_PER = ("portafoglio", "osservazione", "indiretto")
 TESTO_FONTI = ("summary", "content")
 COME = ("primo", "titolo", "simili", "modello")
 
@@ -47,7 +47,7 @@ class NewsClassification(Base):
         CheckConstraint("esito in ('ok', 'errore')", name="ck_news_classifications_esito"),
         CheckConstraint("avviso is null or avviso in ('inviato', 'in_riepilogo', 'riepilogato')",
                         name="ck_news_classifications_avviso"),
-        CheckConstraint("avviso_per is null or avviso_per in ('portafoglio', 'osservazione')",
+        CheckConstraint("avviso_per is null or avviso_per in ('portafoglio', 'osservazione', 'indiretto')",
                         name="ck_news_classifications_avviso_per"),
         Index("ix_news_classifications_classified_at", "classified_at"),
         Index("ix_news_classifications_version_simbolo", "version", "simbolo"),
