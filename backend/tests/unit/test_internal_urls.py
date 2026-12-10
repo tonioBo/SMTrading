@@ -127,6 +127,8 @@ async def _sent_paths() -> set[tuple[str, str]]:
     async with PaperclipIssues(cfg, transport=t) as i:
         await _quiet(i.agents())
         await _quiet(i.create_issue(title="t", description="d", assignee_agent_id="a1"))
+        await _quiet(i.create_issue_record(title="t", description="d",
+                                           assignee_agent_id="a1"))
         await _quiet(i.open_issue_with_title("t"))
         await _quiet(i.open_identifiers())
     return sent

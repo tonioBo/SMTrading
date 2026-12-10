@@ -31,6 +31,8 @@ quantity finer than that is refused (422).
 Alpaca fees apart from the orders (as the paper API answered on 25/11): `alpaca_charge_fee`
 takes a regulatory fee out of the cash and lists it as a FEE activity (GET
 /v2/account/activities/FEE: `after`, `direction`, `page_size`, `page_token`).
+`alpaca_cash_activity` moves cash in or out and lists it as a non-trade activity (CSD,
+CSW, INT, DIV...: GET /v2/account/activities?activity_types=..., same paging).
 """
 
 import itertools
@@ -154,6 +156,7 @@ class FakeLiveBroker:
         self.alpaca_crypto_tier = 1
         self.alpaca_assets: dict[str, dict | None] = {}  # symbol -> asset fields override
         self.alpaca_fees: list[dict] = []  # the FEE activities, oldest first
+        self.alpaca_activities: list[dict] = []  # the cash activities, oldest first
         self.t212 = _Account("EUR")
         self.etoro = {"demo": _EtoroEnv(), "real": _EtoroEnv()}
         self.etoro_partial_close = True  # allowPartialClosePosition of every instrument
@@ -246,9 +249,30 @@ class FakeLiveBroker:
             self.alpaca.cash -= amount
             return fid
 
-    def _alpaca_activities(self, params) -> httpx.Response:
+    def alpaca_cash_activity(self, kind: str, amount: Decimal, day: str,
+                             symbol: str | None = None) -> str:
+        """Cash moved in (amount > 0) or out of the account on `day` (YYYY-MM-DD), listed
+        as a non-trade activity of type `kind`; its id."""
+        with self._lock:
+            aid = f"{day.replace('-', '')}000000000::cash-{next(self._ids)}"
+            row = {"id": aid, "activity_type": kind, "date": day,
+                   "net_amount": _num(amount), "status": "executed",
+                   "description": f"{kind} {_num(amount)}"}
+            if symbol:
+                row.update(symbol=symbol, qty="1", per_share_amount=_num(amount))
+            self.alpaca_activities.append(row)
+            self.alpaca.cash += amount
+            return aid
+
+    def _alpaca_activities(self, params, source: list[dict] | None = None
+                           ) -> httpx.Response:
         after = params.get("after")
-        rows = [a for a in self.alpaca_fees if after is None or a["date"] > after]
+        rows = [a for a in (self.alpaca_fees if source is None else source)
+                if after is None or a["date"] > after]
+        types = params.get("activity_types")
+        if types:
+            wanted = set(types.split(","))
+            rows = [a for a in rows if a["activity_type"] in wanted]
         token = params.get("page_token")
         if token:
             ids = [a["id"] for a in rows]
@@ -282,6 +306,8 @@ class FakeLiveBroker:
                 "crypto_status": "INACTIVE", "crypto_tier": self.alpaca_crypto_tier})
         if (method, path) == ("GET", "/v2/account/activities/FEE"):
             return self._alpaca_activities(params)
+        if (method, path) == ("GET", "/v2/account/activities"):
+            return self._alpaca_activities(params, self.alpaca_activities)
         if (method, path) == ("GET", "/v2/positions"):
             return httpx.Response(200, json=[
                 self._alpaca_position(s, q) for s, q in acct.positions.items()])

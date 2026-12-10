@@ -70,3 +70,39 @@ async def test_transport_still_refuses_other_writes():
     async with _client(handler) as client:
         with pytest.raises(RuntimeError, match=WRITE_REFUSED):
             await client._http.request("PATCH", "/api/companies/co1/issues/i1", json={})
+
+
+async def test_create_issue_record_returns_id_and_identifier():
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path))
+        return httpx.Response(201, json={"id": "u-1", "identifier": "SMT-7"})
+
+    async with _client(handler) as client:
+        assert await client.create_issue_record(
+            title="t", description="d", assignee_agent_id="a1", priority="high") == (
+            "u-1", "SMT-7")
+        assert await client.create_issue(title="t", description="d",
+                                         assignee_agent_id="a1") == "SMT-7"
+    assert seen == [("POST", "/api/companies/co1/issues")] * 2
+
+
+@pytest.mark.parametrize("method, path", [
+    ("POST", "/api/companies/co1/issues/i1/comments"),  # not the company's issues
+    ("POST", "/api/companies/co2/issues"),  # another company
+    ("POST", "/api/agents/a1/runtime-state/reset-session"),
+    ("POST", "/api/companies/co1/agents"),
+    ("PUT", "/api/companies/co1/issues"),
+    ("PATCH", "/api/issues/i1"),
+    ("DELETE", "/api/companies/co1/issues"),
+])
+async def test_the_only_write_is_creating_an_issue_in_the_company(method, path):
+    """The money movements' CEO issue added no write path: every other write is refused
+    before any network I/O."""
+    def handler(request):
+        raise AssertionError("network reached")
+
+    async with _client(handler) as client:
+        with pytest.raises(RuntimeError, match=WRITE_REFUSED):
+            await client._http.request(method, path, json={})

@@ -95,9 +95,12 @@ def _queue(session: AsyncSession) -> list[tuple]:
     return session.info.setdefault(POST_COMMIT_KEY, [])
 
 
-def queue_event(session: AsyncSession, type: str, payload: dict) -> None:
+def queue_event(session: AsyncSession, type: str, payload: dict, *,
+                record: bool = True) -> None:
+    """`record=False`: the Redis event only, no activity (the caller records a richer one,
+    e.g. `cash.movement` for a deposit on a real account)."""
     _queue(session).append(("event", type, payload))
-    draft = activity_for_event(type, payload)
+    draft = activity_for_event(type, payload) if record else None
     if draft is not None:
         record_activity(
             session, draft,

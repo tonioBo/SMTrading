@@ -1358,6 +1358,18 @@
           "kind": "lavoro"
         },
         {
+          "title": "Avvisi e registro dei movimenti di soldi sui conti reali",
+          "status": "fatto",
+          "detail": "Decisione di Matteo del 10/12: avviso Telegram, anche di notte, quando entrano o escono soldi dai conti reali. Per Alpaca i movimenti (versamenti, prelievi, interessi della liquidità, dividendi) entrano da soli nel nostro registro; per eToro, dove si possono solo dedurre dalla cassa, arriva l'avviso e la registrazione resta dal portale.",
+          "refs": [
+            "docs/superpowers/specs/2026-12-10-movimenti-soldi-conti-reali-design.md",
+            "docs/superpowers/plans/2026-12-10-movimenti-soldi-conti-reali.md",
+            "docs/superpowers/plans/2026-12-10-movimenti-agenti.md"
+          ],
+          "owner": "entrambi",
+          "kind": "lavoro"
+        },
+        {
           "title": "Ritiro dei portafogli di prova",
           "status": "fatto",
           "kind": "lavoro",

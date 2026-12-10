@@ -3375,3 +3375,63 @@ export interface LavoriNotturni {
     gruppi: NightStrategyGroup[];
   };
 }
+
+/** «Movimenti dei conti reali» (brokers.cash_movements, Matteo 10/12). */
+export type CashMovementCategory = "versamento" | "prelievo" | "interessi" | "dividendo" | "non_spiegato";
+export type CashMovementStatus = "registrato" | "abbinato" | "solo_avviso" | "da_registrare" | "ignorato";
+
+export interface CashMovement {
+  id: number;
+  link_id: string;
+  link_name: string;
+  broker_id: string;
+  kind: string;
+  category: CashMovementCategory;
+  day: string;
+  amount: string;
+  currency: string;
+  symbol: string | null;
+  status: CashMovementStatus;
+  journal_id: string | null;
+  portfolio_id: string | null;
+  portfolio_name: string | null;
+  note: string | null;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  created_at: string;
+  /** the account's value in EUR before and after the movement (told to the agents) */
+  value_before_eur?: string | null;
+  value_after_eur?: string | null;
+  /** the CEO's Paperclip issue of a 10 % change: null = not due */
+  ceo_status?: "da_avvisare" | "avvisato" | "spento" | "non_inviato" | null;
+  ceo_issue_identifier?: string | null;
+  ceo_error?: string | null;
+}
+
+export interface CashMovementFilters {
+  link_id: string;
+  category: string;
+}
+
+export interface CashMovementSettings {
+  alerts: boolean;
+  auto_book: boolean;
+  ceo: boolean;
+}
+
+export interface CashMovementAccount {
+  link_id: string;
+  name: string;
+  kind: string;
+  enabled: boolean;
+  portfolios: { id: string; name: string }[];
+  last_read_at: string | null;
+  last_outcome: string | null;
+  last_error: string | null;
+  error_since: string | null;
+}
+
+export interface CashMovementsStatus {
+  accounts: CashMovementAccount[];
+  settings: CashMovementSettings;
+}

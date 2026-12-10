@@ -86,6 +86,8 @@ singoli ordini.
     revisione del venerdì, `get_lab_status`): `all_met` → `new` (poi «STRATEGIA APPROVATA
     LAB-n · <codice>» al PM); `reale_ready` → `new_reale`; `stale` → `ritirata`; notti
     senza segnali → tieni o chiudi le posizioni. Mai più di 5 `sperimentale` → §LAB2.
+12. **«… capitale da … a …»** (da SMTrading: conto reale cambiato di almeno il 10%) o
+    `cash.movement` nel feed → §C26: rivedi dimensioni e ripartizione, `log_decision`.
 
 ### Lezioni e regole del team
 

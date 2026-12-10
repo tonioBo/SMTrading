@@ -707,9 +707,12 @@ async def _cash_move(
     mover: Callable[..., Awaitable[Journal]], portfolio_id: UUID, body: CashMoveIn,
     admin, session: AsyncSession, redis, idem: Idempotency, *,
     live_guard: tuple[Request, MemoQuoteSource] | None = None,
+    qs: MemoQuoteSource | None = None,
 ):
     """A deposit or withdrawal; with `live_guard` (deposits) a portfolio linked to a
-    real-money link needs the cash at the broker first (brokers.live.deposit)."""
+    real-money link needs the cash at the broker first (brokers.live.deposit). On a
+    real-money portfolio the move is alerted and told to the agents as `cash.movement`
+    (with `qs`), instead of the plain `portfolio.cash` activity."""
     async def run() -> dict:
         broker = None
         if live_guard is not None:  # read before any lock, no transaction open (R9)
@@ -727,10 +730,22 @@ async def _cash_move(
             currency = body.currency or portfolio.base_currency
             if live_guard is not None and amount > 0:
                 await check_live_deposit(session, portfolio, broker, amount, currency)
+            from smtrading.brokers.cash_movements import (  # (circular)
+                alert_portal_move,
+                is_real,
+            )
+            from smtrading.common.money import quantize_money
+
+            real = await is_real(session, portfolio)
             journal = await mover(
                 session, portfolio_id, amount, currency,
                 author_id=admin.email, reason=(body.reason or "").strip() or None,
+                activity=not (real and qs is not None),
             )
+            ccy = currency.strip().upper()
+            await alert_portal_move(session, portfolio, quantize_money(amount, ccy), ccy,
+                                    deposit=mover is deposit, journal=journal, qs=qs,
+                                    author=admin.email)
             out = {
                 "journal": journal_dto(journal),
                 "cash": to_jsonable(await get_cash_balances(session, portfolio_id)),
@@ -747,15 +762,16 @@ async def deposit_cash(
     idem: Annotated[Idempotency, Depends(idempotent("deposit"))],
 ):
     return await _cash_move(deposit, portfolio_id, body, admin, session, redis, idem,
-                            live_guard=(request, qs))
+                            live_guard=(request, qs), qs=qs)
 
 
 @router.post("/portfolios/{portfolio_id}/withdraw")
 async def withdraw_cash(
     portfolio_id: UUID, body: CashMoveIn, admin: CurrentAdmin, session: DbSession,
-    redis: RedisClient, idem: Annotated[Idempotency, Depends(idempotent("withdraw"))],
+    redis: RedisClient, qs: Quotes,
+    idem: Annotated[Idempotency, Depends(idempotent("withdraw"))],
 ):
-    return await _cash_move(withdraw, portfolio_id, body, admin, session, redis, idem)
+    return await _cash_move(withdraw, portfolio_id, body, admin, session, redis, idem, qs=qs)
 
 
 @router.post("/portfolios/{portfolio_id}/broker-fees")

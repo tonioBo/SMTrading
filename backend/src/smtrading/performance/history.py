@@ -400,8 +400,11 @@ def _item(p: Portfolio, points: list[Point], goal: dict[str, Any] | None,
         "change_pct": change_pct,
         "goal": goal,
         "flows": flows,
+        # only the flows the last point already holds: a deposit booked after it (before
+        # the next snapshot) is not in `change_eur` yet and would read as a loss
         "flows_eur": (None if flows is None
-                      else _eur(sum((f["eur"] for f in flows), Decimal(0)))),
+                      else _eur(sum((f["eur"] for f in flows
+                                     if not points or f["ts"] <= points[-1][0]), Decimal(0)))),
     }
 
 

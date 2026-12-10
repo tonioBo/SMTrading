@@ -17,6 +17,7 @@ import Fees from "@/pages/Fees";
 import Goals from "@/pages/Goals";
 import LiveAudit from "@/pages/LiveAudit";
 import Login from "@/pages/Login";
+import CashMovements from "@/pages/CashMovements";
 import Markets from "@/pages/Markets";
 import McpLog from "@/pages/McpLog";
 import NeurographLab from "@/pages/NeurographLab";
@@ -76,6 +77,7 @@ export const routes: RouteObject[] = [
           { path: "connettori", element: <Connectors /> },
           { path: "broker", element: <Brokers /> },
           { path: "riconciliazione", element: <Reconciliation /> },
+          { path: "movimenti-conti-reali", element: <CashMovements /> },
           { path: "registro-denaro-reale", element: <LiveAudit /> },
           { path: "notifiche", element: <Notifications /> },
           { path: "decisioni", element: <Decisions /> },
