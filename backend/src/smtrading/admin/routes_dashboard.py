@@ -7,6 +7,11 @@ an admin session (router level). Read-only: nothing is committed.
   day P&Ls; `day_pnl_pct` is the summed day P&L over the summed day_open equity of the
   portfolios with a defined day %. An unreadable heartbeat gives `worker_heartbeat_age_s`
   null.
+- `GET /api/dashboard/recent-executions?limit=15`: «Ultimi eseguiti» (Matteo 10/12), the
+  last filled orders of the general views' portfolios with their orders rejected in the
+  last 7 days, newest first, at most `limit` (1–15) rows; each sell with its realized
+  result on the average cost (`performance.executions`). `portfolio_ids` lists the
+  portfolios it covers (the web app refetches on their order.filled / order.rejected).
 - `GET /api/weekly-goal`: the weekly goal of the home page (total and per portfolio, from
   `telegram.weekly_goal`, the same figures as the Telegram goal line).
 - `GET /api/dashboard/equity?period=`: the `periodic` snapshots binned in SQL (UTC) to
@@ -47,7 +52,7 @@ from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from redis.exceptions import RedisError
 from sqlalchemy import and_, func, select, text
 from sqlalchemy.dialects.postgresql import distinct_on
@@ -60,6 +65,7 @@ from smtrading.common.heartbeat import heartbeat_age_s
 from smtrading.common.money import quantize_money
 from smtrading.connectors.models import Connector
 from smtrading.mcp.dto import to_jsonable
+from smtrading.performance.executions import DEFAULT_LIMIT, MAX_LIMIT, recent_executions
 from smtrading.performance.service import MAX_SERIES_POINTS, PERIODS, SPANS, downsample
 from smtrading.portfolios.mode import (
     PortfolioMode,
@@ -110,6 +116,17 @@ async def dashboard_modes(session: DbSession) -> dict[str, int]:
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+@router.get("/dashboard/recent-executions")
+async def dashboard_recent_executions(
+    session: DbSession, qs: DisplayQuotes,
+    limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
+) -> dict[str, Any]:
+    return {
+        "portfolio_ids": [str(i) for i in await session.scalars(general_portfolio_ids())],
+        "items": await recent_executions(session, qs, now=_now(), limit=limit),
+    }
 
 
 @router.get("/weekly-goal")

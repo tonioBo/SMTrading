@@ -124,6 +124,44 @@ export interface MarginAlert {
   created_at: string;
 }
 
+/** «Ultimi eseguiti»: a filled order, or an order rejected in the last 7 days, of the
+ * dashboard's portfolios (GET /api/dashboard/recent-executions). */
+export interface RecentExecution {
+  kind: "filled" | "rejected";
+  order_id: string;
+  portfolio_id: string;
+  portfolio_name: string | null;
+  real: boolean;
+  ts: string;
+  side: "buy" | "sell";
+  symbol: string;
+  /** the instrument's: of price and value */
+  currency: string;
+  /** filled: the filled qty; rejected: the order's (null for a notional order) */
+  qty: string | null;
+  /** filled: the average fill price; rejected: the limit (or stop) price, if any */
+  price: string | null;
+  value: string | null;
+  notional: string | null;
+  /** it reduced a position (every sell, a buy covering a short): a result is expected */
+  closes: boolean;
+  /** gross, on the average cost (instrument currency); null = not computable */
+  realized_pnl: string | null;
+  /** at the current FX rate; null without a rate */
+  realized_pnl_eur: string | null;
+  realized_pnl_pct: string | null;
+  /** «Diario operazioni» trade of the order (its detail page) */
+  trade_key: string | null;
+  reject_code: string | null;
+  reject_message: string | null;
+}
+
+export interface RecentExecutions {
+  /** the portfolios covered: their order.filled / order.rejected events refresh it */
+  portfolio_ids: string[];
+  items: RecentExecution[];
+}
+
 export interface Dashboard {
   /** every non-archived portfolio, also those out of the goals, but the real-money ones */
   total_equity_eur: string;

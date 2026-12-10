@@ -56,6 +56,8 @@ export const commonHandlers = [
       next_earnings: null, earnings_estimate: null, ex_dividend: null, dividend_date: null, currency: null, source: null,
     }),
   ),
+  // «Ultimi eseguiti» (dashboard): nothing yet unless a test overrides it
+  http.get("*/api/dashboard/recent-executions", () => HttpResponse.json({ portfolio_ids: [], items: [] })),
   http.get("*/api/dashboard/modes", () => HttpResponse.json({ simulazione: 1, paper: 0, reale: 0 })),
   http.get("*/api/halts", () => HttpResponse.json({ active: [], history: [] })),
   http.get("*/api/live/status", () => HttpResponse.json({ armed_count: 0, dry_run_count: 0, portfolios: [], telegram_ok: true })),

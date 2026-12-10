@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { useDashboard, useLiveFeed, FEED_EVENT_LABELS } from "@/api/hooks/dashboard";
+import { useDashboard } from "@/api/hooks/dashboard";
 import { useGoalsProgress } from "@/api/hooks/goals";
 import { useOpenPositions } from "@/api/hooks/positions";
 import { useSignals } from "@/api/hooks/signals";
@@ -14,6 +14,7 @@ import { HealthBadge } from "@/components/HealthBadge";
 import { KillSwitchButton } from "@/components/KillSwitchButton";
 import { Money } from "@/components/Money";
 import { PageHeader } from "@/components/PageHeader";
+import { RecentExecutions } from "@/components/RecentExecutions";
 import { ReportButton } from "@/components/ReportDialog";
 import { Pct } from "@/components/Pct";
 import { Pnl } from "@/components/Pnl";
@@ -22,9 +23,8 @@ import { ProtectionBadge } from "@/components/ProtectionBadge";
 import { SignalBadge } from "@/components/SignalBadges";
 import { StatusBadge } from "@/components/StatusBadge";
 import { PortfolioModeBadge } from "@/components/PortfolioModeBadge";
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDateTime, formatMoney, formatQty } from "@/lib/format";
+import { formatDateTime, formatMoney } from "@/lib/format";
 import { comparisonText, formatDay, goalScopeLabel, goalTargetLabel, lossText, STATUS_TONE } from "@/lib/goals";
 import { closestSignals } from "@/lib/signals";
 import { MODE_INFO } from "@/lib/portfolioMode";
@@ -189,47 +189,6 @@ function GoalsCard({ goals }: { goals: GoalProgress[] }) {
             </li>
           ))}
         </ul>
-      </CardContent>
-    </Card>
-  );
-}
-
-function str(v: unknown): string {
-  return typeof v === "string" ? v : "";
-}
-
-function LiveFeed() {
-  const events = useLiveFeed();
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Ordini ed eseguiti in tempo reale</CardTitle>
-      </CardHeader>
-      <CardContent>
-        {events.length === 0 ? (
-          <p className="text-sm text-muted">In attesa di eventi…</p>
-        ) : (
-          <ul className="max-h-72 space-y-1 overflow-auto text-sm" aria-label="Feed ordini">
-            {events.map((e, i) => (
-              <li key={`${e.ts ?? ""}-${i}`} className="flex flex-wrap items-center gap-2">
-                <span className="text-muted">{e.ts ? formatDateTime(e.ts) : ""}</span>
-                <Badge variant={e.type === "order.filled" ? "default" : e.type === "order.rejected" ? "destructive" : "secondary"}>
-                  {FEED_EVENT_LABELS[e.type]}
-                </Badge>
-                <span className="num">
-                  {str(e.symbol)}
-                  {e.type === "order.filled" && (
-                    <>
-                      {" "}
-                      {str(e.side) === "buy" ? "acquisto" : str(e.side) === "sell" ? "vendita" : str(e.side)}{" "}
-                      {formatQty(str(e.qty))} @ {formatMoney(str(e.price), str(e.currency) || "EUR")}
-                    </>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
       </CardContent>
     </Card>
   );
@@ -468,7 +427,7 @@ export default function Dashboard() {
           </>
         )}
         <div className="grid gap-4 lg:grid-cols-2">
-          <LiveFeed />
+          <RecentExecutions />
           {data && (
             <div className="space-y-4">
               <ConnectorStatus connectors={data.connectors} />
