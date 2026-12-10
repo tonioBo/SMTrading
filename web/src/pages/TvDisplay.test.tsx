@@ -250,7 +250,8 @@ describe("TvDisplay", () => {
     expect(pf).toHaveTextContent("Momentum");
     expect(pf).toHaveTextContent("-25,50 €");
     const pos = screen.getByRole("region", { name: "Posizioni aperte" });
-    expect(within(pos).getByText("stop 180,00")).toBeInTheDocument();
+    // the stop kind is small and muted, its price in figures: one cell
+    expect(within(pos).getByText("180,00", { exact: false }).closest("td")).toHaveTextContent("stop 180,00");
     expect(within(pos).getByText("senza stop")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Ultimi ordini eseguiti" })).toHaveTextContent("acquisto AAPL");
   });
