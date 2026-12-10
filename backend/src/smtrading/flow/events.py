@@ -428,9 +428,11 @@ PC_READ_IT = {"costs": "costi e cicli"}
 
 
 def news_llm_label(mode: str, n: int, ok: bool) -> str:
-    """The local model's round (`nuove`) or backfill batch (`recupero`) on the river."""
+    """The local model's round (`nuove`), backfill batch (`recupero`) or ripasso batch (`ripasso`) on the river."""
     if not ok:
         return "modello locale non raggiungibile"
+    if mode == "ripasso":
+        return f"ripasso: {n} notizie rilette"
     return f"recupero: {n} notizie classificate" if mode == "recupero" else f"classificate: {n} notizie"
 
 

@@ -484,3 +484,24 @@ def test_rule_grave_tipo_alone_does_not_count_on_an_opinion_piece():
     # the keywords still count on an opinion's shape; the tipo path on an event too
     assert rules.rule_grave("Why Moncler Stock Is Down Today After a Downgrade", neg, "MONC.MI")
     assert rules.rule_grave("Moncler Group’s Q3 revenue flat as European demand weakens", neg, "MONC.MI")
+
+
+def test_verify_titoli_keeps_verified_drops_and_counts_the_rest():
+    from smtrading.newsllm.prompt import Titolo
+
+    catalog = {"NVDA": "NVIDIA Corporation", "MSFT": "Microsoft Corporation", "AMD": "Advanced Micro Devices, Inc.",
+               "INTC": "Intel Corporation"}
+    title = "Nvidia wins Microsoft data center chip order"
+    text = title + " AMD had bid for the same order."
+    titoli = (Titolo("NVDA", "principale", "positiva"), Titolo("MSFT", "cliente", "neutra"),
+              Titolo("AMD", "concorrente", "negativa"), Titolo("INTC", "citato", "neutra"),
+              Titolo("ZZZZ", "citato", "neutra"), Titolo("MSFT", "principale", "neutra"))
+    out, dropped = rules.verify_titoli(titoli, "NVDA", "positiva", "NVDA", [], text, catalog)
+    assert out == [{"simbolo": "NVDA", "ruolo": "principale", "direzione": "positiva"},
+                   {"simbolo": "MSFT", "ruolo": "cliente", "direzione": "neutra"},
+                   {"simbolo": "AMD", "ruolo": "concorrente", "direzione": "negativa"}]
+    assert dropped == 2  # INTC not cited, ZZZZ not in the catalog
+    # no verified principale: a secondary never takes the principale's role
+    out, dropped = rules.verify_titoli((Titolo("NVDA", "principale", "neutra"), Titolo("MSFT", "principale", "neutra")),
+                                       None, "neutra", "NVDA", [], "Microsoft news", catalog)
+    assert out == [{"simbolo": "MSFT", "ruolo": "citato", "direzione": "neutra"}] and dropped == 0

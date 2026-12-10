@@ -2,7 +2,8 @@
 `python -m smtrading.cli newsllm-valuta --modello qwen3-14b [--modello …] | --tutti [--n 200] [--gravi 50]
 [--fino-a ISO]`.
 
-A fixed sample of news already classified by the current version (`settings.current_version`): the `n` newest `ok`
+A fixed sample of news already classified: their current reading (`corrente`, whatever its version: after the prompt
+r3 bump the 4B's r2 readings stay the term of comparison) or a row of the current version: the `n` newest `ok`
 rows published before `fino_a` (default now; printed in the report, so the same sample can be asked again later),
 plus up to `gravi` older grave ones (model or rule) before the same moment, so that «grave» — the field the
 sentinel's alerts depend on, and rare — has enough cases. The SAME sample goes to every model asked, one model after
@@ -148,9 +149,11 @@ def _disagreement(c: NewsClassification, n: NewsRow, r: Reading) -> dict[str, An
 
 async def sample(session: AsyncSession, version: str, fino_a: datetime, n: int,
                  gravi: int) -> list[tuple[NewsClassification, NewsRow]]:
-    """The n newest `ok` rows of `version` published before `fino_a`, then up to `gravi` older grave ones."""
+    """The n newest current `ok` rows (or of `version`) published before `fino_a`, then up to `gravi` older grave
+    ones."""
     base = (select(NewsClassification, NewsRow).join(NewsRow, NewsRow.id == NewsClassification.news_id)
-            .where(NewsClassification.version == version, NewsClassification.esito == "ok",
+            .where(or_(NewsClassification.corrente.is_(True), NewsClassification.version == version),
+                   NewsClassification.esito == "ok",
                    NewsRow.published_at < fino_a)
             .order_by(NewsRow.published_at.desc(), NewsClassification.id.desc()))
     rows = [(c, r) for c, r in (await session.execute(base.limit(n))).all()]
@@ -164,10 +167,12 @@ async def sample(session: AsyncSession, version: str, fino_a: datetime, n: int,
 
 
 async def read_one(session: AsyncSession, src: LocalLlm, news: NewsRow) -> Reading:
-    """The candidate's card of one headline, as `classify._read_one` makes it, without storing it."""
+    """The candidate's card of one headline, as `classify._read_one` makes it (with the provider's text), without
+    storing it."""
     tags = list(news.symbols or [])
+    testo = (await classify._texts(session, [news.id])).get(news.id)
     try:
-        text, secs, timings = await src.chat_timed(prompt.request_body(src.model, news.title, tags))
+        text, secs, timings = await src.chat_timed(prompt.request_body(src.model, news.title, tags, testo))
     except LlmRejected as e:
         return Reading(ok=False, errore=f"richiesta rifiutata ({e})")
     try:
@@ -205,7 +210,8 @@ async def evaluate(session: AsyncSession, http: httpx.AsyncClient, model: str, *
     src = LocalLlm({"base_url": base_url, "model": model, "timeout_s": max(timeout_s, MIN_TIMEOUT_S)}, http)
     if rows is None:
         rows = await sample(session, version, fino_a, n, gravi)
-    report = Report(model=model, version=version, fino_a=fino_a, n=n, gravi_in_piu=max(0, len(rows) - n))
+    versions = sorted({c.version for c, _ in rows})
+    report = Report(model=model, version=", ".join(versions) or version, fino_a=fino_a, n=n, gravi_in_piu=max(0, len(rows) - n))
     failures = 0
     for i, (c, news) in enumerate(rows, 1):
         try:
