@@ -53,9 +53,9 @@ events above out of a window):
     news_llm         the local model      Modello locale (GPU) → Storico prezzi («classificate: N notizie»,
                                           «recupero: …», «modello locale non raggiungibile»)
 
-Orders, fills and automatic trades only of the portfolios counted in the totals, flagged
-`neurograph_export` (as the Sestante export) or the Laboratorio (`river_portfolio_ids`: hidden
-test and archived portfolios left out); the agents' MCP
+Orders, fills and automatic trades only of the real-money portfolios (`river_portfolio_ids`, the
+general views' since owner 09/12; until then also those counted in the totals, flagged
+`neurograph_export` and the Laboratorio, which the nightly export still sends); the agents' MCP
 calls always (they are real traffic, also on a test portfolio). Of a call's parameters
 only the symbol (`symbol`, or the first of `symbols`) leaves the database.
 

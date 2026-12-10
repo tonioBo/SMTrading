@@ -15,6 +15,7 @@ from test_admin_markets_explore import admin  # noqa: F401
 
 from smtrading.common.db import make_engine
 from smtrading.flow.events import collect_events
+from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.storico import neurograph as ng
 from smtrading.storico import partitions
 from smtrading.storico.models import StoricoSend
@@ -196,18 +197,26 @@ def test_setting_validation():
 
 
 async def test_services_status(env):
+    """The percentage counts the rows of active instruments; a row not done of an instrument out of the catalog
+    (inactive, or no longer listed) is «sospeso» (09/12), apart from the to-do and the percentage."""
     sm, redis = env
     await redis.hset(f"storico:righe:{datetime.now(UTC).date()}", mapping={"ticks": 5, "1m": 2})
     async with sm() as s:
+        for sym, active in (("AAPL", True), ("MSFT", True), ("CRO-USD", False)):
+            await s.merge(Instrument(symbol=sym, name=sym, asset_class=AssetClass.us_equity, market="NASDAQ",
+                                     currency="USD", active=active))
         await s.execute(text("INSERT INTO price_backfill (symbol, kind, status, target_ts, bars, calls) VALUES "
                              "('AAPL', '1d', 'done', '2016-12-01', 2500, 1), "
-                             "('MSFT', '1d', 'pending', '2016-12-01', 0, 0)"))
+                             "('MSFT', '1d', 'pending', '2016-12-01', 0, 0), "
+                             "('CRO-USD', '1d', 'pending', '2016-12-01', 0, 0)"))
         await s.commit()
         st = await storico_status(s, redis, settings=Settings())
     assert set(st["spazio"]) == {"price_ticks", "bars_1m", "bars_1d"}
     assert st["spazio"]["bars_1m"]["partizioni"] > 10 and st["byte_totali"] > 0
     assert st["righe_oggi"] == {"prezzi": 5, "1m": 2, "1d": 0}
-    assert st["recupero"]["1d"]["percentuale"] == 50.0 and st["recupero"]["1d"]["candele"] == 2500
+    k = st["recupero"]["1d"]
+    assert (k["simboli"], k["fatti"], k["da_fare"], k["sospesi"]) == (3, 1, 1, 1)
+    assert k["percentuale"] == 50.0 and k["candele"] == 2500
 
 
 async def test_routes(admin):
