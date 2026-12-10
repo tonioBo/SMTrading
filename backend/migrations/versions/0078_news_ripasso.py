@@ -15,14 +15,14 @@
 
 Downgrade: the tables and columns dropped.
 
-Revision ID: 0076
+Revision ID: 0078
 """
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0076"
-down_revision = "0075"
+revision = "0078"
+down_revision = "0077"
 branch_labels = None
 depends_on = None
 
