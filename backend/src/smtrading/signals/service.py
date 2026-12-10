@@ -351,9 +351,12 @@ async def _approved(session: AsyncSession) -> list[_Approved]:
 
 async def approval_gaps(session: AsyncSession, decision: Decision) -> list[str]:
     """What the signals cannot resolve for the strategy a just-logged `strategy` decision
-    approves (`type`, `timeframe`; `ref` when it has none), with the chain above: such a
-    strategy is «dati incompleti» and gives no signals. Empty for other decisions, for a
-    complete strategy and for one left out (only on archived portfolios)."""
+    approves (`type`, `timeframe`, `params`; `ref` when it has none), with the chain above:
+    such a strategy is «dati incompleti» and gives no signals. Also `backtest_id` when the
+    decision gives one that is not a full UUID (a shortened id resolves nothing: nothing is
+    guessed from a prefix). Explicitly empty params (e.g. buy_and_hold) are complete. Empty
+    for other decisions, for a complete strategy and for one left out (only on archived
+    portfolios)."""
     if decision.kind != DecisionKind.strategy or _status(decision) not in APPROVALS:
         return []
     ref = _ref(decision)
@@ -367,6 +370,11 @@ async def approval_gaps(session: AsyncSession, decision: Decision) -> list[str]:
         Timeframe(a.timeframe or "")
     except ValueError:
         gaps.append("timeframe")
+    if a.params is None:
+        gaps.append("params")
+    bt = (decision.details or {}).get("backtest_id")
+    if bt not in (None, "") and _uuid(bt) is None:
+        gaps.append("backtest_id")
     return gaps
 
 

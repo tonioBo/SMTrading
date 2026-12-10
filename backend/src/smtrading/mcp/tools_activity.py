@@ -54,13 +54,37 @@ async def _log_decision(ctx: ToolCtx, kind: Any, summary: Any, portfolio_id: Any
         out["warning"] = ("Logged, but without details.ref (STR-...) the signals ignore this "
                           "approval: log it again with its ref.")
     elif gaps:
-        out["warning"] = (
-            f"Logged, but the signals cannot resolve {' and '.join(gaps)} of "
-            f"{_text_ref(decision)}: it will show as «dati incompleti» and give no signals. "
-            "Log a modificata of the same ref with details.strategy (the type, e.g. "
-            "sma_cross) and details.timeframe (e.g. 1d), or a backtest_id / "
-            "walk_forward_id whose run has them.")
+        out["warning"] = _gaps_warning(decision, gaps)
     return out
+
+
+def _gaps_warning(decision, gaps: list[str]) -> str:
+    ref = _text_ref(decision)
+    parts = []
+    missing = [g for g in gaps if g != "backtest_id"]
+    if missing:
+        parts.append(
+            f"Logged, but the signals cannot resolve {' and '.join(missing)} of {ref}: it "
+            "will show as «dati incompleti» and give no signals.")
+        fields = []
+        if "type" in missing:
+            fields.append("details.strategy (the type, e.g. sma_cross)")
+        if "timeframe" in missing:
+            fields.append("details.timeframe (e.g. 1d)")
+        if "params" in missing:
+            fields.append("details.params (the parameters, e.g. {\"fast\": 20, \"slow\": "
+                          "50}; {} only for a strategy without any, like buy_and_hold)")
+        parts.append(
+            f"Log a modificata of the same ref with {' and '.join(fields)}, or a full "
+            "backtest_id / walk_forward_id whose run has them.")
+    if "backtest_id" in gaps:
+        bt = (decision.details or {}).get("backtest_id")
+        parts.append(
+            ("Logged, but " if not missing else "Also: ")
+            + f"details.backtest_id {str(bt)!r} of {ref} is not a full id, so it finds no "
+            "run: give the whole UUID (36 characters, as run_backtest / get_backtest "
+            "return it), never a shortened one.")
+    return " ".join(parts)
 
 
 def _text_ref(decision) -> str | None:
