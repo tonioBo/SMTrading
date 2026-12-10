@@ -1825,8 +1825,11 @@ export class RiverCanvas {
     const inFocus = this.linkInFocus(l);
     // softer than before (Matteo 10/12: «un po' meno evidenti le connessioni», then «ancora
     // leggermente meno, poco poco»)
-    const alpha = (inFocus ? 0.19 : 0.035) + l.glow * 0.24 * (inFocus ? 1 : 0.3);
-    const edge = hexA(L.col, inFocus ? 0.14 + l.glow * 0.26 : 0.025);
+    // at rest the bands stay soft; what passes glows clearly, and the links of a node under
+    // the pointer (or of a followed run) stand out (Matteo 10/12)
+    const picked = inFocus && (this.focus != null || this.followRun != null);
+    const alpha = (picked ? 0.42 : inFocus ? 0.19 : 0.035) + l.glow * 0.4 * (inFocus ? 1 : 0.3);
+    const edge = hexA(L.col, picked ? 0.45 + l.glow * 0.4 : inFocus ? 0.14 + l.glow * 0.4 : 0.025);
     const c = live ? this.bandShape(g, l) : null;
     if (c) {
       // one alpha on both stops: the gradient at full alpha, faded as a whole (the same)
