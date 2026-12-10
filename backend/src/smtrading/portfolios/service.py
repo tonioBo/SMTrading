@@ -152,6 +152,7 @@ def _clean_amount(amount: Decimal, currency: str) -> tuple[Decimal, str]:
 async def _post_cash_move(
     session: AsyncSession, portfolio_id: UUID, amount: Decimal, currency: str, *,
     type: JournalType, sign: int, author_id: str | None, reason: str | None,
+    author_type: str = "admin",
 ) -> Journal:
     """Move `amount` between the portfolio cash account and system_equity.
 
@@ -176,27 +177,27 @@ async def _post_cash_move(
     return await post_journal(
         session, type=type,
         lines=[LineSpec(cash.id, delta), LineSpec(equity.id, delta.copy_negate())],
-        author_type="admin", author_id=author_id, reason=reason,
+        author_type=author_type, author_id=author_id, reason=reason,
     )
 
 
 async def deposit(
     session: AsyncSession, portfolio_id: UUID, amount: Decimal, currency: str, *,
-    author_id: str | None, reason: str | None = None,
+    author_id: str | None, reason: str | None = None, author_type: str = "admin",
 ) -> Journal:
     return await _post_cash_move(
         session, portfolio_id, amount, currency, type=JournalType.DEPOSIT, sign=1,
-        author_id=author_id, reason=reason,
+        author_id=author_id, reason=reason, author_type=author_type,
     )
 
 
 async def withdraw(
     session: AsyncSession, portfolio_id: UUID, amount: Decimal, currency: str, *,
-    author_id: str | None, reason: str | None = None,
+    author_id: str | None, reason: str | None = None, author_type: str = "admin",
 ) -> Journal:
     return await _post_cash_move(
         session, portfolio_id, amount, currency, type=JournalType.WITHDRAWAL, sign=-1,
-        author_id=author_id, reason=reason,
+        author_id=author_id, reason=reason, author_type=author_type,
     )
 
 
