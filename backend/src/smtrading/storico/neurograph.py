@@ -14,7 +14,11 @@ UTC day.
 
 The kept data (`storico.dati`, since 04/12/2026), each kind off until chosen on the page:
 - `notizie`: the stories first seen that day {id, titolo, sito, fornitore, pubblicata, vista, link, simboli, lingua,
-  paese, tono} (never the article body);
+  paese, tono} (never the article body); with the local model's current reading when there is one at send time
+  (spec 2026-12-10, Sestante's request: what was known when) the optional {riassunto, titoli, fatto_id, n_fonti,
+  giudizio {grave, direzione, importanza}, modello, versione, classified_at}. A day already confirmed is not sent
+  again when the night's ripasso reads its news again: the new readings reach Sestante only with the days sent
+  after them;
 - `macro`: the observations written or revised that day {fonte, serie, data, periodo, valore, unita, frequenza,
   aggiornata} (the night backfill of the past arrives on its own day);
 - `sentimento`: the daily points written or changed that day {fonte, serie, giorno, valore, etichetta, dati,
@@ -157,8 +161,15 @@ def _bounds(day: date) -> tuple[datetime, datetime]:
 # the kept data: (table, the column that places a row in a day, SELECT …) per kind
 DATI: dict[str, tuple[str, str, str]] = {
     "notizie": ("news_items", "first_seen_at",
-                ("SELECT id, title, source, provider, published_at, first_seen_at, link, symbols, language, country, tone "
-                "FROM news_items WHERE first_seen_at >= :a AND first_seen_at < :b ORDER BY first_seen_at, id")),
+                ("SELECT n.id, n.title, n.source, n.provider, n.published_at, n.first_seen_at, n.link, n.symbols, "
+                 "n.language, n.country, n.tone, c.version AS c_version, c.model AS c_model, "
+                 "c.classified_at AS c_classified_at, c.riassunto AS c_riassunto, c.titoli AS c_titoli, "
+                 "c.direzione AS c_direzione, c.importanza AS c_importanza, c.grave_modello AS c_grave_modello, "
+                 "c.grave_regola AS c_grave_regola, m.fatto_id, f.n_fonti "
+                 "FROM news_items n "
+                 "LEFT JOIN news_classifications c ON c.news_id = n.id AND c.corrente AND c.esito = 'ok' "
+                 "LEFT JOIN news_fatto_membri m ON m.news_id = n.id LEFT JOIN news_fatti f ON f.id = m.fatto_id "
+                 "WHERE n.first_seen_at >= :a AND n.first_seen_at < :b ORDER BY n.first_seen_at, n.id")),
     "macro": ("macro_observations", "updated_at",
               ("SELECT source, series, obs_date, period, value, unit, frequency, updated_at FROM macro_observations "
               "WHERE updated_at >= :a AND updated_at < :b ORDER BY source, series, obs_date")),
@@ -184,11 +195,32 @@ def _iso(v: Any) -> str | None:
     return None if v is None else v.isoformat()
 
 
+def _reading(r: Any) -> dict[str, Any]:
+    """The local model's current reading of a news row (`notizie`), when there is one."""
+    if getattr(r, "c_version", None) is None:
+        return {}
+    from smtrading.newsllm.rules import final_grave  # the sentinel's grave, as the agents see it
+
+    out: dict[str, Any] = {}
+    if r.c_riassunto:
+        out["riassunto"] = r.c_riassunto
+    if r.c_titoli:
+        out["titoli"] = r.c_titoli
+    if getattr(r, "fatto_id", None) is not None:
+        out["fatto_id"], out["n_fonti"] = r.fatto_id, r.n_fonti
+    out["giudizio"] = {"grave": final_grave(r.title or "", grave_modello=bool(r.c_grave_modello),
+                                            grave_regola=bool(r.c_grave_regola)),
+                       "direzione": r.c_direzione, "importanza": r.c_importanza}
+    out.update({"modello": r.c_model, "versione": r.c_version, "classified_at": _iso(r.c_classified_at)})
+    return out
+
+
 def dati_row(tipo: str, r: Any) -> dict[str, Any]:
     if tipo == "notizie":
         return {"id": r.id, "titolo": r.title, "sito": r.source, "fornitore": r.provider,
                 "pubblicata": _iso(r.published_at), "vista": _iso(r.first_seen_at), "link": r.link,
-                "simboli": list(r.symbols or []), "lingua": r.language, "paese": r.country, "tono": _n(r.tone)}
+                "simboli": list(r.symbols or []), "lingua": r.language, "paese": r.country, "tono": _n(r.tone),
+                **_reading(r)}
     if tipo == "macro":
         return {"fonte": r.source, "serie": r.series, "data": _iso(r.obs_date), "periodo": r.period,
                 "valore": _n(r.value), "unita": r.unit, "frequenza": r.frequency, "aggiornata": _iso(r.updated_at)}
