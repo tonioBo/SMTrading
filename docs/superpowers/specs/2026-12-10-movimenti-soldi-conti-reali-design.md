@@ -25,6 +25,20 @@ Cash al 3,82% dall'11/12, accredito mensile), che altrimenti farebbero scattare 
      registrarla.
 3. **Portale**: anche i versamenti e i prelievi registrati a mano su un portafoglio legato a un conto reale mandano
    l'avviso Telegram.
+4. **Pannello** (aggiunta di Matteo del 10/12): una pagina «Movimenti dei conti reali» nel gruppo «Conti e rischio»
+   del portale.
+   - Elenco dei movimenti rilevati, dal più recente, filtrabile per conto e per tipo. Colonne: data, conto, tipo
+     (versamento / prelievo / interessi / dividendo / non spiegato), importo e valuta, id del broker e stato. Lo stato
+     è uno tra: registrato automaticamente, abbinato a una registrazione esistente (con il collegamento), solo
+     avviso, da registrare.
+   - Sulle righe «da registrare» (eToro non spiegati e movimenti passati della prima esecuzione non presenti nel
+     registro) un pulsante «Registra», solo per gli amministratori: chiede conferma in italiano, registra il
+     movimento con i percorsi già esistenti di versamento e prelievo, una volta sola, e segna la riga come abbinata.
+     C'è anche «Ignora», che chiede e conserva il motivo.
+   - Due interruttori per gli amministratori, accesi in partenza: «Avvisi Telegram» e «Registrazione automatica
+     (Alpaca)». Con il secondo spento i movimenti Alpaca diventano «da registrare».
+   - Per ogni conto l'ultima lettura (ora ed esito) e l'ultimo errore, se c'è.
+   - Chi ha solo la visione vede l'elenco, non i pulsanti né gli interruttori.
 
 ## Non obiettivi
 - Nessun movimento di soldi fatto da SMTrading: si legge e si registra soltanto.

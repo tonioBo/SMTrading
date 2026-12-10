@@ -3375,3 +3375,55 @@ export interface LavoriNotturni {
     gruppi: NightStrategyGroup[];
   };
 }
+
+/** «Movimenti dei conti reali» (brokers.cash_movements, Matteo 10/12). */
+export type CashMovementCategory = "versamento" | "prelievo" | "interessi" | "dividendo" | "non_spiegato";
+export type CashMovementStatus = "registrato" | "abbinato" | "solo_avviso" | "da_registrare" | "ignorato";
+
+export interface CashMovement {
+  id: number;
+  link_id: string;
+  link_name: string;
+  broker_id: string;
+  kind: string;
+  category: CashMovementCategory;
+  day: string;
+  amount: string;
+  currency: string;
+  symbol: string | null;
+  status: CashMovementStatus;
+  journal_id: string | null;
+  portfolio_id: string | null;
+  portfolio_name: string | null;
+  note: string | null;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  created_at: string;
+}
+
+export interface CashMovementFilters {
+  link_id: string;
+  category: string;
+}
+
+export interface CashMovementSettings {
+  alerts: boolean;
+  auto_book: boolean;
+}
+
+export interface CashMovementAccount {
+  link_id: string;
+  name: string;
+  kind: string;
+  enabled: boolean;
+  portfolios: { id: string; name: string }[];
+  last_read_at: string | null;
+  last_outcome: string | null;
+  last_error: string | null;
+  error_since: string | null;
+}
+
+export interface CashMovementsStatus {
+  accounts: CashMovementAccount[];
+  settings: CashMovementSettings;
+}
