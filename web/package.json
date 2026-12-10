@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest",
     "lint": "eslint .",
+    "check:tv-layout": "node scripts/tv-overflow.mjs",
     "build:tv-app": "tsc -b && vite build --config vite.tv-app.config.ts"
   },
   "dependencies": {

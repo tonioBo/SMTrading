@@ -129,7 +129,7 @@ export function AutoScroll({ children, className, innerClassName, label }: { chi
 
   const scrolling = distance > MIN_OVERFLOW_PX;
   return (
-    <div ref={box} aria-label={label} data-autoscroll={scrolling ? "on" : "off"} className={cn("relative min-h-0 flex-1 overflow-hidden", className)}>
+    <div ref={box} aria-label={label} data-autoscroll={scrolling ? "on" : "off"} className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", className)}>
       <div ref={inner} className={cn("flex min-h-full flex-col", innerClassName)} style={scrolling ? { willChange: "transform" } : undefined}>
         {children}
       </div>
