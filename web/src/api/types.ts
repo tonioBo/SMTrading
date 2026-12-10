@@ -3399,6 +3399,13 @@ export interface CashMovement {
   resolved_by: string | null;
   resolved_at: string | null;
   created_at: string;
+  /** the account's value in EUR before and after the movement (told to the agents) */
+  value_before_eur?: string | null;
+  value_after_eur?: string | null;
+  /** the CEO's Paperclip issue of a 10 % change: null = not due */
+  ceo_status?: "da_avvisare" | "avvisato" | "spento" | "non_inviato" | null;
+  ceo_issue_identifier?: string | null;
+  ceo_error?: string | null;
 }
 
 export interface CashMovementFilters {
@@ -3409,6 +3416,7 @@ export interface CashMovementFilters {
 export interface CashMovementSettings {
   alerts: boolean;
   auto_book: boolean;
+  ceo: boolean;
 }
 
 export interface CashMovementAccount {
