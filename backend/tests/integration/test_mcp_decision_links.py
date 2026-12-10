@@ -7,11 +7,13 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from smtrading.activity.models import Decision
+from smtrading.activity.models import Decision, DecisionKind
 from smtrading.agents import service as agents
+from smtrading.agents.models import Agent
 from smtrading.common.db import make_engine
 from smtrading.engine.models import Order
 from smtrading.seed import run_seed
+from smtrading.signals.service import approval_gaps
 
 D = Decimal
 SYM = "BTC-USD"
@@ -242,10 +244,53 @@ async def test_an_approved_strategy_without_type_or_timeframe_gets_a_warning(env
     assert await env["decision"](r["decision_id"]) is not None
 
 
+async def test_an_approved_strategy_without_params_gets_a_warning(env):
+    """STR-501 (10/12) was approved with a shortened backtest_id («147af1ef») and no params:
+    the signals found no parameters («dati incompleti») and the CEO was never told."""
+    is_error, r = await env["call"]("log_decision", {
+        "kind": "strategy", "summary": "approvo", "portfolio_id": env["pid"],
+        "symbols": [SYM], "outcome": "approvata",
+        "details": {"ref": "STR-W4", "status": "approvata", "strategy": "sma_cross",
+                    "timeframe": "1d"}})
+    assert not is_error, r
+    assert "STR-W4" in r["warning"] and "details.params" in r["warning"]
+    assert "details.strategy" not in r["warning"]  # type and timeframe resolved
+
+
+async def test_a_shortened_backtest_id_gets_a_warning(env):
+    is_error, r = await env["call"]("log_decision", {
+        "kind": "strategy", "summary": "approvo", "portfolio_id": env["pid"],
+        "symbols": [SYM], "outcome": "approvata",
+        "details": {"ref": "STR-W5", "status": "approvata", "strategy": "sma_cross",
+                    "timeframe": "1d", "backtest_id": "147af1ef"}})
+    assert not is_error, r
+    assert "147af1ef" in r["warning"] and "backtest_id" in r["warning"]
+    assert "details.params" in r["warning"]  # nothing guessed from the prefix
+
+
+async def test_approval_gaps_lists_params_and_a_shortened_backtest_id(env):
+    async with _Db(env["db_url"]) as s:
+        agent_id = await s.scalar(select(Agent.id).limit(1))
+        d = Decision(agent_id=agent_id, kind=DecisionKind.strategy, summary="s", symbols=[SYM],
+                     outcome="approvata",
+                     details={"ref": "STR-W6", "status": "approvata",
+                              "strategy": "sma_cross", "timeframe": "1d",
+                              "backtest_id": "147af1ef"})
+        s.add(d)
+        await s.flush()
+        assert await approval_gaps(s, d) == ["params", "backtest_id"]
+        d.details = {**d.details, "params": {"fast": 20, "slow": 50}}
+        await s.flush()
+        assert await approval_gaps(s, d) == ["backtest_id"]
+        await s.rollback()
+
+
 async def test_a_resolvable_or_not_approved_strategy_has_no_warning(env):
     for details, outcome in (
             ({"ref": "STR-W2", "status": "approvata", "strategy": "sma_cross",
               "params": {"fast": 50, "slow": 200, "timeframe": "1d"}}, "approvata"),
+            ({"ref": "STR-W7", "status": "approvata", "strategy": "buy_and_hold",
+              "timeframe": "1d", "params": {}}, "approvata"),
             ({"ref": "STR-W3", "params": {"fast": 50}}, "informativa")):
         is_error, r = await env["call"]("log_decision", {
             "kind": "strategy", "summary": "s", "portfolio_id": env["pid"],
