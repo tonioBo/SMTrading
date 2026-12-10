@@ -27,9 +27,9 @@ branch_labels = None
 depends_on = None
 
 BACKFILL_CURRENT = """
-UPDATE news_classifications c SET corrente = (c.id = (
-    SELECT c2.id FROM news_classifications c2 WHERE c2.news_id = c.news_id AND c2.esito = 'ok'
-    ORDER BY c2.classified_at DESC, c2.id DESC LIMIT 1))
+UPDATE news_classifications SET corrente = true WHERE id IN (
+    SELECT DISTINCT ON (news_id) id FROM news_classifications WHERE esito = 'ok'
+    ORDER BY news_id, classified_at DESC, id DESC)
 """
 
 
@@ -49,6 +49,9 @@ def upgrade() -> None:
                     postgresql_where=sa.text("corrente"))
     op.create_index("ix_news_classifications_simboli", "news_classifications", ["simboli"],
                     postgresql_using="gin")
+    # the verified symbol of the current readings (the filters by symbol no longer go by version)
+    op.create_index("ix_news_classifications_corrente_simbolo", "news_classifications", ["simbolo"],
+                    postgresql_where=sa.text("corrente"))
 
     op.create_table(
         "news_testi",
@@ -93,6 +96,7 @@ def downgrade() -> None:
     op.execute("UPDATE news_classifications SET avviso_per = 'portafoglio' WHERE avviso_per = 'indiretto'")
     op.create_check_constraint("ck_news_classifications_avviso_per", "news_classifications",
                                "avviso_per is null or avviso_per in ('portafoglio', 'osservazione')")
+    op.drop_index("ix_news_classifications_corrente_simbolo", table_name="news_classifications")
     op.drop_index("ix_news_classifications_simboli", table_name="news_classifications")
     op.drop_index("uq_news_classifications_corrente", table_name="news_classifications")
     for col in ("corrente", "titoli_scartati", "simboli", "titoli", "riassunto"):

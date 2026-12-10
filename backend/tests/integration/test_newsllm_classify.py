@@ -326,3 +326,19 @@ async def test_error_in_ripasso_keeps_old_current(env):
     assert got == {"r2-libero-2": ("ok", True), "r3-arricchito-1": ("errore", False)}
     async with env.sm() as s:
         assert await classify.ripasso_length(s, await current_version(s), NOW) == 0  # not asked again
+
+
+async def test_a_failing_fact_assignment_keeps_the_reading(env, monkeypatch):
+    """Review: the fact is assigned in its own short transaction after the reading is stored; a failure there
+    (or a slow model confirming doubtful pairs) does not roll back nor hold the reading."""
+    from smtrading.newsllm import fatti
+
+    async def boom(*a, **kw):
+        raise RuntimeError("db hiccup")
+
+    monkeypatch.setattr(fatti, "assign", boom)
+    nid = await env.news("BNP Paribas cuts Tesla to Underperform", NOW - timedelta(hours=1))
+    res = await classify.classify_batch(env.sm, env.redis, recent=True, now=NOW, limit=5)
+    assert res.classified == 1
+    [r] = await rows(env.sm)
+    assert r.news_id == nid and r.esito == "ok" and r.corrente is True

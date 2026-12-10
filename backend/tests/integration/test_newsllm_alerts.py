@@ -451,6 +451,20 @@ async def test_secondary_negative_held_alerts_indirect(db_session, redis):
     assert out["avvisi"] == 0
 
 
+async def test_a_fact_whose_newest_source_says_nothing_still_alerts_from_another_source(db_session, redis):
+    """Review: the newest source of a fact (principale NVDA, not held) produces nothing; an older source of the same
+    fact names held AMD as negatively hit: its indirect alert is not lost."""
+    await held(db_session, "AMD")
+    a = await grave(db_session, "Nvidia wins Microsoft order after probe", symbol="NVDA", hours_ago=1)
+    b = await grave(db_session, "Microsoft picks Nvidia, AMD loses out after probe", symbol="NVDA", hours_ago=2)
+    b.titoli = [{"simbolo": "AMD", "ruolo": "concorrente", "direzione": "negativa"}]
+    b.simboli = ["NVDA", "AMD"]
+    await _fact(db_session, a, b)
+    out = await alerts.sentinel_alerts(db_session, redis, [a.id, b.id], now=NOW)
+    assert out == {"avvisi": 1, "riepilogo": 0}
+    assert (a.avviso, b.avviso, b.avviso_per) == (None, "inviato", "indiretto")
+
+
 async def test_secondary_not_held_or_not_negative_no_alert(db_session, redis):
     p = await held(db_session, "AMD")
     await signals_cache(redis, (p, "STR-1", "INTC", True, False))

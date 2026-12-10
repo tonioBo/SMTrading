@@ -335,19 +335,29 @@ async def sentinel_alerts(session: AsyncSession, redis: Any, row_ids: list[int],
         fact_of, facts_told = await _facts(session, [n.id for _, n in cands])
         groups: dict[str, list[tuple[NewsClassification, NewsRow]]] = defaultdict(list)
         indirect: dict[str, list[tuple[NewsClassification, NewsRow]]] = defaultdict(list)
-        seen_facts: set[int] = set()
+        seen: set[tuple[int, str]] = set()  # (fact, title) taken by an earlier row of this round
+
+        def first_of_fact(fid: int | None, symbol: str) -> bool:
+            """One row per fact and title: a fact told by several sources alerts once on each title it touches
+            (a source whose reading names no held title does not hide another source's)."""
+            if fid is None:
+                return True
+            if (fid, symbol) in seen:
+                return False
+            seen.add((fid, symbol))
+            return True
+
         for c, n in cands:
             if not rules.final_grave(n.title, grave_modello=c.grave_modello, grave_regola=c.grave_regola):
                 continue
             fid = fact_of.get(n.id)
-            if fid is not None:  # the same fact told already, or by an earlier row of this round: once only
-                if fid in facts_told or fid in seen_facts:
-                    continue
-                seen_facts.add(fid)
-            if c.simbolo:
+            if fid is not None and fid in facts_told:  # the same fact told already, in an earlier round
+                continue
+            if c.simbolo and first_of_fact(fid, c.simbolo):
                 groups[c.simbolo].append((c, n))
             for sec in _negative_secondaries(c):
-                indirect[sec].append((c, n))
+                if first_of_fact(fid, f"~{sec}"):
+                    indirect[sec].append((c, n))
         watching = await _watch(session, redis, set(groups))
         for symbol, items in groups.items():
             holdings = await _holdings(session, redis, symbol)

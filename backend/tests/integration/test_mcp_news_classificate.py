@@ -161,3 +161,28 @@ async def test_history_finds_a_secondary_title_and_shows_a_fact_once(mcp_server,
     c = out["items"][0]["classificazione"]
     assert c["riassunto"] == "Commessa a Nvidia, persa da AMD." and c["titoli"] == titoli
     assert c["n_fonti"] == 2 and c["fatto_id"] == f.id
+
+
+async def test_history_says_truncated_when_a_fact_fills_the_rows_read(mcp_server, mcp_call):
+    """Review: four sources of one fact fill the rows read for limit 1 (n*3+1); an older, different news item of
+    the symbol exists: the list is truncated, not complete."""
+    from smtrading.newsllm.models import NewsFact, NewsFactMember
+
+    heads = ["Nvidia wins order A", "Nvidia wins order B", "Nvidia wins order C", "Nvidia wins order D"]
+    items = [item(i, h, i + 1, f"https://e.test/o{i}", syms=("NVDA",)) for i, h in enumerate(heads)]
+    items.append(item(9, "Nvidia names a new CFO", 20, "https://e.test/cfo", syms=("NVDA",)))
+    engine = make_engine(mcp_server.db_url)
+    async with async_sessionmaker(engine, expire_on_commit=False)() as s:
+        ids = await keep(s, items)
+        f = NewsFact(simbolo="NVDA", primo_news_id=ids[heads[-1]], prima_at=items[3].ts, ultima_at=items[0].ts,
+                     n_fonti=4)
+        s.add(f)
+        await s.flush()
+        for it in items[:4]:
+            s.add(NewsFactMember(news_id=ids[it.headline], fatto_id=f.id, chiave=it.headline, simbolo="NVDA",
+                                 published_at=it.ts, come="simili"))
+        await s.commit()
+    await engine.dispose()
+    err, out = await mcp_call(mcp_server.url, mcp_server.token, "get_news_history", {"symbol": "NVDA", "limit": 1})
+    assert not err, out
+    assert out["count"] == 1 and out["truncated"] is True

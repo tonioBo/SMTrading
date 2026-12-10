@@ -114,8 +114,12 @@ async def _news(ctx: ToolCtx, symbol: Any, query: Any, since: Any, until: Any, l
             raise _invalid("symbol", "symbol: un simbolo, es. \"AAPL\"")
         sym = symbol.strip().upper()
         # tagged by the source, or tied to it by the model: its verified symbol or a title involved (secondary too)
-        where.append("(n.symbols @> ARRAY[CAST(:sym AS varchar)] OR c.simbolo = :sym "
-                     "OR c.simboli @> ARRAY[CAST(:sym AS varchar)])")
+        # (two indexed id sets, not an OR across the join: the GIN of news_items.symbols with the day range, the
+        # partial (simbolo) index and the GIN of simboli on the current readings)
+        where.append("n.id IN (SELECT i.id FROM news_items i WHERE i.symbols @> ARRAY[CAST(:sym AS varchar)] "
+                     "AND i.published_at >= :a AND i.published_at < :b "
+                     "UNION SELECT k.news_id FROM news_classifications k WHERE k.corrente "
+                     "AND (k.simbolo = :sym OR k.simboli @> ARRAY[CAST(:sym AS varchar)]))")
         params["sym"] = sym
     q = None
     if query is not None and str(query).strip():
@@ -137,6 +141,7 @@ async def _news(ctx: ToolCtx, symbol: Any, query: Any, since: Any, until: Any, l
         "SELECT n.id, n.title, n.source, n.provider, n.published_at, n.first_seen_at, n.link, n.symbols, "
         f"n.language, n.country, n.tone FROM news_items n {join}WHERE {' AND '.join(where)} "
         "ORDER BY n.published_at DESC, n.id DESC LIMIT :n"), params)).all()
+    full = len(rows) >= params["n"]  # the rows read hit the limit: more may exist past them
     cards = await news_agenti.by_news_ids(ctx.session, [r.id for r in rows])
     if only_grave:
         rows = [r for r in rows if (cards.get(r.id) or {}).get("grave")]
@@ -150,7 +155,7 @@ async def _news(ctx: ToolCtx, symbol: Any, query: Any, since: Any, until: Any, l
         items.append(item)
     items = news_agenti.uno_per_fatto(items)  # the same fact from several sources: once, the newest
     out = {"symbol": sym, "query": q, "from": start.isoformat(), "to": end.isoformat(), "count": min(len(items), n),
-           "truncated": len(items) > n, "items": items[:n],
+           "truncated": len(items) > n or full, "items": items[:n],
            "note": "Headline, site, time, link and symbols only (never the article: open the link). " + NOTE}
     if only_grave:
         out["solo_gravi"] = True

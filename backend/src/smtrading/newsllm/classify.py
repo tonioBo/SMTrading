@@ -155,7 +155,8 @@ async def _rated_company(session: AsyncSession, symbol: str, tags: list[str], ti
 async def _store(sm: async_sessionmaker[AsyncSession], values: dict, *, news: NewsRow | None = None,
                  confirm: fatti.Confirm | None = None) -> int | None:
     """Inserts the row (a row of the same version already there: nothing). An `ok` row (`news` given) becomes the
-    current one and the news item gets its fact, in the same transaction."""
+    current one in the same transaction; then the news item gets its fact in a second, short one (the model may be
+    asked about doubtful pairs: never inside the reading's transaction). A failed fact leaves the reading stored."""
     async with sm() as s:
         rid = await s.scalar(insert(NewsClassification).values(**values)
                              .on_conflict_do_nothing(constraint="uq_news_classifications_news_version")
@@ -165,9 +166,15 @@ async def _store(sm: async_sessionmaker[AsyncSession], values: dict, *, news: Ne
                 NewsClassification.news_id == news.id, NewsClassification.corrente.is_(True),
                 NewsClassification.id != rid).values(corrente=False))
             await s.execute(update(NewsClassification).where(NewsClassification.id == rid).values(corrente=True))
-            await fatti.assign(s, news, values.get("simbolo"), confirm)
         await s.commit()
-        return rid
+    if rid is not None and news is not None:
+        try:
+            async with sm() as s:
+                await fatti.assign(s, news, values.get("simbolo"), confirm)
+                await s.commit()
+        except Exception:  # the fact is a grouping aid: the reading stands without it
+            log.exception("news %s: fact not assigned", news.id)
+    return rid
 
 
 def _confirm(src: LocalLlm) -> fatti.Confirm:

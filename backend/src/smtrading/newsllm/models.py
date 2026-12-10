@@ -53,6 +53,7 @@ class NewsClassification(Base):
         Index("ix_news_classifications_version_simbolo", "version", "simbolo"),
         Index("uq_news_classifications_corrente", "news_id", unique=True, postgresql_where=text("corrente")),
         Index("ix_news_classifications_simboli", "simboli", postgresql_using="gin"),
+        Index("ix_news_classifications_corrente_simbolo", "simbolo", postgresql_where=text("corrente")),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)

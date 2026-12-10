@@ -93,3 +93,23 @@ async def test_0076_backfill_marks_latest_ok_current(db_session):
     rows = {c.version: c.corrente for c in (await db_session.scalars(select(NewsClassification).where(
         NewsClassification.news_id == news.id))).all()}
     assert rows == {"v1": False, "v2": True, "v3": False}
+
+
+async def test_0076_backfill_leaves_a_news_item_with_only_errors_not_current(db_session):
+    """Review: an item whose only rows are errors made the subquery NULL, and NULL into a NOT NULL column."""
+    import importlib.util
+    from pathlib import Path
+
+    news = NewsRow(link_key="lk-076e", title_key="tk-076e", title="Bad answer", provider="yahoo",
+                   published_at=datetime(2026, 12, 8, 18, tzinfo=UTC))
+    db_session.add(news)
+    await db_session.flush()
+    db_session.add(NewsClassification(news_id=news.id, version="v1", model="m", esito="errore"))
+    await db_session.flush()
+    path = Path(__file__).resolve().parents[2] / "migrations" / "versions" / "0076_news_ripasso.py"
+    spec = importlib.util.spec_from_file_location("mig0076e", path)
+    mig = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mig)
+    await db_session.execute(text(mig.BACKFILL_CURRENT))
+    assert await db_session.scalar(select(NewsClassification.corrente).where(
+        NewsClassification.news_id == news.id)) is False
