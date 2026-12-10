@@ -1,6 +1,7 @@
 import enum
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, ClassVar
 
 from sqlalchemy import (
@@ -10,6 +11,7 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Index,
+    Numeric,
     String,
     text,
 )
@@ -62,3 +64,21 @@ class LiveAudit(Base):
     details: Mapped[dict[str, Any]] = mapped_column(
         JSONB, default=dict, server_default=text("'{}'::jsonb")
     )
+
+
+class CashMovementWatch(Base):
+    """Per real-money link, the state of brokers.cash_movements (10/12): `seeded_at` the
+    first run (the past activities claimed without alerts), `baseline_gap` / `pending_gap`
+    the eToro deduction (broker credit − our cash, in the account currency), `error_since`
+    a read error already told (cleared at the next good read)."""
+
+    __tablename__ = "cash_movement_watch"
+
+    link_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("broker_links.id", ondelete="CASCADE"), primary_key=True)
+    seeded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    baseline_gap: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    pending_gap: Mapped[Decimal | None] = mapped_column(Numeric(38, 18))
+    error_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), onupdate=text("now()"))

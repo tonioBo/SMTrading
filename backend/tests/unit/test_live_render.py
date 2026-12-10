@@ -173,3 +173,13 @@ def test_news_alerts_are_loud_at_night():
     assert loud_at_night(TelegramOutbox(category=LIVE_CATEGORY, text=held))
     assert loud_at_night(TelegramOutbox(category=LIVE_CATEGORY, text=watched))
     assert not loud_at_night(TelegramOutbox(category=LIVE_CATEGORY, text=render_summary([("MSI", "t")])))
+
+
+def test_money_movement_alerts_are_loud_at_night():
+    """Owner 10/12: money moving on a real account rings at night too."""
+    from smtrading.telegram.models import TelegramOutbox
+    from smtrading.telegram.outbox import LIVE_CATEGORY, loud_at_night
+
+    text = "💶 MOVIMENTO DI SOLDI · Versamento +500,00 USD su «Reale»"
+    assert loud_at_night(TelegramOutbox(category=LIVE_CATEGORY, text=text))
+    assert not loud_at_night(TelegramOutbox(category="system", text=text))
