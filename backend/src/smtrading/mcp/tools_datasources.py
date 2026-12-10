@@ -636,8 +636,8 @@ def register(mcp: MCPServer) -> None:
         default 20) and the average tone of the coverage (below 0 = negative). `language`:
         a source language in English, e.g. "english", "italian". One search every 5 seconds
         at most, cached 15 minutes. Carries GDELT's attribution. An article the local model
-        has read carries `classificazione` (as in get_news: its opinion, verify the
-        headline). Read only."""
+        has read carries `classificazione` (as in get_news, with riassunto, titoli,
+        fatto_id and n_fonti: its opinion, verify the headline). Read only."""
         params = {"query": query, "days": days, "limit": limit, "language": language}
         return await run_tool("get_news_world", params,
                               lambda ctx: _news_world(ctx, query, days, limit, language))

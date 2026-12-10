@@ -1,8 +1,12 @@
 """The local model's reading of the news, for the agents' MCP news tools (owner decision of 09/12 22:30).
 
-Each news item the model has read in the current version (PROMPT_VERSION + the configured model, as the lab sees
-it) carries a compact `classificazione`: {tipo, grave, direzione, motivo, simbolo_verificato, classificata_at},
-the empty ones left out but tipo, grave, simbolo_verificato and classificata_at. `grave` is the sentinel's
+Each news item the model has read carries its current reading (`corrente`: the latest `ok` row, whatever the version:
+a prompt or model change never hides the old reading before the night's ripasso reads it again) as a compact
+`classificazione`: {tipo, grave, direzione, motivo, riassunto, titoli, simbolo_verificato, fatto_id, n_fonti,
+classificata_at}, the empty ones left out but tipo, grave, simbolo_verificato and classificata_at. `riassunto` (Italian,
+≤200 characters) and `titoli` (every verified title involved: simbolo, ruolo, direzione) since the prompt r3 (10/12);
+`fatto_id` / `n_fonti`: the same fact told by several sources (`newsllm.fatti`), the tools show it once
+(`uno_per_fatto`). `grave` is the sentinel's
 (`rules.final_grave`), not the model's raw flag. An item not read yet (or read with an error) has no
 `classificazione`. Live reads: a classification is shown as soon as it exists (`classificata_at` says when).
 The model's opinion, never an order signal: the agents verify the headline before acting on it."""
@@ -15,16 +19,15 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.newsllm import rules
-from smtrading.newsllm.models import NewsClassification
-from smtrading.newsllm.settings import current_version
+from smtrading.newsllm.models import NewsClassification, NewsFact, NewsFactMember
 from smtrading.storico.dati_models import NewsRow
 
 FIELD = "classificazione"
-_OPTIONAL = ("direzione", "motivo")
+_OPTIONAL = ("direzione", "motivo", "riassunto", "titoli")
 
 
-def classificazione(c: Any, title: str) -> dict[str, Any]:
-    """The compact reading of `c` (a NewsClassification) for the headline `title`."""
+def classificazione(c: Any, title: str, fatto: tuple[int, int] | None = None) -> dict[str, Any]:
+    """The compact reading of `c` (a NewsClassification) for the headline `title`; `fatto`: (fatto_id, n_fonti)."""
     out: dict[str, Any] = {"tipo": c.tipo,
                            "grave": rules.final_grave(title or "", grave_modello=bool(c.grave_modello),
                                                       grave_regola=bool(c.grave_regola))}
@@ -32,6 +35,8 @@ def classificazione(c: Any, title: str) -> dict[str, Any]:
         if getattr(c, k, None):
             out[k] = getattr(c, k)
     out["simbolo_verificato"] = c.simbolo
+    if fatto is not None and fatto[0] is not None:
+        out["fatto_id"], out["n_fonti"] = fatto[0], int(fatto[1] or 1)
     at = c.classified_at
     out["classificata_at"] = at.isoformat() if isinstance(at, datetime) else at
     return out
@@ -42,20 +47,40 @@ def solo_gravi(items: Iterable[dict]) -> list[dict]:
     return [i for i in items if (i.get(FIELD) or {}).get("grave") is True]
 
 
-def _current(version: str):
-    return (NewsClassification.version == version, NewsClassification.esito == "ok")
+def uno_per_fatto(items: Iterable[dict]) -> list[dict]:
+    """The items in order, each fact once (its first item: the newest when the list is newest first)."""
+    seen: set[int] = set()
+    out = []
+    for i in items:
+        f = (i.get(FIELD) or {}).get("fatto_id")
+        if f is not None:
+            if f in seen:
+                continue
+            seen.add(f)
+        out.append(i)
+    return out
+
+
+def current():
+    """The filter of the current readings: the latest `ok` row of each news item."""
+    return (NewsClassification.corrente.is_(True), NewsClassification.esito == "ok")
+
+
+def _with_fact(q):
+    return (q.add_columns(NewsFact.id, NewsFact.n_fonti)
+            .outerjoin(NewsFactMember, NewsFactMember.news_id == NewsClassification.news_id)
+            .outerjoin(NewsFact, NewsFact.id == NewsFactMember.fatto_id))
 
 
 async def by_news_ids(session: AsyncSession, ids: Iterable[int]) -> dict[int, dict]:
-    """news_items id → its classificazione (current version, read ok)."""
+    """news_items id → its classificazione (the current reading)."""
     ids = list(dict.fromkeys(ids))
     if not ids:
         return {}
-    version = await current_version(session)
-    rows = (await session.execute(
+    rows = (await session.execute(_with_fact(
         select(NewsClassification, NewsRow.title).join(NewsRow, NewsRow.id == NewsClassification.news_id)
-        .where(NewsClassification.news_id.in_(ids), *_current(version)))).all()
-    return {c.news_id: classificazione(c, t) for c, t in rows}
+        .where(NewsClassification.news_id.in_(ids), *current())))).all()
+    return {c.news_id: classificazione(c, t, (fid, nf)) for c, t, fid, nf in rows}
 
 
 async def by_rows(session: AsyncSession, rows: Sequence[dict | None]) -> list[dict | None]:
@@ -65,33 +90,38 @@ async def by_rows(session: AsyncSession, rows: Sequence[dict | None]) -> list[di
     tks = {r["title_key"] for r in rows if r}
     if not lks:
         return [None] * len(rows)
-    version = await current_version(session)
-    found = (await session.execute(
+    found = (await session.execute(_with_fact(
         select(NewsClassification, NewsRow.title, NewsRow.link_key, NewsRow.title_key)
         .join(NewsRow, NewsRow.id == NewsClassification.news_id)
-        .where(or_(NewsRow.link_key.in_(lks), NewsRow.title_key.in_(tks)), *_current(version)))).all()
-    by_link = {lk: classificazione(c, t) for c, t, lk, _ in found}
-    by_title = {tk: classificazione(c, t) for c, t, _, tk in found}
+        .where(or_(NewsRow.link_key.in_(lks), NewsRow.title_key.in_(tks)), *current())))).all()
+    by_link = {lk: classificazione(c, t, (fid, nf)) for c, t, lk, _, fid, nf in found}
+    by_title = {tk: classificazione(c, t, (fid, nf)) for c, t, _, tk, fid, nf in found}
     return [None if not r else by_link.get(r["link_key"]) or by_title.get(r["title_key"]) for r in rows]
 
 
 async def gravi(session: AsyncSession, symbols: Sequence[str], since: datetime,
                 limit: int) -> list[tuple[NewsRow, dict]]:
     """The kept stories published since `since` the model read as grave (final_grave) on one of `symbols` (its
-    verified symbol, or a symbol the source tagged), newest first, at most `limit`."""
+    verified symbol, a title involved, or a symbol the source tagged), newest first, each fact once, at most
+    `limit`."""
     syms = sorted({s.strip().upper() for s in symbols if s and s.strip()})
     if not syms:
         return []
-    version = await current_version(session)
-    rows = (await session.execute(
+    rows = (await session.execute(_with_fact(
         select(NewsRow, NewsClassification).join(NewsClassification, NewsClassification.news_id == NewsRow.id)
-        .where(*_current(version), NewsRow.published_at >= since,
+        .where(*current(), NewsRow.published_at >= since,
                or_(NewsClassification.grave_regola.is_(True), NewsClassification.grave_modello.is_(True)),
-               or_(NewsClassification.simbolo.in_(syms), NewsRow.symbols.overlap(syms)))
-        .order_by(NewsRow.published_at.desc(), NewsRow.id.desc()))).all()
+               or_(NewsClassification.simbolo.in_(syms), NewsClassification.simboli.overlap(syms),
+                   NewsRow.symbols.overlap(syms)))
+        .order_by(NewsRow.published_at.desc(), NewsRow.id.desc())))).all()
     out: list[tuple[NewsRow, dict]] = []
-    for n, c in rows:
-        card = classificazione(c, n.title)
+    facts: set[int] = set()
+    for n, c, fid, nf in rows:
+        card = classificazione(c, n.title, (fid, nf))
+        if not card["grave"] or (fid is not None and fid in facts):
+            continue
+        if fid is not None:
+            facts.add(fid)
         if card["grave"]:
             out.append((n, card))
             if len(out) >= limit:
@@ -99,4 +129,4 @@ async def gravi(session: AsyncSession, symbols: Sequence[str], since: datetime,
     return out
 
 
-__all__ = ["FIELD", "by_news_ids", "by_rows", "classificazione", "gravi", "solo_gravi"]
+__all__ = ["FIELD", "by_news_ids", "by_rows", "classificazione", "current", "gravi", "solo_gravi", "uno_per_fatto"]

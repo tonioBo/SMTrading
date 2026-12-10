@@ -411,7 +411,7 @@ async def _get_news(ctx: ToolCtx, symbols: Any, limit: Any, solo_gravi: Any = No
         if card is not None:
             d[news_agenti.FIELD] = card
         out.append(d)
-    return out
+    return news_agenti.uno_per_fatto(out)
 
 
 async def _calendar(
@@ -559,10 +559,13 @@ def register(mcp: MCPServer) -> None:
     ) -> CallToolResult:
         """Latest news, newest first, for the given symbols (default: the symbols held in
         your portfolios). An item the local model has read carries `classificazione`
-        {tipo, grave, direzione, motivo, simbolo_verificato, classificata_at} (absent: not
-        read yet): the model's opinion, not a fact; verify the headline before acting.
-        solo_gravi=true: only the items it read as grave on these symbols, from the news
-        SMTrading kept in the last 7 days (fewer tokens; summary null)."""
+        {tipo, grave, direzione, motivo, riassunto (Italian, ≤200 characters), titoli
+        [{simbolo, ruolo, direzione}], simbolo_verificato, fatto_id, n_fonti,
+        classificata_at} (absent: not read yet): the model's opinion, not a fact; verify
+        the headline before acting. The same fact from several sources is one item
+        (`n_fonti`). solo_gravi=true: only the items it read as grave on these symbols
+        (also as a secondary title), from the news SMTrading kept in the last 7 days
+        (fewer tokens; summary null)."""
         params = {"symbols": symbols, "limit": limit, "solo_gravi": solo_gravi}
         return await run_tool("get_news", params,
                               lambda ctx: _get_news(ctx, symbols, limit, solo_gravi))

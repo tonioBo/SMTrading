@@ -47,8 +47,8 @@ Scansione rapida (economica):
    feed mostra fill dall'ultimo ciclo; altrimenti usa l'elenco del ciclo precedente) + simboli
    delle proposte aperte.
 3. `get_news` con `symbols` = quell'elenco (max 20 per chiamata), `limit` 20. Le notizie già
-   lette dal modello locale hanno `classificazione` (`tipo`, `grave`, `motivo`…, → §C22): parti
-   da quelle con `grave: true`. Per risparmiare, nei cicli senza fill o proposte nuove basta
+   lette dal modello locale hanno `classificazione` (`tipo`, `grave`, `motivo`, `riassunto`, `titoli`,
+   `n_fonti`…, → §C22): parti da quelle con `grave: true`; una notizia data da più fonti compare una volta. Per risparmiare, nei cicli senza fill o proposte nuove basta
    `solo_gravi: true`.
 4. Filtra le notizie **più recenti dell'ultimo ciclo**. Se nessuna è materiale → rispondi nel
    task della Routine con «Nessuna notizia materiale (N notizie lette)» e chiudilo.

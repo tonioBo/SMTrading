@@ -1,6 +1,7 @@
 """The agents' news tools carry the local model's reading (owner decision of 09/12 22:30): `classificazione` on each
-item read in the current version (absent otherwise, an old version never shown), and `solo_gravi` to ask only the
-grave ones (rules.final_grave) for some symbols."""
+item with a current reading (`corrente`: the latest ok row, whatever its version; a superseded reading never shown),
+and `solo_gravi` to ask only the grave ones (rules.final_grave) for some symbols. Since 10/12 (enriched reading):
+riassunto, titoli, fatto_id, n_fonti; a search by symbol finds a secondary title too; a fact is shown once."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -30,10 +31,11 @@ async def keep(session: AsyncSession, items) -> dict[str, int]:
 
 
 def card(news_id, version, *, grave_regola=False, grave_modello=False, simbolo="TSLA", esito="ok",
-         motivo="Richiamo di veicoli"):
+         motivo="Richiamo di veicoli", corrente=True, **kw):
     return NewsClassification(news_id=news_id, version=version, model="m", esito=esito, simbolo_modello=simbolo,
                               simbolo=simbolo, tipo="legale", direzione="negativa", importanza=3,
-                              grave_modello=grave_modello, grave_regola=grave_regola, motivo=motivo)
+                              grave_modello=grave_modello, grave_regola=grave_regola, motivo=motivo,
+                              corrente=corrente and esito == "ok", **kw)
 
 
 async def setup(db_url, items, cards) -> None:
@@ -57,7 +59,8 @@ ITEMS = [
 CARDS = {
     "Tesla recalls 2 million cars": {"grave_regola": True},
     "Tesla opens a new store": {"motivo": "Nuovo negozio"},
-    "Tesla sued by regulators": {"grave_regola": True, "version": "vecchia|m"},  # an old version: never shown
+    # a superseded reading (a newer one replaced it, here an error-free one of another news): never shown
+    "Tesla sued by regulators": {"grave_regola": True, "version": "vecchia|m", "corrente": False},
     "Is Tesla Stock Could Be 22% Below Fair Value?": {"grave_modello": True},  # an opinion piece: not grave
 }
 
@@ -126,3 +129,35 @@ async def test_by_rows_matches_a_kept_story_by_link_or_headline(db_session):
     out = await agenti.by_rows(db_session, rows)
     assert out[0]["tipo"] == "legale" and out[0]["simbolo_verificato"] is None
     assert out[1] == out[0] and out[2] is None and out[3] is None
+
+
+async def test_history_finds_a_secondary_title_and_shows_a_fact_once(mcp_server, mcp_call):
+    from smtrading.newsllm.models import NewsFact, NewsFactMember
+
+    items = [item(1, "Nvidia wins Microsoft order as AMD loses out", 1, "https://e.test/nv", syms=("NVDA",)),
+             item(2, "Microsoft picks Nvidia over AMD for data centers", 2, "https://e.test/nv2", syms=("NVDA",)),
+             item(3, "Apple launches a phone", 3, "https://e.test/ap", syms=("AAPL",))]
+    titoli = [{"simbolo": "NVDA", "ruolo": "principale", "direzione": "positiva"},
+              {"simbolo": "AMD", "ruolo": "concorrente", "direzione": "negativa"}]
+    engine = make_engine(mcp_server.db_url)
+    async with async_sessionmaker(engine, expire_on_commit=False)() as s:
+        ids = await keep(s, items)
+        v = await current_version(s)
+        for t in ("Nvidia wins Microsoft order as AMD loses out", "Microsoft picks Nvidia over AMD for data centers"):
+            s.add(card(ids[t], v, simbolo="NVDA", riassunto="Commessa a Nvidia, persa da AMD.", titoli=titoli,
+                       simboli=["NVDA", "AMD"]))
+        f = NewsFact(simbolo="NVDA", primo_news_id=ids[items[1].headline], prima_at=items[1].ts,
+                     ultima_at=items[0].ts, n_fonti=2)
+        s.add(f)
+        await s.flush()
+        for it in items[:2]:
+            s.add(NewsFactMember(news_id=ids[it.headline], fatto_id=f.id, chiave=it.headline[:60], simbolo="NVDA",
+                                 published_at=it.ts, come="simili"))
+        await s.commit()
+    await engine.dispose()
+    err, out = await mcp_call(mcp_server.url, mcp_server.token, "get_news_history", {"symbol": "AMD"})
+    assert not err, out
+    assert [n["title"] for n in out["items"]] == ["Nvidia wins Microsoft order as AMD loses out"]
+    c = out["items"][0]["classificazione"]
+    assert c["riassunto"] == "Commessa a Nvidia, persa da AMD." and c["titoli"] == titoli
+    assert c["n_fonti"] == 2 and c["fatto_id"] == f.id
