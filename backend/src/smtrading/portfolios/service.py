@@ -152,11 +152,13 @@ def _clean_amount(amount: Decimal, currency: str) -> tuple[Decimal, str]:
 async def _post_cash_move(
     session: AsyncSession, portfolio_id: UUID, amount: Decimal, currency: str, *,
     type: JournalType, sign: int, author_id: str | None, reason: str | None,
-    author_type: str = "admin",
+    author_type: str = "admin", activity: bool = True,
 ) -> Journal:
     """Move `amount` between the portfolio cash account and system_equity.
 
     sign=+1 credits the portfolio cash (deposit), sign=-1 debits it (withdrawal).
+    `activity=False`: no `portfolio.cash` activity (a real account's move is told to the
+    agents as `cash.movement`, brokers.cash_movement_agents).
     """
     value, ccy = _clean_amount(amount, currency)
     if value <= 0:
@@ -173,7 +175,7 @@ async def _post_cash_move(
     queue_event(session, "portfolio.cash", {
         "portfolio_id": portfolio_id, "type": "deposit" if sign > 0 else "withdrawal",
         "amount": value, "currency": ccy,
-    })
+    }, record=activity)
     return await post_journal(
         session, type=type,
         lines=[LineSpec(cash.id, delta), LineSpec(equity.id, delta.copy_negate())],
@@ -184,20 +186,22 @@ async def _post_cash_move(
 async def deposit(
     session: AsyncSession, portfolio_id: UUID, amount: Decimal, currency: str, *,
     author_id: str | None, reason: str | None = None, author_type: str = "admin",
+    activity: bool = True,
 ) -> Journal:
     return await _post_cash_move(
         session, portfolio_id, amount, currency, type=JournalType.DEPOSIT, sign=1,
-        author_id=author_id, reason=reason, author_type=author_type,
+        author_id=author_id, reason=reason, author_type=author_type, activity=activity,
     )
 
 
 async def withdraw(
     session: AsyncSession, portfolio_id: UUID, amount: Decimal, currency: str, *,
     author_id: str | None, reason: str | None = None, author_type: str = "admin",
+    activity: bool = True,
 ) -> Journal:
     return await _post_cash_move(
         session, portfolio_id, amount, currency, type=JournalType.WITHDRAWAL, sign=-1,
-        author_id=author_id, reason=reason, author_type=author_type,
+        author_id=author_id, reason=reason, author_type=author_type, activity=activity,
     )
 
 

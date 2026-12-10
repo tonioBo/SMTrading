@@ -1,6 +1,8 @@
 """«Movimenti dei conti reali» (Matteo, 10/12): the movements of money seen on the real
-accounts by brokers.cash_movements, the per-account last read, the two switches, and the
-admin's «Registra» / «Ignora» on a movement still to register.
+accounts by brokers.cash_movements, the per-account last read, the three switches («Avvisi
+Telegram», «Registrazione automatica», «Avvisa il CEO»), the CEO's Paperclip issue of each
+movement, and the admin's «Registra» / «Ignora» on a movement still to register (a
+registration tells the agents, `cash.movement`, unless the movement was told when seen).
 
 Reads for every user, writes for admins only (`require_access`). «Registra» runs once:
 the row is locked and must still be `da_registrare` (a second call is refused; with the
@@ -18,8 +20,9 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from smtrading.admin.auth import CurrentAdmin, DbSession, RedisClient, require_access
-from smtrading.admin.common import _transaction
+from smtrading.admin.common import Quotes, _transaction
 from smtrading.admin.idempotency import Idempotency, idempotent
+from smtrading.brokers.cash_movement_agents import tell_agents
 from smtrading.brokers.cash_movements import (
     WATCHED_KINDS,
     NotBooked,
@@ -49,6 +52,7 @@ REASON_MAX = 300
 class SettingsIn(BaseModel):
     alerts: bool | None = None
     auto_book: bool | None = None
+    ceo: bool | None = None
 
 
 class RegisterIn(BaseModel):
@@ -69,6 +73,10 @@ def _dto(row: CashMovement, link_name: str, portfolio_name: str | None) -> dict:
         "portfolio_id": to_jsonable(row.portfolio_id), "portfolio_name": portfolio_name,
         "note": row.note, "resolved_by": row.resolved_by,
         "resolved_at": to_jsonable(row.resolved_at), "created_at": to_jsonable(row.created_at),
+        "value_before_eur": to_jsonable(row.value_before_eur),
+        "value_after_eur": to_jsonable(row.value_after_eur),
+        "ceo_status": row.ceo_status, "ceo_issue_identifier": row.ceo_issue_identifier,
+        "ceo_error": row.ceo_error,
     }
 
 
@@ -129,7 +137,8 @@ async def get_cash_movements_status(session: DbSession) -> dict:
 async def put_cash_movements_settings(body: SettingsIn, admin: CurrentAdmin,
                                       session: DbSession, redis: RedisClient) -> dict:
     async with _transaction(session, redis):
-        settings = await save_settings(session, alerts=body.alerts, auto_book=body.auto_book)
+        settings = await save_settings(session, alerts=body.alerts, auto_book=body.auto_book,
+                                       ceo=body.ceo)
     return settings
 
 
@@ -143,7 +152,7 @@ async def _locked(session, movement_id: int) -> CashMovement:
 @router.post("/cash-movements/{movement_id}/register")
 async def register_cash_movement(
     movement_id: int, body: RegisterIn, admin: CurrentAdmin, session: DbSession,
-    redis: RedisClient,
+    redis: RedisClient, qs: Quotes,
     idem: Annotated[Idempotency, Depends(idempotent("cash_movement_register"))],
 ) -> dict:
     async def run() -> dict:
@@ -173,6 +182,8 @@ async def register_cash_movement(
             row.status, row.resolved_by = "abbinato", admin.email
             row.resolved_at = datetime.now(UTC)
             row.note = "registrato dal pannello"
+            # the agents told once (a movement told when seen is not told again)
+            await tell_agents(session, qs, row, booked=True, source="pannello")
         return await _one(session, movement_id)
 
     return await idem.run(run)

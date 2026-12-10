@@ -53,6 +53,10 @@ Every read records `last_read_at` and `last_outcome` (the panel). A read failure
 once (one silent message; `error_since`, `last_error`), cleared at the next good read; a
 link's failure never stops the others.
 
+Every movement told (not the first run's) is also told to the agents as one `cash.movement`
+event, and a change of 10 % or more of the account opens the CEO's Paperclip issue after the
+pass (brokers.cash_movement_agents, spec point 5).
+
 The deposit guard (brokers.live.deposit) protects the other order: once an activity is
 booked, the same deposit registered by hand on the portal finds the broker cash already
 counted and is refused.
@@ -104,7 +108,7 @@ BUSY_WINDOW = timedelta(minutes=5)
 WATCHED_KINDS = ("alpaca_live", "etoro_live")
 MONEY_HEAD = "💶 MOVIMENTO DI SOLDI"
 MARKET_TZ = ZoneInfo("America/New_York")
-SETTINGS_KEY = "cash_movements"  # app_settings: {"alerts": bool, "auto_book": bool}
+SETTINGS_KEY = "cash_movements"  # app_settings: {"alerts", "auto_book", "ceo": bool}
 UNEXPLAINED = "UNEXPLAINED"  # the kind of an eToro unexplained cash change
 
 CAPITAL = frozenset({"CSD", "CSW", "JNLC", "ACATC"})
@@ -157,11 +161,13 @@ async def _send(session: AsyncSession, text: str, *, level: str = "warning",
 
 
 async def load_settings(session: AsyncSession) -> dict[str, bool]:
-    """The panel's switches, both on unless set off: `alerts` (Telegram), `auto_book`."""
+    """The panel's switches, all on unless set off: `alerts` (Telegram), `auto_book`,
+    `ceo` («Avvisa il CEO»: the Paperclip issue of a 10 % change, cash_movement_agents)."""
     row = await session.get(AppSetting, SETTINGS_KEY)
     value = row.value if row is not None and isinstance(row.value, dict) else {}
     return {"alerts": value.get("alerts") is not False,
-            "auto_book": value.get("auto_book") is not False}
+            "auto_book": value.get("auto_book") is not False,
+            "ceo": value.get("ceo") is not False}
 
 
 async def save_settings(session: AsyncSession, **changes: bool) -> dict[str, bool]:
@@ -274,10 +280,10 @@ async def book_movement(session: AsyncSession, movement: CashMovement, portfolio
               f"[{movement.broker_id}]")
     if jtype == JournalType.DEPOSIT:
         journal = await deposit(session, portfolio_id, amount, ccy, author_id=author_id,
-                                author_type=author_type, reason=reason)
+                                author_type=author_type, reason=reason, activity=False)
     elif jtype == JournalType.WITHDRAWAL:
         journal = await withdraw(session, portfolio_id, -amount, ccy, author_id=author_id,
-                                 author_type=author_type, reason=reason)
+                                 author_type=author_type, reason=reason, activity=False)
     else:
         contra = (AccountKind.system_interest if jtype == JournalType.INTEREST
                   else AccountKind.system_equity)
@@ -314,9 +320,11 @@ def _head(act: BrokerCashActivity) -> str:
 
 async def process_activity(session: AsyncSession, link_id: UUID, link_name: str,
                            act: BrokerCashActivity, *, seeding: bool = False,
-                           settings: dict[str, bool] | None = None) -> str:
+                           settings: dict[str, bool] | None = None,
+                           qs: QuoteSource | None = None) -> str:
     """One activity in the session's transaction (the caller commits): "seen" (claimed
-    before) or the new row's status. With `seeding` nothing is booked or told."""
+    before) or the new row's status. With `seeding` nothing is booked or told. With `qs`
+    the agents are told too (cash_movement_agents)."""
     row = await _claim(session, link_id, act.id, act.kind, act.day, act.amount,
                        act.currency, act.symbol)
     if row is None:
@@ -367,22 +375,41 @@ async def process_activity(session: AsyncSession, link_id: UUID, link_name: str,
     if settings["alerts"]:
         await _send(session, "\n".join(lines))
     await session.flush()
+    if qs is not None:
+        from smtrading.brokers.cash_movement_agents import adopt_event, tell_agents
+
+        if not (matched is not None and await adopt_event(session, row, settings)):
+            await tell_agents(session, qs, row, booked=row.status in ("registrato", "abbinato"),
+                              source="broker", settings=settings)
     return row.status
 
 
-async def alert_portal_move(session: AsyncSession, portfolio: Portfolio, amount: Decimal,
-                            currency: str, *, deposit: bool) -> bool:
-    """The loud alert of a deposit or withdrawal registered by hand on the portal on a
-    portfolio linked to a real-money link (spec point 3), in the caller's transaction;
-    False (nothing sent) for any other portfolio or with the alerts switched off."""
+async def is_real(session: AsyncSession, portfolio: Portfolio) -> bool:
+    """The portfolio is on a real-money link (its money moves are told: points 3 and 5)."""
     if portfolio.broker_link_id is None:
         return False
     link = await session.get(BrokerLink, portfolio.broker_link_id)
-    if link is None or link.live_state is None:
+    return link is not None and link.live_state is not None
+
+
+async def alert_portal_move(session: AsyncSession, portfolio: Portfolio, amount: Decimal,
+                            currency: str, *, deposit: bool, journal: Journal | None = None,
+                            qs: QuoteSource | None = None, author: str | None = None) -> bool:
+    """The loud alert of a deposit or withdrawal registered by hand on the portal on a
+    portfolio linked to a real-money link (spec point 3), in the caller's transaction;
+    False (nothing sent) for any other portfolio or with the alerts switched off. With
+    `journal` and `qs` the agents are told too, alerts on or off (point 5)."""
+    if not await is_real(session, portfolio):
         return False
+    link = await session.get(BrokerLink, portfolio.broker_link_id)
+    signed = amount if deposit else -amount
+    if journal is not None and qs is not None:
+        from smtrading.brokers.cash_movement_agents import tell_portal_move
+
+        await tell_portal_move(session, qs, portfolio, journal, signed, currency,
+                               author=author)
     if not (await load_settings(session))["alerts"]:
         return False
-    signed = amount if deposit else -amount
     what = "Versamento" if deposit else "Prelievo"
     await _send(session, "\n".join([
         f"{MONEY_HEAD} · {what} registrato dal portale {money(signed, currency)}",
@@ -458,8 +485,8 @@ def _outcome(new: int) -> str:
         "ok, 1 movimento nuovo" if new == 1 else f"ok, {new} movimenti nuovi")
 
 
-async def _alpaca(sm: async_sessionmaker[AsyncSession], link_id: UUID, name: str,
-                  adapter: BrokerAdapter, today: date, now: datetime) -> int:
+async def _alpaca(sm: async_sessionmaker[AsyncSession], qs: QuoteSource, link_id: UUID,
+                  name: str, adapter: BrokerAdapter, today: date, now: datetime) -> int:
     async with sm() as session:
         seeded = (await _watch(session, link_id)).seeded_at is not None
         await session.commit()
@@ -473,7 +500,7 @@ async def _alpaca(sm: async_sessionmaker[AsyncSession], link_id: UUID, name: str
     for act in acts:
         try:
             async with sm() as session:
-                outcome = await process_activity(session, link_id, name, act)
+                outcome = await process_activity(session, link_id, name, act, qs=qs)
                 await session.commit()
             booked += outcome == "registrato"
             if outcome != "seen":
@@ -591,8 +618,8 @@ async def _etoro(sm: async_sessionmaker[AsyncSession], qs: QuoteSource, link_id:
             outcome = "ok, ordine in corso: controllo rimandato"
         elif watch.pending_gap is not None and abs(gap - watch.pending_gap) <= tol:
             delta = quantize_money(gap - watch.baseline_gap, ccy)
-            await _claim(session, link_id, f"etoro:{now.isoformat()}", UNEXPLAINED,
-                         now.astimezone(MARKET_TZ).date(), delta, ccy, None)
+            row = await _claim(session, link_id, f"etoro:{now.isoformat()}", UNEXPLAINED,
+                               now.astimezone(MARKET_TZ).date(), delta, ccy, None)
             outcome = f"movimento non spiegato {money(delta, ccy)}"
             if settings["alerts"]:
                 label = "entrata" if delta > 0 else "uscita"
@@ -605,6 +632,11 @@ async def _etoro(sm: async_sessionmaker[AsyncSession], qs: QuoteSource, link_id:
                     "«Movimenti dei conti reali», «Registra»)."),
                     portal_hint(only, deposit=delta > 0)]))
             log.warning("eToro link %s: unexplained cash move %s %s", name, delta, ccy)
+            if row is not None:
+                from smtrading.brokers.cash_movement_agents import tell_agents
+
+                await tell_agents(session, qs, row, booked=False, source="broker",
+                                  settings=settings)
             watch.baseline_gap, watch.pending_gap = gap, None
         else:
             watch.pending_gap = gap
@@ -615,9 +647,12 @@ async def _etoro(sm: async_sessionmaker[AsyncSession], qs: QuoteSource, link_id:
 
 async def watch_cash_movements(sm: async_sessionmaker[AsyncSession], qs: QuoteSource, *,
                                now: datetime | None = None,
-                               live_http_factory: Callable | None = None) -> int:
-    """Every enabled real-money link of WATCHED_KINDS once (module docstring); returns
-    the journals booked. `live_http_factory(link_id)`: the live client (default
+                               live_http_factory: Callable | None = None,
+                               issues_factory: Callable | None = None) -> int:
+    """Every enabled real-money link of WATCHED_KINDS once (module docstring), then the
+    CEO's issues of the movements that changed an account by 10 % or more
+    (cash_movement_agents.wake_ceo, `issues_factory`: the Paperclip writer); returns the
+    journals booked. `live_http_factory(link_id)`: the live client (default
     make_live_client)."""
     now = (now or datetime.now(UTC)).astimezone(UTC)
     today = now.astimezone(MARKET_TZ).date()
@@ -634,10 +669,16 @@ async def watch_cash_movements(sm: async_sessionmaker[AsyncSession], qs: QuoteSo
                 if kind == "etoro_live":
                     await _etoro(sm, qs, link_id, name, adapter, now)
                 else:
-                    booked += await _alpaca(sm, link_id, name, adapter, today, now)
+                    booked += await _alpaca(sm, qs, link_id, name, adapter, today, now)
         except Exception as e:  # noqa: BLE001  (one link's failure never stops the others)
             try:
                 await _read_failed(sm, link_id, name, e, now)
             except Exception:
                 log.exception("cash movements of link %s: failure not recorded", link_id)
+    try:
+        from smtrading.brokers.cash_movement_agents import wake_ceo
+
+        await wake_ceo(sm, issues_factory=issues_factory)
+    except Exception:  # never stops the watcher
+        log.exception("CEO issues of the money movements not opened")
     return booked

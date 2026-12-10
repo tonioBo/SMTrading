@@ -140,7 +140,7 @@ async def test_list_filters_and_status(api):
     r = await api.viewer.get("/api/cash-movements", params={"category": "boh"})
     assert r.status_code == 400
     status = (await api.viewer.get("/api/cash-movements/status")).json()
-    assert status["settings"] == {"alerts": True, "auto_book": True}
+    assert status["settings"] == {"alerts": True, "auto_book": True, "ceo": True}
     [acct] = status["accounts"]
     assert acct["name"] == "Alpaca reale" and acct["last_read_at"] is None
     assert acct["portfolios"] == [{"id": str(api.pid), "name": "Reale"}]
@@ -158,11 +158,13 @@ async def test_viewer_cannot_write(api):
 
 async def test_switches(api):
     r = await api.admin.put("/api/cash-movements/settings", json={"auto_book": False})
-    assert r.json() == {"alerts": True, "auto_book": False}
+    assert r.json() == {"alerts": True, "auto_book": False, "ceo": True}
     r = await api.admin.put("/api/cash-movements/settings", json={"alerts": False})
-    assert r.json() == {"alerts": False, "auto_book": False}
+    assert r.json() == {"alerts": False, "auto_book": False, "ceo": True}
+    r = await api.admin.put("/api/cash-movements/settings", json={"ceo": False})
+    assert r.json() == {"alerts": False, "auto_book": False, "ceo": False}
     status = (await api.viewer.get("/api/cash-movements/status")).json()
-    assert status["settings"] == {"alerts": False, "auto_book": False}
+    assert status["settings"] == {"alerts": False, "auto_book": False, "ceo": False}
 
 
 async def test_register_once(api):
@@ -236,3 +238,41 @@ async def test_portal_deposit_on_real_portfolio_is_told(api):
     await api.admin.post(f"/api/portfolios/{api.pid}/withdraw",
                          json={"amount": "5", "currency": "USD"})
     assert len(await _messages(api)) == 2
+
+
+async def _events(api) -> list:
+    from smtrading.activity.models import Activity
+
+    async with api.sm() as s:
+        return list(await s.scalars(select(Activity).where(Activity.type == "cash.movement")
+                                    .order_by(Activity.id)))
+
+
+async def test_register_tells_the_agents_once(api):
+    mid = await _movement(api, amount=D(50))
+    r = await api.admin.post(f"/api/cash-movements/{mid}/register", json={})
+    assert r.status_code == 200, r.text
+    assert "ceo_status" in r.json() and "ceo_issue_identifier" in r.json()
+    [ev] = await _events(api)
+    assert ev.level == "warning" and ev.portfolio_id == api.pid
+    assert ev.data["source"] == "pannello" and ev.data["movement_id"] == mid
+
+
+async def test_portal_moves_on_real_portfolio_tell_the_agents(api):
+    from smtrading.activity.models import Activity
+
+    for path, amount in (("deposit", "50"), ("withdraw", "20")):
+        r = await api.admin.post(f"/api/portfolios/{api.pid}/{path}",
+                                 json={"amount": amount, "currency": "USD"})
+        assert r.status_code == 200, r.text
+    r = await api.admin.post(f"/api/portfolios/{api.paper_id}/deposit",
+                             json={"amount": "50", "currency": "USD"})
+    assert r.status_code == 200
+    events = await _events(api)
+    assert [(e.portfolio_id, e.data["category"], e.data["source"]) for e in events] == [
+        (api.pid, "versamento", "portale"), (api.pid, "prelievo", "portale")]
+    async with api.sm() as s:  # the plain activity only for the paper portfolio
+        plain = list(await s.scalars(select(Activity.portfolio_id).where(
+            Activity.type == "portfolio.cash", Activity.data["amount"].astext.in_(
+                ["50", "20", "50.00", "20.00"]))))
+    assert plain == [api.paper_id]
