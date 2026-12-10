@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TvSound, TvSoundEvent } from "@/api/tvTypes";
-import { MIN_GAP_MS, TONES, TvSounds } from "./sounds";
+import { FLOW_GAP_MS, FLOW_TICK_GAIN, FLOW_TICKS, flowTickKind, MIN_GAP_MS, PRIORITY, TONES, TvSounds } from "./sounds";
 
 /** a stand-in AudioContext: records each tone (frequency, start) and the master volume */
 class FakeContext {
@@ -9,6 +9,8 @@ class FakeContext {
   destination = {};
   tones: { freq: number; at: number }[] = [];
   gains: number[] = [];
+  /** each tone's envelope peak (0..1 of the master) */
+  peaks: number[] = [];
   closed = false;
   private listeners: (() => void)[] = [];
   addEventListener(_t: string, f: () => void) {
@@ -26,7 +28,7 @@ class FakeContext {
     return Promise.resolve();
   }
   createGain() {
-    const param = { value: 1, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() };
+    const param = { value: 1, setValueAtTime: vi.fn(), linearRampToValueAtTime: (v: number) => this.peaks.push(v), exponentialRampToValueAtTime: vi.fn() };
     const node = { gain: param, connect: (n: unknown) => n, disconnect: vi.fn() };
     this.gains.push(0);
     const idx = this.gains.length - 1;
@@ -198,5 +200,118 @@ describe("TvSounds", () => {
     sounds.configure(ON);
     sounds.handle([ev("fill:1", "fill_buy")]);
     expect(sounds.blocked()).toBe(false);
+  });
+});
+
+describe("the sounds added on 10/12", () => {
+  const NEW = ["order_rejected", "cash_movement", "news_grave", "risk_halt"] as const;
+
+  it("each new event has its own sound, different from every other", () => {
+    const sig = (k: keyof typeof TONES) => TONES[k].map((t) => `${t.freq}/${t.start}`).join(",");
+    const all = Object.keys(TONES) as (keyof typeof TONES)[];
+    expect(new Set(all.map(sig)).size).toBe(all.length);
+    for (const k of NEW) expect(TONES[k].length).toBeGreaterThan(0);
+  });
+
+  it.each(NEW)("plays %s when the server reports it", (kind) => {
+    sounds.configure(ON);
+    sounds.handle([ev(`x:${kind}`, kind)]);
+    expect(freqs()).toEqual(TONES[kind].map((t) => t.freq));
+  });
+
+  it("a halt or the kill switch beats everything in the merge; a grave news item beats a fill and a movement", () => {
+    expect(Math.max(...Object.values(PRIORITY))).toBe(PRIORITY.risk_halt);
+    sounds.configure(ON);
+    sounds.handle([ev("h:1", "health_bad"), ev("a:1", "risk_halt"), ev("a:2", "order_rejected")]);
+    expect(freqs()).toEqual(TONES.risk_halt.map((t) => t.freq));
+    vi.advanceTimersByTime(MIN_GAP_MS);
+    const before = ctx.tones.length;
+    sounds.handle([ev("fill:9", "fill_buy"), ev("cash:1", "cash_movement"), ev("news:1", "news_grave")]);
+    expect(freqs().slice(before)).toEqual(TONES.news_grave.map((t) => t.freq));
+  });
+
+  it("the new sounds follow the quiet hours and the off switch", () => {
+    sounds.configure({ ...ON, quiet_now: true });
+    sounds.handle([ev("a:1", "risk_halt")]);
+    sounds.configure({ ...ON, enabled: false });
+    sounds.handle([ev("a:2", "risk_halt")]);
+    vi.advanceTimersByTime(MIN_GAP_MS * 2);
+    expect(ctx.tones).toEqual([]);
+  });
+});
+
+describe("flow ticks", () => {
+  const fe = (kind: string, hop = "") => ({ kind, hops: [hop] });
+
+  it("the flow type of a comet", () => {
+    expect(flowTickKind(fe("exchange"))).toBe("agent");
+    expect(flowTickKind(fe("run"))).toBe("agent");
+    expect(flowTickKind(fe("mcp", "get_quote"))).toBe("tool");
+    expect(flowTickKind(fe("portal"))).toBe("tool");
+    expect(flowTickKind(fe("mcp", "place_order"))).toBe("order");
+    expect(flowTickKind(fe("order_sent"))).toBe("order");
+    expect(flowTickKind(fe("fill"))).toBe("order");
+    expect(flowTickKind(fe("conn"))).toBe("source");
+    expect(flowTickKind(fe("news_llm"))).toBe("source");
+    expect(flowTickKind(fe("storico_r"))).toBe("source");
+  });
+
+  it("a soft short tick per flow, a different note per type, much softer than an event", () => {
+    sounds.configure(ON);
+    expect(sounds.flowEvent(fe("exchange"))).toBe(true);
+    expect(freqs()).toEqual(FLOW_TICKS.agent.map((t) => t.freq));
+    expect(Math.max(...ctx.peaks)).toBeLessThanOrEqual(FLOW_TICK_GAIN);
+    expect(FLOW_TICK_GAIN).toBeLessThanOrEqual(0.2);
+    for (const t of Object.values(FLOW_TICKS).flat()) expect(t.dur).toBeLessThanOrEqual(0.15);
+    const notes = Object.values(FLOW_TICKS).map((t) => t[0].freq);
+    expect(new Set(notes).size).toBe(notes.length);
+  });
+
+  it("a burst is one tick; the next one after FLOW_GAP_MS", () => {
+    sounds.configure(ON);
+    expect(sounds.flowEvent(fe("mcp", "get_quote"))).toBe(true);
+    expect(sounds.flowEvent(fe("conn"))).toBe(false);
+    vi.advanceTimersByTime(FLOW_GAP_MS - 1);
+    expect(sounds.flowEvent(fe("fill"))).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(sounds.flowEvent(fe("fill"))).toBe(true);
+    expect(freqs()).toEqual([FLOW_TICKS.tool[0].freq, FLOW_TICKS.order[0].freq]);
+    expect(FLOW_GAP_MS).toBeGreaterThanOrEqual(300);
+    expect(FLOW_GAP_MS).toBeLessThanOrEqual(500);
+  });
+
+  it("never over an event sound: none while one plays or within MIN_GAP_MS, none while one waits", () => {
+    sounds.configure(ON);
+    sounds.handle([ev("fill:1", "fill_buy")]);
+    const n = ctx.tones.length;
+    expect(sounds.flowEvent(fe("exchange"))).toBe(false);
+    vi.advanceTimersByTime(MIN_GAP_MS - 1);
+    sounds.handle([ev("fill:2", "stop")]); // merged, waiting for the gap
+    expect(sounds.flowEvent(fe("exchange"))).toBe(false);
+    vi.advanceTimersByTime(1); // the stop plays
+    expect(ctx.tones.length).toBe(n + TONES.stop.length);
+    expect(sounds.flowEvent(fe("exchange"))).toBe(false);
+    vi.advanceTimersByTime(MIN_GAP_MS);
+    expect(sounds.flowEvent(fe("exchange"))).toBe(true);
+  });
+
+  it("the flows' own switch, the master switch, the quiet hours and a blocked browser keep it silent", () => {
+    sounds.configure({ ...ON, flows: false });
+    expect(sounds.flowEvent(fe("exchange"))).toBe(false);
+    sounds.configure({ ...ON, quiet_now: true });
+    expect(sounds.flowEvent(fe("exchange"))).toBe(false);
+    sounds.configure({ ...ON, enabled: false });
+    expect(sounds.flowEvent(fe("exchange"))).toBe(false);
+    ctx = new FakeContext();
+    ctx.state = "suspended";
+    sounds = new TvSounds({ createContext: () => ctx as unknown as AudioContext });
+    sounds.configure(ON);
+    expect(sounds.flowEvent(fe("exchange"))).toBe(false);
+    expect(ctx.tones).toEqual([]);
+  });
+
+  it("on by default: a server without the field still ticks", () => {
+    sounds.configure({ ...ON, flows: undefined });
+    expect(sounds.flowEvent(fe("run"))).toBe(true);
   });
 });

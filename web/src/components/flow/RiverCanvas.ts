@@ -372,6 +372,7 @@ export class RiverCanvas {
   private lastStats = -1e9;
   private hoverCb: ((h: HoverTarget | null) => void) | null = null;
   private launchCb: ((e: FlowEvent) => void) | null = null;
+  private cometCb: ((e: FlowEvent) => void) | null = null;
   private followCb: ((e: FlowEvent | null) => void) | null = null;
   private observer: ResizeObserver | null = null;
   private readonly unlisten: (() => void)[] = [];
@@ -816,6 +817,11 @@ export class RiverCanvas {
     this.launchCb = cb;
   }
 
+  /** an event starts its comet (never for history only): the TV's flow ticks */
+  onComet(cb: ((e: FlowEvent) => void) | null): void {
+    this.cometCb = cb;
+  }
+
   /** «segui un ordine»: the order being followed, null when it has arrived */
   onFollow(cb: (e: FlowEvent | null) => void): void {
     this.followCb = cb;
@@ -881,7 +887,7 @@ export class RiverCanvas {
     this.loop?.destroy();
     this.observer?.disconnect();
     this.unlisten.forEach((f) => f());
-    this.hoverCb = this.launchCb = this.followCb = null;
+    this.hoverCb = this.launchCb = this.followCb = this.cometCb = null;
     this.selectCb = null;
     this.nodeClickCb = null;
   }
@@ -973,6 +979,7 @@ export class RiverCanvas {
 
   private run(ev: FlowEvent): void {
     this.launchCb?.(ev);
+    this.cometCb?.(ev);
     if (this.nodes.get(ev.who)?.hub) this.served.set(ev.who, Date.parse(ev.ts)); // its pill glows
     if (this.follow && !this.followRun && isOrderEvent(ev)) {
       this.followRun = { id: ev.id, set: new Set(ev.path) };

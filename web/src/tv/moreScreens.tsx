@@ -15,6 +15,9 @@ import { usePoll } from "@/tv/usePoll";
 export const MARKETS_MS = 30_000;
 export const ORDERS_MS = 10_000;
 export const CHART_MS = 60_000;
+/** what the «Ordini ed esecuzioni» lists show; more than fits scrolls (AutoScroll) */
+export const DECISIONS_SHOWN = 12;
+export const ROWS_SHOWN = 20;
 
 const tone = (v: string | null | undefined) => {
   const t = signTone(v);
@@ -62,7 +65,7 @@ export function MarketsScreen() {
         {data.as_of && <span className="num ml-auto text-[0.6em] font-normal text-[#a9b5dc]">aggiornato alle {formatClock(data.as_of, now)}</span>}
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-[1fr_1.25fr] gap-[1em]">
-        <Panel title="Indici e materie prime">
+        <Panel title="Indici e materie prime" scroll>
           {data.indices.length === 0 ? (
             <Empty>Indici non disponibili</Empty>
           ) : (
@@ -91,7 +94,7 @@ export function MarketsScreen() {
           )}
         </Panel>
         <div className="flex min-h-0 flex-col gap-[1em]">
-          <Panel title="Titoli seguiti">
+          <Panel title="Titoli seguiti" scroll className="max-h-[55%]">
             {data.followed.length === 0 ? (
               <Empty>Nessun titolo in portafoglio o in osservazione con un prezzo</Empty>
             ) : (
@@ -172,12 +175,12 @@ export function OrdersScreen() {
         {data.today ? "Oggi" : `Oggi ancora nulla: ultimi del ${dayLabel(data.day)}`}
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-[1.5fr_1fr] gap-[1em]">
-        <Panel title="Decisioni degli agenti">
+        <Panel title="Decisioni degli agenti" scroll>
           {data.decisions.length === 0 ? (
             <Empty>Nessuna decisione</Empty>
           ) : (
             <ul className="flex flex-col gap-[0.55em]">
-              {data.decisions.slice(0, 7).map((d) => (
+              {data.decisions.slice(0, DECISIONS_SHOWN).map((d) => (
                 <li key={d.id} className="border-l-[0.25em] border-white/25 pl-[0.6em]">
                   <div className="flex items-baseline gap-[0.6em] text-[1.35em]">
                     <span className="num text-[0.8em] text-[#a9b5dc]">{formatClock(d.at, now)}</span>
@@ -202,15 +205,15 @@ export function OrdersScreen() {
               ))}
             </ul>
           )}
-          {data.decisions.length > 7 && <div className="mt-[0.3em] text-[1em] text-[#a9b5dc]">e altre {data.decisions.length - 7}</div>}
+          {data.decisions.length > DECISIONS_SHOWN && <div className="mt-[0.3em] text-[1em] text-[#a9b5dc]">e altre {data.decisions.length - DECISIONS_SHOWN}</div>}
         </Panel>
         <div className="flex min-h-0 flex-col gap-[1em]">
-          <Panel title="Ordini">
+          <Panel title="Ordini" scroll className="max-h-[55%]">
             {data.orders.length === 0 ? (
               <Empty>Nessun ordine</Empty>
             ) : (
               <ul className="flex flex-col gap-[0.25em] text-[1.2em]">
-                {data.orders.slice(0, 9).map((o) => (
+                {data.orders.slice(0, ROWS_SHOWN).map((o) => (
                   <li key={o.id} className="flex items-baseline gap-[0.5em]">
                     <span className="num text-[#a9b5dc]">{formatClock(o.at, now)}</span>
                     <b style={{ color: sideColor(o.side) }}>{o.side_label}</b>
@@ -223,12 +226,12 @@ export function OrdersScreen() {
               </ul>
             )}
           </Panel>
-          <Panel title="Esecuzioni" className="flex-1">
+          <Panel title="Esecuzioni" scroll className="flex-1">
             {data.fills.length === 0 ? (
               <Empty>Nessuna esecuzione</Empty>
             ) : (
               <ul className="flex flex-col gap-[0.25em] text-[1.2em]">
-                {data.fills.slice(0, 9).map((f, i) => (
+                {data.fills.slice(0, ROWS_SHOWN).map((f, i) => (
                   <li key={`${f.at}|${f.order_id}|${i}`} className="flex justify-between gap-[0.8em]">
                     <span>
                       <span className="num text-[#a9b5dc]">{formatClock(f.at, now)}</span> <b style={{ color: sideColor(f.side) }}>{f.side_label}</b> {f.symbol}
@@ -390,7 +393,7 @@ export function CampaignChartScreen() {
           </>
         )}
       </Panel>
-      <Panel title={head ? `Portafogli ${head.since}` : "Portafogli"}>
+      <Panel title={head ? `Portafogli ${head.since}` : "Portafogli"} scroll>
         {!trend || trend.rank.rows.length === 0 ? (
           <Empty>Nessun portafoglio con valori</Empty>
         ) : (

@@ -19,6 +19,9 @@ vi.mock("@/tv/sounds", () => ({
       return () => {};
     }
     unlock() {}
+    flowEvent() {
+      return false;
+    }
     destroy() {}
   },
 }));

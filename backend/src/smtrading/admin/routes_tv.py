@@ -12,7 +12,7 @@ Own area (any active user; only their own rows, another user's TV is a 404):
                                                  «Manda alla TV»: the only wake-up
     POST   /api/tv/screens/{tv_id}/power-off     «Spegni lo schermo»
     PUT    /api/tv/display  {screen?, rotation?, rotation_screens?, interval_s?, portal_url?,
-                             sound_enabled?,
+                             sound_enabled?, sound_flows?,
                              sound_volume?, quiet_start?, quiet_end?}
                                                  the selection the TV page follows (no TV
                                                  command, never a wake-up) and the sounds
@@ -72,6 +72,7 @@ class SelectionIn(BaseModel):
 class DisplayIn(SelectionIn):
     portal_url: str | None = None
     sound_enabled: bool | None = None
+    sound_flows: bool | None = None
     sound_volume: int | None = None
     quiet_start: str | None = None
     quiet_end: str | None = None
@@ -302,6 +303,8 @@ async def put_display(body: DisplayIn, request: Request, user: CurrentUser,
             d.portal_url = tv.clean_portal_url(body.portal_url)
         if "sound_enabled" in fields and body.sound_enabled is not None:
             d.sound_enabled = body.sound_enabled
+        if "sound_flows" in fields and body.sound_flows is not None:
+            d.sound_flows = body.sound_flows
         if "sound_volume" in fields and body.sound_volume is not None:
             d.sound_volume = sounds.clean_volume(body.sound_volume)
         if "quiet_start" in fields:

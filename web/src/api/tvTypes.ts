@@ -24,6 +24,8 @@ export interface Tv {
 export interface TvSound {
   enabled: boolean;
   volume: number;
+  /** the Flow screen's soft tick for each flow (on by default; under `enabled` and the quiet hours) */
+  flows?: boolean;
   quiet_start: string | null;
   quiet_end: string | null;
   tz: string;
@@ -87,6 +89,7 @@ export interface TvDisplayPatch {
   interval_s?: number;
   portal_url?: string;
   sound_enabled?: boolean;
+  sound_flows?: boolean;
   sound_volume?: number;
   quiet_start?: string | null;
   quiet_end?: string | null;
@@ -119,7 +122,17 @@ export interface TvAdminItem {
 
 // ---- the TV pages (display link)
 
-export type TvSoundKind = "fill_buy" | "fill_sell" | "stop" | "target" | "health_bad" | "health_ok";
+export type TvSoundKind =
+  | "fill_buy"
+  | "fill_sell"
+  | "stop"
+  | "target"
+  | "health_bad"
+  | "health_ok"
+  | "order_rejected"
+  | "cash_movement"
+  | "news_grave"
+  | "risk_halt";
 
 export interface TvSoundEvent {
   id: string;
