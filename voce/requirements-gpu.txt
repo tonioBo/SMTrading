@@ -1,0 +1,13 @@
+# Only for the GPU image (Dockerfile, VARIANTE=gpu): replaces onnxruntime from requirements.txt.
+# onnxruntime-gpu 1.32.0 is built for CUDA 13 + cuDNN 9 (supports the RTX 50xx / Blackwell, sm_120);
+# the [cuda,cudnn] extras bring the CUDA libraries as wheels, so no CUDA base image is needed.
+# The NVIDIA driver comes from Windows (Docker Desktop + WSL2, `gpus: all`): CUDA 13 needs driver >= 580.
+onnxruntime-gpu[cuda,cudnn]==1.32.0
+# CUDA/cuDNN wheels pinned as resolved on 10/12 (cuDNN 9 for CUDA 13, cuBLAS 13).
+nvidia-cublas==13.11.0.59
+nvidia-cuda-nvrtc==13.5.79
+nvidia-cuda-runtime==13.5.76
+nvidia-cudnn-cu13==9.29.0.40
+nvidia-cufft==12.5.0.65
+nvidia-curand==10.4.5.76
+nvidia-nvjitlink==13.5.79
