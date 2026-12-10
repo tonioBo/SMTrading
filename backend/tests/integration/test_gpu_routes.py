@@ -28,7 +28,8 @@ async def test_get_defaults_all_off(env):
     b = r.json()
     assert b["interruttori"] == {"modello": False, "classificazione": False, "sentinella": False,
                                  "recupero": False, "podcast": True,
-                 "podcast_ita": True, "podcast_usa": True}
+                 "podcast_ita": True, "podcast_usa": True, "ripasso": False}
+    assert b["ripasso"] == {"da_fare": 0, "rilette": 0, "finestra": "00:30–06:30", "ultima_notte": None}
     assert b["modello"]["indirizzo"] == "http://host.docker.internal:8091"
     assert b["modello"]["nome"] == "qwen3-4b-instruct-2507" and b["modello"]["raggiungibile"] is None
     assert b["classificazione"]["ogni_minuti"] == 15 and b["classificazione"]["in_coda"] == 0
@@ -42,11 +43,13 @@ async def test_put_switches_audited_and_master_drives_connector(env):
     assert r.status_code == 200, r.text
     assert r.json()["interruttori"] == {"modello": True, "classificazione": True, "sentinella": False,
                                         "recupero": False, "podcast": True,
-                 "podcast_ita": True, "podcast_usa": True}
+                 "podcast_ita": True, "podcast_usa": True, "ripasso": False}
     async with env.sm() as s:
         assert (await s.get(Connector, "local_llm")).enabled is True
         audit = (await s.scalars(select(McpAuditLog).where(McpAuditLog.method == "admin:elaborazioni_gpu"))).all()
     assert audit and audit[-1].params["modello"] is True and audit[-1].params["by"]
+    r = await c.put("/api/elaborazioni-gpu/interruttori", json={"ripasso": True})
+    assert r.status_code == 200 and r.json()["interruttori"]["ripasso"] is True
     assert (await c.put("/api/elaborazioni-gpu/interruttori", json={})).status_code == 400
     assert (await c.put("/api/elaborazioni-gpu/interruttori", json={"modello": "si"})).status_code in (400, 422)
     assert ROUTE_ACTIONS[("PUT", "/api/elaborazioni-gpu/interruttori")] == "system.gpu_switches"
@@ -67,7 +70,7 @@ async def test_list_filters_and_paging(env):
             await s.flush()
             s.add(NewsClassification(news_id=n.id, version=v, model="m", esito="ok", simbolo=sym,
                                      simbolo_modello=sym, tipo=tipo, direzione=direzione, importanza=importanza,
-                                     grave_regola=grave, motivo="m",
+                                     grave_regola=grave, motivo="m", corrente=True,
                                      **({"avviso": "inviato", "avvisato_at": now, "avviso_per": "osservazione"}
                                         if grave else {})))
         await s.commit()
@@ -92,6 +95,17 @@ async def test_list_filters_and_paging(env):
     assert (await c.get("/api/elaborazioni-gpu/notizie", params={"importanza": 4})).status_code == 400
     assert [i["titolo"] for i in (await c.get("/api/elaborazioni-gpu/notizie",
                                              params={"q": "notizia 1"})).json()["items"]] == ["Notizia 1"]
+    async with env.sm() as s:  # a secondary title involved: found by its symbol too; a superseded reading: not shown
+        row = await s.scalar(select(NewsClassification).where(NewsClassification.simbolo == "AAPL"))
+        row.titoli = [{"simbolo": "AAPL", "ruolo": "principale", "direzione": "positiva"},
+                      {"simbolo": "MSFT", "ruolo": "fornitore", "direzione": "neutra"}]
+        row.simboli, row.riassunto = ["AAPL", "MSFT"], "Apple, utili sopra le attese."
+        s.add(NewsClassification(news_id=row.news_id, version="r2-libero-2|m", model="m", esito="ok",
+                                 tipo="altro", corrente=False))
+        await s.commit()
+    found = (await c.get("/api/elaborazioni-gpu/notizie", params={"simbolo": "msft"})).json()["items"]
+    assert [(i["simbolo"], i["riassunto"]) for i in found] == [("AAPL", "Apple, utili sopra le attese.")]
+    assert found[0]["titoli"][1]["simbolo"] == "MSFT" and found[0]["versione"] == v
     async with env.sm() as s:  # a past news classified by tonight's backfill: not in the day's round counts
         old = NewsRow(link_key="lold", title_key="told", title="Vecchia", provider="yahoo",
                       published_at=now - timedelta(days=90), first_seen_at=now - timedelta(days=90))

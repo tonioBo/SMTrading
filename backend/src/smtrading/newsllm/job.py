@@ -6,12 +6,15 @@
    a round of the new news (`classify.classify_batch`, at most ROUND_MAX); while the model does not answer the
    round stays due and runs as soon as it answers again;
 3. `sentinella` on → after each round, the alerts on the real-money holdings and watch (`alerts.sentinel_alerts`);
-4. `recupero` on, Rome time in [BACKFILL_FROM, BACKFILL_TO) and the model answering → a backfill batch of
-   BACKFILL_BATCH past news (newest first; after a change of version this reclassifies the whole archive), one batch
-   per tick (about 15 news a minute at 3–4 s each: «a basso ritmo»).
+4. Rome time in [BACKFILL_FROM, BACKFILL_TO) and the model answering, one batch of BACKFILL_BATCH per tick (about 15
+   news a minute at 3–4 s each: «a basso ritmo»): `recupero` on and past news never read → a backfill batch
+   (newest first); else `ripasso` on (off by default) → a batch of the archive read again by the current version
+   (`classify` mode ripasso: the news whose current reading is of an older prompt or model). Resumable by
+   construction (the rows of the current version are the progress). Its rows never alert.
 
 The state (`settings.STATE_KEY`): `modello` {raggiungibile, caricato, controllato_at}, `last_round_at`,
-`ultimo_giro` {at, classificate, errori, secondi_medi, esito}, `ultima_risposta`, `unreachable_since` (since when the
+`ultimo_giro` {at, classificate, errori, secondi_medi, esito}, `ultima_risposta`, `ripasso` {notte, classificate,
+errori, ultimo_at, finito}, `unreachable_since` (since when the
 model does not answer: the system sentinel's «sentinella cieca»; cleared by a batch that went through, an empty one
 included, or by a reachable probe when the last batch did not fail), `round_failed`, `ultimo_errore`, `avvisi` {giorno, inviati}, `recupero` {notte, classificate,
 errori, ultimo_at, finito}, `version`. Times ISO in UTC.
@@ -127,7 +130,7 @@ class NewsLlmJob:
         result: dict[str, Any] = {}
         last = _ts(state.get("last_round_at"))
         if sw["classificazione"] and reachable and (last is None or now - last >= timedelta(seconds=ROUND_S)):
-            res = await classify_batch(self._sm, self._redis, recent=True, now=now, limit=ROUND_MAX)
+            res = await classify_batch(self._sm, self._redis, mode="giro", now=now, limit=ROUND_MAX)
             self._after(state, res, now)
             state["last_round_at"] = _iso(now)
             state["ultimo_giro"] = {"at": _iso(now), "classificate": res.classified, "errori": res.errors,
@@ -143,24 +146,39 @@ class NewsLlmJob:
                 prev = state.get("avvisi") if isinstance(state.get("avvisi"), dict) else {}
                 inviati = (prev.get("inviati", 0) if prev.get("giorno") == day else 0) + told["avvisi"]
                 state["avvisi"] = {"giorno": day, "inviati": inviati}
-        if sw["recupero"] and reachable and in_backfill_window(now):  # a failed batch is retried next minute
-            res = await classify_batch(self._sm, self._redis, recent=False, now=now, limit=BACKFILL_BATCH)
-            self._after(state, res, now)
-            night = now.astimezone(ROME).date().isoformat()
-            prev = state.get("recupero") if isinstance(state.get("recupero"), dict) else {}
-            if prev.get("notte") != night:
-                prev = {"notte": night, "classificate": 0, "errori": 0}
-            prev["classificate"] = prev.get("classificate", 0) + res.classified
-            prev["errori"] = prev.get("errori", 0) + res.errors
-            prev["ultimo_at"] = _iso(now)
-            prev["finito"] = not res.unreachable and res.error is None and (res.classified + res.errors
-                                                                             < BACKFILL_BATCH)
-            state["recupero"] = prev
-            result["recupero"] = res.classified
+        if reachable and in_backfill_window(now) and (sw["recupero"] or sw["ripasso"]):
+            # a failed batch is retried next minute; the arrears first, then the ripasso
+            res = None
+            if sw["recupero"]:
+                res = await classify_batch(self._sm, self._redis, mode="recupero", now=now, limit=BACKFILL_BATCH)
+                self._after(state, res, now)
+                self._night(state, "recupero", res, now)
+                result["recupero"] = res.classified
+            arrears_done = res is None or (not res.unreachable and res.error is None
+                                           and res.classified + res.errors == 0)
+            if sw["ripasso"] and arrears_done:
+                rip = await classify_batch(self._sm, self._redis, mode="ripasso", now=now, limit=BACKFILL_BATCH)
+                self._after(state, rip, now)
+                self._night(state, "ripasso", rip, now)
+                result["ripasso"] = rip.classified
         async with self._sm() as s:
             await settings.save_state(s, state)
             await s.commit()
         return result
+
+    @staticmethod
+    def _night(state: dict[str, Any], key: str, res: BatchResult, now: datetime) -> None:
+        """The night's counts of the backfill (`recupero`) or the ripasso in the state."""
+        night = now.astimezone(ROME).date().isoformat()
+        prev = state.get(key) if isinstance(state.get(key), dict) else {}
+        if prev.get("notte") != night:
+            prev = {"notte": night, "classificate": 0, "errori": 0}
+        prev["classificate"] = prev.get("classificate", 0) + res.classified
+        prev["errori"] = prev.get("errori", 0) + res.errors
+        prev["ultimo_at"] = _iso(now)
+        prev["finito"] = not res.unreachable and res.error is None and (res.classified + res.errors
+                                                                         < BACKFILL_BATCH)
+        state[key] = prev
 
     @staticmethod
     def _after(state: dict[str, Any], res: BatchResult, now: datetime) -> None:

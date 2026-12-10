@@ -4,10 +4,12 @@ Switches (owner's request of 08/12: «la possibilità di accendere e spegnere»)
 - `modello` — the master: the `local_llm` connector's `enabled` (off: no job does anything, no call to the PC);
 - `classificazione` — the 15-minute reading of the new news;
 - `sentinella` — the alerts on the real-money holdings;
-- `recupero` — the nightly reading of the past news (and of the whole archive after a change of version);
+- `recupero` — the nightly reading of the past news never read;
+- `ripasso` — the nightly re-reading of the archive read by an older version (a new prompt or model: spec
+  2026-12-10-notizie-ripasso-arricchito), after the new and the arrears; OFF by default;
 - `podcast` — the daily audio podcast (smtrading.podcast, owner 09/12), ON by default: it runs with the master off
   too (then without the model's narration, templates only); `podcast_ita` / `podcast_usa` each edition (ON too).
-The last six live in SWITCHES_KEY; a missing key is off, `podcast`'s on (SWITCH_DEFAULTS).
+The others live in SWITCHES_KEY; a missing key is off, `podcast`'s on (SWITCH_DEFAULTS).
 
 State (STATE_KEY, written by `newsllm.job`, read by the portal, the system sentinel and «Lavori notturni»): plain
 JSON, see `job.py`.
@@ -37,7 +39,7 @@ from smtrading.risk.models import AppSetting
 CONNECTOR = "local_llm"
 SWITCHES_KEY = "newsllm.switches"
 STATE_KEY = "newsllm.state"
-SWITCH_NAMES = ("classificazione", "sentinella", "recupero", "podcast", "podcast_ita", "podcast_usa")
+SWITCH_NAMES = ("classificazione", "sentinella", "recupero", "podcast", "podcast_ita", "podcast_usa", "ripasso")
 SWITCH_DEFAULTS = {"podcast": True, "podcast_ita": True, "podcast_usa": True}
 MASTER = "modello"
 MODELS_KEY = "newsllm.modelli"

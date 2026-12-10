@@ -121,6 +121,29 @@ async def test_backfill_batch_is_recupero_and_cleared_after_a_failure(cenv, monk
     assert await adesso.leggi(cenv.redis) == []
 
 
+async def test_ripasso_batch_shows_the_archive_left(cenv, monkeypatch):
+    from smtrading.newsllm.models import NewsClassification as NC
+
+    for h in (60, 61):
+        nid = await cenv.news(f"Read by r2 {h}", NOW - timedelta(hours=h))
+        async with cenv.sm() as s:
+            s.add(NC(news_id=nid, version="r2-libero-2|qwen3-4b-instruct-2507", model="m", esito="ok",
+                     tipo="altro", corrente=True))
+            await s.commit()
+    seen = []
+    real = classify._read_one
+
+    async def spy(*a, **kw):
+        seen.append(await adesso.leggi(cenv.redis))
+        return await real(*a, **kw)
+
+    monkeypatch.setattr(classify, "_read_one", spy)
+    res = await classify.classify_batch(cenv.sm, cenv.redis, mode="ripasso", now=NOW, limit=1)
+    assert res.classified == 1
+    assert [(r[0]["lavoro"], r[0]["fatti"], r[0]["totale"]) for r in seen] == [("ripasso", 0, 2)]
+    assert await adesso.leggi(cenv.redis) == []
+
+
 # -- the endpoint ------------------------------------------------------------------------
 
 
@@ -178,7 +201,8 @@ async def test_endpoint_idle_shape_for_a_viewer(env, no_pc):
     assert st["finestra"] == "00:30–06:30" and st["acceso"] is False
     assert st["dalle"] < st["alle"]
     assert {"fatte", "da_fare", "totale", "classificate", "errori", "per_minuto", "fine_stimata", "in_corso",
-            "avvisi_oggi"} <= set(st)
+            "avvisi_oggi", "ripasso"} <= set(st)
+    assert st["ripasso"] == {"acceso": False, "da_fare": 0, "rilette": 0, "errori": 0}
     assert b["ultima_ora"] == {"classificate": 0, "errori": 0}
     assert b["ultime"] == []
 
