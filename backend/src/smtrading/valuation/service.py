@@ -401,6 +401,7 @@ async def value_portfolio(
         source = "mercato"
         if sym not in options and (rate := broker_mark(sym, mark, own, portfolio_id)):
             mark, source = rate, "etoro"
+            stale.discard(sym)  # eToro's price is fresh (etoro_marks.MAX_AGE_S)
         with localcontext() as ctx:
             ctx.prec = _PREC
             mv = qty * mark

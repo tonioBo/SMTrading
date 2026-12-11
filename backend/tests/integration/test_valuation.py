@@ -475,3 +475,25 @@ async def test_etoro_price_stale_far_or_missing_falls_back(db_session, qs, redis
     assert await mark() == (D("61.705"), "mercato")  # not this symbol
     [pos] = (await value_portfolio(db_session, qs, linked.id, broker_marks=True)).positions
     assert pos.mark_source == "mercato"  # no redis
+
+
+async def test_etoro_price_is_fresh_even_when_the_market_quote_is_stale(db_session, qs, redis):
+    from smtrading.brokers import etoro_marks
+    from smtrading.marketdata.cache import write_quote
+    from smtrading.marketdata.types import Quote
+    from smtrading.valuation.composition import portfolio_composition
+
+    link_id, linked, _ = await _etoro_pair(db_session, "V-etoro-stale")
+    await write_quote(redis, Quote(symbol="XDWH.DE", bid=None, ask=None, last=D("61.705"),
+                                   ts=datetime(2026, 12, 11, 16, 30, tzinfo=UTC), provider="x"))
+    await etoro_marks.record(link_id, {"XDWH.DE": {"rate": "61.73", "ts": None}},
+                             read_at=datetime.now(UTC), redis=redis)
+    v = await value_portfolio(db_session, qs, linked.id, redis=redis, broker_marks=True)
+    [pos] = v.positions
+    assert (pos.mark, pos.mark_source, pos.stale) == (D("61.73"), "etoro", False)
+    assert v.stale_symbols == []
+    [pos] = (await value_portfolio(db_session, qs, linked.id, redis=redis)).positions
+    assert pos.stale  # the market view is still stale
+    comp = await portfolio_composition(db_session, qs, linked.id, redis=redis,
+                                       broker_marks=True)
+    assert (comp["positions"][0]["mark_source"], comp["positions"][0]["stale"]) == ("etoro", False)

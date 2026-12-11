@@ -170,3 +170,22 @@ async def test_a_cache_failure_never_breaks_the_account_read(installed):
         adapter = EtoroDemoAdapter(dict(CFG), http)
         adapter.link_id = LINK
         assert await adapter.get_positions() == {"XDWH.DE": D(2)}
+
+
+async def test_a_slow_redis_never_blocks_the_read(monkeypatch):
+    import asyncio
+    import time
+
+    class Slow(FakeRedis):
+        async def set(self, key, value, ex=None):
+            await asyncio.sleep(5)
+
+        async def get(self, key):
+            await asyncio.sleep(5)
+
+    monkeypatch.setattr(etoro_marks, "REDIS_TIMEOUT_S", 0.05)
+    r = Slow()
+    t = time.monotonic()
+    await etoro_marks.record(LINK, {"A": {"rate": "1", "ts": None}}, read_at=NOW, redis=r)
+    assert await etoro_marks.fresh(r, LINK, now=NOW) == {}
+    assert time.monotonic() - t < 1

@@ -17,6 +17,7 @@ layer: no quote, bar, signal, backtest, risk check or order price sees them.
 Everything here fails open: a Redis error, a missing or invalid rate, an unmapped
 instrument just leaves the market mark (logged at debug)."""
 
+import asyncio
 import json
 import logging
 from datetime import UTC, datetime
@@ -83,8 +84,9 @@ async def record(link_id: UUID | None, marks: dict[str, dict], *, read_at: datet
     if redis is None or link_id is None:
         return
     try:
-        await redis.set(key(link_id), json.dumps(
-            {"read_at": read_at.astimezone(UTC).isoformat(), "marks": marks}), ex=TTL_S)
+        await asyncio.wait_for(redis.set(key(link_id), json.dumps(
+            {"read_at": read_at.astimezone(UTC).isoformat(), "marks": marks}), ex=TTL_S),
+            REDIS_TIMEOUT_S)
     except Exception:  # never breaks the read that carries them
         log.debug("eToro marks of link %s not cached", link_id, exc_info=True)
 
@@ -96,7 +98,7 @@ async def fresh(redis, link_id: UUID | None, *, now: datetime | None = None
     if redis is None or link_id is None:
         return {}
     try:
-        raw = await redis.get(key(link_id))
+        raw = await asyncio.wait_for(redis.get(key(link_id)), REDIS_TIMEOUT_S)
         if raw is None:
             return {}
         data = json.loads(raw)

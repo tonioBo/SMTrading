@@ -160,7 +160,7 @@ async def portfolio_composition(
                 mark = None
         source = "mercato"
         if mark is not None and (rate := broker_mark(sym, mark, own, portfolio_id)):
-            mark, source = rate, "etoro"
+            mark, source, stale = rate, "etoro", False  # eToro's price is fresh
         value = pnl = pnl_pct = None
         if mark is not None:
             with localcontext() as ctx:
