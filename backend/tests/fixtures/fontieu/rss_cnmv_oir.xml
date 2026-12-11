@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" version="2.0">
+  <Channel>
+    <title>CNMV - Otra informacion relevante.</title>
+    <link>https://www.cnmv.es/Portal/Otra-Informacion-Relevante/AlDia-OIR.aspx</link>
+    <description>Otra información relevante del día (Desde el cierre de la sesión anterior).</description>
+    <generator>CNMV RSS</generator>
+    <language>es</language>
+    <ttl>15</ttl>
+    <image>
+      <Title>Comisión nacional del mercado de valores</Title>
+      <Link>http://www.cnmv.es</Link>
+      <Url>http://www.cnmv.es/images/cnmv_logo.gif</Url>
+    </image>
+    <item>
+      <Title>ENCE ENERGIA Y CELULOSA, S.A.</Title>
+      <link><![CDATA[https://www.cnmv.es/Portal/Otra-Informacion-Relevante/Resultado-OIR.aspx?nreg=44028]]></link>
+      <guid isPermaLink="true"><![CDATA[https://www.cnmv.es/Portal/Otra-Informacion-Relevante/Resultado-OIR.aspx?nreg=44028]]></guid>
+      <pubDate>Fri, 11 Dec 2026 11:52:56 GMT</pubDate>
+      <description><![CDATA[<p><b>12:52  11/12/2026  </b> Otra información relevante<BR/><BR/>Sentencia Tribunal Constitucional</p>]]></description>
+    </item>
+    <item>
+      <Title>UNICAJA BANCO, S.A.</Title>
+      <link><![CDATA[https://www.cnmv.es/Portal/Otra-Informacion-Relevante/Resultado-OIR.aspx?nreg=44027]]></link>
+      <guid isPermaLink="true"><![CDATA[https://www.cnmv.es/Portal/Otra-Informacion-Relevante/Resultado-OIR.aspx?nreg=44027]]></guid>
+      <pubDate>Fri, 11 Dec 2026 11:46:25 GMT</pubDate>
+      <description><![CDATA[<p><b>12:46  11/12/2026  </b> Otra información relevante<BR/><BR/>La sociedad informa del requerimiento MREL</p>]]></description>
+    </item>
+    <item>
+      <Title>BNP PARIBAS ISSUANCE, B.V.</Title>
+      <link><![CDATA[https://www.cnmv.es/Portal/Otra-Informacion-Relevante/Resultado-OIR.aspx?nreg=44026]]></link>
+      <guid isPermaLink="true"><![CDATA[https://www.cnmv.es/Portal/Otra-Informacion-Relevante/Resultado-OIR.aspx?nreg=44026]]></guid>
+      <pubDate>Fri, 11 Dec 2026 11:41:38 GMT</pubDate>
+      <description><![CDATA[<p><b>12:41  11/12/2026  </b> Sobre instrumentos financieros<BR/><BR/>BNPP Notificación --  Turbos --> Barreras alcanzadas durante la sesión del 11/12/2026</p>]]></description>
+    </item>
+  </Channel>
+</rss>

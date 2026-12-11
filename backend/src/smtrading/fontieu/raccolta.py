@@ -1,6 +1,10 @@
 """One collection of the European sources switched on: each feed read once, its items written into `news_items`
 (`storico.dati.write_news`: one story per link and per headline of the day; the symbols a known story lacked are
-added), provider PROVIDER, the source's name, language and country. Symbols: the titles of interest cited in the
+added), provider PROVIDER, the source's name, language and country. A feed is read only when its site's robots.txt
+lets our feed User-Agent read it (`common.robots`, as uso 6; no robots.txt: allowed, unreadable: not): otherwise its
+outcome says why (ROBOTS_NO, ROBOTS_ILLEGGIBILE) and nothing is asked. A source whose item title is only the issuer's
+name (CNMV) gets the headline «issuer: subject» (`feed.titolo_emittente`): the subject tells the story, and two
+filings of an issuer on the same day stay two stories. Symbols: the titles of interest cited in the
 headline or the summary (`simboli.collega`), and a company feed's own symbol. The summary never goes to Postgres
 (the archive keeps no article text): it waits in Redis SUMMARY_TTL_S for the translation, then goes.
 
@@ -14,6 +18,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from smtrading.common import robots
 from smtrading.fontieu import feed, simboli
 from smtrading.fontieu.fonti import Fonte
 from smtrading.storico.dati import news_row, write_news
@@ -25,15 +30,18 @@ PROVIDER = "fonti_eu"
 SUMMARY_KEY = "fontieu:sommario:"
 SUMMARY_TTL_S = 3 * 24 * 3600
 MAX_ITEMS = 100  # per feed and collection, newest first
+ROBOTS_NO = "robots.txt non permette la lettura"
+ROBOTS_ILLEGGIBILE = "robots.txt non leggibile: feed non letto"
 
 
 def _rows(fonte: Fonte, voci: list[feed.Voce], interesse: dict[str, str], now: datetime) -> list[dict[str, Any]]:
     out = []
     for v in sorted(voci, key=lambda v: v.pubblicata, reverse=True)[:MAX_ITEMS]:
-        syms = set(simboli.collega(f"{v.titolo}\n{v.sommario or ''}", interesse))
+        titolo = feed.titolo_emittente(v) if fonte.emittente_nel_titolo else v.titolo
+        syms = set(simboli.collega(f"{titolo}\n{v.sommario or ''}", interesse))
         if fonte.simbolo:
             syms.add(fonte.simbolo)
-        r = news_row(PROVIDER, v.titolo, v.link, fonte.nome, v.pubblicata, syms, language=fonte.lingua,
+        r = news_row(PROVIDER, titolo, v.link, fonte.nome, v.pubblicata, syms, language=fonte.lingua,
                      country=fonte.paese, now=now)
         if r is not None:
             r["_sommario"] = v.sommario
@@ -54,6 +62,14 @@ async def _keep_summaries(session: AsyncSession, redis: Any, rows: list[dict[str
         log.info("fonti europee: summaries not kept in Redis", exc_info=True)
 
 
+async def _robots_no(http: httpx.AsyncClient, url: str, cache: dict) -> str | None:
+    """Why robots.txt keeps us from reading the feed (`common.robots`, our feed User-Agent), or None: allowed."""
+    rp = await robots.regole(http, url, cache, user_agent=feed.USER_AGENT, timeout=feed.TIMEOUT_S)
+    if rp is None:
+        return ROBOTS_ILLEGGIBILE
+    return None if rp.can_fetch(feed.USER_AGENT, url) else ROBOTS_NO
+
+
 async def raccogli(sm: async_sessionmaker[AsyncSession], redis: Any, http: httpx.AsyncClient, fonti: list[Fonte],
                    now: datetime) -> dict[str, dict[str, Any]]:
     """{codice: {voci, nuove, errore}} for each source read."""
@@ -62,7 +78,11 @@ async def raccogli(sm: async_sessionmaker[AsyncSession], redis: Any, http: httpx
         return out
     async with sm() as s:
         interesse = await simboli.interesse(s, now)
+    regole: dict = {}  # robots.txt per site, for this collection
     for f in fonti:
+        if (motivo := await _robots_no(http, f.url, regole)) is not None:
+            out[f.codice] = {"voci": 0, "nuove": 0, "errore": motivo}
+            continue
         try:
             voci = feed.parse_feed(await feed.scarica(http, f.url))
         except feed.FeedError as e:

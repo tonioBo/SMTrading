@@ -15,11 +15,11 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
-from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
 
+from smtrading.common import robots
 from smtrading.datasources import sec_edgar
 from smtrading.documenti.testo import html_to_text
 from smtrading.marketdata.providers.rssnews import RssNewsProvider, _clean_link, _pub_ts
@@ -99,29 +99,9 @@ async def _fetch(http: httpx.AsyncClient, url: str) -> httpx.Response:
 
 
 async def consentito(http: httpx.AsyncClient, url: str, cache: dict[str, RobotFileParser | None]) -> bool:
-    """robots.txt of the site allows our User-Agent to read `url` (no robots.txt: allowed; unreadable: not)."""
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.netloc:
-        return False
-    site = f"{parts.scheme}://{parts.netloc}"
-    if site not in cache:
-        try:
-            r = await _fetch(http, f"{site}/robots.txt")
-        except httpx.HTTPError:
-            cache[site] = None
-        else:
-            if r.status_code == 404:
-                rp = RobotFileParser()
-                rp.parse([])
-                cache[site] = rp
-            elif r.status_code >= 400:
-                cache[site] = None
-            else:
-                rp = RobotFileParser()
-                rp.parse(r.text.splitlines())
-                cache[site] = rp
-    rp = cache[site]
-    return rp is not None and rp.can_fetch(USER_AGENT, url)
+    """robots.txt of the site allows our User-Agent to read `url` (`common.robots`: no robots.txt allowed,
+    unreadable not)."""
+    return await robots.consentito(http, url, cache, user_agent=USER_AGENT, timeout=UE_TIMEOUT_S)
 
 
 async def documenti_ue(http: httpx.AsyncClient, symbol: str, feeds: list[str], since: datetime,

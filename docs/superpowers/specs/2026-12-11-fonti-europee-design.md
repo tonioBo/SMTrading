@@ -55,13 +55,39 @@ Lavoro del worker «fonti europee» (dietro il cancello d'avvio come gli altri),
 Ogni fonte ha il suo interruttore, **spento di default**. Le richieste vanno con un User-Agent generico
 (`SMTrading-lettore-feed/1.0`), nessun nome né indirizzo del proprietario.
 
+**robots.txt** (correzione dell'11/12): come l'uso 6, ogni feed (fonti del registro e feed `ir:` delle società) si
+legge solo se il `robots.txt` del sito lo permette al nostro User-Agent (`smtrading.common.robots`, la stessa regola
+condivisa con `documenti`: nessun robots.txt, 404 → consentito; robots.txt illeggibile, richiesta fallita o stato
+≥ 400 → non consentito). Il robots.txt si chiede una volta per sito a ogni raccolta, con lo stesso User-Agent del feed.
+Un feed escluso non viene chiesto; il suo esito (`ultima.errore`, mostrato nella scheda «Fonti europee») dice
+«robots.txt non permette la lettura» oppure «robots.txt non leggibile: feed non letto».
+
+**Lettura dei feed**: i nomi degli elementi RSS si leggono senza badare a maiuscole e minuscole (la CNMV scrive
+`<Channel>`, `<Title>`); un a-capo (`<br>`) nel sommario diventa « — ».
+
 | Codice | Fonte | Esito | Perché |
 |---|---|---|---|
 | `bce_comunicati` | BCE, comunicati, discorsi, interviste (`https://www.ecb.europa.eu/rss/press.html`, inglese) | **consentita** | Note legali BCE: «users of this website may make free use of the information obtained directly from it», citando la BCE come fonte e senza alterarla. robots.txt non esclude `/rss/`, chiede `Crawl-delay: 5` (noi: una richiesta ogni 15 minuti). |
-| `ansa_economia` | ANSA Economia (`https://www.ansa.it/sito/notizie/economia/economia_rss.xml`, italiano) | **dubbia — da decidere** | Pagina RSS ANSA: feed usabili «per fini non commerciali da individui e organizzazioni no-profit» e «per la sola visualizzazione mediante programmi … detti Readers»; per altri usi chiedere a ANSA. Il robots.txt esclude i crawler di IA (ClaudeBot, GPTBot, Google-Extended…). Un uso personale non commerciale è plausibile, ma la lettura da parte di un modello va oltre il «lettore RSS»: resta nel registro, spenta, segnalata. |
+| `cnmv_ip` | CNMV, informazione privilegiata di tutti gli emittenti quotati spagnoli (`https://www.cnmv.es/portal/informacion-privilegiada/RSS.asmx/GetNoticiasCNMV`, spagnolo) | **consentita** | Nota legal CNMV (letta l'11/12): «podrán hacer libre uso privado de la información obtenida directamente de ella»; per gli altri usi la distribuzione o riproduzione deve essere «fiel, sin manipular ni alterar los contenidos». Feed elencati nella pagina pubblica «Canal RSS» (`/portal/gpage?id=RSS`). robots.txt: esclude solo `*.shtml`. Nostro uso: privato. |
+| `cnmv_oir` | CNMV, otra información relevante degli stessi emittenti (`https://www.cnmv.es/portal/Otra-Informacion-Relevante/RSS.asmx/GetNoticiasCNMV`, spagnolo) | **consentita** | Come sopra. |
 | `ir:<codice>` | Feed RSS/Atom dei comunicati di una società (relazioni con gli investitori), aggiunti da Matteo | **da verificare per feed** | I comunicati sono informazione regolamentata diffusa al pubblico; ogni sito ha però i suoi termini. Il registro parte vuoto; ogni feed si aggiunge con la nota dei termini letti, spento. |
 
+CNMV: il titolo di ogni voce è solo il nome dell'emittente («UNICAJA BANCO, S.A.»), l'oggetto è nel sommario
+(«12:46 11/12/2026 Otra información relevante — La sociedad informa del requerimiento MREL»). Per queste fonti
+(`emittente_nel_titolo`) il titolo della notizia diventa «emittente: oggetto» (`feed.titolo_emittente`, senza ora e
+data iniziali): la classificazione vede di cosa si parla e due comunicati dello stesso emittente nello stesso giorno
+restano due notizie (`news_items.title_key` è unico per titolo e giorno). Il collegamento ai simboli resta quello di
+sempre (`rules.cited` sul nome della società: «UNICAJA BANCO, S.A.» → `UNI.MC` se è un titolo d'interesse). Limite
+noto: i veicoli d'emissione che portano il nome del gruppo (es. «BNP PARIBAS ISSUANCE, B.V.», avvisi sui turbo) si
+collegano al titolo del gruppo se è d'interesse. Campione reale (tagliato a tre voci) in
+`backend/tests/fixtures/fontieu/rss_cnmv_oir.xml`.
+
 Escluse (non nel registro):
+- **ANSA Economia** (`https://www.ansa.it/sito/notizie/economia/economia_rss.xml`): **esclusa per decisione di Matteo
+  11/12**. Era nel registro come «dubbia»: feed usabili «per fini non commerciali da individui e organizzazioni
+  no-profit» e «per la sola visualizzazione mediante programmi … detti Readers»; il robots.txt esclude i crawler di IA.
+  Tolta dal registro (non solo spenta); un interruttore `ansa_economia` rimasto in `fontieu.interruttori` è ignorato
+  (si leggono solo le fonti conosciute) e sparisce al primo salvataggio degli interruttori.
 - **Il Sole 24 Ore**: i feed esistono (`/rss/finanza--quotate-italia.xml`…) ma il sito pubblica una «TDM Disclaimer»
   (riserva sull'estrazione di testo e dati, art. 70-quater l.d.a.) e «Tutti i diritti riservati»; nessuna clausola
   che permetta l'uso automatico. Non usata.
