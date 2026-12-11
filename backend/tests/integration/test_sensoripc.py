@@ -1,5 +1,5 @@
-"""«Sensori del PC»: the worker job (one GET of LibreHardwareMonitor's data.json, a row per reading, 7 days kept, the
-Telegram alerts) and the portal's `GET /api/sensori-pc` (every user, read only)."""
+"""«Sensori del PC»: the worker job (one GET of LibreHardwareMonitor's data.json a minute, a row per reading thinned
+with age and kept 30 days, the Telegram alerts) and the portal's `GET /api/sensori-pc` (every user, read only)."""
 
 # ruff: noqa: F811  (the `env` fixture of test_admin_users, imported then requested)
 
@@ -88,15 +88,15 @@ async def test_a_good_reading_is_stored_without_alerts(env):
     assert await outbox(env) == []
 
 
-async def test_unreachable_is_recorded_alerted_after_three_readings_and_recovered(env):
+async def test_unreachable_is_recorded_alerted_after_fifteen_minutes_and_recovered(env):
     pc, clock = Pc(httpx.ConnectError("refused")), Clock()
     job = make_job(env, pc, clock)
-    for _ in range(3):
+    for _ in range(16):  # minutes 0 … 15
         out = await job.tick()
-        clock.t += timedelta(minutes=5)
+        clock.t += timedelta(minutes=1)
     assert out["ok"] is False and out["errore"] == "connessione non riuscita (ConnectError)"
     got = await rows(env)
-    assert len(got) == 3 and not any(r.ok for r in got) and got[0].sensori is None
+    assert len(got) == 16 and not any(r.ok for r in got) and got[0].sensori is None
     msg, = await outbox(env)
     assert msg.source == "system:sorv" and msg.category == "system" and msg.level == "warning"
     assert msg.text == ("🖥️ Sensori del PC\n⚠️ Non leggo più i sensori del PC da 15 minuti: LibreHardwareMonitor "
@@ -104,20 +104,20 @@ async def test_unreachable_is_recorded_alerted_after_three_readings_and_recovere
     await job.tick()
     assert len(await outbox(env)) == 1  # no duplicate
     pc.body = FIXTURE
-    clock.t += timedelta(minutes=5)
+    clock.t += timedelta(minutes=1)
     await job.tick()
     last = (await outbox(env))[-1]
     assert last.level == "info" and last.text.endswith("✅ Sensori del PC di nuovo leggibili.")
     async with env.sm() as s:
         state = await s.scalar(select(AppSetting.value).where(AppSetting.key == sjob.STATE_KEY))
-    assert state["irraggiungibile"] == 0 and state["aperti"] == {}
+    assert state["irraggiungibile"] == {} and state["aperti"] == {}
 
 
 async def test_timeout_and_bad_answers_never_raise(env):
     clock = Clock()
     for body, why in [(httpx.ReadTimeout("slow"), "tempo scaduto dopo 5 s"), ({"x": 1}, "risposta senza sensori")]:
         out = await make_job(env, Pc(body), clock).tick()
-        assert out == {"ok": False, "errore": why, "eliminate": 0, "avvisi": 0}
+        assert out == {"ok": False, "errore": why, "eliminate": 0, "compattate": 0, "avvisi": 0}
         clock.t += timedelta(minutes=5)
 
     def not_json(request):
@@ -137,20 +137,40 @@ async def test_hot_cpu_alerts_once(env):
     pc, clock = Pc(with_value("/intelcpu/0/temperature/8", "91.0 °C")), Clock()
     job = make_job(env, pc, clock)
     await job.tick()
-    clock.t += timedelta(minutes=5)
+    clock.t += timedelta(minutes=1)
     await job.tick()
     msg, = await outbox(env)
     assert msg.level == "critical"
     assert msg.text == "🖥️ Sensori del PC\n🔥 Processore a 91 °C (soglia 90). Controlla il raffreddamento."
 
 
-async def test_readings_older_than_seven_days_are_pruned(env):
+async def test_history_is_thinned_with_age_and_kept_thirty_days(env):
+    """Whole readings for 24 hours; older only their values, one per 5 minutes up to 7 days then one per 15; older
+    than 30 days deleted. Of a bucket the earliest good reading is kept."""
+    full = [{"id": "/x", "valore": 1}]
     async with env.sm() as s, s.begin():
-        s.add(PcSensorSnapshot(letto_at=T0 - timedelta(days=7, minutes=1), ok=False, errore="vecchia"))
-        s.add(PcSensorSnapshot(letto_at=T0 - timedelta(days=6), ok=False, errore="tenuta"))
+        def add(at, ok=True, tag=None):
+            s.add(PcSensorSnapshot(letto_at=at, ok=ok, errore=None if ok else tag, sensori=full if ok else None,
+                                   valori={"/t": 60.0, "tag": tag} if ok else None))
+        for m in range(10):  # a reading a minute, 23 h ago: untouched
+            add(T0 - timedelta(hours=23, minutes=m), tag=f"recente {m}")
+        base = datetime(2026, 12, 10, 6, 0, tzinfo=UTC)  # 30 hours before T0, at a bucket's start
+        add(base, ok=False, tag="fallita")  # a failed reading first in its bucket: the good one is kept
+        for m in range(1, 10):
+            add(base + timedelta(minutes=m), tag=f"30h {m}")
+        old = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)  # 10 days before T0
+        for m in range(30):
+            add(old + timedelta(minutes=m), tag=f"10g {m}")
+        add(T0 - timedelta(days=30, minutes=1), tag="troppo vecchia")
     out = await make_job(env, Pc(FIXTURE), Clock()).tick()
-    assert out["eliminate"] == 1
-    assert [r.errore for r in await rows(env)] == ["tenuta", None]
+    got = await rows(env)
+    tags = [(r.valori or {}).get("tag") for r in got]
+    assert tags == ["10g 0", "10g 15", "30h 1", "30h 5"] + [f"recente {m}" for m in range(9, -1, -1)] + [None]
+    assert out["eliminate"] == 1 + 8 + 28
+    assert all(r.sensori is None for r in got[:4]) and all(r.sensori for r in got[4:])
+    assert out["compattate"] == 4
+    again = await make_job(env, Pc(FIXTURE), Clock()).tick()  # nothing left to do
+    assert again["eliminate"] == 0 and again["compattate"] == 0
 
 
 async def test_api_shape_for_a_viewer(env):
@@ -158,20 +178,24 @@ async def test_api_shape_for_a_viewer(env):
     clock.t = datetime.now(UTC) - timedelta(minutes=10)
     job = make_job(env, pc, clock)
     await job.tick()
-    clock.t += timedelta(minutes=5)
+    clock.t += timedelta(minutes=1)
     await job.tick()
     email, _ = await env.add_user("viewer")
     v = await env.client(email)
     b = (await v.get("/api/sensori-pc")).json()
-    assert b["raggiungibile"] is True and b["errore"] is None and b["ogni_minuti"] == 5
-    assert b["verdetto"] == "ok" and b["letto_at"] == b["aggiornato_at"]
+    assert b["raggiungibile"] is True and b["errore"] is None and b["ogni_minuti"] == 1
+    assert b["verdetto"] == "ok" and b["letto_at"] == b["aggiornato_at"] and b["periodo"] == "24h"
     assert [g["chiave"] for g in b["gruppi"]] == ["cpu", "gpu", "scheda_madre", "dischi", "ventole"]
     cpu = b["gruppi"][0]
     assert cpu["titolo"] == "Processore" and cpu["hardware"] == ["Intel Core i5-10400"] and cpu["stato"] == "ok"
     assert "80 °C" in cpu["spiegazione"]
     pkg = next(s for s in cpu["principali"] if s["ruolo"] == "cpu_package")
     assert pkg["valore"] == 61.0 and pkg["stato"] == "ok" and pkg["soglia"] == {"attenzione": 80, "caldo": 90}
-    assert pkg["storia"] is True and len(b["storia"][pkg["id"]]) == 2
+    assert pkg["storia"] is True and 1 <= len(b["storia"][pkg["id"]]) <= 2  # averaged per 5 minutes
+    assert b["estremi"][pkg["id"]] == [61.0, 61.0]
+    week = (await v.get("/api/sensori-pc", params={"periodo": "7g"})).json()
+    assert week["periodo"] == "7g" and len(week["storia"][pkg["id"]]) == 1 and week["gruppi"] == b["gruppi"]
+    assert (await v.get("/api/sensori-pc", params={"periodo": "1anno"})).status_code == 400
     assert any(s["ruolo"] == "ram_carico" for s in cpu["principali"])
     fans = b["gruppi"][4]
     assert [s["etichetta"] for s in fans["principali"]] == ["Ventola 1", "Ventola 2", "Ventola 3", "Ventola 4"]
@@ -193,7 +217,7 @@ async def test_api_before_any_reading(env):
     email, _ = await env.add_user("admin")
     c = await env.client(email)
     b = (await c.get("/api/sensori-pc")).json()
-    assert b == {"aggiornato_at": None, "letto_at": None, "raggiungibile": False, "errore": None, "ogni_minuti": 5,
-                 "verdetto": "sconosciuto", "gruppi": [], "storia": {}}
+    assert b == {"aggiornato_at": None, "letto_at": None, "raggiungibile": False, "errore": None, "ogni_minuti": 1,
+                 "verdetto": "sconosciuto", "gruppi": [], "periodo": "24h", "storia": {}, "estremi": {}}
     async with env.sm() as s:
         assert await s.scalar(select(func.count()).select_from(PcSensorSnapshot)) == 0

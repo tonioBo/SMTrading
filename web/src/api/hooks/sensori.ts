@@ -1,12 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/api/client";
 import { nextRefreshMs } from "@/lib/sensori";
 
 /** «Sensori del PC» (`GET /api/sensori-pc`, every user): the Windows host's sensors as the worker job last read them
- * from LibreHardwareMonitor (every 5 minutes; the portal never calls the PC). */
+ * from LibreHardwareMonitor (every minute; the portal never calls the PC). */
 
 export type SensorState = "ok" | "attenzione" | "caldo";
 export type Verdict = SensorState | "sconosciuto";
+/** the charts' period */
+export type Period = "24h" | "7g" | "30g";
 
 export interface PcSensor {
   id: string;
@@ -46,17 +48,22 @@ export interface PcSensors {
   ogni_minuti: number;
   verdetto: Verdict;
   gruppi: PcSensorGroup[];
-  /** sensor id → [[iso time, value]], oldest first */
+  periodo: Period;
+  /** sensor id → [[iso time, value]] over `periodo`, oldest first, averaged per bucket (≤ ~360 points) */
   storia: Record<string, [string, number][]>;
+  /** sensor id → [min, max] of the last 24 hours */
+  estremi: Record<string, [number, number]>;
 }
 
 export const sensoriKey = ["sensori-pc"] as const;
 
-/** Refreshed by itself just after the job's next reading (at most every 5 minutes) and when the tab is back. */
-export function useSensoriPc() {
+/** Refreshed by itself just after the job's next reading (about every minute) and when the tab is back; a change of
+ * period keeps the page on screen while the new history comes. */
+export function useSensoriPc(periodo: Period = "24h") {
   return useQuery({
-    queryKey: sensoriKey,
-    queryFn: () => apiFetch<PcSensors>("/api/sensori-pc"),
+    queryKey: [...sensoriKey, periodo],
+    queryFn: () => apiFetch<PcSensors>(`/api/sensori-pc?periodo=${periodo}`),
+    placeholderData: keepPreviousData,
     refetchInterval: (q) => nextRefreshMs(q.state.data?.aggiornato_at ?? null, new Date(), q.state.data?.ogni_minuti),
     refetchOnWindowFocus: true,
   });

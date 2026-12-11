@@ -142,8 +142,8 @@ JOB_INTERVALS: dict[str, float] = {
     # uso n. 8, the results calls (smtrading.conferencecall.job): a pass every CHECK_S, but one call may take half an
     # hour of speech-to-text: counted as a 30-minute job
     "conference call": 1800,
-    # «Sensori del PC» (smtrading.sensoripc.job): one GET of the PC's sensors every CHECK_S
-    "sensori pc": 300,
+    # «Sensori del PC» (smtrading.sensoripc.job): one GET of the PC's sensors every CHECK_S (a minute)
+    "sensori pc": 60,
 }
 SCALPER = "scalper"
 LATE_FACTOR = 3  # a pass later than 3 intervals is late
