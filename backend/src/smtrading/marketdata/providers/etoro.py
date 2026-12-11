@@ -11,7 +11,9 @@ Docs: https://api-portal.etoro.com/llms.txt (consulted 2026-11-15).
   conversion rate is EUR→USD (checked live 2026-11-21: A2A.MI 2.199, conversion 1.098);
 - bars: `instruments/{id}/history/candles/desc/{interval}/{count}` (no date parameters,
   count at most 1000);
-- instrument ids: `search`, exact `internalSymbolFull` only, cached 24 h (`"data"` scope,
+- instrument ids: `search`, exact `internalSymbolFull` (eToro's suffixes and share-class
+  spellings: `etoro_core.to_etoro_symbol` / `find_instrument`, shared with the broker
+  links), cached 24 h (`"data"` scope,
   never the broker links' caches), misses for 1 h;
 - quota: 60 GET a minute per user key (and family: market data has its own; a broker
   link's key, demo or real, is another key with its own counters). The provider never
@@ -39,11 +41,11 @@ from smtrading.brokers.etoro_core import (
     as_int,
     etoro_headers,
     field,
+    find_instrument,
     instrument_cache,
-    match_instrument,
     path_is_safe,
     rate_headers,
-    search_path,
+    to_etoro_symbol,
 )
 from smtrading.brokers.t212_core import _dec
 from smtrading.common.logsetup import register_secret
@@ -58,7 +60,8 @@ MAX_LOOKUPS_PER_CALL = 10
 MISS_TTL_S = 3600
 MAX_BLOCK_S = 60.0
 INVALID_KEY = "etoro: chiave non valida"
-# the catalog's EU listings (all in EUR): eToro's `internalSymbolFull` is the same symbol
+# the catalog's EU listings served here (all in EUR); eToro's `internalSymbolFull` is
+# `to_etoro_symbol` of ours (the same symbol for these three exchanges)
 EU_SUFFIXES = (".MI", ".DE", ".PA")
 RATE_LIMITED = "etoro: rate limited"
 # a 429 itself: the status in the text, for the router's quota guard (quota.is_quota_error)
@@ -134,7 +137,7 @@ class EtoroProvider(DataProvider):
         if asset_class == AssetClass.us_equity:
             return symbol
         if asset_class == AssetClass.eu_equity and _is_eu_listing(symbol):
-            return symbol
+            return to_etoro_symbol(symbol)
         if asset_class == AssetClass.crypto and symbol.endswith("-USD") and len(symbol) > 4:
             return symbol[: -len("-USD")]
         raise self._unsupported(f"symbol {symbol}")
@@ -179,7 +182,7 @@ class EtoroProvider(DataProvider):
     # --- instruments ---------------------------------------------------------------
 
     async def _search(self, symbol: str) -> dict | None:
-        return match_instrument(await self._get(search_path(symbol)), symbol)
+        return await find_instrument(self._get, symbol)
 
     async def _instrument_ids(self, symbols: list[str]) -> dict[str, int]:
         """eToro symbol -> instrument id. At most MAX_LOOKUPS_PER_CALL new searches: the
