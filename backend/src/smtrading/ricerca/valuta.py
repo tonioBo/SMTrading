@@ -258,3 +258,17 @@ def correlazione(a: list[int], b: list[int]) -> float:
 
 
 __all__ = ["CHECK_ORDER", "Dati", "Esito", "Precedenti", "correlazione", "posizioni", "valuta_famiglia"]
+
+
+def massima_correlazione(a: dict[str, list[int]], b: dict[str, list[int]]) -> float:
+    """The correlation of two strategies' positions over their common symbols (the last CORR_BARRE bars of each,
+    one after the other); 0 without a common symbol."""
+    common = sorted(set(a) & set(b))
+    xa: list[int] = []
+    xb: list[int] = []
+    for s in common:
+        n = min(len(a[s]), len(b[s]), soglie.CORR_BARRE)
+        if n:
+            xa += a[s][-n:]
+            xb += b[s][-n:]
+    return correlazione(xa, xb) if xa else 0.0
