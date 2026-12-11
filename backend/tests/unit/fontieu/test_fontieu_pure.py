@@ -3,6 +3,7 @@ linking over the titles of interest, the model's question and the verification o
 
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
@@ -56,7 +57,7 @@ def test_a_feed_with_entities_or_not_a_feed_is_refused():
 
 def test_registry_every_source_has_terms_and_none_is_italian_press_without_a_check():
     codes = [f.codice for f in fonti.FONTI_BASE]
-    assert codes == ["bce_comunicati", "ansa_economia"]
+    assert codes == ["bce_comunicati", "ansa_economia", "cnmv_ip", "cnmv_oir"]
     by = {f.codice: f for f in fonti.FONTI_BASE}
     assert by["bce_comunicati"].esito_termini == "consentita" and by["bce_comunicati"].lingua == "en"
     assert by["ansa_economia"].esito_termini == "dubbia" and by["ansa_economia"].lingua == "it"
@@ -107,3 +108,44 @@ def test_request_body_and_answer_checks():
         prompt.parse_answer(json.dumps({"titolo_it": "", "sommario_it": None, "simboli": []}))
     ok = prompt.parse_answer('```json\n{"titolo_it": "T", "sommario_it": null, "simboli": "x"}\n```')
     assert ok.titolo_it == "T" and ok.sommario_it is None and ok.simboli == []
+
+
+CNMV = (Path(__file__).parents[2] / "fixtures" / "fontieu" / "rss_cnmv_oir.xml").read_bytes()
+
+
+def test_rss_element_names_in_any_case_cnmv():
+    # CNMV (Spanish regulator): <Channel>, <Title>; a real sample of 11/12/2026, trimmed to three items
+    voci = feed.parse_feed(CNMV)
+    assert [(v.titolo, v.link, v.pubblicata) for v in voci] == [
+        ("ENCE ENERGIA Y CELULOSA, S.A.",
+         "https://www.cnmv.es/Portal/Otra-Informacion-Relevante/Resultado-OIR.aspx?nreg=44028",
+         datetime(2026, 12, 11, 11, 52, 56, tzinfo=UTC)),
+        ("UNICAJA BANCO, S.A.",
+         "https://www.cnmv.es/Portal/Otra-Informacion-Relevante/Resultado-OIR.aspx?nreg=44027",
+         datetime(2026, 12, 11, 11, 46, 25, tzinfo=UTC)),
+        ("BNP PARIBAS ISSUANCE, B.V.",
+         "https://www.cnmv.es/Portal/Otra-Informacion-Relevante/Resultado-OIR.aspx?nreg=44026",
+         datetime(2026, 12, 11, 11, 41, 38, tzinfo=UTC))]
+    # a line break of the summary is a separator, never two words glued together
+    assert voci[1].sommario == "12:46 11/12/2026 Otra información relevante — La sociedad informa del requerimiento MREL"
+    upper = b'<?xml version="1.0"?><RSS version="2.0"><CHANNEL><ITEM><TITLE>T</TITLE><LINK>https://x.example/1</LINK>' \
+            b'<PUBDATE>Fri, 11 Dec 2026 11:52:56 GMT</PUBDATE><DESCRIPTION>d</DESCRIPTION></ITEM></CHANNEL></RSS>'
+    assert [(v.titolo, v.link, v.sommario) for v in feed.parse_feed(upper)] == [("T", "https://x.example/1", "d")]
+
+
+def test_cnmv_sources_in_the_registry_issuer_headline():
+    by = {f.codice: f for f in fonti.FONTI_BASE}
+    for code in ("cnmv_ip", "cnmv_oir"):
+        f = by[code]
+        assert f.url.startswith("https://www.cnmv.es/portal/") and f.url.endswith("/RSS.asmx/GetNoticiasCNMV")
+        assert (f.lingua, f.paese, f.esito_termini, f.emittente_nel_titolo) == ("es", "ES", "consentita", True)
+        assert "libre uso privado" in f.termini
+    assert not by["bce_comunicati"].emittente_nel_titolo
+    v = feed.parse_feed(CNMV)[1]
+    assert feed.titolo_emittente(v) == ("UNICAJA BANCO, S.A.: Otra información relevante — "
+                                        "La sociedad informa del requerimiento MREL")
+    # linked to the issuer by its name, not to another title of interest
+    interesse = {"UNI.MC": "Unicaja Banco, S.A.", "ENEL.MI": "Enel S.p.A.", "SAN.MC": "Banco Santander, S.A."}
+    assert simboli.collega(f"{feed.titolo_emittente(v)}\n{v.sommario}", interesse) == ["UNI.MC"]
+    ence = feed.parse_feed(CNMV)[0]
+    assert simboli.collega(f"{feed.titolo_emittente(ence)}\n{ence.sommario}", interesse) == []

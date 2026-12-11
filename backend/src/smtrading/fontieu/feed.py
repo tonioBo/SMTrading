@@ -1,8 +1,13 @@
 """Reading one feed: RSS 2.0 or Atom, with the stdlib and the same guards as the crypto feeds
 (`marketdata.providers.rssnews`): a document over MAX_FEED_BYTES, declaring entities or carrying an internal DTD
 subset is refused before the tree is built. An item without a headline, a http(s) link or a date is skipped (never
-an invented one). The summary is plain text, at most 1000 characters."""
+an invented one). The summary is plain text, at most 1000 characters; a line break in it becomes « — ».
 
+RSS element names are read in any case: the Spanish regulator CNMV writes `<Channel>`, `<Title>` (and a feed may write
+`<ITEM>`); Atom's are namespaced and kept as they are. A feed whose item title is only the issuer's name (CNMV) gets
+its headline from `titolo_emittente`: «issuer: subject»."""
+
+import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -51,14 +56,35 @@ def _text(el: ET.Element | None) -> str:
     return " ".join("".join(el.itertext()).split()) if el is not None else ""
 
 
+_BR = re.compile(r"(?:<br\s*/?>\s*)+", re.IGNORECASE)
+_LEADING_TIME = re.compile(r"^\d{1,2}:\d{2}\s+\d{1,2}/\d{1,2}/\d{4}\s*")
+
+
+def _summary(raw: str | None) -> str | None:
+    return _strip_html(_BR.sub(" — ", raw)) if raw else None
+
+
+def _lower_names(root: ET.Element) -> None:
+    for el in root.iter():
+        if isinstance(el.tag, str) and not el.tag.startswith("{"):
+            el.tag = el.tag.lower()
+
+
+def titolo_emittente(v: Voce) -> str:
+    """The headline of an item whose title is the issuer's name (CNMV): «issuer: subject», the subject being the
+    summary without its leading «hh:mm dd/mm/yyyy»; the title alone without a summary."""
+    subject = _LEADING_TIME.sub("", v.sommario or "").strip(" —")
+    return f"{v.titolo}: {subject}" if subject else v.titolo
+
+
 def _rss(channel: ET.Element) -> list[Voce]:
     out = []
     for el in channel.findall("item"):
         titolo = _strip_html(_text(el.find("title"))) or ""
         link = _clean_link(el.findtext("link"))
-        ts = _pub_ts(el.findtext("pubDate")) or _iso_ts(el.findtext("{http://purl.org/dc/elements/1.1/}date"))
+        ts = _pub_ts(el.findtext("pubdate"))  # names lower-cased (`_lower_names`) or _iso_ts(el.findtext("{http://purl.org/dc/elements/1.1/}date"))
         if titolo and link and ts:
-            out.append(Voce(titolo, link, ts, _strip_html(el.findtext("description"))))
+            out.append(Voce(titolo, link, ts, _summary(el.findtext("description"))))
     return out
 
 
@@ -87,6 +113,7 @@ def parse_feed(body: bytes) -> list[Voce]:
         root = ET.fromstring(body)
     except ET.ParseError:
         raise FeedError("XML non valido") from None
+    _lower_names(root)
     if root.tag == "rss" and (channel := root.find("channel")) is not None:
         return _rss(channel)
     if root.tag == f"{ATOM}feed":

@@ -8,6 +8,7 @@ import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
+from pathlib import Path
 
 import httpx
 import pytest
@@ -68,13 +69,17 @@ async def env(fresh_db, redis_url, monkeypatch):
 
     e = Env()
     e.sm, e.redis = sm, redis
-    e.feed_calls, e.llm_calls, e.replies = [], [], []
+    e.feed_calls, e.robots_calls, e.llm_calls, e.replies = [], [], [], []
     e.feeds = {"https://www.ecb.europa.eu/rss/press.html": ECB}
+    e.robots: dict[str, httpx.Response] = {}  # host -> its robots.txt (none: 404, no robots.txt)
     e.llm_down = False
 
     def feeds(req: httpx.Request) -> httpx.Response:
-        e.feed_calls.append(str(req.url))
         assert req.headers["user-agent"] == "SMTrading-lettore-feed/1.0"
+        if req.url.path == "/robots.txt":
+            e.robots_calls.append(str(req.url))
+            return e.robots.get(req.url.host) or httpx.Response(404)
+        e.feed_calls.append(str(req.url))
         body = e.feeds.get(str(req.url))
         return httpx.Response(200, content=body) if body is not None else httpx.Response(404)
 
@@ -143,7 +148,8 @@ async def test_titles_of_interest_held_traded_watched_european_only(env):
 async def test_defaults_everything_off_and_no_model(env):
     async with env.sm() as s:
         sw = await fs.load_switches(s)
-        assert sw == {"fonti_eu": False, "fonti": {"bce_comunicati": False, "ansa_economia": False}}
+        assert sw == {"fonti_eu": False, "fonti": {"bce_comunicati": False, "ansa_economia": False,
+                                                    "cnmv_ip": False, "cnmv_oir": False}}
         assert await fs.model(s) is None
         assert await fs.active_sources(s) == []
         with pytest.raises(ValueError):
@@ -178,6 +184,61 @@ async def test_collection_failure_of_one_source_is_told_and_others_go_on(env):
     assert out["ansa_economia"]["errore"] == "HTTP 404" and out["ir:enel"]["nuove"] == 1
     (row,) = await news(env.sm)
     assert row.symbols == ["ENEL.MI"] and row.language == "it"  # the company feed's own symbol
+
+
+async def test_collection_respects_robots_txt_of_every_feed(env):
+    company = fs.fonti.fonte_ir({"codice": "enel", "nome": "Enel comunicati", "url": "https://enel.example/ir/rss",
+                                 "lingua": "it", "paese": "IT", "simbolo": "ENEL.MI"})
+    other = fs.fonti.fonte_ir({"codice": "eni", "nome": "Eni comunicati", "url": "https://eni.example/rss",
+                               "lingua": "it", "paese": "IT", "simbolo": "ENI.MI"})
+    env.feeds["https://enel.example/ir/rss"] = rss(("Risultati", "https://enel.example/c/1", NOW, None))
+    env.feeds["https://eni.example/rss"] = rss(("Risultati Eni", "https://eni.example/c/1", NOW, None))
+    env.robots["www.ecb.europa.eu"] = httpx.Response(200, text="User-agent: *\nDisallow: /rss/\n")
+    env.robots["enel.example"] = httpx.Response(200, text="User-agent: *\nDisallow: /private/\n")
+    env.robots["eni.example"] = httpx.Response(503)
+    async with env.http() as http:
+        out = await raccolta.raccogli(env.sm, env.redis, http, [fs.fonti.FONTI_BASE[0], company, other], NOW)
+    assert out["bce_comunicati"] == {"voci": 0, "nuove": 0, "errore": "robots.txt non permette la lettura"}
+    assert out["ir:eni"] == {"voci": 0, "nuove": 0, "errore": "robots.txt non leggibile: feed non letto"}
+    assert out["ir:enel"]["nuove"] == 1 and out["ir:enel"]["errore"] is None
+    assert env.feed_calls == ["https://enel.example/ir/rss"]  # the disallowed feeds are never asked
+    assert sorted(env.robots_calls) == ["https://enel.example/robots.txt", "https://eni.example/robots.txt",
+                                        "https://www.ecb.europa.eu/robots.txt"]
+
+
+async def test_cnmv_items_headline_issuer_and_subject_linked_by_name(env):
+    async with env.sm() as s:
+        s.add(Instrument(symbol="UNI.MC", name="Unicaja Banco, S.A.", asset_class=AssetClass.eu_equity,
+                         market="BME", currency="EUR"))
+        wl = (await s.scalars(select(Watchlist))).one()
+        s.add(WatchlistItem(watchlist_id=wl.id, symbol="UNI.MC"))
+        await s.commit()
+    cnmv = next(f for f in fs.fonti.FONTI_BASE if f.codice == "cnmv_oir")
+    sample = (Path(__file__).parents[1] / "fixtures" / "fontieu" / "rss_cnmv_oir.xml").read_bytes()
+    # a second filing of the same issuer on the same day is its own story
+    env.feeds[cnmv.url] = sample.replace(b"    </item>\n  </Channel>", b"""    </item>
+    <item>
+      <Title>UNICAJA BANCO, S.A.</Title>
+      <link><![CDATA[https://www.cnmv.es/Portal/Otra-Informacion-Relevante/Resultado-OIR.aspx?nreg=44029]]></link>
+      <pubDate>Fri, 11 Dec 2026 12:10:00 GMT</pubDate>
+      <description><![CDATA[<p><b>13:10  11/12/2026  </b> Otra informaci\xc3\xb3n relevante<BR/><BR/>Calendario de dividendos</p>]]></description>
+    </item>
+  </Channel>""")
+    async with env.http() as http:
+        out = await raccolta.raccogli(env.sm, env.redis, http, [cnmv], NOW)
+    assert out["cnmv_oir"] == {"voci": 4, "nuove": 4, "errore": None}
+    rows = {r.title: r for r in await news(env.sm)}
+    assert set(rows) == {
+        "ENCE ENERGIA Y CELULOSA, S.A.: Otra información relevante — Sentencia Tribunal Constitucional",
+        "UNICAJA BANCO, S.A.: Otra información relevante — La sociedad informa del requerimiento MREL",
+        "UNICAJA BANCO, S.A.: Otra información relevante — Calendario de dividendos",
+        ("BNP PARIBAS ISSUANCE, B.V.: Sobre instrumentos financieros — BNPP Notificación -- Turbos --> Barreras "
+        "alcanzadas durante la sesión del 11/12/2026")}
+    assert rows["UNICAJA BANCO, S.A.: Otra información relevante — Calendario de dividendos"].symbols == ["UNI.MC"]
+    assert rows["ENCE ENERGIA Y CELULOSA, S.A.: Otra información relevante — Sentencia Tribunal Constitucional"]\
+        .symbols == []
+    assert {(r.language, r.country, r.source) for r in rows.values()} == {
+        ("es", "ES", "CNMV — altre informazioni rilevanti (emittenti spagnoli)")}
 
 
 async def test_translation_without_model_does_nothing(env):
@@ -323,7 +384,8 @@ async def test_admin_api_switches_feeds_and_audit(admin_env):
     b = r.json()
     assert b["acceso"] is False and b["modello"] is None and b["feed_ir"] == []
     assert [(f["codice"], f["esito_termini"], f["acceso"]) for f in b["fonti"]] == [
-        ("bce_comunicati", "consentita", False), ("ansa_economia", "dubbia", False)]
+        ("bce_comunicati", "consentita", False), ("ansa_economia", "dubbia", False),
+        ("cnmv_ip", "consentita", False), ("cnmv_oir", "consentita", False)]
     assert b["raccolta"]["ogni_minuti"] == 15
     r = await c.put("/api/elaborazioni-gpu/fonti-eu", json={
         "fonti_eu": True, "fonti": {"bce_comunicati": True},
@@ -333,7 +395,7 @@ async def test_admin_api_switches_feeds_and_audit(admin_env):
     b = r.json()
     assert b["acceso"] is True
     assert {f["codice"]: f["acceso"] for f in b["fonti"]} == {"bce_comunicati": True, "ansa_economia": False,
-                                                              "ir:enel": False}
+                                                              "cnmv_ip": False, "cnmv_oir": False, "ir:enel": False}
     assert b["feed_ir"][0]["codice"] == "enel"
     assert (await c.put("/api/elaborazioni-gpu/fonti-eu", json={})).status_code == 400
     assert (await c.put("/api/elaborazioni-gpu/fonti-eu", json={"fonti": {"x": True}})).status_code == 400

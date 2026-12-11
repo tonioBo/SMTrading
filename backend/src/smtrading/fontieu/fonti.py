@@ -26,7 +26,14 @@ class Fonte:
     termini: str
     esito_termini: str
     simbolo: str | None = None  # a single company's feed: every item is about it
+    emittente_nel_titolo: bool = False  # the item title is only the issuer's name (CNMV): «issuer: subject»
 
+
+_CNMV_TERMINI = (
+    "Nota legal CNMV: «podrán hacer libre uso privado de la información obtenida directamente de ella»; per gli altri "
+    "usi distribuzione o riproduzione «fielmente, sin manipular ni alterar los contenidos». Feed pubblici della pagina "
+    "«Canal RSS» (informazione regolamentata di tutti gli emittenti quotati spagnoli). robots.txt: esclude solo "
+    "*.shtml. Uso privato: consentito.")
 
 FONTI_BASE: tuple[Fonte, ...] = (
     Fonte("bce_comunicati", "BCE — comunicati, discorsi e interviste", "https://www.ecb.europa.eu/rss/press.html",
@@ -38,6 +45,12 @@ FONTI_BASE: tuple[Fonte, ...] = (
           "Pagina RSS ANSA: uso «per fini non commerciali da individui e organizzazioni no-profit», «per la sola "
           "visualizzazione mediante … Readers»; altri usi su richiesta. robots.txt esclude i crawler di IA. Da "
           "decidere: la lettura da parte del modello va oltre il lettore RSS.", "dubbia"),
+    Fonte("cnmv_ip", "CNMV — informazioni privilegiate (emittenti spagnoli)",
+          "https://www.cnmv.es/portal/informacion-privilegiada/RSS.asmx/GetNoticiasCNMV", "es", "ES",
+          _CNMV_TERMINI, "consentita", emittente_nel_titolo=True),
+    Fonte("cnmv_oir", "CNMV — altre informazioni rilevanti (emittenti spagnoli)",
+          "https://www.cnmv.es/portal/Otra-Informacion-Relevante/RSS.asmx/GetNoticiasCNMV", "es", "ES",
+          _CNMV_TERMINI, "consentita", emittente_nel_titolo=True),
 )
 
 _CODE = re.compile(r"[a-z0-9][a-z0-9_-]{1,39}")
