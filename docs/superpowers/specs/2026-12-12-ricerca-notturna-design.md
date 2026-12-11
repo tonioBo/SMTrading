@@ -62,7 +62,11 @@ Non funziona (ultimi 30 giorni): incroci di medie veloci (<10) su ETF · 18 nott
    the candidate's rules every trading day with the backtester's rules. After **20 trading days** a candidate whose
    live results respect the lab's promotion criteria (`lab.criteria`) is proposed to the CEO through the usual path
    (an LLM-free proposal in the CEO's inbox, as for the lab); one that fails them is retired and goes to «non
-   funziona». **Real money only with Matteo's approval, as today.**
+   funziona». **From there the CEO decides alone, real money included** (owner, 12/12 00:15: «non serve un mio sì,
+   basta il CEO»): the same lifecycle as the lab strategies (`lab.lifecycle`: «new» on test portfolios, then
+   «new_reale» on real-account portfolios after the second period without a failed night), always inside the
+   existing risk limits of each portfolio (risk profile, goals' max_loss, halts, quotas) — this project changes none
+   of them.
 
 ## Non-goals
 
@@ -71,7 +75,7 @@ Non funziona (ultimi 30 giorni): incroci di medie veloci (<10) su ETF · 18 nott
   separate project after this one.
 - No new data purchases; no intraday bars (daily only for now).
 - No LLM, no Claude usage: the search is pure computation (it does not touch the subscription).
-- No changes to the lab cage, the lab lifecycle or the real-money path.
+- No changes to the lab cage, the lab lifecycle, the real-money path or any risk limit.
 
 ## Anti-goals (a failure even if it runs)
 
@@ -121,4 +125,5 @@ The Sperimentatore keeps its role: it can **add families to try** (a short list 
 
 - New strategies too, not only tuning.
 - No fixed number per night; Telegram shows the top 3, the portal everything; max 3 new per week into test.
-- A candidate that passes enters a test portfolio on its own; real money only with Matteo's approval.
+- A candidate that passes enters a test portfolio on its own; after 20 trading days the CEO decides alone, real money
+  included, through the lab lifecycle and inside the existing risk limits (12/12 00:15).
