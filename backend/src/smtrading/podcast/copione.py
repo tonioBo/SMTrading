@@ -13,7 +13,7 @@ from decimal import Decimal
 from typing import Any
 
 from smtrading.podcast import parole
-from smtrading.podcast.edizioni import Edizione
+from smtrading.podcast.edizioni import EDIZIONI, Edizione
 from smtrading.telegram.details import money, pct_text
 
 MAX_OPERAZIONI = 6
@@ -167,7 +167,7 @@ def _in_breve(f: Fatti) -> str:
     pos = _conteggio(len(f.posizioni), "una posizione aperta", "posizioni aperte") if f.posizioni \
         else "nessuna posizione aperta"
     nws = _conteggio(len(f.notizie), "una notizia", "notizie") if f.notizie else "nessuna notizia di rilievo"
-    return f"In breve: oggi {ops}, {pos} su questo mercato e {nws} da raccontare."
+    return f"In breve: oggi {ops}, {pos} {f.edizione.ambito} e {nws} da raccontare."
 
 
 def _conto_line(c: Conto) -> str:
@@ -291,8 +291,10 @@ def _notizie(f: Fatti, frasi: list[str | None] | None) -> str:
 
 def _chiusura(f: Fatti) -> str:
     ed = f.edizione
-    dopo = ("Appuntamento a stasera alle ventidue e trenta con Wall Street." if ed.codice == "ita"
-            else "Appuntamento a domani: alle diciotto con Borsa Italiana e alle ventidue e trenta con Wall Street.")
+    eu, us = EDIZIONI["ita"], EDIZIONI["usa"]
+    dopo = (f"Appuntamento a stasera alle ventidue e trenta con {us.nome_parlato}." if ed.codice == "ita"
+            else f"Appuntamento a domani: alle diciotto con {eu.nome_parlato} e alle ventidue e trenta con "
+                 f"{us.nome_parlato}.")
     return (f"È tutto per questa edizione di {ed.programma}. Ricordate: quella che avete ascoltato è "
             f"informazione, non un consiglio d'investimento. {dopo} Buona serata!")
 

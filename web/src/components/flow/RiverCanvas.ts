@@ -155,6 +155,18 @@ export const MAX_PULSES_TV = 80;
 /** a new comet on the same link, way and colour as one this young (0..1 of its run) rides
  * with it: one thicker, brighter comet for both, each event goes on along its own path */
 export const MERGE_T = 0.15;
+/** the busiest band's widest stroke (Matteo 10/12: prices and history, always busy, were
+ * «troppo ciccioni»): bands grow with the square root of their traffic, up to this or 6% of
+ * the river's height, whichever is smaller */
+export const BAND_MAX_PX = 18;
+
+/** a band's width: 1.5 px with no traffic, up to BAND_MAX_PX for the busiest link; the square
+ * root keeps the quieter links readable next to it; `fit` shrinks all when a column overflows */
+export function bandWidth(rate: number, maxRate: number, avail: number, fit: number): number {
+  if (rate <= 0 || maxRate <= 0) return 1.5;
+  const top = Math.min(BAND_MAX_PX, avail * 0.06) * fit;
+  return 1.5 + top * Math.sqrt(Math.min(1, rate / maxRate));
+}
 /** frames a second at most (portal, TV), and while only a slow animation runs */
 export const FPS = 30;
 export const FPS_TV = 20;
@@ -372,6 +384,7 @@ export class RiverCanvas {
   private lastStats = -1e9;
   private hoverCb: ((h: HoverTarget | null) => void) | null = null;
   private launchCb: ((e: FlowEvent) => void) | null = null;
+  private cometCb: ((e: FlowEvent) => void) | null = null;
   private followCb: ((e: FlowEvent | null) => void) | null = null;
   private observer: ResizeObserver | null = null;
   private readonly unlisten: (() => void)[] = [];
@@ -816,6 +829,11 @@ export class RiverCanvas {
     this.launchCb = cb;
   }
 
+  /** an event starts its comet (never for history only): the TV's flow ticks */
+  onComet(cb: ((e: FlowEvent) => void) | null): void {
+    this.cometCb = cb;
+  }
+
   /** «segui un ordine»: the order being followed, null when it has arrived */
   onFollow(cb: (e: FlowEvent | null) => void): void {
     this.followCb = cb;
@@ -881,7 +899,7 @@ export class RiverCanvas {
     this.loop?.destroy();
     this.observer?.disconnect();
     this.unlisten.forEach((f) => f());
-    this.hoverCb = this.launchCb = this.followCb = null;
+    this.hoverCb = this.launchCb = this.followCb = this.cometCb = null;
     this.selectCb = null;
     this.nodeClickCb = null;
   }
@@ -973,6 +991,7 @@ export class RiverCanvas {
 
   private run(ev: FlowEvent): void {
     this.launchCb?.(ev);
+    this.cometCb?.(ev);
     if (this.nodes.get(ev.who)?.hub) this.served.set(ev.who, Date.parse(ev.ts)); // its pill glows
     if (this.follow && !this.followRun && isOrderEvent(ev)) {
       this.followRun = { id: ev.id, set: new Set(ev.path) };
@@ -1234,11 +1253,10 @@ export class RiverCanvas {
     const avail = this.bottom() - TOP;
     let maxR = 0;
     this.links.forEach((l) => (maxR = Math.max(maxR, l.rate)));
-    const k = Math.min(3.2, (avail * 0.34) / Math.max(1, maxR)) * this.fit;
     const ease = 1 - Math.pow(0.92, steps);
     let moving = false;
     this.links.forEach((l) => {
-      l.wT = l.spoke ? 1 : 1.5 + l.rate * k;
+      l.wT = l.spoke ? 1 : bandWidth(l.rate, maxR, avail, this.fit);
       l.w += (l.wT - l.w) * ease;
       if (Math.abs(l.wT - l.w) < 0.01) l.w = l.wT; // settled (under a hundredth of a pixel)
       else moving = true;
@@ -1805,8 +1823,13 @@ export class RiverCanvas {
     if (l.spoke) return;
     const L = this.nodes.get(l.L)!;
     const inFocus = this.linkInFocus(l);
-    const alpha = (inFocus ? 0.3 : 0.05) + l.glow * 0.35 * (inFocus ? 1 : 0.3);
-    const edge = hexA(L.col, inFocus ? 0.22 + l.glow * 0.4 : 0.04);
+    // softer than before (Matteo 10/12: «un po' meno evidenti le connessioni», then «ancora
+    // leggermente meno, poco poco»)
+    // at rest the bands stay soft; what passes glows clearly, and the links of a node under
+    // the pointer (or of a followed run) stand out (Matteo 10/12)
+    const picked = inFocus && (this.focus != null || this.followRun != null);
+    const alpha = (picked ? 0.42 : inFocus ? 0.19 : 0.035) + l.glow * 0.4 * (inFocus ? 1 : 0.3);
+    const edge = hexA(L.col, picked ? 0.45 + l.glow * 0.4 : inFocus ? 0.14 + l.glow * 0.4 : 0.025);
     const c = live ? this.bandShape(g, l) : null;
     if (c) {
       // one alpha on both stops: the gradient at full alpha, faded as a whole (the same)

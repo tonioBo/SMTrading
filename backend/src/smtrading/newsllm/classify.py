@@ -255,13 +255,17 @@ async def classify_batch(sm: async_sessionmaker[AsyncSession], redis, *, now: da
         total = await ripasso_length(s, version, now) if out.mode == "ripasso" else len(news)
     if not news:
         return out
+    mode = PULSE[out.mode]  # the river's label
     lavoro = out.mode  # the panel «Adesso» (`adesso`): cleared below, whatever happens
     await adesso.inizia(redis, lavoro, totale=total)
     try:
         async with gateway.use_source(prep, sm, redis) as src:
             for n in news:
                 try:
+                    before = out.classified
                     await _read_one(sm, src, n, version, out, texts.get(n.id))  # type: ignore[arg-type]
+                    if out.classified > before:  # the river lights the GPU while it works (Matteo 10/12)
+                        await pulses.add(redis, pulses.NEWS_LLM, mode, n=out.classified - before)
                     await adesso.avanza(redis, lavoro, fatti=out.classified + out.errors)
                     await job_tick()  # a long round is not a frozen job («Salute del sistema»)
                 except (LlmUnavailable, SMTError) as e:
@@ -274,8 +278,6 @@ async def classify_batch(sm: async_sessionmaker[AsyncSession], redis, *, now: da
         out.error = str(e.message)[:300]
     finally:
         await adesso.finisci(redis, lavoro)
-    failed = out.unreachable  # a stop for another reason (rate limit) is not «non raggiungibile» on the river
-    if out.classified or failed:
-        await pulses.add(redis, pulses.NEWS_LLM, PULSE[out.mode], ok=not failed,
-                         n=max(out.classified, 1))
+    if out.unreachable:  # a stop for another reason (rate limit) is not «non raggiungibile» on the river
+        await pulses.add(redis, pulses.NEWS_LLM, mode, ok=False)
     return out

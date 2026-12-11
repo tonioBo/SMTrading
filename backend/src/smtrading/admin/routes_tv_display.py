@@ -111,12 +111,13 @@ def _time(raw: str | None) -> datetime | None:
 
 async def _sound_events(session, redis, admin: bool, after: datetime | None,
                         now: datetime) -> list[dict]:
-    """Fills and health transitions since `after` (minus OVERLAP_S: the page drops the ids
+    """Fills, the activity feed's sounds and health transitions since `after` (minus OVERLAP_S: the page drops the ids
     it has seen). Commits (the shared health incidents)."""
     if after is None:  # the first poll: nothing from the past
         return []
     since = max(after - timedelta(seconds=OVERLAP_S), now - sounds.LOOKBACK)
     events = await sounds.fill_events(session, since, now)
+    events += await sounds.activity_events(session, since, now)
     sysh = await display.system_health_cached(session, redis, now)
     nodes = None
     if admin:

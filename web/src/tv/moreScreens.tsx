@@ -15,6 +15,9 @@ import { usePoll } from "@/tv/usePoll";
 export const MARKETS_MS = 30_000;
 export const ORDERS_MS = 10_000;
 export const CHART_MS = 60_000;
+/** what the «Ordini ed esecuzioni» lists show; more than fits scrolls (AutoScroll) */
+export const DECISIONS_SHOWN = 12;
+export const ROWS_SHOWN = 20;
 
 const tone = (v: string | null | undefined) => {
   const t = signTone(v);
@@ -59,10 +62,10 @@ export function MarketsScreen() {
       >
         <span className="inline-block h-[0.6em] w-[0.6em] rounded-full" style={{ background: data.open ? TV_COLORS.ok : TV_COLORS.warn }} aria-hidden />
         {data.open ? "Mercati aperti" : data.closed_note}
-        {data.as_of && <span className="num ml-auto text-[0.6em] font-normal text-[#a9b5dc]">aggiornato alle {formatClock(data.as_of, now)}</span>}
+        {data.as_of && <span className="num ml-auto shrink-0 whitespace-nowrap text-[0.6em] font-normal text-[#a9b5dc]">aggiornato alle {formatClock(data.as_of, now)}</span>}
       </div>
-      <div className="grid min-h-0 flex-1 grid-cols-[1fr_1.25fr] gap-[1em]">
-        <Panel title="Indici e materie prime">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] gap-[1em]">
+        <Panel title="Indici e materie prime" scroll>
           {data.indices.length === 0 ? (
             <Empty>Indici non disponibili</Empty>
           ) : (
@@ -75,8 +78,8 @@ export function MarketsScreen() {
                       .filter((i) => i.group === g)
                       .map((i) => (
                         <li key={i.code} className="flex items-baseline justify-between gap-[1em] text-[1.12em] leading-[1.25]">
-                          <span className="truncate">{i.label}</span>
-                          <span className="num whitespace-nowrap">
+                          <span className="min-w-0 truncate">{i.label}</span>
+                          <span className="num shrink-0 whitespace-nowrap">
                             {i.value != null ? `${formatDecimal(i.value, i.decimals)}${i.unit}` : "—"}{" "}
                             <b className="inline-block min-w-[5.5em] text-right" style={{ color: tone(i.change_pct) }}>
                               {i.change_pct != null ? formatPct(i.change_pct) : ""}
@@ -90,16 +93,16 @@ export function MarketsScreen() {
             </div>
           )}
         </Panel>
-        <div className="flex min-h-0 flex-col gap-[1em]">
-          <Panel title="Titoli seguiti">
+        <div className="flex min-h-0 min-w-0 flex-col gap-[1em]">
+          <Panel title="Titoli seguiti" scroll className="max-h-[55%]">
             {data.followed.length === 0 ? (
               <Empty>Nessun titolo in portafoglio o in osservazione con un prezzo</Empty>
             ) : (
               <ul className="grid grid-cols-2 gap-x-[1.2em] gap-y-[0.1em] text-[1.15em]">
                 {data.followed.slice(0, FOLLOWED_MAX).map((f) => (
                   <li key={f.symbol} className="flex items-baseline justify-between gap-[0.6em]">
-                    <b>{f.symbol}</b>
-                    <span className="num whitespace-nowrap">
+                    <b className="min-w-0 truncate">{f.symbol}</b>
+                    <span className="num shrink-0 whitespace-nowrap">
                       {formatDecimal(f.last, 2)}{" "}
                       <b style={{ color: tone(f.change_pct) }}>{formatPct(f.change_pct)}</b>
                     </span>
@@ -171,22 +174,24 @@ export function OrdersScreen() {
       <div role="status" aria-label="Giorno mostrato" className="text-[1.6em] font-semibold" style={{ color: data.today ? TV_COLORS.ok : TV_COLORS.warn }}>
         {data.today ? "Oggi" : `Oggi ancora nulla: ultimi del ${dayLabel(data.day)}`}
       </div>
-      <div className="grid min-h-0 flex-1 grid-cols-[1.5fr_1fr] gap-[1em]">
-        <Panel title="Decisioni degli agenti">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-[1em]">
+        <Panel title="Decisioni degli agenti" scroll>
           {data.decisions.length === 0 ? (
             <Empty>Nessuna decisione</Empty>
           ) : (
             <ul className="flex flex-col gap-[0.55em]">
-              {data.decisions.slice(0, 7).map((d) => (
+              {data.decisions.slice(0, DECISIONS_SHOWN).map((d) => (
                 <li key={d.id} className="border-l-[0.25em] border-white/25 pl-[0.6em]">
-                  <div className="flex items-baseline gap-[0.6em] text-[1.35em]">
+                  {/* one line that wraps between its parts, never inside one (a part that
+                      does not fit goes on the next line, the agent's name truncates) */}
+                  <div className="flex flex-wrap items-baseline gap-x-[0.6em] text-[1.35em] [&>*]:whitespace-nowrap">
                     <span className="num text-[0.8em] text-[#a9b5dc]">{formatClock(d.at, now)}</span>
                     <b style={{ color: d.orders[0] ? sideColor(d.orders[0].side) : "#ffffff" }}>{d.action}</b>
-                    <b>{d.symbols.join(", ")}</b>
+                    <b className="min-w-0 truncate">{d.symbols.join(", ")}</b>
                     <RealTag on={d.real} />
                     {d.confidence != null && <span className="num text-[#cfd8f5]">fiducia {d.confidence}%</span>}
                     {expectedText(d.expected) && <span className="num text-[#cfd8f5]">{expectedText(d.expected)}</span>}
-                    <span className="ml-auto truncate text-[0.75em] text-[#a9b5dc]">{d.agent}</span>
+                    <span className="ml-auto min-w-0 truncate text-[0.75em] text-[#a9b5dc]">{d.agent}</span>
                   </div>
                   {d.reason && <div className="line-clamp-2 text-[1.1em] text-[#cfd8f5]">{d.reason}</div>}
                   {d.orders.length > 0 && (
@@ -202,19 +207,19 @@ export function OrdersScreen() {
               ))}
             </ul>
           )}
-          {data.decisions.length > 7 && <div className="mt-[0.3em] text-[1em] text-[#a9b5dc]">e altre {data.decisions.length - 7}</div>}
+          {data.decisions.length > DECISIONS_SHOWN && <div className="mt-[0.3em] text-[1em] text-[#a9b5dc]">e altre {data.decisions.length - DECISIONS_SHOWN}</div>}
         </Panel>
-        <div className="flex min-h-0 flex-col gap-[1em]">
-          <Panel title="Ordini">
+        <div className="flex min-h-0 min-w-0 flex-col gap-[1em]">
+          <Panel title="Ordini" scroll className="max-h-[55%]">
             {data.orders.length === 0 ? (
               <Empty>Nessun ordine</Empty>
             ) : (
               <ul className="flex flex-col gap-[0.25em] text-[1.2em]">
-                {data.orders.slice(0, 9).map((o) => (
+                {data.orders.slice(0, ROWS_SHOWN).map((o) => (
                   <li key={o.id} className="flex items-baseline gap-[0.5em]">
-                    <span className="num text-[#a9b5dc]">{formatClock(o.at, now)}</span>
-                    <b style={{ color: sideColor(o.side) }}>{o.side_label}</b>
-                    <span className="truncate" style={{ color: STATUS_COLOR[o.status] }}>
+                    <span className="num shrink-0 text-[#a9b5dc]">{formatClock(o.at, now)}</span>
+                    <b className="shrink-0" style={{ color: sideColor(o.side) }}>{o.side_label}</b>
+                    <span className="min-w-0 truncate" style={{ color: STATUS_COLOR[o.status] }}>
                       {orderLine(o)}
                     </span>
                     <RealTag on={o.real} />
@@ -223,18 +228,20 @@ export function OrdersScreen() {
               </ul>
             )}
           </Panel>
-          <Panel title="Esecuzioni" className="flex-1">
+          <Panel title="Esecuzioni" scroll className="flex-1">
             {data.fills.length === 0 ? (
               <Empty>Nessuna esecuzione</Empty>
             ) : (
               <ul className="flex flex-col gap-[0.25em] text-[1.2em]">
-                {data.fills.slice(0, 9).map((f, i) => (
-                  <li key={`${f.at}|${f.order_id}|${i}`} className="flex justify-between gap-[0.8em]">
-                    <span>
-                      <span className="num text-[#a9b5dc]">{formatClock(f.at, now)}</span> <b style={{ color: sideColor(f.side) }}>{f.side_label}</b> {f.symbol}
+                {data.fills.slice(0, ROWS_SHOWN).map((f, i) => (
+                  <li key={`${f.at}|${f.order_id}|${i}`} className="flex flex-wrap items-baseline justify-between gap-x-[0.8em]">
+                    <span className="flex min-w-[10em] flex-1 items-baseline">
+                      <span className="min-w-0 truncate">
+                        <span className="num text-[#a9b5dc]">{formatClock(f.at, now)}</span> <b style={{ color: sideColor(f.side) }}>{f.side_label}</b> {f.symbol}
+                      </span>
                       <RealTag on={f.real} />
                     </span>
-                    <span className="num whitespace-nowrap">
+                    <span className="num ml-auto shrink-0 whitespace-nowrap">
                       {formatQty(f.qty)} × {formatDecimal(f.price, 2)}
                     </span>
                   </li>
@@ -333,7 +340,7 @@ export function CampaignChartScreen() {
   const head = trend?.head;
   const pace = head?.goal;
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[2.1fr_1fr] gap-[1em]">
+    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)] gap-[1em]">
       <Panel title={trend?.realOnly ? "Guadagno dei conti reali" : "Guadagno del totale"}>
         {!trend || !head ? (
           <>
@@ -359,7 +366,7 @@ export function CampaignChartScreen() {
                   {signedPct(pace.expected_pct)} ({signedEur(pace.expected_eur)})
                 </span>
                 <span className="text-[#a9b5dc]"> → </span>
-                <b className="num" style={{ color: pace.gap_eur >= 0 ? TV_COLORS.ok : TV_COLORS.bad }}>
+                <b className="num whitespace-nowrap" style={{ color: pace.gap_eur >= 0 ? TV_COLORS.ok : TV_COLORS.bad }}>
                   {pace.gap_eur >= 0 ? "AVANTI" : "INDIETRO"} di {chartNumber(Math.abs(pace.gap_eur), 2)} €
                 </b>
                 <span className="ml-[0.6em] text-[0.8em] text-[#a9b5dc]">
@@ -390,7 +397,7 @@ export function CampaignChartScreen() {
           </>
         )}
       </Panel>
-      <Panel title={head ? `Portafogli ${head.since}` : "Portafogli"}>
+      <Panel title={head ? `Portafogli ${head.since}` : "Portafogli"} scroll>
         {!trend || trend.rank.rows.length === 0 ? (
           <Empty>Nessun portafoglio con valori</Empty>
         ) : (
@@ -400,8 +407,8 @@ export function CampaignChartScreen() {
               return (
                 <li key={r.id} className="text-[1.2em]" data-testid="tv-rank-row">
                   <div className="flex items-baseline justify-between gap-[0.6em]">
-                    <span className="truncate">{r.name}</span>
-                    <span className="num whitespace-nowrap">
+                    <span className="min-w-0 truncate">{r.name}</span>
+                    <span className="num shrink-0 whitespace-nowrap">
                       <b style={{ color: toneOf(r.change_eur) }}>{signedEur(r.change_eur)}</b>
                       {r.change_pct != null && <span className="ml-[0.4em] text-[0.8em] text-[#a9b5dc]">{signedPct(r.change_pct)}</span>}
                     </span>
@@ -434,8 +441,8 @@ export function CampaignChartScreen() {
             <ol className="mt-[0.3em] flex flex-col gap-[0.4em]" aria-label="Conti reali">
               {trend.real.rows.map((r) => (
                 <li key={r.id} className="flex items-baseline justify-between gap-[0.6em] text-[1.15em]" data-testid="tv-real-row">
-                  <span className="truncate">{r.name}</span>
-                  <span className="num whitespace-nowrap">
+                  <span className="min-w-0 truncate">{r.name}</span>
+                  <span className="num shrink-0 whitespace-nowrap">
                     <b style={{ color: toneOf(r.change_eur) }}>{signedEur(r.change_eur)}</b>
                     {r.change_pct != null && <span className="ml-[0.4em] text-[0.8em] text-[#a9b5dc]">{signedPct(r.change_pct)}</span>}
                   </span>

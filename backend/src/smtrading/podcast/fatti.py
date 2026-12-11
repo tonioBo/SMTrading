@@ -40,7 +40,7 @@ from smtrading.podcast.copione import (
     Posizione,
     Segnale,
 )
-from smtrading.podcast.edizioni import Edizione
+from smtrading.podcast.edizioni import EUROPA_SUFFISSI, Edizione
 from smtrading.portfolios.models import Portfolio, real_money_portfolio_ids
 from smtrading.portfolios.queries import day_pnl_detail
 from smtrading.positions.models import Position
@@ -79,11 +79,12 @@ def _account_name(p: Portfolio) -> str:
 
 def news_market_ok(ed: Edizione, simbolo: str | None, tipo: str | None, mercato: str | None) -> bool:
     """A news item belongs to the edition when its verified symbol trades on the edition's markets; one without a
-    symbol only when it is about the macro or the market in general (told in both editions)."""
+    symbol only when it is about the macro or the market in general (told in both editions). A symbol not in the
+    catalog goes by its Yahoo suffix: a European one (.MI, .DE, .PA…) to Europa, none to Wall Street."""
     if simbolo:
         if mercato is not None:
             return mercato in ed.mercati
-        return simbolo.endswith(".MI") == (ed.codice == "ita")
+        return simbolo.endswith(EUROPA_SUFFISSI) == bool(ed.suffissi)  # not in the catalog: its Yahoo suffix
     return tipo in ("macro", "mercato_generale")
 
 

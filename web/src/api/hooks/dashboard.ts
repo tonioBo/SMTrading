@@ -1,23 +1,19 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { apiFetch } from "@/api/client";
-import type { Dashboard, PortfolioMode } from "@/api/types";
+import type { Dashboard, PortfolioMode, RecentExecutions } from "@/api/types";
 import { throttle } from "@/lib/throttle";
-import { useLiveMessage, useLiveSocket, type LiveEvent } from "@/lib/ws";
+import { useLiveMessage, useLiveSocket } from "@/lib/ws";
 
 export const dashboardKey = ["dashboard"] as const;
 /** under dashboardKey: invalidating the dashboard refreshes the banner too */
 export const modesKey = ["dashboard", "modes"] as const;
 export const MODES_STALE_MS = 60_000;
-export const FEED_SIZE = 50;
-
-/** Live events shown in the feed: orders and fills. */
-export const FEED_EVENT_LABELS: Record<string, string> = {
-  "order.filled": "Eseguito",
-  "order.canceled": "Annullato",
-  "order.expired": "Scaduto",
-  "order.rejected": "Rifiutato",
-};
+/** «Ultimi eseguiti» (Matteo 10/12): at most this many rows */
+export const RECENT_EXECUTIONS_LIMIT = 15;
+export const recentExecutionsKey = ["recent-executions"] as const;
+/** the events that change «Ultimi eseguiti» (on one of its portfolios) */
+const EXECUTION_EVENTS = new Set(["order.filled", "order.rejected"]);
 
 /** at most one dashboard refetch per window while events (orders, cash, risk) arrive */
 export const LIVE_REFETCH_MS = 3000;
@@ -100,11 +96,27 @@ export function useModes() {
   });
 }
 
-/** The last FEED_SIZE order/fill events received while mounted, newest first. */
-export function useLiveFeed(): LiveEvent[] {
-  const [events, setEvents] = useState<LiveEvent[]>([]);
-  useLiveMessage("event", (event) => {
-    if (event.type in FEED_EVENT_LABELS) setEvents((prev) => [event, ...prev].slice(0, FEED_SIZE));
+/**
+ * «Ultimi eseguiti»: the last filled orders of the dashboard's portfolios and their
+ * rejects of the last 7 days, newest first (max RECENT_EXECUTIONS_LIMIT), loaded from the
+ * server; an order.filled or order.rejected event of one of those portfolios refetches it
+ * (the server computes the realized result). Polled only while the WS is down.
+ */
+export function useRecentExecutions() {
+  const qc = useQueryClient();
+  const { status } = useLiveSocket();
+  const query = useQuery({
+    queryKey: recentExecutionsKey,
+    queryFn: () => apiFetch<RecentExecutions>(`/api/dashboard/recent-executions?limit=${RECENT_EXECUTIONS_LIMIT}`),
+    refetchInterval: status === "open" ? false : FALLBACK_POLL_MS,
+    refetchIntervalInBackground: false,
   });
-  return events;
+  const ids = query.data?.portfolio_ids;
+  useLiveMessage("event", (event) => {
+    if (!EXECUTION_EVENTS.has(event.type)) return;
+    const pid = typeof event.portfolio_id === "string" ? event.portfolio_id : null;
+    if (pid && ids && !ids.includes(pid)) return;
+    void qc.invalidateQueries({ queryKey: recentExecutionsKey });
+  });
+  return query;
 }

@@ -45,8 +45,8 @@ async def test_avviso_per_only_portafoglio_or_osservazione(db_session):
         await db_session.flush()
 
 
-async def test_0078_columns_and_one_current_row_per_news(db_session):
-    """0078: riassunto, titoli, simboli, titoli_scartati, corrente; at most one current row per news item."""
+async def test_0079_columns_and_one_current_row_per_news(db_session):
+    """0079: riassunto, titoli, simboli, titoli_scartati, corrente; at most one current row per news item."""
     from smtrading.newsllm.models import NewsFact, NewsFactMember, NewsText
 
     news = NewsRow(link_key="lk-076", title_key="tk-076", title="Tesla cut", provider="finnhub",
@@ -71,7 +71,7 @@ async def test_0078_columns_and_one_current_row_per_news(db_session):
         await db_session.flush()
 
 
-async def test_0078_backfill_marks_latest_ok_current(db_session):
+async def test_0079_backfill_marks_latest_ok_current(db_session):
     import importlib.util
     from pathlib import Path
 
@@ -85,7 +85,7 @@ async def test_0078_backfill_marks_latest_ok_current(db_session):
         db_session.add(NewsClassification(news_id=news.id, version=v, model="m", esito=esito,
                                           classified_at=t + timedelta(hours=i)))
     await db_session.flush()
-    path = Path(__file__).resolve().parents[2] / "migrations" / "versions" / "0078_news_ripasso.py"
+    path = Path(__file__).resolve().parents[2] / "migrations" / "versions" / "0079_news_ripasso.py"
     spec = importlib.util.spec_from_file_location("mig0076", path)
     mig = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mig)
@@ -95,7 +95,7 @@ async def test_0078_backfill_marks_latest_ok_current(db_session):
     assert rows == {"v1": False, "v2": True, "v3": False}
 
 
-async def test_0078_backfill_leaves_a_news_item_with_only_errors_not_current(db_session):
+async def test_0079_backfill_leaves_a_news_item_with_only_errors_not_current(db_session):
     """Review: an item whose only rows are errors made the subquery NULL, and NULL into a NOT NULL column."""
     import importlib.util
     from pathlib import Path
@@ -106,7 +106,7 @@ async def test_0078_backfill_leaves_a_news_item_with_only_errors_not_current(db_
     await db_session.flush()
     db_session.add(NewsClassification(news_id=news.id, version="v1", model="m", esito="errore"))
     await db_session.flush()
-    path = Path(__file__).resolve().parents[2] / "migrations" / "versions" / "0078_news_ripasso.py"
+    path = Path(__file__).resolve().parents[2] / "migrations" / "versions" / "0079_news_ripasso.py"
     spec = importlib.util.spec_from_file_location("mig0076e", path)
     mig = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mig)

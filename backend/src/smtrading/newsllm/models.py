@@ -5,7 +5,7 @@ code (`rules.verify_symbol`; null: none). `avviso`: the sentinel's outcome on a 
 `avvisato_at`; in_riepilogo: waiting for the next round's summary; riepilogato: told in a summary) and `avviso_per`
 which case (migration 0074): portafoglio (held on a real-money account) | osservazione (in watch there).
 
-Migration 0076 (the enriched reading, spec 2026-12-10): `riassunto`, `titoli` [{simbolo, ruolo, direzione}] (verified,
+Migration 0079 (the enriched reading, spec 2026-12-10): `riassunto`, `titoli` [{simbolo, ruolo, direzione}] (verified,
 the principale first), `simboli` (their symbols), `titoli_scartati`, `corrente` (the latest `ok` row of the news item:
 what the agents, the sentinel, the podcast and the GPU page read; an error never takes its place). `NewsText` the
 provider's text (legal API fields only), `NewsFact` / `NewsFactMember` the same fact told by several sources."""

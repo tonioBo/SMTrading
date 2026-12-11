@@ -127,6 +127,10 @@ async def test_round_stops_at_first_failure_and_keeps_queue(env):
                                                limit=10)) == 2
         conn = await s.get(Connector, "local_llm")
     assert conn.health_status == "error"
+    # the river lights the GPU at each classified news, not once at the round's end (Matteo
+    # 10/12: «non vedo accendersi la gpu quando lavora»), then the failure on its own
+    assert sorted(await pulses.counted(env.redis, pulses.NEWS_LLM)) == [
+        ("nuove", "error", 1), ("nuove", "ok", 1)]
 
 
 async def test_bad_answer_is_an_error_row(env):

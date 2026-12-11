@@ -481,6 +481,7 @@ function ScreenChoice({ area, choice, setChoice }: { area: TvArea; choice: Choic
 function Sounds({ area }: { area: TvArea }) {
   const save = useSaveTvDisplay();
   const [enabled, setEnabled] = useState(area.sound.enabled);
+  const [flows, setFlows] = useState(area.sound.flows !== false);
   const [volume, setVolume] = useState(area.sound.volume);
   const [start, setStart] = useState(area.sound.quiet_start ?? "");
   const [end, setEnd] = useState(area.sound.quiet_end ?? "");
@@ -493,14 +494,23 @@ function Sounds({ area }: { area: TvArea }) {
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         <p className="text-muted">
-          Pochi suoni, solo per fatti veri: un rintocco per un ordine eseguito (diverso per acquisto e vendita), due note quando scatta uno stop o un
-          obiettivo, un avviso basso quando qualcosa diventa rosso nella salute e uno di «tutto a posto» quando rientra. Al massimo un suono ogni pochi
-          secondi.
+          Suoni degli eventi, solo per fatti veri: un rintocco per un ordine eseguito (diverso per acquisto e vendita), due note quando scatta uno stop o
+          un obiettivo, un «no» breve per un ordine rifiutato, una moneta quando entrano o escono soldi da un conto reale, una campana per una notizia
+          grave su un titolo in portafoglio, tre colpi bassi per un blocco delle aperture o il kill switch, un avviso basso quando qualcosa diventa rosso
+          nella salute e uno di «tutto a posto» quando rientra. Al massimo un suono ogni pochi secondi.
         </p>
         <label className="flex items-center gap-2">
-          <Switch checked={enabled} onCheckedChange={(b) => (setSaved(false), setEnabled(b))} aria-label="Suoni accesi" />
-          {enabled ? "Suoni accesi" : "Suoni spenti"}
+          <Switch checked={enabled} onCheckedChange={(b) => (setSaved(false), setEnabled(b))} aria-label="Suoni degli eventi" />
+          Suoni degli eventi: {enabled ? "accesi" : "spenti"}
         </label>
+        <label className="flex items-center gap-2">
+          <Switch checked={enabled && flows} disabled={!enabled} onCheckedChange={(b) => (setSaved(false), setFlows(b))} aria-label="Suoni dei flussi" />
+          Suoni dei flussi: {enabled && flows ? "accesi" : "spenti"}
+        </label>
+        <p className="text-xs text-muted">
+          Sulla schermata «Fiume dei flussi», un tocco leggero e breve per ogni flusso (diverso per scambi tra agenti, chiamate agli strumenti, ordini e
+          notizie o fonti), molto più piano degli eventi e mai sopra di loro. Con i suoni degli eventi spenti la TV resta muta, flussi compresi.
+        </p>
         <div className="flex flex-wrap items-end gap-4">
           <div className="w-56">
             <FormField label={`Volume: ${volume}`}>
@@ -537,7 +547,7 @@ function Sounds({ area }: { area: TvArea }) {
           disabled={save.isPending || halfQuiet}
           onClick={() =>
             save.mutate(
-              { sound_enabled: enabled, sound_volume: volume, quiet_start: start || null, quiet_end: end || null },
+              { sound_enabled: enabled, sound_flows: flows, sound_volume: volume, quiet_start: start || null, quiet_end: end || null },
               { onSuccess: () => setSaved(true) },
             )
           }

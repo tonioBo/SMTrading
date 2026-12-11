@@ -959,14 +959,19 @@ e veti, ordini eseguiti (da `get_decisions`, `list_orders` e dalle risposte nei 
 senza giudizi; un ciclo senza riga «Contesto» o una valutazione senza quei valori va nelle
 osservazioni.
 
-## §C25 · Conto eToro solo Borsa Italiana (`MTA`)
+## §C25 · Conto eToro reale (Europa)
 
-Vale per un portafoglio con `allowed_markets` = `["MTA"]` in `get_risk_limits` (Borsa Italiana,
-simboli `.MI`, conto eToro, denaro reale). Limiti (ordine massimo, posizione massima, perdita del
-giorno, niente short né leva) da `get_risk_limits`, mai a memoria. In più:
+Vale per il portafoglio sul conto eToro reale (broker eToro, denaro reale): in
+`get_risk_limits` `allowed_markets` sono le borse europee (`MTA`, `XETRA`, `EURONEXT_*`,
+`MADRID`, `SIX`, `VIENNA`, `HELSINKI`, `STOCKHOLM`, `OSLO`, `COPENHAGEN`). Dall'11/12
+(decisione di Matteo) non più solo Borsa Italiana: azioni **ed ETF/ETC UCITS** (indici, settori,
+obbligazioni, oro). Limiti (posizione massima, perdita del giorno, niente short né leva) da
+`get_risk_limits`, mai a memoria. In più:
 
-- **Solo `.MI`**: altri mercati → `SYMBOL_NOT_ALLOWED`. Prima di proporre `check_tradable` sul
-  portafoglio: solo simboli `tradable` su eToro.
+- **Solo mercati consentiti e solo `tradable`**: un mercato fuori da `allowed_markets` →
+  `SYMBOL_NOT_ALLOWED`. Prima di proporre, `check_tradable` sul portafoglio: solo simboli
+  `tradable` su eToro (gli ETF quotati a Milano non ci sono: si usano gli UCITS su `XETRA`, es.
+  `EUNL.DE`, `8PSG.DE`). Il suffisso lo dà `search_instruments`, mai inventato.
 - **Azioni intere, per quantità**: `qty` intera, mai `notional` (eToro lo prende solo in USD:
   rifiutato). Arrotonda per difetto; se una sola azione supera il limite per ordine, niente trade.
 - **Ordini a mercato**: eToro prende solo `market`. Un `limit`, uno stop o le uscite del bracket
@@ -976,15 +981,21 @@ giorno, niente short né leva) da `get_risk_limits`, mai a memoria. In più:
 - **Quotazioni**: possono arrivare in ritardo (la fonte di riserva è indietro di circa 15 minuti).
   Guarda `ts` di `get_quote`: prezzo vecchio di oltre 5 minuti a mercato aperto → non aprire,
   riprova al giro dopo.
-- **Finestra ordini 09:05–17:25** (Roma, lun-ven, borsa aperta per `get_market_status`): niente
-  ordini prima dell'apertura, in asta o dopo le 17:25; fuori finestra si rinvia al giro dopo.
-- **Costi**: conto in USD, azioni in EUR → **cambio 0,75% a ogni acquisto e a ogni vendita**
+- **Finestra ordini**: dalla borsa del simbolo aperta da almeno 5 minuti a 5 minuti prima della
+  chiusura (`get_market_status` del simbolo; per le borse europee circa 09:05–17:25 Roma, lun-ven):
+  niente ordini prima dell'apertura, in asta o a ridosso della chiusura; fuori finestra si rinvia
+  al giro dopo.
+- **Costi**: conto in USD, titoli in EUR (o CHF, SEK, NOK, DKK) → **cambio 0,75% a ogni acquisto e a ogni vendita**
   (circa 1,5% andata e ritorno, più l'eventuale commissione eToro dalle esecuzioni). Niente
   ricambio frequente: un'operazione si propone solo se il guadagno atteso è ben sopra i costi
   (`get_target_cost_check` → §C23). I backtest non contano questo cambio: lanciali con
   `slippage_bps` 80 (75 di cambio + 5 di scivolamento, per lato).
-- **Quant**: strategie su un universo `.MI` con almeno 600 barre giornaliere (`get_bars` `1d`)
-  e `tradable` su eToro; solo long, posizioni di giorni o settimane, poche operazioni.
+- **Valuta**: fuori dall'euro (CHF, SEK, NOK, DKK) il risultato dipende anche dal cambio: scrivilo
+  nei rischi della proposta.
+- **Quant**: strategie su un universo dei mercati consentiti (azioni europee, ETF/ETC UCITS) con
+  almeno 600 barre giornaliere (`get_bars` `1d`) e `tradable` su eToro; solo long, posizioni di
+  giorni o settimane, poche operazioni. Cerca ciò che diversifica dalle strategie già attive
+  (indici, obbligazioni, oro, settori, altre borse), non doppioni.
 
 ## §C26 · Movimenti di soldi sui conti reali (`cash.movement`)
 

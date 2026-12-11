@@ -8,6 +8,7 @@ import type { TvLabData, TvLabRun, TvLabStrategy } from "@/api/tvTypes";
 import { formatClock, formatMoney } from "@/lib/format";
 import { criteriaView, metricsText } from "@/lib/lab";
 import { strategyStatus } from "@/lib/strategyStatus";
+import { AutoScroll } from "@/tv/AutoScroll";
 import { Empty, Panel, TV_COLORS, Waiting } from "@/tv/screens";
 import { usePoll } from "@/tv/usePoll";
 
@@ -182,20 +183,22 @@ function Group({ g }: { g: TvLabData["groups"][number] }) {
   const more = g.count - shown.length;
   return (
     <section aria-label={title} className="flex min-h-0 flex-col overflow-hidden rounded-[0.8em] border border-white/15 bg-white/[.05] p-[0.9em]">
-      <h2 className="mb-[0.5em] flex items-baseline gap-[0.5em] text-[1.05em] font-semibold uppercase tracking-[.12em] text-[#a9b5dc]">
+      <h2 className="mb-[0.5em] flex shrink-0 items-baseline gap-[0.5em] text-[1.05em] font-semibold uppercase tracking-[.12em] text-[#a9b5dc]">
         {title}
         <span className="num text-[1.2em] text-white">{g.count}</span>
       </h2>
       {g.items.length === 0 ? (
         <Empty>{GROUP_EMPTY[g.key] ?? "Nessuna strategia"}</Empty>
       ) : (
-        <ul className="flex min-h-0 flex-col overflow-hidden">
-          {shown.map((s) => (
-            <StrategyRow key={s.ref} s={s} group={g.key} />
-          ))}
-        </ul>
+        <AutoScroll>
+          <ul className="flex flex-col">
+            {shown.map((s) => (
+              <StrategyRow key={s.ref} s={s} group={g.key} />
+            ))}
+          </ul>
+        </AutoScroll>
       )}
-      {more > 0 && <div className="mt-auto pt-[0.3em] text-[1em] text-[#a9b5dc]">{`e altre ${more}`}</div>}
+      {more > 0 && <div className="mt-auto shrink-0 pt-[0.3em] text-[1em] text-[#a9b5dc]">{`e altre ${more}`}</div>}
     </section>
   );
 }
@@ -203,7 +206,7 @@ function Group({ g }: { g: TvLabData["groups"][number] }) {
 function Runs({ runs, now }: { runs: TvLabData["runs"]; now: Date }) {
   if (runs.length === 0) return <Empty>Nessuna prova ancora</Empty>;
   return (
-    <ul aria-label="Ultime prove" className="flex min-h-0 flex-col overflow-hidden">
+    <ul aria-label="Ultime prove" className="flex flex-col">
       {runs.slice(0, RUNS_SHOWN).map((r) => {
         const st = RUN_STATUS[r.status] ?? { label: r.status, color: TV_COLORS.off };
         return (
@@ -233,7 +236,7 @@ function Night({ night }: { night: TvLabData["night"] }) {
   if (!night) return <Empty>Nessuna notte ancora</Empty>;
   const bad = night.items.filter((n) => n.status !== "ok");
   return (
-    <div className="flex min-h-0 flex-col gap-[0.3em] overflow-hidden">
+    <div className="flex flex-col gap-[0.3em]">
       <div className="text-[1em] text-[#a9b5dc]">{`notte del ${dayLabel(night.day)}`}</div>
       <div className="flex flex-wrap gap-x-[0.8em] text-[1.3em] font-semibold">
         {(["ok", "errore", "gabbia_ferma"] as const)
@@ -302,10 +305,10 @@ export function LabScreen() {
         {data.groups.map((g) => (
           <Group key={g.key} g={g} />
         ))}
-        <Panel title="Ultime prove" className="col-span-2 overflow-hidden">
+        <Panel title="Ultime prove" scroll className="col-span-2">
           <Runs runs={data.runs} now={now} />
         </Panel>
-        <Panel title="Ultima notte" className="overflow-hidden">
+        <Panel title="Ultima notte" scroll>
           <Night night={data.night} />
         </Panel>
       </div>

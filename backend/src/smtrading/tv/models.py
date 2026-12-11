@@ -91,6 +91,8 @@ class TvDisplay(Base):
     # sounds on the TV (real events only; off by default; quiet hours in SMT_TZ)
     sound_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     sound_volume: Mapped[int] = mapped_column(Integer, default=40, server_default="40")
+    # the Flow screen's soft tick for each flow (0078), under sound_enabled and the quiet hours
+    sound_flows: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     quiet_start: Mapped[str | None] = mapped_column(String(5), default="22:00",
                                                     server_default="22:00")
     quiet_end: Mapped[str | None] = mapped_column(String(5), default="08:00",

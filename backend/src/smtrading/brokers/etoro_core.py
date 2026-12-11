@@ -168,9 +168,81 @@ def path_is_safe(path: str, prefixes: tuple[str, ...]) -> bool:
     )
 
 
-def _search_path(symbol: str) -> str:
-    query = urlencode({"internalSymbolFull": symbol, "fields": _SEARCH_FIELDS})
-    return f"{MARKET_DATA_PREFIX}search?{query}"
+def _search_path(symbol: str, *, page_size: int | None = None) -> str:
+    params: dict[str, object] = {"internalSymbolFull": symbol, "fields": _SEARCH_FIELDS}
+    if page_size is not None:
+        params["pageSize"] = page_size
+    return f"{MARKET_DATA_PREFIX}search?{urlencode(params)}"
+
+
+# --- our symbols -> eToro's `internalSymbolFull` (seen on the live search 11/12/2026) ---
+
+# the catalog's Yahoo suffix -> eToro's, for a whole exchange: ASML.NV, HEIA.NV, AALB.NV
+# (Amsterdam); NESN.ZU, NOVN.ZU, ABBN.ZU (SIX). Paris, Xetra, Milan, Madrid, Stockholm,
+# Copenhagen, Helsinki, Oslo, Brussels, Vienna and Dublin keep ours.
+ETORO_SUFFIXES = {".AS": ".NV", ".SW": ".ZU"}
+# a second suffix eToro uses for some listings of an exchange: EDP.LSB, EDPR.LSB next to
+# NOS.LS, GALP.LS (Lisbon). Searched only when the first misses.
+_ALT_SUFFIXES = {".LS": ".LSB"}
+# Nordic share classes: eToro drops the dash for some, in any case (HUSQB.ST, INVEB.ST,
+# BEIJb.ST, MAERSKB.CO) and keeps it for others (ERIC-B.ST, INVE-A.ST)
+_NORDIC_SUFFIXES = (".ST", ".CO", ".HE", ".OL")
+# the page of a Nordic fallback search (eToro's search matches a prefix)
+_FALLBACK_PAGE = 50
+
+
+def to_etoro_symbol(symbol: str) -> str:
+    """Our catalog symbol -> eToro's `internalSymbolFull` for exchanges eToro names
+    otherwise (ASML.AS -> ASML.NV, NESN.SW -> NESN.ZU); any other symbol unchanged."""
+    for ours, theirs in ETORO_SUFFIXES.items():
+        if symbol.endswith(ours) and len(symbol) > len(ours):
+            return symbol[: -len(ours)] + theirs
+    return symbol
+
+
+def _squash(symbol: str) -> str:
+    return symbol.upper().replace("-", "")
+
+
+def _nordic_class_share(symbol: str) -> str | None:
+    """The base of a Nordic share class with a dash (HUSQ-B.ST -> HUSQ), else None."""
+    if not symbol.endswith(_NORDIC_SUFFIXES):
+        return None
+    base = symbol.rsplit(".", 1)[0]
+    head = base.split("-", 1)[0]
+    return head if "-" in base and head else None
+
+
+def _match_squashed(data: object, symbol: str) -> dict | None:
+    """The `search` item equal to `symbol` but for dashes and case (BEIJb.ST for
+    BEIJ-B.ST), or None."""
+    want = _squash(symbol)
+    items = data.get("items") if isinstance(data, dict) else None
+    for item in items if isinstance(items, list) else []:
+        if (isinstance(item, dict) and _squash(str(item.get("internalSymbolFull", ""))) == want
+                and _int(_get(item, "instrumentId")) is not None):
+            return item
+    return None
+
+
+async def find_instrument(get_json, symbol: str) -> dict | None:
+    """The `search` item of eToro symbol `symbol` (already `to_etoro_symbol`), or None.
+    `get_json(path)` sends one market-data GET. First the exact symbol (one request,
+    as before); on a miss, the listings eToro writes otherwise: a Lisbon `.LSB`, a
+    Nordic share class without its dash (searched by its base, matched without dashes
+    and case)."""
+    item = match_instrument(await get_json(_search_path(symbol)), symbol)
+    if item is not None:
+        return item
+    for ours, alt in _ALT_SUFFIXES.items():
+        if symbol.endswith(ours) and len(symbol) > len(ours):
+            other = symbol[: -len(ours)] + alt
+            return match_instrument(await get_json(_search_path(other)), other)
+    head = _nordic_class_share(symbol)
+    if head is not None:
+        data = await get_json(_search_path(head, page_size=_FALLBACK_PAGE))
+        return _match_squashed(data, symbol)
+    return None
 
 
 def _get(d: dict, name: str) -> object:
@@ -261,15 +333,19 @@ def _check(resp: httpx.Response) -> None:
 
 
 async def search_instrument(http, headers: dict, symbol: str) -> dict | None:
-    """GET market-data `search` for `symbol`: the exact `internalSymbolFull` match or
-    None. Raises RateLimited on a 429 and RuntimeError on any other failure."""
-    try:
-        resp = await http.request("GET", ETORO_URL + _search_path(symbol), headers=headers,
-                                  follow_redirects=False)
-    except httpx.HTTPError as e:
-        raise transport_error("etoro", e) from None
-    _check(resp)
-    return match_instrument(_parse(resp), symbol)
+    """GET market-data `search` for eToro symbol `symbol` (`find_instrument`): its item
+    or None. Raises RateLimited on a 429 and RuntimeError on any other failure."""
+
+    async def get_json(path: str) -> object:
+        try:
+            resp = await http.request("GET", ETORO_URL + path, headers=headers,
+                                      follow_redirects=False)
+        except httpx.HTTPError as e:
+            raise transport_error("etoro", e) from None
+        _check(resp)
+        return _parse(resp)
+
+    return await find_instrument(get_json, symbol)
 
 
 # public names of the helpers the market-data provider reuses
@@ -578,13 +654,14 @@ class _EtoroProtocol(BrokerAdapter):
 
     @staticmethod
     def etoro_symbol(instrument: Instrument) -> str:
-        """`provider_symbols["etoro"]`, else crypto `BTC-USD` -> `BTC`, else the symbol."""
+        """`provider_symbols["etoro"]`, else crypto `BTC-USD` -> `BTC`, else the symbol
+        with eToro's exchange suffix (`to_etoro_symbol`: ASML.AS -> ASML.NV)."""
         mapped = (instrument.provider_symbols or {}).get("etoro")
         if mapped:
             return str(mapped)
         if instrument.asset_class is AssetClass.crypto and instrument.symbol.endswith("-USD"):
             return instrument.symbol.removesuffix("-USD")
-        return instrument.symbol
+        return to_etoro_symbol(instrument.symbol)
 
     def _entry(self, instrument: Instrument) -> dict | None:
         return self._instruments.fresh(self.etoro_symbol(instrument))
@@ -603,7 +680,7 @@ class _EtoroProtocol(BrokerAdapter):
                     cache.reverse[entry["instrument_id"]] = inst.symbol
             found: dict[str, tuple[int, dict, Instrument]] = {}
             for sym, inst in todo.items():
-                item = match_instrument(await self._json("GET", _search_path(sym)), sym)
+                item = await find_instrument(lambda path: self._json("GET", path), sym)
                 if item is None:
                     cache.put(sym, None)
                     continue

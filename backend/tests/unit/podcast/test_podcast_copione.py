@@ -111,8 +111,29 @@ def test_in_breve_is_factual():
 def test_chiusura_disclaimer_and_next_edition():
     usa = cp.componi(_fatti()).segmenti[4].testo
     assert "informazione, non un consiglio d'investimento" in usa and "domani" in usa
+    assert "Appuntamento a domani: alle diciotto con l'Europa e alle ventidue e trenta con Wall Street." in usa
+    assert "Borsa Italiana" not in usa
     ita = cp.componi(_fatti(edizione=ITA)).segmenti[4].testo
-    assert "SMTrading Borsa Italiana" in ita and "stasera alle ventidue e trenta con Wall Street" in ita
+    assert "È tutto per questa edizione di SMTrading Europa." in ita
+    assert "Appuntamento a stasera alle ventidue e trenta con Wall Street." in ita
+
+
+def test_europe_edition_copy():
+    eu = _fatti(edizione=ITA, indici=[cp.Indice("il Futsi Mib", "ETFMIB.MI", Decimal("0.5")),
+                                      cp.Indice("il Dax", "EXS1.DE", Decimal("-0.25")),
+                                      cp.Indice("l'Euro Stocks cinquanta", "EXW1.DE", Decimal("0.1"))])
+    c = cp.componi(eu)
+    a = c.segmenti[0].testo
+    assert a.startswith("Benvenuti a SMTrading Europa, il podcast di fine giornata")
+    assert "la seduta delle borse europee si è appena chiusa" in a
+    assert ("Il Futsi Mib chiude in rialzo, più zero virgola cinque per cento, il Dax chiude in ribasso, meno zero "
+            "virgola venticinque per cento e l'Euro Stocks cinquanta chiude in rialzo") in a
+    assert "una posizione aperta sui mercati europei" in a
+    assert c.titolo == "SMTrading · Europa · 09/12"
+    assert c.sommario.startswith("🇪🇺 SMTrading · Europa · 09/12")
+    assert "ETFMIB.MI +0,50% · EXS1.DE -0,25% · EXW1.DE +0,10%" in c.sommario
+    text = " ".join(s.testo for s in c.segmenti) + c.sommario
+    assert "Borsa Italiana" not in text and "Piazza Affari" not in text
 
 
 def test_caption_written_with_digits_and_short():
