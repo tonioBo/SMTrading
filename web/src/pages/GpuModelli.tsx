@@ -1,9 +1,10 @@
 /**
  * The card «Modelli» of «Elaborazioni GPU» (10/12, the 16 GB NVIDIA card): which local model each job uses — the news
  * classification, the podcast's narration, the European sources' translation (uso 5), the «umore dei social» (uso 9),
- * the agents' digests (uso 4), the companies' documents (uso 6) and the «prima dei conti» cards (uso 7) — among the ones the home PC serves (llama-swap,
- * the backend's whitelist). Admins change it, after a confirmation that says what changes; viewers read only. The default stays the 4B model, but a job
- * of UNSET_JOBS (or of the backend's `opzionali`) has none until chosen: «nessuno», it does nothing.
+ * the agents' digests (uso 4), the companies' documents (uso 6), the «prima dei conti» cards (uso 7) and the summary
+ * of the results conference calls (uso 8) — among the ones the home PC serves (llama-swap, the backend's whitelist).
+ * Admins change it, after a confirmation that says what changes; viewers read only. The default stays the 4B model,
+ * but a job of UNSET_JOBS (or of the backend's `opzionali`) has none until chosen: «nessuno», it does nothing.
  */
 import { useState } from "react";
 import { toast } from "sonner";
@@ -49,6 +50,11 @@ const JOBS: Record<GpuJob, { label: string; what: string }> = {
     label: "Schede «prima dei conti»",
     what: "Il modello prepara le prossime schede «prima dei conti» (se il loro interruttore è acceso). Senza modello il "
       + "lavoro resta fermo.",
+  },
+  conference_call: {
+    label: "Riassunto delle conference call",
+    what: "Il nuovo modello riassume le prossime conference call (le schede già pronte restano). Senza un modello "
+      + "scelto il lavoro non fa nulla; parte solo con il suo interruttore acceso.",
   },
 };
 const NONE = "";

@@ -16,6 +16,7 @@ Switches (owner's request of 08/12: «la possibilità di accendere e spegnere»)
   official documents (SEC EDGAR) and of the European issuers' press releases (`smtrading.documenti`), both OFF.
 - `prima_dei_conti` — the «prima dei conti» cards (smtrading.primadeiconti, use n. 7, 11/12), OFF;
   `prima_dei_conti_telegram` their Telegram message to Matteo, OFF.
+- `conference_call` — the results calls transcribed and summarised (smtrading.conferencecall, uso n. 8), OFF.
 The others live in SWITCHES_KEY; a missing key is off, `podcast`'s on (SWITCH_DEFAULTS).
 
 State (STATE_KEY, written by `newsllm.job`, read by the portal, the system sentinel and «Lavori notturni»): plain
@@ -51,13 +52,13 @@ SWITCHES_KEY = "newsllm.switches"
 STATE_KEY = "newsllm.state"
 SWITCH_NAMES = ("classificazione", "sentinella", "recupero", "podcast", "podcast_ita", "podcast_usa", "ripasso",
                 "umore", "umore_avviso", "riassunti", "documenti", "documenti_ue", "prima_dei_conti",
-                "prima_dei_conti_telegram")
+                "prima_dei_conti_telegram", "conference_call")
 SWITCH_DEFAULTS = {"podcast": True, "podcast_ita": True, "podcast_usa": True}
 MASTER = "modello"
 MODELS_KEY = "newsllm.modelli"
-JOBS = ("classificazione", "podcast", "fonti_eu", "umore", "riassunti", "documenti", "prima_dei_conti")
+JOBS = ("classificazione", "podcast", "fonti_eu", "umore", "riassunti", "documenti", "prima_dei_conti", "conference_call")
 # the new uses of 11/12: no model until the owner chooses one (None, never the connector's or another job's model)
-UNSET_JOBS = frozenset({"fonti_eu", "umore", "riassunti", "documenti", "prima_dei_conti"})
+UNSET_JOBS = frozenset({"fonti_eu", "umore", "riassunti", "documenti", "prima_dei_conti", "conference_call"})
 NO_MODEL = "no_model"  # `prepare`'s SMTError reason for a job of UNSET_JOBS without a model
 
 

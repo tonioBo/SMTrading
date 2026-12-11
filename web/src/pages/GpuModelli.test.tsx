@@ -160,6 +160,30 @@ describe("GpuModelli", () => {
     expect(screen.queryByLabelText("Schede «prima dei conti»")).toBeNull();
   });
 
+  it("the conference calls' summary has no model until chosen; choosing sends only that job", async () => {
+    render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507",
+      conference_call: null })} />);
+    const cc = screen.getByLabelText("Riassunto delle conference call") as HTMLSelectElement;
+    expect(cc.value).toBe("");
+    // integrazione/usi-4-9: one «nessuno (lavoro fermo)» option, selectable, for every job of UNSET_JOBS
+    expect(within(cc).getByRole("option", { name: "nessuno (lavoro fermo)" })).toBeEnabled();
+    await userEvent.selectOptions(cc, "qwen3-14b");
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/Senza un modello scelto il lavoro non fa nulla/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cambia modello" }));
+    expect(hooks.save.mock.calls[0][0]).toEqual({ conference_call: "qwen3-14b" });
+  });
+
+  it("a viewer reads «nessuno»; a backend without the job does not show it", () => {
+    hooks.admin = false;
+    const { unmount } = render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507",
+      podcast: "qwen3-4b-instruct-2507", conference_call: null })} />);
+    expect(screen.getByTestId("gpu-modello-conference_call")).toHaveTextContent("nessuno (lavoro fermo)");
+    unmount();
+    render(<GpuModelli s={gpu()} />);
+    expect(screen.queryByTestId("gpu-modello-conference_call")).toBeNull();
+  });
+
   it("nothing from an older backend without the models", () => {
     const { container } = render(<GpuModelli s={{} as GpuStatus} />);
     expect(container).toBeEmptyDOMElement();

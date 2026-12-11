@@ -24,6 +24,7 @@ from smtrading.admin.routes_backups import router as backups_router
 from smtrading.admin.routes_brokers import router as brokers_router
 from smtrading.admin.routes_campaigns import router as campaigns_router
 from smtrading.admin.routes_cash_movements import router as cash_movements_router
+from smtrading.admin.routes_conference_call import router as conference_call_router
 from smtrading.admin.routes_connectors import router as connectors_router
 from smtrading.admin.routes_dashboard import router as dashboard_router
 from smtrading.admin.routes_equity_history import router as equity_history_router
@@ -297,6 +298,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
     app.include_router(lab_snapshot_router)  # the lab's nightly snapshot (Sestante switch): admin only, never MCP
     app.include_router(podcast_router)  # the daily podcast (on «Elaborazioni GPU»): reads for every user, generation admin only
     app.include_router(fonti_eu_router)  # «Fonti europee» (uso 5) on «Elaborazioni GPU»: reads for every user
+    app.include_router(conference_call_router)  # uso n. 8: results calls transcribed and summarised (off)
     app.include_router(gpu_router)  # «Elaborazioni GPU» (the local model): reads for every user, switches admin only; never MCP
     app.include_router(options_router)  # the option chain (404 while options are off): portal only, never MCP
     app.include_router(storico_router)  # «Storico dei prezzi»: admin only, never MCP

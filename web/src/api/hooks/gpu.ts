@@ -8,15 +8,17 @@ import { apiFetch } from "@/api/client";
 export type DocSwitch = "documenti" | "documenti_ue";
 /** the «prima dei conti» cards (use n. 7 of the 16 GB card, 11/12): off by default, absent from an older backend */
 export type PrimaDeiContiSwitch = "prima_dei_conti" | "prima_dei_conti_telegram";
+/** uso n. 8, the results conference calls (off by default; absent from an older backend) */
+export type CallSwitch = "conference_call";
 export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero" | "ripasso" | "riassunti" | DocSwitch
-  | PrimaDeiContiSwitch;
+  | PrimaDeiContiSwitch | CallSwitch;
 /** the daily podcast's switches (on by default; they do not depend on `modello`) */
 export type PodcastSwitch = "podcast" | "podcast_ita" | "podcast_usa";
 /** «umore dei social» (off by default; they depend on `modello`); absent from an older backend */
 export type UmoreSwitch = "umore" | "umore_avviso";
-/** `ripasso`, `riassunti` (uso 4), the documents' (uso 6) and «prima dei conti»'s (uso 7): off by default, absent from
- * an older backend */
-type NewSwitch = "ripasso" | "riassunti" | DocSwitch | PrimaDeiContiSwitch;
+/** `ripasso`, `riassunti` (uso 4), the documents' (uso 6), «prima dei conti»'s (uso 7) and the conference calls'
+ * (uso 8): off by default, absent from an older backend */
+type NewSwitch = "ripasso" | "riassunti" | DocSwitch | PrimaDeiContiSwitch | CallSwitch;
 export type GpuSwitches = Record<Exclude<GpuSwitch, NewSwitch>, boolean>
   & Partial<Record<NewSwitch | PodcastSwitch | UmoreSwitch, boolean>>;
 
@@ -67,9 +69,11 @@ export interface GpuGiro {
 }
 
 /** the jobs whose model is chosen on the page (backend `newsllm.settings.JOBS`) */
-export type GpuJob = "classificazione" | "podcast" | "fonti_eu" | "umore" | "riassunti" | "documenti" | "prima_dei_conti";
+export type GpuJob = "classificazione" | "podcast" | "fonti_eu" | "umore" | "riassunti" | "documenti" | "prima_dei_conti"
+  | "conference_call";
 /** jobs with no model until one is chosen (backend `settings.UNSET_JOBS`): null = «nessuno», the job does nothing */
-export const UNSET_JOBS: readonly GpuJob[] = ["fonti_eu", "umore", "riassunti", "documenti", "prima_dei_conti"];
+export const UNSET_JOBS: readonly GpuJob[] = ["fonti_eu", "umore", "riassunti", "documenti", "prima_dei_conti",
+  "conference_call"];
 
 export interface GpuModelli {
   /** null: a job of UNSET_JOBS without a model (it does nothing); absent: an older backend without that job */

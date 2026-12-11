@@ -9,6 +9,7 @@ import smtrading.backtest.models
 import smtrading.brokers.live.models
 import smtrading.brokers.models
 import smtrading.campaigns.models
+import smtrading.conferencecall.models
 import smtrading.connectors.models
 import smtrading.documenti.models
 import smtrading.engine.models

@@ -6,9 +6,11 @@ last saw.
     GET /api/elaborazioni-gpu
         {interruttori: {modello, classificazione, sentinella, recupero, podcast, podcast_ita, podcast_usa (the podcast's: on by default),
                         ripasso (off by default), umore, umore_avviso («umore dei social», off by default),
-                        riassunti, documenti, documenti_ue, prima_dei_conti, prima_dei_conti_telegram (usi 4, 6, 7, off)},
-         modelli: {scelti: {classificazione, podcast, fonti_eu, umore, riassunti, documenti, prima_dei_conti (None: no
-                   model, the job does nothing)}, disponibili: [{nome, etichetta}], predefinito, opzionali},
+                        riassunti, documenti, documenti_ue, prima_dei_conti, prima_dei_conti_telegram, conference_call
+                        (usi 4, 6, 7, 8, off)},
+         modelli: {scelti: {classificazione, podcast, fonti_eu, umore, riassunti, documenti, prima_dei_conti,
+                   conference_call (None: no model, the job does nothing)}, disponibili: [{nome, etichetta}],
+                   predefinito, opzionali},
          umore: {fermo (why it does nothing, null when it works), ultimo_giro, ultima_lettura, ultimo_errore},
          documenti: {schede, schede_oggi, ultimo_giro, esito} (uso 6, `documenti.schede.stato`),
          prima_dei_conti: {esito, at, …} (the job's last status, `primadeiconti.job`; {} before its first pass),
@@ -31,14 +33,14 @@ last saw.
         its version), newest published first; `simbolo` matches the principale or any title involved
     PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?, podcast?, podcast_ita?,
         podcast_usa?, ripasso?, umore?, umore_avviso?, riassunti?, documenti?, documenti_ue?, prima_dei_conti?,
-        prima_dei_conti_telegram?} -> as GET;
+        prima_dei_conti_telegram?, conference_call?} -> as GET;
         `modello` is the `local_llm` connector's `enabled`; audited («admin:elaborazioni_gpu»)
     GET /api/elaborazioni-gpu/riassunti
         the digests for the agents (uso 4, `newsllm.riassunti`): {interruttore, modello (null: none chosen, the job
         does nothing), stato (the job's state), serviti: [the last 7 days in Rome: chiamate, riassunti,
         caratteri_prima, caratteri_dopo, risparmio_pct]}
     PUT /api/elaborazioni-gpu/modelli {classificazione?, podcast?, fonti_eu?, umore?, riassunti?, documenti?,
-        prima_dei_conti?} -> as GET (a job of `settings.UNSET_JOBS`: "" or null = no model, the job does nothing)
+        prima_dei_conti?, conference_call?} -> as GET (a job of `settings.UNSET_JOBS`: "" or null = no model, the job does nothing)
         audited («admin:elaborazioni_gpu_modelli»). A new model of the classification is a new version: the lab sees
         the news read by that model only, the archive is read again at night (`recupero`).
 """
@@ -91,6 +93,7 @@ class SwitchesIn(BaseModel):
     documenti_ue: StrictBool | None = None
     prima_dei_conti: StrictBool | None = None
     prima_dei_conti_telegram: StrictBool | None = None
+    conference_call: StrictBool | None = None
 
 
 class ModelsIn(BaseModel):
@@ -101,6 +104,7 @@ class ModelsIn(BaseModel):
     riassunti: str | None = None  # null: back to «nessuno» (the job does nothing)
     documenti: str | None = None  # optional job: "" or null = no model (smtrading.documenti)
     prima_dei_conti: str | None = None  # optional job: "" or null = no model (smtrading.primadeiconti)
+    conference_call: str | None = None  # optional job: "" or null = no model (smtrading.conferencecall)
 
 
 def _iso(t: datetime | None) -> str | None:

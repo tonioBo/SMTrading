@@ -139,6 +139,9 @@ JOB_INTERVALS: dict[str, float] = {
     "umore social": 300,
     # the «prima dei conti» cards (smtrading.primadeiconti.job): a pass every TICK_S, also with its switches off
     "prima dei conti": 300,
+    # uso n. 8, the results calls (smtrading.conferencecall.job): a pass every CHECK_S, but one call may take half an
+    # hour of speech-to-text: counted as a 30-minute job
+    "conference call": 1800,
 }
 SCALPER = "scalper"
 LATE_FACTOR = 3  # a pass later than 3 intervals is late
@@ -147,7 +150,7 @@ GATED_JOBS = ("protection alarm", "goal alerts", "plan closer", "pre-open check"
               "broker tradability", "scalper", "intraday", "neurograph export", "neurograph barre1m",
               "neurograph portafoglio", "twins", "twins recap", "catalog liquidity",
               "lab nightly", "lab istantanea", "notizie modello locale", "fonti europee", "riassunti modello locale",
-              "documenti societari", "podcast", "umore social", "prima dei conti")
+              "documenti societari", "podcast", "umore social", "prima dei conti", "conference call")
 GATE_GRACE_S = 15 * 60  # the gated jobs may wait for the startup gate this long
 CONNECTOR_CHECK_LATE_S = 15 * 60
 PAPERCLIP_LATE_S = 15 * 60

@@ -125,6 +125,13 @@ const SWITCHES: Record<GpuSwitch | UmoreSwitch, { label: string; on: string; off
     off: "Smettere di mandare su Telegram le schede «prima dei conti»?",
     what: "Ogni scheda pronta arriva anche nel gruppo Telegram, una volta sola, in silenzio di notte.",
   },
+  conference_call: {
+    label: "Conference call sui risultati",
+    on: "Accendere la trascrizione e il riassunto delle conference call?",
+    off: "Spegnere la trascrizione e il riassunto delle conference call?",
+    what: "Il computer di casa trascrive le conference call sui risultati in coda e il modello locale ne fa una scheda "
+      + "per gli agenti (uso 8). Serve anche il modello del lavoro «Riassunto delle conference call»: senza, non parte.",
+  },
 };
 
 const BLIND: Record<GpuStatus["sentinella"]["cieca"], { label: string; tone: StatusTone }> = {

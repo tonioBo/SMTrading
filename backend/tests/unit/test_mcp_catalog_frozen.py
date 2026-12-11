@@ -103,12 +103,15 @@ proposals, watchlists, at most 60); recomputed on integrazione/usi-4-9.
 recomputed on integrazione/usi-4-9.
 11/12/2026 (use n. 7 of the 16 GB card, approved by the owner on 11/12, branch feat/uso7-prima-dei-conti):
 get_earnings_brief (read only, the local model's «prima dei conti» cards) for the PM, RM, Market Analyst and News
-Analyst; recomputed on integrazione/usi-4-9."""
+Analyst; recomputed on integrazione/usi-4-9.
+11/12/2026 (uso n. 8 of the 16 GB card, branch feat/uso8-conference-call, built off): get_call_summary (read only,
+the results calls' cards) and request_call_summary (queues a call; FORBIDDEN until the owner switches the agents'
+requests on), with their roles in `mcp.roles`; recomputed on integrazione/usi-4-9."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "7e2dd1362442a4af5f120f91f5f07a2b9a28f67bb3ed5857cbfbd51878723f45"
+FROZEN_FINGERPRINT = "83f43fa8e4a3df5ba8c9d1da1cd99394d767f8f021afe863642187dbf54ff9ff"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

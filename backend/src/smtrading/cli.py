@@ -108,6 +108,11 @@
                              per use × model as soon as it is done, then {"banco": report}
                              (also written to --out); the tables with the «consigliato»
                              line on stderr; exit 1 when a model stopped answering)
+    conference-call --simbolo S (--file AUDIO | --audio-url URL | --testo-url URL | --testo-file F)
+                    [--periodo 2026-Q3] [--data AAAA-MM-GG]
+                             (uso n. 8, smtrading.conferencecall.cli: queues a results call
+                             for the summary by the local model; --file is transcribed now
+                             by the speech-to-text server. One JSON line; exit 1 on an error)
 
 A temporary password is printed only by `users create` / `users reset-password`, once.
 A token is printed only by `agent create` / `agent rotate`, once: it is never stored in
@@ -151,6 +156,7 @@ from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.fingerprints import name_warning
 from smtrading.common.logsetup import configure_logging
 from smtrading.common.money import decimal_to_str
+from smtrading.conferencecall import cli as conference_call_cli
 from smtrading.engine.models import OrderSide, OrderType
 from smtrading.engine.quotesource import QuoteSource
 from smtrading.engine.service import (
@@ -372,6 +378,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="a forecasting service (POST /prevedi; none: only the baselines)")
     mv.add_argument("--simbolo", dest="simboli", action="append",
                     help="daily bars of these symbols for previsione/visione (repeatable)")
+    conference_call_cli.add_parser(sub)
     return parser
 
 
@@ -1001,6 +1008,11 @@ async def run(args: argparse.Namespace) -> int:
             args.voce_url = get_settings().voce_url
         async with httpx.AsyncClient() as http:
             code, out = await run_modelli_valuta(args, get_sessionmaker(), http)
+        print(out)
+        return code
+    if args.command == "conference-call":
+        async with httpx.AsyncClient() as http:
+            code, out = await conference_call_cli.run(args, get_sessionmaker(), http)
         print(out)
         return code
     if args.command == "newsllm-valuta":

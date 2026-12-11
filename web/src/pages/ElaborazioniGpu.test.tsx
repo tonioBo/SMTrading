@@ -74,6 +74,20 @@ describe("Elaborazioni GPU", () => {
     expect(hooks.mutate.mock.calls[0][0]).toEqual({ modello: true });
   });
 
+  it("shows the conference calls' switch (uso 8, off) and sends only it", async () => {
+    hooks.useGpu.mockReturnValue({ data: status({
+      interruttori: { modello: true, classificazione: false, sentinella: false, recupero: false, conference_call: false },
+    }), isLoading: false });
+    show();
+    const sw = screen.getByRole("switch", { name: "Conference call sui risultati" });
+    expect(sw).not.toBeDisabled();
+    await userEvent.click(sw);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/Accendere la trascrizione e il riassunto delle conference call/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Accendi" }));
+    expect(hooks.mutate.mock.calls[0][0]).toEqual({ conference_call: true });
+  });
+
   it("tells a blind sentinel", () => {
     hooks.useGpu.mockReturnValue({ data: status({
       interruttori: { modello: true, classificazione: true, sentinella: true, recupero: false },
