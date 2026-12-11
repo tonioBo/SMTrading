@@ -57,13 +57,13 @@ def test_a_feed_with_entities_or_not_a_feed_is_refused():
 
 def test_registry_every_source_has_terms_and_none_is_italian_press_without_a_check():
     codes = [f.codice for f in fonti.FONTI_BASE]
-    assert codes == ["bce_comunicati", "ansa_economia", "cnmv_ip", "cnmv_oir"]
+    assert codes == ["bce_comunicati", "cnmv_ip", "cnmv_oir"]
     by = {f.codice: f for f in fonti.FONTI_BASE}
     assert by["bce_comunicati"].esito_termini == "consentita" and by["bce_comunicati"].lingua == "en"
-    assert by["ansa_economia"].esito_termini == "dubbia" and by["ansa_economia"].lingua == "it"
     for f in fonti.FONTI_BASE:
         assert f.url.startswith("https://") and f.termini
-    assert "sole24ore" not in " ".join(f.url for f in fonti.FONTI_BASE)
+    urls = " ".join(f.url for f in fonti.FONTI_BASE)
+    assert "sole24ore" not in urls and "ansa.it" not in urls  # ANSA excluded by Matteo, 11/12
 
 
 def test_company_feed_is_validated():

@@ -3,7 +3,8 @@
 FONTI_BASE are the built-in feeds, each with the outcome of its terms check (`esito_termini`): `consentita` (the
 terms clearly allow an automated reader), `dubbia` (unclear: the owner decides; the source stays off until he does).
 Company investor-relations feeds (`ir:<codice>`) are added by the owner (`fontieu.feed_ir`), `da_verificare` each:
-their terms are his to read. Every source is off by default (`settings`)."""
+their terms are his to read. Every source is off by default (`settings`).
+ANSA is not here: excluded by the owner on 11/12/2026 (a switch still stored for it is ignored: `settings`)."""
 
 import ipaddress
 import re
@@ -41,10 +42,6 @@ FONTI_BASE: tuple[Fonte, ...] = (
           "Note legali BCE: «users of this website may make free use of the information obtained directly from it», "
           "citando la BCE come fonte e senza alterarla. robots.txt: /rss/ non escluso, Crawl-delay 5 (qui una "
           "richiesta ogni 15 minuti).", "consentita"),
-    Fonte("ansa_economia", "ANSA Economia", "https://www.ansa.it/sito/notizie/economia/economia_rss.xml", "it", "IT",
-          "Pagina RSS ANSA: uso «per fini non commerciali da individui e organizzazioni no-profit», «per la sola "
-          "visualizzazione mediante … Readers»; altri usi su richiesta. robots.txt esclude i crawler di IA. Da "
-          "decidere: la lettura da parte del modello va oltre il lettore RSS.", "dubbia"),
     Fonte("cnmv_ip", "CNMV — informazioni privilegiate (emittenti spagnoli)",
           "https://www.cnmv.es/portal/informacion-privilegiada/RSS.asmx/GetNoticiasCNMV", "es", "ES",
           _CNMV_TERMINI, "consentita", emittente_nel_titolo=True),

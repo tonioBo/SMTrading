@@ -148,8 +148,7 @@ async def test_titles_of_interest_held_traded_watched_european_only(env):
 async def test_defaults_everything_off_and_no_model(env):
     async with env.sm() as s:
         sw = await fs.load_switches(s)
-        assert sw == {"fonti_eu": False, "fonti": {"bce_comunicati": False, "ansa_economia": False,
-                                                    "cnmv_ip": False, "cnmv_oir": False}}
+        assert sw == {"fonti_eu": False, "fonti": {"bce_comunicati": False, "cnmv_ip": False, "cnmv_oir": False}}
         assert await fs.model(s) is None
         assert await fs.active_sources(s) == []
         with pytest.raises(ValueError):
@@ -173,15 +172,32 @@ async def test_collection_writes_news_items_once_with_language_symbols_and_no_su
     assert out["bce_comunicati"]["nuove"] == 0 and len(await news(env.sm)) == 2
 
 
+async def test_a_stored_switch_of_a_removed_source_is_ignored(env):
+    # ANSA was in the registry until Matteo excluded it (11/12): a switch stored for it reads nothing, and goes away
+    async with env.sm() as s:
+        await llm_settings._put(s, fs.SWITCHES_KEY, {"fonti_eu": True, "fonti": {"ansa_economia": True,
+                                                                                 "bce_comunicati": True}})
+        await s.commit()
+    async with env.sm() as s:
+        sw = await fs.load_switches(s)
+        assert sw["fonti"] == {"bce_comunicati": True, "cnmv_ip": False, "cnmv_oir": False}
+        assert [f.codice for f in await fs.active_sources(s)] == ["bce_comunicati"]
+        with pytest.raises(ValueError):
+            await fs.save_switches(s, per_source={"ansa_economia": True})
+        await fs.save_switches(s, per_source={"cnmv_ip": True})
+        assert "ansa_economia" not in (await llm_settings._get(s, fs.SWITCHES_KEY))["fonti"]
+
+
 async def test_collection_failure_of_one_source_is_told_and_others_go_on(env):
     company = fs.fonti.fonte_ir({"codice": "enel", "nome": "Enel comunicati", "url": "https://enel.example/rss",
                                  "lingua": "it", "paese": "IT", "simbolo": "ENEL.MI"})
     env.feeds["https://enel.example/rss"] = rss(("Risultati dei nove mesi", "https://enel.example/c/1",
                                                   NOW - timedelta(hours=3), None))
+    gone = fs.fonti.fonte_ir({"codice": "sparito", "nome": "Feed sparito", "url": "https://gone.example/rss",
+                              "lingua": "it"})
     async with env.http() as http:
-        out = await raccolta.raccogli(env.sm, env.redis, http,
-                                      [fs.fonti.FONTI_BASE[1], company], NOW)  # ANSA: 404 here
-    assert out["ansa_economia"]["errore"] == "HTTP 404" and out["ir:enel"]["nuove"] == 1
+        out = await raccolta.raccogli(env.sm, env.redis, http, [gone, company], NOW)  # gone: 404 here
+    assert out["ir:sparito"]["errore"] == "HTTP 404" and out["ir:enel"]["nuove"] == 1
     (row,) = await news(env.sm)
     assert row.symbols == ["ENEL.MI"] and row.language == "it"  # the company feed's own symbol
 
@@ -384,8 +400,7 @@ async def test_admin_api_switches_feeds_and_audit(admin_env):
     b = r.json()
     assert b["acceso"] is False and b["modello"] is None and b["feed_ir"] == []
     assert [(f["codice"], f["esito_termini"], f["acceso"]) for f in b["fonti"]] == [
-        ("bce_comunicati", "consentita", False), ("ansa_economia", "dubbia", False),
-        ("cnmv_ip", "consentita", False), ("cnmv_oir", "consentita", False)]
+        ("bce_comunicati", "consentita", False), ("cnmv_ip", "consentita", False), ("cnmv_oir", "consentita", False)]
     assert b["raccolta"]["ogni_minuti"] == 15
     r = await c.put("/api/elaborazioni-gpu/fonti-eu", json={
         "fonti_eu": True, "fonti": {"bce_comunicati": True},
@@ -394,8 +409,7 @@ async def test_admin_api_switches_feeds_and_audit(admin_env):
     assert r.status_code == 200, r.text
     b = r.json()
     assert b["acceso"] is True
-    assert {f["codice"]: f["acceso"] for f in b["fonti"]} == {"bce_comunicati": True, "ansa_economia": False,
-                                                              "cnmv_ip": False, "cnmv_oir": False, "ir:enel": False}
+    assert {f["codice"]: f["acceso"] for f in b["fonti"]} == {"bce_comunicati": True, "cnmv_ip": False, "cnmv_oir": False, "ir:enel": False}
     assert b["feed_ir"][0]["codice"] == "enel"
     assert (await c.put("/api/elaborazioni-gpu/fonti-eu", json={})).status_code == 400
     assert (await c.put("/api/elaborazioni-gpu/fonti-eu", json={"fonti": {"x": True}})).status_code == 400
