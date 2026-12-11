@@ -30,6 +30,7 @@ import smtrading.podcast.models
 import smtrading.portfolios.models
 import smtrading.positions.models
 import smtrading.reconciliation.models
+import smtrading.ricerca.models
 import smtrading.risk.models
 import smtrading.sensoripc.models
 import smtrading.storico.dati_models
