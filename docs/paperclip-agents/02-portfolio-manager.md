@@ -188,7 +188,7 @@ Un portafoglio con `day_trading` in `get_risk_limits` lavora in giornata (→ §
    `daily_loss.limit_eur` e alla perdita di oggi (*es.*: non oltre metà del limite). Qty
    **intera** UE (< 1 → niente trade), fino a 6 decimali USA, crypto frazionaria. Short
    tattico: al massimo metà di un acquisto.
-7. Mercato chiuso → proposta per l'apertura; azioni UE → ingresso `limit` (`MTA` → §C25).
+7. Mercato chiuso → proposta per l'apertura; azioni UE → ingresso `limit` (eToro → §C25).
 8. **Eventi societari**: `get_earnings_calendar` e `get_dividends`; decidi se entrare,
    ridurre o aspettare, e scrivilo nei rischi. Per le azioni USA guarda anche `get_company_filings` (ultimi
    8-K e Form 4) e, per tutti, `get_economic_calendar` con `min_importance` `high` sulla valuta dello strumento:

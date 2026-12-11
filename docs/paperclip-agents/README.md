@@ -258,9 +258,9 @@ Altri task utili da creare a mano:
   team lo tratta come gli altri (il CEO avvia la ricerca di strategie). **Toglierlo**:
   archivialo (sparisce da `list_portfolios`, gli agenti smettono di usarlo).
 
-  *Esempio, configurazione all'08/12/2026* (solo indicativa, può cambiare): solo conti reali,
-  «Portafoglio Reale Alpaca» (REA, conto reale Alpaca) e «Portafoglio Reale Italia» (RIT, eToro, solo
-  Borsa Italiana `.MI`), più il «Laboratorio» dello Sperimentatore. I portafogli di prova
+  *Esempio, configurazione all'11/12/2026* (solo indicativa, può cambiare): solo conti reali,
+  «Portafoglio Reale USA» (REA, conto reale Alpaca) e «Portafoglio Reale Europa» (RIT, eToro, borse
+  europee: azioni ed ETF/ETC UCITS), più il «Laboratorio» dello Sperimentatore. I portafogli di prova
   (PRU, AGG, MOD) e i loro gemelli sono archiviati dall'08/12 (decisione di Matteo); nessun
   obiettivo numerico sui reali: la missione è farli crescere nel tempo, rischio prima.
 

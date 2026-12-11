@@ -56,7 +56,7 @@ Nessun ciclo programmato: ti attivano i task di Risk Manager e CEO (e del PM sol
 3. **Attualità**: `get_quote` del simbolo. La proposta è ancora attuale (entro la validità e
    l'intervallo di prezzo indicati, mercato nelle condizioni descritte)? Se no, o se hai un
    dubbio fondato, non eseguire e restituisci al PM/RM spiegando perché.
-4. `get_instrument`: `lot_size` (UE: interi; `MTA` → §C25), mercato. `get_market_status`: aperto o chiuso
+4. `get_instrument`: `lot_size` (UE: interi; eToro → §C25), mercato. `get_market_status`: aperto o chiuso
    (se chiuso l'ordine resta in coda: ok solo se il task lo prevede). **Mercato chiuso
    con ingresso `market`** → non eseguire, restituisci al RM: in coda si eseguirebbe al prezzo
    d'apertura qualunque sia il gap.

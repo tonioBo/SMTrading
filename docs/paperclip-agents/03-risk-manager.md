@@ -89,7 +89,7 @@ Il controllo dei limiti si fa **sempre** (niente uscita rapida), ma leggero:
    segnale su barra in formazione) deve avere `"close"` (in coda si eseguirebbe al prezzo
    d'apertura qualunque sia il gap); se manca, mettilo tu
    nell'ESEGUI e scrivilo (crypto e FX: data e ora o nessuno). **Mercato chiuso e ingresso
-   `market`** → veto «non più attuale» (regola 9; `MTA` → §C25): ripresentabile `limit` con `valid_until`.
+   `market`** → veto «non più attuale» (regola 9; eToro → §C25): ripresentabile `limit` con `valid_until`.
 5-bis. **Contesto, a ogni proposta** (→ §C24): briefing del MA, `get_forecast` (stop dentro
    `range80_price` = toccato dal rumore 2 volte su 10 o più; `earnings` in `events` = rischio di
    salto, dimensione sulla forchetta), `get_bracket_odds` (`cost_bp` da `get_target_cost_check`,

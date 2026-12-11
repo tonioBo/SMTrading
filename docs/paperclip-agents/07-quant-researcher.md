@@ -55,7 +55,7 @@ lunedì → §C24. **Varietà**: prova ogni `strategy` di `run_backtest` adatta 
 candidata nuova per portafoglio e max 20 backtest (ogni `run_*` conta 1): il resto al giro dopo.
 
 1. Leggi portafoglio/i, stile, universo, vincoli.
-2. `get_risk_limits` del portafoglio: mercati consentiti (`MTA` → §C25), short (backtest solo long).
+2. `get_risk_limits` del portafoglio: mercati consentiti (eToro → §C25), short (backtest solo long).
 3. Verifica i simboli: `get_instrument` (o `search_instruments`) e `check_tradable` sul
    portafoglio di destinazione; scarta quelli fuori profilo o non `tradable` (→ §C20).
 4. Piano dei backtest (nessun tetto a quelli in coda: la coda li esegue uno alla volta):
