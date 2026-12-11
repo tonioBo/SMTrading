@@ -50,6 +50,7 @@ from smtrading.paperclip.reader import PaperclipReader
 from smtrading.paperclip.watchdog import HandoffWatchdog
 from smtrading.podcast.job import PodcastJob
 from smtrading.positions.protection import ProtectionAlarm
+from smtrading.primadeiconti.job import PrimaDeiContiJob
 from smtrading.reconciliation.job import ReconciliationJob
 from smtrading.sentinel import errorlog
 from smtrading.sentinel.job import SystemSentinel
@@ -343,6 +344,8 @@ async def run() -> None:
                         gate, lambda: NewsLlmJob(sessionmaker, redis).run()))),
                     tg.create_task(supervise("podcast", lambda: gated(
                         gate, lambda: PodcastJob(sessionmaker, redis, router, http).run()))),
+                    tg.create_task(supervise("prima dei conti", lambda: gated(
+                        gate, lambda: PrimaDeiContiJob(sessionmaker, redis, router).run()))),
                     tg.create_task(supervise("broker reconciliation", lambda: gated(
                         gate, lambda: ReconciliationJob(
                             sessionmaker, router, http,

@@ -55,6 +55,7 @@ EXAMPLES: dict[str, dict[str, Any]] = {
     "get_earnings_calendar": {"from_date": "2026-12-01", "to_date": "2026-12-31",
                               "symbols": ["AAPL"]},
     "get_dividends": {"symbol": "AAPL"},
+    "get_earnings_brief": {"symbol": "AAPL"},
     "screen": {"asset_class": "us_equity", "min_market_cap": "10000000000", "limit": 25},
     "get_price_history": {"symbol": "AAPL", "timeframe": "1d", "limit": 500},
     "get_ticks": {"symbol": "AAPL", "limit": 100},

@@ -74,6 +74,18 @@ const SWITCHES: Record<GpuSwitch, { label: string; on: string; off: string; what
     off: "Spegnere il recupero notturno?",
     what: "Fra le 00:30 e le 06:30 il modello legge le notizie passate, 15 al minuto, per l'archivio e il Laboratorio.",
   },
+  prima_dei_conti: {
+    label: "Schede «prima dei conti»",
+    on: "Accendere le schede «prima dei conti»?",
+    off: "Spegnere le schede «prima dei conti»?",
+    what: "Nei giorni feriali, dalle 18:15, per ogni titolo in posizione o con un ordine d'ingresso sui conti reali che pubblica i risultati il giorno dopo, il modello prepara una scheda per gli agenti (data e ora, consenso, sorprese passate, notizie, documenti, distanza di stop e obiettivo, rischi). Serve anche un modello scelto per il lavoro nella scheda «Modelli». Informazione, mai un ordine.",
+  },
+  prima_dei_conti_telegram: {
+    label: "«Prima dei conti» su Telegram",
+    on: "Mandare su Telegram le schede «prima dei conti»?",
+    off: "Smettere di mandare su Telegram le schede «prima dei conti»?",
+    what: "Ogni scheda pronta arriva anche nel gruppo Telegram, una volta sola, in silenzio di notte.",
+  },
 };
 
 const BLIND: Record<GpuStatus["sentinella"]["cieca"], { label: string; tone: StatusTone }> = {
@@ -92,7 +104,7 @@ function Row({ label, children, testId }: { label: string; children: ReactNode; 
 }
 
 function SwitchLine({ name, s, onAsk }: { name: GpuSwitch; s: GpuStatus; onAsk: (n: GpuSwitch, on: boolean) => void }) {
-  const on = s.interruttori[name];
+  const on = s.interruttori[name] ?? false;
   const disabled = name !== "modello" && !s.interruttori.modello;
   return (
     <label className="flex items-center gap-2 text-sm">

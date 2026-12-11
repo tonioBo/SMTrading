@@ -4,8 +4,11 @@ switches admin only; portal only, never MCP. Nothing here calls the PC: the mode
 last saw.
 
     GET /api/elaborazioni-gpu
-        {interruttori: {modello, classificazione, sentinella, recupero, podcast, podcast_ita, podcast_usa (the podcast's: on by default)},
-         modelli: {scelti: {classificazione, podcast}, disponibili: [{nome, etichetta}], predefinito},
+        {interruttori: {modello, classificazione, sentinella, recupero, podcast, podcast_ita, podcast_usa (the podcast's: on by default),
+                        prima_dei_conti, prima_dei_conti_telegram},
+         modelli: {scelti: {classificazione, podcast, prima_dei_conti (null: none chosen, the job does nothing)},
+                   disponibili: [{nome, etichetta}], predefinito},
+         prima_dei_conti: {esito, at, …} (the job's last status, `primadeiconti.job`; {} before its first pass),
          modello: {indirizzo, nome, versione, raggiungibile, caricato, controllato_at, ultima_risposta,
                    irraggiungibile_da, ultimo_errore},
          classificazione: {ultimo_giro, in_coda, oggi, errori_oggi, gravi_oggi, secondi_per_notizia, ogni_minuti,
@@ -20,10 +23,11 @@ last saw.
     GET /api/elaborazioni-gpu/notizie?tipo&direzione&grave&simbolo&importanza&q&limit&prima_di
         {items: [notizia], prossimo: id | null}: the classified news of the current version, newest published first
     PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?, podcast?, podcast_ita?,
-        podcast_usa?} -> as GET;
+        podcast_usa?, prima_dei_conti?, prima_dei_conti_telegram?} -> as GET;
         `modello` is the `local_llm` connector's `enabled`; audited («admin:elaborazioni_gpu»)
-    PUT /api/elaborazioni-gpu/modelli {classificazione?, podcast?} -> as GET
-        the model of each job, one of `newsllm.client.MODELS` (owner's request of 10/12, the 16 GB card); admin only,
+    PUT /api/elaborazioni-gpu/modelli {classificazione?, podcast?, prima_dei_conti?} -> as GET
+        the model of each job, one of `newsllm.client.MODELS` (owner's request of 10/12, the 16 GB card); null for a
+        job of `settings.UNSET_JOBS` takes its model away (the job stops); admin only,
         audited («admin:elaborazioni_gpu_modelli»). A new model of the classification is a new version: the lab sees
         the news read by that model only, the archive is read again at night (`recupero`).
 """
@@ -45,6 +49,7 @@ from smtrading.newsllm import classify, client, job, settings
 from smtrading.newsllm.alerts import alerts_today
 from smtrading.newsllm.models import NewsClassification
 from smtrading.newsllm.prompt import DIREZIONI, TIPI
+from smtrading.primadeiconti import job as primadeiconti_job
 from smtrading.storico.dati_models import NewsRow
 
 router = APIRouter(prefix="/api/elaborazioni-gpu", tags=["gpu"], dependencies=[Depends(require_access)])
@@ -62,11 +67,14 @@ class SwitchesIn(BaseModel):
     podcast: StrictBool | None = None
     podcast_ita: StrictBool | None = None
     podcast_usa: StrictBool | None = None
+    prima_dei_conti: StrictBool | None = None
+    prima_dei_conti_telegram: StrictBool | None = None
 
 
 class ModelsIn(BaseModel):
     classificazione: str | None = None
     podcast: str | None = None
+    prima_dei_conti: str | None = None
 
 
 def _iso(t: datetime | None) -> str | None:
@@ -140,6 +148,7 @@ async def _dto(session: AsyncSession) -> dict[str, Any]:
             "finestra": f"{job.BACKFILL_FROM:%H:%M}–{job.BACKFILL_TO:%H:%M}",
             "per_minuto": job.BACKFILL_BATCH,
             "ultima_notte": st.get("recupero") if isinstance(st.get("recupero"), dict) else None},
+        "prima_dei_conti": await primadeiconti_job.load_stato(session),
     }
 
 
@@ -204,11 +213,12 @@ async def put_switches(body: SwitchesIn, user: CurrentUser, session: DbSession) 
 
 @router.put("/modelli", dependencies=[Depends(require_admin)])
 async def put_models(body: ModelsIn, user: CurrentUser, session: DbSession) -> dict:
-    changes = {k: v for k, v in body.model_dump().items() if k in body.model_fields_set and v is not None}
+    changes = {k: v for k, v in body.model_dump().items()
+               if k in body.model_fields_set and (v is not None or k in settings.UNSET_JOBS)}
     if not changes:
         raise _invalid("modelli", "indica il modello di almeno un lavoro")
     for k, v in changes.items():
-        if v not in client.MODELS:
+        if v is not None and v not in client.MODELS:
             raise _invalid(k, f"modello sconosciuto: scegline uno fra {', '.join(client.MODELS)}")
     await settings.save_models(session, changes)
     await write_audit(session, agent_id=None, method="admin:elaborazioni_gpu_modelli",

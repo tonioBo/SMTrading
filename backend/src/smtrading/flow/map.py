@@ -120,6 +120,8 @@ TOOL_DEST: dict[str, str] = {
     "get_short_check": _NG, "get_trend_status": _NG, "get_portfolio_risk": _NG,
     # tools_decision_costs (the database) / tools_target_cost (the broker fee presets and a quote)
     "get_decision_costs": _DB, "get_target_cost_check": _PX,
+    # tools_earnings_brief: the local model's «prima dei conti» cards, stored in the database
+    "get_earnings_brief": _DB,
     # tools_storico: the price history kept in SMTrading's own database
     "get_price_history": _SP, "get_ticks": _SP,
     # tools_storico_dati: the news and data SMTrading kept (the same history node)
@@ -162,7 +164,7 @@ TOOL_FAMILY: dict[str, str] = {
     # market data, news, instruments, watchlists and alerts
     "search_instruments": _MKT, "get_instrument": _MKT, "get_quote": _MKT, "get_bars": _MKT,
     "get_market_status": _MKT, "get_indicators": _MKT, "get_fx_rate": _MKT, "get_news": _MKT,
-    "get_fundamentals": _MKT, "get_earnings_calendar": _MKT, "get_dividends": _MKT,
+    "get_fundamentals": _MKT, "get_earnings_calendar": _MKT, "get_earnings_brief": _MKT, "get_dividends": _MKT,
     "screen": _MKT, "get_price_history": _MKT, "get_ticks": _MKT, "get_news_history": _MKT,
     "get_macro_history": _MKT, "get_sentiment_history": _MKT, "get_events_history": _MKT, "get_economic_calendar": _MKT, "get_company_filings": _MKT,
     "get_macro": _MKT, "get_sentiment": _MKT, "get_news_world": _MKT,
