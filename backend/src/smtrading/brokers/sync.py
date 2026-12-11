@@ -271,6 +271,24 @@ from smtrading.telegram.outbox import enqueue
 
 log = logging.getLogger("smtrading.brokers.sync")
 
+
+def settlement_for(acct: str, current: Decimal | None, rate: Decimal | None,
+                   paid: Decimal | None) -> AccountSettlement:
+    """The settlement of a fill in the account currency `acct`: eToro's own conversion
+    `rate` (with `paid`, the USD it debited) when within SETTLE_RATE_BAND of the `current`
+    rate, or unchecked when there is no current rate; else the current rate (flagged). No
+    rate at all: PROVIDER_UNAVAILABLE, the fill waits for the next pass (never booked
+    without its settlement)."""
+    if rate is not None and current is None:
+        return AccountSettlement(acct, rate, True, paid, checked=False)
+    if rate is not None and abs(rate - current) <= current * SETTLE_RATE_BAND:
+        return AccountSettlement(acct, rate, True, paid)
+    if current is not None:
+        return AccountSettlement(acct, current, False)
+    raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE,
+                   "cambio non disponibile per regolare l'eseguito nella valuta del conto",
+                   {"currency": acct})
+
 SYNC_INTERVAL_S = 2.0
 WAKE_CHANNEL = "brokersync:wake"
 HEARTBEAT_KEY = "brokersync:last_pass"
@@ -1550,22 +1568,19 @@ class BrokerSync:
         if not acct or not ccy or acct.upper() == str(ccy).upper():
             return None
         acct, ccy = acct.upper(), str(ccy).upper()
-        try:
-            current = await self._fill_qs.get_fx_rate(ccy, acct)
-        except SMTError as e:
-            log.error("order %s: no %s/%s rate (%s): fill booked without the %s settlement",
-                      order.id, ccy, acct, e.code, acct)
-            return None
+        # under the locks: only what the memo prefetched, never the provider
+        memo = self._fill_qs
+        current = memo.peek_fx(ccy, acct) if isinstance(memo, MemoQuoteSource) else None
         rate = fill_conversion(bo.raw)
-        if rate is not None and abs(rate - current) <= current * SETTLE_RATE_BAND:
-            return AccountSettlement(acct, rate, True, self._settled_amount(order, bo, rate))
-        if rate is not None:
-            log.warning("order %s: broker conversion %s far from the current %s/%s %s: "
-                        "the current rate is used", order.id, rate, ccy, acct, current)
-        else:
-            log.warning("order %s: no broker conversion rate in the order data: the "
-                        "current %s/%s rate %s is used", order.id, ccy, acct, current)
-        return AccountSettlement(acct, current, False)
+        paid = self._settled_amount(order, bo, rate) if rate is not None else None
+        settle = settlement_for(acct, current, rate, paid)
+        if not settle.broker_rate:
+            log.warning("order %s: no usable broker conversion (%s) in the order data: the "
+                        "current %s/%s rate %s is used", order.id, rate, ccy, acct, current)
+        elif not settle.checked:
+            log.warning("order %s: no current %s/%s rate in the memo: eToro's %s used "
+                        "unchecked", order.id, ccy, acct, rate)
+        return settle
 
     @staticmethod
     def _settled_amount(order: Order, bo: BrokerOrder, rate: Decimal) -> Decimal | None:

@@ -19,13 +19,13 @@ def test_close_rate_read_from_its_positions():
 
 
 def test_close_rate_weighted_by_units_across_closes():
-    a = {"positions": [{"units": "1", "rate": "10", "conversionRate": "1.10"}]}
-    b = {"positions": [{"units": "3", "rate": "10", "conversionRate": "1.20"}]}
+    a = {"statusID": 3, "positions": [{"units": "1", "rate": "10", "conversionRate": "1.10"}]}
+    b = {"statusID": 3, "positions": [{"units": "3", "rate": "10", "conversionRate": "1.20"}]}
     assert fill_conversion({"closes": [a, b]}) == D("1.175")
 
 
 def test_close_without_a_rate_on_one_position_gives_none():
-    a = {"positions": [{"units": "1", "rate": "10", "conversionRate": "1.10"},
+    a = {"statusID": 3, "positions": [{"units": "1", "rate": "10", "conversionRate": "1.10"},
                        {"units": "1", "rate": "10"}]}
     assert fill_conversion({"closes": [a]}) is None
 
@@ -126,3 +126,59 @@ def test_sync_ignores_the_debit_after_a_partial_on_a_sell_or_when_inconsistent()
     odd = copy.deepcopy(XDWH_BUY)
     odd["positionExecutions"][0]["marginAccountCurrency"] = "150.00"  # not this fill
     assert BrokerSync._settled_amount(_order(), _bo(odd), rate) is None
+
+
+def test_close_rate_only_from_filled_closes():
+    filled = {"statusID": 3, "positions": [{"units": "1", "rate": "10", "conversionRate": "1.10"}]}
+    pending = {"statusID": 1, "positions": [{"units": "5", "rate": "10", "conversionRate": "1.50"}]}
+    assert fill_conversion({"closes": [filled, pending]}) == D("1.10")
+    assert fill_conversion({"closes": [pending]}) is None
+
+
+# --- the settlement of a fill (brokers.sync.settlement_for) -----------------------------
+
+
+def test_settlement_prefers_etoro_rate_near_the_current_one():
+    from smtrading.brokers.sync import settlement_for
+
+    s = settlement_for("USD", D("1.0848"), D("1.07856"), None)
+    assert (s.ccy, s.rate, s.broker_rate) == ("USD", D("1.07856"), True)
+    assert "1.07856" in s.reason() and "non controllato" not in s.reason()
+
+
+def test_settlement_uses_etoro_rate_unchecked_without_a_current_one():
+    from smtrading.brokers.sync import settlement_for
+
+    s = settlement_for("USD", None, D("1.07856"), D("133.03"))
+    assert (s.rate, s.broker_rate, s.paid) == (D("1.07856"), True, D("133.03"))
+    assert "non controllato" in s.reason()
+
+
+def test_settlement_falls_back_to_the_current_rate_flagged():
+    from smtrading.brokers.sync import settlement_for
+
+    s = settlement_for("USD", D("1.0848"), None, None)
+    assert (s.rate, s.broker_rate) == (D("1.0848"), False)
+    s = settlement_for("USD", D("1.0848"), D("1.50"), D("300"))  # far: not eToro's for this fill
+    assert (s.rate, s.broker_rate, s.paid) == (D("1.0848"), False, None)
+
+
+def test_settlement_without_any_rate_waits():
+    import pytest
+
+    from smtrading.brokers.sync import settlement_for
+    from smtrading.common.errors import ErrorCode, SMTError
+
+    with pytest.raises(SMTError) as e:
+        settlement_for("USD", None, None, None)
+    assert e.value.code == ErrorCode.PROVIDER_UNAVAILABLE
+
+
+def test_memo_peek_fx_never_fetches():
+    from smtrading.engine.quotesource import FakeQuoteSource, MemoQuoteSource
+
+    memo = MemoQuoteSource(FakeQuoteSource())
+    assert memo.peek_fx("EUR", "USD") is None
+    memo._fx[("EUR", "USD")] = D("1.08")
+    assert memo.peek_fx("eur", "usd") == D("1.08")
+    assert memo.peek_fx("USD", "USD") == D(1)

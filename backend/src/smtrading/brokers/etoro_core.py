@@ -438,7 +438,14 @@ def fill_conversion(raw: object) -> Decimal | None:
     parts: list[tuple[object, object]] = []
     if isinstance(raw.get("closes"), list):
         for close in raw["closes"]:
-            for p in (close.get("positions") or []) if isinstance(close, dict) else []:
+            if not isinstance(close, dict):
+                continue
+            st = close.get("statusID", close.get("statusId", close.get("status")))
+            if isinstance(st, dict):
+                st = st.get("id")
+            if _STATUS.get(_int(st) or -1) != "filled":
+                continue  # only the closes that filled make this fill
+            for p in close.get("positions") or []:
                 if isinstance(p, dict):
                     parts.append((p.get("units"), p.get("conversionRate")))
     else:

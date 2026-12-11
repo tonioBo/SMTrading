@@ -192,6 +192,11 @@ class MemoQuoteSource:
         """The quote already in the memo, never fetched (no I/O: safe under the chain lock)."""
         return self._quotes.get(symbol)
 
+    def peek_fx(self, base: str, quote: str) -> Decimal | None:
+        """The FX rate already in the memo, never fetched (no I/O: safe under a lock)."""
+        key = (base.upper(), quote.upper())
+        return Decimal(1) if key[0] == key[1] else self._fx.get(key)
+
     def _frozen_miss(self, what: str, **details) -> SMTError:
         return _unavailable(f"{what} not prefetched before the ledger write", **details)
 
