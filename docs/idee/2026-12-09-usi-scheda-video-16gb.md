@@ -123,7 +123,7 @@ trading al modello locale; ogni segnale nuovo passa dal Laboratorio con walk-for
 46. Copertina del podcast disegnata ogni giorno (modello di immagini, es. FLUX) e infografiche della giornata.
 47. Musiche delle sigle generate da un modello musicale (es. Stable Audio Open), controllando la licenza.
 48. Podcast anche in inglese, e un'edizione «per principianti» che spiega i termini.
-49. Promemoria fiscale: riepilogo annuale delle operazioni pronto per il commercialista (plusvalenze, dividendi,
+49. **IN CANTIERE (Matteo 11/12): «pagina per il commercialista».** Promemoria fiscale: riepilogo annuale delle operazioni pronto per il commercialista (plusvalenze, dividendi,
     quadri RW/RT), come informazione da verificare, non consulenza.
 50. Quiz e spiegazioni per Luca e Matteo: «impara il trading con i nostri dati», una domanda al giorno su Telegram.
 
