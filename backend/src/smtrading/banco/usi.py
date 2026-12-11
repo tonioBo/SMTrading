@@ -65,6 +65,18 @@ USI: tuple[Uso, ...] = (
 )
 _BY_ID = {u.id: u for u in USI}
 
+# Early stop («fuori range», owner 11/12): after the first STOP_DOPO cases of a use × model the run of that pair stops
+# (stato «fermato») when the median seconds per case of cases 2..STOP_DOPO (the first includes loading the model) is
+# above the use's limit here, or the mean score of those cases is below STOP_PUNTEGGIO_MIN. Only the LLM uses below;
+# the others (voce, trascrizione, visione, simili, previsione) always run to the end. Tunable: one table.
+STOP_DOPO = 8
+STOP_PUNTEGGIO_MIN = 40.0
+STOP_SECONDI: dict[str, float] = {
+    "notizie": 4.0, "sentiment": 2.0, "traduzione": 4.0, "rumor": 4.0, "banche_centrali": 6.0, "dati_macro": 6.0,
+    "internal_dealing": 6.0, "legami": 6.0, "documenti": 8.0, "call_risultati": 8.0, "iniezioni": 4.0, "chat": 10.0,
+    "riassunti": 15.0, "podcast": 15.0,
+}
+
 NON_COPERTI: dict[int, str] = {
     12: "backtest in massa: calcolo sulla scheda, non un modello da scegliere",
     13: "strategie ad apprendimento automatico: si addestrano, non si scelgono fra candidati",

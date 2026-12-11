@@ -4,7 +4,8 @@ model (llama-swap holds one model at a time: all of a model's uses, then the nex
 LLM uses ask each case as one chat request (system: the use's instruction; user: the case; temperature 0, a JSON
 object, thinking off as the jobs ask it) and score the answer with `controlli`. A model that does not answer
 STOP_AFTER_UNREACHABLE times in a row is «non raggiungibile»: its other uses are skipped. A request refused (HTTP
-400/413/422) is a case scored 0."""
+400/413/422) is a case scored 0. With `ctx.stop_dopo` an LLM use × model out of range on its first cases (too slow or
+too poor, `fuori_range`) is stopped there: stato «fermato», the partial cases kept."""
 
 import base64
 import itertools
@@ -20,7 +21,14 @@ from smtrading.banco import controlli as c
 from smtrading.banco import grafici, motori, oro, usi
 from smtrading.banco.misure import bootstrap, mediana, tok_s
 from smtrading.banco.motori import Contesto, Irraggiungibile, NonDisponibile
-from smtrading.banco.rapporto import NON_DISPONIBILE, NON_RAGGIUNGIBILE, OK, Caso, Risultato
+from smtrading.banco.rapporto import (
+    FERMATO,
+    NON_DISPONIBILE,
+    NON_RAGGIUNGIBILE,
+    OK,
+    Caso,
+    Risultato,
+)
 from smtrading.banco.usi import Uso
 from smtrading.newsllm.client import LlmRejected, LlmUnavailable, LocalLlm
 
@@ -44,6 +52,40 @@ SISTEMA = "Rispondi sempre e solo con un oggetto JSON valido, senza testo prima 
 
 def _limita(ctx: Contesto, items: list[Any]) -> list[Any]:
     return items[:ctx.n] if ctx.n else items
+
+
+# -- early stop «fuori range» ----------------------------------------------------------------------------------------
+
+
+def _num(x: float) -> str:
+    """19.8 → «19,8», 4.0 → «4»."""
+    return f"{x:.1f}".removesuffix(".0").replace(".", ",")
+
+
+def fuori_range(ctx: Contesto, u: Uso, casi: list[Caso]) -> str | None:
+    """The Italian reason to stop `u` now (exactly `ctx.stop_dopo` cases done, the use has a limit in
+    `usi.STOP_SECONDI`), else None. Speed: the median seconds of cases 2..K (the first loads the model); quality: the
+    mean score of the K cases."""
+    k = ctx.stop_dopo
+    limite = usi.STOP_SECONDI.get(u.id)
+    if not k or limite is None or len(casi) != k:
+        return None
+    motivi = []
+    secs = mediana([x.secondi for x in casi[1:k]])
+    if secs is not None and secs > limite:
+        motivi.append(f"{_num(secs)} s per caso (limite {_num(limite)} s)")
+    punti = [x.punteggio for x in casi[:k] if x.punteggio is not None]
+    if punti and statistics.fmean(punti) < usi.STOP_PUNTEGGIO_MIN:
+        motivi.append(f"punteggio {_num(statistics.fmean(punti))} (minimo {_num(usi.STOP_PUNTEGGIO_MIN)})")
+    if not motivi:
+        return None
+    log.warning("modelli-valuta: %s stopped out of range", u.id)
+    return f"fuori range: {' e '.join(motivi)} sui primi {k} casi"
+
+
+def _ferma(res: Risultato, motivo: str) -> Risultato:
+    res.stato, res.motivo = FERMATO, motivo
+    return res
 
 
 # -- llm -----------------------------------------------------------------------------------------------------------
@@ -70,7 +112,6 @@ async def _chiedi(ctx: Contesto, u: Uso, modello: str,
             text, secs, timings = await src.chat_timed(body)
         except LlmRejected as e:
             res.casi.append(Caso(cid, 0.0, nota=f"richiesta rifiutata ({e})"))
-            continue
         except LlmUnavailable as e:
             failures += 1
             if failures >= STOP_AFTER_UNREACHABLE:
@@ -78,12 +119,15 @@ async def _chiedi(ctx: Contesto, u: Uso, modello: str,
                 log.warning("modelli-valuta: %s not answering on %s", modello, u.id)
                 return res
             res.casi.append(Caso(cid, 0.0, nota=str(e)))
-            continue
-        failures = 0
-        if modello not in ctx.vram:  # loaded now: what it took on the GPU
-            ctx.vram[modello] = await src.vram_mib()
-        score, ok, nota = valuta(text)
-        res.casi.append(Caso(cid, score, secs, ok, tok_s(timings)[0], nota, uscita=text))
+        else:
+            failures = 0
+            if modello not in ctx.vram:  # loaded now: what it took on the GPU
+                ctx.vram[modello] = await src.vram_mib()
+            score, ok, nota = valuta(text)
+            res.casi.append(Caso(cid, score, secs, ok, tok_s(timings)[0], nota, uscita=text))
+        if motivo := fuori_range(ctx, u, res.casi):
+            _ferma(res, motivo)
+            break
     res.vram = ctx.vram.get(modello)
     return res
 
@@ -316,6 +360,13 @@ async def _notizie_oro(ctx: Contesto, u: Uso, modello: str, gold: dict[str, Any]
     letture: list[tuple[dict[str, Any], Any]] = []
     failures = 0
     for v in _limita(ctx, gold["voci"]):
+        if ctx.stop_dopo and len(letture) == ctx.stop_dopo:  # the first K read: still in range?
+            parziale = oro.valuta(letture, {})["casi"]
+            if motivo := fuori_range(ctx, u, parziale):
+                res.casi = parziale
+                res.vram = ctx.vram.get(modello)
+                res.metriche = {"versione_oro": gold.get("versione")}
+                return _ferma(res, motivo)
         try:
             r = await ctx.fonte.leggi_notizia(src, v)
         except LlmUnavailable as e:
