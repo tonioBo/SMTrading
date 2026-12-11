@@ -3,6 +3,7 @@ import type { PcSensor, PcSensorGroup } from "@/api/hooks/sensori";
 import {
   FAN_FASTEST_S,
   FAN_SLOWEST_S,
+  GPU_FAN_HOT,
   VERDICT_LABEL,
   barMax,
   chartGeometry,
@@ -111,7 +112,10 @@ describe("sensori", () => {
       ["Ventola 1", "gira", "potenza richiesta 45 %", 1, "/c/1"],
       ["Ventola 2", "ferma", "ferma: prima girava", null, "/c/2"],
     ]);
-    expect(fanViews({ gruppi: [gpuGroup(0, 90, 75)] })[0]).toMatchObject({ state: "ferma", note: "ferma mentre la scheda lavora" });
+    // owner 11/12: zero-RPM mode keeps the fan stopped under load while the card is cool (92 % at 38 °C): normal
+    expect(fanViews({ gruppi: [gpuGroup(0, 92, 38)] })[0]).toMatchObject({ state: "riposo", note: "ferma (scheda fresca)" });
+    expect(fanViews({ gruppi: [gpuGroup(0, 92, 65)] })[0]).toMatchObject({ state: "ferma", note: "ferma con la scheda calda" });
+    expect(fanViews({ gruppi: [gpuGroup(0, 5, GPU_FAN_HOT)] })[0]).toMatchObject({ state: "ferma" });
     expect(fanViews({ gruppi: [gpuGroup(1400, 90, 75)] })[0]).toMatchObject({ state: "gira", gpu: true, note: "potenza richiesta 40 %" });
     expect(fanViews({ gruppi: [group("Ventole", [caseFan(3, 0, 0)])] })[0]).toMatchObject({ state: "riposo", note: "ferma" });
   });

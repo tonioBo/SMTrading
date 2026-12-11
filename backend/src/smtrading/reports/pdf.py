@@ -20,6 +20,9 @@ FONTS_DIR = Path(__file__).parent / "fonts"
 _FONT_FILES = {"": "DejaVuSans.ttf", "B": "DejaVuSans-Bold.ttf"}
 MINUS = "−"
 NA = "n.d."
+FLOWS_NOTE = ("Variazione e rendimento al netto di versamenti e prelievi (colonna «Versamenti»: "
+              "versati meno prelevati nel periodo): un versamento non è un guadagno. Rendimento "
+              "sul capitale impiegato, cioè valore iniziale più versamenti del periodo.")
 INK = (33, 37, 41)
 MUTED = (108, 117, 125)
 ACCENT = (13, 71, 161)
@@ -298,7 +301,7 @@ class _Writer:
         self.heading("Sintesi")
         self.kpis([("Valore iniziale", money(t["start_eur"])),
                    ("Valore finale", money(t["end_eur"])),
-                   ("Variazione", signed_money(t["change_eur"])),
+                   ("Variazione netta", signed_money(t["change_eur"])),
                    ("Rendimento", pct(t["return_pct"]))])
         ops = d["operations"]
         self.kpis([("P&L realizzato (lordo)", signed_money(ops["realized_pnl_eur"])),
@@ -319,16 +322,18 @@ class _Writer:
         self.chart()
         self.heading("Rendimento per portafoglio")
         rows = [[p["name"] + (" (arch.)" if p["archived"] else ""),
-                 money(p["start_eur"]), money(p["end_eur"]), signed_money(p["change_eur"]),
+                 money(p["start_eur"]), money(p["end_eur"]),
+                 signed_money(p.get("flows_eur")), signed_money(p["change_eur"]),
                  pct(p["return_pct"]), pct(p["max_drawdown_pct"]),
                  _num(p["sharpe"]) if p["sharpe"] is not None else NA]
                 for p in self.data["portfolios"]]
         t = self.data["total"]
         rows.append(["Totale", money(t["start_eur"]), money(t["end_eur"]),
-                     signed_money(t["change_eur"]), pct(t["return_pct"]),
-                     pct(t["max_drawdown_pct"]), ""])
-        self.table(["Portafoglio", "Inizio", "Fine", "Variazione", "Rend.", "Max DD",
-                    "Sharpe"], rows, [40, 26, 26, 26, 18, 18, 28], "LRRRRRR")
+                     signed_money(t.get("flows_eur")), signed_money(t["change_eur"]),
+                     pct(t["return_pct"]), pct(t["max_drawdown_pct"]), ""])
+        self.table(["Portafoglio", "Inizio", "Fine", "Versamenti", "Variazione", "Rend.",
+                    "Max DD", "Sharpe"], rows, [34, 23, 23, 23, 23, 18, 18, 20], "LRRRRRRR")
+        self.text(FLOWS_NOTE, 8, color=MUTED)
 
     def operations(self) -> None:
         ops = self.data["operations"]
@@ -450,14 +455,15 @@ class _Writer:
         self.heading(heading)
         self.text(note, 8.5, color=MUTED)
         rows = [[p["name"], money(p["start_eur"]), money(p["end_eur"]),
-                 signed_money(p["change_eur"]), pct(p["return_pct"]),
-                 pct(p["max_drawdown_pct"])] for p in items]
+                 signed_money(p.get("flows_eur")), signed_money(p["change_eur"]),
+                 pct(p["return_pct"]), pct(p["max_drawdown_pct"])] for p in items]
         t = section["total"]
         rows.append([total_label, money(t["start_eur"]), money(t["end_eur"]),
-                     signed_money(t["change_eur"]), pct(t["return_pct"]),
-                     pct(t["max_drawdown_pct"])])
-        self.table(["Portafoglio", "Inizio", "Fine", "Variazione", "Rend.", "Max DD"], rows,
-                   [52, 28, 28, 28, 23, 23], "LRRRRR")
+                     signed_money(t.get("flows_eur")), signed_money(t["change_eur"]),
+                     pct(t["return_pct"]), pct(t["max_drawdown_pct"])])
+        self.table(["Portafoglio", "Inizio", "Fine", "Versamenti", "Variazione", "Rend.",
+                    "Max DD"], rows, [44, 24, 24, 24, 24, 21, 21], "LRRRRRR")
+        self.text(FLOWS_NOTE, 8, color=MUTED)
         ops = section["operations"]
         self.text(f"Esecuzioni nel periodo: {ops['fills']} - operazioni chiuse: "
                   f"{ops['trades_closed']} - P&L realizzato "

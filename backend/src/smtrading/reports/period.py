@@ -5,11 +5,19 @@ read from what the other pages already compute, with their maths.
 - Portfolios: those given (archived ones included: a concluded campaign), else every
   non-archived portfolio.
 - Per portfolio (`equity_snapshots` of the period, `performance.service` maths): start and
-  end equity in EUR (first and last snapshot of the period), change, `return_pct`,
-  `max_drawdown_pct`, `sharpe` (day_open returns). External cash flows are not
-  neutralised (as on the «Andamento» page).
-- Total: the sums of the portfolios with data; `curve` one point per local day: the sum
-  of each portfolio's latest equity up to the end of that day.
+  end equity in EUR (first and last snapshot of the period), `max_drawdown_pct`, `sharpe`
+  (day_open returns). Owner 11/12 (a week of deposits read as +109%): `change_eur` and
+  `return_pct` are net of the external cash flows (`net_of_flows`): `flows_eur` = the
+  deposits minus the withdrawals (a reversal of one too) after the first snapshot up to
+  the last, in EUR at today's rate (`performance.history.portfolio_flows`, the
+  «Andamento» page's), change = end − start − flows, return on the capital at work =
+  start + the deposits of the period (withdrawals not taken off: the money was at work
+  until it left; never a huge percentage for a portfolio born in the period). A portfolio
+  whose flows cannot be valued (no rate) has change and return None. The drawdown, the
+  Sharpe and the curve are of the equity as it is (a withdrawal still reads as a dip).
+- Total: the sums of the portfolios with data (change, flows and capital: return =
+  change / capital); `curve` one point per local day: the sum of each portfolio's latest
+  equity up to the end of that day.
 - Benchmarks SPY, QQQ, VWCE.DE (`goals.benchmark`, the samples of the beat_index goals):
   change over the period, `diff_pp` = total − benchmark, a daily series for the chart;
   None («dati non disponibili») when not sampled.
@@ -46,6 +54,7 @@ from smtrading.goals.progress import period_progress
 from smtrading.options.occ import OPTION_MULTIPLIER, is_occ
 from smtrading.paperclip.models import AgentCostDay
 from smtrading.performance.agent_results import _strategies
+from smtrading.performance.history import portfolio_flows
 from smtrading.performance.service import _max_drawdown_pct, _return_pct, _sharpe
 from smtrading.performance.strategies import (
     _fills,
@@ -85,6 +94,26 @@ def _pct2(v: Decimal | None) -> Decimal | None:
     return None if v is None else v.quantize(_Q2)
 
 
+def net_of_flows(start: Decimal, end: Decimal, flows: list[Decimal]) -> dict[str, Any]:
+    """The change from `start` to `end` net of the external cash `flows` (+ deposit,
+    − withdrawal, EUR): {flows_eur, change_eur, capital_eur, return_pct}; the capital at
+    work is the start plus the deposits (see the module docstring), the return None
+    without capital."""
+    with localcontext() as ctx:
+        ctx.prec = _PREC
+        net = sum(flows, Decimal(0))
+        change = end - start - net
+        capital = start + sum((f for f in flows if f > 0), Decimal(0))
+        return {"flows_eur": net, "change_eur": change, "capital_eur": capital,
+                "return_pct": _return_on(change, capital)}
+
+
+def _return_on(change: Decimal | None, capital: Decimal | None) -> Decimal | None:
+    if change is None or capital is None or capital <= 0:
+        return None
+    return _return_pct(capital, capital + change)
+
+
 async def _portfolios(session: AsyncSession, ids: list[UUID] | None) -> list[Portfolio]:
     q = select(Portfolio).order_by(Portfolio.name)
     if ids is None:  # owner 09/12: the general views' portfolios (the real-money ones)
@@ -99,11 +128,12 @@ async def _portfolios(session: AsyncSession, ids: list[UUID] | None) -> list[Por
     return found
 
 
-async def _equity(session: AsyncSession, portfolios: list[Portfolio], start_ts: datetime,
-                  end_ts: datetime, days: list[date], zone: ZoneInfo
+async def _equity(session: AsyncSession, qs: QuoteSource, portfolios: list[Portfolio],
+                  start_ts: datetime, end_ts: datetime, days: list[date], zone: ZoneInfo
                   ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     rows_by: dict[UUID, list] = {}
     out = []
+    capitals: list[Decimal | None] = []
     for p in portfolios:
         rows = (await session.execute(
             select(EquitySnapshot.ts, EquitySnapshot.kind, EquitySnapshot.equity_eur)
@@ -115,23 +145,37 @@ async def _equity(session: AsyncSession, portfolios: list[Portfolio], start_ts: 
             "portfolio_id": p.id, "name": p.name, "base_currency": p.base_currency,
             "archived": p.status == PortfolioStatus.archived,
             "start_eur": None, "end_eur": None, "change_eur": None, "return_pct": None,
-            "max_drawdown_pct": None, "sharpe": None, "first_ts": None, "last_ts": None}
+            "flows_eur": None, "max_drawdown_pct": None, "sharpe": None, "first_ts": None,
+            "last_ts": None}
+        capital = None
         if rows:
             values = [eq for _, _, eq in rows]
+            flows = (await portfolio_flows(session, qs, {p.id: [(rows[0][0], values[0])]},
+                                           rows[-1][0])).get(p.id)
+            net = (None if flows is None
+                   else net_of_flows(values[0], values[-1], [f["eur"] for f in flows]))
             with localcontext() as ctx:
                 ctx.prec = _PREC
                 item.update(
                     start_eur=_eur(values[0]), end_eur=_eur(values[-1]),
-                    change_eur=_eur(values[-1] - values[0]),
-                    return_pct=_return_pct(values[0], values[-1]),
                     max_drawdown_pct=_max_drawdown_pct(values),
                     sharpe=_sharpe([eq for _, k, eq in rows if k == SnapshotKind.day_open]),
                     first_ts=rows[0][0], last_ts=rows[-1][0])
+            if net is not None:
+                capital = net["capital_eur"]
+                item.update(change_eur=_eur(net["change_eur"]), flows_eur=_eur(net["flows_eur"]),
+                            return_pct=net["return_pct"])
+        capitals.append(capital)
         out.append(item)
 
     with_data = [i for i in out if i["start_eur"] is not None]
     start = sum((i["start_eur"] for i in with_data), Decimal(0)) if with_data else None
     end = sum((i["end_eur"] for i in with_data), Decimal(0)) if with_data else None
+    valued = with_data and all(i["change_eur"] is not None for i in with_data)
+    change = sum((i["change_eur"] for i in with_data), Decimal(0)) if valued else None
+    flows_total = sum((i["flows_eur"] for i in with_data), Decimal(0)) if valued else None
+    capital_total = (sum((c for c in capitals if c is not None), Decimal(0)) if valued
+                     else None)
     curve = []
     for day in days:
         limit = local_midnight(day + timedelta(days=1), zone)
@@ -150,8 +194,8 @@ async def _equity(session: AsyncSession, portfolios: list[Portfolio], start_ts: 
         ctx.prec = _PREC
         total_item = {
             "start_eur": start, "end_eur": end,
-            "change_eur": end - start if with_data else None,
-            "return_pct": _return_pct(start, end) if with_data else None,
+            "change_eur": change, "flows_eur": flows_total,
+            "return_pct": _return_on(change, capital_total),
             "max_drawdown_pct": (_max_drawdown_pct([c["equity_eur"] for c in curve])
                                  if curve else None),
             "curve": curve,
@@ -316,7 +360,7 @@ async def portfolio_section(session: AsyncSession, qs: QuoteSource, *, start: da
     end_ts = min(local_midnight(end + timedelta(days=1), zone), now)
     today = now.astimezone(zone).date()
     days = [start + timedelta(days=i) for i in range((min(end, today) - start).days + 1)]
-    per_portfolio, total = await _equity(session, portfolios, start_ts, end_ts, days, zone)
+    per_portfolio, total = await _equity(session, qs, portfolios, start_ts, end_ts, days, zone)
     return {"portfolios": per_portfolio, "total": total,
             "operations": await _operations(session, qs, ids, names, start_ts, end_ts)}
 
@@ -335,7 +379,7 @@ async def period_report(session: AsyncSession, qs: QuoteSource, *, start: date, 
     period = Period(start, end)
     today = now.astimezone(zone).date()
     days = [start + timedelta(days=i) for i in range((min(end, today) - start).days + 1)]
-    per_portfolio, total = await _equity(session, portfolios, start_ts, end_ts, days, zone)
+    per_portfolio, total = await _equity(session, qs, portfolios, start_ts, end_ts, days, zone)
     strategies, _ = (await _strategies(session, qs, start_ts, until=end_ts, portfolio_ids=ids)
                      if ids else ([], {}))
     lessons = await _decisions(session, ids, names, ("lesson", "team_rule"), start_ts,

@@ -173,17 +173,39 @@ def test_a_hidden_fan_that_was_spinning_counts():
     assert len(run([fan(0, massimo=0)])) == 1
 
 
-def test_gpu_fan_stopped_under_load_at_once_idle_is_normal():
+def test_gpu_fan_stopped_under_load_but_cool_is_zero_rpm_mode():
+    """Owner 11/12, a false alarm at 22:36 (92 % load, 38 °C): the RTX keeps its fan stopped until about 50-60 °C
+    even under load. Below GPU_FAN_HOT a stopped fan is never an alert."""
     run = Run()
     assert run(gpu(1000, 90)) == []
-    assert run(gpu(0, 5, 40)) == [] and run(gpu(0, 5, 40)) == []  # zero-RPM mode at idle: normal
-    got = run(gpu(0, 92, 75))
-    assert texts(got) == [("🌀 Ventola della scheda video ferma (0 giri/min) mentre la scheda lavora "
-                          "(carico 92 %, 75 °C). Controlla subito.")]
-    assert run(gpu(0, 95, 76)) == []
-    assert texts(run(gpu(0, 3, 45))) == ["✅ Scheda video a riposo (carico 3 %): la ventola ferma ora è normale."]
-    run(gpu(0, 92, 75))
-    assert texts(run(gpu(1400, 92, 70))) == ["✅ Ventola della scheda video di nuovo in funzione (1400 giri/min)."]
+    for _ in range(10):
+        assert run(gpu(0, 92, 38)) == []
+    assert run(gpu(0, 5, 40)) == []  # idle: normal too
+
+
+def test_gpu_fan_stopped_while_hot_for_two_minutes():
+    run = Run()
+    assert run(gpu(1000, 90, 55)) == []
+    assert run(gpu(0, 92, 65)) == [] and run(gpu(0, 92, 65)) == []  # a fan about to start: not yet
+    got = run(gpu(0, 92, 65))
+    assert texts(got) == [("🌀 Ventola della scheda video ferma (0 giri/min) con la scheda a 65 °C (carico 92 %, "
+                           "da 2 minuti). Controlla subito.")]
+    assert got[0].livello == "critical"
+    assert run(gpu(0, 95, 66)) == []
+    assert texts(run(gpu(0, 30, 57))) == ["✅ Scheda video scesa a 57 °C: la ventola ferma ora è normale."]
+    for _ in range(3):
+        run(gpu(0, 92, 65))
+    assert texts(run(gpu(1400, 92, 64))) == ["✅ Ventola della scheda video di nuovo in funzione (1400 giri/min)."]
+
+
+def test_gpu_fan_hot_streak_restarts_once_cool():
+    """A fan stopped while hot for one minute, then cool, then hot again: the two minutes start again."""
+    run = Run()
+    run(gpu(1000, 90, 55))
+    assert run(gpu(0, 92, 65)) == [] and run(gpu(0, 92, 65)) == []
+    assert run(gpu(0, 92, 45)) == []
+    assert run(gpu(0, 92, 65)) == [] and run(gpu(0, 92, 65)) == []
+    assert len(run(gpu(0, 92, 65))) == 1
 
 
 def fail_for(run, minutes, errore="x"):
