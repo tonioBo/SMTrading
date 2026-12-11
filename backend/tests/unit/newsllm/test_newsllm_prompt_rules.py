@@ -483,7 +483,12 @@ def test_rule_grave_tipo_alone_does_not_count_on_an_opinion_piece():
                                  grave_regola=rules.rule_grave(narrative, neg, "MONC.MI"))
     # the keywords still count on an opinion's shape; the tipo path on an event too
     assert rules.rule_grave("Why Moncler Stock Is Down Today After a Downgrade", neg, "MONC.MI")
-    assert rules.rule_grave("Moncler Group’s Q3 revenue flat as European demand weakens", neg, "MONC.MI")
+    assert rules.rule_grave("Moncler sees lower 2027 margins as European demand weakens", neg, "MONC.MI")
+    # a quarter's figures are not a forecast (gold set of 11/12): the guidance tipo alone does not count, the model's
+    # own flag still does
+    flat = "Moncler Group’s Q3 revenue flat as European demand weakens"
+    assert not rules.rule_grave(flat, neg, "MONC.MI")
+    assert rules.final_grave(flat, grave_modello=True, grave_regola=False)
 
 
 def test_verify_titoli_keeps_verified_drops_and_counts_the_rest():

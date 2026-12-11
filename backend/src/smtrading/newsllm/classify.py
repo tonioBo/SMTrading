@@ -22,6 +22,7 @@ A news story told by several sources with the same headline is one `news_items` 
 read once."""
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -112,20 +113,8 @@ async def ripasso_length(session: AsyncSession, version: str, now: datetime) -> 
     return await _length(session, version, "ripasso", now)
 
 
-async def _catalog(session: AsyncSession, symbol: str | None, tags: list[str],
-                   others: tuple[str, ...] = ()) -> dict[str, str]:
-    """The names of the model's candidate symbols (the principale and `others`, the titles involved) and of the
-    provider's tags (`rules.verify_symbol`)."""
-    cands = [c for s in (symbol, *others) for c in rules.candidates(s)]
-    if not cands:
-        return {}
-    cands += [t.strip().upper() for t in tags if t and t.strip()]
-    rows = (await session.execute(select(Instrument.symbol, Instrument.name)
-                                  .where(Instrument.symbol.in_(cands)))).all()
-    return {s: n for s, n in rows}
-
-
-async def _names(session: AsyncSession, symbols: list[str]) -> dict[str, str]:
+async def _by_symbols(session: AsyncSession, symbols: list[str]) -> dict[str, str]:
+    """The catalog's names of `symbols` (those it has)."""
     if not symbols:
         return {}
     rows = (await session.execute(select(Instrument.symbol, Instrument.name)
@@ -133,23 +122,71 @@ async def _names(session: AsyncSession, symbols: list[str]) -> dict[str, str]:
     return {s: n for s, n in rows}
 
 
+async def _by_base(session: AsyncSession, bases: list[str]) -> dict[str, str]:
+    """The catalog's listings «BASE.<suffix>» of the bare tickers `bases` (the model's «OHLA» is OHLA.MC)."""
+    bases = [b for b in bases if b and "." not in b]
+    if not bases:
+        return {}
+    rows = (await session.execute(select(Instrument.symbol, Instrument.name).where(
+        or_(*[Instrument.symbol.startswith(f"{b}.", autoescape=True) for b in bases])).limit(50))).all()
+    return {s: n for s, n in rows}
+
+
+async def _by_name_start(session: AsyncSession, words: list[str]) -> dict[str, str]:
+    """The catalog's instruments whose name starts with one of `words` (lowercase)."""
+    if not words:
+        return {}
+    rows = (await session.execute(select(Instrument.symbol, Instrument.name).where(
+        or_(*[func.lower(Instrument.name).startswith(w, autoescape=True) for w in words])).limit(500))).all()
+    return {s: n for s, n in rows}
+
+
+async def _catalog(session: AsyncSession, symbol: str | None, tags: list[str],
+                   others: tuple[str, ...] = ()) -> dict[str, str]:
+    """The names of the model's candidate symbols (the principale and `others`, the titles involved) and of the
+    provider's tags (`rules.verify_symbol`)."""
+    cands = [c for s in (symbol, *others) for c in rules.candidates(s)]
+    if not cands:
+        return {}
+    bases = [s.strip().upper() for s in (symbol, *others) if s and s.strip()]
+    return {**await _by_base(session, bases),
+            **await _by_symbols(session, cands + [t.strip().upper() for t in tags if t and t.strip()])}
+
+
 async def _rated_company(session: AsyncSession, symbol: str, tags: list[str], title: str) -> str | None:
     """`symbol` unless it is the firm giving an analyst's rating (`rules.rating_subject`): then the company named
     after the rating verb (`rules.pick_subject`: a tag, else the catalog), or None."""
-    tag_names = await _names(session, [t.strip().upper() for t in tags if t and t.strip()] + [symbol])
+    tag_names = await _by_symbols(session, [t.strip().upper() for t in tags if t and t.strip()] + [symbol])
     subject = rules.rating_subject(title, symbol, tag_names.get(symbol))
     if subject is None:
         return symbol
-    words = rules.name_words(subject)
-    catalog: dict[str, str] = {}
-    if words:
-        rows = (await session.execute(select(Instrument.symbol, Instrument.name).where(
-            or_(*[func.lower(Instrument.name).startswith(w, autoescape=True) for w in words])).limit(500))).all()
-        catalog = {s: n for s, n in rows}
+    catalog = await _by_name_start(session, rules.name_words(subject))
     catalog.setdefault(symbol, tag_names.get(symbol) or "")
     tag_map: dict[str, str | None] = {t.strip().upper(): tag_names.get(t.strip().upper())
                                       for t in tags if t and t.strip()}
     return rules.pick_subject(subject, tag_map, catalog, firm=symbol)
+
+
+async def _resolve(session: AsyncSession, card: prompt.Card, tags: list[str],
+                   title: str) -> tuple[str | None, dict[str, str]]:
+    """(the verified principale, the catalog of the candidate symbols). The model's symbol verified on the headline
+    (`rules.verify_symbol`); on an analyst's rating never the firm giving it (`_rated_company`); then the headline's
+    subject (`rules.resolve_subject`, gold set of 11/12): the company rated after the verb, or the one the headline
+    starts with, looked up in the catalog by name, brand and ticker — a wrong ticker of the model («Carter's» read
+    CART) or a wrong tag kept by it («Cheniere Inks Expanded Enel LNG Deal» tagged ENEL.MI) does not decide."""
+    catalog = await _catalog(session, card.simbolo, tags, tuple(t.simbolo for t in card.titoli))
+    verified = rules.verify_symbol(card.simbolo, tags, title, catalog)
+    if verified and card.tipo == "giudizio_analisti":  # the bank giving the rating is never the subject
+        verified = await _rated_company(session, verified, tags, title)
+    if not card.simbolo:
+        return verified, catalog
+    first = re.match(r"\W*([A-Z][A-Z0-9.-]{1,9})\b", title)  # a ticker leading the headline («AMD unveils…»)
+    companies: dict[str, str | None] = {
+        **await _by_name_start(session, rules.lookup_words(title)),
+        **await _by_symbols(session, rules.brand_symbols(title) + ([first.group(1)] if first else [])),
+        **catalog}
+    at_stake = card.grave or rules.rule_grave(title, card, card.simbolo)  # a reading that may alert
+    return rules.resolve_subject(title, verified, card.simbolo, tags, companies, at_stake=at_stake), catalog
 
 
 async def _store(sm: async_sessionmaker[AsyncSession], values: dict, *, news: NewsRow | None = None,
@@ -219,10 +256,7 @@ async def _read_one(sm, src: LocalLlm, news: NewsRow, version: str, out: BatchRe
         out.errors += 1
         return
     async with sm() as s:
-        catalog = await _catalog(s, card.simbolo, tags, tuple(t.simbolo for t in card.titoli))
-        verified = rules.verify_symbol(card.simbolo, tags, news.title, catalog)
-        if verified and card.tipo == "giudizio_analisti":  # the bank giving the rating is never the subject
-            verified = await _rated_company(s, verified, tags, news.title)
+        verified, catalog = await _resolve(s, card, tags, news.title)
     titoli, dropped = rules.verify_titoli(card.titoli, verified, card.direzione, card.simbolo, tags,
                                           f"{news.title}\n{testo or ''}", catalog)
     rid = await _store(sm, {**base, "esito": "ok", "simbolo_modello": card.simbolo, "simbolo": verified,

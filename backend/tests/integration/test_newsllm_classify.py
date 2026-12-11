@@ -240,6 +240,33 @@ async def test_a_source_tag_alone_does_not_verify(env):
     assert got[airbus].simbolo == "AIR.PA"
 
 
+async def test_gold_set_symbols_resolved_by_name_brand_and_share_class(env):
+    """Gold set of 11/12: grave news whose company the check lost (the model's CART for Carter's, MOG for MOG-A, the
+    English «Munich Re» for MUV2.DE) or a wrong tag it accepted (ADP for «Groupe ADP»). The catalog decides: the
+    rated company named after the verb, the share class, the brand."""
+    async with env.sm() as s:
+        for sym, name in (("CART", "Maplebear Inc."), ("CRI", "Carter's, Inc."), ("WFC", "Wells Fargo & Company"),
+                          ("MOG-A", "Moog Inc."), ("JPM", "JPMorgan Chase & Co."),
+                          ("MUV2.DE", "Münchener Rückversicherungs-Gesellschaft Aktiengesellschaft in München"),
+                          ("ADP", "Automatic Data Processing, Inc."), ("ADP.PA", "Aeroports de Paris SA")):
+            s.add(Instrument(symbol=sym, name=name, asset_class=AssetClass.us_equity, market="NYSE", currency="USD"))
+        await s.commit()
+    carter = await env.news("Wells Fargo Downgrades Carter's to Underweight", NOW - timedelta(hours=1), tags=("WFC",))
+    moog = await env.news("JPMorgan Chase Downgrades Moog Inc. to Neutral", NOW - timedelta(hours=2), tags=("JPM",))
+    munich = await env.news("Munich Re Expects Net Profit to Fall Next Year", NOW - timedelta(hours=3),
+                            tags=("MUV2.DE",))
+    adp = await env.news("Jefferies Upgrades Groupe ADP to 'Buy'", NOW - timedelta(hours=4), tags=("ADP",))
+    env.replies.extend([answer(simbolo="CART", grave=True), answer(simbolo="MOG", grave=True),
+                        answer(simbolo="MUV2.DE", tipo="stime_guidance", grave=True),
+                        answer(simbolo="ADP", direzione="positiva")])
+    await classify.classify_batch(env.sm, env.redis, recent=True, now=NOW, limit=10)
+    got = {r.news_id: r for r in await rows(env.sm)}
+    assert (got[carter].simbolo_modello, got[carter].simbolo, got[carter].grave_regola) == ("CART", "CRI", True)
+    assert got[moog].simbolo == "MOG-A"
+    assert (got[munich].simbolo, got[munich].grave_regola) == ("MUV2.DE", True)
+    assert (got[adp].simbolo_modello, got[adp].simbolo) == ("ADP", "ADP.PA")
+
+
 async def test_round_uses_the_model_chosen_for_the_classification(env):
     """«Elaborazioni GPU» → model of the classification (10/12): the request, the row and the version are that model's;
     a hybrid thinking model is asked without thinking and its empty <think> block does not spoil the card."""
