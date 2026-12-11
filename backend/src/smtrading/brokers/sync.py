@@ -182,7 +182,7 @@ from smtrading.brokers.base import (
     is_unreachable,
     market_view,
 )
-from smtrading.brokers.etoro_core import fill_conversion
+from smtrading.brokers.etoro_core import fill_account_amount, fill_conversion
 from smtrading.brokers.health import outage_wait, record_link_health
 from smtrading.brokers.live import LIVE_KINDS
 from smtrading.brokers.live.account import account_fingerprint, snapshot_record
@@ -299,6 +299,7 @@ _PREC = 60
 # current one
 SETTLED_KINDS = frozenset({"etoro_live", "etoro_demo"})
 SETTLE_RATE_BAND = Decimal("0.05")
+SETTLE_AMOUNT_BAND = Decimal("0.01")  # the debited USD vs units × price × rate
 _LIMIT_TYPES = (OrderType.limit, OrderType.stop_limit)
 ACCOUNT_READ_MIN_INTERVAL = timedelta(seconds=5)  # Trading 212: 1 account read / 5 s
 DRY_RUN_MESSAGE = "prova a secco: ordine non inviato"
@@ -1557,7 +1558,7 @@ class BrokerSync:
             return None
         rate = fill_conversion(bo.raw)
         if rate is not None and abs(rate - current) <= current * SETTLE_RATE_BAND:
-            return AccountSettlement(acct, rate, True)
+            return AccountSettlement(acct, rate, True, self._settled_amount(order, bo, rate))
         if rate is not None:
             log.warning("order %s: broker conversion %s far from the current %s/%s %s: "
                         "the current rate is used", order.id, rate, ccy, acct, current)
@@ -1565,6 +1566,25 @@ class BrokerSync:
             log.warning("order %s: no broker conversion rate in the order data: the "
                         "current %s/%s rate %s is used", order.id, ccy, acct, current)
         return AccountSettlement(acct, current, False)
+
+    @staticmethod
+    def _settled_amount(order: Order, bo: BrokerOrder, rate: Decimal) -> Decimal | None:
+        """The USD eToro debited for a buy (`fill_account_amount`), used as the fill's
+        settlement when this fill is the whole of what the broker filled (no earlier
+        partial) and it agrees with units × price × rate within SETTLE_AMOUNT_BAND."""
+        if order.side != OrderSide.buy or (order.filled_qty or Decimal(0)) != 0:
+            return None
+        amount = fill_account_amount(bo.raw)
+        if amount is None or bo.avg_fill_price is None:
+            return None
+        with localcontext() as ctx:
+            ctx.prec = _PREC
+            expected = bo.filled_qty * bo.avg_fill_price * rate
+        if expected <= 0 or abs(amount - expected) > expected * SETTLE_AMOUNT_BAND:
+            log.warning("order %s: broker debit %s far from %s: units x price x rate used",
+                        order.id, amount, expected)
+            return None
+        return amount
 
     async def _fee_override(self, session: AsyncSession, order: Order,
                             bo: BrokerOrder) -> tuple[Decimal | None, str | None]:

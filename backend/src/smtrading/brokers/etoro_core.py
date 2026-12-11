@@ -402,13 +402,37 @@ def _positive(v: object) -> Decimal | None:
     return d if d is not None and d.is_finite() and d > 0 else None
 
 
+def fill_account_amount(raw: object) -> Decimal | None:
+    """The account-currency (USD) amount eToro debited for an opening, from its lookup
+    (`positionExecutions[].marginAccountCurrency`, else `initialExposureAccountCurrency`,
+    summed; seen on the real XDWH.DE buy of 11/12/2026: 133.03 USD for 2 units). None for
+    a sell or when any execution lacks it."""
+    if not isinstance(raw, dict) or isinstance(raw.get("closes"), list):
+        return None
+    total, seen = Decimal(0), False
+    for ex in raw.get("positionExecutions") or []:
+        if not isinstance(ex, dict):
+            continue
+        opening = ex.get("openingData")
+        if not isinstance(opening, dict) or not _dec(opening.get("units")):
+            continue
+        amount = _positive(ex.get("marginAccountCurrency"))
+        if amount is None:
+            amount = _positive(ex.get("initialExposureAccountCurrency"))
+        if amount is None:
+            return None
+        total, seen = total + amount, True
+    return total if seen else None
+
+
 def fill_conversion(raw: object) -> Decimal | None:
     """eToro's conversion rate of a fill (account USD per unit of the instrument currency),
     from the order data the sync already holds (`BrokerOrder.raw`): a sell's close orders
     (`{"closes": [...]}`, `positions[].conversionRate`, seen on the real ENEL.MI close of
-    08/12/2026) or an opening's lookup (`positionExecutions[].openingData.conversionRate` or
-    `openConversionRate`, when eToro sends one). The units-weighted average; None when any
-    filled part has no valid rate (the caller then uses the current rate, flagged)."""
+    08/12/2026) or an opening's lookup (`positionExecutions[].openingData.avgConversionRate`,
+    seen on the real XDWH.DE buy of 11/12/2026; `conversionRate` / `openConversionRate`
+    read too). The units-weighted average; None when any filled part has no valid rate
+    (the caller then uses the current rate, flagged)."""
     if not isinstance(raw, dict):
         return None
     parts: list[tuple[object, object]] = []
@@ -421,7 +445,9 @@ def fill_conversion(raw: object) -> Decimal | None:
         for ex in raw.get("positionExecutions") or []:
             opening = ex.get("openingData") if isinstance(ex, dict) else None
             if isinstance(opening, dict):
-                rate = opening.get("conversionRate", opening.get("openConversionRate"))
+                rate = next((opening[k] for k in
+                             ("avgConversionRate", "conversionRate", "openConversionRate")
+                             if opening.get(k) is not None), None)
                 parts.append((opening.get("units"), rate))
     total, weighted = Decimal(0), Decimal(0)
     for units, rate in parts:

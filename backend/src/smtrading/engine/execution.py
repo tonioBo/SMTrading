@@ -330,6 +330,9 @@ class AccountSettlement:
     ccy: str
     rate: Decimal
     broker_rate: bool
+    # a buy: the account-currency amount the broker debited for this fill, when known
+    # (eToro's dollars to the cent); else qty × price × rate
+    paid: Decimal | None = None
 
     def reason(self) -> str:
         text = f"{self.rate.normalize():f}"
@@ -883,6 +886,8 @@ async def execute_fill(
             exact = (qty * price + (charge if charge_ccy == ccy else Decimal(0))
                      - incoming[ccy])
             paid = quantize_money(exact * settle.rate, acct_ccy)
+            if settle.paid is not None and charge_ccy != ccy and incoming[ccy] == 0:
+                paid = quantize_money(settle.paid, acct_ccy)
             enough = (await accts.balance(acct_ccy, AccountKind.cash)
                       + incoming[acct_ccy] - needs[acct_ccy]) >= paid
         if enough and paid > 0:

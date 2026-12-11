@@ -620,9 +620,15 @@ class FakeLiveBroker:
             "status": {"id": 3, "name": "Filled", "errorCode": None, "errorMessage": None},
             "asset": {"instrumentId": iid, "settlementType": "real", "leverage": 1,
                       "side": "buy"},
-            "positionExecutions": [{"positionId": pid, "openingData": {
+            # the real lookup's shape (XDWH.DE buy, 11/12/2026): avgConversionRate in
+            # openingData, the USD debited per execution
+            "positionExecutions": [{"positionId": pid, **(
+                {"marginAccountCurrency": cost.quantize(Decimal("0.01")),
+                 "initialExposureAccountCurrency": cost.quantize(Decimal("0.01"))}
+                if conv is not None and self.etoro_report_open_conversion else {}),
+                "openingData": {
                 "units": units, "avgPrice": self.price, "fees": Decimal(0),
-                **({"conversionRate": conv}
+                **({"avgConversionRate": conv}
                    if conv is not None and self.etoro_report_open_conversion else {})}}],
             "totalCosts": Decimal(0)}
         env.refs[ref] = oid

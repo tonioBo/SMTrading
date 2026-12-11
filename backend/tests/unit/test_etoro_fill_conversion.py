@@ -51,3 +51,78 @@ def test_invalid_rates_give_none():
     for bad in ("0", "-1", "abc", None, "NaN", True):
         data = {"positionExecutions": [{"openingData": {"units": "1", "conversionRate": bad}}]}
         assert fill_conversion(data) is None, bad
+
+
+# The real lookup of the XDWH.DE buy of 11/12/2026 (order 1667396869, 2 units): the rate is
+# `openingData.avgConversionRate`, the USD debited per execution.
+XDWH_BUY = {
+    "orderId": 1667396869, "requestedAmount": "133.03", "requestedUnits": "2.0",
+    "frozenAmount": "133.03", "orderCurrency": 1,
+    "asset": {"symbol": "XDWH.DE", "instrumentId": 9999, "currency": "EUR",
+              "leverage": 1, "settlementType": "real"},
+    "status": {"id": 3, "name": "Filled", "errorCode": None},
+    "positionExecutions": [{
+        "positionId": 3700000001, "state": "open", "investedAmountCurrency": 1,
+        "initialExposureAccountCurrency": "133.03", "initialExposureAssetCurrency": "123.34",
+        "addedFunds": "0", "marginAccountCurrency": "133.03", "marginAssetCurrency": "123.34",
+        "remainingUnits": "2.0",
+        "openingData": {"openTime": "2026-12-11T09:05:00Z", "orderId": 1667396869,
+                        "executionTime": "2026-12-11T09:05:00Z", "units": "2.0",
+                        "avgPrice": "61.67", "avgConversionRate": "1.07856",
+                        "marketSpread": "0.02", "markup": "0", "priceId": 1, "fees": "0",
+                        "taxes": "0"}}]}
+
+
+def test_real_buy_lookup_gives_avg_conversion_rate_and_the_usd_debited():
+    from smtrading.brokers.etoro_core import fill_account_amount
+
+    assert fill_conversion(XDWH_BUY) == D("1.07856")
+    assert fill_account_amount(XDWH_BUY) == D("133.03")
+    # units × price × rate rounds to the same dollars
+    assert (D(2) * D("61.67") * D("1.07856")).quantize(D("0.01")) == D("133.03")
+
+
+def test_account_amount_needs_every_execution_and_never_for_a_close():
+    from smtrading.brokers.etoro_core import fill_account_amount
+
+    two = {"positionExecutions": [
+        {"marginAccountCurrency": "10.00", "openingData": {"units": "1", "avgConversionRate": "1.1"}},
+        {"initialExposureAccountCurrency": "20.00",
+         "openingData": {"units": "2", "avgConversionRate": "1.1"}}]}
+    assert fill_account_amount(two) == D("30.00")
+    two["positionExecutions"][1].pop("initialExposureAccountCurrency")
+    assert fill_account_amount(two) is None
+    assert fill_account_amount({"closes": [ENEL_CLOSE]}) is None
+    assert fill_account_amount({}) is None
+
+
+def _order(side="buy", filled="0"):
+    from smtrading.engine.models import Order, OrderSide, OrderType
+
+    return Order(symbol="XDWH.DE", side=OrderSide(side), type=OrderType.market, qty=D(2),
+                 filled_qty=D(filled))
+
+
+def _bo(raw, avg="61.67"):
+    from smtrading.brokers.base import BrokerOrder
+
+    return BrokerOrder("1667396869", "filled", D(2), D(avg), None, raw)
+
+
+def test_sync_settles_a_buy_at_the_usd_eToro_debited():
+    from smtrading.brokers.sync import BrokerSync
+
+    assert BrokerSync._settled_amount(_order(), _bo(XDWH_BUY), D("1.07856")) == D("133.03")
+
+
+def test_sync_ignores_the_debit_after_a_partial_on_a_sell_or_when_inconsistent():
+    import copy
+
+    from smtrading.brokers.sync import BrokerSync
+
+    rate = D("1.07856")
+    assert BrokerSync._settled_amount(_order(filled="1"), _bo(XDWH_BUY), rate) is None
+    assert BrokerSync._settled_amount(_order(side="sell"), _bo(XDWH_BUY), rate) is None
+    odd = copy.deepcopy(XDWH_BUY)
+    odd["positionExecutions"][0]["marginAccountCurrency"] = "150.00"  # not this fill
+    assert BrokerSync._settled_amount(_order(), _bo(odd), rate) is None
