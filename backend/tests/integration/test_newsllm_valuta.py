@@ -128,7 +128,7 @@ async def test_reads_the_sample_compares_and_writes_nothing(env):
 
 async def test_fino_a_fixes_the_sample_and_unknown_model_refused(env):
     seen: list[dict] = []
-    args = build_parser().parse_args(["newsllm-valuta", "--modello", "qwen3-30b-a3b-instruct-2507", "--n", "10",
+    args = build_parser().parse_args(["newsllm-valuta", "--modello", "qwen3-4b-instruct-2507", "--n", "10",
                                       "--gravi", "0", "--fino-a", (NOW - timedelta(hours=2, minutes=30)).isoformat()])
     buf = io.StringIO()
     async with http({}, seen) as h:

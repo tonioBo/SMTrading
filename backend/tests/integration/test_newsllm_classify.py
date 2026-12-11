@@ -273,7 +273,7 @@ async def test_round_uses_the_model_chosen_for_the_classification(env):
     from smtrading.newsllm import settings
 
     async with env.sm() as s:
-        await settings.save_models(s, {"classificazione": "qwen3-14b", "podcast": "qwen3-30b-a3b-instruct-2507"})
+        await settings.save_models(s, {"classificazione": "qwen3-14b", "podcast": "qwen3.6-35b-a3b"})
         await s.commit()
     env.replies.append("<think>\n\n</think>\n\n" + answer())
     await env.news("BNP Paribas cuts Tesla to Underperform", NOW - timedelta(hours=1))

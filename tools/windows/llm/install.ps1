@@ -73,7 +73,6 @@ $KnownModels = @{
     "gpt-oss-20b-F16.gguf" = @(13792639168, "4e4f9cd88d6456e4f389e7262eca4a8d565211e2b22ece9ca7a8556168ff3c66")
     "gemma-4-26B-A4B-it-UD-IQ4_XS.gguf" = @(13597177568, "babd1e389d386352f71600765d37390f7dc993fbfad6725caccf996ffe34aecf")
     "LFM2.5-24B-A2B-UD-Q4_K_XL.gguf" = @(14876901632, "a235d23638cc5549cb1ff61da7522c8a7e97f056f27093462a1e56f35aba91d8")
-    "Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf" = @(18556686752, "6c997b8af17debdfb01d890214400ccbab00db6acc0ba8da5de1cc906c4774d0")
     "Qwen3.6-35B-A3B-UD-IQ4_XS.gguf" = @(17730509792, "649d7508507b84638732c4f52c24c8b15843c6dca2f3ff793ae07c14a67ebbb3")
     "Qwen3.8-27B-UD-IQ4_XS.gguf" = @(14352911264, "4b194b34ecec99fdfb74caef84445ccd01c987de87d96ae8ca50dc434b4b0a38")
     "Qwen3.5-27B-IQ4_XS.gguf" = @(14977484704, "fb829c84491b30cda875b7366e29ce3e4cede19b40daf5b824003936bfc4dbbb")

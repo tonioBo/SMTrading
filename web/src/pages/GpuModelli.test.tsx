@@ -15,7 +15,7 @@ type GpuModelliScelti = GpuModelliT["scelti"];
 const DISPONIBILI = [
   { nome: "qwen3-4b-instruct-2507", etichetta: "Qwen3 4B Instruct 2507 (2,5 GB, sta anche sulla Radeon RX 580)" },
   { nome: "qwen3-14b", etichetta: "Qwen3 14B (9 GB, solo sulla scheda NVIDIA da 16 GB)" },
-  { nome: "qwen3-30b-a3b-instruct-2507", etichetta: "Qwen3 30B-A3B Instruct 2507 (18,6 GB, scheda NVIDIA + memoria del PC)" },
+  { nome: "qwen3.6-35b-a3b", etichetta: "Qwen3.6 35B-A3B (17,7 GB, scheda NVIDIA + memoria del PC)" },
 ];
 
 function gpu(scelti: GpuModelliScelti = { classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507" }): GpuStatus {

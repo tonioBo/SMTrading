@@ -110,7 +110,6 @@ interi nella scheda, poi quelli che tengono una parte nella memoria del PC e son
 | `gpt-oss-20b` | gpt-oss-20b-F16.gguf (13,8 GB) | ragiona sempre: sforzo «basso» |
 | `gemma-4-26b-a4b-it` | gemma-4-26B-A4B-it-UD-IQ4_XS.gguf (13,6 GB) | MoE, ragionamento spento |
 | `lfm2.5-24b-a2b` | LFM2.5-24B-A2B-UD-Q4_K_XL.gguf (14,9 GB) | MoE, ragiona sempre: limitato a zero |
-| `qwen3-30b-a3b-instruct-2507` | Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf (18,6 GB) | MoE, ~6,5 GB nella RAM del PC |
 | `qwen3.6-35b-a3b` | Qwen3.6-35B-A3B-UD-IQ4_XS.gguf (17,7 GB) | MoE, ~4 GB nella RAM, ragionamento spento |
 | `qwen3.8-27b` | Qwen3.8-27B-UD-IQ4_XS.gguf (14,4 GB) | denso, qualche strato sul processore (lento) |
 | `qwen3.5-27b` | Qwen3.5-27B-IQ4_XS.gguf (15 GB) | denso, qualche strato in più sul processore |

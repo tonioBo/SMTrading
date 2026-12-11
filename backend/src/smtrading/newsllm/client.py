@@ -46,7 +46,6 @@ MODELS: dict[str, str] = {
     "gpt-oss-20b": "gpt-oss 20B (13,8 GB; ragiona sempre, sforzo basso)",
     "gemma-4-26b-a4b-it": "Gemma 4 26B-A4B (13,6 GB)",
     "lfm2.5-24b-a2b": "LFM2.5 24B-A2B (14,9 GB; ragiona sempre, limitato)",
-    "qwen3-30b-a3b-instruct-2507": "Qwen3 30B-A3B Instruct 2507 (18,6 GB; in parte nella memoria del PC)",
     "qwen3.6-35b-a3b": "Qwen3.6 35B-A3B (17,7 GB; in parte nella memoria del PC)",
     "qwen3.8-27b": "Qwen3.8 27B (14,4 GB; qualche strato sul processore)",
     "qwen3.5-27b": "Qwen3.5 27B (15 GB; qualche strato sul processore)",

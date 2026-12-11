@@ -120,17 +120,6 @@ models:
     ttl: 600
 
   # ---- news candidates partly in the PC's RAM ----------------------------------------------------------------------
-  # Qwen3 30B-A3B Instruct 2507 (MoE 48 layers × 128 experts, Q4_K_M 18.6 GB; ~0.37 GB a layer). Non-thinking.
-  # Start: 18 layers of experts on the CPU (~12 GB on the GPU, ~6.5 GB of RAM).
-  qwen3-30b-a3b-instruct-2507:
-    cmd: >-
-      ${cuda}
-      --host 127.0.0.1 --port ${PORT}
-      -m D:/llm/models/Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf
-      -ngl 99 --n-cpu-moe 18 -c 16384 -fa on -ctk q8_0 -ctv q8_0
-    checkEndpoint: /health
-    ttl: 600
-
   # Qwen3.6 35B-A3B (MoE 40 layers × 256 experts, hybrid attention; UD-IQ4_XS 17.7 GB; ~0.42 GB a layer). Hybrid
   # thinking, default ON. Start: 10 layers of experts on the CPU (~4 GB of RAM).
   qwen3.6-35b-a3b:

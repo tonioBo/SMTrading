@@ -69,9 +69,9 @@ async def test_model_per_job_default_4b_whitelisted_and_versions(db_session):
                    "umore": None, "riassunti": None, "documenti": None, "prima_dei_conti": None,
                    "conference_call": None}
     assert await settings.current_version(db_session) == f"{PROMPT_VERSION}|qwen3-4b-instruct-2507"
-    await settings.save_models(db_session, {"classificazione": "qwen3-30b-a3b-instruct-2507"})
-    assert await settings.job_model(db_session, "classificazione") == "qwen3-30b-a3b-instruct-2507"
-    assert await settings.current_version(db_session) == f"{PROMPT_VERSION}|qwen3-30b-a3b-instruct-2507"
+    await settings.save_models(db_session, {"classificazione": "qwen3.6-35b-a3b"})
+    assert await settings.job_model(db_session, "classificazione") == "qwen3.6-35b-a3b"
+    assert await settings.current_version(db_session) == f"{PROMPT_VERSION}|qwen3.6-35b-a3b"
     with pytest.raises(ValueError):
         await settings.save_models(db_session, {"podcast": "gpt-qualcosa"})
     with pytest.raises(ValueError):

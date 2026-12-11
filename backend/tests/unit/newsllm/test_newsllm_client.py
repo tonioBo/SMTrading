@@ -145,7 +145,7 @@ def test_whitelist_is_the_windows_config():
         assert ("--mmproj D:/llm/models/" in m["cmd"]) == (kind == "visione"), name
     assert cfg["models"][client.MODEL]["cmd"].startswith("${motore}")
     assert "--reasoning-budget 0" in cfg["models"]["lfm2.5-24b-a2b"]["cmd"]
-    assert "--n-cpu-moe 18" in cfg["models"]["qwen3-30b-a3b-instruct-2507"]["cmd"]
+    assert "qwen3-30b-a3b-instruct-2507" not in cfg["models"] and "qwen3-30b-a3b-instruct-2507" not in client.MODELS
     assert cfg["macros"] == {"motore": "D:/llm/llama.cpp-b13082/llama-server.exe",
                              "cuda": "D:/llm/llama.cpp-b13132-cuda/llama-server.exe",
                              "whisper": "D:/llm/whisper.cpp-b5907-cuda/whisper-server.exe"}
