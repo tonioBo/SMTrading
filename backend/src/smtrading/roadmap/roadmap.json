@@ -1399,6 +1399,16 @@
           "kind": "lavoro"
         },
         {
+          "title": "Scheda «prima dei conti»",
+          "status": "in_corso",
+          "detail": "Uso n. 7 della nuova scheda video, approvato da Matteo l'11/12: la sera prima dei conti trimestrali di un titolo in posizione o con un ordine d'ingresso sui conti reali, il modello locale prepara una scheda in italiano per gli agenti (data e ora, consenso, sorprese passate, notizie e documenti recenti, distanza di stop e obiettivo, rischi), con i numeri presi dalle fonti e controllati. Costruita ma spenta, senza modello scelto: si accende dopo le prove dei modelli. Informazione, mai un ordine.",
+          "refs": [
+            "docs/superpowers/specs/2026-12-11-prima-dei-conti-design.md"
+          ],
+          "owner": "entrambi",
+          "kind": "lavoro"
+        },
+        {
           "title": "Avvisi e registro dei movimenti di soldi sui conti reali",
           "status": "fatto",
           "detail": "Decisione di Matteo del 10/12: avviso Telegram, anche di notte, quando entrano o escono soldi dai conti reali. Per Alpaca i movimenti (versamenti, prelievi, interessi della liquidità, dividendi) entrano da soli nel nostro registro; per eToro, dove si possono solo dedurre dalla cassa, arriva l'avviso e la registrazione resta dal portale.",

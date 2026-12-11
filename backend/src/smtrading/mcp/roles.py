@@ -45,6 +45,9 @@ local model, read only): PM, RM, Market Analyst and News Analyst.
 get_active_signals (owner decision of 04-05/12, the «Segnali» computation in one call): PM,
 RM, CEO and Market Analyst.
 
+get_earnings_brief (use n. 7 of the 16 GB card, 11/12: the local model's «prima dei conti» cards, read only): the
+roles that read get_earnings_calendar (PM, RM, Market Analyst, News Analyst).
+
 The Sperimentatore (spec 2026-12-05-strategie-sperimentali, role «experimenter»): writes the
 code of the lab strategies and proposes the Laboratorio's orders. It gets COMMON, the
 Quant's read and research tools (no run_backtest & co. on the built-in types: run_walk_forward
@@ -121,7 +124,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_instrument", "search_instruments", "screen", "get_fx_rate", "get_fundamentals",
         "get_news", "get_earnings_calendar", "get_dividends", "get_economic_calendar",
         "get_company_filings", "get_macro", "get_sentiment", "get_news_world",
-        "get_predictions",
+        "get_predictions", "get_earnings_brief",
         "get_short_check", "get_trend_status", "get_target_cost_check",
         "get_regime",  # §C24: the PM's context when the Market Analyst's briefing is missing
         "get_portfolio_risk",  # 05/12: the whole portfolio's daily VaR/ES and risk shares (Sestante)
@@ -136,7 +139,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
     "risk_manager": COMMON | _ALERTS | _NEUROGRAPH | _STORICO | {
         "get_positions", "list_orders", "get_order", "get_transactions", "get_performance",
         "preview_order", "get_quote", "get_bars", "get_indicators", "get_instrument",
-        "get_fx_rate", "get_earnings_calendar", "get_news", "get_predictions",
+        "get_fx_rate", "get_earnings_calendar", "get_news", "get_predictions", "get_earnings_brief",
         "get_short_check", "get_target_cost_check", "get_trend_status",
         "get_events_history",
         "get_portfolio_risk",  # 05/12: the whole portfolio's daily VaR/ES and risk shares (Sestante)
@@ -153,7 +156,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
     },
     "market_analyst": COMMON | _WATCH | _NEUROGRAPH | _STORICO | _STORICO_DATI | {
         "get_quote", "get_bars", "get_indicators", "get_fx_rate", "get_instrument",
-        "search_instruments", "screen", "get_fundamentals", "get_earnings_calendar",
+        "search_instruments", "screen", "get_fundamentals", "get_earnings_calendar", "get_earnings_brief",
         "get_dividends", "get_news", "get_economic_calendar", "get_company_filings",
         "get_macro", "get_predictions", "get_positions",
         "get_trend_status", "get_market_link", "get_sentiment", "get_news_world",
@@ -165,7 +168,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_document_cards",
     },
     "news_analyst": COMMON | {
-        "get_news", "get_earnings_calendar", "get_dividends", "get_fundamentals",
+        "get_news", "get_earnings_calendar", "get_earnings_brief", "get_dividends", "get_fundamentals",
         "get_news_world", "get_sentiment", "get_positions", "list_watchlists", "get_quote",
         "get_instrument", "search_instruments",
         "get_news_history", "get_events_history", "get_sentiment_history",

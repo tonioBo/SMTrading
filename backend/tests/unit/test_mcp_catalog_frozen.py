@@ -100,12 +100,15 @@ digests of the news, read only) for PM, RM, Market Analyst and News Analyst; its
 proposals, watchlists, at most 60); recomputed on integrazione/usi-4-9.
 11/12/2026 (uso 6, spec 2026-12-11-documenti-societari-design, branch feat/uso6-documenti-societari): get_document_cards
 (read only, the official documents read in full by the local model) for the PM, RM, Market Analyst and News Analyst;
-recomputed on integrazione/usi-4-9."""
+recomputed on integrazione/usi-4-9.
+11/12/2026 (use n. 7 of the 16 GB card, approved by the owner on 11/12, branch feat/uso7-prima-dei-conti):
+get_earnings_brief (read only, the local model's «prima dei conti» cards) for the PM, RM, Market Analyst and News
+Analyst; recomputed on integrazione/usi-4-9."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "82eb6ec7bd369de29a7863b591383df1719d78cb7a2b11ac727f2e76fd5d653f"
+FROZEN_FINGERPRINT = "7e2dd1362442a4af5f120f91f5f07a2b9a28f67bb3ed5857cbfbd51878723f45"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

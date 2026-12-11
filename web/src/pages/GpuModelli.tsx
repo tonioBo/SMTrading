@@ -1,7 +1,7 @@
 /**
  * The card «Modelli» of «Elaborazioni GPU» (10/12, the 16 GB NVIDIA card): which local model each job uses — the news
  * classification, the podcast's narration, the European sources' translation (uso 5), the «umore dei social» (uso 9),
- * the agents' digests (uso 4) and the companies' documents (uso 6) — among the ones the home PC serves (llama-swap,
+ * the agents' digests (uso 4), the companies' documents (uso 6) and the «prima dei conti» cards (uso 7) — among the ones the home PC serves (llama-swap,
  * the backend's whitelist). Admins change it, after a confirmation that says what changes; viewers read only. The default stays the 4B model, but a job
  * of UNSET_JOBS (or of the backend's `opzionali`) has none until chosen: «nessuno», it does nothing.
  */
@@ -44,6 +44,11 @@ const JOBS: Record<GpuJob, { label: string; what: string }> = {
     label: "Documenti societari",
     what: "Il nuovo modello legge i documenti societari dal prossimo passaggio (se il lavoro è acceso); le schede già "
       + "scritte restano, nessun documento viene riletto.",
+  },
+  prima_dei_conti: {
+    label: "Schede «prima dei conti»",
+    what: "Il modello prepara le prossime schede «prima dei conti» (se il loro interruttore è acceso). Senza modello il "
+      + "lavoro resta fermo.",
   },
 };
 const NONE = "";
@@ -103,7 +108,7 @@ export function GpuModelli({ s }: { s: GpuStatus }) {
         <ConfirmDialog
           open
           onOpenChange={(o) => !o && setAsking(null)}
-          title={`${JOBS[asking.job].label}: passare a ${asking.nome === NONE ? "nessuno" : asking.nome}?`}
+          title={asking.nome ? `${JOBS[asking.job].label}: passare a ${asking.nome}?` : `${JOBS[asking.job].label}: togliere il modello?`}
           description={JOBS[asking.job].what}
           confirmLabel="Cambia modello"
           pending={save.isPending}

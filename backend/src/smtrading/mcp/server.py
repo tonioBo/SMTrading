@@ -20,6 +20,7 @@ from smtrading.mcp import (
     tools_digest,
     tools_docs,
     tools_documenti,
+    tools_earnings_brief,
     tools_fonti_eu,
     tools_forecast,
     tools_goals,
@@ -53,7 +54,7 @@ _TOOL_MODULES = (
     tools_portfolio, tools_orders, tools_market, tools_alerts, tools_watch, tools_backtest,
     tools_research, tools_activity, tools_telegram, tools_halt, tools_goals, tools_docs, tools_forecast,
     tools_bracket, tools_regime, tools_market_link, tools_short, tools_trend, tools_decision_costs, tools_target_cost,
-    tools_portfolio_risk, tools_lab, tools_umore,
+    tools_portfolio_risk, tools_lab, tools_umore, tools_earnings_brief,
     tools_datasources, tools_storico, tools_storico_dati, tools_fonti_eu, tools_signals, tools_options, tools_digest,
     tools_documenti, resources,
 )

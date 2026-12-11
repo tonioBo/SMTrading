@@ -52,6 +52,7 @@ export const JOB_LABELS: Record<string, string> = {
   "data source warm-up": "Preriscaldamento fonti dati",
   "lab nightly": "Segnali del Laboratorio",
   "notizie modello locale": "Notizie: modello locale (GPU)",
+  "prima dei conti": "Schede «prima dei conti» (GPU)",
 };
 
 export const ASSET_CLASS_LABELS: Record<string, string> = {

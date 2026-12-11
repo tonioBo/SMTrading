@@ -130,6 +130,36 @@ describe("GpuModelli", () => {
     expect(screen.queryByTestId("gpu-modello-documenti")).toBeNull();
   });
 
+  it("«prima dei conti» has no model by default; an admin picks one or takes it away", async () => {
+    const { rerender } = render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507",
+      podcast: "qwen3-4b-instruct-2507", prima_dei_conti: null } as never)} />);
+    const sel = screen.getByLabelText("Schede «prima dei conti»") as HTMLSelectElement;
+    expect(sel.value).toBe("");
+    expect(within(sel).getAllByRole("option")).toHaveLength(4);
+    await userEvent.selectOptions(sel, "qwen3-14b");
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cambia modello" }));
+    expect(hooks.save.mock.calls[0][0]).toEqual({ prima_dei_conti: "qwen3-14b" });
+    rerender(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507",
+      prima_dei_conti: "qwen3-14b" } as never)} />);
+    await userEvent.selectOptions(screen.getByLabelText("Schede «prima dei conti»"), "");
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/togliere il modello/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cambia modello" }));
+    expect(hooks.save.mock.calls[1][0]).toEqual({ prima_dei_conti: null });
+  });
+
+  it("a viewer sees «nessuno» for a job without a model", () => {
+    hooks.admin = false;
+    render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-14b",
+      prima_dei_conti: null } as never)} />);
+    expect(screen.getByTestId("gpu-modello-prima_dei_conti")).toHaveTextContent("nessuno (lavoro fermo)");
+  });
+
+  it("an older backend without the «prima dei conti» job: not shown", () => {
+    render(<GpuModelli s={gpu()} />);
+    expect(screen.queryByLabelText("Schede «prima dei conti»")).toBeNull();
+  });
+
   it("nothing from an older backend without the models", () => {
     const { container } = render(<GpuModelli s={{} as GpuStatus} />);
     expect(container).toBeEmptyDOMElement();
