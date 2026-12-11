@@ -182,6 +182,7 @@ from smtrading.brokers.base import (
     is_unreachable,
     market_view,
 )
+from smtrading.brokers.etoro_core import fill_conversion
 from smtrading.brokers.health import outage_wait, record_link_health
 from smtrading.brokers.live import LIVE_KINDS
 from smtrading.brokers.live.account import account_fingerprint, snapshot_record
@@ -204,6 +205,7 @@ from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.engine.execution import (
     NOTHING_TO_REDUCE,
     WAIT,
+    AccountSettlement,
     _held,
     activate_linked,
     broker_live,
@@ -292,6 +294,11 @@ _SYNCED = tuple(s for s in OrderStatus if s in OPEN_STATUSES - {OrderStatus.held
 _FINAL = {"canceled": OrderStatus.canceled, "rejected": OrderStatus.rejected,
           "expired": OrderStatus.expired}
 _PREC = 60
+# eToro holds every account's cash in USD: a fill in another currency is settled in it
+# (execute_fill `settlement`), at eToro's own rate when it is within this share of the
+# current one
+SETTLED_KINDS = frozenset({"etoro_live", "etoro_demo"})
+SETTLE_RATE_BAND = Decimal("0.05")
 _LIMIT_TYPES = (OrderType.limit, OrderType.stop_limit)
 ACCOUNT_READ_MIN_INTERVAL = timedelta(seconds=5)  # Trading 212: 1 account read / 5 s
 DRY_RUN_MESSAGE = "prova a secco: ordine non inviato"
@@ -850,6 +857,14 @@ class BrokerSync:
             ccy = await self._account_currency(session, row.broker_link_id)  # the fee's
             if ccy:
                 await memo.prefetch([], {(ccy, EUR)} - {(EUR, EUR)})
+        kind = await session.scalar(
+            select(BrokerLink.kind).where(BrokerLink.id == row.broker_link_id))
+        if kind in SETTLED_KINDS:  # the settlement's rate (_settlement)
+            acct = await self._account_currency(session, row.broker_link_id)
+            inst_ccy = await session.scalar(
+                select(Instrument.currency).where(Instrument.symbol == row.symbol))
+            if acct and inst_ccy and acct.upper() != str(inst_ccy).upper():
+                await memo.prefetch([], {(str(inst_ccy).upper(), acct.upper())})
         await session.commit()
         return memo
 
@@ -1517,6 +1532,40 @@ class BrokerSync:
         except SMTError:  # a kind with no adapter: no declared currency
             return None
 
+    async def _settlement(self, session: AsyncSession, order: Order, bo: BrokerOrder
+                          ) -> AccountSettlement | None:
+        """An eToro fill in another currency than the account's (USD): settled in the
+        account currency (execute_fill `settlement`), at eToro's own conversion of the fill
+        (`fill_conversion`, when within SETTLE_RATE_BAND of the current rate) or else at
+        the current rate, flagged. None for any other link or without a current rate (the
+        fill is then booked the usual way, logged)."""
+        link = (await session.get(BrokerLink, order.broker_link_id)
+                if order.broker_link_id is not None else None)
+        if link is None or link.kind not in SETTLED_KINDS:
+            return None
+        acct = await self._account_currency(session, link.id)
+        ccy = await session.scalar(
+            select(Instrument.currency).where(Instrument.symbol == order.symbol))
+        if not acct or not ccy or acct.upper() == str(ccy).upper():
+            return None
+        acct, ccy = acct.upper(), str(ccy).upper()
+        try:
+            current = await self._fill_qs.get_fx_rate(ccy, acct)
+        except SMTError as e:
+            log.error("order %s: no %s/%s rate (%s): fill booked without the %s settlement",
+                      order.id, ccy, acct, e.code, acct)
+            return None
+        rate = fill_conversion(bo.raw)
+        if rate is not None and abs(rate - current) <= current * SETTLE_RATE_BAND:
+            return AccountSettlement(acct, rate, True)
+        if rate is not None:
+            log.warning("order %s: broker conversion %s far from the current %s/%s %s: "
+                        "the current rate is used", order.id, rate, ccy, acct, current)
+        else:
+            log.warning("order %s: no broker conversion rate in the order data: the "
+                        "current %s/%s rate %s is used", order.id, ccy, acct, current)
+        return AccountSettlement(acct, current, False)
+
     async def _fee_override(self, session: AsyncSession, order: Order,
                             bo: BrokerOrder) -> tuple[Decimal | None, str | None]:
         """The broker's fee for this fill (`_broker_fees` links): its cumulative fee for the
@@ -1900,6 +1949,7 @@ class BrokerSync:
                     else JournalType.TRADE
                 ),
                 fee_override=fee, fee_override_ccy=fee_ccy,
+                settlement=await self._settlement(session, order, bo),
             )
             if is_automatic(order):  # mode B: the broker's fill time, for the measures
                 await self._fill_time(session, order, bo)

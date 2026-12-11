@@ -395,6 +395,47 @@ def close_fill(data: dict) -> tuple[Decimal | None, Decimal | None]:
     return total, (cost / total if priced else None)
 
 
+def _positive(v: object) -> Decimal | None:
+    if isinstance(v, bool):
+        return None
+    d = _dec(v)
+    return d if d is not None and d.is_finite() and d > 0 else None
+
+
+def fill_conversion(raw: object) -> Decimal | None:
+    """eToro's conversion rate of a fill (account USD per unit of the instrument currency),
+    from the order data the sync already holds (`BrokerOrder.raw`): a sell's close orders
+    (`{"closes": [...]}`, `positions[].conversionRate`, seen on the real ENEL.MI close of
+    08/12/2026) or an opening's lookup (`positionExecutions[].openingData.conversionRate` or
+    `openConversionRate`, when eToro sends one). The units-weighted average; None when any
+    filled part has no valid rate (the caller then uses the current rate, flagged)."""
+    if not isinstance(raw, dict):
+        return None
+    parts: list[tuple[object, object]] = []
+    if isinstance(raw.get("closes"), list):
+        for close in raw["closes"]:
+            for p in (close.get("positions") or []) if isinstance(close, dict) else []:
+                if isinstance(p, dict):
+                    parts.append((p.get("units"), p.get("conversionRate")))
+    else:
+        for ex in raw.get("positionExecutions") or []:
+            opening = ex.get("openingData") if isinstance(ex, dict) else None
+            if isinstance(opening, dict):
+                rate = opening.get("conversionRate", opening.get("openConversionRate"))
+                parts.append((opening.get("units"), rate))
+    total, weighted = Decimal(0), Decimal(0)
+    for units, rate in parts:
+        u = _dec(units)
+        if not u:
+            continue
+        r = _positive(rate)
+        if r is None:
+            return None
+        total += abs(u)
+        weighted += abs(u) * r
+    return weighted / total if total > 0 else None
+
+
 def close_fee(data: dict) -> Decimal | None:
     """What eToro kept on a close: units × rate (× conversion) of the closed positions
     minus the `proceeds` credited. None when the read does not carry both."""

@@ -160,6 +160,11 @@ class FakeLiveBroker:
         self.t212 = _Account("EUR")
         self.etoro = {"demo": _EtoroEnv(), "real": _EtoroEnv()}
         self.etoro_partial_close = True  # allowPartialClosePosition of every instrument
+        # eToro's conversion of an instrument's currency into the account's USD (instrument
+        # id -> USD per unit; missing: 1); openings report it in the lookup only when
+        # `etoro_report_open_conversion` (closes always do, as the real account)
+        self.etoro_conversion: dict[int, Decimal] = {}
+        self.etoro_report_open_conversion = True
         self.etoro_fail_close_after: int | None = None  # closes accepted before a 500
         # RateLimit-Remaining of the market-data answers (None: no quota headers)
         self.market_data_remaining: int | None = None
@@ -600,7 +605,8 @@ class FakeLiveBroker:
                 units = Decimal(str(body.get("amount"))) / self.price
         except ArithmeticError:
             return httpx.Response(400, json={"errorMessage": "Invalid units"})
-        cost = units * self.price
+        conv = self.etoro_conversion.get(iid)
+        cost = units * self.price * (conv or 1)
         if units <= 0 or cost > env.credit:
             return httpx.Response(400, json={"errorMessage": "Insufficient funds"})
         env.credit -= cost
@@ -615,7 +621,9 @@ class FakeLiveBroker:
             "asset": {"instrumentId": iid, "settlementType": "real", "leverage": 1,
                       "side": "buy"},
             "positionExecutions": [{"positionId": pid, "openingData": {
-                "units": units, "avgPrice": self.price, "fees": Decimal(0)}}],
+                "units": units, "avgPrice": self.price, "fees": Decimal(0),
+                **({"conversionRate": conv}
+                   if conv is not None and self.etoro_report_open_conversion else {})}}],
             "totalCosts": Decimal(0)}
         env.refs[ref] = oid
         return httpx.Response(200, json={"token": "t", "orderId": oid, "referenceId": ref})
@@ -637,12 +645,13 @@ class FakeLiveBroker:
         pos["units"] -= units
         if pos["units"] == 0:
             del env.positions[pid]
-        env.credit += units * self.price
+        conv = self.etoro_conversion.get(pos["instrumentID"], Decimal(1))
+        env.credit += units * self.price * conv
         cid = next(self._ids)
         env.closes[cid] = {"orderID": cid, "statusID": 3, "instrumentID": pos["instrumentID"],
-                           "proceeds": units * self.price,
+                           "proceeds": units * self.price * conv,
                            "positions": [{"positionID": pid, "rate": self.price,
-                                          "units": units, "conversionRate": 1}]}
+                                          "units": units, "conversionRate": conv}]}
         return _numbers(200, {"orderForClose": {
             "positionID": pid, "instrumentID": pos["instrumentID"], "unitsToDeduct": raw,
             "orderID": cid, "statusID": 1}, "token": "t"})
