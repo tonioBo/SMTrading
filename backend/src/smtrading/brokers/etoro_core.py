@@ -31,6 +31,7 @@ from urllib.parse import urlencode
 
 import httpx
 
+from smtrading.brokers import etoro_marks
 from smtrading.brokers.base import (
     AccountSnapshot,
     BrokerAdapter,
@@ -1029,7 +1030,15 @@ class _EtoroProtocol(BrokerAdapter):
     # --- account ---------------------------------------------------------------
 
     async def _read_portfolio(self) -> dict:
-        return _portfolio(await self._json("GET", f"{self.INFO_V1}/pnl"))
+        cp = _portfolio(await self._json("GET", f"{self.INFO_V1}/pnl"))
+        # eToro's own prices of the positions, for the linked portfolios' display only
+        # (brokers.etoro_marks): taken from this read, never a request of their own
+        if self.link_id is not None:
+            positions = [p for p in cp.get("positions", []) if isinstance(p, dict)]
+            await etoro_marks.record(
+                self.link_id, etoro_marks.extract(positions, self._instruments.reverse),
+                read_at=datetime.now(UTC))
+        return cp
 
     def _positions(self, positions: list) -> dict[str, Decimal]:
         out: dict[str, Decimal] = {}

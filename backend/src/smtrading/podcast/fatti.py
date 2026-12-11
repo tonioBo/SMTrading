@@ -160,7 +160,8 @@ class Raccoglitore:
             for p, kind in await self._real_portfolios(s):
                 try:
                     async with s.begin_nested():
-                        v = await value_portfolio(s, self._qs, p.id, redis=self._redis)
+                        v = await value_portfolio(s, self._qs, p.id, redis=self._redis,
+                                                  broker_marks=True)
                         stops = await _stops(s, p.id) if v.positions else {}
                         pnl = await day_pnl_detail(s, self._qs, p, v) if kind in ed.conti else None
                 except Exception:

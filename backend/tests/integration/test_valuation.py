@@ -385,3 +385,93 @@ async def test_suspect_quote_marked_at_the_last_accepted_price_and_flagged(
     v = await value_portfolio(db_session, qs, p.id)  # no redis: as is, still flagged
     assert {pos.symbol: pos.mark for pos in v.positions}["AAPL"] == D(272)
     assert v.stale_symbols == ["AAPL"]
+
+
+# ---------------------------------------------------------------- eToro's own price (11/12)
+
+
+async def _etoro_pair(db_session, name):
+    """A portfolio linked to an eToro link and an unlinked one, both holding XDWH.DE."""
+    from smtrading.brokers.models import BrokerLink
+
+    if await db_session.get(Instrument, "XDWH.DE") is None:
+        db_session.add(Instrument(
+            symbol="XDWH.DE", name="Xtrackers World Health", asset_class=AssetClass.eu_equity,
+            market="XETRA", currency="EUR", lot_size=D("0.000001"), tick_size=D("0.001"),
+            shortable=False,
+        ))
+        await db_session.flush()
+    link = BrokerLink(name=f"eToro-{name}", kind="etoro_demo", enabled=True, status="ok")
+    db_session.add(link)
+    await db_session.flush()
+    out = []
+    for suffix, link_id in (("linked", link.id), ("other", None)):
+        p = await create_portfolio(db_session, name=f"{name}-{suffix}", initial_cash=D(100))
+        p.broker_link_id = link_id
+        await _post(db_session, p.id, AccountKind.position, "XDWH.DE", D(2))
+        db_session.add(Position(portfolio_id=p.id, symbol="XDWH.DE", qty=D(2),
+                                avg_price=D("60")))
+        out.append(p)
+    await db_session.flush()
+    return link.id, out[0], out[1]
+
+
+async def test_etoro_price_marks_only_the_linked_portfolio_on_display(db_session, qs, redis):
+    from smtrading.brokers import etoro_marks
+    from smtrading.valuation.composition import portfolio_composition
+
+    qs.set_quote("XDWH.DE", None, None, D("61.705"))
+    link_id, linked, other = await _etoro_pair(db_session, "V-etoro")
+    await etoro_marks.record(link_id, {"XDWH.DE": {"rate": "61.73", "ts": None}},
+                             read_at=datetime.now(UTC), redis=redis)
+
+    v = await value_portfolio(db_session, qs, linked.id, redis=redis, broker_marks=True)
+    [pos] = v.positions
+    assert (pos.mark, pos.mark_source) == (D("61.73"), "etoro")
+    assert pos.unrealized_pnl == D("3.46")
+    assert v.equity_eur == D("223.46")
+    # another portfolio holding the same symbol keeps the market price
+    [pos] = (await value_portfolio(db_session, qs, other.id, redis=redis,
+                                   broker_marks=True)).positions
+    assert (pos.mark, pos.mark_source) == (D("61.705"), "mercato")
+    # the default (risk, orders, snapshots…) never sees it
+    [pos] = (await value_portfolio(db_session, qs, linked.id, redis=redis)).positions
+    assert (pos.mark, pos.mark_source) == (D("61.705"), "mercato")
+    # the quote source was never touched by it
+    assert (await qs.get_quotes(["XDWH.DE"]))["XDWH.DE"].last == D("61.705")
+
+    comp = await portfolio_composition(db_session, qs, linked.id, redis=redis,
+                                       broker_marks=True)
+    [row] = comp["positions"]
+    assert (row["last"], row["mark_source"]) == ("61.73", "etoro")
+    comp = await portfolio_composition(db_session, qs, other.id, redis=redis,
+                                       broker_marks=True)
+    assert comp["positions"][0]["mark_source"] == "mercato"
+
+
+async def test_etoro_price_stale_far_or_missing_falls_back(db_session, qs, redis):
+    from datetime import timedelta
+
+    from smtrading.brokers import etoro_marks
+
+    qs.set_quote("XDWH.DE", None, None, D("61.705"))
+    link_id, linked, _ = await _etoro_pair(db_session, "V-etoro-fb")
+
+    async def mark():
+        [pos] = (await value_portfolio(db_session, qs, linked.id, redis=redis,
+                                       broker_marks=True)).positions
+        return pos.mark, pos.mark_source
+
+    assert await mark() == (D("61.705"), "mercato")  # nothing cached
+    old = datetime.now(UTC) - timedelta(seconds=etoro_marks.MAX_AGE_S + 5)
+    await etoro_marks.record(link_id, {"XDWH.DE": {"rate": "61.73", "ts": None}},
+                             read_at=old, redis=redis)
+    assert await mark() == (D("61.705"), "mercato")  # too old
+    await etoro_marks.record(link_id, {"XDWH.DE": {"rate": "6173", "ts": None}},
+                             read_at=datetime.now(UTC), redis=redis)
+    assert await mark() == (D("61.705"), "mercato")  # far from the market: units differ
+    await etoro_marks.record(link_id, {"OTHER.DE": {"rate": "5", "ts": None}},
+                             read_at=datetime.now(UTC), redis=redis)
+    assert await mark() == (D("61.705"), "mercato")  # not this symbol
+    [pos] = (await value_portfolio(db_session, qs, linked.id, broker_marks=True)).positions
+    assert pos.mark_source == "mercato"  # no redis

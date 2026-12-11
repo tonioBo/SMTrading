@@ -266,7 +266,8 @@ async def _summary(
     out = await portfolio_dto(session, portfolio)
     out.update(equity_eur=None, day_pnl_eur=None, day_pnl_pct=None, valuation_error=None)
     try:
-        v = await value_portfolio(session, qs, portfolio.id, redis=redis)
+        v = await value_portfolio(session, qs, portfolio.id, redis=redis,
+                                  broker_marks=True)
         pnl, pct = await day_pnl(session, qs, portfolio, v)
     except SMTError as e:
         out["valuation_error"] = str(e.code)
@@ -496,7 +497,8 @@ async def get_valuation(
     portfolio_id: UUID, session: DbSession, redis: RedisClient, qs: DisplayQuotes
 ) -> dict:
     await _portfolio(session, portfolio_id)
-    return valuation_dto(await value_portfolio(session, qs, portfolio_id, redis=redis))
+    return valuation_dto(await value_portfolio(session, qs, portfolio_id, redis=redis,
+                                               broker_marks=True))
 
 
 @router.get("/portfolios/{portfolio_id}/positions")
@@ -504,7 +506,7 @@ async def get_positions(
     portfolio_id: UUID, session: DbSession, redis: RedisClient, qs: DisplayQuotes
 ) -> list[dict]:
     await _portfolio(session, portfolio_id)
-    v = await value_portfolio(session, qs, portfolio_id, redis=redis)
+    v = await value_portfolio(session, qs, portfolio_id, redis=redis, broker_marks=True)
     syms = [p.symbol for p in v.positions if is_occ(p.symbol)]
     contracts = {c.symbol: c for c in await session.scalars(
         select(OptionContract).where(OptionContract.symbol.in_(syms)))} if syms else {}
@@ -524,7 +526,8 @@ async def get_composition(
 ) -> dict:
     """«Composizione»: positions with EUR value/weight/P&L, by asset class, by currency
     (valuation.composition). A position without any quote has nulls, not zeros."""
-    return await portfolio_composition(session, qs, portfolio_id, redis=redis)
+    return await portfolio_composition(session, qs, portfolio_id, redis=redis,
+                                       broker_marks=True)
 
 
 @router.get("/portfolios/{portfolio_id}/performance")

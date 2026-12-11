@@ -175,7 +175,8 @@ async def open_positions_lines(session: AsyncSession, qs, *, redis=None,
         where = " ".join(name.split())
         try:
             async with session.begin_nested():  # a failure never spoils the summary
-                valuation = await value_portfolio(session, qs, pid, redis=redis)
+                valuation = await value_portfolio(session, qs, pid, redis=redis,
+                                                  broker_marks=True)
                 stops = await _stops(session, pid) if valuation.positions else {}
         except Exception as e:  # noqa: BLE001 - one line instead of the positions
             level = logging.INFO if isinstance(e, SMTError) else logging.WARNING

@@ -83,8 +83,13 @@ async def _readable_portfolio(ctx: ToolCtx, portfolio_id: str | None) -> Portfol
     return portfolio
 
 
-async def _valuation(ctx: ToolCtx, portfolio: Portfolio) -> PortfolioValuation:
-    return await value_portfolio(ctx.session, ctx.qs, portfolio.id, redis=ctx.redis)
+async def _valuation(ctx: ToolCtx, portfolio: Portfolio, *, broker_marks: bool = False
+                     ) -> PortfolioValuation:
+    """`broker_marks`: the reads that show the portfolio (get_portfolio, positions) mark
+    an eToro-linked portfolio at eToro's own price; the risk reads keep the market marks
+    the risk checks use."""
+    return await value_portfolio(ctx.session, ctx.qs, portfolio.id, redis=ctx.redis,
+                                 broker_marks=broker_marks)
 
 
 async def _mode_field(ctx: ToolCtx, portfolio: Portfolio, link: BrokerLink | None = None,
@@ -137,7 +142,7 @@ async def portfolio_snapshot(ctx: ToolCtx, portfolio_id: str | None) -> dict:
     the day P&L (equity - today's day_open equity - net deposits since it, EUR and %; None
     without a day_open). External cash flows are not P&L, as in risk.daily_loss."""
     portfolio = await _readable_portfolio(ctx, portfolio_id)
-    valuation = await _valuation(ctx, portfolio)
+    valuation = await _valuation(ctx, portfolio, broker_marks=True)
     pnl, pct = await day_pnl(ctx.session, ctx.qs, portfolio, valuation)
     return {
         **valuation_dto(valuation),
@@ -154,7 +159,7 @@ async def portfolio_snapshot(ctx: ToolCtx, portfolio_id: str | None) -> dict:
 
 async def _positions(ctx: ToolCtx, portfolio_id: str | None) -> list[dict]:
     portfolio = await _readable_portfolio(ctx, portfolio_id)
-    valuation = await _valuation(ctx, portfolio)
+    valuation = await _valuation(ctx, portfolio, broker_marks=True)
     closing = {r.symbol: r for r in await open_closures(ctx.session, [portfolio.id])}
     symbols = [p.symbol for p in valuation.positions]
     instrs = list(await ctx.session.scalars(

@@ -1,4 +1,5 @@
 import re
+import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -182,6 +183,11 @@ class BrokerAdapter:
     def __init__(self, config: dict, http) -> None:
         self.config = config
         self.http = http
+        # the link this adapter serves, when known (a live link's LiveClient carries it;
+        # brokers.service.get_adapter sets it): keys what an adapter leaves in Redis
+        # (brokers.etoro_marks), never a routing decision
+        link_id = getattr(http, "link_id", None)
+        self.link_id: uuid.UUID | None = link_id if isinstance(link_id, uuid.UUID) else None
 
     # the text of a refused sell beyond the position on a link that cannot short (eToro):
     # a synthetic sell (plan 29) that would open a short is refused with it at placement
