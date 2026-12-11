@@ -66,7 +66,7 @@ async def misura(uso="sentiment", **kw) -> dict:
 
 def test_one_table_of_limits_for_the_llm_uses_only():
     assert usi.STOP_DOPO == 8 and usi.STOP_PUNTEGGIO_MIN == 40.0
-    assert usi.STOP_SECONDI["notizie"] == 20 and usi.STOP_SECONDI["sentiment"] == 2
+    assert usi.STOP_SECONDI["notizie"] == 30 and usi.STOP_SECONDI["sentiment"] == 2
     assert usi.STOP_SECONDI["podcast"] == 15 and usi.STOP_SECONDI["chat"] == 10
     llm_usi = {u.id for u in usi.USI if u.tipo == "llm"}
     assert set(usi.STOP_SECONDI) == llm_usi
@@ -187,11 +187,11 @@ async def leggi_oro(tmp_path, secondi) -> tuple[dict, FonteOro]:
 
 
 async def test_notizie_slow_model_is_stopped(tmp_path, llm):
-    d, fonte = await leggi_oro(tmp_path, lambda n: 60.0 if n == 1 else 25.4)
+    d, fonte = await leggi_oro(tmp_path, lambda n: 60.0 if n == 1 else 35.4)
     assert fonte.lette == 8
     assert d["stato"] == FERMATO and d["casi"] == 8 and d["punteggio"] == 100.0
-    assert d["motivo"] == "fuori range: 25,4 s per caso (limite 20 s) sui primi 8 casi"
-    assert d["secondi"]["mediana"] == 25.4 and len(d["dettaglio"]) == 8
+    assert d["motivo"] == "fuori range: 35,4 s per caso (limite 30 s) sui primi 8 casi"
+    assert d["secondi"]["mediana"] == 35.4 and len(d["dettaglio"]) == 8
 
 
 async def test_notizie_fast_model_reads_every_item(tmp_path, llm):

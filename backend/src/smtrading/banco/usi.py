@@ -72,7 +72,7 @@ _BY_ID = {u.id: u for u in USI}
 STOP_DOPO = 8
 STOP_PUNTEGGIO_MIN = 40.0
 STOP_SECONDI: dict[str, float] = {
-    "notizie": 20.0, "sentiment": 2.0, "traduzione": 4.0, "rumor": 4.0, "banche_centrali": 6.0, "dati_macro": 6.0,
+    "notizie": 30.0, "sentiment": 2.0, "traduzione": 4.0, "rumor": 4.0, "banche_centrali": 6.0, "dati_macro": 6.0,
     "internal_dealing": 6.0, "legami": 6.0, "documenti": 8.0, "call_risultati": 8.0, "iniezioni": 4.0, "chat": 10.0,
     "riassunti": 15.0, "podcast": 15.0,
 }
