@@ -131,7 +131,7 @@ async def test_not_sent_when_not_asked(maker):
     async with httpx.AsyncClient() as http:
         esito = await servizio.genera(maker, None, None, http, ITA, WED_1805, invia=False, origine="richiesta")
     assert esito.stato == "pronto" and await _rows(maker, TelegramOutbox) == []
-    assert esito.copione.titolo == "SMTrading · Borsa Italiana · 09/12"
+    assert esito.copione.titolo == "SMTrading · Europa · 09/12"
 
 
 # -- the scheduler -------------------------------------------------------------------------

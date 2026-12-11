@@ -20,7 +20,7 @@ function adesso(over: Partial<Adesso> = {}): Adesso {
     prossimo: {
       giro_at: "2026-12-09T21:47:30Z",
       recupero_at: "2026-12-09T23:30:00Z",
-      podcast: { edizione: "ita", nome: "Borsa Italiana", bandiera: "🇮🇹", at: "2026-12-10T17:00:00Z" },
+      podcast: { edizione: "ita", nome: "Europa", bandiera: "🇪🇺", at: "2026-12-10T17:00:00Z" },
     },
     modello: { stato: "dormiente", controllato_at: "2026-12-09T21:39:30Z", ultima_risposta: "2026-12-09T21:32:00Z",
       occupato: false, richieste_in_corso: 0,
@@ -62,7 +62,7 @@ describe("Adesso", () => {
     const next = screen.getByTestId("adesso-prossimi");
     expect(next).toHaveTextContent("Prossimo giro: tra 7:30");
     expect(next).toHaveTextContent("Recupero notturno: dalle 10/12 00:30 (tra 1:50:00)");
-    expect(next).toHaveTextContent("🇮🇹 Borsa Italiana alle 10/12 18:00");
+    expect(next).toHaveTextContent("🇪🇺 Europa alle 10/12 18:00");
     expect(screen.getByTestId("adesso-modello")).toHaveTextContent("a riposo");
     expect(screen.getByTestId("adesso-archivio")).toHaveTextContent("1.000 di 4.000 (25%) · rimangono 3.000");
     expect(screen.getByTestId("adesso-fine")).toHaveTextContent("ancora circa 1 notti");
@@ -105,6 +105,13 @@ describe("Adesso", () => {
     expect(p).toHaveTextContent("🇺🇸 Wall Street in preparazione");
     expect(within(p).getByText("▶ voce e mix")).toBeInTheDocument();
     expect(within(p).getByText("testo")).toBeInTheDocument();
+  });
+
+  it("the European edition in progress (code «ita»)", async () => {
+    await show(adesso({ lavori: [{ lavoro: "podcast", iniziato_at: "2026-12-10T17:00:00Z", aggiornato_at: null,
+      fatti: 0, totale: null, fase: "voce", edizione: "ita" }] }));
+    expect(screen.getByTestId("adesso-podcast")).toHaveTextContent("🇪🇺 Europa in preparazione");
+    expect(screen.getByTestId("adesso-podcast")).not.toHaveTextContent("Borsa Italiana");
   });
 
   it("the model busy outside the planned work (a test script, a manual request)", async () => {

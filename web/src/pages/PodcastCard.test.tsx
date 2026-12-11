@@ -37,7 +37,7 @@ beforeEach(() => {
   hooks.gen.mockReset();
   hooks.state.mockReturnValue({
     data: {
-      edizioni: [{ codice: "ita", nome: "Borsa Italiana", bandiera: "🇮🇹", ora: "18:00", limite: "20:00" },
+      edizioni: [{ codice: "ita", nome: "Europa", bandiera: "🇪🇺", ora: "18:00", limite: "20:00" },
         { codice: "usa", nome: "Wall Street", bandiera: "🇺🇸", ora: "22:30", limite: "22:55" }],
       voce: { raggiungibile: true, motore: "kokoro", voce: "if_sara" }, in_corso: null,
     },
@@ -50,7 +50,7 @@ describe("PodcastCard", () => {
     render(<PodcastCard s={gpu()} />);
     expect(screen.getByRole("switch", { name: "Podcast" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "🇺🇸 Wall Street (22:30)" })).not.toBeDisabled();
-    expect(screen.getByRole("switch", { name: "🇮🇹 Borsa Italiana (18:00)" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "🇪🇺 Europa (18:00)" })).toBeChecked();
     expect(screen.getByTestId("podcast-voce")).toHaveTextContent("if_sara (kokoro)");
     const ep = screen.getByTestId("podcast-ep-3");
     expect(within(ep).getByText("inviato su Telegram")).toBeInTheDocument();
@@ -76,7 +76,7 @@ describe("PodcastCard", () => {
     render(<PodcastCard s={gpu()} />);
     await userEvent.click(screen.getByRole("button", { name: "🇺🇸 Genera ora (prova)" }));
     expect(hooks.gen).toHaveBeenCalledWith({ edizione: "usa", invia: false }, expect.anything());
-    await userEvent.click(screen.getByRole("button", { name: "🇮🇹 Genera e invia" }));
+    await userEvent.click(screen.getByRole("button", { name: "🇪🇺 Genera e invia" }));
     expect(hooks.gen).toHaveBeenCalledTimes(1);
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Genera e invia" }));
     expect(hooks.gen).toHaveBeenLastCalledWith({ edizione: "ita", invia: true }, expect.anything());
