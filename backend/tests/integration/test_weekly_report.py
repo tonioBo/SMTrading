@@ -343,3 +343,56 @@ async def test_real_money_portfolios_on_their_own_page_never_summed(maker):
     real_page = next(p for p in pages if "Conti reali" in p and "denaro vero" in p)
     assert "Conto Vero C" in real_page and "Squadra A" in real_page
     assert "Totale conti reali" in real_page
+
+
+async def test_real_accounts_pnl_is_net_of_the_weeks_deposits(maker):
+    """Shaped like the week of 07/12/2026: «REA» started the week with 592,30 € and ends
+    at 605 €, nothing moved; «RIT» started at 0, got 500 € and then 150 USD (129 € at
+    0,86) and ends at 637 €. The P&L is what the accounts made (+12,70 + 8 = +20,70 €), on
+    the capital at work (592,30 + 629 €), not the deposits (+649,70 €, +109,69%)."""
+    from smtrading.portfolios.service import deposit
+
+    qs = FakeQuoteSource()
+    qs.set_fx("USD", "EUR", D("0.86"))
+    now0 = datetime.now(UTC)
+    monday = wr.week_start(now0.astimezone(ROME))
+    opening = datetime.combine(monday, datetime.min.time(), ROME) + timedelta(minutes=1)
+    rea = await _portfolio(maker, "REA", [(opening, "592.30")])
+    rit = await _portfolio(maker, "RIT", [(opening, "0")])
+    us = timedelta(microseconds=1)
+    for amount, ccy, after in (("500", "EUR", "500"), ("150", "USD", "629")):
+        async with maker() as s:
+            j = await deposit(s, rit, D(amount), ccy, author_id="test")
+            discard_post_commit(s)
+            await s.commit()
+        async with maker() as s:
+            s.add(EquitySnapshot(portfolio_id=rit, ts=j.created_at + us,
+                                 kind=SnapshotKind.periodic, equity_eur=D(after),
+                                 cash_eur=D(after), exposure_eur=D(0), margin_used_eur=D(0)))
+            await s.commit()
+    end = j.created_at + timedelta(seconds=1)
+    async with maker() as s:
+        for pid, value in ((rea, "605"), (rit, "637")):
+            s.add(EquitySnapshot(portfolio_id=pid, ts=end, kind=SnapshotKind.periodic,
+                                 equity_eur=D(value), cash_eur=D(value), exposure_eur=D(0),
+                                 margin_used_eur=D(0)))
+        await s.commit()
+    async with maker() as s:
+        data = await wr.build_report(s, qs, end + timedelta(seconds=1), ROME)
+    by_name = {p["name"]: p for p in data["real_money"]["portfolios"]}
+    assert (by_name["RIT"]["change_eur"], by_name["RIT"]["flows_eur"]) == (D(8), D(629))
+    assert by_name["RIT"]["return_pct"] == D("1.2719")  # 8 on the 629 € deposited
+    assert (by_name["REA"]["change_eur"], by_name["REA"]["flows_eur"]) == (D("12.70"), D(0))
+    total = data["real_money"]["total"]
+    assert (total["start_eur"], total["end_eur"]) == (D("592.30"), D(1242))
+    assert (total["change_eur"], total["flows_eur"]) == (D("20.70"), D(629))
+    assert total["return_pct"] == D("1.6949")  # 20,70 on 1 221,30 €
+    lines = wr.caption(data).split("\n")
+    assert lines[1] == "P&L conti reali: +20,70 € (+1,69%)"
+    assert lines[2] == ("Versamenti e prelievi della settimana: +629,00 € "
+                        "(non contati nel P&L)")
+    from smtrading.reports.pdf import render_pdf
+    pages = _pdf_pages(render_pdf(data))
+    real_page = next(p for p in pages if "Totale conti reali" in p)
+    assert "+20,70 €" in real_page and "629,00 €" in real_page
+    assert "649,70" not in "".join(pages)

@@ -2,7 +2,9 @@
 `app_settings["weekly_report_pdf"]` = {"on", "weekday", "at"}, default on, Friday at
 22:30 local time: after the US close and the PM's 22:15 cycle), the «Resoconto» PDF of
 the week (`reports.period` + `reports.pdf`) is sent to the group as a document, with a
-short caption: the week, the total P&L in € and %, whether the weekly goal is reached and
+short caption: the week, the total P&L in € and % (net of the week's deposits and
+withdrawals, `reports.period.net_of_flows`; the net flows on a line of their own when not
+zero), whether the weekly goal is reached and
 the agents' cost.
 
 - Period: local Monday 00:00 → now.
@@ -152,10 +154,15 @@ def caption(data: dict[str, Any]) -> str:
     lines = [f"📄 {TITLE} — {week}"]
     r = (data.get("real_money") or {}).get("total")
     if not data.get("portfolios") and real and r:  # owner 09/12: only the real accounts
+        shown = r
         lines.append(f"P&L conti reali: {signed_money(r['change_eur'])} "
                      f"({pct(r['return_pct'])})")
     else:
+        shown = t
         lines.append(f"P&L totale: {signed_money(t['change_eur'])} ({pct(t['return_pct'])})")
+    if shown.get("flows_eur"):  # owner 11/12: the P&L is net of them
+        lines.append(f"Versamenti e prelievi della settimana: {signed_money(shown['flows_eur'])}"
+                     " (non contati nel P&L)")
     g = data.get("weekly_goal")
     if g is None:
         lines.append("Obiettivo settimanale: nessuno attivo")

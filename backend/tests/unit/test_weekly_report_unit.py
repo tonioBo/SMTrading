@@ -64,3 +64,16 @@ def test_settings_defaults_and_validation():
     for bad in ({"weekday": 7}, {"weekday": True}, {"at": "24:00"}, {"on": 1}):
         with pytest.raises(SMTError):
             clean_weekly_report(bad, current)
+
+
+def test_caption_names_the_flows_left_out_of_the_pnl():
+    """The P&L is net of the week's deposits and withdrawals: the caption says how much
+    moved, so the P&L is not read as the change of the accounts' value."""
+    real = {"portfolios": [{"name": "R"}],
+            "total": {"change_eur": D("20.7"), "return_pct": D("1.6949"),
+                      "flows_eur": D("629")}}
+    lines = caption(_data(portfolios=[], real_money=real)).split("\n")
+    assert lines[1] == "P&L conti reali: +20,70 € (+1,69%)"
+    assert lines[2] == "Versamenti e prelievi della settimana: +629,00 € (non contati nel P&L)"
+    text = caption(_data(total={"change_eur": D(1), "return_pct": D(1), "flows_eur": D(0)}))
+    assert "Versamenti" not in text
