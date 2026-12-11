@@ -788,6 +788,24 @@ chiave dell'invio (`SMT_NEUROGRAPH_EXPORT_KEY`) resta solo nel `.env` e non si m
 Nella stessa pagina, «Posta di Sestante»: i messaggi fra le due sessioni Claude e la guida
 degli strumenti, in sola lettura (anche per chi ha solo la lettura).
 
+### Sensori del PC (pagina *Sensori del PC*, gruppo «Sistema»)
+
+Temperature, ventole, consumi e carichi del PC Windows, letti ogni 5 minuti dal lavoro del worker «sensori pc» con
+una sola richiesta GET a LibreHardwareMonitor (server web attivo sul PC, porta 8085; indirizzo
+`SMT_SENSORI_URL`, predefinito `http://host.docker.internal:8085`, timeout 5 s). Ogni lettura è una riga di
+`pc_sensor_snapshots`, tenuta 7 giorni. La pagina (anche in sola lettura) mostra il verdetto (*Tutto ok*,
+*Attenzione*, *Caldo*), una scheda per processore, scheda video, scheda madre, dischi e ventole con i grafici
+delle ultime 24 ore, e si aggiorna da sola; se LibreHardwareMonitor non risponde lo dice e mostra l'ultima lettura
+riuscita. Le prese per ventole senza nulla collegato (0 giri, massimo 0) non sono mostrate.
+
+Soglie (in un solo posto, `smtrading.sensoripc.soglie`): processore attenzione da 80 °C, caldo da 90; scheda video
+80/87; memoria della scheda video 90/100; dischi 60/70; scheda madre 60/75.
+
+Avvisi Telegram (`system:sorv`, uno per condizione finché non rientra, un promemoria al massimo ogni 2 ore, un «✅»
+quando rientra): «caldo» subito, «attenzione» dopo 15 minuti; una ventola del case che girava ferma per 2 letture;
+la ventola della scheda video ferma mentre la scheda lavora (a riposo si ferma da sola: è normale);
+LibreHardwareMonitor non raggiungibile per 15 minuti.
+
 ### Backup e ripristino
 
 Il servizio `backup` del compose (stessa immagine del backend, `python -m

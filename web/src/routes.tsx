@@ -33,6 +33,7 @@ import Risk from "@/pages/Risk";
 import Roadmap from "@/pages/Roadmap";
 import Sperimentatore from "@/pages/Sperimentatore";
 import LavoriNotturni from "@/pages/LavoriNotturni";
+import SensoriPc from "@/pages/SensoriPc";
 import Settings from "@/pages/Settings";
 import Signals from "@/pages/Signals";
 import Strategies from "@/pages/Strategies";
@@ -92,6 +93,7 @@ export const routes: RouteObject[] = [
           { path: "registro-attivita", element: <ActivityLog /> },
           { path: "impostazioni", element: <Settings /> },
           { path: "salute-sistema", element: <SystemHealth /> },
+          { path: "sensori-pc", element: <SensoriPc /> },
           { path: "schermo-tv", element: <TvScreens /> },
           { path: "*", element: <Navigate to="/" replace /> },
         ],

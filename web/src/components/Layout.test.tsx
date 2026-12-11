@@ -96,6 +96,7 @@ describe("Layout", () => {
       "Sestante",
       "Elaborazioni GPU",
       "Salute del sistema",
+      "Sensori del PC",
       "Roadmap",
       "Notifiche",
       "Connettori",
