@@ -1,8 +1,8 @@
 """The facts of a «prima dei conti» card, every number copied from a source or computed here (never by the model).
 
-Titles (`titoli`): open positions (at least a lot) on the real-money portfolios, and titles with a resting entry order
-there (a buy, fillable, not reduce-only, not an OCO leg, role entry or none: the news sentinel's rule). Watchlists are
-not tied to a real account and stay out.
+Titles (`titoli`, at most MAX_TITOLI in this order, each once): open positions (at least a lot) on the real-money
+portfolios, titles with a resting entry order there (a buy, fillable, not reduce-only, not an OCO leg, role entry or
+none: the news sentinel's rule), then the symbols of the agents' watchlists (owner decision of 11/12).
 
 The window (`finestra`): the reports after today up to the next weekday (on Friday: Saturday to Monday).
 
@@ -10,7 +10,8 @@ Per title (`raccogli`): the calendar event (date, hour bmo/amc/dmh, consensus EP
 (reported EPS against the estimate, from the same calendar call a year back or from `calendar_events`), the news
 read by the local model (current version, last NEWS_DAYS days), the documents (SEC filings in `calendar_events` and
 use n. 6's cards), and per portfolio the position with its stop and target from the resting protective orders and the
-price from the quote cache (no provider call)."""
+price from the quote cache (no provider call). The positions (`posizioni`) are also computed again when an agent reads
+the cards, for its own portfolios only (owner decision of 11/12: each agent sees only its portfolios' stops)."""
 
 import logging
 from collections import defaultdict
@@ -31,6 +32,7 @@ from smtrading.positions.models import Position, holds_a_lot
 from smtrading.primadeiconti.documenti import documenti_recenti
 from smtrading.storico.dati_models import CalendarEventRow, NewsRow
 from smtrading.valuation.service import mark_price
+from smtrading.watch.models import Watchlist, WatchlistItem
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +41,7 @@ MAX_NEWS = 8
 DOC_DAYS = 45
 MAX_FILINGS = 5
 MAX_SURPRISES = 4
+MAX_TITOLI = 60  # the digests' cap (get_digest); the held titles come first, so only watchlist symbols are cut
 HISTORY_DAYS = 400
 ORE = {"bmo": "prima dell'apertura", "amc": "dopo la chiusura", "dmh": "durante la seduta"}
 WATCH_REASON = "ordine d'ingresso aperto"
@@ -130,8 +133,10 @@ def pct(v: Any) -> str | None:
 # --- the titles --------------------------------------------------------------------------------------------------
 
 async def titoli(session: AsyncSession, redis: Any) -> dict[str, dict[str, list[dict[str, Any]]]]:
-    """{symbol: {posizioni: [...], osservazione: [...]}} on the real-money portfolios."""
-    out: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(lambda: {"posizioni": [], "osservazione": []})
+    """{symbol: {posizioni: [...], osservazione: [...], liste: [{agent_id, lista}]}}, at most MAX_TITOLI in priority
+    order: held on the real-money portfolios, then a resting entry order there, then the agents' watchlists."""
+    out: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(
+        lambda: {"posizioni": [], "osservazione": [], "liste": []})
     rows = (await session.execute(
         select(Position, Portfolio.code, Portfolio.name)
         .join(Portfolio, Portfolio.id == Position.portfolio_id)
@@ -155,7 +160,35 @@ async def titoli(session: AsyncSession, redis: Any) -> dict[str, dict[str, list[
             continue
         out[sym]["osservazione"].append({"portfolio_id": str(pid), "portafoglio": code or name,
                                          "motivo": WATCH_REASON})
-    return dict(out)
+    for sym, agent_id, lista in await liste(session):
+        out[sym]["liste"].append({"agent_id": str(agent_id), "lista": lista})
+    return dict(list(out.items())[:MAX_TITOLI])
+
+
+async def liste(session: AsyncSession, agent_id: Any = None) -> list[tuple[str, Any, str]]:
+    """(SYMBOL, agent_id, watchlist name) of the agents' watchlists (one agent's with `agent_id`), by symbol."""
+    q = (select(WatchlistItem.symbol, Watchlist.agent_id, Watchlist.name)
+         .join(Watchlist, Watchlist.id == WatchlistItem.watchlist_id))
+    if agent_id is not None:
+        q = q.where(Watchlist.agent_id == agent_id)
+    rows = {(sym.strip().upper(), aid, name) for sym, aid, name in (await session.execute(q)).all()
+            if sym and sym.strip()}
+    return sorted(rows, key=lambda r: (r[0], r[2], str(r[1])))
+
+
+async def posizioni(session: AsyncSession, redis: Any, symbol: str, portfolios: Any) -> list[dict[str, Any]]:
+    """The positions of `symbol` (at least a lot) on the real-money portfolios among `portfolios` (a select of
+    portfolio ids), with stop and target: what an agent reads for its own portfolios."""
+    rows = (await session.execute(
+        select(Position, Portfolio.code, Portfolio.name)
+        .join(Portfolio, Portfolio.id == Position.portfolio_id)
+        .where(Position.symbol == symbol, Position.qty != 0, holds_a_lot(),
+               Position.portfolio_id.in_(real_money_portfolio_ids()), Position.portfolio_id.in_(portfolios))
+        .order_by(Portfolio.name))).all()
+    if not rows:
+        return []
+    mark = await _mark(redis, symbol)
+    return [await _position(session, pos, code or name, mark) for pos, code, name in rows]
 
 
 async def _mark(redis: Any, symbol: str) -> Decimal | None:
@@ -287,4 +320,5 @@ async def raccogli(session: AsyncSession, *, symbol: str, event: Any, events: li
             "sorprese": await sorprese(session, symbol, events, today),
             "notizie": await notizie(session, symbol, version, now),
             "documenti": await documenti(session, symbol, today),
-            "posizioni": titolo.get("posizioni", []), "osservazione": titolo.get("osservazione", [])}
+            "posizioni": titolo.get("posizioni", []), "osservazione": titolo.get("osservazione", []),
+            "liste": titolo.get("liste", [])}

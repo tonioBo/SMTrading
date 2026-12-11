@@ -2,16 +2,19 @@
 
 Every TICK_S, on weekdays from DALLE to ALLE (Rome): with the master switch `modello` and `prima_dei_conti` on and a
 model chosen for the job `prima_dei_conti` on «Elaborazioni GPU» (none by default: then nothing, and the status says
-so), the titles held or with a resting entry order on the real-money portfolios (`fatti.titoli`) are looked up in the
-earnings calendar (`router.get_calendar`, the source of the MCP tool get_earnings_calendar, a year back for the
-surprises); for each report in `fatti.finestra` one card per (symbol, report date): the facts, then the model's
-summary (`modello.sintetizza`). A model that does not answer leaves the card with the facts only and is asked again at
-the next passes (at most MAX_TENTATIVI). With `prima_dei_conti_telegram` on, the card goes to Telegram once, when it
-is final (category live, origin gpu, silent at night).
+so), the titles held or with a resting entry order on the real-money portfolios, then the symbols of the agents'
+watchlists (`fatti.titoli`, capped) are looked up in the earnings calendar (`router.get_calendar`, the source of the
+MCP tool get_earnings_calendar, a year back for the surprises); for each report in `fatti.finestra` one card per
+(symbol, report date): the facts, then the model's summary (`modello.sintetizza`). A model that does not answer
+leaves the card with the facts only and is asked again at the next passes (at most MAX_TENTATIVI). With
+`prima_dei_conti_telegram` on, the card goes to Telegram once, when it is final (category live, origin gpu, silent at
+night).
 
 Store (no migration): `app_settings` SCHEDE_KEY {"<SYMBOL>|<date>": card} (cards KEEP_DAYS days past their report are
 dropped) and STATO_KEY {esito, at, titoli?, schede?, modello?}. The cards are read by the MCP tool get_earnings_brief
-(`per_agente`, only the portfolios the agent can access). Nothing here writes orders or risk settings."""
+(`per_agente`): the model's text is the same for every agent and carries no portfolio data; the positions with stop and
+target are computed at read time for the agent's own portfolios only, its watchlists likewise (owner decision of
+11/12). Nothing here writes orders or risk settings."""
 
 import asyncio
 import dataclasses
@@ -49,12 +52,15 @@ KEEP_DAYS = 4
 TIMEOUT_S = 150.0
 SOURCE = "system:gpu"
 NON_RAGGIUNGIBILE = "modello non raggiungibile"
+NESSUN_TITOLO = "nessun titolo da seguire"
 NOTA = ("Scheda «prima dei conti» preparata dal modello locale: i numeri vengono dalle fonti di SMTrading (calendario "
         "dei risultati, notizie, documenti, posizioni) e sono controllati; la sintesi è l'opinione di un modello "
         "piccolo, da verificare. È un'informazione, mai un segnale d'ordine.")
 STATI = {"spento": "lavoro spento (interruttore «prima dei conti» o modello locale spenti)",
          "nessun modello scelto": "nessun modello scelto per il lavoro «prima dei conti»: la scheda non viene "
-                                  "preparata"}
+                                  "preparata",
+         NESSUN_TITOLO: "nessun titolo in posizione o con un ordine d'ingresso sui conti reali, nessuno nelle liste "
+                        "d'osservazione degli agenti"}
 
 
 async def load_schede(session: AsyncSession) -> dict[str, dict[str, Any]]:
@@ -123,7 +129,7 @@ class PrimaDeiContiJob:
             version = await gpu_settings.current_version(s)
             schede = await load_schede(s)
         if not targets:
-            return await self._stop(now, "nessun titolo sui conti reali", modello=model)
+            return await self._stop(now, NESSUN_TITOLO, modello=model)
         start, end = fatti.finestra(today)
         try:
             events = await self._router.get_calendar(sorted(targets), today - timedelta(days=fatti.HISTORY_DAYS), end)
@@ -189,26 +195,33 @@ class PrimaDeiContiJob:
 
 # --- the MCP reader ----------------------------------------------------------------------------------------------
 
-async def per_agente(session: AsyncSession, agent_id: UUID, symbol: str | None, *,
+async def per_agente(session: AsyncSession, agent_id: UUID, symbol: str | None, *, redis: Any = None,
                      today: date | None = None) -> dict[str, Any]:
-    """The cards an agent may see: only the portfolios it can access (a card with none is not shown), the text
-    rendered again for those; newest report first."""
-    visible = {str(p) for p in await session.scalars(
-        select(AgentPortfolio.portfolio_id).where(AgentPortfolio.agent_id == agent_id))}
+    """The cards an agent may see, newest report first: a card is shown when the agent holds the title on one of its
+    (real-money) portfolios, has an entry order there, or has it in one of its watchlists. The positions with stop
+    and target are computed now for its own portfolios only (never another portfolio's stop), the entry orders
+    filtered to its portfolios, the watchlists its own; the text rendered again for those."""
+    mine = select(AgentPortfolio.portfolio_id).where(AgentPortfolio.agent_id == agent_id)
+    visible = {str(p) for p in await session.scalars(mine)}
+    own_lists: dict[str, list[str]] = {}
+    for sym, _, name in await fatti.liste(session, agent_id):
+        own_lists.setdefault(sym, []).append(name)
     today = today or datetime.now(ROME).date()
     keep_from = (today - timedelta(days=KEEP_DAYS)).isoformat()
     out = []
     for card in (await load_schede(session)).values():
-        if symbol and card.get("symbol") != symbol:
+        sym = card.get("symbol")
+        if not sym or (symbol and sym != symbol):
             continue
         if str(card.get("data_conti") or "") < keep_from:
             continue
-        pos = [p for p in card.get("posizioni") or [] if p.get("portfolio_id") in visible]
+        pos = await fatti.posizioni(session, redis, sym, mine) if visible else []
         watch = [w for w in card.get("osservazione") or [] if w.get("portfolio_id") in visible]
-        if not pos and not watch:
+        lists = [{"lista": n} for n in own_lists.get(sym, [])]
+        if not pos and not watch and not lists:
             continue
         c = {k: v for k, v in card.items() if k not in ("inviata_at", "tentativi")}
-        c.update(posizioni=pos, osservazione=watch)
+        c.update(posizioni=pos, osservazione=watch, liste=lists)
         c["testo"] = modello.testo(c)
         out.append(c)
     out.sort(key=lambda c: (c.get("data_conti") or "", c.get("symbol") or ""), reverse=True)

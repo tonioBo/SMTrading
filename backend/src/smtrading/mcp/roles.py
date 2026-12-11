@@ -50,7 +50,8 @@ get_active_signals (owner decision of 04-05/12, the «Segnali» computation in o
 RM, CEO and Market Analyst.
 
 get_earnings_brief (use n. 7 of the 16 GB card, 11/12: the local model's «prima dei conti» cards, read only): the
-roles that read get_earnings_calendar (PM, RM, Market Analyst, News Analyst).
+roles that read get_earnings_calendar (PM, RM, Market Analyst, News Analyst). Each agent sees only its own portfolios'
+positions and stops and its own watchlists (owner decision of 11/12).
 
 The Sperimentatore (spec 2026-12-05-strategie-sperimentali, role «experimenter»): writes the
 code of the lab strategies and proposes the Laboratorio's orders. It gets COMMON, the
