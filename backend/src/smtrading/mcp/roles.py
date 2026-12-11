@@ -30,6 +30,9 @@ get_events_history to the PM; get_events_history to the RM; get_macro_history to
 
 get_portfolio_risk (Sestante, owner decision of 05/12): PM and RM.
 
+get_social_mood («umore dei social», uso 9 of the 16 GB card, approved by the owner on 11/12; read only, from
+SMTrading's database): PM, RM, Market Analyst and News Analyst.
+
 get_active_signals (owner decision of 04-05/12, the «Segnali» computation in one call): PM,
 RM, CEO and Market Analyst.
 
@@ -115,6 +118,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_news_history", "get_events_history",
         "get_active_signals",
         "get_lab_status",
+        "get_social_mood",
     },
     "risk_manager": COMMON | _ALERTS | _NEUROGRAPH | _STORICO | {
         "get_positions", "list_orders", "get_order", "get_transactions", "get_performance",
@@ -125,6 +129,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_portfolio_risk",  # 05/12: the whole portfolio's daily VaR/ES and risk shares (Sestante)
         "get_active_signals",
         "get_lab_status",
+        "get_social_mood",
     },
     "execution_supervisor": COMMON | _ORDERS | {
         "preview_order", "get_order", "list_orders", "get_positions", "get_transactions",
@@ -138,12 +143,14 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_trend_status", "get_market_link", "get_sentiment", "get_news_world",
         "get_active_signals",
         "check_tradable",  # §C24 systematic research: check before proposing (04/12)
+        "get_social_mood",
     },
     "news_analyst": COMMON | {
         "get_news", "get_earnings_calendar", "get_dividends", "get_fundamentals",
         "get_news_world", "get_sentiment", "get_positions", "list_watchlists", "get_quote",
         "get_instrument", "search_instruments",
         "get_news_history", "get_events_history", "get_sentiment_history",
+        "get_social_mood",
     },
     "quant_researcher": COMMON | _RESEARCH_RUNS | _NEUROGRAPH | _STORICO | _STORICO_DATI | {
         "get_backtest", "list_backtests", "get_research", "list_research", "get_bars",

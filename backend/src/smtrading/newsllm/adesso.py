@@ -1,12 +1,13 @@
 """The work running on the GPU right now, for the panel «Adesso» of «Elaborazioni GPU» (owner 09/12): one small Redis
 record per job, written while it runs and cleared at its end (a TTL ends a record whose job died midway).
 
-    gpu:adesso:<lavoro>  {lavoro: giro | recupero | podcast, iniziato_at, aggiornato_at, fatti, totale, fase,
+    gpu:adesso:<lavoro>  {lavoro: giro | recupero | podcast | umore, iniziato_at, aggiornato_at, fatti, totale, fase,
                           edizione}
 
 `giro` (the 15-minute round) and `recupero` (a nightly backfill batch) are written by `classify.classify_batch`: the
 news done after each one (a Redis write per news item, never Postgres); `podcast` by `servizio.genera` (`seguito`),
-its phase: fatti → testo → voce (the voice service reads and mixes in one call) → invio.
+its phase: fatti → testo → voce (the voice service reads and mixes in one call) → invio; `umore` by
+`umore.job` (the posts read by the model in a tick, «umore dei social»).
 
 Nothing here ever raises: a Redis that does not answer costs the panel, never the job."""
 
@@ -20,8 +21,8 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 PREFIX = "gpu:adesso:"
-LAVORI = ("giro", "recupero", "podcast")
-TTL_S = {"giro": 300, "recupero": 300, "podcast": 1800}  # refreshed at every write
+LAVORI = ("giro", "recupero", "podcast", "umore")
+TTL_S = {"giro": 300, "recupero": 300, "podcast": 1800, "umore": 300}  # refreshed at every write
 
 
 def _now() -> str:

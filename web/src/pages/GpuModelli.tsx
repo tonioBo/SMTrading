@@ -24,7 +24,12 @@ const JOBS: Record<GpuJob, { label: string; what: string }> = {
     label: "Racconto delle notizie nel podcast",
     what: "Il nuovo modello racconta le notizie dal prossimo episodio; i numeri restano quelli di SMTrading.",
   },
+  umore: {
+    label: "Umore dei social",
+    what: "Il nuovo modello legge i post dei social dal prossimo giro. Senza un modello scelto il lavoro non fa nulla.",
+  },
 };
+const NONE = "";
 
 export function GpuModelli({ s }: { s: GpuStatus }) {
   const admin = useIsAdmin();
@@ -32,7 +37,9 @@ export function GpuModelli({ s }: { s: GpuStatus }) {
   const [asking, setAsking] = useState<{ job: GpuJob; nome: string } | null>(null);
   const m = s.modelli;
   if (!m) return null;
-  const label = (nome: string) => m.disponibili.find((d) => d.nome === nome)?.etichetta ?? nome;
+  const label = (nome: string | null | undefined) =>
+    nome ? (m.disponibili.find((d) => d.nome === nome)?.etichetta ?? nome) : "nessuno (lavoro fermo)";
+  const jobs = (Object.keys(JOBS) as GpuJob[]).filter((j) => j !== "umore" || "umore" in m.scelti);
 
   const confirm = () => {
     if (!asking) return;
@@ -55,12 +62,13 @@ export function GpuModelli({ s }: { s: GpuStatus }) {
           NVIDIA da 16 GB.
         </p>
         <div className="flex flex-wrap gap-6">
-          {(Object.keys(JOBS) as GpuJob[]).map((job) => (
+          {jobs.map((job) => (
             <div key={job} className="space-y-1">
               <Label htmlFor={`gpu-modello-${job}`}>{JOBS[job].label}</Label>
               {admin ? (
-                <select id={`gpu-modello-${job}`} className={`${selectClass} w-96 max-w-full`} value={m.scelti[job]}
-                  onChange={(e) => e.target.value !== m.scelti[job] && setAsking({ job, nome: e.target.value })}>
+                <select id={`gpu-modello-${job}`} className={`${selectClass} w-96 max-w-full`} value={m.scelti[job] ?? NONE}
+                  onChange={(e) => e.target.value && e.target.value !== m.scelti[job] && setAsking({ job, nome: e.target.value })}>
+                  {!m.scelti[job] && <option value={NONE}>{label(null)}</option>}
                   {m.disponibili.map((d) => <option key={d.nome} value={d.nome}>{d.etichetta}</option>)}
                 </select>
               ) : (

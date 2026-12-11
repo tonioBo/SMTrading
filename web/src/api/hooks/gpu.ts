@@ -7,7 +7,9 @@ import { apiFetch } from "@/api/client";
 export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero";
 /** the daily podcast's switches (on by default; they do not depend on `modello`) */
 export type PodcastSwitch = "podcast" | "podcast_ita" | "podcast_usa";
-export type GpuSwitches = Record<GpuSwitch, boolean> & Partial<Record<PodcastSwitch, boolean>>;
+/** «umore dei social» (off by default; they depend on `modello`); absent from an older backend */
+export type UmoreSwitch = "umore" | "umore_avviso";
+export type GpuSwitches = Record<GpuSwitch, boolean> & Partial<Record<PodcastSwitch | UmoreSwitch, boolean>>;
 
 export interface GpuNotizia {
   id: number;
@@ -41,10 +43,11 @@ export interface GpuGiro {
 }
 
 /** the jobs whose model is chosen on the page (backend `newsllm.settings.JOBS`) */
-export type GpuJob = "classificazione" | "podcast";
+export type GpuJob = "classificazione" | "podcast" | "umore";
 
 export interface GpuModelli {
-  scelti: Record<GpuJob, string>;
+  /** `umore`: null until chosen (the job does nothing without a model); absent from an older backend */
+  scelti: Record<"classificazione" | "podcast", string> & { umore?: string | null };
   /** the whitelist: the models llama-swap serves (tools/windows/llm/config.yaml) */
   disponibili: { nome: string; etichetta: string }[];
   predefinito: string;
@@ -138,7 +141,7 @@ export function useSaveGpuModels() {
 
 /** The panel «Adesso» (`/api/elaborazioni-gpu/adesso`, viewer included): the work running now on the GPU, the next
  * one, the model and tonight's backfill. Polled every ADESSO_POLL_MS while the tab is visible, never while hidden. */
-export type GpuLavoro = "giro" | "recupero" | "podcast";
+export type GpuLavoro = "giro" | "recupero" | "podcast" | "umore";
 
 export interface GpuAdesso {
   ora: string;

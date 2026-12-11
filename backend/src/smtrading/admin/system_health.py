@@ -126,6 +126,9 @@ JOB_INTERVALS: dict[str, float] = {
     # the daily podcast (smtrading.podcast.job): a pass every TICK_S, but an episode takes minutes of CPU voice:
     # counted as a 5-minute job so a generation is not «late»
     "podcast": 300,
+    # «umore dei social» (smtrading.umore.job): a pass every CHECK_S, also when off; a round ticks per title and per
+    # post read, but a slow source can hold one title for a while: counted as a 5-minute job
+    "umore social": 300,
 }
 SCALPER = "scalper"
 LATE_FACTOR = 3  # a pass later than 3 intervals is late
@@ -133,7 +136,7 @@ GATED_JOBS = ("protection alarm", "goal alerts", "plan closer", "pre-open check"
               "hand-off watchdog", "weekly report", "system sentinel",
               "broker tradability", "scalper", "intraday", "neurograph export", "neurograph barre1m",
               "neurograph portafoglio", "twins", "twins recap", "catalog liquidity",
-              "lab nightly", "lab istantanea", "notizie modello locale", "podcast")
+              "lab nightly", "lab istantanea", "notizie modello locale", "podcast", "umore social")
 GATE_GRACE_S = 15 * 60  # the gated jobs may wait for the startup gate this long
 CONNECTOR_CHECK_LATE_S = 15 * 60
 PAPERCLIP_LATE_S = 15 * 60
