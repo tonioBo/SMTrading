@@ -71,7 +71,8 @@ def test_migration_chain_is_single_after_the_tv_lab_screen():
     from conftest import BACKEND_DIR
 
     script = ScriptDirectory.from_config(Config(str(BACKEND_DIR / "alembic.ini")))
-    assert script.get_heads() == ["0082"]  # 0079 news re-pass, 0080 social posts, 0081 document cards, 0082 calls
+    assert script.get_heads() == ["0083"]  # 0079 news re-pass, 0080 social posts, 0081 document cards, 0082 calls,
+    # 0083 the PC sensors
     assert script.get_revision("0068").down_revision == "0067"
     assert script.get_revision("0068").path.endswith("0068_lab_snapshots.py")
     assert script.get_revision("0069").down_revision == "0068"  # Sestante's versione and the bars' fingerprint

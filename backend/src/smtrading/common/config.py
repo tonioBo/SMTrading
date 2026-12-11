@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     # «banco di prova» (modelli-valuta --previsione-url overrides it), e.g. http://host.docker.internal:8093;
     # None = only the baselines. Transcription needs no setting: llama-swap serves whisper.cpp.
     previsione_url: str | None = None
+    # «Sensori del PC»: LibreHardwareMonitor's web server on the Windows host (GET /data.json only), read every 5
+    # minutes by the worker job «sensori pc» (smtrading.sensoripc)
+    sensori_url: str = "http://host.docker.internal:8085"
     # Sestante's «serie» compartment for get_forecast (e.g. http://192.168.4.4:18088/api/serie
     # over the WireGuard VPN); None = the tool answers PROVIDER_UNAVAILABLE
     neurograph_url: str | None = None

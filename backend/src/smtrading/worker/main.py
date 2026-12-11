@@ -56,6 +56,7 @@ from smtrading.podcast.job import PodcastJob
 from smtrading.positions.protection import ProtectionAlarm
 from smtrading.primadeiconti.job import PrimaDeiContiJob
 from smtrading.reconciliation.job import ReconciliationJob
+from smtrading.sensoripc.job import SensoriPcJob
 from smtrading.sentinel import errorlog
 from smtrading.sentinel.job import SystemSentinel
 from smtrading.storico import runtime as storico
@@ -361,6 +362,9 @@ async def run() -> None:
                         gate, lambda: PrimaDeiContiJob(sessionmaker, redis, router).run()))),
                     tg.create_task(supervise("conference call", lambda: gated(
                         gate, lambda: ConferenceCallJob(sessionmaker, redis).run()))),
+                    tg.create_task(supervise("sensori pc", lambda: gated(
+                        gate, lambda: SensoriPcJob(
+                            sessionmaker, http, base_url=getattr(settings, "sensori_url", None)).run()))),
                     tg.create_task(supervise("broker reconciliation", lambda: gated(
                         gate, lambda: ReconciliationJob(
                             sessionmaker, router, http,
