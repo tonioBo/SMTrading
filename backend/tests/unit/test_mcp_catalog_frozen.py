@@ -90,12 +90,13 @@ get_news_history take `solo_gravi` and describe `classificazione`; get_news_worl
 get_news_world describe riassunto, titoli, fatto_id and n_fonti (one item per fact); get_news_history's `symbol`
 also finds a secondary title; schemas unchanged.
 11/12/2026 (uso 5 «Fonti europee», feat/uso5-fonti-europee, owner decision of 11/12): get_news_europa (read only)
-for the News Analyst, PM, RM and Market Analyst; recomputed on integrazione/usi-4-9 over the 10/12 ripasso."""
+for the News Analyst, PM, RM and Market Analyst; recomputed on integrazione/usi-4-9 over the 10/12 ripasso.
+11/12/2026 (owner decision of 11/12): get_news_europa also to the CEO and the Quant Researcher (read only)."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "6d63b8df18a4d8d034781c005ae0511da5931cf76ae9ad58e0fab825483ae2c7"
+FROZEN_FINGERPRINT = "1679e572d5441d0b9bce4e8827a5199d2684ea9c3cea56b8b7706be995755724"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

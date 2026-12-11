@@ -123,3 +123,10 @@ async def test_every_tool_has_a_correct_example():
         props, required = tools[name]["properties"], tools[name].get("required", [])
         assert set(args) <= set(props), (name, set(args) - set(props))
         assert set(required) <= set(args), (name, set(required) - set(args))
+
+
+def test_get_news_europa_roles():
+    """Uso 5 (owner decisions of 11/12): read only for the News Analyst, PM, RM, Market Analyst, CEO and Quant."""
+    granted = {r for r, tools in ROLE_TOOLS.items() if "get_news_europa" in tools}
+    assert granted == {"news_analyst", "portfolio_manager", "risk_manager", "market_analyst", "ceo",
+                       "quant_researcher"}

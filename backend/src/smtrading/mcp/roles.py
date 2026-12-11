@@ -30,7 +30,8 @@ get_events_history to the PM; get_events_history to the RM; get_macro_history to
 
 get_portfolio_risk (Sestante, owner decision of 05/12): PM and RM.
 
-get_news_europa (uso 5 della scheda da 16 GB, owner decision of 11/12): News Analyst, PM, RM and Market Analyst.
+get_news_europa (uso 5 della scheda da 16 GB, owner decision of 11/12): News Analyst, PM, RM and Market Analyst;
+also the CEO and the Quant Researcher (owner decision of 11/12, read only).
 
 get_active_signals (owner decision of 04-05/12, the «Segnali» computation in one call): PM,
 RM, CEO and Market Analyst.
@@ -103,6 +104,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_macro_history",
         "get_active_signals",
         "get_lab_status", "get_lab_code",
+        "get_news_europa",  # 11/12 uso 5 (owner decision: the CEO too, read only)
     },
     "portfolio_manager": COMMON | _ALERTS | _WATCH | _STORICO | {
         "get_positions", "get_performance", "get_transactions", "list_orders", "get_order",
@@ -158,6 +160,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "preview_order",  # used in the 14 days to 02/12
         "get_target_cost_check", "get_market_link", "get_trend_status",
         "get_positions",  # what a portfolio holds, for its research (04/12)
+        "get_news_europa",  # 11/12 uso 5 (owner decision: the Quant Researcher too, read only)
     },
     "performance_auditor": COMMON | {
         "get_performance", "get_positions", "get_transactions", "list_orders", "get_order",

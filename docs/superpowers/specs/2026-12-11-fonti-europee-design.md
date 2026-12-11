@@ -78,7 +78,7 @@ Strumento MCP **`get_news_europa`** (sola lettura, dal database e da Redis, ness
 fonti europee, più recenti prima, con titolo originale, lingua, paese, fonte, link, ora, simboli, e quando c'è
 `traduzione` {titolo_it, sommario_it, simboli_modello, modello, tradotta_at} e la `classificazione` del giro di sempre.
 Filtri: `symbol`, `source` (codice o nome della fonte), `language`, `since`, `limit` (1–200, default 50). Ruoli: News
-Analyst, Portfolio Manager, Market Analyst, Risk Manager. Le stesse righe compaiono anche in `get_news_history`
+Analyst, Portfolio Manager, Market Analyst, Risk Manager; anche CEO e Quant Researcher (decisione di Matteo dell'11/12). Le stesse righe compaiono anche in `get_news_history`
 (provider `fonti_eu`), senza traduzione.
 
 Testo proposto per le istruzioni degli agenti (da pubblicare da Matteo/coordinatore in `docs/paperclip-agents/`, non
