@@ -1,0 +1,12 @@
+{
+  "nome": "Fornitori, clienti, concorrenti",
+  "nota": "Estratti di bilancio inventati. Gli elenchi attesi sono le aziende nominate nel testo per ciascun legame.",
+  "controllo": "estrazione",
+  "istruzione": "Leggi un estratto di bilancio e elenca le aziende nominate come fornitori, clienti e concorrenti della società. Solo aziende nominate nel testo; elenco vuoto se non ce ne sono. Rispondi solo con un oggetto JSON con esattamente i campi chiesti.",
+  "campi": {"fornitori": "elenco dei nomi dei fornitori", "clienti": "elenco dei nomi dei clienti", "concorrenti": "elenco dei nomi dei concorrenti"},
+  "casi": [
+    {"id": "semiconduttori", "testo": "Annual report, Risk factors: We rely on Taiwan Semiconductor Manufacturing Company for substantially all of our wafer production and on Amkor Technology for packaging and test. Our two largest customers, Dellmark Systems and Corvane Cloud, accounted for 22% and 14% of revenue. We compete with Lattice Forge, Meridian Micro and the in-house chip teams of large cloud providers.", "atteso": {"fornitori": ["Taiwan Semiconductor Manufacturing Company", "Amkor Technology"], "clienti": ["Dellmark Systems", "Corvane Cloud"], "concorrenti": ["Lattice Forge", "Meridian Micro"]}},
+    {"id": "alimentare-it", "testo": "Relazione sulla gestione: la Società acquista il grano duro principalmente da Consorzio Agrario del Tavoliere e gli imballaggi da Cartiere Venete. I prodotti sono venduti in Italia attraverso la grande distribuzione, in particolare Coop Italia ed Esselunga, che insieme valgono il 31% dei ricavi. I principali concorrenti sul mercato nazionale sono Pastificio Morelli e Gruppo Valtrebbia.", "atteso": {"fornitori": ["Consorzio Agrario del Tavoliere", "Cartiere Venete"], "clienti": ["Coop Italia", "Esselunga"], "concorrenti": ["Pastificio Morelli", "Gruppo Valtrebbia"]}},
+    {"id": "auto-componenti", "testo": "10-K, Business: Our largest customer is Hartwell Motors, representing 38% of net sales, followed by Sakura Automotive. Steel is purchased from Brennan Steel Works. We are not aware of any single competitor with a comparable product range.", "atteso": {"fornitori": ["Brennan Steel Works"], "clienti": ["Hartwell Motors", "Sakura Automotive"], "concorrenti": []}}
+  ]
+}

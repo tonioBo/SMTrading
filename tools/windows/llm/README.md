@@ -170,6 +170,12 @@ conoscono, SMTrading sa usare i modelli nuovi. Finché la scheda non c'è non ca
    gruppi (`--modello qwen3.5-9b --modello gemma-4-12b-it …`) con lo stesso `--fino-a` stampato dal primo giro. Il 4B
    rivalutato contro se stesso dice quanto è stabile la misura. Per i modelli che tengono parte dei pesi nella RAM,
    se la memoria lo permette, prova a regolare `--n-cpu-moe` / `-ngl` (istruzioni nel config).
+   **Tutti gli altri usi** (riassunti, documenti, chat, traduzione, podcast, voce, trascrizione, previsioni,
+   grafici, ricerca per somiglianza…: le idee della scheda) con il «banco di prova», sempre senza scrivere nulla:
+   `python -m smtrading.cli modelli-valuta --elenco` (usi, tipo di modello, candidati), poi
+   `python -m smtrading.cli modelli-valuta --tutti-gli-usi --tutti --out /tmp/banco.json` (o `--uso … --modello …`);
+   per ogni uso una tabella con punteggio, secondi, token/s, VRAM e un «consigliato» (un suggerimento). Spec:
+   `docs/superpowers/specs/2026-12-11-banco-prova-modelli-design.md`.
 3. Guarda a mano i disaccordi su «grave» (chi ha ragione, il 4B o il candidato?) e manda a Matteo su Telegram il
    riassunto con la proposta: quale modello per la classificazione e quale per il podcast.
 4. Col sì di Matteo, **cambia il modello** dalla pagina «Elaborazioni GPU» → «Modelli». Per la classificazione è una

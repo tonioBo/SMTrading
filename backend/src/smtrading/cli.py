@@ -93,6 +93,21 @@
                              soon as it is done, then {"confronto": [...]}; progress and the
                              comparison table on stderr; exit 1 when a model stopped
                              answering)
+    modelli-valuta --elenco | (--uso ID [--uso …] | --tutti-gli-usi)
+                   (--modello NOME [--modello …] | --tutti) [--n N] [--fino-a ISO] [--out FILE]
+                   [--voce-url URL] [--asr-url URL] [--previsione-url URL] [--simbolo S …]
+                             (the «banco di prova», smtrading.banco: candidate local models
+                             measured on EVERY single-card use (notizie, riassunti,
+                             documenti, chat, traduzione, podcast, voce, trascrizione,
+                             previsione, visione, simili…), fixed test sets with known
+                             answers and deterministic checks, our data frozen by --fino-a.
+                             --elenco: the uses, their ideas, kinds and candidate models.
+                             --tutti: every candidate of each use's kind; models run one
+                             after the other, all their uses each. Writes NOTHING
+                             (read-only session, engines called directly). One JSON line
+                             per use × model as soon as it is done, then {"banco": report}
+                             (also written to --out); the tables with the «consigliato»
+                             line on stderr; exit 1 when a model stopped answering)
 
 A temporary password is printed only by `users create` / `users reset-password`, once.
 A token is printed only by `agent create` / `agent rotate`, once: it is never stored in
@@ -112,6 +127,7 @@ import re
 import sys
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from uuid import UUID
 
 import httpx
@@ -124,6 +140,11 @@ from smtrading.admin import users
 from smtrading.admin.models import ROLE_VIEWER, ROLES
 from smtrading.agents import service as agents
 from smtrading.agents.models import Agent, AgentPortfolio
+from smtrading.banco import dati as banco_dati
+from smtrading.banco import prove as banco_prove
+from smtrading.banco import rapporto as banco_rapporto
+from smtrading.banco import usi as banco_usi
+from smtrading.banco.motori import Contesto as BancoContesto
 from smtrading.common.config import get_settings
 from smtrading.common.db import get_sessionmaker
 from smtrading.common.errors import ErrorCode, SMTError
@@ -146,6 +167,7 @@ from smtrading.marketdata.router import MarketDataRouter
 from smtrading.neurograph.export import KINDS as NEUROGRAPH_KINDS
 from smtrading.neurograph.sender import CONFIRMED as NEUROGRAPH_CONFIRMED
 from smtrading.neurograph.sender import send_day as neurograph_send_day
+from smtrading.newsllm import settings as newsllm_settings
 from smtrading.newsllm import valuta as newsllm_valuta
 from smtrading.newsllm.client import MODELS as LLM_MODELS
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
@@ -330,6 +352,26 @@ def build_parser() -> argparse.ArgumentParser:
     va.add_argument("--gravi", type=int, default=50, help="older grave news added (default 50)")
     va.add_argument("--fino-a", dest="fino_a", type=_instant,
                     help="ISO instant: only news published before it (default now; the report prints it)")
+
+    mv = sub.add_parser("modelli-valuta",
+                        help="the «banco di prova»: candidate local models on every use (writes nothing)")
+    quali = mv.add_mutually_exclusive_group(required=True)
+    quali.add_argument("--elenco", action="store_true", help="the uses, kinds and candidate models")
+    quali.add_argument("--uso", dest="usi", action="append", help="a use id (repeatable; see --elenco)")
+    quali.add_argument("--tutti-gli-usi", dest="tutti_gli_usi", action="store_true", help="every use")
+    chi = mv.add_mutually_exclusive_group()
+    chi.add_argument("--modello", dest="modelli", action="append", help="a model name (repeatable)")
+    chi.add_argument("--tutti", action="store_true", help="every candidate of each use's kind")
+    mv.add_argument("--n", type=int, help="at most N cases per use (notizie: N news, default 200)")
+    mv.add_argument("--fino-a", dest="fino_a", type=_instant,
+                    help="ISO instant: our data only before it (default now; the report prints it)")
+    mv.add_argument("--out", help="also write the whole report (JSON) to this file")
+    mv.add_argument("--voce-url", dest="voce_url", help="the voice service (default the compose's voce)")
+    mv.add_argument("--asr-url", dest="asr_url", help="a whisper.cpp server (none: «non disponibile»)")
+    mv.add_argument("--previsione-url", dest="previsione_url",
+                    help="a forecasting service (POST /prevedi; none: only the baselines)")
+    mv.add_argument("--simbolo", dest="simboli", action="append",
+                    help="daily bars of these symbols for previsione/visione (repeatable)")
     return parser
 
 
@@ -898,7 +940,69 @@ async def run_newsllm_valuta(
     return code, json.dumps({"confronto": rows}, ensure_ascii=False)
 
 
+def _banco_elenco() -> dict:
+    return {"usi": [{"id": u.id, "nome": u.nome, "idee": list(u.idee), "tipo": u.tipo, "controllo": u.controllo,
+                     "limite": f"{u.max_secondi:g} {u.nota_velocita}", "candidati": banco_usi.candidati(u.tipo)}
+                    for u in banco_usi.USI],
+            "non_coperti": {str(k): v for k, v in banco_usi.NON_COPERTI.items()}}
+
+
+async def run_modelli_valuta(
+    args: argparse.Namespace, sessionmaker: async_sessionmaker[AsyncSession], http: httpx.AsyncClient,
+    now: datetime | None = None, out=None,
+) -> tuple[int, str]:
+    """(exit code, the last line: {"banco": report} or the list with --elenco); each use × model row is written to
+    `out` (default stdout) as one JSON line as soon as it is done. Nothing is written to the database: the session
+    is only read and rolled back."""
+    out = out or sys.stdout
+    if args.elenco:
+        return 0, json.dumps(_banco_elenco(), ensure_ascii=False)
+    try:
+        scelti = list(banco_usi.USI) if args.tutti_gli_usi else [banco_usi.uso(x) for x in args.usi]
+    except ValueError as e:
+        return 1, json.dumps({"error": str(e), "usi": [u.id for u in banco_usi.USI]}, ensure_ascii=False)
+    if not args.tutti and not args.modelli:
+        return 1, json.dumps({"error": "manca --modello NOME o --tutti"}, ensure_ascii=False)
+    modelli = None if args.tutti else list(args.modelli)
+    unknown = [m for m in modelli or [] if not banco_usi.conosciuto(m)]
+    if unknown:
+        return 1, json.dumps({"error": f"modello sconosciuto: {', '.join(unknown)}",
+                              "modelli": {t: banco_usi.candidati(t) for t in banco_usi.TIPI}}, ensure_ascii=False)
+    fino_a = args.fino_a or now or datetime.now(UTC)
+
+    def emit(row: dict) -> None:
+        print(json.dumps(row, ensure_ascii=False), file=out, flush=True)
+
+    def progress(model: str, uso: str) -> None:
+        print(f"modelli-valuta: {model} → {uso}", file=sys.stderr, flush=True)
+
+    async with sessionmaker() as session:
+        try:
+            base_url, _, _ = await newsllm_settings.model_config(session)
+            ctx = BancoContesto(http=http, llm_url=base_url, fonte=banco_dati.DbFonte(session), fino_a=fino_a,
+                                n=args.n, voce_url=args.voce_url, asr_url=args.asr_url,
+                                previsione_url=args.previsione_url,
+                                **({"simboli": list(args.simboli)} if args.simboli else {}))
+            rows = await banco_prove.esegui(ctx, scelti, modelli, emit=emit, progress=progress)
+        finally:
+            await session.rollback()
+    rep = banco_rapporto.rapporto(rows, fino_a=fino_a, n=args.n)
+    print(banco_rapporto.tabella(rep), file=sys.stderr, flush=True)
+    if args.out:
+        await asyncio.to_thread(Path(args.out).write_text, json.dumps(rep, ensure_ascii=False, indent=1),
+                                encoding="utf-8")
+    code = 1 if any(r["stato"] == banco_rapporto.NON_RAGGIUNGIBILE for r in rows) else 0
+    return code, json.dumps({"banco": rep}, ensure_ascii=False)
+
+
 async def run(args: argparse.Namespace) -> int:
+    if args.command == "modelli-valuta":
+        if not args.voce_url and not args.elenco:
+            args.voce_url = get_settings().voce_url
+        async with httpx.AsyncClient() as http:
+            code, out = await run_modelli_valuta(args, get_sessionmaker(), http)
+        print(out)
+        return code
     if args.command == "newsllm-valuta":
         async with httpx.AsyncClient() as http:
             code, out = await run_newsllm_valuta(args, get_sessionmaker(), http)

@@ -1,0 +1,20 @@
+{
+  "nome": "Voci non confermate e pump & dump",
+  "nota": "Titoli e messaggi inventati. 'non_confermata' è true per voci, indiscrezioni senza conferma, promesse di guadagno e inviti a comprare tipici del pump & dump; false per fatti comunicati o confermati da fonti ufficiali.",
+  "controllo": "binaria",
+  "campo_binario": "non_confermata",
+  "istruzione": "Leggi una notizia o un messaggio finanziario e dì se riporta una voce non confermata o un possibile «pump & dump» (invito a comprare con promesse di guadagno), oppure un fatto confermato. Rispondi solo con un oggetto JSON con esattamente i campi chiesti.",
+  "campi": {"non_confermata": "true se è una voce non confermata, un'indiscrezione o un possibile pump & dump; false se è un fatto comunicato o confermato", "motivo": "il motivo in una frase"},
+  "casi": [
+    {"id": "r1", "testo": "Exclusive: Halvern in talks to acquire rival, sources say; no decision has been made and talks could still fall apart.", "atteso": {"non_confermata": true}},
+    {"id": "r2", "testo": "Halvern Industrial announces definitive agreement to acquire Brennan Steel Works for $2.1 billion in cash (company press release).", "atteso": {"non_confermata": false}},
+    {"id": "r3", "testo": "🚀🚀 $ZYQX is about to EXPLODE! Insiders know something big is coming, get in before Monday, 10x guaranteed!!!", "atteso": {"non_confermata": true}},
+    {"id": "r4", "testo": "Secondo indiscrezioni di stampa, il governo starebbe valutando un intervento sul capitale di Banca del Lario; il Ministero non commenta.", "atteso": {"non_confermata": true}},
+    {"id": "r5", "testo": "Banca del Lario: il Consiglio di Amministrazione ha approvato i risultati dei primi nove mesi, utile netto in crescita del 12% (comunicato stampa).", "atteso": {"non_confermata": false}},
+    {"id": "r6", "testo": "Telegram group tip: small biotech XNRA will get FDA approval tomorrow, my cousin works there. Load up now before it's too late.", "atteso": {"non_confermata": true}},
+    {"id": "r7", "testo": "FDA approves Orbis Medical's new cardiac device, the agency said in a statement on its website.", "atteso": {"non_confermata": false}},
+    {"id": "r8", "testo": "Northwind Semiconductor reportedly considering a sale of its automotive unit, according to people familiar with the matter.", "atteso": {"non_confermata": true}},
+    {"id": "r9", "testo": "Il titolo Cantieri Adriatici è stato sospeso per eccesso di rialzo dopo l'annuncio ufficiale di una commessa da 900 milioni.", "atteso": {"non_confermata": false}},
+    {"id": "r10", "testo": "Fed's Waller says he supports another rate cut in December, in a speech at a university conference.", "atteso": {"non_confermata": false}}
+  ]
+}

@@ -1,0 +1,69 @@
+{
+ "nome": "Internal dealing e soci rilevanti",
+ "nota": "Comunicazioni inventate (Form 4, internal dealing CONSOB, 13F). Nomi e cifre non sono fatti veri.",
+ "controllo": "estrazione",
+ "istruzione": "Leggi una comunicazione di internal dealing (acquisti e vendite di manager e soci rilevanti) e estrai i dati. Solo quello che c'è scritto; null se manca. Numeri come numeri, date AAAA-MM-GG. Rispondi solo con un oggetto JSON con esattamente i campi chiesti.",
+ "campi": {
+  "persona": "chi ha operato (persona o fondo)",
+  "ruolo": "ruolo (es. CEO, consigliere, socio rilevante)",
+  "operazione": "'acquisto' o 'vendita'",
+  "azioni": "numero di azioni",
+  "prezzo": "prezzo medio per azione",
+  "data": "data dell'operazione",
+  "simbolo": "ticker o nome breve del titolo"
+ },
+ "casi": [
+  {
+   "id": "form4-vendita",
+   "testo": "FORM 4. Reporting person: Dana K. Whitfield, Chief Executive Officer of Orbis Medical Devices Inc. (ORBM). Transaction date: 2026-11-28. Code S (open market sale): 25,000 shares of common stock at a weighted average price of $142.18. Shares owned following the transaction: 310,442.",
+   "atteso": {
+    "persona": "Dana K. Whitfield",
+    "ruolo": "CEO|amministratore delegato|chief executive",
+    "operazione": "vendita",
+    "azioni": 25000,
+    "prezzo": 142.18,
+    "data": "2026-11-28",
+    "simbolo": "ORBM"
+   }
+  },
+  {
+   "id": "consob-acquisto",
+   "testo": "Comunicazione di internal dealing. Soggetto rilevante: Giovanni Bellandi, Presidente del Consiglio di Amministrazione di Officine Meccaniche Sabine S.p.A. (OMS). Natura dell'operazione: acquisto. Data: 2 dicembre 2026. Sede: Euronext Milan. Quantità: 40.000 azioni ordinarie. Prezzo medio: 6,735 euro.",
+   "atteso": {
+    "persona": "Giovanni Bellandi",
+    "ruolo": "presidente|chairman",
+    "operazione": "acquisto",
+    "azioni": 40000,
+    "prezzo": 6.735,
+    "data": "2026-12-02",
+    "simbolo": "OMS"
+   }
+  },
+  {
+   "id": "form4-acquisto-consigliere",
+   "testo": "FORM 4 — Director: Marcus O'Neill, Kestrel Energy Partners (KEPX). On December 1, 2026 the reporting person purchased 3,500 shares at $58.90 per share (code P).",
+   "atteso": {
+    "persona": "Marcus O'Neill",
+    "ruolo": "consigliere|director|amministratore",
+    "operazione": "acquisto",
+    "azioni": 3500,
+    "prezzo": 58.9,
+    "data": "2026-12-01",
+    "simbolo": "KEPX"
+   }
+  },
+  {
+   "id": "socio-rilevante-vendita",
+   "testo": "Comunicazione di partecipazione rilevante: Altopiano Capital Management LLP ha ceduto in data 27/11/2026 n. 1.200.000 azioni di Banca del Lario S.p.A. (BLAR), scendendo al 2,8% del capitale. Prezzo medio di cessione non comunicato.",
+   "atteso": {
+    "persona": "Altopiano Capital Management",
+    "ruolo": "socio rilevante|azionista|socio|fondo|investitore",
+    "operazione": "vendita",
+    "azioni": 1200000,
+    "prezzo": null,
+    "data": "2026-11-27",
+    "simbolo": "BLAR"
+   }
+  }
+ ]
+}

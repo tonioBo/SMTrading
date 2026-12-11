@@ -1,0 +1,131 @@
+{
+ "nome": "Racconto del podcast",
+ "nota": "Titoli inventati nello stile delle notizie del podcast. Il controllo è quello del podcast (podcast.narrazione.valida): una frase italiana per notizia, senza numeri, che nomina l'azienda ed è fedele al titolo. 'riferimento' sono frasi che il controllo accetta (esempio, e verifica del controllo nei test).",
+ "controllo": "podcast",
+ "casi": [
+  {
+   "id": "p1",
+   "edizione": "usa",
+   "notizie": [
+    {
+     "titolo": "Northwind Semiconductor shares jump after revenue beats estimates",
+     "simbolo": "NWSC",
+     "nome": "Northwind Semiconductor",
+     "tipo": "utili",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Fed expected to cut rates next week, traders bet",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "macro",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Morgan Stanley downgrades Orbis Medical to Equal-Weight",
+     "simbolo": "ORBM",
+     "nome": "Orbis Medical",
+     "tipo": "giudizio_analisti",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": true
+    },
+    {
+     "titolo": "Kestrel Energy raises quarterly dividend",
+     "simbolo": "KEPX",
+     "nome": "Kestrel Energy",
+     "tipo": "capitale_dividendi",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    }
+   ],
+   "riferimento": [
+    "Le azioni di Northwind Semiconductor salgono con decisione dopo ricavi migliori delle stime.",
+    "Gli operatori scommettono che la Fed potrebbe tagliare i tassi la prossima settimana.",
+    "Morgan Stanley abbassa il giudizio su Orbis Medical, portandolo a Equal-Weight.",
+    "Kestrel Energy alza il dividendo trimestrale per i suoi azionisti."
+   ]
+  },
+  {
+   "id": "p2",
+   "edizione": "ita",
+   "notizie": [
+    {
+     "titolo": "Halvern Industrial faces SEC probe over accounting",
+     "simbolo": "HLVN",
+     "nome": "Halvern Industrial",
+     "tipo": "legale_regolatorio",
+     "direzione": "negativa",
+     "grave": true,
+     "nostra": true
+    },
+    {
+     "titolo": "Cantieri Adriatici wins large navy contract",
+     "simbolo": "CADR.MI",
+     "nome": "Cantieri Adriatici",
+     "tipo": "prodotto_contratto",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "ECB holds rates steady, keeps door open to cuts",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "macro",
+     "direzione": "neutra",
+     "grave": false,
+     "nostra": false
+    }
+   ],
+   "riferimento": [
+    "Halvern Industrial è finita sotto indagine della SEC per questioni contabili.",
+    "Cantieri Adriatici si aggiudica una grande commessa per la marina militare.",
+    "La BCE lascia i tassi invariati e lascia aperta la porta a futuri tagli."
+   ]
+  },
+  {
+   "id": "p3",
+   "edizione": "usa",
+   "notizie": [
+    {
+     "titolo": "Jefferies raises Halvern Industrial price target to $95 from $80",
+     "simbolo": "HLVN",
+     "nome": "Halvern Industrial",
+     "tipo": "giudizio_analisti",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": true
+    },
+    {
+     "titolo": "Oil falls as OPEC+ agrees to raise output",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "macro",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Orbis Medical could face recall of cardiac device, report says",
+     "simbolo": "ORBM",
+     "nome": "Orbis Medical",
+     "tipo": "legale_regolatorio",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": true
+    }
+   ],
+   "riferimento": [
+    "Jefferies alza il prezzo obiettivo su Halvern Industrial.",
+    "Il petrolio scende: l'OPEC+ ha trovato l'accordo e la produzione dovrebbe aumentare.",
+    "Secondo un articolo, per Orbis Medical si profila il possibile richiamo di un dispositivo cardiaco."
+   ]
+  }
+ ]
+}

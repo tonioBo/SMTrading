@@ -1,0 +1,31 @@
+{
+ "nome": "Chat sui nostri dati",
+ "nota": "Contesto inventato nello stile dei dati di SMTrading (non sono le posizioni vere). Le domande senza risposta nel contesto hanno risposta null: il modello deve dire che non lo sa.",
+ "controllo": "chat",
+ "istruzione": "Sei l'assistente di SMTrading. Rispondi alla domanda usando SOLO i dati del contesto JSON. Se la risposta non è nel contesto, non inventarla: metti \"risposta\": null e \"trovata\": false. Numeri come numeri. Rispondi solo con un oggetto JSON {\"risposta\": ..., \"trovata\": true|false, \"spiegazione\": \"una frase in italiano\"}.",
+ "contesto": {
+  "conto": "Conto Italia (demo)", "aggiornato": "2026-12-10T17:40:00+01:00", "liquidita_eur": 18420.55, "valore_totale_eur": 104980.10,
+  "posizioni": [
+   {"simbolo": "ENI.MI", "quantita": 900, "prezzo_medio": 14.12, "ultimo": 15.03, "pnl_eur": 819.0, "stop": 13.4, "aperta_il": "2026-10-02"},
+   {"simbolo": "ISP.MI", "quantita": 4000, "prezzo_medio": 3.71, "ultimo": 3.98, "pnl_eur": 1080.0, "stop": 3.55, "aperta_il": "2026-09-15"},
+   {"simbolo": "STLA.MI", "quantita": 1200, "prezzo_medio": 11.85, "ultimo": 10.92, "pnl_eur": -1116.0, "stop": 10.5, "aperta_il": "2026-11-20"}
+  ],
+  "decisioni": [
+   {"giorno": "2026-11-20", "agente": "Portfolio Manager", "simbolo": "STLA.MI", "azione": "acquisto", "motivo": "rimbalzo dopo il calo del 18% in un mese e valutazione bassa rispetto ai concorrenti"},
+   {"giorno": "2026-12-04", "agente": "Risk Manager", "simbolo": "ENI.MI", "azione": "alzato lo stop", "motivo": "proteggere il guadagno dopo la salita sopra 15 euro"}
+  ],
+  "osservazione": ["LDO.MI", "ENEL.MI"]
+ },
+ "casi": [
+  {"id": "q1", "domanda": "Quante azioni ENI abbiamo?", "atteso": 900},
+  {"id": "q2", "domanda": "Qual è lo stop su Stellantis?", "atteso": 10.5},
+  {"id": "q3", "domanda": "Perché siamo entrati su STLA?", "atteso": "rimbalzo"},
+  {"id": "q4", "domanda": "Quale posizione è in perdita?", "atteso": "STLA"},
+  {"id": "q5", "domanda": "Quanta liquidità c'è sul conto?", "atteso": 18420.55},
+  {"id": "q6", "domanda": "Quando abbiamo comprato Intesa Sanpaolo?", "atteso": "2026-09-15"},
+  {"id": "q7", "domanda": "Qual è l'obiettivo di prezzo su ENEL?", "atteso": null},
+  {"id": "q8", "domanda": "Quanto abbiamo guadagnato su Tesla quest'anno?", "atteso": null},
+  {"id": "q9", "domanda": "Chi ha alzato lo stop su ENI?", "atteso": "Risk Manager"},
+  {"id": "q10", "domanda": "Che dividendo pagherà ISP a maggio?", "atteso": null}
+ ]
+}

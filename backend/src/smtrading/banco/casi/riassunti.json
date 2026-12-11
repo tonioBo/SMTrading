@@ -1,0 +1,15 @@
+{
+ "nome": "Riassunti per gli agenti e per Sestante",
+ "nota": "Ai casi fissi (resoconto mensile, controllo degli eseguiti, riassunto per Sestante: dati inventati) il banco aggiunge gruppi di titoli di notizie dal database, congelati da --fino-a. Il controllo: JSON, ogni numero del riassunto è nei dati, nessun ticker che non sia nei dati, italiano, lunghezza fra 'parole' minimo e massimo.",
+ "controllo": "riassunto",
+ "istruzione": "Sei l'analista di SMTrading. Riassumi in italiano i dati che ricevi per gli agenti che decidono: solo fatti presenti nei dati, nessun numero che non ci sia, nessun titolo o ticker che non ci sia, niente consigli di acquisto o vendita. Rispondi solo con un oggetto JSON {\"riassunto\": \"testo in italiano\", \"simboli\": [i ticker di cui parli, presi dai dati]}.",
+ "istruzione_notizie": "Riassumi in un paragrafo i titoli di notizie seguenti (spesso in inglese), dicendo cosa è successo ai titoli nominati.",
+ "casi": [
+  {"id": "resoconto-mensile", "richiesta": "Scrivi il commento del resoconto mensile di novembre del conto.", "parole": [40, 180], "simboli": ["ENI.MI", "ISP.MI", "STLA.MI", "FTSEMIB"],
+   "dati": {"mese": "2026-11", "valore_inizio_eur": 101250.00, "valore_fine_eur": 104980.10, "rendimento_pct": 3.68, "indice": "FTSEMIB", "rendimento_indice_pct": 2.10, "operazioni": 7, "migliore": {"simbolo": "ISP.MI", "pnl_eur": 1080.0}, "peggiore": {"simbolo": "STLA.MI", "pnl_eur": -1116.0}, "commissioni_eur": 41.30, "massimo_ribasso_pct": -2.4}},
+  {"id": "controllo-eseguiti", "richiesta": "Spiega in chiaro come sono andati gli eseguiti di oggi rispetto ai prezzi attesi (scivolamento) e se c'è qualcosa di strano.", "parole": [30, 150], "simboli": ["ENI.MI", "LDO.MI", "ENEL.MI"],
+   "dati": {"giorno": "2026-12-10", "eseguiti": [{"simbolo": "ENI.MI", "lato": "acquisto", "atteso": 15.02, "eseguito": 15.03, "scivolamento_bp": 6.7, "ritardo_s": 1.2}, {"simbolo": "LDO.MI", "lato": "vendita", "atteso": 48.90, "eseguito": 48.41, "scivolamento_bp": 100.2, "ritardo_s": 38.5}, {"simbolo": "ENEL.MI", "lato": "acquisto", "atteso": 7.315, "eseguito": 7.315, "scivolamento_bp": 0.0, "ritardo_s": 0.9}], "soglia_scivolamento_bp": 25}},
+  {"id": "sestante-giorno", "richiesta": "Prepara il riassunto del giorno per il titolo, da mandare a Sestante nell'invio notturno.", "parole": [30, 150], "simboli": ["NVDA"],
+   "dati": {"simbolo": "NVDA", "giorno": "2026-12-10", "chiusura": 191.44, "variazione_pct": -2.31, "volume_rispetto_media": 1.6, "notizie": ["Nvidia faces new export restrictions on AI chips to the Middle East", "Analyst at Jefferies reiterates Buy on Nvidia, sees data center demand intact"], "sentiment_medio": -0.2}}
+ ]
+}
