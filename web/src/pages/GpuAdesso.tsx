@@ -98,7 +98,9 @@ function Lavoro({ l, now }: { l: Adesso["lavori"][number]; now: Date }) {
       </div>
     );
   }
-  const what = l.lavoro === "giro" ? "Giro di classificazione delle notizie nuove" : "Recupero notturno: un lotto di notizie passate";
+  const what = l.lavoro === "giro" ? "Giro di classificazione delle notizie nuove"
+    : l.lavoro === "fonti_eu" ? "Traduzione delle fonti europee"
+    : "Recupero notturno: un lotto di notizie passate";
   const fatti = l.fatti ?? 0;
   const totale = l.totale ?? 0;
   return (

@@ -30,6 +30,7 @@ from smtrading.admin.routes_equity_history import router as equity_history_route
 from smtrading.admin.routes_explore import router as explore_router
 from smtrading.admin.routes_fees import router as fees_router
 from smtrading.admin.routes_flow import router as flow_router
+from smtrading.admin.routes_fonti_eu import router as fonti_eu_router
 from smtrading.admin.routes_goals import router as goals_router
 from smtrading.admin.routes_gpu import router as gpu_router
 from smtrading.admin.routes_halts import router as halts_router
@@ -295,6 +296,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
     app.include_router(neurograph_raccolta_router)  # «Raccolta per il Sestante»: admin only, never MCP
     app.include_router(lab_snapshot_router)  # the lab's nightly snapshot (Sestante switch): admin only, never MCP
     app.include_router(podcast_router)  # the daily podcast (on «Elaborazioni GPU»): reads for every user, generation admin only
+    app.include_router(fonti_eu_router)  # «Fonti europee» (uso 5) on «Elaborazioni GPU»: reads for every user
     app.include_router(gpu_router)  # «Elaborazioni GPU» (the local model): reads for every user, switches admin only; never MCP
     app.include_router(options_router)  # the option chain (404 while options are off): portal only, never MCP
     app.include_router(storico_router)  # «Storico dei prezzi»: admin only, never MCP

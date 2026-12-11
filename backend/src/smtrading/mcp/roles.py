@@ -30,6 +30,8 @@ get_events_history to the PM; get_events_history to the RM; get_macro_history to
 
 get_portfolio_risk (Sestante, owner decision of 05/12): PM and RM.
 
+get_news_europa (uso 5 della scheda da 16 GB, owner decision of 11/12): News Analyst, PM, RM and Market Analyst.
+
 get_active_signals (owner decision of 04-05/12, the «Segnali» computation in one call): PM,
 RM, CEO and Market Analyst.
 
@@ -113,6 +115,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_regime",  # §C24: the PM's context when the Market Analyst's briefing is missing
         "get_portfolio_risk",  # 05/12: the whole portfolio's daily VaR/ES and risk shares (Sestante)
         "get_news_history", "get_events_history",
+        "get_news_europa",  # 11/12 uso 5: the European account's sources, translated by the local model
         "get_active_signals",
         "get_lab_status",
     },
@@ -123,6 +126,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_short_check", "get_target_cost_check", "get_trend_status",
         "get_events_history",
         "get_portfolio_risk",  # 05/12: the whole portfolio's daily VaR/ES and risk shares (Sestante)
+        "get_news_europa",  # 11/12 uso 5
         "get_active_signals",
         "get_lab_status",
     },
@@ -138,12 +142,14 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_trend_status", "get_market_link", "get_sentiment", "get_news_world",
         "get_active_signals",
         "check_tradable",  # §C24 systematic research: check before proposing (04/12)
+        "get_news_europa",  # 11/12 uso 5
     },
     "news_analyst": COMMON | {
         "get_news", "get_earnings_calendar", "get_dividends", "get_fundamentals",
         "get_news_world", "get_sentiment", "get_positions", "list_watchlists", "get_quote",
         "get_instrument", "search_instruments",
         "get_news_history", "get_events_history", "get_sentiment_history",
+        "get_news_europa",  # 11/12 uso 5
     },
     "quant_researcher": COMMON | _RESEARCH_RUNS | _NEUROGRAPH | _STORICO | _STORICO_DATI | {
         "get_backtest", "list_backtests", "get_research", "list_research", "get_bars",

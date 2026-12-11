@@ -53,9 +53,9 @@ async def test_model_per_job_default_4b_whitelisted_and_versions(db_session):
     from smtrading.connectors.service import update_connector
 
     assert await settings.load_models(db_session) == {"classificazione": "qwen3-4b-instruct-2507",
-                                                      "podcast": "qwen3-4b-instruct-2507"}
+                                                      "podcast": "qwen3-4b-instruct-2507", "fonti_eu": None}
     out = await settings.save_models(db_session, {"podcast": "qwen3-14b"})
-    assert out == {"classificazione": "qwen3-4b-instruct-2507", "podcast": "qwen3-14b"}
+    assert out == {"classificazione": "qwen3-4b-instruct-2507", "podcast": "qwen3-14b", "fonti_eu": None}
     assert await settings.current_version(db_session) == f"{PROMPT_VERSION}|qwen3-4b-instruct-2507"
     await settings.save_models(db_session, {"classificazione": "qwen3-30b-a3b-instruct-2507"})
     assert await settings.job_model(db_session, "classificazione") == "qwen3-30b-a3b-instruct-2507"

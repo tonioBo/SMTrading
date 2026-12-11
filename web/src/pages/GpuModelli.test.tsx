@@ -48,6 +48,24 @@ describe("GpuModelli", () => {
     expect(screen.getByTestId("gpu-modello-podcast")).toHaveTextContent("Qwen3 14B (9 GB");
   });
 
+  it("the European sources' translation has no model until chosen; «nessun modello» sends an empty name", async () => {
+    render(<GpuModelli s={{ modelli: { scelti: { classificazione: "qwen3-4b-instruct-2507",
+      podcast: "qwen3-4b-instruct-2507", fonti_eu: null }, opzionali: ["fonti_eu"], disponibili: DISPONIBILI,
+      predefinito: "qwen3-4b-instruct-2507" } } as GpuStatus} />);
+    const eu = screen.getByLabelText("Traduzione fonti europee") as HTMLSelectElement;
+    expect(eu.value).toBe("");
+    expect(within(eu).getAllByRole("option")).toHaveLength(4);
+    expect(within(screen.getByLabelText("Classificazione delle notizie")).getAllByRole("option")).toHaveLength(3);
+    await userEvent.selectOptions(eu, "qwen3-14b");
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cambia modello" }));
+    expect(hooks.save.mock.calls[0][0]).toEqual({ fonti_eu: "qwen3-14b" });
+  });
+
+  it("an older backend without the European job shows only its jobs", () => {
+    render(<GpuModelli s={gpu()} />);
+    expect(screen.queryByLabelText("Traduzione fonti europee")).toBeNull();
+  });
+
   it("nothing from an older backend without the models", () => {
     const { container } = render(<GpuModelli s={{} as GpuStatus} />);
     expect(container).toBeEmptyDOMElement();

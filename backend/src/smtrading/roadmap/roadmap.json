@@ -1357,6 +1357,16 @@
           "kind": "lavoro"
         },
         {
+          "title": "Fonti europee per il conto Europa",
+          "status": "in_corso",
+          "detail": "Uso 5 della scheda nuova, approvato da Matteo l'11/12: notizie da fonti ufficiali europee nella lingua originale (per ora i comunicati della BCE; l’agenzia di stampa italiana in attesa di decisione sui termini; i feed dei comunicati delle società li aggiunge Matteo), nell'archivio delle notizie, tradotte in italiano dal modello locale e collegate ai titoli del conto Europa. Gli agenti le leggono con get_news_europa. Tutto spento finché le prove dei modelli non dicono quale usare.",
+          "refs": [
+            "docs/superpowers/specs/2026-12-11-fonti-europee-design.md"
+          ],
+          "owner": "entrambi",
+          "kind": "lavoro"
+        },
+        {
           "title": "Avvisi e registro dei movimenti di soldi sui conti reali",
           "status": "fatto",
           "detail": "Decisione di Matteo del 10/12: avviso Telegram, anche di notte, quando entrano o escono soldi dai conti reali. Per Alpaca i movimenti (versamenti, prelievi, interessi della liquidità, dividendi) entrano da soli nel nostro registro; per eToro, dove si possono solo dedurre dalla cassa, arriva l'avviso e la registrazione resta dal portale.",

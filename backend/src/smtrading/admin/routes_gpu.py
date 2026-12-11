@@ -5,7 +5,8 @@ last saw.
 
     GET /api/elaborazioni-gpu
         {interruttori: {modello, classificazione, sentinella, recupero, podcast, podcast_ita, podcast_usa (the podcast's: on by default)},
-         modelli: {scelti: {classificazione, podcast}, disponibili: [{nome, etichetta}], predefinito},
+         modelli: {scelti: {classificazione, podcast, fonti_eu (None: no model)}, disponibili: [{nome, etichetta}],
+                  predefinito, opzionali},
          modello: {indirizzo, nome, versione, raggiungibile, caricato, controllato_at, ultima_risposta,
                    irraggiungibile_da, ultimo_errore},
          classificazione: {ultimo_giro, in_coda, oggi, errori_oggi, gravi_oggi, secondi_per_notizia, ogni_minuti,
@@ -22,7 +23,7 @@ last saw.
     PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?, podcast?, podcast_ita?,
         podcast_usa?} -> as GET;
         `modello` is the `local_llm` connector's `enabled`; audited («admin:elaborazioni_gpu»)
-    PUT /api/elaborazioni-gpu/modelli {classificazione?, podcast?} -> as GET
+    PUT /api/elaborazioni-gpu/modelli {classificazione?, podcast?, fonti_eu?} -> as GET (fonti_eu: "" = no model)
         the model of each job, one of `newsllm.client.MODELS` (owner's request of 10/12, the 16 GB card); admin only,
         audited («admin:elaborazioni_gpu_modelli»). A new model of the classification is a new version: the lab sees
         the news read by that model only, the archive is read again at night (`recupero`).
@@ -67,6 +68,7 @@ class SwitchesIn(BaseModel):
 class ModelsIn(BaseModel):
     classificazione: str | None = None
     podcast: str | None = None
+    fonti_eu: str | None = None  # optional job: "" = no model (smtrading.fontieu)
 
 
 def _iso(t: datetime | None) -> str | None:
@@ -115,7 +117,7 @@ async def _dto(session: AsyncSession) -> dict[str, Any]:
     secs = (await session.scalar(select(func.avg(NewsClassification.seconds)).where(cur, today)))
     return {
         "interruttori": sw,
-        "modelli": {"scelti": models, "predefinito": default_model,
+        "modelli": {"scelti": models, "predefinito": default_model, "opzionali": sorted(settings.OPTIONAL_JOBS),
                     "disponibili": [{"nome": n, "etichetta": e} for n, e in client.MODELS.items()]},
         "modello": {"indirizzo": base_url, "nome": model, "versione": version,
                     "raggiungibile": probe.get("raggiungibile"), "caricato": probe.get("caricato"),
@@ -208,7 +210,9 @@ async def put_models(body: ModelsIn, user: CurrentUser, session: DbSession) -> d
     if not changes:
         raise _invalid("modelli", "indica il modello di almeno un lavoro")
     for k, v in changes.items():
-        if v not in client.MODELS:
+        if v == "" and k in settings.OPTIONAL_JOBS:
+            changes[k] = None  # back to «nessun modello»: the job does nothing
+        elif v not in client.MODELS:
             raise _invalid(k, f"modello sconosciuto: scegline uno fra {', '.join(client.MODELS)}")
     await settings.save_models(session, changes)
     await write_audit(session, agent_id=None, method="admin:elaborazioni_gpu_modelli",

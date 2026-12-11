@@ -41,10 +41,13 @@ export interface GpuGiro {
 }
 
 /** the jobs whose model is chosen on the page (backend `newsllm.settings.JOBS`) */
-export type GpuJob = "classificazione" | "podcast";
+export type GpuJob = "classificazione" | "podcast" | "fonti_eu";
 
 export interface GpuModelli {
-  scelti: Record<GpuJob, string>;
+  /** null: an optional job without a model (it does nothing); absent: an older backend without that job */
+  scelti: Partial<Record<GpuJob, string | null>>;
+  /** the jobs that may have no model (`newsllm.settings.OPTIONAL_JOBS`) */
+  opzionali?: GpuJob[];
   /** the whitelist: the models llama-swap serves (tools/windows/llm/config.yaml) */
   disponibili: { nome: string; etichetta: string }[];
   predefinito: string;
@@ -136,9 +139,53 @@ export function useSaveGpuModels() {
   });
 }
 
+/** «Fonti europee» (uso 5, `/api/elaborazioni-gpu/fonti-eu`): the European sources for the European account, each with
+ * its own switch (all off after deploy) and the outcome of its terms check. */
+export interface FonteEu {
+  codice: string;
+  nome: string;
+  url: string;
+  lingua: string;
+  paese: string;
+  termini: string;
+  esito_termini: "consentita" | "dubbia" | "da_verificare";
+  simbolo: string | null;
+  acceso: boolean;
+  ultima: { voci: number; nuove: number; errore: string | null } | null;
+}
+
+export interface FontiEu {
+  acceso: boolean;
+  modello: string | null;
+  fonti: FonteEu[];
+  raccolta: { at: string | null; ogni_minuti: number };
+  traduzione: { at?: string; tradotte?: number; errori?: number; esito?: string } | null;
+  in_coda: number | null;
+  oggi: number;
+}
+
+const fontiKey = [...key, "fonti-eu"] as const;
+
+export function useFontiEu() {
+  return useQuery({
+    queryKey: fontiKey,
+    queryFn: () => apiFetch<FontiEu>("/api/elaborazioni-gpu/fonti-eu"),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useSaveFontiEu() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { fonti_eu?: boolean; fonti?: Record<string, boolean> }) =>
+      apiFetch<FontiEu>("/api/elaborazioni-gpu/fonti-eu", { method: "PUT", body }),
+    onSuccess: (data) => qc.setQueryData(fontiKey, data),
+  });
+}
+
 /** The panel «Adesso» (`/api/elaborazioni-gpu/adesso`, viewer included): the work running now on the GPU, the next
  * one, the model and tonight's backfill. Polled every ADESSO_POLL_MS while the tab is visible, never while hidden. */
-export type GpuLavoro = "giro" | "recupero" | "podcast";
+export type GpuLavoro = "giro" | "recupero" | "podcast" | "fonti_eu";
 
 export interface GpuAdesso {
   ora: string;
