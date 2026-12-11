@@ -1,0 +1,286 @@
+"""Uso 6, the worker job «documenti societari» (spec 2026-12-11-documenti-societari-design): nothing while its switch
+(or the master) is off; with no model chosen nothing but its state saying so; otherwise the new official documents of
+the symbols that matter on the real-money accounts are read once by the local model, piece by piece, into a card
+whose facts carry only numbers found in the text. A model that does not answer leaves no row."""
+
+import json
+import uuid
+from datetime import UTC, date, datetime
+from decimal import Decimal as D
+
+import httpx
+import pytest
+from redis.asyncio import Redis
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from smtrading.brokers.models import BrokerLink
+from smtrading.common.db import make_engine
+from smtrading.connectors.models import Connector
+from smtrading.datasources import gateway
+from smtrading.datasources import sec_edgar as sec
+from smtrading.documenti import job as djob
+from smtrading.documenti import schede
+from smtrading.documenti.models import DocumentCard
+from smtrading.instruments.models import AssetClass, Instrument
+from smtrading.newsllm import settings
+from smtrading.newsllm.settings import _put
+from smtrading.portfolios.models import Portfolio
+from smtrading.positions.models import Position
+
+NOW = datetime(2026, 12, 11, 15, 0, tzinfo=UTC)
+CIK = 4321
+BASE = f"{sec.ARCHIVES}/{CIK}"
+SUBMISSIONS = {"cik": str(CIK), "filings": {"recent": {
+    "form": ["8-K", "10-Q", "8-K", "4"],
+    "filingDate": ["2026-12-04", "2026-11-05", "2026-06-01", "2026-12-05"],
+    "reportDate": ["2026-12-04", "2026-09-30", "", ""],
+    "acceptanceDateTime": ["", "", "", ""],
+    "accessionNumber": ["0004321-26-000001", "0004321-26-000002", "0004321-26-000003", "0004321-26-000004"],
+    "primaryDocument": ["k.htm", "q.htm", "old.htm", "f4.xml"],
+    "items": ["2.02,9.01", "", "8.01", ""],
+    "primaryDocDescription": ["", "", "", ""]}}}
+K_DIR, Q_DIR = f"{BASE}/000432126000001", f"{BASE}/000432126000002"
+PRESS = "<p>ACME reported revenue of $1,234.5 million, up 12%. The board approved a $500 million buyback.</p>"
+QUARTER = ("<div>Item 2. Management's Discussion and Analysis</div><p>Net sales were $980 million.</p>"
+           "<div>Item 3. Quantitative and Qualitative Disclosures</div><p>Rates.</p>")
+
+
+def piece_answer(**over) -> str:
+    raw = {"fatti": [{"testo": "Ricavi 1,234.5 milioni (+12%)", "numeri": ["1,234.5", "12"]},
+                     {"testo": "Riacquisto per 500 milioni", "numeri": ["500"]},
+                     {"testo": "Utile per azione 7.77 dollari", "numeri": ["7.77"]}],
+           "segnali_allarme": [], "impatto": "positivo", "motivo": "Ricavi in crescita e riacquisto"}
+    raw.update(over)
+    return json.dumps(raw)
+
+
+@pytest.fixture
+async def env(fresh_db, redis_url, monkeypatch):
+    for k, v in (("DATABASE_URL", fresh_db), ("REDIS_URL", redis_url), ("MASTER_KEY", "test-master-key"),
+                 ("ADMIN_EMAIL", "admin@example.com"), ("ADMIN_PASSWORD", "test-password")):
+        monkeypatch.setenv(f"SMT_{k}", v)
+    sec.SecEdgar.reset_process_state()
+    engine = make_engine(fresh_db)
+    sm = async_sessionmaker(engine, expire_on_commit=False)
+    redis = Redis.from_url(redis_url)
+    await redis.flushdb()
+
+    class Env:
+        pass
+
+    e = Env()
+    e.sm, e.redis = sm, redis
+    e.chats, e.replies, e.others = [], [], []
+    e.down = False
+    e.routes = {
+        sec.TICKERS_URL: {"0": {"cik_str": CIK, "ticker": "ACME", "title": "Acme Corp"}},
+        sec.SUBMISSIONS_URL.format(cik=CIK): SUBMISSIONS,
+        f"{K_DIR}/index.json": {"directory": {"item": [{"name": "k.htm"}, {"name": "acme-ex991.htm"}]}},
+        f"{K_DIR}/k.htm": "<p>Item 2.02 Results of Operations. See Exhibit 99.1.</p>",
+        f"{K_DIR}/acme-ex991.htm": PRESS,
+        f"{Q_DIR}/q.htm": QUARTER,
+    }
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        url = str(req.url)
+        if req.url.host == "host.docker.internal":
+            if e.down:
+                raise httpx.ConnectError("refused")
+            if req.url.path == "/running":
+                return httpx.Response(200, json={"running": []})
+            if req.url.path == "/v1/models":
+                return httpx.Response(200, json={"data": [{"id": "qwen3-14b"}]})
+            body = json.loads(req.content)
+            e.chats.append(body)
+            if body["response_format"]["json_schema"]["name"] == "sintesi_documento":
+                return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(
+                    {"impatto": "neutro", "motivo": "Sintesi"})}}]})
+            r = e.replies.pop(0) if e.replies else piece_answer()
+            if isinstance(r, Exception):
+                raise r
+            return httpx.Response(200, json={"choices": [{"message": {"content": r}}]})
+        e.others.append(url)
+        for prefix, body in e.routes.items():
+            if url.startswith(prefix):
+                if isinstance(body, (dict, list)):
+                    return httpx.Response(200, json=body)
+                return httpx.Response(200, text=body)
+        return httpx.Response(404, text="nf")
+
+    monkeypatch.setattr(gateway, "client_factory",
+                        lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    async with sm() as s:
+        s.add(Instrument(symbol="ACME", name="Acme Corp", asset_class=AssetClass.us_equity, market="NASDAQ",
+                         currency="USD"))
+        await s.commit()
+
+    async def switches(**on):
+        async with sm() as s:
+            await settings.save_switches(s, on)
+            await s.commit()
+
+    async def model(name):
+        async with sm() as s:
+            await settings.save_models(s, {"documenti": name})
+            await s.commit()
+
+    e.switches, e.model = switches, model
+    yield e
+    await redis.flushdb()
+    await redis.aclose()
+    await engine.dispose()
+
+
+def job(env, symbols=("ACME",)) -> djob.DocumentiJob:
+    async def simboli(_session):
+        return list(symbols)
+    return djob.DocumentiJob(env.sm, env.redis, clock=lambda: NOW, simboli=simboli)
+
+
+async def cards(env) -> list[DocumentCard]:
+    async with env.sm() as s:
+        return list((await s.scalars(select(DocumentCard).order_by(DocumentCard.id))).all())
+
+
+async def state(env) -> dict:
+    async with env.sm() as s:
+        return await schede.load_state(s)
+
+
+async def test_off_does_nothing(env):
+    await env.model("qwen3-14b")
+    await env.switches(modello=True)  # its own switch off
+    assert await job(env).tick() is None
+    await env.switches(modello=False, documenti=True)  # the master off
+    assert await job(env).tick() is None
+    assert env.chats == [] and env.others == [] and await cards(env) == []
+
+
+async def test_no_model_chosen_says_so_and_asks_nothing(env):
+    await env.switches(modello=True, documenti=True)
+    async with env.sm() as s:  # another job's model is never borrowed
+        await settings.save_models(s, {"classificazione": "qwen3-14b", "podcast": "qwen3-14b"})
+        await s.commit()
+    out = await job(env).tick()
+    assert out == {"esito": "nessun modello scelto"}
+    assert env.chats == [] and env.others == [] and await cards(env) == []
+    assert (await state(env))["esito"] == "nessun modello scelto"
+
+
+async def test_reads_new_documents_once_into_verified_cards(env):
+    await env.switches(modello=True, documenti=True)
+    await env.model("qwen3-14b")
+    out = await job(env).tick()
+    assert out["letti"] == 2 and out["errori"] == 0
+    rows = await cards(env)
+    assert [(r.tipo, r.data, r.esito) for r in rows] == [("8-K", date(2026, 12, 4), "ok"),
+                                                       ("10-Q", date(2026, 11, 5), "ok")]
+    k = rows[0]
+    assert k.simbolo == "ACME" and k.fonte == "sec_edgar" and k.voci == ["2.02", "9.01"]
+    assert k.modello == "qwen3-14b" and k.versione.endswith("|qwen3-14b") and k.parti == 1
+    assert k.impatto == "positivo"
+    assert [f["testo"] for f in k.scheda["fatti_chiave"]] == ["Ricavi 1,234.5 milioni (+12%)",
+                                                            "Riacquisto per 500 milioni"]
+    assert k.scheda["fatti_scartati"] == 1  # 7.77 is not in the filing
+    # the press release exhibit was read with the 8-K, in the question
+    assert "$1,234.5 million" in env.chats[0]["messages"][-1]["content"]
+    assert all(c["model"] == "qwen3-14b" for c in env.chats)
+    # the 10-Q: its MD&A only
+    q_question = env.chats[1]["messages"][-1]["content"]
+    assert "Net sales were $980 million." in q_question and "Rates." not in q_question
+    # the old 8-K (before the look-back) and the Form 4 are never read
+    assert not any("old.htm" in u or "f4.xml" in u for u in env.others)
+
+    n = len(env.chats)
+    again = await job(env).tick()
+    assert again["letti"] == 0 and len(env.chats) == n  # read once
+    st = await state(env)
+    assert st["esito"] == "ok" and st["ultimo_giro"]["letti"] == 0
+
+    async with env.sm() as s:
+        got = await schede.read_cards(s, "acme")
+        assert [c["tipo"] for c in got] == ["8-K", "10-Q"]
+        assert got[0]["fatti_chiave"][0]["numeri"] == ["1,234.5", "12"] and got[0]["motivo"]
+        assert await schede.read_cards(s, "ACME", since=date(2026, 12, 1)) == got[:1]
+        assert (await schede.latest_by_symbol(s, ["ACME", "ZZZ"], per_symbol=1)) == {"ACME": got[:1], "ZZZ": []}
+
+
+async def test_long_document_in_pieces_then_a_summary(env, monkeypatch):
+    monkeypatch.setattr(djob, "PEZZO_CARATTERI", 60)
+    await env.switches(modello=True, documenti=True)
+    await env.model("qwen3-14b")
+    await job(env).tick()
+    k = (await cards(env))[0]
+    assert k.parti >= 2
+    names = [c["response_format"]["json_schema"]["name"] for c in env.chats]
+    assert names.count("sintesi_documento") == 2  # one per document
+    assert (k.impatto, k.scheda["motivo"]) == ("neutro", "Sintesi")
+
+
+async def test_model_down_leaves_no_row_and_retries_later(env):
+    await env.switches(modello=True, documenti=True)
+    await env.model("qwen3-14b")
+    env.down = True
+    out = await job(env).tick()
+    assert out["letti"] == 0 and await cards(env) == []
+    assert "non risponde" in (await state(env))["esito"]
+    env.down = False
+    assert (await job(env).tick())["letti"] == 2
+
+
+async def test_unreadable_answer_is_an_error_row_never_asked_again(env):
+    await env.switches(modello=True, documenti=True)
+    await env.model("qwen3-14b")
+    env.replies.extend(["not json", "nemmeno questo"])
+    out = await job(env).tick()
+    assert out["errori"] == 2
+    rows = await cards(env)
+    assert {r.esito for r in rows} == {"errore"} and all(r.scheda is None for r in rows)
+    n = len(env.chats)
+    await job(env).tick()
+    assert len(env.chats) == n
+    async with env.sm() as s:
+        assert await schede.read_cards(s, "ACME") == []  # the agents never see an error
+
+
+async def test_eu_press_releases_only_with_their_switch(env):
+    rss = ("<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>IR</title><item><title>Risultati 9 mesi"
+           "</title><link>https://ir.example.it/cs/9m</link><pubDate>Tue, 08 Dec 2026 07:00:00 +0100</pubDate>"
+           "</item></channel></rss>")
+    env.routes.update({"https://ir.example.it/robots.txt": "User-agent: *\nAllow: /\n",
+                       "https://ir.example.it/feed.xml": rss,
+                       "https://ir.example.it/cs/9m": "<p>Ricavi a 1.234,5 milioni di euro, +12%.</p>"})
+    async with env.sm() as s:
+        await _put(s, schede.FONTI_UE_KEY, {"ENI.MI": ["https://ir.example.it/feed.xml"]})
+        await s.commit()
+    await env.switches(modello=True, documenti=True)
+    await env.model("qwen3-14b")
+    env.replies.append(piece_answer(fatti=[{"testo": "Ricavi 1.234,5 milioni (+12%)", "numeri": ["1.234,5"]}]))
+    await job(env, symbols=("ENI.MI",)).tick()
+    assert not any("ir.example.it" in u for u in env.others) and await cards(env) == []
+    await env.switches(documenti_ue=True)
+    out = await job(env, symbols=("ENI.MI",)).tick()
+    assert out["letti"] == 1
+    c = (await cards(env))[0]
+    assert (c.fonte, c.tipo, c.simbolo, c.link) == ("comunicati_ue", "comunicato", "ENI.MI",
+                                                    "https://ir.example.it/cs/9m")
+    assert [f["testo"] for f in c.scheda["fatti_chiave"]] == ["Ricavi 1.234,5 milioni (+12%)"]
+
+
+async def test_default_symbols_are_the_real_money_ones(env):
+    async with env.sm() as s:
+        for kind, sym, code in (("alpaca_live", "ACME", "REA"), ("alpaca_paper", "PAPR", "PAP")):
+            if sym != "ACME":
+                s.add(Instrument(symbol=sym, name=sym, asset_class=AssetClass.us_equity, market="NASDAQ",
+                                 currency="USD"))
+            link = BrokerLink(name=f"L-{uuid.uuid4().hex[:8]}", kind=kind)
+            s.add(link)
+            await s.flush()
+            p = Portfolio(name=f"P-{uuid.uuid4().hex[:6]}", code=code, broker_link_id=link.id)
+            s.add(p)
+            await s.flush()
+            s.add(Position(portfolio_id=p.id, symbol=sym, qty=D(3), avg_price=D(10)))
+        await s.commit()
+        assert await djob.simboli_reali(s) == ["ACME"]
+        assert int(await s.scalar(select(func.count()).select_from(Connector))) > 0

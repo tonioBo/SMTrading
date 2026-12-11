@@ -74,6 +74,18 @@ const SWITCHES: Record<GpuSwitch, { label: string; on: string; off: string; what
     off: "Spegnere il recupero notturno?",
     what: "Fra le 00:30 e le 06:30 il modello legge le notizie passate, 15 al minuto, per l'archivio e il Laboratorio.",
   },
+  documenti: {
+    label: "Documenti societari",
+    on: "Accendere la lettura dei documenti societari?",
+    off: "Spegnere la lettura dei documenti societari?",
+    what: "Ogni 5 minuti il modello legge per intero i documenti ufficiali nuovi (SEC: 8-K, 10-Q, 10-K, prospetti) dei titoli dei conti reali e ne fa una scheda per gli agenti. Serve anche il modello del lavoro «Documenti societari»: senza, non parte.",
+  },
+  documenti_ue: {
+    label: "Comunicati europei",
+    on: "Accendere la lettura dei comunicati delle società europee?",
+    off: "Spegnere la lettura dei comunicati europei?",
+    what: "Con la lettura dei documenti accesa, legge anche i comunicati stampa ufficiali dei feed elencati per i titoli europei (solo dove il sito lo permette).",
+  },
 };
 
 const BLIND: Record<GpuStatus["sentinella"]["cieca"], { label: string; tone: StatusTone }> = {
@@ -92,7 +104,7 @@ function Row({ label, children, testId }: { label: string; children: ReactNode; 
 }
 
 function SwitchLine({ name, s, onAsk }: { name: GpuSwitch; s: GpuStatus; onAsk: (n: GpuSwitch, on: boolean) => void }) {
-  const on = s.interruttori[name];
+  const on = s.interruttori[name] ?? false;
   const disabled = name !== "modello" && !s.interruttori.modello;
   return (
     <label className="flex items-center gap-2 text-sm">
@@ -246,6 +258,12 @@ export default function ElaborazioniGpu() {
                   <SwitchLine key={n} name={n} s={s} onAsk={(name, on) => setAsking({ name, on })} />
                 ))}
               </div>
+              {s.documenti && (
+                <p className="text-sm text-muted" data-testid="gpu-documenti">
+                  Documenti societari: {s.documenti.schede} schede (oggi {s.documenti.schede_oggi})
+                  {s.documenti.esito ? ` · ultimo passaggio: ${s.documenti.esito}` : ""}
+                </p>
+              )}
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-1">
                   <h3 className="text-sm font-semibold">Modello</h3>

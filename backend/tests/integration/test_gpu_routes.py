@@ -28,7 +28,7 @@ async def test_get_defaults_all_off(env):
     b = r.json()
     assert b["interruttori"] == {"modello": False, "classificazione": False, "sentinella": False,
                                  "recupero": False, "podcast": True,
-                 "podcast_ita": True, "podcast_usa": True}
+                 "podcast_ita": True, "podcast_usa": True, "documenti": False, "documenti_ue": False}
     assert b["modello"]["indirizzo"] == "http://host.docker.internal:8091"
     assert b["modello"]["nome"] == "qwen3-4b-instruct-2507" and b["modello"]["raggiungibile"] is None
     assert b["classificazione"]["ogni_minuti"] == 15 and b["classificazione"]["in_coda"] == 0
@@ -42,7 +42,7 @@ async def test_put_switches_audited_and_master_drives_connector(env):
     assert r.status_code == 200, r.text
     assert r.json()["interruttori"] == {"modello": True, "classificazione": True, "sentinella": False,
                                         "recupero": False, "podcast": True,
-                 "podcast_ita": True, "podcast_usa": True}
+                 "podcast_ita": True, "podcast_usa": True, "documenti": False, "documenti_ue": False}
     async with env.sm() as s:
         assert (await s.get(Connector, "local_llm")).enabled is True
         audit = (await s.scalars(select(McpAuditLog).where(McpAuditLog.method == "admin:elaborazioni_gpu"))).all()
@@ -122,7 +122,8 @@ async def test_models_per_job_listed_chosen_audited_admin_only(env):
     the classification is a new version."""
     c = await admin_client(env)
     b = (await c.get("/api/elaborazioni-gpu")).json()
-    assert b["modelli"]["scelti"] == {"classificazione": "qwen3-4b-instruct-2507", "podcast": "qwen3-4b-instruct-2507"}
+    assert b["modelli"]["scelti"] == {"classificazione": "qwen3-4b-instruct-2507", "podcast": "qwen3-4b-instruct-2507",
+                                       "documenti": None}
     names = [m["nome"] for m in b["modelli"]["disponibili"]]
     from smtrading.newsllm.client import MODELS, OTHER_MODELS
     assert names == list(MODELS) and names[0] == "qwen3-4b-instruct-2507" and "qwen3-14b" in names
@@ -133,7 +134,8 @@ async def test_models_per_job_listed_chosen_audited_admin_only(env):
     r = await c.put("/api/elaborazioni-gpu/modelli", json={"classificazione": "qwen3-14b"})
     assert r.status_code == 200, r.text
     b = r.json()
-    assert b["modelli"]["scelti"] == {"classificazione": "qwen3-14b", "podcast": "qwen3-4b-instruct-2507"}
+    assert b["modelli"]["scelti"] == {"classificazione": "qwen3-14b", "podcast": "qwen3-4b-instruct-2507",
+                                       "documenti": None}
     assert b["modello"]["nome"] == "qwen3-14b" and b["modello"]["versione"].endswith("|qwen3-14b")
     async with env.sm() as s:
         audit = (await s.scalars(select(McpAuditLog).where(McpAuditLog.method == "admin:elaborazioni_gpu_modelli")
@@ -145,6 +147,11 @@ async def test_models_per_job_listed_chosen_audited_admin_only(env):
     r = await c.put("/api/elaborazioni-gpu/modelli", json={"podcast": "gpt-qualcosa"})
     assert r.status_code == 400 and "gpt-qualcosa" not in str(await settings_models(env))
     assert ROUTE_ACTIONS[("PUT", "/api/elaborazioni-gpu/modelli")] == "system.gpu_models"
+    # uso 6: its model is chosen like the others (unset until then)
+    r = await c.put("/api/elaborazioni-gpu/modelli", json={"documenti": "qwen3-14b"})
+    assert r.status_code == 200 and r.json()["modelli"]["scelti"]["documenti"] == "qwen3-14b"
+    r = await c.put("/api/elaborazioni-gpu/interruttori", json={"documenti": True})
+    assert r.status_code == 200 and r.json()["interruttori"]["documenti"] is True
 
     email, _ = await env.add_user("viewer")
     v = await env.client(email)

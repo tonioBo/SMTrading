@@ -24,7 +24,13 @@ const JOBS: Record<GpuJob, { label: string; what: string }> = {
     label: "Racconto delle notizie nel podcast",
     what: "Il nuovo modello racconta le notizie dal prossimo episodio; i numeri restano quelli di SMTrading.",
   },
+  documenti: {
+    label: "Documenti societari",
+    what: "Il nuovo modello legge i documenti societari dal prossimo passaggio (se il lavoro è acceso); le schede già "
+      + "scritte restano, nessun documento viene riletto.",
+  },
 };
+const NONE = "— nessuno (lavoro fermo) —";
 
 export function GpuModelli({ s }: { s: GpuStatus }) {
   const admin = useIsAdmin();
@@ -32,7 +38,9 @@ export function GpuModelli({ s }: { s: GpuStatus }) {
   const [asking, setAsking] = useState<{ job: GpuJob; nome: string } | null>(null);
   const m = s.modelli;
   if (!m) return null;
-  const label = (nome: string) => m.disponibili.find((d) => d.nome === nome)?.etichetta ?? nome;
+  const label = (nome: string | null | undefined) =>
+    nome ? m.disponibili.find((d) => d.nome === nome)?.etichetta ?? nome : NONE;
+  const jobs = (Object.keys(JOBS) as GpuJob[]).filter((job) => job in m.scelti);
 
   const confirm = () => {
     if (!asking) return;
@@ -55,12 +63,14 @@ export function GpuModelli({ s }: { s: GpuStatus }) {
           NVIDIA da 16 GB.
         </p>
         <div className="flex flex-wrap gap-6">
-          {(Object.keys(JOBS) as GpuJob[]).map((job) => (
+          {jobs.map((job) => (
             <div key={job} className="space-y-1">
               <Label htmlFor={`gpu-modello-${job}`}>{JOBS[job].label}</Label>
               {admin ? (
-                <select id={`gpu-modello-${job}`} className={`${selectClass} w-96 max-w-full`} value={m.scelti[job]}
-                  onChange={(e) => e.target.value !== m.scelti[job] && setAsking({ job, nome: e.target.value })}>
+                <select id={`gpu-modello-${job}`} className={`${selectClass} w-96 max-w-full`} value={m.scelti[job] ?? ""}
+                  onChange={(e) => e.target.value && e.target.value !== m.scelti[job]
+                    && setAsking({ job, nome: e.target.value })}>
+                  {!m.scelti[job] && <option value="" disabled>{NONE}</option>}
                   {m.disponibili.map((d) => <option key={d.nome} value={d.nome}>{d.etichetta}</option>)}
                 </select>
               ) : (

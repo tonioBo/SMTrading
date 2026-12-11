@@ -1,0 +1,143 @@
+"""Uso 6, the sources: SEC EDGAR's new filings of a symbol (the forms worth reading, since a date), the documents of
+a filing (the primary one, plus the press release exhibits EX-99 of an 8-K/6-K) and their text, all through the
+`sec_edgar` connector (its User-Agent and spacing); the European issuers' RSS feeds behind robots.txt."""
+
+from datetime import UTC, date, datetime
+
+import httpx
+import pytest
+
+from smtrading.datasources import sec_edgar as sec
+from smtrading.documenti import fonti
+
+CIK = 1234
+FOLDER = f"{sec.ARCHIVES}/{CIK}/000123426000001"
+SUBMISSIONS = {
+    "cik": str(CIK),
+    "filings": {"recent": {
+        "form": ["4", "8-K", "10-Q", "424B5", "8-K", "SC 13G"],
+        "filingDate": ["2026-12-05", "2026-12-04", "2026-11-05", "2026-11-20", "2026-09-01", "2026-12-01"],
+        "reportDate": ["", "2026-12-04", "2026-09-30", "", "2026-09-01", ""],
+        "acceptanceDateTime": ["", "2026-12-04T16:05:00.000Z", "", "", "", ""],
+        "accessionNumber": ["0001234-26-000009", "0001234-26-000001", "0001234-26-000002", "0001234-26-000003",
+                            "0001234-26-000004", "0001234-26-000005"],
+        "primaryDocument": ["f4.xml", "acme-8k.htm", "acme-10q.htm", "p.htm", "old.htm", "g.htm"],
+        "items": ["", "2.02,9.01", "", "", "8.01", ""],
+        "primaryDocDescription": ["", "", "", "", "", ""],
+    }},
+}
+
+
+class Fake:
+    def __init__(self, routes):
+        self.routes = routes
+        self.requests: list[httpx.Request] = []
+
+    def handler(self, req: httpx.Request) -> httpx.Response:
+        self.requests.append(req)
+        for prefix, (status, body) in self.routes.items():
+            if str(req.url).startswith(prefix):
+                if isinstance(body, (dict, list)):
+                    return httpx.Response(status, json=body)
+                return httpx.Response(status, text=body)
+        return httpx.Response(404, text="nf")
+
+    def client(self):
+        return httpx.AsyncClient(transport=httpx.MockTransport(self.handler))
+
+
+@pytest.fixture(autouse=True)
+def _no_pacing():
+    sec.SecEdgar.reset_process_state()
+
+
+def edgar(routes) -> tuple[sec.SecEdgar, Fake]:
+    fake = Fake({sec.TICKERS_URL: (200, {"0": {"cik_str": CIK, "ticker": "ACME", "title": "Acme Corp"}}),
+                 sec.SUBMISSIONS_URL.format(cik=CIK): (200, SUBMISSIONS), **routes})
+    return sec.SecEdgar({}, fake.client()), fake
+
+
+async def test_new_sec_filings_of_the_wanted_forms_since_a_date():
+    src, fake = edgar({})
+    docs = await fonti.documenti_sec(src, "ACME", date(2026, 11, 1))
+    assert [(d.tipo, d.data.isoformat()) for d in docs] == [("8-K", "2026-12-04"), ("424B5", "2026-11-20"),
+                                                            ("10-Q", "2026-11-05")]
+    k = docs[0]
+    assert k.simbolo == "ACME" and k.fonte == "sec_edgar" and k.voci == ["2.02", "9.01"]
+    assert k.link == f"{sec.ARCHIVES}/{CIK}/000123426000001/acme-8k.htm"
+    assert k.chiave == k.link
+    assert "Results of Operations" in k.titolo
+    assert all("SMTrading" in r.headers["User-Agent"] and "@" not in r.headers["User-Agent"] for r in fake.requests)
+
+
+async def test_non_us_symbol_has_no_sec_filings():
+    src, fake = edgar({})
+    assert await fonti.documenti_sec(src, "ENI.MI", date(2026, 1, 1)) == []
+    assert fake.requests == []
+
+
+async def test_text_of_an_8k_reads_primary_and_press_release_exhibits():
+    index = {"directory": {"item": [{"name": "acme-8k.htm"}, {"name": "acme-ex991.htm"}, {"name": "ex99-2.htm"},
+                                    {"name": "R1.htm"}, {"name": "acme-ex101.htm"}, {"name": "0001234-26-000001.txt"}]}}
+    src, fake = edgar({
+        f"{FOLDER}/index.json": (200, index),
+        f"{FOLDER}/acme-8k.htm": (200, "<p>Item 2.02 Results. See Exhibit 99.1.</p>"),
+        f"{FOLDER}/acme-ex991.htm": (200, "<p>Revenue of $1,234.5 million.</p>"),
+        f"{FOLDER}/ex99-2.htm": (200, "<p>Slides.</p>"),
+    })
+    doc = (await fonti.documenti_sec(src, "ACME", date(2026, 12, 1)))[0]
+    text = await fonti.testo_sec(src, doc)
+    assert "Item 2.02 Results." in text and "Revenue of $1,234.5 million." in text and "Slides." in text
+    assert text.index("Item 2.02") < text.index("Revenue")
+    asked = [str(r.url) for r in fake.requests]
+    assert not any("ex101" in u or "R1.htm" in u for u in asked)
+
+
+async def test_text_of_a_10q_reads_its_primary_document_only():
+    src, fake = edgar({f"{sec.ARCHIVES}/{CIK}/000123426000002/acme-10q.htm": (200, "<p>Quarter</p>")})
+    doc = next(d for d in await fonti.documenti_sec(src, "ACME", date(2026, 11, 1)) if d.tipo == "10-Q")
+    assert await fonti.testo_sec(src, doc) == "Quarter"
+    assert not any("index.json" in str(r.url) for r in fake.requests)
+
+
+async def test_document_outside_edgar_archives_refused():
+    src, _ = edgar({})
+    with pytest.raises(ValueError):
+        await src.document_text("https://example.com/x.htm")
+
+
+async def test_document_text_is_capped():
+    big = "a" * (sec.MAX_DOC_BYTES + 10)
+    src, _ = edgar({f"{FOLDER}/big.htm": (200, big)})
+    assert len(await src.document_text(f"{FOLDER}/big.htm")) == sec.MAX_DOC_BYTES
+
+
+RSS = """<?xml version="1.0"?><rss version="2.0"><channel><title>IR</title>
+<item><title>Risultati del terzo trimestre</title><link>https://ir.example.it/cs/q3?utm_source=x</link>
+<pubDate>Tue, 10 Nov 2026 07:00:00 +0100</pubDate></item>
+<item><title>Vecchio comunicato</title><link>https://ir.example.it/cs/old</link>
+<pubDate>Tue, 01 Sep 2026 07:00:00 +0100</pubDate></item>
+<item><title>Senza data</title><link>https://ir.example.it/cs/nodate</link></item>
+</channel></rss>"""
+
+
+async def test_eu_feed_items_since_a_date_respecting_robots():
+    fake = Fake({"https://ir.example.it/robots.txt": (200, "User-agent: *\nDisallow: /private/\n"),
+                 "https://ir.example.it/feed.xml": (200, RSS),
+                 "https://ir.example.it/cs/q3": (200, "<p>Utile netto 12,5 milioni.</p>")})
+    async with fake.client() as http:
+        docs = await fonti.documenti_ue(http, "ENI.MI", ["https://ir.example.it/feed.xml"],
+                                        datetime(2026, 11, 1, tzinfo=UTC))
+        assert [(d.titolo, d.link, d.tipo, d.fonte) for d in docs] == [
+            ("Risultati del terzo trimestre", "https://ir.example.it/cs/q3", "comunicato", "comunicati_ue")]
+        assert await fonti.testo_ue(http, docs[0]) == "Utile netto 12,5 milioni."
+    assert all(r.headers["User-Agent"] == fonti.USER_AGENT for r in fake.requests)
+
+
+async def test_eu_page_disallowed_by_robots_is_not_read():
+    fake = Fake({"https://ir.example.it/robots.txt": (200, "User-agent: *\nDisallow: /\n"),
+                 "https://ir.example.it/feed.xml": (200, RSS)})
+    async with fake.client() as http:
+        assert await fonti.documenti_ue(http, "ENI.MI", ["https://ir.example.it/feed.xml"],
+                                        datetime(2026, 11, 1, tzinfo=UTC)) == []
+    assert [r.url.path for r in fake.requests] == ["/robots.txt"]

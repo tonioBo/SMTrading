@@ -1357,6 +1357,16 @@
           "kind": "lavoro"
         },
         {
+          "title": "Comunicati societari e bilanci letti per intero",
+          "status": "in_corso",
+          "detail": "Uso 6 della scheda nuova, approvato da Matteo: per i titoli dei conti reali il modello locale legge per intero i documenti ufficiali nuovi (8-K, 10-Q, 10-K della SEC; comunicati delle società europee dove c'è una fonte aperta) e ne fa una scheda per gli agenti: fatti chiave con i numeri controllati nel testo, impatto atteso e segnali d'allarme. Costruito spento: si accende dopo le prove dei modelli, scegliendo il modello del lavoro. Prepara e segnala, non decide mai operazioni.",
+          "refs": [
+            "docs/superpowers/specs/2026-12-11-documenti-societari-design.md"
+          ],
+          "owner": "entrambi",
+          "kind": "lavoro"
+        },
+        {
           "title": "Avvisi e registro dei movimenti di soldi sui conti reali",
           "status": "fatto",
           "detail": "Decisione di Matteo del 10/12: avviso Telegram, anche di notte, quando entrano o escono soldi dai conti reali. Per Alpaca i movimenti (versamenti, prelievi, interessi della liquidità, dividendi) entrano da soli nel nostro registro; per eToro, dove si possono solo dedurre dalla cassa, arriva l'avviso e la registrazione resta dal portale.",

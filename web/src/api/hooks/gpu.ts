@@ -4,10 +4,12 @@ import { apiFetch } from "@/api/client";
 /** «Elaborazioni GPU» (`/api/elaborazioni-gpu`, admin only): the jobs that run on the home PC's GPU, today the local
  * model reading the news. The model's status is what the worker last saw (the portal never calls the PC). */
 
-export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero";
+/** uso 6, the companies' official documents read by the model (off by default; absent from an older backend) */
+export type DocSwitch = "documenti" | "documenti_ue";
+export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero" | DocSwitch;
 /** the daily podcast's switches (on by default; they do not depend on `modello`) */
 export type PodcastSwitch = "podcast" | "podcast_ita" | "podcast_usa";
-export type GpuSwitches = Record<GpuSwitch, boolean> & Partial<Record<PodcastSwitch, boolean>>;
+export type GpuSwitches = Record<Exclude<GpuSwitch, DocSwitch>, boolean> & Partial<Record<PodcastSwitch | DocSwitch, boolean>>;
 
 export interface GpuNotizia {
   id: number;
@@ -41,10 +43,11 @@ export interface GpuGiro {
 }
 
 /** the jobs whose model is chosen on the page (backend `newsllm.settings.JOBS`) */
-export type GpuJob = "classificazione" | "podcast";
+export type GpuJob = "classificazione" | "podcast" | "documenti";
 
 export interface GpuModelli {
-  scelti: Record<GpuJob, string>;
+  /** null: no model chosen (uso 6 `documenti` until the owner picks one: the job does nothing) */
+  scelti: Partial<Record<GpuJob, string | null>>;
   /** the whitelist: the models llama-swap serves (tools/windows/llm/config.yaml) */
   disponibili: { nome: string; etichetta: string }[];
   predefinito: string;
@@ -54,6 +57,9 @@ export interface GpuStatus {
   interruttori: GpuSwitches;
   /** absent from an older backend */
   modelli?: GpuModelli;
+  /** uso 6: the cards of the official documents (absent from an older backend) */
+  documenti?: { schede: number; schede_oggi: number; esito: string | null;
+    ultimo_giro: { at?: string; letti?: number; errori?: number } | null };
   modello: {
     indirizzo: string;
     nome: string;
@@ -138,7 +144,7 @@ export function useSaveGpuModels() {
 
 /** The panel «Adesso» (`/api/elaborazioni-gpu/adesso`, viewer included): the work running now on the GPU, the next
  * one, the model and tonight's backfill. Polled every ADESSO_POLL_MS while the tab is visible, never while hidden. */
-export type GpuLavoro = "giro" | "recupero" | "podcast";
+export type GpuLavoro = "giro" | "recupero" | "podcast" | "documenti";
 
 export interface GpuAdesso {
   ora: string;

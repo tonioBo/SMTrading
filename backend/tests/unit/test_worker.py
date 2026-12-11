@@ -592,7 +592,7 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
     broker reconciliation, the broker tradability refresh, the weekly PDF report, the
     market screener, the personal price alerts, the system sentinel, the intraday job,
     the nightly exports to Sestante, the twins without agents, the nightly lab signals and
-    the local model's news reading start only once the startup gate opens; the other jobs start at once."""
+    the local model's news reading and documents (uso 6) start only once the startup gate opens; the other jobs start at once."""
     waits: list[int] = []
     before: list = []
     release = asyncio.Event()
@@ -648,11 +648,11 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
                  "TradabilityRefresher", "IntradayJob", "NeurographExportJob", "NeurographBarsJob",
                  "NeurographPortfolioJob", "NeurographRaccoltaJob", "TwinsJob", "TwinsRecap",
                  "StoricoJob", "StoricoDatiJob", "NeurographStoricoJob", "LiquidityJob",
-                 "LabNightly", "LabSnapshotJob", "NewsLlmJob", "PodcastJob"):
+                 "LabNightly", "LabSnapshotJob", "NewsLlmJob", "DocumentiJob", "PodcastJob"):
         monkeypatch.setattr(worker, name, job(name))
     await asyncio.wait_for(worker.run(), 2)
-    assert before == [[], 26]
-    assert sorted(started) == ["GoalAlerts", "HandoffWatchdog", "IntradayJob", "LabNightly", "LabSnapshotJob",
+    assert before == [[], 27]
+    assert sorted(started) == ["DocumentiJob", "GoalAlerts", "HandoffWatchdog", "IntradayJob", "LabNightly", "LabSnapshotJob",
                                "LiquidityJob",
                                "NeurographBarsJob",
                                "NeurographExportJob", "NeurographPortfolioJob",

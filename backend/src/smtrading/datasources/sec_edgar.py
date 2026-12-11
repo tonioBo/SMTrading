@@ -7,6 +7,10 @@
   facts with start/end/val/form/filed/fp), reduced to a few numbers and cached 12 h; a
   company without structured data answers 404 (no facts, not a failure).
 
+Documents (uso 6, `smtrading.documenti`): `filing_files` lists a filing's folder (`index.json` of the EDGAR
+archive) and `document_text` reads one document of the archive (at most MAX_DOC_BYTES, never a URL outside
+ARCHIVES), not cached: each is read once, by the job that writes its card.
+
 Terms (sec.gov «Accessing EDGAR data»): a User-Agent naming the client (the project's
 generic name, `SMT_SEC_USER_AGENT`, never a person's data) and at most 10 requests a second:
 `MIN_INTERVAL_S` between requests in each process, plus the connector's per-minute limit.
@@ -34,6 +38,7 @@ TICKERS_TTL_S = 86400
 FILINGS_TTL_S = 1800
 FACTS_TTL_S = 12 * 3600
 MAX_FILINGS_KEPT = 200
+MAX_DOC_BYTES = 3_000_000  # a 10-K is 1-2 MB of HTML (inline XBRL included)
 
 DEFAULT_FORMS = ("8-K", "10-Q", "10-K", "4", "20-F", "6-K")
 
@@ -290,6 +295,23 @@ class SecEdgar(DataSource):
                 raise self.unexpected("numeri di bilancio") from None
         return (await cache_json(self.redis, f"ds:sec_edgar:facts:{cik}", FACTS_TTL_S,
                                  load))["facts"]
+
+    async def filing_files(self, link: str) -> list[str]:
+        """The file names of the filing whose primary document is `link` (its folder's `index.json`)."""
+        if not link.startswith(ARCHIVES + "/"):
+            raise ValueError("not an EDGAR archive link")
+        raw = await self._json(link.rsplit("/", 1)[0] + "/index.json")
+        try:
+            return [str(i["name"]) for i in raw["directory"]["item"] if isinstance(i, dict) and i.get("name")]
+        except (KeyError, TypeError):
+            raise self.unexpected("cartella del documento") from None
+
+    async def document_text(self, url: str) -> str:
+        """One document of the EDGAR archive as text (HTML untouched), at most MAX_DOC_BYTES."""
+        if not url.startswith(ARCHIVES + "/"):
+            raise ValueError("not an EDGAR archive link")
+        r = await self._get(url)
+        return r.content[:MAX_DOC_BYTES].decode(r.encoding or "utf-8", errors="replace")
 
     async def company(self, symbol: str, forms: tuple[str, ...], limit: int) -> dict:
         ticker, cik, name = await self.lookup(symbol)

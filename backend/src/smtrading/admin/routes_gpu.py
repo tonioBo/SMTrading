@@ -4,8 +4,11 @@ switches admin only; portal only, never MCP. Nothing here calls the PC: the mode
 last saw.
 
     GET /api/elaborazioni-gpu
-        {interruttori: {modello, classificazione, sentinella, recupero, podcast, podcast_ita, podcast_usa (the podcast's: on by default)},
-         modelli: {scelti: {classificazione, podcast}, disponibili: [{nome, etichetta}], predefinito},
+        {interruttori: {modello, classificazione, sentinella, recupero, podcast, podcast_ita, podcast_usa (the podcast's: on by default),
+                        documenti, documenti_ue (uso 6, off)},
+         modelli: {scelti: {classificazione, podcast, documenti (null: none chosen)}, disponibili: [{nome, etichetta}],
+                   predefinito},
+         documenti: {schede, schede_oggi, ultimo_giro, esito} (uso 6, `documenti.schede.stato`),
          modello: {indirizzo, nome, versione, raggiungibile, caricato, controllato_at, ultima_risposta,
                    irraggiungibile_da, ultimo_errore},
          classificazione: {ultimo_giro, in_coda, oggi, errori_oggi, gravi_oggi, secondi_per_notizia, ogni_minuti,
@@ -22,7 +25,7 @@ last saw.
     PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?, podcast?, podcast_ita?,
         podcast_usa?} -> as GET;
         `modello` is the `local_llm` connector's `enabled`; audited («admin:elaborazioni_gpu»)
-    PUT /api/elaborazioni-gpu/modelli {classificazione?, podcast?} -> as GET
+    PUT /api/elaborazioni-gpu/modelli {classificazione?, podcast?, documenti?} -> as GET
         the model of each job, one of `newsllm.client.MODELS` (owner's request of 10/12, the 16 GB card); admin only,
         audited («admin:elaborazioni_gpu_modelli»). A new model of the classification is a new version: the lab sees
         the news read by that model only, the archive is read again at night (`recupero`).
@@ -41,6 +44,7 @@ from smtrading.admin.auth import CurrentUser, DbSession, RedisClient, require_ac
 from smtrading.admin.common import _invalid
 from smtrading.admin.gpu_adesso import adesso_dto
 from smtrading.agents.service import write_audit
+from smtrading.documenti.schede import stato as documenti_stato
 from smtrading.newsllm import classify, client, job, settings
 from smtrading.newsllm.alerts import alerts_today
 from smtrading.newsllm.models import NewsClassification
@@ -62,11 +66,14 @@ class SwitchesIn(BaseModel):
     podcast: StrictBool | None = None
     podcast_ita: StrictBool | None = None
     podcast_usa: StrictBool | None = None
+    documenti: StrictBool | None = None
+    documenti_ue: StrictBool | None = None
 
 
 class ModelsIn(BaseModel):
     classificazione: str | None = None
     podcast: str | None = None
+    documenti: str | None = None
 
 
 def _iso(t: datetime | None) -> str | None:
@@ -97,7 +104,7 @@ async def _dto(session: AsyncSession) -> dict[str, Any]:
     st = await settings.load_state(session)
     base_url, default_model, _ = await settings.model_config(session)
     models = await settings.load_models(session)
-    model = models["classificazione"]
+    model = models["classificazione"] or default_model
     version = settings.version_of(model)
     probe = st.get("modello") if isinstance(st.get("modello"), dict) else {}
     cur = NewsClassification.version == version
@@ -115,6 +122,7 @@ async def _dto(session: AsyncSession) -> dict[str, Any]:
     secs = (await session.scalar(select(func.avg(NewsClassification.seconds)).where(cur, today)))
     return {
         "interruttori": sw,
+        "documenti": await documenti_stato(session),
         "modelli": {"scelti": models, "predefinito": default_model,
                     "disponibili": [{"nome": n, "etichetta": e} for n, e in client.MODELS.items()]},
         "modello": {"indirizzo": base_url, "nome": model, "versione": version,
