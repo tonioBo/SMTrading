@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Connector } from "@/api/types";
-import { alpacaBudgetWarning, capabilitySummary, connectorGroup, connectorStatus, keyState, keyText } from "@/lib/connectorView";
+import { alpacaBudgetWarning, capabilitySummary, connectorGroup, connectorStatus, keyFields, keyState, keyText, settingFields } from "@/lib/connectorView";
 
 const c = (over: Partial<Connector>): Connector => ({
   name: "x",
@@ -52,6 +52,34 @@ describe("key row", () => {
     expect(keyText(c({ ...etoro, config_masked: { api_key: "••••1", user_key: "••••2" } }))).toBe("Impostate");
     expect(keyText(c({ ...etoro }))).toBe("Mancanti");
     expect(keyText(c({ config_fields: ["api_key"], secret_keys: ["api_key"] }))).toBe("Facoltativa, non impostata");
+  });
+
+  it("puts every required field in the key panel, secret or not; the optional ones in the advanced settings", () => {
+    const bluesky = {
+      requires_key: true,
+      config_fields: ["handle", "app_password", "pds_url"],
+      required_fields: ["handle", "app_password"],
+      secret_keys: ["app_password"],
+    };
+    expect(keyFields(c(bluesky))).toEqual(["handle", "app_password"]);
+    expect(settingFields(c(bluesky))).toEqual(["pds_url"]);
+    expect(keyText(c(bluesky))).toBe("Mancanti");
+    expect(keyText(c({ ...bluesky, config_masked: { app_password: "••••abcd" } }))).toBe("1 di 2 impostate");
+    expect(keyText(c({ ...bluesky, config_masked: { handle: "me.bsky.social", app_password: "••••abcd" } }))).toBe("Impostate");
+    // a stored non-secret required field stays in the key panel, not duplicated in the advanced settings
+    const stored = c({ ...bluesky, config_masked: { handle: "me.bsky.social", pds_url: "https://pds.test" } });
+    expect(keyFields(stored)).toEqual(["handle", "app_password"]);
+    expect(settingFields(stored)).toEqual(["pds_url"]);
+    // Alpaca: the required keys in the panel, the optional feed in the advanced settings
+    const alpaca = c({
+      config_fields: ["key_id", "secret_key", "historical_feed"],
+      required_fields: ["key_id", "secret_key"],
+      secret_keys: ["key_id", "secret_key"],
+    });
+    expect(keyFields(alpaca)).toEqual(["key_id", "secret_key"]);
+    expect(settingFields(alpaca)).toEqual(["historical_feed"]);
+    // an older api without required_fields: the secrets only, as before
+    expect(keyFields(c({ config_fields: ["handle", "app_password"], secret_keys: ["app_password"] }))).toEqual(["app_password"]);
   });
 });
 
