@@ -1,0 +1,11 @@
+{
+ "nome": "Voce e trascrizione",
+ "nota": "Frasi italiane del podcast e degli avvisi. La voce le legge; la trascrizione (quando c'è) le riascolta e si misura la WER (parole sbagliate su parole totali).",
+ "frasi": [
+  "Buonasera, questo è SMTrading Europa, il punto sui mercati della giornata.",
+  "La Banca centrale europea lascia i tassi invariati e lascia aperta la porta a futuri tagli.",
+  "Le azioni di Northwind Semiconductor salgono dopo ricavi migliori delle stime.",
+  "Attenzione: il conto reale ha una posizione scesa sotto lo stop, serve una verifica.",
+  "Morgan Stanley abbassa il giudizio su Orbis Medical e taglia il prezzo obiettivo."
+ ]
+}

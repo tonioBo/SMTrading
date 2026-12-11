@@ -1,0 +1,35 @@
+{
+ "nome": "Archivio intelligente e memoria lunga",
+ "nota": "Notizie e decisioni inventate. Per ogni domanda, 'rilevanti' sono i documenti che parlano dello stesso fatto (notizia doppia, anche in un'altra lingua) o di una decisione simile; gli altri sono distrattori sugli stessi titoli o sugli stessi temi.",
+ "controllo": "recupero",
+ "k": 3,
+ "prefisso_domanda": {"qwen3-embedding-4b": "Instruct: Given a financial news headline or a trading decision, retrieve documents about the same event or a similar decision\nQuery: ", "embeddinggemma-2": "task: search result | query: "},
+ "documenti": [
+  {"id": "n1", "testo": "Morgan Stanley downgrades Orbis Medical to Equal-Weight, cuts price target"},
+  {"id": "n2", "testo": "Orbis Medical declassata da Morgan Stanley: giudizio portato a Equal-Weight"},
+  {"id": "n3", "testo": "Orbis Medical wins FDA approval for new cardiac device"},
+  {"id": "n4", "testo": "Fed lowers interest rates by a quarter point, signals more cuts possible"},
+  {"id": "n5", "testo": "La Federal Reserve taglia i tassi di un quarto di punto e apre a nuove riduzioni"},
+  {"id": "n6", "testo": "ECB raises rates by 25 basis points to fight inflation"},
+  {"id": "n7", "testo": "Northwind Semiconductor to acquire Meridian Micro in $4 billion deal"},
+  {"id": "n8", "testo": "Northwind agrees to buy chipmaker Meridian Micro for about $4 billion"},
+  {"id": "n9", "testo": "Northwind Semiconductor shares fall after weak guidance"},
+  {"id": "n10", "testo": "Oil prices drop as OPEC+ boosts production"},
+  {"id": "n11", "testo": "Il petrolio scende: l'OPEC+ aumenta la produzione"},
+  {"id": "n12", "testo": "Gold hits record high as dollar weakens"},
+  {"id": "d1", "testo": "Decisione: acquisto STLA.MI dopo un calo del 18% in un mese, valutazione bassa rispetto ai concorrenti; stop sotto il minimo recente."},
+  {"id": "d2", "testo": "Decisione: acquisto di un titolo auto europeo sceso molto in poche settimane, scommessa sul rimbalzo con stop stretto."},
+  {"id": "d3", "testo": "Decisione: alzato lo stop su ENI.MI per proteggere il guadagno dopo la salita sopra 15 euro."},
+  {"id": "d4", "testo": "Decisione: stop spostato più in alto su un titolo energetico in guadagno, per non restituire il profitto."},
+  {"id": "d5", "testo": "Decisione: vendita totale di LDO.MI per raggiunto obiettivo di prezzo."},
+  {"id": "d6", "testo": "Decisione: nessuna operazione su ENEL.MI, in attesa dei conti trimestrali."}
+ ],
+ "domande": [
+  {"id": "q1", "testo": "Orbis Medical cut to Equal-Weight at Morgan Stanley", "rilevanti": ["n1", "n2"]},
+  {"id": "q2", "testo": "Fed taglia i tassi di 25 punti base", "rilevanti": ["n4", "n5"]},
+  {"id": "q3", "testo": "Northwind buying Meridian Micro", "rilevanti": ["n7", "n8"]},
+  {"id": "q4", "testo": "OPEC+ increases oil output, crude falls", "rilevanti": ["n10", "n11"]},
+  {"id": "q5", "testo": "Comprare un titolo crollato nell'ultimo mese puntando sul rimbalzo", "rilevanti": ["d1", "d2"]},
+  {"id": "q6", "testo": "Alzare lo stop per difendere un guadagno su un titolo petrolifero", "rilevanti": ["d3", "d4"]}
+ ]
+}

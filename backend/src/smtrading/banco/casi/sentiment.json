@@ -1,0 +1,19 @@
+{
+  "nome": "Umore di forum e social",
+  "nota": "Messaggi inventati, nello stile dei forum italiani (es. FinanzaOnline) e dei social finanziari. Etichette note.",
+  "controllo": "estrazione",
+  "istruzione": "Leggi un messaggio di un forum o social finanziario e dì che umore esprime l'autore sul titolo indicato. Rispondi solo con un oggetto JSON con esattamente i campi chiesti.",
+  "campi": {"umore": "'positivo' (si aspetta che salga o è contento), 'negativo' (si aspetta che scenda o è deluso) o 'neutro' (domanda, informazione, nessuna opinione)", "ironico": "true se il messaggio è ironico o sarcastico, altrimenti false"},
+  "casi": [
+    {"id": "s1", "testo": "Titolo: ENI. Messaggio: Ho caricato ancora stamattina, con questo dividendo e il petrolio che tiene secondo me a fine anno vediamo i 17.", "atteso": {"umore": "positivo", "ironico": false}},
+    {"id": "s2", "testo": "Titolo: STLA. Messaggio: Ennesimo profit warning, io ho chiuso tutto in perdita. Non ci rientro finché non cambiano dirigenza.", "atteso": {"umore": "negativo", "ironico": false}},
+    {"id": "s3", "testo": "Titolo: ISP. Messaggio: Qualcuno sa quando stacca il dividendo di maggio? Non trovo la data sul sito.", "atteso": {"umore": "neutro", "ironico": false}},
+    {"id": "s4", "testo": "Titolo: TIT. Messaggio: Ma certo, tranquilli, il piano industriale numero dodici sarà sicuramente quello buono... come gli altri undici.", "atteso": {"umore": "negativo", "ironico": true}},
+    {"id": "s5", "testo": "Ticker: TSLA. Post: Robotaxi numbers were insane this quarter. Adding more on every dip, this is going way higher.", "atteso": {"umore": "positivo", "ironico": false}},
+    {"id": "s6", "testo": "Ticker: NVDA. Post: Great, another 'record quarter' and the stock drops 6%. Love holding this thing.", "atteso": {"umore": "negativo", "ironico": true}},
+    {"id": "s7", "testo": "Titolo: LDO. Messaggio: Ordini in crescita, portafoglio lavori ai massimi, per me è ancora sottovalutata rispetto alle concorrenti europee.", "atteso": {"umore": "positivo", "ironico": false}},
+    {"id": "s8", "testo": "Ticker: AAPL. Post: Earnings are on Thursday after the close, consensus EPS is around 2.40 if anyone was wondering.", "atteso": {"umore": "neutro", "ironico": false}},
+    {"id": "s9", "testo": "Titolo: MONC. Messaggio: Altro che lusso intramontabile, i dati della Cina sono un disastro e qui si scende ancora parecchio.", "atteso": {"umore": "negativo", "ironico": false}},
+    {"id": "s10", "testo": "Titolo: ENEL. Messaggio: Bene i conti, bene la guidance, cedola in aumento: per me resta il titolo da cassetto per eccellenza.", "atteso": {"umore": "positivo", "ironico": false}}
+  ]
+}

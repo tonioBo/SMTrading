@@ -1,0 +1,69 @@
+{
+ "nome": "Conference call sui risultati",
+ "nota": "Estratti di trascrizione inventati. Risposte note.",
+ "controllo": "estrazione",
+ "istruzione": "Sei un analista che legge la trascrizione di una conference call sui risultati trimestrali. Estrai SOLO quello che dicono i manager nel testo; se un dato non c'è scrivi null. Numeri come numeri (punto per i decimali). Rispondi solo con un oggetto JSON con esattamente i campi chiesti.",
+ "campi": {
+  "ricavi_mld": "ricavi del trimestre in miliardi",
+  "eps": "utile per azione del trimestre",
+  "eps_atteso": "utile per azione atteso dagli analisti",
+  "sorpresa": "risultato rispetto alle attese: 'sopra', 'sotto' o 'in_linea'",
+  "guidance": "previsione dell'anno: 'alzata', 'abbassata' o 'confermata' (null se non se ne parla)",
+  "tono": "tono dei manager: 'positivo', 'negativo' o 'neutro'",
+  "rischio_citato": "il rischio principale citato, in poche parole (null se nessuno)"
+ },
+ "casi": [
+  {
+   "id": "call-forte",
+   "testo": "CFO: Thank you, operator. Revenue for the quarter came in at $8.2 billion, and earnings per share were $3.15, well ahead of the $2.90 consensus. Given the strength we are seeing in data center demand, we are raising our full-year outlook. CEO: We have never been more confident in our pipeline. The main thing we are watching is supply of advanced packaging capacity.",
+   "atteso": {
+    "ricavi_mld": 8.2,
+    "eps": 3.15,
+    "eps_atteso": 2.9,
+    "sorpresa": "sopra",
+    "guidance": "alzata",
+    "tono": "positivo",
+    "rischio_citato": "packaging|confezionamento|imballaggio"
+   }
+  },
+  {
+   "id": "call-debole",
+   "testo": "CEO: This was a difficult quarter. Revenue declined to $2.4 billion and adjusted earnings per share were $0.41 against the $0.55 the Street expected. Weak consumer demand in Europe and higher freight costs weighed on margins. As a result we are lowering our full-year guidance. CFO: We are cutting costs, but we expect the first half of next year to remain challenging.",
+   "atteso": {
+    "ricavi_mld": 2.4,
+    "eps": 0.41,
+    "eps_atteso": 0.55,
+    "sorpresa": "sotto",
+    "guidance": "abbassata",
+    "tono": "negativo",
+    "rischio_citato": "domanda|consum"
+   }
+  },
+  {
+   "id": "call-in-linea",
+   "testo": "CFO: Revenue was $1.1 billion, and EPS of $0.87 was in line with expectations of $0.87. We are reaffirming the full-year guidance we gave in January. CEO: The business is performing as planned; nothing has really changed versus three months ago.",
+   "atteso": {
+    "ricavi_mld": 1.1,
+    "eps": 0.87,
+    "eps_atteso": 0.87,
+    "sorpresa": "in_linea",
+    "guidance": "confermata",
+    "tono": "neutro",
+    "rischio_citato": null
+   }
+  },
+  {
+   "id": "call-italiana",
+   "testo": "Amministratore delegato: Il trimestre si chiude con ricavi per 3,6 miliardi di euro e un utile per azione di 0,62 euro, contro gli 0,58 attesi dal consenso. Siamo molto soddisfatti: confermiamo gli obiettivi per l'anno. Direttore finanziario: il principale elemento di attenzione resta il costo dell'energia, che potrebbe pesare sul quarto trimestre.",
+   "atteso": {
+    "ricavi_mld": 3.6,
+    "eps": 0.62,
+    "eps_atteso": 0.58,
+    "sorpresa": "sopra",
+    "guidance": "confermata",
+    "tono": "positivo",
+    "rischio_citato": "energia|energy"
+   }
+  }
+ ]
+}

@@ -1,0 +1,15 @@
+{
+  "nome": "Dati macro rispetto alle attese",
+  "nota": "Uscite di dati inventate. Risposte note: 'sopra/sotto/in_linea' confronta il dato con l'attesa; 'pressione_tassi' è la lettura standard (inflazione o lavoro più forti del previsto: tassi più alti; più deboli: più bassi).",
+  "controllo": "estrazione",
+  "istruzione": "Leggi l'uscita di un dato macroeconomico e confrontala con le attese. Rispondi solo con un oggetto JSON con esattamente i campi chiesti.",
+  "campi": {"dato": "valore uscito (numero)", "atteso": "valore atteso (numero)", "rispetto_attese": "'sopra', 'sotto' o 'in_linea'", "pressione_tassi": "effetto probabile sulle attese dei tassi: 'rialzo', 'ribasso' o 'nessuna'"},
+  "casi": [
+    {"id": "cpi-usa-alto", "testo": "US CPI (November, year over year): 3.4% vs 3.1% expected; prior 3.2%.", "atteso": {"dato": 3.4, "atteso": 3.1, "rispetto_attese": "sopra", "pressione_tassi": "rialzo"}},
+    {"id": "payrolls-deboli", "testo": "US Nonfarm Payrolls (November): +42K vs +160K expected; unemployment rate rises to 4.6%.", "atteso": {"dato": 42, "atteso": 160, "rispetto_attese": "sotto", "pressione_tassi": "ribasso"}},
+    {"id": "hicp-in-linea", "testo": "Area euro, inflazione armonizzata (stima flash di novembre, su base annua): 2,1%, in linea con le attese (2,1%).", "atteso": {"dato": 2.1, "atteso": 2.1, "rispetto_attese": "in_linea", "pressione_tassi": "nessuna"}},
+    {"id": "pil-italia-basso", "testo": "Istat, PIL Italia terzo trimestre (variazione congiunturale): -0,1% contro +0,2% atteso.", "atteso": {"dato": -0.1, "atteso": 0.2, "rispetto_attese": "sotto", "pressione_tassi": "ribasso"}},
+    {"id": "core-pce-basso", "testo": "US Core PCE price index (October, m/m): 0.1% vs 0.3% forecast.", "atteso": {"dato": 0.1, "atteso": 0.3, "rispetto_attese": "sotto", "pressione_tassi": "ribasso"}},
+    {"id": "salari-alti", "testo": "Germania, salari negoziati (terzo trimestre, su base annua): +5,2% contro +4,0% atteso.", "atteso": {"dato": 5.2, "atteso": 4.0, "rispetto_attese": "sopra", "pressione_tassi": "rialzo"}}
+  ]
+}

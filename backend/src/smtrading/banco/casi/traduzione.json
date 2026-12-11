@@ -1,0 +1,14 @@
+{
+ "nome": "Notizie tradotte in italiano",
+ "nota": "Titoli e brevi testi inventati. 'termini': parole che la traduzione deve contenere (alternative separate da |); i numeri e i ticker del testo vanno conservati. 'riferimento' è una traduzione buona, solo come esempio (il controllo non la confronta parola per parola).",
+ "controllo": "traduzione",
+ "istruzione": "Traduci in italiano il testo finanziario, fedelmente, senza aggiungere né togliere nulla; conserva numeri, valute e ticker come sono; nomi di aziende e persone non si traducono. Rispondi solo con un oggetto JSON {\"traduzione\": \"...\"}.",
+ "casi": [
+  {"id": "t1", "testo": "Fed cuts rates by 25 basis points, signals pause in early 2027", "termini": ["Fed", "tagli|ridu|abbass", "tass", "punti base", "pausa"], "riferimento": "La Fed taglia i tassi di 25 punti base e segnala una pausa all'inizio del 2027"},
+  {"id": "t2", "testo": "Northwind Semiconductor (NWSC) shares jump 12% after revenue beats estimates", "termini": ["Northwind Semiconductor", "NWSC", "azion|titol", "ricavi", "stime|attese"], "riferimento": "Le azioni di Northwind Semiconductor (NWSC) balzano del 12% dopo ricavi superiori alle stime"},
+  {"id": "t3", "testo": "Morgan Stanley downgrades Orbis Medical to Equal-Weight, cuts price target to $150 from $175", "termini": ["Morgan Stanley", "Orbis Medical", "Equal-Weight", "prezzo obiettivo|target price|obiettivo di prezzo"], "riferimento": "Morgan Stanley declassa Orbis Medical a Equal-Weight e taglia il prezzo obiettivo a 150 dollari da 175"},
+  {"id": "t4", "testo": "Oil falls 3% as OPEC+ agrees to raise output by 400,000 barrels per day", "termini": ["petrolio|greggio", "OPEC+", "barili", "produzione"], "riferimento": "Il petrolio scende del 3% dopo che l'OPEC+ ha deciso di aumentare la produzione di 400.000 barili al giorno"},
+  {"id": "t5", "testo": "Kestrel Energy to buy back up to $500 million of stock, raises quarterly dividend to $0.61", "termini": ["Kestrel Energy", "riacquist|buyback", "dividendo", "trimestral"], "riferimento": "Kestrel Energy riacquisterà azioni proprie fino a 500 milioni di dollari e alza il dividendo trimestrale a 0,61 dollari"},
+  {"id": "t6", "testo": "US jobless claims rise to 241,000, highest since August", "termini": ["sussidi|richieste", "disoccupazion", "agosto"], "riferimento": "Negli Stati Uniti le richieste di sussidi di disoccupazione salgono a 241.000, il livello più alto da agosto"}
+ ]
+}

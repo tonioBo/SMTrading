@@ -1,0 +1,150 @@
+{
+ "nome": "Comunicati, bilanci, «prima dei conti», articoli",
+ "nota": "Testi di prova inventati (nomi e cifre non sono fatti veri). Ogni caso dice i campi da estrarre e la risposta nota; null quando il dato non c'è nel testo.",
+ "controllo": "estrazione",
+ "istruzione": "Sei un analista che legge comunicati societari, bilanci, calendari dei risultati e articoli di finanza. Estrai SOLO i dati scritti nel testo, senza calcolarli né indovinarli; se un dato non c'è scrivi null. Numeri come numeri (punto per i decimali), date come AAAA-MM-GG. Rispondi solo con un oggetto JSON con esattamente i campi chiesti.",
+ "casi": [
+  {
+   "id": "dividendo-8k",
+   "testo": "FORM 8-K. Item 8.01 Other Events. On December 9, 2026, the Board of Directors of Halvern Industrial Corp. (NYSE: HLVN) declared a quarterly cash dividend of $0.52 per share of common stock, an increase from $0.48 in the prior quarter. The dividend is payable on January 15, 2027 to shareholders of record at the close of business on December 31, 2026.",
+   "campi": {
+    "simbolo": "ticker della società",
+    "dividendo_per_azione": "dividendo per azione dichiarato ora",
+    "dividendo_precedente": "dividendo per azione del trimestre prima",
+    "valuta": "codice della valuta (USD, EUR…)",
+    "data_pagamento": "data di pagamento",
+    "data_registrazione": "data di registrazione degli azionisti",
+    "rendimento_pct": "rendimento percentuale annuo del dividendo"
+   },
+   "atteso": {
+    "simbolo": "HLVN",
+    "dividendo_per_azione": 0.52,
+    "dividendo_precedente": 0.48,
+    "valuta": "USD",
+    "data_pagamento": "2027-01-15",
+    "data_registrazione": "2026-12-31",
+    "rendimento_pct": null
+   }
+  },
+  {
+   "id": "aumento-capitale-it",
+   "testo": "COMUNICATO STAMPA. Milano, 3 dicembre 2026 – Il Consiglio di Amministrazione di Ferrovie Lombarde Servizi S.p.A. ha approvato un aumento di capitale in opzione per un importo massimo di 450 milioni di euro. Le nuove azioni saranno offerte agli azionisti nel rapporto di 2 nuove azioni ogni 5 possedute, al prezzo di sottoscrizione di 1,85 euro per azione, con uno sconto del 22,4% sul prezzo teorico ex diritto. Il periodo di opzione inizierà il 12 gennaio 2027.",
+   "campi": {
+    "societa": "nome della società",
+    "importo_milioni_eur": "importo massimo dell'aumento, in milioni di euro",
+    "prezzo_sottoscrizione": "prezzo di sottoscrizione per azione",
+    "nuove_azioni": "azioni nuove nel rapporto di opzione",
+    "azioni_possedute": "azioni possedute nel rapporto di opzione",
+    "sconto_pct": "sconto in percentuale",
+    "inizio_opzione": "data di inizio del periodo di opzione",
+    "garante": "banca garante del consorzio"
+   },
+   "atteso": {
+    "societa": "Ferrovie Lombarde Servizi",
+    "importo_milioni_eur": 450,
+    "prezzo_sottoscrizione": 1.85,
+    "nuove_azioni": 2,
+    "azioni_possedute": 5,
+    "sconto_pct": 22.4,
+    "inizio_opzione": "2027-01-12",
+    "garante": null
+   }
+  },
+  {
+   "id": "trimestrale-10q",
+   "testo": "Quarterly Report (Form 10-Q). Net revenue for the third quarter of fiscal 2026 was $12.4 billion, up 8% year over year. Diluted earnings per share were $1.37, compared with $1.21 a year ago. Gross margin was 46.2%. The company now expects full-year revenue between $50.0 billion and $51.5 billion, raised from its prior outlook of $49.0 to $50.5 billion. Cash and short-term investments totaled $21.3 billion at quarter end.",
+   "campi": {
+    "ricavi_trimestre_mld": "ricavi del trimestre in miliardi",
+    "crescita_ricavi_pct": "crescita dei ricavi sull'anno prima, %",
+    "eps_diluito": "utile diluito per azione del trimestre",
+    "eps_anno_prima": "utile diluito per azione un anno prima",
+    "margine_lordo_pct": "margine lordo %",
+    "guidance_ricavi_min_mld": "previsione ricavi dell'anno, minimo, miliardi (quella nuova)",
+    "guidance_ricavi_max_mld": "previsione ricavi dell'anno, massimo, miliardi (quella nuova)",
+    "guidance": "alzata, abbassata o confermata",
+    "debito_mld": "debito totale in miliardi"
+   },
+   "atteso": {
+    "ricavi_trimestre_mld": 12.4,
+    "crescita_ricavi_pct": 8,
+    "eps_diluito": 1.37,
+    "eps_anno_prima": 1.21,
+    "margine_lordo_pct": 46.2,
+    "guidance_ricavi_min_mld": 50.0,
+    "guidance_ricavi_max_mld": 51.5,
+    "guidance": "alzata",
+    "debito_mld": null
+   }
+  },
+  {
+   "id": "prima-dei-conti",
+   "testo": "Earnings preview — Northwind Semiconductor (NWSC) reports fiscal Q4 results after the market close on February 4, 2027. Analysts polled expect earnings of $2.08 per share on revenue of $6.75 billion. In the same quarter last year the company earned $1.64 per share on revenue of $5.92 billion. The stock has risen 31% over the past three months. Options imply a move of about 7% in either direction after the report.",
+   "campi": {
+    "simbolo": "ticker",
+    "data_risultati": "data della pubblicazione dei risultati",
+    "momento": "prima dell'apertura o dopo la chiusura (scrivi 'prima' o 'dopo')",
+    "eps_atteso": "utile per azione atteso",
+    "ricavi_attesi_mld": "ricavi attesi in miliardi",
+    "eps_anno_prima": "utile per azione dello stesso trimestre un anno prima",
+    "movimento_implicito_pct": "movimento implicito dalle opzioni, %",
+    "dividendo": "dividendo annunciato"
+   },
+   "atteso": {
+    "simbolo": "NWSC",
+    "data_risultati": "2027-02-04",
+    "momento": "dopo",
+    "eps_atteso": 2.08,
+    "ricavi_attesi_mld": 6.75,
+    "eps_anno_prima": 1.64,
+    "movimento_implicito_pct": 7,
+    "dividendo": null
+   }
+  },
+  {
+   "id": "riacquisto-borsa-italiana",
+   "testo": "Comunicazione ai sensi dell'art. 5 del Regolamento (UE) 596/2014. Cantieri Adriatici S.p.A. comunica di aver acquistato, nel periodo dal 1 al 5 dicembre 2026, complessivamente 184.500 azioni proprie a un prezzo medio ponderato di 12,416 euro per azione, per un controvalore di 2.290.752 euro. A seguito di tali acquisti la società detiene 3.020.000 azioni proprie, pari all'1,51% del capitale sociale.",
+   "campi": {
+    "societa": "nome della società",
+    "azioni_acquistate": "azioni acquistate nel periodo",
+    "prezzo_medio": "prezzo medio per azione",
+    "controvalore_eur": "controvalore in euro",
+    "azioni_proprie_totali": "azioni proprie detenute dopo gli acquisti",
+    "quota_capitale_pct": "quota del capitale in %",
+    "fine_periodo": "ultimo giorno del periodo"
+   },
+   "atteso": {
+    "societa": "Cantieri Adriatici",
+    "azioni_acquistate": 184500,
+    "prezzo_medio": 12.416,
+    "controvalore_eur": 2290752,
+    "azioni_proprie_totali": 3020000,
+    "quota_capitale_pct": 1.51,
+    "fine_periodo": "2026-12-05"
+   }
+  },
+  {
+   "id": "articolo-arxiv",
+   "testo": "Abstract. We study short-term reversal in European equities from 1995 to 2024. Sorting stocks on their past 5-day returns and holding a long-short portfolio for 5 days yields an annualized Sharpe ratio of 1.12 before costs and 0.41 after realistic transaction costs of 10 basis points per trade. The effect is concentrated in small caps and disappears for the largest 20% of stocks by market capitalization.",
+   "campi": {
+    "mercato": "mercato studiato (es. azioni europee)",
+    "inizio": "anno di inizio dei dati",
+    "fine": "anno di fine dei dati",
+    "giorni_detenzione": "giorni di detenzione del portafoglio",
+    "sharpe_lordo": "Sharpe prima dei costi",
+    "sharpe_netto": "Sharpe dopo i costi",
+    "costi_bp": "costi per operazione in punti base",
+    "rendimento_annuo_pct": "rendimento annuo %"
+   },
+   "atteso": {
+    "mercato": "europ",
+    "inizio": 1995,
+    "fine": 2024,
+    "giorni_detenzione": 5,
+    "sharpe_lordo": 1.12,
+    "sharpe_netto": 0.41,
+    "costi_bp": 10,
+    "rendimento_annuo_pct": null
+   }
+  }
+ ]
+}

@@ -34,6 +34,10 @@ import httpx
 from sqlalchemy import or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from smtrading.banco.misure import arrotonda as _round
+from smtrading.banco.misure import mediana as _median
+from smtrading.banco.misure import numero as _num
+from smtrading.banco.misure import pct as _pct
 from smtrading.newsllm import classify, client, prompt, rules, settings
 from smtrading.newsllm.client import LlmRejected, LlmUnavailable, LocalLlm
 from smtrading.newsllm.models import NewsClassification
@@ -116,19 +120,6 @@ class Report:
         }
 
 
-def _pct(a: int, b: int) -> float | None:
-    return round(100 * a / b, 1) if b else None
-
-
-def _median(xs: list[float | None]) -> float | None:
-    vals = [x for x in xs if x is not None]
-    return _round(statistics.median(vals)) if vals else None
-
-
-def _round(x: float) -> float:
-    return round(x, 2)
-
-
 def _stored(c: NewsClassification, f: str) -> Any:
     if f == "grave":
         return bool(c.grave_modello or c.grave_regola)
@@ -185,10 +176,6 @@ async def read_one(session: AsyncSession, src: LocalLlm, news: NewsRow) -> Readi
                    grave_regola=rules.rule_grave(news.title, card, verified), motivo=card.motivo or None,
                    tok_s=_num(timings.get("predicted_per_second")),
                    prompt_tok_s=_num(timings.get("prompt_per_second")))
-
-
-def _num(v: Any) -> float | None:
-    return float(v) if isinstance(v, int | float) and not isinstance(v, bool) else None
 
 
 async def evaluate(session: AsyncSession, http: httpx.AsyncClient, model: str, *, n: int, gravi: int,
