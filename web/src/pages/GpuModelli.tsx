@@ -1,7 +1,8 @@
 /**
  * The card «Modelli» of «Elaborazioni GPU» (10/12, the 16 GB NVIDIA card): which local model each job uses — the news
- * classification and the podcast's narration — among the ones the home PC serves (llama-swap, the backend's whitelist).
- * Admins change it, after a confirmation that says what changes; viewers read only. The default stays the 4B model.
+ * classification, the podcast's narration and (uso n. 8, 11/12) the summary of the results conference calls — among the
+ * ones the home PC serves (llama-swap, the backend's whitelist). Admins change it, after a confirmation that says what
+ * changes; viewers read only. The default stays the 4B model, except the calls' summary: no model until chosen.
  */
 import { useState } from "react";
 import { toast } from "sonner";
@@ -24,7 +25,13 @@ const JOBS: Record<GpuJob, { label: string; what: string }> = {
     label: "Racconto delle notizie nel podcast",
     what: "Il nuovo modello racconta le notizie dal prossimo episodio; i numeri restano quelli di SMTrading.",
   },
+  conference_call: {
+    label: "Riassunto delle conference call",
+    what: "Il nuovo modello riassume le prossime conference call (le schede già pronte restano). Senza un modello "
+      + "scelto il lavoro non fa nulla; parte solo con il suo interruttore acceso.",
+  },
 };
+const NESSUNO = "— nessuno —";
 
 export function GpuModelli({ s }: { s: GpuStatus }) {
   const admin = useIsAdmin();
@@ -32,7 +39,9 @@ export function GpuModelli({ s }: { s: GpuStatus }) {
   const [asking, setAsking] = useState<{ job: GpuJob; nome: string } | null>(null);
   const m = s.modelli;
   if (!m) return null;
-  const label = (nome: string) => m.disponibili.find((d) => d.nome === nome)?.etichetta ?? nome;
+  const label = (nome: string | null | undefined) =>
+    nome ? m.disponibili.find((d) => d.nome === nome)?.etichetta ?? nome : NESSUNO;
+  const jobs = (Object.keys(JOBS) as GpuJob[]).filter((job) => job in m.scelti);
 
   const confirm = () => {
     if (!asking) return;
@@ -55,12 +64,15 @@ export function GpuModelli({ s }: { s: GpuStatus }) {
           NVIDIA da 16 GB.
         </p>
         <div className="flex flex-wrap gap-6">
-          {(Object.keys(JOBS) as GpuJob[]).map((job) => (
+          {jobs.map((job) => (
             <div key={job} className="space-y-1">
               <Label htmlFor={`gpu-modello-${job}`}>{JOBS[job].label}</Label>
               {admin ? (
-                <select id={`gpu-modello-${job}`} className={`${selectClass} w-96 max-w-full`} value={m.scelti[job]}
-                  onChange={(e) => e.target.value !== m.scelti[job] && setAsking({ job, nome: e.target.value })}>
+                <select id={`gpu-modello-${job}`} className={`${selectClass} w-96 max-w-full`}
+                  value={m.scelti[job] ?? ""}
+                  onChange={(e) => e.target.value && e.target.value !== m.scelti[job]
+                    && setAsking({ job, nome: e.target.value })}>
+                  {!m.scelti[job] && <option value="" disabled>{NESSUNO}</option>}
                   {m.disponibili.map((d) => <option key={d.nome} value={d.nome}>{d.etichetta}</option>)}
                 </select>
               ) : (

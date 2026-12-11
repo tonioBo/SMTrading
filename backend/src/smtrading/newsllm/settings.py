@@ -6,15 +6,18 @@ Switches (owner's request of 08/12: «la possibilità di accendere e spegnere»)
 - `sentinella` — the alerts on the real-money holdings;
 - `recupero` — the nightly reading of the past news (and of the whole archive after a change of version);
 - `podcast` — the daily audio podcast (smtrading.podcast, owner 09/12), ON by default: it runs with the master off
-  too (then without the model's narration, templates only); `podcast_ita` / `podcast_usa` each edition (ON too).
-The last six live in SWITCHES_KEY; a missing key is off, `podcast`'s on (SWITCH_DEFAULTS).
+  too (then without the model's narration, templates only); `podcast_ita` / `podcast_usa` each edition (ON too);
+- `conference_call` — the results calls transcribed and summarised (smtrading.conferencecall, uso n. 8), OFF.
+The last seven live in SWITCHES_KEY; a missing key is off, `podcast`'s on (SWITCH_DEFAULTS).
 
 State (STATE_KEY, written by `newsllm.job`, read by the portal, the system sentinel and «Lavori notturni»): plain
 JSON, see `job.py`.
 
 Models (MODELS_KEY, owner's request of 10/12 for the 16 GB card): the model of each job (JOBS: the news
 classification, the podcast's narration), one of `client.MODELS` (the names llama-swap serves); a job without a stored
-choice (or with a name no longer in the whitelist) uses the connector's `model` (default `client.MODEL`, the 4B).
+choice (or with a name no longer in the whitelist) uses the connector's `model` (default `client.MODEL`, the 4B),
+except the jobs of UNSET_BY_DEFAULT (`conference_call`): no model until the owner chooses one, and their job does
+nothing meanwhile.
 `prepare(session, job)` is the connector prepared for that job's requests.
 
 Version: PROMPT_VERSION + the classification's model; the lab sees only the current one (a new model is a new
@@ -37,11 +40,14 @@ from smtrading.risk.models import AppSetting
 CONNECTOR = "local_llm"
 SWITCHES_KEY = "newsllm.switches"
 STATE_KEY = "newsllm.state"
-SWITCH_NAMES = ("classificazione", "sentinella", "recupero", "podcast", "podcast_ita", "podcast_usa")
+SWITCH_NAMES = ("classificazione", "sentinella", "recupero", "podcast", "podcast_ita", "podcast_usa",
+                "conference_call")
 SWITCH_DEFAULTS = {"podcast": True, "podcast_ita": True, "podcast_usa": True}
 MASTER = "modello"
 MODELS_KEY = "newsllm.modelli"
-JOBS = ("classificazione", "podcast")
+JOBS = ("classificazione", "podcast", "conference_call")
+# jobs with NO default model (the owner's «?», 11/12): unset until chosen, never the connector's model
+UNSET_BY_DEFAULT = frozenset({"conference_call"})
 
 
 async def _get(session: AsyncSession, key: str) -> Any:
@@ -86,16 +92,18 @@ async def model_config(session: AsyncSession) -> tuple[str, str, float]:
     return src.base_url, src.model, src.timeout_s
 
 
-async def load_models(session: AsyncSession) -> dict[str, str]:
-    """{job: model} for every job in JOBS."""
+async def load_models(session: AsyncSession) -> dict[str, str | None]:
+    """{job: model} for every job in JOBS; None for a job of UNSET_BY_DEFAULT without a choice."""
     stored = await _get(session, MODELS_KEY)
     stored = stored if isinstance(stored, dict) else {}
     default = (await model_config(session))[1]
-    return {j: stored[j] if stored.get(j) in client.MODELS else default for j in JOBS}
+    return {j: stored[j] if stored.get(j) in client.MODELS else (None if j in UNSET_BY_DEFAULT else default)
+            for j in JOBS}
 
 
-async def save_models(session: AsyncSession, changes: dict[str, str | None]) -> dict[str, str]:
-    """Stores the model of the jobs in `changes` (None: back to the connector's model); ValueError on an unknown job
+async def save_models(session: AsyncSession, changes: dict[str, str | None]) -> dict[str, str | None]:
+    """Stores the model of the jobs in `changes` (None: back to the connector's model, or to «not chosen» for a job
+    of UNSET_BY_DEFAULT); ValueError on an unknown job
     or a model not in the whitelist. Returns every job's model."""
     for job, model in changes.items():
         if job not in JOBS:
@@ -114,14 +122,18 @@ async def save_models(session: AsyncSession, changes: dict[str, str | None]) -> 
     return await load_models(session)
 
 
-async def job_model(session: AsyncSession, job: str) -> str:
+async def job_model(session: AsyncSession, job: str) -> str | None:
     return (await load_models(session))[job]
 
 
 async def prepare(session: AsyncSession, job: str) -> gateway.Prepared:
-    """The connector ready for `job`'s requests (its config with the job's model); SMTError when it is off."""
+    """The connector ready for `job`'s requests (its config with the job's model); SMTError when it is off.
+    ValueError for a job without a model (UNSET_BY_DEFAULT): never another job's model."""
     prep = await gateway.prepare_source(session, CONNECTOR)
-    return dataclasses.replace(prep, config={**(prep.config or {}), "model": await job_model(session, job)})
+    model = await job_model(session, job)
+    if model is None:
+        raise ValueError(f"nessun modello scelto per il lavoro {job}")
+    return dataclasses.replace(prep, config={**(prep.config or {}), "model": model})
 
 
 def version_of(model: str) -> str:
@@ -129,7 +141,7 @@ def version_of(model: str) -> str:
 
 
 async def current_version(session: AsyncSession) -> str:
-    return version_of(await job_model(session, "classificazione"))
+    return version_of(str(await job_model(session, "classificazione")))
 
 
 async def load_state(session: AsyncSession) -> dict[str, Any]:

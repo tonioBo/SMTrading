@@ -30,6 +30,10 @@ get_events_history to the PM; get_events_history to the RM; get_macro_history to
 
 get_portfolio_risk (Sestante, owner decision of 05/12): PM and RM.
 
+Uso n. 8 of the 16 GB card (11/12, built off): get_call_summary (the results calls' cards, read only) to the News
+Analyst, Market Analyst, PM, RM and Quant Researcher; request_call_summary (queues a call; FORBIDDEN until the owner
+switches the agents' requests on) to the News Analyst and Market Analyst.
+
 get_active_signals (owner decision of 04-05/12, the «Segnali» computation in one call): PM,
 RM, CEO and Market Analyst.
 
@@ -75,6 +79,10 @@ _STORICO_DATI = frozenset({"get_news_history", "get_macro_history", "get_sentime
                            "get_events_history"})
 _NEUROGRAPH = frozenset({"get_forecast", "get_bracket_odds", "get_regime"})
 _LAB = frozenset({"run_lab_backtest", "run_lab_holdout", "get_lab_status", "get_lab_code"})
+# uso n. 8 (11/12, the 16 GB card): the results calls' cards to the analysts and deciders; the requests (off until
+# the owner switches them on) to the two analysts only
+_CALLS = frozenset({"get_call_summary"})
+_CALL_REQUESTS = frozenset({"request_call_summary"})
 _RESEARCH_RUNS = frozenset({"run_backtest", "run_walk_forward", "run_param_sweep",
                             "run_portfolio_backtest", "run_backtest_batch"})
 
@@ -102,7 +110,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_active_signals",
         "get_lab_status", "get_lab_code",
     },
-    "portfolio_manager": COMMON | _ALERTS | _WATCH | _STORICO | {
+    "portfolio_manager": COMMON | _ALERTS | _WATCH | _STORICO | _CALLS | {
         "get_positions", "get_performance", "get_transactions", "list_orders", "get_order",
         "preview_order", "check_tradable", "get_quote", "get_bars", "get_indicators",
         "get_instrument", "search_instruments", "screen", "get_fx_rate", "get_fundamentals",
@@ -116,7 +124,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_active_signals",
         "get_lab_status",
     },
-    "risk_manager": COMMON | _ALERTS | _NEUROGRAPH | _STORICO | {
+    "risk_manager": COMMON | _ALERTS | _NEUROGRAPH | _STORICO | _CALLS | {
         "get_positions", "list_orders", "get_order", "get_transactions", "get_performance",
         "preview_order", "get_quote", "get_bars", "get_indicators", "get_instrument",
         "get_fx_rate", "get_earnings_calendar", "get_news", "get_predictions",
@@ -130,7 +138,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "preview_order", "get_order", "list_orders", "get_positions", "get_transactions",
         "get_quote", "get_instrument", "get_indicators",
     },
-    "market_analyst": COMMON | _WATCH | _NEUROGRAPH | _STORICO | _STORICO_DATI | {
+    "market_analyst": COMMON | _WATCH | _NEUROGRAPH | _STORICO | _STORICO_DATI | _CALLS | _CALL_REQUESTS | {
         "get_quote", "get_bars", "get_indicators", "get_fx_rate", "get_instrument",
         "search_instruments", "screen", "get_fundamentals", "get_earnings_calendar",
         "get_dividends", "get_news", "get_economic_calendar", "get_company_filings",
@@ -139,13 +147,13 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_active_signals",
         "check_tradable",  # §C24 systematic research: check before proposing (04/12)
     },
-    "news_analyst": COMMON | {
+    "news_analyst": COMMON | _CALLS | _CALL_REQUESTS | {
         "get_news", "get_earnings_calendar", "get_dividends", "get_fundamentals",
         "get_news_world", "get_sentiment", "get_positions", "list_watchlists", "get_quote",
         "get_instrument", "search_instruments",
         "get_news_history", "get_events_history", "get_sentiment_history",
     },
-    "quant_researcher": COMMON | _RESEARCH_RUNS | _NEUROGRAPH | _STORICO | _STORICO_DATI | {
+    "quant_researcher": COMMON | _RESEARCH_RUNS | _NEUROGRAPH | _STORICO | _STORICO_DATI | _CALLS | {
         "get_backtest", "list_backtests", "get_research", "list_research", "get_bars",
         "get_indicators", "get_quote", "get_instrument", "search_instruments", "screen",
         "get_fundamentals", "get_dividends", "get_performance", "check_tradable",

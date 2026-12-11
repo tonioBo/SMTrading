@@ -7,7 +7,9 @@ import { apiFetch } from "@/api/client";
 export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero";
 /** the daily podcast's switches (on by default; they do not depend on `modello`) */
 export type PodcastSwitch = "podcast" | "podcast_ita" | "podcast_usa";
-export type GpuSwitches = Record<GpuSwitch, boolean> & Partial<Record<PodcastSwitch, boolean>>;
+/** uso n. 8, the results conference calls (off by default; absent from an older backend) */
+export type CallSwitch = "conference_call";
+export type GpuSwitches = Record<GpuSwitch, boolean> & Partial<Record<PodcastSwitch | CallSwitch, boolean>>;
 
 export interface GpuNotizia {
   id: number;
@@ -41,10 +43,12 @@ export interface GpuGiro {
 }
 
 /** the jobs whose model is chosen on the page (backend `newsllm.settings.JOBS`) */
-export type GpuJob = "classificazione" | "podcast";
+export type GpuJob = "classificazione" | "podcast" | "conference_call";
 
 export interface GpuModelli {
-  scelti: Record<GpuJob, string>;
+  /** null: no model chosen (`conference_call` has none by default: the job does nothing); a job absent from an older
+   * backend is not shown */
+  scelti: Partial<Record<GpuJob, string | null>>;
   /** the whitelist: the models llama-swap serves (tools/windows/llm/config.yaml) */
   disponibili: { nome: string; etichetta: string }[];
   predefinito: string;

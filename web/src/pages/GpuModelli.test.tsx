@@ -17,7 +17,9 @@ const DISPONIBILI = [
   { nome: "qwen3-30b-a3b-instruct-2507", etichetta: "Qwen3 30B-A3B Instruct 2507 (18,6 GB, scheda NVIDIA + memoria del PC)" },
 ];
 
-function gpu(scelti = { classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507" }): GpuStatus {
+function gpu(scelti: Record<string, string | null> = {
+  classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507",
+}): GpuStatus {
   return { modelli: { scelti, disponibili: DISPONIBILI, predefinito: "qwen3-4b-instruct-2507" } } as GpuStatus;
 }
 
@@ -46,6 +48,29 @@ describe("GpuModelli", () => {
     render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-14b" })} />);
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.getByTestId("gpu-modello-podcast")).toHaveTextContent("Qwen3 14B (9 GB");
+  });
+
+  it("the conference calls' summary has no model until chosen; choosing sends only that job", async () => {
+    render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507",
+      conference_call: null })} />);
+    const cc = screen.getByLabelText("Riassunto delle conference call") as HTMLSelectElement;
+    expect(cc.value).toBe("");
+    expect(within(cc).getByRole("option", { name: "— nessuno —" })).toBeDisabled();
+    await userEvent.selectOptions(cc, "qwen3-14b");
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/Senza un modello scelto il lavoro non fa nulla/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cambia modello" }));
+    expect(hooks.save.mock.calls[0][0]).toEqual({ conference_call: "qwen3-14b" });
+  });
+
+  it("a viewer reads «nessuno»; a backend without the job does not show it", () => {
+    hooks.admin = false;
+    const { unmount } = render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507",
+      podcast: "qwen3-4b-instruct-2507", conference_call: null })} />);
+    expect(screen.getByTestId("gpu-modello-conference_call")).toHaveTextContent("— nessuno —");
+    unmount();
+    render(<GpuModelli s={gpu()} />);
+    expect(screen.queryByTestId("gpu-modello-conference_call")).toBeNull();
   });
 
   it("nothing from an older backend without the models", () => {

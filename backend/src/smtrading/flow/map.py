@@ -127,6 +127,8 @@ TOOL_DEST: dict[str, str] = {
     # tools_datasources: the free public data sources (read only)
     "get_economic_calendar": _DS, "get_company_filings": _DS, "get_macro": _DS,
     "get_sentiment": _DS, "get_news_world": _DS, "get_predictions": _DS,
+    # tools_conference_call (uso n. 8): the calls' cards and requests, in SMTrading's own database
+    "get_call_summary": _DB, "request_call_summary": _DB,
 }
 
 # the option tools (tools_options): listed only with the options switch on, so kept apart
@@ -166,7 +168,7 @@ TOOL_FAMILY: dict[str, str] = {
     "screen": _MKT, "get_price_history": _MKT, "get_ticks": _MKT, "get_news_history": _MKT,
     "get_macro_history": _MKT, "get_sentiment_history": _MKT, "get_events_history": _MKT, "get_economic_calendar": _MKT, "get_company_filings": _MKT,
     "get_macro": _MKT, "get_sentiment": _MKT, "get_news_world": _MKT,
-    "get_predictions": _MKT, "get_active_signals": _MKT, "get_triggered_alerts": _MKT, "list_watchlists": _MKT,
+    "get_predictions": _MKT, "get_call_summary": _MKT, "request_call_summary": _MKT, "get_active_signals": _MKT, "get_triggered_alerts": _MKT, "list_watchlists": _MKT,
     "create_watchlist": _MKT, "add_to_watchlist": _MKT, "remove_from_watchlist": _MKT,
     "delete_watchlist": _MKT, "create_alert": _MKT, "list_alerts": _MKT, "delete_alert": _MKT,
     # risk limits, the trading halt, Sestante's risk range

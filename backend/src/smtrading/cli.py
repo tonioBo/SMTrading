@@ -93,6 +93,11 @@
                              soon as it is done, then {"confronto": [...]}; progress and the
                              comparison table on stderr; exit 1 when a model stopped
                              answering)
+    conference-call --simbolo S (--file AUDIO | --audio-url URL | --testo-url URL | --testo-file F)
+                    [--periodo 2026-Q3] [--data AAAA-MM-GG]
+                             (uso n. 8, smtrading.conferencecall.cli: queues a results call
+                             for the summary by the local model; --file is transcribed now
+                             by the speech-to-text server. One JSON line; exit 1 on an error)
 
 A temporary password is printed only by `users create` / `users reset-password`, once.
 A token is printed only by `agent create` / `agent rotate`, once: it is never stored in
@@ -130,6 +135,7 @@ from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.fingerprints import name_warning
 from smtrading.common.logsetup import configure_logging
 from smtrading.common.money import decimal_to_str
+from smtrading.conferencecall import cli as conference_call_cli
 from smtrading.engine.models import OrderSide, OrderType
 from smtrading.engine.quotesource import QuoteSource
 from smtrading.engine.service import (
@@ -330,6 +336,7 @@ def build_parser() -> argparse.ArgumentParser:
     va.add_argument("--gravi", type=int, default=50, help="older grave news added (default 50)")
     va.add_argument("--fino-a", dest="fino_a", type=_instant,
                     help="ISO instant: only news published before it (default now; the report prints it)")
+    conference_call_cli.add_parser(sub)
     return parser
 
 
@@ -899,6 +906,11 @@ async def run_newsllm_valuta(
 
 
 async def run(args: argparse.Namespace) -> int:
+    if args.command == "conference-call":
+        async with httpx.AsyncClient() as http:
+            code, out = await conference_call_cli.run(args, get_sessionmaker(), http)
+        print(out)
+        return code
     if args.command == "newsllm-valuta":
         async with httpx.AsyncClient() as http:
             code, out = await run_newsllm_valuta(args, get_sessionmaker(), http)

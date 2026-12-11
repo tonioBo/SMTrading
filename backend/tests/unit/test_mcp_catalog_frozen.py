@@ -85,12 +85,16 @@ answered within ~8 s, under the about 10 s Paperclip limit; call again in about 
 08/12/2026 (plan 2026-12-08-lab-universo-storico, Task 4): run_lab_backtest describes the nightly snapshot's sets
 fundamentals_daily (with its provider column) and sestante; schema unchanged.
 09/12/2026 (owner decision of 09/12 22:30, the agents read the local model's news classifications): get_news and
-get_news_history take `solo_gravi` and describe `classificazione`; get_news_world describes it."""
+get_news_history take `solo_gravi` and describe `classificazione`; get_news_world describes it.
+
+11/12/2026 (uso n. 8 of the 16 GB card, branch feat/uso8-conference-call, built off): get_call_summary (read only,
+the results calls' cards) and request_call_summary (queues a call; FORBIDDEN until the owner switches the agents'
+requests on), with their roles in `mcp.roles`."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "4eda158f35932489da660f762a7f8c5791fe86c8ddae193a258a487aec636268"
+FROZEN_FINGERPRINT = "b3d7ff7c82e6b3a49e616b65fed14b2eb5a577f1b04fb491cc2755e0cf4d5124"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

@@ -23,6 +23,7 @@ from smtrading.common.config import get_settings
 from smtrading.common.db import make_engine
 from smtrading.common.heartbeat import write_heartbeat
 from smtrading.common.logsetup import configure_logging
+from smtrading.conferencecall.job import ConferenceCallJob
 from smtrading.datasources.warm import DataSourceWarmer
 from smtrading.engine.processor import OrderProcessor
 from smtrading.flow import pulses as flow_pulses
@@ -343,6 +344,8 @@ async def run() -> None:
                         gate, lambda: NewsLlmJob(sessionmaker, redis).run()))),
                     tg.create_task(supervise("podcast", lambda: gated(
                         gate, lambda: PodcastJob(sessionmaker, redis, router, http).run()))),
+                    tg.create_task(supervise("conference call", lambda: gated(
+                        gate, lambda: ConferenceCallJob(sessionmaker, redis).run()))),
                     tg.create_task(supervise("broker reconciliation", lambda: gated(
                         gate, lambda: ReconciliationJob(
                             sessionmaker, router, http,
