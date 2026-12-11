@@ -1,15 +1,15 @@
 /**
  * The card «Modelli» of «Elaborazioni GPU» (10/12, the 16 GB NVIDIA card): which local model each job uses — the news
- * classification, the podcast's narration, the European sources' translation (uso 5) and the «umore dei social»
- * (uso 9) — among the ones the home PC
- * serves (llama-swap, the backend's whitelist). Admins change it, after a confirmation that says what changes; viewers
- * read only. The default stays the 4B model, but an optional job (`opzionali`) has none until chosen: it does nothing.
+ * classification, the podcast's narration, the European sources' translation (uso 5), the «umore dei social» (uso 9)
+ * and the agents' digests (uso 4) — among the ones the home PC serves (llama-swap, the backend's whitelist). Admins
+ * change it, after a confirmation that says what changes; viewers read only. The default stays the 4B model, but a job
+ * of UNSET_JOBS (or of the backend's `opzionali`) has none until chosen: «nessuno», it does nothing.
  */
 import { useState } from "react";
 import { toast } from "sonner";
 import { ApiError } from "@/api/client";
 import { useIsAdmin } from "@/api/hooks/auth";
-import { type GpuJob, type GpuStatus, useSaveGpuModels } from "@/api/hooks/gpu";
+import { type GpuJob, type GpuStatus, UNSET_JOBS, useSaveGpuModels } from "@/api/hooks/gpu";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { selectClass } from "@/components/FormField";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -35,6 +35,11 @@ const JOBS: Record<GpuJob, { label: string; what: string }> = {
     label: "Umore dei social",
     what: "Il nuovo modello legge i post dei social dal prossimo giro. Senza un modello scelto il lavoro non fa nulla.",
   },
+  riassunti: {
+    label: "Riassunti per gli agenti",
+    what: "Il nuovo modello prepara i riassunti dal prossimo giro (se l'interruttore è acceso). «Nessuno»: i "
+      + "riassunti si fermano e gli agenti tornano alle liste di notizie.",
+  },
 };
 const NONE = "";
 
@@ -46,13 +51,13 @@ export function GpuModelli({ s }: { s: GpuStatus }) {
   if (!m) return null;
   const label = (nome: string | null | undefined) =>
     nome ? (m.disponibili.find((d) => d.nome === nome)?.etichetta ?? nome) : "nessuno (lavoro fermo)";
-  const optional = new Set(m.opzionali ?? []);
-  const jobs = (Object.keys(JOBS) as GpuJob[]).filter((job) => job in m.scelti);
+  const optional = new Set<GpuJob>([...UNSET_JOBS, ...(m.opzionali ?? [])]);
+  const jobs = (Object.keys(JOBS) as GpuJob[]).filter((job) => job in m.scelti);  // an older backend: not its new jobs
   const confirm = () => {
     if (!asking) return;
-    save.mutate({ [asking.job]: asking.nome }, {
+    save.mutate({ [asking.job]: asking.nome === NONE ? null : asking.nome }, {
       onSuccess: () => {
-        toast.success(`${JOBS[asking.job].label}: ${asking.nome || "nessun modello"}`);
+        toast.success(`${JOBS[asking.job].label}: ${label(asking.nome)}`);
         setAsking(null);
       },
       onError: (e) => toast.error(e instanceof ApiError ? e.message : "Salvataggio non riuscito"),
@@ -69,30 +74,31 @@ export function GpuModelli({ s }: { s: GpuStatus }) {
           NVIDIA da 16 GB.
         </p>
         <div className="flex flex-wrap gap-6">
-          {jobs.map((job) => (
-            <div key={job} className="space-y-1">
-              <Label htmlFor={`gpu-modello-${job}`}>{JOBS[job].label}</Label>
-              {admin ? (
-                <select id={`gpu-modello-${job}`} className={`${selectClass} w-96 max-w-full`} value={m.scelti[job] ?? NONE}
-                  onChange={(e) => e.target.value !== (m.scelti[job] ?? NONE) && (e.target.value || optional.has(job))
-                    && setAsking({ job, nome: e.target.value })}>
-                  {(optional.has(job) || !m.scelti[job]) && <option value={NONE}>{label(null)}</option>}
-                  {m.disponibili.map((d) => <option key={d.nome} value={d.nome}>{d.etichetta}</option>)}
-                </select>
-              ) : (
-                <p id={`gpu-modello-${job}`} className="text-sm" data-testid={`gpu-modello-${job}`}>
-                  {label(m.scelti[job])}
-                </p>
-              )}
-            </div>
-          ))}
+          {jobs.map((job) => {
+            const cur = m.scelti[job] ?? NONE;
+            return (
+              <div key={job} className="space-y-1">
+                <Label htmlFor={`gpu-modello-${job}`}>{JOBS[job].label}</Label>
+                {admin ? (
+                  <select id={`gpu-modello-${job}`} className={`${selectClass} w-96 max-w-full`} value={cur}
+                    onChange={(e) => e.target.value !== cur && (e.target.value || optional.has(job))
+                      && setAsking({ job, nome: e.target.value })}>
+                    {(optional.has(job) || !m.scelti[job]) && <option value={NONE}>{label(null)}</option>}
+                    {m.disponibili.map((d) => <option key={d.nome} value={d.nome}>{d.etichetta}</option>)}
+                  </select>
+                ) : (
+                  <p id={`gpu-modello-${job}`} className="text-sm" data-testid={`gpu-modello-${job}`}>{label(cur)}</p>
+                )}
+              </div>
+            );
+          })}
         </div>
       </CardContent>
       {asking && (
         <ConfirmDialog
           open
           onOpenChange={(o) => !o && setAsking(null)}
-          title={asking.nome ? `${JOBS[asking.job].label}: passare a ${asking.nome}?` : `${JOBS[asking.job].label}: nessun modello?`}
+          title={`${JOBS[asking.job].label}: passare a ${asking.nome === NONE ? "nessuno" : asking.nome}?`}
           description={JOBS[asking.job].what}
           confirmLabel="Cambia modello"
           pending={save.isPending}

@@ -95,6 +95,12 @@ const SWITCHES: Record<GpuSwitch | UmoreSwitch, { label: string; on: string; off
     off: "Spegnere gli avvisi Telegram sull'umore dei social?",
     what: "Un titolo in posizione su un conto reale con un picco di menzioni o un tono crollato nei social manda un messaggio Telegram informativo, al massimo uno al giorno per titolo.",
   },
+  riassunti: {
+    label: "Riassunti per gli agenti",
+    on: "Accendere i riassunti delle notizie per gli agenti?",
+    off: "Spegnere i riassunti per gli agenti?",
+    what: "Per ogni titolo in posizione il modello riassume le notizie del giorno (dalle 07:30) e della giornata (ogni ora, 09–22); gli agenti li leggono con get_digest invece delle liste di notizie. Serve anche un modello scelto nella scheda «Modelli»: senza, non parte.",
+  },
 };
 
 const BLIND: Record<GpuStatus["sentinella"]["cieca"], { label: string; tone: StatusTone }> = {

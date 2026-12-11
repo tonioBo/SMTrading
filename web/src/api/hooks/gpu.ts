@@ -4,13 +4,14 @@ import { apiFetch } from "@/api/client";
 /** «Elaborazioni GPU» (`/api/elaborazioni-gpu`, admin only): the jobs that run on the home PC's GPU, today the local
  * model reading the news. The model's status is what the worker last saw (the portal never calls the PC). */
 
-export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero" | "ripasso";
+export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero" | "ripasso" | "riassunti";
 /** the daily podcast's switches (on by default; they do not depend on `modello`) */
 export type PodcastSwitch = "podcast" | "podcast_ita" | "podcast_usa";
 /** «umore dei social» (off by default; they depend on `modello`); absent from an older backend */
 export type UmoreSwitch = "umore" | "umore_avviso";
-export type GpuSwitches = Record<Exclude<GpuSwitch, "ripasso">, boolean> & { ripasso?: boolean }
-  & Partial<Record<PodcastSwitch | UmoreSwitch, boolean>>;
+/** `ripasso` and `riassunti` (uso 4, off by default) absent from an older backend */
+export type GpuSwitches = Record<Exclude<GpuSwitch, "ripasso" | "riassunti">, boolean>
+  & Partial<Record<"ripasso" | "riassunti" | PodcastSwitch | UmoreSwitch, boolean>>;
 
 /** a title the news item involves, verified (prompt r3) */
 export interface GpuTitolo {
@@ -59,12 +60,14 @@ export interface GpuGiro {
 }
 
 /** the jobs whose model is chosen on the page (backend `newsllm.settings.JOBS`) */
-export type GpuJob = "classificazione" | "podcast" | "fonti_eu" | "umore";
+export type GpuJob = "classificazione" | "podcast" | "fonti_eu" | "umore" | "riassunti";
+/** jobs with no model until one is chosen (backend `settings.UNSET_JOBS`): null = «nessuno», the job does nothing */
+export const UNSET_JOBS: readonly GpuJob[] = ["fonti_eu", "umore", "riassunti"];
 
 export interface GpuModelli {
-  /** null: an optional job without a model (it does nothing); absent: an older backend without that job */
+  /** null: a job of UNSET_JOBS without a model (it does nothing); absent: an older backend without that job */
   scelti: Partial<Record<GpuJob, string | null>>;
-  /** the jobs that may have no model (`newsllm.settings.OPTIONAL_JOBS`) */
+  /** the jobs that may have no model (`newsllm.settings.UNSET_JOBS`) */
   opzionali?: GpuJob[];
   /** the whitelist: the models llama-swap serves (tools/windows/llm/config.yaml) */
   disponibili: { nome: string; etichetta: string }[];
@@ -155,7 +158,7 @@ export function useSaveGpuSwitches() {
 export function useSaveGpuModels() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: Partial<Record<GpuJob, string>>) =>
+    mutationFn: (body: Partial<Record<GpuJob, string | null>>) =>
       apiFetch<GpuStatus>("/api/elaborazioni-gpu/modelli", { method: "PUT", body }),
     onSuccess: (data) => qc.setQueryData(key, data),
   });

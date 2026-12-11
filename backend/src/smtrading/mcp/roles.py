@@ -36,6 +36,9 @@ also the CEO and the Quant Researcher (owner decision of 11/12, read only).
 get_social_mood («umore dei social», uso 9 of the 16 GB card, approved by the owner on 11/12; read only, from
 SMTrading's database): PM, RM, Market Analyst and News Analyst.
 
+get_digest (uso 4 of the 16 GB card, 11/12: the local model's digests of the news, read instead of the raw lists):
+the roles that read get_news (PM, RM, Market Analyst, News Analyst).
+
 get_active_signals (owner decision of 04-05/12, the «Segnali» computation in one call): PM,
 RM, CEO and Market Analyst.
 
@@ -124,6 +127,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_active_signals",
         "get_lab_status",
         "get_social_mood",
+        "get_digest",
     },
     "risk_manager": COMMON | _ALERTS | _NEUROGRAPH | _STORICO | {
         "get_positions", "list_orders", "get_order", "get_transactions", "get_performance",
@@ -136,6 +140,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_active_signals",
         "get_lab_status",
         "get_social_mood",
+        "get_digest",
     },
     "execution_supervisor": COMMON | _ORDERS | {
         "preview_order", "get_order", "list_orders", "get_positions", "get_transactions",
@@ -151,6 +156,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "check_tradable",  # §C24 systematic research: check before proposing (04/12)
         "get_news_europa",  # 11/12 uso 5
         "get_social_mood",
+        "get_digest",
     },
     "news_analyst": COMMON | {
         "get_news", "get_earnings_calendar", "get_dividends", "get_fundamentals",
@@ -159,6 +165,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_news_history", "get_events_history", "get_sentiment_history",
         "get_news_europa",  # 11/12 uso 5
         "get_social_mood",
+        "get_digest",
     },
     "quant_researcher": COMMON | _RESEARCH_RUNS | _NEUROGRAPH | _STORICO | _STORICO_DATI | {
         "get_backtest", "list_backtests", "get_research", "list_research", "get_bars",

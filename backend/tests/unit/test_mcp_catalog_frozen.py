@@ -94,12 +94,15 @@ for the News Analyst, PM, RM and Market Analyst; recomputed on integrazione/usi-
 11/12/2026 (owner decision of 11/12): get_news_europa also to the CEO and the Quant Researcher (read only).
 11/12/2026: changed on purpose for «umore dei social» (uso 9 of the 16 GB card, approved by the owner on 11/12):
 get_social_mood (read only, SMTrading's database: the social mood the local model read) for the PM, RM, Market
-Analyst and News Analyst; recomputed on integrazione/usi-4-9."""
+Analyst and News Analyst; recomputed on integrazione/usi-4-9.
+11/12/2026 (uso 4 of the 16 GB card, branch feat/uso4-riassunti-agenti): new tool get_digest (the local model's
+digests of the news, read only) for PM, RM, Market Analyst and News Analyst; its default set (held, open
+proposals, watchlists, at most 60); recomputed on integrazione/usi-4-9."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "739e78e797c89cd2bef64e2a79f7cf8322879c6ce8b1204e1d7f2b0db90288f7"
+FROZEN_FINGERPRINT = "d2975855e8dc2e06fd7da9d934241e31f14e4ea34e1b0bfb37bf507a7283b50b"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

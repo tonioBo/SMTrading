@@ -7,6 +7,7 @@ Switches (owner's request of 08/12: «la possibilità di accendere e spegnere»)
 - `recupero` — the nightly reading of the past news never read;
 - `ripasso` — the nightly re-reading of the archive read by an older version (a new prompt or model: spec
   2026-12-10-notizie-ripasso-arricchito), after the new and the arrears; OFF by default;
+- `riassunti` — the digests of the news for the agents (uso 4, spec 2026-12-11-riassunti-agenti, `newsllm.riassunti`);
 - `podcast` — the daily audio podcast (smtrading.podcast, owner 09/12), ON by default: it runs with the master off
   too (then without the model's narration, templates only); `podcast_ita` / `podcast_usa` each edition (ON too).
 - `umore` / `umore_avviso` — «umore dei social» (smtrading.umore, spec 2026-12-11): the hourly reading of the
@@ -17,11 +18,11 @@ State (STATE_KEY, written by `newsllm.job`, read by the portal, the system senti
 JSON, see `job.py`.
 
 Models (MODELS_KEY, owner's request of 10/12 for the 16 GB card): the model of each job (JOBS: the news
-classification, the podcast's narration, the European sources' translation, the «umore dei social»), one of
-`client.MODELS` (the names llama-swap serves); a job without a stored choice (or with a name no longer in the
-whitelist) uses the connector's `model` (default `client.MODEL`, the 4B) — except the OPTIONAL_JOBS (the new uses of
-11/12, the owner's «?»; UNSET_JOBS is the same set): without a choice their model is None and the job does nothing
-(the owner picks it after the model test bench; never another job's model).
+classification, the podcast's narration and the new uses of the 16 GB card of 11/12), one of `client.MODELS` (the
+names llama-swap serves); a job without a stored choice (or with a name no longer in the whitelist) uses the
+connector's `model` (default `client.MODEL`, the 4B) — except the jobs of UNSET_JOBS (the new uses, the owner's «?»):
+without a choice their model is None and the job does nothing (the owner picks it after the model test bench; never
+another job's model).
 `prepare(session, job)` is the connector prepared for that job's requests.
 
 Version: PROMPT_VERSION + the classification's model; the lab sees only the current one (a new model is a new
@@ -34,6 +35,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.connectors.models import Connector
 from smtrading.connectors.service import get_connector_config, update_connector
 from smtrading.datasources import gateway
@@ -45,14 +47,13 @@ CONNECTOR = "local_llm"
 SWITCHES_KEY = "newsllm.switches"
 STATE_KEY = "newsllm.state"
 SWITCH_NAMES = ("classificazione", "sentinella", "recupero", "podcast", "podcast_ita", "podcast_usa", "ripasso",
-                "umore", "umore_avviso")
+                "umore", "umore_avviso", "riassunti")
 SWITCH_DEFAULTS = {"podcast": True, "podcast_ita": True, "podcast_usa": True}
 MASTER = "modello"
 MODELS_KEY = "newsllm.modelli"
-JOBS = ("classificazione", "podcast", "fonti_eu", "umore")
-# no model until the owner chooses one (smtrading.fontieu, smtrading.umore): None, never the connector's model
-OPTIONAL_JOBS = frozenset({"fonti_eu", "umore"})
-UNSET_JOBS = OPTIONAL_JOBS  # the name feat/uso9-umore-social used
+JOBS = ("classificazione", "podcast", "fonti_eu", "umore", "riassunti")
+# the new uses of 11/12: no model until the owner chooses one (None, never the connector's or another job's model)
+UNSET_JOBS = frozenset({"fonti_eu", "umore", "riassunti"})
 
 
 async def _get(session: AsyncSession, key: str) -> Any:
@@ -98,11 +99,11 @@ async def model_config(session: AsyncSession) -> tuple[str, str, float]:
 
 
 async def load_models(session: AsyncSession) -> dict[str, str | None]:
-    """{job: model} for every job in JOBS (None: an optional job without a choice)."""
+    """{job: model} for every job in JOBS (None: a job of UNSET_JOBS without a choice)."""
     stored = await _get(session, MODELS_KEY)
     stored = stored if isinstance(stored, dict) else {}
     default = (await model_config(session))[1]
-    return {j: stored[j] if stored.get(j) in client.MODELS else (None if j in OPTIONAL_JOBS else default)
+    return {j: stored[j] if stored.get(j) in client.MODELS else (None if j in UNSET_JOBS else default)
             for j in JOBS}
 
 
@@ -126,12 +127,9 @@ async def save_models(session: AsyncSession, changes: dict[str, str | None]) -> 
     return await load_models(session)
 
 
-async def job_model(session: AsyncSession, job: str) -> str:
-    """The model of a job; ValueError for an OPTIONAL_JOBS one without a choice (read `load_models` to check)."""
-    model = (await load_models(session))[job]
-    if model is None:
-        raise ValueError(f"nessun modello scelto per {job}")
-    return model
+async def job_model(session: AsyncSession, job: str) -> str | None:
+    """The model of a job; None for a job of UNSET_JOBS without a choice (it does nothing)."""
+    return (await load_models(session))[job]
 
 
 async def _model_of(session: AsyncSession, job: str) -> str:
@@ -141,12 +139,12 @@ async def _model_of(session: AsyncSession, job: str) -> str:
 
 
 async def prepare(session: AsyncSession, job: str) -> gateway.Prepared:
-    """The connector ready for `job`'s requests (its config with the job's model); SMTError when it is off. A job of
-    UNSET_JOBS must check `job_model` first (ValueError without a model: never another job's)."""
+    """The connector ready for `job`'s requests (its config with the job's model); SMTError when it is off, or when
+    the job (one of UNSET_JOBS) has no model chosen (the jobs check `job_model` first)."""
     prep = await gateway.prepare_source(session, CONNECTOR)
     model = await job_model(session, job)
     if model is None:
-        raise ValueError(f"{job}: nessun modello scelto")
+        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, f"nessun modello scelto per il lavoro «{job}»", {"job": job})
     return dataclasses.replace(prep, config={**(prep.config or {}), "model": model})
 
 

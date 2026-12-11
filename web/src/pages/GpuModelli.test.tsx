@@ -84,6 +84,30 @@ describe("GpuModelli", () => {
     expect(screen.getByTestId("gpu-modello-umore")).toHaveTextContent("nessuno (lavoro fermo)");
   });
 
+  it("the agents' digests have no model until one is chosen; «nessuno» sends null", async () => {
+    render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507", riassunti: null })} />);
+    const sel = screen.getByLabelText("Riassunti per gli agenti") as HTMLSelectElement;
+    expect(sel.value).toBe("");
+    expect(within(sel).getAllByRole("option")).toHaveLength(4);
+    expect(within(sel).getByRole("option", { name: "nessuno (lavoro fermo)" })).toBeInTheDocument();
+    await userEvent.selectOptions(sel, "qwen3-14b");
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cambia modello" }));
+    expect(hooks.save.mock.calls[0][0]).toEqual({ riassunti: "qwen3-14b" });
+  });
+
+  it("choosing «nessuno» for the digests sends null", async () => {
+    render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507", riassunti: "qwen3-14b" })} />);
+    await userEvent.selectOptions(screen.getByLabelText("Riassunti per gli agenti"), "");
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cambia modello" }));
+    expect(hooks.save.mock.calls[0][0]).toEqual({ riassunti: null });
+  });
+
+  it("a viewer sees «nessuno (lavoro fermo)» for the digests without a model", () => {
+    hooks.admin = false;
+    render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507", riassunti: null })} />);
+    expect(screen.getByTestId("gpu-modello-riassunti")).toHaveTextContent("nessuno (lavoro fermo)");
+  });
+
   it("nothing from an older backend without the models", () => {
     const { container } = render(<GpuModelli s={{} as GpuStatus} />);
     expect(container).toBeEmptyDOMElement();

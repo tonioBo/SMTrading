@@ -9,16 +9,20 @@ from smtrading.newsllm.prompt import PROMPT_VERSION
 async def test_switches_default_off_and_master_is_connector(db_session):
     assert await settings.load_switches(db_session) == {"modello": False, "classificazione": False,
                                                         "sentinella": False, "recupero": False, "podcast": True,
-                 "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False}
+                 "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False,
+                 "riassunti": False}
     out = await settings.save_switches(db_session, {"modello": True})
     assert out["modello"] is True and (await db_session.get(Connector, "local_llm")).enabled is True
     out = await settings.save_switches(db_session, {"classificazione": True})
     assert out == {"modello": True, "classificazione": True, "sentinella": False, "recupero": False, "podcast": True,
-                 "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False}
+                 "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False,
+                 "riassunti": False}
     out = await settings.save_switches(db_session, {"modello": False, "recupero": True, "podcast": True,
-                 "podcast_ita": True, "podcast_usa": True, "umore": False, "umore_avviso": False})
+                 "podcast_ita": True, "podcast_usa": True, "umore": False, "umore_avviso": False,
+                 "riassunti": False})
     assert out == {"modello": False, "classificazione": True, "sentinella": False, "recupero": True, "podcast": True,
-                 "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False}
+                 "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False,
+                 "riassunti": False}
     out = await settings.save_switches(db_session, {"podcast": False})
     assert out["podcast"] is False and (await settings.load_switches(db_session))["podcast"] is False
 
@@ -54,10 +58,10 @@ async def test_model_per_job_default_4b_whitelisted_and_versions(db_session):
 
     assert await settings.load_models(db_session) == {"classificazione": "qwen3-4b-instruct-2507",
                                                       "podcast": "qwen3-4b-instruct-2507", "fonti_eu": None,
-                                                      "umore": None}
+                                                      "umore": None, "riassunti": None}
     out = await settings.save_models(db_session, {"podcast": "qwen3-14b"})
     assert out == {"classificazione": "qwen3-4b-instruct-2507", "podcast": "qwen3-14b", "fonti_eu": None,
-                   "umore": None}
+                   "umore": None, "riassunti": None}
     assert await settings.current_version(db_session) == f"{PROMPT_VERSION}|qwen3-4b-instruct-2507"
     await settings.save_models(db_session, {"classificazione": "qwen3-30b-a3b-instruct-2507"})
     assert await settings.job_model(db_session, "classificazione") == "qwen3-30b-a3b-instruct-2507"
@@ -77,3 +81,25 @@ async def test_model_per_job_default_4b_whitelisted_and_versions(db_session):
     from smtrading.newsllm.settings import MODELS_KEY, _put
     await _put(db_session, MODELS_KEY, {"podcast": "vecchio-modello"})
     assert (await settings.load_models(db_session))["podcast"] == "qwen3-4b-instruct-2507"
+
+
+async def test_digests_job_has_no_model_until_chosen(db_session):
+    """Uso 4 (11/12): the digests' model is unset by default, never the connector's; prepare refuses it; None
+    brings it back to unset; a stale name is unset too."""
+    import pytest
+
+    from smtrading.common.errors import SMTError
+    from smtrading.connectors.service import update_connector
+    from smtrading.newsllm.settings import MODELS_KEY, _put
+
+    await update_connector(db_session, "local_llm", enabled=True)
+    assert await settings.job_model(db_session, "riassunti") is None
+    with pytest.raises(SMTError):
+        await settings.prepare(db_session, "riassunti")
+    await settings.save_models(db_session, {"riassunti": "gemma-4-12b-it"})
+    assert (await settings.prepare(db_session, "riassunti")).config["model"] == "gemma-4-12b-it"
+    await settings.save_models(db_session, {"riassunti": None})
+    assert await settings.job_model(db_session, "riassunti") is None
+    await _put(db_session, MODELS_KEY, {"riassunti": "vecchio-modello"})
+    assert await settings.job_model(db_session, "riassunti") is None
+    assert (await settings.load_switches(db_session))["riassunti"] is False

@@ -124,7 +124,7 @@ class UmoreJob:
                 return "spento", [], sw
             if not sw[settings.MASTER]:
                 return "modello locale spento", [], sw
-            if (await settings.load_models(s))[JOB] is None:
+            if await settings.job_model(s, JOB) is None:
                 return "nessun modello scelto", [], sw
             sources = await servizio.sources_on(s)
         return (None if sources else "nessuna fonte accesa"), sources, sw

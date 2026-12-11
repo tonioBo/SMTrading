@@ -148,8 +148,7 @@ async def test_defaults_everything_off_and_no_model(env):
         assert await fs.active_sources(s) == []
         with pytest.raises(ValueError):
             await fs.save_switches(s, per_source={"sole24ore": True})
-        with pytest.raises(ValueError):
-            await llm_settings.job_model(s, "fonti_eu")  # never another job's model
+        assert await llm_settings.job_model(s, "fonti_eu") is None  # never another job's model
 
 
 async def test_collection_writes_news_items_once_with_language_symbols_and_no_summary(env):
