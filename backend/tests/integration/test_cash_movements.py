@@ -488,3 +488,40 @@ async def test_first_read_within_tolerance_is_quiet(maker, qs, broker):
     async with maker() as s:
         watch = await s.get(CashMovementWatch, link_id)
         assert watch.last_outcome == "ok, cassa spiegata"
+
+
+async def test_a_reset_after_the_correction_rebaselines_silently(maker, qs, broker):
+    link_id, _ = await etoro_link(maker)
+    broker.fake.etoro["real"].credit += D("45.78")
+    await broker.run(qs)
+    assert len(await messages(maker)) == 1  # the first read's difference, told once
+    async with maker() as s:  # what etoro-cash-to-usd --apply leaves
+        watch = await s.get(CashMovementWatch, link_id)
+        watch.baseline_gap = watch.pending_gap = None
+        watch.last_outcome = "riferimento da rifissare dopo la correzione"
+        await s.commit()
+    broker.fake.etoro["real"].credit += D(30)  # whatever is left is the new reference
+    await broker.run(qs)
+    await broker.run(qs)
+    assert len(await messages(maker)) == 1  # nothing more told
+    async with maker() as s:
+        watch = await s.get(CashMovementWatch, link_id)
+        assert watch.baseline_gap == D("75.78")
+        assert watch.last_outcome == "differenza iniziale non spiegata +75,78 USD"
+
+
+async def test_a_read_error_keeps_the_pending_reset(maker, qs, broker):
+    link_id, _ = await etoro_link(maker)
+    await broker.run(qs)
+    async with maker() as s:
+        watch = await s.get(CashMovementWatch, link_id)
+        watch.baseline_gap = None
+        watch.last_outcome = "riferimento da rifissare dopo la correzione"
+        await s.commit()
+    broker.fail = True
+    await broker.run(qs)
+    broker.fail = False
+    broker.fake.etoro["real"].credit += D(30)
+    await broker.run(qs)
+    texts = [m.text for m in await messages(maker)]
+    assert not any("al primo controllo" in t for t in texts)

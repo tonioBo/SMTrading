@@ -69,13 +69,20 @@
                              that replaces the day there); one JSON line per file with
                              its result; exit 1 unless every file is confirmed or without
                              SMT_NEUROGRAPH_EXPORT_KEY. The key is never printed)
-    etoro-cash-to-usd --portfolio P --currency EUR --rate R --reason TEXT [--apply]
+    etoro-cash-to-usd --portfolio P --currency EUR --rate R --reason TEXT
+                      [--correction USD] [--force] [--apply]
                              (once, for a portfolio linked to an eToro USD account: its
                              cash in --currency becomes USD at --rate (USD per unit, no
                              FX fee) in one FX journal with the reason, as eToro holds
-                             it: smtrading.brokers.account_cash. Without --apply a dry
-                             run; prints the balances before and after; run again it
-                             finds nothing to convert. P: id, code or name)
+                             it, plus --correction USD deposited (what eToro received
+                             and the ledger lacks); the cash-movement watch then takes
+                             its reference again silently: smtrading.brokers.account_cash.
+                             A rate over 3 % from the current one is refused unless
+                             --force. Without --apply a dry run: balances before and
+                             after, eToro's last cash, ours after, the difference left;
+                             --apply refuses our cash above eToro's beyond the
+                             reconciliation's tolerance. Run again it finds nothing to
+                             convert (give a correction once). P: id, code or name)
     storico-split-adjust [--apply] [--all] [--symbol S ...] [--limit N]
                              (the daily series stored while Alpaca's bars were raw, a
                              split as a fake jump, taken again split-adjusted:
@@ -381,6 +388,10 @@ def build_parser() -> argparse.ArgumentParser:
     ecu.add_argument("--currency", required=True, help="the cash currency to convert (e.g. EUR)")
     ecu.add_argument("--rate", required=True, type=_rate, help="USD per unit of --currency")
     ecu.add_argument("--reason", required=True)
+    ecu.add_argument("--correction", type=_rate,
+                     help="USD to deposit too (what eToro received and the ledger lacks)")
+    ecu.add_argument("--force", action="store_true",
+                     help="accept a rate more than 3%% from the current one")
     ecu.add_argument("--apply", action="store_true", help="write (default: a dry run)")
     adj = sub.add_parser("storico-split-adjust",
                          help="daily series stored raw by Alpaca taken again split-adjusted (dry run "
@@ -867,9 +878,10 @@ async def execute(
             from smtrading.brokers.account_cash import convert_cash_to_account, resolve_portfolio
 
             return await convert_cash_to_account(
-                session, await resolve_portfolio(session, args.portfolio),
+                session, qs, await resolve_portfolio(session, args.portfolio),
                 currency=args.currency, rate=args.rate, reason=args.reason,
-                apply=args.apply, author_id=SOURCE_CLI)
+                apply=args.apply, author_id=SOURCE_CLI, correction=args.correction,
+                force=args.force)
         case "lab-guard":
             return await execute_lab_guard(args, session)
         case "order":

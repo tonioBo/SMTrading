@@ -227,24 +227,24 @@ async def test_cli_converts_the_eur_cash_once_dry_run_first(maker):
         await deposit(s, pid, D("500"), "EUR", author_id="test")
         await s.commit()
     args = ("etoro-cash-to-usd", "--portfolio", str(pid), "--currency", "EUR",
-            "--rate", "1,1702", "--reason", "come eToro")
+            "--rate", "1,0850", "--reason", "come eToro")
     code, out = await _cli(maker, *args)
     assert code == 0 and out["applied"] is False
-    assert (D(out["amount"]), D(out["usd"])) == (D(500), D("585.10"))
-    assert D(out["after"]["USD"]) == D("735.10")
+    assert (D(out["amount"]), D(out["usd"])) == (D(500), D("542.50"))
+    assert D(out["after"]["USD"]) == D("692.50")
     assert await _cash(maker, pid) == {"USD": D(150), "EUR": D(500)}  # nothing written
 
     code, out = await _cli(maker, *args, "--apply")
     assert code == 0 and out["applied"] is True
     cash = await _cash(maker, pid)
-    assert (cash["USD"], cash["EUR"]) == (D("735.10"), D(0))
+    assert (cash["USD"], cash["EUR"]) == (D("692.50"), D(0))
     async with maker() as s:
-        j = await s.get(Journal, uuid.UUID(out["journal_id"]))
+        j = await s.get(Journal, uuid.UUID(out["journal_ids"][0]))
         assert j.type == JournalType.FX and "come eToro" in j.reason
 
     code, out = await _cli(maker, *args, "--apply")  # again: nothing to do
     assert code == 0 and out["applied"] is False and D(out["amount"]) == 0
-    assert (await _cash(maker, pid))["USD"] == D("735.10")
+    assert (await _cash(maker, pid))["USD"] == D("692.50")
 
 
 async def test_cli_refuses_a_portfolio_not_on_etoro(maker):
@@ -256,3 +256,104 @@ async def test_cli_refuses_a_portfolio_not_on_etoro(maker):
                            "--currency", "EUR", "--rate", "1.17", "--reason", "x", "--apply")
     assert code == 1 and out["error"]["code"] == "INVALID_ORDER"
     assert await _cash(maker, p.id) == {"EUR": D(100)}
+
+
+async def test_a_buy_short_of_usd_by_a_cent_borrows_usd_never_eur(maker, redis, fake,
+                                                                  monkeypatch):
+    """eToro debits a cent more than our ledger holds: the settlement still converts from
+    USD, the cent becomes a USD loan; no EUR loan for the whole notional."""
+    from smtrading.engine.execution import AccountSettlement
+
+    async def settlement(self, session, order, bo):
+        return AccountSettlement("USD", CONV, True, D("30.01"))
+
+    monkeypatch.setattr(BrokerSync, "_settlement", settlement)
+    qs = _qs()
+    pid, _ = await _usd_portfolio(maker, usd="30")
+    buy = await _trade(maker, redis, qs, pid, OrderSide.buy, "2")
+    assert buy.status == OrderStatus.filled, buy.reject_message
+    async with maker() as s:
+        rows = dict((await s.execute(
+            select(Account.kind, AccountBalance.balance)
+            .join(AccountBalance, AccountBalance.account_id == Account.id)
+            .where(Account.portfolio_id == pid, Account.asset == "EUR",
+                   Account.kind.in_((AccountKind.cash, AccountKind.margin_loan))))).all())
+        loan_usd = await s.scalar(
+            select(AccountBalance.balance)
+            .join(Account, Account.id == AccountBalance.account_id)
+            .where(Account.portfolio_id == pid, Account.asset == "USD",
+                   Account.kind == AccountKind.margin_loan))
+    assert rows.get(AccountKind.margin_loan, D(0)) == 0
+    assert rows.get(AccountKind.cash, D(0)) == 0
+    assert loan_usd == D("-0.01")
+    assert (await _cash(maker, pid)).get("USD", D(0)) == 0
+
+
+async def _set_broker_cash(maker, link_id, cash) -> None:
+    async with maker() as s:
+        link = await s.get(BrokerLink, link_id)
+        link.last_account_snapshot = {**link.last_account_snapshot, "cash_available": str(cash)}
+        await s.commit()
+
+
+async def test_cli_refuses_an_implausible_rate_unless_forced(maker):
+    pid, link_id = await _usd_portfolio(maker, usd="150")
+    async with maker() as s:
+        await deposit(s, pid, D("100"), "EUR", author_id="test")
+        await s.commit()
+    await _set_broker_cash(maker, link_id, "260.00")
+    args = ("etoro-cash-to-usd", "--portfolio", str(pid), "--currency", "EUR",
+            "--reason", "x")
+    code, out = await _cli(maker, *args, "--rate", "1.20")  # 10.6 % from 1.0848
+    assert code == 1 and out["error"]["details"]["field"] == "rate"
+    code, out = await _cli(maker, *args, "--rate", "1.20", "--force")
+    assert code == 0 and out["applied"] is False
+
+
+async def test_cli_dry_run_shows_the_gap_with_the_broker_and_apply_resets_the_watch(maker):
+    from smtrading.brokers.live.models import CashMovementWatch
+
+    pid, link_id = await _usd_portfolio(maker, usd="150")
+    async with maker() as s:
+        await deposit(s, pid, D("265.25"), "EUR", author_id="test")
+        s.add(CashMovementWatch(link_id=link_id, baseline_gap=D("45.78"),
+                                last_outcome="differenza iniziale non spiegata +45,78 USD"))
+        await s.commit()
+    await _set_broker_cash(maker, link_id, "482.78")
+    args = ("etoro-cash-to-usd", "--portfolio", str(pid), "--currency", "EUR",
+            "--rate", "1.0848", "--reason", "deposito iniziale come eToro",
+            "--correction", "45.04")
+    code, out = await _cli(maker, *args)
+    assert code == 0 and out["applied"] is False
+    # 265.25 EUR × 1.0848 = 287.74; 150 + 287.74 + 45.04 = 482.78 = eToro's cash
+    assert D(out["usd"]) == D("287.74")
+    assert D(out["broker_cash"]) == D("482.78")
+    assert D(out["our_cash_after"]) == D("482.78")
+    assert D(out["gap_after"]) == D(0)
+    assert await _cash(maker, pid) == {"USD": D(150), "EUR": D("265.25")}
+
+    code, out = await _cli(maker, *args, "--apply")
+    assert code == 0 and out["applied"] is True
+    assert await _cash(maker, pid) == {"USD": D("482.78"), "EUR": D(0)}
+    async with maker() as s:
+        types = [j.type for j in await s.scalars(
+            select(Journal).where(Journal.reason.contains("deposito iniziale")))]
+        assert sorted(types) == sorted([JournalType.FX, JournalType.DEPOSIT])
+        watch = await s.get(CashMovementWatch, link_id)
+        assert watch.baseline_gap is None and watch.pending_gap is None
+        assert watch.last_outcome == "riferimento da rifissare dopo la correzione"
+
+
+async def test_cli_refuses_to_apply_more_cash_than_the_broker_holds(maker):
+    pid, link_id = await _usd_portfolio(maker, usd="150")
+    async with maker() as s:
+        await deposit(s, pid, D("265.25"), "EUR", author_id="test")
+        await s.commit()
+    await _set_broker_cash(maker, link_id, "482.78")
+    args = ("etoro-cash-to-usd", "--portfolio", str(pid), "--currency", "EUR",
+            "--rate", "1.0848", "--reason", "x", "--correction", "60")
+    code, out = await _cli(maker, *args)  # the dry run shows it
+    assert code == 0 and D(out["gap_after"]) == D("-14.96")
+    code, out = await _cli(maker, *args, "--apply")
+    assert code == 1 and out["error"]["details"]["field"] == "correction"
+    assert await _cash(maker, pid) == {"USD": D(150), "EUR": D("265.25")}
