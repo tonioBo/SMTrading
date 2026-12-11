@@ -37,8 +37,8 @@ Matteo all'arrivo delle schede. Primo passo comune: motore per NVIDIA (llama.cpp
     dato in più per il Laboratorio, da confrontare con le previsioni di Sestante.
 11. Archivio notizie «intelligente»: notizie uguali raggruppate; ricerca per somiglianza («le altre volte che è uscita
     una notizia così, cosa ha fatto il prezzo?»); il tono delle notizie come dato da provare nelle strategie.
-12. Backtest in massa sulla scheda: migliaia di combinazioni in una notte, sempre con walk-forward.
-13. Strategie con apprendimento automatico (alberi di decisione, piccole reti) addestrate sulla scheda e valutate dal
+12. **IN CANTIERE (Matteo 11/12), primo dopo gli usi 4–9.** Backtest in massa sulla scheda: migliaia di combinazioni in una notte, sempre con walk-forward.
+13. **IN CANTIERE (Matteo 11/12), dopo il 12.** Strategie con apprendimento automatico (alberi di decisione, piccole reti) addestrate sulla scheda e valutate dal
     Laboratorio come le altre.
 14. Riconoscimento del regime di mercato da prezzi + notizie.
 15. Più dati per Sestante: sentiment, previsioni e riassunti per titolo e giorno nell'invio notturno (da proporre in
