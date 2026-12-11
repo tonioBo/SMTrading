@@ -127,3 +127,31 @@ The Sperimentatore keeps its role: it can **add families to try** (a short list 
 - No fixed number per night; Telegram shows the top 3, the portal everything; max 3 new per week into test.
 - A candidate that passes enters a test portfolio on its own; after 20 trading days the CEO decides alone, real money
   included, through the lab lifecycle and inside the existing risk limits (12/12 00:15).
+
+## Builder-check answers (my calls, 12/12 00:20; the owner delegated technical decisions)
+
+1. **What the CEO's approval creates.** A candidate is always a **built-in strategy** (an existing type with new
+   parameters, or the new `combinata` type, which therefore must be a full member of `strategies.STRATEGIES`: «Segnali»,
+   probes, twins' `plans_for`, real portfolios). The CEO approves it with an ordinary `strategy` decision, like any
+   built-in strategy, on the portfolio(s) it chooses; for a messa a punto the proposal suggests a `modificata` of the
+   parent's ref, the CEO may add it as new instead. Refs: `RIC-n`. There is no LLM-free inbox today: the proposal is a
+   row in state `proposta`, exposed by a new read-only MCP tool `get_research_candidates` (CEO and Sperimentatore roles)
+   and announced with one line in the CEO's existing SMTrading notifications; **no Paperclip writes** (the agents'
+   instructions on Paperclip are changed only with the owner). The lifecycle on real accounts follows the lab rule:
+   real-account portfolios only after a second period of 20 trading days without problems, inside every risk limit.
+2. **Test period.** At least 20 trading days; it is proposed as soon as `lab.criteria` hold (≥ 10 closed trades, net
+   P/L > 0, DD ≤ 10 % of 4.000, mean per trade ≥ half the walk-forward out-of-sample mean per trade, the stand-in for
+   the lab's hold-out). Stale after **60 trading days** like the lab: retired as «non provata abbastanza» (not «non
+   funziona») when it simply had too few trades; «non funziona» only on a negative result.
+3. **Family** = the recipe (strategy type, or `combinata`'s entry × exit × filter pieces) × the universe, parameters
+   free. The Deflated Sharpe counts **every try of the family over all nights** (cumulative), never only tonight's.
+   The 30-day skip and the «non funziona» list work per family.
+4. **Universe.** Messa a punto: the parent's own symbols (the universe is not varied). New combinations: one basket per
+   active portfolio (its watch/holdings symbols with stored daily bars), in that portfolio's currency; crypto only in
+   portfolios that hold crypto. 60 % / 40 % are measured on that basket.
+5. **«Beats»** = out-of-sample, net of costs, on the same symbols and windows: **higher Sharpe and higher CAGR** than the
+   original (messa a punto), and **higher Sharpe** than equal-weight buy-and-hold (raw return would let almost nothing
+   pass in a bull market for a long-only strategy often in cash).
+6. **CPU yield.** The regista della scheda (being built on `feat/regista-scheda`) publishes its state in Redis; the
+   `ricerca` container reads it (DB + Redis only). Spilling model loaded → the pool drops to 2 worker processes at
+   runtime (Docker `cpus: 4` stays the ceiling). If the regista is not deployed yet: no yield, 4 processes.
