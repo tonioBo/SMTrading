@@ -43,6 +43,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from smtrading.activity.models import Decision, DecisionKind
+from smtrading.agents.models import AgentPortfolio
 from smtrading.common.errors import SMTError
 from smtrading.datasources import gateway
 from smtrading.instruments.models import Instrument
@@ -51,11 +53,12 @@ from smtrading.newsllm import agenti, settings
 from smtrading.newsllm.client import LlmRejected, LlmUnavailable
 from smtrading.newsllm.models import NewsClassification
 from smtrading.newsllm.riassunti_verifica import MAX_PUNTI, MAX_TESTO, verify
-from smtrading.portfolios.models import live_portfolio_ids
+from smtrading.portfolios.models import Portfolio, live_portfolio_ids
 from smtrading.positions.models import Position, holds_a_lot
 from smtrading.storico.dati_models import CalendarEventRow, NewsRow
 from smtrading.storico.models import Bar1d
 from smtrading.valuation.service import mark_price
+from smtrading.watch.models import Watchlist, WatchlistItem
 from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger(__name__)
@@ -74,7 +77,9 @@ CHECK_S = 60
 GIORNO_DA = time(7, 30)
 INTRADAY_DA, INTRADAY_A = time(9, 0), time(22, 0)
 INTRADAY_OGNI = timedelta(hours=1)
-MAX_SIMBOLI = 40
+MAX_SIMBOLI = 60
+PROPOSTE_GIORNI = 3  # a proposal older than this is no longer «open»
+CLOSED_OUTCOMES = frozenset({"approvata", "respinta"})
 PER_GIRO = 4
 MAX_NOTIZIE = 30
 MAX_EVENTI = 10
@@ -228,12 +233,46 @@ async def save_state(session: AsyncSession, state: dict[str, Any]) -> None:
 
 # --- inputs ----------------------------------------------------------------------------------------------------------
 
-async def universe(session: AsyncSession) -> list[str]:
-    """The symbols held in the portfolios not archived (at least a lot), at most MAX_SIMBOLI."""
-    rows = await session.scalars(
-        select(Position.symbol).where(Position.portfolio_id.in_(live_portfolio_ids()), holds_a_lot())
-        .distinct().order_by(Position.symbol).limit(MAX_SIMBOLI))
-    return list(rows)
+async def open_proposal_symbols(session: AsyncSession, now: datetime, portfolios: Any) -> list[str]:
+    """The symbols of the open proposals of `portfolios` (a select of ids): `proposal` decisions of the last
+    PROPOSTE_GIORNI days with no outcome that closes them (approvata, respinta) and no `approval` / `veto` logged
+    later with the same `details.ref`; newest first."""
+    since = now - timedelta(days=PROPOSTE_GIORNI)
+    rows = (await session.execute(
+        select(Decision.kind, Decision.symbols, Decision.details, Decision.outcome)
+        .where(Decision.portfolio_id.in_(portfolios), Decision.created_at >= since,
+               Decision.kind.in_((DecisionKind.proposal, DecisionKind.approval, DecisionKind.veto)))
+        .order_by(Decision.id.desc()))).all()
+    answered = {(d or {}).get("ref") for k, _, d, _ in rows if k != DecisionKind.proposal} - {None}
+    out: list[str] = []
+    for kind, symbols, details, outcome in rows:
+        if kind != DecisionKind.proposal or outcome in CLOSED_OUTCOMES:
+            continue
+        if (details or {}).get("ref") in answered:
+            continue
+        out.extend(str(x).strip().upper() for x in (symbols or []) if isinstance(x, str) and x.strip())
+    return out
+
+
+async def universe(session: AsyncSession, *, now: datetime | None = None, agent_id: Any = None,
+                   limit: int = MAX_SIMBOLI) -> list[str]:
+    """The symbols worth a digest, at most `limit`, in priority order (owner decision of 11/12): held (at least a
+    lot) in the portfolios not archived, then those of their open proposals, then those of the agents' watchlists.
+    With `agent_id`: the same set for that agent (its portfolios, its watchlists)."""
+    now = now or datetime.now(UTC)
+    portfolios = live_portfolio_ids()
+    if agent_id is not None:
+        portfolios = portfolios.where(Portfolio.id.in_(
+            select(AgentPortfolio.portfolio_id).where(AgentPortfolio.agent_id == agent_id)))
+    held = list(await session.scalars(
+        select(Position.symbol).where(Position.portfolio_id.in_(portfolios), holds_a_lot())
+        .distinct().order_by(Position.symbol)))
+    proposed = await open_proposal_symbols(session, now, portfolios)
+    watch = select(WatchlistItem.symbol).join(Watchlist, Watchlist.id == WatchlistItem.watchlist_id)
+    if agent_id is not None:
+        watch = watch.where(Watchlist.agent_id == agent_id)
+    watched = sorted({s.strip().upper() for s in await session.scalars(watch.distinct()) if s and s.strip()})
+    return list(dict.fromkeys([*held, *proposed, *watched]))[:limit]
 
 
 class Inputs:
@@ -445,7 +484,7 @@ class RiassuntiJob:
         if not wins:
             return []
         async with self._sm() as s:
-            syms = await universe(s)
+            syms = await universe(s, now=now)
         today = rome_day(now).isoformat()
         out = []
         for sym in syms:

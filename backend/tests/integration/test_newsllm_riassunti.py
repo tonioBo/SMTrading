@@ -10,7 +10,7 @@ from decimal import Decimal as D
 import httpx
 import pytest
 from redis.asyncio import Redis
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from smtrading.brokers.models import BrokerLink
@@ -239,3 +239,43 @@ async def test_connector_off_switch(env):
         await s.commit()
     await env.job().tick()
     assert env.calls == [] and (await state(env.sm))["stato"] == "spento"
+
+
+async def test_universe_held_then_open_proposals_then_watchlists(env):
+    """Owner decision (11/12): the digests also cover the open proposals' symbols and the agents' watchlists, held
+    first, then proposals, then watchlists, capped; a proposal answered (approval or veto with its ref), closed by an
+    outcome, or too old does not count; an archived portfolio's proposal neither."""
+    from smtrading.activity.models import Decision
+    from smtrading.agents import service as agents
+    from smtrading.watch.models import Watchlist, WatchlistItem
+
+    async with env.sm() as s:
+        agent, _ = await agents.create_agent(s, "pm-test")
+        pid = (await s.scalars(select(Portfolio.id))).first()
+        wl = Watchlist(agent_id=agent.id, name="osservati")
+        s.add(wl)
+        await s.flush()
+        for sym in ("AAA.MI", "ENI.MI", "ZZZ"):
+            s.add(WatchlistItem(watchlist_id=wl.id, symbol=sym))
+
+        def dec(kind, symbols, ref, **kw):
+            s.add(Decision(agent_id=agent.id, portfolio_id=pid, kind=kind, summary="x", symbols=symbols,
+                           details={"ref": ref}, **kw))
+
+        dec("proposal", ["UCG.MI"], "PROP-1")  # open
+        dec("proposal", ["ISP.MI"], "PROP-2")  # approved below
+        dec("approval", ["ISP.MI"], "PROP-2", outcome="approvata")
+        dec("proposal", ["STLAM.MI"], "PROP-3", outcome="respinta")  # closed by its outcome
+        await s.flush()
+        old = Decision(agent_id=agent.id, portfolio_id=pid, kind="proposal", summary="x", symbols=["OLD.MI"],
+                       details={"ref": "PROP-4"})
+        s.add(old)
+        await s.flush()
+        old.created_at = NOW - timedelta(days=10)
+        await s.commit()
+        aid = agent.id
+    async with env.sm() as s:
+        assert await riassunti.universe(s, now=NOW) == ["ENI.MI", "UCG.MI", "AAA.MI", "ZZZ"]
+        assert await riassunti.universe(s, now=NOW, limit=2) == ["ENI.MI", "UCG.MI"]
+        # one agent's set: its portfolios (none assigned: no held, no proposals) and its watchlists
+        assert await riassunti.universe(s, now=NOW, agent_id=aid) == ["AAA.MI", "ENI.MI", "ZZZ"]

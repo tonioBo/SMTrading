@@ -49,7 +49,10 @@ Lavoro del worker «riassunti modello locale» (ogni 60 s, dietro il cancello d'
 - **intraday**: dalle 09:00 alle 22:00 di Roma, al massimo un rifacimento all'ora per simbolo e solo se gli input sono
   cambiati (impronta degli id di notizie/eventi e dell'ultima chiusura), da mezzanotte di Roma a ora.
 
-Universo: i simboli in posizione nei portafogli non archiviati (al massimo 40). Al massimo 4 riassunti per giro di
+Universo (decisione di Matteo dell'11/12), al massimo 60 simboli, in quest'ordine di priorità: i simboli in
+posizione nei portafogli non archiviati, poi quelli delle proposte aperte (decisioni `proposal` degli ultimi 3 giorni
+senza esito che le chiude, `approvata`/`respinta`, e senza `approval` o `veto` con lo stesso `details.ref`), poi
+quelli delle watchlist degli agenti: sono ciò che gli agenti leggono prima di entrare. Al massimo 4 riassunti per giro di
 60 s (il modello lavora qualche secondo a riassunto; la classificazione resta libera di girare).
 
 ## Interruttore e modello (spenti all'arrivo)
@@ -68,8 +71,8 @@ Dove stanno i riassunti: Redis `riassunti:<giorno|intraday>:<SIMBOLO>` (30 h / 1
 
 ## Uscita per gli agenti (MCP, sola lettura)
 
-`get_digest(symbols?, finestra="giorno"|"intraday")`: senza `symbols` i simboli dei portafogli dell'agente (come
-`get_news`), al massimo 20. Risponde `{finestra, riassunti: [...], mancanti: [simboli senza riassunto], stato, nota}`.
+`get_digest(symbols?, finestra="giorno"|"intraday")`: senza `symbols` lo stesso insieme del lavoro ristretto
+all'agente (posizioni dei suoi portafogli, poi le loro proposte aperte, poi le sue watchlist), al massimo 60. Risponde `{finestra, riassunti: [...], mancanti: [simboli senza riassunto], stato, nota}`.
 Ogni risposta conta in Redis (`riassunti:serviti:<data>`: chiamate, riassunti, caratteri_prima, caratteri_dopo) il
 risparmio **effettivo** (quanto avrebbero letto e quanto hanno letto).
 
@@ -113,5 +116,4 @@ Per News Analyst (scansione rapida, punto 3) e Market Analyst (§C24, sezione «
 - Quale modello (dopo il banco prova): il compito chiede di copiare numeri senza inventarli; i modelli 9B–14B sono i
   candidati naturali. Se diverso dal modello della classificazione, llama-swap cambia modello a ogni passaggio
   (qualche secondo): valutare di usare lo stesso.
-- Universo: solo posizioni; si potrebbero aggiungere simboli delle proposte aperte e delle watchlist.
 - Pubblicazione del testo per gli agenti (sopra) dopo l'accensione.

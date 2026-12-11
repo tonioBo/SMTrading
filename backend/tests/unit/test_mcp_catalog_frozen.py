@@ -87,12 +87,13 @@ fundamentals_daily (with its provider column) and sestante; schema unchanged.
 09/12/2026 (owner decision of 09/12 22:30, the agents read the local model's news classifications): get_news and
 get_news_history take `solo_gravi` and describe `classificazione`; get_news_world describes it.
 11/12/2026 (uso 4 of the 16 GB card, branch feat/uso4-riassunti-agenti): new tool get_digest (the local model's
-digests of the news, read only) for PM, RM, Market Analyst and News Analyst."""
+digests of the news, read only) for PM, RM, Market Analyst and News Analyst; its default set (held, open
+proposals, watchlists, at most 60) described in the same commit series."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "18a365c99183aa8f5ad625743730cf0c6a5ebed97b19a80106fa685b0012a133"
+FROZEN_FINGERPRINT = "92a699dd1d4c8586a4e813aa85c699db1f22a8c53dca06813962b4a3a1309219"
 
 
 async def test_tool_catalog_changes_only_on_purpose():
