@@ -3,6 +3,7 @@
  * round, a nightly backfill batch, a podcast episode and its phase) or, idle, what comes next; the model's state; and
  * a notice when the model works on a request that is none of SMTrading's jobs (a test script, a manual request; asked
  * to llama-swap, cached a few seconds); «Stanotte», the backfill window with the archive's progress and a live feed of the latest classified news.
+ * Below, «Regista della scheda» (`GpuRegista`): the GPU's queue of requests, the bench, the model switches.
  * Refreshed every 10 s while the tab is visible (`useGpuAdesso`), the countdowns every second.
  */
 import { type ReactNode, useEffect, useState } from "react";
@@ -10,6 +11,7 @@ import { type GpuAdesso as Adesso, useGpuAdesso } from "@/api/hooks/gpu";
 import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatClock, formatDecimal } from "@/lib/format";
+import { Regista } from "./GpuRegista";
 
 const num = (n: number) => formatDecimal(String(n), 0);
 const clock = (iso: string | null | undefined, now: Date) => (iso ? formatClock(iso, now) : "—");
@@ -281,6 +283,7 @@ export function GpuAdesso() {
               <Stanotte a={a} now={now} />
               <Feed a={a} now={now} />
             </div>
+            {a.regista && <Regista r={a.regista} />}
           </>
         )}
       </CardContent>

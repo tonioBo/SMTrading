@@ -284,6 +284,42 @@ export interface GpuAdesso {
     grave: boolean;
     classificata: string | null;
   }[];
+  /** the GPU's queue («regista della scheda»; absent from an older backend) */
+  regista?: GpuRegista;
+}
+
+/** One request on the card or waiting for it: the job, its label and class, the model, the seconds */
+export interface GpuRichiesta {
+  lavoro: string;
+  etichetta: string;
+  classe: string;
+  modello: string;
+  /** running: seconds since granted */
+  da_s?: number;
+  /** waiting: seconds in line */
+  attesa_s?: number;
+}
+
+export interface GpuCambio {
+  at: string;
+  da: string | null;
+  a: string | null;
+  perche: string;
+  lavoro: string | null;
+}
+
+/** `newsllm.regista.stato`: {attivo: false} when its Redis state cannot be read (requests go straight) */
+export interface GpuRegista {
+  attivo: boolean;
+  banco?: { chi: string; dal: string | null } | null;
+  modello?: string | null;
+  caricato_dal?: string | null;
+  ultima_attivita?: string | null;
+  in_corso?: GpuRichiesta[];
+  in_coda?: GpuRichiesta[];
+  per_lavoro?: Record<string, number>;
+  cambi?: GpuCambio[];
+  cambi_oggi?: number;
 }
 
 export const ADESSO_POLL_MS = 10_000;
