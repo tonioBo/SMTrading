@@ -31,6 +31,7 @@ from smtrading.positions.models import Position
 from smtrading.primadeiconti import job as pdc
 from smtrading.storico.dati_models import CalendarEventRow, NewsRow
 from smtrading.telegram.models import TelegramOutbox
+from smtrading.watch.models import Watchlist, WatchlistItem
 
 # Thursday 10/12/2026 19:00 in Rome; AAPL reports on Friday 11/12 after the close
 NOW = datetime(2026, 12, 10, 18, 0, tzinfo=UTC)
@@ -38,7 +39,7 @@ REPORT = date(2026, 12, 11)
 MODEL = "qwen3-14b"
 
 
-def reply(notizie="Le notizie parlano di un'indagine dell'UE.", rischi=("Lo stop è il 10% sotto il prezzo.",)):
+def reply(notizie="Le notizie parlano di un'indagine dell'UE.", rischi=("Il consenso sull'EPS è 1,52.",)):
     return json.dumps({"notizie": notizie, "documenti": "", "rischi": list(rischi)})
 
 
@@ -46,6 +47,7 @@ class FakeRouter:
     def __init__(self):
         self.calls = []
         self.fail = False
+        self.msft = date(2027, 1, 28)
 
     async def get_calendar(self, symbols, start, end):
         self.calls.append((list(symbols), start, end))
@@ -55,7 +57,7 @@ class FakeRouter:
                                                            "hour": "amc"}),
                 CalendarEvent("AAPL", "earnings", date(2026, 10, 30), {"eps_estimate": "1.60", "eps_actual": "1.64"}),
                 CalendarEvent("AAPL", "dividend", REPORT, {"amount": "0.25"}),
-                CalendarEvent("MSFT", "earnings", date(2027, 1, 28), {})]
+                CalendarEvent("MSFT", "earnings", self.msft, {"eps_estimate": "3.10"})]
 
 
 @pytest.fixture
@@ -111,7 +113,7 @@ async def env(fresh_db, redis_url, monkeypatch):
 
     e = Env()
     e.sm, e.redis, e.calls, e.replies, e.probe, e.router = sm, redis, calls, replies, probe, FakeRouter()
-    e.rea, e.rit = rea.id, rit.id
+    e.rea, e.rit, e.sim_id = rea.id, rit.id, sim.id
     yield e
     await redis.delete("quote:AAPL")
     await redis.aclose()
@@ -204,9 +206,14 @@ async def test_card_with_checked_summary(env):
     assert card["osservazione"] == [{"portfolio_id": str(env.rit), "portafoglio": "RIT",
                                      "motivo": "ordine d'ingresso aperto"}]
     assert card["sintesi_esito"] == "ok" and card["modello"] == MODEL
-    assert card["sintesi"]["rischi"] == ["Lo stop è il 10% sotto il prezzo."]
+    assert card["sintesi"]["rischi"] == ["Il consenso sull'EPS è 1,52."]
     assert len(env.calls) == 1 and env.calls[0]["model"] == MODEL
-    assert "Apple faces EU antitrust probe" in env.calls[0]["messages"][-1]["content"]
+    prompt = env.calls[0]["messages"][-1]["content"]
+    assert "Apple faces EU antitrust probe" in prompt
+    # owner decision 11/12: the model sees no portfolio (position, stop, target, entry order), so its text can never
+    # carry a portfolio's stop distance to an agent of another portfolio
+    for forbidden in ("REA", "RIT", "180", "230", "stop", "obiettivo", "In posizione", "In osservazione"):
+        assert forbidden not in prompt, forbidden
     assert await outbox(env) == []  # Telegram off
     await job(env, NOW + timedelta(minutes=5)).tick()
     assert len(env.calls) == 1  # prepared once
@@ -244,7 +251,7 @@ async def test_telegram_when_summary_ok(env):
     await setup(env, telegram=True)
     await job(env).tick()
     (row,) = await outbox(env)
-    assert "• Lo stop è il 10% sotto il prezzo." in row.text and row.text.endswith("Informazione, non un ordine.")
+    assert "• Il consenso sull'EPS è 1,52." in row.text and row.text.endswith("Informazione, non un ordine.")
 
 
 async def test_calendar_failure_in_status(env):
@@ -254,29 +261,97 @@ async def test_calendar_failure_in_status(env):
     assert st["esito"] == "calendario dei risultati non leggibile" and env.calls == []
 
 
+async def agent(s, name, portfolios=(), lists=()) -> Agent:
+    a = Agent(name=f"{name}-{uuid.uuid4().hex[:6]}", token_prefix=uuid.uuid4().hex[:8], token_hash="x")
+    s.add(a)
+    await s.flush()
+    s.add_all([AgentPortfolio(agent_id=a.id, portfolio_id=p, permission="read") for p in portfolios])
+    for lname, syms in lists:
+        w = Watchlist(agent_id=a.id, name=lname)
+        s.add(w)
+        await s.flush()
+        s.add_all([WatchlistItem(watchlist_id=w.id, symbol=sym) for sym in syms])
+    await s.flush()
+    return a
+
+
 async def test_mcp_reader_filters_portfolios(env):
     await setup(env)
     await job(env).tick()
     async with env.sm() as s:
-        both, rea_only, none = (Agent(name=f"a{i}-{uuid.uuid4().hex[:6]}", token_prefix=uuid.uuid4().hex[:8],
-                                      token_hash="x") for i in range(3))
-        s.add_all([both, rea_only, none])
-        await s.flush()
-        s.add_all([AgentPortfolio(agent_id=both.id, portfolio_id=env.rea, permission="read"),
-                   AgentPortfolio(agent_id=both.id, portfolio_id=env.rit, permission="read"),
-                   AgentPortfolio(agent_id=rea_only.id, portfolio_id=env.rea, permission="read")])
-        await s.flush()
-        out = await pdc.per_agente(s, both.id, None, today=NOW.date())
+        both = await agent(s, "both", (env.rea, env.rit))
+        rea_only = await agent(s, "rea", (env.rea,))
+        rit_only = await agent(s, "rit", (env.rit,))
+        none = await agent(s, "none")
+        out = await pdc.per_agente(s, both.id, None, redis=env.redis, today=NOW.date())
         (c,) = out["schede"]
         assert len(c["posizioni"]) == 1 and len(c["osservazione"]) == 1 and "RIT" in c["testo"]
+        assert c["posizioni"][0]["distanza_stop_pct"] == "-10" and "stop 180 (-10,0%)" in c["testo"]
         assert "inviata_at" not in c and out["nota"]
-        (c,) = (await pdc.per_agente(s, rea_only.id, "AAPL", today=NOW.date()))["schede"]
+        (c,) = (await pdc.per_agente(s, rea_only.id, "AAPL", redis=env.redis, today=NOW.date()))["schede"]
         assert c["osservazione"] == [] and "RIT" not in c["testo"]
+        # only the stop of its own portfolios: RIT has no position, so no stop at all
+        (c,) = (await pdc.per_agente(s, rit_only.id, "AAPL", redis=env.redis, today=NOW.date()))["schede"]
+        assert c["posizioni"] == [] and len(c["osservazione"]) == 1
+        assert "180" not in c["testo"] and "stop" not in c["testo"] and "REA" not in c["testo"]
         assert (await pdc.per_agente(s, rea_only.id, "MSFT", today=NOW.date()))["schede"] == []
         assert (await pdc.per_agente(s, none.id, None, today=NOW.date()))["schede"] == []
         # cards are dropped KEEP_DAYS after the report
         later = REPORT + timedelta(days=pdc.KEEP_DAYS + 1)
         assert (await pdc.per_agente(s, both.id, None, today=later))["schede"] == []
+
+
+async def test_mcp_reader_stop_is_read_at_call_time(env):
+    await setup(env)
+    await job(env).tick()
+    async with env.sm() as s:
+        stop = await s.scalar(select(Order).where(Order.role == "stop_loss"))
+        stop.stop_price = D(190)
+        a = await agent(s, "rea", (env.rea,))
+        (c,) = (await pdc.per_agente(s, a.id, "AAPL", redis=env.redis, today=NOW.date()))["schede"]
+    (p,) = c["posizioni"]
+    assert (p["stop"], p["distanza_stop_pct"]) == ("190", "-5") and "stop 190 (-5,0%)" in c["testo"]
+
+
+async def test_watchlist_symbols_get_a_card_after_the_held_ones(env):
+    env.router.msft = REPORT
+    async with env.sm() as s:
+        await agent(s, "w1", lists=[("Tech", ["msft ", "AAPL"])])
+        await s.commit()
+    await setup(env)
+    async with env.sm() as s:
+        titoli = await pdc.fatti.titoli(s, env.redis)
+    assert list(titoli) == ["AAPL", "MSFT"]  # held first, then the watchlists; AAPL once
+    assert titoli["MSFT"]["posizioni"] == [] and [x["lista"] for x in titoli["MSFT"]["liste"]] == ["Tech"]
+    st = await job(env).tick()
+    assert st["titoli"] == 2 and st["preparate"] == 2
+    assert env.router.calls[0][0] == ["AAPL", "MSFT"]
+    card = (await schede(env))[f"MSFT|{REPORT.isoformat()}"]
+    assert card["posizioni"] == [] and card["consenso"] == {"eps_stimato": "3.10"}
+
+
+async def test_watchlist_cap_keeps_the_held_first(env, monkeypatch):
+    monkeypatch.setattr(pdc.fatti, "MAX_TITOLI", 1)
+    async with env.sm() as s:
+        await agent(s, "w1", lists=[("Tech", ["MSFT"])])
+        await s.commit()
+        assert list(await pdc.fatti.titoli(s, env.redis)) == ["AAPL"]
+
+
+async def test_mcp_reader_watchlist_card_only_to_its_agent_without_stop(env):
+    env.router.msft = REPORT
+    async with env.sm() as s:
+        owner = await agent(s, "w1", (env.sim_id,), lists=[("Tech", ["MSFT"])])
+        other = await agent(s, "w2", (env.rea,), lists=[("Altro", ["NVDA"])])
+        await s.commit()
+    await setup(env)
+    await job(env).tick()
+    async with env.sm() as s:
+        (c,) = (await pdc.per_agente(s, owner.id, None, redis=env.redis, today=NOW.date()))["schede"]
+        assert c["symbol"] == "MSFT" and c["posizioni"] == [] and c["liste"] == [{"lista": "Tech"}]
+        assert "In lista d'osservazione: Tech" in c["testo"] and "stop" not in c["testo"]
+        out = await pdc.per_agente(s, other.id, None, redis=env.redis, today=NOW.date())
+        assert [c["symbol"] for c in out["schede"]] == ["AAPL"] and out["schede"][0]["liste"] == []
 
 
 async def test_no_titles(env):
@@ -286,6 +361,6 @@ async def test_no_titles(env):
         await s.commit()
     await setup(env)
     st = await job(env).tick()
-    assert st["esito"] == "nessun titolo sui conti reali" and env.router.calls == []
+    assert st["esito"] == "nessun titolo da seguire" and env.router.calls == []
     async with env.sm() as s:
         assert int(await s.scalar(select(func.count()).select_from(TelegramOutbox))) == 0

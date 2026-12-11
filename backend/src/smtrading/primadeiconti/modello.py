@@ -1,6 +1,8 @@
 """The local model's part of a «prima dei conti» card, and the card's text.
 
-The model gets the facts as text (`fatti_testo`, every number written by SMTrading) and answers JSON {notizie,
+The model gets the facts as text (`fatti_testo`, every number written by SMTrading; no portfolio data: positions, stops,
+targets, entry orders and watchlists stay out, owner decision of 11/12, so one card per symbol can go to every agent
+and only the code adds, at read time, each agent's own positions) and answers JSON {notizie,
 documenti, rischi: [..]} in Italian: what the recent news and documents say, the main risks into the report. Checked
 here (`verifica`), field by field (each risk on its own):
 - every number it writes must be among the numbers of the facts it was given (`numeri`: decimal comma or point, sign
@@ -187,15 +189,19 @@ def _position_line(p: dict[str, Any], symbol: str) -> str:
     return " · ".join(parts)
 
 
-def _facts_lines(s: dict[str, Any], *, full: bool) -> list[str]:
+def _facts_lines(s: dict[str, Any], *, full: bool, portafogli: bool = True) -> list[str]:
     sym = s["symbol"]
     lines = []
     if s.get("nome"):
         lines.append(f"{sym}: {s['nome']}")
-    for p in s.get("posizioni") or []:
-        lines.append("In posizione: " + _position_line(p, sym))
-    for w in s.get("osservazione") or []:
-        lines.append(f"In osservazione: {w['portafoglio']} · {w['motivo']}")
+    if portafogli:
+        for p in s.get("posizioni") or []:
+            lines.append("In posizione: " + _position_line(p, sym))
+        for w in s.get("osservazione") or []:
+            lines.append(f"In osservazione: {w['portafoglio']} · {w['motivo']}")
+        names = list(dict.fromkeys(w["lista"] for w in s.get("liste") or [] if w.get("lista")))
+        if names:
+            lines.append("In lista d'osservazione: " + ", ".join(names))
     c = s.get("consenso") or {}
     if c:
         bits = []
@@ -232,9 +238,10 @@ def _facts_lines(s: dict[str, Any], *, full: bool) -> list[str]:
 
 
 def fatti_testo(s: dict[str, Any]) -> str:
-    """The facts the model reads (everything, titles in full)."""
+    """The facts the model reads: titles in full, no portfolio data (positions, stops, targets, entry orders,
+    watchlists), so no number of the summary can be a portfolio's."""
     when = f"Risultati: {_giorno(s['data_conti'])}" + (f", {s['ora']}" if s.get("ora") else "")
-    return "\n".join([when, *_facts_lines(s, full=True)])
+    return "\n".join([when, *_facts_lines(s, full=True, portafogli=False)])
 
 
 def testo(s: dict[str, Any]) -> str:

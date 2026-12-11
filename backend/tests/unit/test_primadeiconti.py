@@ -147,6 +147,23 @@ def test_text_has_the_facts_and_the_footer():
     assert t.rstrip().endswith("Informazione, non un ordine.")
 
 
+def test_model_facts_carry_no_portfolio_data():
+    # owner decision 11/12: one card per symbol, read by every agent; the model never sees a portfolio's position,
+    # stop, target or entry order, so its text cannot carry another portfolio's stop distance
+    facts = modello.fatti_testo(scheda(liste=[{"lista": "Tech"}]))
+    for forbidden in ("REA", "RIT", "Tech", "180", "230", "-10", "15,0", "stop", "obiettivo", "In posizione",
+                      "In osservazione", "lista"):
+        assert forbidden not in facts, forbidden
+    assert "EPS 1,52" in facts and "Apple faces EU probe" in facts
+    assert not {"180", "230"} & modello.numeri(facts)
+
+
+def test_text_lists_the_watchlists():
+    t = modello.testo(scheda(posizioni=[], osservazione=[], liste=[{"lista": "Tech"}, {"lista": "Tech"},
+                                                                   {"lista": "Growth"}]))
+    assert "In lista d'osservazione: Tech, Growth" in t and "stop" not in t
+
+
 def test_text_without_summary_says_why_and_stays_short():
     long_news = [{"titolo": "x" * 400, "data": "2026-12-10", "tipo": None, "direzione": None, "grave": False,
                   "motivo": None, "link": None}] * 30
