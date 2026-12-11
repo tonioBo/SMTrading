@@ -129,6 +129,8 @@ TOOL_DEST: dict[str, str] = {
     "get_social_mood": _DB,
     # tools_digest: the local model's digests kept by SMTrading (uso 4)
     "get_digest": _DB,
+    # tools_documenti: the cards the local model wrote (uso 6), in the database
+    "get_document_cards": _DB,
     # tools_datasources: the free public data sources (read only)
     "get_economic_calendar": _DS, "get_company_filings": _DS, "get_macro": _DS,
     "get_sentiment": _DS, "get_news_world": _DS, "get_predictions": _DS,
@@ -171,6 +173,7 @@ TOOL_FAMILY: dict[str, str] = {
     "screen": _MKT, "get_price_history": _MKT, "get_ticks": _MKT, "get_news_history": _MKT, "get_news_europa": _MKT,
     "get_macro_history": _MKT, "get_sentiment_history": _MKT, "get_events_history": _MKT, "get_economic_calendar": _MKT, "get_company_filings": _MKT,
     "get_digest": _MKT,
+    "get_document_cards": _MKT,
     "get_macro": _MKT, "get_sentiment": _MKT, "get_news_world": _MKT,
     "get_predictions": _MKT, "get_social_mood": _MKT, "get_active_signals": _MKT, "get_triggered_alerts": _MKT, "list_watchlists": _MKT,
     "create_watchlist": _MKT, "add_to_watchlist": _MKT, "remove_from_watchlist": _MKT,

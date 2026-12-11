@@ -24,6 +24,7 @@ from smtrading.common.db import make_engine
 from smtrading.common.heartbeat import write_heartbeat
 from smtrading.common.logsetup import configure_logging
 from smtrading.datasources.warm import DataSourceWarmer
+from smtrading.documenti.job import DocumentiJob
 from smtrading.engine.processor import OrderProcessor
 from smtrading.flow import pulses as flow_pulses
 from smtrading.fontieu.job import FontiEuJob
@@ -350,6 +351,8 @@ async def run() -> None:
                         gate, lambda: UmoreJob(sessionmaker, redis).run()))),
                     tg.create_task(supervise("riassunti modello locale", lambda: gated(
                         gate, lambda: RiassuntiJob(sessionmaker, redis).run()))),
+                    tg.create_task(supervise("documenti societari", lambda: gated(
+                        gate, lambda: DocumentiJob(sessionmaker, redis).run()))),
                     tg.create_task(supervise("podcast", lambda: gated(
                         gate, lambda: PodcastJob(sessionmaker, redis, router, http).run()))),
                     tg.create_task(supervise("broker reconciliation", lambda: gated(

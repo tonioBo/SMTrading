@@ -1,8 +1,8 @@
 """The work running on the GPU right now, for the panel «Adesso» of «Elaborazioni GPU» (owner 09/12): one small Redis
 record per job, written while it runs and cleared at its end (a TTL ends a record whose job died midway).
 
-    gpu:adesso:<lavoro>  {lavoro: giro | recupero | ripasso | podcast | fonti_eu | umore, iniziato_at, aggiornato_at,
-                          fatti, totale, fase,
+    gpu:adesso:<lavoro>  {lavoro: giro | recupero | ripasso | podcast | fonti_eu | umore | documenti, iniziato_at,
+                          aggiornato_at, fatti, totale, fase,
                           edizione}
 
 `giro` (the 15-minute round), `recupero` (a nightly backfill batch) and `ripasso` (a nightly batch of the archive read
@@ -10,7 +10,8 @@ again; its `totale` is the whole archive left, `fatti` this batch's) are written
 news done after each one (a Redis write per news item, never Postgres); `podcast` by `servizio.genera` (`seguito`),
 its phase: fatti → testo → voce (the voice service reads and mixes in one call) → invio; `fonti_eu` (the European
 sources' translation, `fontieu.traduzione`) like the round; `umore` by `umore.job` (the posts read by the model in a
-tick, «umore dei social»).
+tick, «umore dei social»); `documenti` (uso 6) by `documenti.job`: the documents read, the phase «SIMBOLO TIPO» of
+the one being read.
 
 Nothing here ever raises: a Redis that does not answer costs the panel, never the job."""
 
@@ -24,9 +25,10 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 PREFIX = "gpu:adesso:"
-LAVORI = ("giro", "recupero", "ripasso", "podcast", "fonti_eu", "umore")
-TTL_S = {"giro": 300, "recupero": 300, "ripasso": 300, "podcast": 1800, "fonti_eu": 300,
-         "umore": 300}  # refreshed at every write
+LAVORI = ("giro", "recupero", "ripasso", "podcast", "fonti_eu", "umore", "documenti")
+# refreshed at every write; `documenti` (uso 6) writes once per document, which may take minutes
+TTL_S = {"giro": 300, "recupero": 300, "ripasso": 300, "podcast": 1800, "fonti_eu": 300, "umore": 300,
+         "documenti": 1800}
 
 
 def _now() -> str:

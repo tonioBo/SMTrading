@@ -108,6 +108,28 @@ describe("GpuModelli", () => {
     expect(screen.getByTestId("gpu-modello-riassunti")).toHaveTextContent("nessuno (lavoro fermo)");
   });
 
+  it("uso 6: the documents' job starts with no model; choosing one asks first", async () => {
+    render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507",
+      documenti: null })} />);
+    const doc = screen.getByLabelText("Documenti societari") as HTMLSelectElement;
+    expect(doc.value).toBe("");
+    // integrazione/usi-4-9: «nessuno» is selectable for every job of UNSET_JOBS (it sends null), as for usi 4, 5, 9
+    expect(within(doc).getByRole("option", { name: /nessuno/ })).toBeEnabled();
+    await userEvent.selectOptions(doc, "qwen3-14b");
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cambia modello" }));
+    expect(hooks.save.mock.calls[0][0]).toEqual({ documenti: "qwen3-14b" });
+  });
+
+  it("uso 6: a viewer reads «nessuno»; an older backend without the job shows no line for it", () => {
+    hooks.admin = false;
+    const { unmount } = render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507",
+      podcast: "qwen3-14b", documenti: null })} />);
+    expect(screen.getByTestId("gpu-modello-documenti")).toHaveTextContent("nessuno");
+    unmount();
+    render(<GpuModelli s={gpu()} />);
+    expect(screen.queryByTestId("gpu-modello-documenti")).toBeNull();
+  });
+
   it("nothing from an older backend without the models", () => {
     const { container } = render(<GpuModelli s={{} as GpuStatus} />);
     expect(container).toBeEmptyDOMElement();

@@ -592,7 +592,8 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
     broker reconciliation, the broker tradability refresh, the weekly PDF report, the
     market screener, the personal price alerts, the system sentinel, the intraday job,
     the nightly exports to Sestante, the twins without agents, the nightly lab signals, the
-    local model's news reading and the European sources start only once the startup gate opens; the other jobs start at once."""
+    local model's news reading, the European sources and the documents (uso 6) start only once the startup gate opens;
+    the other jobs start at once."""
     waits: list[int] = []
     before: list = []
     release = asyncio.Event()
@@ -648,13 +649,13 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
                  "TradabilityRefresher", "IntradayJob", "NeurographExportJob", "NeurographBarsJob",
                  "NeurographPortfolioJob", "NeurographRaccoltaJob", "TwinsJob", "TwinsRecap",
                  "StoricoJob", "StoricoDatiJob", "NeurographStoricoJob", "LiquidityJob",
-                 "LabNightly", "LabSnapshotJob", "NewsLlmJob", "FontiEuJob", "RiassuntiJob", "PodcastJob",
+                 "LabNightly", "LabSnapshotJob", "NewsLlmJob", "FontiEuJob", "RiassuntiJob", "DocumentiJob", "PodcastJob",
                  "UmoreJob"):
         monkeypatch.setattr(worker, name, job(name))
     await asyncio.wait_for(worker.run(), 2)
-    assert before == [[], 29]
-    assert sorted(started) == ["FontiEuJob", "GoalAlerts", "HandoffWatchdog", "IntradayJob", "LabNightly",
-                               "LabSnapshotJob",
+    assert before == [[], 30]
+    assert sorted(started) == ["DocumentiJob", "FontiEuJob", "GoalAlerts", "HandoffWatchdog", "IntradayJob",
+                               "LabNightly", "LabSnapshotJob",
                                "LiquidityJob",
                                "NeurographBarsJob",
                                "NeurographExportJob", "NeurographPortfolioJob",

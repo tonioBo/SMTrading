@@ -1,8 +1,8 @@
 /**
  * The card «Modelli» of «Elaborazioni GPU» (10/12, the 16 GB NVIDIA card): which local model each job uses — the news
- * classification, the podcast's narration, the European sources' translation (uso 5), the «umore dei social» (uso 9)
- * and the agents' digests (uso 4) — among the ones the home PC serves (llama-swap, the backend's whitelist). Admins
- * change it, after a confirmation that says what changes; viewers read only. The default stays the 4B model, but a job
+ * classification, the podcast's narration, the European sources' translation (uso 5), the «umore dei social» (uso 9),
+ * the agents' digests (uso 4) and the companies' documents (uso 6) — among the ones the home PC serves (llama-swap,
+ * the backend's whitelist). Admins change it, after a confirmation that says what changes; viewers read only. The default stays the 4B model, but a job
  * of UNSET_JOBS (or of the backend's `opzionali`) has none until chosen: «nessuno», it does nothing.
  */
 import { useState } from "react";
@@ -39,6 +39,11 @@ const JOBS: Record<GpuJob, { label: string; what: string }> = {
     label: "Riassunti per gli agenti",
     what: "Il nuovo modello prepara i riassunti dal prossimo giro (se l'interruttore è acceso). «Nessuno»: i "
       + "riassunti si fermano e gli agenti tornano alle liste di notizie.",
+  },
+  documenti: {
+    label: "Documenti societari",
+    what: "Il nuovo modello legge i documenti societari dal prossimo passaggio (se il lavoro è acceso); le schede già "
+      + "scritte restano, nessun documento viene riletto.",
   },
 };
 const NONE = "";

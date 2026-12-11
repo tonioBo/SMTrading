@@ -37,7 +37,7 @@ ALL_TOOLS = {
     # the social mood read by the local model (read only, SMTrading's database)
     "get_social_mood",
     # free data sources (read only)
-    "get_economic_calendar", "get_company_filings", "get_macro", "get_sentiment",
+    "get_economic_calendar", "get_company_filings", "get_document_cards", "get_macro", "get_sentiment",
     "get_news_world", "get_predictions",
     # alerts
     "get_triggered_alerts",

@@ -39,6 +39,9 @@ SMTrading's database): PM, RM, Market Analyst and News Analyst.
 get_digest (uso 4 of the 16 GB card, 11/12: the local model's digests of the news, read instead of the raw lists):
 the roles that read get_news (PM, RM, Market Analyst, News Analyst).
 
+get_document_cards (uso 6, spec 2026-12-11-documenti-societari-design: the official documents read in full by the
+local model, read only): PM, RM, Market Analyst and News Analyst.
+
 get_active_signals (owner decision of 04-05/12, the «Segnali» computation in one call): PM,
 RM, CEO and Market Analyst.
 
@@ -128,6 +131,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_lab_status",
         "get_social_mood",
         "get_digest",
+        "get_document_cards",
     },
     "risk_manager": COMMON | _ALERTS | _NEUROGRAPH | _STORICO | {
         "get_positions", "list_orders", "get_order", "get_transactions", "get_performance",
@@ -141,6 +145,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_lab_status",
         "get_social_mood",
         "get_digest",
+        "get_document_cards",
     },
     "execution_supervisor": COMMON | _ORDERS | {
         "preview_order", "get_order", "list_orders", "get_positions", "get_transactions",
@@ -157,6 +162,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_news_europa",  # 11/12 uso 5
         "get_social_mood",
         "get_digest",
+        "get_document_cards",
     },
     "news_analyst": COMMON | {
         "get_news", "get_earnings_calendar", "get_dividends", "get_fundamentals",
@@ -166,6 +172,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_news_europa",  # 11/12 uso 5
         "get_social_mood",
         "get_digest",
+        "get_document_cards",
     },
     "quant_researcher": COMMON | _RESEARCH_RUNS | _NEUROGRAPH | _STORICO | _STORICO_DATI | {
         "get_backtest", "list_backtests", "get_research", "list_research", "get_bars",

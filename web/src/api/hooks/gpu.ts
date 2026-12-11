@@ -4,14 +4,16 @@ import { apiFetch } from "@/api/client";
 /** «Elaborazioni GPU» (`/api/elaborazioni-gpu`, admin only): the jobs that run on the home PC's GPU, today the local
  * model reading the news. The model's status is what the worker last saw (the portal never calls the PC). */
 
-export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero" | "ripasso" | "riassunti";
+/** uso 6, the companies' official documents read by the model (off by default; absent from an older backend) */
+export type DocSwitch = "documenti" | "documenti_ue";
+export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero" | "ripasso" | "riassunti" | DocSwitch;
 /** the daily podcast's switches (on by default; they do not depend on `modello`) */
 export type PodcastSwitch = "podcast" | "podcast_ita" | "podcast_usa";
 /** «umore dei social» (off by default; they depend on `modello`); absent from an older backend */
 export type UmoreSwitch = "umore" | "umore_avviso";
-/** `ripasso` and `riassunti` (uso 4, off by default) absent from an older backend */
-export type GpuSwitches = Record<Exclude<GpuSwitch, "ripasso" | "riassunti">, boolean>
-  & Partial<Record<"ripasso" | "riassunti" | PodcastSwitch | UmoreSwitch, boolean>>;
+/** `ripasso`, `riassunti` (uso 4) and the documents' (uso 6), off by default, absent from an older backend */
+export type GpuSwitches = Record<Exclude<GpuSwitch, "ripasso" | "riassunti" | DocSwitch>, boolean>
+  & Partial<Record<"ripasso" | "riassunti" | DocSwitch | PodcastSwitch | UmoreSwitch, boolean>>;
 
 /** a title the news item involves, verified (prompt r3) */
 export interface GpuTitolo {
@@ -60,9 +62,9 @@ export interface GpuGiro {
 }
 
 /** the jobs whose model is chosen on the page (backend `newsllm.settings.JOBS`) */
-export type GpuJob = "classificazione" | "podcast" | "fonti_eu" | "umore" | "riassunti";
+export type GpuJob = "classificazione" | "podcast" | "fonti_eu" | "umore" | "riassunti" | "documenti";
 /** jobs with no model until one is chosen (backend `settings.UNSET_JOBS`): null = «nessuno», the job does nothing */
-export const UNSET_JOBS: readonly GpuJob[] = ["fonti_eu", "umore", "riassunti"];
+export const UNSET_JOBS: readonly GpuJob[] = ["fonti_eu", "umore", "riassunti", "documenti"];
 
 export interface GpuModelli {
   /** null: a job of UNSET_JOBS without a model (it does nothing); absent: an older backend without that job */
@@ -78,6 +80,9 @@ export interface GpuStatus {
   interruttori: GpuSwitches;
   /** absent from an older backend */
   modelli?: GpuModelli;
+  /** uso 6: the cards of the official documents (absent from an older backend) */
+  documenti?: { schede: number; schede_oggi: number; esito: string | null;
+    ultimo_giro: { at?: string; letti?: number; errori?: number } | null };
   modello: {
     indirizzo: string;
     nome: string;
@@ -210,7 +215,7 @@ export function useSaveFontiEu() {
 
 /** The panel «Adesso» (`/api/elaborazioni-gpu/adesso`, viewer included): the work running now on the GPU, the next
  * one, the model and tonight's backfill. Polled every ADESSO_POLL_MS while the tab is visible, never while hidden. */
-export type GpuLavoro = "giro" | "recupero" | "ripasso" | "podcast" | "fonti_eu" | "umore";
+export type GpuLavoro = "giro" | "recupero" | "ripasso" | "podcast" | "fonti_eu" | "umore" | "documenti";
 
 export interface GpuAdesso {
   ora: string;

@@ -12,6 +12,8 @@ Switches (owner's request of 08/12: «la possibilità di accendere e spegnere»)
   too (then without the model's narration, templates only); `podcast_ita` / `podcast_usa` each edition (ON too).
 - `umore` / `umore_avviso` — «umore dei social» (smtrading.umore, spec 2026-12-11): the hourly reading of the
   public posts on our titles, and its Telegram signal on the spikes of the real-money holdings; both OFF.
+- `documenti` / `documenti_ue` — uso 6 (spec 2026-12-11-documenti-societari-design): the reading of the companies'
+  official documents (SEC EDGAR) and of the European issuers' press releases (`smtrading.documenti`), both OFF.
 The others live in SWITCHES_KEY; a missing key is off, `podcast`'s on (SWITCH_DEFAULTS).
 
 State (STATE_KEY, written by `newsllm.job`, read by the portal, the system sentinel and «Lavori notturni»): plain
@@ -35,7 +37,6 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.connectors.models import Connector
 from smtrading.connectors.service import get_connector_config, update_connector
 from smtrading.datasources import gateway
@@ -47,13 +48,14 @@ CONNECTOR = "local_llm"
 SWITCHES_KEY = "newsllm.switches"
 STATE_KEY = "newsllm.state"
 SWITCH_NAMES = ("classificazione", "sentinella", "recupero", "podcast", "podcast_ita", "podcast_usa", "ripasso",
-                "umore", "umore_avviso", "riassunti")
+                "umore", "umore_avviso", "riassunti", "documenti", "documenti_ue")
 SWITCH_DEFAULTS = {"podcast": True, "podcast_ita": True, "podcast_usa": True}
 MASTER = "modello"
 MODELS_KEY = "newsllm.modelli"
-JOBS = ("classificazione", "podcast", "fonti_eu", "umore", "riassunti")
+JOBS = ("classificazione", "podcast", "fonti_eu", "umore", "riassunti", "documenti")
 # the new uses of 11/12: no model until the owner chooses one (None, never the connector's or another job's model)
-UNSET_JOBS = frozenset({"fonti_eu", "umore", "riassunti"})
+UNSET_JOBS = frozenset({"fonti_eu", "umore", "riassunti", "documenti"})
+NO_MODEL = "no_model"  # `prepare`'s SMTError reason for a job of UNSET_JOBS without a model
 
 
 async def _get(session: AsyncSession, key: str) -> Any:
@@ -140,11 +142,11 @@ async def _model_of(session: AsyncSession, job: str) -> str:
 
 async def prepare(session: AsyncSession, job: str) -> gateway.Prepared:
     """The connector ready for `job`'s requests (its config with the job's model); SMTError when it is off, or when
-    the job (one of UNSET_JOBS) has no model chosen (the jobs check `job_model` first)."""
+    the job (one of UNSET_JOBS) has no model chosen (reason NO_MODEL; the jobs check `job_model` first)."""
     prep = await gateway.prepare_source(session, CONNECTOR)
     model = await job_model(session, job)
     if model is None:
-        raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, f"nessun modello scelto per il lavoro «{job}»", {"job": job})
+        raise gateway.unavailable(CONNECTOR, f"nessun modello scelto per il lavoro «{job}»", NO_MODEL)
     return dataclasses.replace(prep, config={**(prep.config or {}), "model": model})
 
 

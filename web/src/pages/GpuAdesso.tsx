@@ -106,7 +106,9 @@ function Lavoro({ l, now }: { l: Adesso["lavori"][number]; now: Date }) {
         ? "Traduzione delle fonti europee"
         : l.lavoro === "umore"
           ? "Umore dei social: lettura dei post"
-          : "Recupero notturno: un lotto di notizie passate";
+          : l.lavoro === "documenti"
+            ? `Lettura dei documenti societari${l.fase ? `: ${l.fase}` : ""}`
+            : "Recupero notturno: un lotto di notizie passate";
   const fatti = l.fatti ?? 0;
   const totale = l.totale ?? 0;
   return (

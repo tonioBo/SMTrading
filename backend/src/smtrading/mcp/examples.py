@@ -68,6 +68,7 @@ EXAMPLES: dict[str, dict[str, Any]] = {
     # free data sources
     "get_economic_calendar": {"currency": "USD", "min_importance": "high"},
     "get_company_filings": {"symbol": "AAPL", "limit": 10},
+    "get_document_cards": {"symbol": "AAPL", "since": "2026-11-01", "limit": 10},
     "get_macro": {"region": "us"},
     "get_sentiment": {"symbol": "AAPL"},
     "get_news_world": {"query": "Federal Reserve", "days": 3},
