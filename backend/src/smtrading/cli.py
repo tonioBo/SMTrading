@@ -107,7 +107,17 @@
                              (read-only session, engines called directly). One JSON line
                              per use × model as soon as it is done, then {"banco": report}
                              (also written to --out); the tables with the «consigliato»
-                             line on stderr; exit 1 when a model stopped answering)
+                             line on stderr; exit 1 when a model stopped answering).
+                             notizie: scored against the hand-labelled gold set
+                             (banco/casi/notizie_oro.json, or --oro FILE); --notizie-salvate:
+                             the old agreement with the saved cards. Every score has its 95%
+                             interval; «consigliato» = the fastest of the models statistically
+                             tied with the best.
+    modelli-coppie --rapporto R.json --uso podcast|riassunti --fogli F.json --chiave K.json
+                   [--seme N] | --chiave K.json --verdetti V.json
+                             (blind pairwise judgement of a saved report's outputs, never run by
+                             default: sheets with A/B outputs and no model names, the key apart;
+                             then the verdicts {id: "A"|"B"|"pari"} counted per model)
     conference-call --simbolo S (--file AUDIO | --audio-url URL | --testo-url URL | --testo-file F)
                     [--periodo 2026-Q3] [--data AAAA-MM-GG]
                              (uso n. 8, smtrading.conferencecall.cli: queues a results call
@@ -145,6 +155,7 @@ from smtrading.admin import users
 from smtrading.admin.models import ROLE_VIEWER, ROLES
 from smtrading.agents import service as agents
 from smtrading.agents.models import Agent, AgentPortfolio
+from smtrading.banco import coppie as banco_coppie
 from smtrading.banco import dati as banco_dati
 from smtrading.banco import prove as banco_prove
 from smtrading.banco import rapporto as banco_rapporto
@@ -379,6 +390,16 @@ def build_parser() -> argparse.ArgumentParser:
                     help="the forecasting service (POST /prevedi; default SMT_PREVISIONE_URL; none: only baselines)")
     mv.add_argument("--simbolo", dest="simboli", action="append",
                     help="daily bars of these symbols for previsione/visione (repeatable)")
+    mv.add_argument("--oro", help="notizie: the gold set's file (default banco/casi/notizie_oro.json)")
+    mv.add_argument("--notizie-salvate", dest="notizie_salvate", action="store_true",
+                    help="notizie: the old agreement with the saved cards instead of the gold set")
+    mc = sub.add_parser("modelli-coppie", help="blind pairwise judgement of a «banco» report's outputs")
+    mc.add_argument("--rapporto", help="the report written by modelli-valuta --out")
+    mc.add_argument("--uso", choices=list(banco_coppie.USI_COPPIE))
+    mc.add_argument("--fogli", help="where to write the sheets to judge")
+    mc.add_argument("--chiave", required=True, help="the key (written with --rapporto, read with --verdetti)")
+    mc.add_argument("--verdetti", help="{id: A|B|pari}: count them with the key")
+    mc.add_argument("--seme", type=int, default=0)
     conference_call_cli.add_parser(sub)
     return parser
 
@@ -989,7 +1010,8 @@ async def run_modelli_valuta(
             base_url, _, _ = await newsllm_settings.model_config(session)
             ctx = BancoContesto(http=http, llm_url=base_url, fonte=banco_dati.DbFonte(session), fino_a=fino_a,
                                 n=args.n, voce_url=args.voce_url, asr_url=args.asr_url or base_url,
-                                previsione_url=args.previsione_url,
+                                previsione_url=args.previsione_url, oro=args.oro,
+                                notizie_salvate=args.notizie_salvate,
                                 **({"simboli": list(args.simboli)} if args.simboli else {}))
             rows = await banco_prove.esegui(ctx, scelti, modelli, emit=emit, progress=progress)
         finally:
@@ -1003,7 +1025,35 @@ async def run_modelli_valuta(
     return code, json.dumps({"banco": rep}, ensure_ascii=False)
 
 
+def run_modelli_coppie(args: argparse.Namespace) -> tuple[int, str]:
+    """(exit code, one JSON line): the blind sheets and the key from a report, or the verdicts counted."""
+    chiave = Path(args.chiave)
+    if args.verdetti:
+        try:
+            out = banco_coppie.conta(json.loads(chiave.read_text(encoding="utf-8")),
+                                     json.loads(Path(args.verdetti).read_text(encoding="utf-8")))
+        except (OSError, ValueError) as e:
+            return 1, json.dumps({"error": str(e)}, ensure_ascii=False)
+        return 0, json.dumps({"coppie": out}, ensure_ascii=False)
+    if not (args.rapporto and args.uso and args.fogli):
+        return 1, json.dumps({"error": "servono --rapporto, --uso e --fogli (o --verdetti)"}, ensure_ascii=False)
+    try:
+        rep = json.loads(Path(args.rapporto).read_text(encoding="utf-8"))
+        rep = rep.get("banco", rep)
+        fogli, k = banco_coppie.prepara(rep, args.uso, seed=args.seme)
+    except (OSError, ValueError, KeyError) as e:
+        return 1, json.dumps({"error": f"rapporto non leggibile: {e}"}, ensure_ascii=False)
+    Path(args.fogli).write_text(json.dumps(fogli, ensure_ascii=False, indent=1), encoding="utf-8")
+    chiave.write_text(json.dumps(k, ensure_ascii=False, indent=1), encoding="utf-8")
+    return 0, json.dumps({"coppie": len(fogli["coppie"]), "fogli": args.fogli, "chiave": args.chiave},
+                         ensure_ascii=False)
+
+
 async def run(args: argparse.Namespace) -> int:
+    if args.command == "modelli-coppie":
+        code, out = run_modelli_coppie(args)
+        print(out)
+        return code
     if args.command == "modelli-valuta":
         if not args.elenco:
             args.voce_url = args.voce_url or get_settings().voce_url

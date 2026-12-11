@@ -2,22 +2,28 @@
 line — a SUGGESTION computed from explicit rules, the owner decides:
 
 among the models with stato «ok», JSON valid ≥ JSON_MIN % (where measured), speed (median seconds per case; tts:
-seconds per minute of audio) ≤ the use's `max_secondi`, VRAM ≤ VRAM_MAX_MIB when known, score ≥ SOGLIA: the highest
-score; within PARI points the faster one wins. When no model has a score (the voice without a transcription): the
-fastest within the limit."""
+seconds per minute of audio) ≤ the use's `max_secondi`, VRAM ≤ VRAM_MAX_MIB when known, score ≥ SOGLIA: the fastest
+among the models statistically tied with the best score (`pari_al_migliore`: the paired 95% interval of the
+per-case difference does not exclude «no better»; without common cases, overlapping 95% intervals). When no model
+has a score (the voice without a transcription): the fastest within the limit.
+
+Every row carries `intervallo_95` next to its score (Wilson on the mean of the case scores, or the use's own
+interval: bootstrap for F1 and composite scores) and, in `dettaglio`, each case's raw answer (`uscita`) so outputs
+can be compared later (blind pairs: `banco.coppie`)."""
 
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
 from smtrading.banco import usi
-from smtrading.banco.misure import arrotonda, mediana, pct
+from smtrading.banco.misure import arrotonda, differenza_appaiata, intervallo_punteggi, mediana, pct
 from smtrading.banco.usi import Uso
 
 JSON_MIN = 90.0
 VRAM_MAX_MIB = 15000  # 16 GB less the Windows desktop (~0.8 GB)
 SOGLIA = 60.0
-PARI = 2.0
+PARI = 2.0  # only when a row has neither cases nor an interval
+MIN_APPAIATI = 5
 ESEMPI = 5
 
 OK, NON_DISPONIBILE, NON_RAGGIUNGIBILE = "ok", "non disponibile", "non raggiungibile"
@@ -31,6 +37,7 @@ class Caso:
     json_ok: bool | None = None
     tok_s: float | None = None
     nota: str | None = None
+    uscita: str | None = None  # the model's raw answer, kept for comparing outputs
 
 
 @dataclass
@@ -47,6 +54,7 @@ class Risultato:
     secondi: dict[str, float | None] | None = None  # None: from the cases
     tok_s: float | None = None
     json_pct: float | None = None
+    intervallo: tuple[float, float] | None = None  # None: Wilson on the cases' scores (when the score is their mean)
 
     def as_dict(self) -> dict[str, Any]:
         scored = [c.punteggio for c in self.casi if c.punteggio is not None]
@@ -56,11 +64,15 @@ class Risultato:
         secondi = self.secondi or {"primo": arrotonda(secs[0]) if secs and secs[0] is not None else None,
                                    "mediana": mediana(secs)}
         json_cases = [c.json_ok for c in self.casi if c.json_ok is not None]
+        intervallo = self.intervallo
+        if intervallo is None and self.punteggio is None:
+            intervallo = intervallo_punteggi(scored)
         worst = sorted((c for c in self.casi if c.punteggio is not None and c.punteggio < 100),
                        key=lambda c: c.punteggio)[:ESEMPI]
         return {
             "uso": self.uso, "modello": self.modello, "stato": self.stato, "motivo": self.motivo,
             "punteggio": round(punteggio, 1) if punteggio is not None else None,
+            "intervallo_95": list(intervallo) if intervallo else None,
             "casi": len(self.casi),
             "secondi": secondi,
             "velocita": self.velocita if self.velocita is not None else secondi["mediana"],
@@ -70,9 +82,34 @@ class Risultato:
             "json_validi_pct": self.json_pct if self.json_pct is not None else pct(sum(json_cases), len(json_cases)),
             "metriche": self.metriche,
             "esempi": [{"id": c.id, "punteggio": round(c.punteggio, 1), "nota": c.nota} for c in worst],
-            "dettaglio": [{"id": c.id, "punteggio": None if c.punteggio is None else round(c.punteggio, 1),
-                           "secondi": None if c.secondi is None else arrotonda(c.secondi)} for c in self.casi],
+            "dettaglio": [_dettaglio(c) for c in self.casi],
         }
+
+
+def _dettaglio(c: Caso) -> dict[str, Any]:
+    d: dict[str, Any] = {"id": c.id, "punteggio": None if c.punteggio is None else round(c.punteggio, 1),
+                         "secondi": None if c.secondi is None else arrotonda(c.secondi)}
+    if c.uscita is not None:
+        d["uscita"] = c.uscita
+    return d
+
+
+def pari_al_migliore(migliore: dict[str, Any], r: dict[str, Any]) -> bool:
+    """Is `r` statistically tied with `migliore` (the row with the best score)? Paired on the common cases (≥
+    MIN_APPAIATI): tied unless the 95% interval of the per-case difference (migliore − r) is all above 0. Else
+    overlapping 95% intervals; else less than PARI points apart."""
+    if r is migliore or r.get("modello") == migliore.get("modello"):
+        return True
+    sa = {d["id"]: d["punteggio"] for d in migliore.get("dettaglio") or [] if d.get("punteggio") is not None}
+    sb = {d["id"]: d["punteggio"] for d in r.get("dettaglio") or [] if d.get("punteggio") is not None}
+    comuni = sorted(sa.keys() & sb.keys())
+    if len(comuni) >= MIN_APPAIATI:
+        diff = differenza_appaiata([sa[i] for i in comuni], [sb[i] for i in comuni])
+        return diff is not None and diff[0] <= 0
+    ia, ib = migliore.get("intervallo_95"), r.get("intervallo_95")
+    if ia and ib:
+        return ib[1] >= ia[0]
+    return migliore["punteggio"] - r["punteggio"] < PARI
 
 
 def consigliato(u: Uso, righe: list[dict[str, Any]]) -> dict[str, Any]:
@@ -100,13 +137,19 @@ def consigliato(u: Uso, righe: list[dict[str, Any]]) -> dict[str, Any]:
         top = max(scored, key=lambda r: r["punteggio"])
         return {"modello": None, "motivo": f"nessuno arriva a {SOGLIA:.0f} punti (il migliore: {top['modello']}, "
                                            f"{top['punteggio']})"}
-    top = max(r["punteggio"] for r in sopra)
-    pari = [r for r in sopra if top - r["punteggio"] < PARI]
+    top = max(sopra, key=lambda r: (r["punteggio"], -_vel(r)))
+    pari = [r for r in sopra if pari_al_migliore(top, r)]
     best = min(pari, key=lambda r: (_vel(r), -r["punteggio"]))
-    motivo = f"punteggio {best['punteggio']}, {_vel(best)} {u.nota_velocita}"
+    motivo = f"punteggio {best['punteggio']}{_ic(best)}, {_vel(best)} {u.nota_velocita}"
     if len(pari) > 1:
-        motivo += f"; il più veloce fra quelli a meno di {PARI:.0f} punti dal migliore"
+        motivo += (f"; il più veloce fra i {len(pari)} statisticamente pari al migliore ({top['modello']}, "
+                   f"{top['punteggio']}{_ic(top)}): " + ", ".join(r["modello"] for r in pari))
     return {"modello": best["modello"], "motivo": motivo + ". Suggerimento: decide Matteo."}
+
+
+def _ic(r: dict[str, Any]) -> str:
+    ic = r.get("intervallo_95")
+    return f" [IC95 {ic[0]}–{ic[1]}]" if ic else ""
 
 
 def _vel(r: dict[str, Any]) -> float:
@@ -141,7 +184,7 @@ def rapporto(righe: list[dict[str, Any]], *, fino_a: datetime, n: int | None) ->
     return {"fino_a": fino_a.isoformat(), "n": n, "usi": out}
 
 
-_COLS = (("modello", "modello"), ("stato", "stato"), ("punteggio", "punti"), ("velocita", "vel."),
+_COLS = (("modello", "modello"), ("stato", "stato"), ("punteggio", "punti"), ("ic95", "IC95"), ("velocita", "vel."),
          ("primo", "primo s"), ("token_al_secondo", "tok/s"), ("vram_mib", "VRAM"), ("json_validi_pct", "JSON%"),
          ("casi", "casi"))
 
@@ -152,7 +195,8 @@ def tabella(rep: dict[str, Any]) -> str:
     for uid, u in rep["usi"].items():
         cells = [[h for _, h in _COLS]]
         for r in u["righe"]:
-            vals = {**r, "primo": (r.get("secondi") or {}).get("primo")}
+            ic = r.get("intervallo_95")
+            vals = {**r, "primo": (r.get("secondi") or {}).get("primo"), "ic95": f"{ic[0]}–{ic[1]}" if ic else None}
             cells.append(["—" if vals.get(k) is None else str(vals[k]) for k, _ in _COLS])
         widths = [max(len(c[i]) for c in cells) for i in range(len(_COLS))]
         lines = ["  ".join(c[i].ljust(widths[i]) for i in range(len(_COLS))).rstrip() for c in cells]

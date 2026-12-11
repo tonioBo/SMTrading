@@ -17,8 +17,8 @@ from datetime import date
 from typing import Any
 
 from smtrading.banco import controlli as c
-from smtrading.banco import grafici, motori, usi
-from smtrading.banco.misure import mediana, tok_s
+from smtrading.banco import grafici, motori, oro, usi
+from smtrading.banco.misure import bootstrap, mediana, tok_s
 from smtrading.banco.motori import Contesto, Irraggiungibile, NonDisponibile
 from smtrading.banco.rapporto import NON_DISPONIBILE, NON_RAGGIUNGIBILE, OK, Caso, Risultato
 from smtrading.banco.usi import Uso
@@ -83,7 +83,7 @@ async def _chiedi(ctx: Contesto, u: Uso, modello: str,
         if modello not in ctx.vram:  # loaded now: what it took on the GPU
             ctx.vram[modello] = await src.vram_mib()
         score, ok, nota = valuta(text)
-        res.casi.append(Caso(cid, score, secs, ok, tok_s(timings)[0], nota))
+        res.casi.append(Caso(cid, score, secs, ok, tok_s(timings)[0], nota, uscita=text))
     res.vram = ctx.vram.get(modello)
     return res
 
@@ -121,12 +121,12 @@ async def _estrazione(ctx: Contesto, u: Uso, modello: str) -> Risultato:
         m = c.prec_rec(list(coppie.values()))
         res.metriche = m
         res.punteggio = m["f1"]
+        res.intervallo = bootstrap(list(coppie.values()), lambda xs: c.prec_rec(list(xs))["f1"])
     return res
 
 
 async def _chat(ctx: Contesto, u: Uso, modello: str) -> Risultato:
     data = usi.casi("chat")
-    contesto = json.dumps(data["contesto"], ensure_ascii=False, indent=1)
     rifiuti: dict[str, bool] = {}
 
     def valuta_per(caso: dict[str, Any]) -> Valuta:
@@ -144,11 +144,20 @@ async def _chat(ctx: Contesto, u: Uso, modello: str) -> Risultato:
         return valuta
 
     res = await _chiedi(ctx, u, modello, [
-        (k["id"], _body(modello, data["istruzione"], f"Contesto:\n{contesto}\n\nDomanda: {k['domanda']}"),
+        (k["id"], _body(modello, data["istruzione"], f"Contesto:\n{_contesto(k, data)}\n\nDomanda: {k['domanda']}"),
          valuta_per(k)) for k in _limita(ctx, data["casi"])])
     res.metriche = {"domande_senza_risposta": sum(1 for k in _limita(ctx, data["casi"]) if k["atteso"] is None),
                     "rifiuti_giusti": sum(rifiuti.values())}
     return res
+
+
+def _contesto(caso: dict[str, Any], data: dict[str, Any]) -> str:
+    """The case's own context (large ones, for the hard questions: inline, or the name of one of the file's
+    `contesti`), else the file's."""
+    proprio = caso.get("contesto", data["contesto"])
+    if isinstance(proprio, str):
+        proprio = data["contesti"][proprio]
+    return json.dumps(proprio, ensure_ascii=False, indent=1)
 
 
 def _universo(*gruppi: Any) -> set[str]:
@@ -292,8 +301,46 @@ async def _podcast(ctx: Contesto, u: Uso, modello: str) -> Risultato:
 
 
 async def _notizie(ctx: Contesto, u: Uso, modello: str) -> Risultato:
+    """Against the gold set (`banco.oro`) when there is one, else (or with `notizie_salvate`) the old agreement."""
+    gold = None if ctx.notizie_salvate else oro.carica(ctx.oro)
+    if gold is None:
+        return await _notizie_salvate(ctx, u, modello)
+    return await _notizie_oro(ctx, u, modello, gold)
+
+
+async def _notizie_oro(ctx: Contesto, u: Uso, modello: str, gold: dict[str, Any]) -> Risultato:
+    """Every gold news item read as the job reads it, scored by `oro.valuta`; the saved cards only as a secondary
+    agreement."""
+    src = LocalLlm({"base_url": ctx.llm_url, "model": modello, "timeout_s": ctx.timeout_s}, ctx.http)
+    res = Risultato(uso=u.id, modello=modello)
+    letture: list[tuple[dict[str, Any], Any]] = []
+    failures = 0
+    for v in _limita(ctx, gold["voci"]):
+        try:
+            r = await ctx.fonte.leggi_notizia(src, v)
+        except LlmUnavailable as e:
+            failures += 1
+            if failures >= STOP_AFTER_UNREACHABLE:
+                res.stato, res.motivo = NON_RAGGIUNGIBILE, str(e)
+                log.warning("modelli-valuta: %s not answering on notizie", modello)
+                return res
+            letture.append((v, None))
+            continue
+        failures = 0
+        if modello not in ctx.vram and getattr(r, "seconds", None) is not None:
+            ctx.vram[modello] = await src.vram_mib()
+        letture.append((v, r))
+    salvate = await ctx.fonte.schede_salvate([v["news_id"] for v, _ in letture])
+    out = oro.valuta(letture, salvate)
+    res.casi, res.punteggio, res.intervallo = out["casi"], out["punteggio"], out["intervallo"]
+    res.metriche = {**out["metriche"], "versione_oro": gold.get("versione")}
+    res.vram = ctx.vram.get(modello)
+    return res
+
+
+async def _notizie_salvate(ctx: Contesto, u: Uso, modello: str) -> Risultato:
     """`newsllm.valuta` on the frozen sample: the score is the mean agreement on symbol, type, direction and grave
-    with the stored cards (the current model's: agreement, not truth)."""
+    with the stored cards (the current model's: agreement, not truth — only without a gold set)."""
     r = await ctx.fonte.notizie_classificate(ctx.http, modello, ctx.n or NOTIZIE_N, ctx.fino_a)
     acc = [r["accordo"][k]["pct"] for k in ("simbolo", "tipo", "direzione", "grave")]
     vals = [x for x in acc if x is not None]
@@ -303,7 +350,9 @@ async def _notizie(ctx: Contesto, u: Uso, modello: str) -> Risultato:
                      punteggio=round(statistics.fmean(vals), 1) if vals else None,
                      secondi={"primo": r["secondi"]["primo"], "mediana": r["secondi"]["mediana"]},
                      tok_s=r["token_al_secondo"]["generazione"], vram=r.get("vram"),
-                     json_pct=r["risposte"]["json_validi_pct"], metriche={"valuta": r})
+                     json_pct=r["risposte"]["json_validi_pct"],
+                     metriche={"valuta": r, "nota": "accordo con le schede salvate dal modello attuale, non verità: "
+                                                    "manca l'insieme d'oro (casi/notizie_oro.json)"})
 
 
 # -- the other engines ---------------------------------------------------------------------------------------------

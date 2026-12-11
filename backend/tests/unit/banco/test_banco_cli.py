@@ -182,3 +182,48 @@ def test_previsione_url_setting(monkeypatch):
     monkeypatch.delenv("SMT_PREVISIONE_URL")
     assert Settings(database_url="x", redis_url="x", master_key="x", admin_email="x", admin_password="x",
                     _env_file=None).previsione_url is None
+
+
+def test_parser_gold_options():
+    a = parse("--uso", "notizie", "--tutti", "--oro", "oro.json")
+    assert a.oro == "oro.json" and not a.notizie_salvate
+    assert parse("--uso", "notizie", "--tutti", "--notizie-salvate").notizie_salvate
+
+
+async def test_gold_options_reach_the_context(patched, monkeypatch):
+    seen = {}
+
+    async def esegui(ctx, scelti, modelli, emit=None, progress=None):
+        seen.update(oro=ctx.oro, salvate=ctx.notizie_salvate)
+        return []
+
+    monkeypatch.setattr(cli.banco_prove, "esegui", esegui)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200))) as http:
+        code, _ = await cli.run_modelli_valuta(parse("--uso", "notizie", "--tutti", "--oro", "o.json",
+                                                     "--notizie-salvate"), Maker(), http, now=NOW, out=io.StringIO())
+    assert code == 0 and seen == {"oro": "o.json", "salvate": True}
+
+
+def test_modelli_coppie_prepares_blind_sheets_and_counts(tmp_path):
+    from smtrading.banco.rapporto import Caso, Risultato
+
+    righe = [Risultato(uso="podcast", modello=m, casi=[Caso("p1", 100, 1, True, uscita=f"testo {m}")]).as_dict()
+             for m in ("a", "b")]
+    rep = tmp_path / "r.json"
+    rep.write_text(json.dumps({"usi": {"podcast": {"righe": righe}}}), encoding="utf-8")
+    fogli, chiave = tmp_path / "f.json", tmp_path / "k.json"
+    args = cli.build_parser().parse_args(["modelli-coppie", "--rapporto", str(rep), "--uso", "podcast",
+                                          "--fogli", str(fogli), "--chiave", str(chiave)])
+    code, out = cli.run_modelli_coppie(args)
+    assert code == 0 and json.loads(out)["coppie"] == 1
+    f = json.loads(fogli.read_text(encoding="utf-8"))
+    assert "a" not in json.dumps(f["coppie"][0]["id"]) and "modello" not in f["coppie"][0]
+    k = json.loads(chiave.read_text(encoding="utf-8"))
+    cid = f["coppie"][0]["id"]
+    verdetti = tmp_path / "v.json"
+    verdetti.write_text(json.dumps({cid: "A"}), encoding="utf-8")
+    args = cli.build_parser().parse_args(["modelli-coppie", "--chiave", str(chiave), "--verdetti", str(verdetti)])
+    code, out = cli.run_modelli_coppie(args)
+    assert code == 0 and json.loads(out)["coppie"][k[cid]["A"]]["vinte"] == 1
+    bad = cli.build_parser().parse_args(["modelli-coppie", "--chiave", str(chiave)])
+    assert cli.run_modelli_coppie(bad)[0] == 1

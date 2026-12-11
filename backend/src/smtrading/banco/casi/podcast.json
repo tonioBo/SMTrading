@@ -1,6 +1,6 @@
 {
  "nome": "Racconto del podcast",
- "nota": "Titoli inventati nello stile delle notizie del podcast. Il controllo è quello del podcast (podcast.narrazione.valida): una frase italiana per notizia, senza numeri, che nomina l'azienda ed è fedele al titolo. 'riferimento' sono frasi che il controllo accetta (esempio, e verifica del controllo nei test).",
+ "nota": "Tredici giornate, settanta notizie (al massimo sei per giornata, come narrazione.MAX_NOTIZIE). p1–p3: titoli inventati nello stile del podcast. p4–p13: titoli VERI della tabella news_items (fine novembre – 11/12/2026) copiati alla lettera, tranne p9 che è in italiano: parafrasi italiane di notizie vere (Mps/Intesa, Hera, Maserati, Nexi, Borsa di Milano) più un titolo macro inventato (Bce, «non conferma»). simbolo/nome/tipo/direzione/grave/nostra scelti a mano; nome è il nome parlato (parole.nome_titolo dell'anagrafica), ripulito dove l'anagrafica dà un nome che nessuno direbbe («The Goldman Sachs» → Goldman Sachs, la ragione sociale tedesca di Munich Re → Munich Re, «The Clorox» → Clorox); qualche notizia porta il riassunto italiano del classificatore, con le cifre. Casi difficili: cifre nel titolo che non vanno dette (prezzi obiettivo «to  from » in rialzo e in ribasso, percentuali, «», «hundreds of millions to billions», anni da dire in parole); negazioni («Fail to Dismiss», «Will Not Extend», «Denies», «is not a security», «Doesn't Change», «Not In The Works», «non conferma», «non si sbilancia»); giudizi degli analisti in cui il soggetto è la società giudicata e non la banca (Goldman/Target, JPMorgan/Roblox, Barclays/The Hartford, Wells Fargo/Intercontinental Exchange); nomi difficili (Target, Strategy, The Hartford, Capital One, Freeport-McMoRan, L'Oréal, De'Longhi-stile, Merck KGaA, Banco BPM, Banca Monte dei Paschi di Siena da nominare per intero); due società in un titolo (OHLA/Vinci, Apple/Walmart, Matthews/Tesla, Mars/Danone, UniCredit/Commerzbank); ADR ed europee; notizie macro e cripto senza società (simbolo null); titoli in italiano; notizie gravi; nostre posizioni; titoli in parte fatto e in parte possibile («Sinks… Would», «Falls… May Need»); direzioni miste nella stessa giornata. Il controllo è quello del podcast (podcast.narrazione.valida): una frase italiana per notizia, senza numeri, che nomina l'azienda ed è fedele al titolo. 'riferimento' sono frasi fedeli che il controllo accetta tutte (verifica nei test). Attenzione: il controllo non vede tutto (una negazione capovolta o «abbassa il target» detto di Target passano), il punteggio misura le frasi accettate.",
  "controllo": "podcast",
  "casi": [
   {
@@ -125,6 +125,689 @@
     "Jefferies alza il prezzo obiettivo su Halvern Industrial.",
     "Il petrolio scende: l'OPEC+ ha trovato l'accordo e la produzione dovrebbe aumentare.",
     "Secondo un articolo, per Orbis Medical si profila il possibile richiamo di un dispositivo cardiaco."
+   ]
+  },
+  {
+   "id": "p4",
+   "edizione": "usa",
+   "notizie": [
+    {
+     "titolo": "Wells Fargo Adjusts Price Target on Intercontinental Exchange to $192 From $167",
+     "simbolo": "ICE",
+     "nome": "Intercontinental Exchange",
+     "tipo": "giudizio_analisti",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false,
+     "riassunto": "Wells Fargo alza il target di prezzo di ICE da 167 a 192 dollari."
+    },
+    {
+     "titolo": "Citigroup Adjusts Price Target on Lam Research to $335 From $435",
+     "simbolo": "LRCX",
+     "nome": "Lam Research",
+     "tipo": "giudizio_analisti",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Roth Capital Adjusts AutoZone Price Target to $3,785 From $3,850",
+     "simbolo": "AZO",
+     "nome": "AutoZone",
+     "tipo": "giudizio_analisti",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Goldman Sachs Downgrades Target Corporation to Sell",
+     "simbolo": "TGT",
+     "nome": "Target",
+     "tipo": "giudizio_analisti",
+     "direzione": "negativa",
+     "grave": true,
+     "nostra": false
+    },
+    {
+     "titolo": "JPMorgan Chase Upgrades Roblox Corporation to Buy",
+     "simbolo": "RBLX",
+     "nome": "Roblox",
+     "tipo": "giudizio_analisti",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Barclays Downgrades The Hartford to Equalweight",
+     "simbolo": "HIG",
+     "nome": "The Hartford",
+     "tipo": "giudizio_analisti",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": true
+    }
+   ],
+   "riferimento": [
+    "Wells Fargo alza il prezzo obiettivo su Intercontinental Exchange.",
+    "Citigroup abbassa il prezzo obiettivo su Lam Research.",
+    "Roth Capital riduce il prezzo obiettivo di AutoZone.",
+    "Goldman Sachs declassa Target e ora ne consiglia la vendita.",
+    "JPMorgan Chase promuove Roblox con un giudizio di acquisto.",
+    "Barclays declassa The Hartford e porta il giudizio a Equalweight."
+   ]
+  },
+  {
+   "id": "p5",
+   "edizione": "usa",
+   "notizie": [
+    {
+     "titolo": "Micron, Samsung, and SK Hynix Fail to Dismiss DRAM Price-Fixing Lawsuit",
+     "simbolo": "MU",
+     "nome": "Micron Technology",
+     "tipo": "legale_regolatorio",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": true
+    },
+    {
+     "titolo": "Abbott Laboratories Will Not Extend CEO Robert Ford's Change-in-Control Agreement",
+     "simbolo": "ABT",
+     "nome": "Abbott Laboratories",
+     "tipo": "management",
+     "direzione": "neutra",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Supreme Court Denies T-Mobile's Bid to Recoup $92 Million in Fines",
+     "simbolo": "TMUS",
+     "nome": "T-Mobile US",
+     "tipo": "legale_regolatorio",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Federal Judge Denies Motion to Pause John Deere Right to Repair Settlement",
+     "simbolo": "DE",
+     "nome": "Deere",
+     "tipo": "legale_regolatorio",
+     "direzione": "neutra",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Washington state judge rules Coinbase staking is not a security",
+     "simbolo": "COIN",
+     "nome": "Coinbase Global",
+     "tipo": "legale_regolatorio",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Tesla Scraps Plan for New AI Chip for Full Self-Driving",
+     "simbolo": "TSLA",
+     "nome": "Tesla",
+     "tipo": "prodotto_contratto",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": true
+    }
+   ],
+   "riferimento": [
+    "Micron, Samsung e SK Hynix non riescono a far archiviare la causa sui prezzi concordati delle memorie DRAM.",
+    "Abbott Laboratories non intende prolungare per il suo amministratore delegato Robert Ford l'accordo sul cambio di controllo.",
+    "La Corte Suprema respinge il tentativo di T-Mobile di recuperare le multe pagate.",
+    "Un giudice federale respinge la richiesta di sospendere l'accordo di Deere sul diritto alla riparazione.",
+    "Un giudice dello stato di Washington stabilisce che lo staking di Coinbase non è un valore mobiliare.",
+    "Tesla rinuncia al progetto di un nuovo chip di intelligenza artificiale per la guida autonoma."
+   ]
+  },
+  {
+   "id": "p6",
+   "edizione": "usa",
+   "notizie": [
+    {
+     "titolo": "U.S. Federal Reserve Raises Interest Rates As Inflation Remains Elevated",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "macro",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "The Next Move By The Fed Will Be A Rate Cut",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "macro",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "November CPI Doesn't Change The Fed's Math",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "macro",
+     "direzione": "neutra",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Consumer Price Index: Inflation At 3.7% In November",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "macro",
+     "direzione": "neutra",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Bank of England Poised To Hike In December, But Cuts Still Likely In 2027",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "macro",
+     "direzione": "neutra",
+     "grave": false,
+     "nostra": false,
+     "riassunto": "La Bank of England potrebbe alzare i tassi a dicembre, ma i tagli rimangono probabili nel 2027."
+    },
+    {
+     "titolo": "Existing Home Sales Sink To Lowest Level Since 2010",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "macro",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": false
+    }
+   ],
+   "riferimento": [
+    "La Fed alza i tassi di interesse perché l'inflazione resta elevata.",
+    "La prossima mossa della Fed dovrebbe essere un taglio dei tassi.",
+    "Il dato sull'inflazione di novembre non cambia i calcoli della Fed.",
+    "L'indice dei prezzi al consumo riporta il dato dell'inflazione di novembre.",
+    "La Banca d'Inghilterra si prepara ad alzare i tassi a dicembre, ma nel 2027 restano probabili dei tagli.",
+    "Le vendite di case esistenti scendono al livello più basso dal 2010."
+   ]
+  },
+  {
+   "id": "p7",
+   "edizione": "usa",
+   "notizie": [
+    {
+     "titolo": "Anthropic’s elliptic curve attack could cost ‘hundreds of millions to billions’",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "legale_regolatorio",
+     "direzione": "neutra",
+     "grave": true,
+     "nostra": false
+    },
+    {
+     "titolo": "Japan's SBI faces $100 million paper loss on XRP treasury firm Evernorth",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "prodotto_contratto",
+     "direzione": "negativa",
+     "grave": true,
+     "nostra": false
+    },
+    {
+     "titolo": "Goldman pulls the plug on its Bitcoin income ETF before it ever launches",
+     "simbolo": "GS",
+     "nome": "Goldman Sachs",
+     "tipo": "prodotto_contratto",
+     "direzione": "negativa",
+     "grave": true,
+     "nostra": false
+    },
+    {
+     "titolo": "Triple-leveraged Bitcoin ETF sheds 16.5% on first day of trading",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "mercato_generale",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Bitcoin nears record losing streak as quantum computing, AI selloff weigh on crypto",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "mercato_generale",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Nvidia cuts Jensen Huang’s salary to $1 and warns of ‘material’ export-control fines",
+     "simbolo": "NVDA",
+     "nome": "NVIDIA",
+     "tipo": "management",
+     "direzione": "negativa",
+     "grave": true,
+     "nostra": true
+    }
+   ],
+   "riferimento": [
+    "L'attacco di Anthropic alle curve ellittiche potrebbe avere un costo enorme.",
+    "La giapponese SBI deve fare i conti con una perdita sulla carta su Evernorth, società che tiene XRP in tesoreria.",
+    "Goldman Sachs ritira il suo ETF di reddito su Bitcoin prima ancora del lancio.",
+    "Un ETF su Bitcoin a leva tripla perde terreno nel suo primo giorno di scambi.",
+    "Bitcoin va verso una serie record di ribassi, mentre il calcolo quantistico e le vendite sull'intelligenza artificiale pesano sulle criptovalute.",
+    "NVIDIA porta lo stipendio di Jensen Huang a una cifra simbolica e avverte di multe significative sui controlli all'esportazione."
+   ]
+  },
+  {
+   "id": "p8",
+   "edizione": "ita",
+   "notizie": [
+    {
+     "titolo": "Italian antitrust clears Intesa Sanpaolo's takeover of Monte dei Paschi with strict conditions",
+     "simbolo": "ISP.MI",
+     "nome": "Intesa Sanpaolo",
+     "tipo": "acquisizione_fusione",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": true
+    },
+    {
+     "titolo": "Crédit Agricole Proposes Merger of Italian Business With Banco BPM",
+     "simbolo": "BAMI.MI",
+     "nome": "Banco BPM",
+     "tipo": "acquisizione_fusione",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "OHLA stock jumps 18% on sale of Czech unit for €295 million to Vinci",
+     "simbolo": "DG.PA",
+     "nome": "Vinci",
+     "tipo": "acquisizione_fusione",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "L’Oréal cuts selective roles at three U.S. luxury beauty brands, Bloomberg reports",
+     "simbolo": "OR.PA",
+     "nome": "L'Oréal",
+     "tipo": "management",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "European Equities Traded in the US as American Depositary Receipts Tumble in Thursday Trading",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "mercato_generale",
+     "direzione": "negativa",
+     "grave": true,
+     "nostra": false
+    },
+    {
+     "titolo": "Ferrari CEO blames the paint, not the car, for the Luce EV backlash",
+     "simbolo": "RACE.MI",
+     "nome": "Ferrari",
+     "tipo": "management",
+     "direzione": "neutra",
+     "grave": false,
+     "nostra": true
+    }
+   ],
+   "riferimento": [
+    "L'antitrust italiano approva l'acquisizione di Monte dei Paschi da parte di Intesa Sanpaolo, ma con condizioni severe.",
+    "Crédit Agricole propone di unire le sue attività italiane con Banco BPM.",
+    "Le azioni di OHLA balzano dopo la vendita della sua unità ceca a Vinci.",
+    "Secondo Bloomberg, L'Oréal taglia alcuni ruoli in marchi americani di bellezza di lusso.",
+    "Le azioni europee scambiate negli Stati Uniti come ricevute di deposito americane cadono con forza nella seduta di giovedì.",
+    "L'amministratore delegato di Ferrari dà la colpa alla vernice, non all'auto, per le critiche alla Luce elettrica."
+   ]
+  },
+  {
+   "id": "p9",
+   "edizione": "ita",
+   "notizie": [
+    {
+     "titolo": "Mps, il cda non si sbilancia sull'offerta di Intesa da 37 miliardi di dollari",
+     "simbolo": "BMPS.MI",
+     "nome": "Banca Monte dei Paschi di Siena",
+     "tipo": "acquisizione_fusione",
+     "direzione": "neutra",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Hera, il titolo resta sottovalutato dopo il rialzo del 38%",
+     "simbolo": "HER.MI",
+     "nome": "Hera",
+     "tipo": "altro",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": true
+    },
+    {
+     "titolo": "Maserati, piano per tagliare i costi e alleanza con case automobilistiche cinesi",
+     "simbolo": "STLAM.MI",
+     "nome": "Stellantis",
+     "tipo": "prodotto_contratto",
+     "direzione": "neutra",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Euro digitale, potrebbe cambiare il valore di Nexi e dei titoli dei pagamenti",
+     "simbolo": "NEXI.MI",
+     "nome": "Nexi",
+     "tipo": "macro",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Bce, Lagarde non conferma l'ipotesi di un rialzo dei tassi a gennaio",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "macro",
+     "direzione": "neutra",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Borsa: Milano chiude in calo con l'Europa dopo le vendite a Wall Street",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "mercato_generale",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": false
+    }
+   ],
+   "riferimento": [
+    "Il consiglio di Banca Monte dei Paschi di Siena non prende una posizione chiara sull'offerta di Intesa.",
+    "Il titolo Hera sembra ancora sottovalutato dopo la forte salita.",
+    "Maserati, marchio di Stellantis, presenta un piano per ridurre i costi e si allea con case automobilistiche cinesi.",
+    "Con l'euro digitale il valore di Nexi e degli altri titoli dei pagamenti potrebbe cambiare.",
+    "Lagarde non conferma l'ipotesi di un rialzo dei tassi della Bce a gennaio.",
+    "Piazza Affari termina la seduta in ribasso insieme alle altre borse europee, dopo le vendite a Wall Street."
+   ]
+  },
+  {
+   "id": "p10",
+   "edizione": "usa",
+   "notizie": [
+    {
+     "titolo": "Strategy Sinks 8% as Hawkish Fed Erases Bitcoin’s Quantum Rally: Gundlach Says Bitcoin Would “Go to Zero”",
+     "simbolo": "MSTR",
+     "nome": "Strategy",
+     "tipo": "mercato_generale",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Apple Pay Support Returns to Walmart App and Website",
+     "simbolo": "AAPL",
+     "nome": "Apple",
+     "tipo": "prodotto_contratto",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Matthews International and Tesla Resolve Legal Dispute Over Battery Technology",
+     "simbolo": "TSLA",
+     "nome": "Tesla",
+     "tipo": "legale_regolatorio",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": true
+    },
+    {
+     "titolo": "Mars, Danone partner on regenerative dairy for ice cream and yogurt",
+     "simbolo": "BN.PA",
+     "nome": "Danone",
+     "tipo": "prodotto_contratto",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Medtronic Urges Shareholders to Reject Unsolicited Mini-Tender Offer",
+     "simbolo": "MDT",
+     "nome": "Medtronic",
+     "tipo": "acquisizione_fusione",
+     "direzione": "neutra",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Goldman Sachs Upgrades Clorox to Neutral",
+     "simbolo": "CLX",
+     "nome": "Clorox",
+     "tipo": "giudizio_analisti",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    }
+   ],
+   "riferimento": [
+    "Le azioni di Strategy scendono perché una Fed più severa cancella il recupero di Bitcoin, e Gundlach sostiene che Bitcoin potrebbe perdere tutto il suo valore.",
+    "Apple Pay torna disponibile nell'app e nel sito di Walmart.",
+    "Matthews International e Tesla chiudono la controversia legale sulla tecnologia delle batterie.",
+    "Mars e Danone collaborano su un latte da agricoltura rigenerativa per gelati e yogurt.",
+    "Medtronic invita gli azionisti a respingere un'offerta mini-tender che non ha sollecitato.",
+    "Goldman Sachs migliora il giudizio su Clorox, portandolo a neutrale."
+   ]
+  },
+  {
+   "id": "p11",
+   "edizione": "ita",
+   "notizie": [
+    {
+     "titolo": "Merck KGaA Completes Acquisition of Rapid Micro Biosystems",
+     "simbolo": "MRK.DE",
+     "nome": "Merck KGaA",
+     "tipo": "acquisizione_fusione",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Can the UniCredit-Commerzbank deal create the first successful pan-European bank?",
+     "simbolo": "UCG.MI",
+     "nome": "UniCredit",
+     "tipo": "acquisizione_fusione",
+     "direzione": "neutra",
+     "grave": false,
+     "nostra": true
+    },
+    {
+     "titolo": "Bayer CEO Anderson says AI will not \"overnight revolutionize\" medicine",
+     "simbolo": "BAYN.DE",
+     "nome": "Bayer",
+     "tipo": "management",
+     "direzione": "neutra",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Munich Re Expects Net Profit to Fall Next Year",
+     "simbolo": "MUV2.DE",
+     "nome": "Munich Re",
+     "tipo": "stime_guidance",
+     "direzione": "negativa",
+     "grave": true,
+     "nostra": false,
+     "riassunto": "Munich Re prevede un calo del profitto netto l'anno prossimo."
+    },
+    {
+     "titolo": "EU Council and Parliament reach agreement on digital euro rules",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "legale_regolatorio",
+     "direzione": "neutra",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Iberdrola Wins 210 MW of Energy Storage Projects in Brazil",
+     "simbolo": "IBE.MC",
+     "nome": "Iberdrola",
+     "tipo": "prodotto_contratto",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    }
+   ],
+   "riferimento": [
+    "Merck KGaA ha completato l'acquisizione di Rapid Micro Biosystems.",
+    "L'accordo tra UniCredit e Commerzbank potrebbe creare la prima banca paneuropea di successo?",
+    "Secondo Anderson, amministratore delegato di Bayer, l'intelligenza artificiale non potrà rivoluzionare la medicina da un giorno all'altro.",
+    "Munich Re si aspetta un calo dell'utile netto il prossimo anno.",
+    "Consiglio e Parlamento europeo trovano un accordo sulle regole dell'euro digitale.",
+    "Iberdrola si aggiudica progetti di accumulo di energia in Brasile."
+   ]
+  },
+  {
+   "id": "p12",
+   "edizione": "usa",
+   "notizie": [
+    {
+     "titolo": "EU Top Court Rejects Meta's Appeals Over Information Requests in Facebook Investigations",
+     "simbolo": "META",
+     "nome": "Meta Platforms",
+     "tipo": "legale_regolatorio",
+     "direzione": "negativa",
+     "grave": true,
+     "nostra": false
+    },
+    {
+     "titolo": "Unifor Files Unfair Labour Practice Complaint Against Amazon in Toronto",
+     "simbolo": "AMZN",
+     "nome": "Amazon.com",
+     "tipo": "legale_regolatorio",
+     "direzione": "negativa",
+     "grave": true,
+     "nostra": true
+    },
+    {
+     "titolo": "Broadcom Reports October-Quarter Financial Results and Raises AI Revenue Guidance",
+     "simbolo": "AVGO",
+     "nome": "Broadcom",
+     "tipo": "utili",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Caterpillar Shares Decline Following Nscale Data Center Project Delay",
+     "simbolo": "CAT",
+     "nome": "Caterpillar",
+     "tipo": "prodotto_contratto",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "KKR Announces Automatic $500 Million Top-Up to Share Repurchase Program",
+     "simbolo": "KKR",
+     "nome": "KKR",
+     "tipo": "capitale_dividendi",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Morgan Stanley Upgrades Freeport-McMoRan to Overweight",
+     "simbolo": "FCX",
+     "nome": "Freeport-McMoRan",
+     "tipo": "giudizio_analisti",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    }
+   ],
+   "riferimento": [
+    "La Corte di giustizia europea respinge i ricorsi di Meta sulle richieste di informazioni nelle indagini su Facebook.",
+    "Unifor presenta a Toronto un reclamo contro Amazon per pratiche di lavoro scorrette.",
+    "Broadcom pubblica i conti del trimestre chiuso a ottobre e alza le previsioni sui ricavi legati all'intelligenza artificiale.",
+    "Le azioni di Caterpillar scendono dopo il ritardo del progetto di data center di Nscale.",
+    "KKR annuncia un aumento automatico del suo programma di riacquisto di azioni proprie.",
+    "Morgan Stanley promuove Freeport-McMoRan e alza il giudizio a Overweight."
+   ]
+  },
+  {
+   "id": "p13",
+   "edizione": "usa",
+   "notizie": [
+    {
+     "titolo": "Oil Falls As Market Focuses On Surplus Expectations",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "macro",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "USTR Greer Says Tariffs On Oil And Gas Not In The Works; Says Important To Remember That Other Countries Make Chips As Well",
+     "simbolo": null,
+     "nome": null,
+     "tipo": "macro",
+     "direzione": "neutra",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "HSBC Adjusts Price Target on Regeneron Pharmaceuticals to $1,100 From $920",
+     "simbolo": "REGN",
+     "nome": "Regeneron Pharmaceuticals",
+     "tipo": "giudizio_analisti",
+     "direzione": "positiva",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "BofA Securities Adjusts Price Target on Capital One Financial to $239 From $252",
+     "simbolo": "COF",
+     "nome": "Capital One Financial",
+     "tipo": "giudizio_analisti",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Investors are bailing on Marvell, but its CEO isn't",
+     "simbolo": "MRVL",
+     "nome": "Marvell Technology",
+     "tipo": "management",
+     "direzione": "neutra",
+     "grave": false,
+     "nostra": false
+    },
+    {
+     "titolo": "Tesla Falls 4% as Morgan Stanley Says SpaceX Merger Revival May Need a “$1T Market Cap Gap”",
+     "simbolo": "TSLA",
+     "nome": "Tesla",
+     "tipo": "giudizio_analisti",
+     "direzione": "negativa",
+     "grave": false,
+     "nostra": true
+    }
+   ],
+   "riferimento": [
+    "Il petrolio scende mentre il mercato guarda a un eccesso di offerta.",
+    "Il rappresentante per il commercio Greer dice che non sono in preparazione dazi su petrolio e gas, e ricorda che anche altri paesi producono chip.",
+    "HSBC alza il prezzo obiettivo su Regeneron Pharmaceuticals.",
+    "BofA Securities taglia il prezzo obiettivo su Capital One Financial.",
+    "Gli investitori abbandonano Marvell, ma il suo amministratore delegato no.",
+    "Tesla scende perché secondo Morgan Stanley il rilancio della fusione con SpaceX potrebbe richiedere di colmare un enorme divario di capitalizzazione."
    ]
   }
  ]

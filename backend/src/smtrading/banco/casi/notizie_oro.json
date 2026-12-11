@@ -1,0 +1,5234 @@
+{
+ "versione": "oro-2026-12-11",
+ "creato": "2026-12-11T14:39:14+00:00",
+ "criteri": "200 notizie degli ultimi 14 giorni (27/11-11/12), campione stratificato: 70 tra quelle che il modello corrente aveva segnato gravi o importanza 3 (selezionate per id, senza leggerne le etichette), 130 casuali per provider con quota di emittenti europei. Etichette assegnate alla cieca da un analista (Claude) sul solo titolo, sul testo della fonte quando c'è e sulle etichette della fonte, seguendo alla lettera SYSTEM e FEWSHOT di newsllm/prompt.py (r3-arricchito-1): simbolo = ticker della società principale (suffissi di borsa stile Yahoo per i non USA, anche fuori catalogo; null per macro, mercato, cripto, rumore, articoli su più titoli senza un soggetto); nei giudizi degli analisti il soggetto è la società valutata; etichette della fonte ignorate quando sbagliate. grave_negativa solo per i casi elencati nel prompt (downgrade del rating, profit warning o taglio di guidance, aumento di capitale/diluizione, indagine o accusa di un'autorità, frode, delisting/sospensione, fallimento): non per tagli del solo target price, studi legali che 'indagano', cause private, outlook di credito, avvio di copertura, fallimenti di studi clinici. importanza: 1 rumore, opinioni, stime di valutazione, PR; 2 target price, settore, cronaca di mercato, macro; 3 rating cambiati, utili, guidance, indagini, capitale, movimenti forti. direzione: effetto probabile sul titolo principale (sul mercato se non c'è); neutra se il titolo non la dice. ambiguo=true quando due analisti attenti potrebbero dissentire (motivo nella nota).",
+ "voci": [
+  {
+   "news_id": 15,
+   "titolo": "Icelandic Organizations Launch Campaign for Apple to Support Icelandic Language",
+   "sommario": null,
+   "pubblicata": "2026-12-03T00:01:20Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "AAPL"
+   ],
+   "etichette": {
+    "simbolo": "AAPL",
+    "titoli": [
+     {
+      "simbolo": "AAPL",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Campagna di associazioni islandesi: rumore, nessun effetto sui conti."
+  },
+  {
+   "news_id": 68,
+   "titolo": "Applied Materials Recognized in IFI 2026 S&P 100 Patent Ranking",
+   "sommario": null,
+   "pubblicata": "2026-12-02T14:31:38Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "AMAT",
+    "AVGO",
+    "MU",
+    "PANW"
+   ],
+   "etichette": {
+    "simbolo": "AMAT",
+    "titoli": [
+     {
+      "simbolo": "AMAT",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Riconoscimento in una classifica brevetti: PR."
+  },
+  {
+   "news_id": 164,
+   "titolo": "Bitcoin slid on a cryptography warning that never said which systems were at risk",
+   "sommario": null,
+   "pubblicata": "2026-12-03T17:03:38Z",
+   "fonte": "CoinDesk",
+   "provider": "rssnews",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Calo del bitcoin per un allarme crittografico: cripto, nessuna società."
+  },
+  {
+   "news_id": 174,
+   "titolo": "Zcash moves closer to quantum-safe transactions with new upgrade targeted in weeks",
+   "sommario": null,
+   "pubblicata": "2026-12-03T12:10:56Z",
+   "fonte": "CoinDesk",
+   "provider": "rssnews",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": true,
+   "nota": "Aggiornamento tecnico di Zcash; nessuna società quotata. [ambiguo: tipo: aggiornamento di protocollo cripto, potrebbe essere altro]"
+  },
+  {
+   "news_id": 191,
+   "titolo": "California becomes 14th state to sue Kalshi over sports contracts",
+   "sommario": null,
+   "pubblicata": "2026-12-03T01:41:54Z",
+   "fonte": "Cointelegraph",
+   "provider": "rssnews",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "legale_regolatorio",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "La California fa causa a Kalshi (privata): accusa di un'autorità, nessun ticker. [ambiguo: grave: azione legale di un'autorità (Stato) ma su società non quotata]"
+  },
+  {
+   "news_id": 413,
+   "titolo": "Levi & Korsinsky Commences Investigation into Salesforce Following Guidance Miss",
+   "sommario": null,
+   "pubblicata": "2026-12-03T22:32:14Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "CRM"
+   ],
+   "etichette": {
+    "simbolo": "CRM",
+    "titoli": [
+     {
+      "simbolo": "CRM",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "legale_regolatorio",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Studio legale che cerca ricorrenti dopo il mancato obiettivo di guidance: non è un'autorità. [ambiguo: grave: l'«indagine» è di uno studio legale, non di un'autorità (la regola a parole chiave la segnerebbe)]"
+  },
+  {
+   "news_id": 514,
+   "titolo": "December Gets Off To A Much Better Start",
+   "sommario": null,
+   "pubblicata": "2026-12-01T18:55:00Z",
+   "fonte": "SeekingAlpha",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "ARKK",
+    "DIA",
+    "IEF",
+    "IWM",
+    "MDY",
+    "TLT"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Commento di mercato generico (SeekingAlpha)."
+  },
+  {
+   "news_id": 562,
+   "titolo": "Cheniere Inks Expanded Enel LNG Deal, Advances Sabine Pass Project",
+   "sommario": null,
+   "pubblicata": "2026-12-01T12:29:00Z",
+   "fonte": "Zacks",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "ENEL.MI"
+   ],
+   "etichette": {
+    "simbolo": "LNG",
+    "titoli": [
+     {
+      "simbolo": "LNG",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     },
+     {
+      "simbolo": "ENEL.MI",
+      "ruolo": "cliente",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Contratto GNL ampliato: principale Cheniere, Enel cliente; etichetta ENEL.MI della fonte fuorviante."
+  },
+  {
+   "news_id": 587,
+   "titolo": "Blackstone, Sequoia Looking to Lead Waymo Tender at $140B Price Tag",
+   "sommario": null,
+   "pubblicata": "2026-12-03T21:46:02Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "GOOGL"
+   ],
+   "etichette": {
+    "simbolo": "GOOGL",
+    "titoli": [
+     {
+      "simbolo": "GOOGL",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     },
+     {
+      "simbolo": "BX",
+      "ruolo": "acquirente",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "acquisizione_fusione",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Waymo (Alphabet) valutata 140 mld in un tender guidato da Blackstone e Sequoia. [ambiguo: tipo: offerta su azioni di Waymo (valutazione 140 mld), potrebbe essere capitale_dividendi]"
+  },
+  {
+   "news_id": 593,
+   "titolo": "Goldman Sachs Upgrades Micron Technology to Buy",
+   "sommario": null,
+   "pubblicata": "2026-12-03T14:31:58Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "GS"
+   ],
+   "etichette": {
+    "simbolo": "MU",
+    "titoli": [
+     {
+      "simbolo": "MU",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Upgrade a Buy: soggetto Micron, non Goldman (etichetta GS fuorviante)."
+  },
+  {
+   "news_id": 603,
+   "titolo": "Goldman Sachs Upgrades Phillips 66 to Buy",
+   "sommario": null,
+   "pubblicata": "2026-12-02T12:32:17Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "GS"
+   ],
+   "etichette": {
+    "simbolo": "PSX",
+    "titoli": [
+     {
+      "simbolo": "PSX",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Upgrade a Buy di Phillips 66; GS è la banca che valuta."
+  },
+  {
+   "news_id": 725,
+   "titolo": "Eli Lilly's Japanese Unit Warns of Supply Limits for Mounjaro Used for Weight Loss",
+   "sommario": null,
+   "pubblicata": "2026-12-02T11:31:39Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "LLY"
+   ],
+   "etichette": {
+    "simbolo": "LLY",
+    "titoli": [
+     {
+      "simbolo": "LLY",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Limiti di fornitura di Mounjaro in Giappone: non è un profit warning («Warns» non basta)."
+  },
+  {
+   "news_id": 810,
+   "titolo": "Meta Launches Muse Charm AI Pendant",
+   "sommario": null,
+   "pubblicata": "2026-12-01T21:31:23Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "META"
+   ],
+   "etichette": {
+    "simbolo": "META",
+    "titoli": [
+     {
+      "simbolo": "META",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Lancio di un gadget AI: notizia di prodotto minore."
+  },
+  {
+   "news_id": 1048,
+   "titolo": "OpenAI revenue said to fall short of target, sparking global AI selloff",
+   "sommario": null,
+   "pubblicata": "2026-12-04T10:27:10Z",
+   "fonte": "CoinDesk",
+   "provider": "rssnews",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 3
+   },
+   "ambiguo": true,
+   "nota": "Ricavi OpenAI sotto obiettivo scatenano vendite globali sui titoli AI. [ambiguo: tipo: notizia di ricavi di OpenAI (privata) ma l'effetto è una svendita di mercato]"
+  },
+  {
+   "news_id": 1181,
+   "titolo": "Visa Reports Holiday Fraud Prevention Data",
+   "sommario": null,
+   "pubblicata": "2026-12-03T00:01:39Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "V"
+   ],
+   "etichette": {
+    "simbolo": "V",
+    "titoli": [
+     {
+      "simbolo": "V",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Dati sulla prevenzione frodi: PR, «fraud» non è un'accusa."
+  },
+  {
+   "news_id": 1185,
+   "titolo": "Visa Completes Acquisition of BioCatch",
+   "sommario": null,
+   "pubblicata": "2026-12-01T14:31:27Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "GE",
+    "NEE",
+    "V"
+   ],
+   "etichette": {
+    "simbolo": "V",
+    "titoli": [
+     {
+      "simbolo": "V",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "acquisizione_fusione",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Chiusura di un'acquisizione già annunciata: neutra."
+  },
+  {
+   "news_id": 1201,
+   "titolo": "S&P 500: The Bounce Is Hitting Resistance, With More Volatility Expected (Downgrade)",
+   "sommario": null,
+   "pubblicata": "2026-11-30T09:10:35Z",
+   "fonte": "SeekingAlpha",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "XLB",
+    "XLI",
+    "XLU"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "«(Downgrade)» è il giudizio di un autore sull'indice, non un rating su una società: non grave."
+  },
+  {
+   "news_id": 1224,
+   "titolo": "Is Cembre (BIT:CMB) Trading At A Premium After A 212% Run?",
+   "sommario": null,
+   "pubblicata": "2026-12-04T08:16:13Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "A2A.MI"
+   ],
+   "etichette": {
+    "simbolo": "CMB.MI",
+    "titoli": [
+     {
+      "simbolo": "CMB.MI",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Domanda sulla valutazione (Simply Wall St.): opinione; etichetta A2A.MI sbagliata."
+  },
+  {
+   "news_id": 1408,
+   "titolo": "Morgan Stanley Downgrades Bank of America to Equalweight",
+   "sommario": null,
+   "pubblicata": "2026-12-04T11:31:51Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "BAC"
+   ],
+   "etichette": {
+    "simbolo": "BAC",
+    "titoli": [
+     {
+      "simbolo": "BAC",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Downgrade a Equalweight di Bank of America."
+  },
+  {
+   "news_id": 1973,
+   "titolo": "US Senator Elizabeth Warren Initiates Process for Criminal Referral of NVIDIA CEO Jensen Huang",
+   "sommario": null,
+   "pubblicata": "2026-12-04T11:31:19Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "NVDA"
+   ],
+   "etichette": {
+    "simbolo": "NVDA",
+    "titoli": [
+     {
+      "simbolo": "NVDA",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "legale_regolatorio",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Possibile rinvio penale del CEO di Nvidia: accusa di un'autorità politica. [ambiguo: grave: rinvio penale avviato da una senatrice, non da un procuratore; importanza 2 o 3]"
+  },
+  {
+   "news_id": 2458,
+   "titolo": "Spain Swung to the Right. Markets Barely Flinched.",
+   "sommario": null,
+   "pubblicata": "2026-12-01T19:58:00Z",
+   "fonte": "Barrons.com",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "BBVA.MC",
+    "SAN.MC"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "macro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Elezioni in Spagna, mercati quasi fermi: geopolitica."
+  },
+  {
+   "news_id": 2462,
+   "titolo": "Spain’s benchmark stock index rises as right-wing parties win election majority",
+   "sommario": null,
+   "pubblicata": "2026-11-30T09:51:51Z",
+   "fonte": "Euronews",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "BBVA.MC",
+    "SAN.MC"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "L'IBEX sale dopo la vittoria della destra. [ambiguo: tipo: macro (elezioni) o mercato_generale (indice)]"
+  },
+  {
+   "news_id": 2613,
+   "titolo": "Inflation first : RBI signals resolve to contain inflation",
+   "sommario": null,
+   "pubblicata": "2026-12-04T11:00:00Z",
+   "fonte": "moneycontrol.com",
+   "provider": "gdelt",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "macro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Banca centrale indiana sull'inflazione."
+  },
+  {
+   "news_id": 2849,
+   "titolo": "EssilorLuxottica (ENXTPA:EL) Completes Majority Stake Purchase In Sustainable Eyewear Materials Supplier",
+   "sommario": null,
+   "pubblicata": "2026-12-01T21:15:31Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "EL.PA"
+   ],
+   "etichette": {
+    "simbolo": "EL.PA",
+    "titoli": [
+     {
+      "simbolo": "EL.PA",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "acquisizione_fusione",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Piccola acquisizione di un fornitore di materiali."
+  },
+  {
+   "news_id": 2867,
+   "titolo": "KNOT Offshore Partners posts lower Q3 profit and raises payout again",
+   "sommario": null,
+   "pubblicata": "2026-12-04T15:05:00Z",
+   "fonte": "Proactive",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "ENI.MI"
+   ],
+   "etichette": {
+    "simbolo": "KNOP",
+    "titoli": [
+     {
+      "simbolo": "KNOP",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "utili",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 3
+   },
+   "ambiguo": true,
+   "nota": "Trimestrale di KNOT Offshore Partners; etichetta ENI.MI sbagliata. [ambiguo: direzione: utile in calo ma distribuzione alzata]"
+  },
+  {
+   "news_id": 2873,
+   "titolo": "Eni Makes New 'Significant' Discovery offshore Indonesia",
+   "sommario": null,
+   "pubblicata": "2026-12-03T15:52:11Z",
+   "fonte": "Rigzone.com",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "ENI.MI"
+   ],
+   "etichette": {
+    "simbolo": "ENI.MI",
+    "titoli": [
+     {
+      "simbolo": "ENI.MI",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Nuova scoperta significativa in Indonesia."
+  },
+  {
+   "news_id": 2893,
+   "titolo": "Kraken launches U.S.-regulated single-stock perpetual futures on Kraken Pro",
+   "sommario": null,
+   "pubblicata": "2026-12-04T14:24:45Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "GOOGL"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "prodotto_contratto",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Kraken (non quotata) lancia futures; etichetta GOOGL sbagliata."
+  },
+  {
+   "news_id": 3031,
+   "titolo": "Billionaires Sold Alphabet and Piled Into Amazon and Oracle—Why Search Is Losing the Institutional Crowd",
+   "sommario": null,
+   "pubblicata": "2026-12-04T17:45:26Z",
+   "fonte": "24/7 Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "GOOGL"
+   ],
+   "etichette": {
+    "simbolo": "GOOGL",
+    "titoli": [
+     {
+      "simbolo": "GOOGL",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     },
+     {
+      "simbolo": "AMZN",
+      "ruolo": "citato",
+      "direzione": "positiva"
+     },
+     {
+      "simbolo": "ORCL",
+      "ruolo": "citato",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": true,
+   "nota": "Articolo sulle posizioni dei miliardari (13F): opinione. [ambiguo: simbolo: articolo su più titoli, potrebbe essere null]"
+  },
+  {
+   "news_id": 3034,
+   "titolo": "King Charles worked with Silicon Valley on 10 AI guardrails days after the UK's PM warned of a 'dangerous tipping point'",
+   "sommario": null,
+   "pubblicata": "2026-12-04T17:25:00Z",
+   "fonte": "Moneywise",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "GOOGL"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Linee guida volontarie sull'IA: nessuna società, nessun effetto."
+  },
+  {
+   "news_id": 3228,
+   "titolo": "The Indian Stock Market Is Suddenly Hot Again. Money Could Keep Pouring In.",
+   "sommario": null,
+   "pubblicata": "2026-12-03T16:15:00Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "INDA"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Commento sul mercato indiano (Barron's)."
+  },
+  {
+   "news_id": 3230,
+   "titolo": "Intesa gains Italian antitrust clearance for Monte Paschi takeover",
+   "sommario": null,
+   "pubblicata": "2026-12-03T11:36:49Z",
+   "fonte": "Retail Banker International",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "BMPS.MI",
+    "G.MI",
+    "ISP.MI"
+   ],
+   "etichette": {
+    "simbolo": "ISP.MI",
+    "titoli": [
+     {
+      "simbolo": "ISP.MI",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     },
+     {
+      "simbolo": "BMPS.MI",
+      "ruolo": "acquisito",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "acquisizione_fusione",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Via libera antitrust all'acquisizione di MPS da parte di Intesa. [ambiguo: tipo: via libera antitrust, anche legale_regolatorio]"
+  },
+  {
+   "news_id": 3297,
+   "titolo": "JPMorgan Chase Downgrades Moog Inc. to Neutral",
+   "sommario": null,
+   "pubblicata": "2026-12-02T12:31:45Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "JPM"
+   ],
+   "etichette": {
+    "simbolo": "MOG-A",
+    "titoli": [
+     {
+      "simbolo": "MOG-A",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Downgrade a Neutral di Moog; JPM è la banca (etichetta JPM fuorviante)."
+  },
+  {
+   "news_id": 3370,
+   "titolo": "LVMH (ENXTPA:MC) Could Be 25% Below Fair Value Following CEO Shake Up",
+   "sommario": null,
+   "pubblicata": "2026-12-02T19:19:13Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "MC.PA"
+   ],
+   "etichette": {
+    "simbolo": "MC.PA",
+    "titoli": [
+     {
+      "simbolo": "MC.PA",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Stima di fair value (Simply Wall St.): opinione."
+  },
+  {
+   "news_id": 3377,
+   "titolo": "LVMH Changes the Guard at Louis Vuitton as Luxury Slump Drags On",
+   "sommario": null,
+   "pubblicata": "2026-12-01T16:01:49Z",
+   "fonte": "Moby",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "MC.PA"
+   ],
+   "etichette": {
+    "simbolo": "MC.PA",
+    "titoli": [
+     {
+      "simbolo": "MC.PA",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "management",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Cambio al vertice di Louis Vuitton durante la crisi del lusso."
+  },
+  {
+   "news_id": 3502,
+   "titolo": "Merck Completes US$ 11.3 Billion Acquisition of Bio-Techne",
+   "sommario": null,
+   "pubblicata": "2026-12-02T21:01:32Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "MRK"
+   ],
+   "etichette": {
+    "simbolo": "MRK",
+    "titoli": [
+     {
+      "simbolo": "MRK",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     },
+     {
+      "simbolo": "TECH",
+      "ruolo": "acquisito",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "acquisizione_fusione",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Chiusura dell'acquisizione di Bio-Techne."
+  },
+  {
+   "news_id": 3689,
+   "titolo": "Palo Alto Networks Reports Strong Fiscal Q1 2026 Results",
+   "sommario": null,
+   "pubblicata": "2026-12-02T14:31:34Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "PANW"
+   ],
+   "etichette": {
+    "simbolo": "PANW",
+    "titoli": [
+     {
+      "simbolo": "PANW",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "utili",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Trimestrale forte."
+  },
+  {
+   "news_id": 3746,
+   "titolo": "Palantir Technologies CTO Shyam Sankar Sells Shares Worth Over $20 Million",
+   "sommario": null,
+   "pubblicata": "2026-12-04T11:31:40Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "PLTR"
+   ],
+   "etichette": {
+    "simbolo": "PLTR",
+    "titoli": [
+     {
+      "simbolo": "PLTR",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "management",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": true,
+   "nota": "Il CTO vende azioni per 20 mln: segnale debole. [ambiguo: direzione/tipo: vendite di insider, spesso pianificate]"
+  },
+  {
+   "news_id": 3814,
+   "titolo": "A $41 Billion Deal Puts Sanofi Stock Back in the Spotlight for Healthcare Investors",
+   "sommario": null,
+   "pubblicata": "2026-12-03T12:30:03Z",
+   "fonte": "Barchart",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "SAN.PA"
+   ],
+   "etichette": {
+    "simbolo": "SAN.PA",
+    "titoli": [
+     {
+      "simbolo": "SAN.PA",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "acquisizione_fusione",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Un'operazione da 41 mld riporta l'attenzione su Sanofi."
+  },
+  {
+   "news_id": 3817,
+   "titolo": "Salesforce’s CFO Sees “Not Any Deceleration of Momentum.” Its Backlog Growth Just Slowed From 14% to 10%",
+   "sommario": null,
+   "pubblicata": "2026-12-04T13:50:36Z",
+   "fonte": "TIKR",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "SAP.DE"
+   ],
+   "etichette": {
+    "simbolo": "CRM",
+    "titoli": [
+     {
+      "simbolo": "CRM",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "utili",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Rallenta la crescita del backlog di Salesforce; etichetta SAP.DE sbagliata. [ambiguo: tipo: commento su un dato della trimestrale (backlog)]"
+  },
+  {
+   "news_id": 3950,
+   "titolo": "Intuit Announces TurboTax Intelligence and Expanded Full Service Filing for Tax Year 2026",
+   "sommario": "Intuit has launched its Tax Year 2026 TurboTax lineup, featuring a new AI-native experience called TurboTax Intelligence and an expanded network of full-service filing locations.",
+   "pubblicata": "2026-12-03T16:01:52Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "INTU"
+   ],
+   "etichette": {
+    "simbolo": "INTU",
+    "titoli": [
+     {
+      "simbolo": "INTU",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Nuova offerta TurboTax."
+  },
+  {
+   "news_id": 3953,
+   "titolo": "Susquehanna Adjusts Price Target on Intuit to $395 From $415",
+   "sommario": "Susquehanna has lowered its price target for Intuit Inc. from $415 to $395.",
+   "pubblicata": "2026-11-30T14:32:01Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "INTU"
+   ],
+   "etichette": {
+    "simbolo": "INTU",
+    "titoli": [
+     {
+      "simbolo": "INTU",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Target price tagliato senza cambio di rating: non grave."
+  },
+  {
+   "news_id": 3972,
+   "titolo": "Trump Media reportedly hit by margin call on bitcoin-backed $200 million loan",
+   "sommario": null,
+   "pubblicata": "2026-12-04T23:51:40Z",
+   "fonte": "CoinDesk",
+   "provider": "rssnews",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": "DJT",
+    "titoli": [
+     {
+      "simbolo": "DJT",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "capitale_dividendi",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 3
+   },
+   "ambiguo": true,
+   "nota": "Trump Media colpita da margin call su un prestito garantito da bitcoin. [ambiguo: tipo e grave: margin call su un prestito, stress finanziario ma non uno dei casi elencati]"
+  },
+  {
+   "news_id": 4124,
+   "titolo": "Kering aims to double jewelry business by 2030, targets double-digit margin",
+   "sommario": null,
+   "pubblicata": "2026-12-02T07:47:47Z",
+   "fonte": "Investing.com",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "KER.PA"
+   ],
+   "etichette": {
+    "simbolo": "KER.PA",
+    "titoli": [
+     {
+      "simbolo": "KER.PA",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "stime_guidance",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Obiettivi al 2030 per la gioielleria."
+  },
+  {
+   "news_id": 4139,
+   "titolo": "KKR to Become Majority Shareholder in Logoplaste",
+   "sommario": null,
+   "pubblicata": "2026-11-30T11:31:26Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "KKR"
+   ],
+   "etichette": {
+    "simbolo": "KKR",
+    "titoli": [
+     {
+      "simbolo": "KKR",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "acquisizione_fusione",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "KKR diventa azionista di maggioranza di Logoplaste (non quotata)."
+  },
+  {
+   "news_id": 4197,
+   "titolo": "Linde Gas Discusses Air Separation Unit Project in Uzbekistan",
+   "sommario": null,
+   "pubblicata": "2026-11-30T17:31:32Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "LIN"
+   ],
+   "etichette": {
+    "simbolo": "LIN",
+    "titoli": [
+     {
+      "simbolo": "LIN",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Progetto in discussione in Uzbekistan."
+  },
+  {
+   "news_id": 4264,
+   "titolo": "Rain Acquires Dipocket to Expand European Payments Infrastructure",
+   "sommario": null,
+   "pubblicata": "2026-12-05T01:01:16Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "MA"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "acquisizione_fusione",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Due società non quotate; etichetta MA sbagliata."
+  },
+  {
+   "news_id": 4292,
+   "titolo": "Why is Nvidia stock up while Jensen Huang gets grilled in DC?",
+   "sommario": null,
+   "pubblicata": "2026-12-01T17:13:34Z",
+   "fonte": "Yahoo Finance Video",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "MBG.DE"
+   ],
+   "etichette": {
+    "simbolo": "NVDA",
+    "titoli": [
+     {
+      "simbolo": "NVDA",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": true,
+   "nota": "Video-domanda sul rialzo di Nvidia. [ambiguo: simbolo: etichetta MBG.DE sbagliata; tipo altro o mercato_generale]"
+  },
+  {
+   "news_id": 4556,
+   "titolo": "BofA Securities Lowers Price Target on Marvell Technology Following Q3 Results",
+   "sommario": null,
+   "pubblicata": "2026-12-02T20:01:26Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "MRVL"
+   ],
+   "etichette": {
+    "simbolo": "MRVL",
+    "titoli": [
+     {
+      "simbolo": "MRVL",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Target price ridotto dopo la trimestrale."
+  },
+  {
+   "news_id": 4767,
+   "titolo": "Cloudflare and Major Tech Companies Issue Joint Call for Post-Quantum Cryptography Migration",
+   "sommario": null,
+   "pubblicata": "2026-12-03T11:31:44Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "NET"
+   ],
+   "etichette": {
+    "simbolo": "NET",
+    "titoli": [
+     {
+      "simbolo": "NET",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Appello congiunto sulla crittografia post-quantistica."
+  },
+  {
+   "news_id": 5046,
+   "titolo": "Qualcomm Ventures Participates in $93.5 Million Funding Round for Tacit",
+   "sommario": null,
+   "pubblicata": "2026-12-01T11:31:24Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "QCOM"
+   ],
+   "etichette": {
+    "simbolo": "QCOM",
+    "titoli": [
+     {
+      "simbolo": "QCOM",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Piccolo investimento di venture capital."
+  },
+  {
+   "news_id": 5184,
+   "titolo": "FDA Approves Alvotech's JYELEI, a Biosimilar to Regeneron's Eylea",
+   "sommario": null,
+   "pubblicata": "2026-12-04T11:31:33Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "REGN"
+   ],
+   "etichette": {
+    "simbolo": "ALVO",
+    "titoli": [
+     {
+      "simbolo": "ALVO",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     },
+     {
+      "simbolo": "REGN",
+      "ruolo": "concorrente",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "FDA approva il biosimilare di Eylea: positivo per Alvotech, negativo per Regeneron. [ambiguo: simbolo: la fonte etichetta REGN, ma la notizia è l'approvazione del biosimilare di Alvotech; tipo anche legale_regolatorio]"
+  },
+  {
+   "news_id": 5332,
+   "titolo": "Santander Goes Bigger in America",
+   "sommario": null,
+   "pubblicata": "2026-12-04T18:14:24Z",
+   "fonte": "Moby",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "BBVA.MC",
+    "BNP.PA",
+    "SAN.MC"
+   ],
+   "etichette": {
+    "simbolo": "SAN.MC",
+    "titoli": [
+     {
+      "simbolo": "SAN.MC",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "acquisizione_fusione",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Santander cresce negli Stati Uniti. [ambiguo: tipo: il titolo non dice se è un'acquisizione]"
+  },
+  {
+   "news_id": 5335,
+   "titolo": "European Stocks Close Sharply Higher in Wednesday Trading; Euro Area Unemployment Rises",
+   "sommario": null,
+   "pubblicata": "2026-12-02T16:59:47Z",
+   "fonte": "MT Newswires",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "SAN.MC"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Chiusura delle borse europee in forte rialzo."
+  },
+  {
+   "news_id": 5594,
+   "titolo": "S&P Global Ratings Revises Outlook for Hungary's MVM to Stable",
+   "sommario": null,
+   "pubblicata": "2026-12-04T20:01:43Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "SPGI"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "giudizio_analisti",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Outlook di MVM (non quotata) rivisto a stabile; S&P è l'agenzia, etichetta SPGI fuorviante."
+  },
+  {
+   "news_id": 5633,
+   "titolo": "Stellantis Stocks Fall 5.08% After UBS Downgrade to Sell on 2027 Cash Flow Doubts",
+   "sommario": null,
+   "pubblicata": "2026-12-04T12:09:16Z",
+   "fonte": "GuruFocus.com",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "STLAM.MI"
+   ],
+   "etichette": {
+    "simbolo": "STLAM.MI",
+    "titoli": [
+     {
+      "simbolo": "STLAM.MI",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Downgrade a Sell da UBS, titolo -5%."
+  },
+  {
+   "news_id": 5641,
+   "titolo": "Ford's Recall Woes Deepen: Should Investors Be Concerned?",
+   "sommario": null,
+   "pubblicata": "2026-12-03T11:59:00Z",
+   "fonte": "Zacks",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "STLAM.MI"
+   ],
+   "etichette": {
+    "simbolo": "F",
+    "titoli": [
+     {
+      "simbolo": "F",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Problemi di richiami di Ford; etichetta STLAM.MI sbagliata. [ambiguo: tipo: richiami anche legale_regolatorio; formato a domanda]"
+  },
+  {
+   "news_id": 5662,
+   "titolo": "JPMorgan Adjusts Price Target on TransDigm Group to $1,450 From $1,415",
+   "sommario": null,
+   "pubblicata": "2026-12-01T19:02:14Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "TDG"
+   ],
+   "etichette": {
+    "simbolo": "TDG",
+    "titoli": [
+     {
+      "simbolo": "TDG",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Target price alzato."
+  },
+  {
+   "news_id": 5700,
+   "titolo": "Wells Fargo Downgrades T-Mobile US to Underweight",
+   "sommario": null,
+   "pubblicata": "2026-12-03T11:32:05Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "TMUS"
+   ],
+   "etichette": {
+    "simbolo": "TMUS",
+    "titoli": [
+     {
+      "simbolo": "TMUS",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Downgrade a Underweight; WFC è la banca."
+  },
+  {
+   "news_id": 5856,
+   "titolo": "Exchange-Traded Funds, US Equities Rise After Midday",
+   "sommario": null,
+   "pubblicata": "2026-12-01T18:11:59Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "USO",
+    "XLF"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Andamento di mercato."
+  },
+  {
+   "news_id": 5884,
+   "titolo": "Property Type Round-Up From REITWorld 2026",
+   "sommario": null,
+   "pubblicata": "2026-12-01T20:23:41Z",
+   "fonte": "SeekingAlpha",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "VNQ"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Rassegna generica sui REIT."
+  },
+  {
+   "news_id": 5910,
+   "titolo": "Vistra's TXU Energy Expands Free EV Charging Program",
+   "sommario": null,
+   "pubblicata": "2026-12-02T19:01:29Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "VST"
+   ],
+   "etichette": {
+    "simbolo": "VST",
+    "titoli": [
+     {
+      "simbolo": "VST",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Programma commerciale minore."
+  },
+  {
+   "news_id": 5969,
+   "titolo": "Morgan Stanley Removes Walmart from List",
+   "sommario": null,
+   "pubblicata": "2026-11-30T12:31:22Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "WMT"
+   ],
+   "etichette": {
+    "simbolo": "WMT",
+    "titoli": [
+     {
+      "simbolo": "WMT",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Morgan Stanley toglie Walmart da una lista. [ambiguo: grave: rimozione da una lista di preferiti, non un cambio di rating]"
+  },
+  {
+   "news_id": 6033,
+   "titolo": "Sector Update: Energy",
+   "sommario": null,
+   "pubblicata": "2026-12-02T18:22:01Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "XLE"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Aggiornamento di settore senza direzione nel titolo."
+  },
+  {
+   "news_id": 6037,
+   "titolo": "Verde Clean Fuels Stock Soars 200% After Special Dividend",
+   "sommario": null,
+   "pubblicata": "2026-12-02T14:11:00Z",
+   "fonte": "Benzinga",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "XLE"
+   ],
+   "etichette": {
+    "simbolo": "VGAS",
+    "titoli": [
+     {
+      "simbolo": "VGAS",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "capitale_dividendi",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Dividendo straordinario, titolo +200%."
+  },
+  {
+   "news_id": 6078,
+   "titolo": "How Is Colgate-Palmolive's Stock Performance Compared to Other Consumer Defensive Stocks",
+   "sommario": null,
+   "pubblicata": "2026-12-03T14:58:42Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "XLP"
+   ],
+   "etichette": {
+    "simbolo": "CL",
+    "titoli": [
+     {
+      "simbolo": "CL",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Confronto generico di performance."
+  },
+  {
+   "news_id": 6085,
+   "titolo": "Which ETFs Hold Coca Cola As Buffett’s Berkshire Era Ends?",
+   "sommario": null,
+   "pubblicata": "2026-12-02T13:11:30Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "XLP"
+   ],
+   "etichette": {
+    "simbolo": "KO",
+    "titoli": [
+     {
+      "simbolo": "KO",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     },
+     {
+      "simbolo": "BRK-B",
+      "ruolo": "citato",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": true,
+   "nota": "Articolo generico sugli ETF che detengono Coca-Cola. [ambiguo: simbolo: articolo sugli ETF, potrebbe essere null]"
+  },
+  {
+   "news_id": 6198,
+   "titolo": "A Bigger Dividend, but Sluggish Beer Volumes: Is AB InBev (BUD) a Defensive Pick for 2027?",
+   "sommario": null,
+   "pubblicata": "2026-11-30T16:55:57Z",
+   "fonte": "Insider Monkey",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "ABI.BR"
+   ],
+   "etichette": {
+    "simbolo": "ABI.BR",
+    "titoli": [
+     {
+      "simbolo": "ABI.BR",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Domanda di opinione su AB InBev."
+  },
+  {
+   "news_id": 6258,
+   "titolo": "Jefferies Upgrades Groupe ADP to 'Buy'",
+   "sommario": null,
+   "pubblicata": "2026-12-02T13:02:16Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "ADP"
+   ],
+   "etichette": {
+    "simbolo": "ADP.PA",
+    "titoli": [
+     {
+      "simbolo": "ADP.PA",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Upgrade di Aéroports de Paris; l'etichetta ADP (Automatic Data Processing) è sbagliata."
+  },
+  {
+   "news_id": 6553,
+   "titolo": "Arista’s CEO Is Selling Another $60 Million of Stock",
+   "sommario": null,
+   "pubblicata": "2026-12-03T19:22:37Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "ANET"
+   ],
+   "etichette": {
+    "simbolo": "ANET",
+    "titoli": [
+     {
+      "simbolo": "ANET",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "management",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": true,
+   "nota": "Il CEO di Arista vende altri 60 mln di azioni. [ambiguo: direzione/tipo: vendite di insider]"
+  },
+  {
+   "news_id": 6568,
+   "titolo": "Is Abercrombie & Fitch (ANF) Undervalued After Strong Q3 Results And Higher Guidance?",
+   "sommario": null,
+   "pubblicata": "2026-12-04T06:11:19Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "ANF"
+   ],
+   "etichette": {
+    "simbolo": "ANF",
+    "titoli": [
+     {
+      "simbolo": "ANF",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": true,
+   "nota": "Opinione sulla valutazione dopo un trimestre forte. [ambiguo: tipo: domanda di valutazione che cita utili e guidance alzata]"
+  },
+  {
+   "news_id": 6577,
+   "titolo": "Iconic mall retailer in business 100-plus years bucks trend with 50 new stores",
+   "sommario": null,
+   "pubblicata": "2026-12-01T13:03:00Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "ANF"
+   ],
+   "etichette": {
+    "simbolo": "ANF",
+    "titoli": [
+     {
+      "simbolo": "ANF",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": true,
+   "nota": "50 nuovi negozi di un retailer storico. [ambiguo: simbolo: la società non è nominata nel titolo (probabilmente Abercrombie)]"
+  },
+  {
+   "news_id": 6699,
+   "titolo": "Cathie Wood-Led ARK Invest Sells PLTR, AMZN, SHOP, NET Stocks — But Loads Up On This Biotech Company Working On CRISPR Tech",
+   "sommario": null,
+   "pubblicata": "2026-12-05T03:59:12Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "ARKK"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [
+     {
+      "simbolo": "PLTR",
+      "ruolo": "citato",
+      "direzione": "neutra"
+     },
+     {
+      "simbolo": "AMZN",
+      "ruolo": "citato",
+      "direzione": "neutra"
+     },
+     {
+      "simbolo": "SHOP",
+      "ruolo": "citato",
+      "direzione": "neutra"
+     },
+     {
+      "simbolo": "NET",
+      "ruolo": "citato",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Movimenti del fondo ARK: rumore."
+  },
+  {
+   "news_id": 6810,
+   "titolo": "Bayer CEO Anderson says AI will not \"overnight revolutionize\" medicine",
+   "sommario": null,
+   "pubblicata": "2026-12-02T17:09:04Z",
+   "fonte": "Reuters",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "BAYN.DE"
+   ],
+   "etichette": {
+    "simbolo": "BAYN.DE",
+    "titoli": [
+     {
+      "simbolo": "BAYN.DE",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Opinione del CEO sull'IA."
+  },
+  {
+   "news_id": 6812,
+   "titolo": "Vertex sinks on kidney drug delay; Bayer strikes $3.1B ADC deal",
+   "sommario": null,
+   "pubblicata": "2026-11-30T15:40:00Z",
+   "fonte": "BioPharma Dive",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "BAYN.DE"
+   ],
+   "etichette": {
+    "simbolo": "VRTX",
+    "titoli": [
+     {
+      "simbolo": "VRTX",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     },
+     {
+      "simbolo": "BAYN.DE",
+      "ruolo": "citato",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 3
+   },
+   "ambiguo": true,
+   "nota": "Vertex scende per il ritardo di un farmaco; Bayer firma un accordo ADC da 3,1 mld. [ambiguo: simbolo: due notizie in un titolo (Vertex e Bayer)]"
+  },
+  {
+   "news_id": 6817,
+   "titolo": "Higher Bond Yields Are Testing Royal Bank Of Canada Stock And Global Banks",
+   "sommario": null,
+   "pubblicata": "2026-12-05T15:12:35Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "BBVA.MC",
+    "SAN.MC"
+   ],
+   "etichette": {
+    "simbolo": "RY",
+    "titoli": [
+     {
+      "simbolo": "RY",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "mercato_generale",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": true,
+   "nota": "Rendimenti più alti mettono alla prova le banche. [ambiguo: simbolo/tipo: commento su banche globali]"
+  },
+  {
+   "news_id": 6831,
+   "titolo": "Consortium Including BlackRock's GIP Completes Take-Private Acquisition of AES",
+   "sommario": null,
+   "pubblicata": "2026-12-02T16:02:17Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "BLK"
+   ],
+   "etichette": {
+    "simbolo": "AES",
+    "titoli": [
+     {
+      "simbolo": "AES",
+      "ruolo": "acquisito",
+      "direzione": "neutra"
+     },
+     {
+      "simbolo": "BLK",
+      "ruolo": "acquirente",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "acquisizione_fusione",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Chiusura del delisting di AES da parte di un consorzio con GIP (BlackRock). [ambiguo: simbolo: AES o BLK (etichetta)]"
+  },
+  {
+   "news_id": 6854,
+   "titolo": "BMW agrees to $23.7M settlement over X7 roof rails",
+   "sommario": null,
+   "pubblicata": "2026-12-02T13:34:47Z",
+   "fonte": "Detroit Free Press",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "BMW.DE"
+   ],
+   "etichette": {
+    "simbolo": "BMW.DE",
+    "titoli": [
+     {
+      "simbolo": "BMW.DE",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "legale_regolatorio",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Transazione minore (23,7 mln) su una class action."
+  },
+  {
+   "news_id": 6870,
+   "titolo": "Dell Sees “Nothing That Suggests” Server Memory Prices Will Fall. Good News for Micron",
+   "sommario": null,
+   "pubblicata": "2026-12-01T21:11:43Z",
+   "fonte": "TIKR",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "BNP.PA"
+   ],
+   "etichette": {
+    "simbolo": "MU",
+    "titoli": [
+     {
+      "simbolo": "MU",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     },
+     {
+      "simbolo": "DELL",
+      "ruolo": "citato",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "mercato_generale",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Dell non vede cali dei prezzi della memoria: positivo per Micron. [ambiguo: tipo: commento di settore; etichetta BNP.PA sbagliata]"
+  },
+  {
+   "news_id": 7147,
+   "titolo": "Salesforce Announces Investor Relations Webinar on Customer Success & Monetization",
+   "sommario": null,
+   "pubblicata": "2026-12-04T21:31:47Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "CRM"
+   ],
+   "etichette": {
+    "simbolo": "CRM",
+    "titoli": [
+     {
+      "simbolo": "CRM",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Webinar per gli investitori."
+  },
+  {
+   "news_id": 7366,
+   "titolo": "Investing For Children And Grandchildren: The 70/20/10 Portfolio That Outlasts Storms",
+   "sommario": null,
+   "pubblicata": "2026-11-28T08:30:00Z",
+   "fonte": "SeekingAlpha",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "DBC"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Articolo di finanza personale."
+  },
+  {
+   "news_id": 7775,
+   "titolo": "If You Can Only Buy 1 “Magnificent Seven” Stock Before 2027, Make It This 1",
+   "sommario": null,
+   "pubblicata": "2026-12-05T09:15:02Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "GOOGL"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Articolo «quale titolo comprare»."
+  },
+  {
+   "news_id": 7817,
+   "titolo": "Robinhood Addresses Cybersecurity and Encryption Standards",
+   "sommario": "A Robinhood spokesperson stated that the company is actively monitoring advancements in AI and investing in security capabilities to address potential encryption risks.",
+   "pubblicata": "2026-12-04T16:01:51Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "HOOD"
+   ],
+   "etichette": {
+    "simbolo": "HOOD",
+    "titoli": [
+     {
+      "simbolo": "HOOD",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Dichiarazione generica sulla sicurezza."
+  },
+  {
+   "news_id": 7820,
+   "titolo": "Robinhood Plans January Launch of Weekend Trading for Stocks",
+   "sommario": "Robinhood Markets, Inc. intends to expand its platform offerings by introducing weekend stock trading starting in January 2027.",
+   "pubblicata": "2026-12-01T03:01:57Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "HOOD"
+   ],
+   "etichette": {
+    "simbolo": "HOOD",
+    "titoli": [
+     {
+      "simbolo": "HOOD",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Trading nel weekend da gennaio."
+  },
+  {
+   "news_id": 7871,
+   "titolo": "Diversified Energy Company Lists on NYSE Texas",
+   "sommario": "Diversified Energy Company has commenced trading its common stock on NYSE Texas, a fully electronic equities exchange operated by a subsidiary of Intercontinental Exchange, Inc.",
+   "pubblicata": "2026-12-01T11:31:35Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "ICE"
+   ],
+   "etichette": {
+    "simbolo": "DEC",
+    "titoli": [
+     {
+      "simbolo": "DEC",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     },
+     {
+      "simbolo": "ICE",
+      "ruolo": "citato",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Quotazione aggiuntiva su NYSE Texas."
+  },
+  {
+   "news_id": 8666,
+   "titolo": "Morgan Stanley Downgrades Bank of America to Equal Weight",
+   "sommario": null,
+   "pubblicata": "2026-12-06T02:01:42Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "MS"
+   ],
+   "etichette": {
+    "simbolo": "BAC",
+    "titoli": [
+     {
+      "simbolo": "BAC",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Downgrade di BofA a Equal Weight (doppione di 1408); MS è la banca, etichetta fuorviante."
+  },
+  {
+   "news_id": 9567,
+   "titolo": "Just something special : UGA fans say goodbye to SEC championship while celebrating win over Texas – WSB - TV Channel 2",
+   "sommario": null,
+   "pubblicata": "2026-12-06T07:30:00Z",
+   "fonte": "wsbtv.com",
+   "provider": "gdelt",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Sport locale: rumore."
+  },
+  {
+   "news_id": 9576,
+   "titolo": "Letters to the Editor",
+   "sommario": null,
+   "pubblicata": "2026-12-06T04:15:00Z",
+   "fonte": "sundaytimes.lk",
+   "provider": "gdelt",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Lettere al direttore: rumore."
+  },
+  {
+   "news_id": 9607,
+   "titolo": "CGTN Four - Part Series Amazing Anhui Explores the Province Innovation and Culture",
+   "sommario": null,
+   "pubblicata": "2026-12-06T04:15:00Z",
+   "fonte": "thewhig.com",
+   "provider": "gdelt",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Serie TV culturale: rumore."
+  },
+  {
+   "news_id": 9611,
+   "titolo": "Asking young people the right , not wrong questions",
+   "sommario": null,
+   "pubblicata": "2026-12-05T21:30:00Z",
+   "fonte": "hometownsource.com",
+   "provider": "gdelt",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Articolo locale: rumore."
+  },
+  {
+   "news_id": 9621,
+   "titolo": "MI6 tracking potentially catastrophic risk linked to AI – spy chief",
+   "sommario": null,
+   "pubblicata": "2026-12-05T21:30:00Z",
+   "fonte": "halsteadgazette.co.uk",
+   "provider": "gdelt",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Rischi dell'IA secondo l'intelligence: nessun effetto sul mercato."
+  },
+  {
+   "news_id": 9744,
+   "titolo": "Want $3,700 In Passive Income? Invest $25,000 In Each of These 4 Global Oil Stocks",
+   "sommario": null,
+   "pubblicata": "2026-12-05T14:17:43Z",
+   "fonte": "24/7 Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "CAP.PA",
+    "TTE.PA"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Articolo sul reddito passivo."
+  },
+  {
+   "news_id": 10127,
+   "titolo": "Kobayashi Pharmaceutical (TSE:4967) Stock Could Be 22% Overvalued On Cash Flow",
+   "sommario": null,
+   "pubblicata": "2026-12-06T08:10:14Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "A2A.MI"
+   ],
+   "etichette": {
+    "simbolo": "4967.T",
+    "titoli": [
+     {
+      "simbolo": "4967.T",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Stima di valutazione; etichetta A2A.MI sbagliata."
+  },
+  {
+   "news_id": 10131,
+   "titolo": "Bilia (OM:BILI A) Stock Looks Reasonable Given Its Cash Flow Value",
+   "sommario": null,
+   "pubblicata": "2026-12-06T07:06:02Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "A2A.MI"
+   ],
+   "etichette": {
+    "simbolo": "BILI-A.ST",
+    "titoli": [
+     {
+      "simbolo": "BILI-A.ST",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Stima di valutazione; etichetta A2A.MI sbagliata."
+  },
+  {
+   "news_id": 10450,
+   "titolo": "Jefferies Downgrades Abercrombie & Fitch to Hold",
+   "sommario": null,
+   "pubblicata": "2026-11-30T12:32:21Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "ANF"
+   ],
+   "etichette": {
+    "simbolo": "ANF",
+    "titoli": [
+     {
+      "simbolo": "ANF",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Downgrade a Hold."
+  },
+  {
+   "news_id": 11020,
+   "titolo": "Investor Rights Firm Investigates CrowdStrike's Acquisition of Zscaler",
+   "sommario": null,
+   "pubblicata": "2026-12-06T14:02:39Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "CRWD"
+   ],
+   "etichette": {
+    "simbolo": "CRWD",
+    "titoli": [
+     {
+      "simbolo": "CRWD",
+      "ruolo": "acquirente",
+      "direzione": "neutra"
+     },
+     {
+      "simbolo": "ZS",
+      "ruolo": "acquisito",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "legale_regolatorio",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": true,
+   "nota": "Studio legale «indaga» sull'acquisizione: non un'autorità. [ambiguo: simbolo: l'indagine dello studio legale tutela gli azionisti di Zscaler]"
+  },
+  {
+   "news_id": 12371,
+   "titolo": "5 Jim Cramer Stock Picks With the Most Upside Heading Into 2027",
+   "sommario": null,
+   "pubblicata": "2026-12-06T15:57:09Z",
+   "fonte": "Insider Monkey",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "NOKIA.HE"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Lista di titoli di Jim Cramer."
+  },
+  {
+   "news_id": 12378,
+   "titolo": "The Case For Peak Inflation",
+   "sommario": null,
+   "pubblicata": "2026-12-06T21:20:00Z",
+   "fonte": "SeekingAlpha",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "IEF",
+    "OIH",
+    "TLT",
+    "USO",
+    "XLE",
+    "XOP"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "macro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Opinione sull'inflazione."
+  },
+  {
+   "news_id": 12472,
+   "titolo": "Bitcoin’s AI security risks are harder to predict than quantum threats",
+   "sommario": null,
+   "pubblicata": "2026-12-07T13:08:46Z",
+   "fonte": "Cointelegraph",
+   "provider": "rssnews",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Commento sui rischi di sicurezza del bitcoin."
+  },
+  {
+   "news_id": 12489,
+   "titolo": "Super Micro Computer: 44% Of Total Revenue Came From One Customer, Should You Worry?",
+   "sommario": null,
+   "pubblicata": "2026-12-07T05:39:51Z",
+   "fonte": "SeekingAlpha",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "SOXX"
+   ],
+   "etichette": {
+    "simbolo": "SMCI",
+    "titoli": [
+     {
+      "simbolo": "SMCI",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Domanda di opinione sulla concentrazione dei clienti."
+  },
+  {
+   "news_id": 12569,
+   "titolo": "Apollo’s Slok Says Inflation Has Peaked and a Fed Rate Hike Would Be a “Big Mistake”",
+   "sommario": null,
+   "pubblicata": "2026-12-07T12:38:43Z",
+   "fonte": "24/7 Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "TLT"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "macro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Opinione di un economista sulla Fed."
+  },
+  {
+   "news_id": 12581,
+   "titolo": "Truist Securities Downgrades Motorola Solutions to Hold",
+   "sommario": null,
+   "pubblicata": "2026-12-07T13:01:31Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "MSI"
+   ],
+   "etichette": {
+    "simbolo": "MSI",
+    "titoli": [
+     {
+      "simbolo": "MSI",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Downgrade a Hold."
+  },
+  {
+   "news_id": 12704,
+   "titolo": "Wells Fargo Downgrades thredUP to Equalweight",
+   "sommario": null,
+   "pubblicata": "2026-12-07T11:32:47Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "WFC"
+   ],
+   "etichette": {
+    "simbolo": "TDUP",
+    "titoli": [
+     {
+      "simbolo": "TDUP",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Downgrade a Equalweight; WFC è la banca."
+  },
+  {
+   "news_id": 12705,
+   "titolo": "Wells Fargo Downgrades Carter's to Underweight",
+   "sommario": null,
+   "pubblicata": "2026-12-07T11:32:47Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "WFC"
+   ],
+   "etichette": {
+    "simbolo": "CRI",
+    "titoli": [
+     {
+      "simbolo": "CRI",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Downgrade a Underweight; WFC è la banca."
+  },
+  {
+   "news_id": 13031,
+   "titolo": "LAC's Thacker Pass Costs Surge 31%: Can Funding Ease Concerns?",
+   "sommario": null,
+   "pubblicata": "2026-12-07T11:06:00Z",
+   "fonte": "Zacks",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "A2A.MI"
+   ],
+   "etichette": {
+    "simbolo": "LAC",
+    "titoli": [
+     {
+      "simbolo": "LAC",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "stime_guidance",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Costi di Thacker Pass +31%; etichetta A2A.MI sbagliata. [ambiguo: tipo/grave: aumento dei costi del progetto, non un profit warning]"
+  },
+  {
+   "news_id": 13146,
+   "titolo": "Dick's Sporting Goods vs. Target: Here Is the Retail Stock I Prefer for 2027",
+   "sommario": null,
+   "pubblicata": "2026-12-07T02:23:37Z",
+   "fonte": "Motley Fool",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "ADS.DE"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [
+     {
+      "simbolo": "DKS",
+      "ruolo": "citato",
+      "direzione": "neutra"
+     },
+     {
+      "simbolo": "TGT",
+      "ruolo": "citato",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Confronto di opinione tra due titoli."
+  },
+  {
+   "news_id": 13156,
+   "titolo": "Aflac Named a Winner of the 2027 CSO Awards",
+   "sommario": "Greg Barnes, Global CISO of GE Aerospace, has been named an inductee into the 2027 CSO Hall of Fame.",
+   "pubblicata": "2026-12-07T14:31:39Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "AFL",
+    "CTAS",
+    "GE"
+   ],
+   "etichette": {
+    "simbolo": "AFL",
+    "titoli": [
+     {
+      "simbolo": "AFL",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     },
+     {
+      "simbolo": "GE",
+      "ruolo": "citato",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Premio: PR."
+  },
+  {
+   "news_id": 13365,
+   "titolo": "AI is cracking math hardest problems and sparking a reckoning for mathematicians",
+   "sommario": null,
+   "pubblicata": "2026-12-07T11:45:00Z",
+   "fonte": "latimes.com",
+   "provider": "gdelt",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "IA e matematica: rumore."
+  },
+  {
+   "news_id": 13394,
+   "titolo": "Man detained after pushing police dog amid town centre patrols",
+   "sommario": null,
+   "pubblicata": "2026-12-07T11:45:00Z",
+   "fonte": "warringtonguardian.co.uk",
+   "provider": "gdelt",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Cronaca locale: rumore."
+  },
+  {
+   "news_id": 13931,
+   "titolo": "Prosecutors Charge Bronx Man in $6M Coinbase Impersonation Scheme",
+   "sommario": null,
+   "pubblicata": "2026-12-07T02:03:23Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "COIN"
+   ],
+   "etichette": {
+    "simbolo": "COIN",
+    "titoli": [
+     {
+      "simbolo": "COIN",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "legale_regolatorio",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Accusa contro un privato che si spacciava per Coinbase: Coinbase è vittima, non accusata."
+  },
+  {
+   "news_id": 14258,
+   "titolo": "Why Is Cipher Digital Stock Falling Monday?",
+   "sommario": null,
+   "pubblicata": "2026-12-07T09:14:48Z",
+   "fonte": "Benzinga",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "DIA"
+   ],
+   "etichette": {
+    "simbolo": "CIFR",
+    "titoli": [
+     {
+      "simbolo": "CIFR",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Perché Cipher Digital scende. [ambiguo: tipo: spiegazione di un calo, motivo ignoto]"
+  },
+  {
+   "news_id": 14261,
+   "titolo": "Anthony Pompliano Warns of ‘Weird and Volatile’ Overnight Trading as Wall Street Goes 23/5 Following S&P 500’s Historic Market Drop: ‘Some People Are Going to…’",
+   "sommario": null,
+   "pubblicata": "2026-12-07T04:29:53Z",
+   "fonte": "Benzinga",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "DIA"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Commento di Pompliano dopo il forte calo dell'S&P 500."
+  },
+  {
+   "news_id": 14334,
+   "titolo": "Eni-Petronas JV Searah Delivers Production Milestone Offshore Malaysia",
+   "sommario": null,
+   "pubblicata": "2026-12-07T16:36:00Z",
+   "fonte": "Zacks",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "ENI.MI"
+   ],
+   "etichette": {
+    "simbolo": "ENI.MI",
+    "titoli": [
+     {
+      "simbolo": "ENI.MI",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Traguardo di produzione della JV."
+  },
+  {
+   "news_id": 14389,
+   "titolo": "Battery Maker LG Energy Solution Shut Down IT Systems Worldwide Sunday Following Suspected Ransomware Attack",
+   "sommario": "https://www.koreaherald.com/article/10960562",
+   "pubblicata": "2026-12-06T21:50:07Z",
+   "fonte": "Benzinga",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "EWY"
+   ],
+   "etichette": {
+    "simbolo": "373220.KS",
+    "titoli": [
+     {
+      "simbolo": "373220.KS",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "LG Energy Solution spegne i sistemi IT dopo un sospetto ransomware. [ambiguo: importanza 2 o 3; tipo senza categoria per un attacco informatico]"
+  },
+  {
+   "news_id": 14470,
+   "titolo": "Analyst Maintains Buy Rating for GE Aerospace",
+   "sommario": "Analyst David E. Strauss has maintained a Buy rating and a $380 price target for GE Aerospace.",
+   "pubblicata": "2026-12-07T14:31:47Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "GE"
+   ],
+   "etichette": {
+    "simbolo": "GE",
+    "titoli": [
+     {
+      "simbolo": "GE",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": true,
+   "nota": "Rating Buy e target confermati. [ambiguo: importanza 1 o 2 (rating confermato)]"
+  },
+  {
+   "news_id": 14499,
+   "titolo": "Gold Price Outlook: GLD Inflows Rise Ahead of CPI as Trump Urges Rate Cuts",
+   "sommario": null,
+   "pubblicata": "2026-12-06T16:30:06Z",
+   "fonte": "Benzinga",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "GLD"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Oro e afflussi negli ETF."
+  },
+  {
+   "news_id": 14519,
+   "titolo": "Amazon’s (AMZN) AI Business Could Earn More Than Wall Street Expects",
+   "sommario": null,
+   "pubblicata": "2026-12-07T21:14:00Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "GOOGL"
+   ],
+   "etichette": {
+    "simbolo": "AMZN",
+    "titoli": [
+     {
+      "simbolo": "AMZN",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Opinione sul business IA di Amazon; etichetta GOOGL sbagliata."
+  },
+  {
+   "news_id": 14525,
+   "titolo": "Brave Sues Google Over Alleged Antitrust Violations",
+   "sommario": null,
+   "pubblicata": "2026-12-07T20:19:07Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "GOOGL"
+   ],
+   "etichette": {
+    "simbolo": "GOOGL",
+    "titoli": [
+     {
+      "simbolo": "GOOGL",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "legale_regolatorio",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Causa antitrust privata (Brave): non un'autorità."
+  },
+  {
+   "news_id": 14968,
+   "titolo": "Russell U.S. Indexes Spotlight - Quarterly Report: October 2026",
+   "sommario": null,
+   "pubblicata": "2026-12-07T21:15:00Z",
+   "fonte": "SeekingAlpha",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "IWM"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Rapporto trimestrale sugli indici."
+  },
+  {
+   "news_id": 15095,
+   "titolo": "Fidelity’s $340M haul drags Bitcoin ETFs out of slump",
+   "sommario": null,
+   "pubblicata": "2026-12-08T08:31:57Z",
+   "fonte": "Cointelegraph",
+   "provider": "rssnews",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Afflussi negli ETF bitcoin."
+  },
+  {
+   "news_id": 15249,
+   "titolo": "Mercedes workers accept unpaid hours in €7bn German factory deal",
+   "sommario": null,
+   "pubblicata": "2026-12-07T10:53:10Z",
+   "fonte": "Just Auto",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "MBG.DE"
+   ],
+   "etichette": {
+    "simbolo": "MBG.DE",
+    "titoli": [
+     {
+      "simbolo": "MBG.DE",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Lavoratori Mercedes accettano ore non pagate. [ambiguo: tipo: accordo sindacale sui costi, senza categoria precisa]"
+  },
+  {
+   "news_id": 15762,
+   "titolo": "Ciena Stock Ahead of Q4 Earnings: Should You Buy, Hold or Sell?",
+   "sommario": null,
+   "pubblicata": "2026-12-07T11:08:00Z",
+   "fonte": "Zacks",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "NOKIA.HE"
+   ],
+   "etichette": {
+    "simbolo": "CIEN",
+    "titoli": [
+     {
+      "simbolo": "CIEN",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Anteprima della trimestrale in forma di domanda."
+  },
+  {
+   "news_id": 15931,
+   "titolo": "Principal Financial Group Reports System Disruption Following Suspicious Activity",
+   "sommario": null,
+   "pubblicata": "2026-12-07T19:01:51Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "PFG"
+   ],
+   "etichette": {
+    "simbolo": "PFG",
+    "titoli": [
+     {
+      "simbolo": "PFG",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Interruzione dei sistemi per attività sospette."
+  },
+  {
+   "news_id": 16039,
+   "titolo": "Stock Market Today: Nvidia's (NVDA) Slide Deepens and Tesla (TSLA) Loses Its SpaceX (SPCX) Lifeline as Chips Drag the Nasdaq Lower",
+   "sommario": null,
+   "pubblicata": "2026-12-08T10:24:41Z",
+   "fonte": "ChartMill",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "DIA",
+    "QQQ",
+    "SPY"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [
+     {
+      "simbolo": "NVDA",
+      "ruolo": "citato",
+      "direzione": "negativa"
+     },
+     {
+      "simbolo": "TSLA",
+      "ruolo": "citato",
+      "direzione": "negativa"
+     },
+     {
+      "simbolo": "SPCX",
+      "ruolo": "citato",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "mercato_generale",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Cronaca di mercato: chip in calo."
+  },
+  {
+   "news_id": 16127,
+   "titolo": "UBS taps Galaxy to help wealth clients shift crypto holdings into ETPs",
+   "sommario": null,
+   "pubblicata": "2026-12-08T12:30:00Z",
+   "fonte": "CoinDesk",
+   "provider": "rssnews",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": "GLXY",
+    "titoli": [
+     {
+      "simbolo": "GLXY",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     },
+     {
+      "simbolo": "UBSG.SW",
+      "ruolo": "cliente",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "UBS affida a Galaxy il passaggio delle cripto dei clienti agli ETP. [ambiguo: simbolo: UBS o Galaxy]"
+  },
+  {
+   "news_id": 16128,
+   "titolo": "Bitcoin and the dollar are scrapping their usual fourth-quarter playbooks",
+   "sommario": null,
+   "pubblicata": "2026-12-08T12:15:00Z",
+   "fonte": "CoinDesk",
+   "provider": "rssnews",
+   "etichette_fonte": [
+    "BTC-USD"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Commento su bitcoin e dollaro."
+  },
+  {
+   "news_id": 16185,
+   "titolo": "Markets Are Increasingly Uncertain As The AI Narrative Unravels",
+   "sommario": null,
+   "pubblicata": "2026-12-08T07:22:52Z",
+   "fonte": "SeekingAlpha",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "DIA",
+    "IWM",
+    "RSP",
+    "SPY"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Commento di mercato."
+  },
+  {
+   "news_id": 16212,
+   "titolo": "Dassault hits highest since April on J.P. Morgan’s India Rafale deal optimism",
+   "sommario": null,
+   "pubblicata": "2026-12-08T10:16:11Z",
+   "fonte": "Investing.com",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "SAF.PA"
+   ],
+   "etichette": {
+    "simbolo": "AM.PA",
+    "titoli": [
+     {
+      "simbolo": "AM.PA",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Dassault Aviation sale sui Rafale per l'India; etichetta SAF.PA sbagliata."
+  },
+  {
+   "news_id": 16523,
+   "titolo": "Nvidia leads chip stocks lower as Micron gets a downgrade",
+   "sommario": null,
+   "pubblicata": "2026-12-07T13:28:23Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "SOXX"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [
+     {
+      "simbolo": "NVDA",
+      "ruolo": "citato",
+      "direzione": "negativa"
+     },
+     {
+      "simbolo": "MU",
+      "ruolo": "citato",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "mercato_generale",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "I chip scendono; Micron declassata. [ambiguo: simbolo/grave: notizia di settore che contiene il downgrade di Micron]"
+  },
+  {
+   "news_id": 16539,
+   "titolo": "RBC Raises Price Target on S&P Global to $562 From $510",
+   "sommario": null,
+   "pubblicata": "2026-12-08T12:32:28Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "SPGI"
+   ],
+   "etichette": {
+    "simbolo": "SPGI",
+    "titoli": [
+     {
+      "simbolo": "SPGI",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Target price alzato."
+  },
+  {
+   "news_id": 16583,
+   "titolo": "Moody’s revises Stellantis outlook to negative on cash burn and margin risks",
+   "sommario": null,
+   "pubblicata": "2026-12-07T18:28:56Z",
+   "fonte": "Investing.com",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "STLAM.MI"
+   ],
+   "etichette": {
+    "simbolo": "STLAM.MI",
+    "titoli": [
+     {
+      "simbolo": "STLAM.MI",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Moody's porta a negativo l'outlook di Stellantis. [ambiguo: grave: outlook di credito negativo, non un downgrade del rating]"
+  },
+  {
+   "news_id": 16887,
+   "titolo": "TotalEnergies Threatens to Sue Germany Over Offshore Wind Reform",
+   "sommario": null,
+   "pubblicata": "2026-12-08T11:30:00Z",
+   "fonte": "Oilprice.com",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "CAP.PA",
+    "TTE.PA"
+   ],
+   "etichette": {
+    "simbolo": "TTE.PA",
+    "titoli": [
+     {
+      "simbolo": "TTE.PA",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "legale_regolatorio",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "TotalEnergies minaccia causa alla Germania."
+  },
+  {
+   "news_id": 17222,
+   "titolo": "ValuEngine Weekly Market Commentary",
+   "sommario": null,
+   "pubblicata": "2026-12-08T09:20:00Z",
+   "fonte": "SeekingAlpha",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "XLC",
+    "XLF",
+    "XLV",
+    "XLY"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Commento settimanale."
+  },
+  {
+   "news_id": 17255,
+   "titolo": "Sector Update: Financial Stocks Retreat Late Afternoon",
+   "sommario": null,
+   "pubblicata": "2026-12-07T20:56:32Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "XLF"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Finanziari in calo."
+  },
+  {
+   "news_id": 17468,
+   "titolo": "RBC Cuts Price Target on Oracle to $100 From $165",
+   "sommario": null,
+   "pubblicata": "2026-12-08T12:31:29Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "ORCL"
+   ],
+   "etichette": {
+    "simbolo": "ORCL",
+    "titoli": [
+     {
+      "simbolo": "ORCL",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Target price tagliato senza cambio di rating: non grave. [ambiguo: importanza: taglio del target del 40%, potrebbe essere 3]"
+  },
+  {
+   "news_id": 17519,
+   "titolo": "Heiwa Holdings (TSE:6412) Stock Looks Undervalued Despite Its 25% Run",
+   "sommario": null,
+   "pubblicata": "2026-12-08T01:14:05Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "A2A.MI"
+   ],
+   "etichette": {
+    "simbolo": "6412.T",
+    "titoli": [
+     {
+      "simbolo": "6412.T",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Stima di valutazione."
+  },
+  {
+   "news_id": 17659,
+   "titolo": "ADP Releases NER Pulse Weekly Employment Update for November 21, 2026",
+   "sommario": null,
+   "pubblicata": "2026-12-08T14:31:54Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "ADP"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "macro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Dato settimanale sull'occupazione. [ambiguo: simbolo: ADP è la fonte del dato, non il soggetto]"
+  },
+  {
+   "news_id": 17738,
+   "titolo": "Why So Many Planes Are On Backlog",
+   "sommario": null,
+   "pubblicata": "2026-12-07T20:33:45Z",
+   "fonte": "The Hustle",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "AIR.PA"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Articolo generico sugli arretrati di aerei."
+  },
+  {
+   "news_id": 18009,
+   "titolo": "Cathie Wood’s ARK Invest Buys AMD Shares Worth Over $7M: Advanced Micro Devices Expands Into Physical AI With Robotec Deal",
+   "sommario": null,
+   "pubblicata": "2026-12-08T04:35:51Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "ARKK"
+   ],
+   "etichette": {
+    "simbolo": "AMD",
+    "titoli": [
+     {
+      "simbolo": "AMD",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": true,
+   "nota": "ARK compra AMD; AMD si espande nella physical AI. [ambiguo: tipo: acquisto di ARK (rumore) e accordo Robotec]"
+  },
+  {
+   "news_id": 18183,
+   "titolo": "European shares retreat as RENK, Vestas slide; Fed in focus",
+   "sommario": null,
+   "pubblicata": "2026-12-07T17:28:30Z",
+   "fonte": "Reuters",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "BAMI.MI"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [
+     {
+      "simbolo": "R3NK.DE",
+      "ruolo": "citato",
+      "direzione": "negativa"
+     },
+     {
+      "simbolo": "VWS.CO",
+      "ruolo": "citato",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "mercato_generale",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Borse europee in calo; etichetta BAMI.MI fuorviante."
+  },
+  {
+   "news_id": 18344,
+   "titolo": "BNP Paribas Sends Brutal Warning on Tesla Stock",
+   "sommario": null,
+   "pubblicata": "2026-12-08T18:40:39Z",
+   "fonte": "GuruFocus.com",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "BNP.PA"
+   ],
+   "etichette": {
+    "simbolo": "TSLA",
+    "titoli": [
+     {
+      "simbolo": "TSLA",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 3
+   },
+   "ambiguo": true,
+   "nota": "BNP Paribas: avvertimento duro su Tesla; soggetto TSLA, non BNP.PA. [ambiguo: grave: dal solo titolo non si legge il downgrade (che c'è, vedi 18345)]"
+  },
+  {
+   "news_id": 18345,
+   "titolo": "Tesla Falls 3% as BNP Paribas Downgrades on SpaceX Merger Collapse: Analyst Sees “Immense Pressure”",
+   "sommario": null,
+   "pubblicata": "2026-12-08T18:06:04Z",
+   "fonte": "TIKR",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "BNP.PA"
+   ],
+   "etichette": {
+    "simbolo": "TSLA",
+    "titoli": [
+     {
+      "simbolo": "TSLA",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Downgrade di Tesla da BNP Paribas, titolo -3%."
+  },
+  {
+   "news_id": 18857,
+   "titolo": "Chevron CEO Signals Potential Slowdown in Data Center Development",
+   "sommario": null,
+   "pubblicata": "2026-12-08T14:32:08Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "CVX"
+   ],
+   "etichette": {
+    "simbolo": "CVX",
+    "titoli": [
+     {
+      "simbolo": "CVX",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Il CEO di Chevron vede un rallentamento dei data center."
+  },
+  {
+   "news_id": 19088,
+   "titolo": "Goldman Downgrades Deutsche Telekom Over Starlink’s Threat to T-Mobile. Verizon and AT&T Face It Too",
+   "sommario": null,
+   "pubblicata": "2026-12-08T04:41:24Z",
+   "fonte": "TIKR",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "DTE.DE"
+   ],
+   "etichette": {
+    "simbolo": "DTE.DE",
+    "titoli": [
+     {
+      "simbolo": "DTE.DE",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     },
+     {
+      "simbolo": "TMUS",
+      "ruolo": "citato",
+      "direzione": "negativa"
+     },
+     {
+      "simbolo": "VZ",
+      "ruolo": "concorrente",
+      "direzione": "negativa"
+     },
+     {
+      "simbolo": "T",
+      "ruolo": "concorrente",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Downgrade di Deutsche Telekom per la minaccia di Starlink."
+  },
+  {
+   "news_id": 19193,
+   "titolo": "secunet Security Networks (XTRA:YSN) Stock Could Be 11% Undervalued On Cash Flow",
+   "sommario": null,
+   "pubblicata": "2026-12-09T00:24:59Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "A2A.MI",
+    "ERG.MI",
+    "IP.MI"
+   ],
+   "etichette": {
+    "simbolo": "YSN.DE",
+    "titoli": [
+     {
+      "simbolo": "YSN.DE",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Stima di valutazione."
+  },
+  {
+   "news_id": 19196,
+   "titolo": "Kurita Water Industries (TSE:6370) Stock May Look Reasonable On Cash Flow",
+   "sommario": null,
+   "pubblicata": "2026-12-08T19:15:33Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "A2A.MI",
+    "ERG.MI",
+    "IP.MI"
+   ],
+   "etichette": {
+    "simbolo": "6370.T",
+    "titoli": [
+     {
+      "simbolo": "6370.T",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Stima di valutazione."
+  },
+  {
+   "news_id": 19386,
+   "titolo": "Kevin O'Leary Warns Bitcoin Faces a 'Slow Grind Down': Why Risk Even 1%?",
+   "sommario": null,
+   "pubblicata": "2026-12-08T08:07:18Z",
+   "fonte": "Benzinga",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "GLD"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Opinione di O'Leary sul bitcoin."
+  },
+  {
+   "news_id": 19437,
+   "titolo": "DoorDash and Wing to bring drone delivery to 7 additional cities",
+   "sommario": null,
+   "pubblicata": "2026-12-08T18:46:08Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "GOOGL"
+   ],
+   "etichette": {
+    "simbolo": "DASH",
+    "titoli": [
+     {
+      "simbolo": "DASH",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     },
+     {
+      "simbolo": "GOOGL",
+      "ruolo": "citato",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Consegna con droni in 7 città (Wing è di Alphabet)."
+  },
+  {
+   "news_id": 19443,
+   "titolo": "Goldman Sachs Lowers Price Target for Glencore",
+   "sommario": "Goldman Sachs has lowered its price target for Glencore to 6.30 pounds sterling while maintaining a Buy rating.",
+   "pubblicata": "2026-12-08T19:03:16Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "GS"
+   ],
+   "etichette": {
+    "simbolo": "GLEN.L",
+    "titoli": [
+     {
+      "simbolo": "GLEN.L",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Target price ridotto, rating Buy confermato; GS è la banca."
+  },
+  {
+   "news_id": 19461,
+   "titolo": "Klépierre (ENXTPA:LI) Stock May Be 27% Undervalued As Cash Flows Hold Up",
+   "sommario": null,
+   "pubblicata": "2026-12-08T09:12:00Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "HER.MI"
+   ],
+   "etichette": {
+    "simbolo": "LI.PA",
+    "titoli": [
+     {
+      "simbolo": "LI.PA",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Stima di valutazione."
+  },
+  {
+   "news_id": 19698,
+   "titolo": "AF Gruppen (OB:AFG) Stock Could Be 13% Undervalued On Current Cash Flow Views",
+   "sommario": null,
+   "pubblicata": "2026-12-09T08:15:55Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "A2A.MI",
+    "ERG.MI",
+    "IP.MI"
+   ],
+   "etichette": {
+    "simbolo": "AFG.OL",
+    "titoli": [
+     {
+      "simbolo": "AFG.OL",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Stima di valutazione."
+  },
+  {
+   "news_id": 19741,
+   "titolo": "Housing And Multi-Family: An Even Bigger Economic Drag In 2027",
+   "sommario": "The bear case for U.S. housing and multifamily: 8.25% CMBS delinquencies and weak affordability threaten a greater 2027 economic drag.",
+   "pubblicata": "2026-12-09T04:04:19Z",
+   "fonte": "SeekingAlpha",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "ITB",
+    "VNQ",
+    "XHB"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "macro",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Opinione sul mercato immobiliare USA."
+  },
+  {
+   "news_id": 20345,
+   "titolo": "Meta Weighs India Launch for AI Agent Muse",
+   "sommario": null,
+   "pubblicata": "2026-12-08T11:32:05Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "META"
+   ],
+   "etichette": {
+    "simbolo": "META",
+    "titoli": [
+     {
+      "simbolo": "META",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Meta valuta il lancio in India."
+  },
+  {
+   "news_id": 20537,
+   "titolo": "RBC Cuts Price Target on Micron Technology to $1,000 From $1,500",
+   "sommario": null,
+   "pubblicata": "2026-12-09T12:32:26Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "MU"
+   ],
+   "etichette": {
+    "simbolo": "MU",
+    "titoli": [
+     {
+      "simbolo": "MU",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Target price tagliato senza cambio di rating."
+  },
+  {
+   "news_id": 20599,
+   "titolo": "Live updates: Bitcoin challenges $50,000 ahead of Fed rate hike",
+   "sommario": null,
+   "pubblicata": "2026-12-09T13:02:02Z",
+   "fonte": "CoinDesk",
+   "provider": "rssnews",
+   "etichette_fonte": [
+    "BTC-USD"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Bitcoin intorno ai 50.000 prima del rialzo dei tassi. [ambiguo: direzione: «challenges $50,000» non dice il verso]"
+  },
+  {
+   "news_id": 20965,
+   "titolo": "Ferrari CEO blames the paint, not the car, for the Luce EV backlash",
+   "sommario": null,
+   "pubblicata": "2026-12-08T18:24:26Z",
+   "fonte": "Yahoo Finance",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "RACE.MI"
+   ],
+   "etichette": {
+    "simbolo": "RACE.MI",
+    "titoli": [
+     {
+      "simbolo": "RACE.MI",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Critiche alla Ferrari elettrica Luce."
+  },
+  {
+   "news_id": 21173,
+   "titolo": "Immunic sinks on Aubagio follow-on’s multiple sclerosis failure",
+   "sommario": null,
+   "pubblicata": "2026-12-09T13:08:33Z",
+   "fonte": "Clinical Trials Arena",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "SAN.PA"
+   ],
+   "etichette": {
+    "simbolo": "IMUX",
+    "titoli": [
+     {
+      "simbolo": "IMUX",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     },
+     {
+      "simbolo": "SAN.PA",
+      "ruolo": "citato",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Fallimento di uno studio clinico: non è nella lista dei gravi; etichetta SAN.PA fuorviante."
+  },
+  {
+   "news_id": 21251,
+   "titolo": "Play These Inverse ETFs if Markets Turn Rocky",
+   "sommario": null,
+   "pubblicata": "2026-12-09T07:43:40Z",
+   "fonte": "Benzinga",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "SMH",
+    "SOXX"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Articolo sugli ETF inversi."
+  },
+  {
+   "news_id": 21442,
+   "titolo": "Subsea 7 (OB:SUBC) Stock Looks Stretched On Its 7x Five Year Run",
+   "sommario": null,
+   "pubblicata": "2026-12-01T00:17:43Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "SPM.MI"
+   ],
+   "etichette": {
+    "simbolo": "SUBC.OL",
+    "titoli": [
+     {
+      "simbolo": "SUBC.OL",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Stima di valutazione; etichetta SPM.MI sbagliata."
+  },
+  {
+   "news_id": 21461,
+   "titolo": "Fed Expected to Hike Rates +25bps Today",
+   "sommario": null,
+   "pubblicata": "2026-12-09T14:22:00Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "DIA",
+    "SPY"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "macro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Rialzo dei tassi atteso."
+  },
+  {
+   "news_id": 21481,
+   "titolo": "Ideal Power sees growing opportunities ahead of 800-volt DC shift in AI data centers",
+   "sommario": null,
+   "pubblicata": "2026-12-09T14:05:00Z",
+   "fonte": "Proactive",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "STLAM.MI"
+   ],
+   "etichette": {
+    "simbolo": "IPWR",
+    "titoli": [
+     {
+      "simbolo": "IPWR",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Commento della società sulle opportunità; etichetta STLAM.MI sbagliata."
+  },
+  {
+   "news_id": 21697,
+   "titolo": "Arete Research Downgrades Uber Technologies to Sell",
+   "sommario": null,
+   "pubblicata": "2026-12-09T11:33:10Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "UBER"
+   ],
+   "etichette": {
+    "simbolo": "UBER",
+    "titoli": [
+     {
+      "simbolo": "UBER",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Downgrade a Sell."
+  },
+  {
+   "news_id": 21698,
+   "titolo": "Uber Releases 'Uber Atlas 2026' Report for Germany",
+   "sommario": null,
+   "pubblicata": "2026-12-09T11:33:10Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "UBER"
+   ],
+   "etichette": {
+    "simbolo": "UBER",
+    "titoli": [
+     {
+      "simbolo": "UBER",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Rapporto di mobilità: PR."
+  },
+  {
+   "news_id": 21997,
+   "titolo": "Sector Update: Tech Stocks Mixed Late Afternoon",
+   "sommario": null,
+   "pubblicata": "2026-12-08T20:57:27Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "XLK"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Tecnologici misti."
+  },
+  {
+   "news_id": 22026,
+   "titolo": "Sector Update: Healthcare Stocks Lower Late Afternoon",
+   "sommario": null,
+   "pubblicata": "2026-12-08T20:58:39Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "XLV"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Sanitari in calo."
+  },
+  {
+   "news_id": 22222,
+   "titolo": "Did Topsports International's 63% Drop Catch You Out? What Investors Missed",
+   "sommario": null,
+   "pubblicata": "2026-12-09T05:41:13Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "ADS.DE"
+   ],
+   "etichette": {
+    "simbolo": "6110.HK",
+    "titoli": [
+     {
+      "simbolo": "6110.HK",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Domanda di opinione dopo un calo; etichetta ADS.DE sbagliata."
+  },
+  {
+   "news_id": 22865,
+   "titolo": "BNP Paribas starts SpaceX at Underperform, sees 22% downside",
+   "sommario": null,
+   "pubblicata": "2026-12-09T12:55:56Z",
+   "fonte": "Investing.com",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "BNP.PA"
+   ],
+   "etichette": {
+    "simbolo": "SPCX",
+    "titoli": [
+     {
+      "simbolo": "SPCX",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "BNP avvia SpaceX a Underperform; soggetto SPCX, non BNP.PA. [ambiguo: grave/importanza: avvio della copertura a Underperform, non un downgrade]"
+  },
+  {
+   "news_id": 22880,
+   "titolo": "Anthropic’s elliptic curve attack could cost ‘hundreds of millions to billions’",
+   "sommario": null,
+   "pubblicata": "2026-12-10T01:03:24Z",
+   "fonte": "Cointelegraph",
+   "provider": "rssnews",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "altro",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Costo di un attacco alle curve ellittiche. [ambiguo: tipo/importanza: rischio di sicurezza per le cripto]"
+  },
+  {
+   "news_id": 22881,
+   "titolo": "Some U.S. House Democrats think there’s still a place for next version of Clarity Act",
+   "sommario": null,
+   "pubblicata": "2026-12-09T23:37:07Z",
+   "fonte": "CoinDesk",
+   "provider": "rssnews",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "legale_regolatorio",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Discussione politica sul Clarity Act."
+  },
+  {
+   "news_id": 23562,
+   "titolo": "December FOMC: Another Hike, With More Tightening In View",
+   "sommario": null,
+   "pubblicata": "2026-12-09T19:59:45Z",
+   "fonte": "SeekingAlpha",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "DIA",
+    "IWM"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "macro",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "La Fed alza ancora, altre strette in vista."
+  },
+  {
+   "news_id": 23573,
+   "titolo": "Fed Rate Decision: Inflation, Treasury Yields And The Road Ahead",
+   "sommario": null,
+   "pubblicata": "2026-12-09T12:45:56Z",
+   "fonte": "SeekingAlpha",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "DIA",
+    "IWM"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "macro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Commento sulla decisione della Fed."
+  },
+  {
+   "news_id": 23684,
+   "titolo": "Digital Euro Could Reprice Nexi Stock And European Payments Shares",
+   "sommario": null,
+   "pubblicata": "2026-12-10T08:13:00Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "A2A.MI",
+    "ERG.MI",
+    "IP.MI",
+    "NEXI.MI"
+   ],
+   "etichette": {
+    "simbolo": "NEXI.MI",
+    "titoli": [
+     {
+      "simbolo": "NEXI.MI",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "legale_regolatorio",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": true,
+   "nota": "L'euro digitale potrebbe penalizzare Nexi. [ambiguo: tipo/importanza: articolo d'opinione su un rischio regolatorio]"
+  },
+  {
+   "news_id": 23686,
+   "titolo": "CTS Eventim (XTRA:EVD) Stock Still Looks Cheap On Its 23% Five Year Run",
+   "sommario": null,
+   "pubblicata": "2026-12-09T23:20:39Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "A2A.MI",
+    "ERG.MI",
+    "IP.MI"
+   ],
+   "etichette": {
+    "simbolo": "EVD.DE",
+    "titoli": [
+     {
+      "simbolo": "EVD.DE",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Stima di valutazione."
+  },
+  {
+   "news_id": 23908,
+   "titolo": "Anthropic Is Public, but It's Still Losing Money. This 1 Profitable AI Stock Is the Safer Way to Play 2027.",
+   "sommario": null,
+   "pubblicata": "2026-12-10T04:26:58Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "GOOGL"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Articolo «titolo più sicuro»."
+  },
+  {
+   "news_id": 24846,
+   "titolo": "Munich Re Expects Net Profit to Fall Next Year",
+   "sommario": null,
+   "pubblicata": "2026-12-10T07:01:00Z",
+   "fonte": "The Wall Street Journal",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "MUV2.DE"
+   ],
+   "etichette": {
+    "simbolo": "MUV2.DE",
+    "titoli": [
+     {
+      "simbolo": "MUV2.DE",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "stime_guidance",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 3
+   },
+   "ambiguo": true,
+   "nota": "Munich Re prevede un utile in calo l'anno prossimo. [ambiguo: grave: prima guidance 2027 in calo, non un taglio di una guidance esistente]"
+  },
+  {
+   "news_id": 24946,
+   "titolo": "Alden Ehrenreich Cast in Netflix Adaptation of 'The Corrections'",
+   "sommario": null,
+   "pubblicata": "2026-12-10T03:01:52Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "NFLX"
+   ],
+   "etichette": {
+    "simbolo": "NFLX",
+    "titoli": [
+     {
+      "simbolo": "NFLX",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Notizia di casting."
+  },
+  {
+   "news_id": 24965,
+   "titolo": "European Equities Traded in the US as American Depositary Receipts Edge Higher Wednesday",
+   "sommario": null,
+   "pubblicata": "2026-12-09T16:41:07Z",
+   "fonte": "MT Newswires",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "NOKIA.HE",
+    "STMMI.MI"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Gli ADR europei salgono."
+  },
+  {
+   "news_id": 24975,
+   "titolo": "ServiceNow Releases Craft Sharing Protocol (CSP) for AI Agent Knowledge",
+   "sommario": null,
+   "pubblicata": "2026-12-09T21:31:44Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "NOW"
+   ],
+   "etichette": {
+    "simbolo": "NOW",
+    "titoli": [
+     {
+      "simbolo": "NOW",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Nuovo protocollo per agenti IA."
+  },
+  {
+   "news_id": 25176,
+   "titolo": "NYSE picks Clear Street to handle tokenized stock trades in race with Nasdaq",
+   "sommario": null,
+   "pubblicata": "2026-12-10T15:20:32Z",
+   "fonte": "CoinDesk",
+   "provider": "rssnews",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": "ICE",
+    "titoli": [
+     {
+      "simbolo": "ICE",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": true,
+   "nota": "Scambi di azioni tokenizzate. [ambiguo: simbolo: NYSE (ICE) sceglie Clear Street, non quotata]"
+  },
+  {
+   "news_id": 25368,
+   "titolo": "Maserati’s new turnaround bet: A Ferrari veteran and Chinese technology",
+   "sommario": null,
+   "pubblicata": "2026-12-10T15:57:45Z",
+   "fonte": "Investing.com",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "RACE.MI",
+    "STLAM.MI"
+   ],
+   "etichette": {
+    "simbolo": "STLAM.MI",
+    "titoli": [
+     {
+      "simbolo": "STLAM.MI",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     },
+     {
+      "simbolo": "RACE.MI",
+      "ruolo": "citato",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "management",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Maserati (Stellantis) con un ex Ferrari."
+  },
+  {
+   "news_id": 25543,
+   "titolo": "European Equities Traded in the US as American Depositary Receipts Tumble in Thursday Trading",
+   "sommario": null,
+   "pubblicata": "2026-12-10T16:40:06Z",
+   "fonte": "MT Newswires",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "SAN.PA"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Gli ADR europei scendono."
+  },
+  {
+   "news_id": 25546,
+   "titolo": "Nurix Therapeutics (NRIX) Could Be 53% Undervalued As Sanofi Returns STAT6 Rights",
+   "sommario": null,
+   "pubblicata": "2026-12-10T00:29:37Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "SAN.PA"
+   ],
+   "etichette": {
+    "simbolo": "NRIX",
+    "titoli": [
+     {
+      "simbolo": "NRIX",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     },
+     {
+      "simbolo": "SAN.PA",
+      "ruolo": "citato",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Sanofi restituisce i diritti STAT6 a Nurix. [ambiguo: tipo: articolo di valutazione su un evento (diritti restituiti)]"
+  },
+  {
+   "news_id": 25551,
+   "titolo": "Sanofi cuts down drug pipeline in an ‘R&D reset’",
+   "sommario": null,
+   "pubblicata": "2026-12-09T16:24:00Z",
+   "fonte": "BioPharma Dive",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "SAN.PA"
+   ],
+   "etichette": {
+    "simbolo": "SAN.PA",
+    "titoli": [
+     {
+      "simbolo": "SAN.PA",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Sanofi riduce la pipeline: non è un taglio di guidance."
+  },
+  {
+   "news_id": 25552,
+   "titolo": "Sanofi cuts 16 pipeline assets as it narrows therapeutic foci",
+   "sommario": null,
+   "pubblicata": "2026-12-09T15:57:40Z",
+   "fonte": "Pharmaceutical Technology",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "SAN.PA"
+   ],
+   "etichette": {
+    "simbolo": "SAN.PA",
+    "titoli": [
+     {
+      "simbolo": "SAN.PA",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Sanofi taglia 16 progetti (stesso fatto di 25551)."
+  },
+  {
+   "news_id": 25556,
+   "titolo": "Bank of America Names 10 European Tech Stocks to Watch for 2027",
+   "sommario": null,
+   "pubblicata": "2026-12-10T12:39:52Z",
+   "fonte": "GuruFocus.com",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "SAP.DE"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "giudizio_analisti",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Lista di titoli da seguire."
+  },
+  {
+   "news_id": 25932,
+   "titolo": "ING's Latest Views On The Major Central Banks",
+   "sommario": "We now expect one additional Fed rate hike in 2027, but we continue to think the European Central Bank will remain on hold after a December rate rise.",
+   "pubblicata": "2026-12-10T08:45:00Z",
+   "fonte": "SeekingAlpha",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "EWU",
+    "IEF",
+    "TLT"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "macro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Opinioni di ING sulle banche centrali."
+  },
+  {
+   "news_id": 26416,
+   "titolo": "GE Vernova Inks Gas Turbine Deals in Japan and Canada, Expands Global Power Footprint",
+   "sommario": null,
+   "pubblicata": "2026-12-09T12:14:56Z",
+   "fonte": "Benzinga",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "XLI"
+   ],
+   "etichette": {
+    "simbolo": "GEV",
+    "titoli": [
+     {
+      "simbolo": "GEV",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Contratti di turbine in Giappone e Canada."
+  },
+  {
+   "news_id": 26601,
+   "titolo": "OHLA stock jumps 18% on sale of Czech unit for €295 million to Vinci",
+   "sommario": null,
+   "pubblicata": "2026-12-10T12:46:45Z",
+   "fonte": "Investing.com",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "A2A.MI",
+    "ERG.MI",
+    "IP.MI"
+   ],
+   "etichette": {
+    "simbolo": "OHLA.MC",
+    "titoli": [
+     {
+      "simbolo": "OHLA.MC",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     },
+     {
+      "simbolo": "DG.PA",
+      "ruolo": "acquirente",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "acquisizione_fusione",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "OHLA +18% sulla vendita di un'unità a Vinci."
+  },
+  {
+   "news_id": 26873,
+   "titolo": "Coinbase sets January deadline for Bitcoin quantum security upgrades",
+   "sommario": null,
+   "pubblicata": "2026-12-10T21:29:16Z",
+   "fonte": "Cointelegraph",
+   "provider": "rssnews",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": "COIN",
+    "titoli": [
+     {
+      "simbolo": "COIN",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Scadenza per aggiornamenti di sicurezza."
+  },
+  {
+   "news_id": 27040,
+   "titolo": "Broadcom Reports October-Quarter Financial Results and Raises AI Revenue Guidance",
+   "sommario": null,
+   "pubblicata": "2026-12-11T01:01:36Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "AVGO"
+   ],
+   "etichette": {
+    "simbolo": "AVGO",
+    "titoli": [
+     {
+      "simbolo": "AVGO",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "utili",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Trimestrale e guidance IA alzata."
+  },
+  {
+   "news_id": 27178,
+   "titolo": "BlackRock Launches Tokenized BUIDL Fund on ADI Chain",
+   "sommario": null,
+   "pubblicata": "2026-12-10T19:01:55Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "BLK"
+   ],
+   "etichette": {
+    "simbolo": "BLK",
+    "titoli": [
+     {
+      "simbolo": "BLK",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "prodotto_contratto",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Fondo tokenizzato su una nuova chain."
+  },
+  {
+   "news_id": 27238,
+   "titolo": "What BNP Paribas Shares Upgrade Means For Shareholders",
+   "sommario": null,
+   "pubblicata": "2026-12-10T07:16:01Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "BNP.PA"
+   ],
+   "etichette": {
+    "simbolo": "BNP.PA",
+    "titoli": [
+     {
+      "simbolo": "BNP.PA",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "Commento su un upgrade di BNP Paribas. [ambiguo: importanza: articolo d'opinione su un upgrade]"
+  },
+  {
+   "news_id": 27521,
+   "titolo": "BofA Securities Adjusts Price Target on Capital One Financial to $239 From $252",
+   "sommario": null,
+   "pubblicata": "2026-12-10T16:02:37Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "COF"
+   ],
+   "etichette": {
+    "simbolo": "COF",
+    "titoli": [
+     {
+      "simbolo": "COF",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Target price ridotto."
+  },
+  {
+   "news_id": 28067,
+   "titolo": "Nvidia-Nscale Outlooks Blunt Asian Stock Markets",
+   "sommario": null,
+   "pubblicata": "2026-12-11T10:38:05Z",
+   "fonte": "MT Newswires",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "ERG.MI",
+    "IP.MI"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [
+     {
+      "simbolo": "NVDA",
+      "ruolo": "citato",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "mercato_generale",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Borse asiatiche frenate."
+  },
+  {
+   "news_id": 28071,
+   "titolo": "Georgia Capital (LSE:CGEO) Stock May Be A Bargain On Excess Returns",
+   "sommario": null,
+   "pubblicata": "2026-12-11T04:27:05Z",
+   "fonte": "Simply Wall St.",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "ERG.MI",
+    "IP.MI"
+   ],
+   "etichette": {
+    "simbolo": "CGEO.L",
+    "titoli": [
+     {
+      "simbolo": "CGEO.L",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Stima di valutazione."
+  },
+  {
+   "news_id": 28193,
+   "titolo": "Bitcoin nears record losing streak as quantum computing, AI selloff weigh on crypto",
+   "sommario": null,
+   "pubblicata": "2026-12-11T11:02:33Z",
+   "fonte": "CoinDesk",
+   "provider": "rssnews",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Bitcoin verso una serie record di cali."
+  },
+  {
+   "news_id": 28306,
+   "titolo": "How the Fed just crushed the stock market",
+   "sommario": "If you're looking for the core reason stocks are getting clobbered today, start with the Fed.",
+   "pubblicata": "2026-12-10T20:29:30Z",
+   "fonte": "Yahoo",
+   "provider": "finnhub",
+   "etichette_fonte": [
+    "GOOGL"
+   ],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "macro",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": true,
+   "nota": "La Fed fa scendere il mercato. [ambiguo: tipo: macro o mercato_generale]"
+  },
+  {
+   "news_id": 28311,
+   "titolo": "Goldman Sachs Downgrades Target Corporation to Sell",
+   "sommario": "Goldman Sachs analyst Kate McShane downgraded Target Corporation to 'Sell' and lowered the price target to $138, citing concerns over sales growth and rising costs.",
+   "pubblicata": "2026-12-11T00:01:48Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "GS"
+   ],
+   "etichette": {
+    "simbolo": "TGT",
+    "titoli": [
+     {
+      "simbolo": "TGT",
+      "ruolo": "principale",
+      "direzione": "negativa"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "negativa",
+    "grave_negativa": true,
+    "importanza": 3
+   },
+   "ambiguo": false,
+   "nota": "Downgrade a Sell; GS è la banca."
+  },
+  {
+   "news_id": 28312,
+   "titolo": "The Goldman Sachs Group, Inc. Discloses Transparency Declarations Regarding Ontex Group NV",
+   "sommario": "The Goldman Sachs Group, Inc. filed transparency declarations in Belgium confirming changes in its significant shareholding in Ontex Group NV, crossing the 3% threshold.",
+   "pubblicata": "2026-12-10T20:01:30Z",
+   "fonte": "fiscal.ai",
+   "provider": "alpaca",
+   "etichette_fonte": [
+    "GS"
+   ],
+   "etichette": {
+    "simbolo": "ONTEX.BR",
+    "titoli": [
+     {
+      "simbolo": "ONTEX.BR",
+      "ruolo": "principale",
+      "direzione": "neutra"
+     },
+     {
+      "simbolo": "GS",
+      "ruolo": "citato",
+      "direzione": "neutra"
+     }
+    ],
+    "tipo": "altro",
+    "direzione": "neutra",
+    "grave_negativa": false,
+    "importanza": 1
+   },
+   "ambiguo": false,
+   "nota": "Notifica di partecipazione sopra il 3%; soggetto Ontex."
+  },
+  {
+   "news_id": 28334,
+   "titolo": "HSBC upgrades AstraZeneca, Pfizer, GSK and Novartis to Buy",
+   "sommario": null,
+   "pubblicata": "2026-12-10T16:34:48Z",
+   "fonte": "Investing.com",
+   "provider": "yahoo",
+   "etichette_fonte": [
+    "HER.MI"
+   ],
+   "etichette": {
+    "simbolo": "AZN.L",
+    "titoli": [
+     {
+      "simbolo": "AZN.L",
+      "ruolo": "principale",
+      "direzione": "positiva"
+     },
+     {
+      "simbolo": "PFE",
+      "ruolo": "citato",
+      "direzione": "positiva"
+     },
+     {
+      "simbolo": "GSK.L",
+      "ruolo": "citato",
+      "direzione": "positiva"
+     },
+     {
+      "simbolo": "NOVN.SW",
+      "ruolo": "citato",
+      "direzione": "positiva"
+     }
+    ],
+    "tipo": "giudizio_analisti",
+    "direzione": "positiva",
+    "grave_negativa": false,
+    "importanza": 3
+   },
+   "ambiguo": true,
+   "nota": "HSBC alza a Buy quattro farmaceutiche; etichetta HER.MI sbagliata. [ambiguo: simbolo: upgrade di quattro società insieme]"
+  },
+  {
+   "news_id": 28424,
+   "titolo": "Bitcoin trades at 33% below its long-term trend, other assets are faring worse",
+   "sommario": null,
+   "pubblicata": "2026-12-11T12:15:38Z",
+   "fonte": "CoinDesk",
+   "provider": "rssnews",
+   "etichette_fonte": [],
+   "etichette": {
+    "simbolo": null,
+    "titoli": [],
+    "tipo": "mercato_generale",
+    "direzione": "negativa",
+    "grave_negativa": false,
+    "importanza": 2
+   },
+   "ambiguo": false,
+   "nota": "Bitcoin sotto la tendenza."
+  }
+ ]
+}
