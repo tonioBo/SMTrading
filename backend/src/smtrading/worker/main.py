@@ -65,6 +65,7 @@ from smtrading.telegram.summaries import SummaryScheduler
 from smtrading.telegram.weekly_report import WeeklyReport
 from smtrading.twins.job import TwinsJob
 from smtrading.twins.recap import TwinsRecap
+from smtrading.umore.job import UmoreJob
 from smtrading.watch.evaluator import AlertEvaluator
 from smtrading.worker.jobstate import JobRecorder, bind, job_tick
 from smtrading.worker.loopwatch import LoopWatch
@@ -344,6 +345,8 @@ async def run() -> None:
                         gate, lambda: NewsLlmJob(sessionmaker, redis).run()))),
                     tg.create_task(supervise("fonti europee", lambda: gated(
                         gate, lambda: FontiEuJob(sessionmaker, redis).run()))),
+                    tg.create_task(supervise("umore social", lambda: gated(
+                        gate, lambda: UmoreJob(sessionmaker, redis).run()))),
                     tg.create_task(supervise("podcast", lambda: gated(
                         gate, lambda: PodcastJob(sessionmaker, redis, router, http).run()))),
                     tg.create_task(supervise("broker reconciliation", lambda: gated(

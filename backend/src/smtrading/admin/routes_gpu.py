@@ -5,9 +5,10 @@ last saw.
 
     GET /api/elaborazioni-gpu
         {interruttori: {modello, classificazione, sentinella, recupero, podcast, podcast_ita, podcast_usa (the podcast's: on by default),
-                        ripasso (off by default)},
-         modelli: {scelti: {classificazione, podcast, fonti_eu (None: no model)}, disponibili: [{nome, etichetta}],
-                  predefinito, opzionali},
+                        ripasso (off by default), umore, umore_avviso («umore dei social», off by default)},
+         modelli: {scelti: {classificazione, podcast, fonti_eu, umore (None: no model, the job does nothing)},
+                  disponibili: [{nome, etichetta}], predefinito, opzionali},
+         umore: {fermo (why it does nothing, null when it works), ultimo_giro, ultima_lettura, ultimo_errore},
          modello: {indirizzo, nome, versione, raggiungibile, caricato, controllato_at, ultima_risposta,
                    irraggiungibile_da, ultimo_errore},
          classificazione: {ultimo_giro, in_coda, oggi, errori_oggi, gravi_oggi, secondi_per_notizia, ogni_minuti,
@@ -28,7 +29,8 @@ last saw.
     PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?, podcast?, podcast_ita?,
         podcast_usa?, ripasso?} -> as GET;
         `modello` is the `local_llm` connector's `enabled`; audited («admin:elaborazioni_gpu»)
-    PUT /api/elaborazioni-gpu/modelli {classificazione?, podcast?, fonti_eu?} -> as GET (fonti_eu: "" = no model)
+    PUT /api/elaborazioni-gpu/modelli {classificazione?, podcast?, fonti_eu?, umore?} -> as GET (fonti_eu, umore: "" = no
+        model)
         the model of each job, one of `newsllm.client.MODELS` (owner's request of 10/12, the 16 GB card); admin only,
         audited («admin:elaborazioni_gpu_modelli»). A new model of the classification is a new version: the lab sees
         the news read by that model only, the archive is read again at night (`recupero`).
@@ -54,6 +56,7 @@ from smtrading.newsllm.alerts import alerts_today
 from smtrading.newsllm.models import NewsClassification, NewsFact, NewsFactMember
 from smtrading.newsllm.prompt import DIREZIONI, TIPI
 from smtrading.storico.dati_models import NewsRow
+from smtrading.umore import job as umore_job
 
 router = APIRouter(prefix="/api/elaborazioni-gpu", tags=["gpu"], dependencies=[Depends(require_access)])
 
@@ -71,12 +74,15 @@ class SwitchesIn(BaseModel):
     podcast_ita: StrictBool | None = None
     podcast_usa: StrictBool | None = None
     ripasso: StrictBool | None = None
+    umore: StrictBool | None = None
+    umore_avviso: StrictBool | None = None
 
 
 class ModelsIn(BaseModel):
     classificazione: str | None = None
     podcast: str | None = None
     fonti_eu: str | None = None  # optional job: "" = no model (smtrading.fontieu)
+    umore: str | None = None  # optional job: "" = no model (smtrading.umore)
 
 
 def _iso(t: datetime | None) -> str | None:
@@ -114,7 +120,8 @@ async def _dto(session: AsyncSession) -> dict[str, Any]:
     st = await settings.load_state(session)
     base_url, default_model, _ = await settings.model_config(session)
     models = await settings.load_models(session)
-    model = models["classificazione"]
+    model = models["classificazione"] or default_model
+    umore = await umore_job.load_state(session)
     version = settings.version_of(model)
     probe = st.get("modello") if isinstance(st.get("modello"), dict) else {}
     cur = NewsClassification.version == version
@@ -168,6 +175,8 @@ async def _dto(session: AsyncSession) -> dict[str, Any]:
                                               older.esito == "ok").exists())) or 0),
             "finestra": f"{job.BACKFILL_FROM:%H:%M}–{job.BACKFILL_TO:%H:%M}",
             "ultima_notte": st.get("ripasso") if isinstance(st.get("ripasso"), dict) else None},
+        "umore": {"fermo": umore.get("fermo", "spento"), "ultimo_giro": umore.get("ultimo_giro"),
+                  "ultima_lettura": umore.get("ultima_lettura"), "ultimo_errore": umore.get("ultimo_errore")},
     }
 
 

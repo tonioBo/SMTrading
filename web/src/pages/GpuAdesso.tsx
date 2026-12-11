@@ -104,7 +104,9 @@ function Lavoro({ l, now }: { l: Adesso["lavori"][number]; now: Date }) {
       ? "Ripasso dell'archivio con il modello nuovo"
       : l.lavoro === "fonti_eu"
         ? "Traduzione delle fonti europee"
-        : "Recupero notturno: un lotto di notizie passate";
+        : l.lavoro === "umore"
+          ? "Umore dei social: lettura dei post"
+          : "Recupero notturno: un lotto di notizie passate";
   const fatti = l.fatti ?? 0;
   const totale = l.totale ?? 0;
   return (

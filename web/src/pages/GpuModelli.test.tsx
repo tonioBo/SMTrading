@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { GpuStatus } from "@/api/hooks/gpu";
+import type { GpuModelli as GpuModelliT, GpuStatus } from "@/api/hooks/gpu";
 import { GpuModelli } from "./GpuModelli";
 
 const hooks = vi.hoisted(() => ({ admin: true, save: vi.fn() }));
@@ -11,13 +11,14 @@ vi.mock("@/api/hooks/gpu", async (orig) => ({
   useSaveGpuModels: () => ({ mutate: hooks.save, isPending: false, error: null }),
 }));
 
+type GpuModelliScelti = GpuModelliT["scelti"];
 const DISPONIBILI = [
   { nome: "qwen3-4b-instruct-2507", etichetta: "Qwen3 4B Instruct 2507 (2,5 GB, sta anche sulla Radeon RX 580)" },
   { nome: "qwen3-14b", etichetta: "Qwen3 14B (9 GB, solo sulla scheda NVIDIA da 16 GB)" },
   { nome: "qwen3-30b-a3b-instruct-2507", etichetta: "Qwen3 30B-A3B Instruct 2507 (18,6 GB, scheda NVIDIA + memoria del PC)" },
 ];
 
-function gpu(scelti = { classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507" }): GpuStatus {
+function gpu(scelti: GpuModelliScelti = { classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507" }): GpuStatus {
   return { modelli: { scelti, disponibili: DISPONIBILI, predefinito: "qwen3-4b-instruct-2507" } } as GpuStatus;
 }
 
@@ -64,6 +65,23 @@ describe("GpuModelli", () => {
   it("an older backend without the European job shows only its jobs", () => {
     render(<GpuModelli s={gpu()} />);
     expect(screen.queryByLabelText("Traduzione fonti europee")).toBeNull();
+  });
+
+  it("«umore dei social» without a model: «nessuno», the job stays still until an admin picks one", async () => {
+    const base = { classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507" };
+    render(<GpuModelli s={gpu({ ...base, umore: null })} />);
+    const umore = screen.getByLabelText("Umore dei social") as HTMLSelectElement;
+    expect(umore.value).toBe("");
+    expect(within(umore).getByRole("option", { name: "nessuno (lavoro fermo)" })).toBeInTheDocument();
+    await userEvent.selectOptions(umore, "qwen3-14b");
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cambia modello" }));
+    expect(hooks.save.mock.calls[0][0]).toEqual({ umore: "qwen3-14b" });
+  });
+
+  it("a viewer reads «nessuno» for a job without a model", () => {
+    hooks.admin = false;
+    render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507", umore: null })} />);
+    expect(screen.getByTestId("gpu-modello-umore")).toHaveTextContent("nessuno (lavoro fermo)");
   });
 
   it("nothing from an older backend without the models", () => {

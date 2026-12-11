@@ -14,6 +14,7 @@ import {
   type GpuStatus,
   type GpuSwitch,
   type GpuSwitches,
+  type UmoreSwitch,
   useGpu,
   useGpuNews,
   useSaveGpuSwitches,
@@ -51,7 +52,7 @@ export const TIPI: Record<string, string> = {
 };
 const DIREZIONI: Record<string, string> = { positiva: "positiva", negativa: "negativa", neutra: "neutra" };
 
-const SWITCHES: Record<GpuSwitch, { label: string; on: string; off: string; what: string }> = {
+const SWITCHES: Record<GpuSwitch | UmoreSwitch, { label: string; on: string; off: string; what: string }> = {
   modello: {
     label: "Modello locale",
     on: "Accendere il modello locale?",
@@ -82,6 +83,18 @@ const SWITCHES: Record<GpuSwitch, { label: string; on: string; off: string; what
     off: "Spegnere il ripasso dell'archivio?",
     what: "Fra le 00:30 e le 06:30, finito il recupero, il modello rilegge le notizie già lette da una versione precedente (domanda o modello), con riassunto, titoli coinvolti e notizie raggruppate. Riprende da dove si era fermato e non manda mai avvisi; finché una notizia non è riletta resta valida la lettura vecchia.",
   },
+  umore: {
+    label: "Umore dei social",
+    on: "Accendere la lettura dell'umore dei social?",
+    off: "Spegnere la lettura dell'umore dei social?",
+    what: "Ogni ora raccoglie i post pubblici sui nostri titoli dalle fonti accese nella pagina Connettori (Bluesky, Reddit) e il modello ne legge tono e argomento, per gli agenti. Non fa nulla finché non è scelto il suo modello nella scheda Modelli.",
+  },
+  umore_avviso: {
+    label: "Avvisi umore dei social",
+    on: "Accendere gli avvisi Telegram sull'umore dei social?",
+    off: "Spegnere gli avvisi Telegram sull'umore dei social?",
+    what: "Un titolo in posizione su un conto reale con un picco di menzioni o un tono crollato nei social manda un messaggio Telegram informativo, al massimo uno al giorno per titolo.",
+  },
 };
 
 const BLIND: Record<GpuStatus["sentinella"]["cieca"], { label: string; tone: StatusTone }> = {
@@ -99,7 +112,7 @@ function Row({ label, children, testId }: { label: string; children: ReactNode; 
   );
 }
 
-function SwitchLine({ name, s, onAsk }: { name: GpuSwitch; s: GpuStatus; onAsk: (n: GpuSwitch, on: boolean) => void }) {
+function SwitchLine({ name, s, onAsk }: { name: GpuSwitch | UmoreSwitch; s: GpuStatus; onAsk: (n: GpuSwitch | UmoreSwitch, on: boolean) => void }) {
   const on = Boolean(s.interruttori[name as keyof GpuSwitches]);
   const disabled = name !== "modello" && !s.interruttori.modello;
   return (
@@ -232,7 +245,7 @@ function NewsTable() {
 export default function ElaborazioniGpu() {
   const q = useGpu();
   const save = useSaveGpuSwitches();
-  const [asking, setAsking] = useState<{ name: GpuSwitch; on: boolean } | null>(null);
+  const [asking, setAsking] = useState<{ name: GpuSwitch | UmoreSwitch; on: boolean } | null>(null);
   const s = q.data;
   const confirm = () => {
     if (!asking) return;
@@ -265,7 +278,7 @@ export default function ElaborazioniGpu() {
             <CardHeader><CardTitle>Notizie lette dal modello locale</CardTitle></CardHeader>
             <CardContent className="space-y-4">
               <div className="flex flex-wrap gap-x-6 gap-y-2">
-                {(Object.keys(SWITCHES) as GpuSwitch[]).filter((n) => n !== "ripasso" || s.interruttori.ripasso !== undefined).map((n) => (
+                {(Object.keys(SWITCHES) as (GpuSwitch | UmoreSwitch)[]).filter((n) => n !== "ripasso" || s.interruttori.ripasso !== undefined).map((n) => (
                   <SwitchLine key={n} name={n} s={s} onAsk={(name, on) => setAsking({ name, on })} />
                 ))}
               </div>

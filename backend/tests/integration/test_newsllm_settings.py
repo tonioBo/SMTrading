@@ -9,16 +9,16 @@ from smtrading.newsllm.prompt import PROMPT_VERSION
 async def test_switches_default_off_and_master_is_connector(db_session):
     assert await settings.load_switches(db_session) == {"modello": False, "classificazione": False,
                                                         "sentinella": False, "recupero": False, "podcast": True,
-                 "podcast_ita": True, "podcast_usa": True, "ripasso": False}
+                 "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False}
     out = await settings.save_switches(db_session, {"modello": True})
     assert out["modello"] is True and (await db_session.get(Connector, "local_llm")).enabled is True
     out = await settings.save_switches(db_session, {"classificazione": True})
     assert out == {"modello": True, "classificazione": True, "sentinella": False, "recupero": False, "podcast": True,
-                 "podcast_ita": True, "podcast_usa": True, "ripasso": False}
+                 "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False}
     out = await settings.save_switches(db_session, {"modello": False, "recupero": True, "podcast": True,
-                 "podcast_ita": True, "podcast_usa": True})
+                 "podcast_ita": True, "podcast_usa": True, "umore": False, "umore_avviso": False})
     assert out == {"modello": False, "classificazione": True, "sentinella": False, "recupero": True, "podcast": True,
-                 "podcast_ita": True, "podcast_usa": True, "ripasso": False}
+                 "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False}
     out = await settings.save_switches(db_session, {"podcast": False})
     assert out["podcast"] is False and (await settings.load_switches(db_session))["podcast"] is False
 
@@ -53,9 +53,11 @@ async def test_model_per_job_default_4b_whitelisted_and_versions(db_session):
     from smtrading.connectors.service import update_connector
 
     assert await settings.load_models(db_session) == {"classificazione": "qwen3-4b-instruct-2507",
-                                                      "podcast": "qwen3-4b-instruct-2507", "fonti_eu": None}
+                                                      "podcast": "qwen3-4b-instruct-2507", "fonti_eu": None,
+                                                      "umore": None}
     out = await settings.save_models(db_session, {"podcast": "qwen3-14b"})
-    assert out == {"classificazione": "qwen3-4b-instruct-2507", "podcast": "qwen3-14b", "fonti_eu": None}
+    assert out == {"classificazione": "qwen3-4b-instruct-2507", "podcast": "qwen3-14b", "fonti_eu": None,
+                   "umore": None}
     assert await settings.current_version(db_session) == f"{PROMPT_VERSION}|qwen3-4b-instruct-2507"
     await settings.save_models(db_session, {"classificazione": "qwen3-30b-a3b-instruct-2507"})
     assert await settings.job_model(db_session, "classificazione") == "qwen3-30b-a3b-instruct-2507"

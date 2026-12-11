@@ -91,12 +91,15 @@ get_news_world describe riassunto, titoli, fatto_id and n_fonti (one item per fa
 also finds a secondary title; schemas unchanged.
 11/12/2026 (uso 5 «Fonti europee», feat/uso5-fonti-europee, owner decision of 11/12): get_news_europa (read only)
 for the News Analyst, PM, RM and Market Analyst; recomputed on integrazione/usi-4-9 over the 10/12 ripasso.
-11/12/2026 (owner decision of 11/12): get_news_europa also to the CEO and the Quant Researcher (read only)."""
+11/12/2026 (owner decision of 11/12): get_news_europa also to the CEO and the Quant Researcher (read only).
+11/12/2026: changed on purpose for «umore dei social» (uso 9 of the 16 GB card, approved by the owner on 11/12):
+get_social_mood (read only, SMTrading's database: the social mood the local model read) for the PM, RM, Market
+Analyst and News Analyst; recomputed on integrazione/usi-4-9."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "1679e572d5441d0b9bce4e8827a5199d2684ea9c3cea56b8b7706be995755724"
+FROZEN_FINGERPRINT = "739e78e797c89cd2bef64e2a79f7cf8322879c6ce8b1204e1d7f2b0db90288f7"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

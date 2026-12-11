@@ -7,8 +7,10 @@ import { apiFetch } from "@/api/client";
 export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero" | "ripasso";
 /** the daily podcast's switches (on by default; they do not depend on `modello`) */
 export type PodcastSwitch = "podcast" | "podcast_ita" | "podcast_usa";
+/** «umore dei social» (off by default; they depend on `modello`); absent from an older backend */
+export type UmoreSwitch = "umore" | "umore_avviso";
 export type GpuSwitches = Record<Exclude<GpuSwitch, "ripasso">, boolean> & { ripasso?: boolean }
-  & Partial<Record<PodcastSwitch, boolean>>;
+  & Partial<Record<PodcastSwitch | UmoreSwitch, boolean>>;
 
 /** a title the news item involves, verified (prompt r3) */
 export interface GpuTitolo {
@@ -57,7 +59,7 @@ export interface GpuGiro {
 }
 
 /** the jobs whose model is chosen on the page (backend `newsllm.settings.JOBS`) */
-export type GpuJob = "classificazione" | "podcast" | "fonti_eu";
+export type GpuJob = "classificazione" | "podcast" | "fonti_eu" | "umore";
 
 export interface GpuModelli {
   /** null: an optional job without a model (it does nothing); absent: an older backend without that job */
@@ -205,7 +207,7 @@ export function useSaveFontiEu() {
 
 /** The panel «Adesso» (`/api/elaborazioni-gpu/adesso`, viewer included): the work running now on the GPU, the next
  * one, the model and tonight's backfill. Polled every ADESSO_POLL_MS while the tab is visible, never while hidden. */
-export type GpuLavoro = "giro" | "recupero" | "ripasso" | "podcast" | "fonti_eu";
+export type GpuLavoro = "giro" | "recupero" | "ripasso" | "podcast" | "fonti_eu" | "umore";
 
 export interface GpuAdesso {
   ora: string;

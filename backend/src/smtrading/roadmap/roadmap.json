@@ -1348,6 +1348,16 @@
           "kind": "lavoro"
         },
         {
+          "title": "Umore dei social sui nostri titoli (nuova scheda video, uso 9)",
+          "status": "in_corso",
+          "detail": "Approvato da Matteo l'11/12, costruito spento: ogni ora il modello locale legge i post pubblici sui titoli che contano (Bluesky e Reddit, solo dove i termini lo permettono, con credenziali che crea Matteo) e ne ricava tono, argomento, voci e spam; gli agenti leggono l'umore giorno per giorno con get_social_mood, mai come segnale d'ordine. Si accende dopo il banco prova dei modelli, scegliendo il modello del lavoro; StockTwits e FinanzaOnline restano fuori per i loro termini.",
+          "refs": [
+            "docs/superpowers/specs/2026-12-11-umore-social-design.md"
+          ],
+          "owner": "entrambi",
+          "kind": "lavoro"
+        },
+        {
           "title": "Notizie ripassate con il modello nuovo e arricchite",
           "status": "in_corso",
           "detail": "Decisione di Matteo del 10/12: all'arrivo della scheda nuova si sceglie il modello migliore con una prova di confronto e si ripassa di notte tutto l'archivio delle notizie. Per ogni notizia si aggiungono un riassunto in italiano, tutti i titoli coinvolti con ruolo e direzione, le notizie uguali raggruppate in un solo fatto e, dove la fonte lo permette, la lettura dell'articolo intero.",

@@ -9,16 +9,19 @@ Switches (owner's request of 08/12: «la possibilità di accendere e spegnere»)
   2026-12-10-notizie-ripasso-arricchito), after the new and the arrears; OFF by default;
 - `podcast` — the daily audio podcast (smtrading.podcast, owner 09/12), ON by default: it runs with the master off
   too (then without the model's narration, templates only); `podcast_ita` / `podcast_usa` each edition (ON too).
+- `umore` / `umore_avviso` — «umore dei social» (smtrading.umore, spec 2026-12-11): the hourly reading of the
+  public posts on our titles, and its Telegram signal on the spikes of the real-money holdings; both OFF.
 The others live in SWITCHES_KEY; a missing key is off, `podcast`'s on (SWITCH_DEFAULTS).
 
 State (STATE_KEY, written by `newsllm.job`, read by the portal, the system sentinel and «Lavori notturni»): plain
 JSON, see `job.py`.
 
 Models (MODELS_KEY, owner's request of 10/12 for the 16 GB card): the model of each job (JOBS: the news
-classification, the podcast's narration, the European sources' translation), one of `client.MODELS` (the names
-llama-swap serves); a job without a stored choice (or with a name no longer in the whitelist) uses the connector's
-`model` (default `client.MODEL`, the 4B) — except the OPTIONAL_JOBS (the new uses of 11/12, the owner's «?»): without a
-choice their model is None and the job does nothing, never another job's model.
+classification, the podcast's narration, the European sources' translation, the «umore dei social»), one of
+`client.MODELS` (the names llama-swap serves); a job without a stored choice (or with a name no longer in the
+whitelist) uses the connector's `model` (default `client.MODEL`, the 4B) — except the OPTIONAL_JOBS (the new uses of
+11/12, the owner's «?»; UNSET_JOBS is the same set): without a choice their model is None and the job does nothing
+(the owner picks it after the model test bench; never another job's model).
 `prepare(session, job)` is the connector prepared for that job's requests.
 
 Version: PROMPT_VERSION + the classification's model; the lab sees only the current one (a new model is a new
@@ -41,12 +44,15 @@ from smtrading.risk.models import AppSetting
 CONNECTOR = "local_llm"
 SWITCHES_KEY = "newsllm.switches"
 STATE_KEY = "newsllm.state"
-SWITCH_NAMES = ("classificazione", "sentinella", "recupero", "podcast", "podcast_ita", "podcast_usa", "ripasso")
+SWITCH_NAMES = ("classificazione", "sentinella", "recupero", "podcast", "podcast_ita", "podcast_usa", "ripasso",
+                "umore", "umore_avviso")
 SWITCH_DEFAULTS = {"podcast": True, "podcast_ita": True, "podcast_usa": True}
 MASTER = "modello"
 MODELS_KEY = "newsllm.modelli"
-JOBS = ("classificazione", "podcast", "fonti_eu")
-OPTIONAL_JOBS = frozenset({"fonti_eu"})  # no model until the owner chooses one (smtrading.fontieu)
+JOBS = ("classificazione", "podcast", "fonti_eu", "umore")
+# no model until the owner chooses one (smtrading.fontieu, smtrading.umore): None, never the connector's model
+OPTIONAL_JOBS = frozenset({"fonti_eu", "umore"})
+UNSET_JOBS = OPTIONAL_JOBS  # the name feat/uso9-umore-social used
 
 
 async def _get(session: AsyncSession, key: str) -> Any:
@@ -121,17 +127,27 @@ async def save_models(session: AsyncSession, changes: dict[str, str | None]) -> 
 
 
 async def job_model(session: AsyncSession, job: str) -> str:
-    """The model of a job that always has one (not an OPTIONAL_JOBS one: see `load_models`)."""
+    """The model of a job; ValueError for an OPTIONAL_JOBS one without a choice (read `load_models` to check)."""
     model = (await load_models(session))[job]
     if model is None:
         raise ValueError(f"nessun modello scelto per {job}")
     return model
 
 
+async def _model_of(session: AsyncSession, job: str) -> str:
+    model = await job_model(session, job)
+    assert model is not None, f"{job}: the model is always set for jobs outside UNSET_JOBS"
+    return model
+
+
 async def prepare(session: AsyncSession, job: str) -> gateway.Prepared:
-    """The connector ready for `job`'s requests (its config with the job's model); SMTError when it is off."""
+    """The connector ready for `job`'s requests (its config with the job's model); SMTError when it is off. A job of
+    UNSET_JOBS must check `job_model` first (ValueError without a model: never another job's)."""
     prep = await gateway.prepare_source(session, CONNECTOR)
-    return dataclasses.replace(prep, config={**(prep.config or {}), "model": await job_model(session, job)})
+    model = await job_model(session, job)
+    if model is None:
+        raise ValueError(f"{job}: nessun modello scelto")
+    return dataclasses.replace(prep, config={**(prep.config or {}), "model": model})
 
 
 def version_of(model: str) -> str:
@@ -139,7 +155,7 @@ def version_of(model: str) -> str:
 
 
 async def current_version(session: AsyncSession) -> str:
-    return version_of(await job_model(session, "classificazione"))
+    return version_of(await _model_of(session, "classificazione"))
 
 
 async def load_state(session: AsyncSession) -> dict[str, Any]:

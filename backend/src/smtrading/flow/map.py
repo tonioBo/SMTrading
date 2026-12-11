@@ -125,6 +125,8 @@ TOOL_DEST: dict[str, str] = {
     # tools_storico_dati: the news and data SMTrading kept (the same history node)
     "get_news_europa": _SP,
     "get_news_history": _SP, "get_macro_history": _SP, "get_sentiment_history": _SP, "get_events_history": _SP,
+    # tools_umore: the social mood the local model read (SMTrading's database)
+    "get_social_mood": _DB,
     # tools_datasources: the free public data sources (read only)
     "get_economic_calendar": _DS, "get_company_filings": _DS, "get_macro": _DS,
     "get_sentiment": _DS, "get_news_world": _DS, "get_predictions": _DS,
@@ -167,7 +169,7 @@ TOOL_FAMILY: dict[str, str] = {
     "screen": _MKT, "get_price_history": _MKT, "get_ticks": _MKT, "get_news_history": _MKT, "get_news_europa": _MKT,
     "get_macro_history": _MKT, "get_sentiment_history": _MKT, "get_events_history": _MKT, "get_economic_calendar": _MKT, "get_company_filings": _MKT,
     "get_macro": _MKT, "get_sentiment": _MKT, "get_news_world": _MKT,
-    "get_predictions": _MKT, "get_active_signals": _MKT, "get_triggered_alerts": _MKT, "list_watchlists": _MKT,
+    "get_predictions": _MKT, "get_social_mood": _MKT, "get_active_signals": _MKT, "get_triggered_alerts": _MKT, "list_watchlists": _MKT,
     "create_watchlist": _MKT, "add_to_watchlist": _MKT, "remove_from_watchlist": _MKT,
     "delete_watchlist": _MKT, "create_alert": _MKT, "list_alerts": _MKT, "delete_alert": _MKT,
     # risk limits, the trading halt, Sestante's risk range
@@ -206,7 +208,7 @@ DATA_SOURCE_LABELS: dict[str, str] = {
     "forexfactory": "ForexFactory", "sec_edgar": "SEC EDGAR", "fred": "FRED", "ecb": "BCE",
     "eurostat": "Eurostat", "feargreed": "alternative.me", "finra": "FINRA", "cftc": "CFTC",
     "cboe": "Cboe", "gdelt": "GDELT", "kalshi": "Kalshi", "polymarket": "Polymarket",
-    "local_llm": "Modello locale",
+    "local_llm": "Modello locale", "social_bluesky": "Bluesky (social)", "social_reddit": "Reddit (social)",
 }
 
 # the providers with a real-time stream (a `stream` of their own): the «Prezzi» node's description
@@ -304,7 +306,8 @@ STATIC_NODES: dict[str, dict] = {
                           "(Eurostat), sentiment delle cripto (alternative.me), vendite allo "
                           "scoperto USA (FINRA), posizioni sui futures (CFTC), storico del VIX "
                           "(Cboe), notizie mondiali con tono (GDELT), mercati di previsione "
-                          "(Kalshi, Polymarket)"},
+                          "(Kalshi, Polymarket), post pubblici dei social per l'umore dei titoli "
+                          "(Bluesky (social), Reddit (social); spenti finché Matteo non li accende)"},
     "gpu": {"label": "Modello locale (GPU)", "kind": "core", "column": 3,
             "description": "Un modello linguistico sulla scheda grafica del PC di casa (llama-swap), acceso solo "
                            "quando lavora: ogni 15 minuti legge le notizie nuove dello storico e le classifica "

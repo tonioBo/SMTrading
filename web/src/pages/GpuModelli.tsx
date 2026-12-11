@@ -1,6 +1,7 @@
 /**
  * The card «Modelli» of «Elaborazioni GPU» (10/12, the 16 GB NVIDIA card): which local model each job uses — the news
- * classification, the podcast's narration and the European sources' translation (uso 5) — among the ones the home PC
+ * classification, the podcast's narration, the European sources' translation (uso 5) and the «umore dei social»
+ * (uso 9) — among the ones the home PC
  * serves (llama-swap, the backend's whitelist). Admins change it, after a confirmation that says what changes; viewers
  * read only. The default stays the 4B model, but an optional job (`opzionali`) has none until chosen: it does nothing.
  */
@@ -30,6 +31,10 @@ const JOBS: Record<GpuJob, { label: string; what: string }> = {
     what: "Il modello traduce in italiano le notizie delle fonti europee accese e le collega ai titoli del conto "
       + "Europa, dal prossimo minuto. Senza modello la traduzione è spenta.",
   },
+  umore: {
+    label: "Umore dei social",
+    what: "Il nuovo modello legge i post dei social dal prossimo giro. Senza un modello scelto il lavoro non fa nulla.",
+  },
 };
 const NONE = "";
 
@@ -39,8 +44,8 @@ export function GpuModelli({ s }: { s: GpuStatus }) {
   const [asking, setAsking] = useState<{ job: GpuJob; nome: string } | null>(null);
   const m = s.modelli;
   if (!m) return null;
-  const label = (nome: string) => m.disponibili.find((d) => d.nome === nome)?.etichetta ?? nome;
-
+  const label = (nome: string | null | undefined) =>
+    nome ? (m.disponibili.find((d) => d.nome === nome)?.etichetta ?? nome) : "nessuno (lavoro fermo)";
   const optional = new Set(m.opzionali ?? []);
   const jobs = (Object.keys(JOBS) as GpuJob[]).filter((job) => job in m.scelti);
   const confirm = () => {
@@ -69,13 +74,14 @@ export function GpuModelli({ s }: { s: GpuStatus }) {
               <Label htmlFor={`gpu-modello-${job}`}>{JOBS[job].label}</Label>
               {admin ? (
                 <select id={`gpu-modello-${job}`} className={`${selectClass} w-96 max-w-full`} value={m.scelti[job] ?? NONE}
-                  onChange={(e) => e.target.value !== (m.scelti[job] ?? NONE) && setAsking({ job, nome: e.target.value })}>
-                  {optional.has(job) && <option value={NONE}>— nessun modello (spento) —</option>}
+                  onChange={(e) => e.target.value !== (m.scelti[job] ?? NONE) && (e.target.value || optional.has(job))
+                    && setAsking({ job, nome: e.target.value })}>
+                  {(optional.has(job) || !m.scelti[job]) && <option value={NONE}>{label(null)}</option>}
                   {m.disponibili.map((d) => <option key={d.nome} value={d.nome}>{d.etichetta}</option>)}
                 </select>
               ) : (
                 <p id={`gpu-modello-${job}`} className="text-sm" data-testid={`gpu-modello-${job}`}>
-                  {m.scelti[job] ? label(m.scelti[job] as string) : "nessun modello (spento)"}
+                  {label(m.scelti[job])}
                 </p>
               )}
             </div>

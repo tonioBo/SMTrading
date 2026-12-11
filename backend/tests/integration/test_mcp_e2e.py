@@ -34,6 +34,8 @@ ALL_TOOLS = {
     "get_price_history", "get_ticks",
     # the news and data kept in SMTrading's database (read only)
     "get_news_history", "get_macro_history", "get_sentiment_history", "get_events_history",
+    # the social mood read by the local model (read only, SMTrading's database)
+    "get_social_mood",
     # free data sources (read only)
     "get_economic_calendar", "get_company_filings", "get_macro", "get_sentiment",
     "get_news_world", "get_predictions",

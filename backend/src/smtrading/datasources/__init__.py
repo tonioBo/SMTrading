@@ -17,5 +17,6 @@ from smtrading.datasources import (  # noqa: F401  (registration)
 )
 from smtrading.datasources.base import DATA_SOURCES
 from smtrading.newsllm import client as _local_llm  # noqa: F401  (registration: the local model)
+from smtrading.umore import fonti as _social  # noqa: F401  (registration: the social sources, born off)
 
 __all__ = ["DATA_SOURCES"]

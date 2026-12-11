@@ -33,5 +33,6 @@ import smtrading.storico.dati_models
 import smtrading.storico.models
 import smtrading.telegram.models
 import smtrading.tv.models
+import smtrading.umore.models
 import smtrading.useractivity.models
 import smtrading.watch.models  # noqa: F401
