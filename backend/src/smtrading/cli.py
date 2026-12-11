@@ -373,9 +373,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="ISO instant: our data only before it (default now; the report prints it)")
     mv.add_argument("--out", help="also write the whole report (JSON) to this file")
     mv.add_argument("--voce-url", dest="voce_url", help="the voice service (default the compose's voce)")
-    mv.add_argument("--asr-url", dest="asr_url", help="a whisper.cpp server (none: «non disponibile»)")
+    mv.add_argument("--asr-url", dest="asr_url",
+                    help="whisper.cpp: default llama-swap (it serves the whisper models), or a bare whisper-server")
     mv.add_argument("--previsione-url", dest="previsione_url",
-                    help="a forecasting service (POST /prevedi; none: only the baselines)")
+                    help="the forecasting service (POST /prevedi; default SMT_PREVISIONE_URL; none: only baselines)")
     mv.add_argument("--simbolo", dest="simboli", action="append",
                     help="daily bars of these symbols for previsione/visione (repeatable)")
     conference_call_cli.add_parser(sub)
@@ -987,7 +988,7 @@ async def run_modelli_valuta(
         try:
             base_url, _, _ = await newsllm_settings.model_config(session)
             ctx = BancoContesto(http=http, llm_url=base_url, fonte=banco_dati.DbFonte(session), fino_a=fino_a,
-                                n=args.n, voce_url=args.voce_url, asr_url=args.asr_url,
+                                n=args.n, voce_url=args.voce_url, asr_url=args.asr_url or base_url,
                                 previsione_url=args.previsione_url,
                                 **({"simboli": list(args.simboli)} if args.simboli else {}))
             rows = await banco_prove.esegui(ctx, scelti, modelli, emit=emit, progress=progress)
@@ -1004,8 +1005,9 @@ async def run_modelli_valuta(
 
 async def run(args: argparse.Namespace) -> int:
     if args.command == "modelli-valuta":
-        if not args.voce_url and not args.elenco:
-            args.voce_url = get_settings().voce_url
+        if not args.elenco:
+            args.voce_url = args.voce_url or get_settings().voce_url
+            args.previsione_url = args.previsione_url or get_settings().previsione_url
         async with httpx.AsyncClient() as http:
             code, out = await run_modelli_valuta(args, get_sessionmaker(), http)
         print(out)

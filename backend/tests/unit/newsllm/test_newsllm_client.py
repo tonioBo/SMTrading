@@ -132,17 +132,23 @@ def test_whitelist_is_the_windows_config():
     assert client.HYBRID_THINKING <= set(client.MODELS) and set(client.ALWAYS_REASONING) <= set(client.MODELS)
     assert not client.HYBRID_THINKING & set(client.ALWAYS_REASONING)
     for name, m in cfg["models"].items():
+        kind = client.OTHER_MODELS.get(name)
         assert m["ttl"] == 600 and m["checkEndpoint"] == "/health", name
         assert "--host 127.0.0.1" in m["cmd"] and "${PORT}" in m["cmd"], name
-        if name != client.MODEL:
+        if kind == "trascrizione":  # whisper.cpp's server, on the path the OpenAI clients and the bench call
+            assert m["cmd"].startswith("${whisper}") and "--inference-path /v1/audio/transcriptions" in m["cmd"], name
+            assert "-m D:/llm/models/ggml-" in m["cmd"] and "CUDA_CACHE_MAXSIZE=4294967296" in m["env"], name
+        elif name != client.MODEL:
             assert m["cmd"].startswith("${cuda}") and "-ngl " in m["cmd"], name
         assert ("--reasoning off" in m["cmd"]) == (name in client.HYBRID_THINKING), name
-        assert ("--embedding" in m["cmd"]) == (client.OTHER_MODELS.get(name) == "embedding"), name
+        assert ("--embedding" in m["cmd"]) == (kind == "embedding"), name
+        assert ("--mmproj D:/llm/models/" in m["cmd"]) == (kind == "visione"), name
     assert cfg["models"][client.MODEL]["cmd"].startswith("${motore}")
     assert "--reasoning-budget 0" in cfg["models"]["lfm2.5-24b-a2b"]["cmd"]
     assert "--n-cpu-moe 18" in cfg["models"]["qwen3-30b-a3b-instruct-2507"]["cmd"]
     assert cfg["macros"] == {"motore": "D:/llm/llama.cpp-b13082/llama-server.exe",
-                             "cuda": "D:/llm/llama.cpp-b13132-cuda/llama-server.exe"}
+                             "cuda": "D:/llm/llama.cpp-b13132-cuda/llama-server.exe",
+                             "whisper": "D:/llm/whisper.cpp-b5907-cuda/whisper-server.exe"}
 
 
 def test_vulkan_install_drops_the_cuda_block():
@@ -162,19 +168,42 @@ def test_vulkan_install_drops_the_cuda_block():
     assert '$text.Replace("cuda: D:/llm/llama.cpp-b13132-cuda/llama-server.exe"' in ps
     block = r"\r?\n[ \t]*# --- solo cuda: inizio.*?# --- solo cuda: fine[^\r\n]*"
     assert "$cudaBlock = '(?s)" + block + "'" in ps
-    vulkan = re.sub(r"(?m)^[ \t]*cuda: .*\r?\n", "", re.sub(block, "", text, flags=re.DOTALL))
+    macros = r"(?m)^[ \t]*(cuda|whisper): .*\r?\n"
+    assert "-replace '" + macros + "', ''" in ps
+    vulkan = re.sub(macros, "", re.sub(block, "", text, flags=re.DOTALL))
     cfg = yaml.safe_load(vulkan)
     assert list(cfg["models"]) == [client.MODEL] and list(cfg["macros"]) == ["motore"]
-    assert "${cuda}" not in vulkan
+    assert "${cuda}" not in vulkan and "${whisper}" not in vulkan
     models = re.compile(r"(?ms)^  ([A-Za-z0-9._-]+):\r?\n    cmd: >-\r?\n.*?^    ttl: \d+[^\r\n]*\r?\n")
     assert "$block = '" + models.pattern + "'" in ps
     assert [m.group(1) for m in models.finditer(text)] == list(yaml.safe_load(text)["models"])
-    files = re.findall(r"D:/llm/models/(\S+\.gguf)", text)
+    assert "'[A-Za-z]:/[^\\s\"'']+\\.(exe|gguf|bin)'" in ps  # whisper.cpp's models are .bin
+    files = re.findall(r"D:/llm/models/(\S+\.(?:gguf|bin))", text)
+    assert {"ggml-large-v3-turbo.bin", "ggml-large-v3.bin", "Qwen3VL-8B-Instruct-Q8_0.gguf",
+            "mmproj-Qwen3VL-8B-Instruct-F16.gguf"} <= set(files)
     for f in files:
         parts = re.match(r"(.*)-00001-of-(\d{5})\.gguf$", f)
         for name in ([f"{parts.group(1)}-{i:05d}-of-{parts.group(2)}.gguf" for i in range(1, int(parts.group(2)) + 1)]
                      if parts else [f]):
             assert re.search(rf'"{re.escape(name)}" = @\(\d+, "[0-9a-f]{{64}}"\)', ps), name
+
+
+def test_install_pins_whisper_and_the_downloads():
+    """whisper.cpp comes from its official release, zip SHA-256 pinned; every file -Scarica may download comes from
+    Hugging Face at a fixed commit and has a known size and SHA-256 (checked before the file is used)."""
+    import re
+
+    ps = (_windows_root() / "install.ps1").read_bytes().decode("utf-8-sig")
+    assert '[string]$WhisperDir = "D:\\llm\\whisper.cpp-b5907-cuda"' in ps
+    assert "releases/download/b5907/$WhisperAsset" in ps and '"whisper-bin-win-cuda-12.4.0-x64.zip"' in ps
+    assert '$WhisperZipSha256 = "34f872ce724ca1ff0a4afca481853e5ee74250f8cb22153e499f953562846039"' in ps
+    assert '$text.Replace("whisper: D:/llm/whisper.cpp-b5907-cuda/whisper-server.exe"' in ps
+    sources = dict(re.findall(r'^    "([^"]+)" = "(https://[^"]+)"$', ps, flags=re.MULTILINE))
+    assert set(sources) == {"Qwen3VL-8B-Instruct-Q8_0.gguf", "mmproj-Qwen3VL-8B-Instruct-F16.gguf",
+                            "ggml-large-v3-turbo.bin", "ggml-large-v3.bin"}
+    for name, url in sources.items():
+        assert re.fullmatch(rf"https://huggingface\.co/[\w.-]+/[\w.-]+/resolve/[0-9a-f]{{40}}/{re.escape(name)}", url)
+        assert re.search(rf'"{re.escape(name)}" = @\(\d+, "[0-9a-f]{{64}}"\)', ps), name
 
 
 async def test_hybrid_thinking_model_asked_without_thinking_and_think_stripped():

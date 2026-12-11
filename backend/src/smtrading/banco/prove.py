@@ -356,7 +356,7 @@ async def _voce(ctx: Contesto, u: Uso, modello: str) -> Risultato:
         per_minuto.append(secs / (dur / 60) if dur else None)
         score, nota = None, None
         if ctx.asr_url:
-            testo, _ = await motori.trascrivi(ctx, audio)
+            testo, _ = await motori.trascrivi(ctx, audio, usi.ASR[0])
             w = c.wer(frase, testo)
             wers.append(w)
             score, nota = max(0.0, 100 * (1 - w)), None if w == 0 else f"trascritto: «{testo}»"
@@ -389,13 +389,14 @@ async def _trascrizione(ctx: Contesto, u: Uso, modello: str) -> Risultato:
     res = Risultato(uso=u.id, modello=modello)
     wers = []
     for i, (frase, wav) in enumerate(_limita(ctx, audio), 1):
-        testo, secs = await motori.trascrivi(ctx, wav)
+        testo, secs = await motori.trascrivi(ctx, wav, modello)
         w = c.wer(frase, testo)
         wers.append(w)
         res.casi.append(Caso(f"frase-{i}", max(0.0, 100 * (1 - w)), secs,
                              nota=None if w == 0 else f"«{testo}»"))
     res.metriche = {"wer_pct": round(100 * statistics.fmean(wers), 1) if wers else None,
-                    "nota": "il server whisper.cpp deve avere caricato questo modello"}
+                    "nota": "via llama-swap: ogni modello ha il suo whisper-server; un whisper-server da solo usa "
+                            "il modello con cui è stato avviato"}
     return res
 
 

@@ -1,11 +1,10 @@
 """The registry of the uses («usi») of one 16 GB card (docs/idee/2026-12-09-usi-scheda-video-16gb.md, points 1–21 and
 33–45), the kind of model each needs, the candidate models of each kind and the fixed test sets (`casi/*.json`).
 
-Candidates: `llm` the news whitelist (`newsllm.client.MODELS`), `embedding` the embedding models of
-`client.OTHER_MODELS`: both are tools/windows/llm/config.yaml (a unit test checks it); `visione` the models of that
-file started with an `--mmproj` (none today); `tts` the engines of the `voce` service; `asr` whisper.cpp models
-(files on the PC, server not installed yet); `previsione` two baselines that always run plus the pre-trained
-time-series models, served by a future service."""
+Candidates: `llm` the news whitelist (`newsllm.client.MODELS`); `embedding`, `visione` (started with `--mmproj`) and
+`asr` (whisper.cpp's whisper-server, one per model) the models of that kind in `client.OTHER_MODELS`: all are
+tools/windows/llm/config.yaml, served by llama-swap (a unit test checks it); `tts` the engines of the `voce` service;
+`previsione` two baselines that always run plus the pre-trained time-series models of tools/windows/previsione."""
 
 import json
 from dataclasses import dataclass
@@ -72,14 +71,15 @@ NON_COPERTI: dict[int, str] = {
     37: "segnali alternativi: fonti non ancora scelte; la lettura è come «riassunti»",
 }
 
-# Non-llama-swap engines. tts: the `voce` service's engines; asr: whisper.cpp models on the PC (D:\llm\models);
-# previsione: the two baselines (always available) and the pre-trained models a future service will serve.
+# tts: the `voce` service's engines; previsione: the two baselines (always available) and the pre-trained models of
+# the forecasting service (tools/windows/previsione/servizio.py MODELLI; Moirai left out: non-commercial licence and
+# uni2ts needs torch<2.5, which has no Blackwell kernels).
 TTS = ("kokoro",)
-ASR = ("whisper-large-v3-turbo", "whisper-large-v3")
+ASR: tuple[str, ...] = tuple(m for m, k in client.OTHER_MODELS.items() if k == "trascrizione")
 PREVISIONE_BASE = ("ingenuo", "deriva")
-PREVISIONE = (*PREVISIONE_BASE, "chronos-bolt-small", "chronos-bolt-base", "timesfm-2.5-200m", "moirai-2.0-r-small")
-# The llama-swap models started with `--mmproj` (images): none in tools/windows/llm/config.yaml yet.
-VISIONE: tuple[str, ...] = ()
+PREVISIONE = (*PREVISIONE_BASE, "chronos-bolt-small", "chronos-bolt-base", "chronos-2", "timesfm-2.5-200m")
+# The llama-swap models started with `--mmproj` (images).
+VISIONE: tuple[str, ...] = tuple(m for m, k in client.OTHER_MODELS.items() if k == "visione")
 
 
 def uso(id_: str) -> Uso:

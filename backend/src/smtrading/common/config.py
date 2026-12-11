@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     api_health_url: str = "http://api:8000/health"
     # the podcast's voice service (compose service `voce`: Italian TTS, jingles and mix → MP3)
     voce_url: str = "http://voce:8095"
+    # the forecasting service on the home PC (tools/windows/previsione: Chronos, TimesFM on the NVIDIA card), for the
+    # «banco di prova» (modelli-valuta --previsione-url overrides it), e.g. http://host.docker.internal:8093;
+    # None = only the baselines. Transcription needs no setting: llama-swap serves whisper.cpp.
+    previsione_url: str | None = None
     # Sestante's «serie» compartment for get_forecast (e.g. http://192.168.4.4:18088/api/serie
     # over the WireGuard VPN); None = the tool answers PROVIDER_UNAVAILABLE
     neurograph_url: str | None = None

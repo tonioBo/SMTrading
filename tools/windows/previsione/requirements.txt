@@ -1,0 +1,8 @@
+# The forecasting service (servizio.py), Python 3.12 on Windows. torch comes FIRST, from PyTorch's CUDA 13.2 index
+# (install.ps1 does it: torch==2.15.0+cu132, with the Blackwell kernels of the RTX 5060 Ti); these then find it
+# installed. Versions checked on PyPI on 11/12/2026.
+chronos-forecasting==3.0.0   # Chronos-Bolt, Chronos-2 (pulls transformers 5, accelerate, pandas, numpy 2)
+timesfm==3.0.2               # TimesFM 2.5 (its [torch] extra only asks for torch, already installed)
+huggingface-hub>=0.28,<3     # the weights, at a fixed revision
+fastapi==0.167.0
+uvicorn==0.56.0

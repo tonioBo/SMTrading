@@ -52,11 +52,18 @@ non un modello), 14 (regime: serve uno storico etichettato), 37 (fonti non ancor
   `client.without_thinking`, `/v1/embeddings`. Candidati: `client.MODELS` (llm) e i modelli embedding di
   `client.OTHER_MODELS`, cioè `tools/windows/llm/config.yaml` (un test lo verifica).
 - **tts**: il servizio `voce` (`POST /parla` → WAV; i motori da `/salute`). Oggi Kokoro.
-- **asr**: un server whisper.cpp (`POST /inference`), `--asr-url`. Oggi non c'è: «non disponibile».
+- **asr**: whisper.cpp servito da llama-swap (modelli `whisper-large-v3-turbo` e `whisper-large-v3` di
+  `client.OTHER_MODELS`, tipo «trascrizione»): `POST /v1/audio/transcriptions` con `model` nel modulo (la forma OpenAI,
+  la stessa che usano i client di SMTrading). `--asr-url` predefinito: l'URL di llama-swap; un whisper-server da solo
+  (solo `POST /inference`) va bene lo stesso: su un 404 il banco prova anche quello. Un modello che llama-swap non
+  serve (config della Radeon) è «non disponibile». (Aggiornato l'11/12, `tools/windows/llm`.)
 - **previsione**: `ingenuo` (ultimo prezzo) e `deriva` sempre disponibili come riferimento; i modelli già
-  addestrati (Chronos-Bolt, TimesFM, Moirai) attraverso un servizio `--previsione-url` (`POST /prevedi`
-  `{modello, serie, orizzonte}` → `{previsione}`), da costruire: fino ad allora «non disponibile».
-- **visione**: un modello di llama-swap con le immagini (`--mmproj`); nel config oggi non c'è: «non disponibile».
+  addestrati (Chronos-Bolt small/base, Chronos-2, TimesFM 2.5) dal servizio `tools/windows/previsione`
+  (`127.0.0.1:8093`, dai container `http://host.docker.internal:8093`): `--previsione-url` o `SMT_PREVISIONE_URL`,
+  `POST /prevedi` `{modello, serie, orizzonte}` → `{previsione}`; 404 `{errore}` per un modello che non serve:
+  «non disponibile» con il motivo. Moirai 2.0 tolto: licenza non commerciale e uni2ts vuole torch < 2.5.
+- **visione**: i modelli di llama-swap con le immagini (`--mmproj`, tipo «visione» di `client.OTHER_MODELS`): oggi
+  `qwen3-vl-8b-instruct` (Qwen3-VL 8B Q8_0 + mmproj F16).
 
 Un motore che manca o non risponde dà una riga «non disponibile» con il motivo, mai un errore che ferma il banco.
 
