@@ -1,8 +1,8 @@
 """The results of the «banco di prova»: one `Risultato` per use × model, the report per use and the «consigliato»
 line — a SUGGESTION computed from explicit rules, the owner decides:
 
-among the models with stato «ok», JSON valid ≥ JSON_MIN % (where measured), speed (median seconds per case; tts:
-seconds per minute of audio) ≤ the use's `max_secondi`, VRAM ≤ VRAM_MAX_MIB when known, score ≥ SOGLIA: the fastest
+among the models with stato «ok» (a «fermato» row, stopped early out of range, is listed but never suggested),
+JSON valid ≥ JSON_MIN % (where measured), speed (median seconds per case; tts: seconds per minute of audio) ≤ the use's `max_secondi`, VRAM ≤ VRAM_MAX_MIB when known, score ≥ SOGLIA: the fastest
 among the models statistically tied with the best score (`pari_al_migliore`: the paired 95% interval of the
 per-case difference does not exclude «no better»; without common cases, overlapping 95% intervals). When no model
 has a score (the voice without a transcription): the fastest within the limit.
@@ -27,6 +27,7 @@ MIN_APPAIATI = 5
 ESEMPI = 5
 
 OK, NON_DISPONIBILE, NON_RAGGIUNGIBILE = "ok", "non disponibile", "non raggiungibile"
+FERMATO = "fermato"  # stopped early «fuori range» (prove.fuori_range): listed with its motivo, never «consigliato»
 
 
 @dataclass
@@ -116,6 +117,10 @@ def consigliato(u: Uso, righe: list[dict[str, Any]]) -> dict[str, Any]:
     """{modello (None: nessuno), motivo}: the rules of the module's docstring."""
     ok = [r for r in righe if r.get("stato") == OK]
     if not ok:
+        fermati = [r["modello"] for r in righe if r.get("stato") == FERMATO]
+        if fermati:
+            return {"modello": None, "motivo": "nessun modello misurato fino in fondo: fermati fuori range "
+                                               + ", ".join(fermati)}
         return {"modello": None, "motivo": "nessun modello misurato (motori non disponibili o non raggiungibili)"}
     scartati: list[str] = []
     buoni = []

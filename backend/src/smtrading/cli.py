@@ -96,6 +96,7 @@
     modelli-valuta --elenco | (--uso ID [--uso …] | --tutti-gli-usi)
                    (--modello NOME [--modello …] | --tutti) [--n N] [--fino-a ISO] [--out FILE]
                    [--voce-url URL] [--asr-url URL] [--previsione-url URL] [--simbolo S …]
+                   [--stop-dopo K | --senza-stop]
                              (the «banco di prova», smtrading.banco: candidate local models
                              measured on EVERY single-card use (notizie, riassunti,
                              documenti, chat, traduzione, podcast, voce, trascrizione,
@@ -112,7 +113,12 @@
                              (banco/casi/notizie_oro.json, or --oro FILE); --notizie-salvate:
                              the old agreement with the saved cards. Every score has its 95%
                              interval; «consigliato» = the fastest of the models statistically
-                             tied with the best.
+                             tied with the best. Early stop (default on): after the first
+                             --stop-dopo K cases (default 8) of an LLM use × model, a median
+                             of cases 2..K above the use's seconds limit (banco/usi.py
+                             STOP_SECONDI) or a mean score below 40 stops that pair: stato
+                             «fermato» with the reason, never «consigliato»; the run goes on.
+                             --senza-stop: every pair to the end.
     modelli-coppie --rapporto R.json --uso podcast|riassunti --fogli F.json --chiave K.json
                    [--seme N] | --chiave K.json --verdetti V.json
                              (blind pairwise judgement of a saved report's outputs, never run by
@@ -393,6 +399,11 @@ def build_parser() -> argparse.ArgumentParser:
     mv.add_argument("--oro", help="notizie: the gold set's file (default banco/casi/notizie_oro.json)")
     mv.add_argument("--notizie-salvate", dest="notizie_salvate", action="store_true",
                     help="notizie: the old agreement with the saved cards instead of the gold set")
+    mv.add_argument("--stop-dopo", dest="stop_dopo", type=int, default=banco_usi.STOP_DOPO,
+                    help=f"early stop: check speed and score after the first K cases of each use × model and stop "
+                         f"it («fermato») when out of range (default {banco_usi.STOP_DOPO})")
+    mv.add_argument("--senza-stop", dest="senza_stop", action="store_true",
+                    help="no early stop: every use × model runs to the end")
     mc = sub.add_parser("modelli-coppie", help="blind pairwise judgement of a «banco» report's outputs")
     mc.add_argument("--rapporto", help="the report written by modelli-valuta --out")
     mc.add_argument("--uso", choices=list(banco_coppie.USI_COPPIE))
@@ -1012,6 +1023,8 @@ async def run_modelli_valuta(
                                 n=args.n, voce_url=args.voce_url, asr_url=args.asr_url or base_url,
                                 previsione_url=args.previsione_url, oro=args.oro,
                                 notizie_salvate=args.notizie_salvate,
+                                stop_dopo=None if getattr(args, "senza_stop", False)
+                                else getattr(args, "stop_dopo", banco_usi.STOP_DOPO),
                                 **({"simboli": list(args.simboli)} if args.simboli else {}))
             rows = await banco_prove.esegui(ctx, scelti, modelli, emit=emit, progress=progress)
         finally:

@@ -74,6 +74,7 @@ class Contesto:
     audio: list[tuple[str, bytes]] | None = None  # the test sentences spoken once (for the transcription)
     oro: str | None = None  # notizie: the gold set's file (None: casi/notizie_oro.json)
     notizie_salvate: bool = False  # notizie: the old agreement with the saved cards instead of the gold set
+    stop_dopo: int | None = None  # early stop «fuori range» after this many cases (None: off; the CLI: 8)
 
 
 # Daily bars of these symbols (both edition's markets, liquid): previsione and visione; --simbolo overrides.
