@@ -83,7 +83,7 @@ function Lavoro({ l, now }: { l: Adesso["lavori"][number]; now: Date }) {
     return (
       <div className="space-y-1" data-testid="adesso-podcast">
         <div className="text-sm font-medium">
-          Podcast {l.edizione === "ita" ? "🇮🇹 Borsa Italiana" : l.edizione === "usa" ? "🇺🇸 Wall Street" : ""} in preparazione{since}
+          Podcast {l.edizione === "ita" ? "🇪🇺 Europa" : l.edizione === "usa" ? "🇺🇸 Wall Street" : ""} in preparazione{since}
         </div>
         <ol className="flex flex-wrap gap-1 text-xs">
           {FASI.map((f, i) => (

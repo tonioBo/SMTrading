@@ -1,6 +1,6 @@
 /**
- * The «Podcast» card of «Elaborazioni GPU»: the daily audio podcast on Telegram (🇮🇹 Borsa Italiana at 18:00,
- * 🇺🇸 Wall Street at 22:30), its switches (the whole podcast and each edition, on by default; independent from the
+ * The «Podcast» card of «Elaborazioni GPU»: the daily audio podcast on Telegram (🇪🇺 Europa at 18:00, all the
+ * European markets of the real eToro account, edition code «ita»; 🇺🇸 Wall Street at 22:30), its switches (the whole podcast and each edition, on by default; independent from the
  * local model: without it the episode is told with the templates), the voice service, the last episodes with a
  * player, and for admins the generation on demand («Genera ora (prova)» without Telegram, «Genera e invia»).
  * Viewers read only.
@@ -130,7 +130,7 @@ export function PodcastCard({ s }: { s: GpuStatus }) {
         </p>
         <div className="flex flex-wrap gap-x-6 gap-y-2">
           <SwitchLine name="podcast" label="Podcast" />
-          {(editions.length ? editions : [{ codice: "ita", nome: "Borsa Italiana", bandiera: "🇮🇹", ora: "18:00" },
+          {(editions.length ? editions : [{ codice: "ita", nome: "Europa", bandiera: "🇪🇺", ora: "18:00" },
             { codice: "usa", nome: "Wall Street", bandiera: "🇺🇸", ora: "22:30" }]).map((e) => (
             <SwitchLine key={e.codice} name={`podcast_${e.codice}` as PodcastSwitch}
               label={`${e.bandiera} ${e.nome} (${e.ora})`} />
