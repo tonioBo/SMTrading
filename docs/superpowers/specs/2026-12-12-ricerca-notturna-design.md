@@ -1,6 +1,6 @@
 # Ricerca notturna in massa (idea 12) — design
 
-Owner: Matteo. Brainstorming 11/12/2026 23:40–00:05 (Telegram/terminal). Status: **awaiting the owner's approval**.
+Owner: Matteo. Brainstorming 11/12/2026 23:40–00:05 (Telegram/terminal). Status: **approved by the owner 12/12 00:10** («procedi fino in fondo da solo»).
 
 ## Intent and why
 
