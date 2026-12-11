@@ -1,14 +1,275 @@
 {
  "nome": "Notizie tradotte in italiano",
- "nota": "Titoli e brevi testi inventati. 'termini': parole che la traduzione deve contenere (alternative separate da |); i numeri e i ticker del testo vanno conservati. 'riferimento' è una traduzione buona, solo come esempio (il controllo non la confronta parola per parola).",
+ "nota": "Titoli e testi inventati o presi da titoli veri; alcuni lunghi (150-300 parole), con numeri in molti formati, ticker, modi di dire di mercato, negazioni, testi misti italiano-inglese. 'termini': parole che la traduzione deve contenere (alternative separate da |); i numeri e i ticker del testo vanno conservati (anche Q3, 10-K, Baa2). 'riferimento' è una traduzione buona, solo come esempio (il controllo non la confronta parola per parola).",
  "controllo": "traduzione",
  "istruzione": "Traduci in italiano il testo finanziario, fedelmente, senza aggiungere né togliere nulla; conserva numeri, valute e ticker come sono; nomi di aziende e persone non si traducono. Rispondi solo con un oggetto JSON {\"traduzione\": \"...\"}.",
  "casi": [
-  {"id": "t1", "testo": "Fed cuts rates by 25 basis points, signals pause in early 2027", "termini": ["Fed", "tagli|ridu|abbass", "tass", "punti base", "pausa"], "riferimento": "La Fed taglia i tassi di 25 punti base e segnala una pausa all'inizio del 2027"},
-  {"id": "t2", "testo": "Northwind Semiconductor (NWSC) shares jump 12% after revenue beats estimates", "termini": ["Northwind Semiconductor", "NWSC", "azion|titol", "ricavi", "stime|attese"], "riferimento": "Le azioni di Northwind Semiconductor (NWSC) balzano del 12% dopo ricavi superiori alle stime"},
-  {"id": "t3", "testo": "Morgan Stanley downgrades Orbis Medical to Equal-Weight, cuts price target to $150 from $175", "termini": ["Morgan Stanley", "Orbis Medical", "Equal-Weight", "prezzo obiettivo|target price|obiettivo di prezzo"], "riferimento": "Morgan Stanley declassa Orbis Medical a Equal-Weight e taglia il prezzo obiettivo a 150 dollari da 175"},
-  {"id": "t4", "testo": "Oil falls 3% as OPEC+ agrees to raise output by 400,000 barrels per day", "termini": ["petrolio|greggio", "OPEC+", "barili", "produzione"], "riferimento": "Il petrolio scende del 3% dopo che l'OPEC+ ha deciso di aumentare la produzione di 400.000 barili al giorno"},
-  {"id": "t5", "testo": "Kestrel Energy to buy back up to $500 million of stock, raises quarterly dividend to $0.61", "termini": ["Kestrel Energy", "riacquist|buyback", "dividendo", "trimestral"], "riferimento": "Kestrel Energy riacquisterà azioni proprie fino a 500 milioni di dollari e alza il dividendo trimestrale a 0,61 dollari"},
-  {"id": "t6", "testo": "US jobless claims rise to 241,000, highest since August", "termini": ["sussidi|richieste", "disoccupazion", "agosto"], "riferimento": "Negli Stati Uniti le richieste di sussidi di disoccupazione salgono a 241.000, il livello più alto da agosto"}
+  {
+   "id": "t1",
+   "testo": "Fed cuts rates by 25 basis points, signals pause in early 2027",
+   "termini": ["Fed", "tagli|ridu|abbass", "tass", "punti base", "pausa"],
+   "riferimento": "La Fed taglia i tassi di 25 punti base e segnala una pausa all'inizio del 2027"
+  },
+  {
+   "id": "t2",
+   "testo": "Northwind Semiconductor (NWSC) shares jump 12% after revenue beats estimates",
+   "termini": ["Northwind Semiconductor", "NWSC", "azion|titol", "ricavi", "stime|attese"],
+   "riferimento": "Le azioni di Northwind Semiconductor (NWSC) balzano del 12% dopo ricavi superiori alle stime"
+  },
+  {
+   "id": "t3",
+   "testo": "Morgan Stanley downgrades Orbis Medical to Equal-Weight, cuts price target to $150 from $175",
+   "termini": ["Morgan Stanley", "Orbis Medical", "Equal-Weight", "prezzo obiettivo|target price|obiettivo di prezzo"],
+   "riferimento": "Morgan Stanley declassa Orbis Medical a Equal-Weight e taglia il prezzo obiettivo a 150 dollari da 175"
+  },
+  {
+   "id": "t4",
+   "testo": "Oil falls 3% as OPEC+ agrees to raise output by 400,000 barrels per day",
+   "termini": ["petrolio|greggio", "OPEC+", "barili", "produzione"],
+   "riferimento": "Il petrolio scende del 3% dopo che l'OPEC+ ha deciso di aumentare la produzione di 400.000 barili al giorno"
+  },
+  {
+   "id": "t5",
+   "testo": "Kestrel Energy to buy back up to $500 million of stock, raises quarterly dividend to $0.61",
+   "termini": ["Kestrel Energy", "riacquist|buyback", "dividendo", "trimestral"],
+   "riferimento": "Kestrel Energy riacquisterà azioni proprie fino a 500 milioni di dollari e alza il dividendo trimestrale a 0,61 dollari"
+  },
+  {
+   "id": "t6",
+   "testo": "US jobless claims rise to 241,000, highest since August",
+   "termini": ["sussidi|richieste", "disoccupazion", "agosto"],
+   "riferimento": "Negli Stati Uniti le richieste di sussidi di disoccupazione salgono a 241.000, il livello più alto da agosto"
+  },
+  {
+   "id": "t7",
+   "testo": "Apex Robotics (APXR) beat the street with Q3 EPS of $1.42 vs. $1.18 expected; revenue rose 23.5% to $4.1bn",
+   "termini": ["Apex Robotics", "APXR", "attese|stime|previsioni|aspettative|consenso", "utile per azione|EPS|utili per azione", "ricavi|fatturato"],
+   "riferimento": "Apex Robotics (APXR) supera le attese di Wall Street con un utile per azione nel Q3 di 1,42 dollari contro gli 1,18 attesi; i ricavi salgono del 23,5% a 4,1 miliardi di dollari"
+  },
+  {
+   "id": "t8",
+   "testo": "Harbor Foods slashes full-year guidance, now sees sales growth of 1% to 2%, down from 4% to 5%; shares sink 17% premarket",
+   "termini": [
+    "Harbor Foods",
+    "previsioni|guidance|stime|indicazioni|outlook",
+    "vendite|ricavi|fatturato",
+    "azion|titol",
+    "pre-market|premarket|preapertura|pre-apertura|prima dell'apertura|preborsa|pre-mercato|pre mercato"
+   ],
+   "riferimento": "Harbor Foods taglia le previsioni per l'intero anno: ora stima una crescita delle vendite tra l'1% e il 2%, in calo dal 4%-5%; le azioni affondano del 17% prima dell'apertura"
+  },
+  {
+   "id": "t9",
+   "testo": "Short squeeze sends Velora Pharma (VLRA) up 68% in two sessions; short interest stood at 41% of the float",
+   "termini": [
+    "Velora Pharma",
+    "VLRA",
+    "short squeeze|ricopertur|stretta",
+    "sedute|sessioni|giornate|giorni",
+    "flottante|free float|azioni in circolazione|float"
+   ],
+   "riferimento": "Uno short squeeze fa salire Velora Pharma (VLRA) del 68% in due sedute; le posizioni corte erano pari al 41% del flottante"
+  },
+  {
+   "id": "t10",
+   "testo": "ECB holds deposit rate at 2.00%, Lagarde says no rate cut was discussed",
+   "termini": [
+    "BCE|Banca centrale europea|ECB",
+    "tasso sui depositi|tasso di deposito|tassi sui depositi|tasso sui depositi",
+    "Lagarde",
+    "non|nessun",
+    "tagli|riduzion|ribass"
+   ],
+   "riferimento": "La BCE lascia il tasso sui depositi al 2,00%, Lagarde afferma che non si è discusso di alcun taglio dei tassi"
+  },
+  {
+   "id": "t11",
+   "testo": "Brightline Software files 10-K late, warns of material weakness in internal controls; NASDAQ: BLSW falls 9.3%",
+   "termini": ["Brightline Software", "10-K", "BLSW", "ritardo|tardi", "controll"],
+   "riferimento": "Brightline Software deposita in ritardo il modulo 10-K e segnala una debolezza rilevante nei controlli interni; il titolo NASDAQ: BLSW cede il 9,3%"
+  },
+  {
+   "id": "t12",
+   "testo": "Treasury yields jump 15 basis points to 4.62% after hotter-than-expected CPI print of 3.7%",
+   "termini": ["rendiment", "Treasury|titoli di Stato|buoni del Tesoro|T-bond|Tesoro", "punti base|basis point|pb", "inflazione|prezzi al consumo|CPI"],
+   "riferimento": "I rendimenti dei Treasury balzano di 15 punti base al 4,62% dopo un dato sull'inflazione CPI più alto del previsto, al 3,7%"
+  },
+  {
+   "id": "t13",
+   "testo": "Calder Mining agrees to acquire Rhodes Copper in an all-stock deal valued at C$3.2 billion, a 28% premium to Friday's close",
+   "termini": ["Calder Mining", "Rhodes Copper", "acquis|rilev|compra|comprare", "azioni|carta contro carta|titoli", "premio", "venerdì|venerdi"],
+   "riferimento": "Calder Mining accetta di acquisire Rhodes Copper con un'operazione interamente in azioni del valore di 3,2 miliardi di dollari canadesi, con un premio del 28% sulla chiusura di venerdì"
+  },
+  {
+   "id": "t14",
+   "testo": "Orion Air reports 1,250,000 passengers in November, up 6.1% year-on-year; load factor at 84.7%",
+   "termini": [
+    "Orion Air",
+    "passeggeri",
+    "novembre",
+    "su base annua|rispetto all'anno|anno su anno|sull'anno|annu|tendenziale|anno precedente|stesso mese",
+    "riempimento|load factor|occupazione|carico"
+   ],
+   "riferimento": "Orion Air registra 1.250.000 passeggeri a novembre, in crescita del 6,1% su base annua; coefficiente di riempimento all'84,7%"
+  },
+  {
+   "id": "t15",
+   "testo": "Intesa Sanpaolo beats the street: utile netto Q3 a €2.4bn, guidance 2026 confermata, buyback da €1.7bn",
+   "termini": ["Intesa Sanpaolo", "attese|stime|previsioni|aspettative|consenso", "utile netto", "confermat", "riacquist|buyback|buy-back"],
+   "riferimento": "Intesa Sanpaolo supera le attese del mercato: utile netto del Q3 a 2,4 miliardi di euro, previsioni per il 2026 confermate, riacquisto di azioni proprie da 1,7 miliardi di euro"
+  },
+  {
+   "id": "t16",
+   "testo": "Leonardo (LDO.MI) upgraded a Buy da Jefferies; target price alzato a €52 from €45",
+   "termini": ["Leonardo", "LDO.MI", "Jefferies", "Buy|acquist|comprare", "prezzo obiettivo|target price|obiettivo di prezzo|prezzo target|target"],
+   "riferimento": "Leonardo (LDO.MI) promosso a Buy da Jefferies; prezzo obiettivo alzato a 52 euro da 45"
+  },
+  {
+   "id": "t17",
+   "testo": "Northgate Bank said it does not expect any layoffs and has no plans to raise capital, denying a Bloomberg report",
+   "termini": [
+    "Northgate Bank",
+    "non|nessun",
+    "licenziament|esuber|tagli al personale|tagli di posti|riduzioni di personale|tagli del personale",
+    "capitale",
+    "smentend|smentisce|smentit|negand|nega|negato",
+    "Bloomberg"
+   ],
+   "riferimento": "Northgate Bank ha dichiarato di non prevedere licenziamenti e di non avere piani per aumentare il capitale, smentendo un articolo di Bloomberg"
+  },
+  {
+   "id": "t18",
+   "testo": "Oil prices are unchanged, not lower, despite a 2.1 million barrel build in U.S. crude inventories",
+   "termini": ["petrolio|greggio", "invariat|stabil|fermi|immutat|non cambia|non variano", "non", "scorte|riserve|giacenze", "barili"],
+   "riferimento": "I prezzi del petrolio sono invariati, non in calo, nonostante un aumento di 2,1 milioni di barili delle scorte di greggio statunitensi"
+  },
+  {
+   "id": "t19",
+   "testo": "Dovetail Retail misses on the top line but beats on the bottom line; same-store sales fell 0.8%",
+   "termini": [
+    "Dovetail Retail",
+    "ricavi|fatturato|vendite totali",
+    "utile|risultato netto|utili|profitt",
+    "parità di negozi|stesso perimetro|like-for-like|comparabil|negozi esistenti|stessi negozi|parità di punti vendita"
+   ],
+   "riferimento": "Dovetail Retail manca le stime sui ricavi ma le batte sull'utile; le vendite a parità di negozi sono calate dello 0,8%"
+  },
+  {
+   "id": "t20",
+   "testo": "Fed's Waller: a 50bp hike in January is 'not my base case', but cuts are off the table for the first half of 2027",
+   "termini": ["Waller", "Fed", "rialzo|aument", "gennaio", "non", "tagli|ribass|riduzion", "2027"],
+   "riferimento": "Waller della Fed: un rialzo di 50 punti base a gennaio «non è il mio scenario di base», ma i tagli sono esclusi per la prima metà del 2027"
+  },
+  {
+   "id": "t21",
+   "testo": "Bitcoin drops nearly 5% to $46,700 as AI fears hammer Asian tech stocks",
+   "termini": ["bitcoin", "quasi|circa|poco meno", "IA|AI|intelligenza artificiale", "tecnologic|tech", "asiatic|Asia"],
+   "riferimento": "Il bitcoin cede quasi il 5% a 46.700 dollari mentre i timori legati all'IA colpiscono i titoli tecnologici asiatici"
+  },
+  {
+   "id": "t22",
+   "testo": "Wells Fargo Adjusts Price Target on Intercontinental Exchange to $192 From $167",
+   "termini": ["Wells Fargo", "Intercontinental Exchange", "prezzo obiettivo|target price|obiettivo di prezzo|prezzo target|target"],
+   "riferimento": "Wells Fargo modifica il prezzo obiettivo su Intercontinental Exchange a 192 dollari da 167"
+  },
+  {
+   "id": "t23",
+   "testo": "S&P 500, Nasdaq Futures Dip As Risks Around AI Funding Emerge Amid Bets For More Rate Hikes — NVDA, AFRM, HIMS, CAT In Focus",
+   "termini": ["NVDA", "AFRM", "HIMS", "CAT", "S&P 500", "Nasdaq", "future|contratti", "rialz|aument|strett", "tass"],
+   "riferimento": "I future su S&P 500 e Nasdaq scendono mentre emergono rischi sul finanziamento dell'IA, tra scommesse su ulteriori rialzi dei tassi; NVDA, AFRM, HIMS e CAT sotto i riflettori"
+  },
+  {
+   "id": "t24",
+   "testo": "Guidance cut, not a miss: Kinetic Labs (KNTC) shares slide 11% as management lowers FY2027 revenue outlook to $620M-$640M",
+   "termini": ["Kinetic Labs", "KNTC", "non", "previsioni|guidance|stime|outlook|prospettive|indicazioni", "ricavi|fatturato"],
+   "riferimento": "Taglio delle previsioni, non risultati sotto le attese: le azioni di Kinetic Labs (KNTC) scivolano dell'11% dopo che il management abbassa le stime sui ricavi dell'esercizio 2027 a 620-640 milioni di dollari"
+  },
+  {
+   "id": "t25",
+   "testo": "Moody's affirms Italy at Baa2, outlook stable; no change expected before the 2027 budget",
+   "termini": ["Moody's", "Italia", "Baa2", "stabil", "nessun|non", "bilancio|manovra|finanziaria"],
+   "riferimento": "Moody's conferma il rating dell'Italia a Baa2, con prospettive stabili; nessun cambiamento previsto prima della legge di bilancio del 2027"
+  },
+  {
+   "id": "t26",
+   "testo": "Dividend cut: Ferrovia Holdings halves its payout to €0.35 per share after a €410m loss in 9M 2026",
+   "termini": ["Ferrovia Holdings", "dividendo|cedola", "dimezz|metà", "perdita|rosso", "per azione|ad azione|azione"],
+   "riferimento": "Taglio del dividendo: Ferrovia Holdings dimezza la cedola a 0,35 euro per azione dopo una perdita di 410 milioni di euro nei 9 mesi del 2026"
+  },
+  {
+   "id": "t27",
+   "testo": "Meridian Payments (NYSE: MRDN) reported third-quarter results on Tuesday that beat the street on both lines. Revenue rose 14.2% year over year to $2.87 billion, ahead of the $2.79 billion consensus, while adjusted earnings per share came in at $1.63, compared with $1.51 expected. Total payment volume grew 18% to $412 billion. However, the company cut its full-year guidance for free cash flow to a range of $1.9 billion to $2.1 billion, from $2.3 billion previously, citing higher investment in fraud prevention and a $140 million legal settlement. Chief Executive Dana Ortiz said the company does not expect the settlement to affect its dividend, which remains at $0.42 per share. The board also approved a new $3 billion share repurchase program, replacing the one announced in 2024. Shares fell 4.6% in after-hours trading, as analysts focused on the guidance cut rather than the earnings beat. Meridian, which has 9,800 employees, said it will report fourth-quarter results in late January.",
+   "termini": [
+    "Meridian Payments",
+    "MRDN",
+    "Dana Ortiz",
+    "terzo trimestre|Q3|3° trimestre|trimestre",
+    "ricavi|fatturato",
+    "utile per azione|EPS|utili per azione",
+    "flusso di cassa|free cash flow|cassa libera|liquidità",
+    "riacquist|buyback|buy-back",
+    "dividendo",
+    "non",
+    "dipendenti|addetti|lavoratori",
+    "gennaio"
+   ],
+   "riferimento": "Meridian Payments (NYSE: MRDN) ha pubblicato martedì i risultati del terzo trimestre, superiori alle attese su entrambe le voci. I ricavi sono saliti del 14,2% su base annua a 2,87 miliardi di dollari, sopra il consenso di 2,79 miliardi, mentre l'utile per azione rettificato è stato di 1,63 dollari, contro gli 1,51 attesi. Il volume totale dei pagamenti è cresciuto del 18% a 412 miliardi di dollari. Tuttavia, la società ha tagliato le previsioni annuali sul flusso di cassa libero a una forchetta tra 1,9 e 2,1 miliardi di dollari, dai 2,3 miliardi precedenti, citando maggiori investimenti nella prevenzione delle frodi e un accordo legale da 140 milioni di dollari. L'amministratrice delegata Dana Ortiz ha dichiarato che la società non prevede che l'accordo incida sul dividendo, che resta a 0,42 dollari per azione. Il consiglio di amministrazione ha inoltre approvato un nuovo programma di riacquisto di azioni proprie da 3 miliardi di dollari, che sostituisce quello annunciato nel 2024. Le azioni hanno perso il 4,6% nelle contrattazioni dopo la chiusura, perché gli analisti si sono concentrati sul taglio delle previsioni più che sugli utili superiori alle attese. Meridian, che ha 9.800 dipendenti, ha detto che pubblicherà i risultati del quarto trimestre a fine gennaio."
+  },
+  {
+   "id": "t28",
+   "testo": "The Bank of England left Bank Rate unchanged at 3.75% on Thursday in a 6-3 vote, with three members preferring a 25 basis point cut. Governor Andrew Bailey said the committee is not yet confident that inflation, which stood at 3.2% in October, will return sustainably to the 2% target, and he warned markets not to price in too many cuts for 2027. The bank lowered its growth forecast for next year to 0.9% from 1.2% and now expects unemployment to peak at 5.1%. Gilt yields fell after the decision, with the 10-year yield down 6 basis points to 4.38%, while sterling slipped 0.4% against the dollar. Economists at several banks said the split vote makes a move in February more likely, although none expects the bank to cut by more than a quarter point at a single meeting.",
+   "termini": [
+    "Bank of England|Banca d'Inghilterra",
+    "invariat|fermo|immutat|stabile|non cambia",
+    "punti base|basis point|pb",
+    "Bailey",
+    "non",
+    "inflazione",
+    "ottobre",
+    "disoccupazione",
+    "sterlina",
+    "febbraio",
+    "gilt|titoli di Stato britannici|titoli di Stato"
+   ],
+   "riferimento": "Giovedì la Bank of England ha lasciato invariato il tasso ufficiale al 3,75% con un voto di 6 a 3: tre membri avrebbero preferito un taglio di 25 punti base. Il governatore Andrew Bailey ha detto che il comitato non è ancora certo che l'inflazione, che a ottobre era al 3,2%, tornerà stabilmente all'obiettivo del 2%, e ha avvertito i mercati di non scontare troppi tagli per il 2027. La banca ha abbassato la previsione di crescita per il prossimo anno allo 0,9% dall'1,2% e ora si aspetta che la disoccupazione raggiunga un picco del 5,1%. I rendimenti dei gilt sono scesi dopo la decisione, con il rendimento a 10 anni in calo di 6 punti base al 4,38%, mentre la sterlina ha ceduto lo 0,4% sul dollaro. Gli economisti di diverse banche hanno detto che il voto diviso rende più probabile una mossa a febbraio, anche se nessuno si aspetta che la banca tagli di più di un quarto di punto in una singola riunione."
+  },
+  {
+   "id": "t29",
+   "testo": "Shares of Lumen Grove Biotech (LGBX) more than doubled on Monday, closing up 112% at $18.40, after Halvorsen Pharma confirmed it is in talks to acquire the company. Halvorsen said no agreement has been reached and there is no certainty that an offer will be made. Traders described the move as a classic short squeeze: according to S3 Partners, short interest in LGBX had reached 37% of the free float, and short sellers lost an estimated $260 million in a single session. Volume hit 48.5 million shares, roughly 20 times the 30-day average. Lumen Grove's lead drug, a treatment for a rare liver disease, is expected to receive an FDA decision in Q2 2027. Analysts at Raymond James kept a Market Perform rating, saying the stock now trades above their fair value estimate of $15.",
+   "termini": [
+    "Lumen Grove",
+    "LGBX",
+    "Halvorsen",
+    "trattative|colloqui|negoziat|negoziazion|trattativa",
+    "non|nessun",
+    "short squeeze|ricopertur|stretta",
+    "flottante|free float",
+    "S3 Partners",
+    "FDA",
+    "Raymond James",
+    "lunedì|lunedi"
+   ],
+   "riferimento": "Lunedì le azioni di Lumen Grove Biotech (LGBX) sono più che raddoppiate, chiudendo in rialzo del 112% a 18,40 dollari, dopo che Halvorsen Pharma ha confermato di essere in trattative per acquisire la società. Halvorsen ha precisato che non è stato raggiunto alcun accordo e che non c'è certezza che venga presentata un'offerta. Gli operatori hanno descritto il movimento come un classico short squeeze: secondo S3 Partners, le posizioni corte su LGBX avevano raggiunto il 37% del flottante, e i venditori allo scoperto hanno perso circa 260 milioni di dollari in una sola seduta. I volumi hanno toccato 48,5 milioni di azioni, circa 20 volte la media dei 30 giorni. Il farmaco principale di Lumen Grove, una terapia per una rara malattia del fegato, dovrebbe ricevere una decisione della FDA nel Q2 2027. Gli analisti di Raymond James hanno mantenuto il giudizio Market Perform, affermando che il titolo ora quota sopra la loro stima di valore equo di 15 dollari."
+  },
+  {
+   "id": "t30",
+   "testo": "European stocks closed lower on Thursday, with the STOXX 600 down 1.3% and Milan's FTSE MIB off 1.8%, as a hawkish Fed and worries about AI financing weighed on sentiment. Chipmakers led the decline: Infineon (IFX.DE) lost 4.2% and STMicroelectronics fell 3.9%. Banks did not escape the selloff, with UniCredit and Intesa Sanpaolo both down more than 2%. Defensive sectors held up better; utilities such as Enel and Iberdrola ended roughly flat. On the bond market, the spread between Italian BTPs and German Bunds widened to 98 basis points. Among single stocks, Stellantis rose 0.7% after Maserati unveiled a plan to lower costs and work with Chinese automakers, while Leonardo was unchanged.",
+   "termini": [
+    "STOXX 600",
+    "FTSE MIB",
+    "IFX.DE",
+    "Infineon",
+    "STMicroelectronics",
+    "UniCredit",
+    "spread",
+    "BTP",
+    "Bund",
+    "punti base|basis point|pb",
+    "Maserati",
+    "cinesi|Cina",
+    "giovedì|giovedi"
+   ],
+   "riferimento": "Le borse europee hanno chiuso in calo giovedì, con lo STOXX 600 in ribasso dell'1,3% e il FTSE MIB di Milano dell'1,8%, mentre una Fed aggressiva e i timori sul finanziamento dell'IA hanno pesato sul clima di mercato. I produttori di chip hanno guidato il calo: Infineon (IFX.DE) ha perso il 4,2% e STMicroelectronics è scesa del 3,9%. Neanche le banche sono sfuggite alle vendite, con UniCredit e Intesa Sanpaolo entrambe in calo di oltre il 2%. I settori difensivi hanno tenuto meglio; le utility come Enel e Iberdrola hanno chiuso sostanzialmente invariate. Sul mercato obbligazionario, lo spread tra BTP italiani e Bund tedeschi si è allargato a 98 punti base. Tra i singoli titoli, Stellantis è salita dello 0,7% dopo che Maserati ha presentato un piano per ridurre i costi e collaborare con case automobilistiche cinesi, mentre Leonardo è rimasta invariata."
+  }
  ]
 }

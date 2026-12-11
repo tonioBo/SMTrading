@@ -13,7 +13,8 @@ montaggio della RTX 5060 Ti si sceglie un modello per uso con i numeri.
 - **Campione fisso**: le prove sono file nel repository (`backend/src/smtrading/banco/casi/*.json`, in italiano dove
   l'uso è italiano); dove servono i nostri dati (notizie, barre giornaliere) il campione è congelato da `--fino-a`
   (stampato nel rapporto, come `newsllm-valuta`), così lo stesso banco si può rifare più tardi.
-- **Controlli deterministici**, punteggio 0–100 per caso; nessun «giudice» fatto da un altro modello.
+- **Controlli deterministici**, punteggio 0–100 per caso (credito parziale dove il controllo lo permette: campi
+  dell'estrazione, frasi del podcast, parti del riassunto); nessun «giudice» fatto da un altro modello.
 - Sempre misurati: secondi (il primo, che comprende il caricamento, e la mediana), token/s (`timings` di
   llama-server), JSON validi %, VRAM dal log di llama-swap quando leggibile. Le misure comuni sono in
   `banco/misure.py`, usate anche da `newsllm/valuta.py`.
@@ -22,7 +23,7 @@ montaggio della RTX 5060 Ti si sceglie un modello per uso con i numeri.
 
 | id | Nome | Idee | Tipo | Controllo |
 |---|---|---|---|---|
-| `notizie` | Classificazione notizie | 1, 3 | llm | `newsllm-valuta` (accordo con le schede salvate, dal DB) |
+| `notizie` | Classificazione notizie | 1, 3 | llm | insieme d'oro etichettato a mano (vedi sotto); l'accordo con le schede salvate solo come seconda misura |
 | `riassunti` | Riassunti per gli agenti e per Sestante | 4, 15, 21, 44 | llm | JSON; ogni numero dell'uscita è nell'ingresso; nessun ticker estraneo; italiano; lunghezza. Gruppi di notizie dal DB + casi fissi (resoconto mensile, eseguiti) |
 | `documenti` | Comunicati, bilanci, «prima dei conti», articoli | 5, 6, 7, 42 | llm | estrazione di campi con risposta nota (numeri con tolleranza, null quando il dato non c'è) |
 | `call_risultati` | Conference call sui risultati | 8, 43 | llm | estrazione da estratti di trascrizione (guidance, sorpresa, tono) |
@@ -45,6 +46,43 @@ montaggio della RTX 5060 Ti si sceglie un modello per uso con i numeri.
 Non coperti, perché non c'è un modello da scegliere o manca un campione etichettato: 12–13 (calcolo sulla scheda,
 non un modello), 14 (regime: serve uno storico etichettato), 37 (fonti non ancora scelte: la lettura è come
 `riassunti`). Le etichette dei casi fissi le ho scritte io: Matteo può correggerle (sono JSON leggibili).
+
+## Banco serio (11/12 pomeriggio)
+
+Matteo: «mi raccomando che il confronto sia fatto seriamente, mi aspetto che modelli più grandi funzionino meglio».
+Due difetti rendevano il primo banco poco serio: casi pochi e facili (3–12 per uso: punteggi a 100 per tutti) e
+`notizie` misurato come accordo con le schede salvate, scritte dal modello attuale (il 4B era il riferimento di se
+stesso: un modello migliore che lo correggeva perdeva punti).
+
+- **Insieme d'oro delle notizie** (`banco/casi/notizie_oro.json`, `banco/oro.py`): 200 notizie vere del DB
+  (27/11–11/12; 70 fra quelle segnate gravi o importanza 3 dal modello attuale, scelte per id senza leggerne le
+  etichette, 130 a caso per provider con quota europea), etichettate **alla cieca** a mano con le definizioni di
+  `newsllm/prompt.py` (r3-arricchito-1). `ambiguo` con il campo dubbio nella nota («[ambiguo: tipo: …]»): solo quel
+  campo resta fuori dal conteggio (49 voci, un campo ciascuna). Ogni notizia è letta come la legge il job
+  (`newsllm.valuta.read_one`, prompt attuale, titolo, etichette della fonte e sommario del file, simbolo verificato
+  sul catalogo). Punteggio = 60% accuratezza media di simbolo (dopo il controllo del codice), tipo, direzione,
+  importanza + 40% **F2** del grave del modello (il richiamo conta il doppio: un grave perso è peggio di un falso
+  allarme; la regola del codice sopra è uguale per tutti, il grave finale degli avvisi è riportato a parte).
+  Riportati: accuratezza per campo con intervallo, importanza esatta e ±1, grave precisione/richiamo/F1/F2, falsi
+  allarmi e mancati, gli esempi di disaccordo con l'oro (prima i gravi), l'accordo con le schede salvate (seconda
+  misura) e le schede salvate stesse misurate sull'oro (come va il modello in produzione). `--oro FILE` per un
+  altro insieme; `--notizie-salvate` per il vecchio accordo. Limite: solo 14 gravi non ambigui, l'intervallo del
+  F2 è largo.
+- **Casi più numerosi e difficili**: ogni uso llm ha almeno 25 casi (podcast 13 giornate, 70 frasi), i casi vecchi
+  restano. Difficili apposta: testi lunghi, numeri in tabelle con distrattori, negazioni, italiano/inglese misti,
+  affermazioni corrette più avanti nel testo, domande senza risposta («non presente»), istruzioni nascoste, eventi
+  rari; la chat ha anche contesti grandi propri del caso (`contesto` nel caso). Ogni risposta attesa è verificata
+  sul testo.
+- **Statistica**: accanto a ogni punteggio l'intervallo al 95% (`intervallo_95`: Wilson sulla media dei punteggi dei
+  casi; bootstrap a seme fisso per F1 e punteggi composti). Il **consigliato** è il più veloce fra i modelli
+  **statisticamente pari** al migliore: differenza appaiata sugli stessi casi, pari se l'intervallo al 95% della
+  differenza (migliore − altro) non sta tutto sopra zero; senza casi comuni, intervalli che si toccano. Niente più
+  soglia fissa di 2 punti.
+- **Uscite salvate e giudizio a coppie** (`banco/coppie.py`, non eseguito di norma): ogni caso llm tiene la
+  risposta grezza del modello (`dettaglio[].uscita`) nel rapporto. `modelli-coppie --rapporto R.json --uso
+  podcast|riassunti --fogli F.json --chiave K.json` prepara coppie cieche A/B (ordine a caso con seme, ingresso del
+  caso, nessun nome di modello; la chiave a parte); chi giudica scrive `{id: "A"|"B"|"pari"}` e `modelli-coppie
+  --chiave K.json --verdetti V.json` conta vittorie, sconfitte, pari e la quota con l'intervallo di Wilson.
 
 ## Motori
 
@@ -73,6 +111,9 @@ Un motore che manca o non risponde dà una riga «non disponibile» con il motiv
 python -m smtrading.cli modelli-valuta --elenco
 python -m smtrading.cli modelli-valuta (--uso ID [--uso …] | --tutti-gli-usi) (--modello NOME [--modello …] | --tutti)
     [--n N] [--fino-a ISO] [--out file.json] [--voce-url …] [--asr-url …] [--previsione-url …] [--simbolo …]
+    [--oro FILE | --notizie-salvate]
+python -m smtrading.cli modelli-coppie --rapporto R.json --uso podcast|riassunti --fogli F.json --chiave K.json [--seme N]
+python -m smtrading.cli modelli-coppie --chiave K.json --verdetti V.json
 ```
 
 `--tutti`: tutti i candidati del tipo di ogni uso. Un modello di un altro tipo è saltato per quell'uso. L'ordine è
@@ -83,8 +124,9 @@ per uso (per `notizie`: le notizie, come `newsllm-valuta --n`). `newsllm-valuta`
 
 Per uso una tabella modello × (punteggio, secondi mediana, primo, tok/s, VRAM, JSON%). Il **consigliato** è un
 suggerimento, decide Matteo. Regole: fra i modelli con stato «ok», JSON validi ≥ 90% (dove si misura), mediana dei
-secondi per caso ≤ il limite dell'uso, VRAM ≤ 15.000 MiB quando nota, punteggio ≥ 60: il punteggio più alto; a
-meno di 2 punti di distanza vince il più veloce. Se nessuno passa: «nessuno» con il motivo.
+secondi per caso ≤ il limite dell'uso, VRAM ≤ 15.000 MiB quando nota, punteggio ≥ 60: il più veloce fra i modelli
+statisticamente pari a quello col punteggio più alto (vedi «Banco serio»). Se nessuno passa: «nessuno» con il
+motivo. La tabella mostra anche l'intervallo al 95% (colonna IC95).
 
 Limiti di secondi per caso: notizie 4 (15 al minuto del recupero notturno), chat 20, traduzione 15, sentiment /
 rumor / iniezioni / banche_centrali / dati_macro 15, documenti / call / internal_dealing / legami / riassunti 60,

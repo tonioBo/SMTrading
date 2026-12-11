@@ -145,8 +145,8 @@ def test_every_idea_of_one_card_is_a_use_or_explained():
     assert len({u.id for u in usi.USI}) == len(usi.USI)
     for u in usi.USI:
         assert u.tipo in usi.TIPI and u.nome and u.controllo and u.max_secondi > 0
-        if u.tipo == "llm" and u.id != "notizie":
-            assert len(usi.casi(u.id)["casi"]) >= 3, u.id
+        if u.tipo == "llm" and u.id != "notizie":  # «banco serio» (11/12): enough cases to separate the models
+            assert len(usi.casi(u.id)["casi"]) >= (10 if u.id == "podcast" else 25), u.id
 
 
 def test_candidates_are_the_windows_config():
@@ -229,7 +229,8 @@ async def test_chat_refusal_counts():
     async with server(chat=invents) as http:
         d = (await prove.prova(ctx(http), usi.uso("chat"), "qwen3-14b")).as_dict()
     assert d["metriche"]["rifiuti_giusti"] == 0
-    assert d["metriche"]["domande_senza_risposta"] == 3
+    nulle = sum(1 for k in usi.casi("chat")["casi"] if k["atteso"] is None)
+    assert d["metriche"]["domande_senza_risposta"] == nulle >= 8  # trick questions: the answer is not there
 
 
 async def test_riassunti_checks_numbers_tickers_language_and_uses_db_news():
@@ -308,6 +309,7 @@ async def test_unreachable_model_stops_after_three():
 
 
 async def test_notizie_wraps_newsllm_valuta():
+    """The old agreement with the saved cards, now only with --notizie-salvate (or without a gold set)."""
     report = {"risposte": {"json_validi_pct": 98.0, "non_raggiungibile": False, "totale": 250},
               "secondi": {"mediana": 1.2, "primo": 9.0, "media": 1.3},
               "token_al_secondo": {"generazione": 55.0}, "vram": {"totale": 7000},
@@ -315,7 +317,7 @@ async def test_notizie_wraps_newsllm_valuta():
                                                      ("grave", 100.0), ("importanza", 10.0))}}
     fonte = Fonte(notizie_report=report)
     async with server() as http:
-        d = (await prove.prova(ctx(http, fonte, n=120), usi.uso("notizie"), "qwen3-14b")).as_dict()
+        d = (await prove.prova(ctx(http, fonte, n=120, notizie_salvate=True), usi.uso("notizie"), "qwen3-14b")).as_dict()
     assert fonte.asked == [("notizie_classificate", "qwen3-14b", 120, FINO_A)]
     assert d["punteggio"] == 85.0  # simbolo, tipo, direzione, grave
     assert d["secondi"] == {"primo": 9.0, "mediana": 1.2}
@@ -594,3 +596,24 @@ def test_rapporto_and_table():
     text = tabella(rep)
     assert "sentiment" in text and "consigliato: b" in text and "non disponibile" in text
 
+
+
+async def test_chat_case_may_bring_its_own_large_context():
+    seen: list = []
+    async with server(chat=perfect("chat"), seen=seen) as http:
+        await prove.prova(ctx(http), usi.uso("chat"), "qwen3-14b")
+    data = usi.casi("chat")
+    propri = [k for k in data["casi"] if "contesto" in k]
+    assert propri, "nessun caso con un contesto proprio"
+    bodies = [user_text(b) for k, b in seen if k == "body"]
+    for k in propri:
+        body = next(t for t in bodies if k["domanda"] in t)
+        c = data["contesti"][k["contesto"]] if isinstance(k["contesto"], str) else k["contesto"]
+        assert json.dumps(c, ensure_ascii=False, indent=1) in body
+
+
+async def test_llm_answers_are_kept_for_comparison():
+    async with server(chat=perfect("sentiment")) as http:
+        d = (await prove.prova(ctx(http), usi.uso("sentiment"), "qwen3-14b")).as_dict()
+    assert all(c.get("uscita") for c in d["dettaglio"])
+    assert d["intervallo_95"][0] < 100 <= d["intervallo_95"][1] + 0.01

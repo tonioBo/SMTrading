@@ -157,11 +157,14 @@ async def sample(session: AsyncSession, version: str, fino_a: datetime, n: int,
     return rows
 
 
-async def read_one(session: AsyncSession, src: LocalLlm, news: NewsRow) -> Reading:
+async def read_one(session: AsyncSession, src: LocalLlm, news: NewsRow, *, testo: str | None = None,
+                   testo_dato: bool = False) -> Reading:
     """The candidate's card of one headline, as `classify._read_one` makes it (with the provider's text), without
-    storing it."""
+    storing it. `testo_dato`: use `testo` as the provider's text (the «banco»'s gold set brings its own) instead of
+    reading it."""
     tags = list(news.symbols or [])
-    testo = (await classify._texts(session, [news.id])).get(news.id)
+    if not testo_dato:
+        testo = (await classify._texts(session, [news.id])).get(news.id)
     try:
         text, secs, timings = await src.chat_timed(prompt.request_body(src.model, news.title, tags, testo))
     except LlmRejected as e:

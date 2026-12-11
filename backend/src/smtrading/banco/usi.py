@@ -31,7 +31,8 @@ class Uso:
 
 USI: tuple[Uso, ...] = (
     Uso("notizie", "Classificazione notizie", (1, 3), "llm",
-        "accordo con le schede salvate (newsllm-valuta): simbolo, tipo, direzione, grave", 4.0),
+        "insieme d'oro etichettato a mano (casi/notizie_oro.json): 60% accuratezza di simbolo, tipo, direzione, "
+        "importanza + 40% F2 del grave del modello; l'accordo con le schede salvate solo come seconda misura", 4.0),
     Uso("riassunti", "Riassunti per gli agenti e per Sestante", (4, 15, 21, 44), "llm",
         "JSON; numeri solo dall'ingresso; nessun ticker estraneo; italiano; lunghezza", 60.0),
     Uso("documenti", "Comunicati, bilanci, «prima dei conti», articoli", (5, 6, 7, 42), "llm",

@@ -51,6 +51,12 @@ class Fonte(Protocol):
                                    fino_a: datetime) -> dict[str, Any]:
         """`newsllm.valuta`'s report of `modello` on the frozen sample."""
 
+    async def leggi_notizia(self, src: Any, voce: dict[str, Any]) -> Any:
+        """One gold news item read by the model as the job reads it (`newsllm.valuta.Reading`)."""
+
+    async def schede_salvate(self, ids: list[int]) -> dict[int, dict[str, Any]]:
+        """The current saved cards of these news: {news_id: {simbolo, tipo, direzione, importanza, grave}}."""
+
 
 @dataclass
 class Contesto:
@@ -66,6 +72,8 @@ class Contesto:
     simboli: list[str] = field(default_factory=lambda: list(SIMBOLI))
     vram: dict[str, dict[str, Any] | None] = field(default_factory=dict)  # per model, read once after its load
     audio: list[tuple[str, bytes]] | None = None  # the test sentences spoken once (for the transcription)
+    oro: str | None = None  # notizie: the gold set's file (None: casi/notizie_oro.json)
+    notizie_salvate: bool = False  # notizie: the old agreement with the saved cards instead of the gold set
 
 
 # Daily bars of these symbols (both edition's markets, liquid): previsione and visione; --simbolo overrides.
