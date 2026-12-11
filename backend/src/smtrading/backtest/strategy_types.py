@@ -32,6 +32,8 @@ filters.
 - supertrend: the ATR(`atr_period`) × `k` trailing bands around (high + low) / 2; buy when
   the trend turns up (close above the previous upper band), sell when it turns down (close
   under the previous lower band).
+- combinata (12/12, Ricerca notturna): an entry piece × an exit piece, a stop and a time exit
+  (`backtest.combinata`).
 - turn_of_month: calendar. Buy at the close of a day with fewer than `before` weekdays
   left in its month, sell from the close of the `after`-th weekday of the month. Weekdays,
   not exchange days: a holiday shifts it by a day; on crypto, weekends count as the
@@ -446,3 +448,30 @@ def exit_rule(strategy: str, p: dict, bars: list[Bar]) -> Exit:
         return Exit(f"Dal giorno feriale {p['after']} del mese", "above", Decimal(pos),
                     Decimal(p["after"] - 1))
     raise KeyError(strategy)
+
+
+# --- combinata (Ricerca notturna, 12/12): registered last, it reuses the helpers above ----
+from smtrading.backtest import combinata as _combinata
+
+DEFAULTS[_combinata.TYPE] = dict(_combinata.DEFAULTS)
+KINDS.update(_combinata.KINDS)
+# categorical parameters: the allowed values (`strategies._norm`)
+CHOICES: dict[str, tuple[str, ...]] = dict(_combinata.CHOICES)
+IMPL[_combinata.TYPE] = _combinata.signals
+_check_base, _min_bars_base, _entry_base, _exit_base = check, min_bars, entry, exit_rule
+
+
+def check(strategy: str, p: dict[str, Any]) -> str | None:
+    return _combinata.check(p) if strategy == _combinata.TYPE else _check_base(strategy, p)
+
+
+def min_bars(strategy: str, p: dict[str, Any]) -> int:
+    return _combinata.min_bars(p) if strategy == _combinata.TYPE else _min_bars_base(strategy, p)
+
+
+def entry(strategy: str, p: dict, bars: list[Bar]) -> Entry:
+    return _combinata.entry(p, bars) if strategy == _combinata.TYPE else _entry_base(strategy, p, bars)
+
+
+def exit_rule(strategy: str, p: dict, bars: list[Bar]) -> Exit:
+    return _combinata.exit_rule(p, bars) if strategy == _combinata.TYPE else _exit_base(strategy, p, bars)
