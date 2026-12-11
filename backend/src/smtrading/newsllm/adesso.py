@@ -7,7 +7,8 @@ record per job, written while it runs and cleared at its end (a TTL ends a recor
 `giro` (the 15-minute round), `recupero` (a nightly backfill batch) and `ripasso` (a nightly batch of the archive read
 again; its `totale` is the whole archive left, `fatti` this batch's) are written by `classify.classify_batch`: the
 news done after each one (a Redis write per news item, never Postgres); `podcast` by `servizio.genera` (`seguito`),
-its phase: fatti → testo → voce (the voice service reads and mixes in one call) → invio.
+its phase: fatti → testo → voce (the voice service reads and mixes in one call) → invio; `fonti_eu` (the European
+sources' translation, `fontieu.traduzione`) like the round.
 
 Nothing here ever raises: a Redis that does not answer costs the panel, never the job."""
 
@@ -21,8 +22,8 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 PREFIX = "gpu:adesso:"
-LAVORI = ("giro", "recupero", "ripasso", "podcast")
-TTL_S = {"giro": 300, "recupero": 300, "ripasso": 300, "podcast": 1800}  # refreshed at every write
+LAVORI = ("giro", "recupero", "ripasso", "podcast", "fonti_eu")
+TTL_S = {"giro": 300, "recupero": 300, "ripasso": 300, "podcast": 1800, "fonti_eu": 300}  # refreshed at every write
 
 
 def _now() -> str:

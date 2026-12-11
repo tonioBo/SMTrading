@@ -88,12 +88,14 @@ fundamentals_daily (with its provider column) and sestante; schema unchanged.
 get_news_history take `solo_gravi` and describe `classificazione`; get_news_world describes it.
 10/12/2026 (spec 2026-12-10-notizie-ripasso-arricchito, owner decision of 10/12): get_news, get_news_history and
 get_news_world describe riassunto, titoli, fatto_id and n_fonti (one item per fact); get_news_history's `symbol`
-also finds a secondary title; schemas unchanged."""
+also finds a secondary title; schemas unchanged.
+11/12/2026 (uso 5 «Fonti europee», feat/uso5-fonti-europee, owner decision of 11/12): get_news_europa (read only)
+for the News Analyst, PM, RM and Market Analyst; recomputed on integrazione/usi-4-9 over the 10/12 ripasso."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "0c7a6d2f6a9ca65f6a1bf732e156180991609a0f4f4551786a73f4d5b59a22c3"
+FROZEN_FINGERPRINT = "6d63b8df18a4d8d034781c005ae0511da5931cf76ae9ad58e0fab825483ae2c7"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

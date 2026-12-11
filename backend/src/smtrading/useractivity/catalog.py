@@ -131,6 +131,7 @@ LABELS: dict[str, str] = {
     "markets.lab_istantanea": "Istantanea del laboratorio: interruttore Sestante",
     "system.gpu_switches": "Elaborazioni GPU: interruttori",
     "system.gpu_models": "Elaborazioni GPU: modello di un lavoro",
+    "system.gpu_fonti_eu": "Elaborazioni GPU: fonti europee",
     "system.podcast_generate": "Podcast: episodio generato a richiesta",
     "markets.auto_add": "Aggiunta automatica strumenti",
     "markets.instrument_create": "Creazione strumento",
@@ -320,6 +321,7 @@ ROUTE_ACTIONS: dict[tuple[str, str], str] = {
     ("PUT", "/api/lab-istantanea"): "markets.lab_istantanea",
     ("PUT", "/api/elaborazioni-gpu/interruttori"): "system.gpu_switches",
     ("PUT", "/api/elaborazioni-gpu/modelli"): "system.gpu_models",
+    ("PUT", "/api/elaborazioni-gpu/fonti-eu"): "system.gpu_fonti_eu",
     ("POST", "/api/podcast/{edizione}/genera"): "system.podcast_generate",
 }
 

@@ -102,7 +102,9 @@ function Lavoro({ l, now }: { l: Adesso["lavori"][number]; now: Date }) {
     ? "Giro di classificazione delle notizie nuove"
     : l.lavoro === "ripasso"
       ? "Ripasso dell'archivio con il modello nuovo"
-      : "Recupero notturno: un lotto di notizie passate";
+      : l.lavoro === "fonti_eu"
+        ? "Traduzione delle fonti europee"
+        : "Recupero notturno: un lotto di notizie passate";
   const fatti = l.fatti ?? 0;
   const totale = l.totale ?? 0;
   return (

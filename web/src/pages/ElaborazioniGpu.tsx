@@ -28,6 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { formatDateTime, formatDecimal } from "@/lib/format";
+import { FontiEuCard } from "./FontiEuCard";
 import { GpuAdesso } from "./GpuAdesso";
 import { GpuModelli } from "./GpuModelli";
 import { PodcastCard } from "./PodcastCard";
@@ -333,6 +334,7 @@ export default function ElaborazioniGpu() {
             </CardContent>
           </Card>
           <GpuModelli s={s} />
+          <FontiEuCard />
           <PodcastCard s={s} />
           <NewsTable />
         </>

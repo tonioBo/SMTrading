@@ -26,6 +26,7 @@ from smtrading.common.logsetup import configure_logging
 from smtrading.datasources.warm import DataSourceWarmer
 from smtrading.engine.processor import OrderProcessor
 from smtrading.flow import pulses as flow_pulses
+from smtrading.fontieu.job import FontiEuJob
 from smtrading.goals.alerts import GoalAlerts
 from smtrading.goals.plan_closer import PlanCloser
 from smtrading.instruments.closures import ClosureRefresher
@@ -341,6 +342,8 @@ async def run() -> None:
                         gate, lambda: LabSnapshotJob(sessionmaker, router, redis, settings=settings).run()))),
                     tg.create_task(supervise("notizie modello locale", lambda: gated(
                         gate, lambda: NewsLlmJob(sessionmaker, redis).run()))),
+                    tg.create_task(supervise("fonti europee", lambda: gated(
+                        gate, lambda: FontiEuJob(sessionmaker, redis).run()))),
                     tg.create_task(supervise("podcast", lambda: gated(
                         gate, lambda: PodcastJob(sessionmaker, redis, router, http).run()))),
                     tg.create_task(supervise("broker reconciliation", lambda: gated(

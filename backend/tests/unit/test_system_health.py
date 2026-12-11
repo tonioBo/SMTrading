@@ -279,3 +279,10 @@ def test_local_model_job_has_a_pass_interval_behind_the_gate():
     from smtrading.admin.system_health import GATED_JOBS, JOB_INTERVALS
     from smtrading.newsllm.job import CHECK_S
     assert JOB_INTERVALS["notizie modello locale"] == CHECK_S and "notizie modello locale" in GATED_JOBS
+
+
+def test_european_sources_job_has_a_pass_interval_behind_the_gate():
+    """The European sources (uso 5) pass every fontieu.job.CHECK_S, behind the gate."""
+    from smtrading.admin.system_health import GATED_JOBS, JOB_INTERVALS
+    from smtrading.fontieu.job import CHECK_S
+    assert JOB_INTERVALS["fonti europee"] == CHECK_S and "fonti europee" in GATED_JOBS
