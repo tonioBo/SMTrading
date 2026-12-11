@@ -74,3 +74,32 @@ def test_job_has_a_pass_interval_behind_the_gate():
     from smtrading.admin.system_health import GATED_JOBS, JOB_INTERVALS
     from smtrading.sensoripc.job import CHECK_S, JOB
     assert JOB_INTERVALS[JOB] == CHECK_S and JOB in GATED_JOBS
+
+
+def test_history_is_averaged_per_bucket_at_the_bucket_last_reading():
+    from datetime import UTC, datetime, timedelta
+
+    t0 = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
+    rows = [(t0 + timedelta(minutes=m), {"/t": 60.0 + m, "/f": 1200}) for m in range(10)]
+    rows.append((t0 + timedelta(minutes=10), None))
+    got = servizio.storia_ridotta(rows, timedelta(minutes=5))
+    assert got["/t"] == [[(t0 + timedelta(minutes=4)).isoformat(), 62.0],
+                         [(t0 + timedelta(minutes=9)).isoformat(), 67.0]]
+    assert [v for _, v in got["/f"]] == [1200, 1200]
+    assert servizio.storia_ridotta([], timedelta(minutes=5)) == {}
+
+
+def test_extremes_only_from_the_given_time():
+    from datetime import UTC, datetime, timedelta
+
+    t0 = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
+    rows = [(t0 - timedelta(hours=25), {"/t": 99.0}), (t0, {"/t": 61.0}), (t0 + timedelta(minutes=1), {"/t": 64.5}),
+            (t0 + timedelta(minutes=2), {"/t": 58.0, "/x": "?"})]
+    assert servizio.estremi(rows, t0 - timedelta(hours=24)) == {"/t": [58.0, 64.5]}
+
+
+def test_periods_keep_the_charts_small():
+    """At most ~360 points a sensor whatever the period (a reading a minute)."""
+    for back, bucket in servizio.PERIODI.values():
+        assert back / bucket <= 360
+    assert servizio.PERIODO == "24h" and servizio.CHECK_MINUTES == 1

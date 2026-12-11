@@ -1,11 +1,14 @@
-"""What the page «Sensori del PC» shows (`GET /api/sensori-pc`): the last reading grouped in cards, the overall
-verdict, the reader's state and the last 24 hours of the key sensors.
+"""What the page «Sensori del PC» shows (`GET /api/sensori-pc?periodo=24h|7g|30g`): the last reading grouped in
+cards, the overall verdict, the reader's state, the key sensors' history over the period and their extremes of the
+last 24 hours.
 
     {aggiornato_at (the last attempt, null before the first), letto_at (the reading shown, the last good one),
      raggiungibile, errore, ogni_minuti, verdetto: ok | attenzione | caldo | sconosciuto,
      gruppi: [{chiave: cpu | gpu | scheda_madre | dischi | ventole, titolo, hardware, spiegazione, stato,
                principali: [sensore], altri: [sensore]}],
-     storia: {sensor id: [[iso time, value], …]} (the key sensors, oldest first)}
+     periodo, storia: {sensor id: [[iso time, value], …]} (the key sensors, oldest first, averaged per bucket of
+     PERIODI: at most ~360 points a sensor whatever the period),
+     estremi: {sensor id: [min, max]} (the key sensors over the last 24 hours, every reading)}
     sensore: {id, etichetta, nome, hardware, tipo, unita, valore, minimo, massimo, ruolo, stato (ok | attenzione |
               caldo | null: not judged), soglia: {attenzione, caldo} | null, storia (true: in `storia`)}
 
@@ -22,8 +25,15 @@ from smtrading.sensoripc import soglie
 from smtrading.sensoripc.lettura import Sensore, naturale
 from smtrading.sensoripc.models import PcSensorSnapshot
 
-CHECK_MINUTES = 5
-STORIA = timedelta(hours=24)
+CHECK_MINUTES = 1
+ESTREMI = timedelta(hours=24)
+# the chart periods: (how far back, the bucket the points are averaged in)
+PERIODI: dict[str, tuple[timedelta, timedelta]] = {
+    "24h": (timedelta(hours=24), timedelta(minutes=5)),
+    "7g": (timedelta(days=7), timedelta(minutes=30)),
+    "30g": (timedelta(days=30), timedelta(hours=2)),
+}
+PERIODO = "24h"
 
 # the key sensors: their values kept apart for the charts, shown big on their card
 CHIAVE = ("cpu_package", "cpu_core_max", "cpu_potenza", "cpu_carico", "gpu_core", "gpu_memoria", "gpu_hotspot",
@@ -96,19 +106,51 @@ def gruppi(sensori: list[Sensore], storia: set[str]) -> list[dict[str, Any]]:
     return out
 
 
-async def vista(session: AsyncSession, now: datetime) -> dict[str, Any]:
+def storia_ridotta(rows: list[tuple[datetime, dict[str, float] | None]], bucket: timedelta
+                   ) -> dict[str, list[list[Any]]]:
+    """{sensor id: [[iso time, value]]}: the mean of each bucket, at the bucket's last reading (oldest first; `rows`
+    oldest first)."""
+    size = bucket.total_seconds()
+    acc: dict[str, dict[int, list[Any]]] = {}
+    for at, valori in rows:
+        b = int(at.timestamp() // size)
+        for sid, v in (valori or {}).items():
+            if not isinstance(v, int | float):
+                continue
+            cell = acc.setdefault(sid, {}).setdefault(b, [at, 0.0, 0])
+            cell[0], cell[1], cell[2] = at, cell[1] + v, cell[2] + 1
+    return {sid: [[at.isoformat(), round(total / n, 1)] for at, total, n in cells.values()]
+            for sid, cells in acc.items()}
+
+
+def estremi(rows: list[tuple[datetime, dict[str, float] | None]], since: datetime) -> dict[str, list[float]]:
+    """{sensor id: [min, max]} of the readings from `since`."""
+    out: dict[str, list[float]] = {}
+    for at, valori in rows:
+        if at < since:
+            continue
+        for sid, v in (valori or {}).items():
+            if not isinstance(v, int | float):
+                continue
+            cur = out.get(sid)
+            out[sid] = [v, v] if cur is None else [min(cur[0], v), max(cur[1], v)]
+    return out
+
+
+async def vista(session: AsyncSession, now: datetime, periodo: str = PERIODO) -> dict[str, Any]:
+    if periodo not in PERIODI:
+        periodo = PERIODO
+    back, bucket = PERIODI[periodo]
     last = await session.scalar(select(PcSensorSnapshot).order_by(PcSensorSnapshot.letto_at.desc()).limit(1))
     good = last if last is not None and last.ok else await session.scalar(
         select(PcSensorSnapshot).where(PcSensorSnapshot.ok.is_(True))
         .order_by(PcSensorSnapshot.letto_at.desc()).limit(1))
     rows = (await session.execute(
         select(PcSensorSnapshot.letto_at, PcSensorSnapshot.valori)
-        .where(PcSensorSnapshot.ok.is_(True), PcSensorSnapshot.letto_at >= now - STORIA)
+        .where(PcSensorSnapshot.ok.is_(True), PcSensorSnapshot.letto_at >= now - max(back, ESTREMI))
         .order_by(PcSensorSnapshot.letto_at))).all()
-    storia: dict[str, list[list[Any]]] = {}
-    for at, valori in rows:
-        for sid, v in (valori or {}).items():
-            storia.setdefault(sid, []).append([at.isoformat(), v])
+    rows = [(at, valori) for at, valori in rows]
+    storia = storia_ridotta([r for r in rows if r[0] >= now - back], bucket)
     sensori = [Sensore.from_dict(d) for d in (good.sensori or [])] if good is not None else []
     cards = gruppi(sensori, set(storia))
     return {
@@ -119,5 +161,7 @@ async def vista(session: AsyncSession, now: datetime) -> dict[str, Any]:
         "ogni_minuti": CHECK_MINUTES,
         "verdetto": soglie.peggiore([c["stato"] for c in cards]) if cards else "sconosciuto",
         "gruppi": cards,
+        "periodo": periodo,
         "storia": storia,
+        "estremi": estremi(rows, now - ESTREMI),
     }

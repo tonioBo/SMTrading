@@ -1,8 +1,9 @@
-"""`pc_sensor_snapshots` (migration 0083): one row per reading of the PC's sensors (every 5 minutes), kept
-`job.RETENTION` (7 days).
+"""`pc_sensor_snapshots` (migration 0083): one row per reading of the PC's sensors (every minute), thinned by the job
+(`job.compatta`: whole for 24 hours, then only `valori` one per 5 minutes, after 7 days one per 15, kept 30 days).
 
 - `ok`: the reader answered; else `errore` says why («non raggiungibile» …) and `sensori`/`valori` are null;
-- `sensori`: the shown sensors of the reading (`lettura.Sensore.to_dict`, the hidden fan headers left out);
+- `sensori`: the shown sensors of the reading (`lettura.Sensore.to_dict`, the hidden fan headers left out); null in
+  the readings older than 24 hours;
 - `valori`: {sensor id: value} of the key sensors only (`servizio.CHIAVE`), what the 24-hour charts read."""
 
 from datetime import datetime

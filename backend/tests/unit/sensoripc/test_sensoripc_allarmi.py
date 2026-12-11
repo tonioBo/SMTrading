@@ -1,5 +1,7 @@
 """«Sensori del PC»: the Telegram alerts' state machine (pure). One alert per condition until it clears, a reminder at
-most every 2 hours while it lasts, one «✅» when it clears."""
+most every 2 hours while it lasts, one «✅» when it clears. The waits are times (15 minutes of «attenzione» or of an
+unreachable reader, 2 minutes of a stopped fan), whatever the job's interval: readings every minute here, every 5
+minutes in the tests that say so."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -7,7 +9,7 @@ from smtrading.sensoripc import allarmi
 from smtrading.sensoripc.lettura import Sensore
 
 T0 = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
-STEP = timedelta(minutes=5)
+STEP = timedelta(minutes=1)
 
 
 def s(ruolo, valore, *, id=None, tipo="Temperature", tipo_hw="cpu", etichetta="x", massimo=None, nascosto=False):
@@ -58,17 +60,35 @@ def test_hot_alerts_at_once_then_no_duplicate_then_recovery():
     assert run([cpu(70)]) == []
 
 
-def test_attention_needs_three_readings_and_escalates_to_hot():
+def test_attention_needs_fifteen_minutes_and_escalates_to_hot():
     run = Run()
-    assert run([cpu(82)]) == [] and run([cpu(83)]) == []
+    for _ in range(10):
+        assert run([cpu(82)]) == []
     assert run([cpu(60)]) == []  # the streak is broken
-    assert run([cpu(82)]) == [] and run([cpu(83)]) == []
-    got = run([cpu(84)])
+    for _ in range(15):  # minutes 0 … 14 of the new streak
+        assert run([cpu(82)]) == []
+    got = run([cpu(84)])  # minute 15
     assert texts(got) == ["🌡️ Processore a 84 °C da 15 minuti (attenzione da 80 °C)."]
     assert got[0].livello == "warning"
     assert run([cpu(85)]) == []
     assert texts(run([cpu(90)])) == ["🔥 Processore a 90 °C (soglia 90). Controlla il raffreddamento."]
     assert run([cpu(91)]) == []
+
+
+def test_attention_is_the_same_time_at_five_minute_readings():
+    run = Run()
+    for _ in range(3):  # 0, 5, 10 minutes
+        assert run([cpu(82)], dt=timedelta(minutes=5)) == []
+    assert texts(run([cpu(82)])) == ["🌡️ Processore a 82 °C da 15 minuti (attenzione da 80 °C)."]
+
+
+def test_a_streak_across_a_gap_starts_again():
+    """The worker down for half an hour: the first reading after it is not «15 minutes» of attention."""
+    run = Run()
+    run([cpu(82)], dt=timedelta(minutes=30))
+    for _ in range(15):  # T0 + 30 min: a new streak, then a reading a minute
+        assert run([cpu(82)]) == []
+    assert len(run([cpu(82)])) == 1  # T0 + 45 min
 
 
 def test_recovery_needs_two_degrees_under_the_attention_threshold():
@@ -84,8 +104,9 @@ def test_reminder_every_two_hours_while_it_lasts():
     assert run([cpu(92)], dt=timedelta(minutes=59)) == []  # 1 h after the alert
     got = run([cpu(93)])  # 1 h 59 min
     assert got == []
-    got = run([cpu(93)])  # 2 h 4 min
-    assert texts(got) == ["⏰ Ancora: Processore a 93 °C (soglia 90), da 2 h 4 min."]
+    got = run([cpu(93)], dt=timedelta(minutes=4))  # 2 h
+    assert texts(got) == ["⏰ Ancora: Processore a 93 °C (soglia 90), da 2 h."]
+    assert run([cpu(93)]) == []  # 2 h 4 min
     assert run([cpu(93)]) == []  # the next one in 2 hours
 
 
@@ -109,15 +130,32 @@ def test_cpu_core_max_is_not_alerted_apart():
     assert run([s("cpu_core_max", 95)]) == []
 
 
-def test_case_fan_stopped_for_two_readings():
+def test_case_fan_stopped_for_two_minutes():
     run = Run()
     assert run([fan(1200)]) == []
-    assert run([fan(0)]) == []
-    got = run([fan(0)])
+    assert run([fan(0)]) == []  # minute 0
+    assert run([fan(0)]) == []  # minute 1
+    got = run([fan(0)])  # minute 2
     assert texts(got) == ["🌀 Ventola 2 ferma (0 giri/min): prima girava. Controlla che non sia bloccata o scollegata."]
     assert got[0].livello == "critical"
     assert run([fan(0)]) == []
     assert texts(run([fan(1150)])) == ["✅ Ventola 2 di nuovo in funzione (1150 giri/min)."]
+
+
+def test_case_fan_at_five_minute_readings_alerts_on_the_second_zero():
+    run = Run()
+    run([fan(1200)], dt=timedelta(minutes=5))
+    assert run([fan(0)], dt=timedelta(minutes=5)) == []
+    assert len(run([fan(0)])) == 1
+
+
+def test_a_fan_spinning_again_resets_its_stop():
+    run = Run()
+    run([fan(1200)])
+    run([fan(0)])
+    run([fan(800)])
+    assert run([fan(0)]) == [] and run([fan(0)]) == []
+    assert len(run([fan(0)])) == 1
 
 
 def test_a_fan_never_seen_spinning_is_never_alerted():
@@ -130,6 +168,7 @@ def test_a_hidden_fan_that_was_spinning_counts():
     """After a restart of LHM a dead fan reads 0 with max 0 (hidden): it was spinning before, so it is alerted."""
     run = Run()
     run([fan(1200)])
+    run([fan(0, massimo=0)])
     run([fan(0, massimo=0)])
     assert len(run([fan(0, massimo=0)])) == 1
 
@@ -147,38 +186,52 @@ def test_gpu_fan_stopped_under_load_at_once_idle_is_normal():
     assert texts(run(gpu(1400, 92, 70))) == ["✅ Ventola della scheda video di nuovo in funzione (1400 giri/min)."]
 
 
-def test_unreachable_for_three_readings_then_back():
+def fail_for(run, minutes, errore="x"):
+    """`minutes` failed readings, one a minute; what the last one told."""
+    out = []
+    for _ in range(minutes):
+        out = run(None, errore)
+        assert out == [] or _ == minutes - 1
+    return out
+
+
+def test_unreachable_for_fifteen_minutes_then_back():
     run = Run()
     run([cpu(60)])
-    assert run(None, "ConnectError") == [] and run(None, "ConnectError") == []
-    got = run(None, "ConnectError")
+    assert fail_for(run, 15, "ConnectError") == []  # minutes 0 … 14
+    got = run(None, "ConnectError")  # minute 15
     assert texts(got) == [("⚠️ Non leggo più i sensori del PC da 15 minuti: LibreHardwareMonitor non risponde "
                           "(ConnectError). Controlla che sia aperto sul PC.")]
     assert got[0].livello == "warning"
     assert run(None, "ConnectError") == []
     assert texts(run([cpu(60)])) == ["✅ Sensori del PC di nuovo leggibili."]
+    assert run.state["irraggiungibile"] == {}
+
+
+def test_unreachable_at_five_minute_readings():
+    run = Run()
+    for _ in range(3):  # 0, 5, 10
+        assert run(None, "x", dt=timedelta(minutes=5)) == []
+    assert len(run(None, "x")) == 1  # 15
 
 
 def test_unreachable_streak_broken_by_a_good_reading():
     run = Run()
-    run(None, "x")
-    run(None, "x")
+    fail_for(run, 10)
     run([cpu(60)])
-    assert run(None, "x") == [] and run(None, "x") == []
+    assert fail_for(run, 15) == []
     assert len(run(None, "x")) == 1
 
 
 def test_unreachable_reminder_and_open_conditions_kept_while_blind():
     run = Run()
     run([cpu(95)])
-    run(None, "x")  # T0 + 5 min: the first failure
-    run(None, "x")
-    assert len(run(None, "x", dt=timedelta(hours=1))) == 1
-    assert run(None, "x", dt=timedelta(minutes=59)) == []
-    got = run(None, "x")  # 1 h 59 min after the alert
-    assert got == []
-    got = run(None, "x")
-    assert texts(got) == ["⏰ Ancora non leggo i sensori del PC, da 2 h 14 min."]
+    fail_for(run, 15)  # from T0 + 1 min
+    assert len(run(None, "x", dt=timedelta(hours=1))) == 1  # T0 + 16 min
+    assert run(None, "x", dt=timedelta(minutes=59)) == []  # 1 h after the alert
+    assert run(None, "x") == []  # 1 h 59 min
+    got = run(None, "x")  # 2 h
+    assert texts(got) == ["⏰ Ancora non leggo i sensori del PC, da 2 h 15 min."]
     assert "temp:/cpu_package" in run.state["aperti"]  # not resolved by a failed read
 
 
@@ -190,6 +243,15 @@ def test_state_is_plain_json_and_reloads():
     state = allarmi.load(json.loads(json.dumps(run.state)))
     assert allarmi.step(state, run.now, [cpu(92), fan(1200)], None) == []
     assert allarmi.load(None) == allarmi.fresh_state() and allarmi.load("x") == allarmi.fresh_state()
+
+
+def test_an_old_reading_count_state_loads_as_empty_streaks():
+    old = {"irraggiungibile": 2, "irraggiungibile_dal": "2026-12-11T11:50:00+00:00", "attenzione": {"temp:/a": 2},
+           "zero": {"/f": 1}, "ventole_attive": ["/f"], "aperti": {}}
+    state = allarmi.load(old)
+    assert state == {**allarmi.fresh_state(), "ventole_attive": ["/f"]}
+    assert allarmi.step(state, T0, [cpu(82)], None) == []
+    assert state["attenzione"]["temp:/cpu_package"] == {"dal": T0.isoformat(), "visto": T0.isoformat()}
 
 
 def test_compose_one_message_worst_level():
