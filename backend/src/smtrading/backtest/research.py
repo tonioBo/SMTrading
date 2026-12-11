@@ -20,7 +20,8 @@ grid order (deterministic).
   combination on the in-sample bars only is then run on the out-of-sample bars, the
   in-sample ones serving only as indicator warm-up (`trade_from`): no bar after a window's
   end is ever read for it. Aggregated out-of-sample metrics come from the out-of-sample
-  equity curves chained one after the other; stability = how often the best combination
+  equity curves chained one after the other (with their CAGR, the mean P/L per out-of-sample trade and,
+  in `by_symbol`, each symbol's out-of-sample P/L and trades); stability = how often the best combination
   changes between consecutive windows; verdict in VERDICTS.
 - param_sweep: every combination on the whole period, sorted by the metric; `robust` is
   the median of the metric over the combination and its grid neighbours (one step away
@@ -43,6 +44,7 @@ from typing import Any
 from smtrading.backtest import strategies
 from smtrading.backtest.engine import (
     MAX_EQUITY_POINTS,
+    _cagr_pct,
     _downsample,
     _max_drawdown_pct,
     _q,
@@ -262,7 +264,16 @@ def run_walk_forward(
         "mean_is_return_pct": _q(mean_is),
         "mean_oos_return_pct": _q(mean_oos),
         "efficiency": _q(mean_oos / mean_is) if mean_is > 0 else None,
+        "cagr_pct": _cagr_pct(initial_cash, final, chained[0][0], chained[-1][0])
+        if len(chained) > 1 else Decimal(0),
+        "mean_trade_pnl": _q(sum((t["pnl"] for t in oos_trades), Decimal(0)) / len(oos_trades))
+        if oos_trades else None,
     }
+    by_symbol: dict[str, dict[str, Any]] = {}
+    for t in oos_trades:
+        row = by_symbol.setdefault(t["symbol"], {"pnl": Decimal(0), "trades": 0})
+        row["pnl"] += t["pnl"]
+        row["trades"] += 1
     verdict, reasons = _verdict(strategy, aggregate, stability)
     points = [{"ts": ts, "equity": _q(e)} for ts, e in chained]
     out = {
@@ -272,6 +283,7 @@ def run_walk_forward(
                       "most_common_params": dict(common), "most_common_windows": common_n},
         "verdict": verdict, "reasons": reasons,
         "oos_equity": _downsample(points, MAX_EQUITY_POINTS),
+        "by_symbol": by_symbol,
         "combinations": len(combos), "skipped_combinations": skipped,
         "varying_params": list(varying),
         "warnings": sorted(warnings),

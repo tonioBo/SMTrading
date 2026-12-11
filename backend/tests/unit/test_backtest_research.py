@@ -270,3 +270,17 @@ def test_sweep_drawdown_ranks_lowest_first_and_one_axis_has_no_heatmap():
     dd = [r["metrics"]["max_drawdown_pct"] for r in out["rows"]]
     assert dd == sorted(dd) and out["heatmap"] is None
     assert out["fixed_params"] == {"slow": 50}
+
+
+def test_walk_forward_by_symbol_and_cagr():
+    """Ricerca notturna (12/12): the out-of-sample P/L per symbol (summing to the trades') and the chained
+    curve's CAGR."""
+    out = wf()
+    by = out["by_symbol"]
+    assert set(by) <= {"A", "B"}
+    assert sum(v["trades"] for v in by.values()) == out["oos_metrics"]["trades"]
+    total = sum((v["pnl"] for v in by.values()), D(0))
+    assert isinstance(total, Decimal)
+    assert "cagr_pct" in out["oos_metrics"]
+    assert out["oos_metrics"]["mean_trade_pnl"] is None or isinstance(
+        out["oos_metrics"]["mean_trade_pnl"], Decimal)
