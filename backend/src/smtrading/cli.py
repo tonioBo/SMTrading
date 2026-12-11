@@ -69,6 +69,13 @@
                              that replaces the day there); one JSON line per file with
                              its result; exit 1 unless every file is confirmed or without
                              SMT_NEUROGRAPH_EXPORT_KEY. The key is never printed)
+    etoro-cash-to-usd --portfolio P --currency EUR --rate R --reason TEXT [--apply]
+                             (once, for a portfolio linked to an eToro USD account: its
+                             cash in --currency becomes USD at --rate (USD per unit, no
+                             FX fee) in one FX journal with the reason, as eToro holds
+                             it: smtrading.brokers.account_cash. Without --apply a dry
+                             run; prints the balances before and after; run again it
+                             finds nothing to convert. P: id, code or name)
     storico-split-adjust [--apply] [--all] [--symbol S ...] [--limit N]
                              (the daily series stored while Alpaca's bars were raw, a
                              split as a fake jump, taken again split-adjusted:
@@ -225,6 +232,16 @@ def _day(text: str) -> date:
         raise argparse.ArgumentTypeError(f"invalid day (AAAA-MM-GG): {text!r}") from None
 
 
+def _rate(text: str) -> Decimal:
+    try:
+        v = Decimal(text.strip().replace(",", "."))
+    except (InvalidOperation, ValueError):
+        v = Decimal(0)
+    if not v.is_finite() or v <= 0:
+        raise argparse.ArgumentTypeError(f"invalid rate (a positive number): {text!r}")
+    return v
+
+
 def _version(text: str) -> int:
     try:
         v = int(text)
@@ -357,6 +374,14 @@ def build_parser() -> argparse.ArgumentParser:
     ng.add_argument("--day", required=True, type=_day)
     ng.add_argument("--type", dest="kind", choices=NEUROGRAPH_KINDS)
     ng.add_argument("--version", type=_version, default=1)
+    ecu = sub.add_parser("etoro-cash-to-usd",
+                         help="convert an eToro-linked portfolio's cash into USD once (dry run "
+                              "unless --apply)")
+    ecu.add_argument("--portfolio", required=True, help="id, code or name")
+    ecu.add_argument("--currency", required=True, help="the cash currency to convert (e.g. EUR)")
+    ecu.add_argument("--rate", required=True, type=_rate, help="USD per unit of --currency")
+    ecu.add_argument("--reason", required=True)
+    ecu.add_argument("--apply", action="store_true", help="write (default: a dry run)")
     adj = sub.add_parser("storico-split-adjust",
                          help="daily series stored raw by Alpaca taken again split-adjusted (dry run "
                               "unless --apply)")
@@ -838,6 +863,13 @@ async def execute(
             return setup_text(await setup_twins(session, qs))
         case "lab-setup":
             return await setup_lab(session)
+        case "etoro-cash-to-usd":
+            from smtrading.brokers.account_cash import convert_cash_to_account, resolve_portfolio
+
+            return await convert_cash_to_account(
+                session, await resolve_portfolio(session, args.portfolio),
+                currency=args.currency, rate=args.rate, reason=args.reason,
+                apply=args.apply, author_id=SOURCE_CLI)
         case "lab-guard":
             return await execute_lab_guard(args, session)
         case "order":
