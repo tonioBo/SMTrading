@@ -21,6 +21,7 @@ once: the remaining news stay in the queue for the next one. Every request goes 
 A news story told by several sources with the same headline is one `news_items` row (`title_key` is unique), so it is
 read once."""
 
+import dataclasses
 import logging
 import re
 from dataclasses import dataclass, field
@@ -36,7 +37,7 @@ from smtrading.datasources import gateway
 from smtrading.flow import pulses
 from smtrading.instruments.models import Instrument
 from smtrading.newsllm import adesso, fatti, prompt, rules
-from smtrading.newsllm.client import LlmRejected, LlmUnavailable, LocalLlm
+from smtrading.newsllm.client import GpuOccupata, LlmRejected, LlmUnavailable, LocalLlm
 from smtrading.newsllm.models import NewsClassification, NewsText
 from smtrading.newsllm.settings import prepare, version_of
 from smtrading.storico.dati import text_max
@@ -60,6 +61,7 @@ class BatchResult:
     rows: list[int] = field(default_factory=list)  # ids of the new `ok` rows of a round (never of the night's)
     version: str | None = None
     mode: str = "giro"
+    occupata: bool = False  # the turn on the card was given up (regista): the round stays due, the PC is fine
 
 
 def _missing(version: str):
@@ -282,6 +284,8 @@ async def classify_batch(sm: async_sessionmaker[AsyncSession], redis, *, now: da
             out.error = "spento"
             return out
         version = version_of(LocalLlm(prep.config, None).model)  # type: ignore[arg-type]
+        if out.mode != "giro":  # the night's queues wait behind everything on the card (newsllm.regista)
+            prep = dataclasses.replace(prep, config={**prep.config, "lavoro": out.mode})
         out.version = version
         news = await pending_news(s, version, mode=out.mode, now=now, limit=limit)
         texts = await _texts(s, [n.id for n in news])
@@ -303,7 +307,8 @@ async def classify_batch(sm: async_sessionmaker[AsyncSession], redis, *, now: da
                     await adesso.avanza(redis, lavoro, fatti=out.classified + out.errors)
                     await job_tick()  # a long round is not a frozen job («Salute del sistema»)
                 except (LlmUnavailable, SMTError) as e:
-                    out.unreachable = isinstance(e, LlmUnavailable)
+                    out.occupata = isinstance(e, GpuOccupata)
+                    out.unreachable = isinstance(e, LlmUnavailable) and not out.occupata
                     out.error = str(getattr(e, "message", None) or e)[:300]
                     log.info("local model: %s; %d news left for the next round", out.error,
                              len(news) - out.classified - out.errors)

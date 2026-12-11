@@ -83,6 +83,7 @@ async def test_model_per_job_default_4b_whitelisted_and_versions(db_session):
     # the job's request: the connector's config with the job's model
     prep = await settings.prepare(db_session, "podcast")
     assert prep.config["model"] == "qwen3-14b" and dataclasses.is_dataclass(prep)
+    assert prep.config["lavoro"] == "podcast"  # its place in the GPU's queue (newsllm.regista)
     # a name no longer in the whitelist (stored by hand) falls back to the default
     from smtrading.newsllm.settings import MODELS_KEY, _put
     await _put(db_session, MODELS_KEY, {"podcast": "vecchio-modello"})

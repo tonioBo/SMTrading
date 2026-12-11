@@ -373,3 +373,43 @@ async def test_a_failing_fact_assignment_keeps_the_reading(env, monkeypatch):
     assert res.classified == 1
     [r] = await rows(env.sm)
     assert r.news_id == nid and r.esito == "ok" and r.corrente is True
+
+
+async def test_each_queue_takes_its_turn_on_the_card_with_its_own_job(env, monkeypatch):
+    """The round asks as «classificazione» (the news: first in the GPU's queue), the night's queues as «recupero» /
+    «ripasso» (behind everything), always with the classification's model (newsllm.regista)."""
+    import contextlib
+
+    from smtrading.newsllm import regista
+
+    seen = []
+    real = regista.turno
+
+    @contextlib.asynccontextmanager
+    async def turno(redis, lavoro, modello, **kw):
+        seen.append((lavoro, modello))
+        async with real(redis, lavoro, modello, **kw):
+            yield
+
+    monkeypatch.setattr(regista, "turno", turno)
+    await env.news("Tesla news today", NOW - timedelta(hours=1))
+    await env.news("Tesla news of last week", NOW - timedelta(days=5))
+    await classify.classify_batch(env.sm, env.redis, mode="giro", now=NOW, limit=5)
+    await classify.classify_batch(env.sm, env.redis, mode="recupero", now=NOW, limit=5)
+    assert seen == [("classificazione", "qwen3-4b-instruct-2507"), ("recupero", "qwen3-4b-instruct-2507")]
+    assert (await regista.stato(env.redis))["in_corso"] == []
+
+
+async def test_a_round_skipped_for_the_bench_is_busy_not_unreachable(env):
+    """While the bench holds the card the round gives up at once (skip and retry, never piling up): no call to the
+    PC, the news stay in the queue, the connector's health and the river are left alone."""
+    from smtrading.newsllm import regista
+
+    await env.news("Tesla news today", NOW - timedelta(hours=1))
+    async with regista.banco_esclusivo(env.redis, "modelli-valuta"):
+        res = await classify.classify_batch(env.sm, env.redis, mode="giro", now=NOW, limit=5)
+    assert res.occupata is True and res.unreachable is False and "banco di prova" in res.error
+    assert env.calls == [] and res.classified == 0
+    async with env.sm() as s:
+        assert (await s.get(Connector, "local_llm")).health_status != "error"
+    assert await pulses.counted(env.redis, pulses.NEWS_LLM) == []

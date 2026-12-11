@@ -24,7 +24,7 @@ from smtrading.fontieu import prompt, simboli
 from smtrading.fontieu import settings as fs
 from smtrading.fontieu.raccolta import PROVIDER, SUMMARY_KEY
 from smtrading.newsllm import adesso
-from smtrading.newsllm.client import LlmRejected, LlmUnavailable
+from smtrading.newsllm.client import GpuOccupata, LlmRejected, LlmUnavailable
 from smtrading.newsllm.settings import CONNECTOR
 from smtrading.storico.dati_models import NewsRow
 from smtrading.worker.jobstate import job_tick
@@ -142,7 +142,7 @@ async def traduci(sm: async_sessionmaker[AsyncSession], redis: Any, *, now: date
         except SMTError:
             out.error = "modello locale spento"
             return out
-        prep = dataclasses.replace(prep, config={**(prep.config or {}), "model": model})
+        prep = dataclasses.replace(prep, config={**(prep.config or {}), "model": model, "lavoro": LAVORO})
         news = await pending(s, redis, now, limit)
         if not news:
             return out
@@ -156,7 +156,7 @@ async def traduci(sm: async_sessionmaker[AsyncSession], redis: Any, *, now: date
                     await adesso.avanza(redis, LAVORO, fatti=out.tradotte + out.errori)
                     await job_tick()
                 except (LlmUnavailable, SMTError) as e:
-                    out.unreachable = isinstance(e, LlmUnavailable)
+                    out.unreachable = isinstance(e, LlmUnavailable) and not isinstance(e, GpuOccupata)
                     out.error = str(getattr(e, "message", None) or e)[:300]
                     break
     except SMTError as e:

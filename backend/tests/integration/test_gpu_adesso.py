@@ -189,7 +189,8 @@ async def test_endpoint_idle_shape_for_a_viewer(env, no_pc):
     r = await c.get("/api/elaborazioni-gpu/adesso")
     assert r.status_code == 200, r.text
     b = r.json()
-    assert set(b) == {"ora", "lavori", "prossimo", "modello", "stanotte", "ultima_ora", "ultime"}
+    assert set(b) == {"ora", "lavori", "prossimo", "modello", "stanotte", "ultima_ora", "ultime", "regista"}
+    assert b["regista"]["attivo"] is True and b["regista"]["banco"] is None
     assert b["lavori"] == []
     assert b["modello"]["stato"] == "spento"
     assert (b["modello"]["occupato"], b["modello"]["richieste_in_corso"]) == (None, None)
@@ -317,3 +318,41 @@ def test_estimates():
     assert stima_fine(15 * 1000, 15, start, end)["notti"] == 4  # 1000 min: 270 tonight, 360 + 360 + 10
     assert stima_fine(10, 0, start, end) == {"fine_stimata": None, "notti": None}
 
+
+
+async def test_endpoint_shows_the_regista_holder_queue_and_switches(env, no_pc):
+    """The «Regista» panel: the bench holding the card, the requests running and waiting by job, the last switches
+    and today's count (newsllm.regista)."""
+    import asyncio
+    import contextlib
+
+    from smtrading.newsllm import regista
+
+    redis = Redis.from_url(env.redis_url)
+    try:
+        await redis.delete(regista.BIGLIETTI, regista.SCHEDA, regista.CAMBI, regista.BANCO_KEY)
+        await regista._registra_cambio(redis, regista._clock(), {"da": "a", "a": "b", "perche": "attesa massima",
+                                                                 "lavoro": "documenti"})
+        inside, release = asyncio.Event(), asyncio.Event()
+
+        async def job():
+            async with regista.turno(redis, "riassunti", MODEL):
+                inside.set()
+                await release.wait()
+
+        t = asyncio.create_task(job())
+        await inside.wait()
+        b = (await (await _client(env)).get("/api/elaborazioni-gpu/adesso")).json()["regista"]
+        release.set()
+        await t
+        assert b["attivo"] is True and b["modello"] == MODEL
+        assert [(x["lavoro"], x["etichetta"], x["modello"]) for x in b["in_corso"]] == [
+            ("riassunti", "riassunti per gli agenti", MODEL)]
+        assert b["cambi"][0]["perche"] == "attesa massima" and b["cambi_oggi"] >= 1
+        async with regista.banco_esclusivo(redis, "modelli-valuta"):
+            b = (await (await _client(env)).get("/api/elaborazioni-gpu/adesso")).json()["regista"]
+        assert b["banco"]["chi"] == "modelli-valuta"
+    finally:
+        with contextlib.suppress(Exception):
+            await redis.delete(regista.BIGLIETTI, regista.SCHEDA, regista.CAMBI, regista.BANCO_KEY)
+        await redis.aclose()

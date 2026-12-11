@@ -5,13 +5,18 @@ llama-swap, or speaches (faster-whisper). Nothing is installed by SMTrading: see
 Config (`app_settings` `conferencecall.asr`, `settings.load_asr`): `base_url` (none: «non configurato», the audio
 calls wait in the queue), `model` (default DEFAULT_MODEL), `timeout_s` (default 1800: an hour of audio).
 
-`trascrivi` raises AsrUnavailable on any failure (plain Italian, never the address); `stato` never raises and never
+`trascrivi` waits its turn on the card (`newsllm.regista`, job «conference_call», the whisper model: llama-swap
+serves it as any other model) and raises AsrUnavailable on any failure (plain Italian, never the address); `stato` never raises and never
 sends audio (`/health`, then `/v1/models`)."""
 
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
+
+from smtrading.newsllm import regista
+
+LAVORO = "conference_call"  # its place in the GPU's queue
 
 DEFAULT_MODEL = "whisper-large-v3-turbo"
 TIMEOUT_S = 1800.0
@@ -45,9 +50,10 @@ class AsrConfig:
 
 
 class AsrClient:
-    def __init__(self, config: AsrConfig, http: httpx.AsyncClient) -> None:
+    def __init__(self, config: AsrConfig, http: httpx.AsyncClient, redis: Any = None) -> None:
         self.config = config
         self.http = http
+        self.redis = redis
 
     @property
     def configurato(self) -> bool:
@@ -61,9 +67,12 @@ class AsrClient:
         if language:
             data["language"] = language
         try:
-            r = await self.http.post(f"{self.config.base_url}/v1/audio/transcriptions", data=data,
-                                     files={"file": (filename or "audio", audio)},
-                                     timeout=httpx.Timeout(self.config.timeout_s, connect=CONNECT_TIMEOUT_S))
+            async with regista.turno(self.redis, LAVORO, self.config.model):
+                r = await self.http.post(f"{self.config.base_url}/v1/audio/transcriptions", data=data,
+                                         files={"file": (filename or "audio", audio)},
+                                         timeout=httpx.Timeout(self.config.timeout_s, connect=CONNECT_TIMEOUT_S))
+        except regista.Rinuncia as e:
+            raise AsrUnavailable(f"riconoscimento vocale in attesa della scheda: {e}") from None
         except httpx.HTTPError as e:  # never the URL
             raise AsrUnavailable(f"riconoscimento vocale non risponde ({type(e).__name__})") from None
         if r.status_code >= 400:

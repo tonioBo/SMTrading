@@ -13,7 +13,7 @@ Spec: `docs/superpowers/specs/2026-12-08-notizie-modello-locale-design.md` (appr
 
 | File | Cosa fa |
 |---|---|
-| `config.yaml` | i modelli serviti da llama-swap, `ttl` 600 s ciascuno: il 4B di oggi (`-ngl 99 -c 4096 -fa on -ctk q8_0 -ctv q8_0 -ub 256`, sul motore scelto con `-Motore`) e, solo col motore CUDA, i candidati per le notizie, due modelli per il codice e due per gli embedding (vedi sotto). Per ogni modello: memoria prevista, impostazioni del «ragionamento» e come regolare `--n-cpu-moe` / `-ngl` |
+| `config.yaml` | i modelli serviti da llama-swap, `ttl` 600 s ciascuno: il 4B di oggi (`-ngl 99 -c 4096 -fa on -ctk q8_0 -ctv q8_0 -ub 256`, sul motore scelto con `-Motore`) e, solo col motore CUDA, i candidati per le notizie, due modelli per il codice e due per gli embedding (vedi sotto). Per ogni modello: memoria prevista, impostazioni del «ragionamento» e come regolare `--n-cpu-moe` / `-ngl`. I modelli con una parte sul processore (`--n-cpu-moe`, o `-ngl` sotto il totale degli strati) usano al massimo 4 dei 6 core (`-t 4 -tb 4`, Matteo 11/12): a SMTrading ne restano 2 |
 | `install.ps1` | installa e registra l'avvio; `-Motore vulkan` (predefinito, la Radeon) o `-Motore cuda` (la NVIDIA, con whisper.cpp); `-CudaDir` la cartella della build CUDA; `-Scarica` scarica i file mancanti che hanno una fonte (modello per le immagini, modelli whisper); non avvia nulla senza `-StartNow` |
 | `../previsione/` | il servizio di previsione (Chronos, TimesFM), a parte: vedi «Motori in più» sotto |
 

@@ -4,7 +4,8 @@
 1. llama-swap's `/running` (reachable? model loaded or asleep?) → the connector's health and the state;
 2. `classificazione` on, a round due (ROUND_S after the last one: the spec's 15 minutes) and the model reachable →
    a round of the new news (`classify.classify_batch`, at most ROUND_MAX); while the model does not answer the
-   round stays due and runs as soon as it answers again;
+   round stays due and runs as soon as it answers again; so does a round whose turn on the card was given up
+   (`newsllm.regista`: the bench holds the card, or another model kept it past the news' limit): next minute;
 3. `sentinella` on → after each round, the alerts on the real-money holdings and watch (`alerts.sentinel_alerts`);
 4. Rome time in [BACKFILL_FROM, BACKFILL_TO) and the model answering, one batch of BACKFILL_BATCH per tick (about 15
    news a minute at 3–4 s each: «a basso ritmo»): `recupero` on and past news never read → a backfill batch
@@ -138,6 +139,8 @@ class NewsLlmJob:
                                     "esito": ("modello non raggiungibile: " + (res.error or "")) if res.unreachable
                                     else (res.error or "ok")}
             result["giro"] = res.classified
+            if res.occupata:  # the card was busy (the bench, another model): the round stays due, next minute
+                state["last_round_at"] = _iso(last) if last else None
             if sw["sentinella"]:
                 async with self._sm() as s:
                     told = await sentinel_alerts(s, self._redis, res.rows, now=now)

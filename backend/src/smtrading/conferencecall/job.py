@@ -117,7 +117,7 @@ class ConferenceCallJob:
             state["sec"] = await self._sec(now)
             state["ultimo_giro_sec_at"] = _iso(now)
         async with gateway.client_factory() as http:
-            asr = AsrClient(asr_cfg, http)
+            asr = AsrClient(asr_cfg, http, self._redis)
             async with self._sm() as s:
                 needs_asr = await servizio.audio_in_coda(s)
             if needs_asr:
@@ -186,7 +186,7 @@ class ConferenceCallJob:
             except SMTError as e:
                 raise _Retry(e.message) from None
         config = {**prep.config, "model": model, "timeout_s": LLM_TIMEOUT_S}
-        src = gateway.build(LocalLlm, config, http)
+        src = gateway.build(LocalLlm, config, http, self._redis)  # its turn on the card (newsllm.regista)
 
         async def chat(body: dict[str, Any]) -> str:
             try:

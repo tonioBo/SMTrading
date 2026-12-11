@@ -239,3 +239,22 @@ async def test_ripasso_waits_while_arrears_remain(env):
 async def _rows(env):
     async with env.sm() as s:
         return list((await s.scalars(select(NewsClassification).order_by(NewsClassification.id))).all())
+
+
+async def test_a_round_skipped_for_the_busy_card_stays_due(env):
+    """The bench holds the card (newsllm.regista): the round gives up at once and is tried again at the next tick,
+    not 15 minutes later; the model is not «non raggiungibile»."""
+    from smtrading.newsllm import regista
+
+    await switches(env, classificazione=True)
+    clock = Clock(DAY)
+    j = job(env, clock)
+    await env.news("Tesla news 1", DAY - timedelta(hours=1))
+    async with regista.banco_esclusivo(env.redis, "modelli-valuta"):
+        await j.tick()
+    st = await state(env)
+    assert await count(env) == 0 and "banco di prova" in st["ultimo_giro"]["esito"]
+    assert st["last_round_at"] is None and st["unreachable_since"] is None
+    clock.t = DAY + timedelta(minutes=1)
+    await j.tick()
+    assert await count(env) == 1
