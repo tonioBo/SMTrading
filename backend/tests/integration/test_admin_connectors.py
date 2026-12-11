@@ -619,11 +619,13 @@ async def test_alpaca_connector_needs_key_id_and_secret_key(admin):
     portal shows both (secret, masked) and the test names the missing ones."""
     c = admin.client
     row = next(x for x in (await c.get("/api/connectors")).json() if x["name"] == "alpaca")
-    assert row["config_fields"] == ["key_id", "secret_key", "historical_feed"]  # the last one is not required
+    assert row["config_fields"] == ["key_id", "secret_key", "historical_feed", "news_content"]  # the last two are not required
     assert row["secret_keys"] == ["key_id", "secret_key"]  # no stray api_key field
+    assert row["required_fields"] == ["key_id", "secret_key"]  # what the test checks as missing
     revolutx = next(x for x in (await c.get("/api/connectors")).json()
                     if x["name"] == "revolutx")
     assert revolutx["config_fields"] == ["api_key", "private_key_pem"]
+    assert revolutx["required_fields"] == ["api_key", "private_key_pem"]
 
     r = await c.post("/api/connectors/alpaca/test")
     assert r.status_code == 400, r.text
@@ -635,6 +637,22 @@ async def test_alpaca_connector_needs_key_id_and_secret_key(admin):
     r = await c.post("/api/connectors/alpaca/test")
     assert r.status_code == 400
     assert r.json()["message"] == "configurazione incompleta: inserisci Secret Key"
+
+
+async def test_required_fields_separate_from_optional_ones(admin):
+    """`required_fields` lists only the fields the connector cannot work without (the ones
+    the test names as missing), secret or not: the portal shows them together in the key
+    panel. `config_fields` keeps listing the optional ones too."""
+    rows = {x["name"]: x for x in (await admin.client.get("/api/connectors")).json()}
+    bluesky = rows["social_bluesky"]
+    assert bluesky["config_fields"] == ["handle", "app_password", "pds_url"]
+    assert bluesky["required_fields"] == ["handle", "app_password"]
+    assert bluesky["secret_keys"] == ["app_password"]
+    assert rows["fred"]["required_fields"] == []  # its key is optional
+    assert rows["yahoo"]["required_fields"] == []
+    r = await admin.client.post("/api/connectors/social_bluesky/test")
+    assert r.status_code == 400, r.text
+    assert r.json()["message"].startswith("configurazione incompleta: inserisci handle")
 
 
 async def test_connector_quotas_editable_with_usage(admin):

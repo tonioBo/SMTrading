@@ -836,6 +836,8 @@ export interface Connector {
   config_masked: Record<string, unknown>;
   /** config fields shown even when empty (besides `api_key` when `requires_key`) */
   config_fields: string[];
+  /** the fields the connector cannot work without, secret or not: shown together in the key panel (missing on an older api) */
+  required_fields?: string[];
   /** top-level config keys holding secrets (decided by the server) */
   secret_keys: string[];
   rate_limit_per_min: number | null;

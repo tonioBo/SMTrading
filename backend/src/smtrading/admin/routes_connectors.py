@@ -107,7 +107,8 @@ async def _dto(session: DbSession, c: Connector, redis=None) -> dict[str, Any]:
     requires_key = bool(cls and cls.requires_key)
     # the fields the portal shows even when empty (requires_key adds api_key client-side
     # when the provider declares none)
-    config_fields = [*getattr(cls, "config_fields", ()), *getattr(cls, "optional_config_fields", ())] if cls else []
+    required_fields = list(getattr(cls, "config_fields", ())) if cls else []
+    config_fields = [*required_fields, *getattr(cls, "optional_config_fields", ())] if cls else []
     # the top-level config keys the web app treats as secrets (never re-derived client-side)
     secret_keys = sorted(
         {k for k in config if is_secret(k)}
@@ -126,6 +127,9 @@ async def _dto(session: DbSession, c: Connector, redis=None) -> dict[str, Any]:
         "description": getattr(cls, "description", None) or None,
         "config_masked": config,
         "config_fields": config_fields,
+        # the fields the connector cannot work without (the test names them when missing),
+        # secret or not: the portal shows them together in the key panel
+        "required_fields": required_fields,
         "secret_keys": secret_keys,
         "rate_limit_per_min": c.rate_limit_per_min,
         "health_status": c.health_status,

@@ -57,16 +57,23 @@ export function capabilitySummary(c: Connector): string {
   return capitalize(classes.length ? `${list(caps)} di ${list(classes)}` : list(caps));
 }
 
-/** The connector's secret fields: the stored ones and those to show even when empty. */
-export function keyFields(c: Connector): string[] {
+/** The scalar fields the card shows: the stored ones and those to show even when empty. */
+function scalarFields(c: Connector): string[] {
   const stored = Object.keys(c.config_masked).filter((k) => isScalar(c.config_masked[k]));
-  return [...new Set([...stored, ...emptyFields(c)])].filter((k) => isSecret(c, k));
+  return [...new Set([...stored, ...emptyFields(c)])];
 }
 
-/** The other (non secret, scalar) fields: technical settings such as Alpaca's historical feed. */
+/** The key panel's fields: every required field (secret or not, e.g. Bluesky's handle) and the other secrets. */
+export function keyFields(c: Connector): string[] {
+  const required = c.required_fields ?? [];
+  const secrets = scalarFields(c).filter((k) => isSecret(c, k) && !required.includes(k));
+  return [...required, ...secrets];
+}
+
+/** The other (optional, non secret, scalar) fields: technical settings such as Alpaca's historical feed. */
 export function settingFields(c: Connector): string[] {
-  const stored = Object.keys(c.config_masked).filter((k) => isScalar(c.config_masked[k]));
-  return [...new Set([...stored, ...emptyFields(c)])].filter((k) => !isSecret(c, k));
+  const required = c.required_fields ?? [];
+  return scalarFields(c).filter((k) => !isSecret(c, k) && !required.includes(k));
 }
 
 const isSet = (v: unknown) => v !== null && v !== undefined && v !== "";

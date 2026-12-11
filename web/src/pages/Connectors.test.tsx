@@ -404,6 +404,48 @@ describe("Connectors", () => {
     expect(patches[0].body).toEqual({ config: { historical_feed: "sip" } });
   });
 
+  it("a required non-secret field (Bluesky's handle) is in the key panel with the password, not in the advanced settings", async () => {
+    server.use(
+      http.get("*/api/connectors", () =>
+        HttpResponse.json([
+          connector({
+            name: "social_bluesky",
+            data_source: true,
+            enabled: false,
+            config_masked: {},
+            config_fields: ["handle", "app_password", "pds_url"],
+            required_fields: ["handle", "app_password"],
+            secret_keys: ["app_password"],
+            health_status: "unknown",
+          }),
+        ]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp("/connettori");
+    const card = await screen.findByLabelText("Connettore social_bluesky");
+    expect(within(card).getByLabelText("Chiave")).toHaveTextContent("Mancanti");
+    await user.click(within(card).getByRole("button", { name: "Inserisci la chiave di social_bluesky" }));
+    const handle = within(card).getByLabelText(/Handle/);
+    expect(handle).toHaveAttribute("type", "text");
+    expect(within(card).getByLabelText(/App password/)).toHaveAttribute("type", "password");
+    expect(within(card).queryByLabelText(/Server PDS/)).not.toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "Avanzate" }));
+    const advanced = within(card).getByLabelText("Avanzate social_bluesky");
+    expect(within(advanced).getByLabelText(/Server PDS/)).toBeInTheDocument();
+    expect(within(advanced).queryByLabelText(/Handle/)).not.toBeInTheDocument();
+    expect(within(card).getAllByLabelText(/Handle/)).toHaveLength(1);
+
+    await user.type(handle, "me.bsky.social");
+    await user.type(within(card).getByLabelText(/App password/), "abcd-efgh-ijkl-mnop");
+    await user.click(within(card).getByRole("button", { name: "Salva" }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toEqual({
+      name: "social_bluesky",
+      body: { config: { handle: "me.bsky.social", app_password: "abcd-efgh-ijkl-mnop" } },
+    });
+  });
+
   it("marks unimplemented connectors and disables the switch", async () => {
     renderApp("/connettori");
     const card = await screen.findByLabelText("Connettore revolutx");
