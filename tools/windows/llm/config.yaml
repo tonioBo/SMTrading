@@ -4,8 +4,8 @@
 # a request for another model unloads the current one first (a swap: a few seconds from the SSD).
 # Paths with forward slashes: llama-swap splits `cmd` like a shell, where a backslash is an escape.
 #
-# The news models are the backend's whitelist (smtrading.newsllm.client.MODELS), the others (code, embeddings) are
-# client.OTHER_MODELS: a unit test checks both against this file. Thinking: checked on each model's Hugging Face card
+# The news models are the backend's whitelist (smtrading.newsllm.client.MODELS), the others (code, embeddings, images,
+# transcription) are client.OTHER_MODELS: a unit test checks both against this file. Thinking: checked on each model's Hugging Face card
 # and chat template on 10/12 (client.HYBRID_THINKING / ALWAYS_REASONING say what the backend sends).
 #
 # Engines (macros):
@@ -14,6 +14,10 @@
 # - `cuda`: the CUDA build for everything else, ONE place: install.ps1 -CudaDir (default D:\llm\llama.cpp-b13132-cuda,
 #   b13132 of 09/12; fallback -CudaDir D:\llm\llama.cpp-b13082-cuda, b13082 of 08/12) rewrites it. With -Motore vulkan
 #   install.ps1 drops the block «solo cuda» below (those models need the 16 GB NVIDIA card).
+# - `whisper`: whisper.cpp's server for the transcription models (official release b5907 of 20/11, CUDA 12.4 build:
+#   install.ps1 -Motore cuda downloads it to D:\llm\whisper.cpp-b5907-cuda). That build has no Blackwell code: the
+#   driver compiles its PTX on the first start (minutes) and keeps it in the CUDA cache; `CUDA_CACHE_MAXSIZE` (4 GiB)
+#   keeps the cache from dropping it, and install.ps1 warms it once.
 #
 # VRAM budget on the RTX 5060 Ti: 16 GB, ~0.8 GB taken by the Windows desktop, so ~15 GB for weights + KV cache +
 # compute buffers. A model that does not fit keeps part of its weights in the PC's RAM: MoE models with
@@ -28,6 +32,7 @@ logLevel: info
 macros:
   motore: D:/llm/llama.cpp-b13082/llama-server.exe
   cuda: D:/llm/llama.cpp-b13132-cuda/llama-server.exe
+  whisper: D:/llm/whisper.cpp-b5907-cuda/whisper-server.exe
 
 models:
   # Today's model (2.5 GB). On the RX 580 the flags are those that fit 4 GB (spike of 08/12); on the 16 GB card the
@@ -232,6 +237,47 @@ models:
       -m D:/llm/models/embeddinggemma-2-UD-Q6_K_XL.gguf
       --embedding
       -ngl 99 -c 8192 -b 8192 -ub 8192
+    checkEndpoint: /health
+    ttl: 600
+
+  # ---- NOT for the news: images and transcription ----------------------------------------------------------------
+  # Images (the bench's «visione»: a second opinion on our charts).
+  # Qwen3-VL 8B Instruct (dense 36 layers; Q8_0 8.7 GB + vision encoder mmproj F16 1.2 GB, Qwen's own GGUF files).
+  # Non-thinking. An image is ~1000 tokens: 16k context leaves room for a few. VRAM ~11 GiB with the KV cache.
+  qwen3-vl-8b-instruct:
+    cmd: >-
+      ${cuda}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/Qwen3VL-8B-Instruct-Q8_0.gguf
+      --mmproj D:/llm/models/mmproj-Qwen3VL-8B-Instruct-F16.gguf
+      -ngl 99 -c 16384 -fa on -ctk q8_0 -ctv q8_0
+    checkEndpoint: /health
+    ttl: 600
+
+  # Transcription (whisper.cpp): llama-swap routes POST /v1/audio/transcriptions by the form's `model`, so each model is
+  # its own whisper-server on that path (the OpenAI shape: SMTrading's clients and the bench call it there). Language
+  # per request (`language`), detected when a request leaves it out. One model in memory, as for the others.
+  # large-v3-turbo (1.6 GB, 4 decoder layers: fast; ~2 GB of VRAM): the default.
+  whisper-large-v3-turbo:
+    cmd: >-
+      ${whisper}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/ggml-large-v3-turbo.bin
+      -l auto --inference-path /v1/audio/transcriptions
+    env:
+      - "CUDA_CACHE_MAXSIZE=4294967296"
+    checkEndpoint: /health
+    ttl: 600
+
+  # large-v3 (3.1 GB, 32 decoder layers: slower, sometimes better on names and numbers; ~4 GB of VRAM).
+  whisper-large-v3:
+    cmd: >-
+      ${whisper}
+      --host 127.0.0.1 --port ${PORT}
+      -m D:/llm/models/ggml-large-v3.bin
+      -l auto --inference-path /v1/audio/transcriptions
+    env:
+      - "CUDA_CACHE_MAXSIZE=4294967296"
     checkEndpoint: /health
     ttl: 600
   # --- solo cuda: fine

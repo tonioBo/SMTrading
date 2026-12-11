@@ -4,6 +4,7 @@ server and fake engines; nothing real is called and nothing is written."""
 import io
 import json
 import math
+import re
 import wave
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,8 +57,10 @@ class Fonte:
         return {**self.report, "modello": modello}
 
 
-def server(chat=None, embed=None, voce_ok=True, asr=None, prevedi=None, seen=None, chat_status=200):
-    """One fake for every engine: llama-swap (chat, embeddings, logs), the voice service, whisper, the forecaster."""
+def server(chat=None, embed=None, voce_ok=True, asr=None, prevedi=None, seen=None, chat_status=200,
+           asr_path="/inference"):
+    """One fake for every engine: llama-swap (chat, embeddings, logs), the voice service, whisper (at `asr_path`:
+    a bare whisper-server's /inference, or /v1/audio/transcriptions as llama-swap serves it), the forecaster."""
     seen = seen if seen is not None else []
     spoken: dict[bytes, str] = {}
 
@@ -85,7 +88,8 @@ def server(chat=None, embed=None, voce_ok=True, asr=None, prevedi=None, seen=Non
             audio = wav(3.0 + 0.1 * len(spoken))  # a different length per sentence: the fake whisper knows it
             spoken[audio] = body["testo"]
             return httpx.Response(200, content=audio, headers={"content-type": "audio/wav"})
-        if path == "/inference":
+        if path == asr_path:
+            seen.append(("asr", dict(_form(req))))
             said = next(t for a, t in spoken.items() if a in req.content)
             return httpx.Response(200, json={"text": asr(said) if asr else said})
         if path == "/prevedi":
@@ -94,6 +98,12 @@ def server(chat=None, embed=None, voce_ok=True, asr=None, prevedi=None, seen=Non
         return httpx.Response(404)
 
     return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+def _form(req: httpx.Request) -> list[tuple[str, str]]:
+    """The plain fields of a multipart request (a file part has `; filename=` after its name: not matched)."""
+    return [(m.group(1).decode(), m.group(2).decode())
+            for m in re.finditer(rb'name="([^"]+)"\r\n\r\n([^\r]*)\r\n', req.content)]
 
 
 def ctx(http, fonte=None, **kw) -> Contesto:
@@ -147,6 +157,11 @@ def test_candidates_are_the_windows_config():
     assert usi.candidati("llm") == list(client.MODELS)
     assert set(usi.candidati("embedding")) == {m for m in cfg["models"] if "--embedding" in cfg["models"][m]["cmd"]}
     assert usi.candidati("visione") == [m for m in cfg["models"] if "--mmproj" in cfg["models"][m]["cmd"]]
+    assert usi.candidati("visione") == ["qwen3-vl-8b-instruct"]
+    assert usi.candidati("asr") == [m for m in cfg["models"] if "whisper-server" in cfg["macros"].get(
+        cfg["models"][m]["cmd"].split()[0].strip("${}"), "")]
+    assert usi.candidati("asr") == ["whisper-large-v3-turbo", "whisper-large-v3"]  # the default first
+    assert "moirai-2.0-r-small" not in usi.candidati("previsione")
     assert "ingenuo" in usi.candidati("previsione") and "kokoro" in usi.candidati("tts")
     assert usi.ammesso(usi.uso("visione"), "qwen3-14b")  # any chat model may be tried with images
     assert not usi.ammesso(usi.uso("riassunti"), "qwen3-embedding-4b")
@@ -382,6 +397,64 @@ async def test_trascrizione_wer_and_not_available_without_server():
     assert d["metriche"]["wer_pct"] > 40
 
 
+async def test_trascrizione_through_llama_swap_names_the_model():
+    """whisper.cpp under llama-swap (tools/windows/llm/config.yaml): the OpenAI path, the model in the form (llama-swap
+    picks the whisper-server by it), Italian, JSON. The voice round trip names the first ASR model."""
+    seen = []
+    async with server(seen=seen, asr_path="/v1/audio/transcriptions") as http:
+        d = (await prove.prova(ctx(http, voce_url="http://voce.test", asr_url="http://llm.test"),
+                               usi.uso("trascrizione"), "whisper-large-v3")).as_dict()
+        v = (await prove.prova(ctx(http, voce_url="http://voce.test", asr_url="http://llm.test"),
+                               usi.uso("voce"), "kokoro")).as_dict()
+    assert d["stato"] == "ok" and d["punteggio"] == 100.0
+    assert v["punteggio"] == 100.0
+    forms = [x[1] for x in seen if x[0] == "asr"]
+    assert forms[0] == {"model": "whisper-large-v3", "response_format": "json", "language": "it", "temperature": "0"}
+    assert forms[-1]["model"] == usi.ASR[0]
+    assert ("llm.test", "/inference") not in seen  # the OpenAI path answered: no fallback
+
+
+async def test_trascrizione_bare_whisper_server_fallback():
+    """A whisper-server started with its defaults has only /inference: the bench falls back to it."""
+    seen = []
+    async with server(seen=seen) as http:
+        d = (await prove.prova(ctx(http, voce_url="http://voce.test", asr_url="http://asr.test"),
+                               usi.uso("trascrizione"), "whisper-large-v3-turbo")).as_dict()
+    assert d["stato"] == "ok" and d["punteggio"] == 100.0
+    assert ("asr.test", "/v1/audio/transcriptions") in seen and ("asr.test", "/inference") in seen
+
+
+@pytest.mark.parametrize("status", [400, 404])
+async def test_trascrizione_model_not_served_is_not_available(status):
+    """llama-swap without the whisper models (the Radeon config) refuses the model: «non disponibile», not a failure."""
+    voce = server()
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "llm.test":
+            return httpx.Response(status, text="could not find suitable inference handler for whisper-large-v3")
+        raise AssertionError(req.url)
+
+    async with voce as vhttp, httpx.AsyncClient(transport=httpx.MockTransport(handler)) as lhttp:
+        c = ctx(vhttp, voce_url="http://voce.test", asr_url="http://llm.test")
+        c.audio = [("Buongiorno a tutti.", wav())]  # the test audio already spoken
+        c.http = lhttp
+        d = (await prove.prova(c, usi.uso("trascrizione"), "whisper-large-v3")).as_dict()
+    assert d["stato"] == "non disponibile"
+    assert "whisper-large-v3" in d["motivo"] and "llm.test" in d["motivo"]
+
+
+async def test_previsione_model_not_served_is_not_available():
+    """The forecasting service answers 404 for a model it does not serve (Moirai): «non disponibile» with its reason."""
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"errore": "modello non servito: moirai (licenza non commerciale)"})
+
+    fonte = Fonte(barre={"SPY": trend()})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        d = (await prove.prova(ctx(http, fonte, simboli=["SPY"], previsione_url="http://prev.test"),
+                               usi.uso("previsione"), "chronos-2")).as_dict()
+    assert d["stato"] == "non disponibile" and "licenza non commerciale" in d["motivo"]
+
+
 def trend(n=400, start=100.0, step=0.5, wiggle=1.0):
     return [start + step * i + wiggle * math.sin(i) for i in range(n)]
 
@@ -454,7 +527,7 @@ def test_chart_is_a_png():
 # -- the run and the report --------------------------------------------------------------------------------------
 
 
-async def test_esegui_is_model_major_and_marks_kinds_without_candidates():
+async def test_esegui_is_model_major_and_marks_kinds_without_candidates(monkeypatch):
     order: list[str] = []
 
     def chat(body):
@@ -471,6 +544,7 @@ async def test_esegui_is_model_major_and_marks_kinds_without_candidates():
     assert emitted == out
     assert all(r["modello"] != "qwen3-embedding-4b" for r in out)  # not a chat model: skipped
 
+    monkeypatch.setattr(usi, "VISIONE", ())  # a config without an --mmproj model
     async with server() as http:
         out = await prove.esegui(ctx(http), [usi.uso("visione")], None)
     assert out == [{**out[0], "modello": "—", "stato": "non disponibile"}]

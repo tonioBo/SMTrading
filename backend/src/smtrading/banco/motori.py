@@ -4,10 +4,14 @@ count or river pulse is recorded) and only to read:
 - llama-swap (llm, visione, embedding): `/v1/chat/completions` through `newsllm.client.LocalLlm.chat_timed` (thinking
   off as the jobs ask it, reasoning stripped, llama-server's `timings`), `/v1/embeddings`, `/logs` for the VRAM;
 - the `voce` service (tts): `GET /salute` (its engines), `POST /parla` {testo, motore} → WAV;
-- a whisper.cpp server (asr): `POST /inference` (multipart `file`, `response_format=json`, `language=it`) → {text};
-- a forecasting service (previsione, to be built): `POST /prevedi` {modello, serie, orizzonte} → {previsione: [...]};
-  the baselines `ingenuo` (the last close) and `deriva` (the last close plus the mean daily change of the last
-  DERIVA_GIORNI days) run here.
+- whisper.cpp (asr): `POST /v1/audio/transcriptions` (multipart `file`, `model`, `response_format=json`,
+  `language=it`) → {text}, the OpenAI shape. llama-swap serves it (tools/windows/llm/config.yaml: one whisper-server per
+  model, picked by `model`, started with `--inference-path /v1/audio/transcriptions`), so --asr-url defaults to the
+  llama-swap URL; a bare whisper-server with its defaults has only `POST /inference` (same form, same answer): on a
+  404 the bench tries that too;
+- the forecasting service (previsione, tools/windows/previsione): `POST /prevedi` {modello, serie, orizzonte} →
+  {previsione: [...]}, 404 {errore} for a model it does not serve; the baselines `ingenuo` (the last close) and
+  `deriva` (the last close plus the mean daily change of the last DERIVA_GIORNI days) run here.
 
 An engine that is missing or not configured raises `NonDisponibile` (a plain Italian reason), one that does not answer
 `Irraggiungibile`: the run goes on with the next model."""
@@ -100,18 +104,29 @@ async def parla(ctx: Contesto, testo: str, motore: str | None) -> tuple[bytes, f
     return r.content, time.monotonic() - t0
 
 
-async def trascrivi(ctx: Contesto, audio: bytes) -> tuple[str, float]:
-    """(text, seconds) from the whisper.cpp server; NonDisponibile without --asr-url."""
+ASR_PATHS = ("/v1/audio/transcriptions", "/inference")  # llama-swap / OpenAI first, a bare whisper-server second
+
+
+async def trascrivi(ctx: Contesto, audio: bytes, modello: str | None = None) -> tuple[str, float]:
+    """(text, seconds) from whisper.cpp; NonDisponibile without --asr-url or when the server does not serve `modello`
+    (llama-swap without the whisper models answers 400/404)."""
     if not ctx.asr_url:
         raise NonDisponibile("nessun server di trascrizione (--asr-url): whisper.cpp non è ancora installato")
+    base = ctx.asr_url.rstrip("/")
+    form = {"model": modello, "response_format": "json", "language": "it", "temperature": "0"}
+    data = {k: v for k, v in form.items() if v is not None}
     t0 = time.monotonic()
-    try:
-        r = await ctx.http.post(f"{ctx.asr_url.rstrip('/')}/inference",
-                                files={"file": ("audio.wav", audio, "audio/wav")},
-                                data={"response_format": "json", "language": "it", "temperature": "0"},
-                                timeout=httpx.Timeout(ctx.timeout_s, connect=CONNECT_S))
-    except httpx.HTTPError as e:
-        raise Irraggiungibile(f"trascrizione ({type(e).__name__})") from None
+    for path in ASR_PATHS:
+        try:
+            r = await ctx.http.post(f"{base}{path}", files={"file": ("audio.wav", audio, "audio/wav")}, data=data,
+                                    timeout=httpx.Timeout(ctx.timeout_s, connect=CONNECT_S))
+        except httpx.HTTPError as e:
+            raise Irraggiungibile(f"trascrizione ({type(e).__name__})") from None
+        if r.status_code != 404:
+            break
+    if r.status_code in (400, 404):
+        raise NonDisponibile(f"trascrizione: {base} non serve «{modello or 'whisper'}» (HTTP {r.status_code}: "
+                             f"{r.text[:120]})")
     text = _json(r).get("text")
     if r.status_code != 200 or not isinstance(text, str):
         raise Irraggiungibile(f"trascrizione: HTTP {r.status_code}")
@@ -154,7 +169,10 @@ async def prevedi(ctx: Contesto, modello: str, serie: list[float], orizzonte: in
                                 timeout=httpx.Timeout(ctx.timeout_s, connect=CONNECT_S))
     except httpx.HTTPError as e:
         raise Irraggiungibile(f"servizio di previsione ({type(e).__name__})") from None
-    out = _json(r).get("previsione")
+    body = _json(r)
+    if r.status_code == 404:
+        raise NonDisponibile(f"servizio di previsione: {body.get('errore') or f'modello «{modello}» non servito'}")
+    out = body.get("previsione")
     if r.status_code != 200 or not isinstance(out, list) or len(out) != orizzonte:
         raise Irraggiungibile(f"servizio di previsione: HTTP {r.status_code}")
     try:

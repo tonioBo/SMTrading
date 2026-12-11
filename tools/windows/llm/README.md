@@ -14,7 +14,8 @@ Spec: `docs/superpowers/specs/2026-12-08-notizie-modello-locale-design.md` (appr
 | File | Cosa fa |
 |---|---|
 | `config.yaml` | i modelli serviti da llama-swap, `ttl` 600 s ciascuno: il 4B di oggi (`-ngl 99 -c 4096 -fa on -ctk q8_0 -ctv q8_0 -ub 256`, sul motore scelto con `-Motore`) e, solo col motore CUDA, i candidati per le notizie, due modelli per il codice e due per gli embedding (vedi sotto). Per ogni modello: memoria prevista, impostazioni del «ragionamento» e come regolare `--n-cpu-moe` / `-ngl` |
-| `install.ps1` | installa e registra l'avvio; `-Motore vulkan` (predefinito, la Radeon) o `-Motore cuda` (la NVIDIA); `-CudaDir` la cartella della build CUDA; non avvia nulla senza `-StartNow` |
+| `install.ps1` | installa e registra l'avvio; `-Motore vulkan` (predefinito, la Radeon) o `-Motore cuda` (la NVIDIA, con whisper.cpp); `-CudaDir` la cartella della build CUDA; `-Scarica` scarica i file mancanti che hanno una fonte (modello per le immagini, modelli whisper); non avvia nulla senza `-StartNow` |
+| `../previsione/` | il servizio di previsione (Chronos, TimesFM), a parte: vedi «Motori in più» sotto |
 
 ## Installazione
 
@@ -69,6 +70,10 @@ in Bitdefender → Protezione → Antivirus → Impostazioni → Gestisci eccezi
   `cudart`/`cublas`): Antivirus e Advanced Threat Defense; in più, come **file**, `llama-server.exe` di ciascuna;
 - **cartella** `D:\llm\models\` (i file .gguf, da 0,25 a 38 GB: la scansione all'apertura rallenta ogni caricamento):
   Antivirus;
+- **cartella** `D:\llm\whisper.cpp-b5907-cuda\` e, come **file**, il suo `whisper-server.exe`: Antivirus e Advanced
+  Threat Defense;
+- **cartella** `D:\llm\previsione\` (il servizio di previsione: `venv\Scripts\python.exe` e i modelli): Antivirus e
+  Advanced Threat Defense;
 - **Firewall**: nessuna regola in entrata. llama-swap ascolta solo su 127.0.0.1; se Bitdefender chiede di
   consentire `llama-swap.exe` o `llama-server.exe` sulla rete, rispondere **Consenti** solo per la rete privata.
 
@@ -116,8 +121,33 @@ Non per le notizie (nel config, ma la pagina non li propone): `qwen3-coder-30b-a
 (assistenti per il codice), `qwen3-embedding-4b` e `embeddinggemma-2` (embedding, `--embedding`: per raggruppare
 notizie simili, più avanti).
 
-In `D:\llm\models` ci sono anche `ggml-large-v3-turbo.bin` e `ggml-large-v3.bin`: modelli di **whisper.cpp**
-(trascrizione dell'audio), per un uso futuro. Non c'è ancora il programma che li usa e llama-swap non li serve.
+Altri usi (solo con `-Motore cuda`, la pagina delle notizie non li propone; li prova il «banco di prova»):
+
+| Nome in llama-swap | File | Note |
+|---|---|---|
+| `qwen3-vl-8b-instruct` | Qwen3VL-8B-Instruct-Q8_0.gguf (8,7 GB) + mmproj-Qwen3VL-8B-Instruct-F16.gguf (1,2 GB) | **immagini** (grafici): `--mmproj`, ~11 GB sulla scheda |
+| `whisper-large-v3-turbo` | ggml-large-v3-turbo.bin (1,6 GB, già in `D:\llm\models`) | **trascrizione**, il predefinito: veloce, ~2 GB |
+| `whisper-large-v3` | ggml-large-v3.bin (3,1 GB, già in `D:\llm\models`) | trascrizione, più lento, a volte più preciso |
+
+I due whisper li avvia llama-swap come gli altri (un modello alla volta), con il programma `whisper-server.exe` di
+whisper.cpp (release ufficiale b5907, build CUDA 12.4, in `D:\llm\whisper.cpp-b5907-cuda`: lo scarica `install.ps1
+-Motore cuda`, zip verificato con SHA-256). Rispondono su `POST /v1/audio/transcriptions` (forma OpenAI: campi `file`,
+`model`, `language`, `response_format`), lo stesso indirizzo di llama-swap.
+
+## Motori in più: trascrizione, immagini, previsioni
+
+| Motore | Dove ascolta | Dai container di SMTrading | Chi lo avvia |
+|---|---|---|---|
+| llama-swap: notizie, embedding, **immagini**, **trascrizione** | `127.0.0.1:8091` | `http://host.docker.internal:8091` (`/v1/chat/completions`, `/v1/embeddings`, `/v1/audio/transcriptions`) | attività «SMTrading llama-swap» |
+| **previsioni** (Chronos-Bolt small/base, Chronos-2, TimesFM 2.5) | `127.0.0.1:8093` | `http://host.docker.internal:8093` (`GET /salute`, `POST /prevedi`) | attività «SMTrading previsione» (`tools\windows\previsione\install.ps1`) |
+
+La porta 8099 la usa solo `install.ps1` per qualche minuto (il primo avvio di whisper.cpp). Il servizio di previsione
+tiene in memoria un modello alla volta (0,2–0,9 GB) e lo libera dopo 10 minuti senza richieste, come llama-swap; i
+pesi li scarica da Hugging Face a una revisione fissa, con dimensione e SHA-256 controllati. Moirai 2.0 non c'è:
+licenza non commerciale e una libreria che non funziona con la scheda nuova.
+
+Nel banco di prova (`modelli-valuta`) la trascrizione va da sola a llama-swap; le previsioni vogliono
+`--previsione-url http://host.docker.internal:8093` (oppure `SMT_PREVISIONE_URL` con lo stesso valore nel `.env`).
 
 ## Giorno dell'arrivo della scheda NVIDIA (RTX 5060 Ti 16 GB)
 
@@ -145,7 +175,9 @@ conoscono, SMTrading sa usare i modelli nuovi. Finché la scheda non c'è non ca
    **«CUDA Version: 13.5» o un numero più alto**. Se mostra meno di 13.5, il driver è troppo vecchio: aggiornarlo.
 8. **Bitdefender**: aggiungere le eccezioni (Protezione → Antivirus → Impostazioni → Gestisci eccezioni) per le
    cartelle `D:\llm\llama.cpp-b13132-cuda\` e `D:\llm\llama.cpp-b13082-cuda\` e per il file `llama-server.exe` di
-   ciascuna (Antivirus e Advanced Threat Defense), come per le altre cartelle di `D:\llm` sopra.
+   ciascuna (Antivirus e Advanced Threat Defense), come per le altre cartelle di `D:\llm` sopra; lo stesso per
+   `D:\llm\whisper.cpp-b5907-cuda\` (con `whisper-server.exe`) e `D:\llm\previsione\` (le crea lo script: se
+   Bitdefender blocca qualcosa ai punti 9–11, aggiungerle e rilanciare).
 9. **Il comando**: aprire un PowerShell normale in questa cartella (`tools\windows\llm` del repository) e lanciare
 
    ```powershell
@@ -155,7 +187,25 @@ conoscono, SMTrading sa usare i modelli nuovi. Finché la scheda non c'è non ca
    Deve finire con «Config scritto e valido (motore cuda)» e «llama-swap risponde: OK». Gli avvisi «Modello …
    lasciato fuori» vogliono dire che un download non è finito: rilanciare lo stesso comando più tardi. Se si ferma con
    un errore, dirlo a Claude. Da qui il modello 4B di oggi gira già sulla NVIDIA.
-10. Scrivere a Claude su Telegram «scheda montata».
+   La prima volta scarica anche whisper.cpp (735 MB) e lo «riscalda»: fino a 20 minuti di attesa, è normale.
+10. **Il modello per le immagini** (9,9 GB, una volta sola), stesso PowerShell:
+
+    ```powershell
+    powershell -ExecutionPolicy Bypass -File .\install.ps1 -Motore cuda -Scarica -StartNow
+    ```
+
+    Scarica i file che mancano (`ok: … scaricato e verificato`); se il download si interrompe, rilanciarlo: riprende.
+11. **Il servizio di previsione**: serve **Python 3.12** (da python.org, «Windows installer (64-bit)», con il «py
+    launcher»; se c'è già, saltare). Poi, in un PowerShell normale nella cartella `tools\windows\previsione`:
+
+    ```powershell
+    powershell -ExecutionPolicy Bypass -File .\install.ps1 -Prova -StartNow
+    ```
+
+    Scarica torch (circa 3 GB) e i modelli (2,4 GB), li prova uno per uno (`ok: chronos-bolt-small su NVIDIA GeForce
+    RTX 5060 Ti: …`) e deve finire con «Il servizio di previsione risponde». La riga «torch vede la scheda: NVIDIA
+    GeForce RTX 5060 Ti» dice che usa la scheda.
+12. Scrivere a Claude su Telegram «scheda montata».
 
 ### Cosa fa Claude
 
@@ -173,7 +223,8 @@ conoscono, SMTrading sa usare i modelli nuovi. Finché la scheda non c'è non ca
    **Tutti gli altri usi** (riassunti, documenti, chat, traduzione, podcast, voce, trascrizione, previsioni,
    grafici, ricerca per somiglianza…: le idee della scheda) con il «banco di prova», sempre senza scrivere nulla:
    `python -m smtrading.cli modelli-valuta --elenco` (usi, tipo di modello, candidati), poi
-   `python -m smtrading.cli modelli-valuta --tutti-gli-usi --tutti --out /tmp/banco.json` (o `--uso … --modello …`);
+   `python -m smtrading.cli modelli-valuta --tutti-gli-usi --tutti --previsione-url http://host.docker.internal:8093
+   --out /tmp/banco.json` (o `--uso … --modello …`; trascrizione e immagini passano da llama-swap);
    per ogni uso una tabella con punteggio, secondi, token/s, VRAM e un «consigliato» (un suggerimento). Spec:
    `docs/superpowers/specs/2026-12-11-banco-prova-modelli-design.md`.
 3. Guarda a mano i disaccordi su «grave» (chi ha ragione, il 4B o il candidato?) e manda a Matteo su Telegram il

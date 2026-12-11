@@ -59,6 +59,9 @@ OTHER_MODELS: dict[str, str] = {
     "qwen3-coder-next": "codice",
     "qwen3-embedding-4b": "embedding",
     "embeddinggemma-2": "embedding",
+    "qwen3-vl-8b-instruct": "visione",
+    "whisper-large-v3-turbo": "trascrizione",
+    "whisper-large-v3": "trascrizione",
 }
 # Hybrid models whose template turns thinking off with `enable_thinking: false` (llama-swap also starts them with
 # `--reasoning off`). Gemma 4 and Qwen3.5 already default to off, Qwen3/3.6/3.8/4 default to on.

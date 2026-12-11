@@ -13,9 +13,15 @@
               the NVIDIA driver is installed (nvidia-smi).
      The CUDA build is ONE folder, -CudaDir: default D:\llm\llama.cpp-b13132-cuda (b13132, 09/12); the fallback is
      -CudaDir D:\llm\llama.cpp-b13082-cuda (b13082, 08/12).
+     With -Motore cuda also whisper.cpp's server (transcription, served by llama-swap too): the official release b5907,
+     CUDA 12.4 build, in -WhisperDir (default D:\llm\whisper.cpp-b5907-cuda): kept when whisper-server.exe is there,
+     otherwise downloaded and checked (pinned SHA-256 of the zip, the one GitHub shows for the asset). The first time
+     (or with -RiscaldaWhisper) it starts it once and transcribes a second of silence: that build has no Blackwell
+     code, the driver compiles it on that first start (minutes) and keeps it in the CUDA cache.
   3. Checks that every llama-server.exe and model file the config names is there (every part of a split model), and
      that each known model file has its full size (a download still running or broken is refused); with -VerificaSha also its SHA-256 (slow: about
-     a minute for 18 GB).
+     a minute for 18 GB). With -Scarica, a missing file that has a source below (the vision model, the whisper
+     models) is downloaded first from Hugging Face at a fixed revision, and its size and SHA-256 are checked.
   4. Writes D:\llm\llama-swap\config.yaml and validates it (llama-swap -validate).
   5. Registers the scheduled task «SMTrading llama-swap»: at logon of the current user, hidden, listening only on
      127.0.0.1:8091 (SMTrading's containers reach it as host.docker.internal:8091). Restarts if it stops.
@@ -30,11 +36,14 @@ param(
     [ValidateSet("vulkan", "cuda")]
     [string]$Motore = "vulkan",
     [string]$CudaDir = "D:\llm\llama.cpp-b13132-cuda",   # the CUDA build; fallback D:\llm\llama.cpp-b13082-cuda
+    [string]$WhisperDir = "D:\llm\whisper.cpp-b5907-cuda",   # whisper.cpp's server (transcription), -Motore cuda
     [string]$Dir = "D:\llm\llama-swap",
     [string]$LlamaServer = "",   # the 4B model's llama-server.exe; empty: the one of -Motore
     [string]$Model = "D:\llm\models\qwen3-4b-instruct-2507-q4_k_m-unsloth.gguf",
     [string]$Listen = "127.0.0.1:8091",
     [switch]$VerificaSha,
+    [switch]$Scarica,
+    [switch]$RiscaldaWhisper,
     [switch]$StartNow
 )
 $ErrorActionPreference = "Stop"
@@ -46,6 +55,10 @@ $ZipSha256 = "1ae52ba9677996de6397e32adafaaf4eaad7e114730f461bf06997ab2cef8b2c" 
 $ExeSha256 = "72e4db880619e19aa99936d2883ccefb1756494b46dd5ab8f222100bef95d546"  # llama-swap.exe inside it
 $TaskName = "SMTrading llama-swap"
 $CudaServer = Join-Path $CudaDir "llama-server.exe"         # official win-cuda-13.5-x64 build + cudart
+$WhisperServer = Join-Path $WhisperDir "whisper-server.exe"
+$WhisperAsset = "whisper-bin-win-cuda-12.4.0-x64.zip"        # the newest Windows x64 CUDA build of whisper.cpp
+$WhisperUrl = "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/$WhisperAsset"
+$WhisperZipSha256 = "34f872ce724ca1ff0a4afca481853e5ee74250f8cb22153e499f953562846039"
 $Engines = @{
     vulkan = "D:\llm\llama.cpp-b13082\llama-server.exe"        # official b13082 win-vulkan-x64 (08/12)
     cuda   = $CudaServer
@@ -72,6 +85,17 @@ $KnownModels = @{
     "Qwen3-Coder-Next-UD-IQ4_XS.gguf" = @(38429272064, "abf56d7fe8a0a99c15d220c13de4aa57b69cfba6ef4c2a007b56e34d7b40cd11")
     "Qwen3-Embedding-4B-Q8_0.gguf" = @(4279660224, "b60ae5ce2dd6a0b77f82cadf21def1f310a3e10cde380ad0081b07a9d416949d")
     "embeddinggemma-2-UD-Q6_K_XL.gguf" = @(248812032, "dc84f042bc3ffbe6122b3b38b2fb299d66f5f37b276c9d458db85d4a4f1e6ba3")
+    "Qwen3VL-8B-Instruct-Q8_0.gguf" = @(8709519456, "0d264b3941185d00a74f75c4245521dae088ff1efc90ab8d1754e83f5844adb0")
+    "mmproj-Qwen3VL-8B-Instruct-F16.gguf" = @(1159029824, "ca524100ebf825c9a870db1c580d03879e0da0ab2541697e2458e64891cf9d38")
+    "ggml-large-v3-turbo.bin" = @(1624555275, "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69")
+    "ggml-large-v3.bin" = @(3095033483, "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2")
+}
+# Where -Scarica takes a missing file from: Hugging Face at a fixed commit (the files above came from these repos).
+$Sources = @{
+    "Qwen3VL-8B-Instruct-Q8_0.gguf" = "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/f982a07559d4a2f6c8744d840bf6fccab30eea96/Qwen3VL-8B-Instruct-Q8_0.gguf"
+    "mmproj-Qwen3VL-8B-Instruct-F16.gguf" = "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/f982a07559d4a2f6c8744d840bf6fccab30eea96/mmproj-Qwen3VL-8B-Instruct-F16.gguf"
+    "ggml-large-v3-turbo.bin" = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo.bin"
+    "ggml-large-v3.bin" = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3.bin"
 }
 if (-not $LlamaServer) { $LlamaServer = $Engines[$Motore] }
 
@@ -114,23 +138,44 @@ if ((Test-Path -LiteralPath $Exe) -and ((Get-Sha256 $Exe) -eq $ExeSha256)) {
 if ($Motore -eq "cuda" -and -not (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) {
     throw "-Motore cuda: nvidia-smi non trovato. Installa prima il driver NVIDIA (e riavvia), poi riprova."
 }
+$WhisperNew = $false
+if ($Motore -eq "cuda" -and -not (Test-Path -LiteralPath $WhisperServer)) {
+    $Tmp = Join-Path $env:TEMP "whisper.cpp-b5907"
+    New-Item -ItemType Directory -Force -Path $Tmp | Out-Null
+    $Zip = Join-Path $Tmp $WhisperAsset
+    Write-Host "Scarico whisper.cpp b5907 ($WhisperAsset, 735 MB) dalla release ufficiale…"
+    & curl.exe -L --fail --retry 3 -o $Zip $WhisperUrl
+    if ($LASTEXITCODE -ne 0) { throw "Download di whisper.cpp non riuscito (curl $LASTEXITCODE)." }
+    $got = Get-Sha256 $Zip
+    if ($got -ne $WhisperZipSha256) { throw "SHA-256 dello zip di whisper.cpp sbagliato: $got (atteso $WhisperZipSha256). Non installo." }
+    $Out = Join-Path $Tmp "x"
+    Expand-Archive -LiteralPath $Zip -DestinationPath $Out -Force
+    $Rel = Join-Path $Out "Release"
+    if (-not (Test-Path -LiteralPath (Join-Path $Rel "whisper-server.exe"))) { throw "whisper-server.exe non trovato nello zip." }
+    New-Item -ItemType Directory -Force -Path $WhisperDir | Out-Null
+    Copy-Item -Path (Join-Path $Rel "*") -Destination $WhisperDir -Recurse -Force
+    Remove-Item -Recurse -Force -LiteralPath $Tmp
+    Write-Host "whisper.cpp b5907 (CUDA 12.4) installato: $WhisperDir"
+    $WhisperNew = $true
+}
 $Source = Join-Path $PSScriptRoot "config.yaml"
 $text = Get-Content -Raw -Encoding UTF8 -LiteralPath $Source
 $text = $text.Replace("motore: D:/llm/llama.cpp-b13082/llama-server.exe", "motore: " + ($LlamaServer -replace '\\', '/'))
 $text = $text.Replace("D:/llm/models/qwen3-4b-instruct-2507-q4_k_m-unsloth.gguf", ($Model -replace '\\', '/'))
 $text = $text.Replace("cuda: D:/llm/llama.cpp-b13132-cuda/llama-server.exe", "cuda: " + ($CudaServer -replace '\\', '/'))
+$text = $text.Replace("whisper: D:/llm/whisper.cpp-b5907-cuda/whisper-server.exe", "whisper: " + ($WhisperServer -replace '\\', '/'))
 $cudaBlock = '(?s)\r?\n[ \t]*# --- solo cuda: inizio.*?# --- solo cuda: fine[^\r\n]*'
 if (-not [regex]::IsMatch($text, $cudaBlock)) { throw "config.yaml: blocco «solo cuda» non trovato." }
 if ($Motore -eq "vulkan") {
     $text = [regex]::Replace($text, $cudaBlock, "")
-    $text = $text -replace '(?m)^[ \t]*cuda: .*\r?\n', ''   # the macro no model uses any more
+    $text = $text -replace '(?m)^[ \t]*(cuda|whisper): .*\r?\n', ''   # the macros no model uses any more
 }
 
 # 3. every file the config names: the engines must be there; a model whose file is missing or not yet complete
 #    (a download still running) is left out of the config with a warning, except the 4B one of today
 function Get-Files([string]$Code) {
     [regex]::Matches(($Code -split "\r?\n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n",
-                     '[A-Za-z]:/[^\s"'']+\.(exe|gguf)') | ForEach-Object {
+                     '[A-Za-z]:/[^\s"'']+\.(exe|gguf|bin)') | ForEach-Object {
         $f = $_.Value
         $split = [regex]::Match($f, '-00001-of-(\d{5})\.gguf$')   # a split model: -m names the first part
         if ($split.Success) {
@@ -139,8 +184,25 @@ function Get-Files([string]$Code) {
         } else { $f }
     } | Sort-Object -Unique
 }
+function Get-ModelFile([string]$Path) {   # -Scarica: a missing file with a source, downloaded and checked
+    $name = Split-Path -Leaf $Path
+    $known = $KnownModels[$name]
+    if (-not $Sources[$name] -or -not $known) { return }
+    $part = "$Path.part"   # curl -C - resumes a download stopped halfway
+    Write-Host "Scarico $name ($([math]::Round($known[0] / 1GB, 1)) GB) da Hugging Face…"
+    & curl.exe -L --fail --retry 3 -C - -o $part $Sources[$name]
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Download di $name non riuscito (curl $LASTEXITCODE): rilanciare."; return }
+    if ((Get-Item -LiteralPath $part).Length -ne $known[0] -or (Get-Sha256 $part) -ne $known[1]) {
+        Remove-Item -LiteralPath $part -Force
+        Write-Warning "$name scaricato ma diverso da quello atteso (dimensione o SHA-256): cancellato."
+        return
+    }
+    Move-Item -LiteralPath $part -Destination $Path -Force
+    Write-Host "ok: $name scaricato e verificato"
+}
 function Test-ModelFile([string]$File) {   # $null when fine, else why not
     $p = $File -replace '/', '\'
+    if ($Scarica -and -not (Test-Path -LiteralPath $p)) { Get-ModelFile $p }
     if (-not (Test-Path -LiteralPath $p)) { return "manca $p" }
     $known = $KnownModels[(Split-Path -Leaf $p)]
     if ($known) {
@@ -191,9 +253,40 @@ Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Se
     -Force | Out-Null
 Write-Host "Attività pianificata «$TaskName» registrata (all'accesso, nascosta)."
 
+# 4b. whisper.cpp warmed once: started alone on a spare port, a second of silence transcribed (the CUDA kernels
+#     compiled by the driver and kept in its cache), then stopped
+if ($Motore -eq "cuda" -and ($WhisperNew -or $RiscaldaWhisper)) {
+    $wm = "D:\llm\models\ggml-large-v3-turbo.bin"
+    if (-not (Test-Path -LiteralPath $wm)) { Write-Warning "Manca ${wm}: whisper.cpp non riscaldato." } else {
+        $env:CUDA_CACHE_MAXSIZE = "4294967296"
+        $wav = Join-Path $env:TEMP "smt-silenzio.wav"
+        $ms = New-Object System.IO.MemoryStream; $bw = New-Object System.IO.BinaryWriter($ms)
+        $bw.Write([Text.Encoding]::ASCII.GetBytes("RIFF")); $bw.Write([int](36 + 32000)); $bw.Write([Text.Encoding]::ASCII.GetBytes("WAVEfmt "))
+        $bw.Write([int]16); $bw.Write([int16]1); $bw.Write([int16]1); $bw.Write([int]16000); $bw.Write([int]32000)
+        $bw.Write([int16]2); $bw.Write([int16]16); $bw.Write([Text.Encoding]::ASCII.GetBytes("data")); $bw.Write([int]32000)
+        $bw.Write((New-Object byte[] 32000)); $bw.Flush(); [IO.File]::WriteAllBytes($wav, $ms.ToArray())
+        Write-Host "Riscaldo whisper.cpp sulla scheda (la prima volta il driver compila: fino a 20 minuti)…"
+        $wp = Start-Process -FilePath $WhisperServer -ArgumentList "--host 127.0.0.1 --port 8099 -m `"$wm`" -l it" `
+            -WindowStyle Hidden -PassThru
+        $ok = $false
+        foreach ($i in 1..240) {
+            Start-Sleep -Seconds 5
+            if ($wp.HasExited) { break }
+            try { if ((Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:8099/health" -TimeoutSec 5).StatusCode -eq 200) { $ok = $true; break } } catch {}
+        }
+        if ($ok) {
+            & curl.exe -s --fail --max-time 1200 -F "file=@$wav" -F "response_format=json" http://127.0.0.1:8099/inference | Out-Null
+            if ($LASTEXITCODE -eq 0) { Write-Host "whisper.cpp pronto sulla scheda." } else { $ok = $false }
+        }
+        if (-not $wp.HasExited) { Stop-Process -Id $wp.Id -Force }
+        Remove-Item -LiteralPath $wav -Force -ErrorAction SilentlyContinue
+        if (-not $ok) { Write-Warning "whisper.cpp non ha risposto: rilanciare con -RiscaldaWhisper; se ancora no, dirlo a Claude." }
+    }
+}
+
 if ($StartNow) {  # stopped first: a running llama-swap would keep the old config (and the old engine)
     Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-    Get-Process -Name llama-server, llama-swap -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-Process -Name llama-server, whisper-server, llama-swap -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
     Start-ScheduledTask -TaskName $TaskName
     Start-Sleep -Seconds 3

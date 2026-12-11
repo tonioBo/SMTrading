@@ -110,7 +110,8 @@ async def test_elenco_lists_uses_kinds_and_candidates(patched):
     assert set(by_id) == {u.id for u in usi.USI}
     assert by_id["sentiment"]["tipo"] == "llm" and "qwen3-14b" in by_id["sentiment"]["candidati"]
     assert by_id["simili"]["candidati"] == usi.candidati("embedding")
-    assert by_id["visione"]["candidati"] == []
+    assert by_id["visione"]["candidati"] == ["qwen3-vl-8b-instruct"]
+    assert by_id["trascrizione"]["candidati"] == ["whisper-large-v3-turbo", "whisper-large-v3"]
     assert by_id["sentiment"]["idee"] == [9, 38]
     assert set(out["non_coperti"]) == {str(i) for i in usi.NON_COPERTI}
 
@@ -152,3 +153,32 @@ async def test_unreachable_model_exit_1(patched):
         code, _ = await cli.run_modelli_valuta(parse("--uso", "sentiment", "--modello", "qwen3-14b"), Maker(), http,
                                                now=NOW, out=io.StringIO())
     assert code == 1
+
+
+async def test_engine_urls_default_to_llama_swap_and_settings(patched, monkeypatch):
+    """Without --asr-url the transcription goes to llama-swap (it serves the whisper models); --previsione-url wins
+    over nothing (its default comes from SMT_PREVISIONE_URL in `run`)."""
+    got = []
+
+    async def esegui(ctx, scelti, modelli, emit, progress):
+        got.append(ctx)
+        return []
+
+    monkeypatch.setattr(cli.banco_prove, "esegui", esegui)
+    async with http_ok() as http:
+        await cli.run_modelli_valuta(parse("--uso", "trascrizione", "--tutti"), Maker(), http, now=NOW)
+        await cli.run_modelli_valuta(parse("--uso", "trascrizione", "--tutti", "--asr-url", "http://asr.test",
+                                           "--previsione-url", "http://prev.test"), Maker(), http, now=NOW)
+    assert got[0].asr_url == "http://llm.test" and got[0].previsione_url is None
+    assert got[1].asr_url == "http://asr.test" and got[1].previsione_url == "http://prev.test"
+
+
+def test_previsione_url_setting(monkeypatch):
+    from smtrading.common.config import Settings
+
+    monkeypatch.setenv("SMT_PREVISIONE_URL", "http://host.docker.internal:8093")
+    s = Settings(database_url="x", redis_url="x", master_key="x", admin_email="x", admin_password="x")
+    assert s.previsione_url == "http://host.docker.internal:8093"
+    monkeypatch.delenv("SMT_PREVISIONE_URL")
+    assert Settings(database_url="x", redis_url="x", master_key="x", admin_email="x", admin_password="x",
+                    _env_file=None).previsione_url is None
