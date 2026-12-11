@@ -98,6 +98,19 @@ describe("Adesso", () => {
     expect(screen.getByTestId("adesso-fine")).toHaveTextContent("verso le 05:20");
   });
 
+  it("the ripasso: a batch with the archive left, and tonight's re-read news", async () => {
+    vi.setSystemTime(new Date("2026-12-10T03:00:00Z"));
+    await show(adesso({
+      lavori: [{ lavoro: "ripasso", iniziato_at: "2026-12-10T02:59:50Z", aggiornato_at: null, fatti: 4, totale: 4800,
+        fase: null, edizione: null }],
+      stanotte: { ...adesso().stanotte, in_corso: true,
+        ripasso: { acceso: true, da_fare: 4800, rilette: 361, errori: 1 } },
+    }));
+    expect(screen.getByTestId("adesso-ripasso")).toHaveTextContent("Ripasso dell'archivio con il modello nuovo");
+    expect(screen.getByTestId("adesso-ripasso")).toHaveTextContent("4 di 4.800");
+    expect(screen.getByTestId("adesso-ripasso-notte")).toHaveTextContent("361 rilette, 1 errori · rimangono 4.800");
+  });
+
   it("a podcast episode and its phase", async () => {
     await show(adesso({ lavori: [{ lavoro: "podcast", iniziato_at: "2026-12-09T21:30:00Z", aggiornato_at: null,
       fatti: 0, totale: null, fase: "voce", edizione: "usa" }] }));

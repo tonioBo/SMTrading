@@ -98,7 +98,11 @@ function Lavoro({ l, now }: { l: Adesso["lavori"][number]; now: Date }) {
       </div>
     );
   }
-  const what = l.lavoro === "giro" ? "Giro di classificazione delle notizie nuove" : "Recupero notturno: un lotto di notizie passate";
+  const what = l.lavoro === "giro"
+    ? "Giro di classificazione delle notizie nuove"
+    : l.lavoro === "ripasso"
+      ? "Ripasso dell'archivio con il modello nuovo"
+      : "Recupero notturno: un lotto di notizie passate";
   const fatti = l.fatti ?? 0;
   const totale = l.totale ?? 0;
   return (
@@ -188,6 +192,11 @@ function Stanotte({ a, now }: { a: Adesso; now: Date }) {
       </Row>
       <Row label="Fine stimata" testId="adesso-fine">{fine}</Row>
       <Row label="Avvisi inviati oggi">{num(s.avvisi_oggi)}</Row>
+      {s.ripasso && (s.ripasso.acceso || s.ripasso.rilette > 0) && (
+        <Row label="Ripasso dell'archivio" testId="adesso-ripasso-notte">
+          {num(s.ripasso.rilette)} rilette, {num(s.ripasso.errori)} errori · rimangono {num(s.ripasso.da_fare)}
+        </Row>
+      )}
     </div>
   );
 }

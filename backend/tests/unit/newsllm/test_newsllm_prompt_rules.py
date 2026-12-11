@@ -20,7 +20,7 @@ def test_body_has_free_symbol_schema_and_twelve_examples():
     assert body["model"] == "qwen3-4b-instruct-2507"
     assert body["temperature"] == 0
     msgs = body["messages"]
-    assert len(msgs) == 26 and msgs[0]["role"] == "system"
+    assert len(msgs) == 28 and msgs[0]["role"] == "system"
     assert msgs[-1] == {"role": "user", "content": "Titolo: Tesla Falls 3% as BNP Paribas Downgrades\n"
                                                     "Etichette della fonte: BNP.PA"}
     schema = body["response_format"]["json_schema"]["schema"]
@@ -38,12 +38,51 @@ def test_body_has_free_symbol_schema_and_twelve_examples():
     assert json.loads(msgs[i + 1]["content"])["grave_negativa"] is True
     # the same bank cutting only the price target: same subject, not grave
     j = next(i for i, m in enumerate(msgs) if m["role"] == "user" and "Barclays cuts Ford price target" in m["content"])
-    assert json.loads(msgs[j + 1]["content"]) | {"motivo": ""} == {
+    barclays = json.loads(msgs[j + 1]["content"])
+    assert barclays["titoli"] == [{"simbolo": "F", "ruolo": "principale", "direzione": "negativa"}]
+    assert {k: v for k, v in barclays.items() if k not in ("riassunto", "titoli")} | {"motivo": ""} == {
         "motivo": "", "simbolo": "F", "tipo": "giudizio_analisti", "direzione": "negativa", "grave_negativa": False,
         "importanza": 2}
     assert "mai la banca" in msgs[0]["content"]
-    assert prompt.PROMPT_VERSION == "r2-libero-2"
+    assert prompt.PROMPT_VERSION == "r3-arricchito-1"
     assert prompt.request_body("m", "t", [])["messages"][-1]["content"].endswith("Etichette della fonte: nessuna")
+
+
+def test_r3_schema_asks_riassunto_and_titoli_and_every_example_parses():
+    body = prompt.request_body("m", "Apple buys a supplier", ["AAPL"])
+    schema = body["response_format"]["json_schema"]["schema"]
+    assert {"riassunto", "titoli"} <= set(schema["required"])
+    item = schema["properties"]["titoli"]["items"]
+    assert item["properties"]["ruolo"]["enum"] == list(prompt.RUOLI)
+    assert prompt.RUOLI == ("principale", "concorrente", "fornitore", "cliente", "acquirente", "acquisito", "citato")
+    assert body["max_tokens"] == prompt.MAX_TOKENS >= 400
+    for m in body["messages"]:
+        if m["role"] == "assistant":
+            card = prompt.parse_answer(m["content"])
+            assert card.riassunto and len(card.riassunto) <= prompt.RIASSUNTO_MAX
+    assert "riassunto" in body["messages"][0]["content"] and "titoli" in body["messages"][0]["content"]
+
+
+def test_text_goes_in_the_question_only_when_given():
+    with_text = prompt.request_body("m", "Tesla cuts outlook", ["TSLA"], "Tesla lowered its delivery outlook.")
+    assert with_text["messages"][-1]["content"] == ("Titolo: Tesla cuts outlook\nEtichette della fonte: TSLA\n"
+                                                   "Testo: Tesla lowered its delivery outlook.")
+    assert "Testo:" not in prompt.request_body("m", "Tesla cuts outlook", ["TSLA"])["messages"][-1]["content"]
+
+
+def test_parse_riassunto_cut_and_titoli_cleaned():
+    raw = {"motivo": "m", "riassunto": "  Apple   compra " + "x" * 300, "simbolo": "AAPL",
+           "titoli": [{"simbolo": "aapl", "ruolo": "acquirente", "direzione": "positiva"},
+                      {"simbolo": "SWKS", "ruolo": "boh", "direzione": "negativa"},
+                      {"simbolo": "QRVO", "ruolo": "acquisito", "direzione": "positiva"},
+                      {"simbolo": "QRVO", "ruolo": "citato", "direzione": "neutra"},
+                      {"simbolo": "", "ruolo": "citato", "direzione": "neutra"},
+                      "x"],
+           "tipo": "acquisizione_fusione", "direzione": "positiva", "grave_negativa": False, "importanza": 3}
+    card = prompt.parse_answer(json.dumps(raw))
+    assert card.riassunto.startswith("Apple compra x") and len(card.riassunto) == prompt.RIASSUNTO_MAX == 200
+    assert card.titoli == (prompt.Titolo("AAPL", "acquirente", "positiva"),
+                           prompt.Titolo("QRVO", "acquisito", "positiva"))
 
 
 def test_parse_answer_valid_and_invalid():
@@ -445,3 +484,24 @@ def test_rule_grave_tipo_alone_does_not_count_on_an_opinion_piece():
     # the keywords still count on an opinion's shape; the tipo path on an event too
     assert rules.rule_grave("Why Moncler Stock Is Down Today After a Downgrade", neg, "MONC.MI")
     assert rules.rule_grave("Moncler Group’s Q3 revenue flat as European demand weakens", neg, "MONC.MI")
+
+
+def test_verify_titoli_keeps_verified_drops_and_counts_the_rest():
+    from smtrading.newsllm.prompt import Titolo
+
+    catalog = {"NVDA": "NVIDIA Corporation", "MSFT": "Microsoft Corporation", "AMD": "Advanced Micro Devices, Inc.",
+               "INTC": "Intel Corporation"}
+    title = "Nvidia wins Microsoft data center chip order"
+    text = title + " AMD had bid for the same order."
+    titoli = (Titolo("NVDA", "principale", "positiva"), Titolo("MSFT", "cliente", "neutra"),
+              Titolo("AMD", "concorrente", "negativa"), Titolo("INTC", "citato", "neutra"),
+              Titolo("ZZZZ", "citato", "neutra"), Titolo("MSFT", "principale", "neutra"))
+    out, dropped = rules.verify_titoli(titoli, "NVDA", "positiva", "NVDA", [], text, catalog)
+    assert out == [{"simbolo": "NVDA", "ruolo": "principale", "direzione": "positiva"},
+                   {"simbolo": "MSFT", "ruolo": "cliente", "direzione": "neutra"},
+                   {"simbolo": "AMD", "ruolo": "concorrente", "direzione": "negativa"}]
+    assert dropped == 2  # INTC not cited, ZZZZ not in the catalog
+    # no verified principale: a secondary never takes the principale's role
+    out, dropped = rules.verify_titoli((Titolo("NVDA", "principale", "neutra"), Titolo("MSFT", "principale", "neutra")),
+                                       None, "neutra", "NVDA", [], "Microsoft news", catalog)
+    assert out == [{"simbolo": "MSFT", "ruolo": "citato", "direzione": "neutra"}] and dropped == 0

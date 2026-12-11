@@ -153,3 +153,16 @@ def test_routine_decisions_are_only_counted_and_codes_dropped():
     assert "SAN" not in t
     t = cp.componi(_fatti(decisioni=[*notes, cp.Decisione("Nuova strategia STR-007 (SAN-1)", "respinta")])).segmenti[2].testo
     assert "tre decisioni; quella che conta: Nuova strategia, respinta." in t
+
+
+def test_template_line_uses_the_italian_riassunto_without_digits():
+    n = cp.Notizia("Arete Research Downgrades Uber Technologies to Sell", "UBER", "Uber", "giudizio_analisti",
+                   "negativa", True, True, riassunto="Arete Research boccia Uber con un giudizio di vendita.")
+    assert cp.riga_notizia(n) == ("Attenzione: Arete Research boccia Uber con un giudizio di vendita "
+                                  "(un titolo che seguiamo da vicino).")
+    calm = cp.Notizia("Meta loses EU case", "META", "Meta", "legale_regolatorio", "negativa", False, False,
+                      riassunto="Meta perde la causa europea sulla pubblicità")
+    assert cp.riga_notizia(calm) == "Meta perde la causa europea sulla pubblicità."
+    digits = cp.Notizia("Meta fined $1.2 billion", "META", "Meta", "legale_regolatorio", "negativa", False, False,
+                        riassunto="Meta multata per 1,2 miliardi.")
+    assert cp.riga_notizia(digits) == "Una notizia negativa su Meta, riguardo il fronte legale e regolatorio."

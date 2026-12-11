@@ -28,8 +28,7 @@ from smtrading.admin.routes_signals import cached_body_within, cached_signals
 from smtrading.brokers.models import BrokerLink
 from smtrading.engine.models import OPEN_STATUSES, Fill, Order
 from smtrading.instruments.models import Instrument
-from smtrading.newsllm.models import NewsClassification
-from smtrading.newsllm.settings import current_version
+from smtrading.newsllm.models import NewsClassification, NewsFactMember
 from smtrading.podcast import parole
 from smtrading.podcast.copione import (
     Conto,
@@ -246,26 +245,29 @@ class Raccoglitore:
         if now - since < timedelta(hours=4):
             since = now - timedelta(hours=12)
         async with self._sm() as s:
-            version = await current_version(s)
             ours = await self._ours(s) | {x.simbolo for x in f.segnali}
             grave = or_(NewsClassification.grave_modello.is_(True), NewsClassification.grave_regola.is_(True))
             rows = (await s.execute(
-                select(NewsClassification, NewsRow, Instrument.market, Instrument.name)
+                select(NewsClassification, NewsRow, Instrument.market, Instrument.name, NewsFactMember.fatto_id)
                 .join(NewsRow, NewsRow.id == NewsClassification.news_id)
                 .outerjoin(Instrument, Instrument.symbol == NewsClassification.simbolo)
-                .where(NewsClassification.version == version, NewsClassification.esito == "ok",
+                .outerjoin(NewsFactMember, NewsFactMember.news_id == NewsClassification.news_id)
+                .where(NewsClassification.corrente.is_(True), NewsClassification.esito == "ok",
                        NewsRow.published_at >= since, NewsRow.published_at <= now,
                        or_(grave, NewsClassification.importanza >= 2))
                 .order_by(NewsRow.published_at.desc()).limit(_NEWS_SCAN))).all()
         picked: list[tuple[tuple, Notizia]] = []
         titles: set[str] = set()
         subjects: dict[str, int] = {}
-        for c, n, market, iname in rows:
+        facts: set[int] = set()
+        for c, n, market, iname, fid in rows:
             if not news_market_ok(ed, c.simbolo, c.tipo, market):
                 continue
             key = " ".join(n.title.lower().split())
-            if key in titles:
+            if key in titles or (fid is not None and fid in facts):  # one fact once, whatever its sources
                 continue
+            if fid is not None:
+                facts.add(fid)
             if c.simbolo and subjects.get(c.simbolo, 0) >= 1:  # one per title
                 continue
             titles.add(key)
@@ -274,7 +276,8 @@ class Raccoglitore:
             is_grave = bool(c.grave_modello or c.grave_regola)
             nostra = bool(c.simbolo and c.simbolo in ours)
             nome = parole.nome_titolo(c.simbolo, iname) if c.simbolo else None
-            item = Notizia(_plain(n.title, 300), c.simbolo, nome, c.tipo, c.direzione, is_grave, nostra)
+            item = Notizia(_plain(n.title, 300), c.simbolo, nome, c.tipo, c.direzione, is_grave, nostra,
+                           riassunto=c.riassunto)
             picked.append(((not nostra, not is_grave, -(c.importanza or 0), -n.published_at.timestamp()), item))
         picked.sort(key=lambda x: x[0])
         f.notizie = [x for _, x in picked[:MAX_NOTIZIE]]

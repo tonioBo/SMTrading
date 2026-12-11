@@ -225,3 +225,49 @@ async def test_collector_steps_by_time(monkeypatch, rome_hm, expected):
 async def test_collector_is_off_without_the_writer():
     assert runtime.current() is None
     assert await StubJob(T).tick() == {}
+
+
+def test_clean_text_strips_html_scripts_entities_and_cuts_at_a_word():
+    assert dati.clean_text("<p>A &amp; B</p><script>alert(1)</script><style>p{}</style>", 50) == "A & B"
+    long = "<div>" + " ".join(["parola"] * 2000) + "</div>"
+    out = dati.clean_text(long, 100)
+    assert len(out) <= 100 and out.endswith("parola") and "<" not in out
+    assert dati.clean_text("<p> </p>", 100) is None and dati.clean_text(None, 100) is None
+
+
+@dataclass(frozen=True)
+class NewsWithContent(News):
+    content: str | None = None
+
+
+def test_news_text_kept_only_from_alpaca_and_finnhub_api_fields():
+    item = NewsWithContent("Tesla cuts outlook", "https://e.com/t", "benzinga", T, ("TSLA",),
+                           summary="Tesla <b>cut</b> its outlook.", content="<p>Full &amp; long body.</p>")
+    a = dati.news_rows_of_items("alpaca", [item])[0]
+    assert a["_testo"] == ("Full & long body.", "content")
+    f = dati.news_rows_of_items("finnhub", [News("Tesla cuts", "https://e.com/f", "x", T, (), summary="S <i>x</i>")])
+    assert f[0]["_testo"] == ("S x", "summary")
+    for p in ("yahoo", "rssnews", "gdelt"):
+        assert "_testo" not in dati.news_rows_of_items(p, [item])[0]
+    assert "_testo" not in dati.news_rows_of_items("finnhub", [News("No text", "https://e.com/n", "x", T, (),
+                                                                     summary=None)])[0]
+
+
+def test_news_row_for_sestante_carries_the_current_reading_when_there_is_one():
+    class R:
+        id, title, source, provider, link, symbols, language, country, tone = (
+            7, "BNP cuts Tesla to Underperform", "Reuters", "finnhub", None, ["TSLA"], None, None, None)
+        published_at = first_seen_at = T
+        c_version, c_model, c_classified_at = "r3-arricchito-1|qwen3-14b", "qwen3-14b", T + timedelta(minutes=9)
+        c_riassunto = "BNP Paribas declassa Tesla."
+        c_titoli = [  # noqa: RUF012
+            {"simbolo": "TSLA", "ruolo": "principale", "direzione": "negativa"}]
+        c_direzione, c_importanza, c_grave_modello, c_grave_regola = "negativa", 3, False, True
+        fatto_id, n_fonti = 11, 3
+    row = ng.row_of("notizie", R())
+    assert row["id"] == 7 and row["titolo"] == "BNP cuts Tesla to Underperform"
+    assert row["riassunto"] == "BNP Paribas declassa Tesla." and row["titoli"] == R.c_titoli
+    assert (row["fatto_id"], row["n_fonti"]) == (11, 3)
+    assert row["giudizio"] == {"grave": True, "direzione": "negativa", "importanza": 3}
+    assert (row["modello"], row["versione"]) == ("qwen3-14b", "r3-arricchito-1|qwen3-14b")
+    assert row["classified_at"] == (T + timedelta(minutes=9)).isoformat()

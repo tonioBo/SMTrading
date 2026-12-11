@@ -4,23 +4,28 @@ switches admin only; portal only, never MCP. Nothing here calls the PC: the mode
 last saw.
 
     GET /api/elaborazioni-gpu
-        {interruttori: {modello, classificazione, sentinella, recupero, podcast, podcast_ita, podcast_usa (the podcast's: on by default)},
+        {interruttori: {modello, classificazione, sentinella, recupero, podcast, podcast_ita, podcast_usa (the podcast's: on by default),
+                        ripasso (off by default)},
          modelli: {scelti: {classificazione, podcast}, disponibili: [{nome, etichetta}], predefinito},
          modello: {indirizzo, nome, versione, raggiungibile, caricato, controllato_at, ultima_risposta,
                    irraggiungibile_da, ultimo_errore},
          classificazione: {ultimo_giro, in_coda, oggi, errori_oggi, gravi_oggi, secondi_per_notizia, ogni_minuti,
                            massimo_per_giro},
          sentinella: {cieca: attiva | ferma | spenta, da, avvisi_oggi, ultime_gravi: [notizia]},
-         recupero: {fatte, da_fare, finestra, per_minuto, ultima_notte}}
+         recupero: {fatte, da_fare, finestra, per_minuto, ultima_notte},
+         ripasso: {da_fare (past news read by an older version, not yet by the current one), rilette (past news the
+                   current version read again), finestra, ultima_notte}}
         «oggi»: since midnight in Rome, current version only, the rounds' news (not the night's backfill).
-        notizia: {id, …, avviso: inviato | in_riepilogo | riepilogato | null, avviso_per: portafoglio |
-                  osservazione | null (the sentinel's case: a title held on a real-money account, or in watch there)}
+        notizia: {id, …, riassunto, titoli, versione, fatto_id, n_fonti, avviso: inviato | in_riepilogo | riepilogato
+                  | null, avviso_per: portafoglio | osservazione | indiretto | null (the sentinel's case: a title held
+                  on a real-money account, in watch there, or held and hit by a news item on another company)}
     GET /api/elaborazioni-gpu/adesso
         the panel «Adesso»: the work running now, the next one, the model, tonight's backfill (`gpu_adesso`)
     GET /api/elaborazioni-gpu/notizie?tipo&direzione&grave&simbolo&importanza&q&limit&prima_di
-        {items: [notizia], prossimo: id | null}: the classified news of the current version, newest published first
+        {items: [notizia], prossimo: id | null}: the current readings (the latest `ok` row of each news item, whatever
+        its version), newest published first; `simbolo` matches the principale or any title involved
     PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?, podcast?, podcast_ita?,
-        podcast_usa?} -> as GET;
+        podcast_usa?, ripasso?} -> as GET;
         `modello` is the `local_llm` connector's `enabled`; audited («admin:elaborazioni_gpu»)
     PUT /api/elaborazioni-gpu/modelli {classificazione?, podcast?} -> as GET
         the model of each job, one of `newsllm.client.MODELS` (owner's request of 10/12, the 16 GB card); admin only,
@@ -36,14 +41,16 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, StrictBool
 from sqlalchemy import and_, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from smtrading.admin.auth import CurrentUser, DbSession, RedisClient, require_access, require_admin
 from smtrading.admin.common import _invalid
 from smtrading.admin.gpu_adesso import adesso_dto
 from smtrading.agents.service import write_audit
 from smtrading.newsllm import classify, client, job, settings
+from smtrading.newsllm.agenti import current
 from smtrading.newsllm.alerts import alerts_today
-from smtrading.newsllm.models import NewsClassification
+from smtrading.newsllm.models import NewsClassification, NewsFact, NewsFactMember
 from smtrading.newsllm.prompt import DIREZIONI, TIPI
 from smtrading.storico.dati_models import NewsRow
 
@@ -62,6 +69,7 @@ class SwitchesIn(BaseModel):
     podcast: StrictBool | None = None
     podcast_ita: StrictBool | None = None
     podcast_usa: StrictBool | None = None
+    ripasso: StrictBool | None = None
 
 
 class ModelsIn(BaseModel):
@@ -73,13 +81,20 @@ def _iso(t: datetime | None) -> str | None:
     return t.isoformat() if t else None
 
 
-def _item(c: NewsClassification, n: NewsRow) -> dict[str, Any]:
+def _item(c: NewsClassification, n: NewsRow, fatto: tuple[int | None, int | None] = (None, None)) -> dict[str, Any]:
     return {"id": c.id, "news_id": n.id, "titolo": n.title, "link": n.link, "fonte": n.source,
             "pubblicata": _iso(n.published_at), "simbolo": c.simbolo, "simbolo_modello": c.simbolo_modello,
             "etichette": list(n.symbols or []), "tipo": c.tipo, "direzione": c.direzione,
             "importanza": c.importanza, "grave_modello": c.grave_modello, "grave_regola": c.grave_regola,
-            "motivo": c.motivo, "avviso": c.avviso, "avviso_per": c.avviso_per,
+            "motivo": c.motivo, "riassunto": c.riassunto, "titoli": c.titoli or [], "versione": c.version,
+            "fatto_id": fatto[0], "n_fonti": fatto[1], "avviso": c.avviso, "avviso_per": c.avviso_per,
             "classificata": _iso(c.classified_at)}
+
+
+def _with_fact(q):
+    return (q.add_columns(NewsFact.id, NewsFact.n_fonti)
+            .outerjoin(NewsFactMember, NewsFactMember.news_id == NewsClassification.news_id)
+            .outerjoin(NewsFact, NewsFact.id == NewsFactMember.fatto_id))
 
 
 def _grave():
@@ -101,13 +116,14 @@ async def _dto(session: AsyncSession) -> dict[str, Any]:
     version = settings.version_of(model)
     probe = st.get("modello") if isinstance(st.get("modello"), dict) else {}
     cur = NewsClassification.version == version
+    older = aliased(NewsClassification)  # a reading of another version: the news item was read again
     # the day's rounds: news seen in the rounds' window (the night's backfill has its own counts)
     today = and_(NewsClassification.classified_at >= midnight,
                  NewsClassification.news_id.in_(select(NewsRow.id).where(NewsRow.first_seen_at >= now - classify.RECENT)))
-    grave_rows = (await session.execute(
+    grave_rows = (await session.execute(_with_fact(
         select(NewsClassification, NewsRow).join(NewsRow, NewsRow.id == NewsClassification.news_id)
-        .where(cur, NewsClassification.esito == "ok", _grave(), NewsClassification.simbolo.is_not(None))
-        .order_by(NewsRow.published_at.desc(), NewsClassification.id.desc()).limit(LATEST_GRAVE))).all()
+        .where(*current(), _grave(), NewsClassification.simbolo.is_not(None))
+        .order_by(NewsRow.published_at.desc(), NewsClassification.id.desc()).limit(LATEST_GRAVE)))).all()
     since = st.get("unreachable_since")
     blind = ("spenta" if not (sw["modello"] and sw["classificazione"])
              else "ferma" if since else "attiva")
@@ -130,7 +146,7 @@ async def _dto(session: AsyncSession) -> dict[str, Any]:
             "ogni_minuti": job.ROUND_S // 60, "massimo_per_giro": job.ROUND_MAX},
         "sentinella": {"cieca": blind, "da": since if blind == "ferma" else None,
                        "avvisi_oggi": await alerts_today(session, midnight),
-                       "ultime_gravi": [_item(c, n) for c, n in grave_rows]},
+                       "ultime_gravi": [_item(c, n, (f, k)) for c, n, f, k in grave_rows]},
         "recupero": {
             "fatte": int(await session.scalar(
                 select(func.count()).select_from(NewsClassification)
@@ -140,6 +156,16 @@ async def _dto(session: AsyncSession) -> dict[str, Any]:
             "finestra": f"{job.BACKFILL_FROM:%H:%M}–{job.BACKFILL_TO:%H:%M}",
             "per_minuto": job.BACKFILL_BATCH,
             "ultima_notte": st.get("recupero") if isinstance(st.get("recupero"), dict) else None},
+        "ripasso": {
+            "da_fare": await classify.ripasso_length(session, version, now),
+            "rilette": int(await session.scalar(
+                select(func.count()).select_from(NewsClassification)
+                .join(NewsRow, NewsRow.id == NewsClassification.news_id)
+                .where(cur, NewsRow.first_seen_at < now - classify.RECENT,
+                       select(older.id).where(older.news_id == NewsRow.id, older.version != version,
+                                              older.esito == "ok").exists())) or 0),
+            "finestra": f"{job.BACKFILL_FROM:%H:%M}–{job.BACKFILL_TO:%H:%M}",
+            "ultima_notte": st.get("ripasso") if isinstance(st.get("ripasso"), dict) else None},
     }
 
 
@@ -162,8 +188,7 @@ async def get_news(session: DbSession, tipo: str | None = None, direzione: str |
         raise _invalid("tipo", "tipo sconosciuto")
     if direzione is not None and direzione not in DIREZIONI:
         raise _invalid("direzione", "direzione sconosciuta")
-    version = await settings.current_version(session)
-    where = [NewsClassification.version == version, NewsClassification.esito == "ok"]
+    where = list(current())
     if tipo:
         where.append(NewsClassification.tipo == tipo)
     if direzione:
@@ -171,7 +196,8 @@ async def get_news(session: DbSession, tipo: str | None = None, direzione: str |
     if grave is not None:
         where.append(_grave() if grave else ~_grave())
     if simbolo and simbolo.strip():
-        where.append(NewsClassification.simbolo == simbolo.strip().upper())
+        sym = simbolo.strip().upper()
+        where.append(or_(NewsClassification.simbolo == sym, NewsClassification.simboli.contains([sym])))
     if importanza is not None:
         where.append(NewsClassification.importanza == importanza)
     if q and q.strip():  # words of the headline, in order, case ignored
@@ -182,11 +208,11 @@ async def get_news(session: DbSession, tipo: str | None = None, direzione: str |
             NewsClassification, NewsClassification.news_id == NewsRow.id).where(NewsClassification.id == prima_di))
         if at is not None:
             where.append(tuple_(NewsRow.published_at, NewsClassification.id) < tuple_(at, prima_di))
-    rows = (await session.execute(
+    rows = (await session.execute(_with_fact(
         select(NewsClassification, NewsRow).join(NewsRow, NewsRow.id == NewsClassification.news_id)
         .where(*where).order_by(NewsRow.published_at.desc(), NewsClassification.id.desc())
-        .limit(limit + 1))).all()
-    items = [_item(c, n) for c, n in rows[:limit]]
+        .limit(limit + 1)))).all()
+    items = [_item(c, n, (f, k)) for c, n, f, k in rows[:limit]]
     return {"items": items, "prossimo": items[-1]["id"] if len(rows) > limit else None}
 
 

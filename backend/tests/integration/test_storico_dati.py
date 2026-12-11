@@ -276,3 +276,30 @@ async def test_mcp_tools_read_the_kept_data(mcp_server, mcp_call):
     assert not err and [e["title"] for e in out["events"]] == ["CPI"] and out["events"][0]["forecast"] == "0.3%"
     err, out = await call("get_events_history", {"kind": "party"})
     assert err and out["details"]["field"] == "kind"
+
+
+async def test_news_text_stored_once_in_news_testi(env):
+    sm, _ = env
+    a = dati.news_row("finnhub", "Tesla cuts outlook", "https://e.com/t1", "x", T, ["TSLA"],
+                      testo=("First text", "summary"))
+    b = dati.news_row("alpaca", "Tesla cuts outlook", "https://e.com/t1", "x", T, ["TSLA"],
+                      testo=("Second text", "content"))
+    c = dati.news_row("yahoo", "Apple news", "https://e.com/a1", "x", T)
+    async with sm() as s:
+        await dati.write_news(s, [a, c])
+        await dati.write_news(s, [b])
+        await s.commit()
+    rows = await _all(sm, "SELECT n.title, t.testo, t.fonte, t.provider FROM news_testi t "
+                          "JOIN news_items n ON n.id = t.news_id")
+    assert [tuple(r) for r in rows] == [("Tesla cuts outlook", "First text", "summary", "finnhub")]
+
+
+async def test_news_text_added_to_a_story_kept_without_one(env):
+    sm, _ = env
+    async with sm() as s:
+        await dati.write_news(s, [dati.news_row("yahoo", "Nvidia deal", "https://e.com/n1", "x", T)])
+        await dati.write_news(s, [dati.news_row("finnhub", "Nvidia deal", "https://e.com/n1", "x", T,
+                                                testo=("Text", "summary"))])
+        await s.commit()
+    rows = await _all(sm, "SELECT testo, provider FROM news_testi")
+    assert [tuple(r) for r in rows] == [("Text", "finnhub")]

@@ -185,3 +185,57 @@ async def test_a_failed_backfill_batch_does_not_stop_the_backfill(env):
     await j.tick()
     assert await count(env) == 2
     assert (await state(env))["unreachable_since"] is None
+
+
+async def _read_by_old_version(env, title, days=30):
+    nid = await env.news(title, NIGHT - timedelta(days=days), seen=NIGHT - timedelta(days=days))
+    async with env.sm() as s:
+        s.add(NewsClassification(news_id=nid, version="r2-libero-2|qwen3-4b-instruct-2507",
+                                 model="qwen3-4b-instruct-2507", esito="ok", tipo="altro", corrente=True))
+        await s.commit()
+    return nid
+
+
+async def test_ripasso_off_by_default_then_after_the_arrears(env, monkeypatch):
+    """The ripasso (switch off by default) reads again at night the news read by an older version, only once the
+    arrears (never read) are done; its rows never go to the sentinel."""
+    told = []
+
+    async def fake_alerts(session, redis, rows, *, now):
+        told.extend(rows)
+        return {"avvisi": 0, "riepilogo": 0}
+
+    monkeypatch.setattr("smtrading.newsllm.job.sentinel_alerts", fake_alerts)
+    async with env.sm() as s:
+        assert (await settings.load_switches(s))["ripasso"] is False
+    old = await _read_by_old_version(env, "Tesla read by r2")
+    never = await env.news("Tesla never read", NIGHT - timedelta(days=31), seen=NIGHT - timedelta(days=31))
+    await switches(env, recupero=True, sentinella=True)
+    await job(env, Clock(NIGHT)).tick()
+    news_read = {r.news_id for r in await _rows(env)} - {old}
+    assert news_read == {never}  # the arrears; the ripasso is off
+    await job(env, Clock(NIGHT + timedelta(minutes=1))).tick()
+    assert len([r for r in await _rows(env) if r.news_id == old]) == 1
+    await switches(env, ripasso=True)
+    await job(env, Clock(NIGHT + timedelta(minutes=2))).tick()
+    rows = [r for r in await _rows(env) if r.news_id == old]
+    assert len(rows) == 2 and [r.corrente for r in rows] == [False, True]
+    rip = (await state(env))["ripasso"]
+    assert rip["notte"] == "2026-12-09" and rip["classificate"] == 1 and rip["finito"] is True
+    assert told == []
+    await job(env, Clock(DAY + timedelta(days=1))).tick()  # daytime: no ripasso
+    assert (await state(env))["ripasso"]["classificate"] == 1
+
+
+async def test_ripasso_waits_while_arrears_remain(env):
+    await _read_by_old_version(env, "Tesla read by r2")
+    for d in range(20):
+        await env.news(f"Tesla never read {d}", NIGHT - timedelta(days=40 + d), seen=NIGHT - timedelta(days=40 + d))
+    await switches(env, recupero=True, ripasso=True)
+    await job(env, Clock(NIGHT)).tick()
+    assert "ripasso" not in (await state(env)) or (await state(env))["ripasso"].get("classificate", 0) == 0
+
+
+async def _rows(env):
+    async with env.sm() as s:
+        return list((await s.scalars(select(NewsClassification).order_by(NewsClassification.id))).all())

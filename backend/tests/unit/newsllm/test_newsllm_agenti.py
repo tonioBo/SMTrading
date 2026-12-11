@@ -43,3 +43,21 @@ def test_grave_only_filter():
     items = [{"t": 1, "classificazione": {"grave": True}}, {"t": 2, "classificazione": {"grave": False}},
              {"t": 3}]
     assert [i["t"] for i in agenti.solo_gravi(items)] == [1]
+
+
+def test_enriched_reading_riassunto_titoli_and_fact():
+    titoli = [{"simbolo": "NVDA", "ruolo": "principale", "direzione": "positiva"},
+              {"simbolo": "AMD", "ruolo": "concorrente", "direzione": "negativa"}]
+    out = agenti.classificazione(card(riassunto="Commessa a Nvidia, persa da AMD.", titoli=titoli, simbolo="NVDA"),
+                                 "Nvidia wins order", fatto=(42, 3))
+    assert out["riassunto"] == "Commessa a Nvidia, persa da AMD."
+    assert out["titoli"] == titoli
+    assert (out["fatto_id"], out["n_fonti"]) == (42, 3)
+    plain = agenti.classificazione(card(riassunto=None, titoli=[]), "x")
+    assert not {"riassunto", "titoli", "fatto_id", "n_fonti"} & set(plain)
+
+
+def test_one_item_per_fact_keeps_the_first_and_counts():
+    items = [{"t": 1, "classificazione": {"fatto_id": 7, "n_fonti": 2}}, {"t": 2},
+             {"t": 3, "classificazione": {"fatto_id": 7, "n_fonti": 2}}, {"t": 4, "classificazione": {"fatto_id": 8}}]
+    assert [i["t"] for i in agenti.uno_per_fatto(items)] == [1, 2, 4]

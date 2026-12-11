@@ -13,6 +13,7 @@ import {
   type GpuNotizia,
   type GpuStatus,
   type GpuSwitch,
+  type GpuSwitches,
   useGpu,
   useGpuNews,
   useSaveGpuSwitches,
@@ -72,7 +73,13 @@ const SWITCHES: Record<GpuSwitch, { label: string; on: string; off: string; what
     label: "Recupero notturno",
     on: "Accendere il recupero notturno delle notizie passate?",
     off: "Spegnere il recupero notturno?",
-    what: "Fra le 00:30 e le 06:30 il modello legge le notizie passate, 15 al minuto, per l'archivio e il Laboratorio.",
+    what: "Fra le 00:30 e le 06:30 il modello legge le notizie passate mai lette, 15 al minuto, per l'archivio e il Laboratorio.",
+  },
+  ripasso: {
+    label: "Ripasso dell'archivio",
+    on: "Accendere il ripasso notturno dell'archivio con il modello e la domanda attuali?",
+    off: "Spegnere il ripasso dell'archivio?",
+    what: "Fra le 00:30 e le 06:30, finito il recupero, il modello rilegge le notizie già lette da una versione precedente (domanda o modello), con riassunto, titoli coinvolti e notizie raggruppate. Riprende da dove si era fermato e non manda mai avvisi; finché una notizia non è riletta resta valida la lettura vecchia.",
   },
 };
 
@@ -92,7 +99,7 @@ function Row({ label, children, testId }: { label: string; children: ReactNode; 
 }
 
 function SwitchLine({ name, s, onAsk }: { name: GpuSwitch; s: GpuStatus; onAsk: (n: GpuSwitch, on: boolean) => void }) {
-  const on = s.interruttori[name];
+  const on = Boolean(s.interruttori[name as keyof GpuSwitches]);
   const disabled = name !== "modello" && !s.interruttori.modello;
   return (
     <label className="flex items-center gap-2 text-sm">
@@ -110,7 +117,13 @@ const AVVISO: Record<string, string> = { inviato: "avviso", in_riepilogo: "in ri
 const AVVISO_PER = {
   portafoglio: { tone: "danger", title: "Titolo in posizione su un conto reale" },
   osservazione: { tone: "warn", title: "Titolo in osservazione: segnale d'ingresso o ordine d'ingresso aperto su un conto reale" },
+  indiretto: { tone: "danger", title: "Titolo in posizione su un conto reale, colpito da una notizia su un'altra società" },
 } as const;
+const RUOLI: Record<string, string> = {
+  concorrente: "concorrente", fornitore: "fornitore", cliente: "cliente", acquirente: "acquirente",
+  acquisito: "acquisito", citato: "citato", principale: "principale",
+};
+const FRECCIA: Record<string, string> = { positiva: "↑", negativa: "↓", neutra: "=" };
 
 function NewsLine({ n }: { n: GpuNotizia }) {
   return (
@@ -126,13 +139,22 @@ function NewsLine({ n }: { n: GpuNotizia }) {
         {n.tipo && <span className="text-muted">{TIPI[n.tipo] ?? n.tipo}</span>}
         {n.direzione && <span className="text-muted">· {DIREZIONI[n.direzione] ?? n.direzione}</span>}
         {n.importanza != null && <span className="text-muted">· importanza {n.importanza}</span>}
+        {n.n_fonti != null && n.n_fonti > 1 && <StatusBadge tone="info">{`${n.n_fonti} fonti`}</StatusBadge>}
         <span className="ml-auto text-xs text-muted">{when(n.pubblicata)}</span>
       </div>
-      <div>
+      {n.riassunto && <div>{n.riassunto}</div>}
+      <div className={n.riassunto ? "text-xs text-muted" : undefined}>
         {n.link ? (
           <a className="underline-offset-2 hover:underline" href={n.link} target="_blank" rel="noreferrer">{n.titolo}</a>
         ) : n.titolo}
       </div>
+      {(n.titoli ?? []).some((t) => t.ruolo !== "principale") && (
+        <div className="flex flex-wrap gap-x-3 text-xs text-muted">
+          {(n.titoli ?? []).filter((t) => t.ruolo !== "principale").map((t) => (
+            <span key={t.simbolo} className="font-mono">{`${t.simbolo} ${RUOLI[t.ruolo] ?? t.ruolo} ${FRECCIA[t.direzione] ?? ""}`}</span>
+          ))}
+        </div>
+      )}
       {n.motivo && <div className="text-xs text-muted">{n.motivo}</div>}
     </li>
   );
@@ -242,7 +264,7 @@ export default function ElaborazioniGpu() {
             <CardHeader><CardTitle>Notizie lette dal modello locale</CardTitle></CardHeader>
             <CardContent className="space-y-4">
               <div className="flex flex-wrap gap-x-6 gap-y-2">
-                {(Object.keys(SWITCHES) as GpuSwitch[]).map((n) => (
+                {(Object.keys(SWITCHES) as GpuSwitch[]).filter((n) => n !== "ripasso" || s.interruttori.ripasso !== undefined).map((n) => (
                   <SwitchLine key={n} name={n} s={s} onAsk={(name, on) => setAsking({ name, on })} />
                 ))}
               </div>
@@ -288,6 +310,19 @@ export default function ElaborazioniGpu() {
                       : "nessuna"}
                   </Row>
                 </div>
+                {s.ripasso && (
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-semibold">Ripasso dell'archivio ({s.ripasso.finestra}, dopo il recupero)</h3>
+                    <Row label="Notizie da rileggere" testId="gpu-ripasso">
+                      {num(s.ripasso.da_fare)} da rileggere, {num(s.ripasso.rilette)} rilette
+                    </Row>
+                    <Row label="Ultima notte">
+                      {s.ripasso.ultima_notte?.notte
+                        ? `${s.ripasso.ultima_notte.notte}: ${num(s.ripasso.ultima_notte.classificate ?? 0)} rilette, ${num(s.ripasso.ultima_notte.errori ?? 0)} errori${s.ripasso.ultima_notte.finito ? " (completato)" : ""}`
+                        : "nessuna"}
+                    </Row>
+                  </div>
+                )}
               </div>
               <div>
                 <h3 className="text-sm font-semibold">Ultime notizie gravi</h3>

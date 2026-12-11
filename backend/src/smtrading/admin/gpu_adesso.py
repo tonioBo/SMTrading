@@ -5,7 +5,7 @@ requests that are not SMTrading's jobs, e.g. a test script), `LocalLlm.occupato`
 the model; cached BUSY_TTL_S in Redis so many open tabs ask once.
 
     {ora,
-     lavori: [{lavoro: giro | recupero | podcast, iniziato_at, aggiornato_at, fatti, totale, fase, edizione}],
+     lavori: [{lavoro: giro | recupero | ripasso | podcast, iniziato_at, aggiornato_at, fatti, totale, fase, edizione}],
      prossimo: {giro_at (null: classification off), recupero_at (the next window's start; null: off or running now),
                 podcast: {edizione, nome, bandiera, at} | null},
      modello: {stato: caricato | dormiente | irraggiungibile | spento | sconosciuto, controllato_at, ultima_risposta,
@@ -14,7 +14,8 @@ the model; cached BUSY_TTL_S in Redis so many open tabs ask once.
      stanotte: {finestra, dalle, alle (tonight's window, or the next one after 06:30), in_corso, acceso, fatte,
                 da_fare, totale (the archive: past news of the current version), classificate, errori (in that
                 window), per_minuto (tonight's measured rate, else the nominal one), misurato, fine_stimata, notti,
-                avvisi_oggi},
+                avvisi_oggi, ripasso: {acceso, da_fare (the archive read by an older version, still to read again),
+                rilette, errori (tonight)}},
      ultima_ora: {classificate, errori},
      ultime: [{id, titolo, simbolo, tipo, grave, esito, classificata}] (the 5 newest classified, round or backfill)}
 
@@ -99,6 +100,25 @@ async def _archive(session: AsyncSession, redis: Any, version: str, now: datetim
     return fatte, da_fare
 
 
+async def _ripasso_left(session: AsyncSession, redis: Any, version: str, now: datetime) -> int:
+    """The ripasso's work left, cached ARCHIVE_TTL_S like the archive counts."""
+    key = ARCHIVE_KEY + ":ripasso"
+    try:
+        raw = await redis.get(key)
+        if raw:
+            v = json.loads(raw)
+            if v.get("version") == version:
+                return int(v["da_fare"])
+    except Exception:
+        log.debug("gpu adesso: ripasso cache not readable", exc_info=True)
+    left = await classify.ripasso_length(session, version, now)
+    try:
+        await redis.set(key, json.dumps({"version": version, "da_fare": left}), ex=ARCHIVE_TTL_S)
+    except Exception:
+        log.debug("gpu adesso: ripasso cache not written", exc_info=True)
+    return left
+
+
 async def _next_podcast(session: AsyncSession, sw: dict[str, bool], now: datetime) -> dict[str, Any] | None:
     if not sw.get("podcast", True):
         return None
@@ -172,6 +192,7 @@ async def adesso_dto(session: AsyncSession, redis: Any, now: datetime) -> dict[s
     dalle, alle = _window(now)
     in_corso = dalle <= now < alle
     acceso = bool(sw[settings.MASTER] and sw["recupero"])
+    ripasso_on = bool(sw[settings.MASTER] and sw["ripasso"])
 
     giro = st.get("ultimo_giro") if isinstance(st.get("ultimo_giro"), dict) else {}
     secs = await session.scalar(select(func.avg(NewsClassification.seconds))
@@ -191,6 +212,8 @@ async def adesso_dto(session: AsyncSession, redis: Any, now: datetime) -> dict[s
     rec = st.get("recupero") if isinstance(st.get("recupero"), dict) else {}
     tonight = rec if rec.get("notte") == night else {}
     classificate, errori = int(tonight.get("classificate") or 0), int(tonight.get("errori") or 0)
+    rip = st.get("ripasso") if isinstance(st.get("ripasso"), dict) else {}
+    rip_tonight = rip if rip.get("notte") == night else {}
     elapsed = (min(now, alle) - dalle).total_seconds() / 60
     misurato = in_corso and elapsed >= 5 and classificate > 0
     per_min = round(classificate / elapsed, 1) if misurato else float(job.BACKFILL_BATCH)
@@ -201,7 +224,7 @@ async def adesso_dto(session: AsyncSession, redis: Any, now: datetime) -> dict[s
         "ora": _iso(now),
         "lavori": await adesso.leggi(redis),
         "prossimo": {"giro_at": giro_at,
-                     "recupero_at": _iso(dalle) if acceso and not in_corso else None,
+                     "recupero_at": _iso(dalle) if (acceso or ripasso_on) and not in_corso else None,
                      "podcast": await _next_podcast(session, sw, now)},
         "modello": {"stato": _model_state(sw, probe), "controllato_at": probe.get("controllato_at"),
                     "ultima_risposta": st.get("ultima_risposta"), "irraggiungibile_da": st.get("unreachable_since"),
@@ -210,7 +233,10 @@ async def adesso_dto(session: AsyncSession, redis: Any, now: datetime) -> dict[s
                      "alle": _iso(alle), "in_corso": in_corso, "acceso": acceso, "fatte": fatte, "da_fare": da_fare,
                      "totale": fatte + da_fare, "classificate": classificate, "errori": errori,
                      "per_minuto": per_min, "misurato": misurato, **est,
-                     "avvisi_oggi": await alerts_today(session, midnight.astimezone(UTC))},
+                     "avvisi_oggi": await alerts_today(session, midnight.astimezone(UTC)),
+                     "ripasso": {"acceso": ripasso_on, "da_fare": await _ripasso_left(session, redis, version, now),
+                                 "rilette": int(rip_tonight.get("classificate") or 0),
+                                 "errori": int(rip_tonight.get("errori") or 0)}},
         "ultima_ora": {"classificate": int(counts.get("ok", 0)), "errori": int(counts.get("errore", 0))},
         "ultime": [{"id": c.id, "titolo": title, "simbolo": c.simbolo, "tipo": c.tipo, "esito": c.esito,
                     "grave": bool(c.grave_modello or c.grave_regola), "classificata": _iso(c.classified_at)}

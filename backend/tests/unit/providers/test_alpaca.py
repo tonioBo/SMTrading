@@ -583,3 +583,20 @@ async def test_daily_and_weekly_stock_bars_split_adjusted_intraday_raw(provider)
         assert "adjustment" not in route.calls.last.request.url.params
     await provider.get_bars("BTC-USD", "BTC/USD", Timeframe.d1, start, end)  # crypto: no splits, no parameter
     assert "adjustment" not in crypto.calls.last.request.url.params
+
+
+@respx.mock
+async def test_news_content_only_with_the_connector_switch():
+    """Benzinga's full article (`include_content`) only with the connector's `news_content` on (default off):
+    otherwise the summary only."""
+    route = respx.get(f"{API}/v1beta1/news").respond(200, json={"news": [{
+        "id": 1, "headline": "Tesla cuts", "created_at": "2026-10-18T12:51:02Z", "summary": "Short",
+        "content": "<p>Body</p>", "symbols": ["TSLA"], "source": "benzinga", "url": "https://b.com/1"}]})
+    async with httpx.AsyncClient() as http:
+        [n] = await AlpacaProvider(dict(CONFIG), http).get_news([("TSLA", "TSLA")], 5)
+        assert "include_content" not in route.calls.last.request.url.params
+        assert n.summary == "Short" and n.content is None
+        [n] = await AlpacaProvider({**CONFIG, "news_content": "true"}, http).get_news([("TSLA", "TSLA")], 5)
+        assert route.calls.last.request.url.params["include_content"] == "true"
+        assert n.content == "<p>Body</p>"
+    assert "news_content" in AlpacaProvider.optional_config_fields

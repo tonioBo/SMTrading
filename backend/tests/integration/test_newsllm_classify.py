@@ -16,16 +16,17 @@ from smtrading.datasources import gateway
 from smtrading.flow import pulses
 from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.newsllm import classify
-from smtrading.newsllm.models import NewsClassification
+from smtrading.newsllm.models import NewsClassification, NewsFactMember, NewsText
 from smtrading.newsllm.settings import current_version
 from smtrading.storico.dati_models import NewsRow
 
 NOW = datetime(2026, 12, 8, 21, 0, tzinfo=UTC)
 
 
-def answer(simbolo="TSLA", tipo="giudizio_analisti", direzione="negativa", grave=False, imp=3) -> str:
-    return json.dumps({"motivo": "Downgrade", "simbolo": simbolo, "tipo": tipo, "direzione": direzione,
-                       "grave_negativa": grave, "importanza": imp})
+def answer(simbolo="TSLA", tipo="giudizio_analisti", direzione="negativa", grave=False, imp=3, riassunto="",
+           titoli=None) -> str:
+    return json.dumps({"motivo": "Downgrade", "riassunto": riassunto, "simbolo": simbolo, "titoli": titoli or [],
+                       "tipo": tipo, "direzione": direzione, "grave_negativa": grave, "importanza": imp})
 
 
 @pytest.fixture
@@ -256,3 +257,92 @@ async def test_round_uses_the_model_chosen_for_the_classification(env):
     assert env.calls[0]["chat_template_kwargs"] == {"enable_thinking": False}
     (row,) = await rows(env.sm)
     assert (row.model, row.version, row.esito, row.simbolo) == ("qwen3-14b", res.version, "ok", "TSLA")
+
+
+async def test_titoli_verified_riassunto_stored_and_fact_given(env):
+    async with env.sm() as s:
+        s.add(Instrument(symbol="F", name="Ford Motor Company", asset_class=AssetClass.us_equity, market="NYSE",
+                         currency="USD"))
+        await s.commit()
+    nid = await env.news("Tesla cuts prices, pressuring Ford", NOW - timedelta(hours=1), tags=("TSLA",))
+    env.replies.append(answer(riassunto="Tesla taglia i prezzi e mette pressione su Ford.", titoli=[
+        {"simbolo": "TSLA", "ruolo": "principale", "direzione": "negativa"},
+        {"simbolo": "F", "ruolo": "concorrente", "direzione": "negativa"},
+        {"simbolo": "GM", "ruolo": "concorrente", "direzione": "negativa"}]))
+    await classify.classify_batch(env.sm, env.redis, mode="giro", now=NOW, limit=5)
+    [r] = await rows(env.sm)
+    assert r.riassunto == "Tesla taglia i prezzi e mette pressione su Ford."
+    assert r.titoli == [{"simbolo": "TSLA", "ruolo": "principale", "direzione": "negativa"},
+                        {"simbolo": "F", "ruolo": "concorrente", "direzione": "negativa"}]
+    assert r.simboli == ["TSLA", "F"] and r.titoli_scartati == 1 and r.corrente is True
+    async with env.sm() as s:
+        m = await s.get(NewsFactMember, nid)
+    assert m is not None and m.simbolo == "TSLA"
+
+
+async def test_text_goes_in_the_question(env):
+    nid = await env.news("Tesla cuts outlook", NOW - timedelta(hours=1), tags=("TSLA",))
+    async with env.sm() as s:
+        s.add(NewsText(news_id=nid, testo="Tesla lowered its delivery outlook.", fonte="summary", provider="finnhub"))
+        await s.commit()
+    await classify.classify_batch(env.sm, env.redis, mode="giro", now=NOW, limit=5)
+    assert env.calls[0]["messages"][-1]["content"].endswith("Testo: Tesla lowered its delivery outlook.")
+
+
+async def _old_reading(env, title, version="r2-libero-2|qwen3-4b-instruct-2507", esito="ok"):
+    nid = await env.news(title, NOW - timedelta(days=20), seen=NOW - timedelta(days=20), tags=("TSLA",))
+    async with env.sm() as s:
+        s.add(NewsClassification(news_id=nid, version=version, model="qwen3-4b-instruct-2507", esito=esito,
+                                 tipo="altro" if esito == "ok" else None, corrente=esito == "ok",
+                                 classified_at=NOW - timedelta(days=19)))
+        await s.commit()
+    return nid
+
+
+async def test_old_version_stays_current_until_reread(env):
+    """A new prompt version: the old reading stays current; the past news already read go to the ripasso, the never
+    read ones to the arrears (recupero), the recent ones to the round."""
+    read = await _old_reading(env, "Tesla old read")
+    failed = await _old_reading(env, "Tesla old failed", esito="errore")
+    never = await env.news("Tesla old never", NOW - timedelta(days=20), seen=NOW - timedelta(days=20))
+    async with env.sm() as s:
+        v = await current_version(s)
+        assert {n.id for n in await classify.pending_news(s, v, mode="recupero", now=NOW, limit=10)} == {
+            failed, never}
+        assert [n.id for n in await classify.pending_news(s, v, mode="ripasso", now=NOW, limit=10)] == [read]
+        assert await classify.backlog_length(s, v, NOW) == 2 and await classify.ripasso_length(s, v, NOW) == 1
+        cur = await s.scalar(select(NewsClassification).where(NewsClassification.news_id == read,
+                                                              NewsClassification.corrente.is_(True)))
+    assert cur.version.startswith("r2-")
+    res = await classify.classify_batch(env.sm, env.redis, mode="ripasso", now=NOW, limit=10)
+    assert res.classified == 1 and res.rows == []  # a ripasso row never goes to the sentinel
+    got = [r for r in await rows(env.sm) if r.news_id == read]
+    assert {r.version.split("|")[0]: r.corrente for r in got} == {"r2-libero-2": False, "r3-arricchito-1": True}
+    assert await pulses.counted(env.redis, pulses.NEWS_LLM) == [("ripasso", "ok", 1)]
+
+
+async def test_error_in_ripasso_keeps_old_current(env):
+    read = await _old_reading(env, "Tesla old read")
+    env.replies.append("non json")
+    res = await classify.classify_batch(env.sm, env.redis, mode="ripasso", now=NOW, limit=10)
+    assert res.errors == 1
+    got = {r.version.split("|")[0]: (r.esito, r.corrente) for r in await rows(env.sm) if r.news_id == read}
+    assert got == {"r2-libero-2": ("ok", True), "r3-arricchito-1": ("errore", False)}
+    async with env.sm() as s:
+        assert await classify.ripasso_length(s, await current_version(s), NOW) == 0  # not asked again
+
+
+async def test_a_failing_fact_assignment_keeps_the_reading(env, monkeypatch):
+    """Review: the fact is assigned in its own short transaction after the reading is stored; a failure there
+    (or a slow model confirming doubtful pairs) does not roll back nor hold the reading."""
+    from smtrading.newsllm import fatti
+
+    async def boom(*a, **kw):
+        raise RuntimeError("db hiccup")
+
+    monkeypatch.setattr(fatti, "assign", boom)
+    nid = await env.news("BNP Paribas cuts Tesla to Underperform", NOW - timedelta(hours=1))
+    res = await classify.classify_batch(env.sm, env.redis, recent=True, now=NOW, limit=5)
+    assert res.classified == 1
+    [r] = await rows(env.sm)
+    assert r.news_id == nid and r.esito == "ok" and r.corrente is True

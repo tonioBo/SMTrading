@@ -297,3 +297,12 @@ def test_company_named_by_its_web_name_and_english_adverbs_refused():
     assert nr.valida(_f(amzn), _answer(ok)) == [ok]
     assert nr.scarto(UBER, "Uber Technologies è stata averly declassata da un analista di Arete.") == \
         "contiene una parola non italiana («averly»)"
+
+
+def test_prompt_gives_the_riassunto_when_there_is_one():
+    from dataclasses import replace
+
+    uber = replace(UBER, riassunto="Arete Research boccia Uber con un giudizio di vendita.")
+    f = cp.Fatti(edizione=USA, giorno=date(2026, 12, 9), notizie=[uber, FED])
+    p = nr._prompt_notizie(f)
+    assert "Arete Research boccia Uber" in p and "riassunto" in p

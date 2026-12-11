@@ -717,6 +717,17 @@ linguistico sul proprio PC. In `get_news`, `get_news_history` e `get_news_world`
 `classificazione`: `tipo` (es. `legale`, `giudizio_analisti`), `grave` (true/false, la stessa regola degli
 avvisi), `direzione` e `motivo` se ci sono, `simbolo_verificato` (il simbolo controllato sul titolo; null =
 nessuno), `classificata_at`. Senza `classificazione`: non ancora letta (succede, non è un errore).
+Dal 10/12/2026 (lettura arricchita), dove c'è:
+- `riassunto`: la notizia in italiano, al massimo 200 caratteri (cosa è successo e perché conta). Riportalo
+  con il titolo originale, mai al suo posto.
+- `titoli`: tutte le società quotate coinvolte, `{simbolo, ruolo, direzione}`; `ruolo` principale, concorrente,
+  fornitore, cliente, acquirente, acquisito o citato; `direzione` è l'effetto probabile su **quel** titolo. Ogni
+  simbolo è controllato su catalogo e testo; quelli non verificabili sono scartati. `get_news_history` con
+  `symbol` trova anche le notizie in cui il simbolo è solo un titolo secondario.
+- `fatto_id` e `n_fonti`: la stessa notizia ripresa da più fonti è un solo fatto e compare **una volta** (la
+  più recente); `n_fonti` dice quante fonti l'hanno data. Non contarla come più notizie.
+- Notizie vecchie possono avere una lettura precedente (senza `riassunto`/`titoli`) finché il ripasso notturno
+  non le rilegge: vale quella che vedi.
 - È l'**opinione del modello**, utile per scegliere cosa leggere prima, **non un fatto**: prima di agire
   leggi il titolo e verifica la notizia (link, seconda fonte). Mai un ordine o un veto solo per `grave`.
 - `solo_gravi: true` (`get_news` sugli ultimi 7 giorni, `get_news_history` nel periodo): solo le notizie
@@ -724,7 +735,9 @@ nessuno), `classificata_at`. Senza `classificazione`: non ancora letta (succede,
   quando serve il contesto.
 - **Avvisi della sentinella** (`news.grave` nel feed, portafogli reali): notizia grave su un titolo in
   portafoglio (`caso: portafoglio`, con `qty` e `risultato_pct`) o in osservazione (`caso: osservazione`:
-  segnale d'ingresso o ordine d'ingresso aperto, in `osservazione`). Al più uno per titolo ogni 6 ore; le
+  segnale d'ingresso o ordine d'ingresso aperto, in `osservazione`). Con `indiretto: true` la notizia è su
+  un'altra società (`simbolo_notizia`) e colpisce in negativo il titolo in portafoglio (es. un concorrente o un
+  cliente). `riassunto` quando c'è. Una notizia grave ripresa da altre fonti non avvisa di nuovo. Al più uno per titolo ogni 6 ore; le
   altre notizie gravi dello stesso titolo con `get_news` `solo_gravi`. Già inviato agli umani su Telegram
   (`already_sent: true`): non ripeterlo. Nello stesso ciclo leggi il titolo e verificalo (link,
   `get_news` sul simbolo, o «VERIFICA NOTIZIE» al NA), poi:

@@ -94,6 +94,7 @@ class Notizia:
     direzione: str | None
     grave: bool
     nostra: bool  # held or in watch on a real-money account
+    riassunto: str | None = None  # the local model's Italian summary (prompt r3), when there is one
 
 
 @dataclass
@@ -260,7 +261,13 @@ def _segnali(f: Fatti) -> str:
 
 
 def riga_notizia(n: Notizia) -> str:
-    """The template line of one news item (used when the local model's sentence for it is missing or refused)."""
+    """The template line of one news item (used when the local model's sentence for it is missing or refused): the
+    Italian riassunto when there is one without digits (the voice reads words), else the category line."""
+    if n.riassunto and not re.search(r"\d", n.riassunto):
+        frase = n.riassunto.strip().rstrip(".")
+        if n.nostra:
+            frase += " (un titolo che seguiamo da vicino)"
+        return ("Attenzione: " + frase if n.grave else frase) + "."
     tema = TIPI_PARLATI.get(n.tipo or "", "altri temi")
     verso = DIREZIONI_PARLATE.get(n.direzione or "", "")
     chi = f"su {n.nome}" if n.nome else "sul mercato"

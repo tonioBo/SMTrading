@@ -97,6 +97,29 @@ describe("Elaborazioni GPU", () => {
     expect(within(lines[2]).queryByText(/portafoglio|osservazione/)).not.toBeInTheDocument();
   });
 
+  it("shows the ripasso switch (off), its counts, and the riassunto with the titles involved", () => {
+    const rich: GpuNotizia = {
+      ...NEWS, id: 10, simbolo: "NVDA", titolo: "Nvidia wins Microsoft order", riassunto: "Commessa Microsoft a Nvidia, persa da AMD.",
+      titoli: [{ simbolo: "NVDA", ruolo: "principale", direzione: "positiva" }, { simbolo: "AMD", ruolo: "concorrente", direzione: "negativa" }],
+      n_fonti: 3, fatto_id: 4, avviso: "inviato", avviso_per: "indiretto",
+    };
+    hooks.useGpu.mockReturnValue({ data: status({
+      interruttori: { modello: true, classificazione: true, sentinella: true, recupero: true, ripasso: false },
+      ripasso: { da_fare: 5161, rilette: 0, finestra: "00:30–06:30",
+        ultima_notte: { notte: "2026-12-11", classificate: 900, errori: 2, finito: false } },
+      sentinella: { cieca: "attiva", da: null, avvisi_oggi: 1, ultime_gravi: [rich] },
+    }), isLoading: false });
+    hooks.useGpuNews.mockReturnValue({ data: { items: [], prossimo: null }, isLoading: false });
+    show();
+    const sw = screen.getByRole("switch", { name: "Ripasso dell'archivio" });
+    expect(sw).not.toBeChecked();
+    expect(screen.getByTestId("gpu-ripasso")).toHaveTextContent("5.161 da rileggere, 0 rilette");
+    expect(screen.getByText("Commessa Microsoft a Nvidia, persa da AMD.")).toBeInTheDocument();
+    expect(screen.getByText("AMD concorrente ↓")).toBeInTheDocument();
+    expect(screen.getByText("3 fonti")).toBeInTheDocument();
+    expect(screen.getByText("avviso · indiretto")).toBeInTheDocument();
+  });
+
   it("filters the classified news", async () => {
     hooks.useGpu.mockReturnValue({ data: status(), isLoading: false });
     show();

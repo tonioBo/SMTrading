@@ -18,6 +18,8 @@
   STLA.MI) or in the catalog. A tag alone is not enough (live round of 09/12: «Ducommun…» tagged AIR.PA, «NICE…»
   tagged A2A.MI, kept by the model). An invented ticker (Ducommun → DUK, Duke Energy) is dropped: no alert ever
   goes to a title the headline does not talk about.
+- `verify_titoli`: every company the model listed (r3, «titoli») passes `verify_symbol` on the headline and the
+  provider's text; the principale is the verified symbol; the others that do not resolve are dropped and counted.
 - `rating_subject` / `pick_subject`: on an analyst's rating the subject is the rated company, never the firm giving
   the rating. «BNP Paribas cuts Tesla to Underperform» tagged BNP.PA by the source became BNP.PA (verified, being a
   tag) in the first live round of 09/12: a false alert for whoever holds BNP. When the verified symbol is cited
@@ -26,8 +28,9 @@
 """
 
 import re
+from collections.abc import Iterable
 
-from smtrading.newsllm.prompt import Card
+from smtrading.newsllm.prompt import Card, Titolo
 
 # every alternative starts at a word boundary not after a hyphen («supercharged», «discharged», «unhalted»,
 # «Anti-Fraud» are not grave)
@@ -206,6 +209,33 @@ def verify_symbol(model_symbol: str | None, tags: list[str], title: str, catalog
         if cand in catalog and cited(title, cand, catalog[cand]):
             return cand
     return None
+
+
+def verify_titoli(titoli: Iterable[Titolo], principale: str | None, direzione: str, model_symbol: str | None,
+                  tags: list[str], text: str, catalog: dict[str, str]) -> tuple[list[dict[str, str]], int]:
+    """([{simbolo, ruolo, direzione}], dropped): the verified principale first (with the card's `direzione`), then each
+    other title the model named, verified (`verify_symbol` on `text`: headline and provider's text), once each; a
+    secondary named «principale» becomes «citato». The model's own principale (`model_symbol`) is never counted as
+    dropped (`simbolo` already says what became of it)."""
+    out: list[dict[str, str]] = []
+    if principale:
+        out.append({"simbolo": principale, "ruolo": "principale", "direzione": direzione})
+    seen = {principale} if principale else set()
+    model_sym = (model_symbol or "").strip().upper()
+    dropped = 0
+    for t in titoli:
+        if t.simbolo == model_sym or (principale and t.simbolo in (principale, principale.split(".")[0])):
+            continue
+        v = verify_symbol(t.simbolo, tags, text, catalog)
+        if v is None:
+            dropped += 1
+            continue
+        if v in seen:
+            continue
+        seen.add(v)
+        out.append({"simbolo": v, "ruolo": "citato" if t.ruolo == "principale" else t.ruolo,
+                    "direzione": t.direzione})
+    return out, dropped
 
 
 def candidates(model_symbol: str | None) -> list[str]:

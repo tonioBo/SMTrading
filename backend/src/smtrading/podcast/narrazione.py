@@ -240,6 +240,8 @@ def _prompt_notizie(f: Fatti) -> str:
         item: dict[str, Any] = {"n": i, "titolo": n.titolo, "azienda": n.nome,
                                 "tema": TIPI_PARLATI.get(n.tipo or "", None),
                                 "tono": DIREZIONI_PARLATE.get(n.direzione or "", None), "grave": n.grave}
+        if n.riassunto:
+            item["riassunto"] = n.riassunto
         m = modo(n.titolo)
         if m:
             item["modo"] = m
@@ -254,7 +256,8 @@ def _prompt_notizie(f: Fatti) -> str:
             "aggiungere fatti, cause, conseguenze o dettagli. Se c'è l'azienda, nominala con il nome dato in "
             "«azienda»; chiama la Federal Reserve «la Fed». Se una notizia ha «modo», racconta la cosa come attesa o "
             "possibile, mai come già avvenuta. Se ha «variazione», di' chi ha alzato (o abbassato) il valore e su "
-            "chi, senza cifre. Solo le notizie con «modo» sono attese o possibili: le altre sono fatti. Niente numeri. Rispondi con il JSON {\"frasi\": [una frase per notizia]}.\n"
+            "chi, senza cifre. Solo le notizie con «modo» sono attese o possibili: le altre sono fatti. Se c'è «riassunto» "
+            "(la notizia già detta in italiano), parti da quello, senza aggiungere altro. Niente numeri. Rispondi con il JSON {\"frasi\": [una frase per notizia]}.\n"
             + ("Glossario: " + "; ".join(gloss) + ".\n" if gloss else "")
             + "Notizie:\n" + json.dumps(items, ensure_ascii=False, indent=1))
 
