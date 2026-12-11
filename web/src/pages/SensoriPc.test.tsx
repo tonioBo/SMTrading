@@ -137,6 +137,26 @@ describe("SensoriPc", () => {
     expect(within(gpu).getByRole("img").getAttribute("class")).toContain("text-muted");
   });
 
+  it("the GPU's fan stopped under load while the card is cool is zero-RPM mode: neutral, not an alarm", async () => {
+    // owner 11/12: 92 % load at 38 °C read «ferma mentre la scheda lavora» in red
+    body = { ...OK, gruppi: OK.gruppi.map((g) => (g.chiave === "gpu" ? gpuGroup(0, 92, 38) : g)) };
+    renderApp("/sensori-pc");
+    const fans = await screen.findByRole("region", { name: "Ventole" });
+    const gpu = within(fans).getByTestId("ventola-/gpu/f");
+    expect(within(gpu).getByText("ferma (scheda fresca)")).toHaveClass("text-muted");
+    expect(within(gpu).getByRole("img").getAttribute("class")).toContain("text-muted");
+    expect(within(gpu).getByRole("img").getAttribute("class")).not.toContain("text-loss");
+    expect(within(fans).queryByText("Attenzione")).not.toBeInTheDocument();
+  });
+
+  it("the GPU's fan stopped while the card is hot is an alarm", async () => {
+    body = { ...OK, gruppi: OK.gruppi.map((g) => (g.chiave === "gpu" ? gpuGroup(0, 92, 65) : g)) };
+    renderApp("/sensori-pc");
+    const fans = await screen.findByRole("region", { name: "Ventole" });
+    const gpu = within(fans).getByTestId("ventola-/gpu/f");
+    expect(within(gpu).getByText("ferma con la scheda calda")).toHaveClass("text-loss");
+  });
+
   it("a case fan that stopped is still, flagged, and listed on top", async () => {
     body = { ...OK, verdetto: "attenzione", gruppi: OK.gruppi.map((g) => (g.chiave === "ventole" ? { ...g, stato: "attenzione", principali: [caseFan(1, 1200), caseFan(2, 0)] } : g)) };
     renderApp("/sensori-pc");

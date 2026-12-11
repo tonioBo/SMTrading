@@ -100,10 +100,12 @@ export function fanTurnSeconds(rpm: number | null | undefined): number | null {
   return Math.round(Math.min(FAN_SLOWEST_S, Math.max(FAN_FASTEST_S, s)) * 100) / 100;
 }
 
-/** The GPU is working (mirror of the backend's alerts: `allarmi.GPU_BUSY_LOAD`/`GPU_BUSY_TEMP`): its fan at 0 is a
- * problem only then. */
-export const GPU_BUSY_LOAD = 50;
-export const GPU_BUSY_TEMP = 70;
+/** °C of the GPU core from which its stopped fan is a problem (mirror of the backend's `allarmi.GPU_FAN_HOT`). Owner
+ * 11/12: the card keeps its fan stopped until about 50-60 °C even under load (zero-RPM mode), so the load alone is no
+ * reason; under load and cool it reads «ferma (scheda fresca)», neutral. */
+export const GPU_FAN_HOT = 60;
+/** Load (%) from which a cool stopped GPU fan reads «scheda fresca» rather than «a riposo» (wording only). */
+export const GPU_WORKING_LOAD = 50;
 
 export type FanState = "gira" | "riposo" | "ferma";
 
@@ -112,7 +114,7 @@ export interface FanView {
   /** its control (%), when LHM gives one */
   pct: PcSensor | null;
   gpu: boolean;
-  /** gira: spinning; riposo: the GPU's fan stopped at idle (normal); ferma: stopped while it should spin */
+  /** gira: spinning; riposo: the GPU's fan stopped while the card is cool (normal); ferma: stopped while it should spin */
   state: FanState;
   /** what to write under it */
   note: string;
@@ -131,8 +133,8 @@ function byRole(all: PcSensor[], ruolo: string): PcSensor | undefined {
 export function fanViews(data: Pick<PcSensors, "gruppi">): FanView[] {
   const all = allSensors(data);
   const gpuLoad = byRole(all, "gpu_carico")?.valore ?? 0;
-  const gpuTemp = byRole(all, "gpu_core")?.valore ?? 0;
-  const gpuBusy = gpuLoad >= GPU_BUSY_LOAD || gpuTemp >= GPU_BUSY_TEMP;
+  const gpuTemp = byRole(all, "gpu_core")?.valore;
+  const gpuHot = gpuTemp != null && gpuTemp >= GPU_FAN_HOT;
   const out: FanView[] = [];
   for (const s of all) {
     if (s.ruolo !== "ventola_case" && s.ruolo !== "gpu_ventola") continue;
@@ -144,8 +146,8 @@ export function fanViews(data: Pick<PcSensors, "gruppi">): FanView[] {
     let state: FanState = "gira";
     let note = pct?.valore != null ? `potenza richiesta ${formatSensor(pct.valore, "%")}` : "in funzione";
     if (!spinning && gpu) {
-      state = gpuBusy ? "ferma" : "riposo";
-      note = gpuBusy ? "ferma mentre la scheda lavora" : "ferma (a riposo)";
+      state = gpuHot ? "ferma" : "riposo";
+      note = gpuHot ? "ferma con la scheda calda" : gpuLoad >= GPU_WORKING_LOAD ? "ferma (scheda fresca)" : "ferma (a riposo)";
     } else if (!spinning) {
       state = fanStopped(s) ? "ferma" : "riposo";
       note = fanStopped(s) ? "ferma: prima girava" : "ferma";

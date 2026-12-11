@@ -6,7 +6,9 @@ Conditions (one alert when it starts, a reminder at most every REMINDER_EVERY wh
   package): «caldo» at once; «attenzione» once it has lasted ATTENTION_FOR (15 minutes); an «attenzione» condition
   that becomes «caldo» is told again. It ends ISTERESI °C under the attention threshold.
 - `fan:<sensor>` a case fan seen spinning that has read 0 RPM for ZERO_FOR (2 minutes); the GPU's fan only while the
-  card works (GPU_BUSY_LOAD % or GPU_BUSY_TEMP °C), at once — at idle a modern card stops its fan on purpose.
+  card's core is at GPU_FAN_HOT °C or more, for ZERO_FOR too. Owner 11/12 (a false alarm at 92 % load and 38 °C): the
+  card stops its fan on purpose until about 50-60 °C (zero-RPM mode), even under load, so the load does not count. It
+  ends when the fan spins again or the core is ISTERESI °C under GPU_FAN_HOT; without a core reading nothing is told.
 - `lhm` LibreHardwareMonitor unreachable for UNREACHABLE_FOR (15 minutes).
 
 The durations are times, not counts of readings: each condition keeps when it was first seen (`dal`) and last seen
@@ -31,8 +33,7 @@ ZERO_FOR = timedelta(minutes=2)
 UNREACHABLE_FOR = timedelta(minutes=15)
 MAX_GAP = timedelta(minutes=10)
 ISTERESI = 2.0
-GPU_BUSY_LOAD = 50.0
-GPU_BUSY_TEMP = 70.0
+GPU_FAN_HOT = 60.0  # °C of the GPU core from which its stopped fan is a problem (web: sensori.GPU_FAN_HOT)
 LEVELS = {"info": 0, "warning": 1, "critical": 2}
 TITLE = "🖥️ Sensori del PC"
 
@@ -212,7 +213,8 @@ def step(state: dict[str, Any], now: datetime, sensori: list[Sensore] | None,
     zeros: dict[str, dict[str, Any]] = state["zero"]
     gpu_load = next((x.valore for x in by_role.get("gpu_carico", []) if x.valore is not None), None)
     gpu_temp = next((x.valore for x in by_role.get("gpu_core", []) if x.valore is not None), None)
-    gpu_busy = (gpu_load or 0) >= GPU_BUSY_LOAD or (gpu_temp or 0) >= GPU_BUSY_TEMP
+    gpu_hot = gpu_temp is not None and gpu_temp >= GPU_FAN_HOT
+    gpu_cool = gpu_temp is not None and gpu_temp < GPU_FAN_HOT - ISTERESI
     for x in by_role.get("ventola_case", []) + by_role.get("gpu_ventola", []):
         if x.valore is None:
             continue
@@ -227,18 +229,23 @@ def step(state: dict[str, Any], now: datetime, sensori: list[Sensore] | None,
             continue
         if x.id not in attive:
             continue
-        zeros[x.id] = _continue(zeros.get(x.id), now)
         if gpu:
-            if key not in aperti and gpu_busy:
-                carico = f"carico {_n(gpu_load)} %" + (f", {_n(gpu_temp)} °C" if gpu_temp is not None else "")
-                open_(key, "ferma", f"🌀 {nome} ferma (0 giri/min) mentre la scheda lavora ({carico}). "
-                                    "Controlla subito.")
-            elif key in aperti and not gpu_busy:
-                close(key, f"✅ Scheda video a riposo (carico {_n(gpu_load)} %): la ventola ferma ora è normale.")
+            if gpu_hot:  # the streak counts only while hot: a cool stopped fan is zero-RPM mode
+                zeros[x.id] = _continue(zeros.get(x.id), now)
+            else:
+                zeros.pop(x.id, None)
+            if key not in aperti and gpu_hot and lasted(zeros[x.id], now) >= ZERO_FOR:
+                carico = f"carico {_n(gpu_load)} %, " if gpu_load is not None else ""
+                open_(key, "ferma", f"🌀 {nome} ferma (0 giri/min) con la scheda a {_n(gpu_temp)} °C ({carico}da "
+                                    f"{minuti(lasted(zeros[x.id], now))} minuti). Controlla subito.")
+            elif key in aperti and gpu_cool:
+                close(key, f"✅ Scheda video scesa a {_n(gpu_temp)} °C: la ventola ferma ora è normale.")
             elif key in aperti and due(key):
-                remind(key, f"⏰ Ancora: {nome} ferma mentre la scheda lavora, "
+                remind(key, f"⏰ Ancora: {nome} ferma con la scheda a {_n(gpu_temp)} °C, "
                             f"da {durata(now - _ts(aperti[key]['dal']))}.")
-        elif key not in aperti and lasted(zeros[x.id], now) >= ZERO_FOR:
+            continue
+        zeros[x.id] = _continue(zeros.get(x.id), now)
+        if key not in aperti and lasted(zeros[x.id], now) >= ZERO_FOR:
             open_(key, "ferma", f"🌀 {nome} ferma (0 giri/min): prima girava. "
                                 "Controlla che non sia bloccata o scollegata.")
         elif key in aperti and due(key):
