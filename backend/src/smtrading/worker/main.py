@@ -46,6 +46,7 @@ from smtrading.neurograph.job import NeurographExportJob
 from smtrading.neurograph.portafoglio import NeurographPortfolioJob
 from smtrading.neurograph.raccolta_job import NeurographRaccoltaJob
 from smtrading.newsllm.job import NewsLlmJob
+from smtrading.newsllm.riassunti import RiassuntiJob
 from smtrading.paperclip.reader import PaperclipReader
 from smtrading.paperclip.watchdog import HandoffWatchdog
 from smtrading.podcast.job import PodcastJob
@@ -341,6 +342,8 @@ async def run() -> None:
                         gate, lambda: LabSnapshotJob(sessionmaker, router, redis, settings=settings).run()))),
                     tg.create_task(supervise("notizie modello locale", lambda: gated(
                         gate, lambda: NewsLlmJob(sessionmaker, redis).run()))),
+                    tg.create_task(supervise("riassunti modello locale", lambda: gated(
+                        gate, lambda: RiassuntiJob(sessionmaker, redis).run()))),
                     tg.create_task(supervise("podcast", lambda: gated(
                         gate, lambda: PodcastJob(sessionmaker, redis, router, http).run()))),
                     tg.create_task(supervise("broker reconciliation", lambda: gated(

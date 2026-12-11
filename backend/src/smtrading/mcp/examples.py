@@ -51,6 +51,7 @@ EXAMPLES: dict[str, dict[str, Any]] = {
                                       {"name": "sma", "params": {"period": 200}}]},
     "get_fx_rate": {"base": "EUR", "quote": "USD"},
     "get_news": {"symbols": ["AAPL"], "limit": 10, "solo_gravi": False},
+    "get_digest": {"symbols": ["AAPL", "ENI.MI"], "finestra": "intraday"},
     "get_fundamentals": {"symbol": "AAPL"},
     "get_earnings_calendar": {"from_date": "2026-12-01", "to_date": "2026-12-31",
                               "symbols": ["AAPL"]},

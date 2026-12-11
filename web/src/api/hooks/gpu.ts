@@ -4,10 +4,12 @@ import { apiFetch } from "@/api/client";
 /** «Elaborazioni GPU» (`/api/elaborazioni-gpu`, admin only): the jobs that run on the home PC's GPU, today the local
  * model reading the news. The model's status is what the worker last saw (the portal never calls the PC). */
 
-export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero";
+export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero" | "riassunti";
 /** the daily podcast's switches (on by default; they do not depend on `modello`) */
 export type PodcastSwitch = "podcast" | "podcast_ita" | "podcast_usa";
-export type GpuSwitches = Record<GpuSwitch, boolean> & Partial<Record<PodcastSwitch, boolean>>;
+/** `riassunti` (uso 4, off by default) absent from an older backend */
+export type GpuSwitches = Record<Exclude<GpuSwitch, "riassunti">, boolean>
+  & Partial<Record<PodcastSwitch | "riassunti", boolean>>;
 
 export interface GpuNotizia {
   id: number;
@@ -41,10 +43,13 @@ export interface GpuGiro {
 }
 
 /** the jobs whose model is chosen on the page (backend `newsllm.settings.JOBS`) */
-export type GpuJob = "classificazione" | "podcast";
+export type GpuJob = "classificazione" | "podcast" | "riassunti";
+/** jobs with no model until one is chosen (backend `settings.UNSET_JOBS`): null = «nessuno», the job does nothing */
+export const UNSET_JOBS: readonly GpuJob[] = ["riassunti"];
 
 export interface GpuModelli {
-  scelti: Record<GpuJob, string>;
+  /** `riassunti` absent from an older backend; null: no model chosen */
+  scelti: Record<"classificazione" | "podcast", string> & { riassunti?: string | null };
   /** the whitelist: the models llama-swap serves (tools/windows/llm/config.yaml) */
   disponibili: { nome: string; etichetta: string }[];
   predefinito: string;
@@ -130,7 +135,7 @@ export function useSaveGpuSwitches() {
 export function useSaveGpuModels() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: Partial<Record<GpuJob, string>>) =>
+    mutationFn: (body: Partial<Record<GpuJob, string | null>>) =>
       apiFetch<GpuStatus>("/api/elaborazioni-gpu/modelli", { method: "PUT", body }),
     onSuccess: (data) => qc.setQueryData(key, data),
   });

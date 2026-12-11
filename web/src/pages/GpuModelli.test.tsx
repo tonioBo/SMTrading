@@ -17,7 +17,7 @@ const DISPONIBILI = [
   { nome: "qwen3-30b-a3b-instruct-2507", etichetta: "Qwen3 30B-A3B Instruct 2507 (18,6 GB, scheda NVIDIA + memoria del PC)" },
 ];
 
-function gpu(scelti = { classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507" }): GpuStatus {
+function gpu(scelti: Record<string, string | null> = { classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507" }): GpuStatus {
   return { modelli: { scelti, disponibili: DISPONIBILI, predefinito: "qwen3-4b-instruct-2507" } } as GpuStatus;
 }
 
@@ -46,6 +46,30 @@ describe("GpuModelli", () => {
     render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-14b" })} />);
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.getByTestId("gpu-modello-podcast")).toHaveTextContent("Qwen3 14B (9 GB");
+  });
+
+  it("the agents' digests have no model until one is chosen; «nessuno» sends null", async () => {
+    render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507", riassunti: null })} />);
+    const sel = screen.getByLabelText("Riassunti per gli agenti") as HTMLSelectElement;
+    expect(sel.value).toBe("");
+    expect(within(sel).getAllByRole("option")).toHaveLength(4);
+    expect(within(sel).getByRole("option", { name: "nessuno (spento)" })).toBeInTheDocument();
+    await userEvent.selectOptions(sel, "qwen3-14b");
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cambia modello" }));
+    expect(hooks.save.mock.calls[0][0]).toEqual({ riassunti: "qwen3-14b" });
+  });
+
+  it("choosing «nessuno» for the digests sends null", async () => {
+    render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507", riassunti: "qwen3-14b" })} />);
+    await userEvent.selectOptions(screen.getByLabelText("Riassunti per gli agenti"), "");
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cambia modello" }));
+    expect(hooks.save.mock.calls[0][0]).toEqual({ riassunti: null });
+  });
+
+  it("a viewer sees «nessuno (spento)» for the digests without a model", () => {
+    hooks.admin = false;
+    render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507", riassunti: null })} />);
+    expect(screen.getByTestId("gpu-modello-riassunti")).toHaveTextContent("nessuno (spento)");
   });
 
   it("nothing from an older backend without the models", () => {

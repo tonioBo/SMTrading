@@ -22,7 +22,11 @@ last saw.
     PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?, podcast?, podcast_ita?,
         podcast_usa?} -> as GET;
         `modello` is the `local_llm` connector's `enabled`; audited («admin:elaborazioni_gpu»)
-    PUT /api/elaborazioni-gpu/modelli {classificazione?, podcast?} -> as GET
+    GET /api/elaborazioni-gpu/riassunti
+        the digests for the agents (uso 4, `newsllm.riassunti`): {interruttore, modello (null: none chosen, the job
+        does nothing), stato (the job's state), serviti: [the last 7 days in Rome: chiamate, riassunti,
+        caratteri_prima, caratteri_dopo, risparmio_pct]}
+    PUT /api/elaborazioni-gpu/modelli {classificazione?, podcast?, riassunti? (null: none)} -> as GET
         the model of each job, one of `newsllm.client.MODELS` (owner's request of 10/12, the 16 GB card); admin only,
         audited («admin:elaborazioni_gpu_modelli»). A new model of the classification is a new version: the lab sees
         the news read by that model only, the archive is read again at night (`recupero`).
@@ -34,6 +38,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, StrictBool
+from redis.exceptions import RedisError
 from sqlalchemy import and_, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,7 +46,7 @@ from smtrading.admin.auth import CurrentUser, DbSession, RedisClient, require_ac
 from smtrading.admin.common import _invalid
 from smtrading.admin.gpu_adesso import adesso_dto
 from smtrading.agents.service import write_audit
-from smtrading.newsllm import classify, client, job, settings
+from smtrading.newsllm import classify, client, job, riassunti, settings
 from smtrading.newsllm.alerts import alerts_today
 from smtrading.newsllm.models import NewsClassification
 from smtrading.newsllm.prompt import DIREZIONI, TIPI
@@ -62,11 +67,13 @@ class SwitchesIn(BaseModel):
     podcast: StrictBool | None = None
     podcast_ita: StrictBool | None = None
     podcast_usa: StrictBool | None = None
+    riassunti: StrictBool | None = None
 
 
 class ModelsIn(BaseModel):
     classificazione: str | None = None
     podcast: str | None = None
+    riassunti: str | None = None  # null: back to «nessuno» (the job does nothing)
 
 
 def _iso(t: datetime | None) -> str | None:
@@ -190,6 +197,17 @@ async def get_news(session: DbSession, tipo: str | None = None, direzione: str |
     return {"items": items, "prossimo": items[-1]["id"] if len(rows) > limit else None}
 
 
+@router.get("/riassunti")
+async def get_digests(session: DbSession, redis: RedisClient) -> dict:
+    sw = await settings.load_switches(session)
+    try:
+        serviti = await riassunti.served(redis, datetime.now(UTC))
+    except (RedisError, OSError):  # a Redis that does not answer costs the counts only
+        serviti = []
+    return {"interruttore": sw["riassunti"], "modello": await settings.job_model(session, riassunti.JOB),
+            "stato": await riassunti.load_state(session), "serviti": serviti}
+
+
 @router.put("/interruttori", dependencies=[Depends(require_admin)])
 async def put_switches(body: SwitchesIn, user: CurrentUser, session: DbSession) -> dict:
     changes = {k: v for k, v in body.model_dump().items() if k in body.model_fields_set and v is not None}
@@ -204,11 +222,12 @@ async def put_switches(body: SwitchesIn, user: CurrentUser, session: DbSession) 
 
 @router.put("/modelli", dependencies=[Depends(require_admin)])
 async def put_models(body: ModelsIn, user: CurrentUser, session: DbSession) -> dict:
-    changes = {k: v for k, v in body.model_dump().items() if k in body.model_fields_set and v is not None}
+    changes = {k: v for k, v in body.model_dump().items()
+               if k in body.model_fields_set and (v is not None or k in settings.UNSET_JOBS)}
     if not changes:
         raise _invalid("modelli", "indica il modello di almeno un lavoro")
     for k, v in changes.items():
-        if v not in client.MODELS:
+        if v is not None and v not in client.MODELS:
             raise _invalid(k, f"modello sconosciuto: scegline uno fra {', '.join(client.MODELS)}")
     await settings.save_models(session, changes)
     await write_audit(session, agent_id=None, method="admin:elaborazioni_gpu_modelli",

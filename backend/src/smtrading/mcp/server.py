@@ -17,6 +17,7 @@ from smtrading.mcp import (
     tools_bracket,
     tools_datasources,
     tools_decision_costs,
+    tools_digest,
     tools_docs,
     tools_forecast,
     tools_goals,
@@ -50,7 +51,7 @@ _TOOL_MODULES = (
     tools_research, tools_activity, tools_telegram, tools_halt, tools_goals, tools_docs, tools_forecast,
     tools_bracket, tools_regime, tools_market_link, tools_short, tools_trend, tools_decision_costs, tools_target_cost,
     tools_portfolio_risk, tools_lab,
-    tools_datasources, tools_storico, tools_storico_dati, tools_signals, tools_options, resources,
+    tools_datasources, tools_storico, tools_storico_dati, tools_signals, tools_options, tools_digest, resources,
 )
 _OPTIONS_TOOLS = frozenset(tools_options.OPTIONS_TOOLS)
 # tools whose audit row must not keep the raw arguments (also when the schema rejects them)

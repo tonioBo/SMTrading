@@ -74,6 +74,12 @@ const SWITCHES: Record<GpuSwitch, { label: string; on: string; off: string; what
     off: "Spegnere il recupero notturno?",
     what: "Fra le 00:30 e le 06:30 il modello legge le notizie passate, 15 al minuto, per l'archivio e il Laboratorio.",
   },
+  riassunti: {
+    label: "Riassunti per gli agenti",
+    on: "Accendere i riassunti delle notizie per gli agenti?",
+    off: "Spegnere i riassunti per gli agenti?",
+    what: "Per ogni titolo in posizione il modello riassume le notizie del giorno (dalle 07:30) e della giornata (ogni ora, 09–22); gli agenti li leggono con get_digest invece delle liste di notizie. Serve anche un modello scelto nella scheda «Modelli»: senza, non parte.",
+  },
 };
 
 const BLIND: Record<GpuStatus["sentinella"]["cieca"], { label: string; tone: StatusTone }> = {
@@ -92,7 +98,7 @@ function Row({ label, children, testId }: { label: string; children: ReactNode; 
 }
 
 function SwitchLine({ name, s, onAsk }: { name: GpuSwitch; s: GpuStatus; onAsk: (n: GpuSwitch, on: boolean) => void }) {
-  const on = s.interruttori[name];
+  const on = s.interruttori[name] ?? false;
   const disabled = name !== "modello" && !s.interruttori.modello;
   return (
     <label className="flex items-center gap-2 text-sm">
