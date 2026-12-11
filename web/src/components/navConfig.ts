@@ -32,6 +32,7 @@ import {
   Settings,
   ShieldAlert,
   Target,
+  Thermometer,
   Trophy,
   Tv,
   Wallet,
@@ -115,6 +116,7 @@ export const NAV_GROUPS: NavGroup[] = [
     startClosed: true,
     items: [
       { to: "/salute-sistema", label: "Salute del sistema", icon: HeartPulse },
+      { to: "/sensori-pc", label: "Sensori del PC", icon: Thermometer },
       { to: "/roadmap", label: "Roadmap", icon: Milestone },
       { to: "/notifiche", label: "Notifiche", icon: Bell },
       { to: "/connettori", label: "Connettori", icon: Cable },
