@@ -142,7 +142,7 @@ export function fanViews(data: Pick<PcSensors, "gruppi">): FanView[] {
       : (all.find((x) => x.ruolo === "ventola_case_pct" && x.etichetta === `${s.etichetta} (%)`) ?? null);
     const spinning = (s.valore ?? 0) > 0;
     let state: FanState = "gira";
-    let note = pct?.valore != null ? `comando ${formatSensor(pct.valore, "%")}` : "in funzione";
+    let note = pct?.valore != null ? `potenza richiesta ${formatSensor(pct.valore, "%")}` : "in funzione";
     if (!spinning && gpu) {
       state = gpuBusy ? "ferma" : "riposo";
       note = gpuBusy ? "ferma mentre la scheda lavora" : "ferma (a riposo)";
@@ -291,3 +291,7 @@ export function chartGeometry(points: [number, number][], w: number, h: number, 
   const threshold = attenzione != null && attenzione >= lo && attenzione <= hi ? (hi - attenzione) / (hi - lo) : null;
   return { line, area, threshold, lo, hi };
 }
+
+/** The tooltip of a fan's «potenza richiesta» (its control %). */
+export const FAN_PCT_HINT =
+  "Quanta potenza la scheda madre (o la scheda video) chiede alla ventola; il numero grande sono i giri reali al minuto.";

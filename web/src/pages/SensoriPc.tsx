@@ -22,6 +22,7 @@ import { useReducedMotion } from "@/lib/reducedMotion";
 import {
   BAR_ROLES,
   PERIODS,
+  FAN_PCT_HINT,
   PERIOD_TEXT,
   VERDICT_LABEL,
   barMax,
@@ -129,7 +130,7 @@ const BLADES = 7;
 function fanLabel(view: FanView): string {
   const s = view.sensor;
   const rpm = s.valore != null ? formatSensor(s.valore, s.unita) : "nessun valore";
-  const pct = view.pct?.valore != null ? `, comando ${formatSensor(view.pct.valore, "%")}` : "";
+  const pct = view.pct?.valore != null ? `, potenza richiesta ${formatSensor(view.pct.valore, "%")}` : "";
   return `${s.etichetta}: ${rpm}${pct}${view.state === "gira" ? "" : `, ${view.note}`}`;
 }
 
@@ -173,7 +174,8 @@ function FanTile({ view, reduced }: { view: FanView; reduced: boolean }) {
         {formatSensor(s.valore, "")}
         <span className="ml-1 font-sans text-xs font-normal text-muted">giri/min</span>
       </div>
-      <div className={cn("text-xs", alarm ? cn("font-medium", alarm) : "text-muted")}>{view.note}</div>
+      <div className={cn("text-xs", alarm ? cn("font-medium", alarm) : "text-muted")}
+           title={view.state === "gira" && view.pct ? FAN_PCT_HINT : undefined}>{view.note}</div>
       {pct != null && (
         <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-border/60" aria-hidden>
           <div className="h-full rounded-full bg-accent/80 transition-[width] duration-700 motion-reduce:transition-none" style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />

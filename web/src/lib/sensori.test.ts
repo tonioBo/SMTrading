@@ -108,11 +108,11 @@ describe("sensori", () => {
     const views = fanViews({ gruppi: [gpuGroup(0, 3, 40), fans] });
     expect(views.map((v) => [v.sensor.etichetta, v.state, v.note, v.turnSeconds, v.pct?.id ?? null])).toEqual([
       ["Ventola della scheda video", "riposo", "ferma (a riposo)", null, "/g/p"],
-      ["Ventola 1", "gira", "comando 45 %", 1, "/c/1"],
+      ["Ventola 1", "gira", "potenza richiesta 45 %", 1, "/c/1"],
       ["Ventola 2", "ferma", "ferma: prima girava", null, "/c/2"],
     ]);
     expect(fanViews({ gruppi: [gpuGroup(0, 90, 75)] })[0]).toMatchObject({ state: "ferma", note: "ferma mentre la scheda lavora" });
-    expect(fanViews({ gruppi: [gpuGroup(1400, 90, 75)] })[0]).toMatchObject({ state: "gira", gpu: true, note: "comando 40 %" });
+    expect(fanViews({ gruppi: [gpuGroup(1400, 90, 75)] })[0]).toMatchObject({ state: "gira", gpu: true, note: "potenza richiesta 40 %" });
     expect(fanViews({ gruppi: [group("Ventole", [caseFan(3, 0, 0)])] })[0]).toMatchObject({ state: "riposo", note: "ferma" });
   });
 

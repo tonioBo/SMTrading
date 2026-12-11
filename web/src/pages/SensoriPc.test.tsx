@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import type { PcSensor, PcSensors } from "@/api/hooks/sensori";
 import { commonHandlers } from "@/test/handlers";
 import { renderApp } from "@/test/render";
+import { FAN_PCT_HINT } from "@/lib/sensori";
 
 vi.mock("@/lib/ws", async (orig) => ({
   ...(await orig<typeof import("@/lib/ws")>()),
@@ -126,8 +127,9 @@ describe("SensoriPc", () => {
     expect(rotor(f1)).toHaveClass("animate-spin");
     expect(rotor(f1).style.animationDuration).toBe("1s"); // 1200 giri/min
     expect(rotor(within(fans).getByTestId("ventola-/fan/4")).style.animationDuration).toBe("2s"); // 600: slower
-    expect(within(f1).getByText("comando 45 %")).toBeInTheDocument();
-    expect(within(f1).getByRole("img", { name: "Ventola 1: 1200 giri/min, comando 45 %" })).toBeInTheDocument();
+    expect(within(f1).getByText("potenza richiesta 45 %")).toBeInTheDocument();
+    expect(within(f1).getByText("potenza richiesta 45 %")).toHaveAttribute("title", FAN_PCT_HINT);
+    expect(within(f1).getByRole("img", { name: "Ventola 1: 1200 giri/min, potenza richiesta 45 %" })).toBeInTheDocument();
     const gpu = within(fans).getByTestId("ventola-/gpu/f");
     expect(rotor(gpu)).toHaveAttribute("data-moving", "false");
     expect(rotor(gpu)).not.toHaveClass("animate-spin");
@@ -155,7 +157,7 @@ describe("SensoriPc", () => {
       expect(r).not.toHaveClass("animate-spin");
     }
     expect(screen.queryByTestId("pulse")).not.toBeInTheDocument();
-    expect(within(fans).getByRole("img", { name: "Ventola 1: 1200 giri/min, comando 45 %" })).toBeInTheDocument();
+    expect(within(fans).getByRole("img", { name: "Ventola 1: 1200 giri/min, potenza richiesta 45 %" })).toBeInTheDocument();
   });
 
   it("shows the temperatures as gauges with their bands and the 24-hour extremes, power and load as bars", async () => {
