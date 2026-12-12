@@ -284,3 +284,56 @@ def test_walk_forward_by_symbol_and_cagr():
     assert "cagr_pct" in out["oos_metrics"]
     assert out["oos_metrics"]["mean_trade_pnl"] is None or isinstance(
         out["oos_metrics"]["mean_trade_pnl"], Decimal)
+
+
+# --- warm-up from the bars before each window (Ricerca notturna, 12/12) ----------------
+
+def test_walk_forward_warmup_uses_the_bars_before_the_window():
+    """Every in-sample part starts with its indicators ready, as if the window's bars had been run with `trade_from`
+    on the whole past; the windows cover only the bars from `trade_from`."""
+    start = BARS["A"][60].ts
+    out = wf(warmup=60, trade_from=start)
+    assert out["windows"][0]["is_from"] >= start
+    w = out["windows"][0]
+    past = {s: [b for b in bars if b.ts <= w["is_to"]] for s, bars in BARS.items()}
+    direct = run_backtest(past, "sma_cross", {"slow": 30, **w["best_params"]}, trade_from=w["is_from"], **CFG)
+    assert w["is_metrics"]["total_return_pct"] == direct["metrics"]["total_return_pct"]
+    assert w["symbols"] == ["A", "B"]
+
+
+def test_walk_forward_warmup_never_reads_bars_after_a_window():
+    start = BARS["A"][60].ts
+    a = wf(warmup=60, trade_from=start)
+    end = a["windows"][1]["oos_to"]
+    shocked = {s: [b if b.ts <= end else Bar(b.ts, b.open * 3, b.high * 3, b.low * 3, b.close * 3, b.volume)
+                   for b in bars] for s, bars in BARS.items()}
+    b = wf(shocked, warmup=60, trade_from=start)
+    assert a["windows"][:2] == b["windows"][:2]
+
+
+def test_walk_forward_warmup_leaves_a_late_symbol_out_of_its_cold_windows():
+    """A symbol without `warmup` bars before a window's out-of-sample part takes no share of that window's cash: the
+    others run as if it were not there (an idle share would water the drawdown down)."""
+    start = BARS["A"][60].ts
+    late = {**BARS, "C": walk(600, 3)[-200:]}
+    out = wf(late, warmup=60, trade_from=start)
+    alone = wf(warmup=60, trade_from=start)
+    assert out["windows"][0]["symbols"] == ["A", "B"]
+    assert out["windows"][-1]["symbols"] == ["A", "B", "C"]
+    assert out["windows"][0] == alone["windows"][0]
+    assert not out["warnings"]
+
+
+def test_sweep_trade_from_starts_every_point_on_the_same_bar():
+    start = BARS["A"][60].ts
+    out = research.run_param_sweep(BARS, "sma_cross", {}, GRID, metric="sharpe", sort="metric", trade_from=start,
+                                   **CFG)
+    top = out["rows"][0]
+    direct = run_backtest(BARS, "sma_cross", top["params"], trade_from=start, **CFG)
+    assert top["metrics"]["sharpe"] == direct["metrics"]["sharpe"]
+
+
+def test_engine_equity_points_none_keeps_every_bar():
+    bars = {"X": walk(1500, 5)}
+    assert len(run_backtest(bars, "buy_and_hold", {}, **CFG)["equity"]) == 1000
+    assert len(run_backtest(bars, "buy_and_hold", {}, equity_points=None, **CFG)["equity"]) == 1500

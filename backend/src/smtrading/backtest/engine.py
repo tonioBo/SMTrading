@@ -171,9 +171,10 @@ def run_backtest(
     trade_from: datetime | None = None,
     session_close: SessionClose | None = None,
     signals: Mapping[str, list[str]] | None = None,
+    equity_points: int | None = MAX_EQUITY_POINTS,
 ) -> dict:
     """``strategy`` "lab" takes its ``signals`` (one per sorted bar and symbol) from outside;
-    its only parameter is ``stop_pct``."""
+    its only parameter is ``stop_pct``. ``equity_points`` caps the returned curve (None: every bar)."""
     lab = strategy == precomputed_.LAB
     if lab:
         stop = precomputed_.stop_pct(params)
@@ -243,7 +244,7 @@ def run_backtest(
     points = [{"ts": ts, "equity": _q(e)} for ts, e in curve]
     out = {
         "metrics": metrics,
-        "equity": _downsample(points, MAX_EQUITY_POINTS),
+        "equity": points if equity_points is None else _downsample(points, equity_points),
         "trades": trades,
         "warnings": warnings,
     }

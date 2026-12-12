@@ -8,8 +8,11 @@ CPU: PROCESSI worker processes (the container's `cpus: 4` is the ceiling); PROCE
 scheda reports a model spilling onto the CPU (Redis hash REGISTA_SCHEDA: field `sulla_cpu` true, or the loaded
 `modello` in SPILL_MODELLI); without the regista: no yield.
 
-Data: ANNI_STORIA years of stored daily bars; a symbol needs MIN_BARRE of them. Each backtest starts from CAPITALE
-(a lab share), split equally between the symbols, with the engine's fees, slippage and lots.
+Data: up to ANNI_STORIA years of stored daily bars, indicators' warm-up included (12 since 12/12/2026: with 6 a
+window's in-sample part was 436 bars, barely the 378 a year's high × 1.5 needs, and a symbol listed later could not
+fill it); a symbol with a shorter history joins when it can (`valuta.inizio`); MIN_BARRE is the least a symbol needs to
+enter a basket and the least a family's timeline needs after the warm-up. Each backtest starts from CAPITALE (a lab
+share), split equally between the symbols, with the engine's fees, slippage and lots.
 
 Checks (all of them, on the out-of-sample part of a walk-forward of FINESTRE windows, IS_PCT % in sample, rolling):
 - positive net result in at least MIN_FINESTRE_POSITIVE of the windows;
@@ -30,8 +33,10 @@ days (proposals do not hold a test slot).
 
 Search: a family with a «non funziona» verdict is skipped for SALTA_NON_FUNZIONA_GIORNI days (unless its symbols
 changed); tries are kept PRUNE_GIORNI days (candidates forever); at most MAX_SUGGERITE families suggested by the
-Sperimentatore wait at once; a basket has at most MAX_SIMBOLI_PANIERE symbols."""
+Sperimentatore wait at once; a basket has at most MAX_SIMBOLI_PANIERE symbols
+and at least `min_simboli_paniere` (3: with fewer, one always makes more than MAX_QUOTA_SIMBOLO of the result)."""
 
+import math
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -47,7 +52,7 @@ PROCESSI_CEDUTI = 2
 REGISTA_SCHEDA = "regista:scheda"
 SPILL_MODELLI: frozenset[str] = frozenset()
 
-ANNI_STORIA = 6
+ANNI_STORIA = 12
 MIN_BARRE = 500
 CAPITALE = Decimal(4000)
 SLIPPAGE_BPS = 5
@@ -76,6 +81,10 @@ SALTA_NON_FUNZIONA_GIORNI = 30
 PRUNE_GIORNI = 90
 MAX_SUGGERITE = 20
 MAX_SIMBOLI_PANIERE = 20
+
+
+def min_simboli_paniere() -> int:
+    return math.ceil(1 / MAX_QUOTA_SIMBOLO)
 
 
 def _rome(now: datetime) -> datetime:

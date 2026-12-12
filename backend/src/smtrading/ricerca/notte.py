@@ -4,7 +4,8 @@ Inside the window (`soglie.in_finestra`) the night's row (`ricerca_notti`, the R
 taken up again after a restart; the tries older than PRUNE_GIORNI are pruned; the families are planned
 (`pianifica`): messa a punto first, then the suggested ones, then the new combinations; within each group never
 tried first, then the longest untried; a family already stored tonight is skipped (resumable), and so is one with a
-«non funziona» verdict of the last SALTA_NON_FUNZIONA_GIORNI days unless its symbols changed.
+«non funziona» verdict of the last SALTA_NON_FUNZIONA_GIORNI days unless its symbols changed. A night with no new
+combination to try says so, and why, in its `avvisi` (the page and the morning report).
 
 Each family's data is read here (bars cached for the night) and evaluated in a process pool (`valuta.valuta_famiglia`,
 pure); at most `processi()` families are in flight (PROCESSI, PROCESSI_CEDUTI while the regista della scheda reports
@@ -80,7 +81,8 @@ def _skip(row: RicercaFamiglia | None, f: spazio.Famiglia, oggi: date) -> bool:
     return False
 
 
-async def pianifica(session: AsyncSession, oggi: date) -> list[spazio.Famiglia]:
+async def pianifica(session: AsyncSession, oggi: date, avvisi: list[str] | None = None) -> list[spazio.Famiglia]:
+    """The night's families in order; `avvisi` gets a line when no new combination is planned (nor done tonight)."""
     rows = {r.chiave: r for r in await session.scalars(select(RicercaFamiglia))}
     in_test = set(await session.scalars(select(RicercaCandidata.famiglia).where(RicercaCandidata.stato.in_(VIVE))))
     mp = spazio.famiglie_messa_a_punto(await approved_strategies(session))
@@ -92,7 +94,8 @@ async def pianifica(session: AsyncSession, oggi: date) -> list[spazio.Famiglia]:
                                                            r.valuta or ""))
             except (SMTError, KeyError):
                 log.warning("suggested family %s not valid any more", r.chiave)
-    nuove = spazio.famiglie_nuove(await dati_mod.panieri(session, oggi))
+    saltati: list[str] = []
+    nuove = spazio.famiglie_nuove(await dati_mod.panieri(session, oggi, saltati))
 
     def order(fams: list[spazio.Famiglia]) -> list[spazio.Famiglia]:
         def key(f: spazio.Famiglia):
@@ -108,6 +111,12 @@ async def pianifica(session: AsyncSession, oggi: date) -> list[spazio.Famiglia]:
         if f.chiave not in seen:
             seen.add(f.chiave)
             out.append(f)
+    if avvisi is not None and not any(f.tipo == "nuova" for f in out) and not any(
+            r.tipo == "nuova" and r.ultima_notte == oggi for r in rows.values()):
+        why = (f"le {len(nuove)} combinazioni possibili sono già state scartate negli ultimi "
+               f"{soglie.SALTA_NON_FUNZIONA_GIORNI} giorni o sono già candidate" if nuove
+               else "nessun portafoglio utilizzabile" + (f" ({'; '.join(saltati)})" if saltati else ""))
+        avvisi.append(f"nessuna strategia nuova in programma: {why}")
     return out
 
 
@@ -281,7 +290,13 @@ class Notte:
                 s.add(RicercaNotte(notte=oggi, inizio=now, stato="in_corso", avvisi=[]))
             pruned = await pota(s, oggi)
             await s.commit()
-            queue = await pianifica(s, oggi)
+            avvisi: list[str] = []
+            queue = await pianifica(s, oggi, avvisi)
+            if avvisi:
+                log.warning("ricerca notturna %s: %s", oggi, "; ".join(avvisi))
+                row = await s.get(RicercaNotte, oggi)
+                row.avvisi = list(dict.fromkeys([*(row.avvisi or []), *avvisi]))
+                await s.commit()
             active = await attive(s, oggi, self._cache)
         log.info("ricerca notturna %s: %d families planned, %d tries pruned", oggi, len(queue), pruned)
         ex = self._ex or PoolEsecutore()

@@ -22,7 +22,11 @@ grid order (deterministic).
   end is ever read for it. Aggregated out-of-sample metrics come from the out-of-sample
   equity curves chained one after the other (with their CAGR, the mean P/L per out-of-sample trade and,
   in `by_symbol`, each symbol's out-of-sample P/L and trades); stability = how often the best combination
-  changes between consecutive windows; verdict in VERDICTS.
+  changes between consecutive windows; verdict in VERDICTS. With `warmup` (Ricerca notturna) the windows cut only the
+  bars from `trade_from`, and each part starts with its indicators ready: the `warmup` bars before the in-sample start
+  are read too (past bars only, never traded). A symbol with fewer than `warmup` bars before a part starts, or none
+  inside it, is left out of that part (the cash is split between the others; `symbols` in the window: the ones that
+  took part out of sample).
 - param_sweep: every combination on the whole period, sorted by the metric; `robust` is
   the median of the metric over the combination and its grid neighbours (one step away
   in any varying parameter), so an isolated peak ranks below a good plateau with
@@ -35,6 +39,7 @@ out-of-sample ones) and the result `session_close_minutes`.
 
 import itertools
 import statistics
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Mapping
 from datetime import datetime
@@ -140,6 +145,19 @@ def _slice(bars_by_symbol: Mapping[str, list[Bar]], lo: datetime, hi: datetime
     return {s: [b for b in bars if lo <= b.ts <= hi] for s, bars in bars_by_symbol.items()}
 
 
+def _warm_slice(bars_by_symbol: Mapping[str, list[Bar]], lo: datetime, start: datetime, hi: datetime,
+                warmup: int) -> dict[str, list[Bar]]:
+    """The symbols with at least `warmup` bars before `start` and one in [start, hi]: their bars up to `hi`, from
+    `warmup` bars before `lo` (`lo` <= `start`)."""
+    out = {}
+    for s, bars in bars_by_symbol.items():
+        i = bisect_left(bars, start, key=lambda b: b.ts)
+        j = bisect_right(bars, hi, key=lambda b: b.ts)
+        if i >= warmup and j > i:
+            out[s] = bars[max(0, bisect_left(bars, lo, key=lambda b: b.ts) - warmup):j]
+    return out
+
+
 def check_windows(windows: Any, is_pct: Any, mode: Any) -> None:
     if mode not in MODES:
         raise _invalid("mode", f"mode must be one of {list(MODES)}")
@@ -188,11 +206,11 @@ def _run(bars, strategy, params, cfg, trade_from=None) -> dict:
     return run_backtest(bars, strategy, params, trade_from=trade_from, **cfg)
 
 
-def _best(bars, strategy, combos, metric, cfg) -> tuple[dict, dict, list[str]]:
+def _best(bars, strategy, combos, metric, cfg, trade_from=None) -> tuple[dict, dict, list[str]]:
     best: tuple[Decimal, dict, dict] | None = None
     warnings: set[str] = set()
     for combo in combos:
-        out = _run(bars, strategy, combo, cfg)
+        out = _run(bars, strategy, combo, cfg, trade_from=trade_from)
         warnings.update(out["warnings"])
         s = score(out["metrics"], metric)
         if best is None or s > best[0]:
@@ -207,11 +225,14 @@ def run_walk_forward(
     fee_rule: FeeRuleData | Mapping[str, FeeRuleData], slippage_bps: int,
     lot_by_symbol: dict[str, Decimal], max_combinations: int | None = None,
     session_close: SessionClose | None = None,
+    warmup: int | None = None, trade_from: datetime | None = None,
 ) -> dict:
     check_metric(metric)
     combos, varying, skipped = expand_grid(strategy, params, grid, limit=max_combinations)
     bars_by_symbol = {s: sorted(b, key=lambda x: x.ts) for s, b in bars_by_symbol.items()}
     timeline = _timeline(bars_by_symbol)
+    if trade_from is not None:
+        timeline = timeline[bisect_left(timeline, trade_from):]
     cuts = windows_of(len(timeline), windows, is_pct, mode)
     cfg = {"initial_cash": initial_cash, "fee_rule": fee_rule,
            "slippage_bps": slippage_bps, "lot_by_symbol": lot_by_symbol,
@@ -222,12 +243,19 @@ def run_walk_forward(
     oos_trades: list[dict] = []
     factor = Decimal(1)
     for k, (a, b, c, d) in enumerate(cuts):
-        is_bars = _slice(bars_by_symbol, timeline[a], timeline[b])
-        best, is_metrics, w = _best(is_bars, strategy, combos, metric, cfg)
+        if warmup is None:
+            is_bars = _slice(bars_by_symbol, timeline[a], timeline[b])
+            oos_bars = _slice(bars_by_symbol, timeline[a], timeline[d])
+        else:
+            is_bars = _warm_slice(bars_by_symbol, timeline[a], timeline[a], timeline[b], warmup)
+            oos_bars = _warm_slice(bars_by_symbol, timeline[a], timeline[c], timeline[d], warmup)
+            if not is_bars or not oos_bars:
+                raise _invalid("windows", f"window {k + 1}: no symbol has {warmup} bars before it")
+        best, is_metrics, w = _best(is_bars, strategy, combos, metric, cfg,
+                                    trade_from=None if warmup is None else timeline[a])
         warnings.update(f"window_{k + 1}:{x}" for x in w if x.startswith("insufficient"))
         # out of sample: the window's bars only (in-sample ones warm the indicators up)
-        oos = _run(_slice(bars_by_symbol, timeline[a], timeline[d]), strategy, best, cfg,
-                   trade_from=timeline[c])
+        oos = _run(oos_bars, strategy, best, cfg, trade_from=timeline[c])
         warnings.update(f"window_{k + 1}:{x}" for x in oos["warnings"]
                         if x.startswith("insufficient"))
         for p in oos["equity"]:
@@ -241,6 +269,7 @@ def run_walk_forward(
             "oos_from": timeline[c], "oos_to": timeline[d],
             "best_params": {n: best[n] for n in varying} if varying else {},
             "is_metrics": _summary(is_metrics), "oos_metrics": _summary(oos["metrics"]),
+            **({} if warmup is None else {"symbols": sorted(oos_bars)}),
         })
     keys = [tuple(sorted(r["best_params"].items())) for r in rows]
     changes = sum(1 for i in range(1, len(keys)) if keys[i] != keys[i - 1])
@@ -323,8 +352,9 @@ def run_param_sweep(
     *, metric: str, sort: str, initial_cash: Decimal,
     fee_rule: FeeRuleData | Mapping[str, FeeRuleData], slippage_bps: int,
     lot_by_symbol: dict[str, Decimal], max_combinations: int | None = None,
-    session_close: SessionClose | None = None,
+    session_close: SessionClose | None = None, trade_from: datetime | None = None,
 ) -> dict:
+    """`trade_from`: every point trades from the same bar, the ones before it only warm the indicators up."""
     check_metric(metric)
     if sort not in ("metric", "robust"):
         raise _invalid("sort", "sort must be metric or robust")
@@ -335,7 +365,7 @@ def run_param_sweep(
     warnings: set[str] = set()
     rows: list[dict] = []
     for i, combo in enumerate(combos):
-        out = _run(bars_by_symbol, strategy, combo, cfg)
+        out = _run(bars_by_symbol, strategy, combo, cfg, trade_from=trade_from)
         warnings.update(out["warnings"])
         rows.append({"order": i, "params": combo, "metrics": _summary(out["metrics"]),
                      "pos": tuple(varying[n].index(combo[n]) for n in varying)})
