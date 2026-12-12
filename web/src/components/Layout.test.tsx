@@ -9,6 +9,7 @@ import { setOwnBuild } from "@/lib/buildVersion";
 import { MENU_GROUPS_KEY } from "@/lib/menuGroups";
 import { SIDEBAR_KEY } from "@/lib/sidebarState";
 import { commonHandlers } from "@/test/handlers";
+import { planciaHandlers } from "@/test/plancia";
 import { resetViewport, setViewportWidth } from "@/test/viewport";
 
 vi.mock("@/lib/ws", async (orig) => ({
@@ -29,6 +30,7 @@ const server = setupServer(
   ),
   http.get("*/api/dashboard", () => new HttpResponse(null, { status: 503 })),
   http.post("*/api/auth/logout", () => new HttpResponse(null, { status: 204 })),
+  ...planciaHandlers,
 );
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => {

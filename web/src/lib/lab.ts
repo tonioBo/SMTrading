@@ -91,3 +91,14 @@ export function metricsList(m: Record<string, string | number> | null): { key: s
     return { key: k, label: spec?.label ?? k, value: spec ? spec.format(v) : v };
   });
 }
+
+/** Why a trial ended (`LabTrial.motivo`), as the pages write it. */
+export const TRIAL_END: Record<string, string> = {
+  new: "promossa a «new»",
+  new_reale: "promossa a «new_reale»",
+  ritirata: "ritirata",
+  respinta: "respinta",
+  stallo: "60 giorni di borsa senza i criteri",
+  "oltre i posti": "oltre i 5 posti",
+  "stato sconosciuto": "decisione del CEO non più leggibile",
+};

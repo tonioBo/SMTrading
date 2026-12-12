@@ -337,3 +337,57 @@ export function useGpuAdesso() {
     refetchOnWindowFocus: true,
   });
 }
+
+/** «Umore dei social» on the Plancia (`/api/elaborazioni-gpu/umore`, owner 12/12): Bluesky only, never Reddit. Today's
+ * posts collected and read by the local model, the titles talked about today with their mood (`tono_medio` -2..+2),
+ * the alerts on the titles held on a real-money account first. */
+export type UmoreSegnale = "picco_menzioni" | "tono_crollato" | "possibile_pump";
+
+export interface UmoreTitolo {
+  simbolo: string;
+  in_portafoglio: boolean;
+  /** the 30 days before hold posts; false: «storico in costruzione», no alert and no signal against an empty baseline */
+  storico: boolean;
+  avviso: boolean;
+  menzioni: number;
+  tono_medio: string | null;
+  media_30g: string | null;
+  rapporto: string | null;
+  segnali: UmoreSegnale[];
+}
+
+export interface GpuUmore {
+  fonte: string;
+  acceso: boolean;
+  /** why the job does nothing (spento, modello locale spento, nessun modello scelto, nessuna fonte accesa); null: works */
+  fermo: string | null;
+  ultimo_giro_at: string | null;
+  ultima_lettura_at: string | null;
+  oggi: { raccolti: number; letti: number };
+  titoli: UmoreTitolo[];
+}
+
+export function useGpuUmore(enabled = true) {
+  return useQuery({
+    queryKey: [...key, "umore"],
+    enabled,
+    queryFn: () => apiFetch<GpuUmore>("/api/elaborazioni-gpu/umore"),
+    refetchInterval: 5 * 60_000,
+  });
+}
+
+/** The digests for the agents (uso 4, `/api/elaborazioni-gpu/riassunti`): the switch and the last 7 days' counts,
+ * today first. */
+export interface GpuRiassunti {
+  interruttore: boolean;
+  modello: string | null;
+  serviti: { giorno: string; chiamate: number; riassunti: number; risparmio_pct: number | null }[];
+}
+
+export function useGpuRiassunti() {
+  return useQuery({
+    queryKey: [...key, "riassunti"],
+    queryFn: () => apiFetch<GpuRiassunti>("/api/elaborazioni-gpu/riassunti"),
+    refetchInterval: 5 * 60_000,
+  });
+}

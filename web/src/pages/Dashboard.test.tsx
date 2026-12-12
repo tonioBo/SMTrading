@@ -9,6 +9,7 @@ import { QUOTE_REFETCH_MS } from "@/api/hooks/dashboard";
 import { renderApp } from "@/test/render";
 import { commonHandlers } from "@/test/handlers";
 import { haltFixture } from "@/test/halts";
+import { planciaHandlers } from "@/test/plancia";
 
 const live = vi.hoisted(() => ({
   handlers: new Map<string, Set<(e: unknown) => void>>(),
@@ -85,6 +86,7 @@ const server = setupServer(
     fetches += 1;
     return HttpResponse.json(current);
   }),
+  ...planciaHandlers,
 );
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => {
@@ -264,7 +266,7 @@ describe("Dashboard", () => {
     expect(await screen.findByText("Worker non raggiungibile")).toBeInTheDocument();
   });
 
-  it("order: «Obiettivi» and «Andamento» first, then open positions and closest signals; no old equity chart", async () => {
+  it("order (Plancia, owner 12/12): «Conti reali» beside «Andamento», the systems, then «Obiettivi», open positions and closest signals; no old equity chart", async () => {
     server.use(
       http.get("*/api/goals/progress", () =>
         HttpResponse.json([
@@ -278,12 +280,15 @@ describe("Dashboard", () => {
     );
     renderApp("/");
     const goal = await screen.findByRole("list", { name: "Obiettivi attivi" });
+    const accounts = screen.getByText("Conti reali");
     const trend = await screen.findByText("Andamento");
+    const systems = screen.getByRole("heading", { name: "Sistemi" });
     const positions = await screen.findByText("Posizioni aperte");
     const signalsCard = screen.getByText("Segnali più vicini");
     const kpi = screen.getByText("Equity totale");
     const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(follows(goal, trend) && follows(trend, positions) && follows(positions, signalsCard) && follows(signalsCard, kpi)).toBe(true);
+    expect(follows(accounts, trend) && follows(trend, systems) && follows(systems, goal)).toBe(true);
+    expect(follows(goal, positions) && follows(positions, signalsCard) && follows(signalsCard, kpi)).toBe(true);
     expect(screen.queryByText("Equity aggregata")).not.toBeInTheDocument();
     expect(await screen.findByText("Nessuna posizione aperta")).toBeInTheDocument();
     expect(await screen.findByText("Nessun segnale vicino")).toBeInTheDocument();

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { useIsAdmin } from "@/api/hooks/auth";
 import { useDashboard } from "@/api/hooks/dashboard";
+import { useGpuUmore } from "@/api/hooks/gpu";
 import { useGoalsProgress } from "@/api/hooks/goals";
 import { useOpenPositions } from "@/api/hooks/positions";
 import { useSignals } from "@/api/hooks/signals";
@@ -24,6 +26,14 @@ import { SignalBadge } from "@/components/SignalBadges";
 import { StatusBadge } from "@/components/StatusBadge";
 import { PortfolioModeBadge } from "@/components/PortfolioModeBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { AgentiTile } from "@/components/plancia/AgentiTile";
+import { GpuTile } from "@/components/plancia/GpuTile";
+import { LabTile } from "@/components/plancia/LabTile";
+import { PcStrip } from "@/components/plancia/PcStrip";
+import { RealAccountsCard } from "@/components/plancia/RealAccountsCard";
+import { RicercaTile } from "@/components/plancia/RicercaTile";
+import { SentinellaTile } from "@/components/plancia/SentinellaTile";
+import { UmoreTile } from "@/components/plancia/UmoreTile";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { comparisonText, formatDay, goalScopeLabel, goalTargetLabel, lossText, STATUS_TONE } from "@/lib/goals";
 import { closestSignals } from "@/lib/signals";
@@ -338,13 +348,40 @@ function PortfolioTable({ portfolios }: { portfolios: DashboardData["portfolios"
  * KPIs are theirs (summed apart by the server), never a simulated «Equity totale». */
 const realOnly = (data: DashboardData) => data.portfolios.length > 0 && data.portfolios.every((p) => p.real) && (data.real_money ?? []).length > 0;
 
+const TODAY = new Intl.DateTimeFormat("it-IT", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Rome" });
+
+/** «Sistemi»: one tile per system, each linking to its page; the GPU's (social mood, GPU and its director, sentinel)
+ * are admin only, as «Elaborazioni GPU» is. */
+function SystemTiles({ admin, held }: { admin: boolean; held: number | null }) {
+  return (
+    <section aria-labelledby="plancia-sistemi" className="space-y-3">
+      <h2 id="plancia-sistemi" className="text-xs font-semibold uppercase tracking-wider text-muted">Sistemi</h2>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {admin && <UmoreTile />}
+        {admin && <GpuTile />}
+        {admin && <SentinellaTile held={held} />}
+        <RicercaTile />
+        <LabTile />
+        <AgentiTile />
+      </div>
+    </section>
+  );
+}
+
+/** «Plancia» (owner 12/12, proposal A): the PC strip; the real accounts beside «Andamento»; the systems' tiles; then
+ * everything the dashboard showed before (goals, positions, signals, KPIs, portfolios, executions, connectors,
+ * margin alerts). Read only, but the kill switch and the report in the header as before. */
 export default function Dashboard() {
   const { data, isError, live, dataUpdatedAt } = useDashboard();
   const goals = useGoalsProgress().data;
+  const admin = useIsAdmin();
+  const mood = useGpuUmore(admin).data;
+  const moodAlerts = new Set((mood?.titoli ?? []).filter((t) => t.avviso && t.storico).map((t) => t.simbolo));
+  const today = TODAY.format(new Date());
 
   return (
     <div>
-      <PageHeader title="Dashboard">
+      <PageHeader title="Plancia">
         <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
           <HealthBadge />
           <LiveIndicator live={live} updatedAt={dataUpdatedAt} />
@@ -352,13 +389,23 @@ export default function Dashboard() {
           <KillSwitchButton />
         </div>
       </PageHeader>
+      <div className="-mt-4 mb-6 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <p className="text-sm text-muted first-letter:uppercase">{today}</p>
+        <PcStrip admin={admin} />
+      </div>
       <HaltBanner />
       {isError && <p className="text-loss">Impossibile caricare la dashboard</p>}
       {/* every section loads on its own: the cards with their own query never wait for
           the summary (the slowest call), which shows a placeholder where it goes */}
       <div className="space-y-6">
+        <section aria-label="Soldi" className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <RealAccountsCard data={data} goals={goals} moodAlerts={moodAlerts} />
+          <div className="min-w-0">
+            <TotalTrendCard />
+          </div>
+        </section>
+        <SystemTiles admin={admin} held={data?.held_symbols?.length ?? null} />
         {goals && goals.length > 0 && <GoalsCard goals={goals} />}
-        <TotalTrendCard />
         <div className="grid gap-4 lg:grid-cols-2">
           <OpenPositionsCard />
           <ClosestSignalsCard />

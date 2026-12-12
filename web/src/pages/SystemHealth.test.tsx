@@ -4,6 +4,7 @@ import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { renderApp } from "@/test/render";
 import { commonHandlers, HEALTH_OK } from "@/test/handlers";
+import { planciaHandlers } from "@/test/plancia";
 import { resetViewport, setViewportWidth } from "@/test/viewport";
 
 vi.mock("@/lib/ws", async (orig) => ({
@@ -55,6 +56,7 @@ const server = setupServer(
   http.get("*/api/dashboard", () => new HttpResponse(null, { status: 503 })),
   http.get("*/api/auth/me", () => HttpResponse.json({ email: "v@example.com", role: "viewer", totp_enabled: false })),
   http.get("*/api/kill-switch", () => HttpResponse.json({ on: false })),
+  ...planciaHandlers,
 );
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => {
