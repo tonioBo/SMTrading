@@ -276,3 +276,96 @@ async def test_running_any_loaded_model_counts_and_busy_reads_the_ready_one():
     assert (await src.running())["caricato"] is True
     assert await src.occupato() == {"occupato": True, "richieste_in_corso": 1}
     assert paths[-1] == "/upstream/qwen3-14b/slots"
+
+
+# -- the «regista della scheda»: every request takes its turn with its job's name ---------------------------------
+
+
+def _turns(monkeypatch):
+    import contextlib
+
+    from smtrading.newsllm import regista
+
+    seen = []
+
+    @contextlib.asynccontextmanager
+    async def turno(redis, lavoro, modello, *, scadenza=None):
+        seen.append((redis, lavoro, modello, scadenza))
+        yield
+
+    monkeypatch.setattr(regista, "turno", turno)
+    return seen
+
+
+def _ok(r):
+    return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+
+async def test_chat_takes_its_turn_with_the_job_the_model_of_the_request_and_the_deadline(monkeypatch):
+    seen = _turns(monkeypatch)
+    http = httpx.AsyncClient(transport=httpx.MockTransport(_ok))
+    redis = object()
+    src = LocalLlm({"model": "m", "lavoro": "podcast", "scadenza": 123.0}, http, redis)
+    assert (await src.chat({"model": "qwen3-14b", "messages": []}))[0] == "ok"
+    assert seen == [(redis, "podcast", "qwen3-14b", 123.0)]
+    await LocalLlm({"model": "m"}, http, redis).chat({"messages": []})
+    assert seen[-1] == (redis, "altro", "m", None)  # no job: still in line, the lowest class
+
+
+async def test_a_turn_given_up_is_gpu_busy_an_unavailable_model_that_leaves_the_health_alone(monkeypatch):
+    import contextlib
+
+    from smtrading.newsllm import regista
+
+    @contextlib.asynccontextmanager
+    async def turno(redis, lavoro, modello, *, scadenza=None):
+        raise regista.Rinuncia("banco di prova in corso: il lavoro salta questo giro")
+        yield
+
+    monkeypatch.setattr(regista, "turno", turno)
+    called = []
+    src = LocalLlm({"lavoro": "classificazione"}, httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda r: called.append(r) or _ok(r))), object())
+    with pytest.raises(client.GpuOccupata, match="banco di prova") as e:
+        await src.chat({"model": "m", "messages": []})
+    assert isinstance(e.value, LlmUnavailable) and src.outcome is None and called == []
+
+
+def test_no_production_caller_bypasses_the_regista():
+    """Every LocalLlm built by hand in the code names its job (the bench's under its exclusive lease), and every one
+    built by the gateway gets the Redis client (`use_source` passes it; `gateway.build` must be given it)."""
+    import re
+    from pathlib import Path
+
+    src_root = Path(client.__file__).resolve().parents[1]
+    for path in src_root.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r"LocalLlm\(\{([^}]*)\}", text):
+            assert '"lavoro"' in m.group(1), f"{path.name}: LocalLlm without its job"
+        for m in re.finditer(r"gateway\.build\(LocalLlm,([^)]*)\)", text):
+            if ".chat" in text or "chat_timed" in text:
+                assert m.group(1).count(",") >= 2, f"{path.name}: gateway.build(LocalLlm) without redis"
+
+
+def test_models_that_spill_onto_the_cpu_use_4_of_the_6_cores():
+    """Owner 11/12: a model with part of its weights in the PC's RAM (`--n-cpu-moe`, or `-ngl` below all layers)
+    computes those layers on the processor: at most 4 threads (generation and prompt), so SMTrading keeps 2 cores.
+    Models wholly on the GPU are left as they are."""
+    import re
+
+    import yaml
+
+    cfg = yaml.safe_load((_windows_root() / "config.yaml").read_text(encoding="utf-8"))
+    spilling = []
+    for name, m in cfg["models"].items():
+        cmd = m["cmd"]
+        if cmd.startswith("${whisper}"):
+            continue
+        ngl = re.search(r"-ngl (\d+)", cmd)
+        spills = "--n-cpu-moe" in cmd or (ngl is not None and int(ngl.group(1)) < 99)
+        assert ("-t 4 -tb 4" in cmd) == spills, name
+        assert len(re.findall(r"(?:^|\s)-t \d", cmd)) == (1 if spills else 0), name
+        if spills:
+            spilling.append(name)
+    assert {"qwen3.6-35b-a3b", "qwen3.8-27b", "qwen3.5-27b", "qwen4-35b-a3b-iq3", "qwen4-35b-a3b-q4",
+            "gemma-4-26b-a4b-it", "lfm2.5-24b-a2b"} <= set(spilling)

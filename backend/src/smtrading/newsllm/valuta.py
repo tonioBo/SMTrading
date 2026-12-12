@@ -39,7 +39,7 @@ from smtrading.banco.misure import arrotonda as _round
 from smtrading.banco.misure import mediana as _median
 from smtrading.banco.misure import numero as _num
 from smtrading.banco.misure import pct as _pct
-from smtrading.newsllm import classify, client, prompt, rules, settings
+from smtrading.newsllm import classify, client, prompt, regista, rules, settings
 from smtrading.newsllm.client import LlmRejected, LlmUnavailable, LocalLlm
 from smtrading.newsllm.models import NewsClassification
 from smtrading.storico.dati_models import NewsRow
@@ -197,7 +197,8 @@ async def evaluate(session: AsyncSession, http: httpx.AsyncClient, model: str, *
     gravi = max(0, min(gravi, MAX_N))
     version = await settings.current_version(session)
     base_url, _, timeout_s = await settings.model_config(session)
-    src = LocalLlm({"base_url": base_url, "model": model, "timeout_s": max(timeout_s, MIN_TIMEOUT_S)}, http)
+    src = LocalLlm({"base_url": base_url, "model": model, "timeout_s": max(timeout_s, MIN_TIMEOUT_S),
+                    "lavoro": regista.BANCO}, http)
     if rows is None:
         rows = await sample(session, version, fino_a, n, gravi)
     versions = sorted({c.version for c, _ in rows})

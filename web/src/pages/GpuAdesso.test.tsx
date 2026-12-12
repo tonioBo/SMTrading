@@ -73,6 +73,12 @@ describe("Adesso", () => {
     expect(within(feed[1]).getByText("non grave")).toBeInTheDocument();
   });
 
+  it("the regista's panel when the backend sends it", async () => {
+    await show(adesso({ regista: { attivo: true, banco: null, modello: "qwen3-14b", caricato_dal: null,
+      ultima_attivita: null, in_corso: [], in_coda: [], per_lavoro: {}, cambi: [], cambi_oggi: 2 } }));
+    expect(screen.getByTestId("regista-cambi-oggi")).toHaveTextContent("2");
+  });
+
   it("a classification round in progress", async () => {
     await show(adesso({ lavori: [{ lavoro: "giro", iniziato_at: "2026-12-09T21:38:00Z", aggiornato_at: null,
       fatti: 5, totale: 12, fase: null, edizione: null }] }));

@@ -6,7 +6,8 @@ A data source like the agents' ones (a `connectors` row: on/off, health, last er
 page and its test) but not an agent tool: only the worker job `newsllm.job` asks it. Its requests never go through
 `DataSource._get` (no copy for Sestante's «raccolta»: what the PC answers stays here).
 
-- `chat`: one `/v1/chat/completions` (the request's `model` picks the model in llama-swap), at most `timeout_s`
+- `chat`: one `/v1/chat/completions`, in its turn on the card (`regista.turno`: the job of the config's `lavoro`,
+  the request's model; `GpuOccupata` when the turn is given up) (the request's `model` picks the model in llama-swap), at most `timeout_s`
   (config, default 60: the first question also loads the model, ~5 s) and CONNECT_TIMEOUT_S to connect, so a PC
   switched off ends the round at once. Any failure is `LlmUnavailable` (plain Italian, no address).
 - `running`: llama-swap's `/running` (is the model loaded now, or asleep), never raises, never loads the model.
@@ -32,6 +33,7 @@ from typing import Any
 import httpx
 
 from smtrading.datasources.base import DataSource, SourceError, register
+from smtrading.newsllm import regista
 
 BASE_URL = "http://host.docker.internal:8091"
 MODEL = "qwen3-4b-instruct-2507"
@@ -85,6 +87,11 @@ BUSY_TIMEOUT_S = 2.0
 
 class LlmUnavailable(SourceError):
     """The local model did not answer, or answered something that is not a chat completion."""
+
+
+class GpuOccupata(LlmUnavailable):
+    """The request gave up its turn on the card (`regista`: waited past its job's limit, or the bench holds the card):
+    the job's error path of an unavailable model, but the PC is fine (the connector's health is left alone)."""
 
 
 REJECTED_STATUSES = frozenset({400, 413, 422})  # about the request (one headline), not about the server
@@ -179,6 +186,17 @@ class LocalLlm(DataSource):
     def timeout_s(self) -> float:
         return _float(self.config.get("timeout_s"), TIMEOUT_S)
 
+    @property
+    def lavoro(self) -> str:
+        """The job asking (`regista.LAVORI`; `settings.prepare` puts it in the config): its place in the GPU's queue."""
+        return str(self.config.get("lavoro") or "").strip() or regista.ALTRO
+
+    @property
+    def scadenza(self) -> float | None:
+        """An epoch time after which a request waiting for the card gives up (the podcast's deadline)."""
+        v = self.config.get("scadenza")
+        return float(v) if isinstance(v, int | float) else None
+
     def _fail(self, short: str) -> LlmUnavailable:
         self.outcome = (False, short)
         return LlmUnavailable(f"{self.label} non risponde ({short})")
@@ -192,6 +210,14 @@ class LocalLlm(DataSource):
         """(the answer's text, seconds it took, llama-server's `timings` or {})."""
         if self.admit is not None:
             await self.admit()
+        try:
+            async with regista.turno(self.redis, self.lavoro, str(body.get("model") or self.model),
+                                     scadenza=self.scadenza):
+                return await self._post_chat(body)
+        except regista.Rinuncia as e:
+            raise GpuOccupata(str(e)) from None
+
+    async def _post_chat(self, body: dict[str, Any]) -> tuple[str, float, dict[str, Any]]:
         t0 = time.monotonic()
         try:
             r = await self.http.post(f"{self.base_url}/v1/chat/completions", json=without_thinking(body),

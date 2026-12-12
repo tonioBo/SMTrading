@@ -16,6 +16,7 @@ import argparse
 import json
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -48,7 +49,7 @@ def _read(path: str, cap: int) -> bytes:
 
 
 async def run(args: argparse.Namespace, sessionmaker: async_sessionmaker[AsyncSession],
-              http: httpx.AsyncClient) -> tuple[int, str]:
+              http: httpx.AsyncClient, redis: Any = None) -> tuple[int, str]:
     """(exit code, the JSON line or the error)."""
     kw: dict = {}
     try:
@@ -56,7 +57,7 @@ async def run(args: argparse.Namespace, sessionmaker: async_sessionmaker[AsyncSe
             data = _read(args.file, fonti.MAX_AUDIO_BYTES)
             async with sessionmaker() as s:
                 cfg = await cc.load_asr(s)
-            kw = {"trascrizione_asr": await AsrClient(cfg, http).trascrivi(data, Path(args.file).name),
+            kw = {"trascrizione_asr": await AsrClient(cfg, http, redis).trascrivi(data, Path(args.file).name),
                   "modello_asr": cfg.model}
         elif args.testo_file:
             kw = {"testo": fonti.testo_da(_read(args.testo_file, fonti.MAX_TEXT_BYTES), "", args.testo_file)}

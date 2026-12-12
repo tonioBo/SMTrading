@@ -17,7 +17,9 @@ the model; cached BUSY_TTL_S in Redis so many open tabs ask once.
                 avvisi_oggi, ripasso: {acceso, da_fare (the archive read by an older version, still to read again),
                 rilette, errori (tonight)}},
      ultima_ora: {classificate, errori},
-     ultime: [{id, titolo, simbolo, tipo, grave, esito, classificata}] (the 5 newest classified, round or backfill)}
+     ultime: [{id, titolo, simbolo, tipo, grave, esito, classificata}] (the 5 newest classified, round or backfill),
+     regista: the GPU's queue (`newsllm.regista.stato`: the bench holding the card, the model loaded, the requests
+              running and waiting by job, the last switches and today's count; {attivo: false} without Redis)}
 
 The archive counts cost a scan of the news: cached ARCHIVE_TTL_S in Redis."""
 
@@ -34,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from smtrading.common.errors import SMTError
 from smtrading.datasources import gateway
 from smtrading.jobs.runs import job_done
-from smtrading.newsllm import adesso, classify, job, settings
+from smtrading.newsllm import adesso, classify, job, regista, settings
 from smtrading.newsllm.alerts import alerts_today
 from smtrading.newsllm.client import LocalLlm
 from smtrading.newsllm.models import NewsClassification
@@ -241,5 +243,6 @@ async def adesso_dto(session: AsyncSession, redis: Any, now: datetime) -> dict[s
         "ultime": [{"id": c.id, "titolo": title, "simbolo": c.simbolo, "tipo": c.tipo, "esito": c.esito,
                     "grave": bool(c.grave_modello or c.grave_regola), "classificata": _iso(c.classified_at)}
                    for c, title in latest],
+        "regista": await regista.stato(redis),
     }
 

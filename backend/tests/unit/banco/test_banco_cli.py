@@ -227,3 +227,40 @@ def test_modelli_coppie_prepares_blind_sheets_and_counts(tmp_path):
     assert code == 0 and json.loads(out)["coppie"][k[cid]["A"]]["vinte"] == 1
     bad = cli.build_parser().parse_args(["modelli-coppie", "--chiave", str(chiave)])
     assert cli.run_modelli_coppie(bad)[0] == 1
+
+
+async def test_the_bench_holds_the_whole_card_and_stops_when_another_bench_does(patched, monkeypatch):
+    """`modelli-valuta` and `newsllm-valuta` run inside the regista's exclusive lease («banco in corso»: the jobs skip
+    their round or wait); a second bench exits 1 with the reason, touching nothing."""
+    import contextlib
+
+    from smtrading.newsllm import regista
+
+    taken = []
+
+    @contextlib.asynccontextmanager
+    async def free(redis, chi, **kw):
+        taken.append((redis, chi))
+        yield
+
+    monkeypatch.setattr(regista, "banco_esclusivo", free)
+    redis = object()
+    async with http_ok() as http:
+        code, _ = await cli.run_modelli_valuta(parse("--uso", "sentiment", "--modello", "qwen3-14b"), Maker(), http,
+                                               now=NOW, out=io.StringIO(), redis=redis)
+    assert code == 0 and taken == [(redis, "modelli-valuta")]
+
+    @contextlib.asynccontextmanager
+    async def busy(redis, chi, **kw):
+        raise regista.BancoOccupato("un altro banco di prova è in corso (newsllm-valuta, dalle ?)")
+        yield
+
+    monkeypatch.setattr(regista, "banco_esclusivo", busy)
+    maker = Maker()
+    async with http_ok() as http:
+        code, line = await cli.run_modelli_valuta(parse("--uso", "sentiment", "--modello", "qwen3-14b"), maker, http,
+                                                  now=NOW, out=io.StringIO(), redis=redis)
+        assert code == 1 and "altro banco" in json.loads(line)["error"] and not maker.sessions
+        args = cli.build_parser().parse_args(["newsllm-valuta", "--modello", "qwen3-14b"])
+        code, line = await cli.run_newsllm_valuta(args, maker, http, now=NOW, out=io.StringIO(), redis=redis)
+        assert code == 1 and "altro banco" in json.loads(line)["error"]

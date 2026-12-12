@@ -78,3 +78,30 @@ async def test_status_health_then_models():
     assert (await make(only_models, base_url="http://pc:8091").stato())["disponibile"] is True
     st = await make(lambda r: httpx.Response(503), base_url="http://pc:8091").stato()
     assert st["disponibile"] is False and st["errore"] == "HTTP 503"
+
+
+async def test_the_transcription_takes_its_turn_on_the_card(monkeypatch):
+    """The whisper model is a model of llama-swap too: the request waits its turn (newsllm.regista) as the
+    conference_call job; a turn given up is an AsrUnavailable (the job's retry)."""
+    import contextlib
+
+    from smtrading.newsllm import regista
+
+    seen = []
+
+    @contextlib.asynccontextmanager
+    async def turno(redis, lavoro, modello, *, scadenza=None):
+        seen.append((redis, lavoro, modello))
+        if modello == "busy":
+            raise regista.Rinuncia("banco di prova in corso")
+        yield
+
+    monkeypatch.setattr(regista, "turno", turno)
+    http = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"text": "ciao"})))
+    redis = object()
+    asr = AsrClient(AsrConfig.of({"base_url": "http://pc:8091"}), http, redis)
+    assert await asr.trascrivi(b"x", "a.wav") == "ciao"
+    assert seen == [(redis, "conference_call", "whisper-large-v3-turbo")]
+    busy = AsrClient(AsrConfig.of({"base_url": "http://pc:8091", "model": "busy"}), http, redis)
+    with pytest.raises(AsrUnavailable, match="banco di prova"):
+        await busy.trascrivi(b"x", "a.wav")

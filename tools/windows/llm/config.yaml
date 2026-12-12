@@ -26,6 +26,9 @@
 # Logs) and Task Manager → GPU → dedicated memory. More than ~1.5 GB free: lower N for --n-cpu-moe (raise it for
 # -ngl) by 2 and try again — faster; «out of memory» or the model not starting: the other way. The numbers below are
 # starting values from the file sizes and layer counts, not measured yet.
+# CPU (owner 11/12): every model that keeps layers on the processor (`--n-cpu-moe`, or `-ngl` below all layers) runs
+# with `-t 4 -tb 4` (4 threads for generation and for the prompt, of the 6 cores): SMTrading keeps 2 cores. A model
+# wholly on the GPU barely uses the CPU and keeps llama-server's default.
 healthCheckTimeout: 300
 logLevel: info
 
@@ -102,7 +105,7 @@ models:
       ${cuda}
       --host 127.0.0.1 --port ${PORT}
       -m D:/llm/models/gemma-4-26B-A4B-it-UD-IQ4_XS.gguf
-      -ngl 99 --n-cpu-moe 2 -c 16384 -fa on -ctk q8_0 -ctv q8_0
+      -ngl 99 --n-cpu-moe 2 -c 16384 -fa on -ctk q8_0 -ctv q8_0 -t 4 -tb 4
       --reasoning off
     checkEndpoint: /health
     ttl: 600
@@ -114,7 +117,7 @@ models:
       ${cuda}
       --host 127.0.0.1 --port ${PORT}
       -m D:/llm/models/LFM2.5-24B-A2B-UD-Q4_K_XL.gguf
-      -ngl 99 --n-cpu-moe 4 -c 16384 -fa on -ctk q8_0 -ctv q8_0
+      -ngl 99 --n-cpu-moe 4 -c 16384 -fa on -ctk q8_0 -ctv q8_0 -t 4 -tb 4
       --reasoning-budget 0
     checkEndpoint: /health
     ttl: 600
@@ -127,7 +130,7 @@ models:
       ${cuda}
       --host 127.0.0.1 --port ${PORT}
       -m D:/llm/models/Qwen3.6-35B-A3B-UD-IQ4_XS.gguf
-      -ngl 99 --n-cpu-moe 10 -c 16384 -fa on -ctk q8_0 -ctv q8_0
+      -ngl 99 --n-cpu-moe 10 -c 16384 -fa on -ctk q8_0 -ctv q8_0 -t 4 -tb 4
       --reasoning off
     checkEndpoint: /health
     ttl: 600
@@ -140,7 +143,7 @@ models:
       ${cuda}
       --host 127.0.0.1 --port ${PORT}
       -m D:/llm/models/Qwen3.8-27B-UD-IQ4_XS.gguf
-      -ngl 60 -c 8192 -fa on -ctk q8_0 -ctv q8_0
+      -ngl 60 -c 8192 -fa on -ctk q8_0 -ctv q8_0 -t 4 -tb 4
       --reasoning off
     checkEndpoint: /health
     ttl: 600
@@ -152,7 +155,7 @@ models:
       ${cuda}
       --host 127.0.0.1 --port ${PORT}
       -m D:/llm/models/Qwen3.5-27B-IQ4_XS.gguf
-      -ngl 56 -c 8192 -fa on -ctk q8_0 -ctv q8_0
+      -ngl 56 -c 8192 -fa on -ctk q8_0 -ctv q8_0 -t 4 -tb 4
       --reasoning off
     checkEndpoint: /health
     ttl: 600
@@ -166,7 +169,7 @@ models:
       ${cuda}
       --host 127.0.0.1 --port ${PORT}
       -m D:/llm/models/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf
-      -ngl 99 --n-cpu-moe 22 -c 16384 -fa on -ctk q8_0 -ctv q8_0
+      -ngl 99 --n-cpu-moe 22 -c 16384 -fa on -ctk q8_0 -ctv q8_0 -t 4 -tb 4
       --reasoning off
     checkEndpoint: /health
     ttl: 600
@@ -177,7 +180,7 @@ models:
       ${cuda}
       --host 127.0.0.1 --port ${PORT}
       -m D:/llm/models/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
-      -ngl 99 --n-cpu-moe 26 -c 16384 -fa on -ctk q8_0 -ctv q8_0
+      -ngl 99 --n-cpu-moe 26 -c 16384 -fa on -ctk q8_0 -ctv q8_0 -t 4 -tb 4
       --reasoning off
     checkEndpoint: /health
     ttl: 600
@@ -190,7 +193,7 @@ models:
       ${cuda}
       --host 127.0.0.1 --port ${PORT}
       -m D:/llm/models/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf
-      -ngl 99 --n-cpu-moe 20 -c 32768 -fa on -ctk q8_0 -ctv q8_0
+      -ngl 99 --n-cpu-moe 20 -c 32768 -fa on -ctk q8_0 -ctv q8_0 -t 4 -tb 4
     checkEndpoint: /health
     ttl: 600
 
@@ -201,7 +204,7 @@ models:
       ${cuda}
       --host 127.0.0.1 --port ${PORT}
       -m D:/llm/models/Qwen3-Coder-Next-UD-IQ4_XS.gguf
-      -ngl 99 --n-cpu-moe 34 -c 32768 -fa on -ctk q8_0 -ctv q8_0
+      -ngl 99 --n-cpu-moe 34 -c 32768 -fa on -ctk q8_0 -ctv q8_0 -t 4 -tb 4
     checkEndpoint: /health
     ttl: 600
 

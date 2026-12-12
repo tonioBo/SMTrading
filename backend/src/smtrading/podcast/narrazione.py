@@ -25,6 +25,7 @@ import dataclasses
 import json
 import logging
 import re
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -43,6 +44,7 @@ MAX_NOTIZIE = 6
 FRASE_MIN, FRASE_MAX = 25, 320
 MAX_TOKENS = 900
 TIMEOUT_S = 150.0
+SCHEDA_ATTESA_S = 600.0  # the longest wait for the card (other jobs, the bench) before the templates alone
 TENTATIVI = 2
 TEMPERATURE = (0.2, 0.1)
 # The second look (the model says whether each accepted sentence says only what its headline says): off. Measured
@@ -484,7 +486,10 @@ async def narra(sm: async_sessionmaker[AsyncSession], redis, f: Fatti) -> dict[s
     except Exception:
         log.warning("podcast: local model not prepared", exc_info=True)
         return {}
-    prep = dataclasses.replace(prep, config={**(prep.config or {}), "timeout_s": TIMEOUT_S})
+    # the card may be busy (newsllm.regista): the narration waits its turn until SCHEDA_ATTESA_S from now, then the
+    # templates (logged below as a model not answering)
+    prep = dataclasses.replace(prep, config={**(prep.config or {}), "timeout_s": TIMEOUT_S,
+                                             "scadenza": time.time() + SCHEDA_ATTESA_S})
     if not f.notizie:
         return {}
     best: list[str | None] | None = None

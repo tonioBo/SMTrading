@@ -1368,6 +1368,16 @@
           "kind": "lavoro"
         },
         {
+          "title": "Regista della scheda: una coda sola per la GPU",
+          "status": "in_corso",
+          "detail": "Approvato da Matteo l'11/12: tutte le richieste al modello locale (notizie, fonti europee, documenti, conference call, umore, riassunti, podcast, ripasso) passano da una coda con le priorità (notizie gravi prima, riassunti e podcast per ultimi); le richieste dello stesso modello vanno insieme e il modello si cambia solo quando conviene (attesa massima raggiunta, coda piena, lavoro più importante), al massimo qualcosa slitta. Il banco di prova tiene la scheda tutta per sé: intanto la classificazione salta il giro e riprova, il podcast aspetta fino alla sua scadenza. Se la coda non si legge le richieste vanno dirette, il trading non aspetta mai. Pannello «Regista della scheda» in «Elaborazioni GPU». I modelli che usano anche il processore si limitano a 4 dei 6 core (configurazione di llama-swap da rigenerare sul computer di casa).",
+          "refs": [
+            "docs/superpowers/specs/2026-12-12-regista-scheda-design.md"
+          ],
+          "owner": "smtrading",
+          "kind": "lavoro"
+        },
+        {
           "title": "Conference call sui risultati trascritte e riassunte",
           "status": "in_corso",
           "detail": "Uso n. 8 della nuova scheda video, approvato da Matteo: il computer di casa trascrive la conference call sui risultati di una società (riconoscimento vocale tipo Whisper) e il modello locale ne fa una scheda in italiano per gli agenti: guidance, numeri chiave controllati sulla trascrizione, tono dei manager, domande degli analisti, rischi. La call la indica Matteo (un audio, un testo o un link) oppure arriva dalla SEC; le richieste degli agenti e la SEC restano spente finché Matteo non decide. Costruito spento: si accende dopo le prove dei modelli, scegliendo il modello del lavoro nella pagina «Elaborazioni GPU». Il modello prepara e segnala, non decide mai operazioni.",

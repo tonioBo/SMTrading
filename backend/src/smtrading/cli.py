@@ -204,6 +204,7 @@ from smtrading.marketdata.router import MarketDataRouter
 from smtrading.neurograph.export import KINDS as NEUROGRAPH_KINDS
 from smtrading.neurograph.sender import CONFIRMED as NEUROGRAPH_CONFIRMED
 from smtrading.neurograph.sender import send_day as neurograph_send_day
+from smtrading.newsllm import regista as newsllm_regista
 from smtrading.newsllm import settings as newsllm_settings
 from smtrading.newsllm import valuta as newsllm_valuta
 from smtrading.newsllm.client import MODELS as LLM_MODELS
@@ -993,9 +994,10 @@ async def run_storico_split_adjust(
 
 async def run_newsllm_valuta(
     args: argparse.Namespace, sessionmaker: async_sessionmaker[AsyncSession], http: httpx.AsyncClient,
-    now: datetime | None = None, out=None,
+    now: datetime | None = None, out=None, redis=None,
 ) -> tuple[int, str]:
-    """(exit code, the last line: {"confronto": [...]}); each model's report is written to `out` (default stdout) as
+    """(exit code, the last line: {"confronto": [...]}); the whole card while it runs (`newsllm.regista`'s
+    exclusive lease of the bench; exit 1 when another bench holds it); each model's report is written to `out` (default stdout) as
     one JSON line as soon as it is done. Nothing is written to the database: the session is rolled back."""
     out = out or sys.stdout
     models = list(LLM_MODELS) if getattr(args, "tutti", False) else list(args.modelli or [])
@@ -1011,13 +1013,16 @@ async def run_newsllm_valuta(
     def emit(report: dict) -> None:
         print(json.dumps(report, ensure_ascii=False), file=out, flush=True)
 
-    async with sessionmaker() as session:
-        try:
-            reports = await newsllm_valuta.evaluate_many(
-                session, http, models, n=args.n, gravi=args.gravi, fino_a=args.fino_a or now or datetime.now(UTC),
-                progress=progress, emit=emit)
-        finally:
-            await session.rollback()
+    try:
+        async with newsllm_regista.banco_esclusivo(redis, "newsllm-valuta"), sessionmaker() as session:
+            try:
+                reports = await newsllm_valuta.evaluate_many(
+                    session, http, models, n=args.n, gravi=args.gravi,
+                    fino_a=args.fino_a or now or datetime.now(UTC), progress=progress, emit=emit)
+            finally:
+                await session.rollback()
+    except newsllm_regista.BancoOccupato as e:
+        return 1, json.dumps({"error": str(e)}, ensure_ascii=False)
     rows = newsllm_valuta.confronto(reports)
     print(newsllm_valuta.tabella(rows), file=sys.stderr, flush=True)
     code = 1 if any(r["risposte"]["non_raggiungibile"] for r in reports) else 0
@@ -1033,9 +1038,11 @@ def _banco_elenco() -> dict:
 
 async def run_modelli_valuta(
     args: argparse.Namespace, sessionmaker: async_sessionmaker[AsyncSession], http: httpx.AsyncClient,
-    now: datetime | None = None, out=None,
+    now: datetime | None = None, out=None, redis=None,
 ) -> tuple[int, str]:
-    """(exit code, the last line: {"banco": report} or the list with --elenco); each use × model row is written to
+    """(exit code, the last line: {"banco": report} or the list with --elenco); the whole card while it runs
+    (`newsllm.regista`'s exclusive lease «banco in corso»: the other jobs skip their round or wait; exit 1 when
+    another bench holds it); each use × model row is written to
     `out` (default stdout) as one JSON line as soon as it is done. Nothing is written to the database: the session
     is only read and rolled back."""
     out = out or sys.stdout
@@ -1060,19 +1067,22 @@ async def run_modelli_valuta(
     def progress(model: str, uso: str) -> None:
         print(f"modelli-valuta: {model} → {uso}", file=sys.stderr, flush=True)
 
-    async with sessionmaker() as session:
-        try:
-            base_url, _, _ = await newsllm_settings.model_config(session)
-            ctx = BancoContesto(http=http, llm_url=base_url, fonte=banco_dati.DbFonte(session), fino_a=fino_a,
-                                n=args.n, voce_url=args.voce_url, asr_url=args.asr_url or base_url,
-                                previsione_url=args.previsione_url, oro=args.oro,
-                                notizie_salvate=args.notizie_salvate,
-                                stop_dopo=None if getattr(args, "senza_stop", False)
-                                else getattr(args, "stop_dopo", banco_usi.STOP_DOPO),
-                                **({"simboli": list(args.simboli)} if args.simboli else {}))
-            rows = await banco_prove.esegui(ctx, scelti, modelli, emit=emit, progress=progress)
-        finally:
-            await session.rollback()
+    try:
+        async with newsllm_regista.banco_esclusivo(redis, "modelli-valuta"), sessionmaker() as session:
+            try:
+                base_url, _, _ = await newsllm_settings.model_config(session)
+                ctx = BancoContesto(http=http, llm_url=base_url, fonte=banco_dati.DbFonte(session), fino_a=fino_a,
+                                    n=args.n, voce_url=args.voce_url, asr_url=args.asr_url or base_url,
+                                    previsione_url=args.previsione_url, oro=args.oro,
+                                    notizie_salvate=args.notizie_salvate,
+                                    stop_dopo=None if getattr(args, "senza_stop", False)
+                                    else getattr(args, "stop_dopo", banco_usi.STOP_DOPO),
+                                    **({"simboli": list(args.simboli)} if args.simboli else {}))
+                rows = await banco_prove.esegui(ctx, scelti, modelli, emit=emit, progress=progress)
+            finally:
+                await session.rollback()
+    except newsllm_regista.BancoOccupato as e:
+        return 1, json.dumps({"error": str(e)}, ensure_ascii=False)
     rep = banco_rapporto.rapporto(rows, fino_a=fino_a, n=args.n)
     print(banco_rapporto.tabella(rep), file=sys.stderr, flush=True)
     if args.out:
@@ -1115,18 +1125,18 @@ async def run(args: argparse.Namespace) -> int:
         if not args.elenco:
             args.voce_url = args.voce_url or get_settings().voce_url
             args.previsione_url = args.previsione_url or get_settings().previsione_url
-        async with httpx.AsyncClient() as http:
-            code, out = await run_modelli_valuta(args, get_sessionmaker(), http)
+        async with httpx.AsyncClient() as http, newsllm_regista.redis_per_cli() as redis:
+            code, out = await run_modelli_valuta(args, get_sessionmaker(), http, redis=redis)
         print(out)
         return code
     if args.command == "conference-call":
-        async with httpx.AsyncClient() as http:
-            code, out = await conference_call_cli.run(args, get_sessionmaker(), http)
+        async with httpx.AsyncClient() as http, newsllm_regista.redis_per_cli() as redis:
+            code, out = await conference_call_cli.run(args, get_sessionmaker(), http, redis)
         print(out)
         return code
     if args.command == "newsllm-valuta":
-        async with httpx.AsyncClient() as http:
-            code, out = await run_newsllm_valuta(args, get_sessionmaker(), http)
+        async with httpx.AsyncClient() as http, newsllm_regista.redis_per_cli() as redis:
+            code, out = await run_newsllm_valuta(args, get_sessionmaker(), http, redis=redis)
         print(out)
         return code
     if args.command == "neurograph-export":

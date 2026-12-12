@@ -28,7 +28,8 @@ names llama-swap serves); a job without a stored choice (or with a name no longe
 connector's `model` (default `client.MODEL`, the 4B) — except the jobs of UNSET_JOBS (the new uses, the owner's «?»):
 without a choice their model is None and the job does nothing (the owner picks it after the model test bench; never
 another job's model).
-`prepare(session, job)` is the connector prepared for that job's requests.
+`prepare(session, job)` is the connector prepared for that job's requests (its model, and its name as `lavoro`: its
+place in the GPU's queue, `newsllm.regista`).
 
 Version: PROMPT_VERSION + the classification's model; the lab sees only the current one (a new model is a new
 version: the archive is read again at night)."""
@@ -152,7 +153,7 @@ async def prepare(session: AsyncSession, job: str) -> gateway.Prepared:
     model = await job_model(session, job)
     if model is None:
         raise gateway.unavailable(CONNECTOR, f"nessun modello scelto per il lavoro «{job}»", NO_MODEL)
-    return dataclasses.replace(prep, config={**(prep.config or {}), "model": model})
+    return dataclasses.replace(prep, config={**(prep.config or {}), "model": model, "lavoro": job})
 
 
 def version_of(model: str) -> str:
