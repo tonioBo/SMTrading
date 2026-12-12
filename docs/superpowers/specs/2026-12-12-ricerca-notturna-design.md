@@ -152,10 +152,34 @@ The Sperimentatore keeps its role: it can **add families to try** (a short list 
    The 30-day skip and the «non funziona» list work per family.
 4. **Universe.** Messa a punto: the parent's own symbols (the universe is not varied). New combinations: one basket per
    active portfolio (its watch/holdings symbols with stored daily bars), in that portfolio's currency; crypto only in
-   portfolios that hold crypto. 60 % / 40 % are measured on that basket.
+   portfolios that hold crypto. 60 % / 40 % are measured on that basket. (Made precise on 12/12 evening: see «After the
+   first night», 1.)
 5. **«Beats»** = out-of-sample, net of costs, on the same symbols and windows: **higher Sharpe and higher CAGR** than the
    original (messa a punto), and **higher Sharpe** than equal-weight buy-and-hold (raw return would let almost nothing
    pass in a bull market for a long-only strategy often in cash).
 6. **CPU yield.** The regista della scheda (being built on `feat/regista-scheda`) publishes its state in Redis; the
    `ricerca` container reads it (DB + Redis only). Spilling model loaded → the pool drops to 2 worker processes at
    runtime (Docker `cpus: 4` stays the ceiling). If the regista is not deployed yet: no yield, 4 processes.
+
+## After the first night (12/12/2026 evening)
+
+The first real night took 184 s of its 8 h: 12 families, all messa a punto, 1.254 tries. Two defects, fixed:
+
+1. **No new combination was ever planned.** The baskets came from the portfolios of the active campaigns, and the only
+   campaign was over. Now: every portfolio that is not archived, whatever the campaigns, but the Laboratorio, the twins
+   and the hidden test portfolios («Laboratorio · LAB-n», «Ricerca · …», «Opzioni prova»). Its «watch» symbols are
+   those of its approved strategies (watchlists belong to agents, not to portfolios); over 20 symbols the held ones
+   stay first, then the longest histories. Under 3 symbols the basket is skipped with a logged reason (one symbol would
+   always make more than 40 % of the result). Each symbol trades in its own currency on an equal share: exchange-rate
+   moves are left out; fees and slippage are the portfolio's. A night with no new combination says why in its warnings.
+2. **Two families «dati insufficienti» with long histories.** One symbol listed late (MEUD.PA 2024, IVG.MI 2022) had too
+   few bars to warm up inside a window, and that stopped the whole family; a longer history alone would have made it
+   worse. Now the bars before each window warm the indicators up (read, never traded); the timeline starts where 60 % of
+   the symbols are warm; a symbol still cold is left out of that window without keeping an idle share, for the
+   candidate, the parent and buy-and-hold alike, and still counts in the 60 % check. The history is 12 years instead of
+   6 (out of sample about 8 years). No threshold changed.
+
+**Known limit (not changed).** The sweep that picks the candidate's parameters reads the whole history, the
+walk-forward's out-of-sample periods included. The checks use `oos`, where each window chooses on its past only: clean,
+but it judges the family's re-tuning procedure, not the chosen parameters. `oos_parametri` (shown on Telegram and the
+page) is the chosen parameters on those same periods: in sample for them, so optimistic.

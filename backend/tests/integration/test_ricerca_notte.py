@@ -10,10 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.activity.models import Decision
 from smtrading.agents import service as agents
-from smtrading.campaigns.models import Campaign, CampaignPortfolio
 from smtrading.common.db import make_engine
 from smtrading.fees.models import FeeRule, FeeScope, FeeSide
+from smtrading.portfolios.models import PortfolioStatus
 from smtrading.portfolios.service import create_portfolio
+from smtrading.positions.models import Position
 from smtrading.ricerca import dati as dati_mod
 from smtrading.ricerca import notte, soglie, spazio, valuta
 from smtrading.ricerca.models import RicercaCandidata, RicercaFamiglia, RicercaNotte, RicercaProva
@@ -216,17 +217,13 @@ async def test_panieri_and_fee_conversion(db_session, monkeypatch):
     ceo, p = await _setup(s)
     await _bars(s, "BTC-USD")
     await _bars(s, "EURUSD", n=5)
-    await _approve(s, ceo, p.id, ref="STR-R2", symbols=("BTC-USD", "NVDA"))
-    camp = Campaign(name=f"Campagna {uuid.uuid4().hex[:6]}", start_date=date(2026, 11, 23),
-                    end_date=date(2026, 12, 22), status="attiva")
-    s.add(camp)
-    await s.flush()
-    s.add(CampaignPortfolio(campaign_id=camp.id, portfolio_id=p.id))
+    await _bars(s, "SPY")
+    await _approve(s, ceo, p.id, ref="STR-R2", symbols=("BTC-USD", "NVDA", "SPY"))
     s.add(FeeRule(name=f"{p.name} fisso", scope=FeeScope.portfolio, scope_ref=str(p.id), side=FeeSide.both,
                   currency="EUR", fixed=D(1), pct=D(0)))
     await s.flush()
     [b] = [x for x in await dati_mod.panieri(s) if x.portafoglio_id == str(p.id)]
-    assert b.simboli == ("AAPL", "MSFT")  # crypto left out (none held), NVDA without stored bars
+    assert b.simboli == ("AAPL", "MSFT", "SPY")  # crypto left out (none held), NVDA without stored bars
     assert b.valuta == p.base_currency
     d, _warnings = await dati_mod.carica(s, ["AAPL"], str(p.id), NOTTE)
     rule = d.commissioni["AAPL"]
@@ -290,3 +287,97 @@ async def test_a_family_failing_to_store_does_not_stop_the_night(fresh_db, monke
         fam = await s.get(RicercaFamiglia, "mp|rsi_reversion|AAPL,MSFT")
         assert fam.verdetto == "insufficiente" and "errore" in fam.motivo and fam.ultima_notte == NOTTE
     await engine.dispose()
+
+
+async def _hold(s, pid, *symbols):
+    for sym in symbols:
+        s.add(Position(portfolio_id=pid, symbol=sym, qty=D(1), avg_price=D(100)))
+    await s.flush()
+
+
+async def test_panieri_follow_the_portfolios_not_the_campaigns(db_session, monkeypatch):
+    """No campaign at all: every live portfolio gives its basket, but the Laboratorio, the twins, the hidden test
+    portfolios and the archived ones."""
+    monkeypatch.setattr(soglie, "MIN_BARRE", 300)
+    s = db_session
+    _, p = await _setup(s)  # approved on AAPL and MSFT
+    await _bars(s, "SPY")
+    await _hold(s, p.id, "SPY")
+    others = {}
+    for kind in ("lab", "gemello", "nascosto", "archiviato"):
+        q = await create_portfolio(s, name=f"{kind} {uuid.uuid4().hex[:6]}", initial_cash=D(4000))
+        await _hold(s, q.id, "AAPL", "MSFT", "SPY")
+        others[kind] = q
+    others["lab"].lab = True
+    others["gemello"].twin_of_id = p.id
+    others["nascosto"].in_totals = False
+    others["archiviato"].status = PortfolioStatus.archived
+    p.status = PortfolioStatus.reduce_only  # a risk halt does not stop the research
+    await s.flush()
+    found = {b.portafoglio_id: b for b in await dati_mod.panieri(s, NOTTE)}
+    assert found[str(p.id)].simboli == ("AAPL", "MSFT", "SPY")  # held and approved together
+    assert not {str(q.id) for q in others.values()} & set(found)
+    keys = {f.portafoglio_id for f in await notte.pianifica(s, NOTTE) if f.tipo == "nuova"}
+    assert str(p.id) in keys
+
+
+async def test_panieri_skip_a_basket_that_can_never_pass(db_session, monkeypatch):
+    monkeypatch.setattr(soglie, "MIN_BARRE", 300)
+    s = db_session
+    _, p = await _setup(s)  # two symbols: one always makes 50% or more of the result
+    reasons: list[str] = []
+    assert str(p.id) not in {b.portafoglio_id for b in await dati_mod.panieri(s, NOTTE, reasons)}
+    [r] = [x for x in reasons if p.name in x]
+    assert "2 simboli" in r and "3" in r and "40%" in r
+
+
+async def test_panieri_cap_keeps_the_held_symbols(db_session, monkeypatch):
+    monkeypatch.setattr(soglie, "MIN_BARRE", 300)
+    monkeypatch.setattr(soglie, "MAX_SIMBOLI_PANIERE", 3)
+    s = db_session
+    ceo, p = await _setup(s)
+    await _bars(s, "SPY", n=1000)
+    await _bars(s, "NVDA", n=400)  # the shortest history, but held
+    await _approve(s, ceo, p.id, ref="STR-R2", symbols=("SPY",))
+    await _hold(s, p.id, "NVDA")
+    [b] = [x for x in await dati_mod.panieri(s, NOTTE) if x.portafoglio_id == str(p.id)]
+    assert len(b.simboli) == 3 and "NVDA" in b.simboli
+
+
+async def test_night_without_new_families_leaves_a_warning_once(fresh_db, monkeypatch):
+    _small(monkeypatch)
+    engine, sm, n = await _night(fresh_db, monkeypatch)
+    async with sm() as s:
+        _, p = await _setup(s)  # two symbols only: no basket
+        await s.commit()
+    row = await n.esegui()
+    [a] = row.avvisi
+    assert "nessuna strategia nuova" in a and p.name in a
+    async with sm() as s:
+        (await s.get(RicercaNotte, NOTTE)).stato = "in_corso"  # a restart does not repeat it
+        await s.commit()
+    assert (await n.esegui()).avvisi == [a]
+    await engine.dispose()
+
+
+async def test_new_families_warning_says_already_tried_and_not_after_a_restart(db_session, monkeypatch):
+    monkeypatch.setattr(soglie, "MIN_BARRE", 300)
+    s = db_session
+    _, p = await _setup(s)
+    await _bars(s, "SPY")
+    await _hold(s, p.id, "SPY")
+    avvisi: list[str] = []
+    new = [f for f in await notte.pianifica(s, NOTTE, avvisi) if f.tipo == "nuova"]
+    assert new and avvisi == []
+    for f in new:
+        s.add(RicercaFamiglia(chiave=f.chiave, tipo="nuova", strategia=f.strategia, ricetta={},
+                              simboli=list(f.simboli), valuta="EUR", verdetto="non_funziona",
+                              verdetto_at=INSIDE - timedelta(days=5), ultima_notte=NOTTE - timedelta(days=5)))
+    await s.flush()
+    await notte.pianifica(s, NOTTE, avvisi)
+    assert len(avvisi) == 1 and "30 giorni" in avvisi[0]
+    (await s.get(RicercaFamiglia, new[0].chiave)).ultima_notte = NOTTE  # done tonight, before a restart
+    await s.flush()
+    again: list[str] = []
+    await notte.pianifica(s, NOTTE, again)
+    assert again == []
