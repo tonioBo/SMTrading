@@ -10,11 +10,11 @@ export function useContiReali(ref: string) {
     void qc.invalidateQueries({ queryKey: ["ricerca"] });
     void qc.invalidateQueries({ queryKey: ["lab"] });
   };
-  const url = `/api/conti-reali/${encodeURIComponent(ref)}`;
+  const r = encodeURIComponent(ref);
   const si = useMutation({
-    mutationFn: (body: { totp: string; importo_eur: string }) => apiFetch<ConsensoReale>(`${url}/si`, { method: "POST", body }),
+    mutationFn: (body: { totp: string; importo_eur: string }) => apiFetch<ConsensoReale>(`/api/conti-reali/${r}/si`, { method: "POST", body }),
     onSuccess,
   });
-  const no = useMutation({ mutationFn: () => apiFetch<ConsensoReale>(`${url}/no`, { method: "POST" }), onSuccess });
+  const no = useMutation({ mutationFn: () => apiFetch<ConsensoReale>(`/api/conti-reali/${r}/no`, { method: "POST" }), onSuccess });
   return { si, no };
 }
