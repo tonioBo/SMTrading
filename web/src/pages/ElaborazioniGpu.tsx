@@ -93,7 +93,7 @@ const SWITCHES: Record<GpuSwitch | UmoreSwitch, { label: string; on: string; off
     label: "Avvisi umore dei social",
     on: "Accendere gli avvisi Telegram sull'umore dei social?",
     off: "Spegnere gli avvisi Telegram sull'umore dei social?",
-    what: "Un titolo in posizione su un conto reale con un picco di menzioni o un tono crollato nei social manda un messaggio Telegram informativo, al massimo uno al giorno per titolo.",
+    what: "Un titolo in posizione su un conto reale con un picco di menzioni o un tono crollato nei social (solo dopo almeno 7 giorni di raccolta sul titolo: prima non c'è una media con cui confrontare) manda un messaggio Telegram informativo, al massimo uno al giorno per titolo.",
   },
   riassunti: {
     label: "Riassunti per gli agenti",

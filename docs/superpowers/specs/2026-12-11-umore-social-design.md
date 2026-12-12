@@ -24,6 +24,10 @@ al rischio, nessuna nuova via di scrittura verso ordini o limiti.
    - `picco_menzioni`: almeno 10 menzioni e almeno 3 volte la media dei 30 giorni prima;
    - `tono_crollato`: almeno 5 menzioni e tono medio sceso di almeno 1 punto rispetto alla media dei 30 giorni;
    - `possibile_pump`: almeno 5 menzioni e almeno un terzo di voci non confermate.
+   La media conta solo i giorni in cui il titolo era osservato (dalla sua prima ricerca, `prima_ricerca` nello stato
+   del lavoro, o dal primo post letto), al massimo 30: un giorno prima della raccolta non è un giorno tranquillo.
+   Con meno di 7 giorni osservati (correzione del 12/12: il primo giorno di raccolta ogni titolo «picchiava» contro
+   una media di 0) `picco_menzioni` e `tono_crollato` non scattano, `media_30g` è nulla, `storico_sufficiente` falso.
 
 ## Quando gira
 

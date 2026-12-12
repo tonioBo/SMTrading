@@ -2,7 +2,7 @@
 fingerprint, the search terms, the question to the local model and its answer, the day's mood and its signals."""
 
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -70,31 +70,71 @@ def test_day_mood_spike_and_tone_drop():
     rows = [r for d in days for r in _rows(d, 2, 1)]  # 30 normal days: 2 mentions, tone +1
     today = date(2026, 12, 11)
     rows += _rows(today, 12, -1) + _rows(today, 5, 2, spam=True)  # spam never counts
-    out = aggregate.giorni(rows, start=today, end=today)
+    out = aggregate.giorni(rows, start=today, end=today, osservato_dal=date(2026, 10, 1))
     assert len(out) == 1
     g = out[0]
     assert g["giorno"] == "2026-12-11" and g["menzioni"] == 12 and g["spam"] == 5
     assert g["tono_medio"] == "-1.00" and g["media_30g"] == "2.00" and g["rapporto"] == "6.00"
     assert g["segnali"] == ["picco_menzioni", "tono_crollato"]
+    assert g["storico_sufficiente"] is True and g["giorni_storico"] == aggregate.BASELINE_DAYS
 
 
 def test_day_mood_pump_and_quiet_days():
     today = date(2026, 12, 11)
     rows = _rows(today, 4, 2, voce=True) + _rows(today, 4, 1)
-    g = aggregate.giorni(rows, start=date(2026, 12, 10), end=today)
+    g = aggregate.giorni(rows, start=date(2026, 12, 10), end=today, osservato_dal=date(2026, 11, 1))
     assert [x["giorno"] for x in g] == ["2026-12-10", "2026-12-11"]
     assert g[0]["menzioni"] == 0 and g[0]["tono_medio"] is None and g[0]["segnali"] == []
-    # no history: the baseline is 0, a spike needs MIN_SPIKE mentions; 4 of 8 are rumours
+    # a quiet history: the baseline is 0, a spike needs MIN_SPIKE mentions; 4 of 8 are rumours
     assert g[1]["media_30g"] == "0.00" and g[1]["rapporto"] is None
     assert g[1]["segnali"] == ["possibile_pump"]
 
 
 def test_spike_needs_minimum_mentions():
     today = date(2026, 12, 11)
-    g = aggregate.giorni(_rows(today, aggregate.MIN_SPIKE - 1, 0), start=today, end=today)
+    since = date(2026, 11, 1)
+    g = aggregate.giorni(_rows(today, aggregate.MIN_SPIKE - 1, 0), start=today, end=today, osservato_dal=since)
     assert g[0]["segnali"] == []
-    g = aggregate.giorni(_rows(today, aggregate.MIN_SPIKE, 0), start=today, end=today)
+    g = aggregate.giorni(_rows(today, aggregate.MIN_SPIKE, 0), start=today, end=today, osservato_dal=since)
     assert g[0]["segnali"] == ["picco_menzioni"]
+
+
+@pytest.mark.parametrize("since", [None, date(2026, 12, 11), date(2026, 12, 5)])
+def test_no_baseline_signal_until_the_title_is_observed_long_enough(since):
+    """Day 1 of collection (or a title searched for the first time): a baseline of 0 is not a baseline. Until the
+    title has been observed MIN_BASELINE_DAYS, no spike and no tone drop; media_30g is null, not 0."""
+    today = date(2026, 12, 11)
+    rows = _rows(date(2026, 12, 9), 6, 2) + _rows(today, 15, -2) + _rows(today, 8, -2, voce=True)
+    (g,) = aggregate.giorni(rows, start=today, end=today, osservato_dal=since)
+    assert g["menzioni"] == 23 and g["storico_sufficiente"] is False
+    assert g["media_30g"] is None and g["rapporto"] is None
+    assert g["segnali"] == ["possibile_pump"]  # not a baseline signal: it stays
+
+
+def test_baseline_is_the_average_of_the_observed_days_only():
+    """Observed exactly MIN_BASELINE_DAYS: the baseline averages those days (not 30, the unobserved ones are not 0);
+    posts dated before the first observation (the first search reaches a few days back) are not in it."""
+    today = date(2026, 12, 11)
+    since = today - timedelta(days=aggregate.MIN_BASELINE_DAYS)
+    rows = [r for k in range(1, aggregate.MIN_BASELINE_DAYS + 1) for r in _rows(today - timedelta(days=k), 2, 1)]
+    rows += _rows(since - timedelta(days=1), 50, 1)  # before the first observation: not in the baseline
+    rows += _rows(today, 10, -1)
+    (g,) = aggregate.giorni(rows, start=today, end=today, osservato_dal=since)
+    assert g["storico_sufficiente"] is True and g["giorni_storico"] == aggregate.MIN_BASELINE_DAYS
+    assert g["media_30g"] == "2.00" and g["rapporto"] == "5.00"
+    assert g["segnali"] == ["picco_menzioni", "tono_crollato"]
+    (g,) = aggregate.giorni(rows, start=today, end=today, osservato_dal=since + timedelta(days=1))
+    assert g["storico_sufficiente"] is False and g["segnali"] == []
+
+
+def test_alert_says_history_too_short_instead_of_a_zero_average():
+    from smtrading.umore.job import render_alert
+
+    day = {"menzioni": 15, "media_30g": None, "storico_sufficiente": False, "tono_medio": "-1.00", "voci": 0}
+    text = render_alert("PGR", day, ["picco_menzioni"])
+    assert "storico insufficiente" in text and "media 30 giorni" not in text and "0,00" not in text
+    day = {"menzioni": 15, "media_30g": "2.00", "storico_sufficiente": True, "tono_medio": "-1.00", "voci": 0}
+    assert "media 30 giorni 2,00" in render_alert("PGR", day, ["picco_menzioni"])
 
 
 def test_rotate_keeps_real_holdings_first():

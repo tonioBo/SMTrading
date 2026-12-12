@@ -9,24 +9,28 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.connectors.models import Connector
 from smtrading.instruments.service import canonical_symbol
 from smtrading.portfolios.models import Portfolio, PortfolioStatus, real_money_portfolio_ids
 from smtrading.positions.models import Position
+from smtrading.risk.models import AppSetting
 from smtrading.umore import aggregate
 from smtrading.umore.fonti import SOURCES
 from smtrading.umore.models import SocialPost
 
 ROME = ZoneInfo("Europe/Rome")
+STATE_KEY = "umore.state"  # the job's state (`job.py`); its `prima_ricerca` {symbol: day} is read here
 MAX_SYMBOLS = 40
 MAX_DAYS = 30
 LAST_POSTS = 10
 NOTE = ("Umore dei social letto dal modello locale su post pubblici (Bluesky, Reddit quando accesi): contesto, mai un "
         "segnale d'ordine. I social sono rumorosi, con bot e tentativi di pump; gli estratti non sono fatti. "
-        "picco_menzioni / tono_crollato: controlla notizie e prezzo. Liste vuote: il lavoro è spento o non ha letto "
+        "picco_menzioni / tono_crollato: controlla notizie e prezzo; vengono solo con almeno "
+        f"{aggregate.MIN_BASELINE_DAYS} giorni di raccolta sul titolo (storico_sufficiente false, media_30g null: storico "
+        "insufficiente, nessun confronto). Liste vuote: il lavoro è spento o non ha letto "
         "nulla, non «nessuno ne parla».")
 
 
@@ -77,20 +81,40 @@ async def letture(session: AsyncSession, symbol: str, start: date, end: date) ->
             if t is not None]
 
 
-async def day_signals(session: AsyncSession, symbol: str, today: date) -> list[str]:
-    return aggregate.giorni(await letture(session, symbol, today, today), start=today, end=today)[0]["segnali"]
+async def observed_since(session: AsyncSession, symbol: str) -> date | None:
+    """The day SMTrading started observing `symbol` (None: never): the earliest of its first search (the job's state
+    `prima_ricerca`, kept also when a search finds nothing) and its first stored post's reading day (the posts
+    collected before the state kept the first search). Never the post's own time: a first search reaches days back."""
+    days = []
+    raw = await session.scalar(select(AppSetting.value).where(AppSetting.key == STATE_KEY))
+    first_search = raw.get("prima_ricerca") if isinstance(raw, dict) else None
+    if isinstance(first_search, dict) and isinstance(first_search.get(symbol), str):
+        try:
+            days.append(date.fromisoformat(first_search[symbol]))
+        except ValueError:
+            pass
+    first_read = await session.scalar(select(func.min(SocialPost.letto_at)).where(SocialPost.simbolo == symbol))
+    if first_read is not None:
+        days.append(day_of(first_read))
+    return min(days) if days else None
+
+
+async def giorni(session: AsyncSession, symbol: str, start: date, end: date) -> list[dict[str, Any]]:
+    """`aggregate.giorni` of `symbol` from `start` to `end`, the baseline from the day it was first observed."""
+    return aggregate.giorni(await letture(session, symbol, start, end), start=start, end=end,
+                            osservato_dal=await observed_since(session, symbol))
 
 
 async def mood(session: AsyncSession, symbol: str, *, days: int, now: datetime) -> dict[str, Any]:
     sym = canonical_symbol(symbol)
     end = day_of(now)
     start = end - timedelta(days=max(1, min(days, MAX_DAYS)) - 1)
-    giorni = aggregate.giorni(await letture(session, sym, start, end), start=start, end=end)
+    days_ = await giorni(session, sym, start, end)
     last = (await session.execute(
         select(SocialPost).where(SocialPost.simbolo == sym, SocialPost.esito == "ok",
                                  SocialPost.spam.is_(False))
         .order_by(SocialPost.postato_at.desc(), SocialPost.id.desc()).limit(LAST_POSTS))).scalars().all()
-    return {"symbol": sym, "giorni": giorni,
+    return {"symbol": sym, "giorni": days_,
             "ultimi_post": [{"fonte": p.fonte, "ora": p.postato_at.isoformat(), "estratto": p.estratto,
                              "tono": p.tono, "argomento": p.argomento, "voce": p.voce} for p in last],
             "fonti_accese": await sources_on(session), "nota": NOTE}

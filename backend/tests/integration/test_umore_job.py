@@ -25,8 +25,8 @@ from smtrading.newsllm import adesso, settings
 from smtrading.portfolios.models import Portfolio
 from smtrading.positions.models import Position
 from smtrading.telegram.models import TelegramOutbox
+from smtrading.umore import aggregate, servizio, testo
 from smtrading.umore import job as umore_job
-from smtrading.umore import servizio, testo
 from smtrading.umore.models import SocialPost
 
 NOW = datetime(2026, 12, 11, 14, 0, tzinfo=UTC)
@@ -239,7 +239,8 @@ async def _history(env, symbol, per_day=1, days=30):
         for d in range(1, days + 1):
             for i in range(per_day):
                 s.add(SocialPost(fonte="social_bluesky", simbolo=symbol, impronta=f"h{symbol}{d}-{i}",
-                                 estratto="x", postato_at=NOW - timedelta(days=d), esito="ok", tono=1,
+                                 estratto="x", postato_at=NOW - timedelta(days=d),
+                                 letto_at=NOW - timedelta(days=d), esito="ok", tono=1,
                                  argomento="altro", voce=False, spam=False))
         await s.commit()
 
@@ -259,6 +260,46 @@ async def test_spike_alert_only_with_switch_only_real_holdings_once_a_day(env):
     env.add_posts("$TSLA", 5, start=12)
     await job(env, NOW + timedelta(minutes=61)).tick()
     assert len(await outbox(env)) == 1  # once a day per title
+
+
+async def test_first_day_of_collection_is_no_spike(env):
+    """Collection starts today: every title's «30-day average» would be 0, so any busy title would «spike». No alert
+    until the title has been observed MIN_BASELINE_DAYS; the first search day is kept per title in the state."""
+    await set_switches(env, umore_avviso=True)
+    env.add_posts("$TSLA", 15)
+    await job(env).tick()
+    assert await outbox(env) == []
+    st = await state(env)
+    assert st["prima_ricerca"]["TSLA"] == "2026-12-11" and st["prima_ricerca"]["AAPL"] == "2026-12-11"
+    async with env.sm() as s:
+        assert await servizio.observed_since(s, "TSLA") == NOW.date()
+        m = await servizio.mood(s, "TSLA", days=1, now=NOW)
+    (today,) = m["giorni"]
+    assert today["menzioni"] == 15 and today["storico_sufficiente"] is False and today["media_30g"] is None
+    assert today["segnali"] == [] and "storico insufficiente" in m["nota"]
+    # a week later the same title (still searched every round, quiet) spikes for real
+    later = NOW + timedelta(days=aggregate.MIN_BASELINE_DAYS)
+    env.add_posts("$TSLA", 12, start=100, at=later - timedelta(minutes=5))
+    await job(env, later).tick()
+    (msg,) = await outbox(env)
+    assert "TSLA" in msg.text and "picco di menzioni" in msg.text and "media 30 giorni 2,14" in msg.text
+    assert (await state(env))["prima_ricerca"]["TSLA"] == "2026-12-11"  # the first search, never moved
+
+
+async def test_title_searched_long_ago_without_posts_has_a_baseline(env):
+    """The first search is what counts, not the first post: a title searched for weeks with no post at all has a
+    real baseline of 0, and its first busy day is a spike."""
+    async with env.sm() as s:
+        await umore_job.save_state(s, {"prima_ricerca": {"TSLA": "2026-11-20"}})
+        await s.commit()
+    await set_switches(env, umore_avviso=True)
+    env.add_posts("$TSLA", 12)
+    await job(env).tick()
+    (msg,) = await outbox(env)
+    assert "picco di menzioni" in msg.text and "media 30 giorni 0,00" in msg.text
+    async with env.sm() as s:
+        assert await servizio.observed_since(s, "TSLA") == NOW.date() - timedelta(days=21)
+        assert await servizio.observed_since(s, "NVDA") is None
 
 
 async def test_old_posts_deleted(env):
