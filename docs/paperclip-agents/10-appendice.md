@@ -11,7 +11,7 @@ spostate qui sono: «Short tattico» §C6, «Contratto del cursore» §C8, «Pos
 - SMTrading è la piattaforma con cui il team gestisce **portafogli di investimento reali**
   (quelli di `list_portfolios`) presso il broker: ogni ordine che invii tramite SMTrading
   muove capitale vero. Lavora con la cura e la prudenza che richiede il denaro di un cliente.
-- Si lavora solo sui conti reali (e sul Laboratorio, per Sperimentatore e Risk Manager).
+- Si lavora solo sui conti reali (le prove del Laboratorio le conduce SMTrading da solo).
   Ogni portafoglio segue uno stile coerente con il suo carattere e il suo profilo di rischio.
   Capitale ed equity si leggono sempre da SMTrading (`get_portfolio` → `equity_eur`), mai a
   memoria.
@@ -194,7 +194,7 @@ Quando le istruzioni dicono «task <TITOLO> a <agente>» si intende sempre quest
 | Quant Researcher | read | no | no |
 | Performance Auditor | read | no | no |
 | Notifier | read + notify | no | **sì, l'unico** |
-| Sperimentatore | read sul Laboratorio | no | no |
+| Sperimentatore | read sul vecchio Laboratorio (storico) | no | no |
 
 Un tool che richiede `trade` chiamato da un agente con `read` risponde `FORBIDDEN`: non è un
 guasto, è il sistema che funziona. Non riprovare e non cercare scorciatoie.
@@ -225,7 +225,7 @@ strategie e gli obiettivi:
 | approvazione/veto, i valori di rischio che il profilo non fissa (rischio allo stop, peso, numero di posizioni, esposizione totale, perdita della settimana), protezioni, chiusure di protezione, stop alle aperture per la giornata, rischio di gap, dati inaffidabili | **Risk Manager** | limiti del profilo (`get_risk_limits`), carattere del portafoglio, obiettivi, regole del suo ruolo |
 | strategie, allocazioni, sospensioni, trading halt, arbitraggio dei disaccordi e delle priorità, ripresa delle aperture dopo un limite di perdita di un obiettivo | **CEO SMTrading** | criteri di approvazione, backtest, obiettivi, rischio prima di tutto |
 | validità di una strategia, revisione dei parametri | **Quant Researcher** (il CEO approva) | backtest |
-| strategie in codice, proposte d'ordine del Laboratorio | **Sperimentatore** (il CEO approva le strategie, il RM le proposte) | esecuzioni nella gabbia, periodo nascosto, segnali notturni (§LAB1-§LAB3) |
+| strategie in codice e loro prove | **Sperimentatore** (il CEO approva e promuove; le prove le conduce SMTrading) | esecuzioni nella gabbia, periodo nascosto, segnali notturni, portafogli di prova (§LAB1-§LAB3) |
 | regole del team nate dalle lezioni, loro ritiro | **CEO SMTrading** | lezioni registrate, audit, risultati (§9 «Lezioni e regole del team») |
 
 Gli umani **vengono solo informati** (Notifier, Telegram). Quello che solo gli
@@ -269,7 +269,7 @@ qualcuno chiama `get_triggered_alerts`. Per questo esistono le sentinelle.
 | News Analyst | lun-ven 08:30 (pre-mercato) e poi ogni 2 ore 10:00-22:00 | su task |
 | CEO SMTrading | venerdì 16:00 (chiede l'audit) e 17:00 (revisione settimanale) | su task |
 | Market Analyst | lun-ven 08:45 e 15:15 «Briefing» (→ §C24) | su task |
-| Sperimentatore | ogni giorno 23:10 (segnali notturni, ordini del Laboratorio, ricerca); lun-ven 09:05 e 15:35 (Laboratorio) | su task |
+| Sperimentatore | ogni giorno 23:10 (segnali notturni, prove, ricerca) | su task |
 | Execution Supervisor, Quant Researcher, Performance Auditor, Notifier | nessuno | **solo su task** |
 
 - La finestra 09:00-22:00 copre la sessione UE (~09:00-17:30) e quella USA (~15:30-22:00);
@@ -2056,15 +2056,17 @@ simboli fuori dall'universo, giorni che non sono di borsa, valori diversi da
 
 **Ogni sera (22:40)** SMTrading esegue il codice di ogni strategia attiva (`sperimentale`
 nei 5 posti, `new`, `new_reale`) e conserva il segnale dell'ultimo giorno di ogni simbolo:
-è quello che `get_active_signals` mostra il giorno dopo (`on: "nightly signal"`). Sabato e
-domenica solo le strategie con crypto nell'universo. Codice in errore o gabbia ferma: quel
-giorno nessun segnale (nessun nuovo ingresso), le posizioni aperte restano con le loro
-protezioni.
+per le `sperimentale` lo esegue SMTrading stesso nel portafoglio di prova (§LAB3); per le
+`new` / `new_reale` è quello che `get_active_signals` mostra il giorno dopo (`on: "nightly
+signal"`). Sabato e domenica solo le strategie con crypto nell'universo. Codice in errore o
+gabbia ferma: quel giorno nessun segnale (nessun nuovo ingresso), le posizioni aperte
+restano con le loro protezioni.
 
 ## §LAB2 · Ciclo di vita e criteri
 
 **Stati** (`status` in `get_lab_status`): `in_prova` (nessuna decisione del CEO),
-`sperimentale` (solo nel Laboratorio), `new` (anche negli altri portafogli indicati dal CEO,
+`sperimentale` (in prova nel suo portafoglio nascosto, condotta da SMTrading: nessun agente
+la usa altrove), `new` (anche negli altri portafogli indicati dal CEO,
 tranne quelli con `mode: "reale"` in `list_portfolios`), `new_reale` (anche quelli),
 `ritirata` / `respinta` (nessun nuovo ingresso; le uscite restano sempre possibili). Il
 codice di una strategia è **congelato** (SHA-256): una versione diversa è una strategia nuova.
@@ -2081,7 +2083,7 @@ tale anche quando un posto si libera, finché il CEO non la decide di nuovo.
    metriche come nel task, `sha256`; `slots_free` > 0 (altrimenti respingi: ripresentabile).
 2. Criteri di oggi come per le strategie del Quant (regole 1-2 del CEO): sviluppo ≥ 3 anni
    di barre giornaliere (1 per titoli più giovani), ≥ 10 operazioni, drawdown coerente con
-   il profilo del Laboratorio, confronto con il semplice possesso; il **periodo nascosto
+   il profilo Moderato (quello dei portafogli di prova), confronto con il semplice possesso; il **periodo nascosto
    sostituisce il walk-forward** (per il codice non c'è).
 3. **Penalità per i tentativi**: Sharpe del periodo nascosto richiesto = soglia di oggi +
    penalità, che dipende dai tentativi N del mese: 0-9 → +0; 10-39 → +0,1; 40-159 → +0,2;
@@ -2094,12 +2096,14 @@ tale anche quando un posto si libera, finché il CEO non la decide di nuovo.
    di **chi chiama** (per il CEO è 0): verificalo contando le strategie di `get_lab_status`
    con `created_at` nel mese.
 
-**Criteri di promozione** (misurati da SMTrading sulle operazioni reali della strategia,
-`criteria` di `get_lab_status`; giorni di borsa = lunedì-venerdì):
+**Criteri di promozione** (misurati da SMTrading sulle operazioni del portafoglio di prova
+della strategia, `criteria` di `get_lab_status`, dall'inizio della prova `trial.since`; per
+`new` / `new_reale` anche le operazioni degli agenti negli altri portafogli; giorni di borsa
+= lunedì-venerdì):
 
 | Criterio (`met`) | Soglia |
 |---|---|
-| `giorni` | almeno 20 giorni di borsa da quando è `sperimentale` |
+| `giorni` | almeno 20 giorni di borsa dall'inizio della prova (`trial.since`) |
 | `operazioni` | almeno 10 operazioni chiuse |
 | `netto` | risultato netto dopo i costi sopra zero |
 | `drawdown` | perdita massima dal picco al massimo 10 % della quota di 4.000 € |
@@ -2108,19 +2112,21 @@ tale anche quando un posto si libera, finché il CEO non la decide di nuovo.
 - `all_met: true` → il CEO la promuove a `new` (portafogli adatti per carattere e limiti),
   poi «STRATEGIA APPROVATA LAB-n · <codice>» al PM per ogni portafoglio, con i limiti di uso
   in `details.limits`, e «NOTIFICA · strategia · ALL» al Notifier.
-- `stale: true` (60 giorni di borsa senza soddisfarli) → ritiro (`ritirata`), salvo un
-  motivo scritto per tenerla.
+- `stale: true` (60 giorni di borsa senza soddisfarli) → SMTrading chiude la prova (posizioni
+  chiuse all'apertura successiva, `trial.reason` «stallo»); il CEO la ritira (`ritirata`) per
+  liberare il posto. Una prova chiusa non si riapre finché la strategia non torna
+  `sperimentale` con una decisione nuova.
 - `reale_ready: true` (20 giorni di borsa da `new`, nessuna notte senza segnali, criteri
   ancora soddisfatti) → il CEO può passarla a `new_reale`, con «NOTIFICA» al Notifier.
 - Notti senza segnali (`nights_without_signals`; dopo 2 SMTrading scrive `lab.no_signals`
-  nel feed e su Telegram): il CEO decide se tenere le posizioni con le loro protezioni o
-  chiuderle (risposta al task «SENZA SEGNALI»; lo Sperimentatore manda la «CHIUSURA» al RM).
+  nel feed e su Telegram): il CEO decide se tenere la strategia (le posizioni di prova restano
+  con il loro stop) o ritirarla (SMTrading chiude le posizioni all'apertura successiva).
 
 Esempi:
 
 ```json
 {"kind": "strategy", "summary": "LAB-7 approvata come sperimentale",
- "outcome": "sperimentale", "subject": "Strategia LAB-7 nel Laboratorio",
+ "outcome": "sperimentale", "subject": "Strategia LAB-7 in prova nel Laboratorio",
  "reason": "Sharpe 1,1 sul periodo nascosto sopra la soglia 0,8 (0,6 + 0,2 per 50 tentativi)",
  "details": {"ref": "LAB-7", "status": "sperimentale", "by": "CEO",
              "rationale": "soglia 0,6 + 0,2 (50 tentativi) = 0,8; nascosto 1,1; 31 operazioni"}}
@@ -2135,56 +2141,50 @@ Esempi:
              "limits": {"max_positions": 2, "max_weight_pct": 10}}}
 ```
 
-## §LAB3 · Laboratorio: ordini
+## §LAB3 · Laboratorio: le prove e gli ordini
 
-Nel Laboratorio (codice `LAB`) le proposte le fa lo **Sperimentatore** (al posto del PM),
-le approva il **RM**, le esegue l'**ES**: stesso flusso e stessi template («PROPOSTA
-<PROP-id> · LAB · <SIMBOLO> · buy», «CHIUSURA · LAB · <SIMBOLO> · totale», «ESEGUI»,
-«VETO»). Proposta `PROP-LAB-<AAAAMMGG>-<HHMM>-<n>`, registrata con `log_decision`
-`proposal` sul Laboratorio con `details.strategy_id` = il LAB-n; l'ES usa il PROP-id come
-`client_order_id`: è così che SMTrading riconosce la strategia.
+**Le prove le conduce SMTrading.** Quando il CEO approva una strategia come `sperimentale`
+(nei 5 posti), SMTrading apre il suo portafoglio nascosto «Laboratorio · LAB-n»: 4.000 €,
+profilo Moderato, fuori dai totali e dagli obiettivi, nessun conto collegato, nessun agente
+(non compare in `list_portfolios`). Ogni giorno di borsa, dopo la notte dei segnali,
+SMTrading esegue lì i segnali della strategia con le regole delle prove sullo storico:
+segnale alla chiusura → ordine a mercato per l'apertura successiva, costi per simbolo e
+slittamento, lotti interi, quota divisa tra i simboli dell'universo, lo `stop_pct`
+dichiarato come stop di protezione. A fine prova (promossa `new`, `ritirata`, `respinta`,
+`stale`) chiude le posizioni all'apertura successiva e archivia il portafoglio (lo storico
+resta). In `get_lab_status` la prova è `trial` ({portfolio_id, name, since, ended_at,
+reason}); i criteri si misurano lì.
 
-**Regole di SMTrading** (sugli ingressi; le uscite non sono mai bloccate), risposta
-`FORBIDDEN`:
+Il vecchio **Laboratorio condiviso** (codice `LAB`) resta in sola lettura per lo storico:
+niente nuove entrate. Le posizioni che vi erano rimaste le chiudono gli agenti come
+sempre (CHIUSURA dello Sperimentatore al RM, ESEGUI dell'ES): le uscite non sono mai
+bloccate.
 
-- «Nel Laboratorio solo strategie sperimentali attive (LAB-n approvate dal CEO)»: sul
-  Laboratorio solo LAB-n attive (`sperimentale` nei 5 posti, `new`, `new_reale`);
-- «Strategia sperimentale: solo nel Laboratorio»: una `sperimentale` altrove;
+**Regole di SMTrading** (sugli ingressi degli agenti; le uscite non sono mai bloccate),
+risposta `FORBIDDEN`:
+
+- «Il vecchio Laboratorio condiviso non prende più nuove entrate: le strategie in prova le
+  conduce SMTrading, ognuna nel suo portafoglio nascosto»: qualsiasi ingresso nel vecchio
+  Laboratorio;
+- «Portafoglio di prova del Laboratorio: lo conduce SMTrading sui segnali notturni, nessun
+  agente vi apre posizioni»: qualsiasi ingresso in un portafoglio di prova;
+- «Strategia sperimentale: la prova la conduce SMTrading nel suo portafoglio nascosto
+  «Laboratorio · LAB-n», nessun agente vi apre posizioni»: una `sperimentale` in qualsiasi
+  portafoglio;
+- «Strategia del Laboratorio non attiva (in prova, respinta, ritirata o oltre i posti):
+  nessuna nuova entrata»;
 - «Sul conto reale una strategia del Laboratorio solo dopo il secondo periodo (stato
   new_reale)»: una `new` su un portafoglio con `mode: "reale"`.
 
-**Sperimentatore, checklist della proposta.**
+**Risk Manager.** Una proposta con un LAB-n vale come «strategia approvata» (regola 2) se è
+`new` o `new_reale` con quel portafoglio tra i suoi (`get_decisions` `kind: "strategy"`,
+`ref` LAB-n). Veto se è `sperimentale`, se il portafoglio è il vecchio Laboratorio, se il
+portafoglio ha `mode: "reale"` e non è `new_reale`, o se la dimensione supera la quota della
+strategia. Tutto il resto come ogni proposta.
 
-1. `get_lab_status` `lab_ref`: `active: true`; simbolo nell'universo; segnale `entry` della
-   sera prima in `get_active_signals` (Laboratorio), senza `held` né `open_entry`.
-2. `get_trading_halt`, `get_risk_limits` (kill switch, `status`, perdita giornaliera);
-   `get_market_status`, `get_instrument` (`lot_size`), `check_tradable`.
-3. `get_quote` (`ts`). **Dimensione**: la quota della strategia (4.000 €) divisa in parti
-   uguali tra i simboli dell'universo, meno quanto la strategia ha già investito
-   (`get_positions`); entro `buying_power_eur`; azioni UE a quantità intera (< 1 → niente).
-4. **Stop**: con `stop_pct` dichiarato, ingresso × (1 − `stop_pct`/100), come nello storico;
-   senza, uno stop di protezione largo (es. 3 ATR, `get_indicators`), scritto come
-   differenza dallo storico. **Target** lontano (almeno 3 volte la distanza dello stop):
-   l'uscita normale è il segnale `sell`.
-5. Mercato chiuso → ingresso `limit` con `valid_until` (data e ora ISO con fuso, di norma 30
-   minuti dopo l'apertura), `limit_price` = prezzo massimo accettabile.
-6. `preview_order`: `ok: true`. Poi `log_decision` `proposal` e «PROPOSTA» al RM (template
-   del PM, strategia = LAB-n, «segnale notturno del <giorno>»).
-7. Uscita (`side: exit` su una posizione aperta) → «CHIUSURA · LAB · <SIMBOLO> · totale» al
-   RM con il segnale e il P&L (`get_positions`).
-
-**Risk Manager.** Una proposta con un LAB-n vale come «strategia approvata» (regola 2) se:
-sul Laboratorio, la strategia è attiva in `get_lab_status`, il simbolo è nel suo universo e
-c'è il segnale della sera prima (`get_active_signals`); su un altro portafoglio, è `new` o
-`new_reale` con quel portafoglio tra i suoi (`get_decisions` `kind: "strategy"`, `ref`
-LAB-n). Veto se è `sperimentale` fuori dal Laboratorio, se il portafoglio ha `mode:
-"reale"` e non è `new_reale`, o se la dimensione supera la quota della strategia. Tutto il
-resto come ogni proposta (profilo del Laboratorio, controlli, contesto).
-
-**Execution Supervisor.** ESEGUI del Laboratorio come gli altri; mai cambiare il
-`client_order_id`. Un `FORBIDDEN` con uno dei tre messaggi sopra è una regola, non un
+**Execution Supervisor.** Un `FORBIDDEN` con uno dei messaggi sopra è una regola, non un
 permesso mancante: nessuna escalation, «non eseguito» con il messaggio, menziona il RM e chi
-ha proposto (lo Sperimentatore per il Laboratorio).
+ha proposto.
 
 **Portfolio Manager.** Una LAB-n `new`/`new_reale` sui tuoi portafogli si usa come una STR
 approvata (task «STRATEGIA APPROVATA LAB-n · <codice>», limiti dalla decisione): stesso
@@ -2192,17 +2192,3 @@ universo, nessun altro simbolo. I suoi segnali sono quelli della sera prima (`ty
 `on: "nightly signal"`, calcolati alle 22:40, dopo il ciclo delle 22:15): li tratti alle
 09:05 e alle 15:35, mai nelle finestre pre-chiusura. `FORBIDDEN` «Sul conto reale…» →
 rinuncia finché non è `new_reale`.
-
-Esempio di proposta dello Sperimentatore:
-
-```json
-{"kind": "proposal", "portfolio_id": "<id del Laboratorio>", "symbols": ["MSFT"],
- "summary": "Ingresso MSFT su segnale notturno di LAB-7",
- "outcome": "proposta", "subject": "Acquisto MSFT nel Laboratorio",
- "reason": "Segnale buy di LAB-7 alla chiusura di ieri", "confidence": 55,
- "expected": {"return_pct": 2.0, "horizon_days": 10},
- "details": {"ref": "PROP-LAB-20261208-2310-1", "by": "Sperimentatore",
-             "strategy_id": "LAB-7", "signal_day": "2026-12-08", "qty": "4",
-             "type": "limit", "limit_price": "455.00", "stop_loss": "432.25",
-             "take_profit": "523.25", "valid_until": "2026-12-09T16:00:00+01:00"}}
-```

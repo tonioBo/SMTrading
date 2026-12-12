@@ -1,6 +1,6 @@
 # Istruzioni Paperclip: Laboratorio con un portafoglio nascosto per strategia (bozza, 12/12/2026)
 
-**Stato: bozza da approvare da Matteo. Non applicata né in Paperclip né in `docs/paperclip-agents/`.**
+**Stato: approvata da Matteo il 12/12/2026. Applicata in `docs/paperclip-agents/`; in Paperclip si applica dopo il deploy (testi degli agenti e routine del punto 5).**
 
 Motivo: dal rilascio del ramo `feat/lab-portafogli` (spec `docs/superpowers/specs/2026-12-12-lab-portafogli-per-strategia-design.md`)
 la prova di ogni strategia `sperimentale` la conduce **SMTrading da solo**, in un portafoglio nascosto «Laboratorio · LAB-n»

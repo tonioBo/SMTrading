@@ -20,7 +20,7 @@ aggiunto o archiviato dagli amministratori viene visto senza cambiare le istruzi
 | `08-performance-auditor.md` | Performance Auditor | read | solo task |
 | `09-notifier.md` | Notifier | read + **notify** (unico) | solo task |
 | `10-appendice.md` | **tutti** (non va incollato: lo leggono a richiesta) | — | — |
-| `11-sperimentatore.md` | Sperimentatore | read sul Laboratorio (codice `LAB`) | task + routine (23:10, 09:05, 15:35) |
+| `11-sperimentatore.md` | Sperimentatore | read sul vecchio Laboratorio (codice `LAB`, storico) | task + routine (23:10) |
 
 ## 1. Incollare le istruzioni in Paperclip
 
@@ -52,8 +52,10 @@ In SMTrading (pagina *Agenti* o CLI, vedi `../paperclip-mcp.md`):
 - `read` su ogni portafoglio su cui il team lavora per tutti; `trade` **solo** per
   l'Execution Supervisor (un agente vede solo i portafogli che gli sono assegnati: un
   portafoglio nuovo va assegnato a tutti e 9, lo Sperimentatore no: lui vede solo il Laboratorio);
-- **Laboratorio** (codice `LAB`): `read` per lo Sperimentatore (solo questo portafoglio), `read` per il
-  Risk Manager e `trade` per l'Execution Supervisor, che lavorano le sue proposte; il PM non serve;
+- **Laboratorio** (codice `LAB`, il vecchio condiviso, solo storico): `read` per lo Sperimentatore (solo
+  questo portafoglio), `read` per il Risk Manager e `trade` per l'Execution Supervisor, finché vi restano
+  posizioni da chiudere; il PM non serve. I portafogli di prova «Laboratorio · LAB-n» non si assegnano a
+  nessun agente (li conduce SMTrading);
 - `notify` **solo** per il Notifier (`python -m smtrading.cli agent notify Notifier on`);
 - permesso **halt** **solo** per il CEO SMTrading (necessario per `set_trading_halt`; si concede
   dalla scheda dell'agente). Un halt attivato da un amministratore nella web app può essere
@@ -177,9 +179,7 @@ solo su task. Fuso orario delle Routine: **Europe/Rome**.
 | Market Analyst | «Briefing apertura USA (15:15)»: lun-ven 15:15 | `15 15 * * 1-5` | «Prepara il briefing del pomeriggio delle tue istruzioni (§C24), prima dell'apertura USA, e pubblicalo con log_decision. È contesto per PM e RM, mai un segnale d'ordine.» |
 | CEO SMTrading | «Richiesta audit settimanale»: venerdì 16:00 | `0 16 * * 5` | «Crea il task AUDIT SETTIMANALE per il Performance Auditor.» |
 | CEO SMTrading | «Revisione settimanale»: venerdì 17:00 | `0 17 * * 5` | «Esegui la revisione settimanale.» |
-| Sperimentatore | «Sera del Laboratorio (23:10)»: ogni giorno | `10 23 * * *` | «Esegui il ciclo serale (23:10) delle tue istruzioni: segnali notturni, ordini del Laboratorio e la ricerca (ogni giorno). Nel fine settimana segnali e ordini solo per le strategie con crypto.» |
-| Sperimentatore | «Laboratorio apertura UE (09:05)»: lun-ven | `5 9 * * 1-5` | «Esegui il ciclo del Laboratorio delle 09:05 delle tue istruzioni, sui segnali di ieri sera.» |
-| Sperimentatore | «Laboratorio apertura USA (15:35)»: lun-ven | `35 15 * * 1-5` | «Esegui il ciclo del Laboratorio delle 15:35 delle tue istruzioni, sui segnali di ieri sera.» |
+| Sperimentatore | «Sera del Laboratorio (23:10)»: ogni giorno | `10 23 * * *` | «Esegui il ciclo serale (23:10) delle tue istruzioni: segnali notturni, prove e la ricerca (ogni giorno). Nel fine settimana i segnali solo per le strategie con crypto.» |
 
 Consigli:
 
@@ -260,7 +260,7 @@ Altri task utili da creare a mano:
 
   *Esempio, configurazione all'11/12/2026* (solo indicativa, può cambiare): solo conti reali,
   «Portafoglio Reale USA» (REA, conto reale Alpaca) e «Portafoglio Reale Europa» (RIT, eToro, borse
-  europee: azioni ed ETF/ETC UCITS), più il «Laboratorio» dello Sperimentatore. I portafogli di prova
+  europee: azioni ed ETF/ETC UCITS), più il vecchio «Laboratorio» dello Sperimentatore (solo storico). I portafogli di prova
   (PRU, AGG, MOD) e i loro gemelli sono archiviati dall'08/12 (decisione di Matteo); nessun
   obiettivo numerico sui reali: la missione è farli crescere nel tempo, rischio prima.
 

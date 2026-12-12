@@ -85,7 +85,10 @@ singoli ordini.
 11. **«PROMUOVI · LAB-n · …»** e **«SENZA SEGNALI · LAB-n»** (dallo Sperimentatore; e nella
     revisione del venerdì, `get_lab_status`): `all_met` → `new` (poi «STRATEGIA APPROVATA
     LAB-n · <codice>» al PM); `reale_ready` → `new_reale`; `stale` → `ritirata`; notti
-    senza segnali → tieni o chiudi le posizioni. Mai più di 5 `sperimentale` → §LAB2.
+    senza segnali → tienila (le posizioni restano con il loro stop) o ritirala. La prova la
+    conduce SMTrading nel portafoglio nascosto della strategia (`trial`): nessun ordine da
+    chiedere; promossa, ritirata o respinta, SMTrading chiude la prova e le sue posizioni
+    all'apertura successiva. Mai più di 5 `sperimentale` → §LAB2.
 12. **«… capitale da … a …»** (da SMTrading: conto reale cambiato di almeno il 10%) o
     `cash.movement` nel feed → §C26: rivedi dimensioni e ripartizione, `log_decision`.
 
