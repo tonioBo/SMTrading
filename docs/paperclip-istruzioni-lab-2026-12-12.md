@@ -2,8 +2,13 @@
 
 **Stato: approvata da Matteo il 12/12/2026. Applicata in `docs/paperclip-agents/`; in Paperclip si applica dopo il deploy (testi degli agenti e routine del punto 5).**
 
+Nota (12/12, decisione di Matteo): nei testi per gli agenti e nei messaggi di SMTrading la parola «prova» (singolare) è
+sostituita da «sperimentazione» («portafoglio di sperimentazione», «inizio della sperimentazione»…), perché è tra le parole
+che agli agenti farebbero pensare a una simulazione; lo stato `in_prova` nel messaggio «non attiva» diventa «in attesa della
+decisione del CEO». I blocchi «Nuovo» qui sotto sono già scritti così.
+
 Motivo: dal rilascio del ramo `feat/lab-portafogli` (spec `docs/superpowers/specs/2026-12-12-lab-portafogli-per-strategia-design.md`)
-la prova di ogni strategia `sperimentale` la conduce **SMTrading da solo**, in un portafoglio nascosto «Laboratorio · LAB-n»
+la sperimentazione di ogni strategia `sperimentale` la conduce **SMTrading da solo**, in un portafoglio nascosto «Laboratorio · LAB-n»
 di 4.000 €, sui segnali notturni e con le regole delle prove sullo storico. Gli agenti non propongono e non eseguono più
 ordini del Laboratorio: SMTrading li rifiuterebbe (`FORBIDDEN`). Il CEO continua a decidere approvazione, promozione e ritiro.
 
@@ -16,7 +21,7 @@ Riepilogo:
 | Agente / file | Cosa cambia |
 |---|---|
 | Sperimentatore (`11-sperimentatore.md`) | niente più proposte e chiusure del Laboratorio; niente cicli delle 09:05 e 15:35; controlla le prove |
-| CEO (`01-ceo.md`) | «SENZA SEGNALI» e ritiro: le posizioni le chiude SMTrading a fine prova |
+| CEO (`01-ceo.md`) | «SENZA SEGNALI» e ritiro: le posizioni le chiude SMTrading a fine sperimentazione |
 | Tutti (`10-appendice.md`, §LAB1-§LAB3 e tre tabelle) | regole nuove; §LAB3 riscritto |
 | Execution Supervisor (`04-execution-supervisor.md`) | nessun cambio di testo (il rimando a §LAB3 resta valido) |
 | Risk Manager, Portfolio Manager | nessun cambio nei loro file: cambia solo §LAB3 dell'appendice, che leggono a richiesta |
@@ -40,7 +45,7 @@ Nuovo:
 
 ```text
 Sei lo **Sperimentatore** (SPE). Scrivi strategie nuove come **codice Python**, oltre i tipi
-di `run_backtest`, e le porti in **prova nel Laboratorio**: ogni strategia approvata come
+di `run_backtest`, e le porti in **sperimentazione nel Laboratorio**: ogni strategia approvata come
 `sperimentale` riceve da SMTrading un suo portafoglio nascosto «Laboratorio · LAB-n» di
 4.000 €, dove SMTrading la fa operare da solo sui segnali notturni, prima che arrivi agli altri.
 ```
@@ -63,12 +68,12 @@ Nuovo:
 
 ```text
 - Proponi al CEO le candidate valide («APPROVA SPERIMENTALE»): approvata, la strategia diventa
-  `sperimentale` e SMTrading apre il suo portafoglio di prova.
-- La prova la conduce **SMTrading da solo**: ogni sera calcola i segnali, il giorno dopo
-  esegue gli ordini nel portafoglio di prova con le regole delle prove sullo storico
+  `sperimentale` e SMTrading apre il suo portafoglio di sperimentazione.
+- La sperimentazione la conduce **SMTrading da solo**: ogni sera calcola i segnali, il giorno dopo
+  esegue gli ordini nel portafoglio di sperimentazione con le regole delle prove sullo storico
   (segnale alla chiusura → ordine all'apertura successiva, costi e slittamento, lotti interi,
   lo `stop_pct` dichiarato). **Nessuna proposta d'ordine**: nessun agente opera nei
-  portafogli di prova né nel vecchio Laboratorio condiviso (SMTrading risponde `FORBIDDEN`).
+  portafogli di sperimentazione né nel vecchio Laboratorio condiviso (SMTrading risponde `FORBIDDEN`).
   Non esegui ordini e non decidi l'approvazione.
 - Segui le prove (`trial` e `criteria` di `get_lab_status`) e segnali al CEO quando una
   strategia è pronta per salire (`new`, `new_reale`), è da ritirare o non dà segnali.
@@ -86,8 +91,8 @@ Nuovo:
 
 ```text
 Permesso `read` sul vecchio Laboratorio condiviso (codice `LAB`, solo storico: non prende
-nuove entrate). I portafogli di prova sono nascosti: non li vedi in `list_portfolios`; la
-prova di ogni strategia la leggi in `get_lab_status` (`trial`, `criteria`). Tool:
+nuove entrate). I portafogli di sperimentazione sono nascosti: non li vedi in `list_portfolios`; la
+sperimentazione di ogni strategia la leggi in `get_lab_status` (`trial`, `criteria`). Tool:
 ```
 
 Vecchio:
@@ -144,13 +149,13 @@ Vecchio (fine del punto 2 e tutto il punto 3):
 Nuovo:
 
 ```text
-   - `criteria` (misurati nel portafoglio di prova, da `trial.since`): `all_met` (stato
+   - `criteria` (misurati nel portafoglio di sperimentazione, da `trial.since`): `all_met` (stato
      `sperimentale`), `reale_ready` (stato `new`) o `stale` → «PROMUOVI · LAB-n ·
      <new|new_reale|ritiro>» al **CEO**, una volta per passaggio (cerca prima i tuoi task
-     già creati, anche chiusi). Con `stale` SMTrading ha già chiuso la prova
+     già creati, anche chiusi). Con `stale` SMTrading ha già chiuso la sperimentazione
      (`trial.ended_at`, `trial.reason` «stallo»): il ritiro serve a liberare il posto;
    - `sperimentale` senza `trial` (o con `trial.ended_at`) e `over_cap: false`: il portafoglio
-     di prova si apre entro 5 minuti dalla decisione del CEO; se manca da più di un giro,
+     di sperimentazione si apre entro 5 minuti dalla decisione del CEO; se manca da più di un giro,
      commento al CEO (escalation sotto).
 3. **Vecchio Laboratorio** (solo finché vi restano posizioni): `get_active_signals` con
    `portfolio_id` del vecchio Laboratorio; `side: exit` su una posizione aperta →
@@ -190,7 +195,7 @@ Nuovo:
 
 ```text
 5. Nessuna proposta d'ordine per le strategie del Laboratorio: le `sperimentale` le conduce
-   SMTrading nel loro portafoglio di prova; le `new` / `new_reale` le usa il PM sui suoi
+   SMTrading nel loro portafoglio di sperimentazione; le `new` / `new_reale` le usa il PM sui suoi
    portafogli (§LAB3).
 ```
 
@@ -222,7 +227,7 @@ aperte (get_positions) · proposta: tenerle con le loro protezioni | chiuderle
 Nuovo:
 
 ```text
-Campi: notti senza segnali, ultimo esito (errore e messaggio | gabbia ferma) · prova
+Campi: notti senza segnali, ultimo esito (errore e messaggio | gabbia ferma) · sperimentazione
 (`trial` di get_lab_status) · proposta: tenerla (le posizioni restano con il loro stop) |
 ritirarla (SMTrading chiude le posizioni all'apertura successiva)
 ```
@@ -280,9 +285,9 @@ Nuovo:
 11. **«PROMUOVI · LAB-n · …»** e **«SENZA SEGNALI · LAB-n»** (dallo Sperimentatore; e nella
     revisione del venerdì, `get_lab_status`): `all_met` → `new` (poi «STRATEGIA APPROVATA
     LAB-n · <codice>» al PM); `reale_ready` → `new_reale`; `stale` → `ritirata`; notti
-    senza segnali → tienila (le posizioni restano con il loro stop) o ritirala. La prova la
+    senza segnali → tienila (le posizioni restano con il loro stop) o ritirala. La sperimentazione la
     conduce SMTrading nel portafoglio nascosto della strategia (`trial`): nessun ordine da
-    chiedere; promossa, ritirata o respinta, SMTrading chiude la prova e le sue posizioni
+    chiedere; promossa, ritirata o respinta, SMTrading chiude la sperimentazione e le sue posizioni
     all'apertura successiva. Mai più di 5 `sperimentale` → §LAB2.
 ```
 
@@ -329,7 +334,7 @@ Vecchio:
 Nuovo:
 
 ```text
-| strategie in codice e loro prove | **Sperimentatore** (il CEO approva e promuove; le prove le conduce SMTrading) | esecuzioni nella gabbia, periodo nascosto, segnali notturni, portafogli di prova (§LAB1-§LAB3) |
+| strategie in codice e loro prove | **Sperimentatore** (il CEO approva e promuove; le prove le conduce SMTrading) | esecuzioni nella gabbia, periodo nascosto, segnali notturni, portafogli di sperimentazione (§LAB1-§LAB3) |
 ```
 
 ### 3.4 Tabella delle routine
@@ -364,7 +369,7 @@ Nuovo:
 ```text
 **Ogni sera (22:40)** SMTrading esegue il codice di ogni strategia attiva (`sperimentale`
 nei 5 posti, `new`, `new_reale`) e conserva il segnale dell'ultimo giorno di ogni simbolo:
-per le `sperimentale` lo esegue SMTrading stesso nel portafoglio di prova (§LAB3); per le
+per le `sperimentale` lo esegue SMTrading stesso nel portafoglio di sperimentazione (§LAB3); per le
 `new` / `new_reale` è quello che `get_active_signals` mostra il giorno dopo (`on: "nightly
 signal"`). Sabato e domenica solo le strategie con crypto nell'universo. Codice in errore o
 gabbia ferma: quel giorno nessun segnale (nessun nuovo ingresso), le posizioni aperte
@@ -384,7 +389,7 @@ Nuovo:
 
 ```text
 **Stati** (`status` in `get_lab_status`): `in_prova` (nessuna decisione del CEO),
-`sperimentale` (in prova nel suo portafoglio nascosto, condotta da SMTrading: nessun agente
+`sperimentale` (in sperimentazione nel suo portafoglio nascosto, condotta da SMTrading: nessun agente
 la usa altrove), `new` (anche negli altri portafogli indicati dal CEO,
 ```
 
@@ -401,7 +406,7 @@ Nuovo:
 
 ```text
    di barre giornaliere (1 per titoli più giovani), ≥ 10 operazioni, drawdown coerente con
-   il profilo Moderato (quello dei portafogli di prova), confronto con il semplice possesso; il **periodo nascosto
+   il profilo Moderato (quello dei portafogli di sperimentazione), confronto con il semplice possesso; il **periodo nascosto
 ```
 
 ### 3.8 §LAB2, criteri di promozione
@@ -416,8 +421,8 @@ Vecchio:
 Nuovo:
 
 ```text
-**Criteri di promozione** (misurati da SMTrading sulle operazioni del portafoglio di prova
-della strategia, `criteria` di `get_lab_status`, dall'inizio della prova `trial.since`; per
+**Criteri di promozione** (misurati da SMTrading sulle operazioni del portafoglio di sperimentazione
+della strategia, `criteria` di `get_lab_status`, dall'inizio della sperimentazione `trial.since`; per
 `new` / `new_reale` anche le operazioni degli agenti negli altri portafogli; giorni di borsa
 = lunedì-venerdì):
 ```
@@ -431,7 +436,7 @@ Vecchio (riga della tabella):
 Nuovo:
 
 ```text
-| `giorni` | almeno 20 giorni di borsa dall'inizio della prova (`trial.since`) |
+| `giorni` | almeno 20 giorni di borsa dall'inizio della sperimentazione (`trial.since`) |
 ```
 
 Vecchio:
@@ -444,9 +449,9 @@ Vecchio:
 Nuovo:
 
 ```text
-- `stale: true` (60 giorni di borsa senza soddisfarli) → SMTrading chiude la prova (posizioni
+- `stale: true` (60 giorni di borsa senza soddisfarli) → SMTrading chiude la sperimentazione (posizioni
   chiuse all'apertura successiva, `trial.reason` «stallo»); il CEO la ritira (`ritirata`) per
-  liberare il posto. Una prova chiusa non si riapre finché la strategia non torna
+  liberare il posto. Una sperimentazione chiusa non si riapre finché la strategia non torna
   `sperimentale` con una decisione nuova.
 ```
 
@@ -462,7 +467,7 @@ Nuovo:
 
 ```text
 - Notti senza segnali (`nights_without_signals`; dopo 2 SMTrading scrive `lab.no_signals`
-  nel feed e su Telegram): il CEO decide se tenere la strategia (le posizioni di prova restano
+  nel feed e su Telegram): il CEO decide se tenere la strategia (le posizioni della sperimentazione restano
   con il loro stop) o ritirarla (SMTrading chiude le posizioni all'apertura successiva).
 ```
 
@@ -475,7 +480,7 @@ Vecchio (esempio JSON, campo `subject`):
 Nuovo:
 
 ```text
- "outcome": "sperimentale", "subject": "Strategia LAB-7 in prova nel Laboratorio",
+ "outcome": "sperimentale", "subject": "Strategia LAB-7 in sperimentazione nel Laboratorio",
 ```
 
 ### 3.9 §LAB3 — tutta la sezione
@@ -495,9 +500,9 @@ profilo Moderato, fuori dai totali e dagli obiettivi, nessun conto collegato, ne
 SMTrading esegue lì i segnali della strategia con le regole delle prove sullo storico:
 segnale alla chiusura → ordine a mercato per l'apertura successiva, costi per simbolo e
 slittamento, lotti interi, quota divisa tra i simboli dell'universo, lo `stop_pct`
-dichiarato come stop di protezione. A fine prova (promossa `new`, `ritirata`, `respinta`,
+dichiarato come stop di protezione. A fine sperimentazione (promossa `new`, `ritirata`, `respinta`,
 `stale`) chiude le posizioni all'apertura successiva e archivia il portafoglio (lo storico
-resta). In `get_lab_status` la prova è `trial` ({portfolio_id, name, since, ended_at,
+resta). In `get_lab_status` la sperimentazione è `trial` ({portfolio_id, name, since, ended_at,
 reason}); i criteri si misurano lì.
 
 Il vecchio **Laboratorio condiviso** (codice `LAB`) resta in sola lettura per lo storico:
@@ -508,15 +513,15 @@ bloccate.
 **Regole di SMTrading** (sugli ingressi degli agenti; le uscite non sono mai bloccate),
 risposta `FORBIDDEN`:
 
-- «Il vecchio Laboratorio condiviso non prende più nuove entrate: le strategie in prova le
+- «Il vecchio Laboratorio condiviso non prende più nuove entrate: le strategie in sperimentazione le
   conduce SMTrading, ognuna nel suo portafoglio nascosto»: qualsiasi ingresso nel vecchio
   Laboratorio;
-- «Portafoglio di prova del Laboratorio: lo conduce SMTrading sui segnali notturni, nessun
-  agente vi apre posizioni»: qualsiasi ingresso in un portafoglio di prova;
-- «Strategia sperimentale: la prova la conduce SMTrading nel suo portafoglio nascosto
+- «Portafoglio di sperimentazione del Laboratorio: lo conduce SMTrading sui segnali notturni, nessun
+  agente vi apre posizioni»: qualsiasi ingresso in un portafoglio di sperimentazione;
+- «Strategia sperimentale: la sperimentazione la conduce SMTrading nel suo portafoglio nascosto
   «Laboratorio · LAB-n», nessun agente vi apre posizioni»: una `sperimentale` in qualsiasi
   portafoglio;
-- «Strategia del Laboratorio non attiva (in prova, respinta, ritirata o oltre i posti):
+- «Strategia del Laboratorio non attiva (in attesa della decisione del CEO, respinta, ritirata o oltre i posti):
   nessuna nuova entrata»;
 - «Sul conto reale una strategia del Laboratorio solo dopo il secondo periodo (stato
   new_reale)»: una `new` su un portafoglio con `mode: "reale"`.
@@ -578,7 +583,7 @@ Nuovo:
 ```text
 - **Laboratorio** (codice `LAB`, il vecchio condiviso, solo storico): `read` per lo Sperimentatore (solo
   questo portafoglio), `read` per il Risk Manager e `trade` per l'Execution Supervisor, finché vi restano
-  posizioni da chiudere; il PM non serve. I portafogli di prova «Laboratorio · LAB-n» non si assegnano a
+  posizioni da chiudere; il PM non serve. I portafogli di sperimentazione «Laboratorio · LAB-n» non si assegnano a
   nessun agente (li conduce SMTrading);
 ```
 

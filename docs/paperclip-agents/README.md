@@ -54,7 +54,7 @@ In SMTrading (pagina *Agenti* o CLI, vedi `../paperclip-mcp.md`):
   portafoglio nuovo va assegnato a tutti e 9, lo Sperimentatore no: lui vede solo il Laboratorio);
 - **Laboratorio** (codice `LAB`, il vecchio condiviso, solo storico): `read` per lo Sperimentatore (solo
   questo portafoglio), `read` per il Risk Manager e `trade` per l'Execution Supervisor, finché vi restano
-  posizioni da chiudere; il PM non serve. I portafogli di prova «Laboratorio · LAB-n» non si assegnano a
+  posizioni da chiudere; il PM non serve. I portafogli di sperimentazione «Laboratorio · LAB-n» non si assegnano a
   nessun agente (li conduce SMTrading);
 - `notify` **solo** per il Notifier (`python -m smtrading.cli agent notify Notifier on`);
 - permesso **halt** **solo** per il CEO SMTrading (necessario per `set_trading_halt`; si concede

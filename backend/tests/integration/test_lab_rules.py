@@ -107,7 +107,7 @@ async def test_experimental_entry_elsewhere_forbidden(db_session, qs, world):
     await _proposal(db_session, agent, other, "PROP-P-20261110-1500-1", "LAB-1")
     with pytest.raises(SMTError) as e:
         await _buy(db_session, qs, agent, other, "PROP-P-20261110-1500-1")
-    assert e.value.code == ErrorCode.FORBIDDEN and "la prova la conduce SMTrading" in e.value.message
+    assert e.value.code == ErrorCode.FORBIDDEN and "la sperimentazione la conduce SMTrading" in e.value.message
 
 
 async def test_new_allowed_elsewhere(db_session, qs, world):

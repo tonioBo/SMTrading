@@ -17,16 +17,16 @@ from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.lab.lifecycle import EXPERIMENTAL, is_lab_ref, lab_lifecycle
 from smtrading.portfolios.models import Portfolio
 
-LAB_CHIUSO = ("Il vecchio Laboratorio condiviso non prende più nuove entrate: le strategie in prova le conduce "
-              "SMTrading, ognuna nel suo portafoglio nascosto")
-PROVA_NASCOSTA = ("Portafoglio di prova del Laboratorio: lo conduce SMTrading sui segnali notturni, nessun agente vi "
-                  "apre posizioni")
-EXPERIMENTAL_ONLY_LAB = ("Strategia sperimentale: la prova la conduce SMTrading nel suo portafoglio nascosto "
+LAB_CHIUSO = ("Il vecchio Laboratorio condiviso non prende più nuove entrate: le strategie in sperimentazione le "
+              "conduce SMTrading, ognuna nel suo portafoglio nascosto")
+PROVA_NASCOSTA = ("Portafoglio di sperimentazione del Laboratorio: lo conduce SMTrading sui segnali notturni, "
+                  "nessun agente vi apre posizioni")
+EXPERIMENTAL_ONLY_LAB = ("Strategia sperimentale: la sperimentazione la conduce SMTrading nel suo portafoglio nascosto "
                          "«Laboratorio · LAB-n», nessun agente vi apre posizioni")
 REAL_AFTER_SECOND_PERIOD = ("Sul conto reale una strategia del Laboratorio solo dopo il secondo "
                             "periodo (stato new_reale)")
-NOT_ACTIVE = ("Strategia del Laboratorio non attiva (in prova, respinta, ritirata o oltre i "
-              "posti): nessuna nuova entrata")
+NOT_ACTIVE = ("Strategia del Laboratorio non attiva (in attesa della decisione del CEO, respinta, ritirata o "
+              "oltre i posti): nessuna nuova entrata")
 NEVER_LINKED = "Il Laboratorio non si collega mai a un conto"
 
 
