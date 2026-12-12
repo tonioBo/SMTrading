@@ -90,7 +90,7 @@ async def test_banco_reads_our_data_frozen_and_writes_nothing(env, tmp_path):
     args = build_parser().parse_args([
         "modelli-valuta", "--uso", "notizie", "--uso", "riassunti", "--uso", "previsione", "--modello", "qwen3-14b",
         "--modello", "ingenuo", "--modello", "deriva", "--simbolo", "SPY", "--fino-a", NOW.isoformat(),
-        "--out", str(tmp_path / "banco.json")])
+        "--notizie-salvate", "--out", str(tmp_path / "banco.json")])  # notizie on our DB (default: the gold set)
     buf = io.StringIO()
     async with http(seen) as h:
         code, last = await run_modelli_valuta(args, env, h, now=NOW, out=buf)
