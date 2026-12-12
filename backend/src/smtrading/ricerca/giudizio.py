@@ -6,17 +6,17 @@ of the candidate's out-of-sample trades):
 
 - the hidden portfolio archived (by hand) → `ritirata` «portafoglio archiviato»;
 - `in_prova`, at least 20 trading days and every criterion met → `proposta` and one notification to the CEO
-  (`ricerca.proposta`, read by get_triggered_alerts; always proposed as a new RIC-n, a messa a punto «al posto di»
-  its parent: a `modificata` of the parent would skip the second period on real accounts, the text says so);
+  (`ricerca.proposta`, read by get_triggered_alerts; always proposed as a new RIC-n going through the same two
+  periods as any new strategy, owner decision 12/12);
 - `in_prova`, at least 20 trading days, net ≤ 0 and the drawdown criterion failed → `ritirata` «non funziona» (the
   family's verdict too);
 - `in_prova` stale (60 trading days without meeting them) → `ritirata`: «non funziona» only on a negative result
   with enough trades, else «non provata abbastanza» (the family's verdict unchanged: it may come back);
 - `proposta` unanswered for SCADENZA_PROPOSTA_GIORNI → `ritirata` «proposta senza risposta del CEO»;
 - `proposta`: the CEO's approval of the ref (approvata / modificata) → `approvata_at`; a later respinta or revocata →
-  `ritirata`; the parent modified after the proposal (the CEO took the suggestion) → `ritirata` «adottata come
-  modificata di <parent>»; approved and 20 more trading days with the criteria still met → `reale_dal` (real
-  accounts allowed, `regole`).
+  `ritirata`; a «modificata» of the parent adopting it (`regole.adottata`) → `approvata_at`, the second period
+  starts and the parent stays off the real accounts until it ends (`regole`); approved and 20 more trading days with
+  the criteria still met → `reale_dal` (real accounts allowed, `regole`).
 
 The caller commits."""
 
@@ -28,7 +28,6 @@ from decimal import Decimal, InvalidOperation, localcontext
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from smtrading.activity.models import Decision
 from smtrading.agents.models import Agent
 from smtrading.common.errors import SMTError
 from smtrading.engine.quotesource import QuoteSource
@@ -38,7 +37,7 @@ from smtrading.mcp.dto import to_jsonable
 from smtrading.mcp.roles import role_of
 from smtrading.performance.strategies import _PREC, _fills, _Rates, fifo_trades
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
-from smtrading.ricerca import soglie
+from smtrading.ricerca import regole, soglie
 from smtrading.ricerca.models import (
     IN_PROVA,
     NON_FUNZIONA,
@@ -48,7 +47,7 @@ from smtrading.ricerca.models import (
     RicercaFamiglia,
 )
 from smtrading.risk.profiles import effective_risk_profile
-from smtrading.signals.service import APPROVALS, MODIFIED, strategy_states
+from smtrading.signals.service import APPROVALS, strategy_states
 from smtrading.valuation.service import value_portfolio
 
 log = logging.getLogger("smtrading.ricerca")
@@ -113,11 +112,10 @@ def testo_proposta(c: RicercaCandidata, crit: Criteria) -> str:
     head = (f"{c.ref} «{c.nome}»: {crit.trading_days} giorni di prova superati "
             f"({crit.closed_trades} operazioni, netto {_euro(crit.net_pnl_eur)}).")
     if c.genitore_ref:
-        return (f"{head} Proposta come strategia nuova {c.ref} ({c.descrizione}), al posto di {c.genitore_ref} se "
-                f"approvata: sui conti reali solo dopo il secondo periodo. Una «modificata» di {c.genitore_ref} "
-                f"salterebbe il secondo periodo sui conti reali.")
-    return (f"{head} Proposta come strategia nuova {c.ref}: {c.descrizione}. Sui conti reali solo dopo il "
-            f"secondo periodo.")
+        return (f"{head} Messa a punto di {c.genitore_ref} ({c.descrizione}), proposta come strategia nuova {c.ref}: "
+                f"segue gli stessi due periodi di una strategia nuova, sui conti reali solo dopo il secondo periodo.")
+    return (f"{head} Proposta come strategia nuova {c.ref}: {c.descrizione}. Segue gli stessi due periodi di ogni "
+            f"strategia nuova: sui conti reali solo dopo il secondo periodo.")
 
 
 def media_scalata(media: Decimal | None, n_simboli: int, max_pct: Decimal | None,
@@ -143,12 +141,6 @@ async def _famiglia_non_funziona(session: AsyncSession, c: RicercaCandidata, now
 
 def _ritira(c: RicercaCandidata, now: datetime, why: str) -> None:
     c.stato, c.motivo, c.chiusa_at, c.aggiornata_at = RITIRATA, why, now, now
-
-
-async def _modified_parent_after(session: AsyncSession, parent: str, since: datetime) -> bool:
-    return await session.scalar(select(Decision.id).where(
-        Decision.kind == "strategy", Decision.details["ref"].astext == parent,
-        Decision.details["status"].astext == MODIFIED, Decision.created_at > since).limit(1)) is not None
 
 
 async def giudica(session: AsyncSession, qs: QuoteSource, today: date, now: datetime) -> list[str]:
@@ -213,11 +205,14 @@ async def giudica(session: AsyncSession, qs: QuoteSource, today: date, now: date
             c.approvata_at = now
             out.append(f"{c.ref}: approvata dal CEO")
             continue
-        if (c.approvata_at is None and c.genitore_ref and c.proposta_at is not None
-                and await _modified_parent_after(session, c.genitore_ref, c.proposta_at)):
-            _ritira(c, now, f"adottata come modificata di {c.genitore_ref}")
-            out.append(f"{c.ref}: adottata come modificata di {c.genitore_ref}")
-            continue
+        if c.approvata_at is None and c.genitore_ref:
+            found = await regole.adottata(session, c.genitore_ref)
+            if found is not None and found[0].id == c.id:
+                # owner 12/12: the same second period as a RIC-n approved as new (the real-account gate waits)
+                c.approvata_at = now
+                c.motivo = f"adottata come modificata di {c.genitore_ref}: secondo periodo in corso"
+                out.append(f"{c.ref}: adottata come modificata di {c.genitore_ref}")
+                continue
         if c.approvata_at is not None and c.reale_dal is None and crit.reale_ready:
             c.reale_dal = now
             out.append(f"{c.ref}: secondo periodo superato, ammessa sui conti reali")

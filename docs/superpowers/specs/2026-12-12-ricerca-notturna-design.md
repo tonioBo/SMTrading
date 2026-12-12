@@ -133,12 +133,16 @@ The Sperimentatore keeps its role: it can **add families to try** (a short list 
 1. **What the CEO's approval creates.** A candidate is always a **built-in strategy** (an existing type with new
    parameters, or the new `combinata` type, which therefore must be a full member of `strategies.STRATEGIES`: «Segnali»,
    probes, twins' `plans_for`, real portfolios). The CEO approves it with an ordinary `strategy` decision, like any
-   built-in strategy, on the portfolio(s) it chooses; for a messa a punto the proposal suggests a `modificata` of the
-   parent's ref, the CEO may add it as new instead. Refs: `RIC-n`. There is no LLM-free inbox today: the proposal is a
+   built-in strategy, on the portfolio(s) it chooses; a messa a punto is proposed as a new `RIC-n` too. Refs: `RIC-n`. There is no LLM-free inbox today: the proposal is a
    row in state `proposta`, exposed by a new read-only MCP tool `get_research_candidates` (CEO and Sperimentatore roles)
    and announced with one line in the CEO's existing SMTrading notifications; **no Paperclip writes** (the agents'
    instructions on Paperclip are changed only with the owner). The lifecycle on real accounts follows the lab rule:
    real-account portfolios only after a second period of 20 trading days without problems, inside every risk limit.
+   **Owner decision (Matteo, 12/12 08:45):** a candidate that tunes an approved strategy goes through exactly the same
+   trial path as a new strategy, with no shortcut to the real accounts: the proposal no longer suggests a `modificata`
+   of the parent, and if the CEO still makes a `modificata` of the parent that adopts the candidate (its parameters, or
+   naming its `RIC-n`), the real-account gate refuses the parent's entries on real-account portfolios until that
+   candidate has completed its second period (test portfolios unaffected).
 2. **Test period.** At least 20 trading days; it is proposed as soon as `lab.criteria` hold (≥ 10 closed trades, net
    P/L > 0, DD ≤ 10 % of 4.000, mean per trade ≥ half the walk-forward out-of-sample mean per trade, the stand-in for
    the lab's hold-out). Stale after **60 trading days** like the lab: retired as «non provata abbastanza» (not «non
