@@ -272,7 +272,7 @@ async def _equity(session: AsyncSession, now: datetime) -> dict | None:
 
 
 async def live_numbers(session: AsyncSession, data: dict, now: datetime,
-                       zone: ZoneInfo) -> dict[str, Any]:
+                       zone: ZoneInfo, qs: Any = None) -> dict[str, Any]:
     today = now.astimezone(zone).date()
     c = data["campaign"]
     start, end = date.fromisoformat(c["start"]), date.fromisoformat(c["end"])
@@ -289,9 +289,11 @@ async def live_numbers(session: AsyncSession, data: dict, now: datetime,
     if g is None:
         notes.append(f"Obiettivo «{label}» sul totale non impostato: numeri non disponibili.")
     else:
-        p = await goal_progress(session, g, now, zone)
+        p = await goal_progress(session, g, now, zone, qs=qs)
         goal = {"label": label, "name": p["name"], "status": p["status"],
                 "start_eur": p["start_eur"], "current_eur": p["current_eur"],
+                "flows_eur": p["flows_eur"], "change_eur": p["change_eur"],
+                "capital_eur": p["capital_eur"],
                 "target_eur": p["target_eur"], "pct": p["pct"], "target_pct": p["target_pct"],
                 "period_start": p["period_start"], "period_end": p["period_end"],
                 "as_of": p["as_of"]}
@@ -317,9 +319,9 @@ async def live_numbers(session: AsyncSession, data: dict, now: datetime,
 
 
 async def roadmap_view(session: AsyncSession, now: datetime,
-                       zone: ZoneInfo | None = None) -> dict[str, Any]:
+                       zone: ZoneInfo | None = None, qs: Any = None) -> dict[str, Any]:
     """The file plus `live` (Decimals, dates and datetimes: the route makes them JSON);
     "today" in `zone` (default: the configured time zone)."""
     data = load_roadmap()
     zone = zone or ZoneInfo(get_settings().tz)
-    return {**data, "live": await live_numbers(session, data, now, zone)}
+    return {**data, "live": await live_numbers(session, data, now, zone, qs)}

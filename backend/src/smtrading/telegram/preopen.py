@@ -331,7 +331,7 @@ async def build_report(sm: async_sessionmaker, qs: QuoteSource, redis, now: date
         async with sm() as session:
             db_problems, symbols = await _database_problems(session, now)
             try:
-                goals = await summary_lines(session, now, zone)
+                goals = await summary_lines(session, now, zone, qs=qs)
             except Exception:  # the goals never hold the check back
                 log.exception("pre-open check: goal lines failed")
         problems += db_problems

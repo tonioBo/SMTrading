@@ -1,17 +1,32 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/api/client";
-import type { EquityPoint, GoalBenchmark, GoalHorizon, GoalKind, GoalScope } from "@/api/types";
+import type {
+  EquityPoint,
+  GoalBenchmark,
+  GoalHorizon,
+  GoalKind,
+  GoalScope,
+} from "@/api/types";
 
 /** `wtd` («Settimana in corso»): from this week's local Monday 00:00, the weekly goal's
  * period start, so its «Totale» % is the weekly total goal's %. `goal` («Obiettivo», the
  * dashboard): the focus goal's period (`focus_goal_id`), its «Totale» change is the goal's
  * progress; without a focus goal the last 30 days. */
-export type EquityHistoryRange = "2h" | "6h" | "12h" | "1d" | "wtd" | "1w" | "1m" | "3m" | "all" | "goal";
+export type EquityHistoryRange =
+  "2h" | "6h" | "12h" | "1d" | "wtd" | "1w" | "1m" | "3m" | "all" | "goal";
 
 /** Ranges drawn with hours on the x axis (the rest: dates). */
-export const HOURLY_RANGES: ReadonlySet<EquityHistoryRange> = new Set(["2h", "6h", "12h", "1d"]);
+export const HOURLY_RANGES: ReadonlySet<EquityHistoryRange> = new Set([
+  "2h",
+  "6h",
+  "12h",
+  "1d",
+]);
 
-export const EQUITY_HISTORY_RANGES: { label: string; value: EquityHistoryRange }[] = [
+export const EQUITY_HISTORY_RANGES: {
+  label: string;
+  value: EquityHistoryRange;
+}[] = [
   { label: "2h", value: "2h" },
   { label: "6h", value: "6h" },
   { label: "12h", value: "12h" },
@@ -24,7 +39,10 @@ export const EQUITY_HISTORY_RANGES: { label: string; value: EquityHistoryRange }
 ];
 
 /** The dashboard's ranges: the goal's period first (its default). */
-export const TOTAL_TREND_RANGES: { label: string; value: EquityHistoryRange }[] = [{ label: "Obiettivo", value: "goal" }, ...EQUITY_HISTORY_RANGES];
+export const TOTAL_TREND_RANGES: {
+  label: string;
+  value: EquityHistoryRange;
+}[] = [{ label: "Obiettivo", value: "goal" }, ...EQUITY_HISTORY_RANGES];
 
 /** The weekly goal of a portfolio («Sett.» and «1s» only, while the goal is on). */
 export interface EquityHistoryGoal {
@@ -73,6 +91,10 @@ export interface EquityHistoryGoalLine {
   target_eur: string | null;
   /** the goal's progress now (as the Goals page); absent from older servers */
   current_eur?: string | null;
+  /** owner 11/12: the period's deposits minus withdrawals and the change net of them
+   * (current − base − flows): the goal's gain; null without a rate */
+  flows_eur?: string | null;
+  change_eur?: string | null;
   pct?: string | null;
   elapsed_pct?: string;
   /** min goals: the expected gain in € from the goal's start (target × elapsed business
@@ -99,12 +121,16 @@ export interface EquityHistory {
 export const EQUITY_HISTORY_REFRESH_MS = 5 * 60_000;
 
 /** `GET /api/portfolios/equity-history`: every live portfolio, or one (`portfolioId`). */
-export function useEquityHistory(range: EquityHistoryRange, portfolioId?: string) {
+export function useEquityHistory(
+  range: EquityHistoryRange,
+  portfolioId?: string,
+) {
   const qs = new URLSearchParams({ range });
   if (portfolioId) qs.set("portfolio_id", portfolioId);
   return useQuery({
     queryKey: ["equity-history", portfolioId ?? "all", range],
-    queryFn: () => apiFetch<EquityHistory>(`/api/portfolios/equity-history?${qs}`),
+    queryFn: () =>
+      apiFetch<EquityHistory>(`/api/portfolios/equity-history?${qs}`),
     refetchInterval: EQUITY_HISTORY_REFRESH_MS,
   });
 }

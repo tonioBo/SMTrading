@@ -30,9 +30,10 @@ for admins). No secret, no free text of an alert: titles and times only.
                       the dashboard «Andamento»
     lab_screen        «Sperimentatore»: in `tv.lab_screen` (the Laboratorio at a glance)
 
-The campaign goal of both campaign screens also carries `expected_eur`: for a min goal
-the expected gain in EUR from its start today (`performance.history.goal_pace`: target x
-elapsed business time, the pace of the Goals page), else null; the chart's goal also
+The campaign goal of both campaign screens (net of the period's deposits and withdrawals:
+`flows_eur`, `change_eur`, `goals.progress`) also carries `expected_eur`: for a min goal
+the expected gain in EUR from its start today (`performance.history.goal_pace`: capital
+at work x target x elapsed business time, the pace of the Goals page), else null; the chart's goal also
 `elapsed_pct`, the whole `pace` ([{ts, eur}]) and `period_start`/`period_end` as the
 instants of its local midnights.
 
@@ -234,18 +235,25 @@ def _pace(goal: dict | None, kind: str | None, now: datetime,
     with a start value; else empty)."""
     if goal is None or kind != "min" or goal.get("start_eur") is None:
         return []
+    # on the capital at work (start + deposits), as the goal's pct (`goals.progress`)
+    capital = goal.get("capital_eur")
+    if capital is None and goal.get("flows_eur") is None:
+        capital = goal["start_eur"]
+    if capital is None:
+        return []
     period = Period(goal["period_start"], goal["period_end"])
-    return goal_pace(period, goal["start_eur"], goal["target_pct"], now, zone)
+    return goal_pace(period, capital, goal["target_pct"], now, zone)
 
 
 def _expected_today(pace: list[dict[str, Any]]) -> Decimal | None:
     return pace[-1]["eur"] if pace else None
 
 
-async def campaign_screen(session: AsyncSession, *, now: datetime) -> dict[str, Any]:
+async def campaign_screen(session: AsyncSession, *, now: datetime,
+                          qs: Any = None) -> dict[str, Any]:
     zone = _zone()
     data = load_roadmap()
-    live = await live_numbers(session, data, now, zone)
+    live = await live_numbers(session, data, now, zone, qs)
     c = data["campaign"]
     goal = live["goal"]
     if goal is not None:
@@ -633,7 +641,7 @@ async def _chart_body(session: AsyncSession, now: datetime, qs: Any = None) -> d
     tz = get_settings().tz
     zone = ZoneInfo(tz)
     data = load_roadmap()
-    live = await live_numbers(session, data, now, zone)
+    live = await live_numbers(session, data, now, zone, qs)
     c = data["campaign"]
     start, end = date.fromisoformat(c["start"]), date.fromisoformat(c["end"])
     today = now.astimezone(zone).date()
@@ -678,7 +686,8 @@ async def _chart_body(session: AsyncSession, now: datetime, qs: Any = None) -> d
         period = Period(goal["period_start"], goal["period_end"])
         chart_goal = {
             **{k: goal[k] for k in ("label", "name", "start_eur", "target_eur",
-                                    "current_eur", "pct", "target_pct")},
+                                    "current_eur", "flows_eur", "change_eur", "pct",
+                                    "target_pct")},
             "period_start": local_midnight(period.start, zone),
             "period_end": local_midnight(period.end + timedelta(days=1), zone),
             "elapsed_pct": elapsed_pct(period, now.astimezone(zone)),

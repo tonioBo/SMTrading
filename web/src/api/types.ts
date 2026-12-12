@@ -168,7 +168,11 @@ export interface Dashboard {
   /** the equity of the portfolios counted in the goals (`in_totals`) */
   goals_equity_eur?: string;
   /** the portfolios left out of the goals (`in_totals` false); equity null when not valued */
-  excluded_from_goals?: { id: string; name: string; equity_eur: string | null }[];
+  excluded_from_goals?: {
+    id: string;
+    name: string;
+    equity_eur: string | null;
+  }[];
   /** the real-money portfolios: listed, never summed in the totals above (owner 08/12);
    * equity null when not valued; absent from older servers */
   real_money?: { id: string; name: string; equity_eur: string | null }[];
@@ -390,7 +394,8 @@ export interface Order {
   filled_contracts?: number;
 }
 
-export type OrderType = "market" | "limit" | "stop" | "stop_limit" | "trailing_stop";
+export type OrderType =
+  "market" | "limit" | "stop" | "stop_limit" | "trailing_stop";
 /** engine TimeInForce */
 export type TimeInForce = "day" | "gtc";
 
@@ -773,7 +778,8 @@ export interface InterestRate {
   annual_pct: string;
 }
 
-export type AssetClass = "us_equity" | "eu_equity" | "crypto" | "forex" | "us_option";
+export type AssetClass =
+  "us_equity" | "eu_equity" | "crypto" | "forex" | "us_option";
 
 /** Weekly goal line of the Telegram summaries; `pct` a decimal string ("2.0"). */
 export interface WeeklyGoal {
@@ -868,7 +874,11 @@ export interface ProviderQuota {
 }
 
 export interface ConnectorQuota extends ProviderQuota {
-  defaults: { per_min: number | null; per_hour: number | null; per_day: number | null };
+  defaults: {
+    per_min: number | null;
+    per_hour: number | null;
+    per_day: number | null;
+  };
   /** budgets set by the admin (the others are the defaults) */
   custom: ("per_hour" | "per_day")[];
   note: string;
@@ -901,7 +911,10 @@ export type StreamState = "connected" | "connecting" | "backoff";
 
 export interface StreamStatus {
   /** note: why the provider refuses the stream for now (e.g. Alpaca's connection limit) */
-  streams: Record<string, { symbols: string[]; state: StreamState | string; note?: string | null }>;
+  streams: Record<
+    string,
+    { symbols: string[]; state: StreamState | string; note?: string | null }
+  >;
   polling: string[];
   /** false: another worker holds the stream (this one stands by) */
   owner?: boolean;
@@ -912,7 +925,8 @@ export interface StreamStatus {
   tracked_sources?: Record<string, TrackSource[]>;
 }
 
-export type TrackSource = "orders" | "positions" | "alerts" | "watchlists" | "admin";
+export type TrackSource =
+  "orders" | "positions" | "alerts" | "watchlists" | "admin";
 
 export interface UntrackResponse {
   untracked: string[];
@@ -1145,7 +1159,12 @@ export interface ReconciliationCheck {
   status: CheckStatus;
   trigger: "schedule" | "manual";
   error: string | null;
-  meta: { currency?: string; orders_checked?: boolean; link_portfolios?: number; link_name?: string };
+  meta: {
+    currency?: string;
+    orders_checked?: boolean;
+    link_portfolios?: number;
+    link_name?: string;
+  };
   counts: Record<CheckStatus, number>;
   /** the latest check only (not in the history) */
   items?: CheckItem[];
@@ -1155,7 +1174,13 @@ export interface ReconciliationPortfolio {
   portfolio_id: string;
   portfolio_name: string;
   linked: boolean;
-  link: { id: string; name: string; kind: string; live: boolean; enabled: boolean } | null;
+  link: {
+    id: string;
+    name: string;
+    kind: string;
+    live: boolean;
+    enabled: boolean;
+  } | null;
   latest: ReconciliationCheck | null;
   last_verified_at: string | null;
   /** a hidden test portfolio without differences: in the collapsed «Portafogli nascosti» group, not the main list */
@@ -1219,9 +1244,19 @@ export interface OutboxItem {
   document_name?: string | null;
 }
 
-export type DecisionKind = "proposal" | "approval" | "veto" | "allocation" | "strategy" | "risk_rule" | "other" | "lesson" | "team_rule";
+export type DecisionKind =
+  | "proposal"
+  | "approval"
+  | "veto"
+  | "allocation"
+  | "strategy"
+  | "risk_rule"
+  | "other"
+  | "lesson"
+  | "team_rule";
 
-export type DecisionOutcome = "approvata" | "respinta" | "sospesa" | "modificata" | "informativa";
+export type DecisionOutcome =
+  "approvata" | "respinta" | "sospesa" | "modificata" | "informativa";
 
 export interface Decision {
   id: number;
@@ -1489,7 +1524,11 @@ export interface PaperclipConfigPatch {
 
 export interface PaperclipVerifyResult {
   ok: boolean;
-  agents: { id: string; name: string | null; smt_agent: { id: string; name: string } | null }[];
+  agents: {
+    id: string;
+    name: string | null;
+    smt_agent: { id: string; name: string } | null;
+  }[];
   policies_count: number;
   error: string | null;
 }
@@ -1542,7 +1581,12 @@ export interface AgentCostRow {
   /** the Paperclip model the agent is configured with now (null: not known) */
   model?: string | null;
   orders: number;
-  portfolios: { id: string; name: string; permission: string; return_pct: string | null }[];
+  portfolios: {
+    id: string;
+    name: string;
+    permission: string;
+    return_pct: string | null;
+  }[];
 }
 
 export interface AgentCosts {
@@ -1551,7 +1595,13 @@ export interface AgentCosts {
   to: string;
   last_read_at: string | null;
   agents: AgentCostRow[];
-  unmatched: { paperclip_agent_id: string; name: string | null; api_usd: string; subscription_usd: string; other_usd: string }[];
+  unmatched: {
+    paperclip_agent_id: string;
+    name: string | null;
+    api_usd: string;
+    subscription_usd: string;
+    other_usd: string;
+  }[];
   /** the current month (whatever the period): billed spend = API + other, never the subscription */
   month: AgentCostMonth;
   models?: AgentCostModels;
@@ -1573,7 +1623,12 @@ export interface AgentCostMonth {
   spent_pct: string | null;
   projected_pct: string | null;
   /** agent_id null = a Paperclip agent not matched to an SMTrading agent */
-  shares: { agent_id: string | null; name: string; usd: string; pct: string | null }[];
+  shares: {
+    agent_id: string | null;
+    name: string;
+    usd: string;
+    pct: string | null;
+  }[];
 }
 
 /** GET /api/signals: how close each approved strategy is to an entry (decimals as strings). */
@@ -1644,7 +1699,12 @@ export interface SignalsResponse {
   as_of: string;
   /** portfolio_id/name null: the strategies without any portfolio (listed last) */
   /** portfolio_code: the portfolio's short code (null without one; older answers: absent) */
-  portfolios: { portfolio_id: string | null; portfolio_name: string | null; portfolio_code?: string | null; strategies: StrategySignal[] }[];
+  portfolios: {
+    portfolio_id: string | null;
+    portfolio_name: string | null;
+    portfolio_code?: string | null;
+    strategies: StrategySignal[];
+  }[];
 }
 
 // --- «Composizione» (GET /api/portfolios/{id}/composition) ----------------------------
@@ -2052,6 +2112,13 @@ export interface GoalProgress {
   period_end: string;
   start_eur: string | null;
   current_eur: string | null;
+  /** owner 11/12: the period's deposits minus withdrawals, never a gain or a loss:
+   * `change_eur` = current − start − flows, `capital_eur` = start + the deposits, `pct` =
+   * change / capital, `target_eur` and `gap_eur` move with the flows (absent from older
+   * servers; null: a currency without a rate) */
+  flows_eur?: string | null;
+  change_eur?: string | null;
+  capital_eur?: string | null;
   target_eur: string | null;
   pct: string | null;
   target_pct: string;
@@ -2188,7 +2255,14 @@ export interface CampaignCloseCheck {
     archived: boolean;
     broker_link_name: string | null;
     positions: { symbol: string; qty: string }[];
-    open_orders: { id: string; symbol: string; side: string; type: string; status: string; qty: string | null }[];
+    open_orders: {
+      id: string;
+      symbol: string;
+      side: string;
+      type: string;
+      status: string;
+      qty: string | null;
+    }[];
     can_archive: boolean;
     /** why it cannot be archived now (the archive rules' message) */
     archive_blocker: string | null;
@@ -2241,7 +2315,14 @@ export interface TradesResponse {
   total: number;
   page: number;
   page_size: number;
-  summary: { trades: number; open: number; closed: number; wins: number; win_rate_pct: string | null; pnl_eur: string | null };
+  summary: {
+    trades: number;
+    open: number;
+    closed: number;
+    wins: number;
+    win_rate_pct: string | null;
+    pnl_eur: string | null;
+  };
   filters: {
     portfolios: { id: string; name: string }[];
     strategies: { ref: string; name: string | null }[];
@@ -2355,13 +2436,21 @@ export interface TradeDetail {
   orders: TradeOrder[];
   fills: TradeFill[];
   changes: TradeChange[];
-  activity: { id: number; ts: string; type: string; level: string; summary: string; data: Record<string, unknown> }[];
+  activity: {
+    id: number;
+    ts: string;
+    type: string;
+    level: string;
+    summary: string;
+    data: Record<string, unknown>;
+  }[];
   timeline: TradeTimelineItem[];
 }
 
 // --- «Strategie: previsto contro reale» (GET /api/strategies/expectations) ---
 
-export type ExpectationVerdict = "in linea" | "sotto le attese" | "dati insufficienti";
+export type ExpectationVerdict =
+  "in linea" | "sotto le attese" | "dati insufficienti";
 
 export interface StrategyExpectation {
   ref: string;
@@ -2507,16 +2596,33 @@ export interface SystemHealth {
   checked_at: string;
   /** Missing on an api older than the sentinel. */
   sentinel?: HealthSentinel;
-  version: { build: string; built_at: string | null; api_started_at: string | null; worker_started_at: string | null };
+  version: {
+    build: string;
+    built_at: string | null;
+    api_started_at: string | null;
+    worker_started_at: string | null;
+  };
   sections: {
-    services: HealthSectionBase & { heartbeat_age_s?: number | null; worker_started_at?: string | null; jobs?: HealthJob[] };
+    services: HealthSectionBase & {
+      heartbeat_age_s?: number | null;
+      worker_started_at?: string | null;
+      jobs?: HealthJob[];
+    };
     providers: HealthSectionBase & { providers?: HealthProvider[] };
     quotes: HealthSectionBase & { classes?: HealthQuoteClass[] };
     paperclip: HealthSectionBase & {
-      reader?: { enabled: boolean; last_ok_at?: string | null; last_error?: string | null; consecutive_errors?: number; isolation?: string };
+      reader?: {
+        enabled: boolean;
+        last_ok_at?: string | null;
+        last_error?: string | null;
+        consecutive_errors?: number;
+        isolation?: string;
+      };
     };
     cycles: HealthSectionBase & { cycles?: HealthCycles };
-    watchdog: HealthSectionBase & { warnings?: { at: string | null; text: string }[] };
+    watchdog: HealthSectionBase & {
+      warnings?: { at: string | null; text: string }[];
+    };
     telegram: HealthSectionBase & {
       pending?: number;
       failed_24h?: number;
@@ -2526,7 +2632,12 @@ export interface SystemHealth {
       oldest_pending_age_s?: number | null;
     };
     costs: HealthSectionBase & { today_usd?: string; month?: AgentCostMonth };
-    mcp: HealthSectionBase & { calls?: number; errors?: number; internal?: number; by_code?: { code: string; count: number }[] };
+    mcp: HealthSectionBase & {
+      calls?: number;
+      errors?: number;
+      internal?: number;
+      by_code?: { code: string; count: number }[];
+    };
     /** The nightly lab signals (missing on an api older than the Laboratorio). */
     lab?: HealthSectionBase & {
       last_night?: string | null;
@@ -2548,16 +2659,36 @@ export interface SystemHealth {
       paperclip_last_ok_at?: string | null;
       paperclip_last_ok_name?: string | null;
       paperclip_last_ok_age_s?: number | null;
-      paperclip_last?: { status: string; name: string; size_bytes: number | null; error: string | null } | null;
+      paperclip_last?: {
+        status: string;
+        name: string;
+        size_bytes: number | null;
+        error: string | null;
+      } | null;
       /** the monthly copy of the price bars (left out of the nightly dump), 3 kept per folder */
       bars_last_ok_at?: string | null;
       bars_last_ok_name?: string | null;
       bars_last_ok_age_s?: number | null;
-      bars_last?: { status: string; name: string; size_bytes: number | null; error: string | null; started_at: string; duration_s: number | null } | null;
-      bars_destinations?: { dir: string; files: number; size_bytes: number; error: string | null }[];
+      bars_last?: {
+        status: string;
+        name: string;
+        size_bytes: number | null;
+        error: string | null;
+        started_at: string;
+        duration_s: number | null;
+      } | null;
+      bars_destinations?: {
+        dir: string;
+        files: number;
+        size_bytes: number;
+        error: string | null;
+      }[];
     };
     price_quality?: HealthSectionBase & Partial<HealthPriceQuality>;
-    quotas?: HealthSectionBase & { providers?: { name: string; quota: ProviderQuota }[]; note?: string };
+    quotas?: HealthSectionBase & {
+      providers?: { name: string; quota: ProviderQuota }[];
+      note?: string;
+    };
   };
 }
 
@@ -2600,7 +2731,12 @@ export interface ModelChange {
 
 export interface AgentCostModels {
   rows: ModelCostRow[];
-  agents: { paperclip_agent_id: string; name: string; model: string | null; since: string | null }[];
+  agents: {
+    paperclip_agent_id: string;
+    name: string;
+    model: string | null;
+    since: string | null;
+  }[];
   /** newest first */
   changes: ModelChange[];
   updated_at: string | null;
@@ -2616,9 +2752,11 @@ export interface ModelCompare {
 }
 
 /** GET /api/strategies/research: the agents' research runs (walk-forward, sweep, portfolio). */
-export type ResearchKind = "walk_forward" | "param_sweep" | "portfolio" | "batch";
+export type ResearchKind =
+  "walk_forward" | "param_sweep" | "portfolio" | "batch";
 export type ResearchStatus = "queued" | "running" | "completed" | "failed";
-export type WalkForwardVerdict = "solida" | "fragile" | "da scartare" | "dati insufficienti";
+export type WalkForwardVerdict =
+  "solida" | "fragile" | "da scartare" | "dati insufficienti";
 export type ParamValue = number | string;
 
 export interface ResearchMetrics {
@@ -2672,7 +2810,10 @@ export interface ResearchRun {
   from_date: string;
   to_date: string;
   initial_cash: string;
-  spec: { sleeves?: { strategy: string; symbols: string[] }[]; [key: string]: unknown };
+  spec: {
+    sleeves?: { strategy: string; symbols: string[] }[];
+    [key: string]: unknown;
+  };
   portfolio_id: string | null;
   status: ResearchStatus;
   warnings: string[];
@@ -2706,13 +2847,34 @@ export interface ResearchResult {
   oos_equity?: ResearchEquityPoint[];
   // sweep
   // sweep and batch (a batch row also has the BatchRow fields)
-  rows?: ({ rank: number; params: Record<string, ParamValue>; metrics: ResearchMetrics; robust?: string; neighbour_median?: string | null } & Partial<Omit<BatchRow, "rank" | "params" | "metrics">>)[];
+  rows?: ({
+    rank: number;
+    params: Record<string, ParamValue>;
+    metrics: ResearchMetrics;
+    robust?: string;
+    neighbour_median?: string | null;
+  } & Partial<Omit<BatchRow, "rank" | "params" | "metrics">>)[];
   metric?: string;
-  heatmap?: { x_param: string; y_param: string; x_values: ParamValue[]; y_values: ParamValue[]; metric: string; z: (string | null)[][] } | null;
+  heatmap?: {
+    x_param: string;
+    y_param: string;
+    x_values: ParamValue[];
+    y_values: ParamValue[];
+    metric: string;
+    z: (string | null)[][];
+  } | null;
   // portfolio
   metrics?: ResearchMetrics;
   equity?: ResearchEquityPoint[];
-  contribution?: { sleeve: number; strategy: string; symbols: string[]; pnl: string; contribution_pct: string; trades: number; win_rate_pct: string }[];
+  contribution?: {
+    sleeve: number;
+    strategy: string;
+    symbols: string[];
+    pnl: string;
+    contribution_pct: string;
+    trades: number;
+    win_rate_pct: string;
+  }[];
   correlation?: { labels: string[]; matrix: (string | null)[][] };
 }
 
@@ -2722,7 +2884,15 @@ export interface ResearchRunsResponse {
 
 // --- Intraday (GET /api/intraday/triggers, /api/intraday/accounts) ----------------------
 
-export type IntradayOutcome = "pending" | "woken" | "telegram" | "capped" | "issue_open" | "no_agent" | "late" | "failed";
+export type IntradayOutcome =
+  | "pending"
+  | "woken"
+  | "telegram"
+  | "capped"
+  | "issue_open"
+  | "no_agent"
+  | "late"
+  | "failed";
 
 /** One signal that fired on an intraday timeframe (mode A), newest first. */
 export interface IntradayTrigger {
@@ -2837,7 +3007,8 @@ export interface AutoRuleCreate extends AutoRuleBody {
   model: string;
 }
 
-export type AutoExitReason = "stop" | "target" | "time" | "session" | "manual" | "day_close";
+export type AutoExitReason =
+  "stop" | "target" | "time" | "session" | "manual" | "day_close";
 
 export interface AutoTrade {
   id: number;
@@ -2933,7 +3104,15 @@ export interface ReplayResult {
   notes: string[];
   /** the cost guard's messages: a target the rules would refuse (the replay still runs) */
   warnings?: string[];
-  per_symbol: { symbol: string; trades: number; net: string; fees: string; wins: number; losses: number; max_drawdown: string }[];
+  per_symbol: {
+    symbol: string;
+    trades: number;
+    net: string;
+    fees: string;
+    wins: number;
+    losses: number;
+    max_drawdown: string;
+  }[];
 }
 
 export interface AutoBacktestBody extends AutoRuleBody {
@@ -3037,7 +3216,11 @@ export interface FlowToolStat {
 /** GET /api/flow/tools?window=: every tool by family (the lens), and per link */
 export interface FlowTools {
   window: FlowWindow;
-  families: { key: string; label: string; tools: (FlowToolStat & { dest: string })[] }[];
+  families: {
+    key: string;
+    label: string;
+    tools: (FlowToolStat & { dest: string })[];
+  }[];
   other: (FlowToolStat & { dest: string })[];
   links: Record<string, FlowToolStat[]>;
   truncated: boolean;
@@ -3107,8 +3290,19 @@ export interface FlowOrderStory {
     slippage_pct: string | null;
     source: string;
   }[];
-  telegram: { category: string; category_it: string; status: string; at: string }[];
-  outcome: { status: string; status_it: string; filled_qty: string | null; avg_fill_price: string | null; at: string | null };
+  telegram: {
+    category: string;
+    category_it: string;
+    status: string;
+    at: string;
+  }[];
+  outcome: {
+    status: string;
+    status_it: string;
+    filled_qty: string | null;
+    avg_fill_price: string | null;
+    at: string | null;
+  };
   steps: { at: string; step: string; label: string; node: string | null }[];
 }
 
@@ -3149,7 +3343,14 @@ export interface FlowAgents {
     today_usd: string | null;
     month_usd: string | null;
     cap_usd: string | null;
-    runs: { id: string; ts: string; reason: string; reason_it: string; outcome: string; latency_ms: number | null }[];
+    runs: {
+      id: string;
+      ts: string;
+      reason: string;
+      reason_it: string;
+      outcome: string;
+      latency_ms: number | null;
+    }[];
   }[];
   runs: FlowRunEvent[];
 }
@@ -3201,7 +3402,12 @@ export interface FlowPriceSource {
   note: string | null;
   health: string | null;
   last_error: string | null;
-  streams: { asset_class: string; state: string; symbols: number; note: string | null }[];
+  streams: {
+    asset_class: string;
+    state: string;
+    symbols: number;
+    note: string | null;
+  }[];
 }
 
 export interface FlowSources {
@@ -3336,10 +3542,24 @@ export interface LabOverview {
     code: string | null;
     equity_eur: string | null;
     cash_eur: string | null;
-    positions: { symbol: string; qty: string; avg_price: string; mark: string | null; currency: string; market_value_eur: string | null; unrealized_pnl_eur: string | null; stale: boolean }[];
+    positions: {
+      symbol: string;
+      qty: string;
+      avg_price: string;
+      mark: string | null;
+      currency: string;
+      market_value_eur: string | null;
+      unrealized_pnl_eur: string | null;
+      stale: boolean;
+    }[];
   } | null;
   consumption: { attempts_this_month: number; runs_today: number };
-  cage: { up: boolean | null; queued_jobs: number | null; last_night: string | null; last_error: { ref: string; day: string; message: string | null } | null };
+  cage: {
+    up: boolean | null;
+    queued_jobs: number | null;
+    last_night: string | null;
+    last_error: { ref: string; day: string; message: string | null } | null;
+  };
   guard: LabGuard;
 }
 
@@ -3351,7 +3571,14 @@ export interface LabCode {
 }
 
 /** «Lavori notturni»: how a night job went (`GET /api/lavori-notturni`). */
-export type NightOutcome = "ok" | "in_corso" | "in_attesa" | "saltato" | "errore" | "non_previsto" | "nessuna_traccia";
+export type NightOutcome =
+  | "ok"
+  | "in_corso"
+  | "in_attesa"
+  | "saltato"
+  | "errore"
+  | "non_previsto"
+  | "nessuna_traccia";
 
 /** One night job: a program of the worker, an agent's Paperclip routine or a job of the PC. */
 export interface NightJob {
@@ -3395,7 +3622,14 @@ export interface NightStrategyGroup {
   quando: string;
   regole: string[];
   portafogli: NightPortfolio[];
-  voci: { nome: string; stato: string; dettaglio?: string; simboli?: number; crypto?: boolean; limiti?: NightLimit[] }[];
+  voci: {
+    nome: string;
+    stato: string;
+    dettaglio?: string;
+    simboli?: number;
+    crypto?: boolean;
+    limiti?: NightLimit[];
+  }[];
   vuoto: string | null;
 }
 
@@ -3408,8 +3642,16 @@ export interface LavoriNotturni {
     globali: {
       kill_switch: boolean;
       blocco_globale: { motivo: string; da: string; dal: string } | null;
-      blocchi_portafoglio: { portafoglio: string | null; motivo: string; dal: string }[];
-      solo_chiusure: { portafoglio: string; motivo: string | null; fino: string | null }[];
+      blocchi_portafoglio: {
+        portafoglio: string | null;
+        motivo: string;
+        dal: string;
+      }[];
+      solo_chiusure: {
+        portafoglio: string;
+        motivo: string | null;
+        fino: string | null;
+      }[];
       silenzio_telegram: string;
     };
     gruppi: NightStrategyGroup[];
@@ -3417,8 +3659,10 @@ export interface LavoriNotturni {
 }
 
 /** «Movimenti dei conti reali» (brokers.cash_movements, Matteo 10/12). */
-export type CashMovementCategory = "versamento" | "prelievo" | "interessi" | "dividendo" | "non_spiegato";
-export type CashMovementStatus = "registrato" | "abbinato" | "solo_avviso" | "da_registrare" | "ignorato";
+export type CashMovementCategory =
+  "versamento" | "prelievo" | "interessi" | "dividendo" | "non_spiegato";
+export type CashMovementStatus =
+  "registrato" | "abbinato" | "solo_avviso" | "da_registrare" | "ignorato";
 
 export interface CashMovement {
   id: number;

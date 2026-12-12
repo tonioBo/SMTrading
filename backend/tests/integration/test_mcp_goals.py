@@ -23,7 +23,8 @@ ROME = ZoneInfo("Europe/Rome")
 TODAY = date(2027, 3, 10)  # a Wednesday
 NOW = datetime(2027, 3, 10, 10, 0, tzinfo=ROME).astimezone(UTC)
 FIELDS = {"name", "horizon", "scope", "portfolio_id", "portfolio_name", "kind",
-          "period_start", "period_end", "start_eur", "current_eur", "target_eur", "pct",
+          "period_start", "period_end", "start_eur", "current_eur", "flows_eur", "change_eur",
+          "capital_eur", "target_eur", "pct",
           "target_pct", "gap_eur", "elapsed_pct", "status", "as_of", "benchmark",
           "benchmark_pct", "diff_pp", "loss_pct", "closes_positions", "plan_end_actions"}
 

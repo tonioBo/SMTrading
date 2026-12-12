@@ -54,7 +54,7 @@ from smtrading.goals.progress import period_progress
 from smtrading.options.occ import OPTION_MULTIPLIER, is_occ
 from smtrading.paperclip.models import AgentCostDay
 from smtrading.performance.agent_results import _strategies
-from smtrading.performance.history import portfolio_flows
+from smtrading.performance.flows import net_change, portfolio_flows
 from smtrading.performance.service import _max_drawdown_pct, _return_pct, _sharpe
 from smtrading.performance.strategies import (
     _fills,
@@ -101,9 +101,7 @@ def net_of_flows(start: Decimal, end: Decimal, flows: list[Decimal]) -> dict[str
     without capital."""
     with localcontext() as ctx:
         ctx.prec = _PREC
-        net = sum(flows, Decimal(0))
-        change = end - start - net
-        capital = start + sum((f for f in flows if f > 0), Decimal(0))
+        net, change, capital = net_change(start, end, flows)
         return {"flows_eur": net, "change_eur": change, "capital_eur": capital,
                 "return_pct": _return_on(change, capital)}
 
@@ -282,7 +280,7 @@ async def _operations(session: AsyncSession, qs: QuoteSource, ids: list[UUID],
 
 async def _goals(session: AsyncSession, ids: list[UUID], names: dict[UUID, str],
                  campaign_goal_ids: list[UUID], period: Period, now: datetime,
-                 zone: ZoneInfo) -> list[dict[str, Any]]:
+                 zone: ZoneInfo, qs: QuoteSource) -> list[dict[str, Any]]:
     q = select(Goal).where(or_(
         Goal.id.in_(campaign_goal_ids) if campaign_goal_ids else false(),
         Goal.active.is_(True) & (Goal.scope == "portfolio") & Goal.portfolio_id.in_(ids)))
@@ -296,7 +294,7 @@ async def _goals(session: AsyncSession, ids: list[UUID], names: dict[UUID, str],
         if gp.end < period.start or gp.start > period.end:
             continue
         p = await period_progress(session, g, gp, now, zone, names.get(g.portfolio_id),
-                                  include_archived=True)
+                                  include_archived=True, qs=qs)
         p.pop("parts", None)
         p["closes_positions"] = g.closes_positions
         p["campaign"] = g.id in campaign_goal_ids
@@ -395,7 +393,7 @@ async def period_report(session: AsyncSession, qs: QuoteSource, *, start: date, 
         "operations": await _operations(session, qs, ids, names, start_ts, end_ts),
         "strategies": strategies,
         "goals": await _goals(session, ids, names, campaign_goal_ids or [], period, now,
-                              zone),
+                              zone, qs),
         "agent_costs": await _costs(session, start, end),
         "lessons": [x for x in lessons if x["kind"] == "lesson"],
         "team_rules": [x for x in lessons if x["kind"] == "team_rule"],

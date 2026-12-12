@@ -21,7 +21,8 @@ the agents' cost.
   PDF's last page. The twins are never in the totals nor on the page of the portfolios
   left out of the totals.
 - The weekly goal: «the weekly goal» (`goals.service.weekly_goal`) when active, its
-  progress in the current week (`goals.progress.goal_progress`).
+  progress in the current week (`goals.progress.goal_progress`: net of the week's
+  deposits and withdrawals, as the P&L).
 
 One document per week: claimed in `job_runs` (job `telegram.weekly_report`, key the
 local Monday) in the same transaction as its outbox row, so a restart never sends twice.
@@ -123,7 +124,7 @@ async def build_report(session: AsyncSession, qs: QuoteSource, now: datetime,
     data["agents_vs_rules"] = await agents_vs_rules(session, now)
     goal = await weekly_goal(session)
     if goal is not None and goal.active:
-        p = await goal_progress(session, goal, now, zone)
+        p = await goal_progress(session, goal, now, zone, qs=qs)
         data["weekly_goal"] = {"target_pct": goal.target_pct, "pct": p["pct"],
                                "reached": p["status"] == REACHED}
     else:

@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import func, select, update
+from sqlalchemy import text as sql
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from smtrading.activity.models import Activity
@@ -531,3 +532,59 @@ def test_texts_are_agent_safe():
         issue = issue_for(event, progress, "CEO")
         for text in (alert_text(event, progress), issue["title"], issue["description"]):
             assert not FINGERPRINT.search(text), text
+
+
+async def _cash_move(sm, pid, amount: str, at: datetime, *, out: bool = False) -> None:
+    """A deposit (a withdrawal with `out`) booked at `at` (the clock of these tests)."""
+    from smtrading.ledger.models import Journal
+    from smtrading.portfolios.service import deposit, withdraw
+
+    async with sm() as s:
+        if out:  # cash to take out, booked long before the period
+            await deposit(s, pid, D(amount), "EUR", author_id="t")
+        j = await (withdraw if out else deposit)(s, pid, D(amount), "EUR", author_id="t")
+        discard_post_commit(s)
+        await s.commit()
+    async with sm() as s:  # the ledger is immutable: its guard is bypassed to backdate
+        await s.execute(sql("SET LOCAL session_replication_role = replica"))
+        await s.execute(update(Journal).where(Journal.id == j.id).values(created_at=at))
+        await s.commit()
+
+
+async def test_a_deposit_reaches_no_goal_and_a_withdrawal_breaches_no_limit(env):
+    """Owner 11/12: deposits and withdrawals are not gains nor losses. +500 € deposited
+    with +30 € made and −300 € withdrawn with −5 € lost: the total is +25 € on 2 500 € at
+    work, +1% (in line at half week), not +11,25% «raggiunto»; the max_loss goal of the
+    second portfolio is at −0,5%, not −30,5% «superato» (no alert, no issue)."""
+    sm = env
+    await _paperclip(sm)
+    pid = await _portfolio(sm)
+    other = await _portfolio(sm, "Cassa")
+    await _goal(sm)
+    await _goal(sm, name="rischio", kind="max_loss", target_pct=D(5), scope="portfolio",
+                portfolio_id=other)
+    for p in (pid, other):
+        await _snap(sm, p, rome(8, 0, 1), "1000", SnapshotKind.day_open)
+    await _cash_move(sm, pid, "500", rome(9, 10))
+    await _cash_move(sm, other, "300", rome(9, 10), out=True)
+    await _snap(sm, pid, rome(10, 11), "1530")
+    await _snap(sm, other, rome(10, 11), "695")
+    clock, fake = Clock(NOW), FakeIssues()
+    await _job(sm, clock, fake).tick()
+    assert await _outbox(sm) == []
+    assert fake.created == []
+    async with sm() as s:
+        by = {p["name"]: p for p in await active_progress(s, NOW, ROME)}
+    week = by["settimana"]  # the total: both portfolios
+    assert (week["start_eur"], week["current_eur"], week["flows_eur"]) == (
+        D(2000), D(2225), D(200))
+    assert (week["change_eur"], week["capital_eur"], week["pct"]) == (
+        D(25), D(2500), D("1.00"))
+    assert week["status"] == "in linea"
+    assert (week["target_eur"], week["gap_eur"]) == (D(2250), D(25))
+    assert sum(p["change_eur"] for p in week["parts"]) == week["change_eur"]
+    assert sum(p["contribution_pct"] for p in week["parts"]) == week["pct"]
+    risk = by["rischio"]
+    assert (risk["pct"], risk["loss_pct"], risk["status"]) == (D("-0.50"), D("0.50"),
+                                                               "nel limite")
+    assert risk["target_eur"] == D(650)  # the floor followed the withdrawal

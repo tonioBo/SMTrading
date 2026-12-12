@@ -15,10 +15,26 @@
  * for today); a portfolio without a value before the start counts from its first one.
  * Older servers (no `start_at`/`day_ends`): the browser's local midnights.
  */
-import type { EquityHistory, EquityHistoryGoalLine, EquityHistoryPortfolio } from "@/api/hooks/equityHistory";
+import type {
+  EquityHistory,
+  EquityHistoryGoalLine,
+  EquityHistoryPortfolio,
+} from "@/api/hooks/equityHistory";
 import type { TvCampaignChartData } from "@/api/tvTypes";
 import type { ChartPoint } from "@/lib/lineChart";
-import { countedPortfolios, focusGoal, gainPoints, goalTrajectory, headline, netPortfolios, ranking, realPortfolios, totalGainPoints, type Headline, type RankRow } from "@/lib/totalTrend";
+import {
+  countedPortfolios,
+  focusGoal,
+  gainPoints,
+  goalTrajectory,
+  headline,
+  netPortfolios,
+  ranking,
+  realPortfolios,
+  totalGainPoints,
+  type Headline,
+  type RankRow,
+} from "@/lib/totalTrend";
 
 const CAMPAIGN_GOAL = "campaign";
 
@@ -30,19 +46,31 @@ const localMidnight = (iso: string, plusDays = 0) => {
 const cents = (v: string | number) => Math.round(Number(v) * 100);
 
 /** The screen data as an `equity-history` response (null before the first day). */
-export function campaignHistory(data: TvCampaignChartData): EquityHistory | null {
+export function campaignHistory(
+  data: TvCampaignChartData,
+): EquityHistory | null {
   if (data.days.length === 0) return null;
   const now = Date.parse(data.now);
-  const startAt = data.start_at ?? new Date(localMidnight(data.campaign.start)).toISOString();
-  const ends = data.days.map((d, k) => data.day_ends?.[k] ?? new Date(Math.min(now, localMidnight(d, 1))).toISOString());
+  const startAt =
+    data.start_at ?? new Date(localMidnight(data.campaign.start)).toISOString();
+  const ends = data.days.map(
+    (d, k) =>
+      data.day_ends?.[k] ??
+      new Date(Math.min(now, localMidnight(d, 1))).toISOString(),
+  );
   const portfolios: EquityHistoryPortfolio[] = data.portfolios.map((p) => {
     const series = [
-      ...(p.start_eur != null ? [{ ts: startAt, equity_eur: p.start_eur }] : []),
-      ...p.values.flatMap((v, k) => (v == null ? [] : [{ ts: ends[k], equity_eur: v }])),
+      ...(p.start_eur != null
+        ? [{ ts: startAt, equity_eur: p.start_eur }]
+        : []),
+      ...p.values.flatMap((v, k) =>
+        v == null ? [] : [{ ts: ends[k], equity_eur: v }],
+      ),
     ];
     const first = series[0]?.equity_eur ?? null;
     const last = series[series.length - 1]?.equity_eur ?? null;
-    const change = first != null && last != null ? (cents(last) - cents(first)) / 100 : null;
+    const change =
+      first != null && last != null ? (cents(last) - cents(first)) / 100 : null;
     return {
       id: p.id,
       name: p.name,
@@ -52,11 +80,19 @@ export function campaignHistory(data: TvCampaignChartData): EquityHistory | null
       first_eur: first,
       last_eur: last,
       change_eur: change == null ? null : change.toFixed(2),
-      change_pct: change != null && Number(first) > 0 ? ((change / Number(first)) * 100).toFixed(2) : null,
+      change_pct:
+        change != null && Number(first) > 0
+          ? ((change / Number(first)) * 100).toFixed(2)
+          : null,
       goal: null,
       ...(p.flows !== undefined && {
         flows: p.flows,
-        flows_eur: p.flows == null ? null : (p.flows.reduce((sum, f) => sum + cents(f.eur), 0) / 100).toFixed(2),
+        flows_eur:
+          p.flows == null
+            ? null
+            : (p.flows.reduce((sum, f) => sum + cents(f.eur), 0) / 100).toFixed(
+                2,
+              ),
       }),
     };
   });
@@ -78,13 +114,25 @@ export function campaignHistory(data: TvCampaignChartData): EquityHistory | null
             base_eur: g.start_eur,
             target_eur: g.target_eur,
             current_eur: g.current_eur,
+            ...(g.change_eur !== undefined && {
+              change_eur: g.change_eur,
+              flows_eur: g.flows_eur,
+            }),
             pct: g.pct,
             elapsed_pct: g.elapsed_pct,
             pace: g.pace,
           },
         ]
       : [];
-  return { range: "1m", start: startAt, end: data.now, goal_pct: null, portfolios, goals, focus_goal_id: goals.length > 0 ? CAMPAIGN_GOAL : null };
+  return {
+    range: "1m",
+    start: startAt,
+    end: data.now,
+    goal_pct: null,
+    portfolios,
+    goals,
+    focus_goal_id: goals.length > 0 ? CAMPAIGN_GOAL : null,
+  };
 }
 
 export interface CampaignTrend {
@@ -110,10 +158,14 @@ export function campaignTrend(data: TvCampaignChartData): CampaignTrend | null {
   const realNet = netPortfolios(real);
   const realOnly = countedPortfolios(h).length === 0 && real.length > 0;
   const gain = realOnly ? gainPoints(real, { net: true }) : totalGainPoints(h);
-  const head = realOnly ? headline(h, "1m", { portfolios: realNet }) : headline(h, "1m");
+  const head = realOnly
+    ? headline(h, "1m", { portfolios: realNet })
+    : headline(h, "1m");
   if (!head || gain.length === 0) return null;
   const from = Date.parse(h.start!);
-  const to = data.end_at ? Date.parse(data.end_at) : localMidnight(data.campaign.end, 1);
+  const to = data.end_at
+    ? Date.parse(data.end_at)
+    : localMidnight(data.campaign.end, 1);
   const [, m, d] = data.campaign.start.split("-");
   return {
     gain,

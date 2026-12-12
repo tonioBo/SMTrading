@@ -361,9 +361,9 @@ async def build_summary(session: AsyncSession, kind: Kind, now: datetime, *,
         (f"Ordini eseguiti: {len(filled)} · rifiutati: {len(rejected)} · "
          f"eventi critici: {len(critical)} · avvisi: {len(warnings)}"),
     ]
-    lines += await summary_lines(session, now, zone)
+    lines += await summary_lines(session, now, zone, qs=qs)
     if period_ends:
-        lines += await period_end_lines(session, now, zone)
+        lines += await period_end_lines(session, now, zone, qs=qs)
     if qs is not None:
         lines += _section("📌 Posizioni aperte",
                           await open_positions_lines(session, qs, redis=redis,

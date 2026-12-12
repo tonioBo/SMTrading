@@ -10,6 +10,17 @@ total, `portfolios.in_totals`; scope portfolio: that one, unless archived), of t
 A portfolio without a snapshot in the period is left out of both sums. Nothing is valued
 here (the worker writes a snapshot every 5 minutes).
 
+Owner 11/12: deposits and withdrawals are not gains nor losses (as the reports,
+`performance.flows`). Each portfolio's flows are its deposits (+) and withdrawals (−),
+reversals included, after its start snapshot up to its current one, in EUR at today's rate
+(`performance.flows.portfolio_flows`, through the caller's quote source `qs`; without one
+only EUR flows are valued). Over the goal's portfolios: `flows_eur` = Σ flows,
+`change_eur` = current − start − flows, `capital_eur` («capitale al lavoro») = Σ (start +
+the deposits; withdrawals not taken off: the money was at work until it left, and a
+portfolio born in the period never shows a huge percentage), `pct` = change / capital ×
+100. A portfolio whose flows cannot be valued (a currency without a rate) leaves the goal
+without flows, change, capital, pct, target and parts (as «dati non disponibili»).
+
 Status (`status_of`): «non iniziato» before the period or without data yet; kind min:
 «raggiunto» once pct ≥ target, «in ritardo» while pct < target × elapsed − 0,5 pp,
 else «in linea»; kind cap: «oltre il tetto» once pct > target, else «in linea»; kind
@@ -20,20 +31,23 @@ benchmark's data): «avanti» once diff ≥ target, «indietro» while diff < ta
 0,5 pp, else «in linea». A period over (goals that do not recur) is «raggiunto» /
 «oltre il tetto» / «superato» / «avanti» as above, else «concluso».
 
-`target_eur` is the equity matching the target: start × (1 + target) for min and cap,
-the floor start × (1 − limit) for max_loss, start × (1 + benchmark + margin) for
-beat_index; `gap_eur` = target_eur − current_eur.
+`target_eur` is the equity matching the target, with the flows: start + flows + capital ×
+P / 100, P = target for min and cap, −limit for max_loss (the floor: a withdrawal lowers it,
+a deposit raises it, so neither breaches nor hides a loss), benchmark + margin for
+beat_index; without flows it is start × (1 + P / 100). `gap_eur` = target_eur −
+current_eur = capital × (P − pct) / 100: «mancano X €» is what is still to be earned,
+never a deposit to make.
 
 `parts` (admin only: `get_goals` leaves it out) is each counted portfolio's share, by
-name: `change_eur` = its current − its start, `contribution_pct` = that change over the
-goal's whole start × 100 (the points it adds to `pct`; None when `pct` is). Rounded to
-cents by largest remainder, so they add up exactly to current_eur − start_eur and to
-`pct`; empty without data.
+name: `change_eur` = its current − its start − its flows, `contribution_pct` = that change
+over the goal's whole capital × 100 (the points it adds to `pct`; None when `pct` is).
+Rounded to cents by largest remainder, so they add up exactly to the goal's `change_eur`
+(current_eur − start_eur − flows_eur) and to `pct`; empty without data.
 
 Every figure leaves `goal_progress` as a Decimal rounded to cents (None without data); the
 routes turn them into strings."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal
 from typing import Any
@@ -48,6 +62,7 @@ from smtrading.goals.models import HORIZONS, Goal
 from smtrading.goals.periods import Period, elapsed_pct, goal_period, previous_period
 from smtrading.goals.service import portfolio_labels
 from smtrading.jobs.runs import run_job_once
+from smtrading.performance.flows import net_change, portfolio_flows
 from smtrading.portfolios.models import Portfolio, live_portfolio_ids, total_portfolio_ids
 from smtrading.risk.models import EquitySnapshot, SnapshotKind
 
@@ -74,13 +89,19 @@ def goal_target(pct: Decimal, start: Decimal) -> Decimal:
 
 
 def kind_target(kind: str, target: Decimal, start: Decimal,
-                benchmark_pct: Decimal | None) -> Decimal | None:
-    """`target_eur` of a goal (see the module docstring)."""
+                benchmark_pct: Decimal | None, *, flows: Decimal = Decimal(0),
+                capital: Decimal | None = None) -> Decimal | None:
+    """`target_eur` of a goal (see the module docstring): start + flows + capital ×
+    the kind's percent (capital: the start without flows)."""
     if kind == "max_loss":
-        return goal_target(-target, start)
-    if kind == "beat_index":
-        return None if benchmark_pct is None else goal_target(benchmark_pct + target, start)
-    return goal_target(target, start)
+        pct = -target
+    elif kind == "beat_index":
+        if benchmark_pct is None:
+            return None
+        pct = benchmark_pct + target
+    else:
+        pct = target
+    return start + flows + (start if capital is None else capital) * pct / 100
 
 
 def loss_of(pct: Decimal | None) -> Decimal | None:
@@ -92,6 +113,42 @@ def goal_change_pct(start: Decimal, current: Decimal) -> Decimal | None:
     if start <= 0:
         return None
     return (current / start - 1) * 100
+
+
+def return_on(change: Decimal | None, capital: Decimal | None) -> Decimal | None:
+    """`change` in percent of `capital`, or None without a positive capital."""
+    if change is None or capital is None or capital <= 0:
+        return None
+    return change / capital * 100
+
+
+@dataclass(frozen=True)
+class GoalNumbers:
+    """The sums of a goal over its portfolios (unrounded; see the module docstring): the
+    flow figures, `pct` and `target_eur` None when a portfolio's flows cannot be valued."""
+
+    start: Decimal
+    current: Decimal
+    flows: Decimal | None
+    change: Decimal | None
+    capital: Decimal | None
+    pct: Decimal | None
+    target_eur: Decimal | None
+
+
+def goal_numbers(kind: str, target: Decimal, weeks: list["PortfolioPeriod"],
+                 benchmark_pct: Decimal | None) -> GoalNumbers:
+    """The figures of a goal of `kind` at `target` over `weeks` (not empty)."""
+    start = sum((w.start for w in weeks), Decimal(0))
+    current = sum((w.current for w in weeks), Decimal(0))
+    if any(w.flows is None for w in weeks):
+        return GoalNumbers(start, current, None, None, None, None, None)
+    flows = sum((w.net_flows for w in weeks), Decimal(0))
+    capital = sum((w.capital for w in weeks), Decimal(0))
+    change = current - start - flows
+    return GoalNumbers(start, current, flows, change, capital, return_on(change, capital),
+                       kind_target(kind, target, start, benchmark_pct, flows=flows,
+                                   capital=capital))
 
 
 def status_of(kind: str, pct: Decimal | None, target: Decimal, elapsed: Decimal, *,
@@ -151,15 +208,17 @@ def apportion(values: list[Decimal], total: Decimal) -> list[Decimal]:
 def goal_parts(weeks: list["PortfolioPeriod"], names: dict[UUID, str],
                pct: Decimal | None) -> list[dict[str, Any]]:
     """The `parts` of a progress (see the module docstring), `pct` = its rounded pct."""
-    if not weeks:
+    if not weeks or any(w.flows is None for w in weeks):
         return []
     start = sum((w.start for w in weeks), Decimal(0))
     current = sum((w.current for w in weeks), Decimal(0))
-    changes = apportion([w.current - w.start for w in weeks],
-                        round_cents(current) - round_cents(start))
+    flows = sum((w.net_flows for w in weeks), Decimal(0))
+    capital = sum((w.capital for w in weeks), Decimal(0))
+    changes = apportion([w.change for w in weeks],
+                        round_cents(current) - round_cents(start) - round_cents(flows))
     shares: list[Decimal | None] = [None] * len(weeks)
-    if pct is not None and start > 0:
-        shares = apportion([(w.current - w.start) / start * 100 for w in weeks], pct)
+    if pct is not None and capital > 0:
+        shares = apportion([w.change / capital * 100 for w in weeks], pct)
     parts = [{"portfolio_id": w.portfolio_id, "name": names.get(w.portfolio_id, ""),
               "change_eur": c, "contribution_pct": s}
              for w, c, s in zip(weeks, changes, shares, strict=True)]
@@ -175,16 +234,36 @@ class PortfolioPeriod:
     start: Decimal
     current: Decimal
     as_of: datetime  # ts of the snapshot giving `current`
+    # the deposits (+) and withdrawals (−) in EUR after the start snapshot up to `as_of`;
+    # None: one that cannot be valued (no rate)
+    flows: tuple[Decimal, ...] | None = ()
+    start_ts: datetime | None = None  # ts of the snapshot giving `start`
+
+    @property
+    def net_flows(self) -> Decimal:
+        return net_change(self.start, self.current, list(self.flows or ()))[0]
+
+    @property
+    def change(self) -> Decimal:
+        """The change net of the flows."""
+        return net_change(self.start, self.current, list(self.flows or ()))[1]
+
+    @property
+    def capital(self) -> Decimal:
+        """The capital at work: the start plus the deposits."""
+        return net_change(self.start, self.current, list(self.flows or ()))[2]
 
 
 async def portfolio_periods(session: AsyncSession, period: Period, now: datetime,
                             zone: ZoneInfo,
                             portfolio_ids: list[UUID] | None = None, *,
-                            include_archived: bool = False) -> list[PortfolioPeriod]:
-    """(start, current) of every portfolio counted in the total (`total_portfolio_ids`:
-    live and `in_totals`), or of the live ones of `portfolio_ids` (archived ones too with
-    `include_archived`: a report of a concluded campaign), with a snapshot in `period` up
-    to `now`."""
+                            include_archived: bool = False,
+                            qs: Any = None) -> list[PortfolioPeriod]:
+    """(start, current, flows) of every portfolio counted in the total
+    (`total_portfolio_ids`: live and `in_totals`), or of the live ones of `portfolio_ids`
+    (archived ones too with `include_archived`: a report of a concluded campaign), with a
+    snapshot in `period` up to `now`; the flows in EUR through `qs` (None: EUR only, a
+    flow in another currency leaves the portfolio's flows None)."""
     start_ts = local_midnight(period.start, zone)
     end_ts = local_midnight(period.end + timedelta(days=1), zone)
     if now < start_ts:
@@ -199,24 +278,30 @@ async def portfolio_periods(session: AsyncSession, period: Period, now: datetime
         in_period = (select(EquitySnapshot.equity_eur, EquitySnapshot.ts)
                      .where(EquitySnapshot.portfolio_id == pid, EquitySnapshot.ts <= now,
                             EquitySnapshot.ts < end_ts))
-        start = await session.scalar(
-            select(EquitySnapshot.equity_eur)
+        first = (await session.execute(
+            select(EquitySnapshot.equity_eur, EquitySnapshot.ts)
             .where(EquitySnapshot.portfolio_id == pid,
                    EquitySnapshot.kind == SnapshotKind.day_open,
-                   EquitySnapshot.local_date == period.start, EquitySnapshot.ts <= now))
-        if start is None:
-            start = (await session.execute(
+                   EquitySnapshot.local_date == period.start, EquitySnapshot.ts <= now)
+            .order_by(EquitySnapshot.ts, EquitySnapshot.id).limit(1))).first()
+        if first is None:
+            first = (await session.execute(
                 in_period.where(EquitySnapshot.ts >= start_ts)
-                .order_by(EquitySnapshot.ts, EquitySnapshot.id).limit(1))).scalar()
-        if start is None:
+                .order_by(EquitySnapshot.ts, EquitySnapshot.id).limit(1))).first()
+        if first is None:
             continue
         row = (await session.execute(
             in_period.order_by(EquitySnapshot.ts.desc(), EquitySnapshot.id.desc())
             .limit(1))).first()
         if row is None:  # only a day_open stamped before its period (never in practice)
             continue
-        out.append(PortfolioPeriod(pid, start, row[0], row[1]))
-    return out
+        out.append(PortfolioPeriod(pid, first[0], row[0], row[1], start_ts=first[1]))
+    if not out:
+        return out
+    flows = await portfolio_flows(
+        session, qs, {w.portfolio_id: [(w.start_ts, w.start)] for w in out}, now)
+    return [replace(w, flows=(None if flows.get(w.portfolio_id) is None else tuple(
+        f["eur"] for f in flows[w.portfolio_id] if f["ts"] <= w.as_of))) for w in out]
 
 
 # -- progress --------------------------------------------------------------------------
@@ -224,23 +309,25 @@ async def portfolio_periods(session: AsyncSession, period: Period, now: datetime
 
 async def period_progress(session: AsyncSession, goal: Goal, period: Period, now: datetime,
                           zone: ZoneInfo, portfolio_name: str | None, *,
-                          include_archived: bool = False) -> dict[str, Any]:
+                          include_archived: bool = False, qs: Any = None) -> dict[str, Any]:
     """The progress of `goal` over `period` at `now` (the Progress of the contract, with
     Decimals, dates and datetimes); `include_archived` counts an archived portfolio of a
-    portfolio goal too (reports)."""
+    portfolio goal too (reports); `qs` values the flows in other currencies
+    (`portfolio_periods`)."""
     local = now.astimezone(zone)
     today = local.date()
     weeks = await portfolio_periods(
         session, period, now, zone,
         None if goal.scope == "total" else [goal.portfolio_id],
-        include_archived=include_archived and goal.scope != "total")
+        include_archived=include_archived and goal.scope != "total", qs=qs)
     target = goal.target_pct
-    start = sum((w.start for w in weeks), Decimal(0)) if weeks else None
-    current = sum((w.current for w in weeks), Decimal(0)) if weeks else None
-    pct = goal_change_pct(start, current) if weeks else None
     bench = (await benchmark_change(session, goal.benchmark, period, now, zone)
              if goal.kind == "beat_index" and goal.benchmark else None)
-    target_eur = kind_target(goal.kind, target, start, bench) if weeks else None
+    n = goal_numbers(goal.kind, target, weeks, bench) if weeks else None
+    pct = n.pct if n else None
+    start_r = round_cents(n.start) if n else None
+    current_r = round_cents(n.current) if n else None
+    flows_r = round_cents(n.flows) if n else None
     elapsed = elapsed_pct(period, local)
     pct_r, bench_r = round_cents(pct), round_cents(bench)
     labels = await portfolio_labels(session, {w.portfolio_id for w in weeks})
@@ -249,10 +336,13 @@ async def period_progress(session: AsyncSession, goal: Goal, period: Period, now
         "goal_id": goal.id, "name": goal.name, "horizon": goal.horizon, "scope": goal.scope,
         "portfolio_id": goal.portfolio_id, "portfolio_name": portfolio_name,
         "kind": goal.kind, "period_start": period.start, "period_end": period.end,
-        "start_eur": round_cents(start), "current_eur": round_cents(current),
-        "target_eur": round_cents(target_eur), "pct": pct_r, "target_pct": target,
-        "gap_eur": (round_cents(target_eur - current)
-                    if target_eur is not None and current is not None else None),
+        "start_eur": start_r, "current_eur": current_r, "flows_eur": flows_r,
+        "change_eur": (current_r - start_r - flows_r) if flows_r is not None else None,
+        "capital_eur": round_cents(n.capital) if n else None,
+        "target_eur": round_cents(n.target_eur) if n else None,
+        "pct": pct_r, "target_pct": target,
+        "gap_eur": (round_cents(n.target_eur - n.current)
+                    if n and n.target_eur is not None else None),
         "elapsed_pct": elapsed,
         "status": status_of(goal.kind, pct, target, elapsed, started=today >= period.start,
                             ended=today > period.end, benchmark_pct=bench),
@@ -292,16 +382,18 @@ def current_period(goal: Goal, today: date) -> Period:
 
 
 async def goal_progress(session: AsyncSession, goal: Goal, now: datetime, zone: ZoneInfo,
-                        portfolio_name: str | None = None) -> dict[str, Any]:
+                        portfolio_name: str | None = None, *, qs: Any = None
+                        ) -> dict[str, Any]:
     """The progress of `goal` in its current period."""
     period = current_period(goal, now.astimezone(zone).date())
-    return await period_progress(session, goal, period, now, zone, portfolio_name)
+    return await period_progress(session, goal, period, now, zone, portfolio_name, qs=qs)
 
 
 async def active_progress(session: AsyncSession, now: datetime, zone: ZoneInfo, *,
-                          portfolio_ids: set[UUID] | None = None) -> list[dict[str, Any]]:
+                          portfolio_ids: set[UUID] | None = None,
+                          qs: Any = None) -> list[dict[str, Any]]:
     """The progress of the active goals in their current period (`visible_goals`)."""
-    return [await goal_progress(session, g, now, zone, name)
+    return [await goal_progress(session, g, now, zone, name, qs=qs)
             for g, name in await visible_goals(session, portfolio_ids=portfolio_ids)]
 
 
@@ -343,25 +435,36 @@ def _head(p: dict[str, Any]) -> str:
     return head
 
 
+def _flows_note(p: dict[str, Any]) -> str:
+    """« · versamenti e prelievi +500,00 € esclusi» when the period had some."""
+    flows = p.get("flows_eur")
+    if not flows:
+        return ""
+    return f" · versamenti e prelievi {_signed(flows)} € esclusi"
+
+
 def progress_line(p: dict[str, Any], today: date) -> str:
     """«🎯 Obiettivo settimanale +2%: 1.000,00 → 1.020,00 € — attuale 1.004,20 €
-    (+0,42%) · in linea» (pure, from a `period_progress`); before the period «dal
-    <date>», without data «dati del periodo non ancora disponibili»."""
+    (+0,42%) · in linea» (pure, from a `period_progress`; the target in € and the % net
+    of the period's deposits and withdrawals, named in the brackets when there were
+    some); before the period «dal <date>», without data «dati del periodo non ancora
+    disponibili»."""
     head = f"🎯 {_head(p)}"
     if today < p["period_start"]:
         return f"{head}: dal {p['period_start']:%d/%m/%Y}"
     if p["pct"] is None:
         return f"{head}: dati del periodo non ancora disponibili"
+    pct = f"{_signed(p['pct'])}%{_flows_note(p)}"
     if p["kind"] == "max_loss":
         return (f"{head}: da {_number(p['start_eur'])} € — attuale "
-                f"{_number(p['current_eur'])} € ({_signed(p['pct'])}%) · {p['status']}")
+                f"{_number(p['current_eur'])} € ({pct}) · {p['status']}")
     if p["kind"] == "beat_index":
         if p["benchmark_pct"] is None:
             return f"{head}: dati dell'indice non ancora disponibili"
         return (f"{head}: {_signed(p['pct'])}% contro {_signed(p['benchmark_pct'])}% "
                 f"({_signed(p['diff_pp'])} punti) · {p['status']}")
     return (f"{head}: {_number(p['start_eur'])} → {_number(p['target_eur'])} € — attuale "
-            f"{_number(p['current_eur'])} € ({_signed(p['pct'])}%) · {p['status']}")
+            f"{_number(p['current_eur'])} € ({pct}) · {p['status']}")
 
 
 def end_line(p: dict[str, Any]) -> str:
@@ -393,12 +496,13 @@ def end_line(p: dict[str, Any]) -> str:
     return f"🏁 Obiettivo {name}: {word} ({_signed(p['pct'])}% su {target})"
 
 
-async def summary_lines(session: AsyncSession, now: datetime, zone: ZoneInfo) -> list[str]:
+async def summary_lines(session: AsyncSession, now: datetime, zone: ZoneInfo, *,
+                        qs: Any = None) -> list[str]:
     """One line per active goal whose period is not over (the summaries, the pre-open
     check); a period not started yet reads «dal <date>»."""
     today = now.astimezone(zone).date()
     out = []
-    for p in await active_progress(session, now, zone):
+    for p in await active_progress(session, now, zone, qs=qs):
         if today <= p["period_end"]:
             out.append(progress_line(p, today))
     return out
@@ -413,7 +517,8 @@ def _ending_periods(goal: Goal, today: date) -> list[Period]:
             and today - END_LOOKBACK <= c.end]
 
 
-async def period_end_lines(session: AsyncSession, now: datetime, zone: ZoneInfo) -> list[str]:
+async def period_end_lines(session: AsyncSession, now: datetime, zone: ZoneInfo, *,
+                           qs: Any = None) -> list[str]:
     """«🏁 …» once per goal and period over: a period is over once its last day is, so
     the daily summary of the next day (or of a later one within END_LOOKBACK) carries
     it with the final numbers — the 18:00 summary of the last day itself would freeze
@@ -430,7 +535,7 @@ async def period_end_lines(session: AsyncSession, now: datetime, zone: ZoneInfo)
             key = f"{goal.id}:{period.start.isoformat()}:{period.end.isoformat()}"
             if not await run_job_once(session, PERIOD_END_JOB, key):
                 continue
-            progress = await period_progress(session, goal, period, now, zone, name)
+            progress = await period_progress(session, goal, period, now, zone, name, qs=qs)
             if progress["pct"] is not None:  # a period without data is not announced
                 out.append(end_line(progress))
     return out

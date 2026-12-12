@@ -1,10 +1,24 @@
 // «Schermo TV» (backend smtrading.tv: GET/POST /api/tv…, GET /api/tv-display/…).
 // Timestamps are ISO strings, decimals strings.
 
-import type { FlowEvent, FlowHealth, FlowMap, FlowSummary, LabCriteria } from "@/api/types";
+import type {
+  FlowEvent,
+  FlowHealth,
+  FlowMap,
+  FlowSummary,
+  LabCriteria,
+} from "@/api/types";
 
-export type TvScreenKey = "flow" | "campaign" | "health" | "markets" | "orders" | "campaign_chart" | "lab";
-export type TvPairingState = "idle" | "waiting" | "ok" | "refused" | "timeout" | "error";
+export type TvScreenKey =
+  | "flow"
+  | "campaign"
+  | "health"
+  | "markets"
+  | "orders"
+  | "campaign_chart"
+  | "lab";
+export type TvPairingState =
+  "idle" | "waiting" | "ok" | "refused" | "timeout" | "error";
 
 export interface Tv {
   id: string;
@@ -13,7 +27,11 @@ export interface Tv {
   model: string | null;
   paired: boolean;
   paired_at: string | null;
-  pairing: { state: TvPairingState; message: string | null; started_at: string | null };
+  pairing: {
+    state: TvPairingState;
+    message: string | null;
+    started_at: string | null;
+  };
   last_used_at: string | null;
   last_ok: boolean | null;
   last_message: string | null;
@@ -49,7 +67,12 @@ export interface TvArea {
   sound: TvSound;
   /** `url` null with `reason`: why there is no address to show (e.g. the portal address is
    * not https: the TV's session cookie needs it) */
-  link: { active: boolean; created_at: string | null; url: string | null; reason?: string | null };
+  link: {
+    active: boolean;
+    created_at: string | null;
+    url: string | null;
+    reason?: string | null;
+  };
   portal_url_detected: string | null;
   can_discover: boolean;
   suggested_subnet: string | null;
@@ -179,7 +202,14 @@ export interface TvFlowData {
 export interface TvCampaignData {
   screen: "campaign";
   now: string;
-  campaign: { name: string; start: string; end: string; day: number; total_days: number; state: "prima" | "in_corso" | "conclusa" } | null;
+  campaign: {
+    name: string;
+    start: string;
+    end: string;
+    day: number;
+    total_days: number;
+    state: "prima" | "in_corso" | "conclusa";
+  } | null;
   equity: { current_eur: string; as_of: string; portfolios: number } | null;
   goal: {
     label: string;
@@ -193,13 +223,26 @@ export interface TvCampaignData {
     period_start: string;
     period_end: string;
     as_of: string;
+    /** owner 11/12: the period's deposits minus withdrawals and the gain net of them
+     * (absent from older servers; null: a currency without a rate) */
+    flows_eur?: string | null;
+    change_eur?: string | null;
     /** a min goal: the expected gain in € from its start today (the pace; absent from
      * older servers) */
     expected_eur?: string | null;
   } | null;
   /** `real`: a real-money portfolio, shown like the others, never summed (owner 08/12;
    * absent from older servers) */
-  portfolios: { id: string; name: string; code: string; real?: boolean; equity_eur: string | null; day_change_eur: string | null; day_change_pct: string | null; as_of: string | null }[];
+  portfolios: {
+    id: string;
+    name: string;
+    code: string;
+    real?: boolean;
+    equity_eur: string | null;
+    day_change_eur: string | null;
+    day_change_pct: string | null;
+    as_of: string | null;
+  }[];
   positions: {
     portfolio: string;
     real?: boolean;
@@ -214,7 +257,15 @@ export interface TvCampaignData {
     label?: string;
     contracts?: number;
   }[];
-  fills: { portfolio: string; real?: boolean; symbol: string; side: "buy" | "sell"; qty: string; price: string; at: string }[];
+  fills: {
+    portfolio: string;
+    real?: boolean;
+    symbol: string;
+    side: "buy" | "sell";
+    qty: string;
+    price: string;
+    at: string;
+  }[];
   notes: string[];
 }
 
@@ -225,9 +276,24 @@ export interface TvHealthData {
   now: string;
   status: TvStatus;
   checked_at: string;
-  sections: { key: string; label: string; status: TvStatus | "spento"; summary: string }[];
-  nodes: { key: string; label: string; kind: string; state: "ok" | "attenzione" | "errore" | "sconosciuto"; reason: string }[];
-  alerts: { on: boolean; open: { title: string; label: string; level: string; since: string }[]; recent: { label: string; at: string }[] };
+  sections: {
+    key: string;
+    label: string;
+    status: TvStatus | "spento";
+    summary: string;
+  }[];
+  nodes: {
+    key: string;
+    label: string;
+    kind: string;
+    state: "ok" | "attenzione" | "errore" | "sconosciuto";
+    reason: string;
+  }[];
+  alerts: {
+    on: boolean;
+    open: { title: string; label: string; level: string; since: string }[];
+    recent: { label: string; at: string }[];
+  };
 }
 
 export interface TvMarketsData {
@@ -240,8 +306,24 @@ export interface TvMarketsData {
   last_close_at: string | null;
   as_of: string | null;
   stale: boolean;
-  indices: { code: string; label: string; group: string; value: string | null; change_pct: string | null; unit: string; decimals: number; is_open: boolean | null; ts: string | null }[];
-  followed: { symbol: string; name: string; last: string; currency: string; change_pct: string }[];
+  indices: {
+    code: string;
+    label: string;
+    group: string;
+    value: string | null;
+    change_pct: string | null;
+    unit: string;
+    decimals: number;
+    is_open: boolean | null;
+    ts: string | null;
+  }[];
+  followed: {
+    symbol: string;
+    name: string;
+    last: string;
+    currency: string;
+    change_pct: string;
+  }[];
   followed_more: number;
   sectors: {
     universe: string;
@@ -249,7 +331,13 @@ export interface TvMarketsData {
     as_of: string | null;
     covered: number;
     total: number;
-    tiles: { sector: string; count: number; avg_change_pct: string; up: number; down: number }[];
+    tiles: {
+      sector: string;
+      count: number;
+      avg_change_pct: string;
+      up: number;
+      down: number;
+    }[];
   } | null;
   notes: string[];
 }
@@ -295,13 +383,26 @@ export interface TvOrdersData {
     action: string;
     symbols: string[];
     confidence: number | null;
-    expected: { return_pct: string | number | null; horizon_days: number | null } | null;
+    expected: {
+      return_pct: string | number | null;
+      horizon_days: number | null;
+    } | null;
     reason: string | null;
     outcome: string | null;
     orders: TvOrder[];
   }[];
   orders: TvOrder[];
-  fills: { portfolio: string; real?: boolean; symbol: string; side: "buy" | "sell"; side_label: string; qty: string; price: string; at: string; order_id: string }[];
+  fills: {
+    portfolio: string;
+    real?: boolean;
+    symbol: string;
+    side: "buy" | "sell";
+    side_label: string;
+    qty: string;
+    price: string;
+    at: string;
+    order_id: string;
+  }[];
   notes: string[];
 }
 
@@ -324,7 +425,14 @@ export interface TvChartTwin {
 export interface TvCampaignChartData {
   screen: "campaign_chart";
   now: string;
-  campaign: { name: string; start: string; end: string; day: number; total_days: number; state: "prima" | "in_corso" | "conclusa" };
+  campaign: {
+    name: string;
+    start: string;
+    end: string;
+    day: number;
+    total_days: number;
+    state: "prima" | "in_corso" | "conclusa";
+  };
   /** ISO dates from the start to today (or the end) */
   days: string[];
   /** the total value each day (null before any value) */
@@ -334,7 +442,16 @@ export interface TvCampaignChartData {
   /** each portfolio: `start_eur` its value at the campaign start (the last before it);
    * `flows` its deposits and withdrawals after its first point, in € (absent from older
    * servers, null: a currency without a rate): out of the real accounts' gain */
-  portfolios: { id: string; name: string; code: string | null; values: (string | null)[]; start_eur?: string | null; twin?: TvChartTwin | null; real?: boolean; flows?: { ts: string; eur: string }[] | null }[];
+  portfolios: {
+    id: string;
+    name: string;
+    code: string | null;
+    values: (string | null)[];
+    start_eur?: string | null;
+    twin?: TvChartTwin | null;
+    real?: boolean;
+    flows?: { ts: string; eur: string }[] | null;
+  }[];
   goal: {
     label: string;
     start_eur: string;
@@ -343,6 +460,9 @@ export interface TvCampaignChartData {
     pct: string | null;
     target_pct: string;
     /** the fields below are absent from older servers */
+    /** the period's deposits minus withdrawals and the change net of them (the goal's) */
+    flows_eur?: string | null;
+    change_eur?: string | null;
     name?: string;
     /** the instants of the local midnights opening and closing the goal's period */
     period_start?: string;
@@ -386,16 +506,44 @@ export interface TvLabStrategy {
 export interface TvLabData {
   screen: "lab";
   now: string;
-  groups: { key: "in_prova" | "attive" | "scartate"; count: number; more: number; items: TvLabStrategy[] }[];
+  groups: {
+    key: "in_prova" | "attive" | "scartate";
+    count: number;
+    more: number;
+    items: TvLabStrategy[];
+  }[];
   /** the newest trials, newest first */
-  runs: { id: string; ref: string | null; kind: string | null; status: string; at: string; metrics: Record<string, string | number> | null; reason: string | null; lookahead: string | null }[];
-  night: { day: string; counts: { ok: number; errore: number; gabbia_ferma: number }; items: { ref: string; status: string; message: string | null }[] } | null;
+  runs: {
+    id: string;
+    ref: string | null;
+    kind: string | null;
+    status: string;
+    at: string;
+    metrics: Record<string, string | number> | null;
+    reason: string | null;
+    lookahead: string | null;
+  }[];
+  night: {
+    day: string;
+    counts: { ok: number; errore: number; gabbia_ferma: number };
+    items: { ref: string; status: string; message: string | null }[];
+  } | null;
   next_night: string;
   night_running: boolean;
-  cage: { status: string | null; summary: string | null; up: boolean | null; queued_jobs: number | null };
+  cage: {
+    status: string | null;
+    summary: string | null;
+    up: boolean | null;
+    queued_jobs: number | null;
+  };
   slots_free: number;
   slots: number;
-  laboratorio: { name: string; code: string | null; equity_eur: string | null; positions: number } | null;
+  laboratorio: {
+    name: string;
+    code: string | null;
+    equity_eur: string | null;
+    positions: number;
+  } | null;
   /** the usage guard (`lab.guard`): state null = never reported; stale = the guard silent for an hour; data_old = the
    * usage older than 30 minutes. Optional: absent from a server older than the guard. */
   guard?: {

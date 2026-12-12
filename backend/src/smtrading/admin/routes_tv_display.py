@@ -214,9 +214,10 @@ async def flow(owner: Owner, session: DbSession, redis: RedisClient,
 
 
 @router.get("/campaign")
-async def campaign(owner: Owner, session: DbSession, redis: RedisClient) -> dict:
+async def campaign(owner: Owner, session: DbSession, redis: RedisClient,
+                   qs: DisplayQuotes) -> dict:
     await pulses.add(redis, pulses.TV_READ, "campaign")
-    return to_jsonable(await display.campaign_screen(session, now=datetime.now(UTC)))
+    return to_jsonable(await display.campaign_screen(session, now=datetime.now(UTC), qs=qs))
 
 
 @router.get("/health")

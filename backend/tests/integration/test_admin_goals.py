@@ -178,7 +178,8 @@ async def test_progress_total_portfolio_and_archived(env, monkeypatch):
     week = by["settimanale"]
     assert set(week) == {"goal_id", "name", "horizon", "scope", "portfolio_id",
                          "portfolio_name", "kind", "period_start", "period_end", "start_eur",
-                         "current_eur", "target_eur", "pct", "target_pct", "gap_eur",
+                         "current_eur", "flows_eur", "change_eur", "capital_eur",
+                         "target_eur", "pct", "target_pct", "gap_eur",
                          "elapsed_pct", "status", "as_of", "benchmark", "benchmark_pct",
                          "diff_pp", "loss_pct", "parts"}
     # each portfolio's share: adds up to the total change and to pct
