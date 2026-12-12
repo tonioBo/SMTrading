@@ -101,6 +101,27 @@ services:
     environment:
       SMT_LAB_JOBS: /lab_jobs
 
+  # Ricerca notturna (22:30-06:30 Rome): mass backtests of approved strategies and new combinations, same image,
+  # low priority (nice 15), 4 CPUs at most (2 while the GPU's regista reports a model spilling on the CPU).
+  # Only the database and Redis: no env_file (no secrets), no market-data provider, no broker.
+  ricerca:
+    image: smtrading-backend:local
+    restart: unless-stopped
+    command: ["nice", "-n", "15", "python", "-m", "smtrading.ricerca.main"]
+    environment:
+      SMT_DATABASE_URL: postgresql+asyncpg://smtrading:${POSTGRES_PASSWORD}@postgres:5432/smtrading
+      SMT_REDIS_URL: redis://redis:6379/0
+    networks: [smtrading-net]
+    cpus: 4
+    mem_limit: 6g
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
   # Automatic rules (intraday mode B), same image: prices only from the worker's price
   # publication in Redis (no data connection of its own), orders through the engine with
   # BrokerSync woken up. With no active rule it only queries the rules every 5 s.

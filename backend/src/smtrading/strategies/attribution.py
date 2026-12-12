@@ -43,7 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from smtrading.activity.models import Decision
 from smtrading.engine.models import Order
 
-STRATEGY_REF = re.compile(r"\b(?:STR|LAB)-\d+\b")  # LAB-n: the Laboratorio (05/12)
+STRATEGY_REF = re.compile(r"\b(?:STR|LAB|RIC)-\d+\b")  # LAB-n: the Laboratorio (05/12); RIC-n: the Ricerca notturna (12/12)
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _KIND_ORDER = {"proposal": 0, "approval": 1}
 _MAX_PARENTS = 5

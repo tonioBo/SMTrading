@@ -129,6 +129,9 @@ EXAMPLES: dict[str, dict[str, Any]] = {
     "run_lab_holdout": {"lab_ref": "<lab_ref from run_lab_backtest>"},
     "get_lab_status": {"lab_ref": "<lab_ref from run_lab_backtest>"},
     "get_lab_code": {"lab_ref": "<lab_ref from run_lab_backtest>"},
+    "get_research_candidates": {"stato": "proposta"},
+    "add_research_family": {"strategia": "combinata", "simboli": ["AAPL", "MSFT"], "entrata": "rsi",
+                            "uscita": "media", "filtro": "trend", "nota": "rimbalzi brevi nel trend"},
     "get_research": {"research_id": "<research_id from run_*>"},
     "list_research": {"kind": "param_sweep", "limit": 20},
     # decisions, activity, halt, instructions, messages

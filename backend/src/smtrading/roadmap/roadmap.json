@@ -1419,6 +1419,17 @@
           "kind": "lavoro"
         },
         {
+          "title": "Ricerca notturna in massa",
+          "status": "in_corso",
+          "detail": "Approvata da Matteo il 12/12: ogni notte, dalle 22:30 alle 06:30, un contenitore a parte prova migliaia di varianti delle strategie approvate e strategie nuove «combinate» sullo storico, con lo stesso motore delle prove e controlli severi contro la fortuna. Le poche che passano entrano da sole in portafogli di prova nascosti (al massimo 3 a settimana); dopo 20 giorni di borsa le buone vanno al CEO. Al mattino un riassunto su Telegram e la pagina «Ricerca notturna».",
+          "refs": [
+            "docs/superpowers/specs/2026-12-12-ricerca-notturna-design.md",
+            "docs/superpowers/plans/2026-12-12-ricerca-notturna.md"
+          ],
+          "owner": "smtrading",
+          "kind": "lavoro"
+        },
+        {
           "title": "Scheda «prima dei conti»",
           "status": "in_corso",
           "detail": "Uso n. 7 della nuova scheda video, approvato da Matteo l'11/12: la sera prima dei conti trimestrali di un titolo in posizione o con un ordine d'ingresso sui conti reali, il modello locale prepara una scheda in italiano per gli agenti (data e ora, consenso, sorprese passate, notizie e documenti recenti, distanza di stop e obiettivo, rischi), con i numeri presi dalle fonti e controllati. Costruita ma spenta, senza modello scelto: si accende dopo le prove dei modelli. Informazione, mai un ordine.",

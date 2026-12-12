@@ -3725,3 +3725,83 @@ export interface CashMovementsStatus {
   accounts: CashMovementAccount[];
   settings: CashMovementSettings;
 }
+
+/** «Ricerca notturna» (`GET /api/ricerca`): the nights, the candidates (RIC-n) and the families that do not work. */
+export interface RicercaNotte {
+  notte: string;
+  stato: "in_corso" | "completata" | "interrotta";
+  inizio: string | null;
+  fine: string | null;
+  famiglie: number;
+  combinazioni: number;
+  candidate: number;
+  scartate: number;
+  secondi: number;
+  processi: number;
+  avvisi: string[];
+}
+
+export interface RicercaOos {
+  cagr_pct?: string | null;
+  sharpe?: string | null;
+  max_drawdown_pct?: string | null;
+  trades?: number | null;
+  total_pnl?: string | null;
+}
+
+export interface RicercaCandidata {
+  ref: string;
+  nome: string;
+  descrizione: string;
+  stato: "in_attesa" | "in_prova" | "proposta" | "ritirata" | "scaduta";
+  motivo: string | null;
+  strategia: string;
+  params: Record<string, unknown>;
+  simboli: string[];
+  valuta: string;
+  genitore_ref: string | null;
+  notte: string;
+  metriche: {
+    oos?: RicercaOos;
+    /** the candidate's own parameters through the same windows (`oos`: the selection procedure) */
+    oos_parametri?: RicercaOos | null;
+    finestre_positive?: string;
+    genitore_oos?: RicercaOos | null;
+    compra_tieni_oos?: RicercaOos | null;
+    [k: string]: unknown;
+  };
+  controlli: Record<string, boolean | null>;
+  dsr: number;
+  criteri: LabCriteria | null;
+  portafoglio: { id: string; name: string } | null;
+  in_attesa_dal: string;
+  in_prova_dal: string | null;
+  proposta_at: string | null;
+  approvata_at: string | null;
+  reale_dal: string | null;
+  chiusa_at: string | null;
+}
+
+export interface RicercaFamiglia {
+  chiave: string;
+  nome: string;
+  tipo: string;
+  strategia: string;
+  simboli: string[];
+  motivo: string | null;
+  quando: string | null;
+  prove_totali: number;
+  suggerita_da: string | null;
+  nota: string | null;
+  ultima_notte: string | null;
+}
+
+export interface RicercaOverview {
+  notti: RicercaNotte[];
+  candidate: RicercaCandidata[];
+  attesa: RicercaCandidata[];
+  in_prova: RicercaCandidata[];
+  non_funziona: RicercaFamiglia[];
+  suggerite: RicercaFamiglia[];
+  soglie: Record<string, number | string>;
+}

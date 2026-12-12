@@ -53,6 +53,10 @@ get_earnings_brief (use n. 7 of the 16 GB card, 11/12: the local model's «prima
 roles that read get_earnings_calendar (PM, RM, Market Analyst, News Analyst). Each agent sees only its own portfolios'
 positions and stops and its own watchlists (owner decision of 11/12).
 
+The «Ricerca notturna» (spec 2026-12-12-ricerca-notturna-design, approved by the owner 12/12):
+get_research_candidates (read only) to the CEO and the Sperimentatore; add_research_family (a family for the next
+nights; writes only the Ricerca's table) to the Sperimentatore.
+
 The Sperimentatore (spec 2026-12-05-strategie-sperimentali, role «experimenter»): writes the
 code of the lab strategies and proposes the Laboratorio's orders. It gets COMMON, the
 Quant's read and research tools (no run_backtest & co. on the built-in types: run_walk_forward
@@ -126,6 +130,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_active_signals",
         "get_lab_status", "get_lab_code",
         "get_news_europa",  # 11/12 uso 5 (owner decision: the CEO too, read only)
+        "get_research_candidates",  # 12/12 Ricerca notturna (read only)
     },
     "portfolio_manager": COMMON | _ALERTS | _WATCH | _STORICO | _CALLS | {
         "get_positions", "get_performance", "get_transactions", "list_orders", "get_order",
@@ -207,6 +212,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "screen", "get_fundamentals", "get_dividends", "get_performance", "check_tradable",
         "get_positions", "get_target_cost_check", "get_market_link", "get_trend_status",
         "get_active_signals", "preview_order",
+        "get_research_candidates", "add_research_family",  # 12/12 Ricerca notturna
     },
 }
 

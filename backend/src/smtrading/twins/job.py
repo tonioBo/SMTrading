@@ -95,28 +95,37 @@ class TwinsJob:
         done: list[dict] = []
         for twin, original in pairs:
             plans, notes = plans_for(approved, original.id)
-            try:
-                async with self._sm() as session:
-                    canceled = await cancel_stale_entries(session, twin, plans)
-                    closed = await close_stale_positions(session, self._router, twin, plans,
-                                                         now)
-                    await self._commit(session)
-                if canceled or closed:
-                    log.info("twin %s: strategy no longer approved: entries canceled %s, "
-                             "positions closed at the next session %s", twin.name, canceled,
-                             closed)
-            except Exception:
-                log.exception("twin %s: stale entries not canceled", twin.name)
-            for market, symbols in (await self._markets(twin, plans)).items():
-                try:
-                    out = await self._market(twin, original, market, symbols, plans, notes,
-                                             now)
-                except Exception:
-                    log.exception("twin %s: evaluation of %s failed", twin.name, market)
-                    continue
-                if out is not None:
-                    done.append(out)
+            done += await self.run_pair(twin, original, plans, notes, now)
         return {"twins": len(pairs), "evaluated": len(done)}
+
+    async def run_pair(self, twin, original, plans: list[Plan], notes: list[str],
+                       now: datetime) -> list[dict]:
+        """One pass of one portfolio run like a twin: its stale entries canceled, its positions
+        no longer among `plans` closed, each due market evaluated (also the Ricerca
+        notturna's hidden test portfolios: `original` is then the portfolio itself)."""
+        done: list[dict] = []
+        try:
+            async with self._sm() as session:
+                canceled = await cancel_stale_entries(session, twin, plans)
+                closed = await close_stale_positions(session, self._router, twin, plans,
+                                                     now)
+                await self._commit(session)
+            if canceled or closed:
+                log.info("twin %s: strategy no longer approved: entries canceled %s, "
+                         "positions closed at the next session %s", twin.name, canceled,
+                         closed)
+        except Exception:
+            log.exception("twin %s: stale entries not canceled", twin.name)
+        for market, symbols in (await self._markets(twin, plans)).items():
+            try:
+                out = await self._market(twin, original, market, symbols, plans, notes,
+                                         now)
+            except Exception:
+                log.exception("twin %s: evaluation of %s failed", twin.name, market)
+                continue
+            if out is not None:
+                done.append(out)
+        return done
 
     async def _markets(self, twin, plans: list[Plan]) -> dict[str, list[str]]:
         """market -> the plans' symbols of that market (held and resting symbols make a

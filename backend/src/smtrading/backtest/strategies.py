@@ -29,6 +29,9 @@ normalised params whenever `max_atr_pct` or `atr_stop` is given.
 Trend filter for every strategy but buy_and_hold (until 05/12 rsi_reversion only):
 `sma_filter` (n > 0) turns a buy into hold unless the close is above SMA(n) on that bar.
 
+`combinata` (12/12/2026, Ricerca notturna: `backtest.combinata`) has categorical parameters
+(`entrata`, `uscita`: one of `strategy_types.CHOICES`).
+
 The types added on 05/12/2026 (bollinger, keltner, macd_cross, volume_breakout,
 stochastic, ibs, down_streak, high_52w, supertrend, turn_of_month) live in
 `backtest.strategy_types`, with the same contract.
@@ -108,6 +111,10 @@ def _dec(v: Any, name: str, lo: int = 0, hi: int = 100) -> Decimal:
 
 
 def _norm(name: str, value: Any, default: Any) -> Any:
+    if name in extra.CHOICES:  # a categorical parameter (combinata's pieces)
+        if not isinstance(value, str) or value not in extra.CHOICES[name]:
+            raise _invalid(f"{name} must be one of {list(extra.CHOICES[name])}", field=name)
+        return value
     kind = _KINDS.get(name)
     if kind == "int0":
         return _int(value, name, lo=0)

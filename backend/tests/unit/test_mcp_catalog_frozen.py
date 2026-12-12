@@ -112,12 +112,16 @@ the cards also cover the agents' watchlists, lists `liste` and that positions an
 the agent's own portfolios only; schema unchanged.
 11/12/2026 (owner decision of 11/12, branch fix/obiettivi-flussi): get_goals's description lists flows_eur, change_eur
 and capital_eur and says pct, target_eur and gap_eur are net of the period's deposits and withdrawals; schema
-unchanged."""
+unchanged.
+12/12/2026 (the «Ricerca notturna», spec 2026-12-12-ricerca-notturna-design approved by the owner, branch
+feat/ricerca-notturna): get_research_candidates (read only: candidates, nights, «non funziona» list) for the CEO and
+the Sperimentatore; add_research_family (a family for the next nights, writes only the Ricerca's table) for the
+Sperimentatore; Italian descriptions (after the final review: `oos_parametri` and the second-period note)."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "73a2db61378211c49b7d914225b9475f7dab6190d769fed5beff4d06d312a6c0"
+FROZEN_FINGERPRINT = "771dfc8c16a0ca21c954029da9061902060a74839daadfecf65797c0a8ce14b3"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

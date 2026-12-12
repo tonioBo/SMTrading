@@ -1,0 +1,121 @@
+"""The worker job «ricerca notturna» (the worker has the market data, the order engine and Telegram; the `ricerca`
+container only searches). Every TICK_S:
+
+1. admissions (`prove_vive.ammetti`);
+2. each hidden test portfolio is run like a twin (`TwinsJob.run_pair`) on its candidate's plan: the backtester's
+   signals on the closed daily bars, the orders for the next open; a candidate no longer in test (`ritirata`,
+   `scaduta`) still holding a position or a resting order gets no plan, so its positions are closed;
+3. the judgement (`giudizio.giudica`);
+4. after RAPPORTO (Rome) the morning report of the night ended this morning, once (`job_runs`), when the night's
+   row is no longer `in_corso`."""
+
+import asyncio
+import logging
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from smtrading.activity.models import ActivityLevel
+from smtrading.engine.models import OPEN_STATUSES, Order
+from smtrading.events import dispatch_post_commit
+from smtrading.jobs.runs import run_job_once
+from smtrading.portfolios.models import Portfolio, PortfolioStatus
+from smtrading.positions.models import Position
+from smtrading.ricerca import giudizio, prove_vive, rapporto, soglie
+from smtrading.ricerca.models import IN_PROVA, PROPOSTA, RicercaCandidata, RicercaNotte
+from smtrading.telegram.outbox import enqueue
+from smtrading.telegram.render import split_message
+from smtrading.twins.job import TwinsJob
+from smtrading.worker.jobstate import job_tick
+
+log = logging.getLogger("smtrading.ricerca")
+
+TICK_S = 300
+JOB_RAPPORTO = "ricerca.rapporto"
+SOURCE = "system:ricerca"
+CATEGORY = "ricerca"
+
+
+class RicercaJob:
+    def __init__(self, sessionmaker: async_sessionmaker[AsyncSession], router: Any, redis=None, *,
+                 clock: Callable[[], datetime] = lambda: datetime.now(UTC), tick_s: float = TICK_S) -> None:
+        self._sm, self._router, self._redis, self._clock, self._tick_s = sessionmaker, router, redis, clock, tick_s
+        self._twins = TwinsJob(sessionmaker, router, redis, clock=clock)
+
+    async def run(self) -> None:
+        while True:
+            info = None
+            try:
+                info = await self.tick()
+            except Exception:
+                log.exception("ricerca: pass failed")
+            await job_tick(info)
+            await asyncio.sleep(self._tick_s)
+
+    async def _commit(self, session: AsyncSession) -> None:
+        await session.commit()
+        await dispatch_post_commit(session, self._redis)
+
+    async def tick(self) -> dict[str, Any]:
+        now = self._clock()
+        async with self._sm() as s:
+            admitted = await prove_vive.ammetti(s, now)
+            await self._commit(s)
+        evaluated = 0
+        for portfolio, plans in await self._portafogli():
+            try:
+                evaluated += len(await self._twins.run_pair(portfolio, portfolio, plans, [], now))
+            except Exception:
+                log.exception("ricerca: test portfolio %s not evaluated", portfolio.name)
+        async with self._sm() as s:
+            changes = await giudizio.giudica(s, self._router, now.astimezone(soglie.ROMA).date(), now)
+            await self._commit(s)
+        for line in changes:
+            log.info("ricerca: %s", line)
+        sent = await self._rapporto(now)
+        return {"ammesse": len(admitted), "valutazioni": evaluated, "cambi": len(changes), "rapporto": sent}
+
+    async def _portafogli(self) -> list[tuple[Portfolio, list]]:
+        out = []
+        async with self._sm() as s:
+            rows = list(await s.scalars(select(RicercaCandidata).where(
+                RicercaCandidata.portafoglio_id.is_not(None)).order_by(RicercaCandidata.id)))
+            for c in rows:
+                p = await s.get(Portfolio, c.portafoglio_id)
+                if p is None or p.status == PortfolioStatus.archived:
+                    continue
+                if c.stato in (IN_PROVA, PROPOSTA):
+                    try:
+                        out.append((p, [prove_vive.piano(c)]))
+                    except Exception:
+                        log.exception("ricerca: %s has no valid plan", c.ref)
+                    continue
+                busy = await s.scalar(select(Position.symbol).where(
+                    Position.portfolio_id == p.id, Position.qty != 0).limit(1)) or await s.scalar(
+                    select(Order.id).where(Order.portfolio_id == p.id, Order.status.in_(OPEN_STATUSES)).limit(1))
+                if busy:
+                    out.append((p, []))
+        return out
+
+    async def _rapporto(self, now: datetime) -> bool:
+        local = now.astimezone(soglie.ROMA)
+        if local.time() < soglie.RAPPORTO:
+            return False
+        notte = local.date() - timedelta(days=1)
+        async with self._sm() as s:
+            row = await s.get(RicercaNotte, notte)
+            if row is None or row.stato == "in_corso":
+                return False
+            if not await run_job_once(s, JOB_RAPPORTO, notte.isoformat()):
+                return False
+            candidate = list(await s.scalars(select(RicercaCandidata).where(RicercaCandidata.notte == notte)))
+            proposte = list(await s.scalars(select(RicercaCandidata).where(
+                RicercaCandidata.proposta_at >= now - timedelta(days=1))))
+            text = rapporto.testo(row, candidate, row.scartate, proposte)
+            for part, entities in split_message(text):
+                await enqueue(s, source=SOURCE, category=CATEGORY, level=ActivityLevel.info, text=part, entities=entities)
+            await self._commit(s)
+        return True

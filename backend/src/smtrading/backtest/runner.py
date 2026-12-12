@@ -156,6 +156,21 @@ async def check_request(
     return tf, names
 
 
+def rule_in_currency(rule: FeeRuleData, currency: str, rate: Decimal) -> FeeRuleData:
+    """`rule` in `currency` at `rate` (rule currency → currency): fixed fee, min/max and tier bounds converted, the
+    schedule's fx_pct added to the percentage (a cross-currency trade). Also the Ricerca notturna's."""
+    fx = rule.fx_pct
+
+    def conv(v: Decimal | None) -> Decimal | None:
+        return None if v is None else v * rate
+
+    tiers = None if rule.tiers is None else tuple(
+        Tier(up_to=conv(t.up_to), pct=t.pct + fx) for t in rule.tiers
+    )
+    return replace(rule, currency=currency, fixed=rule.fixed * rate, pct=rule.pct + fx,
+                   min_fee=conv(rule.min_fee), max_fee=conv(rule.max_fee), tiers=tiers)
+
+
 class BacktestRunner:
     """Runs queued `model` rows (Backtest here; research_runner.ResearchRunner reuses the
     lifecycle for ResearchRun with its own `_compute`)."""
@@ -323,16 +338,7 @@ class BacktestRunner:
         except SMTError:
             warnings.append(f"fee_currency_unconverted:{rule.currency}->{currency}")
             return rule
-        fx = rule.fx_pct
-
-        def conv(v: Decimal | None) -> Decimal | None:
-            return None if v is None else v * rate
-
-        tiers = None if rule.tiers is None else tuple(
-            Tier(up_to=conv(t.up_to), pct=t.pct + fx) for t in rule.tiers
-        )
-        return replace(rule, currency=currency, fixed=rule.fixed * rate, pct=rule.pct + fx,
-                       min_fee=conv(rule.min_fee), max_fee=conv(rule.max_fee), tiers=tiers)
+        return rule_in_currency(rule, currency, rate)
 
     async def _finish(self, backtest_id: UUID, *, result: dict | None = None,
                       warnings: list[str] | None = None, error: str | None = None) -> None:
