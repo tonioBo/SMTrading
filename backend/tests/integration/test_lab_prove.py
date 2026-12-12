@@ -361,3 +361,29 @@ async def test_job_ends_the_trial_closes_and_archives(sm):
         assert t.archiviata_at is not None
         assert (await s.get(Portfolio, t.portfolio_id)).status == PortfolioStatus.archived
     assert o.id is not None
+
+
+# -- the criteria read the trial portfolio only ---------------------------------------------------------------------
+
+async def test_criteria_of_a_sperimentale_read_its_trial_portfolio_only(db_session):
+    from smtrading.lab.criteria import lab_criteria
+    s, qs = db_session, _mkt()
+    ceo = await _ceo(s)
+    started = datetime.now(UTC) - timedelta(days=1)
+    await _status(s, ceo, "LAB-1", "sperimentale", started - timedelta(days=40))
+    await prove.apri_e_chiudi(s, started, await lab_lifecycle(s), {})
+    t = await _trial(s)
+    for side, coid_ in ((OrderSide.buy, coid(date(2026, 11, 24), "buy", SYM, "LAB-1")),
+                        (OrderSide.sell, coid(date(2026, 11, 25), "sell", SYM, "LAB-1"))):
+        await place_order(s, qs, PlaceOrderRequest(portfolio_id=t.portfolio_id, symbol=SYM, side=side,
+                                                   type=OrderType.market, qty=D(2), source=SOURCE,
+                                                   client_order_id=coid_), now=OPEN_WED)
+    other = await create_portfolio(s, name=f"Altro {uuid.uuid4().hex[:6]}", initial_cash=D(10000))
+    for side, coid_ in ((OrderSide.buy, "LAB-1"), (OrderSide.sell, "LAB-1-out")):
+        await place_order(s, qs, PlaceOrderRequest(portfolio_id=other.id, symbol=SYM, side=side,
+                                                   type=OrderType.market, qty=D(1), source="system",
+                                                   client_order_id=coid_), now=OPEN_WED)
+    states = await lab_lifecycle(s)
+    c = (await lab_criteria(s, qs, {"LAB-1": states["LAB-1"]}, datetime.now(UTC).date()))["LAB-1"]
+    assert c.closed_trades == 1  # the trial's round trip; the old trades elsewhere do not count
+    assert c.trading_days <= 2  # the clock restarted at the trial's start
