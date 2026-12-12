@@ -192,12 +192,17 @@ async def test_retired_lab_ref_refused_on_a_real_linked_portfolio(db_session, wo
     assert e.value.code == ErrorCode.FORBIDDEN and "non attiva" in e.value.message
 
 
-async def test_new_reale_allowed_on_a_real_linked_portfolio(db_session, world):
+async def test_new_reale_on_a_real_linked_portfolio_only_with_the_owner_yes(db_session, world):
     from smtrading.lab.rules import check_lab_entry
     agent, _, other = world
     await _status(db_session, agent, "LAB-1", "new_reale")
     await _real_linked(db_session, other)
     await _proposal(db_session, agent, other, "PROP-P-20261110-1500-10", "LAB-1")
+    with pytest.raises(SMTError) as e:
+        await check_lab_entry(db_session, other, "PROP-P-20261110-1500-10")
+    assert e.value.code == ErrorCode.FORBIDDEN and "sì di Matteo" in e.value.message
+    from smtrading.consensi import service as consensi
+    await consensi.si(db_session, "LAB-1", "matteo@example.com", D(500), datetime.now(UTC))
     await check_lab_entry(db_session, other, "PROP-P-20261110-1500-10")
 
 

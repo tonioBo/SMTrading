@@ -277,3 +277,6 @@ Sola lettura per gli utenti del portale; le decisioni restano a CEO e Sperimenta
   portafogli di prova), decisione del CEO con avviso su Telegram. Da quel momento la gabbia è nel percorso del
   denaro vero: sorveglianza dedicata nel giro dei 20 minuti e in Salute del sistema, avviso immediato se si
   ferma.
+  **Aggiornato il 12/12/2026 23:20 e 23:40 (decisione di Matteo)**: `new_reale` del CEO è solo una richiesta. Sui conti
+  reali la strategia entra solo col sì di Matteo nel portale (codice TOTP), fino a un importo massimo in euro che scrive
+  lui; il sì cade se la strategia lascia `new_reale`. Regole in `2026-12-12-ricerca-notturna-design.md`.

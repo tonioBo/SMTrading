@@ -14,9 +14,11 @@ of the candidate's out-of-sample trades):
   with enough trades, else «non provata abbastanza» (the family's verdict unchanged: it may come back);
 - `proposta` unanswered for SCADENZA_PROPOSTA_GIORNI → `ritirata` «proposta senza risposta del CEO»;
 - `proposta`: the CEO's approval of the ref (approvata / modificata) → `approvata_at`; a later respinta or revocata →
-  `ritirata`; a «modificata» of the parent adopting it (`regole.adottata`) → `approvata_at`, the second period
-  starts and the parent stays off the real accounts until it ends (`regole`); approved and 20 more trading days with
-  the criteria still met → `reale_dal` (real accounts allowed, `regole`).
+  `ritirata`; an approval of the parent adopting it (`regole.adottata`) → `approvata_at`, the second period starts
+  and the parent stays off the real accounts until the owner's yes (`regole`); approved and 20 more trading days
+  with the criteria still met → ready for the real accounts: the owner is asked, once, on Telegram
+  (`consensi.service.chiedi`). Nothing here admits a strategy to the real accounts: only his yes in the portal does
+  (owner decision 12/12 23:20).
 
 The caller commits."""
 
@@ -30,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.agents.models import Agent
 from smtrading.common.errors import SMTError
+from smtrading.consensi import service as consensi
 from smtrading.engine.quotesource import QuoteSource
 from smtrading.events import notify
 from smtrading.lab.criteria import MIN_TRADES, Criteria, TradeResult, measure
@@ -113,9 +116,18 @@ def testo_proposta(c: RicercaCandidata, crit: Criteria) -> str:
             f"({crit.closed_trades} operazioni, netto {_euro(crit.net_pnl_eur)}).")
     if c.genitore_ref:
         return (f"{head} Messa a punto di {c.genitore_ref} ({c.descrizione}), proposta come strategia nuova {c.ref}: "
-                f"segue gli stessi due periodi di una strategia nuova, sui conti reali solo dopo il secondo periodo.")
+                f"segue gli stessi due periodi di una strategia nuova, sui conti reali solo dopo il secondo periodo e "
+                f"col sì di Matteo nel portale.")
     return (f"{head} Proposta come strategia nuova {c.ref}: {c.descrizione}. Segue gli stessi due periodi di ogni "
-            f"strategia nuova: sui conti reali solo dopo il secondo periodo.")
+            f"strategia nuova: sui conti reali solo dopo il secondo periodo e col sì di Matteo nel portale.")
+
+
+def testo_reale(c: RicercaCandidata, crit: Criteria) -> str:
+    perche = (f"Ha superato anche il secondo periodo di prova: {crit.trading_days} giorni di borsa, "
+              f"{crit.closed_trades} operazioni chiuse, guadagno netto {_euro(crit.net_pnl_eur)}.")
+    if c.genitore_ref:
+        perche += f" È una messa a punto di {c.genitore_ref}."
+    return consensi.testo_richiesta(c.ref, c.nome, perche)
 
 
 def media_scalata(media: Decimal | None, n_simboli: int, max_pct: Decimal | None,
@@ -207,14 +219,17 @@ async def giudica(session: AsyncSession, qs: QuoteSource, today: date, now: date
             continue
         if c.approvata_at is None and c.genitore_ref:
             found = await regole.adottata(session, c.genitore_ref)
-            if found is not None and found[0].id == c.id:
+            if found is not None and found.id == c.id:
                 # owner 12/12: the same second period as a RIC-n approved as new (the real-account gate waits)
                 c.approvata_at = now
                 c.motivo = f"adottata come modificata di {c.genitore_ref}: secondo periodo in corso"
                 out.append(f"{c.ref}: adottata come modificata di {c.genitore_ref}")
                 continue
-        if c.approvata_at is not None and c.reale_dal is None and crit.reale_ready:
-            c.reale_dal = now
-            out.append(f"{c.ref}: secondo periodo superato, ammessa sui conti reali")
+        if c.approvata_at is not None and crit.reale_ready:
+            why = await regole.non_approvata(session, c)
+            if why is not None:
+                c.motivo = f"secondo periodo superato, ma {why}"
+            elif await consensi.chiedi(session, c.ref, c.approvata_at, now, testo_reale(c, crit)):
+                out.append(f"{c.ref}: secondo periodo superato, aspetta il sì di Matteo per i conti reali")
     await session.flush()
     return out

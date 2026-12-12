@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.backtest import combinata, strategies
 from smtrading.common.errors import ErrorCode, SMTError
+from smtrading.consensi import service as consensi
 from smtrading.instruments.models import Instrument
 from smtrading.mcp.dto import to_jsonable
 from smtrading.portfolios.models import Portfolio
@@ -40,15 +41,17 @@ def _notte(n: RicercaNotte) -> dict:
             "secondi": n.secondi, "processi": n.processi, "avvisi": n.avvisi or []}
 
 
-def _candidata(c: RicercaCandidata, portfolios: dict) -> dict:
+def _candidata(c: RicercaCandidata, portfolios: dict, consensi_: dict) -> dict:
     p = portfolios.get(c.portafoglio_id)
+    consenso = consensi_.get(c.ref)
     return {"ref": c.ref, "nome": c.nome, "descrizione": c.descrizione, "stato": c.stato, "motivo": c.motivo,
             "strategia": c.strategia, "params": c.params, "simboli": c.simboli, "valuta": c.valuta,
             "genitore_ref": c.genitore_ref, "notte": c.notte, "metriche": c.metriche, "controlli": c.controlli,
             "dsr": c.dsr, "criteri": c.criteri,
             "portafoglio": {"id": p.id, "name": p.name} if p is not None else None,
             "in_attesa_dal": c.in_attesa_dal, "in_prova_dal": c.in_prova_dal, "proposta_at": c.proposta_at,
-            "approvata_at": c.approvata_at, "reale_dal": c.reale_dal, "chiusa_at": c.chiusa_at}
+            "approvata_at": c.approvata_at, "chiusa_at": c.chiusa_at, "consenso": consenso,
+            "reale_dal": consenso["deciso_at"] if consenso and consenso["stato"] == "si" else None}
 
 
 def _famiglia(f: RicercaFamiglia) -> dict:
@@ -68,7 +71,9 @@ def soglie_dto() -> dict:
             "capitale": soglie.CAPITALE}
 
 
-async def panoramica(session: AsyncSession, *, stato: str | None = None, now: datetime | None = None) -> dict:
+async def panoramica(session: AsyncSession, *, stato: str | None = None, now: datetime | None = None,
+                     portale: bool = True) -> dict:
+    """`portale` False for the agents: without who answered for the real accounts."""
     now = now or datetime.now(UTC)
     if stato is not None and stato not in STATI:
         raise _invalid("stato", f"stato: uno di {', '.join(STATI)}")
@@ -82,6 +87,9 @@ async def panoramica(session: AsyncSession, *, stato: str | None = None, now: da
     pids = {c.portafoglio_id for c in cands + live if c.portafoglio_id}
     portfolios = {p.id: p for p in await session.scalars(select(Portfolio).where(Portfolio.id.in_(pids)))} \
         if pids else {}
+    risposte = {c.ref: consensi.dto(await consensi.stato(session, c.ref), portale=portale)
+                for c in {c.id: c for c in cands + live}.values()
+                if c.stato == PROPOSTA and c.approvata_at is not None}
     attesa = sorted((c for c in live if c.stato == IN_ATTESA), key=lambda c: (-c.dsr, c.id))
     in_prova = sorted((c for c in live if c.stato in (IN_PROVA, PROPOSTA)), key=lambda c: c.id)
     dead = list(await session.scalars(select(RicercaFamiglia).where(
@@ -92,9 +100,9 @@ async def panoramica(session: AsyncSession, *, stato: str | None = None, now: da
                                      .order_by(RicercaFamiglia.creata_at.desc()).limit(50)))
     return to_jsonable({
         "notti": [_notte(n) for n in notti],
-        "candidate": [_candidata(c, portfolios) for c in cands],
-        "attesa": [_candidata(c, portfolios) for c in attesa],
-        "in_prova": [_candidata(c, portfolios) for c in in_prova],
+        "candidate": [_candidata(c, portfolios, risposte) for c in cands],
+        "attesa": [_candidata(c, portfolios, risposte) for c in attesa],
+        "in_prova": [_candidata(c, portfolios, risposte) for c in in_prova],
         "non_funziona": [_famiglia(f) for f in dead],
         "suggerite": [_famiglia(f) for f in sug],
         "soglie": soglie_dto(),

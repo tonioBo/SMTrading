@@ -506,6 +506,22 @@ async def _check_lab(session: AsyncSession, req: PlaceOrderRequest,
     await check_ricerca_entry(session, portfolio, req.client_order_id)
 
 
+async def _check_importo(session: AsyncSession, qs: QuoteSource, req: PlaceOrderRequest, portfolio: Portfolio,
+                         instrument: Instrument, *, changing: Order | None = None, redis=None) -> None:
+    """The owner's maximum amount for a RIC-n / LAB-n strategy on the real accounts (smtrading.consensi.importo), on
+    an agent's entry; `changing`: the waiting order being changed into `req`."""
+    if req.source != "agent" or req.reduce_only or req.side != OrderSide.buy:
+        return
+    from smtrading.consensi.importo import controlla
+    await controlla(
+        session, qs, portfolio=portfolio, instrument=instrument, client_order_id=req.client_order_id,
+        escluso=changing.id if changing is not None else None, redis=redis,
+        ordine=Order(symbol=instrument.symbol, side=req.side, type=req.type, qty=req.qty, notional=req.notional,
+                     limit_price=req.limit_price, stop_price=req.stop_price,
+                     filled_qty=changing.filled_qty if changing is not None else Decimal(0),
+                     avg_fill_price=changing.avg_fill_price if changing is not None else None))
+
+
 async def _admit(
     session: AsyncSession, qs: QuoteSource, req: PlaceOrderRequest, now: datetime | None,
     redis=None, *, check: bool = True, entry: bool = True,
@@ -552,6 +568,7 @@ async def _admit(
             await _check_duplicate_proposal(session, req, portfolio.id, now)
     if entry:
         await _check_lab(session, req, portfolio)
+        await _check_importo(session, memo, req, portfolio, instrument, redis=redis)
     _check_day_trade(req, portfolio, instrument)
     adm.req = dataclasses.replace(
         sized, valid_until=_resolve_valid_until(req.valid_until, instrument, now))
@@ -1025,6 +1042,7 @@ async def preview_order(
         ensure_not_archived(portfolio)
         await _check_lab(session, req, portfolio)
         instrument = await get_instrument(session, req.symbol)
+        await _check_importo(session, qs, req, portfolio, instrument, redis=redis)
         _resolve_valid_until(req.valid_until, instrument, now)
         market = market_status(instrument.market, now)
         refusal = await _broker_refusal(session, redis, portfolio, instrument, req.side,
@@ -1454,6 +1472,12 @@ async def modify_order(
                 validate_price(instrument, price)
         await _check_held_child_prices(session, order, req)
     else:
+        if any(v is not None and v > (getattr(order, k) or 0) for k, v in changes.items()):
+            # a bigger or dearer entry of an agent: its strategy's gates again (a smaller one always passes)
+            entry = dataclasses.replace(req, source=order.source, client_order_id=order.client_order_id,
+                                        reduce_only=order.reduce_only)
+            await _check_lab(session, entry, portfolio)
+            await _check_importo(session, qs, entry, portfolio, instrument, changing=order, redis=redis)
         market = market_status(instrument.market, now or datetime.now(UTC))
         check = await _run_check(
             session, MemoQuoteSource.wrap(qs), req, portfolio, instrument, market, redis,

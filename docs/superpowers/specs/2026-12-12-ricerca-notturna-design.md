@@ -62,7 +62,8 @@ Non funziona (ultimi 30 giorni): incroci di medie veloci (<10) su ETF · 18 nott
    the candidate's rules every trading day with the backtester's rules. After **20 trading days** a candidate whose
    live results respect the lab's promotion criteria (`lab.criteria`) is proposed to the CEO through the usual path
    (an LLM-free proposal in the CEO's inbox, as for the lab); one that fails them is retired and goes to «non
-   funziona». **From there the CEO decides alone, real money included** (owner, 12/12 00:15: «non serve un mio sì,
+   funziona». **Superseded for real money by the owner's decision of 12/12 23:20, see «Owner decision 12/12 23:20».**
+   From there the CEO decides alone, real money included (owner, 12/12 00:15: «non serve un mio sì,
    basta il CEO»): the same lifecycle as the lab strategies (`lab.lifecycle`: «new» on test portfolios, then
    «new_reale» on real-account portfolios after the second period without a failed night), always inside the
    existing risk limits of each portfolio (risk profile, goals' max_loss, halts, quotas) — this project changes none
@@ -126,7 +127,28 @@ The Sperimentatore keeps its role: it can **add families to try** (a short list 
 - New strategies too, not only tuning.
 - No fixed number per night; Telegram shows the top 3, the portal everything; max 3 new per week into test.
 - A candidate that passes enters a test portfolio on its own; after 20 trading days the CEO decides alone, real money
-  included, through the lab lifecycle and inside the existing risk limits (12/12 00:15).
+  included, through the lab lifecycle and inside the existing risk limits (12/12 00:15). **Superseded for real money
+  by the next section.**
+
+## Owner decision 12/12 23:20 and 23:40: real money only with Matteo's yes, up to an amount
+
+Supersedes «the CEO decides alone, real money included» (12/12 00:15), here and in builder-check 1. The same rule, with
+the same table, service, endpoint and dialog (`smtrading.consensi`), holds for the Laboratorio's LAB-n.
+
+- **The request.** RIC-n: still approved by the CEO and the second period passed. LAB-n: the CEO's `new_reale`. Either
+  only asks: a row in `consensi_reali` (one per approval / per `new_reale`) and one Telegram message to the owner.
+- **The yes.** Only in the portal, by an admin with the TOTP (`POST /api/conti-reali/{ref}/si`), with a **maximum
+  amount in EUR** written each time (no default); a new amount needs the TOTP again. No or revoke: `/no`, admin login.
+  Who and when are stored and audited. No MCP tool or agent can write it. It falls with the approval or with
+  `new_reale`: a new one needs a new yes.
+- **Until then** an agent's entry on a portfolio linked to a real account is refused: for the RIC-n / LAB-n, for the
+  parent the candidate tunes, for a new ref naming it or with the same type and parameters on its symbols. Test
+  portfolios are unchanged; exits are never blocked.
+- **The amount** is an additional limit, checked at every agent's entry and when a waiting order grows: open positions
+  on all the real portfolios together (cost or market, the higher) + waiting buys + the new order. Copies and parent
+  share the original's amount; what a parent had open before adopting the candidate counts in full. Price, exchange
+  rate or strategy of a position unknown: refused. One order at a time per strategy (row lock).
+- A revoke does not cancel orders already sent nor close positions.
 
 ## Builder-check answers (my calls, 12/12 00:20; the owner delegated technical decisions)
 

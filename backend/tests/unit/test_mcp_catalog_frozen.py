@@ -119,12 +119,15 @@ the Sperimentatore; add_research_family (a family for the next nights, writes on
 Sperimentatore; Italian descriptions (after the final review: `oos_parametri` and the second-period note).
 12/12/2026 (the Laboratorio's trials, spec 2026-12-12-lab-portafogli-per-strategia approved by the owner, branch
 feat/lab-portafogli): get_lab_status's description lists `trial` (the hidden portfolio where SMTrading runs a
-sperimentale strategy, the criteria measured there)."""
+sperimentale strategy, the criteria measured there).
+12/12/2026 (owner decisions of 12/12 23:20 and 23:40, branch feat/ricerca-si-proprietario): the descriptions of
+get_research_candidates and get_lab_status say that real accounts need the owner's yes in the portal, with a maximum
+amount (`consenso`); schemas unchanged."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "6782c041a0bc67fa8c3942ebfcf5ecdb683fa6d4b1a08f2e2a5a4d619df686de"
+FROZEN_FINGERPRINT = "f5b2382cbb775b949e116fef3c3113f013339dd2f329d951b3897da950623aa3"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

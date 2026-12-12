@@ -51,7 +51,7 @@ _MAX_PARENTS = 5
 
 def _ref(value: Any) -> str | None:
     if isinstance(value, str):
-        m = STRATEGY_REF.fullmatch(value.strip())
+        m = STRATEGY_REF.fullmatch(value.strip().upper())  # «ric-1» must not skip the strategy's gates
         return m.group(0) if m else None
     return None
 

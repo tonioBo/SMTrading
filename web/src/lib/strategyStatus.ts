@@ -12,7 +12,7 @@ const STRATEGY_STATUS: Record<string, { label: string; tone: StatusTone }> = {
   in_prova: { label: "in prova", tone: "info" },
   sperimentale: { label: "sperimentale", tone: "warn" },
   new: { label: "new", tone: "ok" },
-  new_reale: { label: "new · conto reale", tone: "ok" },
+  new_reale: { label: "new · chiede il conto reale", tone: "ok" },
   ritirata: { label: "ritirata", tone: "neutral" },
 };
 

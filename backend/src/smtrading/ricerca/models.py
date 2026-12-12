@@ -6,7 +6,8 @@
   when it was last tried; suggested families (`suggerita_da`) wait here too.
 - `ricerca_prove`: one row per tried grid point (pruned after PRUNE_GIORNI days).
 - `ricerca_candidate`: the candidates (ref RIC-n), their state in_attesa | in_prova | proposta | ritirata | scaduta,
-  the hidden test portfolio, the out-of-sample numbers and checks, the live criteria."""
+  the hidden test portfolio, the out-of-sample numbers and checks, the live criteria. `reale_dal` is no longer read
+  nor written: the owner's yes for the real accounts is in `consensi_reali` (owner decision 12/12 23:20)."""
 
 import uuid
 from datetime import date, datetime

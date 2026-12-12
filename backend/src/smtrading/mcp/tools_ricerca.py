@@ -14,7 +14,7 @@ from smtrading.ricerca import vista
 
 
 async def _get(ctx: ToolCtx, stato: Any) -> dict:
-    data = await vista.panoramica(ctx.session, stato=stato or None)
+    data = await vista.panoramica(ctx.session, stato=stato or None, portale=False)
     return {k: data[k] for k in ("candidate", "in_prova", "non_funziona", "notti", "soglie")}
 
 
@@ -36,9 +36,13 @@ def register(mcp: MCPServer) -> None:
         criteri (la prova dal vivo sul portafoglio nascosto: giorni, operazioni, netto, drawdown), portafoglio}] (le
         più recenti prima), in_prova, non_funziona: [{chiave, nome, motivo, quando}] (famiglie scartate negli ultimi
         30 giorni: non riproporle), notti (le ultime 14), soglie}. `stato` filtra le candidate. Una candidata in
-        «proposta» ha superato 20 giorni di prova: il CEO decide (approvata RIC-n, oppure modificata della
-        strategia d'origine, che però salta il secondo periodo sui conti reali). Una RIC-n va sui conti reali solo
-        dopo il secondo periodo. Sola lettura."""
+        «proposta» ha superato 20 giorni di prova: il CEO decide da solo per i portafogli di prova (approvata RIC-n,
+        oppure modificata della strategia d'origine). Sui conti reali una RIC-n, o una strategia che ne segue le
+        regole, entra solo dopo il secondo periodo e col sì di Matteo nel portale, mai per decisione di un agente:
+        `consenso` {stato: attesa | si | no, motivo, chiesto_at, deciso_at, importo_eur} (null: non ancora pronta) lo
+        dice; senza «si» le entrate sono rifiutate (FORBIDDEN). `importo_eur` è il massimo che la strategia può avere
+        aperto su tutti i conti reali insieme (posizioni e acquisti in attesa): oltre, l'entrata è rifiutata
+        (RISK_LIMIT_EXCEEDED). Le uscite mai. Sola lettura."""
         return await run_tool("get_research_candidates", {"stato": stato}, lambda ctx: _get(ctx, stato))
 
     @mcp.tool(structured_output=False)

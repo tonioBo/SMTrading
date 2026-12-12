@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import type { ReactNode } from "react";
 import { useRicerca } from "@/api/hooks/ricerca";
 import type { RicercaCandidata, RicercaNotte, RicercaOos } from "@/api/types";
+import { ContiReali } from "@/components/ContiReali";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge, type StatusTone } from "@/components/StatusBadge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -135,8 +136,8 @@ function InProva({ c }: { c: RicercaCandidata }) {
           <span>{c.nome}</span>
         )}
         <StatusBadge tone={STATO[c.stato].tone}>{STATO[c.stato].label}</StatusBadge>
-        {c.reale_dal && <StatusBadge tone="ok">{`sui conti reali dal ${day(c.reale_dal)}`}</StatusBadge>}
       </div>
+      <ContiReali refName={c.ref} nome={c.nome} consenso={c.consenso} note={c.genitore_ref ? `È una messa a punto di ${c.genitore_ref}: se il CEO l'ha adottata lì, il tuo sì e l'importo valgono anche per ${c.genitore_ref}.` : undefined} />
       {k ? (
         <p className="text-sm">
           {`${k.trading_days} giorni su ${GIORNI_PROVA}, ${k.closed_trades} operazioni chiuse, netto ${formatDecimal(k.net_pnl_eur, 2)} €, calo massimo ${formatDecimal(k.max_drawdown_pct, 1)}%`}
@@ -158,7 +159,9 @@ export default function RicercaNotturna() {
       <p className="mb-4 text-sm text-muted-foreground">
         Ogni notte dalle 22:30 alle 06:30 SMTrading prova in massa varianti delle strategie approvate e combinazioni nuove
         sullo storico, con i controlli contro la fortuna. Le candidate migliori vanno in prova su un portafoglio nascosto
-        da 4.000 €; dopo 20 giorni di borsa con i criteri rispettati arrivano al CEO.
+        da 4.000 €; dopo 20 giorni di borsa con i criteri rispettati arrivano al CEO, che decide da solo per i portafogli di
+        prova. Sui conti reali serve il tuo sì: dopo altri 20 giorni buoni ricevi un avviso su Telegram e qui scegli tu se
+        ammetterle e fino a quanti euro.
       </p>
       {q.isLoading && <Empty>Caricamento…</Empty>}
       {q.isError && <Empty>Ricerca notturna non disponibile.</Empty>}

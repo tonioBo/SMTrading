@@ -242,8 +242,10 @@ class StrategyState:
     status: str  # approvata | modificata | respinta | sospesa | revocata
 
 
-async def _choose(session: AsyncSession) -> tuple[dict[str, _Chosen], dict[str, StrategyState]]:
-    """(the effective approval of each approved ref, the latest status of every ref)."""
+async def _choose(session: AsyncSession, *, ended: bool = False
+                  ) -> tuple[dict[str, _Chosen], dict[str, StrategyState]]:
+    """(the effective approval of each approved ref, the latest status of every ref). With `ended` an approval
+    ended by a sospesa / revocata / respinta is kept."""
     chosen: dict[str, _Chosen] = {}
     states: dict[str, StrategyState] = {}
     for d in await session.scalars(
@@ -257,7 +259,8 @@ async def _choose(session: AsyncSession) -> tuple[dict[str, _Chosen], dict[str, 
         states[ref] = StrategyState(
             ref, _text(d.subject) or (prev_state.name if keep_name else d.summary), status)
         if status not in APPROVALS:
-            chosen.pop(ref, None)
+            if not ended:
+                chosen.pop(ref, None)
             continue
         prev = chosen.get(ref) if status == MODIFIED else None
         details = d.details or {}
@@ -284,7 +287,21 @@ async def strategy_states(session: AsyncSession) -> dict[str, StrategyState]:
 
 
 async def _approved(session: AsyncSession) -> list[_Approved]:
-    chosen, _ = await _choose(session)
+    return await _resolve(session, (await _choose(session))[0])
+
+
+async def definition(session: AsyncSession, ref: str) -> _Approved | None:
+    """What `ref` is by the CEO's decisions (type, params, symbols, timeframe, resolved as for an approved strategy),
+    even when its approval has ended or its portfolios are archived; None when never approved."""
+    chosen, _ = await _choose(session, ended=True)
+    if ref not in chosen:
+        return None
+    [a] = await _resolve(session, {ref: chosen[ref]}, archived=True)
+    return a
+
+
+async def _resolve(session: AsyncSession, chosen: dict[str, _Chosen], *, archived: bool = False
+                   ) -> list[_Approved]:
     if not chosen:
         return []
     quant: dict[str, dict] = {}
@@ -331,7 +348,7 @@ async def _approved(session: AsyncSession) -> list[_Approved]:
             p = await session.get(Portfolio, pid)
             if p is not None:
                 portfolios.append(p)
-        if portfolios and all(p.status == PortfolioStatus.archived for p in portfolios):
+        if not archived and portfolios and all(p.status == PortfolioStatus.archived for p in portfolios):
             continue  # only on archived portfolios: gone
         out.append(_Approved(
             ref=ref,

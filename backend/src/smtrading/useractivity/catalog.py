@@ -72,6 +72,8 @@ LABELS: dict[str, str] = {
     "agents.alert_cancel": "Annullamento avviso",
     "agents.lab_guard": "Soglie di consumo dello Sperimentatore",
     "agents.ricerca_famiglia": "Famiglia suggerita alla Ricerca notturna",
+    "agents.conti_reali_si": "Strategia ammessa sui conti reali",
+    "agents.conti_reali_no": "Strategia tolta dai conti reali",
     # fees
     "fees.rule_create": "Creazione regola commissioni",
     "fees.rule_update": "Modifica regola commissioni",
@@ -231,6 +233,8 @@ ROUTE_ACTIONS: dict[tuple[str, str], str] = {
     ("POST", "/api/agents/{agent_id}/alerts/{alert_id}/cancel"): "agents.alert_cancel",
     ("PUT", "/api/lab/guard"): "agents.lab_guard",
     ("POST", "/api/ricerca/famiglie"): "agents.ricerca_famiglia",
+    ("POST", "/api/conti-reali/{ref}/si"): "agents.conti_reali_si",
+    ("POST", "/api/conti-reali/{ref}/no"): "agents.conti_reali_no",
     ("POST", "/api/fee-rules"): "fees.rule_create",
     ("PATCH", "/api/fee-rules/{rule_id}"): "fees.rule_update",
     ("DELETE", "/api/fee-rules/{rule_id}"): "fees.rule_deactivate",

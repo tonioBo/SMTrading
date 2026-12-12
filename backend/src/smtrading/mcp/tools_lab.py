@@ -160,11 +160,12 @@ async def _trial(s: Any, ref: str) -> dict[str, Any] | None:
             "ended_at": t.finita_at, "reason": t.motivo}
 
 
-async def lab_views(session: Any, qs: Any, redis: Any, lab_ref: str | None = None
-                    ) -> tuple[list[dict[str, Any]], dict[str, LabState]]:
+async def lab_views(session: Any, qs: Any, redis: Any, lab_ref: str | None = None, *,
+                    portale: bool = True) -> tuple[list[dict[str, Any]], dict[str, LabState]]:
     """The strategies as get_lab_status shows them (newest first; one with ``lab_ref``) and
     the lifecycle of every lab strategy: the MCP tool and the portal («Sperimentatore»)
-    read the same builder."""
+    read the same builder (`portale` False for the tool: without who answered for the real accounts)."""
+    from smtrading.consensi import service as consensi
     s = session
     if lab_ref is not None:
         rows = [await get_lab_strategy(s, str(lab_ref))]
@@ -191,11 +192,15 @@ async def lab_views(session: Any, qs: Any, redis: Any, lab_ref: str | None = Non
                            development=dev.get(r.ref), holdout=hold.get(r.ref),
                            trial=trials.get(r.ref))
              for r in rows]
+    for v in views:
+        st = states.get(v["ref"])
+        v["consenso"] = consensi.dto(await consensi.stato(s, v["ref"]), portale=portale) \
+            if st is not None and st.real_asked else None
     return views, states
 
 
 async def _status(ctx: ToolCtx, lab_ref: str | None) -> dict[str, Any]:
-    views, states = await lab_views(ctx.session, ctx.qs, ctx.redis, lab_ref)
+    views, states = await lab_views(ctx.session, ctx.qs, ctx.redis, lab_ref, portale=False)
     return {
         "strategies": views,
         "slots_free": slots_free(states),
@@ -304,7 +309,13 @@ def register(mcp: MCPServer) -> None:
         kind, status, from_date, to_date, metrics, error}, null when none), trial (the hidden
         portfolio where SMTrading alone runs a sperimentale strategy on its nightly signals,
         agents never trade it; the criteria are measured there from `since`: {portfolio_id,
-        name, since, ended_at, reason}, null when none)}], slots_free
+        name, since, ended_at, reason}, null when none), consenso (only new_reale: the owner's
+        answer for the real accounts, {stato: attesa | si | no, si_possibile, motivo, chiesto_at,
+        deciso_at, importo_eur}. new_reale is the CEO's request: until «si», given by the owner
+        in the portal and never by an agent, entries on real accounts are refused (FORBIDDEN) and
+        it is used on the test portfolios like new. importo_eur: the most it may have open on all
+        the real accounts together, positions and waiting buys; beyond it an entry is refused
+        (RISK_LIMIT_EXCEEDED). Exits are never refused)}], slots_free
         (sperimentale places left of 5), attempts_this_month (your codes this month)}."""
         return await run_tool("get_lab_status", {"lab_ref": lab_ref},
                               lambda ctx: _status(ctx, lab_ref))

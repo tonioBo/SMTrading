@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useLabCode, useLabOverview } from "@/api/hooks/lab";
 import type { LabCriteria, LabOverview, LabRecentRun, LabRunSummary, LabStrategy } from "@/api/types";
+import { ContiReali } from "@/components/ContiReali";
 import { LabGuardBox } from "@/components/LabGuardBox";
 import { Linea } from "@/components/Linea";
 import { Money } from "@/components/Money";
@@ -85,7 +86,7 @@ function CriteriaBars({ c, refName, promoted }: { c: LabCriteria; refName: strin
           : c.stale
             ? "Da 60 giorni di borsa senza rispettare i criteri: il CEO valuta se ritirarla."
             : "La promozione a «new» richiede tutti i criteri."}
-        {c.reale_ready && " Pronta anche per i conti reali (decide il CEO)."}
+        {c.reale_ready && " Secondo periodo superato: il CEO può chiedere i conti reali, poi serve il tuo sì."}
       </p>
     </div>
   );
@@ -237,6 +238,16 @@ function StrategyItem({ s, withCriteria }: { s: LabStrategy; withCriteria: boole
       {withCriteria && s.criteria && (
         <div className="pb-2 pl-7 pr-1">
           <CriteriaBars c={s.criteria} refName={s.ref} promoted={s.status === "new" || s.status === "new_reale"} />
+        </div>
+      )}
+      {s.consenso && (
+        <div className="pb-2 pl-7 pr-1">
+          <ContiReali
+            refName={s.ref}
+            nome={s.description ?? s.ref}
+            consenso={s.consenso}
+            note={s.criteria?.reale_ready ? undefined : "Attenzione: il secondo periodo di prova (20 giorni di borsa da «new» con i criteri rispettati) non risulta superato."}
+          />
         </div>
       )}
       {withCriteria && !s.criteria && <p className="pb-2 pl-7 text-xs text-muted">Criteri non ancora misurati</p>}
@@ -465,7 +476,7 @@ function Consumption({ data }: { data: LabOverview }) {
   );
 }
 
-/** «Sperimentatore»: everything the Sperimentatore does, in one place, read only. */
+/** «Sperimentatore»: everything the Sperimentatore does, in one place; read only but the owner's yes for the real accounts. */
 export default function Sperimentatore() {
   const { data, isError, isLoading } = useLabOverview();
   const by = (...statuses: string[]) => (data?.strategies ?? []).filter((s) => statuses.includes(s.status));
@@ -478,7 +489,7 @@ export default function Sperimentatore() {
       <PageHeader title="Sperimentatore" />
       <p className="text-sm text-muted">
         Le strategie che lo Sperimentatore scrive in codice e prova sullo storico; il CEO decide quali vanno nel portafoglio Laboratorio
-        (al massimo {CRITERIA.slots}, {formatDecimal(String(CRITERIA.shareEur), 0)} € ciascuna) e quali promuovere. Pagina in sola lettura, tranne la soglia del consumo (solo amministratori).
+        (al massimo {CRITERIA.slots}, {formatDecimal(String(CRITERIA.shareEur), 0)} € ciascuna) e quali promuovere. Sui conti reali serve sempre il tuo sì, con un importo massimo. Pagina in sola lettura, tranne quel sì e la soglia del consumo (solo amministratori).
       </p>
       {isError && <p className="text-loss">Impossibile leggere il Laboratorio</p>}
       {isLoading && <p className="text-sm text-muted">Caricamento…</p>}
@@ -495,7 +506,7 @@ export default function Sperimentatore() {
           >
             <StrategyList items={inLab} empty="Nessuna strategia in Laboratorio" withCriteria label="Strategie in Laboratorio" />
           </Section>
-          <Section title="Promosse «new»" note="Usabili in tutti i portafogli di prova; sui conti reali solo dopo altri 20 giorni di borsa senza problemi, se il CEO lo decide.">
+          <Section title="Promosse «new»" note="Usabili in tutti i portafogli di prova; sui conti reali solo dopo altri 20 giorni di borsa senza problemi, se il CEO li chiede e tu dici sì, fino all'importo che scrivi.">
             <StrategyList items={promoted} empty="Nessuna strategia promossa" withCriteria label="Strategie promosse" />
           </Section>
           <Section title="Ritirate">
