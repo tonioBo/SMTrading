@@ -15,7 +15,7 @@ logged per twin and market; the next pass tries again (nothing was claimed)."""
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -47,6 +47,10 @@ from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger("smtrading.twins")
 
+OnClaim = Callable[[AsyncSession], Awaitable[None]]
+Prepare = Callable[[list[Plan], str, date, datetime, datetime],
+                   Awaitable[tuple[list[Plan], OnClaim | None] | None]]
+
 TICK_S = 300
 
 
@@ -69,9 +73,10 @@ def _key_day(key: str) -> date | None:
 class TwinsJob:
     def __init__(self, sessionmaker: async_sessionmaker[AsyncSession], router: Any,
                  redis=None, *, clock: Callable[[], datetime] = lambda: datetime.now(UTC),
-                 tick_s: float = TICK_S) -> None:
+                 tick_s: float = TICK_S, bars_pulse: str = pulses.TWIN_BARS) -> None:
         self._sm, self._router, self._redis = sessionmaker, router, redis
         self._clock, self._tick_s = clock, tick_s
+        self._bars_pulse = bars_pulse  # the river's Prezzi → <reader> pulse (the lab trials: their own node)
 
     async def run(self) -> None:
         while True:
@@ -99,10 +104,15 @@ class TwinsJob:
         return {"twins": len(pairs), "evaluated": len(done)}
 
     async def run_pair(self, twin, original, plans: list[Plan], notes: list[str],
-                       now: datetime) -> list[dict]:
+                       now: datetime, prepare: Prepare | None = None) -> list[dict]:
         """One pass of one portfolio run like a twin: its stale entries canceled, its positions
         no longer among `plans` closed, each due market evaluated (also the Ricerca
-        notturna's hidden test portfolios: `original` is then the portfolio itself)."""
+        notturna's and the Laboratorio's hidden test portfolios: `original` is then the
+        portfolio itself). `prepare(plans, market, day, closed_at, now)`, when given, is
+        awaited once a market's day is due and not done: (the plans to evaluate it with,
+        the Laboratorio's with the night's signals; a hook awaited in the evaluation's own
+        transaction once the day is claimed, e.g. what was consumed), or None to wait for
+        the next pass."""
         done: list[dict] = []
         try:
             async with self._sm() as session:
@@ -119,7 +129,7 @@ class TwinsJob:
         for market, symbols in (await self._markets(twin, plans)).items():
             try:
                 out = await self._market(twin, original, market, symbols, plans, notes,
-                                         now)
+                                         now, prepare)
             except Exception:
                 log.exception("twin %s: evaluation of %s failed", twin.name, market)
                 continue
@@ -158,11 +168,12 @@ class TwinsJob:
                 log.warning("twins: bars of %s not read: %s", sym, e.message)
                 out[sym] = None
         read = sum(1 for b in out.values() if b)
-        await pulses.add(self._redis, pulses.TWIN_BARS, ok=read == len(out), n=max(read, 1))  # Prezzi → Gemelli
+        await pulses.add(self._redis, self._bars_pulse, ok=read == len(out), n=max(read, 1))  # Prezzi → Gemelli
         return out
 
     async def _market(self, twin, original, market: str, symbols: list[str],
-                      plans: list[Plan], notes: list[str], now: datetime) -> dict | None:
+                      plans: list[Plan], notes: list[str], now: datetime,
+                      prepare: Prepare | None = None) -> dict | None:
         due = due_day(market, now)
         if due is None:
             return None
@@ -170,6 +181,12 @@ class TwinsJob:
         async with self._sm() as session:
             if await job_done(session, JOB, run_key(twin.id, market, day)):
                 return None
+        on_claim: OnClaim | None = None
+        if prepare is not None:
+            ready = await prepare(plans, market, day, closed_at, now)
+            if ready is None:
+                return None  # e.g. the night's signals not written yet: the next pass
+            plans, on_claim = ready
         bars = await self._bars(plans, symbols, now)
         fresh = {s: b for s, b in bars.items()
                  if b and bar_day(market, b[-1].ts) == day}
@@ -195,6 +212,8 @@ class TwinsJob:
                 out = await evaluate(session, qs, twin_row, original_row, market, day,
                                      plans=plans, bars=fresh, instruments=instruments,
                                      now=now, notes=[*notes, *extra], since=since)
+                if out is not None and on_claim is not None:
+                    await on_claim(session)
                 await self._commit(session)
             except BaseException:
                 await session.rollback()

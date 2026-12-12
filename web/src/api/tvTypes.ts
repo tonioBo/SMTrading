@@ -544,6 +544,19 @@ export interface TvLabData {
     equity_eur: string | null;
     positions: number;
   } | null;
+  /** the trials, one hidden portfolio per strategy in trial (owner 12/12); absent from an older server */
+  prove?: {
+    aperte: number;
+    capitale_eur: string;
+    totale_eur: string;
+    items: {
+      ref: string;
+      equity_eur: string | null;
+      finita_at: string | null;
+      motivo: string | null;
+      linea: { day: string; equity_eur: string }[];
+    }[];
+  };
   /** the usage guard (`lab.guard`): state null = never reported; stale = the guard silent for an hour; data_old = the
    * usage older than 30 minutes. Optional: absent from a server older than the guard. */
   guard?: {

@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { useLabCode, useLabOverview } from "@/api/hooks/lab";
 import type { LabCriteria, LabOverview, LabRecentRun, LabRunSummary, LabStrategy } from "@/api/types";
 import { LabGuardBox } from "@/components/LabGuardBox";
+import { Linea } from "@/components/Linea";
 import { Money } from "@/components/Money";
 import { PageHeader } from "@/components/PageHeader";
 import { Pnl } from "@/components/Pnl";
@@ -351,6 +352,49 @@ function RecentRuns({ runs }: { runs: LabRecentRun[] }) {
   );
 }
 
+const TRIAL_END: Record<string, string> = {
+  new: "promossa a «new»",
+  new_reale: "promossa a «new_reale»",
+  ritirata: "ritirata",
+  respinta: "respinta",
+  stallo: "60 giorni di borsa senza i criteri",
+  "oltre i posti": "oltre i 5 posti",
+  "stato sconosciuto": "decisione del CEO non più leggibile",
+};
+
+function Prove({ prove }: { prove: LabOverview["prove"] }) {
+  if (!prove || prove.items.length === 0) return <p className="text-sm text-muted">Nessuna prova ancora: ogni strategia approvata come sperimentale riceve il suo portafoglio nascosto.</p>;
+  return (
+    <div className="space-y-2">
+      <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+        <dt className="text-muted">Prove in corso</dt>
+        <dd className="num">{prove.aperte}</dd>
+        <dt className="text-muted">Valore delle prove in corso</dt>
+        <dd>
+          <Money value={prove.totale_eur} />
+          <span className="text-xs text-muted">{" su "}</span>
+          <Money value={prove.capitale_eur} />
+        </dd>
+      </dl>
+      <ul aria-label="Prove del Laboratorio" className="space-y-1 text-sm">
+        {prove.items.map((t) => (
+          <li key={t.portfolio_id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-t border-border py-1 first:border-t-0">
+            <span className="num font-semibold">{t.ref}</span>
+            <Link to={`/portafogli/${t.portfolio_id}`} className="text-accent hover:underline">{t.name ?? t.ref}</Link>
+            <span className="text-xs text-muted">
+              {t.finita_at
+                ? `dal ${day(t.iniziata_at)} al ${day(t.finita_at)} · ${TRIAL_END[t.motivo ?? ""] ?? t.motivo ?? "finita"}${t.archiviata ? " · archiviato" : " · chiusura delle posizioni in corso"}`
+                : `dal ${day(t.iniziata_at)} · ${t.positions} ${t.positions === 1 ? "posizione aperta" : "posizioni aperte"}`}
+            </span>
+            <Linea points={t.linea} label={`Andamento di ${t.ref}`} />
+            <span className="ml-auto"><Money value={t.equity_eur} /></span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function Laboratorio({ lab }: { lab: LabOverview["laboratorio"] }) {
   if (!lab) return <p className="text-sm text-muted">Il portafoglio Laboratorio non c'è ancora.</p>;
   return (
@@ -456,7 +500,7 @@ export default function Sperimentatore() {
           </Section>
           <Section
             title="In Laboratorio"
-            note={`Sperimentali approvate dal CEO: operano solo nel portafoglio Laboratorio. Per la promozione a «new»: almeno ${CRITERIA.days} giorni di borsa, ${CRITERIA.trades} operazioni chiuse, risultato netto sopra zero, perdita massima entro il ${CRITERIA.maxDrawdownPct}% e, per operazione, almeno metà del risultato della prova finale.`}
+            note={`Sperimentali approvate dal CEO: ognuna ha il suo portafoglio nascosto di 4.000 €, condotto da SMTrading sui segnali notturni con le regole delle prove sullo storico (gli agenti non vi operano). Per la promozione a «new»: almeno ${CRITERIA.days} giorni di borsa, ${CRITERIA.trades} operazioni chiuse, risultato netto sopra zero, perdita massima entro il ${CRITERIA.maxDrawdownPct}% e, per operazione, almeno metà del risultato della prova finale.`}
           >
             <StrategyList items={inLab} empty="Nessuna strategia in Laboratorio" withCriteria label="Strategie in Laboratorio" />
           </Section>
@@ -466,7 +510,10 @@ export default function Sperimentatore() {
           <Section title="Ritirate">
             <StrategyList items={retired} empty="Nessuna strategia ritirata" label="Strategie ritirate" />
           </Section>
-          <Section title="Portafoglio Laboratorio">
+          <Section title="Prove nei portafogli nascosti" note="Un portafoglio per strategia in prova: si apre quando il CEO la approva come sperimentale, si chiude a fine prova (posizioni chiuse all'apertura successiva, poi archiviato). I criteri si misurano lì.">
+            <Prove prove={data.prove} />
+          </Section>
+          <Section title="Vecchio Laboratorio condiviso" note="Sola lettura, per lo storico: dal 12/12 non prende nuove entrate; le posizioni rimaste le chiudono gli agenti.">
             <Laboratorio lab={data.laboratorio} />
           </Section>
           <Section title="Consumo e gabbia" note="La gabbia è il contenitore chiuso, senza rete, dove gira il codice: prove sullo storico e, ogni sera, i segnali.">

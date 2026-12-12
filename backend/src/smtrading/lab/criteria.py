@@ -97,14 +97,20 @@ def measure(trades: list[TradeResult], *, since: date, today: date,
 
 async def lab_criteria(session, qs, states: dict, today: date, *, redis=None
                        ) -> dict[str, Criteria]:
-    """The criteria of every lab strategy in ``states`` (lab.lifecycle), from its real trades
-    on every portfolio (performance.strategies), its final run and its nights."""
+    """The criteria of every lab strategy in ``states`` (lab.lifecycle), from its real trades,
+    its final run and its nights. The trades (owner 12/12, `lab.prove`): a sperimentale with a
+    trial, its trial portfolio's only, the clock from the trial's start; a new / new_reale that
+    had a trial, that trial's trades plus the ones attributed to it on every other portfolio
+    (performance.strategies), the clock from the trial's start; without a trial (decided before
+    the trials), the attributed ones on every portfolio, the clock from «sperimentale»."""
     from sqlalchemy import select
 
     from smtrading.backtest.models import Backtest
     from smtrading.lab.lifecycle import EXPERIMENTAL, NEW
     from smtrading.lab.models import LabNight, LabStrategy
+    from smtrading.lab.prove import ultima_prova
     from smtrading.performance.strategies import strategy_performance
+    from smtrading.ricerca.giudizio import operazioni
 
     if not states:
         return {}
@@ -134,10 +140,16 @@ async def lab_criteria(session, qs, states: dict, today: date, *, redis=None
                 break
             bad += 1
         entered = st.entered(EXPERIMENTAL) or st.since
+        mine = trades.get(ref, [])
+        trial = await ultima_prova(session, ref)
+        if trial is not None:
+            own = await operazioni(session, qs, trial.portfolio_id)
+            mine = own if st.status == EXPERIMENTAL else own + mine
+            entered = trial.iniziata_at
         new_since = st.entered(NEW)
         errors = sum(1 for n in nights if new_since is not None and n.status != "ok"
                      and n.day >= new_since.date())
-        out[ref] = measure(trades.get(ref, []), since=entered.date(), today=today,
+        out[ref] = measure(mine, since=entered.date(), today=today,
                            holdout_mean=hold,
                            new_since=new_since.date() if new_since else None,
                            errors_since_new=errors, nights_without_signals=bad)

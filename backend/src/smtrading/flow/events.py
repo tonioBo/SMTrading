@@ -288,6 +288,26 @@ async def _twins(session, since, until, limit) -> list[dict]:
     return out
 
 
+async def _lab_prove(session, since, until, limit) -> list[dict]:
+    """The orders of the Laboratorio's trial portfolios (owner 12/12, smtrading.lab.prove_job): the nightly signals
+    executed by the rules, no agent; their fills are the engine's simulated ones. Hidden portfolios, drawn anyway:
+    the river shows the path, not the money."""
+    from smtrading.lab.models import LabProva
+    q = (select(Order.id, Order.symbol, Order.side, Order.status, Order.created_at)
+         .where(Order.source == TWIN_SOURCE, Order.created_at > since, Order.created_at <= until,
+                Order.portfolio_id.in_(select(LabProva.portfolio_id)))
+         .order_by(Order.created_at, Order.id).limit(limit))
+    out = []
+    for r in (await session.execute(q)).all():
+        side = "acquisto" if str(r.side) == "buy" else "vendita"
+        out.append({**_event(f"prova:{r.id}", r.created_at, "lab_prova", "prove",
+                             ["db", "prove", "eng"],
+                             ["segnali notturni", f"ordine {side} {r.symbol}"],
+                             "error" if r.status == OrderStatus.rejected else "ok",
+                             symbol=r.symbol), "order_id": str(r.id)})
+    return out
+
+
 # why a trigger woke nobody (intraday.models outcomes), in plain Italian
 WAKE_SKIPPED_IT = {"capped": "oltre il tetto di sveglie", "issue_open": "compito già aperto",
                    "no_agent": "nessun agente", "late": "in ritardo", "pending": "in corso"}
@@ -471,6 +491,8 @@ def _pulse_event(p: pulses.Pulse) -> dict | None:
         return _pulse(p, "pc", ["pc", "db"], PC_READ_IT.get(v[0], "lettura di Paperclip"))
     if p.kind == pulses.TWIN_BARS:
         return _pulse(p, "px", ["px", "twins"], "candele chiuse per i gemelli")
+    if p.kind == pulses.LAB_TRIAL_BARS:
+        return _pulse(p, "px", ["px", "prove"], "candele chiuse per le prove del Laboratorio")
     if p.kind == pulses.LIQUIDITY:
         return _pulse(p, "px", ["px", "db"], "controllo mensile della liquidità")
     if p.kind == pulses.NEWS_LLM and v:
@@ -558,7 +580,7 @@ async def _lab(session, since, until, limit) -> list[dict]:
     return out
 
 
-_SOURCES = (_mcp, _orders_sent, _orders_rejected, _fills, _auto, _twins, _wakes, _telegram,
+_SOURCES = (_mcp, _orders_sent, _orders_rejected, _fills, _auto, _twins, _lab_prove, _wakes, _telegram,
             _portal, _exports, _storico, _tv, _lab)
 
 

@@ -68,15 +68,37 @@ async def test_lab_entry_without_lab_ref_forbidden(db_session, qs, world):
     await _proposal(db_session, agent, lab, "PROP-LAB-20261110-1500-1", "STR-7")
     with pytest.raises(SMTError) as e:
         await _buy(db_session, qs, agent, lab, "PROP-LAB-20261110-1500-1")
-    assert e.value.code == ErrorCode.FORBIDDEN and "solo strategie sperimentali" in e.value.message
+    assert e.value.code == ErrorCode.FORBIDDEN and "non prende più nuove entrate" in e.value.message
 
 
-async def test_lab_entry_of_sperimentale_allowed(db_session, qs, world):
+@pytest.mark.parametrize("status", ["sperimentale", "new", "new_reale"])
+async def test_old_shared_lab_takes_no_new_entries(db_session, qs, world, status):
+    """Owner 12/12: the strategies in trial are run by SMTrading in their own hidden portfolio; the old shared
+    Laboratorio is kept for its history only."""
     agent, lab, _ = world
-    await _status(db_session, agent, "LAB-1", "sperimentale")
+    await _status(db_session, agent, "LAB-1", status)
     await _proposal(db_session, agent, lab, "PROP-LAB-20261110-1500-2", "LAB-1")
-    order = await _buy(db_session, qs, agent, lab, "PROP-LAB-20261110-1500-2")
-    assert order.id is not None
+    with pytest.raises(SMTError) as e:
+        await _buy(db_session, qs, agent, lab, "PROP-LAB-20261110-1500-2")
+    assert e.value.code == ErrorCode.FORBIDDEN and "vecchio Laboratorio condiviso" in e.value.message
+
+
+async def test_trial_portfolio_refuses_agents_entries(db_session, qs, world):
+    from smtrading.lab import prove
+    from smtrading.lab.lifecycle import lab_lifecycle
+    from smtrading.lab.models import LabProva, LabStrategy
+    agent, _, _ = world
+    db_session.add(LabStrategy(ref="LAB-1", code="# x", sha256="3" * 64, declaration={
+        "universe": ["AAPL"], "description": "una strategia di prova del laboratorio"}))
+    await _status(db_session, agent, "LAB-1", "sperimentale")
+    await prove.apri_e_chiudi(db_session, datetime.now(UTC), await lab_lifecycle(db_session), {})
+    t = await db_session.scalar(select(LabProva))
+    trial = await db_session.get(Portfolio, t.portfolio_id)
+    for prop, ref in (("PROP-T-20261110-1500-1", "STR-7"), ("PROP-T-20261110-1500-2", "LAB-1")):
+        await _proposal(db_session, agent, trial, prop, ref)
+        with pytest.raises(SMTError) as e:
+            await _buy(db_session, qs, agent, trial, prop)
+        assert e.value.code == ErrorCode.FORBIDDEN and "nessun agente vi apre posizioni" in e.value.message
 
 
 async def test_experimental_entry_elsewhere_forbidden(db_session, qs, world):
@@ -85,7 +107,7 @@ async def test_experimental_entry_elsewhere_forbidden(db_session, qs, world):
     await _proposal(db_session, agent, other, "PROP-P-20261110-1500-1", "LAB-1")
     with pytest.raises(SMTError) as e:
         await _buy(db_session, qs, agent, other, "PROP-P-20261110-1500-1")
-    assert e.value.code == ErrorCode.FORBIDDEN and "solo nel Laboratorio" in e.value.message
+    assert e.value.code == ErrorCode.FORBIDDEN and "la prova la conduce SMTrading" in e.value.message
 
 
 async def test_new_allowed_elsewhere(db_session, qs, world):
@@ -99,7 +121,7 @@ async def test_exits_always_allowed_on_lab(db_session, qs, world):
     agent, lab, _ = world
     await _status(db_session, agent, "LAB-1", "sperimentale")
     await _proposal(db_session, agent, lab, "PROP-LAB-20261110-1500-3", "LAB-1")
-    await _buy(db_session, qs, agent, lab, "PROP-LAB-20261110-1500-3")
+    await _buy(db_session, qs, agent, lab, "PROP-LAB-20261110-1500-3", source="system")  # an old position
     await _status(db_session, agent, "LAB-1", "ritirata")
     sell = await _buy(db_session, qs, agent, lab, "CLOSE-LAB-1", side=OrderSide.sell)
     assert sell.id is not None

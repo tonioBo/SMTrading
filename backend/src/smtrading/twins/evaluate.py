@@ -76,14 +76,20 @@ _BPS = Decimal(10_000)
 EUR = "EUR"
 
 
+LAB = "lab"  # a Laboratorio trial's plan: its signals are the nightly ones (`stored`), not computed here
+
+
 @dataclass(frozen=True)
 class Plan:
-    """An approved strategy the twin trades."""
+    """An approved strategy the twin trades (also a Laboratorio trial: type LAB, `stored` the nightly signals
+    to act on in this evaluation, symbol -> buy | sell | hold, `stop_pct` its declared stop)."""
     ref: str
     name: str
     type: str
     params: dict
     symbols: tuple[str, ...]
+    stored: tuple[tuple[str, str], ...] = ()
+    stop_pct: Decimal | None = None
 
 
 @dataclass
@@ -134,7 +140,7 @@ def plans_for(approved: Iterable[Approved], original_id) -> tuple[list[Plan], li
 
 
 def need_bars(plan: Plan) -> int:
-    return strategies.min_bars(plan.type, plan.params)
+    return 1 if plan.type == LAB else strategies.min_bars(plan.type, plan.params)
 
 
 MAX_REPLAY_BARS = 10
@@ -147,6 +153,8 @@ def signal(plan: Plan, bars: list[Bar], since: int = 1) -> str:
     entry of a skipped day is not lost."""
     if plan.type in strategies.IMMEDIATE:
         return "buy"  # buy_and_hold: enter (once, see `evaluate`) and hold
+    if plan.type == LAB:
+        raise ValueError("a LAB plan's signal is per symbol: signal_of")
     if len(bars) < need_bars(plan):
         return "hold"
     sigs = strategies.signals(bars, plan.type, plan.params)
@@ -156,15 +164,23 @@ def signal(plan: Plan, bars: list[Bar], since: int = 1) -> str:
     return "hold"
 
 
+def signal_of(plan: Plan, symbol: str, bars: list[Bar], since: int = 1) -> str:
+    """`signal`, or for a LAB plan its stored nightly signal of `symbol` (none: hold)."""
+    if plan.type == LAB:
+        return dict(plan.stored).get(symbol, "hold")
+    return signal(plan, bars, since)
+
+
 @dataclass
 class _Book:
     """What the twin holds and has asked for, read once per evaluation."""
     held: dict[str, Decimal]  # symbol -> qty > 0
     owner: dict[str, tuple[str | None, str | None]]  # symbol -> (ref, client_order_id)
     open_buys: dict[str, list[Order]]  # symbol -> resting buy entries
-    open_sells: set[str]  # symbols with a resting sell (an exit waiting for the open)
+    open_sells: set[str]  # symbols with a resting sell (an exit waiting for the open), protective stops apart
     entered: set[tuple[str, str]]  # (ref, symbol) ever filled (buy_and_hold enters once)
     coids: set[str]
+    stops: dict[str, list[Order]] = field(default_factory=dict)  # symbol -> resting protective stops (LAB)
 
 
 async def _book(session: AsyncSession, twin_id) -> _Book:
@@ -175,6 +191,7 @@ async def _book(session: AsyncSession, twin_id) -> _Book:
     open_sells: set[str] = set()
     entered: set[tuple[str, str]] = set()
     coids: set[str] = set()
+    stops: dict[str, list[Order]] = {}
     for o in await session.scalars(
             select(Order).where(Order.portfolio_id == twin_id)
             .order_by(Order.created_at, Order.id)):
@@ -182,7 +199,10 @@ async def _book(session: AsyncSession, twin_id) -> _Book:
             coids.add(o.client_order_id)
         if o.side != OrderSide.buy or o.reduce_only:
             if o.side == OrderSide.sell and o.status in OPEN_STATUSES:
-                open_sells.add(o.symbol)
+                if o.type == OrderType.stop:
+                    stops.setdefault(o.symbol, []).append(o)
+                else:
+                    open_sells.add(o.symbol)
             continue
         ref = coid_ref(o.client_order_id)
         if o.status in OPEN_STATUSES:
@@ -191,7 +211,16 @@ async def _book(session: AsyncSession, twin_id) -> _Book:
             owner[o.symbol] = (ref, o.client_order_id)  # the latest filled entry
             if ref is not None:
                 entered.add((ref, o.symbol))
-    return _Book(held, owner, open_buys, open_sells, entered, coids)
+    return _Book(held, owner, open_buys, open_sells, entered, coids, stops)
+
+
+async def _cancel_stops(session: AsyncSession, twin: Portfolio, book: _Book, sym: str) -> None:
+    """Cancel the symbol's protective stops before another exit (else they would sell twice)."""
+    for o in book.stops.pop(sym, []):
+        try:
+            await cancel_order(session, o.id, by=SOURCE)
+        except SMTError as e:
+            log.warning("twin %s: stop %s not canceled: %s", twin.name, o.id, e.message)
 
 
 def _owned_by(book: _Book, symbol: str, plan: Plan) -> bool:
@@ -245,6 +274,7 @@ async def close_stale_positions(session: AsyncSession, qs: QuoteSource, twin: Po
         key = coid(local_date(instr.market, now), "sell", sym, ref or "senza-strategia")
         if key in book.coids:
             continue
+        await _cancel_stops(session, twin, book, sym)
         try:
             await close_position(session, qs, twin.id, sym, source=SOURCE,
                                  client_order_id=key, now=now)
@@ -306,9 +336,12 @@ async def evaluate(
         plan = _managing(book, sym, plans)
         if plan is None:
             ref, _ = book.owner.get(sym, (None, None))
+            await _cancel_stops(session, twin, book, sym)
             await _close(session, qs, twin, sym, day, ref or "senza-strategia", now, out,
                          "strategia non più approvata")
-        elif sym in bars and signal(plan, bars[sym], since.get(sym, 1)) == "sell":
+        elif ((sym in bars or plan.type == LAB)  # a stored signal needs no bar
+              and signal_of(plan, sym, bars.get(sym, []), since.get(sym, 1)) == "sell"):
+            await _cancel_stops(session, twin, book, sym)
             await _close(session, qs, twin, sym, day, plan.ref, now, out,
                          f"segnale d'uscita di {plan.ref}")
 
@@ -318,13 +351,13 @@ async def evaluate(
     taken: set[str] = set()
     for plan in plans:
         for sym in plan.symbols:
-            if sym not in in_market or sym not in bars or sym in taken:
+            if sym not in in_market or (sym not in bars and plan.type != LAB) or sym in taken:
                 continue
             if sym in book.held or book.open_buys.get(sym):
                 continue
             if plan.type in strategies.IMMEDIATE and (plan.ref, sym) in book.entered:
                 continue
-            if signal(plan, bars[sym], since.get(sym, 1)) == "buy":
+            if signal_of(plan, sym, bars.get(sym, []), since.get(sym, 1)) == "buy":
                 candidates.append((plan, sym))
                 taken.add(sym)
     if candidates:
@@ -370,7 +403,12 @@ async def _enter(session: AsyncSession, qs: QuoteSource, twin: Portfolio, origin
             out.refused.append(f"entrata {sym}: liquidità esaurita")
             continue
         fx = await _fx(qs, instr.currency)
-        base = max(closes[sym], await _last_price(qs, sym) or closes[sym])
+        quote = await _last_price(qs, sym)
+        known = [p for p in (closes.get(sym), quote) if p]
+        if not known:  # a LAB signal on a symbol without the day's bar and without a quote
+            out.refused.append(f"entrata {sym}: prezzo non disponibile")
+            continue
+        base = max(known)
         price = base * (1 + Decimal(twin.slippage_bps or 0) / _BPS)
         lot = instr.lot_size if instr.lot_size and instr.lot_size > 0 else Decimal(1)
         try:

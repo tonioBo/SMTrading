@@ -91,7 +91,8 @@ def backtest_summary(bt: Any) -> dict[str, Any] | None:
 def strategy_view(row: Any, state: LabState | None, criteria: Criteria | None,
                   last_signals_day: date | None, nights_without_signals: int, *,
                   development: dict[str, Any] | None = None,
-                  holdout: dict[str, Any] | None = None) -> dict[str, Any]:
+                  holdout: dict[str, Any] | None = None,
+                  trial: dict[str, Any] | None = None) -> dict[str, Any]:
     decl = row.declaration or {}
     return {
         "ref": row.ref, "status": state.status if state else IN_PROVA,
@@ -104,7 +105,7 @@ def strategy_view(row: Any, state: LabState | None, criteria: Criteria | None,
         "last_backtest_id": row.last_backtest_id, "holdout_backtest_id": row.holdout_backtest_id,
         "criteria": criteria, "last_signals_day": last_signals_day,
         "nights_without_signals": nights_without_signals,
-        "development": development, "holdout": holdout,
+        "development": development, "holdout": holdout, "trial": trial,
     }
 
 
@@ -148,6 +149,17 @@ def _summary_row(r: Any) -> dict[str, Any] | None:
                                             result={"metrics": r.metrics}))
 
 
+async def _trial(s: Any, ref: str) -> dict[str, Any] | None:
+    from smtrading.lab.prove import ultima_prova
+    from smtrading.portfolios.models import Portfolio
+    t = await ultima_prova(s, ref)
+    if t is None:
+        return None
+    p = await s.get(Portfolio, t.portfolio_id)
+    return {"portfolio_id": t.portfolio_id, "name": p.name if p else None, "since": t.iniziata_at,
+            "ended_at": t.finita_at, "reason": t.motivo}
+
+
 async def lab_views(session: Any, qs: Any, redis: Any, lab_ref: str | None = None
                     ) -> tuple[list[dict[str, Any]], dict[str, LabState]]:
     """The strategies as get_lab_status shows them (newest first; one with ``lab_ref``) and
@@ -173,9 +185,11 @@ async def lab_views(session: Any, qs: Any, redis: Any, lab_ref: str | None = Non
                                  .order_by(LabNight.ref, LabNight.day.desc())):
             nights.setdefault(n.ref, []).append(n)
     dev, hold = await _runs(s, rows)
+    trials = {r: await _trial(s, r) for r in refs}
     views = [strategy_view(r, states.get(r.ref), crit.get(r.ref), last.get(r.ref),
                            _bad_nights(nights.get(r.ref, [])),
-                           development=dev.get(r.ref), holdout=hold.get(r.ref))
+                           development=dev.get(r.ref), holdout=hold.get(r.ref),
+                           trial=trials.get(r.ref))
              for r in rows]
     return views, states
 
@@ -287,7 +301,10 @@ def register(mcp: MCPServer) -> None:
         (60 trading days without meeting them), reale_ready, nights_without_signals}),
         last_signals_day (newest nightly signals), nights_without_signals, development and
         holdout (the newest development run and the hold-out run in short: {backtest_id,
-        kind, status, from_date, to_date, metrics, error}, null when none)}], slots_free
+        kind, status, from_date, to_date, metrics, error}, null when none), trial (the hidden
+        portfolio where SMTrading alone runs a sperimentale strategy on its nightly signals,
+        agents never trade it; the criteria are measured there from `since`: {portfolio_id,
+        name, since, ended_at, reason}, null when none)}], slots_free
         (sperimentale places left of 5), attempts_this_month (your codes this month)}."""
         return await run_tool("get_lab_status", {"lab_ref": lab_ref},
                               lambda ctx: _status(ctx, lab_ref))
