@@ -1420,6 +1420,17 @@
           "kind": "lavoro"
         },
         {
+          "title": "Laboratorio: un portafoglio nascosto per ogni strategia in prova",
+          "status": "in_corso",
+          "detail": "Approvato da Matteo il 12/12: ogni strategia sperimentale del Laboratorio ha un suo portafoglio nascosto di 4.000 €, che SMTrading conduce da solo sui segnali notturni con le regole delle prove sullo storico; gli agenti non vi operano più e il vecchio Laboratorio condiviso resta solo per lo storico. A fine prova le posizioni si chiudono e il portafoglio si archivia. Le istruzioni nuove degli agenti sono pronte da approvare.",
+          "refs": [
+            "docs/superpowers/specs/2026-12-12-lab-portafogli-per-strategia-design.md",
+            "docs/superpowers/plans/2026-12-12-lab-portafogli-per-strategia.md"
+          ],
+          "owner": "smtrading",
+          "kind": "lavoro"
+        },
+        {
           "title": "Scheda «prima dei conti»",
           "status": "in_corso",
           "detail": "Uso n. 7 della nuova scheda video, approvato da Matteo l'11/12: la sera prima dei conti trimestrali di un titolo in posizione o con un ordine d'ingresso sui conti reali, il modello locale prepara una scheda in italiano per gli agenti (data e ora, consenso, sorprese passate, notizie e documenti recenti, distanza di stop e obiettivo, rischi), con i numeri presi dalle fonti e controllati. Costruita ma spenta, senza modello scelto: si accende dopo le prove dei modelli. Informazione, mai un ordine.",
