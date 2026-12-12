@@ -367,5 +367,6 @@ def test_models_that_spill_onto_the_cpu_use_4_of_the_6_cores():
         assert len(re.findall(r"(?:^|\s)-t \d", cmd)) == (1 if spills else 0), name
         if spills:
             spilling.append(name)
-    assert {"qwen3.6-35b-a3b", "qwen3.8-27b", "qwen3.5-27b", "qwen4-35b-a3b-iq3", "qwen4-35b-a3b-q4",
+    assert "qwen3.8-27b" not in spilling  # whole on the GPU since 12/12 (8.3 -> 27.8 tokens/s)
+    assert {"qwen3.6-35b-a3b", "qwen3.5-27b", "qwen4-35b-a3b-iq3", "qwen4-35b-a3b-q4",
             "gemma-4-26b-a4b-it", "lfm2.5-24b-a2b"} <= set(spilling)

@@ -136,14 +136,15 @@ models:
     ttl: 600
 
   # Qwen3.8 27B (DENSE 64 layers, hybrid attention; UD-IQ4_XS 14.4 GB; ~0.21 GB a layer). Hybrid thinking, default
-  # ON. Does not fit whole: 60 of ~65 layers on the GPU, small context. Dense layers on the CPU are slow: if 60 is too
-  # slow and memory allows, try 62.
+  # ON. Whole on the GPU, small context: measured 12/12 (llama-bench, RTX 5060 Ti alone), each dense layer left on the
+  # CPU costs ~17 ms a token: 60 layers on the GPU 8.3 tokens/s, 62 11.6, all 27.8. Tight: the voice service has to
+  # stay off the card (docker-compose.yml alone, not docker-compose.gpu.yml).
   qwen3.8-27b:
     cmd: >-
       ${cuda}
       --host 127.0.0.1 --port ${PORT}
       -m D:/llm/models/Qwen3.8-27B-UD-IQ4_XS.gguf
-      -ngl 60 -c 8192 -fa on -ctk q8_0 -ctv q8_0 -t 4 -tb 4
+      -ngl 99 -c 8192 -fa on -ctk q8_0 -ctv q8_0
       --reasoning off
     checkEndpoint: /health
     ttl: 600
@@ -163,24 +164,27 @@ models:
   # Qwen4 35B-A3B (MoE 40 layers × 256 experts; architecture «qwen4exp»). Split in two files: -m names the first,
   # llama-server finds the second next to it. Hybrid thinking, default ON (effort «high»): `--reasoning off` plus
   # enable_thinking=false (its template then sets effort «off»).
-  # UD-IQ3_XXS 28.7 GB (~0.68 GB a layer): 22 layers of experts on the CPU to start (~15 GB of RAM).
+  # UD-IQ3_XXS 28.7 GB, but 11.5 GB of it is `per_layer_token_embd`, a lookup table that stays in RAM: a layer is
+  # ~0.42 GB (experts 0.37), not 0.68. Measured 12/12 (llama-bench, RTX 5060 Ti alone): 22 layers of experts on the CPU
+  # 22.7 tokens/s, 18 26.5, 15 29.9, 13 32.3 (~1.45 ms a token for each layer on the CPU).
   qwen4-35b-a3b-iq3:
     cmd: >-
       ${cuda}
       --host 127.0.0.1 --port ${PORT}
       -m D:/llm/models/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf
-      -ngl 99 --n-cpu-moe 22 -c 16384 -fa on -ctk q8_0 -ctv q8_0 -t 4 -tb 4
+      -ngl 99 --n-cpu-moe 13 -c 16384 -fa on -ctk q8_0 -ctv q8_0 -t 4 -tb 4
       --reasoning off
     checkEndpoint: /health
     ttl: 600
 
-  # The same at UD-Q4_K_M, 35.2 GB (~0.85 GB a layer), better quality: 26 layers of experts on the CPU (~22 GB of RAM).
+  # The same at UD-Q4_K_M, 35.2 GB (the same 11.5 GB table in RAM: ~0.58 GB a layer), better quality: 21 layers of
+  # experts on the CPU (computed from the sizes, not measured).
   qwen4-35b-a3b-q4:
     cmd: >-
       ${cuda}
       --host 127.0.0.1 --port ${PORT}
       -m D:/llm/models/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
-      -ngl 99 --n-cpu-moe 26 -c 16384 -fa on -ctk q8_0 -ctv q8_0 -t 4 -tb 4
+      -ngl 99 --n-cpu-moe 21 -c 16384 -fa on -ctk q8_0 -ctv q8_0 -t 4 -tb 4
       --reasoning off
     checkEndpoint: /health
     ttl: 600

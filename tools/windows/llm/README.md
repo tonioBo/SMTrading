@@ -1,8 +1,8 @@
 # Modello locale per SMTrading (PC di casa, Windows)
 
 SMTrading fa leggere i titoli delle notizie (e raccontare le notizie del podcast) a un modello che gira sulla scheda
-video di questo PC: oggi Qwen3 4B Instruct 2507 (Q4_K_M) sulla Radeon RX 580; con la NVIDIA RTX 5060 Ti 16 GB una
-dozzina di modelli candidati (elenco più sotto), da provare e poi scegliere per ogni lavoro dalla pagina «Elaborazioni
+video di questo PC: sulla NVIDIA RTX 5060 Ti 16 GB (la Radeon RX 580 è stata tolta il 12/12: usata insieme
+rallentava), una dozzina di modelli candidati (elenco più sotto), da provare e poi scegliere per ogni lavoro dalla pagina «Elaborazioni
 GPU». Lo serve **llama-swap v280**: accende `llama-server` alla prima richiesta e lo spegne
 dopo 10 minuti senza richieste, così la GPU resta libera il resto del tempo. Ascolta solo su `127.0.0.1:8091`;
 i container di SMTrading lo raggiungono come `http://host.docker.internal:8091`.
@@ -111,7 +111,7 @@ interi nella scheda, poi quelli che tengono una parte nella memoria del PC e son
 | `gemma-4-26b-a4b-it` | gemma-4-26B-A4B-it-UD-IQ4_XS.gguf (13,6 GB) | MoE, ragionamento spento |
 | `lfm2.5-24b-a2b` | LFM2.5-24B-A2B-UD-Q4_K_XL.gguf (14,9 GB) | MoE, ragiona sempre: limitato a zero |
 | `qwen3.6-35b-a3b` | Qwen3.6-35B-A3B-UD-IQ4_XS.gguf (17,7 GB) | MoE, ~4 GB nella RAM, ragionamento spento |
-| `qwen3.8-27b` | Qwen3.8-27B-UD-IQ4_XS.gguf (14,4 GB) | denso, qualche strato sul processore (lento) |
+| `qwen3.8-27b` | Qwen3.8-27B-UD-IQ4_XS.gguf (14,4 GB) | denso, tutto sulla scheda dal 12/12 (27,8 token/s contro 8,3); la riempie quasi: il servizio voce deve stare sul processore |
 | `qwen3.5-27b` | Qwen3.5-27B-IQ4_XS.gguf (15 GB) | denso, qualche strato in più sul processore |
 | `qwen4-35b-a3b-iq3` | Qwen4-35B-A3B-UD-IQ3_XXS-0000{1,2}-of-00002.gguf (28,7 GB) | MoE, ~15 GB nella RAM |
 | `qwen4-35b-a3b-q4` | Qwen4-35B-A3B-UD-Q4_K_M-0000{1,2}-of-00002.gguf (35,2 GB) | MoE, qualità migliore, ~22 GB nella RAM |
