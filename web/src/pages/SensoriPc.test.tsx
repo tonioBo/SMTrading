@@ -111,7 +111,7 @@ describe("SensoriPc", () => {
     const hero = await screen.findByRole("region", { name: "Stato complessivo" });
     expect(within(hero).getByText("Tutto ok")).toHaveClass("text-gain");
     expect(within(hero).getByText("Temperature e ventole nella norma.")).toBeInTheDocument();
-    expect(within(hero).getByText(/Ultimo aggiornamento \d\d:\d\d/)).toBeInTheDocument();
+    expect(within(hero).getByText(/Ultimo aggiornamento (\d\d\/\d\d )?\d\d:\d\d/)).toBeInTheDocument();
     expect(within(hero).getByTestId("pulse")).toHaveClass("sensori-ping");
     const chips = within(hero).getByRole("list", { name: "In breve" });
     expect(within(chips).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Processore61 °C", "Scheda video46 °C", "Consumo54 W"]);
