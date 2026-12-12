@@ -1,9 +1,21 @@
-"""Tables of the Laboratorio (migration 0065)."""
+"""Tables of the Laboratorio (migrations 0065, 0085)."""
 
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import CHAR, Date, DateTime, ForeignKey, Sequence, String, Text, func
+from sqlalchemy import (
+    CHAR,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Sequence,
+    String,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -52,3 +64,22 @@ class LabNight(Base):
     status: Mapped[str] = mapped_column(String(16))
     message: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class LabProva(Base):
+    """The trial of a sperimentale lab strategy in its own hidden portfolio (migration 0085): open while
+    `finita_at` is null (one per ref); `stato_dal` is the lifecycle entry into «sperimentale» it belongs to."""
+
+    __tablename__ = "lab_prove"
+    __table_args__ = (Index("ux_lab_prove_aperta", "ref", unique=True,
+                            postgresql_where=text("finita_at IS NULL")),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ref: Mapped[str] = mapped_column(String(16), index=True)
+    portfolio_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("portfolios.id", ondelete="CASCADE"), unique=True)
+    stato_dal: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    iniziata_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finita_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    motivo: Mapped[str | None] = mapped_column(Text)
+    archiviata_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
