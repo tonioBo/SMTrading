@@ -1,7 +1,8 @@
 """The node map of the «Fiume dei flussi»: nodes, links, where each MCP tool goes.
 
 Columns, left to right: 0 agents · 1 orchestration (Paperclip) and the portal · 2 MCP door, automatic
-rules, the twins without agents, the day wake and «Sorveglianza» (the monitoring jobs) · 3 engine and data (Sestante, Motore ordini, Database, Prezzi,
+rules, the twins without agents, the «Ricerca notturna», the day wake, «Sorveglianza» (the monitoring jobs) and the
+«Regista della scheda» (the GPU's queue) · 3 engine and data (Sestante, Motore ordini, Database, Prezzi,
 Fonti dati) · 4 outputs
 (BrokerSync, Simulato, Telegram, Schermo TV) · 5 brokers. Agent nodes are the `agents` rows, broker
 nodes the `broker_links` kinds that exist (one per kind). `kind` is the colour family.
@@ -42,6 +43,16 @@ quotes, GDELT's news and the calendars (per minute totals, `pulses.STORICO_D`); 
 get_macro_history, get_sentiment_history, get_events_history. Storico prezzi → Modello locale (GPU) (08/12): the local
 model on the home PC reads the news every 15 minutes and writes its classifications back (per minute totals,
 `pulses.NEWS_LLM`, drawn backwards), its alerts go to Telegram; its connector `local_llm` sits around it.
+Since 12/12 the «Regista della scheda» (`smtrading.newsllm.regista`) stands in front of it: every request to the GPU
+takes a turn there (`pulses.GPU_TURNO`, one per job), drawn from the job's input (Storico prezzi: the news; Fonti dati:
+filings, calls, social posts; Prezzi: the earnings calendar; Database: the podcast's facts) through the Regista to
+the card and on to its output (Database: the cards of documents, earnings, calls, social mood and the digests;
+Storico prezzi: the translations of the European sources; Telegram: the messages of origin `gpu`). «Ricerca
+notturna» (`smtrading.ricerca`, 12/12), beside the twins: the night reads the daily bars from Storico prezzi and the
+fee schedule from the Database, writes its candidates back (the link travelled backwards); its hidden test
+portfolios run through the twins' engine (Prezzi → Ricerca, the closed bars; Ricerca → Motore ordini → Simulato);
+its morning report goes to Telegram (origin `ricerca`). The Laboratorio's own messages come from its cage
+(`system:lab` → `gabbia`).
 
 High-volume flows (a connector's call, the price history's writes and reads, the TV's reads, the
 Sestante sends that keep no row, the Paperclip tasks and reads) are counted per minute in Redis
@@ -71,6 +82,7 @@ from smtrading.connectors.models import Connector
 from smtrading.datasources import DATA_SOURCES
 from smtrading.instruments.market_hours import local_date, session_on
 from smtrading.marketdata.registry import PROVIDERS
+from smtrading.newsllm.regista import ALTRO, LAVORI
 
 DESTS = ("eng", "px", "ng", "db", "tg", "ds", "sp", "mcp")
 ONE_WAY_DESTS = frozenset({"tg"})  # the engine answers (an order id, a preview)
@@ -274,6 +286,12 @@ STATIC_NODES: dict[str, dict] = {
               "description": "Ogni giorno di borsa, dopo la chiusura, applicano da soli le "
                              "strategie approvate dal CEO ai portafogli gemelli, sul "
                              "broker simulato; la sera mandano il riepilogo su Telegram"},
+    "ricerca": {"label": "Ricerca notturna", "kind": "core", "column": 2,
+                "description": "Ogni notte prova da sola migliaia di varianti delle strategie (contenitore "
+                               "«ricerca», sulle candele giornaliere dello storico e con le commissioni dei "
+                               "portafogli) e scrive le candidate nel database; le candidate migliori girano "
+                               "sui portafogli di prova nascosti come i gemelli (ordini dal motore, broker "
+                               "simulato); al mattino il rapporto della notte su Telegram"},
     # owner 12/12 (smtrading.lab.prove): the Laboratorio's trials, run by the rules, no agent
     "prove": {"label": "Prove del Laboratorio", "kind": "core", "column": 2,
               "description": "Ogni strategia sperimentale ha un portafoglio nascosto di 4.000 €: ogni giorno "
@@ -283,6 +301,13 @@ STATIC_NODES: dict[str, dict] = {
              "description": "A ogni barra chiusa dei portafogli in giornata ricalcola i "
                             "segnali delle strategie approvate; allo scatto apre un compito "
                             "al Portfolio Manager (senza agente: un messaggio Telegram)"},
+    "regista": {"label": "Regista della scheda", "kind": "core", "column": 2,
+                "description": "La coda unica davanti alla scheda grafica del PC di casa: ogni richiesta al "
+                               "modello locale aspetta qui il suo turno, così il modello si cambia solo quando "
+                               "conviene. Prima le notizie gravi, poi le altre; in fondo i lavori che possono "
+                               "aspettare. Lavori: " + ", ".join(dict.fromkeys(
+                                   lav.etichetta for k, lav in LAVORI.items() if k != ALTRO))
+                               + "; il banco di prova dei modelli tiene la scheda tutta per sé"},
     "ng": {"label": "Sestante", "kind": "ng", "column": 3,
            "description": "Sulla VPN. Gli strumenti di rischio degli agenti ("
                           + ", ".join(sorted(n for n, d in TOOL_DEST.items() if d == _NG))
@@ -333,9 +358,15 @@ STATIC_NODES: dict[str, dict] = {
                            "(tipo, direzione, importanza, gravità); una notizia grave su un titolo dei conti reali "
                            "va su Telegram; di notte, se acceso, classifica le notizie passate. Le classificazioni "
                            "restano nello storico e il Laboratorio le legge (notizie_classificate). Si accende e "
-                           "si spegne dalla pagina «Elaborazioni GPU»"},
+                           "si spegne dalla pagina «Elaborazioni GPU». Ogni richiesta passa dal Regista della scheda. "
+                           "Gli altri lavori sulla scheda: traduce le notizie delle fonti europee, legge i documenti "
+                           "delle società, le conference call e i post dei social (umore), prepara la scheda «prima dei "
+                           "conti», i riassunti per gli agenti e il podcast; le schede vanno nel database, i messaggi "
+                           "su Telegram"},
     "sync": {"label": "BrokerSync", "kind": "core", "column": 4,
-             "description": "Invia ai broker, legge esecuzioni, riconcilia"},
+             "description": "Invia ai broker, legge esecuzioni, riconcilia; controlla i movimenti di soldi "
+                            "sui conti reali (avviso su Telegram) e, a ogni lettura del conto eToro, tiene il "
+                            "«prezzo eToro» delle posizioni, usato solo per mostrarne il valore nel portale"},
     "sim": {"label": "Simulato", "kind": "broker", "column": 4,
             "description": "Esecuzioni simulate dal motore"},
     "tg": {"label": "Telegram", "kind": "tg", "column": 4,
@@ -406,6 +437,13 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
     # written back to it (the link travelled backwards; the lab reads them through sp → gabbia), the news sentinel's
     # alerts on Telegram (origin `gpu`)
     ("sp", "gpu"), ("gpu", "tg"),
+    # the «Regista della scheda» (smtrading.newsllm.regista): every GPU job's input reaches the queue, its turn the card,
+    # its result the Database (cards, digests) or the history (sp|gpu, backwards); the Laboratorio's messages
+    ("sp", "regista"), ("ds", "regista"), ("px", "regista"), ("db", "regista"), ("regista", "gpu"), ("gpu", "db"),
+    ("gabbia", "tg"),
+    # «Ricerca notturna» (smtrading.ricerca): daily bars and fee schedule in (its results written back on db|ricerca),
+    # the closed bars of its test portfolios, their orders through the engine (→ Simulato), the morning report
+    ("sp", "ricerca"), ("db", "ricerca"), ("px", "ricerca"), ("ricerca", "eng"), ("ricerca", "tg"),
 )
 
 

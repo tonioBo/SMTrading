@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from smtrading.activity.models import ActivityLevel
 from smtrading.engine.models import OPEN_STATUSES, Order
 from smtrading.events import dispatch_post_commit
+from smtrading.flow import pulses
 from smtrading.jobs.runs import run_job_once
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.positions.models import Position
@@ -39,11 +40,16 @@ SOURCE = "system:ricerca"
 CATEGORY = "ricerca"
 
 
+def ordini(valutazioni: list[dict]) -> int:
+    """The orders the test portfolios' evaluations placed (entries and exits)."""
+    return sum(len(v.get("entries") or ()) + len(v.get("exits") or ()) for v in valutazioni)
+
+
 class RicercaJob:
     def __init__(self, sessionmaker: async_sessionmaker[AsyncSession], router: Any, redis=None, *,
                  clock: Callable[[], datetime] = lambda: datetime.now(UTC), tick_s: float = TICK_S) -> None:
         self._sm, self._router, self._redis, self._clock, self._tick_s = sessionmaker, router, redis, clock, tick_s
-        self._twins = TwinsJob(sessionmaker, router, redis, clock=clock)
+        self._twins = TwinsJob(sessionmaker, router, redis, clock=clock, bars_values=("ricerca",))
 
     async def run(self) -> None:
         while True:
@@ -64,12 +70,16 @@ class RicercaJob:
         async with self._sm() as s:
             admitted = await prove_vive.ammetti(s, now)
             await self._commit(s)
-        evaluated = 0
+        evaluated = placed = 0
         for portfolio, plans in await self._portafogli():
             try:
-                evaluated += len(await self._twins.run_pair(portfolio, portfolio, plans, [], now))
+                done = await self._twins.run_pair(portfolio, portfolio, plans, [], now)
             except Exception:
                 log.exception("ricerca: test portfolio %s not evaluated", portfolio.name)
+                continue
+            evaluated += len(done)
+            placed += ordini(done)
+        await pulses.add(self._redis, pulses.RICERCA_ORD, n=placed)  # Ricerca → Motore ordini on the river
         async with self._sm() as s:
             changes = await giudizio.giudica(s, self._router, now.astimezone(soglie.ROMA).date(), now)
             await self._commit(s)

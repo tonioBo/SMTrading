@@ -51,9 +51,11 @@ def test_every_broker_kind_has_a_label():
 
 def test_static_nodes():
     assert set(STATIC_NODES) == {"pc", "portal", "mcp", "rules", "ng", "eng", "db", "px", "sync", "sim", "tg",
-                                 "tv", "twins", "wake", "sorv", "ds", "sp", "gabbia", "gpu", "prove"}
+                                 "tv", "twins", "wake", "sorv", "ds", "sp", "gabbia", "gpu", "prove", "ricerca",
+                                 "regista"}
     columns = {k: n["column"] for k, n in STATIC_NODES.items()}
     assert columns == {"pc": 1, "portal": 1, "mcp": 2, "rules": 2, "twins": 2, "wake": 2, "sorv": 2, "prove": 2,
+                       "ricerca": 2, "regista": 2,
                        "ng": 3, "eng": 3,
                        "db": 3,
                        "px": 3, "ds": 3, "sp": 3, "gabbia": 3, "gpu": 3,
@@ -165,8 +167,9 @@ def test_data_sources_node_is_real():
         if connector_hub(name) == "ds":  # the local model sits around its own node «Modello locale (GPU)»
             assert label in ds["description"], label
     assert ("mcp", "ds") in STATIC_LINKS and link_key("ds", "mcp") == "mcp|ds"
-    # the MCP reads it; since 04/12 its answers are also kept in the history (storico.dati)
-    assert [p for p in STATIC_LINKS if "ds" in p] == [("mcp", "ds"), ("ds", "sp")]
+    # the MCP reads it; since 04/12 its answers are also kept in the history (storico.dati); since 12/12 the GPU's
+    # jobs read filings, calls and social posts from it through the «Regista della scheda»
+    assert [p for p in STATIC_LINKS if "ds" in p] == [("mcp", "ds"), ("ds", "sp"), ("ds", "regista")]
     assert "ds" in DESTS and "ds" not in ONE_WAY_DESTS
 
 
@@ -292,6 +295,8 @@ _DYNAMIC_LINKS = {
         # Telegram messages: drawn from the node that sends them (telegram.outbox.ORIGINS)
         ("eng", "tg"), ("sorv", "tg"), ("sync", "tg"), ("rules", "tg"), ("portal", "tg"), ("twins", "tg"),
         ("gpu", "tg"),  # the news sentinel of the local model (origin `gpu`)
+        ("ricerca", "tg"),  # the «Ricerca notturna»'s morning report (origin `ricerca`)
+        ("gabbia", "tg"),  # the Laboratorio's nights (`system:lab`, drawn from its cage)
         ("sorv", "eng"),  # a system order: ["sorv", *path]
         ("portal", "eng"), ("portal", "db"),  # a portal action (PORTAL_ROUTES)
         ("px", "ng"),  # NG_SEND_ROUTE

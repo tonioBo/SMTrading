@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.common import robots
+from smtrading.flow import pulses
 from smtrading.fontieu import feed, simboli
 from smtrading.fontieu.fonti import Fonte
 from smtrading.storico.dati import news_row, write_news
@@ -97,6 +98,8 @@ async def raccogli(sm: async_sessionmaker[AsyncSession], redis: Any, http: httpx
         except Exception:  # a bad batch never stops the other sources
             log.warning("fonti europee: %s not written", f.codice, exc_info=True)
             out[f.codice] = {"voci": len(voci), "nuove": 0, "errore": "scrittura non riuscita"}
+            await pulses.add(redis, pulses.STORICO_D, "ds", "notizie", ok=False)
             continue
         out[f.codice] = {"voci": len(voci), "nuove": nuove, "errore": None}
+        await pulses.add(redis, pulses.STORICO_D, "ds", "notizie", n=nuove)  # Fonti dati → Storico on the river
     return out
