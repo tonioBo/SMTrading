@@ -116,6 +116,8 @@ JOB_INTERVALS: dict[str, float] = {
     "twins recap": 60,
     # the Ricerca notturna's test portfolios, judgement and morning report: a pass every ricerca.lavoro.TICK_S
     "ricerca notturna": 300,
+    # the Laboratorio's trials, one hidden portfolio per strategy in trial: a pass every lab.prove_job.TICK_S
+    "laboratorio prove": 300,
     # the catalog's monthly liquidity check: a pass every instruments.liquidity.CHECK_S (idle but on its day)
     "catalog liquidity": 3600,
     # the nightly signals of the Laboratorio: a pass every lab.nightly.TICK_S (idle but in the evening)
@@ -152,7 +154,8 @@ LATE_FACTOR = 3  # a pass later than 3 intervals is late
 GATED_JOBS = ("protection alarm", "goal alerts", "plan closer", "pre-open check",
               "hand-off watchdog", "weekly report", "system sentinel",
               "broker tradability", "scalper", "intraday", "neurograph export", "neurograph barre1m",
-              "neurograph portafoglio", "twins", "twins recap", "ricerca notturna", "catalog liquidity",
+              "neurograph portafoglio", "twins", "twins recap", "ricerca notturna", "laboratorio prove",
+              "catalog liquidity",
               "lab nightly", "lab istantanea", "notizie modello locale", "fonti europee", "riassunti modello locale",
               "documenti societari", "podcast", "umore social", "prima dei conti", "conference call",
               "sensori pc")

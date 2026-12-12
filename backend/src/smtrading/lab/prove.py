@@ -12,9 +12,10 @@ the strategy's nightly signals with the backtester's rules (`lab.prove_job`); th
 The portfolio copies the old shared Laboratorio's slippage, timezone and fee rules when it exists (else the Ricerca
 notturna's defaults). The caller commits."""
 
+import logging
 import uuid
-from datetime import datetime
-from decimal import Decimal
+from datetime import date, datetime, timedelta
+from decimal import ROUND_FLOOR, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +27,8 @@ from smtrading.portfolios.service import create_portfolio
 from smtrading.risk.models import RiskProfile
 from smtrading.twins.core import MAX_NAME
 from smtrading.twins.setup import copy_fee_rules, free_name
+
+log = logging.getLogger("smtrading.lab")
 
 NOME_PREFISSO = "Laboratorio · "
 CAPITALE = Decimal(4000)
@@ -106,5 +109,97 @@ async def apri_e_chiudi(session: AsyncSession, now: datetime, states: dict[str, 
     return out
 
 
-__all__ = ["CAPITALE", "NOME_PREFISSO", "STALLO", "apri_e_chiudi", "portafogli_prova", "prova_aperta",
-           "ultima_prova"]
+SIGNAL_WAIT = timedelta(hours=12)
+
+
+async def segnali(session: AsyncSession, ref: str, portfolio_id: uuid.UUID, market: str, day: date,
+                  closed_at: datetime, now: datetime, *, since: datetime) -> dict[str, str] | None:
+    """The nightly signals a trial acts on when its market `market` of `day` is evaluated (symbol -> buy | sell;
+    a symbol without one holds), or None to wait: the night of `day` not written yet and less than SIGNAL_WAIT
+    since the close. The signals are the rows stored after the previous evaluation of that portfolio and market
+    (else after `since`, the trial's start), with a bar day up to `day`: a bar the night could only read late is
+    acted on at the next evaluation, never lost; the newest non-hold of each symbol wins."""
+    from smtrading.lab.models import LabNight, LabSignal
+    from smtrading.risk.models import JobRun
+    from smtrading.twins.core import JOB, run_key
+    if await session.get(LabNight, (ref, day)) is None and now < closed_at + SIGNAL_WAIT:
+        return None
+    prev = since
+    for key, ran_at in (await session.execute(select(JobRun.key, JobRun.ran_at).where(
+            JobRun.job == JOB, JobRun.key.like(f"{portfolio_id}:{market}:%")))).all():
+        if key < run_key(portfolio_id, market, day) and ran_at > prev:
+            prev = ran_at
+    out: dict[str, str] = {}
+    for row in await session.scalars(select(LabSignal).where(
+            LabSignal.ref == ref, LabSignal.day <= day, LabSignal.computed_at > prev)
+            .order_by(LabSignal.day, LabSignal.computed_at)):
+        if row.signal in ("buy", "sell"):
+            out[row.symbol] = row.signal
+    return out
+
+
+async def proteggi(session: AsyncSession, qs, portfolio: Portfolio, ref: str, stop_pct: Decimal | None,
+                   now: datetime) -> list[str]:
+    """The declared stop of the strategy as a resting stop sell (GTC) under each held position's average price
+    (avg × (1 − stop_pct/100), down to the tick), placed once per position (none while an exit waits); the
+    symbols protected now."""
+    from smtrading.common.errors import SMTError
+    from smtrading.engine.models import OPEN_STATUSES, Order, OrderSide, OrderType
+    from smtrading.engine.service import PlaceOrderRequest, place_order
+    from smtrading.instruments.market_hours import local_date
+    from smtrading.instruments.models import Instrument
+    from smtrading.positions.models import Position
+    from smtrading.twins.core import SOURCE, coid
+    if not stop_pct:
+        return []
+    out = []
+    for pos in list(await session.scalars(select(Position).where(
+            Position.portfolio_id == portfolio.id, Position.qty > 0).order_by(Position.symbol))):
+        busy = await session.scalar(select(Order.id).where(
+            Order.portfolio_id == portfolio.id, Order.symbol == pos.symbol, Order.side == OrderSide.sell,
+            Order.status.in_(OPEN_STATUSES)).limit(1))
+        instr = await session.get(Instrument, pos.symbol)
+        if busy is not None or instr is None or not pos.avg_price:
+            continue
+        tick = instr.tick_size if instr.tick_size and instr.tick_size > 0 else Decimal("0.01")
+        price = (pos.avg_price * (1 - stop_pct / 100) / tick).to_integral_value(rounding=ROUND_FLOOR) * tick
+        key = coid(local_date(instr.market, now), "stop", pos.symbol, ref)
+        try:
+            o = await place_order(session, qs, PlaceOrderRequest(
+                portfolio_id=portfolio.id, symbol=pos.symbol, side=OrderSide.sell, type=OrderType.stop,
+                qty=pos.qty, stop_price=price, client_order_id=key, source=SOURCE), now=now)
+        except SMTError as e:
+            log.warning("laboratorio %s: stop on %s not placed: %s", ref, pos.symbol, e.message)
+            continue
+        if o.status in OPEN_STATUSES:
+            out.append(pos.symbol)
+    return out
+
+
+async def archivia(session: AsyncSession, now: datetime) -> list[str]:
+    """Archive the portfolio of every ended trial once it holds nothing and has no open order."""
+    from smtrading.admin.portfolio_ops import archive_portfolio
+    from smtrading.common.errors import SMTError
+    from smtrading.engine.models import OPEN_STATUSES, Order
+    from smtrading.positions.models import Position
+    out = []
+    for t in list(await session.scalars(select(LabProva).where(
+            LabProva.finita_at.is_not(None), LabProva.archiviata_at.is_(None)).order_by(LabProva.id))):
+        busy = await session.scalar(select(Position.symbol).where(
+            Position.portfolio_id == t.portfolio_id, Position.qty != 0).limit(1)) or await session.scalar(
+            select(Order.id).where(Order.portfolio_id == t.portfolio_id, Order.status.in_(OPEN_STATUSES)).limit(1))
+        if busy:
+            continue
+        try:
+            await archive_portfolio(session, t.portfolio_id, by=AUTORE)
+        except SMTError as e:
+            log.warning("laboratorio %s: portfolio not archived: %s", t.ref, e.message)
+            continue
+        t.archiviata_at = now
+        out.append(f"{t.ref}: portafoglio di prova archiviato")
+    await session.flush()
+    return out
+
+
+__all__ = ["CAPITALE", "NOME_PREFISSO", "SIGNAL_WAIT", "STALLO", "apri_e_chiudi", "archivia", "portafogli_prova",
+           "proteggi", "prova_aperta", "segnali", "ultima_prova"]

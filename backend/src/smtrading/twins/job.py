@@ -15,7 +15,7 @@ logged per twin and market; the next pass tries again (nothing was claimed)."""
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -46,6 +46,8 @@ from smtrading.twins.evaluate import (
 from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger("smtrading.twins")
+
+Prepare = Callable[[list[Plan], str, date, datetime, datetime], Awaitable[list[Plan] | None]]
 
 TICK_S = 300
 
@@ -99,10 +101,13 @@ class TwinsJob:
         return {"twins": len(pairs), "evaluated": len(done)}
 
     async def run_pair(self, twin, original, plans: list[Plan], notes: list[str],
-                       now: datetime) -> list[dict]:
+                       now: datetime, prepare: Prepare | None = None) -> list[dict]:
         """One pass of one portfolio run like a twin: its stale entries canceled, its positions
         no longer among `plans` closed, each due market evaluated (also the Ricerca
-        notturna's hidden test portfolios: `original` is then the portfolio itself)."""
+        notturna's and the Laboratorio's hidden test portfolios: `original` is then the
+        portfolio itself). `prepare(plans, market, day, closed_at, now)`, when given, is
+        awaited once a market's day is due and not done: the plans to evaluate it with
+        (the Laboratorio's: with the night's signals), or None to wait for the next pass."""
         done: list[dict] = []
         try:
             async with self._sm() as session:
@@ -119,7 +124,7 @@ class TwinsJob:
         for market, symbols in (await self._markets(twin, plans)).items():
             try:
                 out = await self._market(twin, original, market, symbols, plans, notes,
-                                         now)
+                                         now, prepare)
             except Exception:
                 log.exception("twin %s: evaluation of %s failed", twin.name, market)
                 continue
@@ -162,7 +167,8 @@ class TwinsJob:
         return out
 
     async def _market(self, twin, original, market: str, symbols: list[str],
-                      plans: list[Plan], notes: list[str], now: datetime) -> dict | None:
+                      plans: list[Plan], notes: list[str], now: datetime,
+                      prepare: Prepare | None = None) -> dict | None:
         due = due_day(market, now)
         if due is None:
             return None
@@ -170,6 +176,11 @@ class TwinsJob:
         async with self._sm() as session:
             if await job_done(session, JOB, run_key(twin.id, market, day)):
                 return None
+        if prepare is not None:
+            ready = await prepare(plans, market, day, closed_at, now)
+            if ready is None:
+                return None  # e.g. the night's signals not written yet: the next pass
+            plans = ready
         bars = await self._bars(plans, symbols, now)
         fresh = {s: b for s, b in bars.items()
                  if b and bar_day(market, b[-1].ts) == day}
