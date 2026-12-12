@@ -546,6 +546,31 @@ describe("PortfolioDetail", () => {
     expect(price).toHaveTextContent("191,25 $");
   });
 
+  it("keeps eToro's own price of a position, with its hint, over the live quotes", async () => {
+    extraPositions = [{ ...positions[0], symbol: "XDWH.DE", currency: "EUR", mark: "61.73", mark_source: "etoro" }];
+    await openTab("Posizioni");
+    const price = await screen.findByTestId("price-XDWH.DE");
+    expect(price).toHaveTextContent("61,73 €");
+    expect(within(price.closest("tr")!).getByText("prezzo eToro")).toBeInTheDocument();
+    await waitFor(() => expect(ws.subscribed.flat()).toContain("XDWH.DE"));
+    emitQuote({ symbol: "XDWH.DE", last: "61.705" });
+    expect(price).toHaveTextContent("61,73 €");
+    expect(within(screen.getByTestId("price-AAPL").closest("tr")!).queryByText("prezzo eToro")).toBeNull();
+  });
+
+  it("marks a composition position priced at eToro's own price", async () => {
+    composition = {
+      ...compositionFixture,
+      positions: [{ ...compositionFixture.positions[0], mark_source: "etoro" }, compositionFixture.positions[1]],
+    };
+    renderApp("/portafogli/p1");
+    const table = await screen.findByRole("table", { name: "Composizione per titolo" });
+    const first = within(table).getByText(compositionFixture.positions[0].symbol).closest("tr")!;
+    expect(within(first).getByText("prezzo eToro")).toBeInTheDocument();
+    const second = within(table).getByText(compositionFixture.positions[1].symbol).closest("tr")!;
+    expect(within(second).queryByText("prezzo eToro")).toBeNull();
+  });
+
   it("shows an option position in contratti", async () => {
     extraPositions = [
       {

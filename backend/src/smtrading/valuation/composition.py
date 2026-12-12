@@ -35,7 +35,14 @@ from smtrading.marketdata.types import Quote
 from smtrading.mcp.dto import to_jsonable
 from smtrading.portfolios.models import Portfolio
 from smtrading.positions.models import Position
-from smtrading.valuation.service import EUR, _balances, _Fx, mark_price
+from smtrading.valuation.service import (
+    EUR,
+    _balances,
+    _Fx,
+    broker_mark,
+    broker_marks_of,
+    mark_price,
+)
 
 _PREC = 60
 _PCT = Decimal("0.01")
@@ -63,6 +70,7 @@ class _Row:
     pnl_eur: Decimal | None  # unrounded
     pnl_pct: Decimal | None
     stale: bool
+    mark_source: str = "mercato"
 
 
 async def _quote_or_none(qs: QuoteSource, symbol: str, redis) -> tuple[Quote | None, bool]:
@@ -107,10 +115,13 @@ def _groups(parts: dict[tuple[str, str], Decimal], total: Decimal) -> list[dict[
 
 
 async def portfolio_composition(
-    session: AsyncSession, qs: QuoteSource, portfolio_id: UUID, *, redis=None
+    session: AsyncSession, qs: QuoteSource, portfolio_id: UUID, *, redis=None,
+    broker_marks: bool = False,
 ) -> dict[str, Any]:
-    """The JSON-ready composition (numbers as strings, see the module docstring)."""
-    if await session.get(Portfolio, portfolio_id) is None:
+    """The JSON-ready composition (numbers as strings, see the module docstring).
+    `broker_marks`: as in value_portfolio (eToro's own price, display only)."""
+    portfolio = await session.get(Portfolio, portfolio_id)
+    if portfolio is None:
         raise SMTError(
             ErrorCode.NOT_FOUND, "portfolio not found", {"portfolio_id": str(portfolio_id)}
         )
@@ -132,6 +143,7 @@ async def portfolio_composition(
             .where(Position.portfolio_id == portfolio_id, Position.symbol.in_(symbols))
         )).all())
         quotes = await _quotes(qs, symbols, redis)
+    own = await broker_marks_of(redis, portfolio) if broker_marks and symbols else {}
 
     rows: list[_Row] = []
     for sym in symbols:
@@ -146,6 +158,9 @@ async def portfolio_composition(
                 mark = mark_price(quote)
             except SMTError:
                 mark = None
+        source = "mercato"
+        if mark is not None and (rate := broker_mark(sym, mark, own, portfolio_id)):
+            mark, source, stale = rate, "etoro", False  # eToro's price is fresh
         value = pnl = pnl_pct = None
         if mark is not None:
             with localcontext() as ctx:
@@ -159,6 +174,7 @@ async def portfolio_composition(
             symbol=sym, name=inst.name, asset_class=str(inst.asset_class), market=inst.market,
             currency=inst.currency, qty=qty, avg_price=avg, last=mark, value_eur=value,
             pnl_eur=pnl, pnl_pct=pnl_pct, stale=stale and mark is not None,
+            mark_source=source,
         ))
 
     cash_by_ccy: dict[str, Decimal] = {}
@@ -195,6 +211,7 @@ async def portfolio_composition(
             "avg_price": r.avg_price, "last": r.last, "value_eur": _money(r.value_eur),
             "weight_pct": None if r.value_eur is None else _pct(r.value_eur, total),
             "pnl_eur": _money(r.pnl_eur), "pnl_pct": r.pnl_pct, "stale": r.stale,
+            "mark_source": r.mark_source,
         }
         for r in rows
     ]

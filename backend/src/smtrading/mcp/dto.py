@@ -44,7 +44,7 @@ FILL_FIELDS = (
 POSITION_FIELDS = ("symbol", "qty", "avg_price", "realized_pnl", "opened_at", "updated_at")
 POSITION_VALUATION_FIELDS = (
     "symbol", "qty", "avg_price", "mark", "currency", "market_value", "market_value_eur",
-    "unrealized_pnl", "unrealized_pnl_eur", "stale",
+    "unrealized_pnl", "unrealized_pnl_eur", "stale", "mark_source",
 )
 # display (*_eur, cents) values only; *_raw stay server-side
 VALUATION_FIELDS = (

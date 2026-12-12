@@ -1,3 +1,4 @@
+import { EtoroPriceHint } from "@/components/EtoroPriceHint";
 import { ArchiveRestore, ArrowLeft, Plus, ShieldAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -158,8 +159,12 @@ function Positions({ portfolioId, liveState }: { portfolioId: string; liveState?
       header: "Prezzo",
       align: "right",
       cell: (p) => (
-        <span data-testid={`price-${p.symbol}`}>
-          <Money value={live[p.symbol] ?? p.mark} currency={p.currency} />
+        <span className="flex flex-col items-end">
+          <span data-testid={`price-${p.symbol}`}>
+            {/* eToro's own price is what the eToro app shows: no market quote over it */}
+            <Money value={p.mark_source === "etoro" ? p.mark : (live[p.symbol] ?? p.mark)} currency={p.currency} />
+          </span>
+          {p.mark_source === "etoro" && <EtoroPriceHint />}
         </span>
       ),
     },

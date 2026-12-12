@@ -40,7 +40,11 @@ otherwise: nothing is booked), and the ones not found in the ledger are listed i
 silent message for Matteo to check.
 
 eToro (no list of movements): `gap` = the account's credit − our cash of the link in the
-account currency. The first read sets the baseline. A gap away from the baseline by more
+account currency. The first read sets the baseline; when that first gap is already beyond
+the tolerance, ONE silent message says so (never booked: the panel's outcome reads
+«differenza iniziale non spiegata X» while such a baseline stands). After the CLI
+`etoro-cash-to-usd --apply` (baseline cleared, outcome REBASE_PENDING, kept across read
+errors) the next read fixes the new baseline silently (outcome REBASED). A gap away from the baseline by more
 than the live reconciliation's tolerance (+ 1 % of our cash in other currencies), with
 no order of the link open at the broker and no broker fill on it in the last
 BUSY_WINDOW, is kept as pending; found again at the next pass, it becomes a
@@ -440,7 +444,9 @@ async def _read_failed(sm: async_sessionmaker[AsyncSession], link_id: UUID, name
     log.warning("cash movements of link %s not read: %s", link_id, err)
     async with sm() as session:
         watch = await _watch(session, link_id)
-        watch.last_read_at, watch.last_outcome = now, "errore"
+        watch.last_read_at = now
+        if watch.last_outcome != REBASE_PENDING:  # the reset waits for a good read
+            watch.last_outcome = "errore"
         watch.last_error = _short_error(err)
         if watch.error_since is None:
             watch.error_since = now
@@ -586,6 +592,30 @@ async def _busy(session: AsyncSession, link_id: UUID) -> bool:
     return recent is not None
 
 
+# set by account_cash.convert_cash_to_account with the baseline cleared: the next read
+# fixes the new reference silently (no first-read message), outcome REBASED
+REBASE_PENDING = "riferimento da rifissare dopo la correzione"
+REBASED = "riferimento rifissato dopo la correzione"
+
+
+def _initial_gap(gap: Decimal, ccy: str) -> str:
+    """The panel's outcome while the difference of the first read stands."""
+    return f"differenza iniziale non spiegata {money(quantize_money(gap, ccy), ccy)}"
+
+
+def _initial_gap_text(name: str, gap: Decimal, ccy: str) -> str:
+    """The one message of a first read whose cash differs beyond the tolerance (silent, as
+    the Alpaca first run's summary)."""
+    amount = money(quantize_money(gap, ccy), ccy)
+    more = "più" if gap > 0 else "meno"
+    return "\n".join([
+        (f"💶 Conto «{name}» (eToro): al primo controllo la cassa di eToro è diversa da "
+        f"quella di SMTrading di {amount} (eToro ha {more} contanti del registro)."),
+        ("Non la registro da solo: la tengo come riferimento e da qui segnalo solo i "
+         "movimenti nuovi. Controllala nel pannello «Movimenti dei conti reali»."),
+    ])
+
+
 async def _etoro(sm: async_sessionmaker[AsyncSession], qs: QuoteSource, link_id: UUID,
                  name: str, adapter: BrokerAdapter, now: datetime) -> None:
     from smtrading.brokers.live.reconcile import FX_BAND_PCT, cash_tolerance
@@ -608,11 +638,24 @@ async def _etoro(sm: async_sessionmaker[AsyncSession], qs: QuoteSource, link_id:
         gap = credit - ours
         tol = cash_tolerance(abs(ours), eur) + FX_BAND_PCT * foreign
         outcome = "ok, cassa spiegata"
-        if watch.baseline_gap is None:
+        if watch.baseline_gap is None and watch.last_outcome == REBASE_PENDING:
+            watch.baseline_gap, watch.pending_gap = gap, None
+            outcome = REBASED
+            log.info("eToro link %s: cash reference fixed again after the correction, "
+                     "difference %s %s", name, quantize_money(gap, ccy), ccy)
+        elif watch.baseline_gap is None:
             watch.baseline_gap, watch.pending_gap = gap, None
             outcome = "prima lettura: riferimento della cassa fissato"
+            if abs(gap) > tol:
+                outcome = _initial_gap(gap, ccy)
+                log.warning("eToro link %s: first read, cash differs from ours by %s %s",
+                            name, quantize_money(gap, ccy), ccy)
+                if settings["alerts"]:
+                    await _send(session, _initial_gap_text(name, gap, ccy), level="info")
         elif abs(gap - watch.baseline_gap) <= tol:
             watch.baseline_gap, watch.pending_gap = gap, None
+            if abs(gap) > tol:  # the first read's difference is still there
+                outcome = _initial_gap(gap, ccy)
         elif busy:
             watch.pending_gap = None  # a trade being synced: wait
             outcome = "ok, ordine in corso: controllo rimandato"

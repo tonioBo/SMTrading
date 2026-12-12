@@ -13,6 +13,7 @@ import smtrading.models  # noqa: F401  (complete mapper registry before any sess
 from smtrading.autorules.ownership import owned_symbols
 from smtrading.backtest.research_runner import ResearchRunner
 from smtrading.backtest.runner import BacktestRunner
+from smtrading.brokers import etoro_marks
 from smtrading.brokers.live.account import register_live_secrets
 from smtrading.brokers.live.gate import make_live_client
 from smtrading.brokers.live.monitor import LiveMonitor
@@ -239,6 +240,7 @@ async def run() -> None:
             router = MarketDataRouter(sessionmaker, redis, http)
             storico.install(sessionmaker, redis, process="worker", settings=settings)
             flow_pulses.install(redis)  # the per-minute totals of the river (flow.pulses)
+            etoro_marks.install(redis)  # eToro's position prices, for display (brokers.etoro_marks)
             gate = StartupGate(http, getattr(settings, "api_health_url", API_HEALTH_URL))
             async with asyncio.TaskGroup() as tg:
                 jobs = [

@@ -308,7 +308,11 @@ export interface PositionValuation {
   unrealized_pnl: string;
   unrealized_pnl_eur: string;
   stale: boolean;
+  /** "etoro": marked at eToro's own price of the position (an eToro-linked portfolio) */
+  mark_source?: MarkSource;
 }
+
+export type MarkSource = "etoro" | "mercato";
 
 export interface Position extends PositionValuation {
   side: "long" | "short";
@@ -1725,6 +1729,8 @@ export interface CompositionPosition {
   pnl_pct: string | null;
   /** marked with the last cached quote */
   stale: boolean;
+  /** "etoro": priced at eToro's own price of the position (an eToro-linked portfolio) */
+  mark_source?: MarkSource;
 }
 
 /** A group (asset class, «Contante» = key "cash", or a currency). */

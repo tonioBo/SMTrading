@@ -114,7 +114,9 @@ async def get_adapter(
             http = offline_live_client(link_id, maker)
         elif not (isinstance(http, LiveClient) and http.link_id == link_id):
             http = make_live_client(maker, link_id)
-    return adapter_class(link.kind)(config, http)
+    adapter = adapter_class(link.kind)(config, http)
+    adapter.link_id = link_id
+    return adapter
 
 
 @contextlib.asynccontextmanager

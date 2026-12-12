@@ -73,6 +73,7 @@ from smtrading.admin.routes_users import router as users_router
 from smtrading.admin.routes_watch import router as watch_router
 from smtrading.admin.ws import router as ws_router
 from smtrading.agentdocs import export as agent_docs_export
+from smtrading.brokers import etoro_marks
 from smtrading.brokers.live.startup import warn_if_fake_broker
 from smtrading.common.config import get_settings
 from smtrading.common.db import make_engine
@@ -225,6 +226,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
                 set_runtime(runtime)
                 app.state.mcp_runtime = runtime
                 flow_pulses.install(resources.redis)  # the per-minute totals of the river (flow.pulses)
+                etoro_marks.install(resources.redis)  # eToro's position prices (brokers.etoro_marks)
                 app.state.sessionmaker = sessionmaker
                 app.state.redis = resources.redis
                 async with mcp.session_manager.run():

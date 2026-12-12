@@ -55,6 +55,9 @@ class PositionValuation:
     unrealized_pnl: Decimal  # instrument currency
     unrealized_pnl_eur: Decimal
     stale: bool = False  # marked with the last cached quote (Ruling R23)
+    # where `mark` comes from: "mercato" (the market data), "etoro" (eToro's own price of
+    # the position, `broker_marks`, display only)
+    mark_source: str = "mercato"
 
 
 MarginLevel = Literal["ok", "warning", "maintenance"]
@@ -302,9 +305,40 @@ async def held_symbols(session: AsyncSession, portfolio_ids: list[UUID]) -> list
     )))
 
 
+async def broker_marks_of(redis, portfolio: Portfolio) -> dict[str, Decimal]:
+    """eToro's own fresh prices of the positions of the portfolio's link
+    (brokers.etoro_marks), {} for any other portfolio or when there are none."""
+    from smtrading.brokers import etoro_marks
+
+    if redis is None or portfolio.broker_link_id is None:
+        return {}
+    return await etoro_marks.fresh(redis, portfolio.broker_link_id)
+
+
+def broker_mark(sym: str, market: Decimal, marks: dict[str, Decimal],
+                portfolio_id: UUID) -> Decimal | None:
+    """The broker's own price of `sym` when there is one near the market mark."""
+    from smtrading.brokers import etoro_marks
+
+    rate = marks.get(sym)
+    if rate is None:
+        return None
+    if not etoro_marks.usable(rate, market):
+        log.debug("portfolio %s: eToro price %s of %s too far from the market mark %s: "
+                  "market mark kept", portfolio_id, rate, sym, market)
+        return None
+    return rate
+
+
 async def value_portfolio(
-    session: AsyncSession, qs: QuoteSource, portfolio_id: UUID, *, redis=None
+    session: AsyncSession, qs: QuoteSource, portfolio_id: UUID, *, redis=None,
+    broker_marks: bool = False,
 ) -> PortfolioValuation:
+    """The portfolio's valuation at market marks. `broker_marks=True` (display callers
+    only: the portal's pages, the agents' portfolio and positions reads, the Telegram
+    summaries) marks the positions of an eToro-linked portfolio at eToro's own fresh
+    price when there is one (brokers.etoro_marks, `mark_source="etoro"`); risk checks,
+    orders, snapshots and every other decision keep the default, the market marks."""
     portfolio = await session.get(Portfolio, portfolio_id)
     if portfolio is None:
         raise SMTError(
@@ -333,6 +367,7 @@ async def value_portfolio(
             )).all()
         )
         quotes, stale = await _quotes(qs, symbols, redis, portfolio_id, options)
+    own = await broker_marks_of(redis, portfolio) if broker_marks and symbols else {}
 
     fx = _Fx(qs)
     positions: list[PositionValuation] = []
@@ -363,6 +398,10 @@ async def value_portfolio(
                 stale.add(sym)
         else:
             mark = mark_price(quote)
+        source = "mercato"
+        if sym not in options and (rate := broker_mark(sym, mark, own, portfolio_id)):
+            mark, source = rate, "etoro"
+            stale.discard(sym)  # eToro's price is fresh (etoro_marks.MAX_AGE_S)
         with localcontext() as ctx:
             ctx.prec = _PREC
             mv = qty * mark
@@ -371,7 +410,7 @@ async def value_portfolio(
             symbol=sym, qty=qty, avg_price=avg, mark=mark, currency=ccy,
             market_value=mv, market_value_eur=await fx.to_eur(mv, ccy),
             unrealized_pnl=pnl, unrealized_pnl_eur=await fx.to_eur(pnl, ccy),
-            stale=sym in stale,
+            stale=sym in stale, mark_source=source,
         ))
 
     cash = balances[AccountKind.cash]

@@ -181,7 +181,7 @@ async def _dashboard(session, redis, qs) -> dict[str, Any]:
         elif not p.in_totals:
             excluded.append({"id": str(p.id), "name": p.name, "equity_eur": None})
         try:
-            v = await value_portfolio(session, qs, p.id, redis=redis)
+            v = await value_portfolio(session, qs, p.id, redis=redis, broker_marks=True)
             pnl, pct, base = await day_pnl_detail(session, qs, p, v)
         except SMTError as e:
             item["error"] = str(e.code)

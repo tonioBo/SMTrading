@@ -49,6 +49,7 @@ that opens/adds (open), posted together in one TRADE journal:
     ANY other cash currency (usual FX journal and fx fee).
 """
 
+import logging
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
@@ -95,6 +96,8 @@ from smtrading.risk.halts import covering_halt, halt_message
 from smtrading.risk.profiles import effective_risk_profile
 from smtrading.risk.settings import get_default_spread_bps, is_kill_switch_on
 from smtrading.valuation.service import value_portfolio
+
+log = logging.getLogger(__name__)
 
 _PREC = 60
 NOTHING_TO_REDUCE = "nothing_to_reduce"
@@ -314,6 +317,32 @@ class _FxLeg:
     bought: Decimal  # b, in ccy
     paid: Decimal  # a, in src
     fee: Decimal  # in src
+
+
+@dataclass(frozen=True)
+class AccountSettlement:
+    """A broker fill settled in the broker account's currency (an eToro USD account): the
+    instrument currency is bought with (a buy) or sold for (a sell) `ccy` at `rate` (units
+    of `ccy` per unit of the instrument currency), the broker's own conversion of that fill
+    when known, else the current rate (`broker_rate` False: the journal says so). No FX
+    fee: the broker's rate already holds its margin."""
+
+    ccy: str
+    rate: Decimal
+    broker_rate: bool
+    # a buy: the account-currency amount the broker debited for this fill, when known
+    # (eToro's dollars to the cent); else qty × price × rate
+    paid: Decimal | None = None
+    # the broker's rate was compared with the current one (False: no current rate)
+    checked: bool = True
+
+    def reason(self) -> str:
+        text = f"{self.rate.normalize():f}"
+        if not self.broker_rate:
+            return (f"cambio al tasso corrente sul conto in {self.ccy} ({text}): il broker "
+                    "non ha dato il suo")
+        return f"cambio del broker sul conto in {self.ccy}: {text}" + (
+            "" if self.checked else " (non controllato: cambio corrente non disponibile)")
 
 
 def _fx_cost(rule: FeeRuleData, b: Decimal, rate: Decimal, src: str) -> tuple[Decimal, Decimal]:
@@ -698,6 +727,7 @@ async def execute_fill(
     fee_override: Decimal | None = None,
     fee_override_ccy: str | None = None,
     progress_qty: Decimal | None = None,
+    settlement: AccountSettlement | None = None,
 ) -> FillResult | None:
     """Fill `order_id` at `quote`; None if the order is no longer fillable (or a
     reduce_only order had nothing to reduce: canceled for a simulated fill, progress
@@ -724,6 +754,15 @@ async def execute_fill(
     coin bought (the position takes the net quantity), and a full exit takes the fee
     residue left here along with what the broker sold. The bracket exits released by the
     fill are sized to the position the order built (never above it).
+
+    `settlement` (a broker fill on an account held in another currency than the
+    instrument's, e.g. eToro's USD account): a buy's instrument-currency cost is bought
+    with the account currency at the settlement rate in an FX journal before the TRADE, a
+    sell's instrument-currency proceeds are sold for it in an FX journal after the TRADE,
+    so only the account currency's cash moves, as at the broker. A buy is always settled
+    so: an account-currency shortfall (a cent of rounding, a ledger behind the broker) is
+    then covered like any other (`_plan_funding`: base currency, then a small loan in
+    the account currency), never by a loan in the instrument currency.
     """
     broker = source == "broker"
     if broker and (fill_qty is None or fill_price is None):
@@ -842,6 +881,27 @@ async def execute_fill(
             incoming[ccy] += close_notional
         incoming[ccy] += release
         needs[charge_ccy] += charge
+    settle = (settlement if broker and settlement is not None
+              and settlement.ccy.upper() != ccy.upper() else None)
+    settle_legs: list[_FxLeg] = []
+    if settle is not None and buy and needs[ccy] > incoming[ccy]:
+        acct_ccy = settle.ccy.upper()
+        with localcontext() as ctx:
+            ctx.prec = _PREC
+            bought = needs[ccy] - incoming[ccy]
+            exact = (qty * price + (charge if charge_ccy == ccy else Decimal(0))
+                     - incoming[ccy])
+            paid = quantize_money(exact * settle.rate, acct_ccy)
+            if settle.paid is not None and charge_ccy != ccy and incoming[ccy] == 0:
+                paid = quantize_money(settle.paid, acct_ccy)
+        settle_legs.append(_FxLeg(src=acct_ccy, ccy=ccy, bought=bought, paid=paid,
+                                  fee=Decimal(0)))
+        needs[acct_ccy] += paid
+        incoming[ccy] += bought
+        cash = await accts.balance(acct_ccy, AccountKind.cash)
+        if cash + incoming[acct_ccy] < needs[acct_ccy]:
+            log.warning("order %s: %s cash %s short of the %s %s of the fill: the rest is "
+                        "funded as any shortfall", order.id, acct_ccy, cash, paid, acct_ccy)
     # Ruling R12: a reducing fill may also sell any other cash currency, then borrow.
     other_sources = sorted(
         c for c, bal in (await get_cash_balances(session, portfolio.id)).items()
@@ -867,9 +927,24 @@ async def execute_fill(
     if (source == "sim" and instrument.asset_class == AssetClass.us_option
             and await _indicative_option_feed(session)):
         post["reason"] = INDICATIVE_NOTE
-    if legs:
+    if legs:  # first: they may fund the account currency the settlement pays from
         journals.append(await post_journal(
             session, type=JournalType.FX, lines=await _fx_lines(accts, legs), **post,
+        ))
+    if settle_legs:
+        lines = await _fx_lines(accts, settle_legs)
+        # an account-currency shortfall is borrowed before the conversion pays it
+        if (short := borrow.pop(settle.ccy.upper(), None)) is not None:
+            short = quantize_money(short, settle.ccy.upper(), rounding=ROUND_UP)
+            lines = [
+                LineSpec(await accts.id(settle.ccy.upper(), AccountKind.margin_loan),
+                         short.copy_negate()),
+                LineSpec(await accts.id(settle.ccy.upper(), AccountKind.cash), short),
+                *lines,
+            ]
+        journals.append(await post_journal(
+            session, type=JournalType.FX, lines=lines,
+            **{**post, "reason": settle.reason()},
         ))
 
     qty_delta = qty if buy else qty.copy_negate()  # into the position
@@ -911,6 +986,7 @@ async def execute_fill(
             LineSpec(await accts.id(loan_ccy, AccountKind.margin_loan), amount.copy_negate()),
             LineSpec(await accts.id(loan_ccy, AccountKind.cash), amount),
         ]
+    repay = Decimal(0)
     if close_notional > 0 and not buy:
         debt = await accts.balance(ccy, AccountKind.margin_loan)
         with localcontext() as ctx:
@@ -928,6 +1004,21 @@ async def execute_fill(
         **post,
     )
     journals.append(trade)
+    if settle is not None and not buy and close_notional > 0:
+        # the proceeds credited in the instrument currency, sold for the account currency
+        acct_ccy = settle.ccy.upper()
+        with localcontext() as ctx:
+            ctx.prec = _PREC
+            credited = close_notional - ccy_charge - repay
+            exact = split.close_qty * price - ccy_charge - repay
+            got = quantize_money(exact * settle.rate, acct_ccy)
+        if credited > 0 and got > 0:
+            journals.append(await post_journal(
+                session, type=JournalType.FX,
+                lines=await _fx_lines(accts, [_FxLeg(src=ccy, ccy=acct_ccy, bought=got,
+                                                     paid=credited, fee=Decimal(0))]),
+                **{**post, "reason": settle.reason()},
+            ))
 
     position = await upsert_position(session, portfolio.id, symbol, side, qty, price)
 

@@ -1,3 +1,4 @@
+import { EtoroPriceHint } from "@/components/EtoroPriceHint";
 import { useComposition } from "@/api/hooks/portfolios";
 import type { CompositionGroup, CompositionPosition } from "@/api/types";
 import { donutSlices, type Slice } from "@/lib/composition";
@@ -121,7 +122,17 @@ const columns: Column<CompositionPosition>[] = [
   },
   { key: "qty", header: "Quantità", align: "right", cell: (p) => <span className="num">{formatQty(p.qty)}</span> },
   { key: "avg", header: "Prezzo medio", align: "right", cell: (p) => <Money value={p.avg_price} currency={p.currency} /> },
-  { key: "last", header: "Prezzo", align: "right", cell: (p) => <Money value={p.last} currency={p.currency} /> },
+  {
+    key: "last",
+    header: "Prezzo",
+    align: "right",
+    cell: (p) => (
+      <span className="flex flex-col items-end">
+        <Money value={p.last} currency={p.currency} />
+        {p.mark_source === "etoro" && <EtoroPriceHint />}
+      </span>
+    ),
+  },
   { key: "value", header: "Valore (EUR)", align: "right", cell: (p) => <Money value={p.value_eur} /> },
   { key: "weight", header: "Peso", align: "right", cell: (p) => <Pct value={p.weight_pct} /> },
   { key: "pnl", header: "P&L", align: "right", cell: (p) => <Pnl value={p.pnl_eur} pct={p.pnl_pct} /> },
