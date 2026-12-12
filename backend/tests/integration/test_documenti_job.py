@@ -229,6 +229,49 @@ async def test_model_down_leaves_no_row_and_retries_later(env):
     assert (await job(env).tick())["letti"] == 2
 
 
+async def test_switched_off_during_a_pass_stops_before_the_next_question(env, monkeypatch):
+    """12/12: switched off for a bench, the pass under way went on reading for ten minutes on the card."""
+    await env.switches(modello=True, documenti=True)
+    await env.model("qwen3-14b")
+    real = djob.LocalLlm.chat
+
+    async def chat_then_off(self, body):
+        out = await real(self, body)
+        await env.switches(documenti=False)
+        return out
+    monkeypatch.setattr(djob.LocalLlm, "chat", chat_then_off)
+    out = await job(env).tick()
+    assert len(env.chats) == 1 and out["letti"] == 1 and out["errori"] == 0
+    assert "spent" in out["esito"]
+    monkeypatch.setattr(djob.LocalLlm, "chat", real)
+    await env.switches(documenti=True)
+    assert (await job(env).tick())["letti"] == 1  # the other one, at the next pass
+
+
+async def test_switched_off_halfway_through_a_document_stores_nothing_and_reads_it_again(env, monkeypatch):
+    monkeypatch.setattr(djob, "PEZZO_CARATTERI", 60)
+    await env.switches(modello=True, documenti=True)
+    await env.model("qwen3-14b")
+    real = djob.LocalLlm.chat
+
+    async def chat_then_off(self, body):
+        out = await real(self, body)
+        await env.switches(documenti=False)
+        return out
+    monkeypatch.setattr(djob.LocalLlm, "chat", chat_then_off)
+    out = await job(env).tick()
+    assert len(env.chats) == 1 and (out["letti"], out["errori"]) == (0, 0)
+    assert await cards(env) == []  # neither half a card nor an error row
+    st = await state(env)
+    assert st["esito"] == "spento durante il giro" and st["in_attesa"] == 2  # not «non risponde»
+    assert await job(env).tick() is None and len(env.chats) == 1  # still off: nothing asked
+    monkeypatch.setattr(djob.LocalLlm, "chat", real)
+    await env.switches(documenti=True)
+    assert (await job(env).tick())["letti"] == 2
+    rows = await cards(env)
+    assert [r.esito for r in rows] == ["ok", "ok"] and rows[0].parti >= 2
+
+
 async def test_unreadable_answer_is_an_error_row_never_asked_again(env):
     await env.switches(modello=True, documenti=True)
     await env.model("qwen3-14b")

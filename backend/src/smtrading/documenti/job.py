@@ -13,8 +13,9 @@ asked, never another job's model):
    pieces of PEZZO_CARATTERI (at most MAX_PEZZI[tipo]), a question per piece and, with several pieces, a summary
    question; the card (`prompt.scheda`) stored once (`schede.store`).
 
-The model not answering ends the pass at once (no row: the document is read at the next pass); an answer that cannot
-be read is an `errore` row (never asked again); a document whose text cannot be fetched waits for the next pass.
+The model not answering, or the switch turned off during a pass (checked before every question), ends the pass at once
+(no row: the document is read again at the next pass); an answer that cannot be read is an `errore` row (never asked
+again); a document whose text cannot be fetched waits for the next pass.
 The model only reads and reports: nothing here writes orders, risk or anything else but its cards and its state.
 State (`schede.STATE_KEY`): {esito, controllato_at, simboli, in_attesa, ultimo_giro: {at, letti, errori, secondi}}."""
 
@@ -71,6 +72,10 @@ class Giro:
     errori: int = 0
     secondi: float = 0.0
     stop: str | None = None
+
+
+class Spento(LlmUnavailable):
+    """Switched off in the portal during a pass: the document under way is not stored, it is read again at the next."""
 
 
 class DocumentiJob:
@@ -201,7 +206,14 @@ class DocumentiJob:
         finally:
             await adesso.finisci(self._redis, LAVORO)
 
+    async def _acceso(self) -> bool:
+        async with self._sm() as s:
+            sw = await settings.load_switches(s)
+        return sw[settings.MASTER] and sw["documenti"]
+
     async def _ask(self, llm: LocalLlm, body: dict[str, Any], giro: Giro) -> str:
+        if not await self._acceso():  # a pass can last many minutes: the switch stops it at the next question
+            raise Spento("spento durante il giro")
         text, secs = await llm.chat(body)
         giro.secondi += secs
         await job_tick()  # a long reading is not a frozen job («Salute del sistema»)

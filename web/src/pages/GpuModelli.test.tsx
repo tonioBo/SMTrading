@@ -13,7 +13,7 @@ vi.mock("@/api/hooks/gpu", async (orig) => ({
 
 type GpuModelliScelti = GpuModelliT["scelti"];
 const DISPONIBILI = [
-  { nome: "qwen3-4b-instruct-2507", etichetta: "Qwen3 4B Instruct 2507 (2,5 GB, sta anche sulla Radeon RX 580)" },
+  { nome: "qwen3-4b-instruct-2507", etichetta: "Qwen3 4B Instruct 2507 (2,5 GB)" },
   { nome: "qwen3-14b", etichetta: "Qwen3 14B (9 GB, solo sulla scheda NVIDIA da 16 GB)" },
   { nome: "qwen3.6-35b-a3b", etichetta: "Qwen3.6 35B-A3B (17,7 GB, scheda NVIDIA + memoria del PC)" },
 ];
