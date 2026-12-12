@@ -3268,6 +3268,30 @@ export interface LabStrategy {
   reason: string | null;
   signals_day: string | null;
   signals: { symbol: string; signal: string }[];
+  /** owner 12/12: the hidden portfolio where SMTrading runs its trial (criteria measured there); absent from an older server */
+  trial?: { portfolio_id: string; name: string | null; since: string; ended_at: string | null; reason: string | null } | null;
+}
+
+/** One point of a trial's equity line: its day open, the last day its latest value. */
+export interface LabLinePoint {
+  day: string;
+  equity_eur: string;
+}
+
+/** A Laboratorio trial: one hidden 4.000 € portfolio per strategy in trial, run by SMTrading (owner 12/12). */
+export interface LabTrial {
+  ref: string;
+  portfolio_id: string;
+  name: string | null;
+  iniziata_at: string;
+  finita_at: string | null;
+  /** why it ended: the strategy's status (new, ritirata, respinta…) or «stallo» */
+  motivo: string | null;
+  archiviata: boolean;
+  equity_eur: string | null;
+  cash_eur: string | null;
+  positions: number;
+  linea: LabLinePoint[];
 }
 
 export interface LabRecentRun {
@@ -3338,6 +3362,8 @@ export interface LabOverview {
     cash_eur: string | null;
     positions: { symbol: string; qty: string; avg_price: string; mark: string | null; currency: string; market_value_eur: string | null; unrealized_pnl_eur: string | null; stale: boolean }[];
   } | null;
+  /** the trials (owner 12/12): open ones first; absent from an older server */
+  prove?: { aperte: number; capitale_eur: string; totale_eur: string; items: LabTrial[] };
   consumption: { attempts_this_month: number; runs_today: number };
   cage: { up: boolean | null; queued_jobs: number | null; last_night: string | null; last_error: { ref: string; day: string; message: string | null } | null };
   guard: LabGuard;

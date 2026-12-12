@@ -107,6 +107,15 @@ const DATA: LabOverview = {
     cash_eur: "16100.00",
     positions: [{ symbol: "AAPL", qty: "20", avg_price: "190", mark: "199.2", currency: "USD", market_value_eur: "3984.00", unrealized_pnl_eur: "84.00", stale: false }],
   },
+  prove: {
+    aperte: 1,
+    capitale_eur: "4000",
+    totale_eur: "4120.50",
+    items: [
+      { ref: "LAB-2", portfolio_id: "p-t2", name: "Laboratorio · LAB-2", iniziata_at: "2026-12-12T09:00:00+00:00", finita_at: null, motivo: null, archiviata: false, equity_eur: "4120.50", cash_eur: "3000", positions: 1, linea: [{ day: "2026-12-12", equity_eur: "4000" }, { day: "2026-12-13", equity_eur: "4120.50" }] },
+      { ref: "LAB-4", portfolio_id: "p-t4", name: "Laboratorio · LAB-4", iniziata_at: "2026-10-01T09:00:00+00:00", finita_at: "2026-12-10T09:00:00+00:00", motivo: "stallo", archiviata: true, equity_eur: "3890", cash_eur: "3890", positions: 0, linea: [] },
+    ],
+  },
   consumption: { attempts_this_month: 7, runs_today: 3 },
   cage: { up: false, queued_jobs: 1, last_night: "2026-12-04", last_error: { ref: "LAB-2", day: "2026-12-02", message: "ZeroDivisionError" } },
   guard: {
@@ -144,7 +153,7 @@ describe("Sperimentatore", () => {
   it("renders the five sections and the portfolio and cage summary", async () => {
     renderApp("/sperimentatore");
     expect(await screen.findByRole("heading", { name: "Sperimentatore", level: 1 })).toBeInTheDocument();
-    const names = ["In prova", "In Laboratorio", "Promosse «new»", "Ritirate", "Portafoglio Laboratorio", "Consumo e gabbia"];
+    const names = ["In prova", "In Laboratorio", "Promosse «new»", "Ritirate", "Prove nei portafogli nascosti", "Vecchio Laboratorio condiviso", "Consumo e gabbia"];
     for (const name of names) expect(await screen.findByRole("region", { name })).toBeInTheDocument();
     expect(screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"))).toEqual(names);
     const trial = screen.getByRole("region", { name: "In prova" });
@@ -156,7 +165,13 @@ describe("Sperimentatore", () => {
     expect(within(screen.getByRole("region", { name: "Promosse «new»" })).getByText("LAB-3")).toBeInTheDocument();
     const retired = screen.getByRole("region", { name: "Ritirate" });
     expect(within(retired).getByText("ritirata")).toBeInTheDocument();
-    const lab = screen.getByRole("region", { name: "Portafoglio Laboratorio" });
+    const trials = screen.getByRole("region", { name: "Prove nei portafogli nascosti" });
+    expect(trials).toHaveTextContent("4.120,50 €");
+    expect(within(trials).getByRole("link", { name: "Laboratorio · LAB-2" })).toHaveAttribute("href", "/portafogli/p-t2");
+    expect(within(trials).getByRole("img", { name: "Andamento di LAB-2" })).toBeInTheDocument();
+    expect(trials).toHaveTextContent("60 giorni di borsa senza i criteri · archiviato");
+    expect(screen.getByRole("region", { name: "In Laboratorio" })).toHaveTextContent("portafoglio nascosto di 4.000 €");
+    const lab = screen.getByRole("region", { name: "Vecchio Laboratorio condiviso" });
     expect(lab).toHaveTextContent("20.084,00 €");
     expect(within(lab).getByRole("link", { name: "Apri Laboratorio (LAB)" })).toHaveAttribute("href", "/portafogli/p-lab");
     const cage = screen.getByRole("region", { name: "Consumo e gabbia" });

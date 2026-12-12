@@ -62,6 +62,15 @@ const lab = (over: Partial<TvLabData> = {}): TvLabData => ({
   slots_free: 4,
   slots: 5,
   laboratorio: { name: "Laboratorio", code: "LAB", equity_eur: "20150.40", positions: 2 },
+  prove: {
+    aperte: 2,
+    capitale_eur: "8000",
+    totale_eur: "8075.25",
+    items: [
+      { ref: "LAB-2", equity_eur: "4100.00", finita_at: null, motivo: null, linea: [{ day: "2026-12-07", equity_eur: "4000" }, { day: "2026-12-08", equity_eur: "4100" }] },
+      { ref: "LAB-5", equity_eur: "3975.25", finita_at: null, motivo: null, linea: [] },
+    ],
+  },
   guard: { threshold: 70, week_pct: 41.6, state: "attiva", since: null, stale: false, data_old: false },
   notes: [],
   ...over,
@@ -137,6 +146,9 @@ describe("«Sperimentatore» on the TV", () => {
     expect(status).toHaveTextContent("Segnali di 3 strategie calcolati nella notte del 07/12");
     expect(status).toHaveTextContent("posti liberi 4 di 5");
     expect(status).toHaveTextContent(/20\.150,40/);
+    expect(status).toHaveTextContent(/2 prove nei portafogli nascosti 8\.075,25 €? su 8\.000,00/);
+    expect(status).toHaveTextContent(/LAB-5 3\.975,25/);
+    expect(within(status).getByRole("img", { name: "Andamento di LAB-2" })).toBeInTheDocument();
     expect(screen.getByRole("status", { name: "Prossima notte" })).toHaveTextContent("Prossima notte: oggi alle 22:40");
     const night = screen.getByRole("region", { name: "Ultima notte" });
     expect(night).toHaveTextContent("07/12");

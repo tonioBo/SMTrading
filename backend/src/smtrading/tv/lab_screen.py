@@ -15,7 +15,9 @@ for every user (cached in-process for TTL_S: every TV polls it).
 - next_night: the next nightly run (RUN_AT Europe/Rome, on a run day: Monday to Friday, every
   day with a crypto strategy active); night_running: tonight's run started and not written;
 - cage: {status, summary, up, queued_jobs} (the «Laboratorio» section of the system health);
-- laboratorio: {name, code, equity_eur, positions (count)} | null;
+- laboratorio: {name, code, equity_eur, positions (count)} | null (the old shared one, history only);
+- prove: the trials (`admin.routes_lab._prove`): {aperte, capitale_eur, totale_eur, items: [{ref,
+  equity_eur, finita_at, motivo, linea}]} (at most ITEMS_MAX items, the open ones first);
 - guard: the usage guard in one line {threshold, week_pct, state (attiva | pausa | spenta |
   null: never reported), since, stale (the guard silent for an hour), data_old (the usage
   older than 30 minutes), five_hour_threshold, five_hour_pct, five_hour_resets_at, paused_for
@@ -31,7 +33,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from smtrading.admin.routes_lab import _laboratorio, _reasons, rejection
+from smtrading.admin.routes_lab import _laboratorio, _prove, _reasons, rejection
 from smtrading.admin.system_health import lab_health
 from smtrading.backtest.models import Backtest
 from smtrading.flow.cache import TtlCache
@@ -166,6 +168,7 @@ async def _body(session: AsyncSession, redis, qs, now: datetime) -> dict[str, An
     night = await _night(session)
     health = await lab_health(session, redis)
     lab = await _laboratorio(session, qs, redis)
+    trials = await _prove(session, qs, redis)
     g = await lab_guard.load_guard(session, now)
     return {
         "screen": "lab", "now": now, "groups": groups, "runs": await _runs(session),
@@ -177,6 +180,10 @@ async def _body(session: AsyncSession, redis, qs, now: datetime) -> dict[str, An
         "laboratorio": None if lab is None else {
             "name": lab["name"], "code": lab["code"], "equity_eur": lab["equity_eur"],
             "positions": len(lab["positions"])},
+        "prove": {"aperte": trials["aperte"], "capitale_eur": trials["capitale_eur"],
+                  "totale_eur": trials["totale_eur"],
+                  "items": [{k: i[k] for k in ("ref", "equity_eur", "finita_at", "motivo", "linea")}
+                            for i in trials["items"][:ITEMS_MAX]]},
         "guard": {k: g[k] for k in GUARD_KEYS},
         "notes": [],
     }

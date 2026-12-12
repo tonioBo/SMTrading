@@ -387,3 +387,32 @@ async def test_criteria_of_a_sperimentale_read_its_trial_portfolio_only(db_sessi
     c = (await lab_criteria(s, qs, {"LAB-1": states["LAB-1"]}, datetime.now(UTC).date()))["LAB-1"]
     assert c.closed_trades == 1  # the trial's round trip; the old trades elsewhere do not count
     assert c.trading_days <= 2  # the clock restarted at the trial's start
+
+
+# -- what the page, the TV and get_lab_status show ------------------------------------------------------------------
+
+async def test_page_tv_and_status_show_the_trials(db_session):
+    from smtrading.admin.routes_lab import _prove
+    from smtrading.lab.models import LabStrategy
+    from smtrading.mcp.tools_lab import lab_views
+    from smtrading.tv import lab_screen
+    s, qs = db_session, _mkt()
+    ceo = await _ceo(s)
+    s.add(LabStrategy(ref="LAB-1", code="# x", sha256="2" * 64, declaration={
+        "universe": [SYM], "description": "una strategia di prova del laboratorio"}))
+    await _status(s, ceo, "LAB-1", "sperimentale", NOW - timedelta(days=2))
+    await prove.apri_e_chiudi(s, NOW, await lab_lifecycle(s), {})
+    t = await _trial(s)
+    page = await _prove(s, qs, None)
+    [item] = page["items"]
+    assert item["ref"] == "LAB-1" and item["portfolio_id"] == t.portfolio_id and item["name"] == "Laboratorio · LAB-1"
+    assert item["equity_eur"] == D(4000) and item["finita_at"] is None and isinstance(item["linea"], list)
+    assert page["totale_eur"] == D(4000) and page["capitale_eur"] == D(4000) and page["aperte"] == 1
+    views, _ = await lab_views(s, qs, None)
+    [v] = [v for v in views if v["ref"] == "LAB-1"]
+    assert v["trial"] == {"portfolio_id": t.portfolio_id, "name": "Laboratorio · LAB-1", "since": NOW,
+                          "ended_at": None, "reason": None}
+    lab_screen.clear_cache()
+    tv = await lab_screen.lab_screen(s, None, qs, now=NOW)
+    assert tv["prove"]["aperte"] == 1 and tv["prove"]["totale_eur"] == D(4000)
+    assert tv["prove"]["items"][0]["ref"] == "LAB-1"

@@ -113,12 +113,15 @@ the agent's own portfolios only; schema unchanged.
 12/12/2026 (the «Ricerca notturna», spec 2026-12-12-ricerca-notturna-design approved by the owner, branch
 feat/ricerca-notturna): get_research_candidates (read only: candidates, nights, «non funziona» list) for the CEO and
 the Sperimentatore; add_research_family (a family for the next nights, writes only the Ricerca's table) for the
-Sperimentatore; Italian descriptions (after the final review: `oos_parametri` and the second-period note)."""
+Sperimentatore; Italian descriptions (after the final review: `oos_parametri` and the second-period note).
+12/12/2026 (the Laboratorio's trials, spec 2026-12-12-lab-portafogli-per-strategia approved by the owner, branch
+feat/lab-portafogli): get_lab_status's description lists `trial` (the hidden portfolio where SMTrading runs a
+sperimentale strategy, the criteria measured there)."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "8b0c7462318828f8f8a4ebfa27c6a766d684dde0dce5837213b3f7c04c5595e4"
+FROZEN_FINGERPRINT = "e1d1f5fa1294f16569366795f508719877be8a9a3cec906ef5f3a4f4682dabc2"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

@@ -5,6 +5,7 @@
  * reason without its traceback: the server sends one line), last night, the next one and the
  * cage. Same words as the portal page (pages/Sperimentatore.tsx, lib/lab.ts). */
 import type { TvLabData, TvLabRun, TvLabStrategy } from "@/api/tvTypes";
+import { Linea } from "@/components/Linea";
 import { formatClock, formatMoney } from "@/lib/format";
 import { criteriaView, metricsText } from "@/lib/lab";
 import { strategyStatus } from "@/lib/strategyStatus";
@@ -285,9 +286,20 @@ export function LabScreen() {
           <div className="flex flex-wrap gap-x-[1.2em] text-[1.1em] text-[#a9b5dc]">
             {cage.queued_jobs != null && cage.queued_jobs > 0 && <span>{`${cage.queued_jobs} ${cage.queued_jobs === 1 ? "lavoro" : "lavori"} in coda`}</span>}
             <span>{`posti liberi ${data.slots_free} di ${data.slots}`}</span>
+            {data.prove && data.prove.aperte > 0 && (
+              <span>{`${data.prove.aperte} ${data.prove.aperte === 1 ? "prova" : "prove"} nei portafogli nascosti ${formatMoney(data.prove.totale_eur, "EUR")} su ${formatMoney(data.prove.capitale_eur, "EUR")}`}</span>
+            )}
+            {data.prove?.items
+              .filter((t) => !t.finita_at)
+              .map((t) => (
+                <span key={t.ref} className="inline-flex items-center gap-[0.4em]">
+                  {`${t.ref} ${t.equity_eur ? formatMoney(t.equity_eur, "EUR") : "—"}`}
+                  <Linea points={t.linea} label={`Andamento di ${t.ref}`} width={90} height={20} />
+                </span>
+              ))}
             {data.laboratorio && (
               <span>
-                {`portafoglio ${data.laboratorio.name} ${data.laboratorio.equity_eur ? formatMoney(data.laboratorio.equity_eur, "EUR") : "—"} · ${data.laboratorio.positions} ${data.laboratorio.positions === 1 ? "posizione aperta" : "posizioni aperte"}`}
+                {`vecchio Laboratorio ${data.laboratorio.name} ${data.laboratorio.equity_eur ? formatMoney(data.laboratorio.equity_eur, "EUR") : "—"} · ${data.laboratorio.positions} ${data.laboratorio.positions === 1 ? "posizione aperta" : "posizioni aperte"}`}
               </span>
             )}
           </div>
