@@ -68,6 +68,7 @@ from smtrading.telegram.preopen import PreopenCheck
 from smtrading.telegram.sender import OutboxSender
 from smtrading.telegram.summaries import SummaryScheduler
 from smtrading.telegram.weekly_report import WeeklyReport
+from smtrading.ricerca.lavoro import RicercaJob
 from smtrading.twins.job import TwinsJob
 from smtrading.twins.recap import TwinsRecap
 from smtrading.umore.job import UmoreJob
@@ -342,6 +343,8 @@ async def run() -> None:
                         gate, lambda: TwinsJob(sessionmaker, router, redis).run()))),
                     tg.create_task(supervise("twins recap", lambda: gated(
                         gate, lambda: TwinsRecap(sessionmaker).run()))),
+                    tg.create_task(supervise("ricerca notturna", lambda: gated(
+                        gate, lambda: RicercaJob(sessionmaker, router, redis).run()))),
                     tg.create_task(supervise("lab nightly", lambda: gated(
                         gate, lambda: LabNightly(sessionmaker, redis).run()))),
                     tg.create_task(supervise("lab istantanea", lambda: gated(

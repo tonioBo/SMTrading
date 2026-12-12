@@ -118,6 +118,10 @@ async def setup_twins(session: AsyncSession, qs: QuoteSource, *,
     return out
 
 
+copy_fee_rules = _copy_fee_rules  # also the Ricerca notturna's hidden test portfolios
+free_name = _free_name
+
+
 def twin_cash(amount: Decimal) -> Decimal:
     return amount.quantize(Decimal("0.01"))
 

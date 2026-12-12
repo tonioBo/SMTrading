@@ -180,6 +180,7 @@ _NOTIFICATIONS: dict[str, Callable[[dict], str]] = {
         f" (prezzo {_v(p, 'price')})"
     ),
     "instrument.added": lambda p: f"Nuovo strumento: {_v(p, 'symbol')}",
+    "ricerca.proposta": lambda p: f"Ricerca notturna: {_v(p, 'ref')} «{_v(p, 'nome')}» proposta al CEO",
     "split_orders_canceled": lambda p: (
         f"Frazionamento di {_v(p, 'symbol')}: {_v(p, 'canceled', '0')} ordini annullati"
     ),

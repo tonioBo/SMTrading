@@ -496,11 +496,14 @@ async def _check_duplicate_proposal(session: AsyncSession, req: PlaceOrderReques
 
 async def _check_lab(session: AsyncSession, req: PlaceOrderRequest,
                      portfolio: Portfolio) -> None:
-    """The Laboratorio's rules (smtrading.lab.rules) on an agent's entry."""
+    """The Laboratorio's rules (smtrading.lab.rules) and the Ricerca notturna's real-account gate
+    (smtrading.ricerca.regole) on an agent's entry."""
     if req.source != "agent" or req.reduce_only or req.side != OrderSide.buy:
         return
     from smtrading.lab.rules import check_lab_entry
+    from smtrading.ricerca.regole import check_ricerca_entry
     await check_lab_entry(session, portfolio, req.client_order_id)
+    await check_ricerca_entry(session, portfolio, req.client_order_id)
 
 
 async def _admit(
