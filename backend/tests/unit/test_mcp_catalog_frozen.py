@@ -109,12 +109,16 @@ the results calls' cards) and request_call_summary (queues a call; FORBIDDEN unt
 requests on), with their roles in `mcp.roles`; recomputed on integrazione/usi-4-9.
 11/12/2026 (use n. 7, owner decisions of 11/12, branch feat/uso7-decisioni): get_earnings_brief's description says
 the cards also cover the agents' watchlists, lists `liste` and that positions and stops are computed at the call for
-the agent's own portfolios only; schema unchanged."""
+the agent's own portfolios only; schema unchanged.
+12/12/2026 (the «Ricerca notturna», spec 2026-12-12-ricerca-notturna-design approved by the owner, branch
+feat/ricerca-notturna): get_research_candidates (read only: candidates, nights, «non funziona» list) for the CEO and
+the Sperimentatore; add_research_family (a family for the next nights, writes only the Ricerca's table) for the
+Sperimentatore; Italian descriptions."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "b41d3bb776a9e2469ed96e3a48b5fe0d6e3b28cece174ec26107ceca007c852d"
+FROZEN_FINGERPRINT = "1fa949d03cb21f9c47a1cad782c0f7b66262937691f31238d828530e671a2fa5"
 
 
 async def test_tool_catalog_changes_only_on_purpose():
