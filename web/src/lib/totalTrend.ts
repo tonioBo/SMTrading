@@ -82,8 +82,9 @@ function goalGain(goal: EquityHistoryGoalLine): number {
 }
 
 /** The gain in € since the range start of `portfolios` summed (see totalGainPoints);
- * `net`: less each portfolio's deposits and withdrawals (`flows`) made by then, so a
- * deposit is not a gain («Conti reali»). */
+ * `net`: less each portfolio's deposits and withdrawals (`flows`) its own point carried at
+ * that time already holds (as the server's `flows_eur`), so a deposit is neither a gain
+ * nor, before the next snapshot, a loss («Conti reali»). */
 export function gainPoints(
   portfolios: EquityHistoryPortfolio[],
   { net = false }: { net?: boolean } = {},
@@ -109,7 +110,11 @@ export function gainPoints(
         gain +=
           s[at[i]].v -
           s[0].v -
-          flows[i].filter((f) => f.t <= t).reduce((sum, f) => sum + f.v, 0);
+          // only the flows its own current point already holds: another portfolio's point
+          // between a deposit and this one's next snapshot must not draw the deposit as a loss
+          flows[i]
+            .filter((f) => f.t <= s[at[i]].t)
+            .reduce((sum, f) => sum + f.v, 0);
     });
     return { t, v: gain / 100 };
   });

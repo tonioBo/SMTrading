@@ -10,6 +10,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
+from general_view import any_river, link_real_money  # noqa: F401  (any_river: the fixture)
 from sqlalchemy import func, select
 
 from smtrading.activity.models import Activity, Decision
@@ -346,7 +347,8 @@ async def test_twin_is_outside_totals_summaries_and_agents(env):
     inside, outside, real = await _ids(env.s)
     assert env.twin.id not in inside + outside + real
     # the TV chart: the total and the portfolio list leave it out, it is only the twin of
-    # its original
+    # its original (owner 09/12: the chart lists the real-money portfolios only)
+    await link_real_money(env.s, env.original.id)
     body = await _chart_body(env.s, datetime(2026, 11, 26, 9, tzinfo=UTC))
     assert str(env.twin.id) not in [p["id"] for p in body["portfolios"]]
     [mine] = [p for p in body["portfolios"] if p["id"] == str(env.original.id)]
@@ -368,7 +370,10 @@ async def test_twin_rows_skip_telegram_protection_and_leak_checks(env):
     assert all(f.position.portfolio_id != env.twin.id for f in findings)
 
 
+@pytest.mark.usefixtures("any_river")
 async def test_neurograph_export_and_flow_events_tag_the_twin(env):
+    """The river's mechanics on the simulated twin (owner 09/12, the river draws the
+    real-money portfolios only: see general_view.any_river)."""
     from smtrading.flow.events import collect_events
     from smtrading.neurograph.export import build_rows
 

@@ -563,7 +563,8 @@ async def test_broker_fee_with_order_carries_it(admin):
     (the «Strategie» costs count it)."""
     c = admin.client
     pid = await _portfolio(c)
-    r = await c.post(f"/api/portfolios/{pid}/orders", json=_aapl())
+    # BTC: filled at any hour (AAPL queues while the US market is closed, e.g. at weekends)
+    r = await c.post(f"/api/portfolios/{pid}/orders", json=_btc())
     assert r.status_code == 200 and r.json()["status"] == "filled", r.text
     oid = r.json()["id"]
     r = await c.post(f"/api/portfolios/{pid}/broker-fees", json=_fee(order_id=oid))

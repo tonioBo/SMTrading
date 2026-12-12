@@ -80,9 +80,11 @@ async def test_seed_risk_and_settings(db_session):
         (InterestKind.borrow, "forex"): Decimal(0),
     }
     stale = await db_session.get(AppSetting, "stale_quote_s")
-    assert stale.value == {"us_equity": 120, "eu_equity": 1200, "crypto": 60, "forex": 600}
+    assert stale.value == {"us_equity": 120, "eu_equity": 1200, "crypto": 60, "forex": 600,
+                           "us_option": 900}  # 08/12: the options' quotes (risk.settings)
     spread = await db_session.get(AppSetting, "default_spread_bps")
-    assert spread.value == {"us_equity": 2, "eu_equity": 5, "crypto": 5, "forex": 1}
+    assert spread.value == {"us_equity": 2, "eu_equity": 5, "crypto": 5, "forex": 1,
+                            "us_option": 0}
     assert (await db_session.get(SystemState, "kill_switch")).value == {"on": False}
 
 

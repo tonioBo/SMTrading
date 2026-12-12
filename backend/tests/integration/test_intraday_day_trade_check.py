@@ -424,6 +424,11 @@ async def test_live_crypto_auto_entry_capped_at_leverage_one(db_session, seeded,
 
     monkeypatch.setattr(checks, "live_pre_trade", no_live_checks)
     p, rule = await _levered_auto(db_session, 2, kind="alpaca_live")
+    # live crypto is routable only on a link with `crypto_enabled` (04/12: the preview
+    # tells the broker's refusal of the order's shape before any other check)
+    from smtrading.brokers.live import account
+
+    monkeypatch.setattr(account, "decrypt_live_config", lambda link: {"crypto_enabled": True})
     r = await _preview(db_session, qs, _req(p, symbol="BTC-USD", qty=D(13),
                                             auto_rule_id=rule.id))
     assert not r.ok and r.code == ErrorCode.INSUFFICIENT_BUYING_POWER

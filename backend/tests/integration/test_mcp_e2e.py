@@ -54,6 +54,8 @@ ALL_TOOLS = {
     "list_research",
     # Laboratorio (lab strategies written as code)
     "run_lab_backtest", "run_lab_holdout", "get_lab_status", "get_lab_code",
+    # Ricerca notturna (12/12: CEO and Sperimentatore read, the Sperimentatore suggests a family)
+    "get_research_candidates", "add_research_family",
     # decisions, activity feed, Telegram
     "log_decision", "get_decisions", "get_activity_feed", "send_telegram", "get_decision_costs",
     # trading halt

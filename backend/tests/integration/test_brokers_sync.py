@@ -54,7 +54,7 @@ from smtrading.ledger.models import (
     JournalType,
 )
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
-from smtrading.portfolios.service import create_portfolio
+from smtrading.portfolios.service import create_portfolio, deposit
 from smtrading.positions.models import Position
 from smtrading.risk import halts
 from smtrading.risk.margin import check_portfolio_margin
@@ -1798,14 +1798,18 @@ async def _ledger_lines(maker, oid) -> list[tuple[AccountKind, str, Decimal]]:
 async def test_sync_etoro_demo_fee_in_account_currency_for_eur_instrument(
         maker, redis, qs, etoro, monkeypatch):
     """eToro accounts are USD-only (ACCOUNT_CURRENCY): the broker's fee on a EUR
-    instrument is recorded in USD, never in the instrument's currency, and booked at the
-    EUR/USD rate (no account snapshot on a demo link)."""
+    instrument is recorded in USD, never in the instrument's currency, and (11/12, the
+    fill settled in the account's USD) paid from the USD cash with the fill, converted at
+    the current EUR/USD rate (no account snapshot on a demo link, no broker conversion)."""
     from smtrading.brokers.live import fake as fake_module
 
     fake, http = etoro
     monkeypatch.setitem(fake_module._ETORO_INSTRUMENTS, "EXS1.DE", 2001)
     qs.set_quote("EXS1.DE", D("99.90"), D("100.00"), D("99.95"))
-    pid, _ = await _etoro_portfolio(maker)
+    pid, _ = await _etoro_portfolio(maker, cash=0)
+    async with maker() as s:  # the eToro account's cash is in USD
+        await deposit(s, pid, D(1000), "USD", author_id="test")
+        await s.commit()
     async with maker() as s:
         order = await place_order(s, qs, PlaceOrderRequest(
             portfolio_id=pid, symbol="EXS1.DE", side=OrderSide.buy, type=OrderType.market,
@@ -1826,9 +1830,11 @@ async def test_sync_etoro_demo_fee_in_account_currency_for_eur_instrument(
     lines = await _ledger_lines(maker, oid)
     assert [(a, q) for k, a, q in lines if k == AccountKind.system_fees] == [
         ("USD", D("0.50"))]
-    # the fee bought with EUR at EUR/USD 1.25: 0.50 USD = 0.40 EUR, plus 2 x 100 EUR
-    eur_cash = sum(q for k, a, q in lines if k == AccountKind.cash and a == "EUR")
-    assert eur_cash == D("-200.40"), lines
+    # 2 x 100 EUR bought with USD at EUR/USD 1.25 = 250 USD, plus the 0.50 USD fee: the
+    # EUR cash nets to zero, only USD moves (no EUR -> USD conversion, no FX fee)
+    cash = {c: sum(q for k, a, q in lines if k == AccountKind.cash and a == c)
+            for c in ("EUR", "USD")}
+    assert cash == {"EUR": 0, "USD": D("-250.50")}, lines
 
 
 async def test_etoro_rejection_text_is_agent_safe(maker, redis, qs, etoro):
