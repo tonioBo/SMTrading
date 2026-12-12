@@ -13,7 +13,7 @@ import { StrategyStatusBadge } from "@/components/StrategyStatusBadge";
 import { SymbolList } from "@/components/SymbolList";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatDateTime, formatDecimal, formatQty } from "@/lib/format";
-import { CRITERIA, criteriaView, metricsList, metricsText, shortReason } from "@/lib/lab";
+import { CRITERIA, criteriaView, metricsList, metricsText, shortReason, TRIAL_END } from "@/lib/lab";
 import { cn } from "@/lib/utils";
 
 /** Symbols shown on a collapsed row; the rest is «+N». */
@@ -352,15 +352,6 @@ function RecentRuns({ runs }: { runs: LabRecentRun[] }) {
   );
 }
 
-const TRIAL_END: Record<string, string> = {
-  new: "promossa a «new»",
-  new_reale: "promossa a «new_reale»",
-  ritirata: "ritirata",
-  respinta: "respinta",
-  stallo: "60 giorni di borsa senza i criteri",
-  "oltre i posti": "oltre i 5 posti",
-  "stato sconosciuto": "decisione del CEO non più leggibile",
-};
 
 function Prove({ prove }: { prove: LabOverview["prove"] }) {
   if (!prove || prove.items.length === 0) return <p className="text-sm text-muted">Nessuna prova ancora: ogni strategia approvata come sperimentale riceve il suo portafoglio nascosto.</p>;

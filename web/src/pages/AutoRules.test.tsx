@@ -5,6 +5,7 @@ import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AutoRule, AutoRuleCosts, AutoRuleResult, AutoTrade, ModelSpec, ReplayResult } from "@/api/types";
 import { commonHandlers } from "@/test/handlers";
+import { planciaHandlers } from "@/test/plancia";
 import { renderApp } from "@/test/render";
 
 vi.mock("@/lib/ws", async (orig) => ({
@@ -102,6 +103,7 @@ const server = setupServer(
     return HttpResponse.json({ rules: 1, trades: 4 });
   }),
   ...commonHandlers,
+  ...planciaHandlers,
 );
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => {
