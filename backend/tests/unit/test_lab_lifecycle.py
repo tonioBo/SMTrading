@@ -37,12 +37,12 @@ def test_new_everywhere_but_real_and_since():
     s = fold([row("LAB-1", "sperimentale", 0), row("LAB-1", "new", 5, [P]),
               row("LAB-1", "new", 6, [P])])["LAB-1"]
     assert s.status == "new" and s.since == T + timedelta(hours=5)
-    assert s.portfolios == [P] and s.active and not s.real_ok
+    assert s.portfolios == [P] and s.active and not s.real_asked
 
 
-def test_new_reale_on_real():
+def test_new_reale_asks_for_real():
     s = fold([row("LAB-1", "new", 0), row("LAB-1", "new_reale", 5)])["LAB-1"]
-    assert s.real_ok and s.active
+    assert s.real_asked and s.active
 
 
 def test_ritirata_removes():

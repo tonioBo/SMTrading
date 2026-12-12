@@ -15,6 +15,7 @@ from test_twins import FALLING, RSI, SYM, _bars
 from smtrading.agents.models import Agent
 from smtrading.common.db import make_engine
 from smtrading.common.errors import ErrorCode, SMTError
+from smtrading.consensi import service as consensi
 from smtrading.engine.execution import execute_fill
 from smtrading.engine.models import Order, OrderSide, OrderType
 from smtrading.engine.quotesource import FakeMarketData
@@ -219,7 +220,7 @@ async def test_archived_hidden_portfolio_retires_candidate(db_session):
     assert c.stato == "ritirata" and c.motivo == "portafoglio archiviato"
 
 
-async def test_approval_then_second_period_sets_reale_dal(db_session):
+async def test_approval_then_second_period_asks_the_owner(db_session):
     s, qs = db_session, _qs()
     ceo, _, c = await _in_prova(s, 60)
     await _round_trips(s, qs, c.portafoglio_id, 10)
@@ -236,13 +237,15 @@ async def test_approval_then_second_period_sets_reale_dal(db_session):
     c.approvata_at = now - timedelta(days=35)
     await s.flush()
     await giudizio.giudica(s, qs, today, now)
-    assert c.reale_dal == now
+    assert c.reale_dal is None  # owner 12/12 23:20: only his yes in the portal (test_consensi_reali)
+    assert (await consensi.stato(s, c.ref)).si_possibile
 
 
 async def test_ric_entry_refused_on_real_before_second_period(db_session):
     s = db_session
-    _, origin, fam = await _world(s)
+    ceo, origin, fam = await _world(s)
     c = await _cand(s, fam, origin, stato="proposta")
+    await _status(s, ceo, c.ref, "approvata")
     real = await create_portfolio(s, name=f"Reale {uuid.uuid4().hex[:6]}", initial_cash=D(1000))
     await link_real_money(s, real.id)
     with pytest.raises(SMTError) as e:
@@ -257,10 +260,18 @@ async def test_ric_entry_refused_on_real_before_second_period(db_session):
     await _check_lab(s, sell, real)  # exits are never checked
     sim = await create_portfolio(s, name=f"Sim {uuid.uuid4().hex[:6]}", initial_cash=D(1000))
     await regole.check_ricerca_entry(s, sim, c.ref)  # simulated: allowed
-    c.reale_dal = datetime.now(UTC)
-    await s.flush()
+    await _ammetti_reale(s, c)
     await regole.check_ricerca_entry(s, real, c.ref)
     await regole.check_ricerca_entry(s, real, "STR-1")  # not a RIC ref: not this rule's business
+
+
+async def _ammetti_reale(s, c):
+    """The second period done and the owner's yes."""
+    now = datetime.now(UTC)
+    c.approvata_at, c.criteri = now, {"reale_ready": True}
+    await s.flush()
+    await consensi.chiedi(s, c.ref, now, now, "serve il tuo sì")
+    await consensi.si(s, c.ref, "matteo@example.com", D(500), now)
 
 
 @pytest.fixture
@@ -382,9 +393,8 @@ async def test_parent_modificata_adopting_ric_blocked_on_real_until_second_perio
     await _status(s, ceo, "STR-9", "modificata", params={**RSI, "buy_below": 5}, summary=f"STR-9 come {c.ref}")
     with pytest.raises(SMTError):
         await regole.check_ricerca_entry(s, real, "STR-9")
-    c.reale_dal = datetime.now(UTC)
-    await s.flush()
-    await regole.check_ricerca_entry(s, real, "STR-9")  # second period done
+    await _ammetti_reale(s, c)
+    await regole.check_ricerca_entry(s, real, "STR-9")  # second period done and the owner's yes
 
 
 async def test_parent_modificata_with_other_params_is_not_adoption(db_session):

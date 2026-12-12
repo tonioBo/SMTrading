@@ -11,6 +11,7 @@ import smtrading.brokers.models
 import smtrading.campaigns.models
 import smtrading.conferencecall.models
 import smtrading.connectors.models
+import smtrading.consensi.models
 import smtrading.documenti.models
 import smtrading.engine.models
 import smtrading.fees.models

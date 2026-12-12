@@ -4,7 +4,8 @@
 - ``sperimentale``: trades only in the Laboratorio, at most 5 at once (a 6th is ignored until
   the CEO re-decides it once a place is free);
 - ``new``: usable on every test portfolio (``details.portfolios`` / the decision's portfolio);
-- ``new_reale``: also on portfolios linked to a real account (after the second period);
+- ``new_reale``: the CEO asks for the portfolios linked to a real account too (after the second period); it opens them
+  only with the owner's yes in the portal (owner 12/12 23:20, `consensi.service`), until then it counts as ``new``;
 - ``ritirata`` / ``respinta``: no new entries anywhere (exits always allowed)."""
 
 import re
@@ -52,7 +53,8 @@ class LabState:
         return self.status in ACTIVE and not self.over_cap
 
     @property
-    def real_ok(self) -> bool:
+    def real_asked(self) -> bool:
+        """The CEO asks for the real accounts; the owner's yes is apart (`consensi.service`)."""
         return self.status == NEW_REALE
 
     def entered(self, status: str) -> datetime | None:

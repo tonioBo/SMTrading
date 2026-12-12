@@ -7,7 +7,8 @@
    backtester's sizing, fees and slippage; an ended trial with no plan, so its waiting entries are canceled and its
    positions closed at the next open;
 3. the declared stop on the open trials' positions (`prove.proteggi`);
-4. the ended trials' portfolios archived once flat (`prove.archivia`)."""
+4. the ended trials' portfolios archived once flat (`prove.archivia`);
+5. the owner asked for his yes, once, for each strategy the CEO passed to `new_reale` (`consensi.service.chiedi_lab`)."""
 
 import asyncio
 import dataclasses
@@ -19,6 +20,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from smtrading.consensi import service as consensi
 from smtrading.events import dispatch_post_commit
 from smtrading.flow import pulses
 from smtrading.lab import prove
@@ -90,6 +92,12 @@ class LabProveJob:
         async with self._sm() as s:
             changes += await prove.archivia(s, now)
             await self._commit(s)
+        try:
+            async with self._sm() as s:
+                changes += [f"{ref}: chiesto il sì di Matteo per i conti reali" for ref in await consensi.chiedi_lab(s, now)]
+                await self._commit(s)
+        except Exception:
+            log.exception("laboratorio: the owner was not asked for the real accounts")
         for line in changes:
             log.info("laboratorio: %s", line)
         return {"prove": len(open_refs), "valutazioni": evaluated, "cambi": len(changes)}

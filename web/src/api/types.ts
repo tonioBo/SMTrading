@@ -3452,6 +3452,19 @@ export interface LabRunSummary {
   error: string | null;
 }
 
+/** The owner's answer for the real accounts about a RIC-n or LAB-n strategy (`POST /api/conti-reali/{ref}/si|no`,
+ * owner 12/12): `attesa` waits for his yes; `si_possibile` the yes can be given now (else `motivo` says why not). */
+export interface ConsensoReale {
+  stato: "attesa" | "si" | "no";
+  si_possibile: boolean;
+  motivo?: string | null;
+  chiesto_at?: string | null;
+  deciso_at?: string | null;
+  deciso_da?: string | null;
+  /** the most the strategy may have open on all the real portfolios together, EUR (only with «si») */
+  importo_eur?: string | null;
+}
+
 export interface LabStrategy {
   ref: string;
   /** in_prova (no CEO decision yet) | sperimentale | new | new_reale | ritirata | respinta */
@@ -3474,6 +3487,8 @@ export interface LabStrategy {
   nights_without_signals: number;
   development: LabRunSummary | null;
   holdout: LabRunSummary | null;
+  /** only new_reale (the CEO's request): the owner's answer */
+  consenso?: ConsensoReale | null;
   promoted_at: string | null;
   retired_at: string | null;
   /** the CEO's last decision on it: its reason, else its summary */
@@ -3804,7 +3819,10 @@ export interface RicercaCandidata {
   in_prova_dal: string | null;
   proposta_at: string | null;
   approvata_at: string | null;
+  /** since when the owner admitted it to the real accounts; null when not admitted */
   reale_dal: string | null;
+  /** the request for the real accounts and the owner's answer; null until the second period is passed */
+  consenso?: ConsensoReale | null;
   chiusa_at: string | null;
 }
 

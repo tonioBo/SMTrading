@@ -37,6 +37,8 @@ Decisions (owner, 12/12):
    agents' Paperclip instructions that tell them to trade the Laboratorio are updated **only with the owner's OK**
    (prepared text, shown to Matteo before the deploy).
 7. «new» and «new_reale» are unchanged (agents use approved lab strategies on test/real portfolios as today).
+   **Owner, 12/12 23:20 and 23:40:** on real accounts `new_reale` is only the CEO's request; it takes Matteo's yes in the
+   portal, with a maximum amount (see `2026-12-12-ricerca-notturna-design.md`).
 
 ## Transition (my call)
 

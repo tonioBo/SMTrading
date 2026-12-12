@@ -9,8 +9,9 @@ of them must hold for the CEO to promote it to «new»):
 - mean net P/L per trade at least half the mean of its final run (hold-out), judged only
   with 10 trades or more.
 
-Stale: 60 trading days without meeting them. «new_reale»: 20 more trading days after «new»
-without a failed night, criteria still met. Trading days are Monday to Friday."""
+Stale: 60 trading days without meeting them. Ready for «new_reale» (`reale_ready`): 20 more trading days after «new»
+without a failed night, criteria still met; the CEO then asks with «new_reale» and the owner's yes in the portal opens
+the real accounts (`consensi.service`). Trading days are Monday to Friday."""
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
