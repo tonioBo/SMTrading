@@ -82,7 +82,7 @@ async def test_the_lab_screen_data(sm, client):
     assert r.status_code == 200, r.text
     body = r.json()
     assert set(body) == {"screen", "now", "groups", "runs", "night", "next_night",
-                         "night_running", "cage", "slots_free", "slots", "laboratorio",
+                         "night_running", "cage", "slots_free", "slots", "laboratorio", "prove",
                          "notes", "guard"}
     assert body["screen"] == "lab"
 

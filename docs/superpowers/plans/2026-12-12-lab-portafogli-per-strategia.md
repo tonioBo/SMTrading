@@ -33,9 +33,11 @@ shared Laboratorio and for sperimentale refs; `lab.criteria` reads the trial por
 
 1. **Night gate.** Market M day D of a trial is evaluated once the night of D (`lab_nights` row for the ref, day D,
    any status) is written, or 12 h after M's close (`SIGNAL_WAIT`), whichever first. The signals used are the rows
-   of `lab_signals` for the ref with `day <= D` and `computed_at` after the previous evaluation of that portfolio and
-   market (`job_runs.ran_at`; none: after the trial start): a signal stored late (a US bar not ready at 22:40) is not
-   lost; the newest non-hold per symbol wins.
+   of `lab_signals` for the ref with `day <= D` and `computed_at` after the newest one consumed by the previous
+   evaluations of that portfolio and market (`job_runs` «lab.segnali», written in the evaluation's own transaction;
+   none: after the trial start): a signal stored late (a US bar not ready at 22:40) is not lost; the newest non-hold
+   per symbol wins. The nightly moves a row's `computed_at` only when its signal changes (never acted on twice).
+   A symbol without the day's bar still gets its stored signal (exit as is, entry sized at the quote).
 2. **Stop.** `stop_pct` becomes a resting stop sell (GTC) at avg price × (1 − stop/100), tick-rounded down, placed on
    every pass for a held position without one; canceled before any other exit of that symbol.
 3. **Criteria.** sperimentale with a trial: that portfolio's trades only (`ricerca.giudizio.operazioni`), clock from
@@ -50,6 +52,13 @@ shared Laboratorio and for sperimentale refs; `lab.criteria` reads the trial por
 7. **Archive**: an ended trial's portfolio is archived on the first pass with no position and no open order.
 8. **Over cap** (a 6th sperimentale): no trial.
 9. `get_lab_status` gains `trial` → the MCP catalog fingerprint changes deliberately.
+10. **Timing limit (after review):** the night runs at 22:40 Rome. Markets closing before ~10:40 Rome (Tokyo, Hong
+    Kong, Sydney) hit the 12 h fallback before their night, so they act one session later than the backtester;
+    crypto's day closes after the night, so its signals are as the nightly computes them today. Documented, not
+    gated (the lab universes are US/EU in practice).
+11. A trial opens only for a strategy whose stored declaration parses; an open trial whose declaration stops
+    parsing is skipped (never run with no plan, which would close its positions). The criteria (heavy) run in the
+    job only for trials old enough to be stale.
 
 ## Review Focus
 

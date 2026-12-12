@@ -339,7 +339,8 @@ async def evaluate(
             await _cancel_stops(session, twin, book, sym)
             await _close(session, qs, twin, sym, day, ref or "senza-strategia", now, out,
                          "strategia non più approvata")
-        elif sym in bars and signal_of(plan, sym, bars[sym], since.get(sym, 1)) == "sell":
+        elif ((sym in bars or plan.type == LAB)  # a stored signal needs no bar
+              and signal_of(plan, sym, bars.get(sym, []), since.get(sym, 1)) == "sell"):
             await _cancel_stops(session, twin, book, sym)
             await _close(session, qs, twin, sym, day, plan.ref, now, out,
                          f"segnale d'uscita di {plan.ref}")
@@ -350,13 +351,13 @@ async def evaluate(
     taken: set[str] = set()
     for plan in plans:
         for sym in plan.symbols:
-            if sym not in in_market or sym not in bars or sym in taken:
+            if sym not in in_market or (sym not in bars and plan.type != LAB) or sym in taken:
                 continue
             if sym in book.held or book.open_buys.get(sym):
                 continue
             if plan.type in strategies.IMMEDIATE and (plan.ref, sym) in book.entered:
                 continue
-            if signal_of(plan, sym, bars[sym], since.get(sym, 1)) == "buy":
+            if signal_of(plan, sym, bars.get(sym, []), since.get(sym, 1)) == "buy":
                 candidates.append((plan, sym))
                 taken.add(sym)
     if candidates:
@@ -402,7 +403,12 @@ async def _enter(session: AsyncSession, qs: QuoteSource, twin: Portfolio, origin
             out.refused.append(f"entrata {sym}: liquidità esaurita")
             continue
         fx = await _fx(qs, instr.currency)
-        base = max(closes[sym], await _last_price(qs, sym) or closes[sym])
+        quote = await _last_price(qs, sym)
+        known = [p for p in (closes.get(sym), quote) if p]
+        if not known:  # a LAB signal on a symbol without the day's bar and without a quote
+            out.refused.append(f"entrata {sym}: prezzo non disponibile")
+            continue
+        base = max(known)
         price = base * (1 + Decimal(twin.slippage_bps or 0) / _BPS)
         lot = instr.lot_size if instr.lot_size and instr.lot_size > 0 else Decimal(1)
         try:

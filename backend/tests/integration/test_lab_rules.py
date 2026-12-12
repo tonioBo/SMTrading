@@ -86,8 +86,10 @@ async def test_old_shared_lab_takes_no_new_entries(db_session, qs, world, status
 async def test_trial_portfolio_refuses_agents_entries(db_session, qs, world):
     from smtrading.lab import prove
     from smtrading.lab.lifecycle import lab_lifecycle
-    from smtrading.lab.models import LabProva
+    from smtrading.lab.models import LabProva, LabStrategy
     agent, _, _ = world
+    db_session.add(LabStrategy(ref="LAB-1", code="# x", sha256="3" * 64, declaration={
+        "universe": ["AAPL"], "description": "una strategia di prova del laboratorio"}))
     await _status(db_session, agent, "LAB-1", "sperimentale")
     await prove.apri_e_chiudi(db_session, datetime.now(UTC), await lab_lifecycle(db_session), {})
     t = await db_session.scalar(select(LabProva))

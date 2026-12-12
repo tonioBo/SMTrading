@@ -13,18 +13,18 @@ import asyncio
 import dataclasses
 import logging
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.events import dispatch_post_commit
+from smtrading.flow import pulses
 from smtrading.lab import prove
-from smtrading.lab.criteria import lab_criteria
-from smtrading.lab.declaration import parse_declaration
+from smtrading.lab.criteria import STALE_DAYS, lab_criteria
 from smtrading.lab.lifecycle import lab_lifecycle
-from smtrading.lab.models import LabProva, LabStrategy
+from smtrading.lab.models import LabProva
 from smtrading.lab.runner import ROME
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.twins.evaluate import LAB, Plan
@@ -34,13 +34,14 @@ from smtrading.worker.jobstate import job_tick
 log = logging.getLogger("smtrading.lab")
 
 TICK_S = 300
+STALE_AFTER = timedelta(days=STALE_DAYS * 7 // 5)  # STALE_DAYS trading days are at least this many days
 
 
 class LabProveJob:
     def __init__(self, sessionmaker: async_sessionmaker[AsyncSession], router: Any, redis=None, *,
                  clock: Callable[[], datetime] = lambda: datetime.now(UTC), tick_s: float = TICK_S) -> None:
         self._sm, self._router, self._redis, self._clock, self._tick_s = sessionmaker, router, redis, clock, tick_s
-        self._twins = TwinsJob(sessionmaker, router, redis, clock=clock)
+        self._twins = TwinsJob(sessionmaker, router, redis, clock=clock, bars_pulse=pulses.LAB_TRIAL_BARS)
 
     async def run(self) -> None:
         while True:
@@ -61,9 +62,13 @@ class LabProveJob:
         today = now.astimezone(ROME).date()
         async with self._sm() as s:
             states = await lab_lifecycle(s)
-            open_refs = set(await s.scalars(select(LabProva.ref).where(LabProva.finita_at.is_(None))))
-            crit = await lab_criteria(s, self._router, {r: st for r, st in states.items() if r in open_refs},
-                                      today, redis=self._redis)
+            started = dict((await s.execute(select(LabProva.ref, LabProva.iniziata_at).where(
+                LabProva.finita_at.is_(None)))).all())
+            open_refs = set(started)
+            # the criteria (heavy) only for a trial old enough to be stale (STALE_DAYS trading days)
+            old = {r for r, at in started.items() if now - at >= STALE_AFTER}
+            crit = await lab_criteria(s, self._router, {r: st for r, st in states.items() if r in old},
+                                      today, redis=self._redis) if old else {}
             changes = await prove.apri_e_chiudi(s, now, states, crit)
             await self._commit(s)
         evaluated = 0
@@ -99,7 +104,11 @@ class LabProveJob:
                                           since=trial.iniziata_at)
             if got is None:
                 return None
-            return [dataclasses.replace(p, stored=tuple(sorted(got.items()))) for p in plans]
+
+            async def consumed(session: AsyncSession) -> None:
+                await prove.segna_consumati(session, portfolio.id, market, day, got.watermark)
+
+            return [dataclasses.replace(p, stored=tuple(sorted(got.signals.items()))) for p in plans], consumed
         return prepare
 
     async def _portafogli(self) -> list[tuple[LabProva, Portfolio, list[Plan]]]:
@@ -112,15 +121,11 @@ class LabProveJob:
                     continue
                 plans: list[Plan] = []
                 if t.finita_at is None:
-                    ls = await s.scalar(select(LabStrategy).where(LabStrategy.ref == t.ref))
-                    try:
-                        decl = parse_declaration(ls.declaration) if ls is not None else None
-                    except Exception:
-                        log.exception("laboratorio: %s has no valid declaration", t.ref)
-                        decl = None
-                    if decl is not None:
-                        plans = [Plan(ref=t.ref, name=t.ref, type=LAB, params={}, symbols=tuple(decl.universe),
-                                      stop_pct=decl.stop_pct)]
+                    decl = await prove.dichiarazione(s, t.ref)
+                    if decl is None:
+                        continue  # never «no plan» for an open trial: that would close its positions
+                    plans = [Plan(ref=t.ref, name=t.ref, type=LAB, params={}, symbols=tuple(decl.universe),
+                                  stop_pct=decl.stop_pct)]
                 out.append((t, p, plans))
         return out
 

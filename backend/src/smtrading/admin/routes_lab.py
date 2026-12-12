@@ -15,7 +15,7 @@ viewer), never MCP. The decisions stay with the CEO and the Sperimentatore.
         laboratorio: {portfolio_id, name, code, equity_eur, cash_eur, positions} | null: the old
             shared Laboratorio, read only for its history (owner 12/12: no new entries);
         prove: the trials, one hidden portfolio per strategy in trial (`lab.prove`, owner 12/12)
-            {aperte, capitale_eur (4.000 per open trial), totale_eur (their equity), items: [{ref,
+            {aperte, capitale_eur (4.000 per open trial valued now), totale_eur (their equity), items: [{ref,
             portfolio_id, name, iniziata_at, finita_at, motivo, archiviata, equity_eur, cash_eur,
             positions (count), linea: [{day, equity_eur}] (its day opens, then its latest value)}]}:
             the open trials first, then the newest ended ones (at most PROVE_MAX in all);
@@ -157,6 +157,7 @@ async def _prove(session, qs, redis) -> dict[str, Any]:
         LabProva.finita_at.is_(None).desc(), LabProva.finita_at.desc(), LabProva.id.desc()).limit(PROVE_MAX)))
     items = []
     total = 0
+    valued = 0
     for t in rows:
         p = await session.get(Portfolio, t.portfolio_id)
         equity = cash = None
@@ -168,13 +169,14 @@ async def _prove(session, qs, redis) -> dict[str, Any]:
             pass
         if t.finita_at is None and equity is not None:
             total += equity
+            valued += 1
         items.append({"ref": t.ref, "portfolio_id": t.portfolio_id, "name": p.name if p else None,
                       "iniziata_at": t.iniziata_at, "finita_at": t.finita_at, "motivo": t.motivo,
                       "archiviata": bool(p is not None and p.status == PortfolioStatus.archived),
                       "equity_eur": equity, "cash_eur": cash, "positions": positions,
                       "linea": await _linea(session, t.portfolio_id)})
     aperte = sum(1 for t in rows if t.finita_at is None)
-    return {"aperte": aperte, "capitale_eur": CAPITALE * aperte, "totale_eur": total, "items": items}
+    return {"aperte": aperte, "capitale_eur": CAPITALE * valued, "totale_eur": total, "items": items}
 
 
 async def _consumption(session) -> dict[str, int]:

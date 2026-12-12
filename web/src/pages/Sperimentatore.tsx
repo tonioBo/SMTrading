@@ -359,6 +359,7 @@ const TRIAL_END: Record<string, string> = {
   respinta: "respinta",
   stallo: "60 giorni di borsa senza i criteri",
   "oltre i posti": "oltre i 5 posti",
+  "stato sconosciuto": "decisione del CEO non più leggibile",
 };
 
 function Prove({ prove }: { prove: LabOverview["prove"] }) {

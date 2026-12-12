@@ -51,9 +51,9 @@ def test_every_broker_kind_has_a_label():
 
 def test_static_nodes():
     assert set(STATIC_NODES) == {"pc", "portal", "mcp", "rules", "ng", "eng", "db", "px", "sync", "sim", "tg",
-                                 "tv", "twins", "wake", "sorv", "ds", "sp", "gabbia", "gpu"}
+                                 "tv", "twins", "wake", "sorv", "ds", "sp", "gabbia", "gpu", "prove"}
     columns = {k: n["column"] for k, n in STATIC_NODES.items()}
-    assert columns == {"pc": 1, "portal": 1, "mcp": 2, "rules": 2, "twins": 2, "wake": 2, "sorv": 2,
+    assert columns == {"pc": 1, "portal": 1, "mcp": 2, "rules": 2, "twins": 2, "wake": 2, "sorv": 2, "prove": 2,
                        "ng": 3, "eng": 3,
                        "db": 3,
                        "px": 3, "ds": 3, "sp": 3, "gabbia": 3, "gpu": 3,
@@ -280,6 +280,8 @@ def test_twins_bars_and_liquidity_check_travel_their_links():
     assert twins["path"] == ["px", "twins"] and twins["count"] == 12
     liquidity = _pulse_event(Pulse(100, end, pulses.LIQUIDITY, (), "ok", 600))
     assert liquidity["path"] == ["px", "db"] and liquidity["count"] == 600
+    trials = _pulse_event(Pulse(100, end, pulses.LAB_TRIAL_BARS, (), "ok", 3))  # owner 12/12: Prezzi → Prove
+    assert trials["path"] == ["px", "prove"] and trials["count"] == 3
 
 
 # the static links whose events are built from data, not from a literal path in flow/events.py
@@ -352,3 +354,17 @@ def test_news_llm_pulse_event():
     assert e["hops"] == ["recupero: 15 notizie classificate"]
     e = _pulse_event(Pulse(100, end, NEWS_LLM, ("nuove",), "error", 1))
     assert e["hops"] == ["modello locale non raggiungibile"] and e["outcome"] == "error"
+
+
+def test_the_lab_trials_path_nightly_signals_to_the_simulated_broker():
+    """Owner 12/12: the Laboratorio's trials run by the rules: the cage's nightly signals (Gabbia → Database) and the
+    bars (Prezzi) → Prove del Laboratorio → Motore ordini → Simulato, drawn by the `prova:<id>` events; no agent."""
+    from smtrading.flow.map import AGENT_DESCRIPTIONS, STATIC_LINKS, STATIC_NODES, link_key
+    from smtrading.flow.summary import _tool
+    for pair in (("gabbia", "db"), ("db", "prove"), ("px", "prove"), ("prove", "eng"), ("eng", "sim")):
+        assert pair in STATIC_LINKS, pair
+    assert link_key("eng", "prove") == "prove|eng"
+    assert not any("prove" in (a, b) and (a.startswith("agent") or b in ("pc", "mcp")) for a, b in STATIC_LINKS)
+    assert "portafoglio nascosto" in STATIC_NODES["prove"]["description"]
+    assert "ordini del Laboratorio" not in AGENT_DESCRIPTIONS["sperimentatore"]
+    assert _tool({"kind": "lab_prova", "hops": ["segnali notturni"]}) == "prova del Laboratorio"

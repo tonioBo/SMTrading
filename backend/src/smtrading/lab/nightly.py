@@ -328,9 +328,12 @@ class LabNightly:
         async with self._sm() as session, session.begin():
             for sym, (d, value) in sorted(signals.items()):
                 stmt = insert(LabSignal).values(ref=ref, day=d, symbol=sym, signal=value)
+                # the time moves only with the signal: the Laboratorio's trials act on what is new since
+                # their last evaluation (`lab.prove.segnali`), never twice on the same bar's signal
                 await session.execute(stmt.on_conflict_do_update(
                     index_elements=[LabSignal.ref, LabSignal.day, LabSignal.symbol],
-                    set_={"signal": stmt.excluded.signal, "computed_at": datetime.now(UTC)}))
+                    set_={"signal": stmt.excluded.signal, "computed_at": datetime.now(UTC)},
+                    where=LabSignal.signal != stmt.excluded.signal))
             await session.execute(insert(LabNight).values(
                 ref=ref, day=day, status=status, message=message).on_conflict_do_nothing())
 

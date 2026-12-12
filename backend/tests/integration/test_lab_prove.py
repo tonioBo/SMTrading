@@ -39,7 +39,12 @@ async def _ceo(s):
     return ceo
 
 
-async def _status(s, ceo, ref, status, at=None):
+async def _status(s, ceo, ref, status, at=None, declaration=True):
+    from smtrading.lab.models import LabStrategy
+    if declaration and status == "sperimentale" and await s.scalar(
+            select(LabStrategy.id).where(LabStrategy.ref == ref)) is None:
+        s.add(LabStrategy(ref=ref, code=f"# {ref}", sha256=uuid.uuid4().hex * 2, declaration={
+            "universe": [SYM], "description": "una strategia di prova del laboratorio"}))
     s.add(Decision(agent_id=ceo.id, kind="strategy", summary=f"{ref} {status}",
                    details={"ref": ref, "status": status}, **({"created_at": at} if at else {})))
     await s.flush()
@@ -243,8 +248,11 @@ async def test_job_buys_on_the_nights_signal_once(sm):
     await later.tick()
     await later.tick()
     async with sm() as s:
+        from smtrading.risk.models import JobRun
         [o] = await _orders(s, await s.get(Portfolio, t.portfolio_id))
         assert o.side == OrderSide.buy and o.client_order_id.endswith(":LAB-1")
+        mark = await s.scalar(select(JobRun.ran_at).where(JobRun.job == prove.JOB_SEGNALI))
+        assert mark == T0 + timedelta(minutes=30)  # the newest signal consumed, stored with the evaluation
 
 
 async def test_job_without_the_night_waits_then_holds(sm):
@@ -281,23 +289,25 @@ async def test_job_night_in_error_holds(sm):
 
 async def test_signals_late_stored_are_not_lost(db_session):
     from smtrading.risk.models import JobRun
-    from smtrading.twins.core import JOB, run_key
+    from smtrading.twins.core import run_key
     s = db_session
     pid = uuid.uuid4()
-    s.add(JobRun(job=JOB, key=run_key(pid, "NASDAQ", date(2026, 11, 24)), ran_at=T0 - timedelta(hours=20)))
+    s.add(JobRun(job=prove.JOB_SEGNALI, key=run_key(pid, "NASDAQ", date(2026, 11, 24)),
+                 ran_at=T0 - timedelta(hours=20)))
     await _night(s, DAY, signal="buy", at=T0 + timedelta(minutes=50), sig_day=date(2026, 11, 24))  # bar of 24/11
     got = await prove.segnali(s, "LAB-1", pid, "NASDAQ", DAY, T0 - timedelta(minutes=40), T0 + timedelta(hours=1),
                               since=T0 - timedelta(days=5))
-    assert got == {SYM: "buy"}
-    s.add(JobRun(job=JOB, key=run_key(pid, "NASDAQ", DAY), ran_at=T0 + timedelta(hours=1)))
+    assert got.signals == {SYM: "buy"} and got.watermark == T0 + timedelta(minutes=50)
+    s.add(JobRun(job=prove.JOB_SEGNALI, key=run_key(pid, "NASDAQ", DAY), ran_at=got.watermark))
     await s.flush()
     nxt = date(2026, 11, 26)
     assert await prove.segnali(s, "LAB-1", pid, "NASDAQ", nxt, T0 + timedelta(days=1),
                                T0 + timedelta(days=1, hours=2),
                                since=T0 - timedelta(days=5)) is None  # night of 26/11 not written
     await _night(s, nxt)
-    assert await prove.segnali(s, "LAB-1", pid, "NASDAQ", nxt, T0 + timedelta(days=1), T0 + timedelta(days=1, hours=2),
-                               since=T0 - timedelta(days=5)) == {}  # the 24/11 signal already used
+    got = await prove.segnali(s, "LAB-1", pid, "NASDAQ", nxt, T0 + timedelta(days=1),
+                              T0 + timedelta(days=1, hours=2), since=T0 - timedelta(days=5))
+    assert got.signals == {}  # the 24/11 signal already used
 
 
 async def test_job_protects_a_filled_entry_with_the_declared_stop(sm):
@@ -416,3 +426,80 @@ async def test_page_tv_and_status_show_the_trials(db_session):
     tv = await lab_screen.lab_screen(s, None, qs, now=NOW)
     assert tv["prove"]["aperte"] == 1 and tv["prove"]["totale_eur"] == D(4000)
     assert tv["prove"]["items"][0]["ref"] == "LAB-1"
+
+
+async def test_lab_plan_acts_without_the_days_bar(db_session):
+    """A symbol whose bar of the day is missing still gets its stored signal: the exit needs no bar, the entry is
+    sized at the quote."""
+    s, qs = db_session, _mkt()
+    pf = await _trial_pf(s)
+    out = await evaluate(s, qs, pf, pf, "NASDAQ", DAY, plans=[_lab_plan("buy")], bars={},
+                         instruments={SYM: await s.get(Instrument, SYM)}, now=AFTER_CLOSE)
+    [o] = await _orders(s, pf)
+    assert o.side == OrderSide.buy and out.entries
+
+
+async def test_lab_plan_exits_without_the_days_bar(db_session):
+    s, qs = db_session, _mkt()
+    pf = await _trial_pf(s)
+    await place_order(s, qs, PlaceOrderRequest(
+        portfolio_id=pf.id, symbol=SYM, side=OrderSide.buy, type=OrderType.market, qty=D(5), source=SOURCE,
+        client_order_id=coid(date(2026, 11, 24), "buy", SYM, "LAB-1")), now=OPEN_WED)
+    out = await evaluate(s, qs, pf, pf, "NASDAQ", DAY, plans=[_lab_plan("sell")], bars={},
+                         instruments={SYM: await s.get(Instrument, SYM)}, now=AFTER_CLOSE)
+    assert out.exits and any(o.side == OrderSide.sell for o in await _orders(s, pf))
+
+
+async def test_nightly_unchanged_signal_keeps_its_time(sm):
+    from smtrading.lab.models import LabSignal
+    from smtrading.lab.nightly import LabNightly
+    night = LabNightly(sm)
+    await night._store("LAB-1", DAY, "ok", None, {SYM: (DAY, "buy")})
+    async with sm() as s:
+        first = (await s.scalar(select(LabSignal))).computed_at
+    await night._store("LAB-1", DAY + timedelta(days=1), "ok", None, {SYM: (DAY, "buy")})  # the same bar again
+    async with sm() as s:
+        assert (await s.scalar(select(LabSignal))).computed_at == first
+    await night._store("LAB-1", DAY + timedelta(days=2), "ok", None, {SYM: (DAY, "sell")})
+    async with sm() as s:
+        row = await s.scalar(select(LabSignal))
+        assert row.signal == "sell" and row.computed_at > first
+
+
+async def test_no_trial_without_a_valid_declaration(db_session):
+    s = db_session
+    ceo = await _ceo(s)
+    await _status(s, ceo, "LAB-8", "sperimentale", declaration=False)  # no LabStrategy row
+    assert await prove.apri_e_chiudi(s, NOW, await lab_lifecycle(s), {}) == []
+
+
+async def test_stop_is_reduce_only_and_replaced_after_a_cancel(db_session):
+    from smtrading.engine.service import cancel_order
+    s, qs = db_session, _mkt()
+    pf = await _trial_pf(s)
+    await place_order(s, qs, PlaceOrderRequest(
+        portfolio_id=pf.id, symbol=SYM, side=OrderSide.buy, type=OrderType.market, qty=D(5), source=SOURCE,
+        client_order_id=coid(date(2026, 11, 24), "buy", SYM, "LAB-1")), now=OPEN_WED)
+    assert await prove.proteggi(s, qs, pf, "LAB-1", D(10), AFTER_CLOSE) == [SYM]
+    [stop] = [o for o in await _orders(s, pf) if o.type == OrderType.stop]
+    assert stop.reduce_only
+    await cancel_order(s, stop.id, by=SOURCE)
+    assert await prove.proteggi(s, qs, pf, "LAB-1", D(10), AFTER_CLOSE) == [SYM]  # same day: a new one
+    assert len([o for o in await _orders(s, pf) if o.type == OrderType.stop]) == 2
+
+
+async def test_river_draws_the_trial_orders_without_agents(db_session):
+    from smtrading.flow.events import _lab_prove, _twins
+    s, qs = db_session, _mkt()
+    ceo = await _ceo(s)
+    await _status(s, ceo, "LAB-1", "sperimentale", NOW - timedelta(days=1))
+    await prove.apri_e_chiudi(s, NOW, await lab_lifecycle(s), {})
+    t = await _trial(s)
+    o = await place_order(s, qs, PlaceOrderRequest(
+        portfolio_id=t.portfolio_id, symbol=SYM, side=OrderSide.buy, type=OrderType.market, qty=D(2), source=SOURCE,
+        client_order_id=coid(DAY, "buy", SYM, "LAB-1")), now=AFTER_CLOSE)
+    since, until = o.created_at - timedelta(minutes=1), o.created_at + timedelta(minutes=1)
+    [e] = await _lab_prove(s, since, until, 10)
+    assert e["path"] == ["db", "prove", "eng"] and e["who"] == "prove" and e["kind"] == "lab_prova"
+    assert e["hops"] == ["segnali notturni", f"ordine acquisto {SYM}"] and e["order_id"] == str(o.id)
+    assert await _twins(s, since, until, 10) == []  # never drawn as a twin's

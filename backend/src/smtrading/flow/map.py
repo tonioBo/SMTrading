@@ -274,6 +274,11 @@ STATIC_NODES: dict[str, dict] = {
               "description": "Ogni giorno di borsa, dopo la chiusura, applicano da soli le "
                              "strategie approvate dal CEO ai portafogli gemelli, sul "
                              "broker simulato; la sera mandano il riepilogo su Telegram"},
+    # owner 12/12 (smtrading.lab.prove): the Laboratorio's trials, run by the rules, no agent
+    "prove": {"label": "Prove del Laboratorio", "kind": "core", "column": 2,
+              "description": "Ogni strategia sperimentale ha un portafoglio nascosto di 4.000 €: ogni giorno "
+                             "di borsa, dopo la notte, SMTrading ne esegue da solo i segnali notturni sul "
+                             "broker simulato, con le regole delle prove sullo storico; nessun agente vi opera"},
     "wake": {"label": "Sveglia in giornata", "kind": "core", "column": 2,
              "description": "A ogni barra chiusa dei portafogli in giornata ricalcola i "
                             "segnali delle strategie approvate; allo scatto apre un compito "
@@ -307,7 +312,8 @@ STATIC_NODES: dict[str, dict] = {
                "description": "Il contenitore chiuso, senza rete, dove gira il codice delle strategie "
                               "dello Sperimentatore: legge i dati dallo storico dei prezzi, esegue le "
                               "prove sullo storico e, ogni sera dopo la chiusura, i segnali delle "
-                              "strategie del Laboratorio; risultati e segnali vanno nel database"},
+                              "strategie del Laboratorio; risultati e segnali vanno nel database, da cui le "
+                              "prove del Laboratorio li eseguono"},
     "px": {"label": "Prezzi", "kind": "data", "column": 3,
            "description": "Il router dei dati di mercato: flussi in tempo reale ("
                           + ", ".join(PRICE_SOURCE_LABELS.get(n, n) for n in STREAMING_PROVIDERS)
@@ -350,7 +356,7 @@ AGENT_DESCRIPTIONS: dict[str, str] = {
     "news analyst": "Legge le notizie, mette in pausa prima degli eventi",
     "performance auditor": "Confronta risultati reali e backtest",
     "notifier": "Manda i messaggi su Telegram",
-    "sperimentatore": "Scrive e prova strategie in codice, propone gli ordini del Laboratorio",
+    "sperimentatore": "Scrive e prova strategie in codice; le prove nel Laboratorio le conduce SMTrading",
 }
 AGENT_DEFAULT_DESCRIPTION = "Agente"
 
@@ -393,6 +399,9 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
     # the Laboratorio's cage (smtrading.lab): the data of a run or of a night read from the price history,
     # the code run in the cage, the signals and the run's result written to the database
     ("sp", "gabbia"), ("gabbia", "db"),
+    # the Laboratorio's trials (smtrading.lab.prove_job, owner 12/12): the nightly signals from the database and the
+    # closed bars in, next-open orders of the hidden trial portfolios out to the engine (then Motore → Simulato)
+    ("db", "prove"), ("px", "prove"), ("prove", "eng"),
     # the local model on the home PC's GPU (smtrading.newsllm): the news read from the history, the classifications
     # written back to it (the link travelled backwards; the lab reads them through sp → gabbia), the news sentinel's
     # alerts on Telegram (origin `gpu`)

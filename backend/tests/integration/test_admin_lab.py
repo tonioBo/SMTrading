@@ -147,7 +147,7 @@ async def test_lab_overview_shape(sm, client):
     r = await c.get("/api/lab")
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == {"strategies", "recent_runs", "nights", "laboratorio", "consumption",
+    assert set(body) == {"strategies", "recent_runs", "nights", "laboratorio", "prove", "consumption",
                          "cage", "slots_free", "guard"}
     by = {x["ref"]: x for x in body["strategies"]}
     a, b, cc = by[w["a"]], by[w["b"]], by[w["c"]]
