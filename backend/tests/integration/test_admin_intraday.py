@@ -14,6 +14,7 @@ from decimal import Decimal
 import httpx
 import pytest
 import respx
+from general_view import link_real_money
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -666,6 +667,7 @@ async def test_open_positions_day_qty(db_session):
     on.intraday_enabled = True
     off = await create_portfolio(db_session, name="Campagna", initial_cash=D(100000))
     await db_session.flush()
+    await link_real_money(db_session, on.id, off.id)  # owner 09/12: see general_view
     for p in (on, off):
         acct = Account(portfolio_id=p.id, kind=AccountKind.position, asset="AAPL")
         db_session.add(acct)

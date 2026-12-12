@@ -3,6 +3,7 @@ chain and expirations from Alpaca (faked) while on."""
 
 import httpx
 import pytest
+from general_view import link_real_money
 from test_admin_config import admin  # noqa: F401  (the fixture)
 from test_mcp_options_tools import EXPIRY, _alpaca
 
@@ -82,6 +83,7 @@ async def test_portfolio_positions_in_contracts(admin):  # noqa: F811
         await post_journal(s, type=JournalType.TRADE, lines=[LineSpec(acct.id, D(300)), LineSpec(eq.id, D(-300))],
                            author_type="system", author_id=None)
         s.add(Position(portfolio_id=p["id"], symbol=occ, qty=D(300), avg_price=D(2)))
+        await link_real_money(s, p["id"])  # owner 09/12: «Posizioni aperte» lists the real ones only
         await s.commit()
     admin.qs.set_quote(occ, D("2.30"), D("2.40"), None, provider="alpaca_options")
     rows = (await admin.client.get(f"/api/portfolios/{p['id']}/positions")).json()

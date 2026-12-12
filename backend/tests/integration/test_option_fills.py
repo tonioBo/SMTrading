@@ -112,6 +112,13 @@ async def _place(maker, qs, pid, now=NOW, **kw):
         return o.id
 
 
+def _fresh_aapl(qs):
+    """A market order placed while the market is open (at NOW) checks its quote's age
+    against the wall clock (risk.checks), not the order's `now`: the shares' quote is
+    stamped now (stamped NOW, it is stale two minutes after 09/12 16:00 UTC)."""
+    qs.set_quote("AAPL", D("219.90"), D("220.10"), D("220.00"), ts=datetime.now(UTC))
+
+
 async def _order(maker, oid) -> Order:
     async with maker() as s:
         return await s.get(Order, oid)
@@ -248,6 +255,7 @@ async def test_exercised_put_sells_the_shares_with_a_fill(maker, redis, qs):
     from smtrading.performance.journal import trade_rows
 
     pid = await _portfolio(maker, cash=40000)
+    _fresh_aapl(qs)
     await _place(maker, qs, pid, symbol="AAPL", type=OrderType.market, limit_price=None)
     await _place(maker, qs, pid, symbol=PUT, limit_price=D("30.20"))
     async with maker() as s:
@@ -296,6 +304,7 @@ async def test_exercised_call_buys_the_shares_with_a_fill(maker, redis, qs):
         [shares] = _rows(await trade_rows(s, qs), pid, "AAPL")
     assert (shares.direction, shares.outcome, shares.open_qty) == ("long", "open", D(100))
     assert shares.entry_price == D("220.00")
+    _fresh_aapl(qs)
     await _place(maker, qs, pid, symbol="AAPL", side=OrderSide.sell, type=OrderType.market,
                  limit_price=None)
     async with maker() as s:

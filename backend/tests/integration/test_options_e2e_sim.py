@@ -24,7 +24,8 @@ from smtrading.options import expiry, switch
 from smtrading.options.contracts import contracts_client, ensure_contract
 from smtrading.options.models import OptionEvent
 from smtrading.performance.journal import trade_rows
-from smtrading.portfolios.models import Portfolio
+from smtrading.portfolios.models import Portfolio, live_portfolio_ids
+from smtrading.positions import open_view
 from smtrading.positions.open_view import open_positions
 from smtrading.risk.models import RiskProfile
 from smtrading.telegram.models import TelegramOutbox
@@ -111,7 +112,11 @@ async def test_options_cycle_simulated(admin):
         v = await value_portfolio(s, qs, pid)
         [pos] = [p for p in v.positions if p.symbol == OCC]
         assert pos.qty == D(200) and pos.mark == D("2.35")  # the mid
-        view = await open_positions(s, qs, NOW)
+        # owner 09/12: «Posizioni aperte» lists the real-money portfolios only; this
+        # simulated one is read with the live (not archived) ones, as before that rule
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(open_view, "general_portfolio_ids", live_portfolio_ids)
+            view = await open_positions(s, qs, NOW)
         [row] = [r for r in view["positions"] if r["symbol"] == OCC]
         assert row["option"]["contracts"] == 2
 
