@@ -41,7 +41,7 @@ MODEL = "qwen3-4b-instruct-2507"
 # are worth evaluating on the 16 GB card (fully on the GPU first, then those partly in the PC's RAM). Checked on their
 # Hugging Face cards and chat templates on 10/12.
 MODELS: dict[str, str] = {
-    "qwen3-4b-instruct-2507": "Qwen3 4B Instruct 2507 (2,5 GB; anche sulla Radeon RX 580)",
+    "qwen3-4b-instruct-2507": "Qwen3 4B Instruct 2507 (2,5 GB)",
     "qwen3.5-9b": "Qwen3.5 9B (5,7 GB)",
     "gemma-4-12b-it": "Gemma 4 12B (7,1 GB)",
     "qwen3-14b": "Qwen3 14B (9 GB)",
@@ -49,7 +49,7 @@ MODELS: dict[str, str] = {
     "gemma-4-26b-a4b-it": "Gemma 4 26B-A4B (13,6 GB)",
     "lfm2.5-24b-a2b": "LFM2.5 24B-A2B (14,9 GB; ragiona sempre, limitato)",
     "qwen3.6-35b-a3b": "Qwen3.6 35B-A3B (17,7 GB; in parte nella memoria del PC)",
-    "qwen3.8-27b": "Qwen3.8 27B (14,4 GB; qualche strato sul processore)",
+    "qwen3.8-27b": "Qwen3.8 27B (14,4 GB)",
     "qwen3.5-27b": "Qwen3.5 27B (15 GB; qualche strato sul processore)",
     "qwen4-35b-a3b-iq3": "Qwen4 35B-A3B IQ3 (28,7 GB; gran parte nella memoria del PC)",
     "qwen4-35b-a3b-q4": "Qwen4 35B-A3B Q4 (35,2 GB; gran parte nella memoria del PC)",
