@@ -2,7 +2,7 @@
 fingerprint, the search terms, the question to the local model and its answer, the day's mood and its signals."""
 
 import json
-from datetime import date, timedelta
+from datetime import date
 
 import pytest
 
@@ -105,27 +105,3 @@ def test_rotate_keeps_real_holdings_first():
     assert rotate(syms, {"TSLA"}, 1) == ["TSLA", "B", "C", "A"]
     assert rotate(syms, {"TSLA"}, 5) == ["TSLA", "C", "A", "B"]
     assert rotate(["TSLA"], {"TSLA"}, 3) == ["TSLA"]
-
-
-def test_titles_today_for_the_dashboard():
-    """The Plancia's tile (owner 12/12): one entry per title talked about today, the alerts first (a title held on a
-    real-money account with a mention spike or a tone drop), then any signal, then the held ones, then by mentions;
-    a title with no mention today is left out; `limit` caps the list."""
-    today = date(2026, 12, 11)
-    history = [r for d in range(1, 31) for r in _rows(today - timedelta(days=d), 2, 1)]
-    rows = {
-        "PGR": history + _rows(today, 12, -1),  # held: spike + tone drop -> alert
-        "AAPL": _rows(today, 3, 1),  # quiet, not held
-        "TSLA": _rows(today, 6, 2) + _rows(today, 6, 2, voce=True),  # not held: spike + pump, no alert
-        "MSI": _rows(today, 1, 0),  # held, quiet
-        "OLD": _rows(today - timedelta(days=1), 4, 1),  # nothing today: left out
-    }
-    out = aggregate.titoli_oggi(rows, held={"PGR", "MSI"}, today=today, limit=10)
-    assert [t["simbolo"] for t in out] == ["PGR", "TSLA", "MSI", "AAPL"]
-    pgr = out[0]
-    assert pgr["in_portafoglio"] is True and pgr["avviso"] is True
-    assert pgr["menzioni"] == 12 and pgr["tono_medio"] == "-1.00" and pgr["media_30g"] == "2.00"
-    assert pgr["segnali"] == ["picco_menzioni", "tono_crollato"]
-    assert out[1]["avviso"] is False and out[1]["in_portafoglio"] is False and "possibile_pump" in out[1]["segnali"]
-    assert [t["simbolo"] for t in aggregate.titoli_oggi(rows, held=set(), today=today, limit=2)] == ["PGR", "TSLA"]
-    assert aggregate.AVVISO_SEGNALI == ("picco_menzioni", "tono_crollato")

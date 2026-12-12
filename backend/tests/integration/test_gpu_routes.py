@@ -260,6 +260,6 @@ async def test_social_mood_summary_bluesky_only(env, monkeypatch):
     assert b["oggi"] == {"raccolti": 13, "letti": 12}
     assert [t["simbolo"] for t in b["titoli"]] == ["PGR"]
     pgr = b["titoli"][0]
-    assert pgr["avviso"] is True and pgr["menzioni"] == 12 and pgr["tono_medio"] == "-1.00"
+    assert pgr["avviso"] is True and pgr["storico"] is True and pgr["menzioni"] == 12 and pgr["tono_medio"] == "-1.00"
     assert pgr["segnali"] == ["picco_menzioni", "tono_crollato"]
     assert "reddit" not in r.text.lower() and "GME" not in r.text

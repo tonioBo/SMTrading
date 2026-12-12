@@ -19,8 +19,6 @@ MIN_TONE = 5
 TONE_DROP = 1.0
 PUMP_SHARE = 1 / 3
 SEGNALI = ("picco_menzioni", "tono_crollato", "possibile_pump")
-# the signals that make an alert on a title held on a real-money account (the job's Telegram message, the Plancia)
-AVVISO_SEGNALI = ("picco_menzioni", "tono_crollato")
 
 
 @dataclass(frozen=True)
@@ -64,22 +62,3 @@ def giorni(rows: list[Lettura], *, start: date, end: date) -> list[dict[str, Any
                     "segnali": segnali})
         d += timedelta(days=1)
     return out
-
-
-def titoli_oggi(rows: dict[str, list[Lettura]], *, held: set[str], today: date, limit: int) -> list[dict[str, Any]]:
-    """The titles talked about on `today` (the Plancia's tile, owner 12/12): `rows` per symbol, reaching
-    BASELINE_DAYS before `today`. Each {simbolo, in_portafoglio (held on a real-money account), avviso (held and an
-    AVVISO_SEGNALI signal), menzioni, tono_medio, media_30g, rapporto, segnali}; the alerts first, then any signal,
-    then the held ones, then the most mentioned; titles without a mention today left out; at most `limit`."""
-    out = []
-    for sym, readings in rows.items():
-        (day,) = giorni(readings, start=today, end=today)
-        if not day["menzioni"]:
-            continue
-        mine = sym in held
-        out.append({"simbolo": sym, "in_portafoglio": mine,
-                    "avviso": mine and any(s in day["segnali"] for s in AVVISO_SEGNALI),
-                    "menzioni": day["menzioni"], "tono_medio": day["tono_medio"], "media_30g": day["media_30g"],
-                    "rapporto": day["rapporto"], "segnali": day["segnali"]})
-    out.sort(key=lambda t: (not t["avviso"], not t["segnali"], not t["in_portafoglio"], -t["menzioni"], t["simbolo"]))
-    return out[:limit]

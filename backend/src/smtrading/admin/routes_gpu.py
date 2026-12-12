@@ -29,10 +29,10 @@ last saw.
     GET /api/elaborazioni-gpu/adesso
         the panel «Adesso»: the work running now, the next one, the model, tonight's backfill (`gpu_adesso`)
     GET /api/elaborazioni-gpu/umore
-        the Plancia's «Umore dei social» (owner 12/12), Bluesky only, never Reddit (`umore.servizio.riepilogo`):
+        the Plancia's «Umore dei social» (owner 12/12), Bluesky only, never Reddit (`umore.plancia.riepilogo`):
         {fonte, acceso, fermo (why the job does nothing, null when it works), ultimo_giro_at, ultima_lettura_at,
          oggi: {raccolti, letti}, titoli: [{simbolo, in_portafoglio, avviso, menzioni, tono_medio (-2..+2),
-         media_30g, rapporto, segnali}]}
+         media_30g, rapporto, storico, segnali}]}
     GET /api/elaborazioni-gpu/notizie?tipo&direzione&grave&simbolo&importanza&q&limit&prima_di
         {items: [notizia], prossimo: id | null}: the current readings (the latest `ok` row of each news item, whatever
         its version), newest published first; `simbolo` matches the principale or any title involved
@@ -74,7 +74,7 @@ from smtrading.newsllm.prompt import DIREZIONI, TIPI
 from smtrading.primadeiconti import job as primadeiconti_job
 from smtrading.storico.dati_models import NewsRow
 from smtrading.umore import job as umore_job
-from smtrading.umore import servizio as umore_servizio
+from smtrading.umore import plancia as umore_plancia
 
 router = APIRouter(prefix="/api/elaborazioni-gpu", tags=["gpu"], dependencies=[Depends(require_access)])
 
@@ -225,7 +225,7 @@ async def get_social_mood(session: DbSession) -> dict:
     state = await umore_job.load_state(session)
     giro = state.get("ultimo_giro") if isinstance(state.get("ultimo_giro"), dict) else {}
     lettura = state.get("ultima_lettura") if isinstance(state.get("ultima_lettura"), dict) else {}
-    return {**await umore_servizio.riepilogo(session, datetime.now(UTC)), "fermo": state.get("fermo", "spento"),
+    return {**await umore_plancia.riepilogo(session, datetime.now(UTC)), "fermo": state.get("fermo", "spento"),
             "ultimo_giro_at": giro.get("at"), "ultima_lettura_at": lettura.get("at")}
 
 
