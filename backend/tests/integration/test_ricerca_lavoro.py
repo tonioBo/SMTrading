@@ -184,7 +184,8 @@ async def test_proposal_after_20_days_notifies_ceo(db_session):
     [n] = list(await s.scalars(select(Notification).where(Notification.kind == "ricerca.proposta",
                                                           Notification.payload["ref"].astext == c.ref)))
     assert n.agent_id == str(ceo.id)
-    assert "STR-9" in n.payload["testo"] and "secondo periodo" in n.payload["testo"]
+    assert "STR-9" in n.payload["testo"] and "stessi due periodi" in n.payload["testo"]
+    assert "modificata" not in n.payload["testo"]
     assert n.payload["nome"] == c.nome
 
 
@@ -343,3 +344,68 @@ def test_holdout_mean_scaled_to_the_live_position_size():
     assert giudizio.media_scalata(D(10), 2, None, D(500)) == D("2.5")
     assert giudizio.media_scalata(D(10), 2, None, None) == D(10)
     assert giudizio.media_scalata(None, 2, D(20), None) is None
+
+
+async def _status(s, ceo, ref, status, params=None, summary=None):
+    from smtrading.activity.models import Decision
+    det = {"ref": ref, "status": status, "strategy": "rsi_reversion", "timeframe": "1d"}
+    if params is not None:
+        det["params"] = params
+    s.add(Decision(agent_id=ceo.id, kind="strategy", summary=summary or f"{ref} {status}", details=det))
+    await s.flush()
+
+
+async def test_parent_modificata_adopting_ric_blocked_on_real_until_second_period(db_session):
+    """Owner 12/12: a tuning goes through exactly the same two periods as a new strategy; a «modificata» of the parent
+    with the candidate's parameters (or naming the RIC) gets no shortcut to the real accounts."""
+    s = db_session
+    ceo, origin, fam = await _world(s)
+    c = await _cand(s, fam, origin, stato="proposta", dal=datetime.now(UTC) - timedelta(days=30),
+                    proposta_at=datetime.now(UTC) - timedelta(days=1))
+    real = await create_portfolio(s, name=f"Reale {uuid.uuid4().hex[:6]}", initial_cash=D(1000))
+    await link_real_money(s, real.id)
+    sim = await create_portfolio(s, name=f"Sim {uuid.uuid4().hex[:6]}", initial_cash=D(1000))
+    await regole.check_ricerca_entry(s, real, "STR-9")  # the parent as it was: not this rule's business
+    await _status(s, ceo, "STR-9", "modificata", params={**RSI, "slippage_bps": 5})
+    with pytest.raises(SMTError) as e:
+        await regole.check_ricerca_entry(s, real, "STR-9")
+    assert e.value.code == ErrorCode.FORBIDDEN and "secondo periodo" in e.value.message and c.ref in e.value.message
+    req = PlaceOrderRequest(portfolio_id=real.id, symbol=SYM, side=OrderSide.buy, type=OrderType.market,
+                            qty=D(1), client_order_id="STR-9", source="agent")
+    with pytest.raises(SMTError):
+        await _check_lab(s, req, real)  # the engine's hook
+    await regole.check_ricerca_entry(s, sim, "STR-9")  # test portfolios unaffected
+    sell = PlaceOrderRequest(portfolio_id=real.id, symbol=SYM, side=OrderSide.sell, type=OrderType.market,
+                             qty=D(1), client_order_id="STR-9", source="agent")
+    await _check_lab(s, sell, real)  # exits never checked
+    # naming the RIC with other parameters: adopted too
+    await _status(s, ceo, "STR-9", "modificata", params={**RSI, "buy_below": 5}, summary=f"STR-9 come {c.ref}")
+    with pytest.raises(SMTError):
+        await regole.check_ricerca_entry(s, real, "STR-9")
+    c.reale_dal = datetime.now(UTC)
+    await s.flush()
+    await regole.check_ricerca_entry(s, real, "STR-9")  # second period done
+
+
+async def test_parent_modificata_with_other_params_is_not_adoption(db_session):
+    s = db_session
+    ceo, origin, fam = await _world(s)
+    await _cand(s, fam, origin, stato="proposta", dal=datetime.now(UTC) - timedelta(days=30))
+    real = await create_portfolio(s, name=f"Reale {uuid.uuid4().hex[:6]}", initial_cash=D(1000))
+    await link_real_money(s, real.id)
+    await _status(s, ceo, "STR-9", "modificata", params={**RSI, "buy_below": 5})
+    await regole.check_ricerca_entry(s, real, "STR-9")
+
+
+async def test_adoption_by_parent_starts_the_second_period(db_session):
+    s, qs = db_session, _qs()
+    ceo, _, c = await _in_prova(s, 60)
+    await _round_trips(s, qs, c.portafoglio_id, 10)
+    now = datetime.now(UTC)
+    today = now.astimezone(soglie.ROMA).date()
+    await giudizio.giudica(s, qs, today, now)
+    assert c.stato == "proposta"
+    await _status(s, ceo, "STR-9", "modificata", params=dict(RSI))
+    await giudizio.giudica(s, qs, today, now)
+    assert c.stato == "proposta" and c.approvata_at == now and "adottata come modificata di STR-9" in c.motivo
+    assert c.reale_dal is None
