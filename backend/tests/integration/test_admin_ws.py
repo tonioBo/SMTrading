@@ -335,10 +335,10 @@ async def test_dashboard_reports_unvaluable_portfolio_without_failing(server, mo
         await s.commit()
     real = routes_dashboard.value_portfolio
 
-    async def flaky(session, qs, pid, *, redis=None):
+    async def flaky(session, qs, pid, **kw):  # redis, broker_marks (the eToro marks, 12/12)
         if pid == broken.id:
             raise SMTError(ErrorCode.STALE_QUOTE, "no quote")
-        return await real(session, qs, pid, redis=redis)
+        return await real(session, qs, pid, **kw)
 
     monkeypatch.setattr(routes_dashboard, "value_portfolio", flaky)
     body = (await server.client.get("/api/dashboard")).json()
