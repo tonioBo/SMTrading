@@ -18,6 +18,8 @@ sconosciuto` with one plain Italian reason, from the health sources SMTrading al
               the last nightly export
     broker:*  the links of that kind: status, ongoing outage, failures counted
     tv        the paired TVs of every user and their last use (no TV is contacted)
+    ricerca   the «ricerca notturna» job; gpu the «notizie modello locale» job; regista the GPU's queue in Redis
+              (`newsllm.regista.stato`: the model, running and waiting requests, the bench)
     conn:*    one connector: its last health (`connectors.health_status`, written by every
               real call and by the connector test): ok, error (errore, its last error),
               limited (attenzione: quota esaurita), never checked (sconosciuto)
@@ -54,6 +56,7 @@ from smtrading.flow.map import (
 from smtrading.flow.sources import stream_status
 from smtrading.neurograph.indirizzo import risolvi
 from smtrading.neurograph.models import NeurographExportNight
+from smtrading.newsllm import regista
 from smtrading.paperclip.config import load_config, match_agent, smt_agents
 from smtrading.paperclip.costs import run_time
 from smtrading.tv.models import TvScreen
@@ -110,6 +113,26 @@ def _job(sections: dict, name: str, label: str) -> dict[str, str]:
     if state == OK:
         return _node(OK, f"{label}: {row['note']}" if row.get("note") else f"{label} regolare")
     return _node(state, f"{label}: {row.get('note') or 'da controllare'}")
+
+
+def regista_node(st: dict) -> dict[str, str]:
+    """«Regista della scheda»: its queue in Redis (`newsllm.regista.stato`); unreadable: sconosciuto (the requests go
+    straight to the PC, fail open)."""
+    if not st.get("attivo"):
+        return _node(UNKNOWN, "regista: coda non leggibile")
+    queued = len(st.get("in_coda") or [])
+    if st.get("banco"):
+        return _node(OK, f"regista: banco di prova in corso, {queued} in coda")
+    running = len(st.get("in_corso") or [])
+    if not st.get("modello") and not running and not queued:
+        return _node(OK, "regista: scheda libera")
+    return _node(OK, f"regista: modello {st.get('modello') or 'nessuno'}, {running} in corso, {queued} in coda")
+
+
+def new_jobs_health(sections: dict) -> dict[str, dict[str, str]]:
+    """The worker jobs of «Ricerca notturna» and of the local model's news («Modello locale (GPU)»)."""
+    return {"ricerca": _job(sections, "ricerca notturna", "ricerca notturna"),
+            "gpu": _job(sections, "notizie modello locale", "modello locale")}
 
 
 def gabbia_node(sections: dict) -> dict[str, str]:
@@ -365,6 +388,8 @@ async def _build(session: AsyncSession, redis, now: datetime) -> dict[str, Any]:
         "ds": ds,
         "sp": _job(sections, "storico prezzi", "storico dei prezzi"),
         "gabbia": gabbia_node(sections),
+        **new_jobs_health(sections),
+        "regista": regista_node(await regista.stato(redis)),
         "tv": tv,
         **_agents(snap, agents, cfg, now),
         **conns,

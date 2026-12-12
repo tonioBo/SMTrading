@@ -76,6 +76,7 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from smtrading.flow import pulses
 from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger(__name__)
@@ -421,6 +422,11 @@ async def _esci(redis: Any, my_id: str) -> None:
     await redis.hset(SCHEDA, "ultima_attivita", _clock())
 
 
+async def _conta(redis: Any, lavoro: str, *, ok: bool) -> None:
+    """A turn on the «Fiume dei flussi» (`flow.pulses.GPU_TURNO`, per minute and job; never raises)."""
+    await pulses.add(redis, pulses.GPU_TURNO, lavoro if lavoro in LAVORI else ALTRO, ok=ok)
+
+
 @contextlib.asynccontextmanager
 async def turno(redis: Any, lavoro: str, modello: str, *, scadenza: float | None = None) -> AsyncIterator[None]:
     """The GPU for one request of `lavoro` on `modello`: waits its turn (async), holds it while the body runs.
@@ -434,9 +440,11 @@ async def turno(redis: Any, lavoro: str, modello: str, *, scadenza: float | None
         my_id = await _attendi(redis, lavoro, modello, scadenza)
     except Rinuncia as e:
         log.info("regista della scheda: %s", e)
+        await _conta(redis, lavoro, ok=False)
         raise
     except Exception:  # noqa: BLE001 - fail open: Redis never blocks a request
         _fail_open(f"turno {lavoro}")
+    await _conta(redis, lavoro, ok=True)
     if my_id is None:
         yield
         return
@@ -490,6 +498,7 @@ async def banco_esclusivo(redis: Any, chi: str, *, svuota_s: float = BANCO_SVUOT
                                                      "perche": "banco di prova", "lavoro": chi}, conta=False)
         except Exception:  # noqa: BLE001 - fail open: Redis never blocks a request
             _fail_open("banco")
+        await pulses.add(redis, pulses.GPU_TURNO, BANCO)  # the bench holds the card (the river)
         yield
     finally:
         beat.cancel()

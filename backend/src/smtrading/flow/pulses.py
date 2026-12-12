@@ -34,9 +34,13 @@ NG_POSTA = "ng_posta"  # (posta | guida | prova): Portale → Sestante, the mail
 PC_TASK = "pc_task"  # (who: goals | protection): Sorveglianza → Paperclip, a task opened for an agent
 PC_READ = "pc_read"  # (what: costs): Paperclip → Database, the reader's writes
 TV_READ = "tv_read"  # (screen): Database / Prezzi → Schermo TV, a TV reading a screen
-TWIN_BARS = "twin_bars"  # (): Prezzi → Gemelli, the closed daily bars the twins read (n = titles)
+TWIN_BARS = "twin_bars"  # () | ("ricerca",): Prezzi → Gemelli (or → Ricerca notturna, its test portfolios), the closed
+# daily bars read (n = titles)
 LIQUIDITY = "liquidity"  # (): Prezzi → Database, the catalog's monthly liquidity check (n = measured)
 NEWS_LLM = "news_llm"  # (nuove | recupero | ripasso): Modello locale (GPU) → Storico, news classified by the local model
+GPU_TURNO = "gpu_turno"  # (job): a request's turn on the GPU (newsllm.regista), granted or given up: <its input> →
+# Regista della scheda → Modello locale (GPU) → <its output>
+RICERCA_ORD = "ricerca_ord"  # (): Ricerca notturna → Motore ordini, the orders of its hidden test portfolios
 READ_CHUNK = 240  # minutes per pipeline
 
 _default = None  # the process's Redis (`install`), for writers that hold none

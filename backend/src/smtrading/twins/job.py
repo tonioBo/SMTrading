@@ -69,9 +69,10 @@ def _key_day(key: str) -> date | None:
 class TwinsJob:
     def __init__(self, sessionmaker: async_sessionmaker[AsyncSession], router: Any,
                  redis=None, *, clock: Callable[[], datetime] = lambda: datetime.now(UTC),
-                 tick_s: float = TICK_S) -> None:
+                 tick_s: float = TICK_S, bars_pulse: tuple[str, ...] = ()) -> None:
         self._sm, self._router, self._redis = sessionmaker, router, redis
         self._clock, self._tick_s = clock, tick_s
+        self._bars_pulse = bars_pulse  # who read the bars, on the river: () the twins, ("ricerca",) its test portfolios
 
     async def run(self) -> None:
         while True:
@@ -158,7 +159,8 @@ class TwinsJob:
                 log.warning("twins: bars of %s not read: %s", sym, e.message)
                 out[sym] = None
         read = sum(1 for b in out.values() if b)
-        await pulses.add(self._redis, pulses.TWIN_BARS, ok=read == len(out), n=max(read, 1))  # Prezzi → Gemelli
+        await pulses.add(self._redis, pulses.TWIN_BARS, *self._bars_pulse, ok=read == len(out),
+                         n=max(read, 1))  # Prezzi → Gemelli (or → Ricerca notturna)
         return out
 
     async def _market(self, twin, original, market: str, symbols: list[str],

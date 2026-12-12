@@ -361,6 +361,37 @@ async def test_twins_recap_travels_twins_to_telegram(db_session):
     assert e["hops"] == ["riepilogo serale dei gemelli"]
 
 
+async def test_ricerca_and_laboratorio_messages_start_at_their_node(db_session):
+    """The «Ricerca notturna»'s morning report from its node, the Laboratorio's nights from its cage (12/12)."""
+    rows = {src: TelegramOutbox(source=src, category=cat, level="info", text="t", status="sent",
+                                sent_at=T + S, created_at=T)
+            for src, cat in (("system:ricerca", "ricerca"), ("system:lab", "system"))}
+    db_session.add_all(rows.values())
+    await db_session.flush()
+    events = {e["id"]: e for e in await flow_events(db_session, after=None, limit=500, now=T + 5 * S)}
+    assert events[f"tg:{rows['system:ricerca'].id}"]["path"] == ["ricerca", "tg"]
+    assert events[f"tg:{rows['system:lab'].id}"]["path"] == ["gabbia", "tg"]
+
+
+async def test_ricerca_nights_travel_history_to_database(db_session):
+    """A night of the «Ricerca notturna», when it ended: Storico prezzi → Ricerca notturna → Database; one still
+    running is not drawn."""
+    from datetime import date
+
+    from smtrading.ricerca.models import RicercaNotte
+    done = RicercaNotte(notte=date(2031, 3, 3), stato="completata", fine=T + S, combinazioni=1200, candidate=2)
+    broken = RicercaNotte(notte=date(2031, 3, 2), stato="interrotta", fine=T + 2 * S, combinazioni=40)
+    running = RicercaNotte(notte=date(2031, 3, 4), stato="in_corso")
+    db_session.add_all([done, broken, running])
+    await db_session.flush()
+    events = {e["id"]: e for e in await flow_events(db_session, after=None, limit=500, now=T + 5 * S)}
+    e = events["ricerca:2031-03-03"]
+    assert e["path"] == ["sp", "ricerca", "db"] and e["who"] == "ricerca" and e["outcome"] == "ok"
+    assert e["hops"] == ["candele e commissioni", "notte: 1200 prove, 2 candidate"]
+    assert events["ricerca:2031-03-02"]["outcome"] == "error"
+    assert "ricerca:2031-03-04" not in events
+
+
 async def test_day_wakes_travel_to_paperclip_or_telegram(db_session, symbol):
     """An intraday trigger of an exported portfolio: woken → Prezzi → Sveglia → Paperclip,
     a Telegram message → … → Telegram, a skipped one stops at the Sveglia; a hidden

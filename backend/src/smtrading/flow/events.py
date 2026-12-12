@@ -32,6 +32,8 @@ Read only: one bounded query per source, nothing written, nothing published.
                                           down stops at the Gabbia («gabbia ferma LAB-n»)
     backtests        a lab run finished   Storico prezzi → Gabbia del Laboratorio → Database
     (strategy lab)                        («prova LAB-n», «prova finale LAB-n»; by finished_at)
+    ricerca_notti    a night of the       Storico prezzi → Ricerca notturna → Database («notte: N prove,
+                     «Ricerca notturna»   M candidate»; by `fine`; error when interrupted)
 
 Per-minute totals (`flow.pulses`, read only when the caller passes redis; one event per minute
 and kind, at the minute's end, with its `count`; their own budget, so they never crowd the
@@ -52,6 +54,11 @@ events above out of a window):
     tv_read          a TV reading a screen  Database or Prezzi («Mercati di oggi») → Schermo TV
     news_llm         the local model      Modello locale (GPU) → Storico prezzi («classificate: N notizie»,
                                           «recupero: …», «modello locale non raggiungibile»)
+    gpu_turno        a turn on the GPU    <the job's input> → Regista della scheda → Modello locale (GPU) →
+                                          <its output> (`gpu_turn_route`); a request that gave up stops at
+                                          the Regista («rinuncia: …»)
+    twin_bars        bars for the twins   Prezzi → Gemelli, or → Ricerca notturna (its test portfolios)
+    ricerca_ord      the test orders      Ricerca notturna → Motore ordini («ordini di prova: N»)
 
 Orders, fills and automatic trades only of the real-money portfolios (`river_portfolio_ids`, the
 general views' since owner 09/12; until then also those counted in the totals, flagged
@@ -61,7 +68,7 @@ only the symbol (`symbol`, or the first of `symbols`) leaves the database.
 
 Event ids are stable (`mcp:<id>`, `order:<id>:sent`, `order:<id>:rejected`, `fill:<id>`,
 `twin:<id>`, `wake:<id>`, `tg:<id>`, `auto:<id>`, `export:<tipo>:<giorno>:<versione>`,
-`storico:<tipo>:<giorno>:<versione>`, `tv:<id>`, `portal:<id>`, `labnight:<ref>:<day>`, `labrun:<id>`,
+`storico:<tipo>:<giorno>:<versione>`, `tv:<id>`, `portal:<id>`, `labnight:<ref>:<day>`, `labrun:<id>`, `ricerca:<night>`,
 `pulse:<minute>:<kind>:<values>:<outcome>`): the page polls with a time cursor and drops the ids it has seen.
 
 Replay («moviola», `replay_events`): a closed window `from <= ts <= to` (an MCP call by
@@ -100,7 +107,11 @@ from smtrading.intraday.models import TELEGRAM as WAKE_TELEGRAM
 from smtrading.intraday.models import WOKEN, IntradayTrigger
 from smtrading.lab.models import LabNight
 from smtrading.neurograph.models import NeurographExport
+from smtrading.newsllm.regista import ALTRO as GPU_OTHER
+from smtrading.newsllm.regista import BANCO as GPU_BENCH
+from smtrading.newsllm.regista import LAVORI as GPU_JOBS
 from smtrading.portfolios.models import river_portfolio_ids
+from smtrading.ricerca.models import RicercaNotte
 from smtrading.storico.models import StoricoSend
 from smtrading.telegram.models import OutboxStatus, TelegramOutbox
 from smtrading.telegram.outbox import system_origin
@@ -436,6 +447,42 @@ def news_llm_label(mode: str, n: int, ok: bool) -> str:
     return f"recupero: {n} notizie classificate" if mode == "recupero" else f"classificate: {n} notizie"
 
 
+# a GPU job's turn (newsllm.regista.LAVORI): (path, its input's words, its output's words); the job's own words are
+# its `etichetta`. Classification, backfill and review write back to the history through `news_llm`; the podcast's
+# audio and every message go to Telegram through the outbox (origin `gpu`).
+_GPU_NEWS = (["sp", "regista", "gpu"], "notizie da leggere", None)
+_GPU_CARDS = "schede nel database"
+GPU_TURN_ROUTES: dict[str, tuple[list[str], str | None, str | None]] = {
+    "classificazione": _GPU_NEWS, "recupero": _GPU_NEWS, "ripasso": _GPU_NEWS,
+    "fonti_eu": (["sp", "regista", "gpu", "sp"], "notizie europee", "traduzioni nello storico"),
+    "riassunti": (["sp", "regista", "gpu", "db"], "notizie e candele", "riassunti per gli agenti"),
+    "documenti": (["ds", "regista", "gpu", "db"], "documenti delle società", _GPU_CARDS),
+    "conference_call": (["ds", "regista", "gpu", "db"], "conference call", _GPU_CARDS),
+    "umore": (["ds", "regista", "gpu", "db"], "post dei social", "umore dei titoli"),
+    "prima_dei_conti": (["px", "regista", "gpu", "db"], "calendario dei conti", _GPU_CARDS),
+    "podcast": (["db", "regista", "gpu"], "fatti della giornata", None),
+    "chat": (["regista", "gpu"], None, None),
+    GPU_OTHER: (["regista", "gpu"], None, None),
+    GPU_BENCH: (["regista", "gpu"], None, None),
+}
+GPU_BENCH_LABEL = "banco di prova dei modelli"
+
+
+def gpu_turn_route(job: str, *, ok: bool) -> tuple[list[str], list[str]]:
+    """(path, hops) of a turn of `job` on the GPU; a request that gave up stops at the Regista."""
+    job = job if job in GPU_TURN_ROUTES else GPU_OTHER
+    path, came, went = GPU_TURN_ROUTES[job]
+    label = GPU_BENCH_LABEL if job == GPU_BENCH else GPU_JOBS[job].etichetta
+    i = path.index("regista")
+    if not ok:  # it never reached the card (a job without an input: drawn in error on the Regista's link)
+        return list(path[:i + 1] if i else path[:2]), [f"rinuncia: {label}"]
+    hops = [came] if i else []
+    hops.append(f"turno: {label}")
+    if len(path) > i + 2:
+        hops.append(went)
+    return list(path), hops
+
+
 def storico_label(ticks: int, bars: int) -> str:
     """«storico: 1200 prezzi, 3 candele» (a part at zero left out)."""
     parts = [f"{ticks} prezzi"] if ticks else []
@@ -443,9 +490,9 @@ def storico_label(ticks: int, bars: int) -> str:
     return "storico: " + (", ".join(parts) if parts else "nessuna riga nuova")
 
 
-def _pulse(p: pulses.Pulse, who: str, path: list[str], hop: str, n: int | None = None) -> dict:
+def _pulse(p: pulses.Pulse, who: str, path: list[str], hop: str | list[str], n: int | None = None) -> dict:
     eid = ":".join(("pulse", str(p.minute), p.kind, *p.values, p.outcome))
-    return {**_event(eid, p.end, p.kind, who, path, [hop],
+    return {**_event(eid, p.end, p.kind, who, path, hop if isinstance(hop, list) else [hop],
                      "error" if p.outcome == pulses.ERROR else "ok"), "count": n if n is not None else p.n}
 
 
@@ -469,8 +516,15 @@ def _pulse_event(p: pulses.Pulse) -> dict | None:
         return _pulse(p, "sorv", ["sorv", "pc"], PC_TASK_IT.get(v[0], "compito per un agente"))
     if p.kind == pulses.PC_READ and v:
         return _pulse(p, "pc", ["pc", "db"], PC_READ_IT.get(v[0], "lettura di Paperclip"))
+    if p.kind == pulses.TWIN_BARS and v[:1] == ("ricerca",):
+        return _pulse(p, "px", ["px", "ricerca"], "candele chiuse per i portafogli di prova")
     if p.kind == pulses.TWIN_BARS:
         return _pulse(p, "px", ["px", "twins"], "candele chiuse per i gemelli")
+    if p.kind == pulses.RICERCA_ORD:
+        return _pulse(p, "ricerca", ["ricerca", "eng"], f"ordini di prova: {p.n}")
+    if p.kind == pulses.GPU_TURNO and v:
+        path, hops = gpu_turn_route(v[0], ok=p.outcome != pulses.ERROR)
+        return _pulse(p, "regista", path, hops)
     if p.kind == pulses.LIQUIDITY:
         return _pulse(p, "px", ["px", "db"], "controllo mensile della liquidità")
     if p.kind == pulses.NEWS_LLM and v:
@@ -558,8 +612,28 @@ async def _lab(session, since, until, limit) -> list[dict]:
     return out
 
 
+def ricerca_night_route(stato: str, prove: int, candidate: int) -> tuple[list[str], list[str], str]:
+    """(path, hops, outcome) of a night of the «Ricerca notturna» (ricerca.models.NOTTE_STATI, once ended)."""
+    what = "notte interrotta" if stato == "interrotta" else "notte"
+    return (["sp", "ricerca", "db"], ["candele e commissioni", f"{what}: {prove} prove, {candidate} candidate"],
+            "error" if stato == "interrotta" else "ok")
+
+
+async def _ricerca(session, since, until, limit) -> list[dict]:
+    """The nights of the «Ricerca notturna» when they ended (ricerca_notti, by `fine`)."""
+    q = (select(RicercaNotte.notte, RicercaNotte.stato, RicercaNotte.combinazioni, RicercaNotte.candidate,
+                RicercaNotte.fine)
+         .where(RicercaNotte.fine > since, RicercaNotte.fine <= until)
+         .order_by(RicercaNotte.fine, RicercaNotte.notte).limit(limit))
+    out = []
+    for r in (await session.execute(q)).all():
+        path, hops, outcome = ricerca_night_route(r.stato, r.combinazioni or 0, r.candidate or 0)
+        out.append(_event(f"ricerca:{r.notte.isoformat()}", r.fine, "ricerca", "ricerca", path, hops, outcome))
+    return out
+
+
 _SOURCES = (_mcp, _orders_sent, _orders_rejected, _fills, _auto, _twins, _wakes, _telegram,
-            _portal, _exports, _storico, _tv, _lab)
+            _portal, _exports, _storico, _tv, _lab, _ricerca)
 
 
 def _key(e: dict) -> tuple:
