@@ -184,7 +184,8 @@ async def test_proposal_after_20_days_notifies_ceo(db_session):
     [n] = list(await s.scalars(select(Notification).where(Notification.kind == "ricerca.proposta",
                                                           Notification.payload["ref"].astext == c.ref)))
     assert n.agent_id == str(ceo.id)
-    assert "modificata di STR-9" in n.payload["testo"] and n.payload["nome"] == c.nome
+    assert "STR-9" in n.payload["testo"] and "secondo periodo" in n.payload["testo"]
+    assert n.payload["nome"] == c.nome
 
 
 async def test_stale_with_few_trades_not_dead(db_session):
@@ -314,3 +315,31 @@ async def test_morning_report_once(sm):
         [row] = list(await s.scalars(select(TelegramOutbox).where(TelegramOutbox.category == "ricerca")))
     lines = [ln for ln in row.text.splitlines() if ln[:2] in ("1.", "2.", "3.", "4.")]
     assert len(lines) == 3 and "Attenzione: controlli forse troppo larghi" in row.text
+
+
+async def test_proposals_do_not_hold_test_slots(db_session):
+    s = db_session
+    _, origin, fam = await _world(s)
+    for _ in range(soglie.MAX_IN_PROVA):
+        await _cand(s, fam, origin, stato="proposta", in_prova_dal=WED - timedelta(days=40),
+                    proposta_at=WED - timedelta(days=5))
+    w = await _cand(s, fam, origin, dsr=0.99)
+    assert [c.ref for c in await prove_vive.ammetti(s, WED)] == [w.ref]
+
+
+async def test_unanswered_proposal_expires(db_session):
+    s, qs = db_session, _qs()
+    _, _, c = await _in_prova(s, 5)
+    now = datetime.now(UTC)
+    c.stato, c.proposta_at = "proposta", now - timedelta(days=soglie.SCADENZA_PROPOSTA_GIORNI + 1)
+    await s.flush()
+    await giudizio.giudica(s, qs, now.astimezone(soglie.ROMA).date(), now)
+    assert c.stato == "ritirata" and c.motivo == "proposta senza risposta del CEO"
+
+
+def test_holdout_mean_scaled_to_the_live_position_size():
+    # backtest: 4.000 over 2 symbols = 2.000 a position; live capped at 20% of 4.000 = 800
+    assert giudizio.media_scalata(D(10), 2, D(20), None) == D(4)
+    assert giudizio.media_scalata(D(10), 2, None, D(500)) == D("2.5")
+    assert giudizio.media_scalata(D(10), 2, None, None) == D(10)
+    assert giudizio.media_scalata(None, 2, D(20), None) is None

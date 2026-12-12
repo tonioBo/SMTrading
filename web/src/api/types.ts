@@ -3513,6 +3513,8 @@ export interface RicercaCandidata {
   notte: string;
   metriche: {
     oos?: RicercaOos;
+    /** the candidate's own parameters through the same windows (`oos`: the selection procedure) */
+    oos_parametri?: RicercaOos | null;
     finestre_positive?: string;
     genitore_oos?: RicercaOos | null;
     compra_tieni_oos?: RicercaOos | null;

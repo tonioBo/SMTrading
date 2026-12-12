@@ -110,6 +110,7 @@ TOOL_DEST: dict[str, str] = {
     "get_research": _DB, "list_research": _DB,
     # tools_lab: lab strategies and their runs, in the database (the cage is the worker's)
     "run_lab_backtest": _DB, "run_lab_holdout": _DB, "get_lab_status": _DB, "get_lab_code": _DB,
+    "get_research_candidates": _DB, "add_research_family": _DB,
     # tools_activity / tools_halt / tools_goals / tools_docs
     "log_decision": _DB, "get_decisions": _DB, "get_activity_feed": _DB,
     "set_trading_halt": _DB, "get_trading_halt": _DB, "get_goals": _DB,
@@ -194,6 +195,7 @@ TOOL_FAMILY: dict[str, str] = {
     "run_backtest_batch": _RES,
     "get_research": _RES, "list_research": _RES,
     "run_lab_backtest": _RES, "run_lab_holdout": _RES, "get_lab_status": _RES, "get_lab_code": _RES,
+    "get_research_candidates": _RES, "add_research_family": _RES,
     # decisions, activity, goals, the instructions appendix
     "log_decision": _DEC, "get_decisions": _DEC, "get_activity_feed": _DEC,
     "get_goals": _DEC, "get_instructions_appendix": _DEC, "get_decision_costs": _DEC,

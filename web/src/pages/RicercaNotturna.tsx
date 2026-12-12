@@ -68,7 +68,7 @@ function Confronto({ label, oos }: { label: string; oos: RicercaOos | null | und
 
 function Numeri({ c }: { c: RicercaCandidata }) {
   const m = c.metriche ?? {};
-  const oos = m.oos ?? {};
+  const oos = m.oos_parametri ?? m.oos ?? {}; // the candidate's own parameters when measured
   const fin = typeof m.finestre_positive === "string" ? m.finestre_positive.split("/") : null;
   const cagr = annuo(oos.cagr_pct);
   return (

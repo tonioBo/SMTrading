@@ -25,7 +25,8 @@ More than TROPPE_CANDIDATE candidates in one night: «controlli forse troppo lar
 
 Test portfolios: at most MAX_SETTIMANA admissions per week (Monday–Sunday, Rome) and MAX_IN_PROVA in test at once;
 the waiting list expires after SCADENZA_ATTESA_GIORNI days. Judged with `lab.criteria` after GIORNI_PROVA trading
-days, stale after GIORNI_STALLO.
+days, stale after GIORNI_STALLO; a proposal unanswered by the CEO is retired after SCADENZA_PROPOSTA_GIORNI calendar
+days (proposals do not hold a test slot).
 
 Search: a family with a «non funziona» verdict is skipped for SALTA_NON_FUNZIONA_GIORNI days (unless its symbols
 changed); tries are kept PRUNE_GIORNI days (candidates forever); at most MAX_SUGGERITE families suggested by the
@@ -69,6 +70,7 @@ MAX_IN_PROVA = 6
 SCADENZA_ATTESA_GIORNI = 30
 GIORNI_PROVA = 20
 GIORNI_STALLO = 60
+SCADENZA_PROPOSTA_GIORNI = 60
 
 SALTA_NON_FUNZIONA_GIORNI = 30
 PRUNE_GIORNI = 90

@@ -1,9 +1,8 @@
 """The live test of the candidates: admissions to the hidden test portfolios.
 
 At every pass of the worker job: the candidates `in_attesa` for more than SCADENZA_ATTESA_GIORNI days expire
-(`scaduta`); then, best Deflated Sharpe first, candidates are admitted while fewer than MAX_IN_PROVA run a test
-portfolio (`in_prova` and `proposta`: both still trade it) and fewer than MAX_SETTIMANA were admitted this Rome ISO
-week (Monday to Sunday).
+(`scaduta`); then, best Deflated Sharpe first, candidates are admitted while fewer than MAX_IN_PROVA are `in_prova` and fewer than MAX_SETTIMANA were admitted this Rome ISO
+week (Monday to Sunday). A proposal no longer holds a slot (its portfolio keeps trading for the second period).
 
 The test portfolio, like the twins': «Ricerca · <nome>», 4.000 EUR, the origin portfolio's slippage, timezone and risk
 profile and its active fee rules copied; no broker link, no agent, no goal; outside the totals and not exported to
@@ -19,7 +18,7 @@ from smtrading.backtest import strategies
 from smtrading.portfolios.models import Portfolio
 from smtrading.portfolios.service import create_portfolio
 from smtrading.ricerca import soglie
-from smtrading.ricerca.models import IN_ATTESA, IN_PROVA, PROPOSTA, SCADUTA, RicercaCandidata
+from smtrading.ricerca.models import IN_ATTESA, IN_PROVA, SCADUTA, RicercaCandidata
 from smtrading.twins.core import MAX_NAME
 from smtrading.twins.evaluate import Plan
 from smtrading.twins.setup import copy_fee_rules, free_name
@@ -65,7 +64,7 @@ async def ammetti(session: AsyncSession, now: datetime) -> list[RicercaCandidata
         c.stato, c.chiusa_at, c.aggiornata_at = SCADUTA, now, now
         c.motivo = f"scaduta: {soglie.SCADENZA_ATTESA_GIORNI} giorni in lista d'attesa"
     running = await session.scalar(select(func.count()).select_from(RicercaCandidata).where(
-        RicercaCandidata.stato.in_((IN_PROVA, PROPOSTA)))) or 0
+        RicercaCandidata.stato == IN_PROVA)) or 0
     week = await session.scalar(select(func.count()).select_from(RicercaCandidata).where(
         RicercaCandidata.in_prova_dal >= inizio_settimana(now),
         RicercaCandidata.in_prova_dal <= now)) or 0

@@ -75,3 +75,10 @@ def test_differenze_italian():
 def test_nome_candidata():
     f = spazio.famiglie_messa_a_punto([approved()])[0]
     assert spazio.nome_candidata(f, {**f.genitore_params, "buy_below": D(25)}).startswith("RSI rimbalzo · ")
+
+
+def test_long_keys_are_bounded():
+    from smtrading.ricerca.spazio import chiave_limitata
+    long = "mp|rsi_reversion|" + ",".join(f"SYM{i:03d}.MI" for i in range(40))
+    k = chiave_limitata(long)
+    assert len(k) <= 200 and k != chiave_limitata(long + "X") and chiave_limitata("corta") == "corta"

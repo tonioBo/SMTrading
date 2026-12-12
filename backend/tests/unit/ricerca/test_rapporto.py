@@ -37,3 +37,12 @@ def test_rapporto_warning_and_interrupted():
                               avvisi=["controlli forse troppo larghi: 12 candidate in una notte"]), [], 3, [])
     assert "Attenzione: controlli forse troppo larghi" in t
     assert "interrotta" in t and "Nessuna candidata nuova" in t
+
+
+def test_rapporto_shows_comparisons_and_drawdown():
+    c = _cand("RIC-7", 0.97)
+    c.metriche["oos"]["max_drawdown_pct"] = "8.25"
+    c.metriche["genitore_oos"] = {"cagr_pct": "4.1"}
+    c.metriche["compra_tieni_oos"] = {"cagr_pct": "6.2"}
+    t = rapporto.testo(_notte(), [c], 0, [])
+    assert "calo massimo 8,3%" in t and "originale +4,1%/anno" in t and "compra e tieni +6,2%/anno" in t

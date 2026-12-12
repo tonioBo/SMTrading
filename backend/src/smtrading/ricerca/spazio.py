@@ -13,6 +13,7 @@ A family is the recipe (a strategy type, or `combinata`'s entry × exit × filte
 
 `raffina` gives the second, finer pass around the best point (midpoints with its grid neighbours)."""
 
+import hashlib
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
@@ -127,6 +128,17 @@ def _tuning_grid(strategy: str, params: dict) -> dict[str, list]:
     return grid
 
 
+MAX_CHIAVE = 200  # ricerca_famiglie.chiave
+
+
+def chiave_limitata(key: str) -> str:
+    """`key`, or (over MAX_CHIAVE characters) its first 150 characters and a hash of the whole: a family of many
+    symbols still fits the table's key."""
+    if len(key) <= MAX_CHIAVE:
+        return key
+    return f"{key[:150]}…#{hashlib.sha1(key.encode()).hexdigest()[:16]}"
+
+
 def _symbols(symbols: Iterable[str]) -> tuple[str, ...]:
     return tuple(sorted(dict.fromkeys(s for s in symbols if isinstance(s, str) and s)))
 
@@ -145,7 +157,7 @@ def famiglie_messa_a_punto(approvate: Iterable[Any]) -> list[Famiglia]:
                 a.type, {k: v for k, v in a.params.items() if k not in strategies_execution_keys()})
         except SMTError:
             continue
-        key = f"mp|{a.type}|{','.join(syms)}"
+        key = chiave_limitata(f"mp|{a.type}|{','.join(syms)}")
         if key in out:
             continue
         pid = str(a.portfolios[0].id) if getattr(a, "portfolios", None) else None
@@ -182,7 +194,7 @@ def famiglie_nuove(panieri: Iterable[Paniere]) -> list[Famiglia]:
         for e in combinata.ENTRATE:
             for u in combinata.USCITE:
                 for f in GRIGLIE_FILTRO:
-                    out.append(_combo(f"nuova|{e}|{u}|{f}|{p.chiave}", e, u, f, p.simboli, p.valuta,
+                    out.append(_combo(chiave_limitata(f"nuova|{e}|{u}|{f}|{p.chiave}"), e, u, f, p.simboli, p.valuta,
                                       p.portafoglio_id, "nuova"))
     return out
 
@@ -193,9 +205,9 @@ def famiglia_suggerita(s: dict[str, Any], valuta: str = "") -> Famiglia:
     strategia = s["strategia"]
     if strategia == combinata.TYPE:
         e, u, f = s.get("entrata") or "rsi", s.get("uscita") or "media", s.get("filtro") or "nessuno"
-        return _combo(f"sug|{e}|{u}|{f}|{','.join(syms)}", e, u, f, syms, valuta, None, "suggerita")
+        return _combo(chiave_limitata(f"sug|{e}|{u}|{f}|{','.join(syms)}"), e, u, f, syms, valuta, None, "suggerita")
     base = strategies.validate_params(strategia, {})
-    return Famiglia(chiave=f"sug|{strategia}|{','.join(syms)}", tipo="suggerita", strategia=strategia,
+    return Famiglia(chiave=chiave_limitata(f"sug|{strategia}|{','.join(syms)}"), tipo="suggerita", strategia=strategia,
                     base=dict(base), griglia=_tuning_grid(strategia, base), simboli=syms, valuta=valuta,
                     portafoglio_id=None, genitore_ref=None, genitore_params=None,
                     ricetta={"strategia": strategia}, nome=strategia)

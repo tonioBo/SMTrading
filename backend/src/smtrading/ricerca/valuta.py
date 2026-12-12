@@ -106,6 +106,21 @@ def _reason(name: str, info: dict[str, Any]) -> str:
     }[name]
 
 
+def _riscaldamento(f: Famiglia) -> int:
+    """The most bars any point of the family's grid needs before its first signal."""
+    try:
+        combos, _, _ = research.expand_grid(f.strategia, f.base, f.griglia)
+    except SMTError:
+        return 0
+    need = 0
+    for c in combos:
+        try:
+            need = max(need, strategies.min_bars(f.strategia, c))
+        except SMTError:
+            continue
+    return need
+
+
 def _wf(bars, strategia, params, grid, cfg) -> dict:
     return research.run_walk_forward(bars, strategia, params, grid, windows=soglie.FINESTRE,
                                      is_pct=soglie.IS_PCT, mode="rolling", metric=METRIC, **cfg)
@@ -123,6 +138,17 @@ def valuta_famiglia(f: Famiglia, dati: Dati, prec: Precedenti) -> Esito:
     timeline = sorted({b.ts for bs in bars.values() for b in bs})
     if not bars or len(timeline) < soglie.MIN_BARRE:
         out.insufficiente, out.motivo = True, "dati insufficienti: storia troppo corta"
+        return out
+    need = _riscaldamento(f)
+    try:
+        is_len = research.windows_of(len(timeline), soglie.FINESTRE, soglie.IS_PCT, "rolling")[-1]
+        is_len = is_len[1] - is_len[0] + 1
+    except SMTError:
+        is_len = 0
+    if is_len < need:
+        out.insufficiente = True
+        out.motivo = (f"dati insufficienti: {len(timeline)} barre, ogni finestra ne ha {is_len} per scaldare "
+                      f"gli indicatori (ne servono {need})")
         return out
     cfg = _cfg(dati)
     try:
@@ -167,6 +193,15 @@ def valuta_famiglia(f: Famiglia, dati: Dati, prec: Precedenti) -> Esito:
         out.controlli = checks
         out.secondi = time.monotonic() - t0
         return out
+    if any("insufficient" in w for w in wf.get("warnings", [])):
+        out.insufficiente, out.motivo = True, "dati insufficienti: finestre troppo corte per gli indicatori"
+        out.controlli = checks
+        out.secondi = time.monotonic() - t0
+        return out
+    try:  # the candidate's own parameters through the same windows: what would actually be traded
+        fixed = _wf(bars, f.strategia, params, {}, cfg)["oos_metrics"]
+    except SMTError:
+        fixed = None
     oos = wf["oos_metrics"]
     windows = wf["windows"]
     positive = sum(1 for w in windows if Decimal(str(w["oos_metrics"]["total_return_pct"])) > 0)
@@ -212,7 +247,8 @@ def valuta_famiglia(f: Famiglia, dati: Dati, prec: Precedenti) -> Esito:
         "per_simbolo": {s: by.get(s, {"pnl": Decimal(0), "trades": 0}) for s in bars},
         "genitore_oos": parent["oos_metrics"] if parent is not None else None,
         "compra_tieni_oos": bh["oos_metrics"],
-        "media_operazione": oos.get("mean_trade_pnl"),
+        "oos_parametri": fixed,
+        "media_operazione": (fixed or oos).get("mean_trade_pnl"),
         "stabilita": wf["stability"],
     }
     return _finish(out, checks, info, t0)
@@ -223,7 +259,7 @@ def _finish(out: Esito, checks: dict[str, bool | None], info: dict, t0: float) -
     failed = next((c for c in CHECK_ORDER if checks.get(c) is False), None)
     if failed is not None:
         out.motivo = _reason(failed, info)
-        out.candidato = None if failed else out.candidato
+        out.candidato = None
     out.secondi = time.monotonic() - t0
     return out
 

@@ -48,7 +48,7 @@ class Sync:
         pass
 
 
-async def _bars(s, symbol, n=700, last=NOTTE):
+async def _bars(s, symbol, n=1000, last=NOTTE):  # SMA 200 warms up in every window
     days, d = [], last
     while len(days) < n:
         if d.weekday() < 5:
@@ -189,7 +189,7 @@ async def test_salva_creates_candidate_and_refuses_duplicates(db_session, monkey
     assert fam.verdetto == "candidata" and fam.prove_totali == 1
     # the same rules as an active strategy: a duplicate, no candidate
     pos = {sym: valuta.posizioni("rsi_reversion", other, dati.barre[sym]) for sym in f.simboli}
-    twin = notte.Attiva("STR-R1", "rsi_reversion", other, pos)
+    twin = notte.Attiva("STR-X2", "rsi_reversion", other, pos)
     assert await notte.salva(s, NOTTE, f, _esito(f, other), dati.barre, [twin]) is None
     fam = await s.get(RicercaFamiglia, f.chiave)
     assert "doppione" in fam.motivo and fam.verdetto == "non_funziona"
@@ -231,7 +231,7 @@ async def test_panieri_and_fee_conversion(db_session, monkeypatch):
     d, warnings = await dati_mod.carica(s, ["AAPL"], str(p.id), NOTTE)
     rule = d.commissioni["AAPL"]
     assert rule.currency == "USD" and rule.fixed == _last_close()  # 1 EUR at the stored EURUSD close
-    assert len(d.barre["AAPL"]) == 700
+    assert len(d.barre["AAPL"]) == 1000
 
 
 def _last_close() -> Decimal:
@@ -239,3 +239,54 @@ def _last_close() -> Decimal:
     for i in range(5):
         level += CYCLE[i % 6]
     return D(f"{level:.2f}")
+
+
+async def test_parent_is_not_a_duplicate_of_its_own_tuning(db_session, monkeypatch):
+    """A messa a punto holds nearly the parent's days: the parent (its genitore_ref) is left out of the duplicate check."""
+    _small(monkeypatch)
+    s = db_session
+    await _setup(s)
+    [f] = await notte.pianifica(s, NOTTE)
+    dati, _ = await dati_mod.carica(s, list(f.simboli), f.portafoglio_id, NOTTE)
+    other = {**f.base, "buy_below": D(15)}
+    pos = {sym: valuta.posizioni("rsi_reversion", other, dati.barre[sym]) for sym in f.simboli}
+    parent = notte.Attiva(f.genitore_ref, "rsi_reversion", other, pos)
+    c = await notte.salva(s, NOTTE, f, _esito(f, other), dati.barre, [parent])
+    assert c is not None
+
+
+async def test_family_with_live_candidate_is_not_replanned_nor_its_own_duplicate(db_session, monkeypatch):
+    _small(monkeypatch)
+    s = db_session
+    await _setup(s)
+    [f] = await notte.pianifica(s, NOTTE)
+    dati, _ = await dati_mod.carica(s, list(f.simboli), f.portafoglio_id, NOTTE)
+    other = {**f.base, "buy_below": D(15)}
+    c = await notte.salva(s, NOTTE - timedelta(days=1), f, _esito(f, other), dati.barre, [])
+    assert c is not None
+    assert f.chiave not in {x.chiave for x in await notte.pianifica(s, NOTTE)}  # in test: not redone
+    pos = {sym: valuta.posizioni("rsi_reversion", other, dati.barre[sym]) for sym in f.simboli}
+    mine = notte.Attiva(c.ref, "rsi_reversion", other, pos, famiglia=f.chiave)
+    again = await notte.salva(s, NOTTE, f, _esito(f, other), dati.barre, [mine])
+    assert again is not None  # its own earlier candidate is no duplicate
+    fam = await s.get(RicercaFamiglia, f.chiave)
+    assert fam.verdetto == "candidata"
+
+
+async def test_a_family_failing_to_store_does_not_stop_the_night(fresh_db, monkeypatch):
+    _small(monkeypatch)
+    engine, sm, n = await _night(fresh_db, monkeypatch)
+    async with sm() as s:
+        await _setup(s)
+        await s.commit()
+
+    async def boom(*a, **k):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(notte, "salva", boom)
+    row = await n.esegui()
+    assert row.stato == "completata" and row.famiglie == 1
+    async with sm() as s:
+        fam = await s.get(RicercaFamiglia, "mp|rsi_reversion|AAPL,MSFT")
+        assert fam.verdetto == "insufficiente" and "errore" in fam.motivo and fam.ultima_notte == NOTTE
+    await engine.dispose()

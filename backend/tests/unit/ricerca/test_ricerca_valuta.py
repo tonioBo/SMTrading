@@ -129,3 +129,21 @@ def test_posizioni_and_correlazione():
     assert valuta.correlazione(pos, [1 - x for x in pos]) == pytest.approx(-1)
     assert valuta.correlazione(pos, [1] * 300) == 0
     assert valuta.posizioni("buy_and_hold", {}, b) == [1] * 300
+
+
+def test_history_too_short_for_the_walk_forward_warmup_is_insufficient():
+    """~600 bars with an SMA 200 filter in the grid: the early windows cannot warm up; «dati insufficienti», never
+    «non funziona» (review: a 2-3 year history must not be published as dead)."""
+    short = {s: saw(600, i) for i, s in enumerate(("A", "B", "C"))}
+    f = fam(short, griglia={"buy_below": [D(20), D(25), D(30)], "sell_above": [D(70), D(80)],
+                            "sma_filter": [0, 200]})
+    out = valuta.valuta_famiglia(f, dati(short), valuta.Precedenti(0, 0.0, 0.0))
+    assert out.insufficiente and out.candidato is None and "insufficienti" in out.motivo
+
+
+def test_candidate_fixed_params_out_of_sample(good):
+    """The candidate's own parameters run through the same windows: «fuori campione» of what will be traded."""
+    c = good.candidato
+    fixed = c["oos_parametri"]
+    assert fixed["trades"] > 0 and "cagr_pct" in fixed
+    assert c["media_operazione"] == fixed.get("mean_trade_pnl")

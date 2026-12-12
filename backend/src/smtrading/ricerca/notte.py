@@ -82,6 +82,7 @@ def _skip(row: RicercaFamiglia | None, f: spazio.Famiglia, oggi: date) -> bool:
 
 async def pianifica(session: AsyncSession, oggi: date) -> list[spazio.Famiglia]:
     rows = {r.chiave: r for r in await session.scalars(select(RicercaFamiglia))}
+    in_test = set(await session.scalars(select(RicercaCandidata.famiglia).where(RicercaCandidata.stato.in_(VIVE))))
     mp = spazio.famiglie_messa_a_punto(await approved_strategies(session))
     suggested = []
     for r in rows.values():
@@ -98,7 +99,8 @@ async def pianifica(session: AsyncSession, oggi: date) -> list[spazio.Famiglia]:
             r = rows.get(f.chiave)
             last = r.ultima_notte if r is not None else None
             return (last is not None, last or date.min)
-        return sorted((f for f in fams if not _skip(rows.get(f.chiave), f, oggi)), key=key)
+        return sorted((f for f in fams if f.chiave not in in_test and not _skip(rows.get(f.chiave), f, oggi)),
+                      key=key)
 
     seen: set[str] = set()
     out = []
@@ -116,6 +118,7 @@ class Attiva:
     strategia: str
     params: dict
     posizioni: dict[str, list[int]]
+    famiglia: str | None = None  # a live candidate's family (never a duplicate of its own family)
 
 
 def posizioni_di(strategia: str, params: dict, barre: dict[str, list[Bar]]) -> dict[str, list[int]]:
@@ -169,6 +172,8 @@ async def salva(session: AsyncSession, notte: date, f: spazio.Famiglia, esito: v
     params = esito.candidato["params"]
     mine = posizioni_di(f.strategia, params, barre)
     for a in attive:
+        if a.ref == f.genitore_ref or a.famiglia == f.chiave:
+            continue  # a tuning is meant to resemble its parent; a family's own candidate is not a duplicate
         c = valuta.massima_correlazione(mine, a.posizioni)
         if c >= soglie.MAX_CORRELAZIONE:
             row.verdetto = NON_FUNZIONA
@@ -190,6 +195,17 @@ async def salva(session: AsyncSession, notte: date, f: spazio.Famiglia, esito: v
     return cand
 
 
+async def segna_errore(session: AsyncSession, notte: date, f: spazio.Famiglia, motivo: str, now: datetime) -> None:
+    """A family whose results could not be stored: «insufficiente» with the error, tried again another night."""
+    row = await session.get(RicercaFamiglia, f.chiave)
+    if row is None:
+        row = RicercaFamiglia(chiave=f.chiave, tipo=f.tipo, strategia=f.strategia, nome=f.nome[:300], ricetta={},
+                              simboli=list(f.simboli), valuta=f.valuta, prove_totali=0, somma_sharpe=0.0,
+                              somma_sharpe2=0.0)
+        session.add(row)
+    row.verdetto, row.motivo, row.verdetto_at, row.ultima_notte = INSUFFICIENTE, motivo, now, notte
+
+
 async def pota(session: AsyncSession, oggi: date) -> int:
     res = await session.execute(delete(RicercaProva).where(
         RicercaProva.notte < oggi - timedelta(days=soglie.PRUNE_GIORNI)))
@@ -208,15 +224,17 @@ async def attive(session: AsyncSession, oggi: date, cache: dict[str, list[Bar]])
             except SMTError:
                 continue
             wanted.append((a.ref, a.type, p, list(a.symbols)))
+    families: dict[str, str] = {}
     for c in await session.scalars(select(RicercaCandidata).where(RicercaCandidata.stato.in_(VIVE))):
         try:
             wanted.append((c.ref, c.strategia, strategies.validate_params(c.strategia, c.params), list(c.simboli)))
+            families[c.ref] = c.famiglia
         except SMTError:
             continue
     need = sorted({s for *_, syms in wanted for s in syms if s not in cache})
     if need:
         cache.update(await dati_mod.barre(session, need, oggi))
-    return [Attiva(ref, t, p, posizioni_di(t, p, {s: cache.get(s, []) for s in syms}))
+    return [Attiva(ref, t, p, posizioni_di(t, p, {s: cache.get(s, []) for s in syms}), families.get(ref))
             for ref, t, p, syms in wanted]
 
 
@@ -317,15 +335,26 @@ class Notte:
         except Exception as e:
             log.exception("ricerca %s failed", f.chiave)
             esito = valuta.Esito(chiave=f.chiave, insufficiente=True, motivo=f"errore: {e}"[:300])
+        try:
+            async with self._sm() as s:
+                cand = await salva(s, oggi, f, esito, d.barre, active, now=self._clock())
+                await s.flush()
+                await s.commit()
+        except Exception as e:
+            log.exception("ricerca %s not stored", f.chiave)
+            cand = None
+            esito = valuta.Esito(chiave=f.chiave, insufficiente=True, combinazioni=esito.combinazioni)
+            async with self._sm() as s:
+                await segna_errore(s, oggi, f, f"errore nel salvataggio: {e}"[:300], self._clock())
+                await s.commit()
         async with self._sm() as s:
-            cand = await salva(s, oggi, f, esito, d.barre, active, now=self._clock())
             row = await s.get(RicercaNotte, oggi)
             row.famiglie += 1
             row.combinazioni += esito.combinazioni
             if cand is not None:
                 row.candidate += 1
                 active.append(Attiva(cand.ref, cand.strategia, esito.candidato["params"],
-                                     posizioni_di(cand.strategia, esito.candidato["params"], d.barre)))
+                                     posizioni_di(cand.strategia, esito.candidato["params"], d.barre), f.chiave))
             elif not esito.insufficiente:
                 row.scartate += 1
             await s.commit()

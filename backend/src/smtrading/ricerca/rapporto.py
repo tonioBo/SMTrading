@@ -1,7 +1,7 @@
 """The morning Telegram message of the Ricerca notturna (sent by the worker after RAPPORTO, Rome): what the night
 tried, its top 3 new candidates by Deflated Sharpe, the proposals to the CEO and the night's warnings."""
 
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 TOP = 3
@@ -12,6 +12,7 @@ def _num(v: Any, places: int) -> str | None:
         d = Decimal(str(v))
     except (InvalidOperation, ValueError, TypeError):
         return None
+    d = d.quantize(Decimal(1).scaleb(-places), ROUND_HALF_UP)
     return f"{d:,.{places}f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
@@ -26,7 +27,7 @@ def _durata(secondi: int) -> str:
 
 def riga(i: int, c: Any) -> str:
     m = c.metriche or {}
-    oos = m.get("oos") or {}
+    oos = m.get("oos_parametri") or m.get("oos") or {}  # the candidate's own parameters when measured
     parts = []
     cagr = _num(oos.get("cagr_pct"), 1)
     if cagr is not None:
@@ -38,6 +39,13 @@ def riga(i: int, c: Any) -> str:
     if "/" in fin:
         k, n = fin.split("/", 1)
         parts.append(f"{k} finestre su {n} positive")
+    dd = _num(oos.get("max_drawdown_pct"), 1)
+    if dd is not None:
+        parts.append(f"calo massimo {dd}%")
+    for label, key in (("originale", "genitore_oos"), ("compra e tieni", "compra_tieni_oos")):
+        other = _num((m.get(key) or {}).get("cagr_pct"), 1)
+        if other is not None:
+            parts.append(f"{label} {'' if other.startswith('-') else '+'}{other}%/anno")
     parts.append(f"DSR {_num(c.dsr, 2)}")
     return f"{i}. {c.ref} «{c.nome}»: " + ", ".join(parts)
 

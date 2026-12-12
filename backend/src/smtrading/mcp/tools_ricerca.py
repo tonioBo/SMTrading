@@ -30,13 +30,15 @@ def register(mcp: MCPServer) -> None:
         """Ricerca notturna di SMTrading (ogni notte 22:30-06:30 prova in massa varianti delle strategie approvate e
         combinazioni nuove sullo storico, con i controlli contro la fortuna). Restituisce {candidate: [{ref (RIC-n),
         nome, descrizione, stato (in_attesa | in_prova | proposta | ritirata | scaduta), motivo, strategia, params,
-        simboli, genitore_ref (la strategia da cui nasce una messa a punto), metriche (fuori campione: oos.cagr_pct,
-        oos.sharpe, oos.max_drawdown_pct, finestre_positive, genitore_oos, compra_tieni_oos), controlli, dsr,
+        simboli, genitore_ref (la strategia da cui nasce una messa a punto), metriche (fuori campione: oos_parametri =
+        i parametri della candidata sulle finestre mai viste, oos = la procedura di scelta ripetuta in ogni finestra,
+        con cagr_pct, sharpe, max_drawdown_pct; finestre_positive, genitore_oos, compra_tieni_oos), controlli, dsr,
         criteri (la prova dal vivo sul portafoglio nascosto: giorni, operazioni, netto, drawdown), portafoglio}] (le
         più recenti prima), in_prova, non_funziona: [{chiave, nome, motivo, quando}] (famiglie scartate negli ultimi
         30 giorni: non riproporle), notti (le ultime 14), soglie}. `stato` filtra le candidate. Una candidata in
         «proposta» ha superato 20 giorni di prova: il CEO decide (approvata RIC-n, oppure modificata della
-        strategia d'origine). Sui conti reali solo dopo il secondo periodo. Sola lettura."""
+        strategia d'origine, che però salta il secondo periodo sui conti reali). Una RIC-n va sui conti reali solo
+        dopo il secondo periodo. Sola lettura."""
         return await run_tool("get_research_candidates", {"stato": stato}, lambda ctx: _get(ctx, stato))
 
     @mcp.tool(structured_output=False)

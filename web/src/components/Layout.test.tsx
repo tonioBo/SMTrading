@@ -83,6 +83,7 @@ describe("Layout", () => {
       "Obiettivi",
       "Campagne",
       "Sperimentatore",
+      "Ricerca notturna",
       "Regole automatiche",
       "Agenti",
       "Istruzioni agenti",

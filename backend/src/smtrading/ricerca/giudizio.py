@@ -6,11 +6,13 @@ of the candidate's out-of-sample trades):
 
 - the hidden portfolio archived (by hand) → `ritirata` «portafoglio archiviato»;
 - `in_prova`, at least 20 trading days and every criterion met → `proposta` and one notification to the CEO
-  (`ricerca.proposta`, read by get_triggered_alerts; a messa a punto is suggested as a `modificata` of its parent);
+  (`ricerca.proposta`, read by get_triggered_alerts; always proposed as a new RIC-n, a messa a punto «al posto di»
+  its parent: a `modificata` of the parent would skip the second period on real accounts, the text says so);
 - `in_prova`, at least 20 trading days, net ≤ 0 and the drawdown criterion failed → `ritirata` «non funziona» (the
   family's verdict too);
 - `in_prova` stale (60 trading days without meeting them) → `ritirata`: «non funziona» only on a negative result
   with enough trades, else «non provata abbastanza» (the family's verdict unchanged: it may come back);
+- `proposta` unanswered for SCADENZA_PROPOSTA_GIORNI → `ritirata` «proposta senza risposta del CEO»;
 - `proposta`: the CEO's approval of the ref (approvata / modificata) → `approvata_at`; a later respinta or revocata →
   `ritirata`; the parent modified after the proposal (the CEO took the suggestion) → `ritirata` «adottata come
   modificata di <parent>»; approved and 20 more trading days with the criteria still met → `reale_dal` (real
@@ -20,7 +22,7 @@ The caller commits."""
 
 import logging
 from dataclasses import asdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation, localcontext
 
 from sqlalchemy import select
@@ -45,6 +47,7 @@ from smtrading.ricerca.models import (
     RicercaCandidata,
     RicercaFamiglia,
 )
+from smtrading.risk.profiles import effective_risk_profile
 from smtrading.signals.service import APPROVALS, MODIFIED, strategy_states
 from smtrading.valuation.service import value_portfolio
 
@@ -110,9 +113,26 @@ def testo_proposta(c: RicercaCandidata, crit: Criteria) -> str:
     head = (f"{c.ref} «{c.nome}»: {crit.trading_days} giorni di prova superati "
             f"({crit.closed_trades} operazioni, netto {_euro(crit.net_pnl_eur)}).")
     if c.genitore_ref:
-        return (f"{head} Proposta come modificata di {c.genitore_ref} ({c.descrizione}); "
-                f"in alternativa come strategia nuova {c.ref}.")
-    return f"{head} Proposta come strategia nuova {c.ref}: {c.descrizione}."
+        return (f"{head} Proposta come strategia nuova {c.ref} ({c.descrizione}), al posto di {c.genitore_ref} se "
+                f"approvata: sui conti reali solo dopo il secondo periodo. Una «modificata» di {c.genitore_ref} "
+                f"salterebbe il secondo periodo sui conti reali.")
+    return (f"{head} Proposta come strategia nuova {c.ref}: {c.descrizione}. Sui conti reali solo dopo il "
+            f"secondo periodo.")
+
+
+def media_scalata(media: Decimal | None, n_simboli: int, max_pct: Decimal | None,
+                  max_eur: Decimal | None) -> Decimal | None:
+    """The backtest's mean per trade at the live position size: the backtest gives each symbol CAPITALE / n; the
+    hidden portfolio also caps a position at the risk profile's max_position_pct and max_order_notional_eur."""
+    if media is None:
+        return None
+    slot = Decimal(soglie.CAPITALE) / max(n_simboli, 1)
+    live = slot
+    if max_pct:
+        live = min(live, Decimal(soglie.CAPITALE) * max_pct / 100)
+    if max_eur:
+        live = min(live, max_eur)
+    return media * live / slot
 
 
 async def _famiglia_non_funziona(session: AsyncSession, c: RicercaCandidata, now: datetime, why: str) -> None:
@@ -148,8 +168,11 @@ async def giudica(session: AsyncSession, qs: QuoteSource, today: date, now: date
         trades = await operazioni(session, qs, p.id)
         since = (c.in_prova_dal or now).astimezone(soglie.ROMA).date()
         approved = c.approvata_at.astimezone(soglie.ROMA).date() if c.approvata_at else None
-        crit = measure(trades, since=since, today=today, holdout_mean=_dec((c.metriche or {}).get("media_operazione")),
-                       new_since=approved)
+        profile = await effective_risk_profile(session, p)
+        hold = media_scalata(_dec((c.metriche or {}).get("media_operazione")), len(c.simboli or []),
+                             profile.max_position_pct if profile is not None else None,
+                             profile.max_order_notional_eur if profile is not None else None)
+        crit = measure(trades, since=since, today=today, holdout_mean=hold, new_since=approved)
         c.criteri, c.aggiornata_at = _criteri(crit), now
         if c.stato == IN_PROVA:
             if crit.met["giorni"] and crit.all_met:
@@ -171,6 +194,11 @@ async def giudica(session: AsyncSession, qs: QuoteSource, today: date, now: date
                 else:
                     _ritira(c, now, NON_PROVATA)
                 out.append(f"{c.ref}: ritirata ({c.motivo})")
+            continue
+        if (c.approvata_at is None and c.proposta_at is not None
+                and now - c.proposta_at > timedelta(days=soglie.SCADENZA_PROPOSTA_GIORNI)):
+            _ritira(c, now, "proposta senza risposta del CEO")
+            out.append(f"{c.ref}: ritirata (proposta senza risposta del CEO)")
             continue
         st = states.get(c.ref)
         if st is not None and st.status not in APPROVALS and c.approvata_at is not None:
