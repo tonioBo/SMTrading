@@ -12,6 +12,7 @@ import itertools
 import json
 import logging
 import math
+import re
 import statistics
 from collections.abc import Awaitable, Callable
 from datetime import date
@@ -92,8 +93,9 @@ def _ferma(res: Risultato, motivo: str) -> Risultato:
 # -- llm -----------------------------------------------------------------------------------------------------------
 
 
-def _body(modello: str, istruzione: str, testo: str, schema: dict[str, Any] | None = None) -> dict[str, Any]:
-    fmt = ({"type": "json_schema", "json_schema": {"name": "risposta", "schema": schema}} if schema
+def _body(modello: str, istruzione: str, testo: str, schema: dict[str, Any] | None = None,
+          nome: str = "risposta") -> dict[str, Any]:
+    fmt = ({"type": "json_schema", "json_schema": {"name": nome, "strict": True, "schema": schema}} if schema
            else {"type": "json_object"})
     return {"model": modello, "temperature": 0, "max_tokens": MAX_TOKENS, "response_format": fmt,
             "messages": [{"role": "system", "content": f"{istruzione}\n{SISTEMA}"}, {"role": "user", "content": testo}]}
@@ -139,6 +141,41 @@ def _testo_caso(caso: dict[str, Any], campi: dict[str, str]) -> str:
             "Rispondi solo con il JSON con esattamente questi campi.")
 
 
+_OPZIONE = re.compile(r"(?<!\w)'([\w\-]+)'")  # 'sopra', 'in_linea' (not the apostrophe of «dell'anno»)
+_TIPI_JSON = {bool: "boolean", int: "number", float: "number", str: "string"}
+
+
+def _proprieta(campo: str, descrizione: str, ori: list[Any]) -> dict[str, Any]:
+    """The schema of one field: its type from the gold answers of the whole file (never from the one case: no hint
+    of its answer), null always allowed («null se il dato non c'è»); a list is an array of strings; a string field
+    whose description quotes its values ('sopra', 'sotto' o 'in_linea') and whose gold answers are all among them is
+    an enum, as the production jobs constrain their closed sets."""
+    valori = [v for v in ori if v is not None]
+    if valori and all(isinstance(v, list) for v in valori):
+        return {"type": "array", "items": {"type": "string"}}
+    tipi = sorted({_TIPI_JSON.get(type(v), "string") for v in valori})
+    opzioni = list(dict.fromkeys(_OPZIONE.findall(descrizione)))
+    if (len(opzioni) >= 2 and tipi in ([], ["string"])
+            and all(any(a in opzioni for a in v.split("|")) for v in valori)):
+        return {"type": ["string", "null"], "enum": [*opzioni, None]}
+    if not tipi:  # no gold answer to learn the type from
+        tipi = ["string", "number"] if ori else ["string"]
+    return {"type": [*tipi, "null"]}
+
+
+def schema_estrazione(data: dict[str, Any], caso: dict[str, Any]) -> dict[str, Any]:
+    """The JSON schema of one extraction case, as the production jobs send theirs (newsllm, umore, documenti,
+    fontieu): exactly the case's fields (its own `campi` or the file's), all required, nothing else. Without it
+    (a bare JSON object) models misspelt keys («umor», «sopresa») and lost cases a real run would not lose."""
+    campi = caso.get("campi") or data["campi"]
+    ori: dict[str, list[Any]] = {}
+    for k in data["casi"]:
+        for nome, v in (k.get("atteso") or {}).items():
+            ori.setdefault(nome, []).append(v)
+    props = {nome: _proprieta(nome, str(desc), ori.get(nome, [])) for nome, desc in campi.items()}
+    return {"type": "object", "properties": props, "required": list(campi), "additionalProperties": False}
+
+
 async def _estrazione(ctx: Contesto, u: Uso, modello: str) -> Risultato:
     """Fixed cases with known answers: extraction, labels, sets; «binaria» uses score the F1 of one field."""
     data = usi.casi(u.id)
@@ -158,7 +195,8 @@ async def _estrazione(ctx: Contesto, u: Uso, modello: str) -> Risultato:
         return valuta
 
     res = await _chiedi(ctx, u, modello, [
-        (k["id"], _body(modello, data["istruzione"], _testo_caso(k, k.get("campi") or data["campi"])), valuta_per(k))
+        (k["id"], _body(modello, data["istruzione"], _testo_caso(k, k.get("campi") or data["campi"]),
+                        schema_estrazione(data, k), u.id), valuta_per(k))
         for k in casi])
     if campo and res.stato == OK:
         for k in casi:  # a case without an answer found nothing

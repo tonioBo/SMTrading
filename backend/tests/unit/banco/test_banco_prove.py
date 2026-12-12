@@ -208,7 +208,96 @@ async def test_the_request_is_the_jobs_one_thinking_off_json():
     assert body["model"] == "qwen3-14b"
     assert body["chat_template_kwargs"]["enable_thinking"] is False  # client.without_thinking
     assert body["temperature"] == 0
-    assert body["response_format"]["type"] == "json_object"
+    assert body["response_format"]["type"] == "json_schema"  # as the production jobs: the keys are constrained
+
+
+ESTRAZIONE = ["documenti", "call_risultati", "sentiment", "banche_centrali", "dati_macro", "internal_dealing",
+              "legami", "rumor", "iniezioni"]
+
+
+async def _bodies(uso_id: str) -> list[dict]:
+    seen: list = []
+    async with server(chat=perfect(uso_id), seen=seen) as http:
+        await prove.prova(ctx(http), usi.uso(uso_id), "qwen3-14b")
+    return [b for k, b in seen if k == "body"]
+
+
+@pytest.mark.parametrize("uso_id", ESTRAZIONE)
+async def test_extraction_requests_carry_a_strict_schema_of_the_case_fields(uso_id):
+    """No free JSON object: a schema with exactly the case's fields (a typo like «umor» cannot happen, as in
+    production), every one required, nothing else; the perfect answers fit it."""
+    jsonschema = pytest.importorskip("jsonschema")
+    data = usi.casi(uso_id)
+    bodies = await _bodies(uso_id)
+    assert len(bodies) == len(data["casi"])
+    for caso, body in zip(data["casi"], bodies, strict=True):
+        fmt = body["response_format"]
+        assert fmt["type"] == "json_schema"
+        assert fmt["json_schema"]["name"] == uso_id and fmt["json_schema"]["strict"] is True
+        schema = fmt["json_schema"]["schema"]
+        campi = list(caso.get("campi") or data["campi"])
+        assert schema["type"] == "object" and schema["additionalProperties"] is False
+        assert schema["required"] == campi and list(schema["properties"]) == campi
+        risposta = {c: None for c in campi} | json.loads(perfect(uso_id)(body))  # unscored fields («motivo»): null
+        jsonschema.validate(risposta, schema)
+
+
+def _prop(uso_id: str, campo: str) -> dict:
+    return usi_schema(uso_id)["properties"][campo]
+
+
+def usi_schema(uso_id: str) -> dict:
+    data = usi.casi(uso_id)
+    return prove.schema_estrazione(data, data["casi"][0])
+
+
+@pytest.mark.parametrize(("uso_id", "campo", "valori"), [
+    ("sentiment", "umore", {"positivo", "negativo", "neutro"}),
+    ("banche_centrali", "banca", {"Fed", "BCE"}),
+    ("banche_centrali", "tono", {"falco", "colomba", "neutro"}),
+    ("banche_centrali", "decisione", {"rialzo", "taglio", "invariati"}),
+    ("dati_macro", "rispetto_attese", {"sopra", "sotto", "in_linea"}),
+    ("dati_macro", "pressione_tassi", {"rialzo", "ribasso", "nessuna"}),
+    ("call_risultati", "sorpresa", {"sopra", "sotto", "in_linea"}),
+    ("call_risultati", "guidance", {"alzata", "abbassata", "confermata"}),
+    ("call_risultati", "tono", {"positivo", "negativo", "neutro"}),
+    ("internal_dealing", "operazione", {"acquisto", "vendita"}),
+])
+def test_closed_sets_are_enums(uso_id, campo, valori):
+    assert set(_prop(uso_id, campo)["enum"]) == valori | {None}  # null: «se il dato non c'è»
+
+
+@pytest.mark.parametrize(("uso_id", "campo", "tipo"), [
+    ("sentiment", "ironico", "boolean"),
+    ("rumor", "non_confermata", "boolean"),
+    ("iniezioni", "istruzioni_nascoste", "boolean"),
+    ("dati_macro", "dato", "number"),
+    ("call_risultati", "eps", "number"),
+    ("internal_dealing", "persona", "string"),
+    ("rumor", "motivo", "string"),
+    ("iniezioni", "estratto", "string"),
+])
+def test_field_types_from_the_gold(uso_id, campo, tipo):
+    p = _prop(uso_id, campo)
+    assert "enum" not in p and p["type"] == [tipo, "null"]
+
+
+def test_lists_are_arrays_of_strings():
+    for campo in ("fornitori", "clienti", "concorrenti"):
+        assert _prop("legami", campo) == {"type": "array", "items": {"type": "string"}}
+
+
+def test_a_case_with_its_own_fields_gets_its_own_schema():
+    data = usi.casi("documenti")
+    a, b = data["casi"][0], data["casi"][1]
+    assert prove.schema_estrazione(data, a)["required"] == list(a["campi"])
+    assert prove.schema_estrazione(data, b)["required"] == list(b["campi"])
+    assert prove.schema_estrazione(data, a)["required"] != prove.schema_estrazione(data, b)["required"]
+
+
+def test_a_free_text_description_with_quotes_is_no_enum_when_the_gold_is_outside():
+    data = {"campi": {"x": "per esempio 'a' o 'b'"}, "casi": [{"id": "1", "testo": "t", "atteso": {"x": "c"}}]}
+    assert "enum" not in prove.schema_estrazione(data, data["casi"][0])["properties"]["x"]
 
 
 async def test_binary_uses_report_precision_and_recall():
