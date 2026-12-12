@@ -9,15 +9,25 @@
    bars only, then trades the out-of-sample ones; the aggregate is the candidate's out-of-sample result. The parent
    (messa a punto) and equal-weight buy-and-hold go through the same windows with their fixed parameters.
 4. Deflated Sharpe of the selected point's full-history Sharpe against every try of the family (previous nights'
-   `Precedenti` plus tonight's), T = the timeline's bars, skewness and kurtosis from its equity curve (the engine's,
-   downsampled to at most 1000 points on very long histories).
+   `Precedenti` plus tonight's), T = the timeline's bars (warm-up excluded), skewness and kurtosis from its daily
+   equity curve.
 5. The checks (`soglie`), in CHECK_ORDER; `motivo` is the first failed one in plain Italian.
 
-A history too short for the windows (or for the strategy) is `insufficiente`: no tries, no verdict."""
+Warm-up and symbols listed later than the others: the family's longest indicator (`_riscaldamento`) sets the bars read
+before each window, never traded; the timeline starts where at least MIN_SIMBOLI_POSITIVI of the symbols are warm
+(`inizio`). A symbol still cold at a window's start is left out of that window, for the candidate, the parent and
+buy-and-hold alike; it stays in the count of the «simboli» check, so one never seen out of sample counts against.
+
+A timeline of fewer than MIN_BARRE bars after the warm-up is `insufficiente`: no tries, no verdict.
+
+Selection and out of sample: the sweep (1-2) reads the whole history, so the candidate's parameters have seen the
+walk-forward's out-of-sample periods. `oos` is the result of the family's re-tuning procedure, each window choosing on
+its past only; `oos_parametri` is the candidate's fixed parameters on the same periods: not out of sample for them."""
 
 import math
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -107,13 +117,13 @@ def _reason(name: str, info: dict[str, Any]) -> str:
 
 
 def _riscaldamento(f: Famiglia) -> int:
-    """The most bars any point of the family's grid needs before its first signal."""
+    """The most bars any point of the family's grid (or its parent) needs before its first signal."""
     try:
         combos, _, _ = research.expand_grid(f.strategia, f.base, f.griglia)
     except SMTError:
-        return 0
-    need = 0
-    for c in combos:
+        return 1
+    need = 1
+    for c in [*combos, *([f.genitore_params] if f.genitore_params is not None else [])]:
         try:
             need = max(need, strategies.min_bars(f.strategia, c))
         except SMTError:
@@ -121,9 +131,12 @@ def _riscaldamento(f: Famiglia) -> int:
     return need
 
 
-def _wf(bars, strategia, params, grid, cfg) -> dict:
-    return research.run_walk_forward(bars, strategia, params, grid, windows=soglie.FINESTRE,
-                                     is_pct=soglie.IS_PCT, mode="rolling", metric=METRIC, **cfg)
+def inizio(barre: dict[str, list[Bar]], need: int) -> datetime | None:
+    """The first bar the family is judged from: where at least MIN_SIMBOLI_POSITIVI of its symbols have `need` bars
+    behind them (with fewer the «simboli» check could never pass); None when that never happens."""
+    warm = sorted(b[need].ts for b in barre.values() if len(b) > need)
+    k = math.ceil(soglie.MIN_SIMBOLI_POSITIVI * len(barre))
+    return warm[k - 1] if len(warm) >= k else None
 
 
 def _returns(equity: list[dict]) -> list[float]:
@@ -135,25 +148,28 @@ def valuta_famiglia(f: Famiglia, dati: Dati, prec: Precedenti) -> Esito:
     t0 = time.monotonic()
     out = Esito(chiave=f.chiave)
     bars = {s: dati.barre[s] for s in f.simboli if dati.barre.get(s)}
-    timeline = sorted({b.ts for bs in bars.values() for b in bs})
-    if not bars or len(timeline) < soglie.MIN_BARRE:
+    if not bars or max(len(b) for b in bars.values()) < soglie.MIN_BARRE:
         out.insufficiente, out.motivo = True, "dati insufficienti: storia troppo corta"
         return out
     need = _riscaldamento(f)
-    try:
-        is_len = research.windows_of(len(timeline), soglie.FINESTRE, soglie.IS_PCT, "rolling")[-1]
-        is_len = is_len[1] - is_len[0] + 1
-    except SMTError:
-        is_len = 0
-    if is_len < need:
+    start = inizio(bars, need)
+    timeline = sorted({b.ts for bs in bars.values() for b in bs if start is not None and b.ts >= start})
+    if len(timeline) < soglie.MIN_BARRE:
         out.insufficiente = True
-        out.motivo = (f"dati insufficienti: {len(timeline)} barre, ogni finestra ne ha {is_len} per scaldare "
-                      f"gli indicatori (ne servono {need})")
+        out.motivo = (f"dati insufficienti: {len(timeline)} giorni con gli indicatori pronti su almeno "
+                      f"{math.ceil(soglie.MIN_SIMBOLI_POSITIVI * len(bars))} simboli su {len(bars)} "
+                      f"(minimo {soglie.MIN_BARRE}; gli indicatori ne chiedono {need} prima)")
         return out
     cfg = _cfg(dati)
+
+    def wf_of(strategia: str, params: dict, grid: dict) -> dict:  # the same windows and symbols for every run
+        return research.run_walk_forward(bars, strategia, params, grid, windows=soglie.FINESTRE,
+                                         is_pct=soglie.IS_PCT, mode="rolling", metric=METRIC, warmup=need,
+                                         trade_from=start, **cfg)
+
     try:
         sweep = research.run_param_sweep(bars, f.strategia, f.base, f.griglia, metric=METRIC, sort="robust",
-                                         **cfg)
+                                         trade_from=start, **cfg)
     except SMTError as e:
         out.insufficiente, out.motivo = True, f"dati insufficienti: {e.message}"
         return out
@@ -166,7 +182,8 @@ def valuta_famiglia(f: Famiglia, dati: Dati, prec: Precedenti) -> Esito:
         if fine:
             try:
                 refined = _rows(research.run_param_sweep(bars, f.strategia, best["params"], fine,
-                                                         metric=METRIC, sort="robust", **cfg), "fine")
+                                                         metric=METRIC, sort="robust", trade_from=start,
+                                                         **cfg), "fine")
             except SMTError:
                 refined = []
             out.prove += refined
@@ -184,22 +201,16 @@ def valuta_famiglia(f: Famiglia, dati: Dati, prec: Precedenti) -> Esito:
         return _finish(out, checks, info, t0)
     params = best["params"]
     try:
-        wf = _wf(bars, f.strategia, params, f.griglia, cfg)
-        bh = _wf(bars, "buy_and_hold", {}, {}, cfg)
-        parent = (_wf(bars, f.strategia, f.genitore_params, {}, cfg)
-                  if f.genitore_params is not None else None)
+        wf = wf_of(f.strategia, params, f.griglia)
+        bh = wf_of("buy_and_hold", {}, {})
+        parent = wf_of(f.strategia, f.genitore_params, {}) if f.genitore_params is not None else None
     except SMTError as e:
         out.insufficiente, out.motivo = True, f"dati insufficienti: {e.message}"
         out.controlli = checks
         out.secondi = time.monotonic() - t0
         return out
-    if any("insufficient" in w for w in wf.get("warnings", [])):
-        out.insufficiente, out.motivo = True, "dati insufficienti: finestre troppo corte per gli indicatori"
-        out.controlli = checks
-        out.secondi = time.monotonic() - t0
-        return out
     try:  # the candidate's own parameters through the same windows: what would actually be traded
-        fixed = _wf(bars, f.strategia, params, {}, cfg)["oos_metrics"]
+        fixed = wf_of(f.strategia, params, {})["oos_metrics"]
     except SMTError:
         fixed = None
     oos = wf["oos_metrics"]
@@ -232,7 +243,7 @@ def valuta_famiglia(f: Famiglia, dati: Dati, prec: Precedenti) -> Esito:
         checks["batte_originale"] = None
     checks["batte_compra_tieni"] = cand_sh > Decimal(str(bh["oos_metrics"]["sharpe"]))
     # the Deflated Sharpe of the selected point over every try of the family
-    full = run_backtest(bars, f.strategia, params, **cfg)
+    full = run_backtest(bars, f.strategia, params, trade_from=start, equity_points=None, **cfg)
     skew, kurt = dsr.momenti(_returns(full["equity"]))
     n = prec.n + out.n
     var_annual = dsr.varianza(n, prec.somma + out.somma, prec.somma2 + out.somma2)
@@ -250,6 +261,8 @@ def valuta_famiglia(f: Famiglia, dati: Dati, prec: Precedenti) -> Esito:
         "oos_parametri": fixed,
         "media_operazione": (fixed or oos).get("mean_trade_pnl"),
         "stabilita": wf["stability"],
+        "dal": start, "barre": len(timeline),
+        "finestre_per_simbolo": {s: sum(1 for w in windows if s in w["symbols"]) for s in bars},
     }
     return _finish(out, checks, info, t0)
 

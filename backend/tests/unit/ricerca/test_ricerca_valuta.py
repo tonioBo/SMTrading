@@ -147,3 +147,41 @@ def test_candidate_fixed_params_out_of_sample(good):
     fixed = c["oos_parametri"]
     assert fixed["trades"] > 0 and "cagr_pct" in fixed
     assert c["media_operazione"] == fixed.get("mean_trade_pnl")
+
+
+@pytest.fixture
+def warm200(monkeypatch):
+    """A family whose longest indicator needs 200 bars (on the saw an SMA 200 filter would never buy)."""
+    monkeypatch.setattr(valuta, "_riscaldamento", lambda f: 200)
+
+
+def test_a_late_symbol_does_not_make_the_family_insufficient(warm200):
+    """One symbol listed later than the others (12/12/2026: MEUD.PA, IVG.MI) is left out of the windows it cannot
+    warm up in, and still counts in the «60% of the symbols» check."""
+    late = {s: saw(1400, i) for i, s in enumerate(("A", "B", "C", "D"))}
+    late["D"] = late["D"][-250:]
+    out = valuta.valuta_famiglia(fam(late), dati(late), valuta.Precedenti(0, 0.0, 0.0))
+    assert not out.insufficiente, out.motivo
+    assert out.candidato is not None, (out.motivo, out.controlli)
+    c = out.candidato
+    assert c["finestre_per_simbolo"]["A"] == 6 and c["finestre_per_simbolo"]["D"] < 6
+    assert set(c["per_simbolo"]) == {"A", "B", "C", "D"}
+
+
+def test_symbols_never_seen_out_of_sample_count_against_the_family(warm200):
+    late = {s: saw(1400, i) for i, s in enumerate(("A", "B", "C", "D", "E"))}
+    late["D"], late["E"] = late["D"][-150:], late["E"][-150:]  # never warm
+    out = valuta.valuta_famiglia(fam(late), dati(late), valuta.Precedenti(0, 0.0, 0.0))
+    assert not out.insufficiente
+    assert out.controlli["simboli"] is True  # exactly 3 of 5 = 60%
+    late["C"] = late["C"][-150:]
+    out = valuta.valuta_famiglia(fam(late), dati(late), valuta.Precedenti(0, 0.0, 0.0))
+    assert out.insufficiente and out.prove == []  # 2 of 5 could never pass: not enough data, not «non funziona»
+
+
+def test_timeline_starts_when_the_indicators_are_warm(warm200):
+    """No try trades before the longest indicator is warm, and the warm-up bars do not lengthen the DSR's T."""
+    barre = {s: saw(1400, i) for i, s in enumerate(("A", "B", "C"))}
+    out = valuta.valuta_famiglia(fam(barre), dati(barre), valuta.Precedenti(0, 0.0, 0.0))
+    assert out.candidato["dal"] == barre["A"][200].ts
+    assert out.candidato["barre"] == 1200
