@@ -26,17 +26,19 @@ for the shown scope (all portfolios: the total goals and the goals of the listed
 portfolios; one portfolio: its goals only): `goal_id, name, horizon, scope, portfolio_id,
 kind, benchmark, target_pct, period_start, period_end` (UTC instants of the local
 midnights opening and closing the period), `base_eur` (the goal's start equity,
-`goals.progress`) and `target_eur` (`goals.progress.kind_target`: for max_loss the floor,
-for beat_index the benchmark's change plus the margin; null without data).
+`goals.progress`) and `target_eur` (`goals.progress.kind_target`, moved by the period's
+deposits and withdrawals: for max_loss the floor, for beat_index the benchmark's change
+plus the margin; null without data).
 `benchmarks` ({symbol: [{ts, pct}]}): for each benchmark of a listed beat_index goal, its
 change in EUR from the goal's period start over the range
 (`goals.benchmark.benchmark_series`, downsampled), empty without such a goal. One series
 per symbol: when listed goals on the same index have different periods, the one whose
 period starts latest gives it (the client rebases each series to the range start).
-Each goal line also carries `current_eur` and `pct` (the goal's progress now,
-`goals.progress`: the same figures as the Goals page) and `elapsed_pct`; a min goal its
-`pace`: the expected gain in EUR, [{ts, eur}], at each local midnight of its period up to
-now and at now — base × target × elapsed, the linear pace of `goals.progress.status_of`
+Each goal line also carries `current_eur`, `flows_eur`, `change_eur` and `pct` (the
+goal's progress now, net of the period's deposits and withdrawals, `goals.progress`: the
+same figures as the Goals page) and `elapsed_pct`; a min goal its `pace`: the expected
+gain in EUR, [{ts, eur}], at each local midnight of its period up to now and at now —
+capital at work (today's) × target × elapsed, the linear pace of `goals.progress.status_of`
 (elapsed in business days: linear within a business day, flat on the others), so the
 client draws «where we should be» and reads the expected gain today off its last point.
 `goal` («Obiettivo», the dashboard's default): the period of the focus goal — the first
@@ -61,10 +63,9 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.money import quantize_money
@@ -72,14 +73,13 @@ from smtrading.goals.benchmark import benchmark_change, benchmark_series
 from smtrading.goals.periods import Period, elapsed_marks, elapsed_pct
 from smtrading.goals.progress import (
     current_period,
-    goal_change_pct,
-    kind_target,
+    goal_numbers,
     local_midnight,
     portfolio_periods,
     round_cents,
     visible_goals,
 )
-from smtrading.ledger.models import Account, AccountKind, Journal, JournalLine, JournalType
+from smtrading.performance.flows import portfolio_flows
 from smtrading.performance.service import MAX_SERIES_POINTS, downsample
 from smtrading.portfolios.models import (
     Portfolio,
@@ -125,48 +125,6 @@ async def _portfolios(session: AsyncSession, portfolio_id: UUID | None) -> list[
         select(Portfolio).where(Portfolio.status != PortfolioStatus.archived,
                                 Portfolio.id.in_(general_portfolio_ids()))
         .order_by(Portfolio.name)))
-
-
-async def portfolio_flows(session: AsyncSession, qs: Any, series: dict[UUID, list[Point]],
-                          now: datetime) -> dict[UUID, list[dict[str, Any]] | None]:
-    """Each portfolio's deposits and withdrawals after its first point up to `now`
-    ([{ts, eur}], one per journal, in EUR at today's rate as `risk.daily_loss.
-    net_cash_flows_eur` values them; a reversal of one counts too): what the client takes
-    out of the change so a deposit is not a gain. None for a portfolio whose currency has
-    no rate. Only the first point of each series is read (the TV chart passes just that)."""
-    firsts = {pid: pts[0][0] for pid, pts in series.items() if pts}
-    if not firsts:
-        return {}
-    flow_types = (JournalType.DEPOSIT, JournalType.WITHDRAWAL)
-    reversed_journal = aliased(Journal)
-    rows = (await session.execute(
-        select(Account.portfolio_id, Journal.id, Journal.created_at, Account.asset,
-               func.sum(JournalLine.quantity))
-        .join(JournalLine, JournalLine.account_id == Account.id)
-        .join(Journal, Journal.id == JournalLine.journal_id)
-        .outerjoin(reversed_journal, reversed_journal.id == Journal.reversed_journal_id)
-        .where(Account.portfolio_id.in_(list(firsts)), Account.kind == AccountKind.cash,
-               or_(Journal.type.in_(flow_types),
-                   and_(Journal.type == JournalType.REVERSAL,
-                        reversed_journal.type.in_(flow_types))),
-               Journal.created_at > min(firsts.values()), Journal.created_at <= now)
-        .group_by(Account.portfolio_id, Journal.id, Journal.created_at, Account.asset)
-        .order_by(Journal.created_at, Journal.id))).all()
-    out: dict[UUID, list[dict[str, Any]] | None] = {pid: [] for pid in firsts}
-    rates: dict[str, Decimal | None] = {}
-    for pid, _, ts, ccy, qty in rows:
-        if ts <= firsts[pid] or out[pid] is None:
-            continue
-        if ccy not in rates:
-            try:
-                rates[ccy] = Decimal(await qs.get_fx_rate(ccy, "EUR"))
-            except SMTError:
-                rates[ccy] = None
-        if rates[ccy] is None:
-            out[pid] = None
-            continue
-        out[pid].append({"ts": ts, "eur": _eur(Decimal(qty) * rates[ccy])})
-    return out
 
 
 async def _all_rows(session: AsyncSession, ids: list[UUID], start: datetime | None,
@@ -333,8 +291,8 @@ async def _goals(session: AsyncSession, now: datetime,
 
 
 async def _goal_lines(session: AsyncSession, portfolios: list[Portfolio], single: bool,
-                      start: datetime | None, now: datetime,
-                      zone: ZoneInfo) -> tuple[list[dict[str, Any]], dict[str, list]]:
+                      start: datetime | None, now: datetime, zone: ZoneInfo,
+                      qs: Any = None) -> tuple[list[dict[str, Any]], dict[str, list]]:
     today = now.astimezone(zone).date()
     ids = {p.id for p in portfolios}
     out = []
@@ -349,26 +307,31 @@ async def _goal_lines(session: AsyncSession, portfolios: list[Portfolio], single
         if opens > now or (start is not None and closes < start):
             continue
         parts = await portfolio_periods(
-            session, period, now, zone, None if goal.scope == "total" else [goal.portfolio_id])
-        base = sum((w.start for w in parts), Decimal(0)) if parts else None
-        current = sum((w.current for w in parts), Decimal(0)) if parts else None
+            session, period, now, zone, None if goal.scope == "total" else [goal.portfolio_id],
+            qs=qs)
         bench = None
         if goal.kind == "beat_index" and goal.benchmark:
             bench = await benchmark_change(session, goal.benchmark, period, now, zone)
             known = bench_periods.get(goal.benchmark)
             if known is None or period.start > known.start:
                 bench_periods[goal.benchmark] = period
-        target = None if base is None else kind_target(goal.kind, goal.target_pct, base, bench)
+        n = goal_numbers(goal.kind, goal.target_pct, parts, bench) if parts else None
+        base = n.start if n else None
         out.append({
             "goal_id": goal.id, "name": goal.name, "horizon": goal.horizon,
             "scope": goal.scope, "portfolio_id": goal.portfolio_id, "kind": goal.kind,
             "benchmark": goal.benchmark, "target_pct": goal.target_pct,
             "period_start": opens, "period_end": closes, "base_eur": _eur(base),
-            "target_eur": _eur(target), "current_eur": _eur(current),
-            "pct": (None if base is None else round_cents(goal_change_pct(base, current))),
+            "target_eur": _eur(n.target_eur if n else None),
+            "current_eur": _eur(n.current if n else None),
+            "flows_eur": _eur(n.flows if n else None),
+            "change_eur": (None if n is None or n.flows is None
+                           else _eur(n.current) - _eur(n.start) - _eur(n.flows)),
+            "pct": round_cents(n.pct) if n else None,
             "elapsed_pct": elapsed_pct(period, now.astimezone(zone)),
-            "pace": (goal_pace(period, base, goal.target_pct, now, zone)
-                     if goal.kind == "min" and base is not None else []),
+            "pace": (goal_pace(period, n.capital, goal.target_pct, now, zone)
+                     if goal.kind == "min" and n is not None and n.capital is not None
+                     else []),
         })
     benchmarks: dict[str, list] = {}
     for symbol, period in sorted(bench_periods.items()):
@@ -439,7 +402,7 @@ async def equity_history(session: AsyncSession, range_: str, *, now: datetime,
     goal_pct, goals = ((await _goals(session, now, zone)) if range_ in WEEKLY_GOAL_RANGES
                        else (None, {}))
     lines, benchmarks = await _goal_lines(session, portfolios, portfolio_id is not None,
-                                          start, now, zone)
+                                          start, now, zone, qs)
     real = set(await session.scalars(
         real_money_portfolio_ids().where(Portfolio.id.in_(ids)))) if ids else set()
     flows = await portfolio_flows(session, qs, series, now) if qs is not None else {}

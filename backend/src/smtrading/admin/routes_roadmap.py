@@ -13,6 +13,7 @@ from typing import Any
 from fastapi import APIRouter, Depends
 
 from smtrading.admin.auth import DbSession, require_access
+from smtrading.admin.common import DisplayQuotes
 from smtrading.mcp.dto import to_jsonable
 from smtrading.roadmap.service import roadmap_view
 
@@ -24,5 +25,5 @@ def _now() -> datetime:
 
 
 @router.get("/roadmap")
-async def get_roadmap(session: DbSession) -> dict[str, Any]:
-    return to_jsonable(await roadmap_view(session, _now()))
+async def get_roadmap(session: DbSession, qs: DisplayQuotes) -> dict[str, Any]:
+    return to_jsonable(await roadmap_view(session, _now(), qs=qs))

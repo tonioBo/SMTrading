@@ -109,12 +109,15 @@ the results calls' cards) and request_call_summary (queues a call; FORBIDDEN unt
 requests on), with their roles in `mcp.roles`; recomputed on integrazione/usi-4-9.
 11/12/2026 (use n. 7, owner decisions of 11/12, branch feat/uso7-decisioni): get_earnings_brief's description says
 the cards also cover the agents' watchlists, lists `liste` and that positions and stops are computed at the call for
-the agent's own portfolios only; schema unchanged."""
+the agent's own portfolios only; schema unchanged.
+11/12/2026 (owner decision of 11/12, branch fix/obiettivi-flussi): get_goals's description lists flows_eur, change_eur
+and capital_eur and says pct, target_eur and gap_eur are net of the period's deposits and withdrawals; schema
+unchanged."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "b41d3bb776a9e2469ed96e3a48b5fe0d6e3b28cece174ec26107ceca007c852d"
+FROZEN_FINGERPRINT = "73a2db61378211c49b7d914225b9475f7dab6190d769fed5beff4d06d312a6c0"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

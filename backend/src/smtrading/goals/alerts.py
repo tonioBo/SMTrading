@@ -3,7 +3,9 @@
 Each run first samples the benchmarks of the active beat_index goals
 (`goals.benchmark.BenchmarkSampler`, with the market data router), then reads the
 progress of every active goal (`goals.progress.active_progress`, current period not
-over) and compares it with the last status seen for that goal and period
+over; net of the period's deposits and withdrawals, so a deposit never reaches a goal nor
+a withdrawal breaches a limit; the rates of other currencies read through the router
+before the transaction, `performance.flows.fixed_rates`) and compares it with the last status seen for that goal and period
 (`goal_alerts`, so a restart sends nothing again; the row keeps the goal's kind and
 target, and starts over when either changes):
 
@@ -65,6 +67,7 @@ from smtrading.goals.progress import (
 from smtrading.paperclip.client import PaperclipError
 from smtrading.paperclip.config import PaperclipConfig, load_config
 from smtrading.paperclip.issues import RISK_MANAGER, PaperclipIssues, find_agent_id
+from smtrading.performance.flows import FixedRates, fixed_rates
 from smtrading.telegram.outbox import enqueue
 from smtrading.worker.jobstate import job_tick
 
@@ -142,6 +145,9 @@ def _figures(p: dict[str, Any]) -> str:
              f"- variazione: {_signed(p['pct'])}% · stato: {p['status']}"]
     if p["start_eur"] is not None and p["current_eur"] is not None:
         lines.append(f"- equity: da {_num(p['start_eur'])} € a {_num(p['current_eur'])} €")
+    if p.get("flows_eur"):
+        lines.append(f"- versamenti e prelievi del periodo: {_signed(p['flows_eur'])} € "
+                     "(esclusi dalla variazione)")
     return "\n".join(lines)
 
 
@@ -295,10 +301,16 @@ class GoalAlerts:
                 await self._sampler.run(needs, now)
             except Exception:
                 log.warning("benchmark sampling failed", exc_info=True)
+        # the rates of the flows, read before the transaction (`goals.progress`)
+        try:
+            rates = await fixed_rates(self._sm, self._router)
+        except Exception:
+            log.warning("fx rates for the goals failed", exc_info=True)
+            rates = FixedRates({})
         due = False
         async with self._sm() as session, session.begin():
             paperclip: bool | None = None
-            for p in await active_progress(session, now, self._zone):
+            for p in await active_progress(session, now, self._zone, qs=rates):
                 if today > p["period_end"]:
                     continue
                 row = await session.get(GoalAlert, (p["goal_id"], p["period_start"]),

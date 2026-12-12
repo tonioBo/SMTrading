@@ -303,8 +303,8 @@ async def test_goal_lines_of_the_shown_scope(env, monkeypatch):
     week = lines["settimanale"]
     assert set(week) == {"goal_id", "name", "horizon", "scope", "portfolio_id", "kind",
                          "benchmark", "target_pct", "period_start", "period_end",
-                         "base_eur", "target_eur", "current_eur", "pct", "elapsed_pct",
-                         "pace"}
+                         "base_eur", "target_eur", "current_eur", "flows_eur", "change_eur",
+                         "pct", "elapsed_pct", "pace"}
     assert body["benchmarks"] == {}
     assert datetime.fromisoformat(week["period_start"]) == rome(MON, 0)
     assert datetime.fromisoformat(week["period_end"]) == rome(15, 0)

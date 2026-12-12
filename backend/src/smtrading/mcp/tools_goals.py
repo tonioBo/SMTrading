@@ -27,7 +27,8 @@ from smtrading.goals.progress import active_progress
 from smtrading.mcp.runtime import ToolCtx, run_tool
 from smtrading.portfolios.models import total_portfolio_ids
 
-TOTAL_EUR_FIELDS = ("start_eur", "current_eur", "target_eur", "gap_eur")
+TOTAL_EUR_FIELDS = ("start_eur", "current_eur", "flows_eur", "change_eur", "capital_eur",
+                    "target_eur", "gap_eur")
 
 
 def _now() -> datetime:
@@ -54,7 +55,8 @@ async def _get_goals(ctx: ToolCtx) -> dict[str, Any]:
     today = now.astimezone(zone).date()
     sees_all = set(await ctx.session.scalars(total_portfolio_ids())) <= set(pids)
     out = []
-    progress = await active_progress(ctx.session, now, zone, portfolio_ids=set(pids))
+    progress = await active_progress(ctx.session, now, zone, portfolio_ids=set(pids),
+                                     qs=ctx.qs)
     goals = {g.id: g for g in await ctx.session.scalars(
         select(Goal).where(Goal.id.in_([p["goal_id"] for p in progress])))}
     for p in progress:
@@ -79,8 +81,13 @@ def register(mcp: MCPServer) -> None:
         (min: a minimum to exceed | cap: a ceiling not to pass | max_loss: a loss not to
         reach, target_pct = the limit | beat_index: beat `benchmark` by target_pct
         points), period_start, period_end (YYYY-MM-DD, end included), start_eur,
-        current_eur, target_eur (max_loss: the floor; beat_index: the benchmark's change
-        plus the margin), pct, target_pct, gap_eur (target_eur - current_eur),
+        current_eur, flows_eur (deposits minus withdrawals in the period), change_eur
+        (current_eur - start_eur - flows_eur: what the portfolios made), capital_eur
+        (start_eur plus the period's deposits), pct (change_eur / capital_eur: deposits and
+        withdrawals are never gains or losses), target_eur (the equity matching the
+        target: start_eur + flows_eur + capital_eur x target; max_loss: the floor;
+        beat_index: the benchmark's change plus the margin), target_pct, gap_eur
+        (target_eur - current_eur: what is still to be earned),
         elapsed_pct (business days of the period gone, 0-100), status (raggiunto | in
         linea | in ritardo | oltre il tetto | nel limite | vicino al limite | superato |
         avanti | indietro | non iniziato | concluso), as_of, benchmark (SPY | QQQ |

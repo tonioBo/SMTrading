@@ -20,7 +20,8 @@ level). Every figure is a string (null without data).
 - `GET /api/goals/plans`: per active piano, its latest ended period's positions and how
   they are closed (`goals.plan_closer.plan_states`);
 - `GET /api/goals/progress`: the progress of the active goals in their current period
-  (goals of archived portfolios left out)."""
+  (goals of archived portfolios left out), net of the period's deposits and withdrawals
+  (`goals.progress`; the rates of other currencies through the quote source)."""
 
 from datetime import UTC, date, datetime
 from typing import Any
@@ -31,7 +32,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, StrictBool
 
 from smtrading.admin.auth import DbSession, RedisClient, require_access
-from smtrading.admin.common import _transaction
+from smtrading.admin.common import DisplayQuotes, _transaction
 from smtrading.common.config import get_settings
 from smtrading.goals import service
 from smtrading.goals.plan_closer import plan_states
@@ -81,8 +82,8 @@ async def list_goals(session: DbSession) -> list[dict[str, Any]]:
 
 
 @router.get("/goals/progress")
-async def goals_progress(session: DbSession) -> list[dict[str, Any]]:
-    return to_jsonable(await active_progress(session, _now(), _zone()))
+async def goals_progress(session: DbSession, qs: DisplayQuotes) -> list[dict[str, Any]]:
+    return to_jsonable(await active_progress(session, _now(), _zone(), qs=qs))
 
 
 @router.get("/goals/plans")
