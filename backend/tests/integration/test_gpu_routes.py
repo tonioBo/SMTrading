@@ -221,3 +221,45 @@ async def test_digests_model_unset_by_default_chosen_and_back_to_none(env):
     r = await c.put("/api/elaborazioni-gpu/interruttori", json={"riassunti": True})
     assert r.status_code == 200 and r.json()["interruttori"]["riassunti"] is True
     assert (await c.get("/api/elaborazioni-gpu/riassunti")).json()["interruttore"] is True
+
+
+async def test_social_mood_summary_bluesky_only(env, monkeypatch):
+    """`/api/elaborazioni-gpu/umore` (the Plancia's tile, owner 12/12): Bluesky only, never Reddit — today's posts
+    collected and read, the titles talked about today with their mood, the alert on a title held on a real-money
+    account; readable by a viewer like every GET of the page."""
+    from smtrading.umore import servizio
+    from smtrading.umore.models import SocialPost
+
+    async def held(_session):
+        return {"PGR"}
+
+    monkeypatch.setattr(servizio, "real_held", held)
+    now = datetime.now(UTC).replace(microsecond=0)
+    async with env.sm() as s:
+        for d in range(2, 32):  # 30 quiet days of PGR, tone +1
+            for k in range(2):
+                s.add(SocialPost(fonte="social_bluesky", simbolo="PGR", impronta=f"o{d}-{k}", estratto="x",
+                                 postato_at=now - timedelta(days=d), letto_at=now - timedelta(days=d),
+                                 esito="ok", tono=1, argomento="altro", voce=False, spam=False))
+        for i in range(12):  # today: a spike, tone -1
+            s.add(SocialPost(fonte="social_bluesky", simbolo="PGR", impronta=f"t{i}", estratto="x",
+                             postato_at=now - timedelta(minutes=i), letto_at=now, valutato_at=now,
+                             esito="ok", tono=-1, argomento="altro", voce=False, spam=False))
+        s.add(SocialPost(fonte="social_bluesky", simbolo="AAPL", impronta="u", estratto="x", postato_at=now,
+                         letto_at=now))  # collected, not read yet
+        for i in range(20):  # Reddit: never shown
+            s.add(SocialPost(fonte="social_reddit", simbolo="GME", impronta=f"r{i}", estratto="x", postato_at=now,
+                             letto_at=now, valutato_at=now, esito="ok", tono=2, argomento="altro", voce=True,
+                             spam=False))
+        await s.commit()
+    email, _ = await env.add_user("viewer")
+    r = await (await env.client(email)).get("/api/elaborazioni-gpu/umore")
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert b["fonte"] == "Bluesky" and b["acceso"] is False and b["fermo"] == "spento"
+    assert b["oggi"] == {"raccolti": 13, "letti": 12}
+    assert [t["simbolo"] for t in b["titoli"]] == ["PGR"]
+    pgr = b["titoli"][0]
+    assert pgr["avviso"] is True and pgr["menzioni"] == 12 and pgr["tono_medio"] == "-1.00"
+    assert pgr["segnali"] == ["picco_menzioni", "tono_crollato"]
+    assert "reddit" not in r.text.lower() and "GME" not in r.text

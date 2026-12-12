@@ -5,11 +5,11 @@ The titles that matter (`symbols_that_matter`): `brokers.tradability.relevant_sy
 archived (approved strategies, the agents' watchlists, positions, open orders), the ones held on a real-money
 portfolio first, at most MAX_SYMBOLS."""
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.connectors.models import Connector
@@ -24,6 +24,10 @@ ROME = ZoneInfo("Europe/Rome")
 MAX_SYMBOLS = 40
 MAX_DAYS = 30
 LAST_POSTS = 10
+# the Plancia's tile (owner 12/12): Bluesky only, never Reddit
+DASHBOARD_SOURCE = "social_bluesky"
+DASHBOARD_SOURCE_LABEL = "Bluesky"
+DASHBOARD_TITLES = 8
 NOTE = ("Umore dei social letto dal modello locale su post pubblici (Bluesky, Reddit quando accesi): contesto, mai un "
         "segnale d'ordine. I social sono rumorosi, con bot e tentativi di pump; gli estratti non sono fatti. "
         "picco_menzioni / tono_crollato: controlla notizie e prezzo. Liste vuote: il lavoro è spento o non ha letto "
@@ -94,3 +98,30 @@ async def mood(session: AsyncSession, symbol: str, *, days: int, now: datetime) 
             "ultimi_post": [{"fonte": p.fonte, "ora": p.postato_at.isoformat(), "estratto": p.estratto,
                              "tono": p.tono, "argomento": p.argomento, "voce": p.voce} for p in last],
             "fonti_accese": await sources_on(session), "nota": NOTE}
+
+
+async def riepilogo(session: AsyncSession, now: datetime) -> dict[str, Any]:
+    """The Plancia's summary of today (Rome), Bluesky only (owner 12/12: never Reddit): {fonte, acceso (its connector
+    is on), oggi: {raccolti (posts collected today), letti (read by the model today, ok)}, titoli
+    (`aggregate.titoli_oggi`: the titles talked about today, the alerts on the real-money holdings first)}."""
+    today = day_of(now)
+    midnight = datetime.combine(today, time(0), tzinfo=ROME).astimezone(UTC)
+    since = datetime.combine(today - timedelta(days=aggregate.BASELINE_DAYS + 1), time(0), tzinfo=UTC)
+    src = SocialPost.fonte == DASHBOARD_SOURCE
+    rows = (await session.execute(select(SocialPost.simbolo, SocialPost.postato_at, SocialPost.tono, SocialPost.voce,
+                                         SocialPost.spam)
+                                  .where(src, SocialPost.esito == "ok", SocialPost.tono.is_not(None),
+                                         SocialPost.postato_at >= since))).all()
+    by_symbol: dict[str, list[aggregate.Lettura]] = {}
+    for sym, at, tono, voce, spam in rows:
+        by_symbol.setdefault(sym, []).append(
+            aggregate.Lettura(giorno=day_of(at), tono=int(tono), voce=bool(voce), spam=bool(spam)))
+    raccolti = await session.scalar(select(func.count()).select_from(SocialPost)
+                                    .where(src, SocialPost.letto_at >= midnight))
+    letti = await session.scalar(select(func.count()).select_from(SocialPost)
+                                 .where(src, SocialPost.esito == "ok", SocialPost.valutato_at >= midnight))
+    acceso = await session.scalar(select(Connector.enabled).where(Connector.name == DASHBOARD_SOURCE))
+    return {"fonte": DASHBOARD_SOURCE_LABEL, "acceso": bool(acceso),
+            "oggi": {"raccolti": int(raccolti or 0), "letti": int(letti or 0)},
+            "titoli": aggregate.titoli_oggi(by_symbol, held=await real_held(session), today=today,
+                                            limit=DASHBOARD_TITLES)}

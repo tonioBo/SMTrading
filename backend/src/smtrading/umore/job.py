@@ -53,7 +53,7 @@ KEEP_DAYS = 90
 STATE_KEY = "umore.state"
 JOB = "umore"  # the switch, the job of `newsllm.settings.JOBS`, the panel «Adesso»
 ALERT_SWITCH = "umore_avviso"
-ALERT_SIGNALS = ("picco_menzioni", "tono_crollato")
+ALERT_SIGNALS = aggregate.AVVISO_SEGNALI
 TG_SOURCE = "system:gpu"
 LABELS = {"picco_menzioni": "picco di menzioni", "tono_crollato": "tono crollato"}
 
