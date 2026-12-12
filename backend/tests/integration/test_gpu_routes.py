@@ -226,12 +226,13 @@ async def test_digests_model_unset_by_default_chosen_and_back_to_none(env):
 async def test_social_mood_summary_bluesky_only(env, monkeypatch):
     """`/api/elaborazioni-gpu/umore` (the Plancia's tile, owner 12/12): Bluesky only, never Reddit — today's posts
     collected and read, the titles talked about today with their mood, the alert on a title held on a real-money
-    account; readable by a viewer like every GET of the page."""
+    account (only once the title has been observed for long enough: a first search that reaches 30 days back is
+    still «storico in costruzione»); readable by a viewer like every GET of the page."""
     from smtrading.umore import servizio
     from smtrading.umore.models import SocialPost
 
     async def held(_session):
-        return {"PGR"}
+        return {"PGR", "FRESH"}
 
     monkeypatch.setattr(servizio, "real_held", held)
     now = datetime.now(UTC).replace(microsecond=0)
@@ -245,6 +246,11 @@ async def test_social_mood_summary_bluesky_only(env, monkeypatch):
             s.add(SocialPost(fonte="social_bluesky", simbolo="PGR", impronta=f"t{i}", estratto="x",
                              postato_at=now - timedelta(minutes=i), letto_at=now, valutato_at=now,
                              esito="ok", tono=-1, argomento="altro", voce=False, spam=False))
+        for d in range(31):  # FRESH: first searched today, the search reached 30 days back; today a spike too
+            for k in range(2 if d else 12):
+                s.add(SocialPost(fonte="social_bluesky", simbolo="FRESH", impronta=f"f{d}-{k}", estratto="x",
+                                 postato_at=now - timedelta(days=d, minutes=k), letto_at=now, valutato_at=now,
+                                 esito="ok", tono=1 if d else -1, argomento="altro", voce=False, spam=False))
         s.add(SocialPost(fonte="social_bluesky", simbolo="AAPL", impronta="u", estratto="x", postato_at=now,
                          letto_at=now))  # collected, not read yet
         for i in range(20):  # Reddit: never shown
@@ -257,9 +263,12 @@ async def test_social_mood_summary_bluesky_only(env, monkeypatch):
     assert r.status_code == 200, r.text
     b = r.json()
     assert b["fonte"] == "Bluesky" and b["acceso"] is False and b["fermo"] == "spento"
-    assert b["oggi"] == {"raccolti": 13, "letti": 12}
-    assert [t["simbolo"] for t in b["titoli"]] == ["PGR"]
+    assert b["oggi"] == {"raccolti": 13 + 72, "letti": 12 + 72}
+    assert [t["simbolo"] for t in b["titoli"]] == ["PGR", "FRESH"]
     pgr = b["titoli"][0]
     assert pgr["avviso"] is True and pgr["storico"] is True and pgr["menzioni"] == 12 and pgr["tono_medio"] == "-1.00"
     assert pgr["segnali"] == ["picco_menzioni", "tono_crollato"]
+    fresh = b["titoli"][1]
+    assert fresh["avviso"] is False and fresh["storico"] is False and fresh["segnali"] == []
+    assert fresh["menzioni"] == 12 and fresh["media_30g"] is None
     assert "reddit" not in r.text.lower() and "GME" not in r.text
