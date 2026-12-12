@@ -15,7 +15,7 @@ async def seed(db_url, symbol, rows) -> None:
     async with async_sessionmaker(engine, expire_on_commit=False)() as s:
         for i, (at, tono, spam) in enumerate(rows):
             s.add(SocialPost(fonte="social_bluesky", simbolo=symbol, impronta=f"h{i}", estratto=f"post {i}",
-                             postato_at=at, esito="ok", tono=tono, argomento="altro", voce=False, spam=spam))
+                             postato_at=at, letto_at=at, esito="ok", tono=tono, argomento="altro", voce=False, spam=spam))
         await s.commit()
     await engine.dispose()
 
@@ -31,6 +31,7 @@ async def test_mood_days_signals_and_excerpts(mcp_server, mcp_call):
     last = out["giorni"][-1]
     assert last["menzioni"] == 12 and last["spam"] == 1 and "picco_menzioni" in last["segnali"]
     assert "tono_crollato" in last["segnali"]
+    assert last["storico_sufficiente"] is True and last["media_30g"] is not None
     assert len(out["ultimi_post"]) == 10 and all(p["estratto"].startswith("post ") for p in out["ultimi_post"])
     assert all("autore" not in p and "author" not in p for p in out["ultimi_post"])
     assert out["fonti_accese"] == [] and "mai un segnale d'ordine" in out["nota"]
@@ -40,6 +41,8 @@ async def test_nothing_read_and_bad_arguments(mcp_server, mcp_call):
     err, out = await mcp_call(mcp_server.url, mcp_server.token, "get_social_mood", {"symbol": "AAPL"})
     assert not err, out
     assert len(out["giorni"]) == 7 and all(g["menzioni"] == 0 for g in out["giorni"]) and out["ultimi_post"] == []
+    # never observed: no baseline to compare with, not «an average of 0»
+    assert all(g["storico_sufficiente"] is False and g["media_30g"] is None for g in out["giorni"])
     err, out = await mcp_call(mcp_server.url, mcp_server.token, "get_social_mood", {"symbol": "AAPL", "days": 99})
     assert err
     err, out = await mcp_call(mcp_server.url, mcp_server.token, "get_social_mood", {"symbol": " "})

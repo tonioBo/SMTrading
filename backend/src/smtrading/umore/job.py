@@ -15,8 +15,9 @@
 5. once a day the posts older than KEEP_DAYS are deleted.
 
 State (app_settings STATE_KEY): `fermo`, `last_round_at`, `rotazione`, `ultimo_giro` {at, raccolti, letti, errori_fonti},
-`ultima_lettura` {at, letti, errori}, `ultimo_errore`, `avvisi` {giorno, simboli}, `pulizia` (the day). Nothing
-raises out of `run`."""
+`ultima_lettura` {at, letti, errori}, `ultimo_errore`, `avvisi` {giorno, simboli}, `pulizia` (the day), `prima_ricerca`
+{symbol: the Rome day of its first search that a source answered, never moved}: the baseline of the signals counts
+from there (`servizio.observed_since`, `aggregate.MIN_BASELINE_DAYS`). Nothing raises out of `run`."""
 
 import asyncio
 import logging
@@ -37,7 +38,7 @@ from smtrading.newsllm import adesso, settings
 from smtrading.newsllm.client import LlmRejected, LlmUnavailable
 from smtrading.risk.models import AppSetting
 from smtrading.telegram.outbox import enqueue
-from smtrading.umore import aggregate, prompt, servizio, testo
+from smtrading.umore import prompt, servizio, testo
 from smtrading.umore.fonti import MAX_LIMIT
 from smtrading.umore.models import SocialPost
 from smtrading.worker.jobstate import job_tick
@@ -50,7 +51,7 @@ SCORE_MAX = 120
 REQUESTS_PER_ROUND = 25  # searches per source and round, under the connectors' 30 a minute
 MAX_POST_AGE = timedelta(days=7)
 KEEP_DAYS = 90
-STATE_KEY = "umore.state"
+STATE_KEY = servizio.STATE_KEY
 JOB = "umore"  # the switch, the job of `newsllm.settings.JOBS`, the panel «Adesso»
 ALERT_SWITCH = "umore_avviso"
 ALERT_SIGNALS = ("picco_menzioni", "tono_crollato")
@@ -86,10 +87,17 @@ def _num(v: str | None) -> str:
     return "n.d." if v is None else v.replace(".", ",")
 
 
+def _base(day: dict[str, Any]) -> str:
+    """The baseline, or «storico insufficiente» when the title has not been observed long enough (never a 0)."""
+    if not day.get("storico_sufficiente") or day.get("media_30g") is None:
+        return "storico insufficiente per una media"
+    return f"media 30 giorni {_num(day['media_30g'])}"
+
+
 def render_alert(symbol: str, day: dict[str, Any], signals: list[str]) -> str:
     lines = [f"📣 UMORE SOCIAL · {symbol} (in posizione su un conto reale)",
              (f"Oggi: {', '.join(LABELS[s] for s in signals)} — {day['menzioni']} menzioni "
-              f"(media 30 giorni {_num(day['media_30g'])}), tono medio {_num(day['tono_medio'])}")]
+              f"({_base(day)}), tono medio {_num(day['tono_medio'])}")]
     if day["voci"]:
         lines.append(f"Voci non confermate: {day['voci']}")
     lines.append("Da post pubblici letti dal modello locale: contesto da verificare, non un ordine.")
@@ -143,8 +151,11 @@ class UmoreJob:
         out = {"raccolti": 0, "letti": 0}
         last = _ts(state.get("last_round_at"))
         if last is None or now - last >= timedelta(seconds=ROUND_S):
-            raccolti, errori, fatti = await self._collect(sources, now, int(state.get("rotazione") or 0))
+            raccolti, errori, fatti, cercati = await self._collect(sources, now, int(state.get("rotazione") or 0))
             state["rotazione"] = int(state.get("rotazione") or 0) + fatti
+            first = state.get("prima_ricerca") if isinstance(state.get("prima_ricerca"), dict) else {}
+            day = servizio.day_of(now).isoformat()
+            state["prima_ricerca"] = {**{sym: day for sym in sorted(cercati)}, **first}
             out["raccolti"] = raccolti
             state["last_round_at"] = _iso(now)
             state["ultimo_giro"] = {"at": _iso(now), "raccolti": raccolti, "errori_fonti": errori}
@@ -171,8 +182,10 @@ class UmoreJob:
             await save_state(s, state)
             await s.commit()
 
-    async def _collect(self, sources: list[str], now: datetime, offset: int) -> tuple[int, dict[str, str], int]:
-        """(posts stored, errors per source, titles outside the real holdings searched: the next offset's step)."""
+    async def _collect(self, sources: list[str], now: datetime,
+                       offset: int) -> tuple[int, dict[str, str], int, set[str]]:
+        """(posts stored, errors per source, titles outside the real holdings searched: the next offset's step, the
+        titles a source answered for, posts or not)."""
         async with self._sm() as s:
             held = await servizio.real_held(s)
             symbols = servizio.rotate(await servizio.symbols_that_matter(s), held, offset)
@@ -191,18 +204,19 @@ class UmoreJob:
                 break
             plan += [(sym, t) for t in terms]
         step = len({sym for sym, _ in plan} - held)
-        stored, errors = 0, {}
+        stored, errors, searched = 0, {}, set()
         for name, prep in preps.items():
             async with gateway.use_source(prep, self._sm, self._redis) as src:
                 try:
                     for sym, term in plan:
                         posts = await src.cerca(term, MAX_LIMIT)  # type: ignore[attr-defined]
                         stored += await self._store(name, sym, posts, now)
+                        searched.add(sym)
                         await job_tick()
                 except (SourceError, NotConfigured, SMTError) as e:
                     errors[name] = str(getattr(e, "message", None) or e)[:300]
                     log.info("umore social: %s stopped for this round: %s", name, errors[name])
-        return stored, errors, step
+        return stored, errors, step, searched
 
     async def _store(self, source: str, symbol: str, posts: list, now: datetime) -> int:
         values = []
@@ -282,8 +296,7 @@ class UmoreJob:
         told = set(prev.get("simboli") or []) if prev.get("giorno") == today.isoformat() else set()
         async with self._sm() as s:
             for sym in sorted(await servizio.real_held(s) - told):
-                rows = await servizio.letture(s, sym, today, today)
-                (day,) = aggregate.giorni(rows, start=today, end=today)
+                (day,) = await servizio.giorni(s, sym, today, today)
                 signals = [x for x in ALERT_SIGNALS if x in day["segnali"]]
                 if not signals:
                     continue
