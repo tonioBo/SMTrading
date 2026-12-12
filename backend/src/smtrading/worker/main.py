@@ -57,6 +57,7 @@ from smtrading.podcast.job import PodcastJob
 from smtrading.positions.protection import ProtectionAlarm
 from smtrading.primadeiconti.job import PrimaDeiContiJob
 from smtrading.reconciliation.job import ReconciliationJob
+from smtrading.ricerca.lavoro import RicercaJob
 from smtrading.sensoripc.job import SensoriPcJob
 from smtrading.sentinel import errorlog
 from smtrading.sentinel.job import SystemSentinel
@@ -69,7 +70,6 @@ from smtrading.telegram.preopen import PreopenCheck
 from smtrading.telegram.sender import OutboxSender
 from smtrading.telegram.summaries import SummaryScheduler
 from smtrading.telegram.weekly_report import WeeklyReport
-from smtrading.ricerca.lavoro import RicercaJob
 from smtrading.twins.job import TwinsJob
 from smtrading.twins.recap import TwinsRecap
 from smtrading.umore.job import UmoreJob

@@ -228,7 +228,7 @@ async def test_panieri_and_fee_conversion(db_session, monkeypatch):
     [b] = [x for x in await dati_mod.panieri(s) if x.portafoglio_id == str(p.id)]
     assert b.simboli == ("AAPL", "MSFT")  # crypto left out (none held), NVDA without stored bars
     assert b.valuta == p.base_currency
-    d, warnings = await dati_mod.carica(s, ["AAPL"], str(p.id), NOTTE)
+    d, _warnings = await dati_mod.carica(s, ["AAPL"], str(p.id), NOTTE)
     rule = d.commissioni["AAPL"]
     assert rule.currency == "USD" and rule.fixed == _last_close()  # 1 EUR at the stored EURUSD close
     assert len(d.barre["AAPL"]) == 1000

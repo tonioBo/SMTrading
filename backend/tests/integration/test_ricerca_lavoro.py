@@ -298,8 +298,8 @@ async def test_morning_report_once(sm):
     async with sm() as s:
         _, origin, fam = await _world(s)
         s.add(RicercaNotte(notte=night, stato="completata", famiglie=200, combinazioni=9000, candidate=12,
-                           scartate=150, secondi=28000, avvisi=["controlli forse troppo larghi: 12 candidate "
-                                                                "in una notte"]))
+                           scartate=150, secondi=28000, avvisi=[("controlli forse troppo larghi: 12 candidate "
+                                                                 "in una notte")]))
         for i in range(5):
             await _cand(s, fam, origin, dsr=0.95 + i / 100, dal=morning - timedelta(hours=8))
         await s.execute(RicercaCandidata.__table__.update().values(notte=night))

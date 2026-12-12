@@ -12,9 +12,10 @@ def _cand(ref, dsr, cagr="9.43", sharpe="1.318", fin="5/6"):
 
 
 def _notte(**kw):
-    base = dict(notte=date(2026, 12, 14), stato="completata", famiglie=140, combinazioni=5230, candidate=4,
-                scartate=120, secondi=7 * 3600 + 600, avvisi=[],
-                inizio=datetime(2026, 12, 14, 21, 30, tzinfo=UTC), fine=datetime(2026, 12, 15, 4, 40, tzinfo=UTC))
+    base = {"notte": date(2026, 12, 14), "stato": "completata", "famiglie": 140, "combinazioni": 5230,
+            "candidate": 4, "scartate": 120, "secondi": 7 * 3600 + 600, "avvisi": [],
+            "inizio": datetime(2026, 12, 14, 21, 30, tzinfo=UTC),
+            "fine": datetime(2026, 12, 15, 4, 40, tzinfo=UTC)}
     base.update(kw)
     return SimpleNamespace(**base)
 
