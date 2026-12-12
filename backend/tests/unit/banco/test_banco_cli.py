@@ -145,6 +145,33 @@ async def test_run_prints_lines_writes_the_report_and_rolls_back(patched, tmp_pa
     assert maker.sessions and all(s.rolled_back for s in maker.sessions)
 
 
+async def test_out_not_writable_falls_back_and_keeps_the_report(patched, tmp_path, monkeypatch, capsys):
+    """The container user may not write the mounted --out: the run is not lost (the report goes to a temporary file
+    and the last line still holds it), the message says where."""
+    target = tmp_path / "banco.json"
+    fallback_dir = tmp_path / "tmp"
+    fallback_dir.mkdir()
+    monkeypatch.setattr(cli.tempfile, "gettempdir", lambda: str(fallback_dir))
+    real = cli.Path.write_text
+
+    def write_text(self, *a, **k):
+        if self == target:
+            raise PermissionError(13, "Permission denied", str(self))
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(cli.Path, "write_text", write_text)
+    async with http_ok() as http:
+        code, line = await cli.run_modelli_valuta(
+            parse("--uso", "sentiment", "--modello", "qwen3-14b", "--out", str(target)), Maker(), http, now=NOW,
+            out=io.StringIO())
+    assert code == 0
+    rep = json.loads(line)["banco"]
+    assert not target.exists()
+    assert json.loads((fallback_dir / "banco.json").read_text(encoding="utf-8")) == rep
+    err = capsys.readouterr().err
+    assert str(target) in err and str(fallback_dir / "banco.json") in err
+
+
 async def test_unreachable_model_exit_1(patched):
     def handler(req):
         raise httpx.ConnectError("down")

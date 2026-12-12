@@ -160,6 +160,7 @@ import dataclasses
 import json
 import re
 import sys
+import tempfile
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -1036,6 +1037,25 @@ def _banco_elenco() -> dict:
             "non_coperti": {str(k): v for k, v in banco_usi.NON_COPERTI.items()}}
 
 
+def _scrivi_rapporto(dest: Path, testo: str) -> None:
+    """--out, or (not writable: a mounted folder the container user does not own) the same name in the temporary
+    folder; the run is never lost to it (the last stdout line holds the report anyway). Where it went on stderr."""
+    try:
+        dest.write_text(testo, encoding="utf-8")
+        return
+    except OSError as e:
+        errore = e
+    riserva = Path(tempfile.gettempdir()) / dest.name
+    try:
+        riserva.write_text(testo, encoding="utf-8")
+    except OSError as e:
+        print(f"modelli-valuta: non posso scrivere {dest} ({errore}) né {riserva} ({e}); il rapporto è nell'ultima "
+              "riga dell'uscita", file=sys.stderr, flush=True)
+        return
+    print(f"modelli-valuta: non posso scrivere {dest} ({errore}); rapporto scritto in {riserva} (è anche nell'ultima "
+          "riga dell'uscita)", file=sys.stderr, flush=True)
+
+
 async def run_modelli_valuta(
     args: argparse.Namespace, sessionmaker: async_sessionmaker[AsyncSession], http: httpx.AsyncClient,
     now: datetime | None = None, out=None, redis=None,
@@ -1086,8 +1106,7 @@ async def run_modelli_valuta(
     rep = banco_rapporto.rapporto(rows, fino_a=fino_a, n=args.n)
     print(banco_rapporto.tabella(rep), file=sys.stderr, flush=True)
     if args.out:
-        await asyncio.to_thread(Path(args.out).write_text, json.dumps(rep, ensure_ascii=False, indent=1),
-                                encoding="utf-8")
+        await asyncio.to_thread(_scrivi_rapporto, Path(args.out), json.dumps(rep, ensure_ascii=False, indent=1))
     code = 1 if any(r["stato"] == banco_rapporto.NON_RAGGIUNGIBILE for r in rows) else 0
     return code, json.dumps({"banco": rep}, ensure_ascii=False)
 
