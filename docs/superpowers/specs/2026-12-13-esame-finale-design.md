@@ -1,6 +1,6 @@
 # Esame finale uguale per tutti (proposta E3): progetto
 
-Stato: **le tre scelte aperte sono decise (Matteo, 13/12); manca il suo ok al progetto intero**. Nessuno sviluppo prima del suo ok (da martedì 15/12). Chiesto il 12/12 alle 23:35.
+Stato: **le tre scelte aperte sono decise (Matteo, 13/12); progetto approvato da Matteo il 13/12**. Sviluppo da martedì 15/12.
 
 ## Perché
 

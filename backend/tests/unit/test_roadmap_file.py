@@ -104,10 +104,9 @@ def test_drills_with_their_real_status():
               if i.get("kind") == "esercitazione"}
     assert drills["2026-11-21"]["status"] == "fatto"
     assert drills["2026-11-27"]["status"] == "fatto"
-    for day in ("2026-11-29", "2026-12-02", "2026-12-05"):
+    for day in ("2026-11-29", "2026-12-02", "2026-12-05", "2026-12-13"):
         assert drills[day]["status"] == "fatto", day
-    for day in ("2026-12-09", "2026-12-12"):
-        assert drills[day]["status"] == "prossimo", day
+    assert drills["2026-12-12"]["status"] == "prossimo"
     done, planned = drills_count(data)
     assert planned == sum(1 for s in data["stages"] for i in s["items"]
                           if i.get("kind") == "esercitazione")

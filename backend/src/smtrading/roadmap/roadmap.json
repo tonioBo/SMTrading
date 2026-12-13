@@ -367,12 +367,12 @@
         },
         {
           "title": "Prezzi sospetti",
-          "status": "prossimo",
-          "detail": "Un prezzo anomalo inserito apposta sul portafoglio simulato: la guardia deve scartarlo e nessun ordine deve scattare a torto.",
+          "status": "fatto",
+          "detail": "Un prezzo sbagliato del 60% inserito apposta, su un portafoglio simulato in un ambiente separato da quello vero (i prezzi sono comuni a tutti i portafogli). Fatta il 13/12: la guardia lo ha scartato, nessun ordine è scattato a torto, l'acquisto su quel prezzo è stato rifiutato e lo stop ha protetto al prezzo vero. Ora è una prova automatica permanente.",
           "refs": [
             "docs/readiness/2026-12-campagna-prontezza.md"
           ],
-          "date": "2026-12-09",
+          "date": "2026-12-13",
           "kind": "esercitazione"
         },
         {
@@ -1439,6 +1439,14 @@
           ],
           "owner": "smtrading",
           "kind": "lavoro"
+        },
+        {
+          "title": "Lo stesso esame finale per le strategie di notte e dello Sperimentatore",
+          "status": "prossimo",
+          "detail": "Approvato da Matteo il 13/12, sviluppo da martedì 15/12: l'ultimo anno di borsa resta chiuso e ogni idea lo affronta una volta sola. Promossa con guadagno netto, Sharpe almeno 0,5, calo massimo 15% e almeno 10 operazioni; chi non passa non va in prova.",
+          "refs": [
+            "docs/superpowers/specs/2026-12-13-esame-finale-design.md"
+          ]
         },
         {
           "title": "Scheda «prima dei conti»",
