@@ -30,8 +30,9 @@ def register(mcp: MCPServer) -> None:
         """Ricerca notturna di SMTrading (ogni notte 22:30-06:30 prova in massa varianti delle strategie approvate e
         combinazioni nuove sullo storico, con i controlli contro la fortuna). Restituisce {candidate: [{ref (RIC-n),
         nome, descrizione, stato (in_attesa | in_prova | proposta | ritirata | scaduta), motivo, strategia, params,
-        simboli, genitore_ref (la strategia da cui nasce una messa a punto), metriche (fuori campione: oos_parametri =
-        i parametri della candidata sulle finestre mai viste, oos = la procedura di scelta ripetuta in ogni finestra,
+        simboli, genitore_ref (la strategia da cui nasce una messa a punto), metriche (oos = il risultato fuori
+        campione, quello che conta: la procedura di scelta ripetuta in ogni finestra sul solo passato; oos_parametri =
+        i parametri della candidata sulle stesse finestre, ma scelti guardando tutta la storia: ottimistico; entrambi
         con cagr_pct, sharpe, max_drawdown_pct; finestre_positive, genitore_oos, compra_tieni_oos), controlli, dsr,
         criteri (la prova dal vivo sul portafoglio nascosto: giorni, operazioni, netto, drawdown), portafoglio}] (le
         più recenti prima), in_prova, non_funziona: [{chiave, nome, motivo, quando}] (famiglie scartate negli ultimi

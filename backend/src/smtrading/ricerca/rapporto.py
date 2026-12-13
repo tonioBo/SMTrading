@@ -27,7 +27,7 @@ def _durata(secondi: int) -> str:
 
 def riga(i: int, c: Any) -> str:
     m = c.metriche or {}
-    oos = m.get("oos_parametri") or m.get("oos") or {}  # the candidate's own parameters when measured
+    oos = m.get("oos") or {}  # what the checks judge; `oos_parametri` was chosen on the whole history, never shown
     parts = []
     cagr = _num(oos.get("cagr_pct"), 1)
     if cagr is not None:

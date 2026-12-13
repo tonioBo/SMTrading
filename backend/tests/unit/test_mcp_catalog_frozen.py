@@ -122,12 +122,14 @@ feat/lab-portafogli): get_lab_status's description lists `trial` (the hidden por
 sperimentale strategy, the criteria measured there).
 12/12/2026 (owner decisions of 12/12 23:20 and 23:40, branch feat/ricerca-si-proprietario): the descriptions of
 get_research_candidates and get_lab_status say that real accounts need the owner's yes in the portal, with a maximum
-amount (`consenso`); schemas unchanged."""
+amount (`consenso`); schemas unchanged.
+13/12/2026 (branch unione-1312): get_research_candidates says that `oos` is the out-of-sample result and that
+`oos_parametri` was chosen on the whole history; schema unchanged."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "f5b2382cbb775b949e116fef3c3113f013339dd2f329d951b3897da950623aa3"
+FROZEN_FINGERPRINT = "5d683af5a75d0be21ef259a1a858ff1e708a0727fdce9f11ca8115bb60e1afbe"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

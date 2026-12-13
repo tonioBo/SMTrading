@@ -47,3 +47,11 @@ def test_rapporto_shows_comparisons_and_drawdown():
     c.metriche["compra_tieni_oos"] = {"cagr_pct": "6.2"}
     t = rapporto.testo(_notte(), [c], 0, [])
     assert "calo massimo 8,3%" in t and "originale +4,1%/anno" in t and "compra e tieni +6,2%/anno" in t
+
+
+def test_the_number_shown_is_the_one_out_of_sample_for_the_choice_too():
+    """`oos_parametri` are parameters chosen on the whole history: never shown as the candidate's result (13/12)."""
+    c = SimpleNamespace(ref="RIC-9", nome="prova", dsr=0.97, metriche={
+        "oos": {"cagr_pct": "7.5", "sharpe": "0.75"}, "oos_parametri": {"cagr_pct": "12.5", "sharpe": "1.25"}})
+    line = rapporto.riga(1, c)
+    assert "+7,5%/anno" in line and "Sharpe 0,75" in line and "12,5" not in line

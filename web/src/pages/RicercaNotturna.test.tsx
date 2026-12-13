@@ -25,6 +25,7 @@ const cand: RicercaCandidata = {
   notte: "2026-12-14",
   metriche: {
     oos: { cagr_pct: "9.43", sharpe: "1.32", max_drawdown_pct: "8.1" },
+    oos_parametri: { cagr_pct: "14.8", sharpe: "1.9", max_drawdown_pct: "7.0" }, // chosen on the whole history: not shown
     finestre_positive: "5/6",
     genitore_oos: { cagr_pct: "4.1", sharpe: "0.71" },
     compra_tieni_oos: { cagr_pct: "6.2", sharpe: "0.65" },
