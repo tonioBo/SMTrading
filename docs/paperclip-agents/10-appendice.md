@@ -2067,7 +2067,8 @@ restano con le loro protezioni.
 **Stati** (`status` in `get_lab_status`): `in_prova` (nessuna decisione del CEO),
 `sperimentale` (in sperimentazione nel suo portafoglio nascosto, condotta da SMTrading: nessun agente
 la usa altrove), `new` (anche negli altri portafogli indicati dal CEO,
-tranne quelli con `mode: "reale"` in `list_portfolios`), `new_reale` (anche quelli),
+tranne quelli con `mode: "reale"` in `list_portfolios`), `new_reale` (il CEO la chiede anche
+per quelli: finché Matteo non dice sì nel portale vale come `new`),
 `ritirata` / `respinta` (nessun nuovo ingresso; le uscite restano sempre possibili). Il
 codice di una strategia è **congelato** (SHA-256): una versione diversa è una strategia nuova.
 
@@ -2117,7 +2118,13 @@ della strategia, `criteria` di `get_lab_status`, dall'inizio della sperimentazio
   liberare il posto. Una sperimentazione chiusa non si riapre finché la strategia non torna
   `sperimentale` con una decisione nuova.
 - `reale_ready: true` (20 giorni di borsa da `new`, nessuna notte senza segnali, criteri
-  ancora soddisfatti) → il CEO può passarla a `new_reale`, con «NOTIFICA» al Notifier.
+  ancora soddisfatti) → il CEO può passarla a `new_reale`, con «NOTIFICA» al Notifier. È una
+  richiesta: SMTrading avvisa Matteo, che dice sì nel portale con un importo massimo in euro.
+- **Conti reali, per LAB-n e RIC-n** (ricerca notturna; `consenso` in `get_lab_status` e
+  `get_research_candidates`): senza `stato: "si"` ogni ingresso è rifiutato, anche con un altro
+  nome (una STR che ne copia le regole o la cita). `importo_eur` è il massimo aperto su tutti i
+  conti reali insieme, acquisti in attesa compresi. Nessun agente può dare il sì, e non si
+  ripropone la stessa strategia con un altro riferimento. Le uscite sono sempre possibili.
 - Notti senza segnali (`nights_without_signals`; dopo 2 SMTrading scrive `lab.no_signals`
   nel feed e su Telegram): il CEO decide se tenere la strategia (le posizioni della sperimentazione restano
   con il loro stop) o ritirarla (SMTrading chiude le posizioni all'apertura successiva).
@@ -2174,12 +2181,16 @@ risposta `FORBIDDEN`:
 - «Strategia del Laboratorio non attiva (in attesa della decisione del CEO, respinta, ritirata o oltre i posti):
   nessuna nuova entrata»;
 - «Sul conto reale una strategia del Laboratorio solo dopo il secondo periodo (stato
-  new_reale)»: una `new` su un portafoglio con `mode: "reale"`.
+  new_reale) e col sì di Matteo nel portale»: una `new` su un portafoglio con `mode: "reale"`;
+- «Sul conto reale una strategia del Laboratorio / della Ricerca notturna solo … col sì di
+  Matteo nel portale»: il sì non c'è, o è stato revocato;
+- «… oltre l'importo massimo deciso da Matteo …» (`RISK_LIMIT_EXCEEDED`): l'ordine supera
+  `importo_eur`.
 
 **Risk Manager.** Una proposta con un LAB-n vale come «strategia approvata» (regola 2) se è
 `new` o `new_reale` con quel portafoglio tra i suoi (`get_decisions` `kind: "strategy"`,
 `ref` LAB-n). Veto se è `sperimentale`, se il portafoglio è il vecchio Laboratorio, se il
-portafoglio ha `mode: "reale"` e non è `new_reale`, o se la dimensione supera la quota della
+portafoglio ha `mode: "reale"` e `consenso.stato` non è `si`, o se la dimensione supera la quota della
 strategia. Tutto il resto come ogni proposta.
 
 **Execution Supervisor.** Un `FORBIDDEN` con uno dei messaggi sopra è una regola, non un
@@ -2191,4 +2202,4 @@ approvata (task «STRATEGIA APPROVATA LAB-n · <codice>», limiti dalla decision
 universo, nessun altro simbolo. I suoi segnali sono quelli della sera prima (`type: "lab"`,
 `on: "nightly signal"`, calcolati alle 22:40, dopo il ciclo delle 22:15): li tratti alle
 09:05 e alle 15:35, mai nelle finestre pre-chiusura. `FORBIDDEN` «Sul conto reale…» →
-rinuncia finché non è `new_reale`.
+rinuncia finché `consenso.stato` non è `si`.

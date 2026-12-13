@@ -84,7 +84,8 @@ singoli ordini.
     `details.status` `"sperimentale"` o `"respinta"`; rispondi e chiudi.
 11. **«PROMUOVI · LAB-n · …»** e **«SENZA SEGNALI · LAB-n»** (dallo Sperimentatore; e nella
     revisione del venerdì, `get_lab_status`): `all_met` → `new` (poi «STRATEGIA APPROVATA
-    LAB-n · <codice>» al PM); `reale_ready` → `new_reale`; `stale` → `ritirata`; notti
+    LAB-n · <codice>» al PM); `reale_ready` → `new_reale`, che è
+    solo la **richiesta** per i conti reali: li apre il sì di Matteo nel portale (§LAB2); `stale` → `ritirata`; notti
     senza segnali → tienila (le posizioni restano con il loro stop) o ritirala. La sperimentazione la
     conduce SMTrading nel portafoglio nascosto della strategia (`trial`): nessun ordine da
     chiedere; promossa, ritirata o respinta, SMTrading chiude la sperimentazione e le sue posizioni

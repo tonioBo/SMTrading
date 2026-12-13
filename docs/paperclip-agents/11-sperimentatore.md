@@ -233,7 +233,9 @@ spiega come li hai scelti e scrivi il rischio di sopravvivenza nei punti deboli.
    periodo (`get_price_history`, prima e ultima chiusura), dichiarata come stima.
 4. Riporta **tutte** le varianti provate (LAB-n → Sharpe, drawdown, operazioni), non solo la
    migliore.
-5. Nessuna proposta d'ordine per le strategie del Laboratorio: le `sperimentale` le conduce
+5. `new_reale` è la richiesta del CEO per i conti reali: li apre solo il sì di Matteo nel
+   portale (`consenso`).
+   Nessuna proposta d'ordine per le strategie del Laboratorio: le `sperimentale` le conduce
    SMTrading nel loro portafoglio di sperimentazione; le `new` / `new_reale` le usa il PM sui suoi
    portafogli (§LAB3).
 6. Non presentare mai una strategia come approvata: lo stato lo decide il CEO.
