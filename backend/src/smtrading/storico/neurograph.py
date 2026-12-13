@@ -33,9 +33,11 @@ A day without rows of a light kind (the kept data, `prezzi`) goes once as one em
 complete; `1d`/`1m` send only the days with bars (see `plan`). 200/201 for every part = the day is `confirmed`; 400 = `rejected` (waits for a fix, one Telegram alert);
 401/403, 5xx, timeout = `failed` (tried again at the next pass; an unreachable Sestante or a refused key ends the
 pass). A retry sends the same export ids again: always safe. A confirmed day that the backfill or the evening refresh
-changes is marked `stale` and sent again with the next version (Sestante replaces the day); a stale `1m` day (about a
-million rows, and the backfill marks it again whenever it adds a symbol's minutes) goes again at most once a night:
-it waits while its last send is from this night's window (`night_start`).
+changes is marked `stale` and sent again with the next version (Sestante replaces the day); a stale `1m` or `1d` day
+(the backfill marks it again whenever it adds a symbol's bars: one new symbol touches almost every daily day) goes
+again at most once a night: it waits while its last send is from this night's window (`night_start`). The `1d` days
+never sent go before every correction, or the night would resend the same recent stretch and never reach 2015
+(Sestante's post 40, 13/12/2026).
 
 Setting `app_settings["neurograph_storico"]` = {"on", "tipi"} (default off, kinds 1d and 1m), from the «Sestante»
 page. The job runs every CHECK_S in the Rome night window [NIGHT_FROM, NIGHT_TO), with the export key and the setting
@@ -92,6 +94,7 @@ CHECK_S = 300
 DAYS_PER_PASS = {"1d": 60, "1m": 3, "prezzi": 2, "notizie": 30, "macro": 30, "sentimento": 30, "previsioni": 30,
                  "eventi": 30}
 SETTLE = timedelta(hours=2)
+ONCE_A_NIGHT = frozenset({"1m", "1d"})  # a stale day of these kinds goes again at most once a night
 PART_BYTES = 48 * 1024 * 1024
 FETCH = 20_000
 STATE_KEY = "neurograph:storico:ultimo_invio"
@@ -385,7 +388,8 @@ def night_start(now: datetime) -> datetime:
 
 async def plan(session: AsyncSession, tipo: str, now: datetime, limit: int) -> list[tuple[date, int]]:
     """(day, version) to send, most recent first: a day never sent (v1), a failed one (again), a stale one (next
-    version; a 1m one only if not sent yet this night). A rejected day waits.
+    version; a 1m or 1d one only if not sent yet this night). A rejected day waits. `1d`: the stale ones come after
+    all the others.
 
     A never-sent day of a light kind (`EMPTY_TOO`: the kept data and `prezzi`) goes even without rows, as one empty
     part, from the kind's first day on: the day is legitimately empty (no events, no quotes collected) and Sestante
@@ -401,6 +405,7 @@ async def plan(session: AsyncSession, tipo: str, now: datetime, limit: int) -> l
         days_1d = set((await session.scalars(text("SELECT DISTINCT day FROM bars_1d WHERE day >= :a AND day <= :b"),
                                              {"a": first, "b": last})).all())
     out: list[tuple[date, int]] = []
+    corrections: list[tuple[date, int]] = []  # 1d: after the days never sent
     day = last
     while day >= first and len(out) < limit:
         row = sent.get(day)
@@ -415,10 +420,11 @@ async def plan(session: AsyncSession, tipo: str, now: datetime, limit: int) -> l
                 out.append((day, 1))
         elif row.status == FAILED:
             out.append((day, row.version))
-        elif row.status == "stale" and not (tipo == "1m" and row.sent_at is not None and row.sent_at >= since):
-            out.append((day, row.version + 1))
+        elif row.status == "stale" and not (tipo in ONCE_A_NIGHT and row.sent_at is not None
+                                            and row.sent_at >= since):
+            (corrections if tipo == "1d" else out).append((day, row.version + 1))
         day -= timedelta(days=1)
-    return out
+    return (out + corrections)[:limit]
 
 
 async def _alert_rejected(session: AsyncSession, tipo: str, day: date, version: int, r: SendResult) -> None:

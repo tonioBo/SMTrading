@@ -119,8 +119,9 @@ async def test_parts_stale_and_failures(env):
     assert sum(int(q.headers["X-SMT-Rows"]) for q in fake.requests) == 6
 
     async with sm() as s:
-        await s.execute(text("INSERT INTO storico_sends (tipo, giorno, version, status) VALUES "
-                             "('1d', :d, 2, 'stale'), ('1m', :d, 1, 'rejected')"), {"d": DAY})
+        await s.execute(text("INSERT INTO storico_sends (tipo, giorno, version, status, sent_at) VALUES "
+                             "('1d', :d, 2, 'stale', :t), ('1m', :d, 1, 'rejected', :t)"),
+                        {"d": DAY, "t": NIGHT - timedelta(days=1)})
         await s.commit()
         assert await ng.plan(s, "1d", NIGHT, 10) == [(DAY, 3)]
         assert await ng.plan(s, "1m", NIGHT, 10) == []  # rejected: waits for a fix
@@ -147,7 +148,7 @@ async def test_parts_stale_and_failures(env):
 
 async def test_stale_minute_day_waits_for_the_next_night(env):
     """A 1m day marked stale by the backfill goes again at most once a night: not if its last send was in this
-    night's window; failed and 1d days as before."""
+    night's window; failed days as before. A 1d day the same (Sestante's post 40)."""
     sm, _ = env
     this_night = datetime(2026, 12, 2, 0, 30, tzinfo=UTC)  # 01:30 in Rome, after this night's start (01:00)
     last_night = datetime(2026, 12, 1, 4, 0, tzinfo=UTC)
@@ -159,7 +160,8 @@ async def test_stale_minute_day_waits_for_the_next_night(env):
             {"d": DAY, "o": older, "tn": this_night, "ln": last_night})
         await s.commit()
         assert await ng.plan(s, "1m", NIGHT, 10) == [(older, 3)]  # DAY waits: sent this night already
-        assert await ng.plan(s, "1d", NIGHT, 10) == [(DAY, 4)]  # 1d unchanged
+        assert await ng.plan(s, "1d", NIGHT, 10) == []  # 1d too: sent this night already
+        assert await ng.plan(s, "1d", NIGHT + timedelta(days=1), 10) == [(DAY, 4)]
         # before this night's start (00:59 in Rome) the night of reference is the previous one, when `older` went
         assert await ng.plan(s, "1m", datetime(2026, 12, 1, 23, 59, tzinfo=UTC), 10) == []
         # the next night it goes
@@ -169,6 +171,24 @@ async def test_stale_minute_day_waits_for_the_next_night(env):
                         {"d": DAY})
         await s.commit()
         assert await ng.plan(s, "1m", NIGHT, 10) == [(DAY, 5), (older, 3)]
+
+
+async def test_daily_days_never_sent_go_before_the_corrections(env):
+    """Sestante's post 40 (13/12/2026): a new symbol's backfill marks almost every daily day stale, and the night,
+    most recent first, resent the same stretch without reaching 2015."""
+    sm, _ = env
+    old = [date(2015, 1, 2), date(2015, 1, 5)]
+    async with sm() as s:
+        for d in old:
+            await s.execute(text(
+                "INSERT INTO bars_1d (symbol, day, ts, open, high, low, close, volume, provider) "
+                "VALUES ('AAPL', :d, :t, 1, 2, 0.5, 1.5, 100, 'alpaca')"),
+                {"d": d, "t": datetime(d.year, d.month, d.day, 5, tzinfo=UTC)})
+        await s.execute(text("INSERT INTO storico_sends (tipo, giorno, version, status, sent_at) "
+                             "VALUES ('1d', :d, 5, 'stale', :t)"), {"d": DAY, "t": NIGHT - timedelta(days=1)})
+        await s.commit()
+        assert await ng.plan(s, "1d", NIGHT, 10) == [(old[1], 1), (old[0], 1), (DAY, 6)]
+        assert await ng.plan(s, "1d", NIGHT, 1) == [(old[1], 1)]  # the pass is full: the correction waits
 
 
 async def test_off_outside_the_night_or_without_key(env):
