@@ -260,7 +260,7 @@ describe("TotalTrendCard", () => {
   it("no active total goal: no goal line, no goal series", async () => {
     current = history({ goals: [], focus_goal_id: null });
     renderCard();
-    expect(await screen.findByTestId("trend-headline")).toHaveTextContent("Totale: +71,00 € (+0,24%) negli ultimi 30 giorni");
+    await waitFor(() => expect(screen.getByTestId("trend-headline")).toHaveTextContent("Totale: +71,00 € (+0,24%) negli ultimi 3 mesi"));
     expect(screen.queryByTestId("trend-goal")).toBeNull();
     await waitFor(() => expect(charts.at(-1)?.series.length).toBe(1));
     expect(charts.at(-1)!.series[0].type).toBe("Baseline");
@@ -322,8 +322,8 @@ describe("TotalTrendCard", () => {
   it("only real accounts (owner 09/12): «Conti reali» headline net of deposits, their chart, their bars marked REALE", async () => {
     current = realOnly();
     renderCard();
-    const head = await screen.findByTestId("trend-headline");
-    expect(head).toHaveTextContent("Conti reali: -1,97 € (-0,33%) negli ultimi 30 giorni");
+    await waitFor(() => expect(screen.getByTestId("trend-headline")).toHaveTextContent("Conti reali: -1,97 € (-0,33%) negli ultimi 3 mesi"));
+    const head = screen.getByTestId("trend-headline");
     expect(head).toHaveTextContent("REALE");
     expect(within(head).getByText(/-1,97/)).toHaveClass("text-loss");
     expect(screen.queryByText(/^Totale/)).toBeNull();
@@ -339,13 +339,13 @@ describe("TotalTrendCard", () => {
     expect(charts.at(-1)!.series[0].data.at(-1)).toEqual({ time: sec(NOW), value: -1.97 });
   });
 
-  it("no goal: no «Obiettivo» button, the last 30 days pressed and asked for", async () => {
+  it("no goal: no «Obiettivo» button, the last 3 months (owner 13/12) pressed and asked for", async () => {
     current = realOnly();
     renderCard();
     await screen.findByTestId("trend-headline");
     await waitFor(() => expect(screen.queryByRole("button", { name: "Obiettivo" })).toBeNull());
-    expect(screen.getByRole("button", { name: "1m" })).toHaveAttribute("aria-pressed", "true");
-    await waitFor(() => expect(requests.at(-1)).toBe("1m"));
+    expect(screen.getByRole("button", { name: "3m" })).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(requests.at(-1)).toBe("3m"));
     await userEvent.click(screen.getByRole("button", { name: "tutto" }));
     await waitFor(() => expect(screen.getByTestId("trend-headline")).toHaveTextContent("dall'inizio"));
     expect(requests.at(-1)).toBe("all");

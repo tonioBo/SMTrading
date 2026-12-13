@@ -169,7 +169,7 @@ function RankList({
  * real-money ones (the dashboard now lists only those), the card is «Conti reali»: their
  * summed gain in € net of deposits and withdrawals (% on their summed first points), its
  * chart, and their bars marked REALE. Without a focus goal «Obiettivo» is not offered and
- * the range is the last 30 days (the server answers `goal` with `1m`).
+ * the range is the last 3 months (owner 13/12; before: 30 days).
  *
  * The dashboard's «Andamento»: at a glance how much the portfolios counted in the totals
  * gained (€ and %), whether that is on the goal's pace, and which portfolio does better.
@@ -188,7 +188,7 @@ export function TotalTrendCard() {
   const [range, setRange] = useState<EquityHistoryRange>("goal");
   // the last answer's: the buttons stay put while another range loads
   const [withGoal, setWithGoal] = useState(true);
-  const active = range === "goal" && !withGoal ? "1m" : range;
+  const active = range === "goal" && !withGoal ? "3m" : range;
   const { data, isLoading, isError } = useEquityHistory(active);
   if (data && goalOffered(data) !== withGoal) setWithGoal(goalOffered(data));
   const ranges = withGoal ? TOTAL_TREND_RANGES : EQUITY_HISTORY_RANGES;
