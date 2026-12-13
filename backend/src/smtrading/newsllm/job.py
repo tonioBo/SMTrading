@@ -1,4 +1,5 @@
-"""The worker job «notizie modello locale» (behind the startup gate): every CHECK_S, when the master switch is on
+"""The worker job «notizie modello locale» (behind the startup gate): every CHECK_S (the tick's time included; at
+least MIN_PAUSE_S of pause), when the master switch is on
 (the `local_llm` connector's `enabled`; off: nothing at all, no call to the PC):
 
 1. llama-swap's `/running` (reachable? model loaded or asleep?) → the connector's health and the state;
@@ -7,8 +8,8 @@
    round stays due and runs as soon as it answers again; so does a round whose turn on the card was given up
    (`newsllm.regista`: the bench holds the card, or another model kept it past the news' limit): next minute;
 3. `sentinella` on → after each round, the alerts on the real-money holdings and watch (`alerts.sentinel_alerts`);
-4. Rome time in [BACKFILL_FROM, BACKFILL_TO) and the model answering, one batch of BACKFILL_BATCH per tick (about 15
-   news a minute at 3–4 s each: «a basso ritmo»): `recupero` on and past news never read → a backfill batch
+4. Rome time in [BACKFILL_FROM, BACKFILL_TO) and the model answering, one batch of BACKFILL_BATCH per tick (about 13
+   news a minute at 4–5 s each): `recupero` on and past news never read → a backfill batch
    (newest first); else `ripasso` on (off by default) → a batch of the archive read again by the current version
    (`classify` mode ripasso: the news whose current reading is of an older prompt or model). Resumable by
    construction (the rows of the current version are the progress). Its rows never alert.
@@ -28,6 +29,7 @@ import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, time, timedelta
 from statistics import mean
+from time import monotonic
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -45,6 +47,7 @@ from smtrading.worker.jobstate import job_tick
 log = logging.getLogger(__name__)
 
 CHECK_S = 60
+MIN_PAUSE_S = 5  # between two ticks, however long the first one was
 ROUND_S = 15 * 60
 ROUND_MAX = 60
 BACKFILL_BATCH = 15
@@ -81,9 +84,11 @@ class NewsLlmJob:
 
     async def run(self) -> None:
         while True:
+            start = monotonic()
             await self.safe_tick()
             await job_tick()
-            await asyncio.sleep(self._check_s)
+            # the tick's own time counts: a 65 s batch of the night is not followed by a whole idle minute
+            await asyncio.sleep(max(min(MIN_PAUSE_S, self._check_s), self._check_s - (monotonic() - start)))
 
     async def safe_tick(self) -> dict[str, Any] | None:
         try:
