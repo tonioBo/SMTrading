@@ -1,6 +1,6 @@
 # Esame finale uguale per tutti (proposta E3): progetto
 
-Stato: **BOZZA, da approvare da Matteo**. Nessuno sviluppo prima del suo ok (da martedì 15/12). Chiesto il 12/12 alle 23:35.
+Stato: **le tre scelte aperte sono decise (Matteo, 13/12); manca il suo ok al progetto intero**. Nessuno sviluppo prima del suo ok (da martedì 15/12). Chiesto il 12/12 alle 23:35.
 
 ## Perché
 
@@ -100,12 +100,11 @@ ricerca della sua famiglia (STR-405) solo sullo sviluppo:
 | B. Nessun periodo chiuso, solo prova dal vivo più lunga | dati davvero nuovi | mesi per ogni idea, pochi posti in prova |
 | C. Più esami su periodi diversi (2008, 2020, 2022) | più informazione | quei periodi li ha già visti lo sviluppo: è la proposta E5, utile ma diversa |
 
-## Da decidere (Matteo)
+## Deciso da Matteo (13/12/2026)
 
-1. **Sperimentatore:** chi non passa l'esame può comunque andare in prova se il CEO lo vuole? Proposta: **no**. Toglie al CEO
-   una scelta che oggi ha, quindi serve il tuo ok.
-2. **Severità:** Sharpe almeno 0,5 (consigliato) oppure basta un guadagno sopra zero.
-3. **RIC-1:** continuare la prova simulata finché la famiglia non è rifatta (consigliato: è solo simulata) o fermarla subito.
+1. **Sperimentatore:** chi non passa l'esame **non** va in prova, nemmeno se il CEO lo vuole.
+2. **Severità:** Sharpe almeno 0,5.
+3. **RIC-1:** resta nella prova simulata finché la ricerca della sua famiglia non è rifatta.
 
 ## Verifiche
 
