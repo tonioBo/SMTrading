@@ -84,7 +84,7 @@ from smtrading.engine.models import (
     OrderStatus,
     OrderType,
 )
-from smtrading.engine.pricing import QuoteView, effective_bid_ask, fair_view
+from smtrading.engine.pricing import GHOST_BOOK_PROVIDERS, QuoteView, effective_bid_ask, fair_view
 from smtrading.engine.quotesource import QuoteSource
 from smtrading.engine.service import cancel_held_children, cancel_orders
 from smtrading.engine.triggers import OrderView, TriggerAction, TriggerResult, evaluate
@@ -565,8 +565,10 @@ class OrderProcessor:
                 return False
             view = fair_view(quote, synthesize=False)
         else:
-            if quote.last is None and is_wide(quote):
-                return False
+            if quote.last is None and (is_wide(quote) or (
+                    quote.provider in GHOST_BOOK_PROVIDERS
+                    and (quote.bid is None or quote.ask is None))):
+                return False  # 14/12 MSI: an IEX bid alone, before any trade, fired a stop
             view = fair_view(quote)
             if view.bid is not None and view.ask is not None and is_wide(quote):
                 view = QuoteView(None, None, quote.last, quote.ts)  # the other providers

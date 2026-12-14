@@ -961,7 +961,7 @@ async def test_genuine_gap_on_a_lone_stream_fires_the_stop_in_bounded_time(
 
 
 def _wide(qs, bid, ask, last, ts, provider="fake"):
-    qs.set_quote("AAPL", D(bid), D(ask), None if last is None else D(last), ts=ts,
+    qs.set_quote("AAPL", D(bid), None if ask is None else D(ask), None if last is None else D(last), ts=ts,
                  provider=provider)
     return qs._quotes["AAPL"]
 
@@ -984,6 +984,25 @@ async def test_a_wide_spread_bid_does_not_trigger_a_stop(maker, redis, qs):
     clock.advance(1)
     # the real price crosses the stop: the last trade under it
     assert await proc.on_tick("AAPL", _wide(qs, "90.00", "110.00", "94.00", clock.now)) == 1
+
+
+async def test_a_one_sided_ghost_book_without_a_trade_does_not_trigger_a_stop(maker, redis, qs):
+    """14/12 MSI, 29 s after the US open: bid 504.50, no ask, no trade yet (the market was at
+    551) fired a real stop at 538.50. One side of the IEX book alone is no price: it waits."""
+    pid = await _portfolio(maker)
+    await _place(maker, redis, qs, pid)  # long 10
+    oid = await _place(
+        maker, redis, qs, pid, side=OrderSide.sell, type=OrderType.stop, stop_price=D("95.00")
+    )
+    clock = Clock(OPEN + timedelta(minutes=1))
+    proc = _proc(maker, redis, qs, clock)
+    assert await proc.on_tick("AAPL", _wide(qs, "90.00", None, None, clock.now, "alpaca")) == 0
+    assert (await _order(maker, oid)).status == OrderStatus.pending
+    clock.advance(1)
+    # with a trade, the trade decides: far from the stop nothing, under it the stop fires
+    assert await proc.on_tick("AAPL", _wide(qs, "90.00", None, "100.00", clock.now, "alpaca")) == 0
+    clock.advance(1)
+    assert await proc.on_tick("AAPL", _wide(qs, "90.00", None, "94.00", clock.now, "alpaca")) == 1
 
 
 async def test_a_stop_triggered_on_a_wide_book_fills_at_the_last_trade(maker, redis, qs):
