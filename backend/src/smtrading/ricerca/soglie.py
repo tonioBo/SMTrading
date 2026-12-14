@@ -22,6 +22,8 @@ Checks (all of them, on the out-of-sample part of a walk-forward of FINESTRE win
 - Deflated Sharpe Ratio at least MIN_DSR over every try of the family, all nights together;
 - higher Sharpe and CAGR than the parent (messa a punto), higher Sharpe than equal-weight buy-and-hold;
 - at least MIN_OPERAZIONI out-of-sample trades, out-of-sample max drawdown at most MAX_DRAWDOWN %;
+- the chosen version itself (its fixed parameters on the same windows): at least MIN_OPERAZIONI trades, earning on
+  average and in total, drawdown at most MAX_DRAWDOWN %;
 - signal correlation below MAX_CORRELAZIONE (positions over the last CORR_BARRE bars) with every active strategy and
   every candidate already queued.
 More than TROPPE_CANDIDATE candidates in one night: «controlli forse troppo larghi» in the report.

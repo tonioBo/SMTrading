@@ -22,7 +22,9 @@ A timeline of fewer than MIN_BARRE bars after the warm-up is `insufficiente`: no
 
 Selection and out of sample: the sweep (1-2) reads the whole history, so the candidate's parameters have seen the
 walk-forward's out-of-sample periods. `oos` is the result of the family's re-tuning procedure, each window choosing on
-its past only; `oos_parametri` is the candidate's fixed parameters on the same periods: not out of sample for them."""
+its past only; `oos_parametri` is the candidate's fixed parameters on the same periods: not out of sample for them, so
+it never earns a pass, but it is the version that would trade: the check `versione_scelta` refuses it when, even with
+that advantage, it trades too little, loses or falls too much there (`_versione_scelta`; RIC-2, 13/12/2026)."""
 
 import math
 import time
@@ -41,7 +43,7 @@ from smtrading.ricerca.spazio import Famiglia, raffina
 
 METRIC = "sharpe"
 CHECK_ORDER = ("plateau", "walk_forward", "operazioni", "drawdown", "simboli", "concentrazione",
-               "batte_originale", "batte_compra_tieni", "dsr")
+               "batte_originale", "batte_compra_tieni", "versione_scelta", "dsr")
 MIN_SIMBOLI_CONCENTRAZIONE = 3  # with fewer symbols the share of one is not a meaningful check
 
 
@@ -111,9 +113,26 @@ def _reason(name: str, info: dict[str, Any]) -> str:
         "concentrazione": f"un solo simbolo ({info.get('top')}) fa il {_it(info.get('quota', 0), 0)}% del risultato",
         "batte_originale": "non batte la strategia originale fuori campione",
         "batte_compra_tieni": "non batte il compra-e-tieni fuori campione",
+        "versione_scelta": f"la versione scelta, che andrebbe in prova: {info.get('versione_txt')}",
         "dsr": (f"Sharpe corretto per le {info.get('n_prove')} prove della famiglia: "
                 f"{_it(info.get('dsr', 0), 2)} (minimo {_it(soglie.MIN_DSR, 2)})"),
     }[name]
+
+
+def _versione_scelta(m: dict | None) -> str | None:
+    """Why the candidate's own fixed parameters (`oos_parametri`) are not fit to trade, by the thresholds of the
+    procedure's checks; None when they are."""
+    if m is None:
+        return "non si riesce a misurarla"
+    if m["trades"] < soglie.MIN_OPERAZIONI:
+        return f"solo {m['trades']} operazioni (minimo {soglie.MIN_OPERAZIONI})"
+    if m.get("mean_trade_pnl") is None or Decimal(str(m["mean_trade_pnl"])) <= 0:
+        return "operazioni in media in perdita"
+    if Decimal(str(m["total_return_pct"])) <= 0:
+        return "risultato negativo"
+    if Decimal(str(m["max_drawdown_pct"])) > soglie.MAX_DRAWDOWN:
+        return f"perdita massima {_it(m['max_drawdown_pct'])}% (massimo {soglie.MAX_DRAWDOWN}%)"
+    return None
 
 
 def _riscaldamento(f: Famiglia) -> int:
@@ -242,6 +261,8 @@ def valuta_famiglia(f: Famiglia, dati: Dati, prec: Precedenti) -> Esito:
     else:
         checks["batte_originale"] = None
     checks["batte_compra_tieni"] = cand_sh > Decimal(str(bh["oos_metrics"]["sharpe"]))
+    info["versione_txt"] = _versione_scelta(fixed)
+    checks["versione_scelta"] = info["versione_txt"] is None
     # the Deflated Sharpe of the selected point over every try of the family
     full = run_backtest(bars, f.strategia, params, trade_from=start, equity_points=None, **cfg)
     skew, kurt = dsr.momenti(_returns(full["equity"]))

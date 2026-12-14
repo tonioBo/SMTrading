@@ -149,6 +149,32 @@ def test_candidate_fixed_params_out_of_sample(good):
     assert c["media_operazione"] == fixed.get("mean_trade_pnl")
 
 
+@pytest.mark.parametrize(("cambia", "atteso"), [
+    ({"trades": 10}, "solo 10 operazioni"),
+    ({"mean_trade_pnl": D("-11.99")}, "in media in perdita"),
+    ({"mean_trade_pnl": None}, "in media in perdita"),
+    ({"total_return_pct": D("-1")}, "risultato negativo"),
+    ({"max_drawdown_pct": D("15.1")}, "perdita massima 15,1%"),
+])
+def test_the_version_that_would_trade_is_judged_too(monkeypatch, cambia, atteso):
+    """RIC-2 (13/12/2026): the re-tuning procedure had 1,128 trades out of sample, the version sent to the test
+    portfolio 10, nine of them losing, and no check looked at it."""
+    real = research.run_walk_forward
+
+    def finto(bars, strategia, params, grid, **kw):
+        out = real(bars, strategia, params, grid, **kw)
+        if strategia == "rsi_reversion" and not grid:  # the chosen parameters, fixed
+            out["oos_metrics"] = {**out["oos_metrics"], **cambia}
+        return out
+
+    monkeypatch.setattr(research, "run_walk_forward", finto)
+    e = valuta.valuta_famiglia(fam(GOOD), dati(GOOD), valuta.Precedenti(0, 0.0, 0.0))
+    assert e.candidato is None
+    assert e.controlli["versione_scelta"] is False
+    assert [k for k, v in e.controlli.items() if v is False] == ["versione_scelta"]
+    assert e.motivo.startswith("la versione scelta") and atteso in e.motivo
+
+
 @pytest.fixture
 def warm200(monkeypatch):
     """A family whose longest indicator needs 200 bars (on the saw an SMA 200 filter would never buy)."""
