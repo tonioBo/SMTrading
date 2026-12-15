@@ -833,3 +833,59 @@ async def test_live_cash_estimate_of_a_triggered_stop_buy_uses_the_ask(maker, mo
         assert await sync._live_refusal(s, None, portfolio, order, SimpleNamespace(),
                                         instrument, OPEN) is None
     assert seen == [(OrderType.market, None)]
+
+
+# -- rilettura 15/12 point 4: a real stop through its trigger on a quote that is no price ----
+
+async def test_a_real_stop_held_on_no_price_is_logged_once_per_5_minutes(
+        maker, redis, qs, etoro, caplog):
+    """A synthetic stop of a broker-linked portfolio, the IEX book through it on one side
+    alone and no usable trade: the decision does not change (it waits), but a WARNING says
+    so with symbol, stop, bid/ask/last, at most once per order every 5 minutes."""
+    fake, http = etoro
+    pid, _ = await _portfolio(maker)
+    sync = _sync(maker, redis, qs, http)
+    await _hold(maker, redis, qs, pid, sync, fake)
+    stop = await _place(maker, redis, qs, pid, side=OrderSide.sell, type=OrderType.stop,
+                        stop_price=D("95.00"), tif=TimeInForce.gtc)
+    proc = OrderProcessor(maker, redis, qs, clock=(clock := Clock(OPEN)))
+
+    async def ghost(at, bid="90.00"):
+        clock.now = at
+        qs.set_quote("AAPL", D(bid), None, None, ts=at, provider="alpaca")
+        return await proc.on_tick("AAPL", qs._quotes["AAPL"])
+
+    def warnings():
+        return [r for r in caplog.records if r.levelname == "WARNING"
+                and "no usable price" in r.getMessage()]
+
+    caplog.set_level("WARNING", logger="smtrading.engine.processor")
+    assert await ghost(OPEN) == 0
+    assert (await _order(maker, stop)).status == OrderStatus.pending
+    assert len(warnings()) == 1
+    msg = warnings()[0].getMessage()
+    assert "AAPL" in msg and "95.00" in msg and "bid 90.00" in msg and "ask None" in msg
+    assert await ghost(OPEN + timedelta(minutes=2)) == 0
+    assert len(warnings()) == 1  # within 5 minutes: once
+    assert await ghost(OPEN + timedelta(minutes=5, seconds=1)) == 0
+    assert len(warnings()) == 2
+    # a book above the stop is no news: nothing to say
+    assert await ghost(OPEN + timedelta(minutes=11), bid="99.00") == 0
+    assert len(warnings()) == 2
+    assert _sent(fake) == [] and (await _order(maker, stop)).status == OrderStatus.pending
+
+
+async def test_a_paper_stop_held_on_no_price_is_not_logged(maker, redis, qs, caplog):
+    async with maker() as s:
+        p = await create_portfolio(s, name=f"P-{uuid.uuid4().hex[:8]}",
+                                   initial_cash=D(100000), leverage=D(1))
+        await s.commit()
+    await _place(maker, redis, qs, p.id)
+    stop = await _place(maker, redis, qs, p.id, side=OrderSide.sell, type=OrderType.stop,
+                        stop_price=D("95.00"), tif=TimeInForce.gtc)
+    caplog.set_level("WARNING", logger="smtrading.engine.processor")
+    qs.set_quote("AAPL", D("90.00"), None, None, ts=OPEN, provider="alpaca")
+    assert await OrderProcessor(maker, redis, qs, clock=Clock(OPEN)).on_tick(
+        "AAPL", qs._quotes["AAPL"]) == 0
+    assert (await _order(maker, stop)).status == OrderStatus.pending
+    assert not [r for r in caplog.records if "no usable price" in r.getMessage()]

@@ -86,7 +86,7 @@ from smtrading.engine.models import (
     OrderStatus,
     OrderType,
 )
-from smtrading.engine.quote_guard import decision_bid_ask
+from smtrading.engine.quote_guard import decision_bid_ask, stop_through_raw
 from smtrading.engine.quotesource import QuoteSource
 from smtrading.engine.service import cancel_held_children, cancel_orders
 from smtrading.engine.triggers import OrderView, TriggerAction, TriggerResult, evaluate
@@ -117,6 +117,7 @@ TICKS_PATTERN = "ticks:*"
 STALE_REJECT_AFTER_OPEN = timedelta(minutes=10)
 FAILING_SYMBOL_BACKOFF = timedelta(seconds=60)
 SUSPECT_NOTE_EVERY = timedelta(hours=1)
+NO_PRICE_NOTE_EVERY = timedelta(minutes=5)
 # errors that only make the order wait for a later pass (a provider that does not answer)
 WAITING_CODES = frozenset({ErrorCode.PROVIDER_UNAVAILABLE, ErrorCode.RATE_LIMITED})
 WAIT_NOTE_EVERY = timedelta(minutes=1)
@@ -257,6 +258,7 @@ class OrderProcessor:
         self._margin_checked: dict[UUID, datetime] = {}
         self._margin_dirty: set[str] = set()  # ticked symbols with a margin check due
         self._suspect_noted: dict[UUID, datetime] = {}  # order -> last suspect activity
+        self._no_price_noted: dict[UUID, datetime] = {}  # order -> last «no price» warning
         self._wait_noted: dict[UUID, datetime] = {}  # order -> last «waits» warning
         self._drain_started: datetime | None = None  # an evaluation of the ticks running since
 
@@ -581,6 +583,7 @@ class OrderProcessor:
             quote, option=instrument.asset_class == AssetClass.us_option, now=now,
             stale_s=threshold, spread_bps=spread)
         if prices is None:
+            await self._note_no_price(session, order, quote, now)
             return False
         bid, ask = prices
         if _decide(order, bid, ask).action == TriggerAction.none:
@@ -619,6 +622,28 @@ class OrderProcessor:
             return False
         await _untrack_if_idle(session, order.symbol)
         return True
+
+    async def _note_no_price(self, session: AsyncSession, order: Order, quote: Quote,
+                             now: datetime) -> None:
+        """Rilettura 15/12 point 4: a stop of a real portfolio (linked to a broker) that the
+        book or an old trade shows through its trigger while `quote_guard` gives no price
+        (no usable trade, a wide or one-sided IEX book) waits without a word: a WARNING,
+        at most once per order every NO_PRICE_NOTE_EVERY. The decision is unchanged."""
+        if order.status != OrderStatus.pending or not stop_through_raw(
+                _order_view(order), quote):
+            return
+        last = self._no_price_noted.get(order.id)
+        if last is not None and now - last < NO_PRICE_NOTE_EVERY:
+            return
+        portfolio = await session.get(Portfolio, order.portfolio_id)
+        if portfolio is None or portfolio.broker_link_id is None:
+            return
+        self._no_price_noted[order.id] = now
+        log.warning("real stop %s on %s waits: through its trigger %s on the quote but no "
+                    "usable price (bid %s, ask %s, last %s, %s, quote at %s): it fires on the "
+                    "first usable trade or book", order.id, order.symbol, order.stop_price,
+                    quote.bid, quote.ask, quote.last, quote.provider,
+                    quote.ts.isoformat(timespec="seconds"))
 
     def _note_suspect(self, session: AsyncSession, order: Order, quote: Quote,
                       now: datetime) -> None:

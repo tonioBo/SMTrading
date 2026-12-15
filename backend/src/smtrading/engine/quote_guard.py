@@ -20,10 +20,12 @@ quote's own time): Alpaca carries yesterday's trade forward on today's quotes.
 With a usable trade the view is `pricing.fair_view`'s, and a wide book of any provider
 gives the trade alone.
 
-`trade_confirms` is the confirmation of a real stop (a portfolio linked to a broker): a
-usable trade at or through its trigger. Without it a stop fires only when the book stays
-through it on two readings at least CONFIRM_AFTER_S apart (`processor`), never at
-placement.
+There is no second-reading confirmation of a real stop: a stop (real or simulated)
+fires on the first quote that is a price for this rule and is through its trigger, and
+waits, without firing, on a quote that is no price. Because that wait is silent, the
+processor logs a WARNING when a real stop is through its trigger on the raw quote
+(`stop_through_raw`: a side of the book or an old trade) while the rule gives no price
+(rilettura 15/12 points 4 and 5).
 """
 
 from dataclasses import replace
@@ -40,13 +42,6 @@ from smtrading.engine.pricing import (
 )
 from smtrading.engine.triggers import OrderView, TriggerAction, evaluate
 from smtrading.marketdata.quality import is_wide
-
-# a real stop seen through on the book alone fires when the book is still through it on a
-# quote stamped at least this many seconds after the first reading's: a lone glitch of the
-# book is gone by then (the ghosts of 24/11, 07/12, 14/12 were single ticks or no price at
-# all), a genuine fall is still there; BrokerSync sends every 2 s, so the cost of a real stop
-# is 3-5 s. A trade through the stop fires at once.
-CONFIRM_AFTER_S = 3
 
 _STOP_TYPES = ("stop", "stop_limit", "trailing_stop")
 
@@ -98,17 +93,13 @@ def decision_bid_ask(quote, *, option: bool, now: datetime, stale_s: float,
         return None
 
 
-def needs_confirmation(order_type) -> bool:
-    """A stop of a real portfolio (stop, stop-limit, trailing stop) waits for a confirmation."""
-    return str(getattr(order_type, "value", order_type)) in _STOP_TYPES
-
-
-def trade_confirms(order: OrderView, quote, now: datetime, stale_s: float) -> bool:
-    """A fresh, unsuspected quote whose usable trade alone fires `order`."""
-    if (now - quote.ts).total_seconds() > stale_s or quote.suspect is not None:
+def stop_through_raw(order: OrderView, quote) -> bool:
+    """Whether a stop is through its trigger on any raw figure of `quote` (bid, ask or
+    last, however old or alone): only to warn that it waits, never to decide."""
+    if str(getattr(order.type, "value", order.type)) not in _STOP_TYPES:
         return False
-    last = usable_last(quote, now, stale_s)
-    if last is None:
-        return False
-    return evaluate(order, last, last).action not in (TriggerAction.none,
-                                                      TriggerAction.update_trail)
+    for price in (quote.bid, quote.ask, quote.last):
+        if price is not None and evaluate(order, price, price).action not in (
+                TriggerAction.none, TriggerAction.update_trail):
+            return True
+    return False

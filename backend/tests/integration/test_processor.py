@@ -1226,7 +1226,7 @@ async def test_a_bracket_with_a_drift_check_on_a_good_price_is_placed(maker, red
     """The same entry on a tight, fresh book within the tolerance: placed as before."""
     pid = await _portfolio(maker)
     async with maker() as s:
-        entry, tp, sl = await place_bracket_order(
+        entry, *_ = await place_bracket_order(
             s, qs, PlaceOrderRequest(
                 portfolio_id=pid, symbol="AAPL", side=OrderSide.buy,
                 type=OrderType.market, qty=TEN,
