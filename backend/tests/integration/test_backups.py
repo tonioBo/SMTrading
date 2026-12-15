@@ -346,7 +346,7 @@ async def test_schedule_runs_once_per_occurrence(admin, tmp_path, dests):
     # first start (nothing recorded): the missed backup and restore test run at once
     paperclip = FakePaperclip()
     assert await service.tick(admin.sm, runner, cfg, now=NOW, paperclip=paperclip) == [
-        "backup", "restore_test", "bars"]
+        "backup", "restore_test", "bars", "bars_settimana"]
     assert len(paperclip.dumps) == 1
     assert await service.tick(admin.sm, runner, cfg, now=NOW) == []
     async with admin.sm() as s:
@@ -397,7 +397,7 @@ async def test_run_endpoint_queues_a_request_served_by_the_service(admin, tmp_pa
     assert len(audit) == 2
 
     later = datetime(2026, 11, 21, 14, 5, tzinfo=UTC)
-    assert await service.tick(admin.sm, runner, cfg, now=later) == ["backup", "restore_test"]
+    assert await service.tick(admin.sm, runner, cfg, now=later) == ["backup", "restore_test", "bars_settimana"]
     body = (await admin.client.get("/api/backups")).json()
     assert body["pending_request"] is None
     assert body["last_backup"]["trigger"] == "manuale"
@@ -425,7 +425,7 @@ async def test_monthly_copy_of_the_closed_tick_months(admin, tmp_path, dests, mo
     cfg = _cfg(tmp_path, list(dests))
     runner = FakeRunner()
     ran = await service.tick(admin.sm, runner, cfg, now=NOW)
-    assert ran == ["backup", "restore_test", "ticks", "bars"]
+    assert ran == ["backup", "restore_test", "ticks", "bars", "bars_settimana"]
     for d in dests:
         for m in ("09", "10"):
             f = d / "ticks" / f"price_ticks_y2026m{m}.dump"
@@ -558,6 +558,10 @@ async def test_weekly_minute_bars_copy_failure_is_alerted_and_no_partition_is_no
                                                                                       monkeypatch):
     from smtrading.storico import partitions
 
+    async def none_yet(session):
+        return set()
+
+    monkeypatch.setattr(partitions, "existing", none_yet)
     cfg = _cfg(tmp_path, list(dests))
     wed = datetime(2026, 12, 16, 4, 0, tzinfo=UTC)
     assert await service.run_week_bars_dump(admin.sm, FakeRunner(), cfg, now=wed) is None  # no partition yet

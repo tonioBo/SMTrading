@@ -153,7 +153,8 @@ def _empty_state() -> dict[str, Any]:
             "scheduled_backup_for": None, "scheduled_restore_for": None,
             "scheduled_ticks_for": None, "ticks_dumps": [],
             "last_bars": None, "last_bars_ok_at": None, "last_bars_ok_name": None,
-            "scheduled_bars_for": None, "bars_destinations": []}
+            "scheduled_bars_for": None, "bars_destinations": [],
+            "last_week_bars": None, "scheduled_week_bars_for": None}
 
 
 async def load_state(session: AsyncSession) -> dict[str, Any]:
