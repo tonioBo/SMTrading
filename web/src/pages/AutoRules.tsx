@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BLOCKED_LABELS, EXIT_REASON_LABELS, MODEL_LABELS, TRADE_STATUS_LABELS } from "@/lib/autoRules";
-import { errorMessage } from "@/lib/errors";
+import { errorDetail, errorMessage } from "@/lib/errors";
 import { formatDateTime, formatDecimal, formatMoney, formatQty } from "@/lib/format";
 
 const INTRO = "Prove: le regole lavorano solo sui portafogli con l'interruttore acceso. L'interruttore d'emergenza ferma tutto.";
@@ -92,6 +92,7 @@ function RuleActions({ rule, onEdit }: { rule: AutoRule; onEdit: (r: AutoRule) =
           destructive
           pending={busy}
           error={error ? errorMessage(error) : null}
+          errorDetail={errorDetail(error)}
           onConfirm={() => {
             const m = asking === "activate" ? activate : resume;
             all.forEach((x) => x.reset());

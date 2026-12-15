@@ -25,6 +25,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DataTable, type Column } from "@/components/DataTable";
 import { BrokerTradability } from "@/components/BrokerTradability";
 import { PortfolioTrendCard } from "@/components/PortfolioTrendCard";
+import { RejectReason } from "@/components/RejectReason";
 import { Money } from "@/components/Money";
 import { HaltBanner } from "@/components/HaltBanner";
 import { LiveDisarmButton } from "@/components/LiveLinkWizard";
@@ -43,7 +44,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BROKER_STATUS_LABELS } from "@/lib/broker";
 import { subtractDecimal } from "@/lib/decimal";
-import { errorMessage } from "@/lib/errors";
+import { errorDetail, errorMessage } from "@/lib/errors";
 import { formatClock, formatDateTime, formatDecimal, formatMoney, formatQty } from "@/lib/format";
 import { contractsLabel } from "@/lib/options";
 import { ORDER_SOURCE_LABELS, ORDER_TYPE_LABELS } from "@/lib/labels";
@@ -324,7 +325,7 @@ function Orders({ portfolio, readOnly }: { portfolio: Portfolio; readOnly: boole
             {o.valid_until && OPEN_ORDER_STATUSES.has(o.status) && <span className="ml-1 text-xs text-muted">fino alle {formatClock(o.valid_until)}</span>}
           </span>
           {/* the reason as text: a tooltip is not seen on the phone (revisione 15/12) */}
-          {o.reject_message && <span className="max-w-xs whitespace-normal text-xs text-loss">{o.reject_message}</span>}
+          {o.reject_message && <RejectReason code={o.reject_code} message={o.reject_message} className="max-w-xs whitespace-normal text-loss" />}
         </span>
       ),
     },
@@ -404,6 +405,7 @@ function Orders({ portfolio, readOnly }: { portfolio: Portfolio; readOnly: boole
           destructive
           pending={cancel.isPending}
           error={cancel.error ? errorMessage(cancel.error) : null}
+          errorDetail={errorDetail(cancel.error)}
           onConfirm={() =>
             cancel.mutate(target.id, {
               onSuccess: () => {

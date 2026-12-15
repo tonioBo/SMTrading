@@ -339,7 +339,7 @@ describe("OrderForm", () => {
     const { user, onClose, dialog } = setup();
     await previewed(user, dialog);
     await user.click(within(dialog).getByRole("button", { name: "Invia" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("insufficient buying power");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Potere d'acquisto insufficiente presso il broker");
     expect(within(dialog).getByRole("button", { name: "Invia" })).toBeDisabled();
     placeResponse = () => HttpResponse.json({ id: "o9", status: "new" });
     await user.click(within(dialog).getByRole("button", { name: "Anteprima" }));
@@ -438,7 +438,7 @@ describe("OrderForm", () => {
     await user.selectOptions(within(dialog).getByLabelText("Valido fino a"), "close");
     await user.type(within(dialog).getByLabelText("Quantità"), "1");
     await user.click(within(dialog).getByRole("button", { name: "Anteprima" }));
-    await waitFor(() => expect(within(dialog).getByLabelText("Valido fino a")).toHaveAccessibleDescription("valid_until must be in the future"));
+    await waitFor(() => expect(within(dialog).getByLabelText("Valido fino a")).toHaveAccessibleDescription("Deve essere nel futuro"));
 
     await user.clear(within(dialog).getByLabelText("Simbolo"));
     await user.type(within(dialog).getByLabelText("Simbolo"), "btc");

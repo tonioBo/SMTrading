@@ -13,7 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { normalizeAmount, subtractDecimal, toInputDecimal } from "@/lib/decimal";
-import { errorField, errorMessage } from "@/lib/errors";
+import { errorDetail, errorField, errorMessage } from "@/lib/errors";
 import { buildTiers, type TierRow } from "@/lib/feeTiers";
 import { assetClassLabel } from "@/lib/labels";
 import { formatDecimal, formatMoney, formatQty } from "@/lib/format";
@@ -569,6 +569,7 @@ export default function Fees() {
           destructive
           pending={deactivate.isPending}
           error={deactivate.error ? errorMessage(deactivate.error) : null}
+          errorDetail={errorDetail(deactivate.error)}
           onConfirm={() => deactivate.mutate(confirming.id, { onSuccess: () => setConfirming(null) })}
         />
       )}

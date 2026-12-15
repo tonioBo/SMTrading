@@ -8,6 +8,8 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiError } from "@/api/client";
+import { ErrorText } from "@/components/ErrorText";
+import { serverText } from "@/lib/errors";
 import { useBracketOdds, useNeurographLab, type BracketOdds, type Forecast, type ForecastEvent, type Level, type Regime } from "@/api/hooks/neurographLab";
 import { ChartBoundary, PriceChart } from "@/components/charts";
 import type { PriceOverlay } from "@/components/charts/types";
@@ -43,9 +45,12 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: React
   );
 }
 
-function errorText(e: unknown): string {
-  if (e instanceof ApiError) return e.code === "NOT_FOUND" ? "Strumento non presente nel catalogo." : e.message;
-  return "Richiesta non riuscita.";
+/** Revisione 15/12 (2·I5): Sestante's refusals in Italian (`serverText`), the original
+ * in the details; never the environment variable nor «Neurograph». */
+function ErrorLine({ error }: { error: unknown }) {
+  if (error instanceof ApiError && error.code === "NOT_FOUND") return <>Strumento non presente nel catalogo.</>;
+  if (!(error instanceof ApiError)) return <>Richiesta non riuscita.</>;
+  return <ErrorText error={error} />;
 }
 
 function events(list: ForecastEvent[]): string {
@@ -224,7 +229,7 @@ export default function NeurographLab() {
       </Card>
 
       {!symbol && <p className="text-sm text-muted">Scegli uno strumento per vedere i segnali.</p>}
-      {lab.isError && <p className="text-sm text-loss" role="alert">{errorText(lab.error)}</p>}
+      {lab.isError && <div className="text-sm text-loss" role="alert"><ErrorLine error={lab.error} /></div>}
       {symbol && lab.isPending && <div className="h-80 animate-pulse rounded-lg bg-card" aria-busy="true" />}
 
       {data && (
@@ -237,7 +242,10 @@ export default function NeurographLab() {
           </CardHeader>
           <CardContent className="space-y-4">
             {data.error && (
-              <p className="text-sm text-warn" role="status">Il Sestante non ha risposto: {data.error.message}. Le barre restano.</p>
+              <div className="text-sm text-warn" role="status">
+                {serverText(data.error.code, data.error.message).text}. Le barre restano.
+                <ErrorText detail={serverText(data.error.code, data.error.message).detail} />
+              </div>
             )}
             {data.forecast && <ForecastTiles f={data.forecast} />}
             {data.regime && <RegimeTiles r={data.regime} />}
@@ -300,7 +308,7 @@ export default function NeurographLab() {
               </FormField>
               <Button type="submit" disabled={odds.isPending || !stop || !target}>{odds.isPending ? "Calcolo…" : "Calcola le probabilità"}</Button>
             </form>
-            {odds.isError && <p className="text-sm text-loss" role="alert">{errorText(odds.error)}</p>}
+            {odds.isError && <div className="text-sm text-loss" role="alert"><ErrorLine error={odds.error} /></div>}
             {odds.data && odds.data.symbol === symbol ? <OddsTiles o={odds.data} /> : <p className="text-sm text-muted">{DASH}</p>}
           </CardContent>
         </Card>

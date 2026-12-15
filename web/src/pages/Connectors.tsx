@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { errorMessage } from "@/lib/errors";
+import { errorDetail, errorMessage } from "@/lib/errors";
 import { budgetText, buildConnectorPatch, isSecret } from "@/lib/connectorPatch";
 import {
   CONNECTOR_GROUPS,
@@ -121,10 +121,11 @@ function priorityPlaces(name: string, priorities: { asset_class: AssetClass; cap
 /** Revisione 15/12 (2·I1): one tap switched a price source off at once, and the synthetic
  * stops of the real accounts live on the prices: off only after a confirmation that says
  * where the connector is used. On is immediate. */
-function DisableConfirm({ connector, pending, error, onCancel, onConfirm }: {
+function DisableConfirm({ connector, pending, error, errorDetail, onCancel, onConfirm }: {
   connector: Connector;
   pending: boolean;
   error: string | null;
+  errorDetail: string | null;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -140,6 +141,7 @@ function DisableConfirm({ connector, pending, error, onCancel, onConfirm }: {
       destructive
       pending={pending}
       error={error}
+      errorDetail={errorDetail}
       onConfirm={onConfirm}
     >
       <div className="space-y-2 text-sm">
@@ -279,6 +281,7 @@ function ConnectorCard({ connector }: { connector: Connector }) {
           connector={connector}
           pending={patch.isPending}
           error={patch.error ? errorMessage(patch.error) : null}
+          errorDetail={errorDetail(patch.error)}
           onCancel={() => setConfirmOff(false)}
           onConfirm={() => patch.mutate({ name: connector.name, patch: { enabled: false } }, { onSuccess: () => setConfirmOff(false) })}
         />

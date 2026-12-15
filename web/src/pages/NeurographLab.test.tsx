@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LabAnswer } from "@/api/hooks/neurographLab";
+import { ApiError } from "@/api/client";
 import NeurographLab from "./NeurographLab";
 
 const hooks = vi.hoisted(() => ({ useNeurographLab: vi.fn(), useBracketOdds: vi.fn(), mutate: vi.fn() }));
@@ -84,12 +85,26 @@ describe("NeurographLab", () => {
 
   it("keeps the bars when Sestante does not answer", () => {
     hooks.useNeurographLab.mockReturnValue({
-      data: { ...ANSWER, forecast: null, error: { code: "PROVIDER_UNAVAILABLE", message: "Sestante did not answer" } },
+      data: { ...ANSWER, forecast: null, error: { code: "PROVIDER_UNAVAILABLE", message: "Sestante did not answer: ReadTimeout" } },
       isPending: false, isError: false,
     });
     page();
-    expect(screen.getByRole("status")).toHaveTextContent("Il Sestante non ha risposto");
+    // revisione 15/12 (2·I5): in Italian, said once, the original only in the details
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Sestante non risponde (il suo PC è acceso? la VPN è attiva?). Le barre restano.");
+    expect(status).not.toHaveTextContent(/Il Sestante non ha risposto: Sestante/);
     expect(screen.getByTestId("chart")).toHaveTextContent("");
+  });
+
+  it("says Sestante's refusal in Italian, without the variable name (revisione 15/12 2·I5)", () => {
+    hooks.useNeurographLab.mockReturnValue({
+      data: undefined, isPending: false, isError: true,
+      error: new ApiError(503, "PROVIDER_UNAVAILABLE", "Sestante is not configured or its tools are switched off (Sestante page, SMT_NEUROGRAPH_URL)"),
+    });
+    page();
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Sestante non è configurato o è spento");
+    expect(document.body.textContent).not.toMatch(/NEUROGRAPH|Neurograph/);
   });
 
   it("sends the bracket and draws its levels", async () => {

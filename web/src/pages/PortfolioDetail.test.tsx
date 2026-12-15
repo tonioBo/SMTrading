@@ -1260,6 +1260,20 @@ describe("PortfolioDetail · revisione 15/12", () => {
     expect(within(table).queryByText("trailing_stop")).not.toBeInTheDocument();
   });
 
+  it("puts the broker's English refusal in Italian, the original under «dettagli» (I6)", async () => {
+    server.use(
+      http.get("*/api/portfolios/p1/orders", () =>
+        HttpResponse.json([{ ...openOrder, status: "rejected", reject_code: "BROKER_REJECTED", reject_message: "insufficient buying power" }]),
+      ),
+    );
+    await openTab("Ordini");
+    const table = await screen.findByRole("table", { name: "Ordini" });
+    const row = (await within(table).findByText("MSFT")).closest("tr") as HTMLElement;
+    expect(within(row).getByText("Potere d'acquisto insufficiente presso il broker")).toBeInTheDocument();
+    expect(within(row).getByText("dettagli")).toBeInTheDocument();
+    expect(within(row).getByText("insufficient buying power")).toBeInTheDocument();
+  });
+
   it("says when the orders are cut and loads more (I10)", async () => {
     const limits: (string | null)[] = [];
     server.use(
