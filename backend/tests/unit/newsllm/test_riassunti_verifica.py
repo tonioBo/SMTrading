@@ -70,3 +70,11 @@ def test_malformed_answers():
 
 def test_numbers_extracted():
     assert v.numbers("n1 e2 a 1.500,5 (-3,5%) il 15/12") == ["1.500,5", "3,5", "15", "12"]
+
+
+def test_chinese_words_in_the_italian_text_drop_the_digest():
+    """E9: «Un漏洞 su Coinbase» seen in the readings; a digest for the agents with CJK characters is dropped too."""
+    out, why = v.verify(ans(testo="Eni alza il riacquisto (n1); la CONSOB chiede文件."), INPUTS, REFS)
+    assert out is None and why == "caratteri cinesi o giapponesi nel testo"
+    out, why = v.verify(ans(punti=[{"fatto": "CONSOB chiede文件", "fonti": ["n2"]}]), INPUTS, REFS)
+    assert out is None and why == "caratteri cinesi o giapponesi nel testo"

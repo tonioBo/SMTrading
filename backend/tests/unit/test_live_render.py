@@ -183,3 +183,14 @@ def test_money_movement_alerts_are_loud_at_night():
     text = "💶 MOVIMENTO DI SOLDI · Versamento +500,00 USD su «Reale»"
     assert loud_at_night(TelegramOutbox(category=LIVE_CATEGORY, text=text))
     assert not loud_at_night(TelegramOutbox(category="system", text=text))
+
+
+def test_the_evening_news_go_silent_by_day_too():
+    """E10: the evening grave news on titles not ours are always silent; the others only at night."""
+    from smtrading.telegram.models import TelegramOutbox
+    from smtrading.telegram.outbox import LIVE_CATEGORY, SILENT_CATEGORY, sent_silent
+
+    assert sent_silent(TelegramOutbox(category=SILENT_CATEGORY, text="🗞 Notizie gravi"), quiet=False)
+    assert not sent_silent(TelegramOutbox(category="event", text="x"), quiet=False)
+    assert sent_silent(TelegramOutbox(category="event", text="x"), quiet=True)
+    assert not sent_silent(TelegramOutbox(category=LIVE_CATEGORY, text="📌 IN PORTAFOGLIO · REA"), quiet=True)

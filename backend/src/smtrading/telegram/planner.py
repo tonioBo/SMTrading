@@ -28,6 +28,9 @@ messages (now), digest entries (quiet hours, non-critical) or `skipped`.
   `live.daily_loss` alert (loss, limit, open positions; audible at night) carries it.
 - A twin's rows («Gemelli senza agenti», `portfolios.twin_of_id`: the rules alone, shown
   only in the comparison) are `skipped` unless critical.
+- A row of a portfolio without real money (no LIVE_KINDS link: a «Ricerca · …» or Laboratorio
+  trial, a twin, a test portfolio) starts with «🧪 SIMULATO · » (owner 14/12: a simulated buy
+  read as real; the real ones start with «🔴 REALE»).
 - Each row is planned in its own savepoint: a row that cannot be planned is marked
   `failed` (and logged) instead of blocking the batch forever.
 """
@@ -51,7 +54,7 @@ from smtrading.brokers.models import BrokerLink
 from smtrading.common.config import get_settings
 from smtrading.engine.models import Order
 from smtrading.instruments.models import Instrument
-from smtrading.portfolios.models import Portfolio, PortfolioStatus
+from smtrading.portfolios.models import Portfolio, PortfolioStatus, real_link_portfolio_ids
 from smtrading.telegram.config import TelegramConfig, is_ready, load_config
 from smtrading.telegram.details import FILL_TYPES, fill_lines
 from smtrading.telegram.outbox import LIVE_CATEGORY, STALE_AFTER, enqueue
@@ -106,6 +109,16 @@ async def _of_twins(session: AsyncSession, rows: list[Activity]) -> set[int]:
         select(Portfolio.id).where(Portfolio.id.in_(pids), Portfolio.twin_of_id.is_not(None))))
     return {a.id for a in rows
             if a.portfolio_id in twins and a.level != ActivityLevel.critical}
+
+
+async def _simulated(session: AsyncSession, rows: list[Activity]) -> set[uuid.UUID]:
+    """The batch's portfolios without real money (no LIVE_KINDS link)."""
+    pids = {a.portfolio_id for a in rows if a.portfolio_id}
+    if not pids:
+        return set()
+    return pids - set(await session.scalars(
+        select(Portfolio.id).where(Portfolio.id.in_(pids),
+                                   Portfolio.id.in_(real_link_portfolio_ids()))))
 
 
 HALT_TYPES = ("halt.set", "halt.cleared")
@@ -249,6 +262,7 @@ class TelegramPlanner:
             covered = await _covered_by_live(session, rows)
             twins = await _of_twins(session, rows)
             gone = await _halts_of_archived(session, rows)
+            simulated = await _simulated(session, rows)
             for a in rows:
                 activity_id = a.id  # read before a rollback can expire the row
                 try:
@@ -266,7 +280,8 @@ class TelegramPlanner:
                         elif a.id in gone:
                             a.telegram = TelegramState.skipped  # an archived portfolio's
                         else:
-                            await self._plan(session, cfg, a, names, quiet, stale_before)
+                            await self._plan(session, cfg, a, names, quiet, stale_before,
+                                             simulated=a.portfolio_id in simulated)
                 except Exception:
                     log.exception("telegram planner: activity %s cannot be planned",
                                   activity_id)
@@ -296,7 +311,7 @@ class TelegramPlanner:
         a.outbox_id = msg.id
 
     async def _plan(self, session: AsyncSession, cfg: TelegramConfig, a: Activity, names: Names,
-                    quiet: bool, stale_before: datetime) -> None:
+                    quiet: bool, stale_before: datetime, *, simulated: bool = False) -> None:
         if a.level != ActivityLevel.critical and a.ts is not None and a.ts < stale_before:
             a.telegram = TelegramState.skipped
         elif quiet and a.level != ActivityLevel.critical:
@@ -304,7 +319,8 @@ class TelegramPlanner:
         else:
             msg = await enqueue(session, source="system:eng", category="event", level=a.level,
                                 text=render_activity(a, names, self._tz,
-                                                     await self._fill_lines(session, a)),
+                                                     await self._fill_lines(session, a),
+                                                     simulated=simulated),
                                 cfg=cfg)
             a.telegram = TelegramState.queued
             a.outbox_id = msg.id

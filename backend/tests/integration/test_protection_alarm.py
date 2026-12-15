@@ -165,7 +165,7 @@ async def test_unprotected_position_alerts_once_and_survives_restart(env):
     clock, fake = Clock(NOW), FakeIssues()
     await _alarm(sm, clock, fake).tick()
     assert await _outbox(sm) == [
-        "⚠️ Posizione senza protezione — Aggressivo · AAPL: nessuno stop di uscita attivo"]
+        "🧪 SIMULATO · ⚠️ Posizione senza protezione — Aggressivo · AAPL: nessuno stop di uscita attivo"]
     [issue] = fake.created
     assert issue["title"] == "PROTEGGI · Aggressivo · AAPL"
     assert issue["assignee"] == "rm-1"
@@ -194,8 +194,8 @@ async def test_a_portfolio_no_agent_can_access_alerts_the_owner_only(env):
     clock, fake = Clock(NOW), FakeIssues()
     await _alarm(sm, clock, fake).tick()
     assert sorted(await _outbox(sm)) == [
-        "⚠️ Posizione senza protezione — Aggressivo · AAPL: nessuno stop di uscita attivo",
-        ("⚠️ Posizione senza protezione — Prova del proprietario · AAPL: nessuno stop di "
+        "🧪 SIMULATO · ⚠️ Posizione senza protezione — Aggressivo · AAPL: nessuno stop di uscita attivo",
+        ("🧪 SIMULATO · ⚠️ Posizione senza protezione — Prova del proprietario · AAPL: nessuno stop di "
          "uscita attivo (nessun agente ha accesso a questo portafoglio: avviso solo a te)")]
     assert [i["title"] for i in fake.created] == ["PROTEGGI · Aggressivo · AAPL"]
     clock.t += timedelta(minutes=5)
@@ -270,7 +270,7 @@ async def test_pending_bracket_entry_partial_fill_archived_and_grace(env):
     await _position(sm, pid, symbol="NVDA", updated=NOW - timedelta(minutes=1))
     await _alarm(sm, Clock(NOW), FakeIssues()).tick()
     assert await _outbox(sm) == [
-        ("⚠️ Posizione senza protezione — Aggressivo · AAPL: nessuno stop di uscita attivo "
+        ("🧪 SIMULATO · ⚠️ Posizione senza protezione — Aggressivo · AAPL: nessuno stop di uscita attivo "
         "(stop in attesa: l'ingresso è eseguito solo in parte)")]
 
 
@@ -285,7 +285,7 @@ async def test_paperclip_failure_is_recorded_and_retried(env):
     alarm = _alarm(sm, clock, fake)
     await alarm.tick()
     assert await _outbox(sm) == [
-        "⚠️ Posizione senza protezione — Aggressivo · AAPL: lo stop copre 4 su 10"]
+        "🧪 SIMULATO · ⚠️ Posizione senza protezione — Aggressivo · AAPL: lo stop copre 4 su 10"]
     async with sm() as s:
         state = await load_state(s)
     assert state["last_error"] == "HTTP 503"
@@ -390,7 +390,7 @@ async def test_stop_being_modified_protects_and_recent_exit_order_means_grace(en
     clock.t += timedelta(minutes=6)
     await alarm.tick()
     assert await _outbox(sm) == [
-        "⚠️ Posizione senza protezione — Aggressivo · MSFT: nessuno stop di uscita attivo"]
+        "🧪 SIMULATO · ⚠️ Posizione senza protezione — Aggressivo · MSFT: nessuno stop di uscita attivo"]
 
 
 async def test_timeout_checks_paperclip_before_creating_again(env):
@@ -436,3 +436,51 @@ async def test_config_is_read_only_when_an_issue_is_pending(env, monkeypatch):
     await _position(sm, pid)
     await alarm.tick()
     assert calls and len(fake.created) == 1
+
+
+async def test_trials_without_a_stop_by_design_are_left_out_and_real_money_is_not_simulated(env, monkeypatch):
+    """Owner 14/12: a «Ricerca · …» trial (exits on the close, no resting stop) sent «Posizione senza
+    protezione» like a real one. A Ricerca trial and a Laboratorio trial without a declared stop (or whose trial
+    is over) are left out; a Laboratorio trial with a declared stop is still checked, as SIMULATO; a real-money
+    portfolio's warning has no SIMULATO."""
+    from types import SimpleNamespace
+
+    from smtrading.brokers.models import BrokerLink
+    from smtrading.lab import prove
+    from smtrading.lab.models import LabProva
+    from smtrading.ricerca.models import RicercaCandidata, RicercaFamiglia
+
+    sm = env
+    ricerca = await _portfolio(sm, "Ricerca · STR-405 portafoglio REA", agent=False)
+    lab_free = await _portfolio(sm, "Laboratorio · LAB-1", agent=False)
+    lab_stop = await _portfolio(sm, "Laboratorio · LAB-2", agent=False)
+    lab_over = await _portfolio(sm, "Laboratorio · LAB-3", agent=False)
+    real = await _portfolio(sm, "Portafoglio Reale USA", agent=False)
+    async with sm() as s:
+        fam = RicercaFamiglia(chiave="mp|rsi|AAPL|x", tipo="messa_a_punto", strategia="rsi_reversion", ricetta={},
+                              simboli=["AAPL"], valuta="USD", genitore_ref="STR-9", verdetto="candidata")
+        s.add(fam)
+        await s.flush()
+        s.add(RicercaCandidata(ref="RIC-1", famiglia=fam.chiave, notte=NOW.date(), nome="RSI", descrizione="d",
+                               strategia="rsi_reversion", params={}, simboli=["AAPL"], valuta="USD",
+                               metriche={}, controlli={}, dsr=0.9, stato="in_prova", portafoglio_id=ricerca))
+        for ref, pid, over in (("LAB-1", lab_free, None), ("LAB-2", lab_stop, None), ("LAB-3", lab_over, NOW)):
+            s.add(LabProva(ref=ref, portfolio_id=pid, stato_dal=NOW, iniziata_at=NOW, finita_at=over))
+        link = BrokerLink(name="Alpaca reale", kind="alpaca_live")
+        s.add(link)
+        await s.flush()
+        await s.execute(update(Portfolio).where(Portfolio.id == real).values(broker_link_id=link.id))
+        await s.commit()
+    stops = {"LAB-1": None, "LAB-2": D(5), "LAB-3": D(5)}
+
+    async def dichiarazione(session, ref):
+        return SimpleNamespace(stop_pct=stops[ref])
+
+    monkeypatch.setattr(prove, "dichiarazione", dichiarazione)
+    for pid in (ricerca, lab_free, lab_stop, lab_over, real):
+        await _position(sm, pid)
+    await _alarm(sm, Clock(NOW), FakeIssues()).tick()
+    owner = " (nessun agente ha accesso a questo portafoglio: avviso solo a te)"
+    assert sorted(await _outbox(sm)) == [
+        f"⚠️ Posizione senza protezione — Portafoglio Reale USA · AAPL: nessuno stop di uscita attivo{owner}",
+        f"🧪 SIMULATO · ⚠️ Posizione senza protezione — Laboratorio · LAB-2 · AAPL: nessuno stop di uscita attivo{owner}"]

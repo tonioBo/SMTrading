@@ -29,6 +29,8 @@ LIVE_CATEGORY = "live"  # real-money messages: never stale-skipped (Ruling R8.4)
 # real account, brokers.cash_movements); every other message is sent silent at night
 LOUD_LIVE_HEADS = ("🔴 REALE · perdita giornaliera", "📌 IN PORTAFOGLIO", "👀 IN OSSERVAZIONE",
                    "💶 MOVIMENTO DI SOLDI")
+# always sent silent, by day too (E10, owner 13/12: the evening grave news on titles not ours, `newsllm.serale`)
+SILENT_CATEGORY = "notizie_sera"
 MAX_DOCUMENT_BYTES = 20 * 1024 * 1024  # a document row: at most 20 MB
 CAPTION_MAX_LEN = 1024  # Telegram's limit of a caption, in UTF-16 units
 DOCUMENT_NAME_MAX = 128
@@ -40,6 +42,12 @@ ORIGIN_ALIASES = {"lab": "gabbia"}  # a source's tag -> the flow node that sends
 def loud_at_night(row: TelegramOutbox) -> bool:
     """True for the real-money messages sent with sound in the quiet hours too."""
     return row.category == LIVE_CATEGORY and (row.text or "").startswith(LOUD_LIVE_HEADS)
+
+
+def sent_silent(row: TelegramOutbox, *, quiet: bool) -> bool:
+    """The message goes without sound: a SILENT_CATEGORY one always, the others in the quiet hours (`quiet`) unless
+    loud at night."""
+    return row.category == SILENT_CATEGORY or (quiet and not loud_at_night(row))
 
 
 def is_system(source: str | None) -> bool:

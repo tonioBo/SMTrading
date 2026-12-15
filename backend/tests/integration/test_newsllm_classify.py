@@ -413,3 +413,29 @@ async def test_a_round_skipped_for_the_bench_is_busy_not_unreachable(env):
     async with env.sm() as s:
         assert (await s.get(Connector, "local_llm")).health_status != "error"
     assert await pulses.counted(env.redis, pulses.NEWS_LLM) == []
+
+
+async def test_a_summary_with_chinese_words_is_asked_again_once_then_dropped(env):
+    """E9 (13/12, «Un漏洞 su Coinbase»): a reading whose Italian text holds CJK characters is asked once more with the
+    reminder; a good second answer is stored, a second foreign one stores the reading without its foreign texts."""
+    from smtrading.newsllm.prompt import ITALIAN_ONLY
+
+    first = await env.news("Tesla hack drains wallets", NOW - timedelta(hours=1))
+    env.replies += [answer(riassunto="Un漏洞 su Tesla"), answer(riassunto="Una falla su Tesla")]
+    res = await classify.classify_batch(env.sm, env.redis, recent=True, now=NOW, limit=1)
+    assert (res.classified, res.errors) == (1, 0)
+    assert len(env.calls) == 2
+    assert not env.calls[0]["messages"][-1]["content"].endswith(ITALIAN_ONLY)
+    assert env.calls[1]["messages"][-1]["content"].endswith(ITALIAN_ONLY)
+    [r] = await rows(env.sm)
+    assert (r.news_id, r.riassunto, r.motivo) == (first, "Una falla su Tesla", "Downgrade")
+
+    second = await env.news("Tesla cuts price again", NOW - timedelta(minutes=30))
+    bad = json.loads(answer(riassunto="Tesla taglia i prezzi per可持续"))
+    env.replies += [json.dumps({**bad, "motivo": "potere di定价"}), json.dumps({**bad, "motivo": "potere di定价"})]
+    res = await classify.classify_batch(env.sm, env.redis, recent=True, now=NOW, limit=1)
+    assert res.classified == 1 and len(env.calls) == 4  # asked again once, never more
+    r = (await rows(env.sm))[-1]
+    assert r.news_id == second and r.esito == "ok"
+    assert (r.riassunto, r.motivo) == (None, None)  # dropped: better missing than half Chinese
+    assert (r.simbolo, r.tipo, r.importanza) == ("TSLA", "giudizio_analisti", 3)  # the reading stands

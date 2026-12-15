@@ -207,8 +207,10 @@ async def test_option_events_reach_telegram(db_session, seeded, qs):
     assert await expiry.close_before_expiry(db_session, qs, THU_1530) == 1
     p2 = await _portfolio(db_session, [(OTM, 100, "1")])
     assert await expiry.settle_expired(db_session, qs, EXP) == 1
-    texts = [t for t in await db_session.scalars(select(TelegramOutbox.text))
-             if t.startswith((p.name, p2.name))]
+    # owner 14/12: a portfolio without real money says SIMULATO first
+    texts = [t.removeprefix("🧪 SIMULATO · ") for t in await db_session.scalars(select(TelegramOutbox.text))
+             if t.startswith("🧪 SIMULATO · ")]
+    assert all(t.startswith((p.name, p2.name)) for t in texts) and texts, texts
     assert any("2 contr. AAPL call 200" in t and "in chiusura prima della scadenza" in t
                for t in texts), texts
     assert any("scaduta senza valore" in t for t in texts), texts

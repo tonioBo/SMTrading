@@ -193,3 +193,12 @@ def test_render_fill_details_after_summary():
                            ["Strategia: STR-103", "Rischio allo stop: 7,75 €"])
     assert text == ("🟢 Ordine eseguito\nOrdine eseguito: buy 1 AAPL\n"
                     "Strategia: STR-103\nRischio allo stop: 7,75 €\n10:05")
+
+
+def test_render_of_a_simulated_portfolio_says_simulato_first():
+    """Owner 14/12: a «Ricerca · …» buy (name with «portafoglio REA») was read as real."""
+    pid = uuid.uuid4()
+    text = render_activity(_act(portfolio_id=pid),
+                           Names(portfolios={pid: "Ricerca · STR-405, portafoglio REA"}), TZ, simulated=True)
+    assert text.splitlines()[0] == "🧪 SIMULATO · 🟢 Ordine eseguito — Ricerca · STR-405, portafoglio REA"
+    assert not render_activity(_act(portfolio_id=pid), Names(), TZ).startswith("🧪")

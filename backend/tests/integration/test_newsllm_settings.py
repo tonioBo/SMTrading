@@ -12,21 +12,21 @@ async def test_switches_default_off_and_master_is_connector(db_session):
                                                         "sentinella": False, "recupero": False, "podcast": True,
                  "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False,
                  "riassunti": False, "documenti": False, "documenti_ue": False, "prima_dei_conti": False,
-                 "prima_dei_conti_telegram": False, "conference_call": False}
+                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True}
     out = await settings.save_switches(db_session, {"modello": True})
     assert out["modello"] is True and (await db_session.get(Connector, "local_llm")).enabled is True
     out = await settings.save_switches(db_session, {"classificazione": True})
     assert out == {"modello": True, "classificazione": True, "sentinella": False, "recupero": False, "podcast": True,
                  "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False,
                  "riassunti": False, "documenti": False, "documenti_ue": False, "prima_dei_conti": False,
-                 "prima_dei_conti_telegram": False, "conference_call": False}
+                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True}
     out = await settings.save_switches(db_session, {"modello": False, "recupero": True, "podcast": True,
                  "podcast_ita": True, "podcast_usa": True, "umore": False, "umore_avviso": False,
                  "riassunti": False, "prima_dei_conti": False, "prima_dei_conti_telegram": False})
     assert out == {"modello": False, "classificazione": True, "sentinella": False, "recupero": True, "podcast": True,
                  "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False,
                  "riassunti": False, "documenti": False, "documenti_ue": False, "prima_dei_conti": False,
-                 "prima_dei_conti_telegram": False, "conference_call": False}
+                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True}
     out = await settings.save_switches(db_session, {"podcast": False})
     assert out["podcast"] is False and (await settings.load_switches(db_session))["podcast"] is False
 

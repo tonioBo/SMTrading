@@ -227,7 +227,7 @@ def test_ranking_table_format():
     lines = table.split("\n")
     assert lines[0].split() == ["Portafoglio", "Rend.", "%", "Max", "DD", "%", "Op."]
     assert lines[1].split() == ["Test", "250", "A", "+2,00", "0,00", "3"]
-    assert lines[2].startswith("Un nome molto lung ")  # 18 characters
+    assert lines[2].startswith("Un nome molto lun… ")  # 18 characters, cut with «…»
     assert lines[2].split()[-3:] == ["-0,50", "-12,34", "0"]  # half-even
     assert lines[3].split()[-3:] == ["+1.234,50", "0,00", "12"]
     assert lines[4].split()[-3:] == ["—", "—", "0"]

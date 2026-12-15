@@ -164,6 +164,29 @@ async def _drain(sender: OutboxSender, n: int = 20) -> None:
 # -- planner --------------------------------------------------------------------------
 
 
+async def test_only_the_portfolios_without_real_money_say_simulato(maker):
+    """Owner 14/12: a «Ricerca · …» trial's buy (its name says «portafoglio REA») was read as real. Its
+    message starts with SIMULATO; a real-money portfolio's direct row (a pre-trade rejection) does not."""
+    from smtrading.brokers.models import BrokerLink
+
+    await _configure(maker)
+    await _fill(maker, name="Ricerca · STR-405 portafoglio REA")
+    async with maker() as s:
+        link = BrokerLink(name="Alpaca reale", kind="alpaca_live")
+        s.add(link)
+        await s.flush()
+        p = await create_portfolio(s, name="Portafoglio Reale USA", initial_cash=Decimal(0))
+        p.broker_link_id = link.id
+        queue_event(s, "order.rejected", {"portfolio_id": p.id, "order_id": uuid.uuid4(), "side": "buy",
+                                          "qty": Decimal(1), "symbol": "AAPL", "reason": "cassa"})
+        discard_post_commit(s)
+        await s.commit()
+    assert await TelegramPlanner(maker, clock=Clock(DAY), tz=TZ).tick() == 2
+    texts = [m.text.splitlines()[0] for m in await _outbox(maker)]
+    assert texts[0].startswith("🧪 SIMULATO · 🟢 Ordine eseguito — Ricerca · STR-405 portafoglio REA")
+    assert texts[1].startswith("🟠 Ordine rifiutato — Portafoglio Reale USA"), texts
+
+
 @respx.mock
 async def test_fill_reaches_group(maker, http):
     await _configure(maker)
@@ -177,7 +200,8 @@ async def test_fill_reaches_group(maker, http):
     assert await sender.tick() == 1
     [body] = _sent(route)
     assert body["chat_id"] == CHAT
-    assert body["text"].startswith("🟢 Ordine eseguito — Test 250 A")
+    # a portfolio without real money says SIMULATO first (owner 14/12)
+    assert body["text"].startswith("🧪 SIMULATO · 🟢 Ordine eseguito — Test 250 A")
     assert "AAPL" in body["text"]
     assert body["disable_notification"] is False
     assert "parse_mode" not in body
@@ -633,7 +657,7 @@ async def test_unreadable_config_keeps_pending_until_token_reentered(maker, http
     route = respx.post(SEND_URL).mock(return_value=_ok())
     sender, _ = _sender(maker, http, clock)
     assert await sender.tick() == 1
-    assert _sent(route)[0]["text"].startswith("🟢 Ordine eseguito")
+    assert _sent(route)[0]["text"].startswith("🧪 SIMULATO · 🟢 Ordine eseguito")
 
 
 @pytest.mark.parametrize("stored", [
@@ -764,10 +788,10 @@ async def test_bad_row_does_not_poison_the_batch(maker, monkeypatch, caplog):
     await _fill(maker)
     real = planner_mod.render_activity
 
-    def render(a, names, tz, extra=None):
+    def render(a, names, tz, extra=None, **kw):
         if a.level == "critical":
             raise RuntimeError("boom")
-        return real(a, names, tz, extra)
+        return real(a, names, tz, extra, **kw)
 
     monkeypatch.setattr(planner_mod, "render_activity", render)
     assert await TelegramPlanner(maker, clock=Clock(DAY), tz=TZ).tick() == 3

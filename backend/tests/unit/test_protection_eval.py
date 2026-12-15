@@ -267,3 +267,13 @@ def test_stop_waiting_for_its_broker_send_protects_only_briefly_after_the_open()
     # a stop that became to_send during the session gets its own grace
     fresh = order(unsent_since=NOW - timedelta(minutes=5))
     assert kinds(p, [fresh]) == []
+
+
+def test_telegram_text_of_a_simulated_portfolio_says_simulato_first():
+    import dataclasses
+
+    from smtrading.positions.protection import Problem
+    p = dataclasses.replace(pos(), simulated=True)
+    assert telegram_text(p, Problem(NO_STOP, "nessuno stop di uscita attivo")) == (
+        "🧪 SIMULATO · ⚠️ Posizione senza protezione — Aggressivo · AAPL: nessuno stop di uscita attivo")
+    assert telegram_text(pos(), Problem(NO_STOP, "x")).startswith("⚠️ Posizione senza protezione")
