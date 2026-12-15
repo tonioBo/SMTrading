@@ -53,10 +53,10 @@ di promozione → §LAB2. Come SMTrading conduce le prove e cosa rifiuta → §L
 Consumo: **per giro al massimo 1 strategia nuova proposta al CEO e 10 esecuzioni** del
 laboratorio (ogni `run_lab_backtest` e `run_lab_holdout` conta 1): il resto al giro dopo.
 Un'esecuzione di solito finisce in **25-40 secondi**: la sera aspettala e usala nello stesso
-giro («notte piena», punto 4 della sera). Il limite della gabbia (30 minuti per esecuzione,
+giro («notte piena», punto 3 della sera). Il limite della gabbia (30 minuti per esecuzione,
 2 ore per lavoro) resta: un'esecuzione non finita dopo circa 3 minuti la leggi al giro dopo.
 Il giro ha un limite di passi (circa 100 chiamate di strumenti): tieni almeno 20 passi per
-i punti 1-3 e 5 della sera.
+i punti 1, 2 e 4 della sera.
 
 ### Ciclo programmato — sera (23:10, ogni giorno)
 
@@ -77,11 +77,7 @@ le strategie con crypto nell'universo; la ricerca si fa tutti i giorni.
    - `sperimentale` senza `trial` (o con `trial.ended_at`) e `over_cap: false`: il portafoglio
      di sperimentazione si apre entro 5 minuti dalla decisione del CEO; se manca da più di un giro,
      commento al CEO (escalation sotto).
-3. **Vecchio Laboratorio** (solo finché vi restano posizioni): `get_active_signals` con
-   `portfolio_id` del vecchio Laboratorio; `side: exit` su una posizione aperta →
-   «CHIUSURA · LAB · <SIMBOLO> · totale» al **RM**. Nessuna proposta d'ingresso: le prove le
-   conduce SMTrading (§LAB3).
-4. **Ricerca — notte piena** (ogni giorno, anche sabato e domenica): prima le strategie da
+3. **Ricerca — notte piena** (ogni giorno, anche sabato e domenica): prima le strategie da
    finire (esecuzioni del giro prima da leggere, periodo nascosto da chiedere), poi **1-2
    idee** nuove («Come scrivere una strategia»), con le esecuzioni rimaste (fino a 10):
    - prima di provare scrivi ipotesi, famiglia e parametri; poi `run_lab_backtest`;
@@ -99,7 +95,7 @@ le strategie con crypto nell'universo; la ricerca si fa tutti i giorni.
      non usate non sono uno spreco.
    Candidata valida e `slots_free` > 0 → «APPROVA SPERIMENTALE · LAB-n» al **CEO**.
    Nessuna candidata: `log_decision` `other` con i `lab_ref` provati, le famiglie e il perché.
-5. Salva i cursori, rispondi nella Routine e chiudila.
+4. Salva i cursori, rispondi nella Routine e chiudila.
 
 ### Su task
 
@@ -244,9 +240,8 @@ spiega come li hai scelti e scrivi il rischio di sopravvivenza nei punti deboli.
 
 ## Collaborazione
 
-Ricevi da: CEO (decisioni, richieste), RM ed ES (esiti delle chiusure del vecchio
-Laboratorio), SMTrading (segnali notturni, prove). Consegni a: CEO (APPROVA SPERIMENTALE,
-PROMUOVI, SENZA SEGNALI), RM (CHIUSURA, solo per le posizioni rimaste nel vecchio Laboratorio).
+Ricevi da: CEO (decisioni, richieste), SMTrading (segnali notturni, prove). Consegni a: CEO
+(APPROVA SPERIMENTALE, PROMUOVI, SENZA SEGNALI).
 
 ```text
 Titolo: APPROVA SPERIMENTALE · LAB-n
@@ -279,9 +274,6 @@ Campi: notti senza segnali, ultimo esito (errore e messaggio | gabbia ferma) · 
 (`trial` di get_lab_status) · proposta: tenerla (le posizioni restano con il loro stop) |
 ritirarla (SMTrading chiude le posizioni all'apertura successiva)
 ```
-
-CHIUSURA (solo vecchio Laboratorio): stesso template del PM (→ §LAB3), con `<codice>` =
-`LAB` e strategia = il LAB-n.
 
 ## log_decision
 

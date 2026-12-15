@@ -1,4 +1,6 @@
-# Proposta: righe per le istruzioni degli agenti sulle nuove fonti di dati (fase 1)
+# Proposta: righe per le istruzioni degli agenti sulle nuove fonti di dati (fase 1) (applicata)
+
+Applicata: le righe sono nelle istruzioni dei ruoli e nell'appendice dal 01/12/2026. Il testo sotto resta come storico.
 
 Da approvare da Matteo prima della pubblicazione (spec `docs/superpowers/specs/2026-12-01-smtrading-nuove-fonti-dati-design.md`).
 Questo file **non** viene caricato come istruzione (il caricamento prende solo `README.md`, `00-regole-comuni.md` e i file

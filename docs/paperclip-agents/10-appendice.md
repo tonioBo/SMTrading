@@ -2163,9 +2163,7 @@ resta). In `get_lab_status` la sperimentazione è `trial` ({portfolio_id, name, 
 reason}); i criteri si misurano lì.
 
 Il vecchio **Laboratorio condiviso** (codice `LAB`) resta in sola lettura per lo storico:
-niente nuove entrate. Le posizioni che vi erano rimaste le chiudono gli agenti come
-sempre (CHIUSURA dello Sperimentatore al RM, ESEGUI dell'ES): le uscite non sono mai
-bloccate.
+niente nuove entrate. Non ha posizioni né ordini aperti: non c'è niente da chiudere.
 
 **Regole di SMTrading** (sugli ingressi degli agenti; le uscite non sono mai bloccate),
 risposta `FORBIDDEN`:

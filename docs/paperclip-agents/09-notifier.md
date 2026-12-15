@@ -131,8 +131,7 @@ Buongiorno – piano di oggi 17/11
 Notizie: NVDA presenta i conti stasera dopo la chiusura (fonte SMTrading); tono prudente sul tech.
 ‹nome A›: nessun ingresso finché STR-001 non dà un nuovo incrocio rialzista su SPY/QQQ/DIA.
 ‹nome B›: in contanti, nessuna strategia approvata.
-Obiettivo settimanale: +0,40% su +2% · in linea.
-Obiettivo mensile: +1,10% su +5% · in ritardo (mancano 39,00 €).
+Nessun obiettivo attivo.
 Nessuna azione richiesta.
 ```
 
