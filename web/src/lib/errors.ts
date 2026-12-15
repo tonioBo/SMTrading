@@ -133,3 +133,28 @@ export function errorField(err: unknown): string | null {
   const field = (err.details as { field?: unknown }).field;
   return typeof field === "string" ? field : null;
 }
+
+/** Telegram's descriptions the outbox sees most (telegram/client.py puts them after
+ * «Errore Telegram (codice N):»). */
+const TELEGRAM: Rule[] = [
+  [/message is too long/i, "Messaggio troppo lungo per Telegram"],
+  [/can't parse entities/i, "Formattazione del messaggio non accettata da Telegram"],
+  [/message text is empty/i, "Messaggio vuoto"],
+  [/file is too big|request entity too large/i, "Documento troppo grande per Telegram"],
+  [/bot was blocked|bot was kicked/i, "Il bot è stato bloccato o tolto dal gruppo"],
+];
+
+/**
+ * An outbox error in Italian (revisione 15/12, 1·M9): the server's own texts are already
+ * Italian; Telegram's English description after «Errore Telegram (codice N):» becomes a
+ * known Italian phrase, or just the code, with the original as `detail`.
+ */
+export function telegramError(message: string): { text: string; detail: string | null } {
+  const m = /^(Errore Telegram \(codice \d+\)):\s*(.*)$/s.exec(message);
+  if (!m) return { text: message, detail: null };
+  for (const [pattern, italian] of TELEGRAM) {
+    if (pattern.test(m[2])) return { text: italian, detail: message };
+  }
+  return m[2] ? { text: m[1], detail: message } : { text: message, detail: null };
+}
+

@@ -552,3 +552,20 @@ describe("Notifications · revisione 15/12 (1·I10): the messages list says when
   });
 });
 
+describe("Notifications · revisione 15/12 (1·M9)", () => {
+  it("shows the messages before the connection settings, Telegram's errors in Italian", async () => {
+    server.use(
+      http.get("*/api/telegram/outbox", () =>
+        HttpResponse.json({
+          items: [outboxItem({ id: 9, status: "failed", last_error: "Errore Telegram (codice 400): Bad Request: message is too long", sent_at: null })],
+        }),
+      ),
+    );
+    renderApp("/notifiche");
+    const messages = await screen.findByRole("table", { name: "Ultimi messaggi" });
+    const connection = await screen.findByRole("region", { name: "Collegamento" });
+    expect(messages.compareDocumentPosition(connection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(await within(messages).findByText("Messaggio troppo lungo per Telegram")).toBeInTheDocument();
+  });
+});
+

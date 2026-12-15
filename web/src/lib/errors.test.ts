@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/api/client";
-import { errorDetail, errorMessage, serverText } from "@/lib/errors";
+import { errorDetail, errorMessage, serverText, telegramError } from "@/lib/errors";
 
 const api = (code: string, message: string, status = 400) => new ApiError(status, code, message);
 
@@ -52,3 +52,19 @@ describe("errors · revisione 15/12 (1·I6, 2·I5): the server's English in Ital
     expect(serverText(null, "insufficient buying power").detail).toBe("insufficient buying power");
   });
 });
+
+describe("telegramError (revisione 15/12 1·M9)", () => {
+  it("puts Telegram's English description in Italian, the original in the details", () => {
+    expect(telegramError("Errore Telegram (codice 400): Bad Request: message is too long")).toEqual({
+      text: "Messaggio troppo lungo per Telegram",
+      detail: "Errore Telegram (codice 400): Bad Request: message is too long",
+    });
+    expect(telegramError("Errore Telegram (codice 400): Bad Request: can't parse entities: x")).toEqual({
+      text: "Formattazione del messaggio non accettata da Telegram",
+      detail: "Errore Telegram (codice 400): Bad Request: can't parse entities: x",
+    });
+    expect(telegramError("Errore Telegram (codice 502): Bad Gateway").text).toBe("Errore Telegram (codice 502)");
+    expect(telegramError("Token del bot non valido")).toEqual({ text: "Token del bot non valido", detail: null });
+  });
+});
+

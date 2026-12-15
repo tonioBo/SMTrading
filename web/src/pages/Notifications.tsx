@@ -33,7 +33,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { errorField, errorMessage } from "@/lib/errors";
+import { ErrorDetails } from "@/components/ErrorText";
+import { errorField, errorMessage, telegramError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 import { AdminFieldset, AdminOnly } from "@/components/AdminOnly";
 
@@ -382,7 +383,20 @@ function OutboxSection() {
       cell: (m) => <Badge variant={STATUS[m.status]?.variant ?? "outline"}>{STATUS[m.status]?.label ?? m.status}</Badge>,
     },
     { key: "attempts", header: "Tentativi", align: "right", cell: (m) => <span className="num">{m.attempts}</span> },
-    { key: "error", header: "Errore", cell: (m) => (m.last_error ? <span className="text-xs text-loss">{m.last_error}</span> : "—") },
+    {
+      key: "error",
+      header: "Errore",
+      cell: (m) => {
+        if (!m.last_error) return "—";
+        const { text, detail } = telegramError(m.last_error);
+        return (
+          <div className="text-xs text-loss">
+            {text}
+            {detail && <ErrorDetails text={detail} />}
+          </div>
+        );
+      },
+    },
     {
       key: "actions",
       header: <span className="sr-only">Azioni</span>,
@@ -531,14 +545,15 @@ export default function Notifications() {
       <PageHeader title="Notifiche" />
       {isError && <p className="text-loss">Impossibile caricare le impostazioni di Telegram</p>}
       {isLoading && <p className="text-sm text-muted">Caricamento…</p>}
+      {/* revisione 15/12 (1·M9): the day's messages first, the settings after them */}
+      <OutboxSection />
+      <DecisionsSection />
       {data && (
         <AdminFieldset>
           <ConnectionSection settings={data} />
         </AdminFieldset>
       )}
       <GuideSection settings={data} />
-      <OutboxSection />
-      <DecisionsSection />
     </div>
   );
 }
