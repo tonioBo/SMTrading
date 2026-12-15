@@ -494,7 +494,10 @@ async def test_real_money_symbols_held_open_orders_and_signals(db_session, redis
     """The titles whose news are read first: held on a real-money portfolio, with an open order there (any side), or
     with an entry signal of a real-money strategy; never those of a simulated portfolio, nor a closed order's."""
     p = await held(db_session, "TSLA")
-    await held(db_session, "AAPL", live=False)
+    paper_held = await portfolio(db_session, live=False, code="SIM2")
+    await instrument(db_session, "AAPL")
+    db_session.add(Position(portfolio_id=paper_held.id, symbol="AAPL", qty=D(5), avg_price=D(100)))
+    await db_session.flush()
     await entry_order(db_session, p, "MSFT", side=OrderSide.sell)
     await entry_order(db_session, p, "AMD", status=OrderStatus.filled)
     paper = await portfolio(db_session, live=False, code="SIM")

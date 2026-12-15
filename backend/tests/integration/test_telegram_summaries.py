@@ -740,7 +740,9 @@ async def test_goal_line_in_daily_and_weekly(maker):
     line = ("🎯 Obiettivo settimanale +2%: 1.000,00 → 1.020,00 € — attuale 1.004,20 € "
             "(+0,42%) · in ritardo")
     assert _goal(daily) == [line] and _goal(weekly) == [line]
-    assert daily.split("\n")[2] == line  # right under the counts
+    lines = daily.split("\n")
+    assert lines[1].startswith("Dalle 18:00 di ")  # review 15/12: the window of the daily, under the title
+    assert lines[lines.index(line) - 1].startswith("Ordini eseguiti:")  # right under the counts
 
 
 async def test_goal_off_custom_pct_and_missing_data(maker):

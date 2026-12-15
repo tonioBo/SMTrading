@@ -198,7 +198,8 @@ async def test_ticks_of_a_delayed_provider_still_make_minute_bars(env):
     never touched."""
     sm, redis = env
     t = datetime(2026, 12, 14, 10, 0, tzinfo=UTC)
-    await redis.set(jobs.CURSOR_KEY, (t + timedelta(minutes=2)).isoformat())  # the cursor already passed t-15
+    # the previous pass (at t+3) moved the cursor to t+1, long past the minute of the late ticks
+    await redis.set(jobs.CURSOR_KEY, (t + timedelta(minutes=1)).isoformat())
     late = t - timedelta(minutes=13)
     async with sm() as s:
         await s.execute(text(
