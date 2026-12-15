@@ -1,7 +1,8 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/api/client";
-import { CONNECTED_POLL_MS, LIVE_REFETCH_MS, dashboardKey, isDashboardEvent } from "@/api/hooks/dashboard";
+import { CONNECTED_POLL_MS, LIVE_REFETCH_MS, dashboardKey, isDashboardEvent, recentExecutionsKey } from "@/api/hooks/dashboard";
+import { openPositionsKey } from "@/api/hooks/positions";
 import type {
   BrokerFeeRequest,
   CashMove,
@@ -266,10 +267,17 @@ export function usePatchPortfolio(id: string) {
 }
 
 export function useCancelOrder(portfolioId: string) {
+  const qc = useQueryClient();
   const invalidate = useInvalidatePortfolio(portfolioId);
   return useMutation({
     mutationFn: (orderId: string) => apiFetch<Order>(`/api/orders/${orderId}/cancel`, { method: "POST" }),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      invalidate();
+      // revisione 15/12 (1·M2): a canceled stop leaves the protection of «Posizioni» and
+      // «Ultimi eseguiti» too, not after their next poll
+      void qc.invalidateQueries({ queryKey: openPositionsKey });
+      void qc.invalidateQueries({ queryKey: recentExecutionsKey });
+    },
   });
 }
 

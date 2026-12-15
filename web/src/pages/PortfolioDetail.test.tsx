@@ -1274,6 +1274,21 @@ describe("PortfolioDetail · revisione 15/12", () => {
     expect(within(row).getByText("insufficient buying power")).toBeInTheDocument();
   });
 
+  it("cancelling says a real order is at the broker and refreshes positions and executions (M2, M3)", async () => {
+    current = { ...portfolio, mode: "reale", live_state: "armed", mode_label: "🔴 Alpaca · reale" };
+    const user = await openTab("Ordini");
+    queryClient!.setQueryData(["positions", "open"], { positions: [] });
+    queryClient!.setQueryData(["recent-executions"], { items: [] });
+    const table = await screen.findByRole("table", { name: "Ordini" });
+    await user.click(await within(table).findByRole("button", { name: "Annulla" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("ordine reale al broker");
+    await user.click(within(dialog).getByRole("button", { name: "Annulla ordine" }));
+    await waitFor(() => expect(canceled).toEqual(["o1"]));
+    await waitFor(() => expect(queryClient!.getQueryState(["positions", "open"])?.isInvalidated).toBe(true));
+    expect(queryClient!.getQueryState(["recent-executions"])?.isInvalidated).toBe(true);
+  });
+
   it("says when the orders are cut and loads more (I10)", async () => {
     const limits: (string | null)[] = [];
     server.use(

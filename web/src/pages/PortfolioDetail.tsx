@@ -400,7 +400,7 @@ function Orders({ portfolio, readOnly }: { portfolio: Portfolio; readOnly: boole
           open
           onOpenChange={(o) => !o && setTarget(null)}
           title="Annullare l'ordine?"
-          description={`${target.side === "buy" ? "Acquisto" : "Vendita"} ${target.symbol}`}
+          description={`${target.side === "buy" ? "Acquisto" : "Vendita"} ${target.symbol}${real ? " · 🔴 ordine reale al broker" : ""}`}
           confirmLabel="Annulla ordine"
           destructive
           pending={cancel.isPending}
