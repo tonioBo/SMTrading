@@ -164,6 +164,25 @@ function RankList({
   );
 }
 
+const GOAL_KEY = "smt.andamento.obiettivo";
+
+/** Whether the last answer offered the goal (true when unknown: the goal's period first). */
+function rememberedGoal(): boolean {
+  try {
+    return localStorage.getItem(GOAL_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function rememberGoal(on: boolean) {
+  try {
+    localStorage.setItem(GOAL_KEY, on ? "1" : "0");
+  } catch {
+    // private mode: asked twice, as before
+  }
+}
+
 /**
  * Owner 09/12, only the real accounts: with no portfolio counted in the totals but
  * real-money ones (the dashboard now lists only those), the card is «Conti reali»: their
@@ -186,15 +205,23 @@ function RankList({
  */
 export function TotalTrendCard() {
   const [range, setRange] = useState<EquityHistoryRange>("goal");
-  // the last answer's: the buttons stay put while another range loads
-  const [withGoal, setWithGoal] = useState(true);
+  // the last answer's: the buttons stay put while another range loads. Revisione 15/12
+  // (1·I8): remembered between openings, so with only real accounts (no goal offered) the
+  // Plancia asks «3m» at once instead of «goal» and then «3m»
+  const [withGoal, setWithGoalState] = useState(rememberedGoal);
+  const setWithGoal = (on: boolean) => {
+    setWithGoalState(on);
+    rememberGoal(on);
+  };
   const active = range === "goal" && !withGoal ? "3m" : range;
-  const { data, isLoading, isError } = useEquityHistory(active);
+  const { data, isLoading, isError } = useEquityHistory(active, undefined, { keepPrevious: true });
   if (data && goalOffered(data) !== withGoal) setWithGoal(goalOffered(data));
   const ranges = withGoal ? TOTAL_TREND_RANGES : EQUITY_HISTORY_RANGES;
+  // the answer's own range: the previous one while the next loads
+  const shown = data?.range ?? active;
   const view = useMemo(
-    () => (data ? trendView(data, active) : null),
-    [data, active],
+    () => (data ? trendView(data, shown) : null),
+    [data, shown],
   );
 
   return (
