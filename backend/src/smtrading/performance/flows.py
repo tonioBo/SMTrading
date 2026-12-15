@@ -10,7 +10,7 @@ definition for the «Andamento» chart, the reports (`reports.period`) and the g
   left; a portfolio born in the period never shows a huge percentage), return = change /
   capital."""
 
-from datetime import datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -80,14 +80,37 @@ async def fixed_rates(sessionmaker: Any, qs: Any) -> FixedRates:
     return FixedRates(rates)
 
 
+async def _rate(qs: Any, ccy: str, day: date | None) -> Decimal | None:
+    """`ccy` to EUR: today's rate (`day` None) or the reference rate of `day`
+    (`get_fx_rate_on`, the ECB rate as the goals' benchmark reads it); None when it
+    cannot be read (no `qs`, a source without dated rates, a provider error)."""
+    if ccy == EUR:
+        return Decimal(1)
+    if qs is None:
+        return None
+    try:
+        if day is None:
+            return Decimal(await qs.get_fx_rate(ccy, EUR))
+        on = getattr(qs, "get_fx_rate_on", None)
+        return None if on is None else Decimal(await on(ccy, EUR, day))
+    except SMTError:
+        return None
+
+
 async def portfolio_flows(session: AsyncSession, qs: Any, series: dict[UUID, list[Point]],
-                          now: datetime) -> dict[UUID, list[dict[str, Any]] | None]:
+                          now: datetime, *, dated: bool = False,
+                          ) -> dict[UUID, list[dict[str, Any]] | None]:
     """Each portfolio's deposits and withdrawals after its first point up to `now`
     ([{ts, eur}], one per journal, in EUR at today's rate as `risk.daily_loss.
     net_cash_flows_eur` values them; a reversal of one counts too): what the client takes
     out of the change so a deposit is not a gain. None for a portfolio whose currency has
     no rate (`qs` None: only EUR is valued). Only the first point of each series is read
-    (the TV chart passes just that)."""
+    (the TV chart passes just that).
+
+    `dated` (rilettura 15/12 point 1, the time-weighted statistics of
+    `performance.service`): each flow at the rate of its own UTC day instead of today's,
+    as the snapshots around it were valued at the rate of their time; a flow whose day
+    has no rate makes the portfolio None, never valued at today's rate."""
     firsts = {pid: pts[0][0] for pid, pts in series.items() if pts}
     if not firsts:
         return {}
@@ -107,17 +130,16 @@ async def portfolio_flows(session: AsyncSession, qs: Any, series: dict[UUID, lis
         .group_by(Account.portfolio_id, Journal.id, Journal.created_at, Account.asset)
         .order_by(Journal.created_at, Journal.id))).all()
     out: dict[UUID, list[dict[str, Any]] | None] = {pid: [] for pid in firsts}
-    rates: dict[str, Decimal | None] = {EUR: Decimal(1)}
+    rates: dict[tuple[str, date | None], Decimal | None] = {}
     for pid, _, ts, ccy, qty in rows:
         if ts <= firsts[pid] or out[pid] is None:
             continue
-        if ccy not in rates:
-            try:
-                rates[ccy] = None if qs is None else Decimal(await qs.get_fx_rate(ccy, EUR))
-            except SMTError:
-                rates[ccy] = None
-        if rates[ccy] is None:
+        key = (ccy, ts.astimezone(UTC).date() if dated else None)
+        if key not in rates:
+            rates[key] = await _rate(qs, ccy, key[1])
+        rate = rates[key]
+        if rate is None:
             out[pid] = None
             continue
-        out[pid].append({"ts": ts, "eur": _eur(Decimal(qty) * rates[ccy])})
+        out[pid].append({"ts": ts, "eur": _eur(Decimal(qty) * rate)})
     return out

@@ -175,6 +175,7 @@ class MemoQuoteSource:
         self._quotes: dict[str, Quote] = {}
         self._failed: dict[str, SMTError] = {}
         self._fx: dict[tuple[str, str], Decimal] = {}
+        self._fx_on: dict[tuple[str, str, date], Decimal] = {}
         self._frozen = False
 
     @classmethod
@@ -220,6 +221,21 @@ class MemoQuoteSource:
                 raise self._frozen_miss("fx rate", base=key[0], quote=key[1])
             self._fx[key] = await self._qs.get_fx_rate(*key)
         return self._fx[key]
+
+    async def get_fx_rate_on(self, base: str, quote: str, day: date) -> Decimal:
+        """The reference rate of `day` from the wrapped source (PROVIDER_UNAVAILABLE when
+        it has no dated rates); memoized like today's rates."""
+        key = (base.upper(), quote.upper(), day)
+        if key[0] == key[1]:
+            return Decimal(1)
+        if key not in self._fx_on:
+            if self._frozen:
+                raise self._frozen_miss("fx rate", base=key[0], quote=key[1])
+            on = getattr(self._qs, "get_fx_rate_on", None)
+            if on is None:
+                raise _unavailable("dated fx rate unavailable", base=key[0], quote=key[1])
+            self._fx_on[key] = await on(key[0], key[1], day)
+        return self._fx_on[key]
 
     async def get_calendar(
         self, symbols: list[str], start: date, end: date

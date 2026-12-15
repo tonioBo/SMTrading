@@ -6,8 +6,12 @@
   equal buckets of consecutive points, keeping the last point of each bucket;
 - owner 15/12 (revisione 1·G1, Reale USA read +558% with its deposits): the statistics are
   net of the external cash flows (deposits, withdrawals and a reversal of one), the same
-  flows as the «Andamento» chart (`performance.flows.portfolio_flows`, in EUR at today's
-  rate through the caller's quote source `qs`), time-weighted: between two consecutive
+  flows as the «Andamento» chart (`performance.flows.portfolio_flows`), each in EUR at
+  the reference rate of its own day (`dated`: rilettura 15/12 point 1, the snapshots
+  around it were valued at the rate of their time, and today's rate put the difference
+  into the 5-minute period of the flow, which the Dietz weight then amplified; the chart
+  nets the flows additively and keeps today's rate) through the caller's quote source
+  `qs` (`get_fx_rate_on`), time-weighted: between two consecutive
   snapshots a and b with the flows F_i in (a.ts, b.ts], the period return is the
   Modified Dietz one, (b - a - sum F_i) / (a + sum w_i F_i) with w_i the share of the
   period left after the flow (b.ts - F_i.ts) / (b.ts - a.ts) (snapshots every 5 minutes:
@@ -20,8 +24,8 @@
 - `sharpe`: mean / sample standard deviation of the day-over-day returns of the
   `day_open` snapshots in the period (net of the flows between them, the same way),
   x sqrt(252); None with fewer than 3 day_open points or a zero deviation.
-- Flows that cannot be valued (a currency without a rate, or no `qs` and a flow not in
-  EUR): the three statistics are None, never a deposit read as a gain.
+- Flows that cannot be valued (a currency without a rate of the flow's day, or no `qs`
+  and a flow not in EUR): the three statistics are None, never a deposit read as a gain.
 
 The statistics are computed on every snapshot of the period (periodic and day_open), not
 on the downsampled series; the series is the equity as it is. Ratios are Decimal
@@ -152,7 +156,7 @@ async def _flows(session: AsyncSession, qs: Any, portfolio_id: UUID,
     if len(rows) < 2:
         return []
     return (await portfolio_flows(session, qs, {portfolio_id: [(rows[0][0], rows[0][2])]},
-                                  rows[-1][0])).get(portfolio_id, [])
+                                  rows[-1][0], dated=True)).get(portfolio_id, [])
 
 
 def downsample[T](points: list[T], limit: int = MAX_SERIES_POINTS) -> list[T]:

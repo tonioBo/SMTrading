@@ -155,8 +155,13 @@ async def _flow(session, portfolio_id, amount, *, asset="EUR"):
 
 
 class _Rates:
+    """0.5 EUR per USD, today and on any day."""
+
     async def get_fx_rate(self, base, quote):
         return {"EUR": D(1), "USD": D("0.5")}[base]
+
+    async def get_fx_rate_on(self, base, quote, day):
+        return await self.get_fx_rate(base, quote)
 
 
 async def test_a_deposit_in_the_middle_is_not_a_return(db_session, portfolio):
@@ -216,6 +221,50 @@ async def test_a_flow_before_the_window_is_left_out(db_session, portfolio):
     await _snap(db_session, pid, t + timedelta(days=2), "103", day_open=True)
     perf = await get_performance(db_session, pid, "1m", now=t + timedelta(days=3))
     assert perf["return_pct"] == D("3.0000")
+
+
+class _MovedRates:
+    """The dollar was worth 0.8 € on the day of the flow, 0.5 € today."""
+
+    def __init__(self, dated: bool = True) -> None:
+        self.dated = dated
+
+    async def get_fx_rate(self, base, quote):
+        return {"EUR": D(1), "USD": D("0.5")}[base]
+
+    async def get_fx_rate_on(self, base, quote, day):
+        if not self.dated:
+            raise SMTError(ErrorCode.PROVIDER_UNAVAILABLE, "no dated rate", {})
+        return {"EUR": D(1), "USD": D("0.8")}[base]
+
+
+async def test_a_usd_deposit_is_valued_at_the_rate_of_its_day(db_session, portfolio):
+    """Rilettura 15/12 point 1: an empty account, 1000 USD deposited (800 € that day,
+    500 € at today's rate) 3 s before the next snapshot, 800 € after (no gain). At
+    today's rate the period read (800 - 500) / (500 x 3/300) = +6000%; at the rate of the
+    day it is 0."""
+    pid = portfolio.id
+    t = await _flow(db_session, pid, "1000", asset="USD")
+    await _snap(db_session, pid, t - timedelta(seconds=297), "0", day_open=True)
+    await _snap(db_session, pid, t + timedelta(seconds=3), "800")
+    now = t + timedelta(days=1)
+    perf = await get_performance(db_session, pid, "all", now=now, qs=_MovedRates())
+    assert perf["return_pct"] == D("0.0000")
+    assert perf["max_drawdown_pct"] == D("0.0000")
+    assert await return_pcts(db_session, [pid], "all", now=now, qs=_MovedRates()) == {
+        pid: D("0.0000")}
+
+
+async def test_a_usd_flow_without_the_rate_of_its_day_gives_no_figures(db_session, portfolio):
+    """Today's rate is there but not the one of the flow's day: no number, never one at
+    today's rate."""
+    pid = portfolio.id
+    t = await _flow(db_session, pid, "1000", asset="USD")
+    await _snap(db_session, pid, t - timedelta(seconds=297), "0", day_open=True)
+    await _snap(db_session, pid, t + timedelta(seconds=3), "808")
+    perf = await get_performance(db_session, pid, "all", now=t + timedelta(days=1),
+                                 qs=_MovedRates(dated=False))
+    assert (perf["return_pct"], perf["max_drawdown_pct"], perf["sharpe"]) == (None,) * 3
 
 
 def test_stats_chain_the_periods_between_flows():
