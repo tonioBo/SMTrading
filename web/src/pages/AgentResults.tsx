@@ -234,7 +234,14 @@ function TeamCard({ team }: { team: AgentResultsTeam }) {
             <Usd value={team.cost_usd} />
           </Tile>
           <Tile label="Risultato per 1 $ di costo">
-            {team.pnl_per_usd == null ? <span className="num text-muted">—</span> : <Pnl value={team.pnl_per_usd} />}
+            {/* revisione 15/12 (1·M8): euro of result on a dollar of cost, said in words */}
+            {team.pnl_per_usd == null ? (
+              <span className="num text-muted">—</span>
+            ) : (
+              <>
+                <Pnl value={team.pnl_per_usd} /> <span className="text-sm font-normal text-muted">ogni 1 $</span>
+              </>
+            )}
           </Tile>
           <Tile label="Costo per ordine eseguito">
             <Usd value={team.cost_per_order_usd} />
