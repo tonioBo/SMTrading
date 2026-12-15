@@ -61,6 +61,7 @@ from smtrading.admin.routes_risk import emergency_router as risk_emergency_route
 from smtrading.admin.routes_risk import router as risk_router
 from smtrading.admin.routes_roadmap import router as roadmap_router
 from smtrading.admin.routes_sensori_pc import router as sensori_pc_router
+from smtrading.admin.routes_signals import SignalsWarmer
 from smtrading.admin.routes_signals import router as signals_router
 from smtrading.admin.routes_storico import router as storico_router
 from smtrading.admin.routes_strategies import router as strategies_router
@@ -217,6 +218,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
         # ERROR/CRITICAL records per logger (uvicorn's too), for the system sentinel
         error_counter = errorlog.install("api", extra_loggers=("uvicorn",))
         error_flush = asyncio.create_task(errorlog.flusher(resources.redis, error_counter))
+        warmer: asyncio.Task | None = None
         try:
             async with httpx.AsyncClient() as http:
                 if runtime_factory is not None:
@@ -227,6 +229,9 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
                     storico.install(sessionmaker, resources.redis, process="api")
                 set_runtime(runtime)
                 app.state.mcp_runtime = runtime
+                if runtime.router is not None:  # get_active_signals' cache warm in the agents' hours
+                    warmer = asyncio.create_task(
+                        SignalsWarmer(sessionmaker, runtime.router, resources.redis).run())
                 flow_pulses.install(resources.redis)  # the per-minute totals of the river (flow.pulses)
                 etoro_marks.install(resources.redis)  # eToro's position prices (brokers.etoro_marks)
                 app.state.sessionmaker = sessionmaker
@@ -234,6 +239,8 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
                 async with mcp.session_manager.run():
                     yield
         finally:
+            if warmer is not None:
+                warmer.cancel()
             closures.cancel()
             calendars.cancel()
             error_flush.cancel()

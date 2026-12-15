@@ -249,10 +249,10 @@ def _query(tipo: str, day: date) -> tuple[str, dict[str, Any]]:
         sql = ("SELECT symbol, day, ts, open, high, low, close, volume, provider FROM bars_1d WHERE day = :d "
                "ORDER BY symbol")
         return sql, {"d": day}
-    if tipo == "1m":
-        sql = ("SELECT symbol, ts, open, high, low, close, volume, provider FROM bars_1m WHERE ts >= :a AND ts < :b "
-               "ORDER BY ts, symbol")
-        return sql, {"a": a, "b": b}
+    if tipo == "1m":  # `s`: the symbols of the day's partition (`minute_symbols`), filled by `send_day`
+        sql = ("SELECT symbol, ts, open, high, low, close, volume, provider FROM bars_1m "
+               "WHERE symbol = ANY(CAST(:s AS varchar[])) AND ts >= :a AND ts < :b ORDER BY ts, symbol")
+        return sql, {"a": a, "b": b, "s": []}
     sql = ("SELECT symbol, ts, bid, ask, last, volume, provider FROM price_ticks WHERE ts >= :a AND ts < :b "
            "ORDER BY ts, symbol")
     return sql, {"a": a, "b": b}
@@ -270,6 +270,67 @@ def row_of(tipo: str, r: Any) -> dict[str, Any]:
     out.update({"t": r.ts.isoformat(), "o": _n(r.open), "h": _n(r.high), "l": _n(r.low), "c": _n(r.close),
                 "v": _n(r.volume), "fornitore": r.provider})
     return out
+
+
+# The minute day read through the primary key (symbol, ts) (revisione velocità 15/12/2026): the backfill writes the
+# rows symbol by symbol, so they are not in time order (correlation of ts -0.07) and the BRIN on ts makes the old
+# `ts` range read scan two thirds of the month partition (228k pages, 1.8 GB, for a day of 24/11). The symbols are
+# every symbol of the day's partition (a skip scan of its primary key: one index descent per symbol), a superset of
+# the day's, so the rows read are exactly the old ones; the planner, misled by the BRIN's estimate, still prefers
+# it (or a sequential scan) for an array of thousands of symbols: both off in the export's transaction (measured
+# on 24/11: 48k pages instead of 228k; the sort in memory, MINUTE_WORK_MEM, instead of on disk).
+MINUTE_WORK_MEM = "256MB"
+_SKIP_SCAN = """
+WITH RECURSIVE s(symbol) AS (
+    (SELECT symbol FROM {t} ORDER BY symbol LIMIT 1)
+    UNION ALL
+    SELECT (SELECT b.symbol FROM {t} b WHERE b.symbol > s.symbol ORDER BY b.symbol LIMIT 1) FROM s
+    WHERE s.symbol IS NOT NULL)
+SELECT symbol FROM s WHERE symbol IS NOT NULL
+"""
+
+
+async def minute_symbols(session: AsyncSession, day: date) -> list[str]:
+    """Every symbol with minute bars in the partition that holds `day` (its month's, else the default one)."""
+    have = await partitions.existing(session)
+    name = partitions.month_name("bars_1m", day)
+    table = name if name in have else "bars_1m_default"
+    if table not in have:
+        return []
+    return list((await session.scalars(text(_SKIP_SCAN.format(t=table)))).all())
+
+
+async def _minute_read(session: AsyncSession, day: date, params: dict[str, Any]) -> None:
+    """Prepare the export's transaction for a minute day: the symbols in `params`, the planner on the key."""
+    for setting in ("SET LOCAL enable_seqscan = off", "SET LOCAL enable_bitmapscan = off", "SET LOCAL jit = off",
+                    f"SET LOCAL work_mem = '{MINUTE_WORK_MEM}'"):
+        await session.execute(text(setting))
+    params["s"] = await minute_symbols(session, day)
+
+
+# the days with daily bars in [a, b]: one index descent per day on ix_bars_1d_day (migration 0087), instead of a
+# `SELECT DISTINCT day` that read every year's partition whole at every pass (1 s, about 1.5 GB)
+_DAYS_1D = """
+WITH RECURSIVE d(day) AS (
+    SELECT min(day) FROM bars_1d WHERE day >= :a AND day <= :b
+    UNION ALL
+    SELECT (SELECT min(b.day) FROM bars_1d b WHERE b.day > d.day AND b.day <= :b) FROM d WHERE d.day IS NOT NULL)
+SELECT day FROM d WHERE day IS NOT NULL
+"""
+
+
+DAY_INDEX = "ix_bars_1d_day"
+_DISTINCT_DAYS = "SELECT DISTINCT day FROM bars_1d WHERE day >= :a AND day <= :b"
+
+
+async def days_with_bars_1d(session: AsyncSession, first: date, last: date) -> set[date]:
+    """The days with daily bars in [first, last]; without a valid DAY_INDEX (migration not applied, an index build
+    interrupted) the old full read, never thousands of them."""
+    valid = await session.scalar(text(
+        "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = :n"),
+        {"n": DAY_INDEX})
+    sql = _DAYS_1D if valid else _DISTINCT_DAYS
+    return set((await session.scalars(text(sql), {"a": first, "b": last})).all())
 
 
 async def has_data(session: AsyncSession, tipo: str, day: date) -> bool:
@@ -334,6 +395,8 @@ async def send_day(sessionmaker: async_sessionmaker[AsyncSession], client: httpx
         return r
 
     async with sessionmaker() as session:
+        if tipo == "1m":
+            await _minute_read(session, day, params)
         stream = await session.stream(text(sql).execution_options(yield_per=FETCH), params)
         async for batch in stream.partitions(FETCH):
             for line in await asyncio.to_thread(encode_batch, tipo, batch):
@@ -402,8 +465,7 @@ async def plan(session: AsyncSession, tipo: str, now: datetime, limit: int) -> l
     sent = {r.giorno: r for r in (await session.scalars(select(StoricoSend).where(StoricoSend.tipo == tipo))).all()}
     days_1d: set[date] | None = None
     if tipo == "1d":
-        days_1d = set((await session.scalars(text("SELECT DISTINCT day FROM bars_1d WHERE day >= :a AND day <= :b"),
-                                             {"a": first, "b": last})).all())
+        days_1d = await days_with_bars_1d(session, first, last)
     out: list[tuple[date, int]] = []
     corrections: list[tuple[date, int]] = []  # 1d: after the days never sent
     day = last

@@ -43,7 +43,7 @@ from smtrading.mcp.dto import (
     parse_ts,
     quote_dto,
 )
-from smtrading.mcp.instruments import ensure_instrument
+from smtrading.mcp.instruments import DISCOVER_CAP_S, discover_many, ensure_instrument
 from smtrading.mcp.runtime import ToolCtx, run_tool
 from smtrading.newsllm import agenti as news_agenti
 from smtrading.portfolios.models import live_portfolio_ids
@@ -210,11 +210,14 @@ async def _get_quote(ctx: ToolCtx, symbols: Any) -> dict:
     syms = _symbols(symbols)
     router = _router(ctx)
     refused: dict[str, dict] = {}
-    for sym in syms:  # unknown symbols are added on demand, one refusal per symbol
-        try:
-            await ensure_instrument(ctx, sym)
-        except SMTError as e:
+    # unknown symbols are added on demand (together, within DISCOVER_CAP_S), one refusal per symbol
+    no, pending = await discover_many(ctx, syms, cap_s=DISCOVER_CAP_S)
+    for sym in syms:
+        if (e := no.get(canonical_symbol(sym))) is not None:
             refused[sym] = {"error": str(e.code), "message": e.message}
+        elif canonical_symbol(sym) in pending:
+            refused[sym] = {"error": str(ErrorCode.PROVIDER_UNAVAILABLE),
+                            "message": "simbolo in aggiunta al catalogo: riprova tra poco"}
     todo = [s for s in syms if s not in refused]
     found: dict[str, Any] = {}
 
