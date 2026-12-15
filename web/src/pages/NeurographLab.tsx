@@ -5,6 +5,7 @@
  * Risk measures only: the page places no order. Below, «Strumenti esposti agli agenti» (the tools that call Sestante
  * and their use) and «Raccolta per il Sestante»: the market data forwarded to Sestante.
  */
+import { useIsAdmin, useMe } from "@/api/hooks/auth";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiError } from "@/api/client";
@@ -144,12 +145,30 @@ function OddsTiles({ o }: { o: BracketOdds }) {
   );
 }
 
+/** revisione 15/12 (2·M3): the menu hides it from a viewer, and so does the page (no 403s) */
 export default function NeurographLab() {
+  const admin = useIsAdmin();
+  const me = useMe();
+  if (me.isLoading) return <PageHeader title="Sestante · prova degli strumenti" />;
+  if (!admin) {
+    return (
+      <>
+        <PageHeader title="Sestante · prova degli strumenti" />
+        <p className="text-sm text-muted">Questa pagina è riservata agli amministratori.</p>
+      </>
+    );
+  }
+  return <SestanteLab />;
+}
+
+function SestanteLab() {
   const [params, setParams] = useSearchParams();
   const symbol = (params.get("simbolo") ?? "").toUpperCase();
   const timeframe = params.get("tf") === "1h" ? "1h" : "1d";
   const horizon = Math.min(20, Math.max(1, Number(params.get("orizzonte")) || 5));
   const [draft, setDraft] = useState(symbol);
+  // the horizon is applied with «Calcola», like the symbol (2·M3: each key asked Sestante)
+  const [horizonDraft, setHorizonDraft] = useState(String(horizon));
   const lab = useNeurographLab(symbol, timeframe, horizon);
   const odds = useBracketOdds(symbol);
   const [side, setSide] = useState<"buy" | "sell">("buy");
@@ -189,7 +208,9 @@ export default function NeurographLab() {
     const s = draft.trim().toUpperCase();
     if (s) {
       odds.reset();
-      set({ simbolo: s });
+      const h = Math.min(20, Math.max(1, Number(horizonDraft) || 5));
+      setHorizonDraft(String(h));
+      set({ simbolo: s, orizzonte: String(h) });
     }
   };
   const ask = (e: FormEvent) => {
@@ -222,7 +243,7 @@ export default function NeurographLab() {
               </select>
             </FormField>
             <FormField label="Orizzonte (barre)">
-              <Input type="number" min={1} max={20} value={horizon} onChange={(e) => set({ orizzonte: e.target.value })} />
+              <Input type="number" min={1} max={20} value={horizonDraft} onChange={(e) => setHorizonDraft(e.target.value)} />
             </FormField>
             <Button type="submit" disabled={!draft.trim()}>Calcola</Button>
           </form>

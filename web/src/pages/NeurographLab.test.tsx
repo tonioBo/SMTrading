@@ -6,7 +6,12 @@ import type { LabAnswer } from "@/api/hooks/neurographLab";
 import { ApiError } from "@/api/client";
 import NeurographLab from "./NeurographLab";
 
-const hooks = vi.hoisted(() => ({ useNeurographLab: vi.fn(), useBracketOdds: vi.fn(), mutate: vi.fn() }));
+const hooks = vi.hoisted(() => ({ useNeurographLab: vi.fn(), useBracketOdds: vi.fn(), mutate: vi.fn(), admin: true }));
+vi.mock("@/api/hooks/auth", async (orig) => ({
+  ...(await orig<typeof import("@/api/hooks/auth")>()),
+  useIsAdmin: () => hooks.admin,
+  useMe: () => ({ isLoading: false, data: { role: hooks.admin ? "admin" : "viewer" } }),
+}));
 vi.mock("@/api/hooks/neurographLab", async (orig) => ({
   ...(await orig<typeof import("@/api/hooks/neurographLab")>()),
   useNeurographLab: hooks.useNeurographLab,
@@ -55,6 +60,7 @@ function page(url = "/sestante?simbolo=AAPL&orizzonte=2") {
 }
 
 beforeEach(() => {
+  hooks.admin = true;
   hooks.mutate.mockReset();
   hooks.useNeurographLab.mockReturnValue({ data: ANSWER, isPending: false, isError: false });
   hooks.useBracketOdds.mockReturnValue({ mutate: hooks.mutate, reset: vi.fn(), isPending: false, isError: false, data: undefined });
@@ -131,3 +137,26 @@ describe("NeurographLab", () => {
     expect(screen.getByTestId("chart")).toHaveTextContent("entry,stop,target");
   });
 });
+
+describe("Sestante · revisione 15/12 (2·M3)", () => {
+  it("a viewer is told the page is for administrators, and Sestante is never asked", () => {
+    hooks.admin = false;
+    hooks.useNeurographLab.mockClear();
+    page();
+    expect(screen.getByText("Questa pagina è riservata agli amministratori.")).toBeInTheDocument();
+    expect(hooks.useNeurographLab).not.toHaveBeenCalled();
+  });
+
+  it("the horizon is applied with «Calcola», not at every key", async () => {
+    const user = userEvent.setup();
+    page();
+    const field = screen.getAllByLabelText("Orizzonte (barre)")[0];
+    await user.clear(field);
+    await user.type(field, "12");
+    expect(hooks.useNeurographLab).not.toHaveBeenCalledWith("AAPL", "1d", 12);
+    expect(hooks.useNeurographLab).not.toHaveBeenCalledWith("AAPL", "1d", 1);
+    await user.click(screen.getByRole("button", { name: "Calcola" }));
+    expect(hooks.useNeurographLab).toHaveBeenLastCalledWith("AAPL", "1d", 12);
+  });
+});
+
