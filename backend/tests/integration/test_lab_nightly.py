@@ -303,3 +303,23 @@ async def test_a_stale_heartbeat_is_a_cage_down_at_once(env):
     assert clock.monotonic() - started < 10
     async with sm() as s:
         assert [n.status for n in await s.scalars(select(LabNight))] == ["gabbia_ferma"]
+
+
+async def test_a_missed_night_is_logged_the_next_day(env, caplog):
+    """Review 15/12: the worker off from 22:40 to midnight loses the lab's night; it is never recovered (past days
+    are not run), but no longer in silence: a WARNING the next day, once."""
+    import logging
+
+    from smtrading.jobs.runs import run_job_once
+
+    sm, _agent_id, _tmp = env
+    before = TODAY - timedelta(days=2)
+    async with sm() as s:
+        await run_job_once(s, "lab.nightly", before.isoformat())  # the job has run before
+        await s.commit()
+    job = LabNightly(sm, clock=lambda: at(10, 0), heartbeat_max_s=5, poll_s=0.05)
+    with caplog.at_level(logging.WARNING, logger="smtrading.lab.nightly"):
+        await job.tick()
+        await job.tick()
+    missed = [r.getMessage() for r in caplog.records if "not run" in r.getMessage()]
+    assert len(missed) == 1 and (TODAY - timedelta(days=1)).isoformat() in missed[0]

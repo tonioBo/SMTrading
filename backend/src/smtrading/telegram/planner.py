@@ -60,6 +60,7 @@ from smtrading.telegram.details import FILL_TYPES, fill_lines
 from smtrading.telegram.outbox import LIVE_CATEGORY, STALE_AFTER, enqueue
 from smtrading.telegram.quiet import is_quiet
 from smtrading.telegram.render import Names, render_activity
+from smtrading.worker.jobstate import job_tick
 
 LIVE_PREFIX = "live."
 FX_TTL_S = 600
@@ -196,7 +197,9 @@ class TelegramPlanner:
 
     async def run(self) -> None:
         while True:
-            if await self.tick() < BATCH:
+            n = await self.tick()
+            await job_tick()  # «Salute del sistema»: a pass (review 15/12)
+            if n < BATCH:
                 await asyncio.sleep(self._interval_s)
 
     def _stale_fx(self, ccys: set[str]) -> set[str]:

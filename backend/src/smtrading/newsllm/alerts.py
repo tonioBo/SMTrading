@@ -38,6 +38,7 @@ The position's result is read from the quote cache (no provider call): «risulta
 
 import logging
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -321,6 +322,7 @@ async def sentinel_alerts(session: AsyncSession, redis: Any, row_ids: list[int],
     told_n = await _summary(session)
     sent = 0
     told = aliased(NewsClassification)
+    late = await _late_in_round(session, redis, row_ids, now=now) if row_ids else 0
     if row_ids:
         cands = (await session.execute(
             select(NewsClassification, NewsRow).join(NewsRow, NewsRow.id == NewsClassification.news_id)
@@ -399,7 +401,105 @@ async def sentinel_alerts(session: AsyncSession, redis: Any, row_ids: list[int],
     await session.flush()
     if sent or told_n:
         log.info("news sentinel: %d alert(s), %d news in a summary", sent, told_n)
-    return {"avvisi": sent, "riepilogo": told_n}
+    out = {"avvisi": sent, "riepilogo": told_n}
+    if late:
+        out["tardive"] = late
+    return out
+
+
+# -- the titles of the real-money accounts, and the grave news that reach them late (review 15/12) ------------------
+
+
+async def real_money_symbols(session: AsyncSession, redis: Any) -> set[str]:
+    """The titles of the real-money accounts (REA, RIT): held (qty ≠ 0), with an open order (FILLABLE_STATUSES, any
+    side), or with an entry signal of a real-money strategy in the cached signals (with `redis`; never computed here).
+    The «storico dati» job reads their news first, every pass; the daily summary lists their late grave news."""
+    real = real_money_portfolio_ids()
+    out = set((await session.scalars(
+        select(Position.symbol).where(Position.portfolio_id.in_(real), Position.qty != 0).distinct())).all())
+    out |= set((await session.scalars(
+        select(Order.symbol).where(Order.portfolio_id.in_(real_money_portfolio_ids()),
+                                   Order.status.in_(FILLABLE_STATUSES)).distinct())).all())
+    if redis is not None:
+        ids = {str(i) for i in await session.scalars(real_money_portfolio_ids())}
+        if ids:
+            from smtrading.admin.routes_signals import cached_signals
+
+            try:
+                body = await cached_signals(redis)
+            except Exception:
+                log.warning("news sentinel: signals cache unreadable", exc_info=True)
+                body = None
+            for g in (body or {}).get("portfolios") or []:
+                if str(g.get("portfolio_id")) not in ids:
+                    continue
+                for st in g.get("strategies") or []:
+                    for row in st.get("symbols") or []:
+                        if row.get("triggered_now") or row.get("triggered_closed"):
+                            sym = str(row.get("symbol") or "").upper()
+                            if sym:
+                                out.add(sym)
+    return {s.upper() for s in out if s}
+
+
+def _late_rows(read_at: Any) -> Any:
+    """Grave, verified, `esito` ok, not told, whose news was older than MAX_AGE when read."""
+    return (select(NewsClassification, NewsRow).join(NewsRow, NewsRow.id == NewsClassification.news_id)
+            .where(NewsClassification.esito == "ok", NewsClassification.avviso.is_(None),
+                   NewsClassification.simbolo.is_not(None),
+                   or_(NewsClassification.grave_modello.is_(True), NewsClassification.grave_regola.is_(True)),
+                   NewsRow.published_at < read_at - MAX_AGE))
+
+
+async def _late_in_round(session: AsyncSession, redis: Any, row_ids: list[int], *, now: datetime) -> int:
+    """This round's grave rows on a real-money title whose news is already older than MAX_AGE: never alerted (a stale
+    alert would look fresh), but logged as a WARNING and listed in the daily summary (`late_real_news`)."""
+    rows = (await session.execute(_late_rows(now).where(NewsClassification.id.in_(row_ids)))).all()
+    rows = [(c, n) for c, n in rows
+            if rules.final_grave(n.title, grave_modello=c.grave_modello, grave_regola=c.grave_regola)]
+    if not rows:
+        return 0
+    ours = await real_money_symbols(session, redis)
+    late = [(c, n) for c, n in rows if (c.simbolo or "").upper() in ours]
+    for c, n in late:
+        log.warning("news sentinel: grave news on %s arrived late (%s after publication), not alerted: %s",
+                    c.simbolo, now - n.published_at, (n.title or "")[:120])
+    return len(late)
+
+
+@dataclass(frozen=True)
+class LateNews:
+    symbol: str
+    title: str
+    published_at: datetime
+    read_at: datetime
+
+    @property
+    def delay(self) -> timedelta:
+        return self.read_at - self.published_at
+
+
+async def late_real_news(session: AsyncSession, redis: Any, *, since: datetime, now: datetime) -> list[LateNews]:
+    """The grave news on a real-money title (`real_money_symbols`, as of now) read between `since` and `now` when
+    already older than MAX_AGE: the sentinel did not alert them; the daily summary lists them (review 15/12). One per
+    news item, oldest reading first."""
+    rows = (await session.execute(
+        _late_rows(NewsClassification.classified_at)
+        .where(NewsClassification.classified_at >= since, NewsClassification.classified_at <= now)
+        .order_by(NewsClassification.classified_at, NewsClassification.id))).all()
+    rows = [(c, n) for c, n in rows
+            if rules.final_grave(n.title, grave_modello=c.grave_modello, grave_regola=c.grave_regola)]
+    if not rows:
+        return []
+    ours = await real_money_symbols(session, redis)
+    out: list[LateNews] = []
+    seen: set[int] = set()
+    for c, n in rows:
+        if n.id in seen or (c.simbolo or "").upper() not in ours:
+            continue
+        seen.add(n.id)
+        out.append(LateNews(c.simbolo or "?", n.title or "", n.published_at, c.classified_at))
+    return out
 
 
 async def alerts_today(session: AsyncSession, since: datetime) -> int:
@@ -407,5 +507,5 @@ async def alerts_today(session: AsyncSession, since: datetime) -> int:
         NewsClassification.avviso == "inviato", NewsClassification.avvisato_at >= since)) or 0)
 
 
-__all__ = ["AGENT_ACTIVITY_TYPE", "AGENT_NOTE", "ALERT_EVERY", "HELD", "INDIRECT", "MAX_AGE", "WATCHED", "alerts_today", "render_alert", "render_summary",
-           "sentinel_alerts"]
+__all__ = ["AGENT_ACTIVITY_TYPE", "AGENT_NOTE", "ALERT_EVERY", "HELD", "INDIRECT", "MAX_AGE", "WATCHED", "LateNews",
+           "alerts_today", "late_real_news", "real_money_symbols", "render_alert", "render_summary", "sentinel_alerts"]

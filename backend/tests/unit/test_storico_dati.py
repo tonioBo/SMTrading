@@ -191,6 +191,10 @@ class StubJob(dati_jobs.StoricoDatiJob):
         self.ran.append("notizie")
         return {}
 
+    async def news_real(self):
+        self.ran.append("notizie reali")
+        return {}
+
     async def world(self):
         self.ran.append("mondo")
         return {}
@@ -201,7 +205,7 @@ class StubJob(dati_jobs.StoricoDatiJob):
 
 
 @pytest.mark.parametrize(("rome_hm", "expected"), [
-    ((12, 0), ["notizie", "mondo"]),
+    ((12, 0), ["notizie reali", "notizie", "mondo"]),
     ((23, 20), ["istantanea"]),
     ((3, 0), ["recupero"]),
 ])
@@ -220,6 +224,77 @@ async def test_collector_steps_by_time(monkeypatch, rome_hm, expected):
     out = await job.tick()
     assert sorted(job.ran + ran) == sorted(expected) and set(out) == set(expected)
     assert await job.tick() == {}  # done for now: nothing again in the same minute
+
+
+async def test_real_titles_news_first_and_every_10_minutes(monkeypatch):
+    """Review 15/12: the titles of the real-money accounts are read before the rotation, at every pass of 10 minutes;
+    the rotation of the others stays at 30 minutes."""
+    from zoneinfo import ZoneInfo
+
+    monkeypatch.setattr(runtime, "_rt", object())
+    t0 = datetime(2026, 12, 4, 15, 0, tzinfo=ZoneInfo("Europe/Rome")).astimezone(UTC)
+    job = StubJob(t0)
+    await job.tick()
+    assert job.ran[:2] == ["notizie reali", "notizie"]
+    for minutes, expected in ((5, []), (10, ["notizie reali"]), (20, ["notizie reali"]),
+                              (30, ["notizie reali", "notizie"])):
+        job.ran.clear()
+        job._clock = lambda m=minutes: t0 + timedelta(minutes=m)
+        await job.tick()
+        assert job.ran == expected, minutes
+
+
+class Router:
+    def __init__(self):
+        self.asked: list[str] = []
+
+    async def get_news(self, symbols, limit):
+        self.asked += symbols
+        if symbols == ["BAD"]:
+            raise RuntimeError("refused")
+        return [object()]
+
+
+class FakeRedis:
+    def __init__(self):
+        self.kv: dict = {}
+
+    async def get(self, k):
+        return self.kv.get(k)
+
+    async def set(self, k, v, ex=None):
+        self.kv[k] = v
+
+
+async def test_news_real_reads_the_real_titles_and_the_rotation_skips_them(monkeypatch):
+    from smtrading.storico import backfill
+
+    router, redis = Router(), FakeRedis()
+    job = dati_jobs.StoricoDatiJob(None, router, redis, clock=lambda: T)
+
+    async def real():
+        return ["BAD", "TSLA", "MSFT"]
+
+    async def followed(_redis):
+        return {"AAA", "BBB", "TSLA", "MSFT", "CCC"}
+
+    async def no_rss():
+        return "spenta"
+
+    monkeypatch.setattr(job, "_priority_symbols", real)
+    monkeypatch.setattr(backfill, "followed_symbols", followed)
+    monkeypatch.setattr(job, "_rss", no_rss)
+    out = await job.news_real()
+    assert router.asked == ["BAD", "TSLA", "MSFT"] and out["simboli"] == ["TSLA", "MSFT"] and out["notizie"] == 2
+    router.asked.clear()
+    await job.news()
+    assert router.asked == ["AAA", "BBB", "CCC"]  # the rotation: only the titles not read first
+
+
+async def test_priority_symbols_are_capped_and_empty_without_a_database():
+    job = dati_jobs.StoricoDatiJob(None, Router(), None, clock=lambda: T)
+    assert await job._priority_symbols() == []
+    assert dati_jobs.PRIORITY_MAX <= 40
 
 
 async def test_collector_is_off_without_the_writer():

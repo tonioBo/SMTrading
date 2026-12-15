@@ -63,6 +63,7 @@ from smtrading.telegram.models import OutboxStatus, TelegramOutbox
 from smtrading.telegram.outbox import sent_silent
 from smtrading.telegram.quiet import is_quiet
 from smtrading.telegram.settings import lock_settings
+from smtrading.worker.jobstate import job_tick
 
 SEND_MIN_INTERVAL_S = 3
 MAX_ATTEMPTS = 10
@@ -126,7 +127,12 @@ class OutboxSender:
                             else:
                                 await conn.scalar(text("select 1"))  # still holding it
                                 await conn.commit()
-                            if not held or not await self._tick_logged():
+                            if not held:
+                                await self._sleep(self._interval_s)
+                                continue
+                            sent = await self._tick_logged()
+                            await job_tick()  # «Salute del sistema»: a pass with the lock (review 15/12)
+                            if not sent:
                                 await self._sleep(self._interval_s)
                     finally:
                         # never return a connection that may hold the lock to the pool

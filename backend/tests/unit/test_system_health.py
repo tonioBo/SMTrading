@@ -294,3 +294,31 @@ def test_lab_trials_job_has_a_pass_interval_behind_the_gate():
     from smtrading.admin.system_health import GATED_JOBS, JOB_INTERVALS
     from smtrading.lab.prove_job import TICK_S
     assert JOB_INTERVALS["laboratorio prove"] == TICK_S and "laboratorio prove" in GATED_JOBS
+
+
+# -- review 15/12: the loops that move real money are watched --------------------------------------------------------
+
+MONEY_LOOPS = ("order processor", "live monitor", "broker sync", "stream manager", "telegram sender",
+               "telegram planner", "broker reconciliation", "alert evaluator")
+
+
+def test_money_loops_have_an_interval_and_turn_red_when_stalled():
+    now = 100_000.0
+    for name in MONEY_LOOPS:
+        interval = sh.JOB_INTERVALS[name]
+        assert name in sh.CRITICAL_JOBS and name not in sh.GATED_JOBS
+        fresh = {name: {"state": "running", "started_at": now - 5000, "last_tick_at": now - interval}}
+        assert sh.job_rows(fresh, now - 5000, now)[0]["status"] == sh.OK, name
+        stalled = {name: {"state": "running", "started_at": now - 5000,
+                          "last_tick_at": now - sh.LATE_FACTOR * interval - 1}}
+        [row] = sh.job_rows(stalled, now - 5000, now)
+        assert row["status"] == sh.BAD and row["note"].startswith("fermo: ultimo giro"), name
+        never = {name: {"state": "running", "started_at": now - sh.LATE_FACTOR * interval - 1,
+                        "last_tick_at": None}}
+        assert sh.job_rows(never, now - 5000, now)[0]["status"] == sh.BAD, name
+
+
+def test_a_late_ordinary_job_stays_attenzione():
+    now = 100_000.0
+    jobs = {"paperclip reader": {"state": "running", "started_at": now - 5000, "last_tick_at": now - 2000}}
+    assert sh.job_rows(jobs, now - 5000, now)[0]["status"] == sh.WARN

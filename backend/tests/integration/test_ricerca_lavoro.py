@@ -419,3 +419,25 @@ async def test_adoption_by_parent_starts_the_second_period(db_session):
     await giudizio.giudica(s, qs, today, now)
     assert c.stato == "proposta" and c.approvata_at == now and "adottata come modificata di STR-9" in c.motivo
     assert c.reale_dal is None
+
+
+async def test_a_night_left_in_corso_is_closed_as_interrupted_and_reported(sm):
+    """Review 15/12: the `ricerca` container stopped during the night and came back after 06:30: the night stays
+    «in_corso» for ever and no report went out. After the window it is marked «interrotta» and reported; a night
+    of two days ago never reported (the worker was off that morning) is reported too, once."""
+    older, night = date(2026, 12, 13), date(2026, 12, 14)
+    morning = datetime(2026, 12, 15, 7, 45, tzinfo=soglie.ROMA).astimezone(UTC)
+    async with sm() as s:
+        s.add(RicercaNotte(notte=older, stato="completata", famiglie=10, combinazioni=100, avvisi=[]))
+        s.add(RicercaNotte(notte=night, stato="in_corso", inizio=morning - timedelta(hours=9), avvisi=[]))
+        await s.commit()
+    job = RicercaJob(sm, _qs(), None, clock=lambda: morning)
+    await job.tick()
+    await job.tick()
+    async with sm() as s:
+        row = await s.get(RicercaNotte, night)
+        assert row.stato == "interrotta" and row.fine is not None
+        assert any("non si è chiusa" in a for a in row.avvisi)
+        texts = list(await s.scalars(select(TelegramOutbox.text).where(TelegramOutbox.category == "ricerca")
+                                     .order_by(TelegramOutbox.id)))
+    assert len(texts) == 2 and "13/12" in texts[0] and "14/12" in texts[1]

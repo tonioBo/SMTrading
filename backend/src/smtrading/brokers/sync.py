@@ -268,6 +268,7 @@ from smtrading.risk.settings import (
     is_kill_switch_on,
 )
 from smtrading.telegram.outbox import enqueue
+from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger("smtrading.brokers.sync")
 
@@ -514,6 +515,7 @@ class BrokerSync:
                                 passed = await self._pass()
                             if held:
                                 next_pass = loop.time() + self._interval_s
+                                await job_tick()  # «Salute del sistema»: a pass with the lock (review 15/12)
                                 if passed:
                                     await self._heartbeat()
                                 await self._between_passes(conn, next_pass)

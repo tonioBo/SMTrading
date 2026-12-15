@@ -303,3 +303,19 @@ def build_config_bundle(target: Path, sources: dict[str, Path], notes: str) -> l
                 tar.add(src, arcname=f"{arc}/{src.name}" if arc else src.name,
                         recursive=False, filter=keep)
     return members
+
+
+def keep_newest_dumps(directory: Path, keep: int) -> list[str]:
+    """A folder of dumps named so that their names sort in time (`bars_settimana/`): the `keep` newest `.dump` files
+    stay with their sidecars; older dumps, sidecars without a dump and leftover `.partial` files are deleted.
+    Returns the deleted names."""
+    names = sorted(p.name for p in directory.iterdir() if p.is_file())
+    dumps = [n for n in names if n.endswith(DUMP_SUFFIX)]
+    kept = set(dumps[-keep:]) if keep > 0 else set()
+    deleted = [n for n in dumps if n not in kept]
+    deleted += [n for n in names if n.endswith(DUMP_SUFFIX + SIDECAR_SUFFIX)
+                and n[:-len(SIDECAR_SUFFIX)] not in kept]
+    deleted += [n for n in names if n.endswith(PARTIAL_SUFFIX)]
+    for n in deleted:
+        (directory / n).unlink(missing_ok=True)
+    return sorted(deleted)

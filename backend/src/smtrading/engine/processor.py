@@ -107,8 +107,11 @@ from smtrading.portfolios.models import Portfolio
 from smtrading.risk.daily_loss import check_daily_loss
 from smtrading.risk.margin import check_margin_and_commit, margin_holdings
 from smtrading.risk.settings import get_default_spread_bps, get_stale_threshold
+from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger("smtrading.engine.processor")
+
+DRAIN_STUCK_S = 120  # an evaluation of the ticks running longer: the processor is reported stalled
 
 TICKS_PATTERN = "ticks:*"
 STALE_REJECT_AFTER_OPEN = timedelta(minutes=10)
@@ -255,6 +258,7 @@ class OrderProcessor:
         self._margin_dirty: set[str] = set()  # ticked symbols with a margin check due
         self._suspect_noted: dict[UUID, datetime] = {}  # order -> last suspect activity
         self._wait_noted: dict[UUID, datetime] = {}  # order -> last «waits» warning
+        self._drain_started: datetime | None = None  # an evaluation of the ticks running since
 
     # -- loops -----------------------------------------------------------------------
 
@@ -322,7 +326,11 @@ class OrderProcessor:
     async def _drain_loop(self) -> None:
         while True:
             self._wake.clear()
-            wait = await self.drain()
+            self._drain_started = self._clock()  # «Salute del sistema» only (review 15/12)
+            try:
+                wait = await self.drain()
+            finally:
+                self._drain_started = None
             pending = self._dirty or self._margin_dirty
             if pending and wait is not None:
                 try:
@@ -338,7 +346,16 @@ class OrderProcessor:
                 await self.sweep()
             except Exception:
                 log.exception("order sweep failed")
+            await self._report_pass()
             await asyncio.sleep(self._sweep_every_s)
+
+    async def _report_pass(self) -> None:
+        """«Salute del sistema» (review 15/12): a pass, reported after each sweep unless an evaluation of the ticks
+        has been running for more than DRAIN_STUCK_S (then the processor shows as stalled). Reporting only."""
+        started = self._drain_started
+        if started is not None and (self._clock() - started).total_seconds() > DRAIN_STUCK_S:
+            return
+        await job_tick()
 
     # -- passes ----------------------------------------------------------------------
 

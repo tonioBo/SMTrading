@@ -80,6 +80,7 @@ from smtrading.marketdata.provider import (
 )
 from smtrading.marketdata.router import MarketDataRouter
 from smtrading.storico import runtime as storico
+from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger(__name__)
 
@@ -295,7 +296,7 @@ class StreamManager:
     async def run(self) -> None:
         try:
             async with asyncio.TaskGroup() as tg:
-                tg.create_task(self._loop(self.reconcile, self._reconcile_every_s, "reconcile"))
+                tg.create_task(self._loop(self.reconcile, self._reconcile_every_s, "reconcile", tick=True))
                 tg.create_task(self._loop(self.poll, self._poll_every_s, "poll"))
         finally:
             await self._stop(list(self._streams))
@@ -318,12 +319,15 @@ class StreamManager:
     # ---------------------------------------------------------------- loops
 
     @staticmethod
-    async def _loop(step, every_s: float, what: str) -> None:
+    async def _loop(step, every_s: float, what: str, *, tick: bool = False) -> None:
+        """`tick`: each pass is reported to «Salute del sistema» (review 15/12: the reconcile loop)."""
         while True:
             try:
                 await step()
             except Exception:
                 log.warning("stream manager %s failed; retrying", what, exc_info=True)
+            if tick:
+                await job_tick()
             await asyncio.sleep(every_s)
 
     async def _claim(self) -> bool:

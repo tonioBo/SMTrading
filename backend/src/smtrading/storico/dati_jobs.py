@@ -3,10 +3,14 @@ write-through of what agents, portal and warm-up already read.
 
 Every CHECK_S (Rome time), each step when due (its last run in Redis, `LAST_KEY` + step, so a restart does not
 repeat it):
+- `notizie reali` (review 15/12), every PRIORITY_EVERY in the same window and before the rotation: the news of the
+  titles of the real-money accounts (REA, RIT: held, with an open order, or with an entry signal; at most
+  PRIORITY_MAX), through the router like the rotation;
 - `notizie`, every NEWS_EVERY between NEWS_FROM and NEWS_TO, every day: the news of NEWS_SYMBOLS symbols the price
-  stream follows (`md:tracked`, in turn: a cursor in Redis) through the market-data router (its cache, rate limits
-  and providers: the answers reach the history through the router's own write-through), plus the RSS feeds of the
-  `rssnews` connector (two requests, when the connector is on and under its rate limit);
+  stream follows (`md:tracked`, in turn: a cursor in Redis; the real-money titles left out, read above) through the
+  market-data router (its cache, rate limits and providers: the answers reach the history through the router's own
+  write-through), plus the RSS feeds of the `rssnews` connector (two requests, when the connector is on and under its
+  rate limit);
 - `mondo`, every GDELT_EVERY in the same window: one GDELT search on the world economy (WORLD_QUERY, the last day,
   in English), through the connector like a tool call (its spacing of one request every 5 seconds and its cooldown
   after a 429: during the cooldown nothing is asked);
@@ -20,7 +24,8 @@ repeat it):
   waits (note «manca la chiave»), never counted as an attempt.
 
 Requests a day (04/12/2026): about 256 news reads of the router (8 symbols × 32 passes, most from its 5-minute
-cache or one provider call each), 64 RSS requests, about 6 GDELT searches (two requests each), about 25 snapshot
+cache or one provider call each), plus (15/12) about 96 passes × the real-money titles (about 10 today: some 1,000
+reads, one provider call each, counted and capped by the router's per-minute bucket and hourly/daily quotas), 64 RSS requests, about 6 GDELT searches (two requests each), about 25 snapshot
 requests (most already cached by the warm-up on weekdays); the backfill is 19 requests once. Nothing here places an
 order or calls Sestante. Nothing runs with SMT_STORICO_PREZZI=false (no writer to keep the rows)."""
 
@@ -52,6 +57,10 @@ CHECK_S = 60
 NEWS_FROM, NEWS_TO = time(7, 0), time(23, 0)
 NEWS_EVERY = timedelta(minutes=30)
 NEWS_SYMBOLS = 8
+# review 15/12: the titles of the real-money accounts (held, open orders, entry signals: `newsllm.alerts.
+# real_money_symbols`) are read first, every PRIORITY_EVERY, and left out of the rotation; at most PRIORITY_MAX of them
+PRIORITY_EVERY = timedelta(minutes=10)
+PRIORITY_MAX = 30
 NEWS_LIMIT = 20
 GDELT_EVERY = timedelta(hours=3)
 WORLD_QUERY = '(economy OR inflation OR "central bank" OR "stock market")'
@@ -244,10 +253,24 @@ class StoricoDatiJob:
     async def snapshot(self) -> dict:
         return {label: await self._read(name, fn) for label, name, fn in SNAPSHOT_READS}
 
-    async def _symbols(self) -> list[str]:
-        from smtrading.storico.backfill import followed_symbols
+    async def _priority_symbols(self) -> list[str]:
+        """The titles of the real-money accounts, sorted, at most PRIORITY_MAX; empty without a database or when it
+        cannot be read (the rotation goes on)."""
+        if self._sm is None:
+            return []
+        from smtrading.newsllm.alerts import real_money_symbols
 
-        followed = sorted(await followed_symbols(self._redis))
+        try:
+            async with self._sm() as session:
+                return sorted(await real_money_symbols(session, self._redis))[:PRIORITY_MAX]
+        except Exception:
+            log.warning("storico dati: titles of the real-money accounts unreadable", exc_info=True)
+            return []
+
+    async def _symbols(self, skip: set[str] | None = None) -> list[str]:
+        from smtrading.storico import backfill
+
+        followed = sorted(set(await backfill.followed_symbols(self._redis)) - (skip or set()))
         if not followed:
             return []
         start = 0
@@ -265,15 +288,28 @@ class StoricoDatiJob:
                 log.debug("storico dati: news cursor not stored")
         return chunk
 
-    async def news(self) -> dict:
-        out: dict[str, Any] = {"simboli": [], "notizie": 0, "rss": None}
-        symbols = await self._symbols()
-        for sym in symbols:  # one at a time: a symbol the router refuses never stops the others
+    async def _read_news(self, symbols: list[str], out: dict[str, Any]) -> None:
+        """Through the router (its cache, rate limits and provider quotas), one symbol at a time: a symbol the router
+        refuses never stops the others."""
+        for sym in symbols:
             try:
                 out["notizie"] += len(await self._router.get_news([sym], NEWS_LIMIT))
                 out["simboli"].append(sym)
             except Exception as e:  # noqa: BLE001
                 log.debug("storico dati: news of %s not read (%s)", sym, type(e).__name__)
+
+    async def news_real(self) -> dict:
+        """The news of the titles of the real-money accounts, every PRIORITY_EVERY (review 15/12: through the
+        rotation alone a held title was read less than once a day, its grave news too late for the sentinel)."""
+        out: dict[str, Any] = {"simboli": [], "notizie": 0}
+        await self._read_news(await self._priority_symbols(), out)
+        return out
+
+    async def news(self) -> dict:
+        """The rotation: NEWS_SYMBOLS followed titles in turn, those of the real-money accounts left out (read by
+        `news_real`), then the RSS feeds."""
+        out: dict[str, Any] = {"simboli": [], "notizie": 0, "rss": None}
+        await self._read_news(await self._symbols(set(await self._priority_symbols())), out)
         out["rss"] = await self._rss()
         return out
 
@@ -333,6 +369,8 @@ class StoricoDatiJob:
         local = now.astimezone(ROME)
         steps: list[tuple[str, Callable[[], Awaitable[Any]]]] = []
         if NEWS_FROM <= local.time() < NEWS_TO:
+            if await self._due("notizie reali", now, PRIORITY_EVERY):  # first: before the rotation
+                steps.append(("notizie reali", self.news_real))
             if await self._due("notizie", now, NEWS_EVERY):
                 steps.append(("notizie", self.news))
             if await self._due("mondo", now, GDELT_EVERY):

@@ -51,6 +51,7 @@ from smtrading.lab.declaration import parse_declaration, parse_signals
 from smtrading.lab.lifecycle import lab_lifecycle
 from smtrading.lab.models import LabNight, LabSignal, LabStrategy
 from smtrading.lab.runner import CAGE_WAIT_S, ROME, data_start, read_job_bars
+from smtrading.risk.models import JobRun
 from smtrading.telegram.outbox import enqueue
 from smtrading.telegram.render import split_message
 from smtrading.worker.jobstate import job_tick
@@ -173,6 +174,7 @@ class LabNightly:
         self._wait_s = wait_s
         self._poll_s = poll_s
         self._done: str | None = None  # the local date known done
+        self._missed_checked: date | None = None  # the local date whose previous night was checked (review 15/12)
 
     async def run(self) -> None:
         while True:
@@ -201,7 +203,10 @@ class LabNightly:
         now = self._clock()
         day = night_day(now)
         key = day.isoformat()
-        if key == self._done or not due(now):
+        if not due(now):
+            await self._check_missed(day)
+            return
+        if key == self._done:
             return
         async with self._sm() as session:
             if await job_done(session, JOB, key):
@@ -210,6 +215,26 @@ class LabNightly:
         refs = await self._night(day)
         await self._close(day, refs)
         self._done = key
+
+    async def _check_missed(self, today: date) -> None:
+        """Review 15/12: yesterday's night not claimed (the worker off from RUN_AT to midnight) is lost: past days are
+        never run. One WARNING a day, when the job has run before (a fresh install misses nothing)."""
+        if self._missed_checked == today:
+            return
+        self._missed_checked = today
+        yesterday = (today - timedelta(days=1)).isoformat()
+        try:
+            async with self._sm() as session:
+                if await job_done(session, JOB, yesterday):
+                    return
+                ran_before = await session.scalar(
+                    select(JobRun.key).where(JobRun.job == JOB, JobRun.key < yesterday).limit(1))
+        except Exception:
+            log.debug("lab nightly: missed night not checked", exc_info=True)
+            return
+        if ran_before is not None:
+            log.warning("lab nightly: the night of %s was not run (worker off from %s to midnight?): its signals "
+                        "are missing, past nights are never recovered", yesterday, RUN_AT.strftime("%H:%M"))
 
     async def _night(self, day: date) -> list[str]:
         """Runs the strategies due tonight; their refs (also the ones already done)."""

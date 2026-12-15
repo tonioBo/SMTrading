@@ -2,8 +2,9 @@
 
 Every CHECK_S:
 - minute bars from the ticks (`ticks_to_bars`): the closed minutes since the last pass (at most CATCHUP minutes, from
-  MINUTE_LAG ago), one bar per symbol and minute from the stored ticks (price: last, else the bid/ask midpoint; no
-  volume; provider TICKS), where no bar exists yet (the stream's and the providers' bars are kept);
+  MINUTE_LAG ago) and the last DELAY_TAIL (the delayed providers' ticks, review 15/12), one bar per symbol and minute
+  from the stored ticks (price: last, else the bid/ask midpoint; no volume; provider TICKS), where no bar exists yet
+  or completing one of ours (the stream's and the providers' bars are kept);
 - partitions (`partitions.ensure_partitions`), once per UTC day.
 
 Every PASS_S, while the markets are closed (Rome time):
@@ -55,6 +56,9 @@ EVENING_FROM = time(22, 30)
 NIGHT_FROM, NIGHT_TO = time(0, 30), time(7, 30)
 MINUTE_LAG = timedelta(minutes=2)
 CATCHUP = timedelta(minutes=60)
+# review 15/12: Yahoo's ticks carry `regularMarketTime`, about 15 minutes back, and reach `price_ticks` after the cursor
+# passed their minute (SAN.MC: 1,072 ticks and no bar on 14/12). Every pass also reads the last DELAY_TAIL.
+DELAY_TAIL = timedelta(minutes=30)
 CURSOR_KEY = "storico:ticks1m:cursor"
 STATE_KEY = "storico:lavoro"  # JSON: the last passes, for the services page
 
@@ -66,7 +70,11 @@ FROM (SELECT symbol, ts, date_trunc('minute', ts) AS m, COALESCE(last, (bid + as
       FROM price_ticks WHERE ts >= :a AND ts < :b) t
 WHERE px IS NOT NULL
 GROUP BY symbol, m
-ON CONFLICT (symbol, ts) DO NOTHING
+ON CONFLICT (symbol, ts) DO UPDATE
+SET open = EXCLUDED.open, high = EXCLUDED.high, low = EXCLUDED.low, close = EXCLUDED.close
+WHERE bars_1m.provider = '{TICKS}'
+  AND (bars_1m.open, bars_1m.high, bars_1m.low, bars_1m.close)
+      IS DISTINCT FROM (EXCLUDED.open, EXCLUDED.high, EXCLUDED.low, EXCLUDED.close)
 """
 
 
@@ -79,13 +87,17 @@ def _s(v: Any) -> str:
 
 
 async def ticks_to_bars(sessionmaker: async_sessionmaker[AsyncSession], redis: Any, now: datetime) -> int:
-    """The minute bars of the closed minutes since the last pass, from the ticks. Returns the bars written."""
+    """The minute bars of the closed minutes since the last pass, from the ticks, plus those of the last DELAY_TAIL
+    (the ticks of a delayed provider arrive after the cursor passed their minute): a minute without a bar gets one,
+    a bar of ours (provider TICKS) is completed with the ticks that arrived since; another provider's bar is kept.
+    Returns the bars written (new or changed)."""
     upto = _minute(now - MINUTE_LAG)
     raw = await redis.get(CURSOR_KEY) if redis is not None else None
     since = datetime.fromisoformat(_s(raw)) if raw else upto - timedelta(minutes=10)
     since = max(since, upto - CATCHUP)
     if since >= upto:
         return 0
+    since = min(since, upto - DELAY_TAIL)
     async with sessionmaker() as session:
         result = await session.execute(text(_TICKS_TO_BARS), {"a": since, "b": upto})
         await session.commit()

@@ -38,6 +38,7 @@ from smtrading.marketdata.serialization import loads_quote
 from smtrading.marketdata.types import Quote
 from smtrading.watch.models import Alert, AlertCondition
 from smtrading.watch.service import ACTIVE, TRIGGERED, reference_price, untrack_if_no_active_alert
+from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger("smtrading.watch.evaluator")
 
@@ -162,6 +163,7 @@ class AlertEvaluator:
                 await self.sweep()
             except Exception:
                 log.exception("alert sweep failed")
+            await job_tick()  # «Salute del sistema»: a pass (review 15/12)
             await asyncio.sleep(self._sweep_every_s)
 
     # -- passes ----------------------------------------------------------------------
