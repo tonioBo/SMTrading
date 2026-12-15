@@ -124,12 +124,14 @@ sperimentale strategy, the criteria measured there).
 get_research_candidates and get_lab_status say that real accounts need the owner's yes in the portal, with a maximum
 amount (`consenso`); schemas unchanged.
 13/12/2026 (branch unione-1312): get_research_candidates says that `oos` is the out-of-sample result and that
-`oos_parametri` was chosen on the whole history; schema unchanged."""
+`oos_parametri` was chosen on the whole history; schema unchanged.
+15/12/2026 (branch feat/etoro-frazioni): check_tradable's description lists min_order_usd and says that an EU
+instrument with fractional true takes quantities in hundredths on that portfolio; schema unchanged."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "5d683af5a75d0be21ef259a1a858ff1e708a0727fdce9f11ca8115bb60e1afbe"
+FROZEN_FINGERPRINT = "cd88e92296c58bfe5461b328e790c3f26e15f5c0c4a8731c60bb43f8d0fd22b6"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

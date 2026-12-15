@@ -154,8 +154,8 @@ secondi (per un ordine appena inviato usa `get_order`). Cursore perso o rifiutat
 3. **Numeri ai tool come stringhe con il punto** (`"qty": "0.25"`); per gli umani virgola
    decimale (`182,40 $`).
 4. Prima di proporre o approvare: `get_risk_limits` e regole del team nello stesso ciclo.
-5. Simbolo fuori profilo → `SYMBOL_NOT_ALLOWED`: non provarci "per vedere". Azioni UE solo
-   quantità intere; USA e crypto frazionarie (`lot_size`); uscite frazionarie rinviate
+5. Simbolo fuori profilo → `SYMBOL_NOT_ALLOWED`: non provarci "per vedere". Azioni UE intere
+   (eToro: §C25); USA e crypto frazionarie (`lot_size`); uscite frazionarie rinviate
    (`broker.order_renewed`: non ripiazzarle; `broker.renewal_failed`: riproteggi) → §C12.
 6. Ordini market su quotazioni vecchie → `STALE_QUOTE` (UE: preferisci limit). A mercato
    chiuso `queued`/`pending` non è un errore.

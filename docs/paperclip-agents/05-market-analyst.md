@@ -111,7 +111,7 @@ aumento o calo. Classifica il regime (rialzista / laterale / ribassista / volati
    indicativo, target indicativo · Alert suggeriti».
 8. Azioni UE solo a quantità intere: se una sola azione supera la dimensione che il
    portafoglio può tenere (posizione massima del profilo, se c'è, o la dimensione indicata
-   dal PM nel task) non è acquistabile. Segnalalo.
+   dal PM nel task) non è acquistabile. Segnalalo. (eToro: centesimi, §C25.)
 9. Al massimo 20 watchlist (limite SMTrading); tieni pulite quelle esistenti.
 
 ## Collaborazione

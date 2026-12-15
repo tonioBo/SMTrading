@@ -299,11 +299,13 @@ async def test_mcp_check_tradable_preview_and_place(mcp_server, mcp_call, mcp_li
     assert not is_error, got
     assert got["SPY"] == {"tradable": False, "long_unleveraged": False, "short": False,
                           "fractional": True, "partial_close": True,
-                          "reason": "solo con leva presso il broker"}
+                          "reason": "solo con leva presso il broker",
+                          "min_order_usd": None}
     assert got["DIA"]["tradable"] is True and got["DIA"]["reason"] is None
     assert got["NOPE-XYZ"] == {"tradable": False, "long_unleveraged": False, "short": False,
                                "fractional": None, "partial_close": None,
-                               "reason": "strumento non trovato"}
+                               "reason": "strumento non trovato",
+                               "min_order_usd": None}
     is_error, free = await call("check_tradable", {"portfolio_id": str(sim.id),
                                                    "symbols": ["SPY"]})
     assert not is_error and free["SPY"]["tradable"] is True, free

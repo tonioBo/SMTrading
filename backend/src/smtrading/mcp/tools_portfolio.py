@@ -22,7 +22,7 @@ from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.money import quantize_money
 from smtrading.goals.plans import open_closures
 from smtrading.instruments.models import AssetClass, Instrument
-from smtrading.instruments.service import floor_to_lot
+from smtrading.instruments.service import floor_to_lot, position_lot
 from smtrading.intraday.calendar import session_window
 from smtrading.intraday.day_positions import day_quantities
 from smtrading.intraday.day_trades import (
@@ -165,7 +165,7 @@ async def _positions(ctx: ToolCtx, portfolio_id: str | None) -> list[dict]:
     instrs = list(await ctx.session.scalars(
         select(Instrument).where(Instrument.symbol.in_(symbols)))) if symbols else []
     ext = await extended_hours(ctx.router, instrs)  # US positions only: gap risk, info only
-    lots = {i.symbol: i.lot_size for i in instrs}
+    lots = {i.symbol: position_lot(i.lot_size, i.asset_class) for i in instrs}
     options = await _option_facts(ctx, [i.symbol for i in instrs
                                         if i.asset_class == AssetClass.us_option])
     out = []

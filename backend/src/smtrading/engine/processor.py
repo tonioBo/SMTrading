@@ -97,7 +97,7 @@ from smtrading.events import (
 )
 from smtrading.instruments.market_hours import market_status
 from smtrading.instruments.models import AssetClass, Instrument
-from smtrading.instruments.service import floor_to_lot, lot_of
+from smtrading.instruments.service import floor_to_lot, position_lot_of
 from smtrading.marketdata.quality import is_wide
 from smtrading.marketdata.serialization import loads_quote
 from smtrading.marketdata.types import Quote
@@ -686,7 +686,7 @@ class OrderProcessor:
                 "agent_id": order.agent_id, "symbol": order.symbol,
             })
             if order.filled_qty > 0:  # the exits cover what filled (in lots)
-                size = floor_to_lot(order.filled_qty, await lot_of(session, order.symbol))
+                size = floor_to_lot(order.filled_qty, await position_lot_of(session, order.symbol))
                 for child in await session.scalars(
                     select(Order).where(Order.parent_id == order.id,
                                         Order.status == OrderStatus.held)

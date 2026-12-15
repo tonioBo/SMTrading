@@ -65,7 +65,7 @@ from smtrading.engine.models import (
     OrderType,
 )
 from smtrading.instruments.models import Instrument
-from smtrading.instruments.service import floor_to_lot
+from smtrading.instruments.service import floor_to_lot, position_lot
 from smtrading.portfolios.models import Portfolio
 from smtrading.positions.models import Position
 
@@ -90,7 +90,7 @@ class _Item:
     entry_timeout_s: int
     currency: str  # the instrument's
     base_currency: str  # the portfolio's
-    lot: Decimal | None = None  # the instrument's lot size
+    lot: Decimal | None = None  # the lot a position can be in (`position_lot`)
 
 
 @dataclass
@@ -175,7 +175,7 @@ class Tracker:
         async with self._sm() as s:
             rows = (await s.execute(
                 select(AutoTrade, AutoRule.model, AutoRuleVersion.params, Instrument.currency,
-                       Portfolio.base_currency, Instrument.lot_size)
+                       Portfolio.base_currency, Instrument.lot_size, Instrument.asset_class)
                 .join(AutoRule, AutoRule.id == AutoTrade.rule_id)
                 .join(AutoRuleVersion, (AutoRuleVersion.rule_id == AutoTrade.rule_id)
                       & (AutoRuleVersion.version == AutoTrade.rule_version))
@@ -185,8 +185,8 @@ class Tracker:
                 .order_by(AutoTrade.id))).all()
             if not rows:
                 return None
-            items = [_Item(t, _timeout(model, params), ccy, base, lot)
-                     for t, model, params, ccy, base, lot in rows]
+            items = [_Item(t, _timeout(model, params), ccy, base, position_lot(lot, ac))
+                     for t, model, params, ccy, base, lot, ac in rows]
             trades = [i.trade for i in items]
             entries = [t.entry_order_id for t in trades if t.entry_order_id is not None]
             exits = [t.exit_order_id for t in trades if t.exit_order_id is not None]

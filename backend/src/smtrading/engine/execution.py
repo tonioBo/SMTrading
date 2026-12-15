@@ -83,7 +83,7 @@ from smtrading.fees.calculator import FeeRuleData, compute_fx_fee, compute_trade
 from smtrading.fees.resolver import load_rules, resolve_rule
 from smtrading.goals.plans import adds_to, open_closure, plan_closing_error
 from smtrading.instruments.models import AssetClass, Instrument
-from smtrading.instruments.service import floor_to_lot, lot_of
+from smtrading.instruments.service import floor_to_lot, position_lot_of
 from smtrading.ledger.models import Account, AccountBalance, AccountKind, Journal, JournalType
 from smtrading.ledger.service import LineSpec, get_balance, get_or_create_account, post_journal
 from smtrading.marketdata.types import Quote
@@ -131,7 +131,7 @@ async def _lots(session: AsyncSession, symbol: str, qty: Decimal) -> Decimal:
     """An exit quantity taken from what is held, floored to the instrument's lot (Alpaca
     crypto keeps its buy fee in the coin: the position is finer than the lot). Below one
     lot it is left as it is (the fee residue, closed by BrokerSync: `write_off_dust`)."""
-    floored = floor_to_lot(qty, await lot_of(session, symbol))
+    floored = floor_to_lot(qty, await position_lot_of(session, symbol))
     return floored if floored > 0 else qty
 
 
@@ -588,7 +588,7 @@ async def _follow_partial(session: AsyncSession, order: Order, held: Decimal, *,
     that closes the position stays, sized to what is left of it; any other sibling is
     canceled once the leg is final (it did execute), kept suspended before. A position
     left below one lot (the coin fee's remainder) is flat."""
-    size = floor_to_lot(abs(held), await lot_of(session, order.symbol))
+    size = floor_to_lot(abs(held), await position_lot_of(session, order.symbol))
     for sibling in await _open_siblings(session, order):
         closing = size > 0 and (held > 0) != (sibling.side == OrderSide.buy)
         if closing and not broker_live(sibling):
@@ -619,7 +619,7 @@ async def activate_linked(session: AsyncSession, order: Order, *,
     the instrument's lot."""
     now = datetime.now(UTC)
     if exit_qty is not None:
-        exit_qty = floor_to_lot(exit_qty, await lot_of(session, order.symbol))
+        exit_qty = floor_to_lot(exit_qty, await position_lot_of(session, order.symbol))
     if order.synthetic and order.status != OrderStatus.filled:
         held = await _held(session, order.portfolio_id, order.symbol)
         await _follow_partial(session, order, held, final=True, now=now)
