@@ -355,7 +355,7 @@ function TextCell({ text }: { text: string }) {
 
 function OutboxSection() {
   const [status, setStatus] = useState("");
-  const { data, isLoading, isError } = useOutbox(status);
+  const { items, isLoading, isError, hasNextPage, fetchNextPage, isFetchingNextPage } = useOutbox(status);
   const retry = useRetryOutbox();
   const retryAll = useRetryAllFailed();
   const failed = useTelegram().data?.outbox.failed ?? 0;
@@ -437,7 +437,15 @@ function OutboxSection() {
             {errorMessage(retryAll.error)}
           </p>
         )}
-        <DataTable aria-label="Ultimi messaggi" columns={columns} rows={data?.items} rowKey={(m) => String(m.id)} loading={isLoading} empty="Nessun messaggio" />
+        <DataTable aria-label="Ultimi messaggi" columns={columns} rows={items} rowKey={(m) => String(m.id)} loading={isLoading} empty="Nessun messaggio" />
+        {hasNextPage && items && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
+            {`Mostrati gli ultimi ${items.length} messaggi: ce ne sono altri più vecchi.`}
+            <Button type="button" variant="outline" size="sm" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+              Carica altri messaggi
+            </Button>
+          </div>
+        )}
       </CardContent>
     </Card>
   );

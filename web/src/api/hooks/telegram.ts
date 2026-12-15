@@ -67,7 +67,9 @@ export function useSetTelegramPaused() {
   });
 }
 
-/** The outbox, newest first; refreshed every 15 s and on every WS `notification` event. */
+/** The outbox, newest first, OUTBOX_LIMIT a page (older pages by the `before_id` cursor,
+ * revisione 15/12: the list was cut at 50 without a word); refreshed every 15 s and on
+ * every WS `notification` event. */
 export function useOutbox(status: string) {
   const qc = useQueryClient();
   useLiveMessage("event", (event) => {
@@ -75,13 +77,20 @@ export function useOutbox(status: string) {
     void qc.invalidateQueries({ queryKey: outboxKey });
     void qc.invalidateQueries({ queryKey: telegramKey, exact: true });
   });
-  const params = new URLSearchParams({ limit: String(OUTBOX_LIMIT) });
-  if (status) params.set("status", status);
-  return useQuery({
+  const query = useInfiniteQuery({
     queryKey: [...outboxKey, status],
-    queryFn: () => apiFetch<{ items: OutboxItem[] }>(`/api/telegram/outbox?${params.toString()}`),
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams({ limit: String(OUTBOX_LIMIT) });
+      if (status) params.set("status", status);
+      if (pageParam != null) params.set("before_id", String(pageParam));
+      return apiFetch<{ items: OutboxItem[] }>(`/api/telegram/outbox?${params.toString()}`);
+    },
+    initialPageParam: null as number | null,
+    getNextPageParam: (last) => (last.items.length === OUTBOX_LIMIT ? last.items[last.items.length - 1].id : undefined),
     refetchInterval: TELEGRAM_POLL_MS,
   });
+  const items = query.data?.pages.flatMap((p) => p.items);
+  return { ...query, items };
 }
 
 export function useRetryOutbox() {
