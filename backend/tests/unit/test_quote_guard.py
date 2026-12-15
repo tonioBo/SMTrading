@@ -165,6 +165,6 @@ def test_a_stop_not_through_or_without_figures(q):
 
 def test_only_stops_are_looked_at():
     limit = OrderView(type=OrderType.limit, side=OrderSide.sell, status=OrderStatus.pending,
-                      limit_price=D("1000"), stop_price=None, trail_pct=None,
+                      limit_price=D(1000), stop_price=None, trail_pct=None,
                       trail_amount=None, trail_ref_price=None)
     assert not stop_through_raw(limit, quote("1015", "1015.2"))
