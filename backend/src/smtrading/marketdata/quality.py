@@ -87,10 +87,12 @@ def _s(v) -> str:
 
 
 def is_wide(q: Quote) -> bool:
+    """Both sides, farther apart than MAX_SPREAD of the mid; a crossed book (bid above ask:
+    Yahoo's REGN 1045.82/1000 for three days, 9-11/12) is no tight price either."""
     if q.bid is None or q.ask is None:
         return False
     mid = (q.bid + q.ask) / 2
-    return mid <= 0 or (q.ask - q.bid) > mid * MAX_SPREAD
+    return mid <= 0 or q.bid > q.ask or (q.ask - q.bid) > mid * MAX_SPREAD
 
 
 def price_of(q: Quote) -> Decimal | None:

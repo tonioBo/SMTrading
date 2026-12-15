@@ -47,9 +47,15 @@ class Quote:
     # set by the router's quality guard (marketdata.quality) when the price could not be
     # confirmed (a jump, or providers that disagree): money logic must not act on it
     suspect: str | None = None
+    # the time of the trade in `last` when the provider tells it apart from the book's
+    # (Alpaca: a quote message carries the last trade forward, possibly of yesterday);
+    # None: the quote's own `ts` (engine.quote_guard.usable_last)
+    last_ts: datetime | None = None
 
     def __post_init__(self) -> None:
         _normalize_utc(self, "ts")
+        if self.last_ts is not None:
+            _normalize_utc(self, "last_ts")
 
 
 @dataclass(frozen=True)

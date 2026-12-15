@@ -94,6 +94,9 @@ async def test_stock_quotes(provider):
     assert isinstance(aapl.bid, Decimal) and aapl.provider == "alpaca"
     assert aapl.ts == datetime(2022, 8, 17, 10, 7, 40, 286587, tzinfo=UTC)
     assert quotes["TSLA"].last is None and quotes["TSLA"].bid == Decimal("911.3")
+    # the last trade keeps its own time (15/12: a trade of yesterday is no price today)
+    assert aapl.last_ts == datetime(2022, 8, 17, 9, 50, 43, 361102, tzinfo=UTC)
+    assert quotes["TSLA"].last_ts is None
 
 
 @respx.mock
@@ -260,6 +263,23 @@ def test_parse_alpaca_ws_stock_and_crypto():
     assert c.symbol == "BAT-USD" and c.ask == Decimal("0.3581")
     [m] = parse_alpaca_ws(json.loads(fixture("alpaca_ws_crypto_quote.json")), {"BAT/USD": "BAT-USD"})
     assert m.symbol == "BAT-USD"
+
+
+def test_parse_alpaca_ws_keeps_the_time_of_the_last_trade():
+    """A quote message carries the last trade forward with that trade's own time: the quote
+    looks fresh, the trade may be of yesterday (15/12, review area 6 point 11)."""
+    rev = {"MCK": "MCK"}
+    state: dict = {}
+    [t] = parse_alpaca_ws([{"T": "t", "S": "MCK", "p": 1054.465, "t": "2026-12-14T21:00:00Z"}],
+                          rev, state)
+    assert t.last_ts == datetime(2026, 12, 14, 21, 0, tzinfo=UTC)
+    [q] = parse_alpaca_ws([{"T": "q", "S": "MCK", "bp": 1000.35, "t": "2026-12-15T14:30:00Z"}],
+                          rev, state)
+    assert q.ts == datetime(2026, 12, 15, 14, 30, tzinfo=UTC)
+    assert q.last == Decimal("1054.465") and q.last_ts == datetime(2026, 12, 14, 21, 0, tzinfo=UTC)
+    [n] = parse_alpaca_ws([{"T": "q", "S": "MCK", "bp": 1, "ap": 2, "t": "2026-12-15T14:30:01Z"}],
+                          rev, {})
+    assert n.last is None and n.last_ts is None
 
 
 def test_parse_alpaca_ws_ignores_noise():

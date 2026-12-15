@@ -31,6 +31,14 @@ OPTION_NO_BOOK = "nessun bid/ask per l'opzione"
 # the providers whose wide book is a ghost (Alpaca's free IEX feed: a thin venue's top of
 # book, not the market's); every other provider's book is priced on its sides
 GHOST_BOOK_PROVIDERS = frozenset({"alpaca"})
+# the providers whose book is never a price, only their last trade (Yahoo: bid/ask frozen
+# for minutes in session while the trades move, 04/12 AMZN 253.25/255.05 with the trades
+# at 252.54-253.20; crossed for days, REGN/ROP/PANW 9-11/12)
+LAST_ONLY_PROVIDERS = frozenset({"yahoo"})
+
+
+def crossed(quote) -> bool:
+    return quote.bid is not None and quote.ask is not None and quote.bid > quote.ask
 
 
 def fair_view(quote, *, synthesize: bool = True) -> QuoteView:
@@ -43,9 +51,16 @@ def fair_view(quote, *, synthesize: bool = True) -> QuoteView:
     as it is. A tight quote, or a one-sided one within MAX_SPREAD of the last, is unchanged; a
     farther one-sided quote keeps only the last. The kept last is clamped into
     [bid, ask]: a stale last outside the book never gives a better-than-book fill nor
-    holds back (or fires) a stop the book does not."""
+    holds back (or fires) a stop the book does not. A crossed book (bid > ask, any
+    provider) and a LAST_ONLY_PROVIDERS book give their last trade alone, when there is
+    one. Money decisions go through `engine.quote_guard`, which adds the age, `suspect`
+    and the books that are no price at all."""
     if not synthesize:
         return QuoteView(quote.bid, quote.ask, quote.last, quote.ts, synthesize=False)
+    if quote.last is not None and (
+            crossed(quote) or getattr(quote, "provider", None) in LAST_ONLY_PROVIDERS):
+        # a crossed book is no price (any provider), nor a Yahoo book: the last decides
+        return QuoteView(None, None, quote.last, quote.ts)
     if getattr(quote, "provider", None) in GHOST_BOOK_PROVIDERS and quote.last is not None:
         if quote.bid is not None and quote.ask is not None and is_wide(quote):
             return QuoteView(None, None, min(max(quote.last, quote.bid), quote.ask), quote.ts)
