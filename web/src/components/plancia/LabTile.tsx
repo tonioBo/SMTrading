@@ -11,6 +11,15 @@ import { Quiet, Tile, TileBadge } from "./Tile";
 
 const ROWS = 3;
 
+/** Revisione 15/12 (I1): the trials' euros are not real money. */
+function SimulatedTag() {
+  return (
+    <span className="rounded border border-muted/40 bg-muted/15 px-1 text-[10px] font-bold tracking-wide text-muted" title="Portafoglio simulato: nessun denaro reale">
+      SIMULATO
+    </span>
+  );
+}
+
 /** «Laboratorio»: the trial portfolios (owner 12/12), open ones first: value against the share, days, endings. */
 export function LabTile() {
   const { data, isError } = useLabOverview();
@@ -33,7 +42,7 @@ export function LabTile() {
       ) : (
         <>
           <p className="text-sm text-muted">
-            {`Ogni strategia in prova ha il suo portafoglio nascosto da ${formatMoney(String(CRITERIA.shareEur), "EUR")}, mosso solo dalle regole. In prova ora: `}
+            {`Ogni strategia in prova ha il suo portafoglio nascosto da ${formatMoney(String(CRITERIA.shareEur), "EUR")}, mosso solo dalle regole (importi simulati, nessun denaro reale). In prova ora: `}
             <Money value={prove.totale_eur} className="text-fg" />
             {" su "}
             <Money value={prove.capitale_eur} className="text-fg" />
@@ -44,7 +53,10 @@ export function LabTile() {
               return (
                 <li key={t.portfolio_id} className="space-y-1.5 border-t border-border py-2 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Link to={`/portafogli/${t.portfolio_id}`} className="font-semibold hover:underline">{t.name ?? t.ref}</Link>
+                    <span className="flex items-center gap-1.5">
+                      <Link to={`/portafogli/${t.portfolio_id}`} className="font-semibold hover:underline">{t.name ?? t.ref}</Link>
+                      <SimulatedTag />
+                    </span>
                     <span className="flex items-center gap-2">
                       <Linea points={t.linea} label={`Andamento di ${t.ref}`} width={72} height={20} />
                       <Money value={t.equity_eur} />

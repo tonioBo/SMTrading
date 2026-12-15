@@ -19,7 +19,15 @@ export const ORDER_TYPE_LABELS: Record<string, string> = {
   limit: "Limite",
   stop: "Stop",
   stop_limit: "Stop limite",
-  trailing_stop: "Trailing stop",
+  trailing_stop: "Stop mobile",
+};
+
+/** Italian names of who sent an order (`orders.source`). */
+export const ORDER_SOURCE_LABELS: Record<string, string> = {
+  agent: "Agente",
+  admin: "Manuale",
+  system: "Sistema",
+  gemello: "Gemello",
 };
 
 /** Italian names of the order durations (engine TimeInForce). */
