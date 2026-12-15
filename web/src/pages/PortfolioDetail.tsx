@@ -2,7 +2,7 @@ import { EtoroPriceHint } from "@/components/EtoroPriceHint";
 import { ArchiveRestore, ArrowLeft, Plus, ShieldAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   OPEN_ORDER_STATUSES,
   useArchivePortfolio,
@@ -738,6 +738,17 @@ function SimulatedBanner({ mode }: { mode: Portfolio["mode"] }) {
   );
 }
 
+/** the tabs' names in the address */
+const SLUG_OF_TAB: Record<string, string> = {
+  positions: "posizioni",
+  orders: "ordini",
+  movements: "movimenti",
+  operations: "operazioni",
+  risk: "rischio",
+  settings: "impostazioni",
+};
+const TAB_OF_SLUG: Record<string, string> = Object.fromEntries(Object.entries(SLUG_OF_TAB).map(([t, s]) => [s, t]));
+
 export default function PortfolioDetail() {
   const { id = "" } = useParams();
   const { data: portfolio, isError, error } = usePortfolio(id);
@@ -745,6 +756,21 @@ export default function PortfolioDetail() {
   const archived = portfolio?.status === "archived";
   const admin = useIsAdmin();
   const readOnly = archived || !admin;
+  // revisione 15/12 (1·M10): the open tab is in the address (?scheda=ordini), so going back
+  // from an order or a reload lands on the same tab; Panoramica is the bare address
+  const [search, setSearch] = useSearchParams();
+  const named = TAB_OF_SLUG[search.get("scheda") ?? ""] ?? "overview";
+  const tab = (named === "operations" && readOnly) || (named === "settings" && archived) ? "overview" : named;
+  const setTab = (value: string) =>
+    setSearch(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value === "overview") next.delete("scheda");
+        else next.set("scheda", SLUG_OF_TAB[value] ?? value);
+        return next;
+      },
+      { replace: true },
+    );
 
   return (
     <div>
@@ -767,7 +793,7 @@ export default function PortfolioDetail() {
       {!portfolio ? (
         !isError && <p className="text-sm text-muted">Caricamento…</p>
       ) : (
-        <Tabs defaultValue="overview">
+        <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="mb-4 flex-wrap">
             <TabsTrigger value="overview">Panoramica</TabsTrigger>
             <TabsTrigger value="positions">Posizioni</TabsTrigger>

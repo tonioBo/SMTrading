@@ -100,6 +100,7 @@ export default function ActivityLog() {
     {
       key: "ts",
       header: "Data",
+      primary: true, // the card's title on the phone (revisione 15/12, 1·M5)
       cell: (r) => <span className="num">{formatDateTime(r.ts)}</span>,
     },
     {
@@ -274,6 +275,7 @@ export default function ActivityLog() {
             rowKey={(r) => String(r.id)}
             loading={query.isLoading}
             empty="Nessuna voce nel registro"
+            failed={query.isError}
           />
           {query.hasNextPage && (
             <div className="flex justify-center">

@@ -437,7 +437,7 @@ function OutboxSection() {
             {errorMessage(retryAll.error)}
           </p>
         )}
-        <DataTable aria-label="Ultimi messaggi" columns={columns} rows={items} rowKey={(m) => String(m.id)} loading={isLoading} empty="Nessun messaggio" />
+        <DataTable aria-label="Ultimi messaggi" columns={columns} rows={items} rowKey={(m) => String(m.id)} loading={isLoading} empty="Nessun messaggio" failed={isError} />
         {hasNextPage && items && (
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
             {`Mostrati gli ultimi ${items.length} messaggi: ce ne sono altri più vecchi.`}
@@ -513,7 +513,7 @@ export function DecisionsSection() {
           </FormField>
         </div>
         {isError && <p className="text-loss">Impossibile caricare le decisioni</p>}
-        <DataTable aria-label="Decisioni" columns={columns} rows={rows} rowKey={(d) => String(d.id)} loading={isLoading} empty="Nessuna decisione" />
+        <DataTable aria-label="Decisioni" columns={columns} rows={rows} rowKey={(d) => String(d.id)} loading={isLoading} empty="Nessuna decisione" failed={isError} />
         {hasNextPage && (
           <Button type="button" variant="outline" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
             Carica altre

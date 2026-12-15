@@ -28,6 +28,9 @@ interface Props<T> {
   rowKey: (row: T) => string;
   loading?: boolean;
   empty?: string;
+  /** the read failed (the page says why): the empty row reads «Elenco non disponibile»,
+   * never the `empty` text (revisione 15/12, 1·M4) */
+  failed?: boolean;
   skeletonRows?: number;
   "aria-label"?: string;
   /** under 640px: "cards" (default) stacks every row as a card, "table" keeps the table
@@ -136,13 +139,15 @@ export function DataTable<T>({
   rows,
   rowKey,
   loading = false,
-  empty = "Nessun dato",
+  empty: emptyText = "Nessun dato",
+  failed = false,
   skeletonRows = 3,
   "aria-label": ariaLabel,
   mobile = "cards",
 }: Props<T>) {
   const [sort, setSort] = useState<Sort>(null);
   const narrow = useIsNarrow();
+  const empty = failed ? "Elenco non disponibile" : emptyText;
   const sortCol = sort && columns.find((c) => c.key === sort.key);
   const sorted =
     rows && sortCol?.sortValue

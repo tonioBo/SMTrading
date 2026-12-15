@@ -1274,6 +1274,22 @@ describe("PortfolioDetail · revisione 15/12", () => {
     expect(within(row).getByText("insufficient buying power")).toBeInTheDocument();
   });
 
+  it("the open tab stays in the address: back from an order lands on «Ordini» again (M10)", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/portafogli/p1");
+    await user.click(await screen.findByRole("tab", { name: "Ordini" }));
+    await waitFor(() => expect(router.state.location.search).toBe("?scheda=ordini"));
+    await router.navigate("/portafogli/p1?scheda=ordini");
+    expect(await screen.findByRole("tab", { name: "Ordini", selected: true })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Panoramica" }));
+    await waitFor(() => expect(router.state.location.search).toBe(""));
+  });
+
+  it("opens on the tab named in the address", async () => {
+    renderApp("/portafogli/p1?scheda=posizioni");
+    expect(await screen.findByRole("tab", { name: "Posizioni", selected: true })).toBeInTheDocument();
+  });
+
   it("cancelling says a real order is at the broker and refreshes positions and executions (M2, M3)", async () => {
     current = { ...portfolio, mode: "reale", live_state: "armed", mode_label: "🔴 Alpaca · reale" };
     const user = await openTab("Ordini");
