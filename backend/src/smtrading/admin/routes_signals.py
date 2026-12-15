@@ -17,16 +17,24 @@ computation per minute; `as_of` is when it was computed. It stays in Redis KEEP_
 answer older than CACHE_TTL_S is served at once and recomputed in the background (one at a
 time), so no tab waits the 16-17 s of a computation (04/12/2026) once there is an answer.
 Only a cold cache (none, or older than KEEP_S) computes while the caller waits
-(get_active_signals waits at most its WAIT_S, `cached_body_within`). No more
-provider requests than before: a recomputation happens only when someone reads the page.
+(get_active_signals waits at most its WAIT_S, `cached_body_within`).
+
+The cache is kept warm in the agents' hours (`SignalsWarmer`, in the API process, revisione
+velocità 15/12/2026): the agents call get_active_signals every one to four hours, so 19 of 79
+calls found the cache cold and answered «computing, call again» after 8 s. Every WARM_EVERY_S
+between WARM_FROM and WARM_TO (Rome, every day: the agents work at weekends too, crypto) an
+answer older than CACHE_TTL_S is recomputed in the background, as a page read does; a fresh one
+(an open tab) is left alone. At most 6 computations an hour, through the router's caches.
 """
 
 import asyncio
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Request
 from redis.exceptions import RedisError
@@ -38,14 +46,22 @@ from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.intraday.models import INTRADAY_TIMEFRAMES
 from smtrading.mcp.dto import to_jsonable
 from smtrading.portfolios.models import Portfolio, general_portfolio_ids
-from smtrading.signals.service import StrategySignal, SymbolSignal, strategy_signals
+from smtrading.signals.service import (
+    StrategySignal,
+    SymbolSignal,
+    portfolios_with_strategies,
+    strategy_signals,
+)
 
 log = logging.getLogger("smtrading.admin.signals")
 router = APIRouter(prefix="/api", tags=["signals"], dependencies=[Depends(require_access)])
 
 CACHE_KEY = "signals:v4"  # v2: `exit`; v3: `filters`; v4: `intraday`
 CACHE_TTL_S = 60
-KEEP_S = 15 * 60  # a stale answer served while the new one is computed
+KEEP_S = 30 * 60  # a stale answer served while the new one is computed (> WARM_EVERY_S, twice)
+WARM_EVERY_S = 10 * 60
+WARM_FROM, WARM_TO = time(7, 30), time(23, 30)  # Rome: the agents' calls 06/12-14/12 were 08:05-23:13
+ROME = ZoneInfo("Europe/Rome")
 _refreshing: set[asyncio.Task] = set()  # background recomputations (kept referenced)
 _cold: asyncio.Task | None = None  # the cold-cache computation of `cached_body_within`
 
@@ -213,3 +229,35 @@ async def _compute_signals(router_, session, redis) -> dict:
     except RedisError:
         log.warning("signals cache write failed", exc_info=True)
     return body
+
+
+class SignalsWarmer:
+    """Keeps the signals answer warm in the agents' hours (see the module docstring)."""
+
+    def __init__(self, sessionmaker, router_, redis, *,
+                 clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+                 every_s: float = WARM_EVERY_S) -> None:
+        self._sm, self._router, self._redis = sessionmaker, router_, redis
+        self._clock, self._every_s = clock, every_s
+
+    async def tick(self) -> bool:
+        """True when a recomputation was started."""
+        now = self._clock()
+        if not WARM_FROM <= now.astimezone(ROME).time() < WARM_TO:
+            return False
+        body = await cached_signals(self._redis)
+        if body is not None and _fresh(body, now):
+            return False
+        async with self._sm() as session:
+            if not await portfolios_with_strategies(session, now):
+                return False  # nothing to compute (and no provider requests for nothing)
+        _refresh_soon(self._sm, self._router, self._redis)
+        return True
+
+    async def run(self) -> None:
+        while True:
+            try:
+                await self.tick()
+            except Exception:
+                log.warning("signals warm-up failed", exc_info=True)
+            await asyncio.sleep(self._every_s)

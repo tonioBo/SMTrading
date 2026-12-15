@@ -991,3 +991,35 @@ async def test_minute_rows_of_a_deactivated_instrument_are_paused_not_to_do(env)
     async with sm() as s:
         k = (await storico_status(s, None, NOW, settings=object()))["recupero"]["1m"]
     assert (k["da_fare"], k["sospesi"]) == (1, 0) and k["fino_a"].startswith("2020-01-06")
+
+
+async def test_liquidity_is_read_once_per_pass_for_the_minute_rows(env):
+    """Revisione velocità 15/12: the liquidity of the order (average traded value of the last LIQ_DAYS daily bars,
+    a full read of the year's daily partition, 130 MB) was computed again for every group of rows of the one-by-one
+    loop. It changes only when daily bars are written: once per pass while only minute rows are stepped, and the
+    order stays by liquidity."""
+    from sqlalchemy import event
+
+    sm, redis = env
+    await streaming.untrack(redis, ["AAPL", "MSFT"], source="watchlists")  # nobody followed: by liquidity only
+    async with sm() as s:
+        await backfill.seed(s, NOW, set())
+        await s.execute(text("UPDATE price_backfill SET status = 'done' WHERE kind = '1d'"))
+        for sym, px in (("AAPL", 1), ("MSFT", 500)):
+            await s.execute(text(
+                "INSERT INTO bars_1d (symbol, day, ts, open, high, low, close, volume, provider) "
+                "VALUES (:s, :d, :t, :p, :p, :p, :p, 1000, 'fake')"),
+                {"s": sym, "d": date(2026, 12, 1), "t": datetime(2026, 12, 1, 5, tzinfo=UTC), "p": px})
+        await s.commit()
+    seen: list[str] = []
+    event.listen(sm.kw["bind"].sync_engine, "before_cursor_execute",
+                 lambda conn, cursor, stmt, params, context, many: seen.append(stmt))
+    minute_calls = []
+
+    def script(symbol, tf, start, end):
+        minute_calls.append(symbol)
+        return HistoryAnswer(symbol, [], "fake", False, end)  # empty chunks: the rows go on for a few steps
+
+    await backfill.backfill_pass(sm, FakeRouter(script), NOW, calls=6, redis=redis)
+    assert minute_calls[:2] == ["MSFT", "AAPL"] and len(minute_calls) == 6  # three rounds of the loop
+    assert sum("avg(close" in q for q in seen) == 1
