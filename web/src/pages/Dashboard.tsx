@@ -399,7 +399,7 @@ export default function Dashboard() {
           the summary (the slowest call), which shows a placeholder where it goes */}
       <div className="space-y-6">
         <section aria-label="Soldi" className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <RealAccountsCard data={data} goals={goals} moodAlerts={moodAlerts} />
+          <RealAccountsCard data={data} goals={goals} moodAlerts={moodAlerts} failed={isError} updatedAt={dataUpdatedAt} />
           <div className="min-w-0">
             <TotalTrendCard />
           </div>

@@ -6,7 +6,7 @@ import { Money } from "@/components/Money";
 import { Pct } from "@/components/Pct";
 import { Pnl } from "@/components/Pnl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatSignedMoney } from "@/lib/format";
+import { formatClock, formatSignedMoney } from "@/lib/format";
 import { goalTargetLabel } from "@/lib/goals";
 import { accountGoal, totalGoal } from "@/lib/plancia";
 import { cn } from "@/lib/utils";
@@ -29,7 +29,21 @@ function AccountGoal({ g }: { g: GoalProgress }) {
 
 /** «Conti reali» (owner 09/12: the real accounts only, the simulated ones apart): the total, each account with its
  * titles and its goal net of deposits. `moodAlerts`: titles with a social-mood alert today. */
-export function RealAccountsCard({ data, goals, moodAlerts }: { data: Dashboard | undefined; goals: GoalProgress[] | undefined; moodAlerts: Set<string> }) {
+export function RealAccountsCard({
+  data,
+  goals,
+  moodAlerts,
+  failed = false,
+  updatedAt,
+}: {
+  data: Dashboard | undefined;
+  goals: GoalProgress[] | undefined;
+  moodAlerts: Set<string>;
+  /** the last /api/dashboard read failed (revisione 15/12: it said «Caricamento…» for ever) */
+  failed?: boolean;
+  /** when `data` was read (ms): said when the newest read failed and `data` is older */
+  updatedAt?: number;
+}) {
   const positions = useOpenPositions().data?.positions ?? [];
   const accounts = data?.real_money ?? [];
   const total = totalGoal(goals);
@@ -40,8 +54,17 @@ export function RealAccountsCard({ data, goals, moodAlerts }: { data: Dashboard 
         <span className="text-xs text-muted">soldi veri, separati dai simulati</span>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-4">
+        {failed && data && updatedAt ? (
+          <p className="text-xs text-warn" role="status">
+            {`Aggiornamento non riuscito: dati delle ${formatClock(new Date(updatedAt).toISOString())}, riprovo tra poco`}
+          </p>
+        ) : null}
         {!data ? (
-          <p className="text-sm text-muted">Caricamento…</p>
+          failed ? (
+            <p className="text-sm text-loss" role="status">Conti non disponibili: riprovo tra poco</p>
+          ) : (
+            <p className="text-sm text-muted">Caricamento…</p>
+          )
         ) : accounts.length === 0 ? (
           <p className="text-sm text-muted">Nessun conto reale collegato</p>
         ) : (
