@@ -5,6 +5,7 @@ import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Agent } from "@/api/types";
 import { renderApp } from "@/test/render";
+import { resetViewport, setViewportWidth } from "@/test/viewport";
 import { commonHandlers } from "@/test/handlers";
 
 vi.mock("@/lib/ws", async (orig) => ({
@@ -282,3 +283,16 @@ describe("McpLog", () => {
     await waitFor(() => expect(auditUrls.at(-1)).toContain("method=get_quote"));
   });
 });
+
+describe("Agenti · revisione 15/12 (1·M5)", () => {
+  afterEach(resetViewport);
+  it("on the phone each card is titled with the agent's name", async () => {
+    setViewportWidth(400);
+    renderApp("/agenti");
+    const cards = await screen.findByTestId("table-cards");
+    const first = (await within(cards).findByRole("link", { name: "Bot uno" })).closest("li")!;
+    expect(first.firstElementChild?.tagName).toBe("DIV");  // the title, not the label list
+    expect(within(first).queryByText("Nome")).toBeNull();
+  });
+});
+

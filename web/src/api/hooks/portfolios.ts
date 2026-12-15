@@ -1,7 +1,8 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/api/client";
-import { dashboardKey } from "@/api/hooks/dashboard";
+import { CONNECTED_POLL_MS, LIVE_REFETCH_MS, dashboardKey, isDashboardEvent, recentExecutionsKey } from "@/api/hooks/dashboard";
+import { openPositionsKey } from "@/api/hooks/positions";
 import type {
   BrokerFeeRequest,
   CashMove,
@@ -13,6 +14,7 @@ import type {
   OrderPreview,
   Performance,
   Portfolio,
+  PortfolioBrief,
   PortfolioCreate,
   PortfolioPatch,
   Position,
@@ -25,6 +27,7 @@ import type {
   Valuation,
 } from "@/api/types";
 import { useLiveMessage, useLiveSocket } from "@/lib/ws";
+import { throttle } from "@/lib/throttle";
 import { zonedDayEnd, zonedDayStart } from "@/lib/zonedDate";
 
 export const portfoliosKey = ["portfolios"] as const;
@@ -66,8 +69,56 @@ export function usePortfolios({ includeArchived = false, all = false }: { includ
   });
 }
 
+/** Revisione 15/12 (I4): the portfolio page kept the equity, the day's P&L and the open
+ * orders of when it was opened. They poll as the dashboard does (CONNECTED_POLL_MS, not
+ * while the tab is hidden) and `usePortfolioLiveRefresh` refetches them on its events. */
+export const PORTFOLIO_POLL_MS = CONNECTED_POLL_MS;
+/** the parts of a portfolio page that a live event (order, cash, risk) changes */
+const LIVE_PARTS = new Set(["valuation", "orders", "positions", "composition"]);
+
+/** Every portfolio, archived ones too, by name and without valuing any (revisione 15/12:
+ * the pages that only name the portfolios valued the 36 archived ones). */
+export function usePortfolioNames() {
+  return useQuery({
+    queryKey: ["portfolio-names"],
+    queryFn: () => apiFetch<PortfolioBrief[]>("/api/portfolios?brief=1"),
+    staleTime: 60_000,
+  });
+}
+
 export function usePortfolio(id: string) {
-  return useQuery({ queryKey: portfolioKey(id), queryFn: () => apiFetch<Portfolio>(`/api/portfolios/${id}`) });
+  return useQuery({
+    queryKey: portfolioKey(id),
+    queryFn: () => apiFetch<Portfolio>(`/api/portfolios/${id}`),
+    refetchInterval: PORTFOLIO_POLL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+/** Refetches the portfolio, its valuation, orders, positions and composition when a
+ * dashboard event of this portfolio arrives (one carrying another `portfolio_id` is
+ * ignored), at most once per LIVE_REFETCH_MS (leading and trailing). */
+export function usePortfolioLiveRefresh(id: string) {
+  const qc = useQueryClient();
+  const refresh = useMemo(
+    () =>
+      throttle(() => {
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+        void qc.invalidateQueries({
+          predicate: (q) =>
+            q.queryKey[0] === "portfolios" &&
+            q.queryKey[1] === id &&
+            (q.queryKey.length === 2 || LIVE_PARTS.has(String(q.queryKey[2]))),
+        });
+      }, LIVE_REFETCH_MS),
+    [qc, id],
+  );
+  useEffect(() => () => refresh.cancel(), [refresh]);
+  useLiveMessage("event", (event) => {
+    if (!isDashboardEvent(event.type)) return;
+    if (event.portfolio_id != null && event.portfolio_id !== id) return;
+    refresh.call();
+  });
 }
 
 /** «Strumenti presso il broker»: `symbols` as the portfolio's broker takes them, plus the
@@ -86,6 +137,8 @@ export function useValuation(id: string) {
   return useQuery({
     queryKey: [...portfolioKey(id), "valuation"],
     queryFn: () => apiFetch<Valuation>(`/api/portfolios/${id}/valuation`),
+    refetchInterval: PORTFOLIO_POLL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -115,12 +168,21 @@ export function usePerformance(id: string, period: EquityPeriod) {
   });
 }
 
-/** `status`: an API status filter ("open", "filled", ...) or "" for every order. */
-export function useOrders(id: string, status: string) {
-  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+/** the orders shown at first, and the most the server gives (MAX_ORDER_LIMIT) */
+export const ORDERS_PAGE = 100;
+export const ORDERS_MAX = 500;
+
+/** `status`: an API status filter ("open", "filled", ...) or "" for every order. Asks for
+ * one more than `limit` (up to ORDERS_MAX) so the page can tell the list is cut. */
+export function useOrders(id: string, status: string, limit: number = ORDERS_PAGE) {
+  const query = new URLSearchParams();
+  if (status) query.set("status", status);
+  query.set("limit", String(Math.min(limit + 1, ORDERS_MAX)));
   return useQuery({
-    queryKey: [...portfolioKey(id), "orders", status],
-    queryFn: () => apiFetch<Order[]>(`/api/portfolios/${id}/orders${qs}`),
+    queryKey: [...portfolioKey(id), "orders", status, limit],
+    queryFn: () => apiFetch<Order[]>(`/api/portfolios/${id}/orders?${query}`),
+    refetchInterval: PORTFOLIO_POLL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -205,10 +267,17 @@ export function usePatchPortfolio(id: string) {
 }
 
 export function useCancelOrder(portfolioId: string) {
+  const qc = useQueryClient();
   const invalidate = useInvalidatePortfolio(portfolioId);
   return useMutation({
     mutationFn: (orderId: string) => apiFetch<Order>(`/api/orders/${orderId}/cancel`, { method: "POST" }),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      invalidate();
+      // revisione 15/12 (1·M2): a canceled stop leaves the protection of «Posizioni» and
+      // «Ultimi eseguiti» too, not after their next poll
+      void qc.invalidateQueries({ queryKey: openPositionsKey });
+      void qc.invalidateQueries({ queryKey: recentExecutionsKey });
+    },
   });
 }
 

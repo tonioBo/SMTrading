@@ -531,3 +531,41 @@ describe("AgentDetail notify permission", () => {
     await waitFor(() => expect(agentPatches).toEqual([{ can_halt: true }]));
   });
 });
+
+describe("Notifications · revisione 15/12 (1·I10): the messages list says when it is cut", () => {
+  it("shows the last 50 and loads the older ones with the cursor", async () => {
+    server.use(
+      http.get("*/api/telegram/outbox", ({ request }) => {
+        const url = new URL(request.url);
+        outboxUrls.push(request.url);
+        if (url.searchParams.get("before_id")) return HttpResponse.json({ items: [outboxItem({ id: 1, text: "Il più vecchio" })] });
+        return HttpResponse.json({ items: Array.from({ length: 50 }, (_, i) => outboxItem({ id: 100 - i, text: `Messaggio ${100 - i}` })) });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/notifiche");
+    expect(await screen.findByText(/Mostrati gli ultimi 50 messaggi/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Carica altri messaggi" }));
+    expect(await screen.findByText("Il più vecchio")).toBeInTheDocument();
+    expect(new URL(outboxUrls.at(-1)!).searchParams.get("before_id")).toBe("51");
+    expect(screen.queryByRole("button", { name: "Carica altri messaggi" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Notifications · revisione 15/12 (1·M9)", () => {
+  it("shows the messages before the connection settings, Telegram's errors in Italian", async () => {
+    server.use(
+      http.get("*/api/telegram/outbox", () =>
+        HttpResponse.json({
+          items: [outboxItem({ id: 9, status: "failed", last_error: "Errore Telegram (codice 400): Bad Request: message is too long", sent_at: null })],
+        }),
+      ),
+    );
+    renderApp("/notifiche");
+    const messages = await screen.findByRole("table", { name: "Ultimi messaggi" });
+    const connection = await screen.findByRole("region", { name: "Collegamento" });
+    expect(messages.compareDocumentPosition(connection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(await within(messages).findByText("Messaggio troppo lungo per Telegram")).toBeInTheDocument();
+  });
+});
+

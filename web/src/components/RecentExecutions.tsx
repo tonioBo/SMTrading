@@ -1,3 +1,4 @@
+import { RejectReason } from "@/components/RejectReason";
 import { Link } from "react-router-dom";
 import { RECENT_EXECUTIONS_LIMIT, useRecentExecutions } from "@/api/hooks/dashboard";
 import type { RecentExecution } from "@/api/types";
@@ -86,7 +87,7 @@ function Row({ e }: { e: RecentExecution }) {
         {e.value != null && <span className="text-muted">= {formatMoney(e.value, e.currency)}</span>}
         {!rejected && e.closes && <Result e={e} />}
       </div>
-      {rejected && e.reject_message && <p className="text-xs">{e.reject_message}</p>}
+      {rejected && e.reject_message && <RejectReason code={e.reject_code} message={e.reject_message} />}
     </li>
   );
 }

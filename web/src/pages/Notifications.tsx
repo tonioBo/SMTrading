@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { useAgents } from "@/api/hooks/agents";
-import { usePortfolios } from "@/api/hooks/portfolios";
+import { usePortfolioNames } from "@/api/hooks/portfolios";
 import {
   useDecisions,
   useDetectChats,
@@ -33,7 +33,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { errorField, errorMessage } from "@/lib/errors";
+import { ErrorDetails } from "@/components/ErrorText";
+import { errorField, errorMessage, telegramError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 import { AdminFieldset, AdminOnly } from "@/components/AdminOnly";
 
@@ -355,7 +356,7 @@ function TextCell({ text }: { text: string }) {
 
 function OutboxSection() {
   const [status, setStatus] = useState("");
-  const { data, isLoading, isError } = useOutbox(status);
+  const { items, isLoading, isError, hasNextPage, fetchNextPage, isFetchingNextPage } = useOutbox(status);
   const retry = useRetryOutbox();
   const retryAll = useRetryAllFailed();
   const failed = useTelegram().data?.outbox.failed ?? 0;
@@ -382,7 +383,20 @@ function OutboxSection() {
       cell: (m) => <Badge variant={STATUS[m.status]?.variant ?? "outline"}>{STATUS[m.status]?.label ?? m.status}</Badge>,
     },
     { key: "attempts", header: "Tentativi", align: "right", cell: (m) => <span className="num">{m.attempts}</span> },
-    { key: "error", header: "Errore", cell: (m) => (m.last_error ? <span className="text-xs text-loss">{m.last_error}</span> : "—") },
+    {
+      key: "error",
+      header: "Errore",
+      cell: (m) => {
+        if (!m.last_error) return "—";
+        const { text, detail } = telegramError(m.last_error);
+        return (
+          <div className="text-xs text-loss">
+            {text}
+            {detail && <ErrorDetails text={detail} />}
+          </div>
+        );
+      },
+    },
     {
       key: "actions",
       header: <span className="sr-only">Azioni</span>,
@@ -437,7 +451,15 @@ function OutboxSection() {
             {errorMessage(retryAll.error)}
           </p>
         )}
-        <DataTable aria-label="Ultimi messaggi" columns={columns} rows={data?.items} rowKey={(m) => String(m.id)} loading={isLoading} empty="Nessun messaggio" />
+        <DataTable aria-label="Ultimi messaggi" columns={columns} rows={items} rowKey={(m) => String(m.id)} loading={isLoading} empty="Nessun messaggio" failed={isError} />
+        {hasNextPage && items && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
+            {`Mostrati gli ultimi ${items.length} messaggi: ce ne sono altri più vecchi.`}
+            <Button type="button" variant="outline" size="sm" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+              Carica altri messaggi
+            </Button>
+          </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -450,7 +472,7 @@ const NO_FILTERS: DecisionFilters = { agent_id: "", portfolio_id: "", kind: "" }
 export function DecisionsSection() {
   const [filters, setFilters] = useState(NO_FILTERS);
   const agents = useAgents();
-  const portfolios = usePortfolios({ includeArchived: true });
+  const portfolios = usePortfolioNames(); // names only (revisione 15/12: no valuation of the archived ones)
   const titleId = useId();
   const { data, isLoading, isError, hasNextPage, fetchNextPage, isFetchingNextPage } = useDecisions(filters);
   const set = (field: keyof DecisionFilters) => (e: { target: { value: string } }) => setFilters((f) => ({ ...f, [field]: e.target.value }));
@@ -505,7 +527,7 @@ export function DecisionsSection() {
           </FormField>
         </div>
         {isError && <p className="text-loss">Impossibile caricare le decisioni</p>}
-        <DataTable aria-label="Decisioni" columns={columns} rows={rows} rowKey={(d) => String(d.id)} loading={isLoading} empty="Nessuna decisione" />
+        <DataTable aria-label="Decisioni" columns={columns} rows={rows} rowKey={(d) => String(d.id)} loading={isLoading} empty="Nessuna decisione" failed={isError} />
         {hasNextPage && (
           <Button type="button" variant="outline" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
             Carica altre
@@ -523,14 +545,15 @@ export default function Notifications() {
       <PageHeader title="Notifiche" />
       {isError && <p className="text-loss">Impossibile caricare le impostazioni di Telegram</p>}
       {isLoading && <p className="text-sm text-muted">Caricamento…</p>}
+      {/* revisione 15/12 (1·M9): the day's messages first, the settings after them */}
+      <OutboxSection />
+      <DecisionsSection />
       {data && (
         <AdminFieldset>
           <ConnectionSection settings={data} />
         </AdminFieldset>
       )}
       <GuideSection settings={data} />
-      <OutboxSection />
-      <DecisionsSection />
     </div>
   );
 }

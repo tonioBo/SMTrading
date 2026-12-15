@@ -4,30 +4,43 @@
   for transport: periods of 1m and longer keep only the `day_open` points (all points when
   the period has no day_open yet); every series is then cut into at most `MAX_SERIES_POINTS`
   equal buckets of consecutive points, keeping the last point of each bucket;
-- `return_pct` = (last / first - 1) x 100;
-- `max_drawdown_pct`: the deepest fall from a running peak, (value / peak - 1) x 100,
-  so 0 or negative;
+- owner 15/12 (revisione 1·G1, Reale USA read +558% with its deposits): the statistics are
+  net of the external cash flows (deposits, withdrawals and a reversal of one), the same
+  flows as the «Andamento» chart (`performance.flows.portfolio_flows`, in EUR at today's
+  rate through the caller's quote source `qs`), time-weighted: between two consecutive
+  snapshots a and b with the flows F_i in (a.ts, b.ts], the period return is the
+  Modified Dietz one, (b - a - sum F_i) / (a + sum w_i F_i) with w_i the share of the
+  period left after the flow (b.ts - F_i.ts) / (b.ts - a.ts) (snapshots every 5 minutes:
+  almost always no flow or w close to 1; a period without capital at work is left out);
+  then
+- `return_pct` = (product of (1 + period returns) - 1) x 100 (without flows: last / first
+  - 1); None when the first value is not positive and no period could be chained;
+- `max_drawdown_pct`: the deepest fall from a running peak of that chained index,
+  (value / peak - 1) x 100, so 0 or negative;
 - `sharpe`: mean / sample standard deviation of the day-over-day returns of the
-  `day_open` snapshots in the period, x sqrt(252); None with fewer than 3 day_open
-  points or a zero deviation.
+  `day_open` snapshots in the period (net of the flows between them, the same way),
+  x sqrt(252); None with fewer than 3 day_open points or a zero deviation.
+- Flows that cannot be valued (a currency without a rate, or no `qs` and a flow not in
+  EUR): the three statistics are None, never a deposit read as a gain.
 
 The statistics are computed on every snapshot of the period (periodic and day_open), not
-on the downsampled series. Ratios are Decimal quantized to 4 decimals (None when there is no series). External
-cash flows are not neutralised: a deposit shows up as a return.
+on the downsampled series; the series is the equity as it is. Ratios are Decimal
+quantized to 4 decimals (None when there is no series).
 """
 
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from itertools import pairwise
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.money import quantize_money
+from smtrading.performance.flows import portfolio_flows
 from smtrading.risk.models import EquitySnapshot, SnapshotKind
 
 Period = Literal["1d", "1w", "1m", "3m", "1y", "all"]
@@ -76,6 +89,72 @@ def _sharpe(day_opens: list[Decimal]) -> Decimal | None:
     return _q4(mean / variance.sqrt() * Decimal(_TRADING_DAYS).sqrt())
 
 
+def _period_returns(points: list[tuple[datetime, Decimal]],
+                    flows: list[dict]) -> list[Decimal | None]:
+    """The Modified Dietz return of each pair of consecutive points, net of the flows in
+    between (None: no capital at work in the period)."""
+    out: list[Decimal | None] = []
+    i = 0
+    for (a_ts, a), (b_ts, b) in pairwise(points):
+        moved = weighted = Decimal(0)
+        span = Decimal(str((b_ts - a_ts).total_seconds()))
+        while i < len(flows) and flows[i]["ts"] <= b_ts:
+            f = flows[i]
+            if f["ts"] > a_ts:
+                moved += f["eur"]
+                left = Decimal(str((b_ts - f["ts"]).total_seconds()))
+                weighted += f["eur"] * (left / span if span > 0 else Decimal(1))
+            i += 1
+        capital = a + weighted
+        out.append(None if capital <= 0 or a < 0 else (b - a - moved) / capital)
+    return out
+
+
+def flow_neutral_stats(rows: list, flows: list[dict]
+                       ) -> tuple[Decimal | None, Decimal, Decimal | None]:
+    """(return_pct, max_drawdown_pct, sharpe) of the snapshot `rows` [(ts, kind, equity)]
+    (oldest first) net of the `flows` [{ts, eur}] (oldest first): see the module
+    docstring."""
+    with localcontext() as ctx:
+        ctx.prec = _PREC
+        return _flow_neutral_stats(rows, flows)
+
+
+def _flow_neutral_stats(rows: list, flows: list[dict]
+                        ) -> tuple[Decimal | None, Decimal, Decimal | None]:
+    flows = sorted(flows, key=lambda f: f["ts"])
+    points = [(ts, eq) for ts, _, eq in rows]
+    returns = _period_returns(points, flows)
+    index = [Decimal(1)]
+    for r in returns:
+        index.append(index[-1] if r is None else index[-1] * (1 + r))
+    chained = any(r is not None for r in returns)
+    ret = _q4((index[-1] - 1) * 100) if (points[0][1] > 0 or chained) else None
+    day_opens = [(ts, eq) for ts, kind, eq in rows if kind == SnapshotKind.day_open]
+    return ret, _max_drawdown_pct(index), _sharpe_of(_period_returns(day_opens, flows))
+
+
+def _sharpe_of(returns: list[Decimal | None]) -> Decimal | None:
+    if len(returns) < 2 or any(r is None for r in returns):
+        return None
+    n = len(returns)
+    mean = sum(returns, Decimal(0)) / n  # type: ignore[arg-type]
+    variance = sum(((r - mean) ** 2 for r in returns), Decimal(0)) / (n - 1)  # type: ignore[operator]
+    if variance == 0:
+        return None
+    return _q4(mean / variance.sqrt() * Decimal(_TRADING_DAYS).sqrt())
+
+
+async def _flows(session: AsyncSession, qs: Any, portfolio_id: UUID,
+                 rows: list) -> list[dict] | None:
+    """The portfolio's flows after its first snapshot of the window up to its last one
+    (None: not all can be valued)."""
+    if len(rows) < 2:
+        return []
+    return (await portfolio_flows(session, qs, {portfolio_id: [(rows[0][0], rows[0][2])]},
+                                  rows[-1][0])).get(portfolio_id, [])
+
+
 def downsample[T](points: list[T], limit: int = MAX_SERIES_POINTS) -> list[T]:
     """At most `limit` points: the last of each run of ceil(n / limit) consecutive points."""
     size = -(-len(points) // limit)
@@ -86,8 +165,10 @@ def downsample[T](points: list[T], limit: int = MAX_SERIES_POINTS) -> list[T]:
 
 async def get_performance(
     session: AsyncSession, portfolio_id: UUID, period: Period, *,
-    now: datetime | None = None,
+    now: datetime | None = None, qs: Any = None,
 ) -> dict:
+    """Series and statistics of `period` (module docstring); `qs` values the flows not in
+    EUR (None: only EUR ones can be)."""
     if period not in SPANS:
         raise SMTError(
             ErrorCode.INVALID_ORDER, f"period must be one of {list(PERIODS)}",
@@ -111,23 +192,25 @@ async def get_performance(
     series = [
         {"ts": ts, "equity_eur": quantize_money(eq, "EUR")} for ts, _, eq in downsample(points)
     ]
-    values = [eq for _, _, eq in rows]
+    flows = await _flows(session, qs, portfolio_id, rows)
+    if flows is None:
+        return {"series": series, "return_pct": None, "max_drawdown_pct": None,
+                "sharpe": None}
     with localcontext() as ctx:
         ctx.prec = _PREC
-        return {
-            "series": series,
-            "return_pct": _return_pct(values[0], values[-1]),
-            "max_drawdown_pct": _max_drawdown_pct(values),
-            "sharpe": _sharpe([eq for _, kind, eq in rows if kind == SnapshotKind.day_open]),
-        }
+        ret, drawdown, sharpe = flow_neutral_stats(rows, flows)
+        return {"series": series, "return_pct": ret, "max_drawdown_pct": drawdown,
+                "sharpe": sharpe}
 
 
 async def return_pcts(
     session: AsyncSession, portfolio_ids: list[UUID], period: Period, *,
-    now: datetime | None = None,
+    now: datetime | None = None, qs: Any = None,
 ) -> dict[UUID, Decimal | None]:
-    """get_performance's `return_pct` for many portfolios in two queries (the first and
-    the last snapshot of the window, by ts then id); None without snapshots."""
+    """get_performance's `return_pct` for many portfolios: the first and the last snapshot
+    of the window (by ts then id) in two queries, plus the flows of the window in one; a
+    portfolio with flows in between is computed by `get_performance` (time-weighted, its
+    every snapshot). None without snapshots."""
     if period not in SPANS:
         raise SMTError(
             ErrorCode.INVALID_ORDER, f"period must be one of {list(PERIODS)}",
@@ -149,8 +232,33 @@ async def return_pcts(
         base.ext(distinct_on(pid))
         .order_by(pid, EquitySnapshot.ts.desc(), EquitySnapshot.id.desc())
     )).all())
+    starts = dict((await session.execute(
+        select(EquitySnapshot.portfolio_id, func.min(EquitySnapshot.ts))
+        .where(EquitySnapshot.portfolio_id.in_(list(first)),
+               *([EquitySnapshot.ts >= (now or datetime.now(UTC)) - span] if span else []))
+        .group_by(EquitySnapshot.portfolio_id))).all()) if first else {}
+    ends = dict((await session.execute(
+        select(EquitySnapshot.portfolio_id, func.max(EquitySnapshot.ts))
+        .where(EquitySnapshot.portfolio_id.in_(list(first)))
+        .group_by(EquitySnapshot.portfolio_id))).all()) if first else {}
+    flows = await portfolio_flows(
+        session, _AnyRate() if qs is None else qs,
+        {p: [(ts, Decimal(0))] for p, ts in starts.items()},
+        max(ends.values()) if ends else datetime.now(UTC))
     with localcontext() as ctx:
         ctx.prec = _PREC
         for p, value in first.items():
-            out[p] = _return_pct(value, last[p])
+            moved = [f for f in (flows.get(p) or []) if f["ts"] <= ends[p]]
+            if moved:
+                out[p] = (await get_performance(session, p, period, now=now, qs=qs)
+                          )["return_pct"]
+            else:
+                out[p] = _return_pct(value, last[p])
     return out
+
+
+class _AnyRate:
+    """Only to learn whether a portfolio had flows at all (their amount is not used)."""
+
+    async def get_fx_rate(self, base: str, quote: str) -> Decimal:
+        return Decimal(1)

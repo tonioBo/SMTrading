@@ -555,3 +555,14 @@ describe("Dashboard halt banner", () => {
     await waitFor(() => expect(screen.queryByRole("alert", { name: "Blocco aperture" })).not.toBeInTheDocument());
   });
 });
+
+describe("Dashboard · revisione 15/12 (1·I3)", () => {
+  it("«Conti reali» says it is not available when the dashboard fails, never «Caricamento…» for ever", async () => {
+    server.use(http.get("*/api/dashboard", () => HttpResponse.json({ code: "INTERNAL", message: "boom", details: null }, { status: 500 })));
+    renderApp("/");
+    const card = (await screen.findByText("Conti reali")).closest(".flex.min-w-0") as HTMLElement;
+    expect(await within(card).findByText("Conti non disponibili: riprovo tra poco")).toBeInTheDocument();
+    expect(within(card).queryByText("Caricamento…")).not.toBeInTheDocument();
+  });
+});
+

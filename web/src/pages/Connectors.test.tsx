@@ -482,3 +482,40 @@ describe("Connectors", () => {
     expect(screen.getByText("In polling: AAPL")).toBeInTheDocument();
   });
 });
+
+describe("Connectors · revisione 15/12 (2·I1): switching off a price source asks first", () => {
+  it("lists where the connector is in the price priorities and patches only after the confirmation", async () => {
+    server.use(
+      http.get("*/api/provider-priorities", () =>
+        HttpResponse.json([
+          { asset_class: "us_equity", capability: "quote", providers: ["alpaca", "twelvedata"] },
+          { asset_class: "forex", capability: "bars", providers: ["twelvedata"] },
+        ]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp("/connettori");
+    const card = await screen.findByLabelText("Connettore twelvedata");
+    await user.click(within(card).getByRole("switch", { name: "Attiva twelvedata" }));
+    const dialog = await screen.findByRole("dialog", { name: "Spegnere twelvedata?" });
+    expect(patches).toEqual([]);
+    expect(dialog).toHaveTextContent("Azioni USA · quote (2° di 2)");
+    expect(dialog).toHaveTextContent("Forex · bars (1° di 1, l'unico)");
+    expect(dialog).toHaveTextContent(/stop dei conti reali/);
+    await user.click(within(dialog).getByRole("button", { name: "Annulla" }));
+    expect(patches).toEqual([]);
+    await user.click(within(card).getByRole("switch", { name: "Attiva twelvedata" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Spegni" }));
+    await waitFor(() => expect(patches).toEqual([{ name: "twelvedata", body: { enabled: false } }]));
+  });
+
+  it("switches a connector on at once", async () => {
+    const user = userEvent.setup();
+    renderApp("/connettori");
+    const card = await screen.findByLabelText("Connettore etoro");
+    await user.click(within(card).getByRole("switch", { name: "Attiva etoro" }));
+    await waitFor(() => expect(patches).toEqual([{ name: "etoro", body: { enabled: true } }]));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+

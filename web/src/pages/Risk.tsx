@@ -2,7 +2,7 @@ import { Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { useAppSettings, useInterestRates, useSaveAppSettings, useSaveInterestRates, useSaveRiskProfile } from "@/api/hooks/risk";
-import { useRiskProfiles } from "@/api/hooks/portfolios";
+import { usePortfolios, useRiskProfiles } from "@/api/hooks/portfolios";
 import type { AppSettings, AssetClass, InterestKind, InterestRate, RiskProfile, RiskProfileInput, RiskProfileOptions } from "@/api/types";
 import { FormField, selectClass } from "@/components/FormField";
 import { HaltSection } from "@/components/HaltSection";
@@ -90,7 +90,84 @@ function OptionsFields({
   );
 }
 
+/** One field of a profile before and after the edit (`removed`: a limit that had a value
+ * and is now empty, i.e. no limit any more). */
+interface ProfileChange {
+  label: string;
+  before: string;
+  after: string;
+  removed: boolean;
+}
+
+const NO_LIMIT = "nessun limite";
+const listText = (v: string[]) => (v.length ? v.join(", ") : "tutti");
+const limitText = (v: string | null | undefined) => (v == null || v === "" ? NO_LIMIT : toInputDecimal(v));
+
+/** The fields an edit changes, in the form's order (owner revisione 15/12, 2·G1). */
+function profileChanges(before: RiskProfile, after: RiskProfileInput): ProfileChange[] {
+  const out: ProfileChange[] = [];
+  const push = (label: string, b: string, a: string, removed = false) => {
+    if (b !== a) out.push({ label, before: b, after: a, removed });
+  };
+  push("Nome", before.name, after.name);
+  push("Quando usarlo", before.description ?? "—", after.description ?? "—");
+  for (const { field, label } of LIMITS) {
+    const b = before[field];
+    const a = after[field];
+    if (b != null && a != null && Number(b) === Number(a)) continue;
+    push(label, limitText(b), limitText(a), b != null && b !== "" && (a == null || a === ""));
+  }
+  push("Simboli ammessi", listText(before.allowed_symbols), listText(after.allowed_symbols ?? []));
+  push("Classi di asset ammesse", listText(before.allowed_asset_classes), listText(after.allowed_asset_classes ?? []));
+  push("Mercati ammessi", listText(before.allowed_markets), listText(after.allowed_markets ?? []));
+  push("Vendite allo scoperto", before.short_allowed ? "consentite" : "vietate", after.short_allowed ? "consentite" : "vietate");
+  const bm = before.day_close_limit_margin_pct ?? DAY_MARGIN_DEFAULT;
+  const am = after.day_close_limit_margin_pct ?? DAY_MARGIN_DEFAULT;
+  if (Number(bm) !== Number(am)) push("Margine del limite nella chiusura di sicurezza (%)", toInputDecimal(bm), toInputDecimal(am));
+  if (after.options_enabled !== undefined && Boolean(before.options_enabled) !== after.options_enabled) {
+    push("Opzioni ammesse", before.options_enabled ? "sì" : "no", after.options_enabled ? "sì" : "no");
+  }
+  for (const { field, label } of OPTION_LIMITS) {
+    const a = after[field];
+    const b = before[field];
+    if (a === undefined || (b != null && Number(b) === Number(a))) continue;
+    push(label, b == null ? "—" : toInputDecimal(String(b)), toInputDecimal(String(a)));
+  }
+  return out;
+}
+
+function ProfileReview({ changes, realNames }: { changes: ProfileChange[]; realNames: string[] }) {
+  const removed = changes.some((c) => c.removed);
+  return (
+    <section aria-label="Riepilogo delle modifiche" className="space-y-3 text-sm">
+      {realNames.length > 0 && (
+        <p className="rounded-md border border-loss/40 bg-loss/10 px-3 py-2 text-loss">
+          🔴 Questo profilo vale per conti con denaro reale: <strong>{realNames.join(", ")}</strong>. Le modifiche valgono dal prossimo ordine.
+        </p>
+      )}
+      {removed && <p className="font-medium text-loss">Un campo svuotato toglie il limite: su quel punto il conto non avrà più alcun controllo.</p>}
+      <ul className="space-y-1">
+        {changes.map((c) => (
+          <li key={c.label} className="flex flex-wrap items-baseline gap-x-2 border-b border-border py-1">
+            <span className="text-muted">{c.label}:</span>
+            <span className="num">{c.before}</span>
+            <span aria-hidden>→</span>
+            <span className={c.removed ? "num font-semibold text-loss" : "num font-semibold"}>{c.after}</span>
+            {c.removed && <span className="text-xs font-bold text-loss">LIMITE TOLTO</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function ProfileDialog({ profile, onClose }: { profile: RiskProfile | null; onClose: () => void }) {
+  const portfolios = usePortfolios();
+  // the real-money portfolios using this profile (the general list holds the real ones)
+  const realNames = profile
+    ? (portfolios.data ?? []).filter((p) => p.risk_profile_id === profile.id && (p.live_state || p.mode === "reale")).map((p) => p.name)
+    : [];
+  const [review, setReview] = useState<{ input: RiskProfileInput; changes: ProfileChange[] } | null>(null);
   const optionsOn = useAppSettings().data?.options?.on === true;
   const [optionsEnabled, setOptionsEnabled] = useState(profile?.options_enabled ?? false);
   const [optionValues, setOptionValues] = useState<Record<OptionField, string>>(
@@ -163,9 +240,26 @@ function ProfileDialog({ profile, onClose }: { profile: RiskProfile | null; onCl
       day_close_limit_margin_pct: margin ?? DAY_MARGIN_DEFAULT,
       ...options,
     };
+    if (profile) {
+      const changes = profileChanges(profile, input);
+      if (changes.length > 0 && (realNames.length > 0 || changes.some((c) => c.removed))) {
+        setReview({ input, changes });
+        return;
+      }
+    }
+    send(input);
+  }
+
+  function send(input: RiskProfileInput) {
     save.mutate(
       { id: profile?.id ?? null, profile: input },
-      { onSuccess: (saved) => (saved.name_warning ? setNameWarning(saved.name_warning) : onClose()) },
+      {
+        onSuccess: (saved) => {
+          if (!saved.name_warning) return onClose();
+          setReview(null);
+          setNameWarning(saved.name_warning);
+        },
+      },
     );
   }
 
@@ -174,8 +268,28 @@ function ProfileDialog({ profile, onClose }: { profile: RiskProfile | null; onCl
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{profile ? "Modifica profilo di rischio" : "Nuovo profilo di rischio"}</DialogTitle>
-          <DialogDescription>Un limite vuoto significa nessun limite; una whitelist vuota ammette tutto.</DialogDescription>
+          <DialogDescription>Un limite vuoto significa nessun limite; un elenco di ammessi vuoto ammette tutto.</DialogDescription>
         </DialogHeader>
+        {review && (
+          <div className="space-y-4">
+            <ProfileReview changes={review.changes} realNames={realNames} />
+            {save.error && (
+              <p role="alert" className="text-sm text-loss">
+                {errorMessage(save.error)}
+              </p>
+            )}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setReview(null)} disabled={save.isPending}>
+                Indietro
+              </Button>
+              <Button type="button" variant={realNames.length > 0 ? "destructive" : "default"} onClick={() => send(review.input)} disabled={save.isPending}>
+                Conferma e salva
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+        {/* the fields stay in this component's state while the summary is shown */}
+        {!review && (
         <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2" noValidate>
           <div className="space-y-1.5 sm:col-span-2">
             <FormField label="Nome" error={fieldError("name")}>
@@ -205,7 +319,7 @@ function ProfileDialog({ profile, onClose }: { profile: RiskProfile | null; onCl
             </FormField>
           </div>
           <div className="sm:col-span-2">
-            <FormField label="Classi di asset ammesse" error={fieldError("allowed_asset_classes")} hint="us_equity, eu_equity, crypto, forex">
+            <FormField label="Classi di asset ammesse" error={fieldError("allowed_asset_classes")} hint="Azioni USA (us_equity), Azioni EU (eu_equity), Crypto (crypto), Forex (forex)">
               <TagInput value={classes} onChange={setClasses} placeholder="crypto" />
             </FormField>
           </div>
@@ -248,6 +362,7 @@ function ProfileDialog({ profile, onClose }: { profile: RiskProfile | null; onCl
             )}
           </DialogFooter>
         </form>
+        )}
       </DialogContent>
     </Dialog>
   );

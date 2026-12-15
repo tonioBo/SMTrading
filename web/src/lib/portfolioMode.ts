@@ -8,7 +8,8 @@ export const MODE_INFO: Record<PortfolioMode, { label: string; hint: string; cla
   simulazione: {
     label: "SMTrading (simulato)",
     hint: "Denaro virtuale, prezzi di mercato reali",
-    className: "border-gain/40 bg-gain/15 text-gain",
+    // revisione 15/12 (I1): neutral, not the green of the gains (it read as «all fine»)
+    className: "border-muted/40 bg-muted/15 text-fg",
   },
   paper: {
     label: "Conto di prova del broker",

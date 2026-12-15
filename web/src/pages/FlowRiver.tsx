@@ -389,10 +389,14 @@ export default function FlowRiver() {
   const winText = inReplay ? "nell'intervallo riprodotto" : win === "today" ? "oggi" : `ultimi ${win} min`;
   const paperclipDown = agents.data && !agents.data.available ? (agents.data.note ?? `Paperclip non raggiungibile: ${UNAVAILABLE}`) : null;
 
+  // revisione 15/12 (2·M5): a failed read is said, never «caricamento» for ever
+  const summaryFailed = !inReplay && !summary.data && summary.isError;
   const ariaLabel = head
     ? `Fiume dei flussi${inReplay ? " in moviola" : ""}, ${winText}: ${num(head.calls_per_min)} chiamate al minuto, ${head.orders_today} ${inReplay ? "ordini degli agenti" : "ordini oggi"}, ` +
       `${head.errors_window} errori, tempo medio ${latency}; ${nodes.size} nodi e ${Object.keys(links).length} correnti con traffico.`
-    : "Fiume dei flussi: caricamento dei dati";
+    : summaryFailed
+      ? "Fiume dei flussi: dati non disponibili"
+      : "Fiume dei flussi: caricamento dei dati";
 
   return (
     <div
@@ -406,6 +410,11 @@ export default function FlowRiver() {
         <p className="m-0 max-w-[430px] text-[12.5px] leading-snug text-[#8b99c3]">
           Da sinistra a destra, dagli agenti ai broker. La larghezza di ogni corrente è quante chiamate ci passano; le scie mostrano in che verso vanno.
         </p>
+        {summaryFailed && (
+          <p role="alert" className="m-0 text-[12.5px] text-[#ff8a8a]">
+            Dati del fiume non disponibili: riprovo tra poco.
+          </p>
+        )}
         <div className="flex-1" />
         <div role="group" aria-label="Contatori" className="flex gap-5">
           <Stat value={head ? num(head.calls_per_min) : "—"} label="chiamate / min" />

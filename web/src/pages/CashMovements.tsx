@@ -179,8 +179,11 @@ function IgnoreDialog({ row, onClose }: { row: CashMovement; onClose: () => void
 function Settings() {
   const status = useCashMovementsStatus();
   const save = useSaveCashMovementSettings();
+  // revisione 15/12 (2·I2): switching it on writes in the real accounts' ledger by itself
+  const [confirmAuto, setConfirmAuto] = useState(false);
   const s = status.data?.settings;
   if (!s) return null;
+  const alpaca = (status.data?.accounts ?? []).filter((a) => a.kind === "alpaca_live").map((a) => a.name);
   const put = (body: Partial<CashMovementSettings>, ok: string) =>
     save.mutate(body, {
       onSuccess: () => toast.success(ok),
@@ -201,13 +204,37 @@ function Settings() {
         <Switch
           checked={s.auto_book}
           disabled={save.isPending}
-          onCheckedChange={(on) =>
-            put({ auto_book: on }, on ? "Registrazione automatica accesa" : "Registrazione automatica spenta")
-          }
+          onCheckedChange={(on) => (on ? setConfirmAuto(true) : put({ auto_book: false }, "Registrazione automatica spenta"))}
           aria-label="Registrazione automatica (Alpaca)"
         />
         Registrazione automatica (Alpaca)
       </label>
+      {confirmAuto && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setConfirmAuto(false)}
+          title="Accendere la registrazione automatica?"
+          description="Da questa lettura in poi (ogni 5 minuti) i versamenti, prelievi, interessi e dividendi letti da Alpaca entrano da soli nel registro del portafoglio collegato, senza passare da qui. Quelli già letti restano da registrare a mano."
+          confirmLabel="Accendi"
+          pending={save.isPending}
+          onConfirm={() =>
+            save.mutate(
+              { auto_book: true },
+              {
+                onSuccess: () => {
+                  toast.success("Registrazione automatica accesa");
+                  setConfirmAuto(false);
+                },
+                onError: (e) => toast.error(errorMessage(e, "Salvataggio non riuscito")),
+              },
+            )
+          }
+        >
+          <p className="text-sm">
+            Conti con denaro reale interessati: <strong>{alpaca.length ? alpaca.join(", ") : "nessun conto Alpaca collegato"}</strong>
+          </p>
+        </ConfirmDialog>
+      )}
       <label className="flex items-center gap-2">
         <Switch
           checked={s.ceo}
@@ -221,7 +248,15 @@ function Settings() {
   );
 }
 
-function Accounts({ accounts }: { accounts: CashMovementAccount[] }) {
+function Accounts({ accounts, failed, error }: { accounts: CashMovementAccount[]; failed: boolean; error: unknown }) {
+  // revisione 15/12 (2·I3): a failed read is not «no account» (false and reassuring)
+  if (failed) {
+    return (
+      <p className="text-sm text-loss" role="alert">
+        Impossibile leggere i conti reali ({errorMessage(error, "errore sconosciuto")}): riprovo tra poco.
+      </p>
+    );
+  }
   if (accounts.length === 0) return <p className="text-sm text-muted">Nessun conto reale collegato.</p>;
   return (
     <ul className="space-y-2 text-sm" aria-label="Ultima lettura dei conti">
@@ -304,7 +339,7 @@ export default function CashMovements() {
           <CardTitle>Conti</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <Accounts accounts={accounts} />
+          <Accounts accounts={accounts} failed={status.isError} error={status.error} />
           <AdminOnly>
             <Settings />
           </AdminOnly>

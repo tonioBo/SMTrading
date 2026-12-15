@@ -531,6 +531,16 @@ export interface ResetResult {
   deposit_journal_id: string | null;
 }
 
+/** `/api/portfolios?brief=1`: every portfolio (archived ones too), named, valued none. */
+export interface PortfolioBrief {
+  id: string;
+  name: string;
+  code: string | null;
+  status: PortfolioStatus;
+  /** on a real-money link */
+  real: boolean;
+}
+
 export interface RiskProfile extends RiskProfileOptions {
   id: string;
   name: string;

@@ -195,3 +195,31 @@ describe("CashMovements", () => {
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
   });
 });
+
+describe("CashMovements · revisione 15/12", () => {
+  it("switching the automatic recording on asks first; off is immediate (2·I2)", async () => {
+    server.use(
+      http.get("*/api/cash-movements/status", () => HttpResponse.json({ ...STATUS, settings: { ...STATUS.settings, auto_book: false } })),
+    );
+    const user = userEvent.setup();
+    renderApp("/movimenti-conti-reali");
+    const auto = await screen.findByRole("switch", { name: "Registrazione automatica (Alpaca)" });
+    await user.click(auto);
+    const dialog = await screen.findByRole("dialog", { name: "Accendere la registrazione automatica?" });
+    expect(dialog).toHaveTextContent(/versamenti, prelievi, interessi e dividendi/);
+    expect(dialog).toHaveTextContent("Alpaca reale");
+    expect(puts).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Accendi" }));
+    await waitFor(() => expect(puts).toEqual([{ auto_book: true }]));
+  });
+
+  it("a failed read of the accounts is said, never «Nessun conto reale collegato» (2·I3)", async () => {
+    server.use(
+      http.get("*/api/cash-movements/status", () => HttpResponse.json({ code: "INTERNAL", message: "boom", details: null }, { status: 500 })),
+    );
+    renderApp("/movimenti-conti-reali");
+    expect(await screen.findByText(/Impossibile leggere i conti reali/)).toBeInTheDocument();
+    expect(screen.queryByText("Nessun conto reale collegato.")).not.toBeInTheDocument();
+  });
+});
+

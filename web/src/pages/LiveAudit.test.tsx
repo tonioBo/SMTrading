@@ -30,12 +30,19 @@ const row = (id: number, over: Partial<LiveAuditRow> = {}): LiveAuditRow => ({
 });
 
 let requests: URL[] = [];
+let portfolioQueries: string[] = [];
 const server = setupServer(
   ...commonHandlers,
   http.get("*/api/auth/me", () => HttpResponse.json({ email: "admin@example.com", totp_enabled: true })),
   http.get("*/api/kill-switch", () => HttpResponse.json({ on: false })),
   http.get("*/api/live-links", () => HttpResponse.json([{ id: "l1", name: "Alpaca vero" }])),
-  http.get("*/api/portfolios", () => HttpResponse.json([{ id: "p1", name: "Reale" }])),
+  http.get("*/api/portfolios", ({ request }) => {
+    portfolioQueries.push(new URL(request.url).searchParams.toString());
+    return HttpResponse.json([
+      { id: "p1", name: "Reale", code: "REA", status: "active", real: true },
+      { id: "p9", name: "Vecchio", code: null, status: "archived", real: false },
+    ]);
+  }),
   http.get("*/api/live-audit", ({ request }) => {
     const url = new URL(request.url);
     requests.push(url);
@@ -50,6 +57,7 @@ beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => {
   server.resetHandlers();
   requests = [];
+  portfolioQueries = [];
 });
 afterAll(() => server.close());
 
@@ -78,7 +86,7 @@ describe("LiveAudit", () => {
 
     await waitFor(() => expect(within(screen.getByLabelText("Collegamento")).getAllByRole("option")).toHaveLength(2));
     await user.selectOptions(screen.getByLabelText("Collegamento"), "l1");
-    await waitFor(() => expect(within(screen.getByLabelText("Portafoglio")).getAllByRole("option")).toHaveLength(2));
+    await waitFor(() => expect(within(screen.getByLabelText("Portafoglio")).getAllByRole("option")).toHaveLength(3));
     await user.selectOptions(screen.getByLabelText("Portafoglio"), "p1");
     const action = screen.getByLabelText("Azione");
     expect(within(action).getByRole("option", { name: "Reduce-only automatico" })).toHaveValue("reduce_only_auto");
@@ -91,3 +99,13 @@ describe("LiveAudit", () => {
     expect(csv).toHaveAttribute("href", "/api/live-audit.csv?link_id=l1&portfolio_id=p1&action=reduce_only_auto");
   });
 });
+
+describe("LiveAudit · revisione 15/12 (2·M1)", () => {
+  it("fills the portfolio filter from the light list (no valuation), archived ones marked", async () => {
+    renderApp("/registro-denaro-reale");
+    const select = await screen.findByLabelText("Portafoglio");
+    expect(await within(select).findByRole("option", { name: "Vecchio (archiviato)" })).toBeInTheDocument();
+    expect(portfolioQueries).toEqual(["brief=1"]);
+  });
+});
+

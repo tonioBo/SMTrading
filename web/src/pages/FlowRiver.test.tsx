@@ -580,3 +580,14 @@ describe("FlowRiver", () => {
     }
   });
 });
+
+describe("FlowRiver · revisione 15/12 (2·M5)", () => {
+  it("a failed read of the summary is said, not «caricamento dei dati» for ever", () => {
+    mockHooks();
+    hooks.useFlowSummary.mockReturnValue({ data: undefined, isError: true });
+    render(<FlowRiver />);
+    expect(screen.getByText(/Dati del fiume non disponibili/)).toHaveAttribute("role", "alert");
+    expect(screen.queryByLabelText("Fiume dei flussi: caricamento dei dati")).toBeNull();
+  });
+});
+

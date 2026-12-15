@@ -1,3 +1,4 @@
+import { isLiveKind } from "@/lib/live";
 import { FileDown, Play, Square } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -48,7 +49,12 @@ function CampaignCard({ campaign, onClose }: { campaign: Campaign; onClose: () =
                   {p.name}
                 </Link>
                 {p.created && <span className="text-muted"> · creato dalla campagna</span>}
-                {p.broker_link_name && <span className="text-muted"> · conto di prova {p.broker_link_name}</span>}
+                {p.broker_link_name &&
+                  (p.broker_kind && isLiveKind(p.broker_kind) ? (
+                    <span className="font-medium text-loss"> · 🔴 conto reale {p.broker_link_name}</span>
+                  ) : (
+                    <span className="text-muted"> · conto di prova {p.broker_link_name}</span>
+                  ))}
                 {p.status === "archived" && <span className="text-muted"> · archiviato</span>}
               </li>
             ))}

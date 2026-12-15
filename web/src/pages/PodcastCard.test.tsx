@@ -98,4 +98,11 @@ describe("PodcastCard", () => {
     expect(screen.getByTestId("podcast-in-corso")).toBeInTheDocument();
     expect(screen.getByTestId("podcast-voce")).toHaveTextContent("non raggiungibile");
   });
+
+  it("a failed read of the episodes is said (revisione 15/12 2·M5)", () => {
+    hooks.eps.mockReturnValue({ data: undefined, isLoading: false, isError: true });
+    render(<PodcastCard s={gpu()} />);
+    expect(screen.getByText(/Impossibile leggere gli episodi/)).toBeInTheDocument();
+  });
 });
+

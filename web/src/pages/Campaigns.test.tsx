@@ -136,3 +136,20 @@ describe("Campagne", () => {
     );
   });
 });
+
+describe("Campagne · revisione 15/12 (2·I6)", () => {
+  it("a real-money link is «conto reale», in red, never «conto di prova»", async () => {
+    server.use(
+      http.get("*/api/campaigns", () =>
+        HttpResponse.json([
+          { ...campaign, portfolios: [{ ...campaign.portfolios[0], broker_link_name: "Alpaca vero", broker_kind: "alpaca_live" }] },
+        ]),
+      ),
+    );
+    renderApp("/campagne");
+    const label = await screen.findByText(/conto reale Alpaca vero/);
+    expect(label).toHaveClass("text-loss");
+    expect(screen.queryByText(/conto di prova/)).not.toBeInTheDocument();
+  });
+});
+

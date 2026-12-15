@@ -4,7 +4,7 @@ import { PortfolioModeBadge } from "@/components/PortfolioModeBadge";
 
 describe("PortfolioModeBadge", () => {
   it.each([
-    ["SMTrading (simulato)", "simulazione", null, "text-gain"],
+    ["SMTrading (simulato)", "simulazione", null, "text-fg"], // revisione 15/12 (1·I1): simulated is neutral, never green like money
     ["Trading 212 · demo", "paper", null, "text-warn"],
     ["Alpaca · prova", "paper", null, "text-warn"],
     ["🔴 Alpaca · reale · sospeso", "paper", "configured", "text-loss"],
@@ -18,7 +18,7 @@ describe("PortfolioModeBadge", () => {
   });
 
   it.each([
-    ["simulazione", "SMTrading (simulato)", "text-gain"],
+    ["simulazione", "SMTrading (simulato)", "text-fg"],
     ["paper", "Conto di prova del broker", "text-warn"],
     ["reale", "🔴 Reale", "text-loss"],
   ] as const)("falls back without a label: %s → %s", (mode, label, tone) => {

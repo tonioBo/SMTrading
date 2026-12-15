@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { waitFor, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -165,7 +165,18 @@ describe("Elaborazioni GPU", () => {
     expect(hooks.useGpuNews).toHaveBeenLastCalledWith(expect.objectContaining({ tipo: "giudizio_analisti" }));
     await userEvent.selectOptions(screen.getByLabelText("Importanza"), "3");
     await userEvent.type(screen.getByLabelText("Cerca nel titolo"), "Barclays");
-    expect(hooks.useGpuNews).toHaveBeenLastCalledWith(
-      expect.objectContaining({ tipo: "giudizio_analisti", importanza: "3", q: "Barclays" }));
+    // revisione 15/12 (2·M5): one search when the typing stops, never one per key
+    await waitFor(() => expect(hooks.useGpuNews).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tipo: "giudizio_analisti", importanza: "3", q: "Barclays" })));
+    expect(hooks.useGpuNews).not.toHaveBeenCalledWith(expect.objectContaining({ q: "B" }));
+  });
+
+  it("a failed read of the news is said, not «Nessuna notizia classificata» (revisione 15/12 2·M5)", () => {
+    hooks.useGpu.mockReturnValue({ data: status(), isLoading: false });
+    hooks.useGpuNews.mockReturnValue({ data: undefined, isLoading: false, isError: true });
+    show();
+    expect(screen.getByText(/Impossibile leggere le notizie classificate/)).toBeInTheDocument();
+    expect(screen.queryByText("Nessuna notizia classificata.")).toBeNull();
   });
 });
+

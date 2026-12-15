@@ -198,3 +198,12 @@ describe("AgentResults", () => {
     expect(asked).toEqual(["week", "all"]);
   });
 });
+
+describe("Risultati agenti · revisione 15/12 (1·M8)", () => {
+  it("the result per dollar of cost reads «€ ogni 1 $»", async () => {
+    renderApp("/risultati-agenti");
+    const tile = (await screen.findByText("Risultato per 1 $ di costo")).parentElement!;
+    expect(tile).toHaveTextContent(/2,46\s*€ ogni 1 \$/);
+  });
+});
+
