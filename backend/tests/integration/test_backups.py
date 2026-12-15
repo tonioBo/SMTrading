@@ -397,7 +397,7 @@ async def test_run_endpoint_queues_a_request_served_by_the_service(admin, tmp_pa
     assert len(audit) == 2
 
     later = datetime(2026, 11, 21, 14, 5, tzinfo=UTC)
-    assert await service.tick(admin.sm, runner, cfg, now=later) == ["backup", "restore_test", "bars_settimana"]
+    assert await service.tick(admin.sm, runner, cfg, now=later) == ["backup", "restore_test"]
     body = (await admin.client.get("/api/backups")).json()
     assert body["pending_request"] is None
     assert body["last_backup"]["trigger"] == "manuale"
