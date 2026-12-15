@@ -337,13 +337,13 @@ async def _try_quote(qs: QuoteSource, symbol: str) -> Quote | None:
 
 
 async def _bid_ask(
-    session: AsyncSession, instrument: Instrument, quote: Quote
+    session: AsyncSession, instrument: Instrument, quote: Quote, now: datetime
 ) -> tuple[Decimal, Decimal] | None:
     """The bid/ask a decision may act on (engine.quote_guard: the processor's rule), or
     None: the quote is no price now (stale, suspect, a ghost or wide book without a trade).
-    The age against the wall clock, like the risk check's (`risk.checks._estimate_price`)."""
+    `now` is the placement's clock (`_Admission.now`), as the processor uses its own."""
     return decision_bid_ask(
-        quote, option=instrument.asset_class == AssetClass.us_option, now=datetime.now(UTC),
+        quote, option=instrument.asset_class == AssetClass.us_option, now=now,
         stale_s=await get_stale_threshold(session, instrument.asset_class),
         spread_bps=await get_default_spread_bps(session, instrument.asset_class))
 
@@ -985,20 +985,20 @@ async def _activate_order(
         return
     instrument = adm.instrument
     quote = await _try_quote(qs, instrument.symbol)
-    # the processor's rule (engine.quote_guard), so a stop placed at the open on a ghost
-    # book does not fire here (review 15/12: 14/12 MSI, a lone IEX bid 504.50)
-    prices = None if quote is None else await _bid_ask(session, instrument, quote)
     if order.type == OrderType.market:
+        # unchanged: the quote's age for a market order is the risk check's (the day close
+        # turns it off on purpose, so it is not re-applied here)
         if not adm.market.is_open:
             order.status = OrderStatus.queued
         elif quote is None:
             _reject(order, ErrorCode.PROVIDER_UNAVAILABLE, "quote unavailable")
-        elif prices is None:
-            order.status = OrderStatus.queued  # no price now: the processor fills it on one
         else:
             await _fill_now(session, qs, order, quote, adm.redis)
         await session.flush()
         return
+    # the processor's rule (engine.quote_guard), so a stop placed at the open on a ghost
+    # book does not fire here (review 15/12: 14/12 MSI, a lone IEX bid 504.50)
+    prices = None if quote is None else await _bid_ask(session, instrument, quote, adm.now)
     order.status = OrderStatus.pending
     if prices is not None:
         bid, ask = prices
@@ -1006,7 +1006,7 @@ async def _activate_order(
             order.trail_ref_price = bid if order.side == OrderSide.sell else ask
         if adm.market.is_open:
             await _evaluate_now(
-                session, qs, order, quote, bid, ask, adm.redis, now=datetime.now(UTC),
+                session, qs, order, quote, bid, ask, adm.redis, now=adm.now,
                 stale_s=await get_stale_threshold(session, instrument.asset_class))
     await session.flush()
 
@@ -1150,7 +1150,8 @@ async def place_bracket_order(
     quoted = None  # the placement quote's side of the entry
     if req.limit_price is None or drift_check:
         quote = await _try_quote(adm.qs, instrument.symbol)
-        prices = None if quote is None else await _bid_ask(session, instrument, quote)
+        prices = None if quote is None else await _bid_ask(
+            session, instrument, quote, adm.now)
         if prices is not None:
             bid, ask = prices
             quoted = ask if req.side == OrderSide.buy else bid

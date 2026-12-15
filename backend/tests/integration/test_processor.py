@@ -1005,13 +1005,12 @@ async def test_a_one_sided_ghost_book_without_a_trade_does_not_trigger_a_stop(ma
     assert await proc.on_tick("AAPL", _wide(qs, "90.00", None, "94.00", clock.now, "alpaca")) == 1
 
 
-async def _long_then_quote(maker, redis, qs, bid, ask, last, age=0, provider="alpaca"):
+async def _long_then_quote(maker, redis, qs, at, bid, ask, last, age=0, provider="alpaca"):
     """A portfolio long 10 AAPL (bought on the fixture's tight quote), then AAPL quoted so,
-    `age` seconds old by the wall clock (the placement reads a quote's age on it, like the
-    risk check)."""
+    `age` seconds old at `at` (the placement's clock, as the processor reads its own)."""
     pid = await _portfolio(maker)
     await _place(maker, redis, qs, pid)  # long 10
-    _wide(qs, bid, ask, last, datetime.now(UTC) - timedelta(seconds=age), provider)
+    _wide(qs, bid, ask, last, at - timedelta(seconds=age), provider)
     return pid
 
 
@@ -1020,7 +1019,7 @@ async def test_a_stop_placed_on_a_one_sided_ghost_bid_does_not_fire_at_placement
     """Review 15/12 area 6 point 1: the processor's guards did not run at placement. 14/12
     MSI at 14:30:29 (bid 504.50 alone, no trade yet): a stop placed then fired at once."""
     now = OPEN + timedelta(seconds=29)
-    pid = await _long_then_quote(maker, redis, qs, "90.00", None, None)
+    pid = await _long_then_quote(maker, redis, qs, now, "90.00", None, None)
     oid = await _place(maker, redis, qs, pid, now=now, side=OrderSide.sell,
                        type=OrderType.stop, stop_price=D("95.00"))
     order = await _order(maker, oid)
@@ -1036,7 +1035,7 @@ async def test_a_stop_placed_on_a_one_sided_ghost_bid_does_not_fire_at_placement
 async def test_a_stop_placed_on_no_price_does_not_fire_at_placement(
         maker, redis, qs, bid, ask, last, age):
     now = OPEN + timedelta(minutes=30)
-    pid = await _long_then_quote(maker, redis, qs, bid, ask, last, age)
+    pid = await _long_then_quote(maker, redis, qs, now, bid, ask, last, age)
     if age == 0 and ask == "94.05":
         qs.set_quote("AAPL", D(bid), D(ask), D(last), suspect="jump", provider="alpaca")
     oid = await _place(maker, redis, qs, pid, now=now, side=OrderSide.sell,
@@ -1048,7 +1047,7 @@ async def test_a_stop_placed_on_no_price_does_not_fire_at_placement(
 async def test_a_stop_placed_through_a_real_price_still_fires_at_placement(maker, redis, qs):
     """The guard is no ban: a tight, fresh book under a simulated stop fills it at once."""
     now = OPEN + timedelta(minutes=30)
-    pid = await _long_then_quote(maker, redis, qs, "94.00", "94.05", "94.02")
+    pid = await _long_then_quote(maker, redis, qs, now, "94.00", "94.05", "94.02")
     oid = await _place(maker, redis, qs, pid, now=now, side=OrderSide.sell,
                        type=OrderType.stop, stop_price=D("95.00"))
     assert (await _order(maker, oid)).status == OrderStatus.filled
@@ -1058,7 +1057,7 @@ async def test_a_trailing_stop_placed_on_a_ghost_bid_takes_no_reference(maker, r
     """The trailing reference of 14/12 would have been the ghost bid 504.50 (−8 %): no
     reference at placement, the processor takes the first good quote's."""
     now = OPEN + timedelta(seconds=29)
-    pid = await _long_then_quote(maker, redis, qs, "90.00", None, None)
+    pid = await _long_then_quote(maker, redis, qs, now, "90.00", None, None)
     oid = await _place(maker, redis, qs, pid, now=now, side=OrderSide.sell,
                        type=OrderType.trailing_stop, trail_pct=D(2))
     order = await _order(maker, oid)

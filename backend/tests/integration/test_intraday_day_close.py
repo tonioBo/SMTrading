@@ -166,11 +166,11 @@ async def test_auto_rules_portfolio_is_covered(sm, qs):
 
 
 def _wide_old_trade(qs):
-    """A wide book whose last trade is an hour old: the limit rests (a wide book with a
-    fresh trade fills the limit at that trade at once, the processor's rule, 15/12)."""
-    now = datetime.now(UTC)
-    qs._quotes["AAPL"] = Quote("AAPL", D(95), D(105), D(100), now, "fake",
-                               last_ts=now - timedelta(hours=1))
+    """A wide book whose last trade is an hour old on the test's clock: the limit rests (a
+    wide book with a fresh trade fills the limit at that trade at once, the processor's
+    rule, 15/12)."""
+    qs._quotes["AAPL"] = Quote("AAPL", D(95), D(105), D(100), CUTOFF, "fake",
+                               last_ts=CUTOFF - timedelta(hours=1))
 
 
 async def test_safety_limit_is_day_order(sm, qs):
