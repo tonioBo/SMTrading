@@ -67,10 +67,12 @@ log = logging.getLogger("smtrading.mcp")
 OUTCOME_OK = "ok"
 OUTCOME_SLOW = "TIMEOUT"
 CAP_S = 8.5
-# tools whose call changes something (orders, alerts, watchlists, backtests...): past the cap
-# the agent is told to check the outcome before repeating the call
+# tools whose call changes something (orders, alerts, watchlists, backtests, messages...):
+# never capped (rilettura 15/12 point 3: past the cap an order went on in the background
+# while the agent, told «slow», could send it again, a second real order); the cap is only
+# for the tools that read
 ACTING = ("place_", "cancel_", "modify_", "close_", "create_", "delete_", "add_", "remove_",
-          "request_", "run_", "log_", "set_", "update_")
+          "request_", "run_", "log_", "set_", "update_", "send_")
 _late: set[asyncio.Task] = set()  # calls past the cap, finishing in the background
 _SECRET_PARAMS = frozenset({"token", "authorization"})
 
@@ -242,16 +244,16 @@ async def reject_error(method: str, params: dict[str, Any], e: SMTError) -> Call
     return response
 
 
+def acts(method: str) -> bool:
+    """Whether the tool `method` changes something (`ACTING`): then it has no cap."""
+    return method.startswith(ACTING)
+
+
 def slow_response(method: str, cap_s: float) -> CallToolResult:
-    """The answer of a call past the cap (it goes on in the background)."""
+    """The answer of a read-only call past the cap (it goes on in the background)."""
     secs = f"{cap_s:g}".replace(".", ",")
-    if method.startswith(ACTING):
-        message = (f"Risposta lenta (oltre {secs} s): l'operazione prosegue in sottofondo e "
-                   "potrebbe essere già stata eseguita. Prima di ripeterla controllane l'esito "
-                   "(per gli ordini list_orders).")
-    else:
-        message = (f"Risposta lenta (oltre {secs} s): la richiesta prosegue in sottofondo. "
-                   "Riprova tra circa un minuto.")
+    message = (f"Risposta lenta (oltre {secs} s): la richiesta prosegue in sottofondo. "
+               "Riprova tra circa un minuto.")
     return _error(str(ErrorCode.PROVIDER_UNAVAILABLE), message,
                   {"reason": "slow", "cap_s": cap_s})
 
@@ -282,7 +284,8 @@ async def run_tool(
     agent_id = current_agent.get()
     started = time.perf_counter()
     outcome = OUTCOME_OK
-    cap = CAP_S if cap_s is None else cap_s
+    # a tool that acts waits for its outcome, however late (see ACTING)
+    cap = None if acts(method) else (CAP_S if cap_s is None else cap_s)
     try:
         if agent_id is None:
             raise SMTError(ErrorCode.FORBIDDEN, "invalid token")
@@ -297,7 +300,7 @@ async def run_tool(
             response = _text(task.result())
         else:
             outcome = OUTCOME_SLOW
-            response = slow_response(method, cap)
+            response = slow_response(method, cap or CAP_S)
     except SMTError as e:
         outcome = str(e.code)
         response = _invalid_response(method, outcome, e.message, e.details)

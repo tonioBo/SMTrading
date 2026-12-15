@@ -92,16 +92,43 @@ async def test_a_call_past_the_cap_answers_riprova_and_goes_on(monkeypatch, audi
     assert finished == [True] and not rt._late
 
 
-async def test_a_tool_that_acts_says_to_check_before_repeating(monkeypatch, audited):
+@pytest.mark.parametrize("method", [
+    "place_order", "place_bracket_order", "place_oco_order", "place_option_order",
+    "modify_order", "cancel_order", "cancel_all_orders", "close_position",
+    "close_all_positions", "set_trading_halt", "send_telegram", "log_decision",
+    "create_alert", "add_to_watchlist", "run_backtest",
+])
+async def test_a_tool_that_acts_is_never_cut_by_the_cap(monkeypatch, audited, method):
+    """Rilettura 15/12 point 3: past the cap an order went on in the background while the
+    agent read «slow» and could send it again (a second real order). A tool that acts has
+    no cap: its real outcome, however late, is the answer."""
     async def slow(runtime, agent_id, fn, commit_on_error):
         await asyncio.sleep(0.2)
-        raise SMTError(ErrorCode.INSUFFICIENT_BUYING_POWER, "no")  # a late refusal: logged, retrieved
+        return {"order_id": "o-1"}
 
     monkeypatch.setattr(rt, "_execute", slow)
-    res = await rt.run_tool("place_order", {}, None, cap_s=0.05)
-    body = json.loads(res.content[0].text)
-    assert "potrebbe essere già stata eseguita" in body["message"] and "list_orders" in body["message"]
-    await asyncio.gather(*list(rt._late), return_exceptions=True)
+    monkeypatch.setattr(rt, "CAP_S", 0.05)
+    res = await rt.run_tool(method, {}, None, cap_s=0.05)
+    assert not res.is_error and json.loads(res.content[0].text) == {"order_id": "o-1"}
+    assert [o for _, o, _ in audited] == ["ok"] and not rt._late
+
+
+async def test_a_late_refusal_of_a_tool_that_acts_is_its_answer(monkeypatch, audited):
+    async def slow(runtime, agent_id, fn, commit_on_error):
+        await asyncio.sleep(0.2)
+        raise SMTError(ErrorCode.INSUFFICIENT_BUYING_POWER, "no")
+
+    monkeypatch.setattr(rt, "_execute", slow)
+    monkeypatch.setattr(rt, "CAP_S", 0.05)
+    res = await rt.run_tool("place_order", {}, None)
+    assert json.loads(res.content[0].text)["code"] == "INSUFFICIENT_BUYING_POWER"
+    assert [o for _, o, _ in audited] == ["INSUFFICIENT_BUYING_POWER"] and not rt._late
+
+
+@pytest.mark.parametrize("method", ["get_quote", "list_orders", "get_order", "preview_order",
+                                    "check_tradable", "get_positions"])
+def test_read_only_tools_keep_the_cap(method):
+    assert not rt.acts(method)
 
 
 async def test_a_call_within_the_cap_is_unchanged(monkeypatch, audited):
