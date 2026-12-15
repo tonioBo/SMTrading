@@ -268,7 +268,7 @@ function ProfileDialog({ profile, onClose }: { profile: RiskProfile | null; onCl
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{profile ? "Modifica profilo di rischio" : "Nuovo profilo di rischio"}</DialogTitle>
-          <DialogDescription>Un limite vuoto significa nessun limite; una whitelist vuota ammette tutto.</DialogDescription>
+          <DialogDescription>Un limite vuoto significa nessun limite; un elenco di ammessi vuoto ammette tutto.</DialogDescription>
         </DialogHeader>
         {review && (
           <div className="space-y-4">
@@ -319,7 +319,7 @@ function ProfileDialog({ profile, onClose }: { profile: RiskProfile | null; onCl
             </FormField>
           </div>
           <div className="sm:col-span-2">
-            <FormField label="Classi di asset ammesse" error={fieldError("allowed_asset_classes")} hint="us_equity, eu_equity, crypto, forex">
+            <FormField label="Classi di asset ammesse" error={fieldError("allowed_asset_classes")} hint="Azioni USA (us_equity), Azioni EU (eu_equity), Crypto (crypto), Forex (forex)">
               <TagInput value={classes} onChange={setClasses} placeholder="crypto" />
             </FormField>
           </div>

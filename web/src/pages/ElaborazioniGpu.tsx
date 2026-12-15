@@ -1,3 +1,4 @@
+import { SEARCH_DEBOUNCE_MS, useDebounced } from "@/lib/useDebounced";
 /**
  * «Elaborazioni GPU» (admin only): the jobs that run on the GPU of the home PC. Today one, the local model reading the
  * news (classification every 15 minutes, the sentinel on the real holdings, the nightly backfill); later jobs get
@@ -214,7 +215,10 @@ function NewsLine({ n }: { n: GpuNotizia }) {
 function NewsTable() {
   const [filters, setFilters] = useState<GpuNewsFilters>({});
   const [pages, setPages] = useState<number[]>([]);
-  const q = useGpuNews({ ...filters, prima_di: pages.at(-1) });
+  // the text and the symbol are typed: one request when the typing stops (revisione 15/12, 2·M5)
+  const text = useDebounced(filters.q, SEARCH_DEBOUNCE_MS);
+  const simbolo = useDebounced(filters.simbolo, SEARCH_DEBOUNCE_MS);
+  const q = useGpuNews({ ...filters, q: text, simbolo, prima_di: pages.at(-1) });
   const set = (k: keyof GpuNewsFilters) => (e: { target: { value: string } }) => {
     setPages([]);
     setFilters((f) => ({ ...f, [k]: e.target.value || undefined }));
@@ -266,7 +270,8 @@ function NewsTable() {
           </div>
         </div>
         {q.isLoading && <p className="text-sm text-muted">Caricamento…</p>}
-        {!q.isLoading && items.length === 0 && <p className="text-sm text-muted">Nessuna notizia classificata.</p>}
+        {q.isError && <p className="text-sm text-loss" role="alert">Impossibile leggere le notizie classificate: riprova tra poco.</p>}
+        {!q.isLoading && !q.isError && items.length === 0 && <p className="text-sm text-muted">Nessuna notizia classificata.</p>}
         <ul>{items.map((n) => <NewsLine key={n.id} n={n} />)}</ul>
         <div className="flex gap-2">
           {pages.length > 0 && <Button variant="outline" size="sm" onClick={() => setPages((p) => p.slice(0, -1))}>Più recenti</Button>}

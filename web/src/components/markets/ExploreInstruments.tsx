@@ -1,5 +1,6 @@
+import { useDebounced } from "@/lib/useDebounced";
 import { ArrowDown, ArrowUp, ArrowUpDown, Search, X } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { LIST_PAGE, useFacets, useInstrumentList, usePageDayChanges } from "@/api/hooks/marketsExplore";
 import type { InstrumentRow, InstrumentSort, LiquidityBand, QuickFilter } from "@/api/marketsTypes";
 import type { AssetClass } from "@/api/types";
@@ -22,15 +23,6 @@ const int = (n: number) => formatQty(String(n));
 /** columns sorted from the highest value down on their first click */
 const DESC_FIRST: InstrumentSort[] = ["liquidity", "change", "chg_1w", "chg_1m", "chg_ytd", "close", "created_at"];
 const FILTER_KEYS = ["asset_class", "market", "country", "sector", "index", "currency", "liquidity", "quick"] as const;
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return v;
-}
 
 function SortHeader({ label, k, prefs, onSort, className, title }: { label: string; k: InstrumentSort; prefs: MarketsPrefs; onSort: (k: InstrumentSort) => void; className?: string; title?: string }) {
   const active = prefs.sort === k ? prefs.dir : null;

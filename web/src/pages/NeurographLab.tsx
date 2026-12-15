@@ -10,6 +10,7 @@ import { useSearchParams } from "react-router-dom";
 import { ApiError } from "@/api/client";
 import { ErrorText } from "@/components/ErrorText";
 import { serverText } from "@/lib/errors";
+import { assetClassLabel } from "@/lib/labels";
 import { useBracketOdds, useNeurographLab, type BracketOdds, type Forecast, type ForecastEvent, type Level, type Regime } from "@/api/hooks/neurographLab";
 import { ChartBoundary, PriceChart } from "@/components/charts";
 import type { PriceOverlay } from "@/components/charts/types";
@@ -237,7 +238,7 @@ export default function NeurographLab() {
           <CardHeader>
             <CardTitle className="flex flex-wrap items-baseline gap-x-2">
               {data.symbol}
-              <span className="text-sm font-normal text-muted">{data.name} · {data.asset_class}</span>
+              <span className="text-sm font-normal text-muted">{data.name} · {assetClassLabel(data.asset_class)}</span>
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">

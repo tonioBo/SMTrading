@@ -1,3 +1,4 @@
+import { SEARCH_DEBOUNCE_MS, useDebounced } from "@/lib/useDebounced";
 import { useState } from "react";
 import { useAgents, useMcpAudit } from "@/api/hooks/agents";
 import type { McpAuditEntry, McpAuditFilters } from "@/api/types";
@@ -22,12 +23,18 @@ function ParamsCell({ params }: { params: unknown }) {
   );
 }
 
+/** revisione 15/12 (2·M4): the outcome in words */
+const OUTCOME_LABELS: Record<string, string> = { ok: "riuscita", error: "errore", denied: "negata", forbidden: "negata" };
+
 const EMPTY: McpAuditFilters = { agent_id: "", method: "", outcome: "", since: "" };
 
 export default function McpLog() {
   const [filters, setFilters] = useState(EMPTY);
   const agents = useAgents();
-  const { data, isLoading, isError } = useMcpAudit(filters);
+  // the method and outcome are typed: one request when the typing stops (revisione 15/12, 2·M4)
+  const method = useDebounced(filters.method, SEARCH_DEBOUNCE_MS);
+  const outcome = useDebounced(filters.outcome, SEARCH_DEBOUNCE_MS);
+  const { data, isLoading, isError } = useMcpAudit({ ...filters, method, outcome });
   const set = (field: keyof McpAuditFilters) => (e: { target: { value: string } }) =>
     setFilters((f) => ({ ...f, [field]: e.target.value }));
   const agentName = (id: string | null) => agents.data?.find((a) => a.id === id)?.name ?? (id ? id.slice(0, 8) : "—");
@@ -39,7 +46,7 @@ export default function McpLog() {
     {
       key: "outcome",
       header: "Esito",
-      cell: (e) => <Badge variant={e.outcome === "ok" ? "default" : "destructive"}>{e.outcome}</Badge>,
+      cell: (e) => <Badge variant={e.outcome === "ok" ? "default" : "destructive"}>{OUTCOME_LABELS[e.outcome] ?? e.outcome}</Badge>,
     },
     { key: "latency", header: "Latenza", align: "right", cell: (e) => <span className="num">{e.latency_ms} ms</span> },
     { key: "params", header: "Parametri", cell: (e) => <ParamsCell params={e.params} /> },

@@ -1,3 +1,4 @@
+import { SEARCH_DEBOUNCE_MS, useDebounced } from "@/lib/useDebounced";
 import { Download, ScrollText } from "lucide-react";
 import { useState, type ChangeEvent } from "react";
 import {
@@ -75,7 +76,9 @@ export default function ActivityLog() {
   const [filters, setFilters] = useState<ActivityFilters>(NO_FILTERS);
   const users = useUsers(admin);
   const catalog = useActivityCatalog(admin);
-  const query = useActivityLog(filters, admin);
+  // the email is typed: one search when the typing stops (revisione 15/12, 1·M7)
+  const email = useDebounced(filters.email, SEARCH_DEBOUNCE_MS);
+  const query = useActivityLog({ ...filters, email }, admin);
   const rows = query.data?.pages.flat();
   const set =
     (key: Exclude<keyof ActivityFilters, "anonymous">) =>
