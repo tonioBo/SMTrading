@@ -125,7 +125,7 @@ from smtrading.engine.models import (
     TimeInForce,
 )
 from smtrading.engine.prefetch import prefetch_portfolio
-from smtrading.engine.pricing import effective_bid_ask, fair_view
+from smtrading.engine.quote_guard import decision_bid_ask
 from smtrading.engine.quotesource import MemoQuoteSource, QuoteSource
 from smtrading.engine.triggers import OrderView, TriggerAction, evaluate
 from smtrading.events import POST_COMMIT_KEY, notify, queue_event, queue_track, queue_untrack
@@ -157,7 +157,7 @@ from smtrading.portfolios.models import (
 )
 from smtrading.risk.checks import CheckResult, pre_trade_check
 from smtrading.risk.daily_loss import check_daily_loss_safely
-from smtrading.risk.settings import get_default_spread_bps, set_kill_switch
+from smtrading.risk.settings import get_default_spread_bps, get_stale_threshold, set_kill_switch
 
 log = logging.getLogger("smtrading.engine.service")
 
@@ -337,11 +337,15 @@ async def _try_quote(qs: QuoteSource, symbol: str) -> Quote | None:
 
 
 async def _bid_ask(
-    session: AsyncSession, instrument: Instrument, quote: Quote
-) -> tuple[Decimal, Decimal]:
-    spread = await get_default_spread_bps(session, instrument.asset_class)
-    return effective_bid_ask(
-        fair_view(quote, synthesize=instrument.asset_class != AssetClass.us_option), spread)
+    session: AsyncSession, instrument: Instrument, quote: Quote, now: datetime
+) -> tuple[Decimal, Decimal] | None:
+    """The bid/ask a decision may act on (engine.quote_guard: the processor's rule), or
+    None: the quote is no price now (stale, suspect, a ghost or wide book without a trade).
+    `now` is the placement's clock (`_Admission.now`), as the processor uses its own."""
+    return decision_bid_ask(
+        quote, option=instrument.asset_class == AssetClass.us_option, now=now,
+        stale_s=await get_stale_threshold(session, instrument.asset_class),
+        spread_bps=await get_default_spread_bps(session, instrument.asset_class))
 
 
 def _day_expiry(
@@ -800,18 +804,18 @@ def _view(order: Order) -> OrderView:
 
 async def _evaluate_now(
     session: AsyncSession, qs: QuoteSource, order: Order, quote: Quote,
-    bid: Decimal, ask: Decimal, redis=None,
+    bid: Decimal, ask: Decimal, redis=None, *, now: datetime, stale_s: float,
 ) -> None:
+    link_id = (await session.get(Portfolio, order.portfolio_id)).broker_link_id
     # at most two steps: a stop_limit first triggers, then may fill as a limit
     for _ in range(2):
         result = evaluate(_view(order), bid, ask)
         if result.new_trail_ref is not None:
             order.trail_ref_price = result.new_trail_ref
-        if result.action in (TriggerAction.fill, TriggerAction.trigger_to_market):
-            link_id = (await session.get(Portfolio, order.portfolio_id)).broker_link_id
-            if link_id is not None:  # Ruling R10 (a)/R11
-                await _hand_now(session, order, link_id)
-                return
+        if link_id is not None and result.action in (
+                TriggerAction.fill, TriggerAction.trigger_to_market):  # Ruling R10 (a)/R11
+            await _hand_now(session, order, link_id)
+            return
         if result.action == TriggerAction.fill:
             await session.flush()
             await _fill_now(session, qs, order, quote, redis)
@@ -982,6 +986,8 @@ async def _activate_order(
     instrument = adm.instrument
     quote = await _try_quote(qs, instrument.symbol)
     if order.type == OrderType.market:
+        # unchanged: the quote's age for a market order is the risk check's (the day close
+        # turns it off on purpose, so it is not re-applied here)
         if not adm.market.is_open:
             order.status = OrderStatus.queued
         elif quote is None:
@@ -990,13 +996,18 @@ async def _activate_order(
             await _fill_now(session, qs, order, quote, adm.redis)
         await session.flush()
         return
+    # the processor's rule (engine.quote_guard), so a stop placed at the open on a ghost
+    # book does not fire here (review 15/12: 14/12 MSI, a lone IEX bid 504.50)
+    prices = None if quote is None else await _bid_ask(session, instrument, quote, adm.now)
     order.status = OrderStatus.pending
-    if quote is not None:
-        bid, ask = await _bid_ask(session, instrument, quote)
+    if prices is not None:
+        bid, ask = prices
         if order.type == OrderType.trailing_stop:
             order.trail_ref_price = bid if order.side == OrderSide.sell else ask
         if adm.market.is_open:
-            await _evaluate_now(session, qs, order, quote, bid, ask, adm.redis)
+            await _evaluate_now(
+                session, qs, order, quote, bid, ask, adm.redis, now=adm.now,
+                stale_s=await get_stale_threshold(session, instrument.asset_class))
     await session.flush()
 
 
@@ -1139,8 +1150,10 @@ async def place_bracket_order(
     quoted = None  # the placement quote's side of the entry
     if req.limit_price is None or drift_check:
         quote = await _try_quote(adm.qs, instrument.symbol)
-        if quote is not None:
-            bid, ask = await _bid_ask(session, instrument, quote)
+        prices = None if quote is None else await _bid_ask(
+            session, instrument, quote, adm.now)
+        if prices is not None:
+            bid, ask = prices
             quoted = ask if req.side == OrderSide.buy else bid
     reference = req.limit_price if req.limit_price is not None else quoted
     if drift_check and quoted is not None and abs(quoted - expected_price) > max_drift:

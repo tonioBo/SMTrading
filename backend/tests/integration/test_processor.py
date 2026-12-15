@@ -1005,6 +1005,132 @@ async def test_a_one_sided_ghost_book_without_a_trade_does_not_trigger_a_stop(ma
     assert await proc.on_tick("AAPL", _wide(qs, "90.00", None, "94.00", clock.now, "alpaca")) == 1
 
 
+async def _long_then_quote(maker, redis, qs, at, bid, ask, last, age=0, provider="alpaca"):
+    """A portfolio long 10 AAPL (bought on the fixture's tight quote), then AAPL quoted so,
+    `age` seconds old at `at` (the placement's clock, as the processor reads its own)."""
+    pid = await _portfolio(maker)
+    await _place(maker, redis, qs, pid)  # long 10
+    _wide(qs, bid, ask, last, at - timedelta(seconds=age), provider)
+    return pid
+
+
+async def test_a_stop_placed_on_a_one_sided_ghost_bid_does_not_fire_at_placement(
+        maker, redis, qs):
+    """Review 15/12 area 6 point 1: the processor's guards did not run at placement. 14/12
+    MSI at 14:30:29 (bid 504.50 alone, no trade yet): a stop placed then fired at once."""
+    now = OPEN + timedelta(seconds=29)
+    pid = await _long_then_quote(maker, redis, qs, now, "90.00", None, None)
+    oid = await _place(maker, redis, qs, pid, now=now, side=OrderSide.sell,
+                       type=OrderType.stop, stop_price=D("95.00"))
+    order = await _order(maker, oid)
+    assert order.status == OrderStatus.pending and await _fills(maker, oid) == []
+
+
+@pytest.mark.parametrize("bid,ask,last,age", [
+    ("90.00", None, "100.00", 0),  # 07/12 MCK: a lone bid far from the trade, the trade decides
+    ("90.00", "110.00", None, 0),  # a wide book without a trade
+    ("94.00", "94.05", "94.02", 600),  # a tight book under the stop, 10 minutes old
+    ("94.00", "94.05", "94.02", 0),  # ... the same, a suspect one (below)
+])
+async def test_a_stop_placed_on_no_price_does_not_fire_at_placement(
+        maker, redis, qs, bid, ask, last, age):
+    now = OPEN + timedelta(minutes=30)
+    pid = await _long_then_quote(maker, redis, qs, now, bid, ask, last, age)
+    if age == 0 and ask == "94.05":
+        qs.set_quote("AAPL", D(bid), D(ask), D(last), suspect="jump", provider="alpaca")
+    oid = await _place(maker, redis, qs, pid, now=now, side=OrderSide.sell,
+                       type=OrderType.stop, stop_price=D("95.00"))
+    assert (await _order(maker, oid)).status == OrderStatus.pending
+    assert await _fills(maker, oid) == []
+
+
+async def test_a_stop_placed_through_a_real_price_still_fires_at_placement(maker, redis, qs):
+    """The guard is no ban: a tight, fresh book under a simulated stop fills it at once."""
+    now = OPEN + timedelta(minutes=30)
+    pid = await _long_then_quote(maker, redis, qs, now, "94.00", "94.05", "94.02")
+    oid = await _place(maker, redis, qs, pid, now=now, side=OrderSide.sell,
+                       type=OrderType.stop, stop_price=D("95.00"))
+    assert (await _order(maker, oid)).status == OrderStatus.filled
+
+
+async def test_a_trailing_stop_placed_on_a_ghost_bid_takes_no_reference(maker, redis, qs):
+    """The trailing reference of 14/12 would have been the ghost bid 504.50 (−8 %): no
+    reference at placement, the processor takes the first good quote's."""
+    now = OPEN + timedelta(seconds=29)
+    pid = await _long_then_quote(maker, redis, qs, now, "90.00", None, None)
+    oid = await _place(maker, redis, qs, pid, now=now, side=OrderSide.sell,
+                       type=OrderType.trailing_stop, trail_pct=D(2))
+    order = await _order(maker, oid)
+    assert order.status == OrderStatus.pending and order.trail_ref_price is None
+    clock = Clock(now + timedelta(seconds=5))
+    proc = _proc(maker, redis, qs, clock)
+    assert await proc.on_tick("AAPL", _wide(qs, "99.90", "100.00", "99.95", clock.now,
+                                            "alpaca")) == 0
+    assert (await _order(maker, oid)).trail_ref_price == D("99.90")
+
+
+async def test_a_crossed_book_does_not_trigger_a_stop_its_trade_decides(maker, redis, qs):
+    """Review 15/12 point 3: a crossed book (Yahoo REGN 1045.82/1000 for three days) was
+    taken as tight. Its trade decides; without one the order waits."""
+    pid = await _portfolio(maker)
+    await _place(maker, redis, qs, pid)  # long 10
+    oid = await _place(
+        maker, redis, qs, pid, side=OrderSide.sell, type=OrderType.stop, stop_price=D("95.00")
+    )
+    clock = Clock(OPEN + timedelta(minutes=1))
+    proc = _proc(maker, redis, qs, clock)
+    assert await proc.on_tick("AAPL", _wide(qs, "94.00", "93.00", "100.00", clock.now,
+                                            "etoro")) == 0
+    clock.advance(1)
+    assert await proc.on_tick("AAPL", _wide(qs, "94.00", "93.00", None, clock.now, "etoro")) == 0
+    assert (await _order(maker, oid)).status == OrderStatus.pending
+    clock.advance(1)
+    assert await proc.on_tick("AAPL", _wide(qs, "96.00", "95.00", "94.50", clock.now,
+                                            "etoro")) == 1
+
+
+async def test_a_frozen_yahoo_book_does_not_decide_its_trade_does(maker, redis, qs):
+    """04/12 AMZN in session: Yahoo's bid/ask frozen at 253.25/255.05 while the trades went
+    252.54-253.20. A stop at 253.00 must fire on the trades, a book above it nonwithstanding."""
+    pid = await _portfolio(maker)
+    await _place(maker, redis, qs, pid)  # long 10
+    oid = await _place(
+        maker, redis, qs, pid, side=OrderSide.sell, type=OrderType.stop, stop_price=D("95.00")
+    )
+    clock = Clock(OPEN + timedelta(minutes=1))
+    proc = _proc(maker, redis, qs, clock)
+    # the frozen book under the stop, the trades above it: nothing
+    assert await proc.on_tick("AAPL", _wide(qs, "94.90", "94.95", "96.00", clock.now,
+                                            "yahoo")) == 0
+    clock.advance(1)
+    assert await proc.on_tick("AAPL", _wide(qs, "94.90", "94.95", None, clock.now, "yahoo")) == 0
+    assert (await _order(maker, oid)).status == OrderStatus.pending
+    clock.advance(1)
+    # the frozen book above the stop, the trades under it: the stop fires
+    assert await proc.on_tick("AAPL", _wide(qs, "96.00", "96.05", "94.80", clock.now,
+                                            "yahoo")) == 1
+
+
+async def test_yesterdays_trade_next_to_a_ghost_bid_does_not_trigger_a_stop(maker, redis, qs):
+    """Point 2 (a) / 11: an IEX bid alone 0.6 % from a trade of the day before: fair_view keeps
+    the bid (within 1 % of the trade); the trade's own age makes it no price."""
+    pid = await _portfolio(maker)
+    await _place(maker, redis, qs, pid)  # long 10
+    oid = await _place(
+        maker, redis, qs, pid, side=OrderSide.sell, type=OrderType.stop, stop_price=D("95.00")
+    )
+    clock = Clock(OPEN + timedelta(minutes=1))
+    proc = _proc(maker, redis, qs, clock)
+    qs._quotes["AAPL"] = Quote("AAPL", D("94.90"), None, D("95.50"), clock.now, "alpaca",
+                               last_ts=clock.now - timedelta(hours=17))
+    assert await proc.on_tick("AAPL", qs._quotes["AAPL"]) == 0
+    assert (await _order(maker, oid)).status == OrderStatus.pending
+    clock.advance(1)
+    qs._quotes["AAPL"] = Quote("AAPL", D("94.90"), None, D("95.50"), clock.now, "alpaca",
+                               last_ts=clock.now)  # a trade of now next to the bid: the market
+    assert await proc.on_tick("AAPL", qs._quotes["AAPL"]) == 1
+
+
 async def test_a_stop_triggered_on_a_wide_book_fills_at_the_last_trade(maker, redis, qs):
     """The last trade triggers the stop on a book wider than MAX_SPREAD: the fill is priced
     on that last trade too, never on the wide bid (27/11 JPM: bid 305.04 / last 324.17)."""

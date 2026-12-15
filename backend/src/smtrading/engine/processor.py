@@ -15,6 +15,8 @@ a queued market order still without a fresh quote (stale or missing) 10 minutes 
 the open is rejected with STALE_QUOTE; with a quote that is only too old the 10 minutes
 start after the class's stale threshold (a quote may lag the market by that much).
 Orders past `expires_at` are left to the expiry.
+What a quote is worth for a decision is `engine.quote_guard`'s rule, the same at
+placement (`service._activate_order`).
 A quote the quality guard marked `suspect` (marketdata.quality: a jump or providers that
 disagree) is never acted on either: no fill, no trigger, no trailing update; the order
 waits for the next good quote (logged, and an `order.quote_suspect` activity at most once
@@ -84,7 +86,7 @@ from smtrading.engine.models import (
     OrderStatus,
     OrderType,
 )
-from smtrading.engine.pricing import GHOST_BOOK_PROVIDERS, QuoteView, effective_bid_ask, fair_view
+from smtrading.engine.quote_guard import decision_bid_ask
 from smtrading.engine.quotesource import QuoteSource
 from smtrading.engine.service import cancel_held_children, cancel_orders
 from smtrading.engine.triggers import OrderView, TriggerAction, TriggerResult, evaluate
@@ -98,7 +100,6 @@ from smtrading.events import (
 from smtrading.instruments.market_hours import market_status
 from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.instruments.service import floor_to_lot, lot_of
-from smtrading.marketdata.quality import is_wide
 from smtrading.marketdata.serialization import loads_quote
 from smtrading.marketdata.types import Quote
 from smtrading.portfolios.locks import lock_portfolio
@@ -170,6 +171,15 @@ def _stale_error(symbol: str, detail: str) -> SMTError:
     return SMTError(ErrorCode.STALE_QUOTE, detail, {"symbol": symbol})
 
 
+def _order_view(order: Order) -> OrderView:
+    return OrderView(
+        type=order.type, side=order.side, status=order.status,
+        limit_price=order.limit_price, stop_price=order.stop_price,
+        trail_pct=order.trail_pct, trail_amount=order.trail_amount,
+        trail_ref_price=order.trail_ref_price,
+    )
+
+
 def _decide(order: Order, bid, ask) -> TriggerResult:
     if order.status == OrderStatus.triggered and order.type in _MARKET_ONCE_TRIGGERED:
         return TriggerResult(TriggerAction.fill)  # a fired stop is a market order
@@ -180,15 +190,7 @@ def _decide(order: Order, bid, ask) -> TriggerResult:
         # placed without a quote: the first evaluation only sets the reference
         ref = bid if order.side == OrderSide.sell else ask
         return TriggerResult(TriggerAction.update_trail, ref)
-    return evaluate(
-        OrderView(
-            type=order.type, side=order.side, status=order.status,
-            limit_price=order.limit_price, stop_price=order.stop_price,
-            trail_pct=order.trail_pct, trail_amount=order.trail_amount,
-            trail_ref_price=order.trail_ref_price,
-        ),
-        bid, ask,
-    )
+    return evaluate(_order_view(order), bid, ask)
 
 
 def _actionable(order: Order | None, now: datetime) -> bool:
@@ -555,24 +557,15 @@ class OrderProcessor:
         if quote.suspect is not None:
             self._note_suspect(session, order, quote, now)
             return False  # wait for a confirmed quote
-        # a book wider than MAX_SPREAD (an opening or thin quote) is no price: the last
-        # trade decides, and without one the order waits (24/11: a stop fired on such a
-        # bid); an Alpaca (IEX) book through fair_view, as its fill is priced
-        if instrument.asset_class == AssetClass.us_option:
-            # an option (spec opzioni §5): its own book, wide or not; a missing side
-            # never triggers (0 / infinity), without both it waits
-            if quote.bid is None and quote.ask is None:
-                return False
-            view = fair_view(quote, synthesize=False)
-        else:
-            if quote.last is None and (is_wide(quote) or (
-                    quote.provider in GHOST_BOOK_PROVIDERS
-                    and (quote.bid is None or quote.ask is None))):
-                return False  # 14/12 MSI: an IEX bid alone, before any trade, fired a stop
-            view = fair_view(quote)
-            if view.bid is not None and view.ask is not None and is_wide(quote):
-                view = QuoteView(None, None, quote.last, quote.ts)  # the other providers
-        bid, ask = effective_bid_ask(view, spread)
+        # the one rule of every money decision (engine.quote_guard, also at placement): a
+        # wide or crossed book without a trade (24/11), an IEX side alone without a trade
+        # (14/12 MSI), a Yahoo book, a trade older than the threshold are no price
+        prices = decision_bid_ask(
+            quote, option=instrument.asset_class == AssetClass.us_option, now=now,
+            stale_s=threshold, spread_bps=spread)
+        if prices is None:
+            return False
+        bid, ask = prices
         if _decide(order, bid, ask).action == TriggerAction.none:
             return False
 

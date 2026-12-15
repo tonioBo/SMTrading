@@ -24,6 +24,11 @@ def test_wide_after_hours_spread_uses_last():
     assert mark_price(q("145.6", "178.29", "145.91")) == D("145.91")
 
 
+def test_crossed_book_uses_last():
+    # 15/12: Yahoo's REGN book 1045.82 / 1000 for three days, crossed: the trade is the mark
+    assert mark_price(q("1045.82", "1000", "1041")) == D(1041)
+
+
 def test_wide_spread_without_last_keeps_mid():
     assert mark_price(q("10", "12")) == D(11)
 
