@@ -1,7 +1,7 @@
 import { Download, ShieldAlert } from "lucide-react";
 import { useState, type ChangeEvent } from "react";
 import { liveAuditCsvUrl, useLiveAudit, useLiveLinks } from "@/api/hooks/live";
-import { usePortfolios } from "@/api/hooks/portfolios";
+import { usePortfolioNames } from "@/api/hooks/portfolios";
 import type { LiveAuditFilters, LiveAuditRow } from "@/api/types";
 import { DataTable, type Column } from "@/components/DataTable";
 import { selectClass } from "@/components/FormField";
@@ -25,7 +25,7 @@ function details(value: unknown): string {
 export default function LiveAudit() {
   const [filters, setFilters] = useState<LiveAuditFilters>(NO_FILTERS);
   const links = useLiveLinks();
-  const portfolios = usePortfolios({ includeArchived: true });
+  const portfolios = usePortfolioNames(); // names only: valuing 36 archived ones to fill a dropdown was waste
   const query = useLiveAudit(filters);
   const rows = query.data?.pages.flat();
   const set = (key: keyof LiveAuditFilters) => (e: ChangeEvent<HTMLSelectElement>) => setFilters((f) => ({ ...f, [key]: e.target.value }));
@@ -78,7 +78,7 @@ export default function LiveAudit() {
                 <option value="">Tutti</option>
                 {portfolios.data?.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name}
+                    {p.status === "archived" ? `${p.name} (archiviato)` : p.name}
                   </option>
                 ))}
               </select>

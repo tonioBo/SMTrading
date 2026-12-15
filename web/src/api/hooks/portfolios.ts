@@ -13,6 +13,7 @@ import type {
   OrderPreview,
   Performance,
   Portfolio,
+  PortfolioBrief,
   PortfolioCreate,
   PortfolioPatch,
   Position,
@@ -73,6 +74,16 @@ export function usePortfolios({ includeArchived = false, all = false }: { includ
 export const PORTFOLIO_POLL_MS = CONNECTED_POLL_MS;
 /** the parts of a portfolio page that a live event (order, cash, risk) changes */
 const LIVE_PARTS = new Set(["valuation", "orders", "positions", "composition"]);
+
+/** Every portfolio, archived ones too, by name and without valuing any (revisione 15/12:
+ * the pages that only name the portfolios valued the 36 archived ones). */
+export function usePortfolioNames() {
+  return useQuery({
+    queryKey: ["portfolio-names"],
+    queryFn: () => apiFetch<PortfolioBrief[]>("/api/portfolios?brief=1"),
+    staleTime: 60_000,
+  });
+}
 
 export function usePortfolio(id: string) {
   return useQuery({

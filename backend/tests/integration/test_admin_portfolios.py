@@ -960,3 +960,27 @@ async def test_dashboard_cached_briefly_and_dropped_on_writes_and_events(admin, 
         await redis.aclose()
     await admin.client.get("/api/dashboard")
     assert len(calls) > n
+
+
+async def test_brief_list_names_every_portfolio_without_valuing_them(admin, monkeypatch):
+    """Revisione 15/12 (2·M1, I4): Commissioni and Registro reale only need names, so
+    `brief=1` lists every portfolio, archived too, with id, name, code and status, and
+    values none (36 archived portfolios were valued to fill a dropdown)."""
+    from smtrading.admin import routes_portfolios
+
+    c = admin.client
+    live = await _create(c)
+    gone = await _create(c)
+    assert (await c.post(f"/api/portfolios/{gone['id']}/archive")).status_code == 200
+
+    async def no_valuation(*a, **k):
+        raise AssertionError("brief must not value a portfolio")
+
+    monkeypatch.setattr(routes_portfolios, "_summary", no_valuation)
+    r = await c.get("/api/portfolios", params={"brief": 1})
+    assert r.status_code == 200, r.text
+    by_id = {x["id"]: x for x in r.json()}
+    assert set(by_id[live["id"]]) == {"id", "name", "code", "status", "real"}
+    assert by_id[live["id"]]["status"] == "active" and by_id[live["id"]]["real"] is False
+    assert by_id[gone["id"]]["status"] == "archived"
+    assert by_id[gone["id"]]["name"] == gone["name"]

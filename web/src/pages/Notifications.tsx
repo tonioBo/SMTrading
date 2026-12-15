@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { useAgents } from "@/api/hooks/agents";
-import { usePortfolios } from "@/api/hooks/portfolios";
+import { usePortfolioNames } from "@/api/hooks/portfolios";
 import {
   useDecisions,
   useDetectChats,
@@ -450,7 +450,7 @@ const NO_FILTERS: DecisionFilters = { agent_id: "", portfolio_id: "", kind: "" }
 export function DecisionsSection() {
   const [filters, setFilters] = useState(NO_FILTERS);
   const agents = useAgents();
-  const portfolios = usePortfolios({ includeArchived: true });
+  const portfolios = usePortfolioNames(); // names only (revisione 15/12: no valuation of the archived ones)
   const titleId = useId();
   const { data, isLoading, isError, hasNextPage, fetchNextPage, isFetchingNextPage } = useDecisions(filters);
   const set = (field: keyof DecisionFilters) => (e: { target: { value: string } }) => setFilters((f) => ({ ...f, [field]: e.target.value }));

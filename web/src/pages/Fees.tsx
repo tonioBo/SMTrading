@@ -1,8 +1,9 @@
 import { Pencil, Plus, PowerOff } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useDeactivateFeeRule, useFeeRules, useSaveFeeRule, useSimulateFeeRule } from "@/api/hooks/fees";
-import { usePortfolios } from "@/api/hooks/portfolios";
+import { usePortfolioNames, usePortfolios } from "@/api/hooks/portfolios";
 import type { AssetClass, FeeRule, FeeRuleInput, FeeScope, FeeSide, FeeTier } from "@/api/types";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DataTable, type Column } from "@/components/DataTable";
 import { AmountPreview } from "@/components/AmountPreview";
 import { FormField, selectClass } from "@/components/FormField";
@@ -175,7 +176,7 @@ function RuleDialog({ rule, onClose }: { rule: FeeRule | null; onClose: () => vo
                 {form.scope === "asset_class"
                   ? ASSET_CLASSES.map((c) => (
                       <option key={c} value={c}>
-                        {c}
+                        {assetClassLabel(c)}
                       </option>
                     ))
                   : portfolios.data?.map((p) => (
@@ -443,18 +444,29 @@ function FeeSummary({ rule: r }: { rule: FeeRule }) {
 
 export default function Fees() {
   const { data, isLoading, isError } = useFeeRules();
-  const portfolios = usePortfolios({ includeArchived: true }); // names of every rule's portfolio
+  const portfolios = usePortfolioNames(); // names of every rule's portfolio, none valued
   const deactivate = useDeactivateFeeRule();
   const [editing, setEditing] = useState<FeeRule | "new" | null>(null);
   const [showInactive, setShowInactive] = useState(false);
+  // revisione 15/12 (2·I4): 24 of the 31 active rules were of portfolios archived on 08/12
+  const [showArchived, setShowArchived] = useState(false);
+  const [confirming, setConfirming] = useState<FeeRule | null>(null);
+  const portfolioOf = (r: FeeRule) => (r.scope === "portfolio" ? portfolios.data?.find((x) => x.id === r.scope_ref) : undefined);
+  const askDeactivate = (r: FeeRule) => {
+    deactivate.reset();
+    if (portfolioOf(r)?.real) setConfirming(r);
+    else deactivate.mutate(r.id);
+  };
   const appliesTo = (r: FeeRule): string => {
     if (r.scope === "global") return "Tutti";
     if (r.scope === "asset_class") return `Classe: ${assetClassLabel(r.scope_ref ?? "")}`;
-    const p = portfolios.data?.find((x) => x.id === r.scope_ref);
+    const p = portfolioOf(r);
     if (!p) return `Portafoglio: ${r.scope_ref ?? "—"}`;
     return `Portafoglio: ${p.name}${p.status === "archived" ? " (archiviato)" : ""}`;
   };
-  const rows = data?.filter((r) => showInactive || r.active);
+  const archivedRule = (r: FeeRule) => portfolioOf(r)?.status === "archived";
+  const hiddenArchived = data?.filter((r) => (showInactive || r.active) && archivedRule(r)).length ?? 0;
+  const rows = data?.filter((r) => (showInactive || r.active) && (showArchived || !archivedRule(r)));
   const ruleClass = (r: FeeRule): string => {
     if (r.scope === "asset_class") return assetClassLabel(r.scope_ref ?? "");
     return r.asset_class ? assetClassLabel(r.asset_class) : "tutte";
@@ -492,7 +504,7 @@ export default function Fees() {
                 variant="outline"
                 aria-label={`Disattiva ${r.name}`}
                 disabled={deactivate.isPending}
-                onClick={() => deactivate.mutate(r.id)}
+                onClick={() => askDeactivate(r)}
               >
                 <PowerOff />
                 Disattiva
@@ -515,7 +527,7 @@ export default function Fees() {
         </AdminOnly>
       </PageHeader>
       {isError && <p className="mb-4 text-loss">Impossibile caricare le regole</p>}
-      {deactivate.error && (
+      {deactivate.error && !confirming && (
         <p role="alert" className="mb-4 text-loss">
           {errorMessage(deactivate.error)}
         </p>
@@ -526,6 +538,13 @@ export default function Fees() {
             <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} className="h-4 w-4 accent-[rgb(var(--accent))]" />
             Mostra disattivate
           </label>
+          <label className="mb-3 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} className="h-4 w-4 accent-[rgb(var(--accent))]" />
+            Mostra le regole dei portafogli archiviati
+          </label>
+          {!showArchived && hiddenArchived > 0 && (
+            <p className="-mt-2 mb-3 text-xs text-muted">{hiddenArchived} regole di portafogli archiviati nascoste.</p>
+          )}
           <DataTable
             aria-label="Regole di commissione"
             columns={columns}
@@ -540,6 +559,19 @@ export default function Fees() {
         <Simulator />
       </AdminOnly>
       {editing && <RuleDialog rule={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {confirming && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setConfirming(null)}
+          title={`Disattivare «${confirming.name}»?`}
+          description={`È una regola di un conto con denaro reale (${portfolioOf(confirming)?.name ?? ""}): le stime dei costi degli ordini, i controlli delle regole automatiche e le prove sullo storico useranno la regola successiva (di classe o globale).`}
+          confirmLabel="Disattiva"
+          destructive
+          pending={deactivate.isPending}
+          error={deactivate.error ? errorMessage(deactivate.error) : null}
+          onConfirm={() => deactivate.mutate(confirming.id, { onSuccess: () => setConfirming(null) })}
+        />
+      )}
     </div>
   );
 }
