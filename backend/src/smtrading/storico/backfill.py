@@ -222,7 +222,7 @@ _DUE = """
 SELECT b.symbol, b.kind, i.asset_class, b.cursor_ts, b.target_ts, b.provider
 FROM price_backfill b
 JOIN instruments i ON i.symbol = b.symbol AND i.active
-LEFT JOIN {liq} l ON l.symbol = b.symbol
+LEFT JOIN {liq} ON l.symbol = b.symbol
 WHERE b.status = 'pending' {kind} {shallow}
 ORDER BY b.kind, (b.symbol = ANY(:followed)) DESC, (b.note IS NOT NULL), l.liq DESC NULLS LAST, b.calls, b.symbol
 LIMIT :n
@@ -262,7 +262,7 @@ async def due_rows(session: AsyncSession, now: datetime, followed: set[str], lim
     `liquidity`: the pass's (else read now)."""
     params: dict[str, Any] = {"followed": sorted(followed), "n": int(limit)}
     if liquidity is None:
-        liq, params["since"] = f"({_LIQ})", _since(now)
+        liq, params["since"] = f"({_LIQ}) l", _since(now)
     else:
         liq = "unnest(CAST(:ls AS varchar[]), CAST(:lv AS numeric[])) AS l(symbol, liq)"
         params["ls"], params["lv"] = await liquidity.get(session, now)
