@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.admin.auth import CurrentAdmin, DbSession, RedisClient, require_access
-from smtrading.admin.common import _invalid, _transaction
+from smtrading.admin.common import DisplayQuotes, _invalid, _transaction
 from smtrading.agents.models import Agent, AgentPortfolio
 from smtrading.agents.service import write_audit
 from smtrading.common.config import get_settings
@@ -242,7 +242,8 @@ async def reconfirm_paperclip_baseline(
 
 
 @router.get("/agent-costs")
-async def get_agent_costs(session: DbSession, period: str = Query("day")) -> dict:
+async def get_agent_costs(session: DbSession, qs: DisplayQuotes,
+                          period: str = Query("day")) -> dict:
     if period not in PERIODS:
         raise _invalid("period", f"period deve essere uno tra {list(PERIODS)}")
     days_back, perf_period = PERIODS[period]
@@ -281,7 +282,7 @@ async def get_agent_costs(session: DbSession, period: str = Query("day")) -> dic
         select(Order.agent_id, func.count()).where(Order.created_at >= since)
         .group_by(Order.agent_id)
     )).all())
-    portfolios_of = await _portfolios(session, [a.id for a in agents], perf_period)
+    portfolios_of = await _portfolios(session, [a.id for a in agents], perf_period, qs)
     rows = []
     for a in agents:
         matched = by_agent[a.id]
@@ -359,7 +360,7 @@ async def _month(session: AsyncSession, today, cfg, state: dict, agents: list[Sm
 
 
 async def _portfolios(session: AsyncSession, agent_ids: list[uuid.UUID],
-                      perf_period) -> dict[uuid.UUID, list[dict]]:
+                      perf_period, qs=None) -> dict[uuid.UUID, list[dict]]:
     """agent id -> its non-archived portfolios (by name) with the period's return: two
     queries for every agent (no per-portfolio performance series)."""
     rows = (await session.execute(
@@ -369,7 +370,7 @@ async def _portfolios(session: AsyncSession, agent_ids: list[uuid.UUID],
                Portfolio.status != PortfolioStatus.archived)
         .order_by(Portfolio.name)
     )).all() if agent_ids else []
-    returns = await return_pcts(session, [pid for _, pid, _, _ in rows], perf_period)
+    returns = await return_pcts(session, [pid for _, pid, _, _ in rows], perf_period, qs=qs)
     out: dict[uuid.UUID, list[dict]] = {}
     for agent_id, pid, name, permission in rows:
         out.setdefault(agent_id, []).append({"id": pid, "name": name, "permission": permission,

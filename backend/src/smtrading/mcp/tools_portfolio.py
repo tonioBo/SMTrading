@@ -220,7 +220,8 @@ async def _transactions(
 
 async def _performance(ctx: ToolCtx, portfolio_id: str | None, period: str) -> dict:
     portfolio = await _readable_portfolio(ctx, portfolio_id)
-    return await performance.get_performance(ctx.session, portfolio.id, period)  # type: ignore[arg-type]
+    return await performance.get_performance(ctx.session, portfolio.id, period,  # type: ignore[arg-type]
+                                             qs=ctx.qs)
 
 
 def _profile_dto(profile: RiskProfile | None) -> dict | None:

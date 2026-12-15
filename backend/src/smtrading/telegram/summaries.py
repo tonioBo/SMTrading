@@ -118,7 +118,7 @@ class RankRow:
 
 
 async def ranking(session: AsyncSession, *, period: Literal["1d", "1w"], since: datetime,
-                  now: datetime) -> list[RankRow]:
+                  now: datetime, qs=None) -> list[RankRow]:
     """Every portfolio counted in the total and the real-money ones
     (`shown_portfolio_ids`): return and max drawdown of `period` (from
     `get_performance`), fills since `since`. The counted ones first, then the real-money
@@ -135,7 +135,7 @@ async def ranking(session: AsyncSession, *, period: Literal["1d", "1w"], since: 
     )).all())
     rows = []
     for pid, name in portfolios:
-        perf = await get_performance(session, pid, period, now=now)
+        perf = await get_performance(session, pid, period, now=now, qs=qs)
         rows.append(RankRow(name, perf["return_pct"], perf["max_drawdown_pct"],
                             trades.get(pid, 0), pid in real))
     rows.sort(key=lambda r: r.portfolio)
@@ -377,7 +377,7 @@ async def build_summary(session: AsyncSession, kind: Kind, now: datetime, *,
     period = "1d" if kind == "daily" else "1w"
     lines += ["", "Classifica: rendimento e drawdown delle ultime 24 ore, operazioni di oggi"
               if kind == "daily" else "Classifica degli ultimi 7 giorni"]
-    table = ranking_table(await ranking(session, period=period, since=since, now=now))
+    table = ranking_table(await ranking(session, period=period, since=since, now=now, qs=qs))
     return split_message("\n".join(lines), table)
 
 
