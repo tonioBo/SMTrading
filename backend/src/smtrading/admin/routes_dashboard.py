@@ -14,12 +14,7 @@ an admin session (router level). Read-only: nothing is committed.
   portfolios it covers (the web app refetches on their order.filled / order.rejected).
 - `GET /api/weekly-goal`: the weekly goal of the home page (total and per portfolio, from
   `telegram.weekly_goal`, the same figures as the Telegram goal line).
-- `GET /api/dashboard/equity?period=`: the `periodic` snapshots binned in SQL (UTC) to
-  `bucket_s` = max(300s, period span / 500; for `all` the span since the first snapshot);
-  per portfolio the last snapshot of each bucket. The total of a bucket sums every
-  portfolio's latest value at or before it (a portfolio missing from a bucket carries its
-  previous value, seeded with its last snapshot before the window: no false dips). Every
-  series is also capped to 500 points.
+- `GET /api/dashboard/equity` (the old equity curve, no longer drawn by any page) was removed on 15/12.
 
 `total_equity_eur`, the day P&L totals and the total equity series count every
 non-archived portfolio (owner decision), also those out of the goals (`in_totals` false,
@@ -38,35 +33,30 @@ list, margin alerts and held symbols cover only the general views' portfolios
 real accounts are summed apart in `real_equity_eur`, `real_day_pnl_eur` and
 `real_day_pnl_pct` (their day P&L over their day_open equity; null without any).
 `/dashboard/modes` (the safety banner) still counts every live portfolio but the hidden
-test ones (`hidden_portfolio_ids`, owner 09/12 «Opzioni prova») and
-`/dashboard/equity` (no longer drawn by the web app) is unchanged.
+test ones (`hidden_portfolio_ids`, owner 09/12 «Opzioni prova»).
 
-Archived portfolios (Task 13) are left out of everything: totals, list, margin alerts and
-the equity curves (their whole history).
+Archived portfolios (Task 13) are left out of everything: totals, list and margin alerts.
 """
 
 import logging
-import math
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query
 from redis.exceptions import RedisError
-from sqlalchemy import and_, func, select, text
-from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy import select
 
 from smtrading.admin.auth import DbSession, RedisClient, require_access
 from smtrading.admin.common import DisplayQuotes, cached_page
 from smtrading.common.config import get_settings
-from smtrading.common.errors import ErrorCode, SMTError
+from smtrading.common.errors import SMTError
 from smtrading.common.heartbeat import heartbeat_age_s
 from smtrading.common.money import quantize_money
 from smtrading.connectors.models import Connector
 from smtrading.mcp.dto import to_jsonable
 from smtrading.performance.executions import DEFAULT_LIMIT, MAX_LIMIT, recent_executions
-from smtrading.performance.service import MAX_SERIES_POINTS, PERIODS, SPANS, downsample
 from smtrading.portfolios.mode import (
     PortfolioMode,
     admin_mode_fields,
@@ -79,12 +69,11 @@ from smtrading.portfolios.models import (
     PortfolioStatus,
     general_portfolio_ids,
     hidden_portfolio_ids,
-    live_portfolio_ids,
     real_money_portfolio_ids,
 )
 from smtrading.portfolios.queries import day_pnl_detail
 from smtrading.positions.models import Position, holds_a_lot
-from smtrading.risk.models import EquitySnapshot, Notification, SnapshotKind
+from smtrading.risk.models import Notification
 from smtrading.risk.settings import is_kill_switch_on
 from smtrading.telegram.weekly_goal import weekly_goal_view
 from smtrading.valuation.service import held_symbols, value_portfolio
@@ -94,8 +83,6 @@ router = APIRouter(prefix="/api", tags=["dashboard"], dependencies=[Depends(requ
 
 MARGIN_ALERT_KINDS = ("margin_warning", "liquidation")
 MAX_MARGIN_ALERTS = 10
-MIN_BUCKET_S = 300
-_EPOCH = "1970-01-01 00:00:00+00"
 _PCT_Q = Decimal("0.0001")
 
 
@@ -273,85 +260,3 @@ async def _heartbeat_age(redis) -> float | None:
     except (RedisError, OSError, ValueError):
         log.warning("worker heartbeat unreadable", exc_info=True)
         return None
-
-
-def _series(points: list[tuple[datetime, Decimal]]) -> list[dict]:
-    return [
-        {"ts": to_jsonable(ts), "equity_eur": to_jsonable(quantize_money(eq, "EUR"))}
-        for ts, eq in downsample(points)
-    ]
-
-
-def _bucket_seconds(span: timedelta) -> int:
-    """At least 5 minutes; wider for long periods, so a series has about 500 buckets."""
-    return max(MIN_BUCKET_S, math.ceil(span.total_seconds() / MAX_SERIES_POINTS))
-
-
-@router.get("/dashboard/equity")
-async def dashboard_equity(session: DbSession, period: str = "1m") -> dict[str, Any]:
-    if period not in SPANS:
-        raise SMTError(
-            ErrorCode.INVALID_ORDER, f"period must be one of {list(PERIODS)}",
-            {"field": "period", "allowed": list(PERIODS)},
-        )
-    now = datetime.now(UTC)
-    periodic = and_(
-        EquitySnapshot.kind == SnapshotKind.periodic,
-        EquitySnapshot.portfolio_id.in_(live_portfolio_ids()),
-    )
-    span = SPANS[period]
-    start = None if span is None else now - span
-    if span is None:
-        first = await session.scalar(select(func.min(EquitySnapshot.ts)).where(periodic))
-        span = now - first if first is not None else timedelta(0)
-    bucket_s = _bucket_seconds(span)
-
-    bucket = func.date_bin(
-        text(f"interval '{bucket_s} seconds'"), EquitySnapshot.ts, text(f"timestamptz '{_EPOCH}'"),
-    ).label("bucket")
-    stmt = (
-        select(EquitySnapshot.portfolio_id, bucket, EquitySnapshot.equity_eur)
-        .ext(distinct_on(EquitySnapshot.portfolio_id, bucket))
-        .where(periodic)
-        .order_by(
-            EquitySnapshot.portfolio_id, bucket, EquitySnapshot.ts.desc(),
-            EquitySnapshot.id.desc(),
-        )
-    )
-    # each portfolio's last value before the window opens the carried totals
-    seeds: dict[Any, Decimal] = {}
-    if start is not None:
-        stmt = stmt.where(EquitySnapshot.ts >= start)
-        seeds = dict((await session.execute(
-            select(EquitySnapshot.portfolio_id, EquitySnapshot.equity_eur)
-            .ext(distinct_on(EquitySnapshot.portfolio_id))
-            .where(periodic, EquitySnapshot.ts < start)
-            .order_by(
-                EquitySnapshot.portfolio_id, EquitySnapshot.ts.desc(), EquitySnapshot.id.desc()
-            )
-        )).all())
-    rows = (await session.execute(stmt)).all()
-
-    per_portfolio: dict[Any, list[tuple[datetime, Decimal]]] = {}
-    by_bucket: dict[datetime, dict[Any, Decimal]] = {}
-    for pid, ts, equity in rows:
-        per_portfolio.setdefault(pid, []).append((ts, equity))
-        by_bucket.setdefault(ts, {})[pid] = equity
-    real_ids = set(await session.scalars(real_money_portfolio_ids()))
-    latest = {pid: eq for pid, eq in seeds.items() if pid not in real_ids}
-    total: list[tuple[datetime, Decimal]] = []
-    for ts in sorted(by_bucket):
-        latest.update({pid: eq for pid, eq in by_bucket[ts].items() if pid not in real_ids})
-        total.append((ts, sum(latest.values(), Decimal(0))))
-
-    names = dict((await session.execute(
-        select(Portfolio.id, Portfolio.name).where(Portfolio.id.in_(list(per_portfolio)))
-    )).all()) if per_portfolio else {}
-    portfolios = [
-        {"id": str(pid), "name": names.get(pid), "series": _series(points)}
-        for pid, points in sorted(per_portfolio.items(), key=lambda kv: names.get(kv[0], ""))
-    ]
-    return {
-        "period": period, "bucket_s": bucket_s, "series": _series(total),
-        "portfolios": portfolios,
-    }

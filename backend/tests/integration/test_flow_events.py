@@ -348,17 +348,16 @@ async def test_system_messages_start_at_the_node_that_sends_them(db_session):
     assert f"tg:{rows['wake'].id}" not in events
 
 
-async def test_twins_recap_travels_twins_to_telegram(db_session):
-    """The twins' evening recap (category «twins») is drawn Gemelli → Telegram."""
-    from smtrading.twins.recap import CATEGORY
-    row = TelegramOutbox(source="system", category=CATEGORY, level="info", text="t",
+async def test_an_old_twins_recap_row_starts_at_sorveglianza(db_session):
+    """15/12: the twins' node is gone; an old row of their evening recap (category «twins») is a plain system
+    message, drawn Sorveglianza → Telegram with its raw category."""
+    row = TelegramOutbox(source="system", category="twins", level="info", text="t",
                          status="sent", sent_at=T + S, created_at=T)
     db_session.add(row)
     await db_session.flush()
     events = await flow_events(db_session, after=None, limit=500, now=T + 5 * S)
     e = next(x for x in events if x["id"] == f"tg:{row.id}")
-    assert e["path"] == ["twins", "tg"] and e["who"] == "twins"
-    assert e["hops"] == ["riepilogo serale dei gemelli"]
+    assert e["path"] == ["sorv", "tg"] and e["who"] == "sorv"
 
 
 async def test_ricerca_and_laboratorio_messages_start_at_their_node(db_session):

@@ -110,10 +110,6 @@ JOB_INTERVALS: dict[str, float] = {
     "neurograph barre1m": 300,
     # the portfolio file for Sestante: a pass every neurograph.portafoglio.CHECK_S (idle outside its window)
     "neurograph portafoglio": 300,
-    # «Gemelli senza agenti»: a pass every twins.job.TICK_S (also without twins)
-    "twins": 300,
-    # the twins' evening recap on Telegram: a pass every twins.recap.TICK_S
-    "twins recap": 60,
     # the Ricerca notturna's test portfolios, judgement and morning report: a pass every ricerca.lavoro.TICK_S
     "ricerca notturna": 300,
     # the Laboratorio's trials, one hidden portfolio per strategy in trial: a pass every lab.prove_job.TICK_S
@@ -154,7 +150,7 @@ LATE_FACTOR = 3  # a pass later than 3 intervals is late
 GATED_JOBS = ("protection alarm", "goal alerts", "plan closer", "pre-open check",
               "hand-off watchdog", "weekly report", "system sentinel",
               "broker tradability", "scalper", "intraday", "neurograph export", "neurograph barre1m",
-              "neurograph portafoglio", "twins", "twins recap", "ricerca notturna", "laboratorio prove",
+              "neurograph portafoglio", "ricerca notturna", "laboratorio prove",
               "catalog liquidity",
               "lab nightly", "lab istantanea", "notizie modello locale", "fonti europee", "riassunti modello locale",
               "documenti societari", "podcast", "umore social", "prima dei conti", "conference call",

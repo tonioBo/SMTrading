@@ -51,10 +51,10 @@ def test_every_broker_kind_has_a_label():
 
 def test_static_nodes():
     assert set(STATIC_NODES) == {"pc", "portal", "mcp", "rules", "ng", "eng", "db", "px", "sync", "sim", "tg",
-                                 "tv", "twins", "wake", "sorv", "ds", "sp", "gabbia", "gpu", "prove", "ricerca",
+                                 "tv", "wake", "sorv", "ds", "sp", "gabbia", "gpu", "prove", "ricerca",
                                  "regista"}
     columns = {k: n["column"] for k, n in STATIC_NODES.items()}
-    assert columns == {"pc": 1, "portal": 1, "mcp": 2, "rules": 2, "twins": 2, "wake": 2, "sorv": 2, "prove": 2,
+    assert columns == {"pc": 1, "portal": 1, "mcp": 2, "rules": 2, "wake": 2, "sorv": 2, "prove": 2,
                        "ricerca": 2, "regista": 2,
                        "ng": 3, "eng": 3,
                        "db": 3,
@@ -74,27 +74,19 @@ def test_the_nightly_export_link_database_to_neurograph():
     assert link_key("mcp", "ng") == "mcp|ng"  # get_forecast keeps its own link
 
 
-def test_the_twins_path_approved_strategies_to_the_simulated_broker():
-    """«Gemelli senza agenti»: Database (approved strategies) and Prezzi (daily bars) →
-    Gemelli → Motore ordini → Simulato, drawn by the `twin:<id>` events."""
-    from smtrading.flow.events import TWIN_SOURCE
-    from smtrading.flow.map import STATIC_LINKS, link_key
-    from smtrading.flow.summary import _tool
+def test_no_twins_node_since_their_retirement():
+    """15/12: the twins were retired on 09/12: no «Gemelli senza agenti» node, no link to or from it, no event kind
+    «twin», no Telegram category of their recap. The Laboratorio's trial orders keep the source «gemello» of the
+    shared rules engine (`twins.core.SOURCE`)."""
+    from smtrading.flow import events
+    from smtrading.flow.map import STATIC_LINKS
+    from smtrading.flow.summary import _KIND_LABEL
     from smtrading.twins.core import SOURCE
-    for pair in (("db", "twins"), ("px", "twins"), ("twins", "eng"), ("eng", "sim")):
-        assert pair in STATIC_LINKS, pair
-    assert link_key("eng", "twins") == "twins|eng"
-    assert TWIN_SOURCE == SOURCE
-    assert _tool({"kind": "twin", "hops": ["strategie approvate"]}) == "gemello senza agenti"
-
-
-def test_the_twins_evening_recap_link_to_telegram():
-    """The twins' evening recap on Telegram (smtrading.twins.recap): Gemelli → Telegram."""
-    from smtrading.flow.events import TELEGRAM_CATEGORY_IT, TWINS_CATEGORY
-    from smtrading.flow.map import STATIC_LINKS, link_key
-    from smtrading.twins.recap import CATEGORY
-    assert ("twins", "tg") in STATIC_LINKS and link_key("tg", "twins") == "twins|tg"
-    assert TWINS_CATEGORY == CATEGORY and TELEGRAM_CATEGORY_IT[CATEGORY]
+    assert "twins" not in STATIC_NODES
+    assert not [pair for pair in STATIC_LINKS if "twins" in pair]
+    assert "twin" not in _KIND_LABEL and "twins" not in events.TELEGRAM_CATEGORY_IT
+    assert not hasattr(events, "_twins") and not hasattr(events, "TWINS_CATEGORY")
+    assert events.TWIN_SOURCE == SOURCE
 
 
 def test_the_day_wake_path_signals_to_the_portfolio_manager():
@@ -139,7 +131,7 @@ def test_the_tv_link_database_to_the_tv_screen():
     from smtrading.flow.map import STATIC_LINKS, STATIC_NODES, link_key
     assert ("db", "tv") in STATIC_LINKS and STATIC_NODES["tv"]["label"] == "Schermo TV"
     assert link_key("tv", "db") == "db|tv"
-    assert tv_label("send", "campaign", False) == "schermata Campagna e portafogli"
+    assert tv_label("send", "campaign", False) == "schermata Conti reali"
     assert tv_label("display", "flow", True) == "rotazione"
     assert tv_label("power_off", None, False) == "spegnimento"
     assert ("px", "tv") in STATIC_LINKS and link_key("tv", "px") == "px|tv"  # «Mercati di oggi»
@@ -270,8 +262,9 @@ def test_per_minute_totals_become_events():
     assert storico_label(0, 5) == "storico: 5 candele"
 
 
-def test_twins_bars_and_liquidity_check_travel_their_links():
-    """04/12 audit: Prezzi → Gemelli and Prezzi → Database were drawn but nothing ever travelled them."""
+def test_liquidity_check_and_trial_bars_travel_their_links():
+    """04/12 audit: Prezzi → Database was drawn but nothing ever travelled it. 15/12: a bars pulse without the
+    Ricerca's value (the retired twins') draws nothing."""
     from datetime import UTC, datetime
 
     from smtrading.flow import pulses
@@ -279,8 +272,7 @@ def test_twins_bars_and_liquidity_check_travel_their_links():
     from smtrading.flow.pulses import Pulse
 
     end = datetime(2026, 12, 4, 22, 1, tzinfo=UTC)
-    twins = _pulse_event(Pulse(100, end, pulses.TWIN_BARS, (), "ok", 12))
-    assert twins["path"] == ["px", "twins"] and twins["count"] == 12
+    assert _pulse_event(Pulse(100, end, pulses.TWIN_BARS, (), "ok", 12)) is None
     liquidity = _pulse_event(Pulse(100, end, pulses.LIQUIDITY, (), "ok", 600))
     assert liquidity["path"] == ["px", "db"] and liquidity["count"] == 600
     trials = _pulse_event(Pulse(100, end, pulses.LAB_TRIAL_BARS, (), "ok", 3))  # owner 12/12: Prezzi → Prove
@@ -293,7 +285,7 @@ _DYNAMIC_LINKS = {
 } | {
     frozenset(p) for p in (
         # Telegram messages: drawn from the node that sends them (telegram.outbox.ORIGINS)
-        ("eng", "tg"), ("sorv", "tg"), ("sync", "tg"), ("rules", "tg"), ("portal", "tg"), ("twins", "tg"),
+        ("eng", "tg"), ("sorv", "tg"), ("sync", "tg"), ("rules", "tg"), ("portal", "tg"),
         ("gpu", "tg"),  # the news sentinel of the local model (origin `gpu`)
         ("ricerca", "tg"),  # the «Ricerca notturna»'s morning report (origin `ricerca`)
         ("gabbia", "tg"),  # the Laboratorio's nights (`system:lab`, drawn from its cage)

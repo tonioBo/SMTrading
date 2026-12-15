@@ -236,19 +236,11 @@ async def test_services_without_intraday_rows_no_alarm():
     assert s["status"] == sh.OK and s["reasons"] == []
 
 
-def test_twins_job_has_a_pass_interval_behind_the_gate():
-    """«Gemelli senza agenti»: the worker job «twins» passes every twins.job.TICK_S and
-    waits for the startup gate (no «nessun giro» warning while it waits)."""
+def test_the_retired_twins_jobs_are_not_listed():
+    """15/12: no more worker jobs «twins» and «twins recap» (twins retired on 09/12): no interval, no gate."""
     from smtrading.admin.system_health import GATED_JOBS, JOB_INTERVALS
-    from smtrading.twins.job import TICK_S
-    assert JOB_INTERVALS["twins"] == TICK_S and "twins" in GATED_JOBS
-
-
-def test_twins_recap_job_has_a_pass_interval_behind_the_gate():
-    """The twins' evening recap on Telegram passes every twins.recap.TICK_S, behind the gate."""
-    from smtrading.admin.system_health import GATED_JOBS, JOB_INTERVALS
-    from smtrading.twins.recap import TICK_S
-    assert JOB_INTERVALS["twins recap"] == TICK_S and "twins recap" in GATED_JOBS
+    for name in ("twins", "twins recap"):
+        assert name not in JOB_INTERVALS and name not in GATED_JOBS
 
 
 def test_ricerca_job_has_a_pass_interval_behind_the_gate():

@@ -59,10 +59,6 @@
                              reason, paused_for: week | five_hour}, every field optional; prints the stored report. Run
                              by ~/smtrading-tools/sperimentatore_guard.py through
                              `docker exec -i smtrading-api-1`: no portal session, no key)
-    twins-setup              («Gemelli senza agenti», smtrading.twins.setup: creates the
-                             missing twin of every portfolio of the active campaigns and
-                             prints one plain line per portfolio, created or already
-                             there; run again it creates nothing)
     neurograph-export --day AAAA-MM-GG [--type decisioni|ordini|esecuzioni] [--version N]
                              (sends that Rome day to Sestante now, all three types or
                              one, version N (default 1; higher = an explicit correction
@@ -214,7 +210,6 @@ from smtrading.positions.service import get_positions
 from smtrading.risk.models import RiskProfile
 from smtrading.storico.adjust import split_adjust
 from smtrading.telegram.settings import apply_config
-from smtrading.twins.setup import setup_text, setup_twins
 from smtrading.valuation.service import value_portfolio
 
 SOURCE = "admin"
@@ -375,9 +370,6 @@ def build_parser() -> argparse.ArgumentParser:
     lg_sub.add_parser("threshold", help="print the thresholds (weekly, 5 hours)")
     lg_sub.add_parser("report", help="store the guard's report").add_argument(
         "--state", required=True, help="the report, JSON")
-    sub.add_parser("twins-setup",
-                   help="create the missing twins («Gemelli senza agenti») of the active "
-                        "campaigns' portfolios (idempotent; prints what it created)")
     ng = sub.add_parser("neurograph-export",
                         help="send one Rome day to Sestante (one-day test or correction)")
     ng.add_argument("--day", required=True, type=_day)
@@ -872,8 +864,6 @@ async def execute(
             return await execute_live(args, session, redis)
         case "agent":
             return await execute_agent(args, session)
-        case "twins-setup":
-            return setup_text(await setup_twins(session, qs))
         case "lab-setup":
             return await setup_lab(session)
         case "etoro-cash-to-usd":

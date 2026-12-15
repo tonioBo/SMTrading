@@ -1,25 +1,22 @@
-"""«Gemelli senza agenti», the worker job and the route on a committed database: a restart
-mid-day places nothing twice (Review Focus 1), a market holiday or half day evaluates no
-closed day and the orders wait for the next session (Review Focus 3), the CLI's
-`twins-setup` prints what it created, the campaign's comparison route reads for every
-user."""
+"""The rules engine of the retired «Gemelli senza agenti» (`twins.job.TwinsJob`, still the engine of the Ricerca's
+and the Laboratorio's test portfolios) on a committed database: a restart mid-day places nothing twice (Review
+Focus 1), a market holiday or half day evaluates no closed day and the orders wait for the next session (Review
+Focus 3). 15/12: the CLI `twins-setup` and the campaign's comparison route are gone (a twin is made by hand)."""
 
 # ruff: noqa: F811  (the `env` fixture of test_admin_users, imported then requested)
 
-import argparse
 import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import select
 from test_admin_users import env  # noqa: F401
-from test_twins import FALLING, RSI, SYM, _bars
+from test_twins import FALLING, RSI, SYM, _bars, make_twin
 
 from smtrading.activity.models import Decision
 from smtrading.agents import service as agents
 from smtrading.campaigns.models import Campaign, CampaignPortfolio
-from smtrading.cli import run_command
 from smtrading.engine.models import Order, OrderStatus
 from smtrading.engine.quotesource import FakeMarketData
 from smtrading.events import discard_post_commit
@@ -51,8 +48,8 @@ def _qs() -> FakeMarketData:
     return qs
 
 
-async def _setup(sm, qs) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, str]:
-    """(original, twin, campaign, the CLI output of twins-setup)."""
+async def _setup(sm, qs) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
+    """(original, twin, campaign)."""
     async with sm() as s:
         await run_seed(s)
         ceo, _ = await agents.create_agent(s, f"CEO {uuid.uuid4().hex[:6]}")
@@ -70,15 +67,10 @@ async def _setup(sm, qs) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, str]:
                        details={"ref": "STR-J1", "status": "approvata",
                                 "strategy": "rsi_reversion", "timeframe": "1d",
                                 "params": RSI}, symbols=[SYM], portfolio_id=original.id))
+        twin = await make_twin(s, original, D(10000))
         discard_post_commit(s)
         await s.commit()
-        original_id, campaign_id = original.id, c.id
-    code, out = await run_command(argparse.Namespace(command="twins-setup"), sm, qs, None)
-    assert code == 0, out
-    async with sm() as s:
-        twin_id = await s.scalar(select(Portfolio.id).where(
-            Portfolio.twin_of_id == original_id))
-    return original_id, twin_id, campaign_id, out
+        return original.id, twin.id, c.id
 
 
 async def _orders(sm, twin_id) -> list[Order]:
@@ -94,12 +86,7 @@ async def _runs(sm) -> set[str]:
 
 async def test_restart_mid_day_and_holiday_place_nothing_twice(env):
     qs = _qs()
-    _, twin_id, _, out = await _setup(env.sm, qs)
-    assert out.startswith("creato: «Gemello · Portafoglio Prova» da «Portafoglio Prova»")
-    assert "capitale 10000.00 EUR" in out and out.endswith(
-        "Gemelli creati: 1, già presenti: 0.")
-    _, again = await run_command(argparse.Namespace(command="twins-setup"), env.sm, qs, None)
-    assert again.startswith("già presente: «Gemello · Portafoglio Prova»")
+    _, twin_id, _ = await _setup(env.sm, qs)
 
     # before the close + 30 minutes: nothing is due
     early = TwinsJob(env.sm, qs, clock=lambda: datetime(2026, 11, 25, 21, 20, tzinfo=UTC))
@@ -131,24 +118,17 @@ async def test_restart_mid_day_and_holiday_place_nothing_twice(env):
     assert len(await _orders(env.sm, twin_id)) == 1  # its entry still waits for the open
 
 
-async def test_campaign_twins_route_reads_the_comparison(env):
+async def test_no_twins_setup_command_nor_comparison_route_any_more(env):
+    """15/12: the twins were retired on 09/12: the CLI `twins-setup` and `GET /api/campaigns/{id}/twins` are gone."""
+    from smtrading.cli import build_parser
+
     qs = _qs()
-    original_id, twin_id, campaign_id, _ = await _setup(env.sm, qs)
+    _, _, campaign_id = await _setup(env.sm, qs)
     email, _ = await env.add_user("viewer")
     c = await env.client(email)
-    r = await c.get(f"/api/campaigns/{campaign_id}/twins")
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["start_date"] == "2026-11-23"
-    [row] = body["rows"]
-    assert row["id"] == str(original_id) and row["start_eur"] == "10000"
-    assert row["twin"]["id"] == str(twin_id)
-    assert row["twin"]["name"] == "Gemello · Portafoglio Prova"
-    assert [s["ref"] for s in row["twin"]["strategies"]] == ["STR-J1"] and row["note"] is None
-    assert (await c.get(f"/api/campaigns/{uuid.uuid4()}/twins")).status_code == 404
-    async with env.sm() as s:  # never a campaign portfolio itself
-        assert await s.scalar(select(func.count()).select_from(CampaignPortfolio).where(
-            CampaignPortfolio.portfolio_id == twin_id)) == 0
+    assert (await c.get(f"/api/campaigns/{campaign_id}/twins")).status_code in (404, 405)
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["twins-setup"])
 
 
 async def test_routes_refuse_to_link_count_or_assign_a_twin(env):
@@ -158,7 +138,7 @@ async def test_routes_refuse_to_link_count_or_assign_a_twin(env):
     from smtrading.common.config import get_settings
     from smtrading.common.crypto import encrypt_json
 
-    _, twin_id, _, _ = await _setup(env.sm, _qs())
+    _, twin_id, _ = await _setup(env.sm, _qs())
     async with env.sm() as s:
         agent, _ = await agents.create_agent(s, f"PM {uuid.uuid4().hex[:6]}")
         link = BrokerLink(name=f"prova {uuid.uuid4().hex[:6]}", kind="alpaca_paper",
