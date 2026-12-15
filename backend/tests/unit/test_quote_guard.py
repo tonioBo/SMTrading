@@ -14,10 +14,9 @@ import pytest
 from smtrading.engine.models import OrderSide, OrderStatus, OrderType
 from smtrading.engine.pricing import fair_view
 from smtrading.engine.quote_guard import (
-    CONFIRM_AFTER_S,
     decision_bid_ask,
     decision_view,
-    trade_confirms,
+    stop_through_raw,
     usable_last,
 )
 from smtrading.engine.triggers import OrderView
@@ -146,23 +145,26 @@ def test_decision_view_is_the_view_of_decision_bid_ask():
     assert (v.bid, v.ask, v.last) == (None, None, D("1081.79"))
 
 
-# -- the confirmation of a real stop (point 2) --------------------------------------------
-
-def test_a_trade_at_or_through_the_stop_confirms_it():
-    assert trade_confirms(stop_sell("1021.25"), quote("1015", "1015.2", "1018"), NOW, STALE_S)
-    assert trade_confirms(stop_sell("1021.25"), quote(last="1021.25"), NOW, STALE_S)
-
+# -- a real stop through its trigger on a quote that is no price (rilettura 15/12 p. 4-5) ---
+# (no two-reading confirmation exists: the processor only warns, the decision is the rule's)
 
 @pytest.mark.parametrize("q", [
-    quote("1005.73", last="1081.79"),  # 07/12 MCK
-    quote("504.50"),  # 14/12 MSI
+    quote("1005.73", last="1081.79"),  # 07/12 MCK: the lone bid is through
+    quote("504.50"),  # 14/12 MSI-like: a lone bid through
     quote("1015", "1015.2"),  # a book through the stop, no trade
-    quote("1015", "1015.2", "1018", last_ts=NOW - timedelta(hours=17)),  # yesterday's trade
-    quote("1015", "1015.2", "1018", ts=NOW - timedelta(seconds=STALE_S + 1)),  # stale
+    quote("1030", "1030.2", "1018", last_ts=NOW - timedelta(hours=17)),  # an old trade through
 ])
-def test_no_fresh_trade_through_the_stop_no_confirmation(q):
-    assert not trade_confirms(stop_sell("1021.25"), q, NOW, STALE_S)
+def test_a_stop_through_on_any_raw_figure(q):
+    assert stop_through_raw(stop_sell("1021.25"), q)
 
 
-def test_the_book_confirmation_waits_a_few_seconds():
-    assert 2 <= CONFIRM_AFTER_S <= 5
+@pytest.mark.parametrize("q", [quote("1030"), quote("1030", "1030.2", "1029"), quote()])
+def test_a_stop_not_through_or_without_figures(q):
+    assert not stop_through_raw(stop_sell("1021.25"), q)
+
+
+def test_only_stops_are_looked_at():
+    limit = OrderView(type=OrderType.limit, side=OrderSide.sell, status=OrderStatus.pending,
+                      limit_price=D("1000"), stop_price=None, trail_pct=None,
+                      trail_amount=None, trail_ref_price=None)
+    assert not stop_through_raw(limit, quote("1015", "1015.2"))
