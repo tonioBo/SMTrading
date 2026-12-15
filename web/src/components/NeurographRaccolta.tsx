@@ -28,7 +28,6 @@ const CAPACITA_LABEL: Record<string, string> = {
 
 const SCARTO_LABEL: Record<string, string> = {
   coda_piena: "coda piena (troppe copie in attesa)",
-  stream_pieno: "arretrato pieno (il Sestante non riceve da ore)",
   errori: "errori di Redis",
 };
 
@@ -111,11 +110,6 @@ export function NeurographRaccolta() {
           <div className="space-y-1 border-t border-border pt-3 text-xs text-muted" data-testid="raccolta-stato">
             <p>
               In attesa di invio: <span className="num text-fg">{st.righe_in_attesa.toLocaleString("it-IT")}</span> righe
-              {st.byte_max != null && (
-                <>
-                  , <span className="num text-fg">{formatBytes(st.byte_in_attesa ?? 0)}</span> su {formatBytes(st.byte_max)} al massimo
-                </>
-              )}
               {st.piu_vecchia && <> (la più vecchia del {formatDateTime(st.piu_vecchia)})</>}
             </p>
             <p>

@@ -15,9 +15,6 @@ export interface RaccoltaSetting {
 
 export interface RaccoltaStatus {
   righe_in_attesa: number;
-  /** bytes of the records waiting, and the most the stream holds (review 15/12: beyond it new records are refused) */
-  byte_in_attesa?: number;
-  byte_max?: number;
   piu_vecchia: string | null;
   /** parts and bytes sent to Sestante today (UTC) */
   parti_oggi: number;

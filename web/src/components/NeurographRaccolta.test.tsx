@@ -13,8 +13,7 @@ let setting: RaccoltaSetting;
 let puts: Record<string, unknown>[] = [];
 const STATUS: RaccoltaStatus = {
   righe_in_attesa: 12345, piu_vecchia: "2026-12-01T10:00:00+00:00", parti_oggi: 7, byte_inviati_oggi: 3 * 1024 * 1024,
-  byte_in_attesa: 5 * 1024 * 1024, byte_max: 1024 * 1024 * 1024,
-  scartati: { coda_piena: 3, stream_pieno: 2 }, attiva: true,
+  scartati: { coda_piena: 3 }, attiva: true,
   ultimo_invio: { at: "2026-12-02T01:00:00+00:00", giorno: "2026-12-01", parte: "1764633600123000", esito: "confirmed", http: 201, righe: 900, byte: 4096, messaggio: "ok" },
 };
 
@@ -53,10 +52,9 @@ describe("NeurographRaccolta", () => {
     expect(screen.getByLabelText("barre (orarie, giornaliere…)")).toBeChecked();
     expect(screen.getByLabelText("barre al minuto (le manda già barre1m)")).not.toBeChecked();
     expect(screen.getByLabelText("quote estese (pre e post mercato)")).not.toBeChecked();
-    expect(await screen.findByText(/In attesa di invio/)).toHaveTextContent("12.345 righe, 5 MB su 1.024 MB al massimo");
+    expect(await screen.findByText(/In attesa di invio/)).toHaveTextContent("12.345 righe");
     expect(screen.getByText(/Inviati oggi/)).toHaveTextContent("Inviati oggi: 3 MB in 7 pezzi");
     expect(screen.getByText(/Non tenute/)).toHaveTextContent("coda piena (troppe copie in attesa) 3");
-    expect(screen.getByText(/Non tenute/)).toHaveTextContent("arretrato pieno (il Sestante non riceve da ore) 2");
     expect(screen.getByText(/Ultimo invio/)).toHaveTextContent("01/12/2026 pezzo 1764633600123000 · confermato");
     expect(screen.getByTestId("raccolta")).not.toHaveTextContent(/tetto/i);
     await user.click(sw);

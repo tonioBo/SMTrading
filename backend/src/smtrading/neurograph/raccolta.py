@@ -12,13 +12,9 @@ written by the admin PUT and refreshed by the job at every pass; it is "on" only
 key is set (no destination, no collection). `tee` reads the mirror at most every CACHE_S per process.
 
 Never in the way of a data call: `tee_soon` does no I/O, every Redis call of the task has a short timeout, every error
-is swallowed (logged at most every WARN_EVERY_S) and counted. No size limit per record and no daily budget: the job
-keeps the stream small by sending continuously. Bounds: MAX_PENDING tasks waiting at once (a record beyond it is not
-kept, counted "coda_piena"); since 15/12 (review: about 2.4 GB a day, Redis has no maxmemory, an outage of Sestante
-of days would fill it) the stream's records may hold at most MAX_STREAM_BYTES (`chiave` + `dati`, counted in
-BYTES_KEY: added here, taken off by the job for what Sestante confirmed, back to 0 when the stream is empty): a record
-beyond it is not kept, counted FULL ("stream_pieno"); the waiting records are still sent, in order, when Sestante is
-back. As a last resort XADD trims the stream to about MAX_STREAM_LEN records (MAXLEN ~). A record whose Redis write fails is counted
+is swallowed (logged at most every WARN_EVERY_S) and counted. No cap on the data (no size limit, no daily budget, no
+stream trimming: the job keeps the stream small by sending continuously); the one bound is MAX_PENDING tasks waiting
+at once: a record beyond it is not kept and is counted ("coda_piena"). A record whose Redis write fails is counted
 ("errori"). Empty results ("[]", "{}", "null", "") are not data and are not kept. Secrets: the data sources' query
 parameters that name a key / token / secret / password are dropped and their values masked in the payload; request
 headers (SEC's user agent) are never read.
@@ -56,10 +52,6 @@ MAX_PROVIDERS = 50
 CACHE_S = 60.0
 REDIS_TIMEOUT_S = 2.0
 MAX_PENDING = 500
-BYTES_KEY = "neurograph:raccolta:byte"  # the bytes (chiave + dati) of the records in the stream, about
-MAX_STREAM_BYTES = 1024 ** 3  # 1 GiB: about 10 hours of collection (2.4 GB a day, 12-14/12/2026)
-MAX_STREAM_LEN = 500_000  # last resort, never reached with the byte cap (records of about 8 KB on average)
-FULL = "stream_pieno"
 WARN_EVERY_S = 300.0
 EMPTY = ("", "[]", "{}", "null")
 _SECRET_HINTS = ("key", "token", "secret", "password", "passwd", "signature", "auth")
@@ -208,20 +200,6 @@ def key_text(key_args: dict) -> str:
         return json.dumps({str(k): repr(v) for k, v in key_args.items()}, sort_keys=True)
 
 
-def weight(fields: dict) -> int:
-    """What a record counts against MAX_STREAM_BYTES: the length of its `chiave` and `dati` (text)."""
-    return sum(len(_s(v)) for k, v in fields.items() if _s(k) in ("chiave", "dati"))
-
-
-async def free(redis: Any, n: int) -> None:
-    """`n` bytes of records left the stream (sent and confirmed); never below 0. Never raises."""
-    try:
-        if n and int(await redis.decrby(BYTES_KEY, n)) < 0:
-            await redis.set(BYTES_KEY, 0)
-    except Exception:  # noqa: BLE001
-        log.debug("raccolta: byte count not updated")
-
-
 async def tee(redis: Any, capability: str, provider: str, asset_class: str | None,
               key_args: dict, payload_json: str) -> bool:
     """Append one fresh result to the stream when the setting allows it. True = kept. Never
@@ -236,15 +214,7 @@ async def tee(redis: Any, capability: str, provider: str, asset_class: str | Non
         fields = {"ts": now.isoformat(), "capacita": capability, "fornitore": provider,
                   "classe": str(asset_class) if asset_class is not None else "",
                   "chiave": key_text(key_args), "dati": payload_json}
-        held = await asyncio.wait_for(redis.get(BYTES_KEY), REDIS_TIMEOUT_S)
-        if held is not None and int(_s(held)) >= MAX_STREAM_BYTES:
-            _warn("raccolta: stream full (%s bytes waiting for Sestante): record of %s/%s not kept",
-                  _s(held), capability, provider)
-            await _count(redis, FULL)
-            return False
-        await asyncio.wait_for(redis.xadd(STREAM, fields, maxlen=MAX_STREAM_LEN, approximate=True),
-                               REDIS_TIMEOUT_S)
-        await asyncio.wait_for(redis.incrby(BYTES_KEY, weight(fields)), REDIS_TIMEOUT_S)
+        await asyncio.wait_for(redis.xadd(STREAM, fields), REDIS_TIMEOUT_S)
         return True
     except Exception as e:  # noqa: BLE001  never in the way of a data call
         _warn("raccolta: record of %s/%s not kept (%s)", capability, provider, type(e).__name__)
@@ -360,9 +330,7 @@ async def status(redis: Any, now: datetime | None = None) -> dict[str, Any]:
     skipped = {_s(k): int(v) for k, v in (await redis.hgetall(SKIPPED) or {}).items()}
     last = await redis.get(LAST_SEND)
     mirror = await redis.get(MIRROR)
-    held = await redis.get(BYTES_KEY)
     return {"righe_in_attesa": length, "piu_vecchia": oldest,
-            "byte_in_attesa": max(int(_s(held)), 0) if held is not None else 0, "byte_max": MAX_STREAM_BYTES,
             "parti_oggi": sent.get("parti", 0), "byte_inviati_oggi": sent.get("byte", 0),
             "scartati": skipped, "ultimo_invio": json.loads(_s(last)) if last else None,
             "attiva": bool(json.loads(_s(mirror)).get("on")) if mirror else False}

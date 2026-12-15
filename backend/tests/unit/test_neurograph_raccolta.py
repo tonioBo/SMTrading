@@ -170,8 +170,7 @@ async def test_on_adds_the_record():
     key = {"symbol": "AAPL", "start": datetime(2026, 12, 1, tzinfo=UTC), "tf": Timeframe.m1}
     assert await raccolta.tee(r, "bars", "alpaca", "us_equity", key, '[{"c":"1"}]') is True
     (name, fields, maxlen, _approx), = r.xadd_calls
-    # review 15/12: a last-resort count bound on the stream (the byte cap refuses new records long before)
-    assert name == raccolta.STREAM and maxlen == raccolta.MAX_STREAM_LEN and _approx is True
+    assert name == raccolta.STREAM and maxlen is None  # no trimming
     assert fields["capacita"] == "bars" and fields["fornitore"] == "alpaca"
     assert fields["classe"] == "us_equity" and fields["dati"] == '[{"c":"1"}]'
     assert json.loads(fields["chiave"])["start"] == "2026-12-01T00:00:00+00:00"
@@ -207,9 +206,8 @@ async def test_exclusions_and_empty_results():
     assert r.xadd_calls == []
 
 
-async def test_big_payloads_are_kept_under_the_cap():
-    """Big payloads and many of them are all kept while the stream is under MAX_STREAM_BYTES: no size limit per
-    record, no daily budget."""
+async def test_no_size_cap():
+    """Big payloads and many of them are all kept: no size limit, no daily budget, no trimming."""
     r = StreamRedis()
     await _on(r)
     big = "[" + ",".join(["1"] * 1_500_000) + "]"  # about 3 MB
@@ -293,8 +291,7 @@ async def test_the_setting_is_cached():
     r.get = counting
     for _ in range(5):
         await raccolta.tee(r, "bars", "alpaca", None, {}, "[1]")
-    # the setting read once; the stream's byte count is read at every record (review 15/12)
-    assert calls == [raccolta.MIRROR] + [raccolta.BYTES_KEY] * 5
+    assert calls == [raccolta.MIRROR]
 
 
 # --- data sources ----------------------------------------------------------------------------
@@ -561,53 +558,3 @@ async def test_with_a_real_post():
     assert req.headers["X-SMT-Export-Id"] == f"smtrading:mercato:2026-12-01:{raccolta_job.part_of(eid)}"
     assert req.headers["X-SMT-Rows"] == "1" and req.headers["Authorization"] == "Bearer " + "k" * 20
     assert await r.xlen(raccolta.STREAM) == 0
-
-
-# --- review 15/12: the stream's byte cap (an outage of Sestante cannot fill Redis) ----------------------------------
-
-
-async def test_records_past_the_byte_cap_are_refused_and_counted(monkeypatch):
-    monkeypatch.setattr(raccolta, "MAX_STREAM_BYTES", 1000)
-    r = StreamRedis()
-    await _on(r)
-    rec = '"' + "x" * 400 + '"'
-    assert await raccolta.tee(r, "bars", "alpaca", None, {}, rec) is True
-    assert await raccolta.tee(r, "bars", "alpaca", None, {}, rec) is True
-    assert await raccolta.tee(r, "bars", "alpaca", None, {}, rec) is True  # 806 bytes held: 808 held: still under
-    assert await raccolta.tee(r, "bars", "alpaca", None, {}, rec) is False  # 1212 held: full
-    assert len(r.xadd_calls) == 3 and r.hashes[raccolta.SKIPPED] == {raccolta.FULL: 1}
-    assert int(r.kv[raccolta.BYTES_KEY]) == 3 * (402 + 2)
-    st = await raccolta.status(r)
-    assert st["byte_in_attesa"] == 3 * 404 and st["scartati"] == {raccolta.FULL: 1}
-
-
-async def test_sending_frees_the_cap_and_keeps_the_semantics(monkeypatch):
-    """The records waiting are sent and deleted as before; what was sent is taken off the count, so new records are
-    kept again; an outage only refuses the newest (the waiting ones are sent when Sestante is back)."""
-    monkeypatch.setattr(raccolta, "MAX_STREAM_BYTES", 1000)
-    r = StreamRedis()
-    await _on(r)
-    rec = '"' + "x" * 400 + '"'
-    for _ in range(3):
-        await raccolta.tee(r, "bars", "alpaca", None, {}, rec)
-    posts = _poster(monkeypatch, lambda d, p, n: SendResult("failed", "Il Sestante non raggiungibile", None, n,
-                                                            stop=True))
-    await raccolta_job.run_raccolta(NOON, sessionmaker=_sm(SM_ON), http=None, redis=r, settings=_settings())
-    assert await r.xlen(raccolta.STREAM) == 3 and int(r.kv[raccolta.BYTES_KEY]) == 3 * 404
-    assert await raccolta.tee(r, "bars", "alpaca", None, {}, rec) is False
-    posts = _poster(monkeypatch)
-    await raccolta_job.run_raccolta(NOON, sessionmaker=_sm(SM_ON), http=None, redis=r, settings=_settings())
-    assert sum(p["n"] for p in posts) == 3 and await r.xlen(raccolta.STREAM) == 0
-    assert int(r.kv[raccolta.BYTES_KEY]) == 0
-    assert await raccolta.tee(r, "bars", "alpaca", None, {}, rec) is True
-
-
-async def test_the_count_never_goes_negative_and_resyncs_on_an_empty_stream(monkeypatch):
-    """Records added without the count (before this change, or a failed count) never make it negative; an empty
-    stream sets it back to 0."""
-    r = StreamRedis()
-    await _fill(r, [(datetime(2026, 12, 1, 10, tzinfo=UTC), "bars")])
-    r.kv[raccolta.BYTES_KEY] = 7  # drifted
-    _poster(monkeypatch)
-    await raccolta_job.run_raccolta(NOON, sessionmaker=_sm(SM_ON), http=None, redis=r, settings=_settings())
-    assert int(r.kv[raccolta.BYTES_KEY]) == 0
