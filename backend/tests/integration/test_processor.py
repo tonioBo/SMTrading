@@ -1188,3 +1188,50 @@ async def test_a_bracket_on_a_wide_book_is_referenced_on_the_last_trade(maker, r
         await s.commit()
     assert entry.status != OrderStatus.rejected
     assert (tp.status, sl.status) != (OrderStatus.canceled, OrderStatus.canceled)
+
+
+@pytest.mark.parametrize("bid,ask,last,suspect", [
+    ("90.00", None, None, None),  # a lone IEX bid, no trade: no price
+    ("90.00", "110.00", None, None),  # a wide book without a trade: no price
+])
+async def test_a_bracket_with_a_drift_check_on_no_price_is_not_placed(
+        maker, redis, qs, bid, ask, last, suspect):
+    """Rilettura 15/12 point 2: an automatic entry (expected_price/max_drift) whose
+    placement quote is no price must not skip the drift check and the TP > reference >
+    stop ordering and go to market: nothing is stored, `price_moved` (what the executor
+    counts and retries on the next quote). (A suspect quote is already refused before,
+    STALE_QUOTE by the risk check.)"""
+    pid = await _portfolio(maker)
+    qs.set_quote("AAPL", D(bid), D(ask) if ask else None, D(last) if last else None,
+                 provider="alpaca", suspect=suspect)
+    async with maker() as s:
+        with pytest.raises(SMTError) as exc:
+            await place_bracket_order(
+                s, qs, PlaceOrderRequest(
+                    portfolio_id=pid, symbol="AAPL", side=OrderSide.buy,
+                    type=OrderType.market, qty=TEN,
+                ), take_profit=D("105.00"), stop_loss=D("95.00"), now=OPEN,
+                expected_price=D("100.00"), max_drift=D("2.50"),
+            )
+        await s.rollback()
+    assert exc.value.code == ErrorCode.INVALID_ORDER
+    assert exc.value.details["reason"] == "price_moved"
+    assert exc.value.details["no_price"] in (True, "True")
+    async with maker() as s:
+        assert await s.scalar(select(func.count()).select_from(Order).where(
+            Order.portfolio_id == pid)) == 0
+
+
+async def test_a_bracket_with_a_drift_check_on_a_good_price_is_placed(maker, redis, qs):
+    """The same entry on a tight, fresh book within the tolerance: placed as before."""
+    pid = await _portfolio(maker)
+    async with maker() as s:
+        entry, tp, sl = await place_bracket_order(
+            s, qs, PlaceOrderRequest(
+                portfolio_id=pid, symbol="AAPL", side=OrderSide.buy,
+                type=OrderType.market, qty=TEN,
+            ), take_profit=D("105.00"), stop_loss=D("95.00"), now=OPEN,
+            expected_price=D("100.00"), max_drift=D("2.50"),
+        )
+        await s.commit()
+    assert entry.status == OrderStatus.filled

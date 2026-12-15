@@ -1119,7 +1119,9 @@ async def place_bracket_order(
     price the caller computed the levels from and how far the placement quote (the one
     the prices are validated and the entry filled on) may be from it. Further away,
     nothing is stored: INVALID_ORDER with `reason` "price_moved" (never a bracket whose
-    levels straddle another price than the caller's). Without them, as before."""
+    levels straddle another price than the caller's); no usable placement quote (none or
+    not a price for `engine.quote_guard`) is refused the same way, never placed unchecked.
+    Without them, as before."""
     req = _validate_request(req)
     if req.type not in (OrderType.market, OrderType.limit):
         raise _invalid("a bracket entry must be a market or limit order")
@@ -1156,7 +1158,15 @@ async def place_bracket_order(
             bid, ask = prices
             quoted = ask if req.side == OrderSide.buy else bid
     reference = req.limit_price if req.limit_price is not None else quoted
-    if drift_check and quoted is not None and abs(quoted - expected_price) > max_drift:
+    if drift_check and quoted is None:
+        # rilettura 15/12 point 2: no usable price (none, suspect, stale, a ghost or wide
+        # book without a trade) is never a pass for the drift check and the levels'
+        # order: nothing is placed, as when the price moved (the executor retries)
+        log.info("bracket on %s not placed: no usable placement price (expected %s)",
+                 instrument.symbol, expected_price)
+        raise _invalid("no usable price to check the levels against", reason="price_moved",
+                       no_price=True, expected=expected_price, max_drift=max_drift)
+    if drift_check and abs(quoted - expected_price) > max_drift:
         log.info("bracket on %s not placed: price moved (placement %s, expected %s, "
                  "tolerance %s)", instrument.symbol, quoted, expected_price, max_drift)
         raise _invalid("price moved since the levels were computed", reason="price_moved",
