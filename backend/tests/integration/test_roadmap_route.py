@@ -21,7 +21,7 @@ from smtrading.roadmap.service import load_roadmap
 
 D = Decimal
 ROME = ZoneInfo("Europe/Rome")
-AT = datetime(2026, 11, 28, 15, 0, tzinfo=ROME).astimezone(UTC)  # day 6 of the campaign
+AT = datetime(2026, 11, 28, 15, 0, tzinfo=ROME).astimezone(UTC)
 
 
 def _clock(monkeypatch, at: datetime = AT) -> None:
@@ -66,13 +66,12 @@ async def test_admin_and_viewer_read_the_same_roadmap(env, monkeypatch):
     assert v.status_code == 200, v.text
     assert a.json() == v.json()
     body = v.json()
-    assert set(body) == {"updated", "summary", "campaign", "go_no_go", "live", "stages",
-                         "glossary"}
+    assert set(body) == {"updated", "summary", "go_no_go", "live", "stages", "glossary"}
     assert len(body["stages"]) >= 8 and body["glossary"]
     assert all(s["items"] for s in body["stages"])
     live = body["live"]
-    assert live["campaign"] == {"start": "2026-11-23", "end": "2026-12-22", "day": 6,
-                                "total_days": 30, "state": "in_corso"}
+    # 15/12: no campaign (closed 08/12) and no campaign goal («Mensile +5%») among the live numbers
+    assert set(live) == {"equity", "drills", "go_no_go", "neurograph", "notes"}
     assert live["go_no_go"] == {"date": "2026-12-23", "days_left": 25}
     # The Sestante tools come from the flow map (`TOOL_DEST`), not from the curated JSON:
     # compare with it rather than a hardcoded list that drifts each time a tool is added.
@@ -91,21 +90,18 @@ async def test_admin_and_viewer_read_the_same_roadmap(env, monkeypatch):
                                                    "date": upcoming[0]["date"]}
 
 
-async def test_no_goal_and_no_snapshot_is_a_dash_not_an_error(env, monkeypatch):
+async def test_no_snapshot_is_a_dash_not_an_error(env, monkeypatch):
     _clock(monkeypatch)
-    async with env.sm() as s:  # the seeded weekly goal is not the campaign goal anyway
-        await s.execute(update(Goal).values(active=False))
-        await s.commit()
     c = await _client(env, "viewer")
     r = await c.get("/api/roadmap")
     assert r.status_code == 200, r.text
     live = r.json()["live"]
-    assert live["goal"] is None and live["equity"] is None
-    assert any("obiettivo" in n.casefold() for n in live["notes"])
+    assert live["equity"] is None
+    assert not any("obiettivo" in n.casefold() for n in live["notes"])  # 15/12: no campaign goal to miss
     assert any("valore" in n.casefold() for n in live["notes"])
 
 
-async def test_equity_total_against_the_campaign_goal(env, monkeypatch):
+async def test_equity_of_the_real_accounts(env, monkeypatch):
     _clock(monkeypatch)
     p1 = await _portfolio(env.sm, "Rm Alpaca")
     p2 = await _portfolio(env.sm, "Rm eToro")
@@ -127,11 +123,7 @@ async def test_equity_total_against_the_campaign_goal(env, monkeypatch):
     live = (await c.get("/api/roadmap")).json()["live"]
     assert live["equity"]["current_eur"] == "2040"  # decimals as in /api/goals
     assert live["equity"]["portfolios"] == 2
-    g = live["goal"]
-    assert g["label"] == "Mensile +5%" and g["name"] == "mensile"
-    assert (g["start_eur"], g["current_eur"], g["target_eur"]) == ("2000", "2040", "2100")
-    assert g["pct"] == "2" and g["target_pct"] == "5"
-    assert g["status"]
+    assert "goal" not in live  # 15/12: an active monthly +5% goal on the total is no campaign goal any more
 
 
 async def test_read_only_and_never_mcp():

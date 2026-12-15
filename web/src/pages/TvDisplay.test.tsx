@@ -103,12 +103,7 @@ const sel = (over: Partial<TvSelection> = {}): TvSelection => ({
 const CAMPAIGN: TvCampaignData = {
   screen: "campaign",
   now: "2026-11-28T10:00:00Z",
-  campaign: { name: "Campagna di prova", start: "2026-11-23", end: "2026-12-23", day: 6, total_days: 30, state: "in_corso" },
   equity: { current_eur: "31250.40", as_of: "2026-11-28T10:00:00Z", portfolios: 3 },
-  goal: {
-    label: "+5% in 30 giorni", name: "Obiettivo", status: "in corso", start_eur: "30000", current_eur: "31250.40", target_eur: "31500",
-    pct: "4.17", target_pct: "5", period_start: "2026-11-23", period_end: "2026-12-23", as_of: "2026-11-28T10:00:00Z", expected_eur: "1000.00",
-  },
   portfolios: [{ id: "p1", name: "Momentum", code: "MOM", equity_eur: "10400", day_change_eur: "-25.5", day_change_pct: "-0.24", as_of: "2026-11-28T10:00:00Z" }],
   positions: [
     { portfolio: "Momentum", symbol: "AAPL", qty: "3", avg_price: "190.5", opened_at: "2026-11-24T15:00:00Z", stop_price: "180", stop_type: "stop", trail_pct: null },
@@ -228,7 +223,7 @@ async function tick(ms: number) {
 describe("TvDisplay", () => {
   it("trades the link in the fragment for the cookie, clears it, then reads without the token", async () => {
     const { router } = renderApp("/tv#token=good");
-    expect(await screen.findByRole("heading", { name: "Campagna e portafogli" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Conti reali" })).toBeInTheDocument();
     expect(seen[0]).toMatchObject({ method: "POST", body: { token: "good" } });
     expect(router.state.location.hash).toBe("");
     const reads = seen.filter((r) => r.method === "GET");
@@ -238,14 +233,14 @@ describe("TvDisplay", () => {
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   });
 
-  it("the campaign screen: day, total, goal, portfolios, positions with stop, fills", async () => {
+  it("«Conti reali» (screen «campaign»): total, portfolios, positions with stop, fills; no campaign, no goal", async () => {
     renderApp("/tv#token=good");
-    expect(await screen.findByText("Campagna di prova")).toBeInTheDocument();
-    expect(screen.getByText("Giorno 6 di 30")).toBeInTheDocument();
-    expect(screen.getByText("31.250,40 €")).toBeInTheDocument();
-    expect(screen.getByLabelText("Andamento verso l'obiettivo")).toHaveTextContent("+4,17% su +5,00%");
-    // gained 1.250,40 € where the pace asks 1.000 € today
-    expect(screen.getByTestId("tv-goal-pace")).toHaveTextContent("Obiettivo oggi: +1.000,00 € → AVANTI di 250,40 €");
+    expect(await screen.findByText("31.250,40 €")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Valore dei conti" })).toHaveTextContent("Valore totale · 3 portafogli");
+    // 15/12: the December campaign closed on 08/12: no campaign day, no goal pace
+    expect(screen.queryByText(/Giorno \d+ di/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("tv-goal-pace")).not.toBeInTheDocument();
+    expect(screen.queryByText(/campagna/i)).not.toBeInTheDocument();
     const pf = screen.getByRole("region", { name: "Portafogli oggi" });
     expect(pf).toHaveTextContent("Momentum");
     expect(pf).toHaveTextContent("-25,50 €");
@@ -256,14 +251,14 @@ describe("TvDisplay", () => {
     expect(screen.getByRole("region", { name: "Ultimi ordini eseguiti" })).toHaveTextContent("acquisto AAPL");
   });
 
-  it("the campaign screen with nothing to show", async () => {
+  it("the «Conti reali» screen with nothing to show", async () => {
     server.use(
       http.get("*/api/tv-display/campaign", () =>
-        HttpResponse.json({ ...CAMPAIGN, campaign: null, equity: null, goal: null, portfolios: [], positions: [], fills: [], notes: ["nessun dato"] }),
+        HttpResponse.json({ ...CAMPAIGN, equity: null, portfolios: [], positions: [], fills: [], notes: ["nessun dato"] }),
       ),
     );
     renderApp("/tv#token=good");
-    expect(await screen.findByText("Nessuna campagna in corso")).toBeInTheDocument();
+    expect(await screen.findByText("Nessun portafoglio")).toBeInTheDocument();
     expect(screen.getByText("Nessuna posizione aperta")).toBeInTheDocument();
     expect(screen.getByText("Nessun ordine eseguito")).toBeInTheDocument();
     expect(screen.getByText("nessun dato")).toBeInTheDocument();
@@ -344,7 +339,7 @@ describe("TvDisplay", () => {
     // written in the portal: the cookie arrives, the screens start
     codeAnswer = "claimed";
     await tick(2_000);
-    expect(await screen.findByRole("heading", { name: "Campagna e portafogli" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Conti reali" })).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Codice di abbinamento" })).not.toBeInTheDocument();
   });
 
@@ -381,7 +376,7 @@ describe("TvDisplay", () => {
     await act(async () => {
       await router.navigate("/tv#token=good");
     });
-    expect(await screen.findByRole("heading", { name: "Campagna e portafogli" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Conti reali" })).toBeInTheDocument();
     expect(seen.filter((r) => r.url.includes("/session")).map((r) => r.body)).toEqual([{ token: "bad" }, { token: "good" }]);
     expect(router.state.location.hash).toBe("");
   });
@@ -392,7 +387,7 @@ describe("TvDisplay", () => {
     act(() => {
       window.location.hash = "#token=good";
     });
-    expect(await screen.findByRole("heading", { name: "Campagna e portafogli" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Conti reali" })).toBeInTheDocument();
     expect(seen.filter((r) => r.url.includes("/session")).at(-1)?.body).toEqual({ token: "good" });
     window.location.hash = "";
   });
@@ -400,18 +395,18 @@ describe("TvDisplay", () => {
   it("a link revoked while shown: the revoked message, the screen goes away, a code to pair again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     renderApp("/tv");
-    expect(await screen.findByRole("heading", { name: "Campagna e portafogli" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Conti reali" })).toBeInTheDocument();
     selectionStatus = 401;
     await tick(5_000);
     expect(await screen.findByRole("alert")).toHaveTextContent("Collegamento revocato");
-    expect(screen.queryByRole("heading", { name: "Campagna e portafogli" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Conti reali" })).not.toBeInTheDocument();
     expect(await screen.findByRole("status", { name: "Codice di abbinamento" })).toBeInTheDocument();
   });
 
   it("follows the selection made in the portal on the next read (no reopening)", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     renderApp("/tv");
-    expect(await screen.findByRole("heading", { name: "Campagna e portafogli" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Conti reali" })).toBeInTheDocument();
     selection = sel({ screen: "health", version: 2 });
     await tick(4_000);
     expect(await screen.findByRole("heading", { name: "Salute e avvisi" })).toBeInTheDocument();
@@ -428,7 +423,7 @@ describe("TvDisplay", () => {
     expect(await screen.findByRole("heading", { name: "Salute e avvisi" })).toBeInTheDocument();
     expect(screen.getByText("rotazione 1 di 2")).toBeInTheDocument();
     await tick(15_000);
-    expect(await screen.findByRole("heading", { name: "Campagna e portafogli" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Conti reali" })).toBeInTheDocument();
     await tick(15_000);
     expect(await screen.findByRole("heading", { name: "Salute e avvisi" })).toBeInTheDocument();
   });
@@ -442,7 +437,7 @@ describe("TvDisplay", () => {
     expect(screen.getByTestId("screen")).toHaveTextContent("markets");
     expect(screen.getByText("rotazione 1 di 3")).toBeInTheDocument();
     await tick(15_000);
-    expect(await screen.findByRole("heading", { name: "Andamento della campagna" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Andamento dei conti reali" })).toBeInTheDocument();
     await tick(15_000);
     expect(await screen.findByRole("heading", { name: "Sperimentatore" })).toBeInTheDocument();
     expect(screen.getByTestId("screen")).toHaveTextContent("lab");
@@ -460,11 +455,11 @@ describe("TvDisplay", () => {
   it("an api restart: keeps the screen, says it, and recovers", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     renderApp("/tv");
-    expect(await screen.findByRole("heading", { name: "Campagna e portafogli" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Conti reali" })).toBeInTheDocument();
     selectionStatus = 0;
     await tick(4_000);
     expect(await screen.findByText("collegamento al server perso, nuovo tentativo…")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Campagna e portafogli" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Conti reali" })).toBeInTheDocument();
     selectionStatus = 200;
     await tick(5_000);
     await vi.waitFor(() => expect(screen.queryByText("collegamento al server perso, nuovo tentativo…")).not.toBeInTheDocument());

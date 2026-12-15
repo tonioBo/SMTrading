@@ -24,7 +24,7 @@ user sees in the portal, nothing else. A missing, revoked or foreign link is 401
                                            the river (admins only, like its page): the
                                            portal page's flows (`flow.live`), the summary
                                            of `window` (1|5|15; none: 5)
-    GET /api/tv-display/campaign           campaign, equity, goal, portfolios, positions,
+    GET /api/tv-display/campaign           «Conti reali»: equity, portfolios, positions,
                                            fills
     GET /api/tv-display/health             health sections, nodes (admins), alerts
     GET /api/tv-display/markets            «Mercati di oggi»: indices, followed titles, the
@@ -32,8 +32,8 @@ user sees in the portal, nothing else. A missing, revoked or foreign link is 401
     GET /api/tv-display/orders             «Ordini ed esecuzioni»: the day's decisions with
                                            their orders, orders, fills (or the last day
                                            that has some)
-    GET /api/tv-display/campaign_chart     «Andamento della campagna»: the total value day
-                                           by day, each portfolio, the goal
+    GET /api/tv-display/campaign_chart     «Andamento dei conti reali»: the last 30 days,
+                                           the total value day by day, each portfolio
     GET /api/tv-display/lab                «Sperimentatore»: the Laboratorio at a glance
                                            (strategies by state, the latest trials, last
                                            night and the next, the cage: `tv.lab_screen`)

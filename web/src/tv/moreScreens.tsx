@@ -1,13 +1,13 @@
-/** The TV screens «Mercati di oggi», «Ordini ed esecuzioni» and «Andamento della
- * campagna»: large type, high contrast, no interaction (readable from 3–4 m on a 4K TV).
- * Sizes are in `em` of the TV root. The campaign chart is an inline SVG drawn at the TV's
+/** The TV screens «Mercati di oggi», «Ordini ed esecuzioni» and «Andamento dei conti
+ * reali»: large type, high contrast, no interaction (readable from 3–4 m on a 4K TV).
+ * Sizes are in `em` of the TV root. The chart is an inline SVG drawn at the TV's
  * scale (the portal charts are sized and themed for a desk screen), in the dashboard
- * «Andamento»'s language (tv/campaignTrend.ts on lib/totalTrend.ts): the «Totale» gain in
- * €, the goal's pace dashed, AVANTI/INDIETRO today, the portfolios ranked by € gained. */
+ * «Andamento»'s language (tv/campaignTrend.ts on lib/totalTrend.ts): the gain in € over
+ * the last 30 days, the portfolios ranked by € gained. */
 import { useId } from "react";
 import type { TvCampaignChartData, TvMarketsData, TvOrder, TvOrdersData } from "@/api/tvTypes";
 import { formatClock, formatDecimal, formatMoney, formatPct, formatQty, signTone } from "@/lib/format";
-import { chartNumber, signedNumber, type ChartPoint } from "@/lib/lineChart";
+import { signedNumber, type ChartPoint } from "@/lib/lineChart";
 import { campaignTrend } from "@/tv/campaignTrend";
 import { Empty, Panel, RealTag, TV_COLORS, Waiting } from "@/tv/screens";
 import { usePoll } from "@/tv/usePoll";
@@ -255,7 +255,7 @@ export function OrdersScreen() {
   );
 }
 
-// -- Andamento della campagna ------------------------------------------------------------
+// -- Andamento dei conti reali -----------------------------------------------------------
 
 const W = 1600;
 const PAD = { l: 230, r: 40, t: 28, b: 70 };
@@ -269,8 +269,8 @@ const shortDay = (t: number) => {
 };
 
 /**
- * The gain in € over the campaign (x: time from its start to its end): green above 0 €,
- * red below, the 0 € line solid, the goal's expected gain dashed; whole euros on the y
+ * The gain in € over the period (x: time from its start to its end): green above 0 €,
+ * red below, the 0 € line solid, a goal's expected gain dashed (none since 15/12); whole euros on the y
  * axis, the start, today and the end on the x axis. Drawn at the TV's scale.
  */
 export function GainSvg({ gain, goal, from, to, height, ariaLabel }: { gain: ChartPoint[]; goal: ChartPoint[]; from: number; to: number; height: number; ariaLabel: string }) {
@@ -333,19 +333,16 @@ export function GainSvg({ gain, goal, from, to, height, ariaLabel }: { gain: Cha
 export function CampaignChartScreen() {
   const { data, failed } = usePoll<TvCampaignChartData>(() => "/api/tv-display/campaign_chart", CHART_MS);
   if (!data) return <Waiting failed={failed} />;
-  const { campaign } = data;
   const trend = campaignTrend(data);
-  const twins = new Map(data.portfolios.filter((p) => p.twin).map((p) => [p.id, p.twin!]));
-  const state = campaign.state === "in_corso" ? `giorno ${campaign.day} di ${campaign.total_days}` : campaign.state === "prima" ? "non ancora iniziata" : "conclusa";
+  const state = `ultimi ${data.days.length} giorni`;
   const head = trend?.head;
-  const pace = head?.goal;
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)] gap-[1em]">
       <Panel title={trend?.realOnly ? "Guadagno dei conti reali" : "Guadagno del totale"}>
         {!trend || !head ? (
           <>
             <div className="mb-[0.3em] text-[1.3em] text-[#cfd8f5]">{state}</div>
-            <Empty>{data.days.length === 0 ? `La campagna inizia il ${dayLabel(campaign.start)}` : "Nessun valore nei giorni della campagna"}</Empty>
+            <Empty>Nessun valore negli ultimi {data.days.length} giorni</Empty>
           </>
         ) : (
           <>
@@ -359,35 +356,14 @@ export function CampaignChartScreen() {
                 {head.since} · {state}
               </span>
             </div>
-            {pace && (
-              <div className="mt-[0.3em] text-[1.35em]" data-testid="tv-trend-goal">
-                <span className="text-[#a9b5dc]">Obiettivo oggi: </span>
-                <span className="num">
-                  {signedPct(pace.expected_pct)} ({signedEur(pace.expected_eur)})
-                </span>
-                <span className="text-[#a9b5dc]"> → </span>
-                <b className="num whitespace-nowrap" style={{ color: pace.gap_eur >= 0 ? TV_COLORS.ok : TV_COLORS.bad }}>
-                  {pace.gap_eur >= 0 ? "AVANTI" : "INDIETRO"} di {chartNumber(Math.abs(pace.gap_eur), 2)} €
-                </b>
-                <span className="ml-[0.6em] text-[0.8em] text-[#a9b5dc]">
-                  {pace.name}: {signedPct(pace.target_pct)} entro il {shortDay(pace.end)}
-                </span>
-              </div>
-            )}
             <div className="mt-[0.3em] min-h-0 flex-1">
-              <GainSvg gain={trend.gain} goal={trend.goal} from={trend.from} to={trend.to} height={720} ariaLabel={`Guadagno del totale in euro ${head.since}${trend.goal.length > 0 ? ", con la linea dell'obiettivo" : ""}`} />
+              <GainSvg gain={trend.gain} goal={[]} from={trend.from} to={trend.to} height={720} ariaLabel={`Guadagno del totale in euro ${head.since}`} />
             </div>
             <div className="mt-[0.3em] flex flex-wrap gap-x-[1.5em] text-[1.05em] text-[#cfd8f5]">
               <span className="flex items-center gap-[0.4em]">
                 <span className="inline-block h-[0.25em] w-[1.6em] rounded" style={{ background: TV_COLORS.ok }} aria-hidden />
                 {trend.realOnly ? "guadagno dei conti reali" : "guadagno del totale"} (rosso sotto zero)
               </span>
-              {trend.goal.length > 0 && (
-                <span className="flex items-center gap-[0.4em]">
-                  <span className="inline-block w-[1.6em] border-t-[0.2em] border-dashed" style={{ borderColor: TV_COLORS.warn }} aria-hidden />
-                  dove dovremmo essere, giorno per giorno
-                </span>
-              )}
               {data.equity && (
                 <span className="num ml-auto text-[#a9b5dc]">
                   {trend.realOnly ? "valore dei conti reali" : "valore totale"} {formatMoney(data.equity.current_eur, "EUR")}
@@ -403,7 +379,6 @@ export function CampaignChartScreen() {
         ) : (
           <ol className="flex flex-col gap-[0.7em]" aria-label="Classifica dei portafogli">
             {trend.rank.rows.map((r) => {
-              const twin = twins.get(r.id);
               return (
                 <li key={r.id} className="text-[1.2em]" data-testid="tv-rank-row">
                   <div className="flex items-baseline justify-between gap-[0.6em]">
@@ -421,18 +396,11 @@ export function CampaignChartScreen() {
                       data-testid="tv-rank-bar"
                     />
                   </div>
-                  {twin && (
-                    <div className="num mt-[0.15em] text-[0.8em] text-[#a9b5dc]" data-testid="tv-rank-twin">
-                      gemello senza agenti {twin.change_pct != null ? formatPct(twin.change_pct) : "—"} · con agenti {twin.original_change_pct != null ? formatPct(twin.original_change_pct) : "—"}
-                      {twin.since ? ` dal ${shortDay(Date.parse(twin.since))}` : ""}
-                    </div>
-                  )}
                 </li>
               );
             })}
           </ol>
         )}
-        {twins.size > 0 && <p className="mt-[0.6em] text-[0.95em] text-[#a9b5dc]">gemello senza agenti: parte dal valore del suo originale e applica solo le regole approvate</p>}
         {trend && trend.real.rows.length > 0 && (
           <section className="mt-[0.8em]" data-testid="tv-real-section" aria-label="Conti reali, a parte">
             <div className="text-[1.1em] text-[#cfd8f5]">

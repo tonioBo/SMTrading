@@ -101,4 +101,4 @@ export function exitApp(t: TizenGlobal | undefined = tizen()): boolean {
 }
 
 /** the legend shown at start and on request */
-export const KEYS_LEGEND = "◀ ▶ schermata · OK pausa · rosso Salute · verde Campagna · giallo Fiume · blu rotazione · Indietro esce";
+export const KEYS_LEGEND = "◀ ▶ schermata · OK pausa · rosso Salute · verde Conti reali · giallo Fiume · blu rotazione · Indietro esce";

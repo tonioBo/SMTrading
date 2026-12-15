@@ -26,7 +26,6 @@ from smtrading.ledger.models import Journal, JournalType
 from smtrading.portfolios.models import Portfolio
 from smtrading.positions.models import Position
 from smtrading.risk.models import EquitySnapshot, SnapshotKind
-from smtrading.roadmap.service import load_roadmap
 from smtrading.tv import display
 from smtrading.tv.models import TvDisplay
 
@@ -217,7 +216,7 @@ async def test_every_screen_read_counts_on_the_river(env):
         await r.aclose()
 
 
-# -- «Andamento della campagna» ----------------------------------------------------------
+# -- «Andamento dei conti reali» (screen «campaign_chart») ---------------------------------
 
 
 def _snap(pid, ts, eur):
@@ -226,17 +225,15 @@ def _snap(pid, ts, eur):
                           margin_used_eur=D(0))
 
 
-async def test_campaign_chart_day_by_day_without_test_portfolios(env, monkeypatch):
+async def test_campaign_chart_day_by_day_without_test_portfolios(env):
+    """15/12: the last CHART_DAYS days (today the last), no longer the roadmap's December campaign."""
     from zoneinfo import ZoneInfo
 
     _, _, _, _, v = await _links(env)
     zone = ZoneInfo(get_settings().tz)
     today = datetime.now(UTC).astimezone(zone).date()
-    start = today - timedelta(days=2)
-    data = load_roadmap()
-    data["campaign"] = {**data["campaign"], "start": start.isoformat(),
-                        "end": (today + timedelta(days=10)).isoformat()}
-    monkeypatch.setattr(display, "load_roadmap", lambda: data)
+    n = display.CHART_DAYS
+    start = today - timedelta(days=n - 1)
     noon = lambda d: datetime(d.year, d.month, d.day, 12, tzinfo=zone)
     async with env.sm() as s:
         a = Portfolio(name=f"A-{uuid.uuid4().hex[:8]}", in_totals=True)
@@ -254,115 +251,52 @@ async def test_campaign_chart_day_by_day_without_test_portfolios(env, monkeypatc
         await s.commit()
         names = {a.name, b.name}
     body = (await v.get("/api/tv-display/campaign_chart")).json()
-    assert set(body) == {"screen", "now", "campaign", "days", "total", "total_real",
-                         "portfolios", "goal", "equity", "notes", "start_at", "end_at",
-                         "day_ends"}
-    assert body["days"] == [(start + timedelta(days=k)).isoformat() for k in range(3)]
+    assert set(body) == {"screen", "now", "period", "days", "total", "total_real",
+                         "portfolios", "equity", "notes", "start_at", "end_at", "day_ends"}
+    assert body["period"] == {"start": start.isoformat(), "end": today.isoformat()}
+    assert body["days"] == [(start + timedelta(days=k)).isoformat() for k in range(n)]
     num = lambda vs: [D(x) if x is not None else None for x in vs]
     mine = {p["name"]: num(p["values"]) for p in body["portfolios"] if p["name"] in names}
-    assert mine[a.name] == [1010, 1010, 1010]  # the day's last, carried on
-    assert mine[b.name] == [None, 500, 500]
-    # the value at the campaign start (the last before it) and the instants of the axis
+    assert mine[a.name] == [1010] * n  # the day's last, carried on
+    assert mine[b.name] == [None] + [500] * (n - 1)
+    assert all("twin" not in p for p in body["portfolios"])
+    # the value at the period start (the last before it) and the instants of the axis
     seeds = {p["name"]: p["start_eur"] for p in body["portfolios"] if p["name"] in names}
     assert (D(seeds[a.name]), seeds[b.name]) == (D(900), None)
     midnight = lambda d: datetime(d.year, d.month, d.day, tzinfo=zone)
     at = lambda raw: datetime.fromisoformat(raw)
     assert at(body["start_at"]) == midnight(start)
-    assert at(body["end_at"]) == midnight(today + timedelta(days=11))
+    assert at(body["end_at"]) == midnight(today + timedelta(days=1))
     ends = [at(x) for x in body["day_ends"]]
     assert ends[:2] == [midnight(start + timedelta(days=1)), midnight(start + timedelta(days=2))]
-    assert ends[2] == at(body["now"])  # today: now
+    assert ends[-1] == at(body["now"])  # today: now
     assert hidden.name not in {p["name"] for p in body["portfolios"]}
     # only these two portfolios have snapshots in this database
-    assert num(body["total"]) == [1010, 1510, 1510]
+    assert num(body["total"]) == [1010] + [1510] * (n - 1)
     assert body["total_real"] is True  # only real accounts: their sum
-    assert {"name", "day", "total_days", "state"} <= set(body["campaign"])
 
 
-async def test_campaign_goal_pace_on_both_campaign_screens(env, monkeypatch):
-    """The campaign goal (a min goal on the total) carries its expected gain today, the
-    Goals page's pace; the chart its whole pace and the period as instants."""
-    from zoneinfo import ZoneInfo
-
-    from smtrading.goals.models import Goal
-    from smtrading.goals.periods import elapsed_pct
-    from smtrading.goals.progress import current_period
-
-    _, _, _, _, v = await _links(env)
-    zone = ZoneInfo(get_settings().tz)
-    today = datetime.now(UTC).astimezone(zone).date()
-    data = load_roadmap()
-    data["campaign"] = {**data["campaign"], "start": (today - timedelta(days=2)).isoformat(),
-                        "end": (today + timedelta(days=10)).isoformat(),
-                        "goal": {"label": "Mensile +7%", "kind": "min", "target_pct": "7",
-                                 "horizon": "month"}}
-    monkeypatch.setattr(display, "load_roadmap", lambda: data)
-    midnight = lambda d: datetime(d.year, d.month, d.day, tzinfo=zone)
-    async with env.sm() as s:
-        p = Portfolio(name=f"G-{uuid.uuid4().hex[:8]}", in_totals=True)
-        s.add(p)
-        await s.flush()
-        goal = Goal(name="mese", horizon="month", start_date=today.replace(day=1),
-                    recurring=True, scope="total", target_pct=D(7), kind="min",
-                    active=True)
-        period = current_period(goal, today)
-        s.add(EquitySnapshot(portfolio_id=p.id, ts=midnight(period.start) + timedelta(minutes=1),
-                             kind=SnapshotKind.day_open, equity_eur=D(2000),
-                             cash_eur=D(2000), exposure_eur=D(0), margin_used_eur=D(0),
-                             local_date=period.start))
-        s.add(goal)
-        await s.commit()
-
-    chart = (await v.get("/api/tv-display/campaign_chart")).json()
-    g = chart["goal"]
-    assert g["label"] == "Mensile +7%" and g["name"] == "mese"
-    assert datetime.fromisoformat(g["period_start"]) == midnight(period.start)
-    assert datetime.fromisoformat(g["period_end"]) == midnight(period.end + timedelta(days=1))
-    assert D(g["pace"][0]["eur"]) == 0
-    assert datetime.fromisoformat(g["pace"][0]["ts"]) == midnight(period.start)
-    assert D(g["expected_eur"]) == D(g["pace"][-1]["eur"])
-    now = datetime.fromisoformat(chart["now"])
-    expected = D(2000) * D(7) / 100 * elapsed_pct(period, now.astimezone(zone)) / 100
-    assert abs(D(g["expected_eur"]) - expected) <= D("0.01")
-    assert D(g["elapsed_pct"]) == elapsed_pct(period, now.astimezone(zone))
-
-    camp = (await v.get("/api/tv-display/campaign")).json()
-    assert abs(D(camp["goal"]["expected_eur"]) - D(g["expected_eur"])) <= D("0.05")
-
-
-async def test_campaign_screens_name_the_active_campaign_like_the_portal(env, monkeypatch):
-    """04/12 audit: the TV showed the roadmap's «Campagna di dicembre», the «Campagne» page
-    «Campagna dicembre 2026». The active campaign of the roadmap's dates names both screens;
-    without one, the roadmap's name."""
+async def test_no_campaign_nor_goal_on_the_real_accounts_screens(env):
+    """15/12: the December campaign closed on 08/12: neither screen names a campaign or carries a campaign goal,
+    even with an active campaign row and an active monthly goal on the total (the old «Mensile +5%» pairing)."""
     from smtrading.campaigns.models import Campaign
+    from smtrading.goals.models import Goal
 
     _, _, _, _, v = await _links(env)
-    data = load_roadmap()
-    data["campaign"] = {**data["campaign"], "name": "Dalla roadmap", "start": "2031-03-01",
-                        "end": "2031-03-30"}
-    monkeypatch.setattr(display, "load_roadmap", lambda: data)
-    for screen in ("campaign", "campaign_chart"):
-        assert (await v.get(f"/api/tv-display/{screen}")).json()["campaign"]["name"] == "Dalla roadmap"
+    today = datetime.now(UTC).date()
     async with env.sm() as s:
-        s.add(Campaign(name=f"Campagna marzo {uuid.uuid4().hex[:6]}", start_date=datetime(2031, 3, 1).date(),
-                       end_date=datetime(2031, 3, 30).date(), status="attiva"))
+        s.add(Campaign(name=f"Campagna {uuid.uuid4().hex[:6]}", start_date=today - timedelta(days=3),
+                       end_date=today + timedelta(days=3), status="attiva"))
+        s.add(Goal(name="mese", horizon="month", start_date=today.replace(day=1), recurring=True, scope="total",
+                   target_pct=D(5), kind="min", active=True))
         await s.commit()
-        name = await s.scalar(select(Campaign.name).where(Campaign.start_date == datetime(2031, 3, 1).date()))
     clear_all()
-    for screen in ("campaign", "campaign_chart"):
-        assert (await v.get(f"/api/tv-display/{screen}")).json()["campaign"]["name"] == name
-
-
-async def test_campaign_chart_before_the_start_has_no_days(env, monkeypatch):
-    _, _, _, _, v = await _links(env)
-    data = load_roadmap()
-    future = datetime.now(UTC).date() + timedelta(days=30)
-    data["campaign"] = {**data["campaign"], "start": future.isoformat(),
-                        "end": (future + timedelta(days=5)).isoformat()}
-    monkeypatch.setattr(display, "load_roadmap", lambda: data)
-    body = (await v.get("/api/tv-display/campaign_chart")).json()
-    assert body["days"] == [] and body["total"] == []
-    assert body["campaign"]["state"] == "prima"
+    chart = (await v.get("/api/tv-display/campaign_chart")).json()
+    camp = (await v.get("/api/tv-display/campaign")).json()
+    assert "campaign" not in chart and "goal" not in chart
+    assert set(camp) == {"screen", "now", "equity", "portfolios", "positions", "fills", "notes"}
+    assert len(chart["days"]) == display.CHART_DAYS and chart["days"][-1] == chart["period"]["end"]
+    assert "campagna" not in str(chart).casefold() and "campagna" not in str(camp).casefold()
 
 
 # -- «Mercati di oggi» -------------------------------------------------------------------
@@ -457,17 +391,13 @@ async def test_orders_screen_shows_the_real_money_portfolios_flagged(env):
     assert "prova nascosta" not in str(body)
 
 
-async def test_campaign_screens_show_the_real_money_portfolios_never_summed(env, monkeypatch):
+async def test_campaign_screens_show_the_real_money_portfolios_never_summed(env):
     from zoneinfo import ZoneInfo
 
     _, _, _, _, v = await _links(env)
     zone = ZoneInfo(get_settings().tz)
     today = datetime.now(UTC).astimezone(zone).date()
     start = today - timedelta(days=1)
-    data = load_roadmap()
-    data["campaign"] = {**data["campaign"], "start": start.isoformat(),
-                        "end": (today + timedelta(days=10)).isoformat()}
-    monkeypatch.setattr(display, "load_roadmap", lambda: data)
     noon = lambda d: datetime(d.year, d.month, d.day, 12, tzinfo=zone)
     sym, agent_id, camp, _ = await _world(env.sm)
     real = await _real_portfolio(env.sm)
@@ -479,10 +409,10 @@ async def test_campaign_screens_show_the_real_money_portfolios_never_summed(env,
     chart = (await v.get("/api/tv-display/campaign_chart")).json()
     by_name = {p["name"]: p for p in chart["portfolios"]}
     assert by_name[real.name]["real"] is True
-    assert [D(x) for x in by_name[real.name]["values"]] == [500, 500]
+    assert [D(x) for x in by_name[real.name]["values"][-2:]] == [500, 500]
     assert all(p["real"] for p in by_name.values())  # owner 09/12: real accounts only
     # nothing simulated listed: the total is the real accounts' (1 000 + 500)
-    assert [D(x) for x in chart["total"]] == [1500, 1500] and chart["total_real"] is True
+    assert [D(x) for x in chart["total"][-2:]] == [1500, 1500] and chart["total_real"] is True
     screen = (await v.get("/api/tv-display/campaign")).json()
     ports = {p["name"]: p for p in screen["portfolios"]}
     assert ports[real.name]["real"] is True and D(ports[real.name]["equity_eur"]) == 500
@@ -491,8 +421,7 @@ async def test_campaign_screens_show_the_real_money_portfolios_never_summed(env,
     assert [f["real"] for f in screen["fills"] if f["portfolio"] == real.name] == [True]
 
 
-async def test_campaign_chart_carries_each_portfolios_deposits_after_its_first_point(
-        env, monkeypatch):
+async def test_campaign_chart_carries_each_portfolios_deposits_after_its_first_point(env):
     """Owner 09/12: the TV «Andamento» counts like the dashboard's «Conti reali», net of
     deposits and withdrawals: each portfolio carries its `flows` ([{ts, eur}], EUR) after
     its first point on the chart (`start_at` with a value before the start, else the end
@@ -506,10 +435,6 @@ async def test_campaign_chart_carries_each_portfolios_deposits_after_its_first_p
     zone = ZoneInfo(get_settings().tz)
     today = datetime.now(UTC).astimezone(zone).date()
     start = today - timedelta(days=2)
-    data = load_roadmap()
-    data["campaign"] = {**data["campaign"], "start": start.isoformat(),
-                        "end": (today + timedelta(days=10)).isoformat()}
-    monkeypatch.setattr(display, "load_roadmap", lambda: data)
     noon = lambda d: datetime(d.year, d.month, d.day, 12, tzinfo=zone)
     async with env.sm() as s:
         a = await create_portfolio(s, name=f"A-{uuid.uuid4().hex[:8]}", initial_cash=D(0))

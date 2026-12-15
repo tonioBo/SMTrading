@@ -1,4 +1,4 @@
-/** The TV screens «Campagna e portafogli» and «Salute e avvisi»: large type, high
+/** The TV screens «Conti reali» (key `campaign`) and «Salute e avvisi»: large type, high
  * contrast, no interaction (readable from 3–4 m on a 4K TV). Sizes are in `em` of the TV
  * root, which scales with the screen width. */
 import type { ReactNode } from "react";
@@ -99,11 +99,6 @@ const STOP_TYPE: Record<string, string> = {
   stop_limit: "stop limite",
   trailing_stop: "stop mobile",
 };
-const CAMPAIGN_STATE: Record<string, string> = {
-  prima: "non ancora iniziata",
-  in_corso: "in corso",
-  conclusa: "conclusa",
-};
 
 export function CampaignScreen() {
   const { data, failed } = usePoll<TvCampaignData>(
@@ -111,93 +106,16 @@ export function CampaignScreen() {
     CAMPAIGN_MS,
   );
   if (!data) return <Waiting failed={failed} />;
-  const { campaign, equity, goal } = data;
-  const pct = goal
-    ? Math.max(
-        0,
-        Math.min(
-          100,
-          (Number(goal.pct) / Math.max(Number(goal.target_pct), 0.0001)) * 100,
-        ),
-      )
-    : 0;
-  // where the goal's pace says we should be today, and the gap (as the dashboard): the
-  // goal's gain net of deposits and withdrawals (`change_eur`; older servers current − start)
-  const cents = (v: string) => Math.round(Number(v) * 100);
-  const gained = !goal
-    ? null
-    : goal.change_eur !== undefined
-      ? goal.change_eur == null
-        ? null
-        : cents(goal.change_eur)
-      : goal.current_eur != null && goal.start_eur != null
-        ? cents(goal.current_eur) - cents(goal.start_eur)
-        : null;
-  const gap =
-    goal?.expected_eur != null && gained != null
-      ? (gained - cents(goal.expected_eur)) / 100
-      : null;
+  const { equity } = data;
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] grid-rows-[minmax(0,auto)_minmax(0,1fr)] gap-[1em]">
-      <Panel title="Campagna" scroll className="max-h-[46vh]">
-        {campaign ? (
-          <>
-            <div className="text-[1.7em] font-semibold leading-tight">
-              {campaign.name}
-            </div>
-            <div className="mt-[0.2em] text-[1.4em] text-[#cfd8f5]">
-              {campaign.state === "in_corso"
-                ? `Giorno ${campaign.day} di ${campaign.total_days}`
-                : CAMPAIGN_STATE[campaign.state]}
-            </div>
-          </>
-        ) : (
-          <Empty>Nessuna campagna in corso</Empty>
-        )}
+      <Panel title="Valore dei conti" scroll className="max-h-[46vh]">
         <div className="mt-[0.6em] text-[1.1em] text-[#a9b5dc]">
           Valore totale{equity ? ` · ${equity.portfolios} portafogli` : ""}
         </div>
         <div className="num text-[3.6em] font-semibold leading-none">
           {equity ? formatMoney(equity.current_eur, "EUR") : "—"}
         </div>
-        {goal && (
-          <div className="mt-[0.8em]" aria-label="Andamento verso l'obiettivo">
-            <div className="flex items-baseline justify-between gap-[1em] text-[1.2em]">
-              <span className="min-w-0">{goal.label || goal.name}</span>
-              <span
-                className="num shrink-0 whitespace-nowrap"
-                style={{ color: tone(goal.pct) }}
-              >
-                {formatPct(goal.pct)} su {formatPct(goal.target_pct)}
-              </span>
-            </div>
-            <div className="mt-[0.3em] h-[0.9em] overflow-hidden rounded-full bg-white/10">
-              <div
-                className="h-full rounded-full"
-                style={{ width: `${pct}%`, background: TV_COLORS.ok }}
-              />
-            </div>
-            <div className="num mt-[0.3em] text-[1em] text-[#a9b5dc]">
-              da {formatMoney(goal.start_eur, "EUR")} a{" "}
-              {formatMoney(goal.target_eur, "EUR")}
-            </div>
-            {gap != null && (
-              <div
-                className="num mt-[0.3em] text-[1.25em]"
-                data-testid="tv-goal-pace"
-              >
-                <span className="text-[#a9b5dc]">
-                  Obiettivo oggi: {formatSignedMoney(goal.expected_eur!, "EUR")}{" "}
-                  →{" "}
-                </span>
-                <b style={{ color: gap >= 0 ? TV_COLORS.ok : TV_COLORS.bad }}>
-                  {gap >= 0 ? "AVANTI" : "INDIETRO"} di{" "}
-                  {formatMoney(Math.abs(gap).toFixed(2), "EUR")}
-                </b>
-              </div>
-            )}
-          </div>
-        )}
       </Panel>
       <Panel title="Portafogli oggi" scroll className="max-h-[46vh]">
         {data.portfolios.length === 0 ? (

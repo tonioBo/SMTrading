@@ -10,7 +10,7 @@ import {
 } from "@/api/hooks/roadmap";
 import { PageHeader } from "@/components/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
-import { formatMoney, formatPct } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const STATUS_LABEL: Record<RoadmapStatus, string> = {
@@ -82,27 +82,15 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: React
   );
 }
 
-function LiveNumbers({ live, goalLabel }: { live: RoadmapLive; goalLabel: string }) {
-  const c = live.campaign;
-  const campaign =
-    c.state === "prima" ? "Non iniziata" : c.state === "conclusa" ? "Conclusa" : `Giorno ${c.day} di ${c.total_days}`;
-  const g = live.goal;
+function LiveNumbers({ live }: { live: RoadmapLive }) {
   const equity = live.equity ? formatMoney(live.equity.current_eur, "EUR") : DASH;
-  const goalSub =
-    g && g.target_eur && g.pct ? (
-      <>
-        traguardo {formatMoney(g.target_eur, "EUR")} · {formatPct(g.pct)} su {formatPct(g.target_pct)} · {g.status}
-      </>
-    ) : (
-      `obiettivo «${goalLabel}»: ${DASH}`
-    );
+  const n = live.equity?.portfolios;
   const d = live.drills;
   const days = live.go_no_go.days_left;
   return (
     <section aria-label="Numeri dal vivo" className="mb-6">
-      <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-5">
-        <Tile label="Campagna" value={campaign} sub={`${shortDate(c.start)} → ${shortDate(c.end)}`} />
-        <Tile label="Valore dei portafogli nel totale" value={equity} sub={goalSub} />
+      <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4">
+        <Tile label="Valore dei conti reali" value={equity} sub={n == null ? undefined : n === 1 ? "1 conto" : `${n} conti`} />
         <Tile
           label="Esercitazioni fatte"
           value={`${d.done} su ${d.planned}`}
@@ -237,7 +225,7 @@ export default function Roadmap() {
           <p className="mt-2 text-xs text-muted">Aggiornata il {shortDate(data.updated, true)}</p>
         </CardContent>
       </Card>
-      <LiveNumbers live={data.live} goalLabel={data.campaign.goal.label} />
+      <LiveNumbers live={data.live} />
       <section aria-label="La strada" className="mb-8">
         <ol className="min-w-0">
           {data.stages.map((s, i) => (

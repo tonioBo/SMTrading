@@ -35,26 +35,9 @@ export interface RoadmapStage {
   items: RoadmapItem[];
 }
 
-export interface RoadmapGoal {
-  label: string;
-  name: string;
-  status: string;
-  start_eur: string | null;
-  current_eur: string | null;
-  target_eur: string | null;
-  pct: string | null;
-  target_pct: string;
-  period_start: string;
-  period_end: string;
-  as_of: string | null;
-}
-
 export interface RoadmapLive {
-  campaign: { start: string; end: string; day: number; total_days: number; state: "prima" | "in_corso" | "conclusa" };
-  /** the portfolios in the totals, latest valuation each (null: no snapshot yet) */
+  /** the real accounts, latest valuation each (null: no snapshot yet); 15/12: no campaign day nor campaign goal */
   equity: { current_eur: string; as_of: string; portfolios: number } | null;
-  /** the campaign goal on the total (null: not set) */
-  goal: RoadmapGoal | null;
   drills: { done: number; planned: number; next: { title: string; date: string } | null };
   go_no_go: { date: string; days_left: number };
   neurograph: { tools: string[]; count: number };
@@ -65,13 +48,6 @@ export interface RoadmapLive {
 export interface Roadmap {
   updated: string;
   summary: string;
-  campaign: {
-    name: string;
-    start: string;
-    end: string;
-    portfolios: { code: string; name: string; kind: string }[];
-    goal: { label: string; kind: string; target_pct: string; horizon: string };
-  };
   go_no_go: string;
   stages: RoadmapStage[];
   glossary: { term: string; meaning: string }[];

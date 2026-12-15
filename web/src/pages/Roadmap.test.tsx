@@ -11,21 +11,7 @@ vi.mock("@/api/hooks/roadmap", async (orig) => ({
 }));
 
 const LIVE: RoadmapLive = {
-  campaign: { start: "2026-11-23", end: "2026-12-22", day: 6, total_days: 30, state: "in_corso" },
-  equity: { current_eur: "30412.5", as_of: "2026-11-28T14:00:00Z", portfolios: 3 },
-  goal: {
-    label: "Mensile +5%",
-    name: "mensile",
-    status: "in linea",
-    start_eur: "30000",
-    current_eur: "30412.5",
-    target_eur: "31500",
-    pct: "1.38",
-    target_pct: "5",
-    period_start: "2026-11-01",
-    period_end: "2026-11-30",
-    as_of: "2026-11-28T14:00:00Z",
-  },
+  equity: { current_eur: "30412.5", as_of: "2026-11-28T14:00:00Z", portfolios: 2 },
   drills: { done: 3, planned: 10, next: { title: "Ripristino del backup e della chiave", date: "2026-11-29" } },
   go_no_go: { date: "2026-12-23", days_left: 25 },
   neurograph: { tools: ["get_forecast"], count: 1 },
@@ -35,13 +21,6 @@ const LIVE: RoadmapLive = {
 const DATA: RoadmapData = {
   updated: "2026-11-28",
   summary: "Siamo nella campagna di dicembre.",
-  campaign: {
-    name: "Campagna di dicembre",
-    start: "2026-11-23",
-    end: "2026-12-22",
-    portfolios: [{ code: "AGG", name: "Portafoglio Alpaca", kind: "conto di prova Alpaca" }],
-    goal: { label: "Mensile +5%", kind: "min", target_pct: "5", horizon: "month" },
-  },
   go_no_go: "2026-12-23",
   stages: [
     {
@@ -101,10 +80,12 @@ describe("Roadmap", () => {
     expect(screen.getByText("Siamo nella campagna di dicembre.")).toBeInTheDocument();
     expect(screen.getByText(/Aggiornata il 28\/11\/2026/)).toBeInTheDocument();
     const live = screen.getByRole("region", { name: "Numeri dal vivo" });
-    expect(within(live).getByText("Giorno 6 di 30")).toBeInTheDocument();
+    // 15/12: no «Campagna» tile and no campaign goal (the December campaign closed on 08/12)
+    expect(within(live).queryByText("Campagna")).not.toBeInTheDocument();
+    expect(within(live).queryByText(/obiettivo|traguardo/i)).not.toBeInTheDocument();
+    expect(within(live).getByText("Valore dei conti reali")).toBeInTheDocument();
     expect(within(live).getByText("30.412,50 €")).toBeInTheDocument();
-    expect(within(live).getByText(/traguardo 31\.500,00 €/)).toBeInTheDocument();
-    expect(within(live).getByText(/\+1,38% su \+5,00%/)).toBeInTheDocument();
+    expect(within(live).getByText("2 conti")).toBeInTheDocument();
     expect(within(live).getByText("3 su 10")).toBeInTheDocument();
     expect(within(live).getByText(/prossima 29\/11/)).toBeInTheDocument();
     expect(within(live).getByText("tra 25 giorni")).toBeInTheDocument();
@@ -154,15 +135,15 @@ describe("Roadmap", () => {
     expect(within(ng).queryByText(/\d\d\/\d\d/)).not.toBeInTheDocument();
   });
 
-  it("shows «—» and the note when the goal and the equity are missing", () => {
+  it("shows «—» and the note when the equity is missing", () => {
     ready({
       ...DATA,
-      live: { ...LIVE, equity: null, goal: null, notes: ["Obiettivo «Mensile +5%» sul totale non impostato: numeri non disponibili."] },
+      live: { ...LIVE, equity: null, notes: ["Valore dei portafogli non ancora disponibile: nessuna rilevazione."] },
     });
     render(<Roadmap />);
     const live = screen.getByRole("region", { name: "Numeri dal vivo" });
     expect(within(live).getAllByText("—").length).toBeGreaterThanOrEqual(1);
-    expect(within(live).getByText(/sul totale non impostato/)).toBeInTheDocument();
+    expect(within(live).getByText(/nessuna rilevazione/)).toBeInTheDocument();
   });
 
   it("lists the glossary", () => {

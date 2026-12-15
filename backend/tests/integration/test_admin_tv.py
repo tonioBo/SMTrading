@@ -443,9 +443,8 @@ async def test_screens_data_and_what_a_viewer_sees(env, tv):
     assert r.status_code == 403  # the river is for admins only, like its page
 
     camp = (await v.get("/api/tv-display/campaign")).json()
-    assert set(camp) == {"screen", "now", "campaign", "equity", "goal", "portfolios",
-                         "positions", "fills", "notes"}
-    assert {"name", "day", "total_days", "state", "start", "end"} <= set(camp["campaign"])
+    # 15/12: «Conti reali», no campaign nor campaign goal (the December campaign closed on 08/12)
+    assert set(camp) == {"screen", "now", "equity", "portfolios", "positions", "fills", "notes"}
 
     ah = (await a.get("/api/tv-display/health")).json()
     vh = (await v.get("/api/tv-display/health")).json()
