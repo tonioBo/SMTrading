@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import { toast } from "sonner";
 import { usePatchConnector, usePriorities, useStreamStatus, useTestConnector, useConnectors } from "@/api/hooks/connectors";
 import type { AssetClass, Connector, StreamStatus } from "@/api/types";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { FormField } from "@/components/FormField";
 import { PageHeader } from "@/components/PageHeader";
 import { PriorityCell } from "@/components/PriorityMatrix";
@@ -106,8 +107,65 @@ function StatusPill({ connector }: { connector: Connector }) {
   );
 }
 
+/** Where `name` sits in the provider priorities: «Azioni USA · quote (2° di 2)». */
+function priorityPlaces(name: string, priorities: { asset_class: AssetClass; capability: string; providers: string[] }[]): string[] {
+  return priorities
+    .filter((p) => p.providers.includes(name))
+    .map((p) => {
+      const at = p.providers.indexOf(name) + 1;
+      const only = p.providers.length === 1 ? ", l'unico" : "";
+      return `${ASSET_CLASS_LABELS[p.asset_class] ?? p.asset_class} · ${p.capability} (${at}° di ${p.providers.length}${only})`;
+    });
+}
+
+/** Revisione 15/12 (2·I1): one tap switched a price source off at once, and the synthetic
+ * stops of the real accounts live on the prices: off only after a confirmation that says
+ * where the connector is used. On is immediate. */
+function DisableConfirm({ connector, pending, error, onCancel, onConfirm }: {
+  connector: Connector;
+  pending: boolean;
+  error: string | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const priorities = usePriorities();
+  const places = priorityPlaces(connector.name, priorities.data ?? []);
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(o) => !o && onCancel()}
+      title={`Spegnere ${connector.name}?`}
+      description="Il connettore smette subito di fornire dati: chi lo usa passa al successivo nella priorità, se c'è."
+      confirmLabel="Spegni"
+      destructive
+      pending={pending}
+      error={error}
+      onConfirm={onConfirm}
+    >
+      <div className="space-y-2 text-sm">
+        {priorities.isError ? (
+          <p className="text-warn">Non riesco a leggere le priorità dei fornitori: controlla prima di spegnere.</p>
+        ) : places.length > 0 ? (
+          <>
+            <p>È nella priorità dei fornitori per:</p>
+            <ul className="list-disc pl-5">
+              {places.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          priorities.data && <p className="text-muted">Non è in nessuna priorità dei fornitori.</p>
+        )}
+        <p className="text-loss">Gli stop dei conti reali (REA, RIT) scattano sui prezzi: se questo connettore è la loro fonte e non c'è un successivo, restano senza prezzi.</p>
+      </div>
+    </ConfirmDialog>
+  );
+}
+
 function ConnectorCard({ connector }: { connector: Connector }) {
   const patch = usePatchConnector();
+  const [confirmOff, setConfirmOff] = useState(false);
   const test = useTestConnector();
   const [rate, setRate] = useState(String(connector.rate_limit_per_min ?? ""));
   const [hourly, setHourly] = useState(budgetText(connector, "per_hour"));
@@ -207,9 +265,24 @@ function ConnectorCard({ connector }: { connector: Connector }) {
           aria-label={`Attiva ${connector.name}`}
           checked={connector.enabled}
           disabled={!connector.implemented || patch.isPending}
-          onCheckedChange={(enabled) => patch.mutate({ name: connector.name, patch: { enabled } })}
+          onCheckedChange={(enabled) => {
+            if (enabled) patch.mutate({ name: connector.name, patch: { enabled } });
+            else {
+              patch.reset();
+              setConfirmOff(true);
+            }
+          }}
         />
       </div>
+      {confirmOff && (
+        <DisableConfirm
+          connector={connector}
+          pending={patch.isPending}
+          error={patch.error ? errorMessage(patch.error) : null}
+          onCancel={() => setConfirmOff(false)}
+          onConfirm={() => patch.mutate({ name: connector.name, patch: { enabled: false } }, { onSuccess: () => setConfirmOff(false) })}
+        />
+      )}
 
       <div className="flex-1 space-y-3 px-4 pb-3">
         <div className="flex min-h-[1.5rem] flex-wrap items-center gap-x-2 gap-y-1">
