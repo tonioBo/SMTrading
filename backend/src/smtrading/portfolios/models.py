@@ -152,6 +152,15 @@ def real_money_portfolio_ids() -> Select:
             .where(BrokerLink.kind.in_(LIVE_KINDS)))
 
 
+def real_link_portfolio_ids() -> Select:
+    """The ids of every portfolio on a real-money link (LIVE_KINDS), archived ones included: the
+    complement of the simulated ones, whose Telegram messages say «SIMULATO» (owner 14/12: a
+    «Ricerca · …» buy read as real)."""
+    return (select(Portfolio.id)
+            .join(BrokerLink, BrokerLink.id == Portfolio.broker_link_id)
+            .where(BrokerLink.kind.in_(LIVE_KINDS)))
+
+
 def general_portfolio_ids() -> Select:
     """The ids of the portfolios the portal's general views show (dashboard, Andamento,
     portfolio list and pickers, positions, risk, reports, Fiume, TV, Telegram recaps).

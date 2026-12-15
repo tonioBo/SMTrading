@@ -15,13 +15,24 @@ r3-arricchito-1 (spec 2026-12-10-notizie-ripasso-arricchito, owner 10/12): the s
 `news_text_max_chars`).
 
 A change of SYSTEM, FEWSHOT or the schema is a new PROMPT_VERSION: the archive is then classified again at night and
-the lab sees only the current version."""
+the lab sees only the current version.
+
+E9 (seen 13/12, «Un漏洞 su Coinbase»; 18 of 8,642 summaries and 39 motivi in the 30 days to 15/12): the model
+sometimes writes a Chinese word inside the Italian text. `foreign(card)` finds it (`has_cjk`); the reading is asked
+once more with ITALIAN_ONLY appended to the question (`request_body(italian_only=True)`: not a new PROMPT_VERSION,
+the usual question is unchanged), and a text still foreign is dropped (`newsllm.classify`)."""
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
 
 PROMPT_VERSION = "r3-arricchito-1"
+# CJK ideographs (and extensions, compatibility), kana, hangul, CJK punctuation and fullwidth forms
+_CJK = re.compile("[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff"
+                  "\uff00-\uffef]")
+ITALIAN_ONLY = ("Attenzione: scrivi motivo e riassunto solo in italiano, con lettere latine: nessun carattere cinese, "
+                "giapponese o coreano.")
 TIPI = ("utili", "stime_guidance", "acquisizione_fusione", "giudizio_analisti", "legale_regolatorio",
         "prodotto_contratto", "management", "capitale_dividendi", "macro", "mercato_generale", "altro")
 DIREZIONI = ("positiva", "negativa", "neutra")
@@ -165,23 +176,37 @@ class Card:
     titoli: tuple[Titolo, ...] = ()
 
 
+def has_cjk(text: str | None) -> bool:
+    """True when `text` holds a Chinese, Japanese or Korean character (pure)."""
+    return bool(text) and _CJK.search(text) is not None
+
+
+def foreign(card: "Card") -> bool:
+    """The card's Italian texts (motivo, riassunto) hold a CJK character."""
+    return has_cjk(card.riassunto) or has_cjk(card.motivo)
+
+
 def user_message(title: str, tags: list[str], testo: str | None = None) -> str:
     msg = f"Titolo: {title}\nEtichette della fonte: {', '.join(tags) if tags else 'nessuna'}"
     return f"{msg}\nTesto: {testo}" if testo else msg
 
 
-def _messages(title: str, tags: list[str], testo: str | None = None) -> list[dict[str, str]]:
+def _messages(title: str, tags: list[str], testo: str | None = None, *,
+              italian_only: bool = False) -> list[dict[str, str]]:
     msgs = [{"role": "system", "content": SYSTEM}]
     for t, tg, out in FEWSHOT:
         msgs += [{"role": "user", "content": user_message(t, [x for x in tg.split(",") if x])},
                  {"role": "assistant", "content": json.dumps(out, ensure_ascii=False)}]
-    msgs.append({"role": "user", "content": user_message(title, tags, testo)})
+    last = user_message(title, tags, testo)
+    msgs.append({"role": "user", "content": f"{last}\n{ITALIAN_ONLY}" if italian_only else last})
     return msgs
 
 
-def request_body(model: str, title: str, tags: list[str], testo: str | None = None) -> dict[str, Any]:
-    """The `/v1/chat/completions` body (llama-swap routes on `model`); `testo`: the provider's text, if any."""
-    return {"model": model, "messages": _messages(title, tags, testo), "temperature": 0, "max_tokens": MAX_TOKENS,
+def request_body(model: str, title: str, tags: list[str], testo: str | None = None, *,
+                 italian_only: bool = False) -> dict[str, Any]:
+    """The `/v1/chat/completions` body (llama-swap routes on `model`); `testo`: the provider's text, if any;
+    `italian_only`: the second asking of a reading whose Italian text held CJK characters (ITALIAN_ONLY appended)."""
+    return {"model": model, "messages": _messages(title, tags, testo, italian_only=italian_only), "temperature": 0, "max_tokens": MAX_TOKENS,
             "response_format": {"type": "json_schema", "json_schema": {"name": "scheda", "schema": SCHEMA}}}
 
 

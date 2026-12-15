@@ -88,6 +88,29 @@ describe("Elaborazioni GPU", () => {
     expect(hooks.mutate.mock.calls[0][0]).toEqual({ conference_call: true });
   });
 
+  it("shows the evening grave news switch (E10), usable with the model off, and sends only it", async () => {
+    hooks.useGpu.mockReturnValue({ data: status({
+      interruttori: { modello: false, classificazione: false, sentinella: false, recupero: false, notizie_sera: true },
+    }), isLoading: false });
+    show();
+    const sw = screen.getByRole("switch", { name: "Notizie gravi della sera" });
+    expect(sw).toBeChecked();
+    expect(sw).not.toBeDisabled();
+    await userEvent.click(sw);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/Smettere di mandare la sera le notizie gravi/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Spegni" }));
+    expect(hooks.mutate.mock.calls[0][0]).toEqual({ notizie_sera: false });
+  });
+
+  it("hides the evening grave news switch on an older backend", () => {
+    hooks.useGpu.mockReturnValue({ data: status({
+      interruttori: { modello: true, classificazione: false, sentinella: false, recupero: false },
+    }), isLoading: false });
+    show();
+    expect(screen.queryByRole("switch", { name: "Notizie gravi della sera" })).not.toBeInTheDocument();
+  });
+
   it("tells a blind sentinel", () => {
     hooks.useGpu.mockReturnValue({ data: status({
       interruttori: { modello: true, classificazione: true, sentinella: true, recupero: false },

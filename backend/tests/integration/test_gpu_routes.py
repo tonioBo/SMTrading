@@ -30,7 +30,7 @@ async def test_get_defaults_all_off(env):
                                  "recupero": False, "podcast": True,
                  "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False,
                  "riassunti": False, "documenti": False, "documenti_ue": False, "prima_dei_conti": False,
-                 "prima_dei_conti_telegram": False, "conference_call": False}
+                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True}
     assert b["ripasso"] == {"da_fare": 0, "rilette": 0, "finestra": "00:30–06:30", "ultima_notte": None}
     assert b["modello"]["indirizzo"] == "http://host.docker.internal:8091"
     assert b["modello"]["nome"] == "qwen3-4b-instruct-2507" and b["modello"]["raggiungibile"] is None
@@ -47,7 +47,7 @@ async def test_put_switches_audited_and_master_drives_connector(env):
                                         "recupero": False, "podcast": True,
                  "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False,
                  "riassunti": False, "documenti": False, "documenti_ue": False, "prima_dei_conti": False,
-                 "prima_dei_conti_telegram": False, "conference_call": False}
+                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True}
     async with env.sm() as s:
         assert (await s.get(Connector, "local_llm")).enabled is True
         audit = (await s.scalars(select(McpAuditLog).where(McpAuditLog.method == "admin:elaborazioni_gpu"))).all()
@@ -272,3 +272,13 @@ async def test_social_mood_summary_bluesky_only(env, monkeypatch):
     assert fresh["avviso"] is False and fresh["storico"] is False and fresh["segnali"] == []
     assert fresh["menzioni"] == 12 and fresh["media_30g"] is None
     assert "reddit" not in r.text.lower() and "GME" not in r.text
+
+
+async def test_the_evening_grave_news_switch_turns_off(env):
+    """E10: the evening message of the grave news on titles not ours, on by default, switched off from the page."""
+    c = await admin_client(env)
+    r = await c.put("/api/elaborazioni-gpu/interruttori", json={"notizie_sera": False})
+    assert r.status_code == 200, r.text
+    assert r.json()["interruttori"]["notizie_sera"] is False
+    r = await c.put("/api/elaborazioni-gpu/interruttori", json={"notizie_sera": "no"})
+    assert r.status_code == 400  # not a boolean: refused (the app's validation answer)

@@ -157,6 +157,17 @@ def _one_line(name: str) -> str:
     return " ".join(name.split())
 
 
+_PORTFOLIO_WORD = re.compile(r"^portafoglio\s+", re.IGNORECASE)
+
+
+def short_name(name: str) -> str:
+    """The name in the ranking's NAME_WIDTH (pure): one line, without a leading «Portafoglio» (owner 13/12: REA
+    and RIT both read «Portafoglio Reale»; now «Reale USA», «Reale Europa»), cut with «…» when still longer."""
+    one = _one_line(name)
+    short = _PORTFOLIO_WORD.sub("", one) or one
+    return short if len(short) <= NAME_WIDTH else short[:NAME_WIDTH - 1].rstrip() + "…"
+
+
 def ranking_table(rows: list[RankRow]) -> str:
     """A fixed-width table for a `pre` block (pure)."""
     def line(name: str, ret: str, dd: str, ops: str) -> str:
@@ -170,7 +181,7 @@ def ranking_table(rows: list[RankRow]) -> str:
     for i, r in enumerate(rows):
         if r.real and (i == 0 or not rows[i - 1].real):
             out.append(f"{label:^{width}}")
-        out.append(line(_one_line(r.portfolio)[:NAME_WIDTH], format_pct(r.return_pct),
+        out.append(line(short_name(r.portfolio), format_pct(r.return_pct),
                         format_pct(r.max_drawdown_pct), str(r.trades)))
     if not rows:
         out.append("(nessun portafoglio attivo)")

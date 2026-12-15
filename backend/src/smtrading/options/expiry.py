@@ -65,12 +65,25 @@ AUTHOR = "options-expiry"
 _PREC = 60
 
 
+async def _real_money(session: AsyncSession, portfolio: Portfolio) -> bool:
+    """The portfolio is on a real-money link (LIVE_KINDS)."""
+    if portfolio.broker_link_id is None:
+        return False
+    from smtrading.brokers.live import LIVE_KINDS
+    from smtrading.brokers.models import BrokerLink
+    link = await session.get(BrokerLink, portfolio.broker_link_id)
+    return link is not None and link.kind in LIVE_KINDS
+
+
 async def _tell(session: AsyncSession, kind: str, payload: dict, portfolio: Portfolio) -> None:
     """The option event on Telegram (an order-side message: «eng»), in contracts."""
     from smtrading.options.display import option_event_text
     from smtrading.telegram.outbox import enqueue
 
     text = option_event_text(kind, payload, portfolio.name)
+    if text is not None and not await _real_money(session, portfolio):
+        from smtrading.telegram.render import SIMULATED_HEAD
+        text = SIMULATED_HEAD + text  # owner 14/12: a simulated portfolio's message says so
     if text is not None:
         await enqueue(session, source="system:eng", category="event",
                       level="warning" if kind == "option_exercise" else "info", text=text)
