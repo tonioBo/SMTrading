@@ -1,5 +1,5 @@
 """«Schermo TV», the screens added on 28/11 evening: «Mercati di oggi», «Ordini ed
-esecuzioni», «Andamento della campagna» (display link only, same data for every user, test
+esecuzioni», «Andamento dei conti reali» (display link only, same data for every user, test
 portfolios left out like the totals) and the screens the rotation goes through."""
 # ruff: noqa: F811  (the `env` fixture of test_admin_users, imported then requested)
 
