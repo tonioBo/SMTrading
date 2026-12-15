@@ -118,8 +118,13 @@ async def test_the_last_night_from_the_evidence(sm, redis_url):
     jobs = {r["id"]: r for r in out["lavori"]}
 
     assert jobs["interessi"]["esito"] == "ok" and jobs["interessi"]["durata_s"] == 19
-    assert jobs["gemelli_usa"]["esito"] == "ok"
-    assert jobs["gemelli_usa"]["quantita"] == "1 valutazioni (gemello × borsa)"  # Europe's left out
+    # 15/12: the «twins.evaluate» rows are the Ricerca's and the Laboratorio's trials (the twins were retired on
+    # 09/12): the row says so; the twins' evening recap row is gone (it was «saltato» every US evening)
+    usa = jobs["gemelli_usa"]
+    assert usa["esito"] == "ok" and usa["nome"] == "Prove di Ricerca e Laboratorio: valutazione USA"
+    assert usa["quantita"] == "1 valutazioni (portafoglio di prova × borsa)"  # Europe's left out
+    assert "gemelli_riepilogo" not in jobs
+    assert not [r for r in out["lavori"] if "emell" in r["nome"] + r["cosa"]]
     lab = jobs["lab_segnali"]
     assert lab["esito"] == "errore" and "1 codice in errore" in lab["motivo"]
     assert lab["durata_s"] == 60  # first night written 22:41 → claimed 22:42

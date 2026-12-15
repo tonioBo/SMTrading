@@ -193,22 +193,16 @@ def _us_session(occ) -> bool:
         return True
 
 
-async def _twins_us(ctx: Ctx, occ) -> Outcome:
+async def _trials_us(ctx: Ctx, occ) -> Outcome:
+    """The «twins.evaluate» rows (`twins.core.JOB`): since the twins were retired (09/12) only the Ricerca's and the
+    Laboratorio's test portfolios write them, through the shared rules engine."""
     if not _us_session(occ):
         return Outcome(NON_PREVISTO, "borsa USA chiusa")
     return await runs_check(
         "twins.evaluate", key=lambda c, o, k: ":NYSE:" in k or ":NASDAQ:" in k,
         grace=timedelta(hours=3),
-        missing="nessuna valutazione registrata (nessun gemello attivo?)",
-        quantity=lambda rows: f"{len(rows)} valutazioni (gemello × borsa)")(ctx, occ)
-
-
-async def _twins_recap(ctx: Ctx, occ) -> Outcome:
-    if not _us_session(occ):
-        return Outcome(NON_PREVISTO, "borsa USA chiusa")
-    return await runs_check(
-        "twins.recap", key=lambda c, o, k: k == c.night.date.isoformat(),
-        missing="nessun riepilogo (nessun gemello in una campagna attiva?)")(ctx, occ)
+        missing="nessuna valutazione registrata (nessuna prova in corso?)",
+        quantity=lambda rows: f"{len(rows)} valutazioni (portafoglio di prova × borsa)")(ctx, occ)
 
 
 async def _lab_nightly(ctx: Ctx, occ) -> Outcome:
@@ -494,21 +488,18 @@ def _n_days(rows: list[JobRun]) -> str:
 # -- the catalog ------------------------------------------------------------------------------
 
 JOBS: tuple[Job, ...] = (
-    Job("gemelli_usa", "Gemelli senza agenti: valutazione USA", PROGRAMMA,
+    # the id stays «gemelli_usa» (the twins' row until 15/12): the rows are the Ricerca's and the Laboratorio's
+    Job("gemelli_usa", "Prove di Ricerca e Laboratorio: valutazione USA", PROGRAMMA,
         "lun-ven 30 min dopo la chiusura USA (22:30)",
-        "I gemelli applicano le regole approvate sulla giornata USA e piazzano i loro ordini simulati",
+        "I portafogli di prova nascosti della Ricerca notturna e del Laboratorio applicano le loro regole alla "
+        "giornata USA e piazzano i loro ordini simulati",
         "job_runs «twins.evaluate»",
-        Plan(at=time(16, 30), tz=NEW_YORK, weekdays=WEEKDAYS), _twins_us),
+        Plan(at=time(16, 30), tz=NEW_YORK, weekdays=WEEKDAYS), _trials_us),
     Job("lab_segnali", "Laboratorio: segnali notturni", PROGRAMMA,
         "ogni giorno 22:40 (sab-dom solo strategie con crypto)",
         "Calcola nella gabbia il segnale di ogni strategia attiva del Laboratorio",
         "job_runs «lab.nightly», tabella lab_nights",
         Plan(at=time(22, 40)), _lab_nightly),
-    Job("gemelli_riepilogo", "Gemelli senza agenti: riepilogo serale", PROGRAMMA,
-        "lun-ven 40 min dopo la chiusura USA (22:40)",
-        "Manda su Telegram il confronto del giorno tra agenti e gemelli",
-        "job_runs «twins.recap»",
-        Plan(at=time(16, 40), tz=NEW_YORK, weekdays=WEEKDAYS), _twins_recap),
     Job("resoconto_settimanale", "Resoconto settimanale in PDF", PROGRAMMA,
         "una volta a settimana (impostazione: venerdì 22:30)",
         "Prepara il PDF della settimana e lo manda su Telegram",
