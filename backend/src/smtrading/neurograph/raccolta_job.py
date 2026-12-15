@@ -94,11 +94,13 @@ class _Part:
         self.ids: list[str] = []
         self.lines: list[bytes] = []
         self.size = 0
+        self.weight = 0  # raccolta.weight of its records: taken off the stream's byte count once confirmed
 
     def fits(self, line: bytes) -> bool:
         return not self.lines or self.size + 1 + len(line) <= PART_BYTES
 
-    def add(self, entry_id: str, line: bytes) -> None:
+    def add(self, entry_id: str, line: bytes, weight: int = 0) -> None:
+        self.weight += weight
         self.size += len(line) + (1 if self.lines else 0)
         self.ids.append(entry_id)
         self.lines.append(line)
@@ -125,6 +127,7 @@ async def send_part(redis: Any, http: httpx.AsyncClient, url: str, key: str, par
     await pulses.add(redis, pulses.NG_SEND, KIND, ok=ok)  # Prezzi → Sestante on the river
     if ok:
         await redis.xdel(raccolta.STREAM, *part.ids)
+        await raccolta.free(redis, part.weight)
     result = {"at": now.isoformat(), "giorno": part.day.isoformat(), "parte": name,
               "esito": r.status, "http": r.http_status, "righe": len(part.lines),
               "byte": len(body), "messaggio": r.message, "stop": r.stop}
@@ -163,6 +166,7 @@ async def run_raccolta(now: datetime, *, sessionmaker: async_sessionmaker[AsyncS
     out: dict[str, list] = {"sent": []}
     last = await redis.xrevrange(raccolta.STREAM, "+", "-", count=1)
     if not last:
+        await _resync(redis)
         return out
     end = _s(last[0][0])
     held: set[date] = set()  # days with a failed part: their later records wait for the next pass
@@ -195,13 +199,24 @@ async def run_raccolta(now: datetime, *, sessionmaker: async_sessionmaker[AsyncS
                     continue
             if part is None:
                 part = _Part(day, entry_id)
-            part.add(entry_id, line)
+            part.add(entry_id, line, raccolta.weight(fields))
         if len(page) < PAGE:
             break
         lo = "(" + _s(page[-1][0])
     if part is not None:
         await flush(part)
+    if not await redis.xlen(raccolta.STREAM):
+        await _resync(redis)
     return out
+
+
+async def _resync(redis: Any) -> None:
+    """The stream is empty: its byte count is 0 (records counted but never written, or written but never counted,
+    leave no drift)."""
+    try:
+        await redis.set(raccolta.BYTES_KEY, 0)
+    except Exception:  # noqa: BLE001
+        log.debug("raccolta: byte count not reset")
 
 
 class NeurographRaccoltaJob:
