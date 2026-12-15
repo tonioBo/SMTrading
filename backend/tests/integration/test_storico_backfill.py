@@ -191,6 +191,42 @@ async def test_ticks_to_minute_bars(env):
     assert await jobs.ticks_to_bars(sm, redis, t + timedelta(minutes=4)) == 0
 
 
+async def test_ticks_of_a_delayed_provider_still_make_minute_bars(env):
+    """Review 15/12: Yahoo's ticks carry `regularMarketTime`, about 15 minutes back; they reach `price_ticks` after
+    the cursor passed their minute. The delay tail (DELAY_TAIL) still makes their bar, and a bar of ours (provider
+    ticks) made from part of a minute is completed when the rest of its ticks arrive; another provider's bar is
+    never touched."""
+    sm, redis = env
+    t = datetime(2026, 12, 14, 10, 0, tzinfo=UTC)
+    await redis.set(jobs.CURSOR_KEY, (t + timedelta(minutes=2)).isoformat())  # the cursor already passed t-15
+    late = t - timedelta(minutes=13)
+    async with sm() as s:
+        await s.execute(text(
+            "INSERT INTO price_ticks (symbol, ts, bid, ask, last, provider) VALUES "
+            "('SAN.MC', :a, NULL, NULL, 10, 'yahoo'), ('BBVA.MC', :b, NULL, NULL, 20, 'yahoo')"),
+            {"a": late + timedelta(seconds=5), "b": late + timedelta(seconds=7)})
+        await s.execute(text(
+            "INSERT INTO bars_1m (symbol, ts, open, high, low, close, volume, provider) VALUES "
+            "('BBVA.MC', :t, 19, 19, 19, 19, 5, 'yahoo')"), {"t": late})
+        await s.commit()
+    assert await jobs.ticks_to_bars(sm, redis, t + timedelta(minutes=4)) == 1
+    async with sm() as s:  # the rest of SAN.MC's minute arrives later still
+        await s.execute(text(
+            "INSERT INTO price_ticks (symbol, ts, bid, ask, last, provider) VALUES "
+            "('SAN.MC', :a, NULL, NULL, 12, 'yahoo'), ('SAN.MC', :b, NULL, NULL, 9, 'yahoo')"),
+            {"a": late + timedelta(seconds=30), "b": late + timedelta(seconds=50)})
+        await s.commit()
+    assert await jobs.ticks_to_bars(sm, redis, t + timedelta(minutes=5)) == 1
+    assert await jobs.ticks_to_bars(sm, redis, t + timedelta(minutes=6)) == 0  # nothing new: nothing written
+    async with sm() as s:
+        rows = (await s.execute(text(
+            "SELECT symbol, ts, open, high, low, close, volume, provider FROM bars_1m ORDER BY symbol"))).all()
+    assert [(r.symbol, r.ts, r.open, r.high, r.low, r.close, r.volume, r.provider) for r in rows] == [
+        ("BBVA.MC", late, D(19), D(19), D(19), D(19), D(5), "yahoo"),  # another provider's bar: kept
+        ("SAN.MC", late, D(10), D(12), D(9), D(9), None, "ticks"),
+    ]
+
+
 def test_windows():
     rome = jobs.ROME
     assert jobs.night(datetime(2026, 12, 2, 2, 0, tzinfo=rome))
