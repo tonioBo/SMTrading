@@ -504,3 +504,19 @@ def test_bars_due_monthly_after_deploy_and_retry_once_a_night():
     # ok but the copies were removed from every folder: made again after the next nightly backup
     gone = {**ok, "bars_destinations": [{"files": []}]}
     assert bars_due(gone, dec4, TZ)[0] is False and bars_due(gone, night, TZ)[0] is True
+
+
+def test_keep_newest_dumps_keeps_the_newest_with_their_sidecars(tmp_path):
+    """Review 15/12, `bars_settimana/`: names sort in time; older dumps, orphan sidecars and partials go."""
+    for n in ("bars_1m_y2026m11-20261125-0500.dump", "bars_1m_y2026m11-20261125-0500.dump.sha256",
+              "bars_1m_y2026m12-20261202-0500.dump", "bars_1m_y2026m12-20261202-0500.dump.sha256",
+              "bars_1m_y2026m12-20261209-0500.dump", "bars_1m_y2026m12-20261209-0500.dump.sha256",
+              "bars_1m_y2026m10-20261028-0500.dump.sha256", "bars_1m_y2026m12-20261216-0500.dump.partial",
+              "note.txt"):
+        (tmp_path / n).write_text("x")
+    deleted = files.keep_newest_dumps(tmp_path, 2)
+    assert deleted == ["bars_1m_y2026m10-20261028-0500.dump.sha256", "bars_1m_y2026m11-20261125-0500.dump",
+                       "bars_1m_y2026m11-20261125-0500.dump.sha256", "bars_1m_y2026m12-20261216-0500.dump.partial"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "bars_1m_y2026m12-20261202-0500.dump", "bars_1m_y2026m12-20261202-0500.dump.sha256",
+        "bars_1m_y2026m12-20261209-0500.dump", "bars_1m_y2026m12-20261209-0500.dump.sha256", "note.txt"]
