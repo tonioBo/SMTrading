@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useAutoRuleAction, useAutoRuleModels, useAutoRuleResults, useAutoRules, useAutoRuleTrades, usePurgeAutoRules, type AutoRuleActionName } from "@/api/hooks/autoRules";
 import { useIsAdmin, useMe } from "@/api/hooks/auth";
-import { usePortfolios } from "@/api/hooks/portfolios";
+import { usePortfolioNames, usePortfolios } from "@/api/hooks/portfolios";
 import type { AutoRule, AutoRuleResult, AutoRuleStream, AutoTrade } from "@/api/types";
 import { AutoRuleBacktest } from "@/components/AutoRuleBacktest";
 import { AutoRuleForm } from "@/components/AutoRuleForm";
@@ -20,9 +20,9 @@ import { BLOCKED_LABELS, EXIT_REASON_LABELS, MODEL_LABELS, TRADE_STATUS_LABELS }
 import { errorMessage } from "@/lib/errors";
 import { formatDateTime, formatDecimal, formatMoney, formatQty } from "@/lib/format";
 
-const INTRO = "Prove: le regole lavorano solo sui portafogli con l'interruttore acceso. Il kill switch ferma tutto.";
+const INTRO = "Prove: le regole lavorano solo sui portafogli con l'interruttore acceso. L'interruttore d'emergenza ferma tutto.";
 const STATUS_TONE: Record<string, StatusTone> = { draft: "neutral", active: "ok", paused: "warn", braked: "danger" };
-const STREAM_LABELS: Record<AutoRuleStream, string> = { stream: "con flusso", polling: "in polling", none: "senza flusso" };
+const STREAM_LABELS: Record<AutoRuleStream, string> = { stream: "con flusso", polling: "a intervalli", none: "senza flusso" };
 const STREAM_TONE: Record<AutoRuleStream, StatusTone> = { stream: "ok", polling: "info", none: "warn" };
 const STREAM_TITLE: Record<AutoRuleStream, string> = {
   stream: "I prezzi arrivano in tempo reale",
@@ -43,6 +43,9 @@ function RuleActions({ rule, onEdit }: { rule: AutoRule; onEdit: (r: AutoRule) =
   const activate = useAutoRuleAction(rule.id, "activate");
   const pause = useAutoRuleAction(rule.id, "pause");
   const resume = useAutoRuleAction(rule.id, "resume");
+  // revisione 15/12 (2·M2): the engine also works on real-money portfolios: ask first there
+  const real = usePortfolioNames().data?.find((p) => p.id === rule.portfolio_id)?.real === true;
+  const [asking, setAsking] = useState<AutoRuleActionName | null>(null);
   const all = [activate, pause, resume];
   const busy = all.some((m) => m.isPending);
   const error = all.find((m) => m.error)?.error;
@@ -54,7 +57,7 @@ function RuleActions({ rule, onEdit }: { rule: AutoRule; onEdit: (r: AutoRule) =
     <div className="space-y-1">
       <div className="flex flex-wrap gap-2">
         {rule.status === "draft" && (
-          <Button size="sm" disabled={busy} onClick={() => run(activate, "activate")}>
+          <Button size="sm" disabled={busy} onClick={() => (real ? setAsking("activate") : run(activate, "activate"))}>
             Attiva
           </Button>
         )}
@@ -64,7 +67,7 @@ function RuleActions({ rule, onEdit }: { rule: AutoRule; onEdit: (r: AutoRule) =
           </Button>
         )}
         {(rule.status === "paused" || rule.status === "braked") && (
-          <Button size="sm" disabled={busy} onClick={() => run(resume, "resume")}>
+          <Button size="sm" disabled={busy} onClick={() => (real ? setAsking("resume") : run(resume, "resume"))}>
             Riattiva
           </Button>
         )}
@@ -74,10 +77,32 @@ function RuleActions({ rule, onEdit }: { rule: AutoRule; onEdit: (r: AutoRule) =
           </Button>
         )}
       </div>
-      {error && (
+      {error && !asking && (
         <p role="alert" className="text-xs text-loss">
           {errorMessage(error)}
         </p>
+      )}
+      {asking && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setAsking(null)}
+          title={`${asking === "activate" ? "Attivare" : "Riattivare"} la regola ${rule.symbol}?`}
+          description={`${rule.portfolio_name} è un conto con denaro reale: con l'interruttore del portafoglio acceso la regola compra e vende da sola, con soldi veri.`}
+          confirmLabel={asking === "activate" ? "Attiva" : "Riattiva"}
+          destructive
+          pending={busy}
+          error={error ? errorMessage(error) : null}
+          onConfirm={() => {
+            const m = asking === "activate" ? activate : resume;
+            all.forEach((x) => x.reset());
+            m.mutate(undefined, {
+              onSuccess: () => {
+                toast.success(asking === "activate" ? "Regola attivata" : "Regola riattivata");
+                setAsking(null);
+              },
+            });
+          }}
+        />
       )}
     </div>
   );
