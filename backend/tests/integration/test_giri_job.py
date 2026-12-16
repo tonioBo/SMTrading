@@ -250,3 +250,112 @@ async def test_pm_day(world):
     clock["now"] = at + timedelta(hours=1, seconds=10)
     assert await j.tick() == [(PM_HOURLY, "partito")]
     assert (await rows(sm))[-1].perche == "dubbio"
+
+
+# -- revisione 16/12: the cases where a run that had to start could be lost, or start twice ------
+
+async def _ran_yesterday(sm):
+    """Yesterday's last RM run started (production always has one: the control then runs)."""
+    async with sm() as s:
+        s.add(Giro(routine_id=RM, routine="Sentinella rischio (oraria)", agente="Risk Manager",
+                   fire_at=AT_0900 - timedelta(hours=11), esito="partito", perche="controllo",
+                   motivi=[], controlli={}))
+        await s.commit()
+
+
+async def test_review_first_fire_lost_the_next_fire_starts_as_the_first(world):
+    """Worker stopped 08:50-09:20: the 09:00 first fire is `perso`; the agent has not run today,
+    so the 11:00 fire starts without the control (the day's first run is never skipped)."""
+    sm, redis, _ = world
+    await _ran_yesterday(sm)
+    runner = FakeRunner()
+    j, clock = job(sm, redis, runner, AT_0900 + timedelta(minutes=20), only={RM})
+    assert await j.tick() == [(RM, "perso")]
+    clock["now"] = AT_1100 + timedelta(seconds=20)
+    assert await j.tick() == [(RM, "partito")]
+    giro = [g for g in await rows(sm) if g.routine_id == RM][-1]
+    assert giro.perche == "primo_del_giorno"
+
+
+async def test_review_first_fire_failed_the_next_fire_starts_as_the_first(world):
+    """Paperclip down 09:00-09:20: the 09:00 first fire ends `errore`; the 11:00 fire starts."""
+    sm, redis, _ = world
+    await _ran_yesterday(sm)
+    runner = FakeRunner(fail=999)
+    j, clock = job(sm, redis, runner, AT_0900 + timedelta(seconds=5), only={RM})
+    while clock["now"] < AT_0900 + timedelta(minutes=20):
+        await j.tick()
+        clock["now"] += timedelta(seconds=20)
+    assert [g.esito for g in await rows(sm) if g.routine_id == RM][-1] == "errore"
+    runner.fail = 0
+    clock["now"] = AT_1100 + timedelta(seconds=20)
+    assert await j.tick() == [(RM, "partito")]
+    assert [g for g in await rows(sm) if g.routine_id == RM][-1].perche == "primo_del_giorno"
+
+
+async def test_review_paperclip_down_three_minutes_the_run_still_starts(world):
+    """Paperclip restarting for 3 minutes (a few minutes is usual for a restart): the fire is
+    tried again while it is less than LATE old, not given up after 5 passes of 20 s."""
+    sm, redis, _ = world
+    runner = FakeRunner(fail=999)
+    j, clock = job(sm, redis, runner, AT_0900 + timedelta(seconds=5), only={RM})
+    while clock["now"] < AT_0900 + timedelta(minutes=3):
+        await j.tick()
+        clock["now"] += timedelta(seconds=20)
+    runner.fail = 0
+    while clock["now"] < AT_0900 + timedelta(minutes=6):
+        await j.tick()
+        clock["now"] += timedelta(seconds=20)
+    [giro] = [g for g in await rows(sm) if g.routine_id == RM]
+    assert giro.esito == "partito"
+    assert [c[1] for c in runner.calls if c[0] == RM] == [idempotency_key(RM, AT_0900)]
+
+
+async def test_review_two_workers_start_a_fire_once(world):
+    """Two job instances (a restart overlapping the old process): one decision, one start."""
+    import asyncio
+
+    sm, redis, _ = world
+    runner = FakeRunner()
+    j1, _ = job(sm, redis, runner, AT_0900 + timedelta(seconds=30), only={RM})
+    j2, _ = job(sm, redis, runner, AT_0900 + timedelta(seconds=30), only={RM})
+    await asyncio.gather(j1.tick(), j2.tick())
+    assert len(runner.calls) == 1
+    assert len([g for g in await rows(sm) if g.routine_id == RM]) == 1
+
+
+async def test_review_a_slow_control_starts_the_run(world, monkeypatch):
+    import asyncio
+
+    sm, redis, _ = world
+    runner = FakeRunner()
+    j, clock = job(sm, redis, runner, AT_0900 + timedelta(seconds=30), only={RM})
+    assert await j.tick() == [(RM, "partito")]
+
+    async def slow(*a, **k):
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr("smtrading.giri.controllo.read_facts", slow)
+    j._control_timeout_s = 0.3
+    clock["now"] = AT_1100 + timedelta(seconds=20)
+    assert await j.tick() == [(RM, "partito")]
+    giro = [g for g in await rows(sm) if g.routine_id == RM][-1]
+    assert giro.perche == "dubbio" and "TimeoutError" in giro.motivi[0]["testo"]
+
+
+async def test_review_a_strategy_not_evaluated_on_a_held_symbol_starts_the_pm(world):
+    """The signals of a strategy with incomplete data are not given (get_active_signals counts it
+    in `not_evaluated`): its exit on a held symbol cannot be seen, so the PM's run starts."""
+    sm, redis, p = world
+    runner = FakeRunner()
+    j, clock = job(sm, redis, runner, AT_0905 + timedelta(seconds=10), only={PM_MORNING, PM_HOURLY})
+    assert await j.tick() == [(PM_MORNING, "partito")]
+    at = AT_1005
+    body = _signals(p.id, entry=False, as_of=at)
+    strat = body["portfolios"][0]["strategies"][0]
+    strat["status"] = "dati incompleti"
+    strat["symbols"][0]["position"] = {"qty": "3"}
+    await redis.set(CACHE_KEY, json.dumps(body), ex=KEEP_S)
+    clock["now"] = at + timedelta(seconds=10)
+    assert await j.tick() == [(PM_HOURLY, "partito")]
+    assert (await rows(sm))[-1].perche == "dubbio"

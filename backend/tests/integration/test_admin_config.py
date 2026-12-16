@@ -874,3 +874,18 @@ async def test_app_settings_giri_and_their_export(admin):
         assert (await c.put("/api/settings/app", json=bad)).status_code == 400, bad
     r = await c.put("/api/settings/app", json={"giri_controllati": {"on": False}})
     assert r.json()["giri_controllati"] == {"on": False} and r.json()["neurograph_giri"] == {"on": True}
+
+
+async def test_review_giri_switch_saved_again_keeps_when_it_went_on(admin):
+    """`since` marks the fires that were Paperclip's: saving `on: true` again must not drop it
+    (without it the fires of the last 15 minutes would be started again: a double run)."""
+    from smtrading.giri.settings import giri_since
+
+    c = admin.client
+    assert (await c.put("/api/settings/app", json={"giri_controllati": {"on": True}})).status_code == 200
+    async with admin.sm() as s:
+        first = await giri_since(s)
+    assert first is not None
+    assert (await c.put("/api/settings/app", json={"giri_controllati": {"on": True}})).status_code == 200
+    async with admin.sm() as s:
+        assert await giri_since(s) == first

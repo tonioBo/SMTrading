@@ -116,3 +116,19 @@ async def test_the_last_controlled_run_says_why(mcp_server, mcp_call):
     assert snap["giro"]["routine"] == "Sentinella portafogli (oraria)"
     assert snap["giro"]["perche"] == "controllo"
     assert snap["giro"]["motivi"] == ["segnale d'ingresso: DEM AAPL"]
+
+
+async def test_review_another_agents_run_is_not_shown(mcp_server, mcp_call):
+    """`giro` is the calling agent's own last run: another agent's newer run never shows."""
+    engine = make_engine(mcp_server.db_url)
+    now = datetime.now(UTC)
+    async with AsyncSession(engine, expire_on_commit=False) as s:
+        other, _ = await agents.create_agent(s, "Risk Manager")
+        s.add(Giro(routine_id="r2", routine="Sentinella rischio (oraria)", agente="Risk Manager",
+                   agent_id=other.id, fire_at=now - timedelta(minutes=1), esito="partito",
+                   perche="controllo", motivi=[{"codice": "x", "testo": "segreto dell'altro"}], controlli={}))
+        await s.commit()
+    await engine.dispose()
+    err, snap = await mcp_call(mcp_server.url, mcp_server.token, "get_snapshot", {})
+    assert not err, snap
+    assert snap["giro"] is None or "segreto dell'altro" not in snap["giro"]["motivi"]

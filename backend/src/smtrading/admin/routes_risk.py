@@ -344,8 +344,11 @@ async def put_app_settings(
         updates[sentinel_settings.SETTINGS_KEY] = sentinel_settings.clean_sentinel(
             body.system_sentinel.model_dump(), current["system_sentinel"])
     if body.giri_controllati is not None:
+        # the stored value, not the page's {on}: `since` must survive a save (revisione 16/12)
+        stored_giri = await session.scalar(
+            select(AppSetting.value).where(AppSetting.key == giri_settings.SETTINGS_KEY))
         updates[giri_settings.SETTINGS_KEY] = giri_settings.clean_giri(
-            body.giri_controllati.model_dump(), current["giri_controllati"])
+            body.giri_controllati.model_dump(), stored_giri if isinstance(stored_giri, dict) else {})
     if body.neurograph_giri is not None:
         updates[GIRI_SETTING] = giri_settings.clean_giri(
             body.neurograph_giri.model_dump(), current["neurograph_giri"])

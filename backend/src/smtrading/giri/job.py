@@ -5,15 +5,18 @@ to start it (`paperclip.routine_run`, the only routines it may start).
 Each fire gets one `giri` row (unique per routine and fire), claimed before anything else, so a
 restart or a second worker never decides twice:
 
-1. the first fire of the agent's local day starts without the control (owner 16/12);
+1. the first fire of the agent's local day starts without the control (owner 16/12), and so does
+   the next one while the agent has not started yet that day (the first was `perso` or ended
+   `errore`: the day's first run is never left to the control, revisione 16/12);
 2. otherwise the control (`giri.controllo`) reads the facts as that agent and decides; a control
    that fails or runs past CONTROL_TIMEOUT_S starts the run («dubbio»);
 3. a run to start: GET the routine first: its schedule trigger still on in Paperclip → `paperclip`
    (Paperclip starts it, never a double run); else POST run with the idempotency key
    `smtrading-giro:<routine>:<fire>` → `partito`, or `errore` on failure. `errore` and a stale
    `in_corso` (a crash in between) are tried again, same key, while the fire is less than LATE
-   old; a GET that fails does not stop the run (fail-open: Paperclip coalesces a duplicate into
-   the execution still open);
+   old (at every pass: a Paperclip restart of a few minutes does not lose the run); a GET that
+   fails does not stop the run (fail-open: Paperclip coalesces a duplicate into the execution
+   still open);
 4. a fire reached more than LATE late (the worker was stopped) → `perso`, nothing started.
 
 No transaction is open during the control's market reads' wait on Paperclip, nor during a
@@ -51,8 +54,10 @@ from smtrading.giri.routines import (
     CONTROLLED,
     ROUTINE_IDS,
     Controlled,
+    day_bounds,
     fires,
     first_of_day,
+    local_day,
 )
 from smtrading.giri.settings import giri_on, giri_since
 from smtrading.paperclip.client import PaperclipError
@@ -67,7 +72,9 @@ LATE = timedelta(minutes=15)  # a fire older than this is not started any more
 LOOKBACK = timedelta(hours=3)  # fires missed while the worker was stopped: recorded as `perso`
 STALE_IN_CORSO = timedelta(minutes=3)
 CONTROL_TIMEOUT_S = 120.0
-MAX_ATTEMPTS = 5
+# a safety cap only: LATE is the limit (15 minutes of passes every 20 s are 45 tries; revisione
+# 16/12: 5 tries were 100 s, less than a Paperclip restart)
+MAX_ATTEMPTS = 60
 
 RunnerFactory = Callable[[PaperclipConfig, frozenset[str]], RoutineRunner]
 
@@ -166,6 +173,15 @@ class GiriJob:
             return None, set()
         return last.fire_at, set((last.controlli or {}).get("notizie") or [])
 
+    async def _started_today(self, c: Controlled, fire: datetime) -> bool:
+        """Whether a run of the agent started earlier in `fire`'s local day."""
+        same_agent = [x.routine_id for x in CONTROLLED if x.role == c.role]
+        start, _ = day_bounds(local_day(fire))
+        async with self._sm() as s:
+            return await s.scalar(
+                select(Giro.id).where(Giro.routine_id.in_(same_agent), Giro.fire_at >= start,
+                                      Giro.fire_at < fire, Giro.esito.in_(STARTED)).limit(1)) is not None
+
     async def _verdict(self, c: Controlled, fire: datetime, agent_id: uuid.UUID | None,
                        now: datetime) -> controllo.Verdict:
         if agent_id is None:
@@ -188,7 +204,7 @@ class GiriJob:
 
     async def _decide_and_start(self, c: Controlled, fire: datetime, agent_id: uuid.UUID | None,
                                 cfg: PaperclipConfig, now: datetime) -> str:
-        if first_of_day(c, fire):
+        if first_of_day(c, fire) or not await self._started_today(c, fire):
             verdict = controllo.Verdict(True, PRIMO, [controllo.Reason(
                 "primo_del_giorno", "primo giro del giorno: parte sempre")], {})
         else:

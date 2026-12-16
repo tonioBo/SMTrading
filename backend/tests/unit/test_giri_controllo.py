@@ -115,3 +115,49 @@ def test_the_role_decides_what_counts():
 def test_long_lists_are_cut():
     v = decide(PORTFOLIO_MANAGER, Facts(entries=[f"S{i}" for i in range(25)]))
     assert "e altri 15" in v.reasons[0].text
+
+
+def test_review_first_of_day_across_daylight_saving():
+    """09:00 Rome is 07:00 UTC in summer time, 08:00 UTC in winter; the 22:15 last PM fire too."""
+    summer = date(2027, 3, 29)  # the Monday after the switch to summer time (28/03)
+    rm = routines.day_fires(RISK_MANAGER, summer)
+    pm = routines.day_fires(PORTFOLIO_MANAGER, summer)
+    assert len(rm) == 9 and len(pm) == 15
+    assert rm[0][0] == datetime(2027, 3, 29, 7, 0, tzinfo=UTC) and routines.first_of_day(rm[0][1], rm[0][0])
+    assert pm[0][0] == datetime(2027, 3, 29, 7, 5, tzinfo=UTC) and pm[-1][0] == datetime(2027, 3, 29, 20, 15, tzinfo=UTC)
+    winter = date(2026, 10, 26)  # the Monday after the switch back (25/10)
+    rm = routines.day_fires(RISK_MANAGER, winter)
+    assert rm[0][0] == datetime(2026, 10, 26, 8, 0, tzinfo=UTC) and len(rm) == 9
+    assert routines.day_fires(RISK_MANAGER, date(2027, 3, 28)) == []  # Sunday of the switch
+
+
+@pytest.mark.parametrize("method,path", [
+    ("POST", f"/api/routines/{RM_ID}/run/"),
+    ("POST", f"/api/routines/{RM_ID}/run/../../146237a8-55b1-4770-9ebf-5a6bb4d5e8c0/run"),
+    ("PUT", f"/api/routines/{RM_ID}/run"),
+    ("PATCH", f"/api/routines/{RM_ID}/run"),
+    ("HEAD", f"/api/routines/{RM_ID}/run"),
+    ("OPTIONS", f"/api/routines/{RM_ID}/run"),
+    ("POST", f"/x/api/routines/{RM_ID}/run"),
+    ("POST", f"/api/routines/{RM_ID.upper()}/run"),
+    ("POST", f"/api/routines/{RM_ID}%00/run"),
+])
+async def test_review_no_other_write_passes(method, path):
+    inner = _Echo()
+    async with httpx.AsyncClient(base_url="http://pc", transport=RoutineRunTransport(
+            routines.ROUTINE_IDS, inner)) as c:
+        with pytest.raises(RuntimeError, match=WRITE_REFUSED):
+            await c.request(method, path)
+    assert inner.seen == []
+
+
+async def test_review_a_prefix_is_kept():
+    """Paperclip behind a path prefix: only the prefixed run passes, the bare one does not."""
+    inner = _Echo()
+    async with httpx.AsyncClient(base_url="http://pc/pc", transport=RoutineRunTransport(
+            routines.ROUTINE_IDS, inner, prefix="/pc")) as c:
+        assert (await c.post(f"/api/routines/{RM_ID}/run")).status_code == 200
+    async with httpx.AsyncClient(base_url="http://pc", transport=RoutineRunTransport(
+            routines.ROUTINE_IDS, inner, prefix="/pc")) as c:
+        with pytest.raises(RuntimeError, match=WRITE_REFUSED):
+            await c.post(f"/api/routines/{RM_ID}/run")

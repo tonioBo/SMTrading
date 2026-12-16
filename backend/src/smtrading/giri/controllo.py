@@ -286,6 +286,14 @@ async def read_facts(session: AsyncSession, redis, router, agent_id: uuid.UUID, 
                 elif s["side"] == "entry" and not s["held"] and not s["open_entry"]:
                     f.entries.append(label)
                     f.entry_keys.append(f"{g['portfolio_id']}:{s.get('strategy_id')}:{s['symbol']}")
+        # a strategy not evaluated (incomplete data) gives no signals, its exits included: on a
+        # held symbol the control cannot tell, so the run starts (revisione 16/12)
+        blind = [f"{g.get('portfolio_code') or g.get('portfolio_name')} {s.get('ref')}"
+                 for g in body.get("portfolios", []) if str(g.get("portfolio_id")) in rows
+                 for s in g.get("strategies", [])
+                 if s.get("status") != "ok" and any(x.get("position") for x in s.get("symbols", []))]
+        if blind:
+            raise LookupError(f"strategie non valutate su titoli tenuti: {_cut(blind)}")
 
     async def news() -> None:
         held = await _held_symbols(ctx)
