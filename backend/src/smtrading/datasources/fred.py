@@ -32,6 +32,7 @@ from smtrading.datasources.base import (
 from smtrading.storico import dati as storico_dati
 
 OBSERVATIONS_URL = "https://api.stlouisfed.org/fred/series/observations"
+SERIES_URL = "https://api.stlouisfed.org/fred/series"
 ATTRIBUTION = ("This product uses the FRED® API but is not endorsed or certified by the "
                "Federal Reserve Bank of St. Louis.")
 NOT_CONFIGURED = ("FRED non configurato: manca la chiave (pagina Connettori, campo «Chiave API», "
@@ -127,6 +128,22 @@ class Fred(DataSource):
         if not isinstance(raw, dict) or "observations" not in raw:
             raise self.unexpected(f"serie {s.id}")
         return parse_observations(raw)
+
+    async def ultimo(self, serie: str, units: str) -> tuple[str | None, str, Decimal] | None:
+        """(the series' `last_updated`, the newest observation's date, its value in `units`) of any public-domain
+        series, not cached: the «dati macro» of the job `informazioni` (two requests). None: no observation."""
+        meta = await self._json(SERIES_URL, params={"series_id": serie, "api_key": self._key(), "file_type": "json"})
+        if not isinstance(meta, dict) or not meta.get("seriess"):
+            raise self.unexpected(f"serie {serie}")
+        raw = await self._json(OBSERVATIONS_URL, params={
+            "series_id": serie, "api_key": self._key(), "file_type": "json", "sort_order": "desc", "limit": 3,
+            "units": units})
+        if not isinstance(raw, dict) or "observations" not in raw:
+            raise self.unexpected(f"serie {serie}")
+        obs = parse_observations(raw)
+        if not obs:
+            return None
+        return (meta["seriess"][0].get("last_updated"), obs[0][0], obs[0][1])
 
     async def snapshot(self) -> list[dict]:
         """Every series of the list: latest value, date, previous and change; a series that

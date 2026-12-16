@@ -126,12 +126,18 @@ amount (`consenso`); schemas unchanged.
 13/12/2026 (branch unione-1312): get_research_candidates says that `oos` is the out-of-sample result and that
 `oos_parametri` was chosen on the whole history; schema unchanged.
 16/12/2026 (E20, owner 15-16/12, branch feat/giri-semplici): new read-only tool get_snapshot (the
-PM's, RM's and ES's single reads in one call, with `giro`, why SMTrading woke the agent)."""
+PM's, RM's and ES's single reads in one call, with `giro`, why SMTrading woke the agent).
+16/12/2026 (the five pieces of information approved by the owner 15-16/12, branch feat/informazioni-1612):
+get_central_banks, get_insider_trades and get_company_links (read only) for the PM, RM, Market Analyst and News
+Analyst, get_central_banks also for the CEO and the Quant Researcher; get_economic_calendar describes `esito`;
+get_news and get_news_history describe `non_confermata` / `motivo_voce`; schemas of the old tools unchanged.
+16/12/2026 (release branch rilascio-giri-info-1612): the two changes above together (get_snapshot and the three
+informazioni tools); fingerprint recomputed on the merged catalog."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "68e3f6a234f8105e6461be752b546e71acad81b580f7ef44c9f75d13f3654caf"
+FROZEN_FINGERPRINT = "0124ea55f7f1db7e21da5be485db297bab9bc19099517765b1dc9e2d34f4c494"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

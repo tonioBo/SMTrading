@@ -14,6 +14,8 @@ last saw.
          umore: {fermo (why it does nothing, null when it works), ultimo_giro, ultima_lettura, ultimo_errore},
          documenti: {schede, schede_oggi, ultimo_giro, esito} (uso 6, `documenti.schede.stato`),
          prima_dei_conti: {esito, at, …} (the job's last status, `primadeiconti.job`; {} before its first pass),
+         informazioni: {banche_centrali, dati_macro, internal_dealing, legami, voci: {at, esito, …}} (the last pass of
+                       each part, `informazioni.job`; {} before the first),
          modello: {indirizzo, nome, versione, raggiungibile, caricato, controllato_at, ultima_risposta,
                    irraggiungibile_da, ultimo_errore},
          classificazione: {ultimo_giro, in_coda, oggi, errori_oggi, gravi_oggi, secondi_per_notizia, ogni_minuti,
@@ -38,14 +40,15 @@ last saw.
         its version), newest published first; `simbolo` matches the principale or any title involved
     PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?, podcast?, podcast_ita?,
         podcast_usa?, ripasso?, umore?, umore_avviso?, riassunti?, documenti?, documenti_ue?, prima_dei_conti?,
-        prima_dei_conti_telegram?, conference_call?, notizie_sera?} -> as GET;
+        prima_dei_conti_telegram?, conference_call?, notizie_sera?, banche_centrali?, dati_macro?, internal_dealing?,
+        legami?, voci?} -> as GET;
         `modello` is the `local_llm` connector's `enabled`; audited («admin:elaborazioni_gpu»)
     GET /api/elaborazioni-gpu/riassunti
         the digests for the agents (uso 4, `newsllm.riassunti`): {interruttore, modello (null: none chosen, the job
         does nothing), stato (the job's state), serviti: [the last 7 days in Rome: chiamate, riassunti,
         caratteri_prima, caratteri_dopo, risparmio_pct]}
     PUT /api/elaborazioni-gpu/modelli {classificazione?, podcast?, fonti_eu?, umore?, riassunti?, documenti?,
-        prima_dei_conti?, conference_call?} -> as GET (a job of `settings.UNSET_JOBS`: "" or null = no model, the job does nothing)
+        prima_dei_conti?, conference_call?, banche_centrali?, dati_macro?, legami?, voci?} -> as GET (a job of `settings.UNSET_JOBS`: "" or null = no model, the job does nothing)
         audited («admin:elaborazioni_gpu_modelli»). A new model of the classification is a new version: the lab sees
         the news read by that model only, the archive is read again at night (`recupero`).
 """
@@ -66,6 +69,7 @@ from smtrading.admin.common import _invalid
 from smtrading.admin.gpu_adesso import adesso_dto
 from smtrading.agents.service import write_audit
 from smtrading.documenti.schede import stato as documenti_stato
+from smtrading.informazioni import job as informazioni_job
 from smtrading.newsllm import classify, client, job, riassunti, settings
 from smtrading.newsllm.agenti import current
 from smtrading.newsllm.alerts import alerts_today
@@ -101,6 +105,12 @@ class SwitchesIn(BaseModel):
     prima_dei_conti_telegram: StrictBool | None = None
     conference_call: StrictBool | None = None
     notizie_sera: StrictBool | None = None  # E10: the evening grave news on titles not ours (on by default)
+    # the five pieces of information of 16/12 (smtrading.informazioni), off by default
+    banche_centrali: StrictBool | None = None
+    dati_macro: StrictBool | None = None
+    internal_dealing: StrictBool | None = None
+    legami: StrictBool | None = None
+    voci: StrictBool | None = None
 
 
 class ModelsIn(BaseModel):
@@ -112,6 +122,11 @@ class ModelsIn(BaseModel):
     documenti: str | None = None  # optional job: "" or null = no model (smtrading.documenti)
     prima_dei_conti: str | None = None  # optional job: "" or null = no model (smtrading.primadeiconti)
     conference_call: str | None = None  # optional job: "" or null = no model (smtrading.conferencecall)
+    # optional jobs of smtrading.informazioni (16/12): "" or null = no model
+    banche_centrali: str | None = None
+    dati_macro: str | None = None
+    legami: str | None = None
+    voci: str | None = None
 
 
 def _iso(t: datetime | None) -> str | None:
@@ -208,6 +223,7 @@ async def _dto(session: AsyncSession) -> dict[str, Any]:
         "umore": {"fermo": umore.get("fermo", "spento"), "ultimo_giro": umore.get("ultimo_giro"),
                   "ultima_lettura": umore.get("ultima_lettura"), "ultimo_errore": umore.get("ultimo_errore")},
         "prima_dei_conti": await primadeiconti_job.load_stato(session),
+        "informazioni": await informazioni_job.load_state(session),
     }
 
 

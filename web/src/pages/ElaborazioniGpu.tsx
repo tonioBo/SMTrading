@@ -141,7 +141,52 @@ const SWITCHES: Record<GpuSwitch | UmoreSwitch, { label: string; on: string; off
       + "titoli né in portafoglio né in osservazione sui conti reali, ogni fatto una volta; nessun messaggio se non "
       + "ce ne sono. Solo informazione: gli avvisi sui nostri titoli restano come sono. Non usa il modello.",
   },
+  voci: {
+    label: "Voci non confermate",
+    on: "Accendere il controllo delle voci non confermate?",
+    off: "Spegnere il controllo delle voci non confermate?",
+    what: "Le notizie già classificate che hanno le parole di una voce («secondo fonti», «in talks», «reportedly»…) "
+      + "vengono rilette dal modello: se è una voce non confermata, gli agenti la vedono marcata nelle notizie e non "
+      + "ci decidono sopra. Serve il modello del lavoro «Voci non confermate». Dalle 7 alle 21.",
+  },
+  dati_macro: {
+    label: "Dati macro rispetto alle attese",
+    on: "Accendere la lettura dei dati macro all'uscita?",
+    off: "Spegnere la lettura dei dati macro all'uscita?",
+    what: "Per i dati importanti di USA ed euro (inflazione, lavoro, PIL…): i dati USA li prende il codice dalla "
+      + "serie ufficiale FRED; gli altri il modello li legge nelle notizie uscite dopo il dato e il numero viene "
+      + "controllato nel testo. Poi il confronto con il consenso del calendario (sopra, sotto, in linea). Gli agenti "
+      + "lo vedono nel calendario economico. Serve il modello del lavoro «Dati macro».",
+  },
+  banche_centrali: {
+    label: "Banche centrali",
+    on: "Accendere la lettura dei documenti di Fed e BCE?",
+    off: "Spegnere la lettura dei documenti di Fed e BCE?",
+    what: "Ogni 15 minuti legge i comunicati, i discorsi e le conferenze pubblicati da Fed e BCE (feed pubblici, "
+      + "rispettando robots.txt); il modello dice falco, colomba o neutro e cosa cambia per i mercati, rispetto al "
+      + "documento precedente. Serve il modello del lavoro «Banche centrali».",
+  },
+  internal_dealing: {
+    label: "Internal dealing (USA)",
+    on: "Accendere la lettura degli acquisti e delle vendite dei manager?",
+    off: "Spegnere la lettura degli acquisti e delle vendite dei manager?",
+    what: "Ogni 30 minuti legge i Form 4 della SEC dei titoli USA tenuti o osservati: chi ha comprato o venduto, "
+      + "quante azioni, a che prezzo, se con un piano programmato. Lo legge il codice, non il modello: non usa la "
+      + "scheda.",
+  },
+  legami: {
+    label: "Legami tra aziende",
+    on: "Accendere la lettura dei legami tra aziende?",
+    off: "Spegnere la lettura dei legami tra aziende?",
+    what: "Per i titoli USA tenuti il modello legge una volta il bilancio annuale e ne ricava fornitori, clienti e "
+      + "concorrenti (ogni nome controllato nel testo); gli agenti vedono anche le notizie gravi sulle aziende "
+      + "legate. Serve il modello del lavoro «Legami tra aziende».",
+  },
 };
+
+/** switches an older backend may not send: hidden when absent */
+const OPTIONAL_SWITCHES = new Set<string>(["ripasso", "notizie_sera", "voci", "dati_macro", "banche_centrali",
+  "internal_dealing", "legami"]);
 
 const BLIND: Record<GpuStatus["sentinella"]["cieca"], { label: string; tone: StatusTone }> = {
   attiva: { label: "attiva", tone: "ok" },
@@ -161,7 +206,8 @@ function Row({ label, children, testId }: { label: string; children: ReactNode; 
 function SwitchLine({ name, s, onAsk }: { name: GpuSwitch | UmoreSwitch; s: GpuStatus; onAsk: (n: GpuSwitch | UmoreSwitch, on: boolean) => void }) {
   const on = Boolean(s.interruttori[name as keyof GpuSwitches]);
   // the evening news read what is already stored: they do not need the model switched on
-  const disabled = name !== "modello" && name !== "notizie_sera" && !s.interruttori.modello;
+  const disabled = name !== "modello" && name !== "notizie_sera" && name !== "internal_dealing"
+    && !s.interruttori.modello;
   return (
     <label className="flex items-center gap-2 text-sm">
       <Switch checked={on} disabled={disabled} onCheckedChange={(v) => onAsk(name, v)} aria-label={SWITCHES[name].label} />
@@ -329,7 +375,7 @@ export default function ElaborazioniGpu() {
             <CardHeader><CardTitle>Notizie lette dal modello locale</CardTitle></CardHeader>
             <CardContent className="space-y-4">
               <div className="flex flex-wrap gap-x-6 gap-y-2">
-                {(Object.keys(SWITCHES) as (GpuSwitch | UmoreSwitch)[]).filter((n) => (n !== "ripasso" && n !== "notizie_sera") || s.interruttori[n] !== undefined).map((n) => (
+                {(Object.keys(SWITCHES) as (GpuSwitch | UmoreSwitch)[]).filter((n) => !OPTIONAL_SWITCHES.has(n) || s.interruttori[n as keyof GpuSwitches] !== undefined).map((n) => (
                   <SwitchLine key={n} name={n} s={s} onAsk={(name, on) => setAsking({ name, on })} />
                 ))}
               </div>

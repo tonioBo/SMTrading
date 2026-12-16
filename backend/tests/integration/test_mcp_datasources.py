@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 import pytest
 from sqlalchemy import update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.agents.models import McpAuditLog
 from smtrading.common.config import get_settings
@@ -32,6 +32,7 @@ from smtrading.datasources import (
     sec_edgar,
 )
 from smtrading.datasources import forexfactory as ff
+from smtrading.informazioni.models import EsitoMacro
 from smtrading.marketdata.providers import rssnews
 from smtrading.mcp import tools_datasources
 from smtrading.seed import run_seed
@@ -188,6 +189,15 @@ async def test_listed(mcp_server, mcp_list_tools):
 
 
 async def test_economic_calendar(env):
+    engine = make_engine(env["db_url"])
+    async with async_sessionmaker(engine)() as s:  # 16/12: what came out, read by the job `informazioni`
+        s.add(EsitoMacro(chiave="USD|Non-Farm Employment Change|2026-12-04T13:30:00Z",
+                         evento="Non-Farm Employment Change", valuta="USD",
+                         ora=datetime(2026, 12, 4, 13, 30, tzinfo=UTC), consenso="50K", esito="ok", uscito="64K",
+                         uscito_testo="64,000", rispetto_attese="sopra", pressione_tassi="rialzo",
+                         lettura="Lavoro più forte del previsto."))
+        await s.commit()
+    await engine.dispose()
     err, out = await env["call"]("get_economic_calendar",
                                  {"currency": "USD", "min_importance": "high"})
     assert not err, out
@@ -197,6 +207,9 @@ async def test_economic_calendar(env):
     assert all(e["currency"] == "USD" and e["importance"] == "high" for e in out["events"])
     nfp = next(e for e in out["events"] if e["title"] == "Non-Farm Employment Change")
     assert nfp["time_utc"] == "2026-12-04T13:30:00Z" and nfp["time_rome"].startswith("2026-12-04T14:30")
+    assert nfp["esito"] == {"uscito": "64K", "come_scritto": "64,000", "rispetto_attese": "sopra",
+                            "pressione_tassi": "rialzo", "lettura": "Lavoro più forte del previsto."}
+    assert all("esito" not in e for e in out["events"] if e is not nfp)
     assert out["stale"] is False and "actual figure" in out["note"]
     err, out = await env["call"]("get_economic_calendar",
                                  {"from_date": "2026-12-01", "to_date": "2026-12-01"})

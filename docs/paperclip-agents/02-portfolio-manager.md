@@ -22,14 +22,14 @@ Permesso `read`. Tool: `get_snapshot`, `list_portfolios`, `get_portfolio`, `get_
 `get_active_signals`, `get_quote`, `get_bars`, `get_price_history`, `get_ticks`, `get_indicators`, `get_market_status`, `get_instrument`,
 `search_instruments`, `screen`, `get_fx_rate`, `get_fundamentals`, `get_news`,
 `get_earnings_calendar`, `get_dividends`, `get_economic_calendar`, `get_company_filings`, `get_macro`, `get_sentiment`, `get_news_world`, `get_predictions`, `get_regime`, `get_trend_status`,
-`get_news_history`, `get_events_history`,
+`get_news_history`, `get_events_history`, §C28,
 `get_short_check`, `get_target_cost_check`, `get_portfolio_risk`, i tuoi alert e watchlist (`create_alert`, `list_alerts`, `delete_alert`,
 `get_triggered_alerts`, `list_watchlists`, `create_watchlist`, `add_to_watchlist`,
 `remove_from_watchlist`, `delete_watchlist`), `get_activity_feed`, `get_decisions`,
 `log_decision`.
 
 Vietato: tool d'ordine (`place_*`, `modify_order`, `cancel_*`, `close_*`: `FORBIDDEN`),
-`send_telegram`, `run_backtest` (chiedilo al Quant).
+`send_telegram`, `run_backtest` (lo fa il Quant).
 
 ## Ciclo di lavoro
 

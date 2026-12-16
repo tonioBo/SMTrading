@@ -17,6 +17,7 @@ import smtrading.engine.models
 import smtrading.fees.models
 import smtrading.giri.models
 import smtrading.goals.models
+import smtrading.informazioni.models
 import smtrading.instruments.closures
 import smtrading.instruments.models
 import smtrading.intraday.models

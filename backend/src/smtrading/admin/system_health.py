@@ -143,6 +143,9 @@ JOB_INTERVALS: dict[str, float] = {
     # «umore dei social» (smtrading.umore.job): a pass every CHECK_S, also when off; a round ticks per title and per
     # post read, but a slow source can hold one title for a while: counted as a 5-minute job
     "umore social": 300,
+    # the five pieces of information (smtrading.informazioni.job): a pass every CHECK_S, also off; a pass reads at
+    # most a few documents (a tick after each)
+    "informazioni": 300,
     # the «prima dei conti» cards (smtrading.primadeiconti.job): a pass every TICK_S, also with its switches off
     "prima dei conti": 300,
     # uso n. 8, the results calls (smtrading.conferencecall.job): a pass every CHECK_S, but one call may take half an
@@ -180,7 +183,7 @@ GATED_JOBS = ("protection alarm", "goal alerts", "plan closer", "pre-open check"
               "neurograph portafoglio", "neurograph raccolta", "ricerca notturna", "laboratorio prove",
               "catalog liquidity",
               "lab nightly", "lab istantanea", "notizie modello locale", "fonti europee", "riassunti modello locale",
-              "documenti societari", "podcast", "umore social", "prima dei conti", "conference call",
+              "documenti societari", "podcast", "umore social", "prima dei conti", "conference call", "informazioni",
               "sensori pc")
 GATE_GRACE_S = 15 * 60  # the gated jobs may wait for the startup gate this long
 CONNECTOR_CHECK_LATE_S = 15 * 60

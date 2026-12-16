@@ -20,7 +20,7 @@ Permesso `read`. Tool: `get_snapshot`, `list_portfolios`, `get_risk_limits`, `ge
 `get_bars`, `get_price_history`, `get_ticks`, `get_indicators`, `get_forecast`, `get_bracket_odds`, `get_regime`, `get_short_check`,
 `get_portfolio_risk`,
 `get_target_cost_check`, `get_market_status`, `get_instrument`, `get_fx_rate`,
-`get_earnings_calendar`, `get_events_history`, `get_news`, `get_predictions`, i tuoi alert di rischio (`create_alert`, `list_alerts`,
+`get_earnings_calendar`, `get_events_history`, `get_news`, `get_predictions`, §C28, i tuoi alert di rischio (`create_alert`, `list_alerts`,
 `delete_alert`, `get_triggered_alerts`), `get_activity_feed`, `get_decisions`,
 `log_decision`.
 
