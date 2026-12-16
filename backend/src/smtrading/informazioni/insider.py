@@ -5,8 +5,8 @@ SMTrading): not done. No 13F.
 
 `parse_form4` reads the non-derivative transactions: who, role (officer title, «consigliere», «socio oltre 10%»),
 date, code (CODICI: P open-market purchase, S sale, A grant, M exercise, F tax withholding, G gift…), shares, price,
-shares owned after, and whether the sale follows a Rule 10b5-1 plan (the `aff10b5One` flag, or a footnote naming
-the rule): a planned sale says less than a purchase on the open market."""
+shares owned after, and whether the sale follows a Rule 10b5-1 plan (the `aff10b5One` box when the form has it,
+else a footnote naming the rule without denying it): a planned sale says less than a purchase on the open market."""
 
 import re
 import xml.etree.ElementTree as ET
@@ -23,6 +23,8 @@ CODICI: dict[str, str] = {
     "W": "eredità", "I": "operazione discrezionale", "V": "operazione dichiarata volontariamente",
 }
 _PIANO = re.compile(r"10b5-1", re.IGNORECASE)
+# a footnote that denies the plan («not made pursuant to a Rule 10b5-1 plan», «not under …»)
+_NON_PIANO = re.compile(r"\bnot\b[^.]{0,60}10b5-1", re.IGNORECASE)
 _XSL = re.compile(r"/xslF345X\d+/", re.IGNORECASE)
 
 
@@ -107,7 +109,10 @@ def parse_form4(body: bytes, link: str, depositato: date | None) -> list[Operazi
     persona = " / ".join(_text(o, "reportingOwnerId/rptOwnerName") or "?" for o in owners)[:200]
     ruolo = _ruolo(owners[0].find("reportingOwnerRelationship"))
     notes = " ".join((f.text or "") for f in root.iter("footnote"))
-    piano = _flag(root, "aff10b5One") or bool(_PIANO.search(notes))
+    box = _text(root, "aff10b5One")
+    # the form's box (since 2023) is the filer's statement; without it, a footnote naming the rule and not denying it
+    piano = (box.lower() in ("1", "true")) if box is not None else (
+        bool(_PIANO.search(notes)) and not _NON_PIANO.search(notes))
     out = []
     for i, tr in enumerate(root.findall("nonDerivativeTable/nonDerivativeTransaction")):
         when = _date(_text(tr, "transactionDate/value"))

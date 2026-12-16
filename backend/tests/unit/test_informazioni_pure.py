@@ -242,6 +242,22 @@ def test_form4_purchase_director_owner_several_lines():
     assert ops[0].piano_10b5_1 is False and ops[1].prezzo is None
 
 
+@pytest.mark.parametrize(("flag", "note", "piano"), [
+    # the box of the form (since 2023) is what the filer states: it wins over a footnote that only names the rule
+    ("<aff10b5One>0</aff10b5One>", "These sales were not made pursuant to a Rule 10b5-1 trading plan.", False),
+    ("<aff10b5One>false</aff10b5One>", "The reporting person terminated a Rule 10b5-1 plan on May 1.", False),
+    ("<aff10b5One>1</aff10b5One>", "Weighted average price.", True),
+    # an older form without the box: the footnote, unless it says «not»
+    ("", "Effected pursuant to a Rule 10b5-1 trading plan adopted on May 5, 2026.", True),
+    ("", "These sales were not made pursuant to a Rule 10b5-1 trading plan.", False),
+    ("", "Weighted average price.", False),
+])
+def test_form4_plan_from_the_box_then_the_footnote(flag, note, piano):
+    raw = _F4.replace("<nonDerivativeTable>", f"{flag}<nonDerivativeTable>").replace("Weighted average price.", note)
+    ops = insider.parse_form4(raw.encode(), "https://www.sec.gov/y/f.xml", None)
+    assert [o.piano_10b5_1 for o in ops] == [piano, piano]
+
+
 def test_form4_refuses_doctype_and_garbage():
     with pytest.raises(ValueError):
         insider.parse_form4(b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><ownershipDocument/>', "u", None)
