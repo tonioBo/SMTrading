@@ -417,3 +417,75 @@ async def test_a_position_finer_than_hundredths_is_closed_whole(maker, redis, qs
     o = await _order(maker, close.id)
     assert (o.status, o.filled_qty) == (OrderStatus.filled, held), o.reject_message
     assert await _held(maker, pid) == (0, 0) and _at_etoro(fake) == 0
+
+
+# --- revisione indipendente 16/12 ------------------------------------------------------
+
+
+def _record_units(fake, monkeypatch, recorded: Decimal) -> None:
+    """eToro records `recorded` units for a 2.43 buy (no documented step)."""
+    real_open = fake._etoro_open
+
+    def finer(env, body, ref):
+        resp = real_open(env, body, ref)
+        for pos in env.positions.values():
+            if pos["units"] == QTY:
+                pos["units"] = recorded
+        for o in env.orders.values():
+            for ex in o["positionExecutions"]:
+                if ex["openingData"]["units"] == QTY:
+                    ex["openingData"]["units"] = recorded
+        return resp
+
+    monkeypatch.setattr(fake, "_etoro_open", finer)
+
+
+@pytest.mark.parametrize("recorded", [D("2.4299"), D("2.4301")])
+async def test_a_bracket_whose_fill_eToro_records_finer_is_protected_and_closed_whole(
+        maker, redis, qs, fake, monkeypatch, recorded):
+    """A 2.43 bracket entry eToro records as 2.4299 (or 2.4301): the exits never ask
+    more than is held, the stop at its trigger closes all of it here and at eToro, no
+    short and no residue left behind."""
+    _record_units(fake, monkeypatch, recorded)
+    pid, _ = await _rit(maker, redis)
+    async with maker() as s:
+        entry, tp, sl = await place_bracket_order(
+            s, qs, _req(pid), take_profit=D(12), stop_loss=D(9), now=OPEN, redis=redis)
+        await s.commit()
+        await dispatch_post_commit(s, redis)
+    await _settle(maker, redis, qs)
+    assert (await _order(maker, entry.id)).filled_qty == recorded
+    assert await _held(maker, pid) == (recorded, recorded)
+    sl_qty = (await _order(maker, sl.id)).qty
+    assert abs(recorded - sl_qty) < D("0.01"), sl_qty  # 2.43 on 2.4299: the trigger sells what is held
+    await _trigger_stop(maker, redis, qs, fake)
+    await _settle(maker, redis, qs)
+    o = await _order(maker, sl.id)
+    assert o.status == OrderStatus.filled, (o.status, o.broker_status, o.reject_message)
+    assert o.filled_qty == recorded
+    assert (await _order(maker, tp.id)).status == OrderStatus.canceled
+    assert await _held(maker, pid) == (0, 0) and _at_etoro(fake) == 0
+
+
+async def test_a_sell_beyond_a_fractional_position_is_refused(maker, redis, qs, fake):
+    """2.44 of 2.43 held: refused (never a short), nothing sent; 2.43 exactly passes."""
+    pid = await _bought(maker, redis, qs, fake)
+    with pytest.raises(SMTError) as e:
+        await _place(maker, redis, qs, _req(pid, OrderSide.sell, "2.44"))
+    assert e.value.code in (ErrorCode.SHORT_NOT_ALLOWED, ErrorCode.INVALID_ORDER)
+    assert _at_etoro(fake) == QTY
+
+
+async def test_a_fractional_sell_with_the_cache_expired(maker, redis, qs, fake):
+    """The broker's answer gone from Redis after the buy: a sale of all of 2.43 still
+    passes (exact sell); a partial 1.2 is refused (whole units), never sent rounded."""
+    pid = await _bought(maker, redis, qs, fake)
+    await redis.flushdb()
+    with pytest.raises(SMTError) as e:
+        await _place(maker, redis, qs, _req(pid, OrderSide.sell, "1.2"))
+    assert e.value.code == ErrorCode.INVALID_ORDER
+    sell = await _place(maker, redis, qs, _req(pid, OrderSide.sell, "2.43"))
+    await _settle(maker, redis, qs)
+    o = await _order(maker, sell.id)
+    assert (o.status, o.filled_qty) == (OrderStatus.filled, QTY), o.reject_message
+    assert await _held(maker, pid) == (0, 0) and _at_etoro(fake) == 0
