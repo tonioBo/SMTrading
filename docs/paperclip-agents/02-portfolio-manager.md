@@ -185,7 +185,7 @@ Un portafoglio con `day_trading` in `get_risk_limits` lavora in giornata (→ §
    col rischio per operazione del carattere, che il RM valuta con le sue soglie
    (`risk_rule`). Perdita allo stop ((ingresso − stop) × qty) sostenibile rispetto a
    `daily_loss.limit_eur` e alla perdita di oggi (*es.*: non oltre metà del limite). Qty
-   **intera** UE (< 1 → niente trade), fino a 6 decimali USA, crypto frazionaria. Short
+   **intera** UE (< 1 → niente trade; eToro §C25), 6 decimali USA, crypto frazionaria. Short
    tattico: al massimo metà di un acquisto.
 7. Mercato chiuso → proposta per l'apertura; azioni UE → ingresso `limit` (eToro → §C25).
 8. **Eventi societari**: `get_earnings_calendar` e `get_dividends`; decidi se entrare,

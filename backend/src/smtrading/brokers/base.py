@@ -301,6 +301,15 @@ class BrokerAdapter:
         Configuration only, no network I/O (a classmethod: the risk check uses it too)."""
         return None
 
+    @classmethod
+    def fractional_lot(cls, instrument: Instrument) -> Decimal | None:
+        """The lot this broker takes for `instrument` when it says the instrument trades
+        in fractions (`Tradability.fractional`) and that lot is finer than the catalog's
+        (eToro: EU instruments in hundredths of a unit); None: the catalog lot. Only a
+        portfolio linked here uses it (`brokers.tradability.broker_lot`). Configuration
+        only, no network I/O."""
+        return None
+
     def fee_dust(self, symbol: str, qty: Decimal) -> Decimal:
         """The quantity difference the broker's fee in the asset can leave between the
         account and the fills booked here for a position of `qty` (Alpaca crypto: the

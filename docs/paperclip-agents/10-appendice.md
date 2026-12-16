@@ -430,8 +430,9 @@ Portfolio Manager rivaluta gli ingressi delle strategie al suo ciclo successivo.
    e regole del team»).
 6. Rispetta i mercati del profilo: un simbolo fuori profilo dà `SYMBOL_NOT_ALLOWED`. Non
    provarci "per vedere".
-7. Azioni UE (`.MI`, `.DE`, `.PA`): **solo quantità intere** (lotto 1). Azioni USA:
-   frazionarie consentite. Crypto: frazionarie. Verifica `lot_size` con `get_instrument`.
+7. Azioni UE (`.MI`, `.DE`, `.PA`): **solo quantità intere** (lotto 1), tranne con
+   broker eToro per gli strumenti con `check_tradable` → `fractional: true`: lì
+   centesimi di unità (§C25). Azioni USA: frazionarie consentite. Crypto: frazionarie. Verifica `lot_size` con `get_instrument`.
    Presso alcuni broker un ordine con quantità frazionaria vale solo per la giornata: uno
    stop, un target o un limit `gtc` frazionario resta aperto da noi e viene rinviato in
    automatico all'apertura successiva (attività `broker.order_renewed`, nessuna azione
@@ -976,8 +977,13 @@ obbligazioni, oro). Limiti (posizione massima, perdita del giorno, niente short 
   `SYMBOL_NOT_ALLOWED`. Prima di proporre, `check_tradable` sul portafoglio: solo simboli
   `tradable` su eToro (gli ETF quotati a Milano non ci sono: si usano gli UCITS su `XETRA`, es.
   `EUNL.DE`, `8PSG.DE`). Il suffisso lo dà `search_instruments`, mai inventato.
-- **Azioni intere, per quantità**: `qty` intera, mai `notional` (eToro lo prende solo in USD:
-  rifiutato). Arrotonda per difetto; se una sola azione supera il limite per ordine, niente trade.
+- **Per quantità, in centesimi dove eToro lo consente**: mai `notional` (eToro lo prende solo in
+  USD: rifiutato). Se `check_tradable` dice `fractional: true` (quasi tutti gli strumenti UE),
+  `qty` con al massimo 2 decimali (es. `"2.43"` di XDWH.DE ≈ 150 €), arrotondata per difetto; un
+  acquisto frazionario deve valere almeno `min_order_usd` + 5 % (20 USD se `min_order_usd` è
+  null), altrimenti `INVALID_ORDER` «importo sotto il minimo del broker». Stop, target e
+  chiusure parziali vanno anch'essi in centesimi. Con `fractional` false o null: `qty` intera;
+  se una sola azione supera il limite per ordine, niente trade.
 - **Ordini a mercato**: eToro prende solo `market`. Un `limit`, uno stop o le uscite del bracket
   restano in SMTrading (uscite sintetiche) e partono **a mercato** quando il prezzo li tocca:
   l'esecuzione può essere peggiore del livello (salti, scivolamento). Ingresso: `market` a
@@ -1440,7 +1446,7 @@ Esempio:
 | `preview_order` → `SYMBOL_NOT_ALLOWED` / `SHORT_NOT_ALLOWED` | — | Abbandona il simbolo/lo short per quel portafoglio. |
 | `preview_order` → `STALE_QUOTE` | — | Proponi ingresso `limit` o rimanda al ciclo dopo. |
 | `preview_order` → `KILL_SWITCH_ACTIVE` / `REDUCE_ONLY` / `PORTFOLIO_LOCKED` | — | Nessuna apertura; solo proposte di chiusura. |
-| Qty UE < 1 | `INVALID_ORDER` (`details.field = qty`) | Il titolo è troppo caro per il limite: cerca alternative (ETF più economico, titolo USA frazionario). |
+| Qty UE < 1 | `INVALID_ORDER` (`details.field = qty`) | Il titolo è troppo caro per il limite: cerca alternative (ETF più economico, titolo USA frazionario). Con broker eToro e `fractional: true` usa i centesimi (§C25). |
 | `create_alert` oltre 100 attivi | errore del tool | Elimina gli alert scaduti con `delete_alert`. |
 | Simbolo sconosciuto | `SYMBOL_NOT_FOUND` | `search_instruments`; mai inventare suffissi. |
 | Feed con cursore invalido | `INVALID_ORDER` (`after_id`) | Riparti senza cursore e deduplica. |

@@ -125,6 +125,8 @@ get_research_candidates and get_lab_status say that real accounts need the owner
 amount (`consenso`); schemas unchanged.
 13/12/2026 (branch unione-1312): get_research_candidates says that `oos` is the out-of-sample result and that
 `oos_parametri` was chosen on the whole history; schema unchanged.
+15/12/2026 (branch feat/etoro-frazioni): check_tradable's description lists min_order_usd and says that an EU
+instrument with fractional true takes quantities in hundredths on that portfolio; schema unchanged.
 16/12/2026 (E20, owner 15-16/12, branch feat/giri-semplici): new read-only tool get_snapshot (the
 PM's, RM's and ES's single reads in one call, with `giro`, why SMTrading woke the agent).
 16/12/2026 (the five pieces of information approved by the owner 15-16/12, branch feat/informazioni-1612):
@@ -132,12 +134,13 @@ get_central_banks, get_insider_trades and get_company_links (read only) for the 
 Analyst, get_central_banks also for the CEO and the Quant Researcher; get_economic_calendar describes `esito`;
 get_news and get_news_history describe `non_confermata` / `motivo_voce`; schemas of the old tools unchanged.
 16/12/2026 (release branch rilascio-giri-info-1612): the two changes above together (get_snapshot and the three
-informazioni tools); fingerprint recomputed on the merged catalog."""
+informazioni tools); fingerprint recomputed on the merged catalog, then again after merging main 73773154
+(etoro-frazioni's check_tradable description)."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "0124ea55f7f1db7e21da5be485db297bab9bc19099517765b1dc9e2d34f4c494"
+FROZEN_FINGERPRINT = "ed03f3a810b18a21864a43209205f8873bb1b75b04bc63b1903dae3ac8ccea3e"
 
 
 async def test_tool_catalog_changes_only_on_purpose():
