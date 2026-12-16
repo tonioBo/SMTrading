@@ -54,7 +54,7 @@ from smtrading.giri.routines import (
     fires,
     first_of_day,
 )
-from smtrading.giri.settings import giri_on
+from smtrading.giri.settings import giri_on, giri_since
 from smtrading.paperclip.client import PaperclipError
 from smtrading.paperclip.config import PaperclipConfig, load_config
 from smtrading.paperclip.routine_run import RoutineRunner
@@ -101,13 +101,15 @@ class GiriJob:
         async with self._sm() as s:
             if not await giri_on(s):
                 return []
+            since = await giri_since(s)
             cfg = await load_config(s)
             rows = {(g.routine_id, g.fire_at): g for g in await s.scalars(
                 select(Giro).where(Giro.fire_at >= now - LOOKBACK, Giro.fire_at <= now))}
             agents = await self._agents(s)
         done: list[tuple[str, str]] = []
         for c in CONTROLLED:
-            for fire in fires(c, now - LOOKBACK, now + timedelta(seconds=1)):
+            # the fires before the switch went on were Paperclip's (its trigger still on)
+            for fire in fires(c, max(now - LOOKBACK, since or now - LOOKBACK), now + timedelta(seconds=1)):
                 row = rows.get((c.routine_id, fire))
                 if row is None:
                     if now - fire > LATE:

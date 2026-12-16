@@ -1,6 +1,6 @@
 """The nightly export to Sestante's ingest API (contract confirmed by Sestante).
 
-    POST {SMT_NEUROGRAPH_EXPORT_URL}/{decisioni|ordini|esecuzioni}/{AAAA-MM-GG}
+    POST {SMT_NEUROGRAPH_EXPORT_URL}/{decisioni|ordini|esecuzioni|giri}/{AAAA-MM-GG}
     Authorization: Bearer <key>          Content-Type: application/x-ndjson
     X-SMT-Export-Id: smtrading:{tipo}:{giorno}:{versione}      X-SMT-Rows: <n>
     body: JSON Lines (one object per line, no trailing newline), at most 64 MB
@@ -19,6 +19,11 @@ confirmed `ordini` file whose orders were updated after it was sent (next versio
 day is replaced). An unexpected error on one file is logged and the run goes on. The state
 of each file is `neurograph_exports` (also the «Fiume dei flussi» events), of each night
 `neurograph_export_nights`. No key = off.
+
+The fourth type, `giri` (E19: the agents' scheduled runs started and skipped by the control
+before the run, one row per agent and day, export._giri), is sent only while the switch
+GIRI_SETTING is on (Sestante must enable the type at its end first) and only for the days from
+the first one with a `giri` row: the three historic types are unchanged.
 
 The key is only ever put in the Authorization header: it is registered for log masking and
 Sestante's messages are masked before they are stored or sent on Telegram.

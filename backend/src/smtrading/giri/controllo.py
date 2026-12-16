@@ -9,10 +9,12 @@ portfolios); a confirmed difference with the broker; a stale quote or a plan clo
 position; a new triggered alert; a new feed event of the kinds its cycle reads.
 
 Portfolio Manager, the run starts on any of: an exit signal of an approved strategy on a held
-symbol; an entry signal on a symbol not held and with no resting entry (with room to buy: the
-«slot libero»); a new grave news story on a held symbol; an entry order waiting
+symbol; an entry signal on a symbol not held and with no resting entry (whether there is a free
+slot for it is the PM's own judgement: the run starts); a new grave news story on a held symbol; an entry order waiting
 (`pending`/`queued`) to be kept or cancelled; a position closing at the end of a plan; a new
-triggered alert; a new feed event of the kinds its cycle reads; kill switch / halt as the RM.
+triggered alert; a new feed event of the kinds its cycle reads (kill_switch, halt.set,
+halt.cleared, daily_loss among them: what lasts, a halt or a limit, wakes the PM once through its
+event, not at every run while it lasts).
 
 «New» = after the last run that started for that agent (`since`); for the news, not among
 those seen at that run (`seen`). When a check fails, or its data are missing or stale (the
@@ -106,12 +108,13 @@ def decide(role: str, f: Facts) -> Verdict:
         if items:
             found.append(Reason(code, f"{label}: {_cut(items)}"))
 
-    if f.kill_switch:
-        found.append(Reason("kill_switch", "kill switch attivo"))
-    add("halt", "blocco attivo", f.halts)
-    add("stato", "portafoglio non attivo", f.status)
-    add("perdita_giornaliera", "perdita giornaliera vicina al limite (2/3 o più)", f.daily_loss)
-    add("margine", "margine non a posto", f.margin)
+    if role == RISK_MANAGER:  # what lasts: every RM run; the PM gets their feed events
+        if f.kill_switch:
+            found.append(Reason("kill_switch", "kill switch attivo"))
+        add("halt", "blocco attivo", f.halts)
+        add("stato", "portafoglio non attivo", f.status)
+        add("perdita_giornaliera", "perdita giornaliera vicina al limite (2/3 o più)", f.daily_loss)
+        add("margine", "margine non a posto", f.margin)
     add("feed", "eventi nuovi nel feed", f.feed)
     add("allarmi", "allarmi nuovi", f.alerts)
     add("chiusura_piano", "posizione da chiudere a fine piano", f.plan_closing)
@@ -131,10 +134,10 @@ def decide(role: str, f: Facts) -> Verdict:
         return Verdict(True, "dubbio", [*found, doubt], controlli)
     if found:
         return Verdict(True, "controllo", found, controlli)
-    quiet = ["kill switch spento, nessun blocco", "limiti e margini a posto",
-             "nessun evento nuovo nel feed", "nessun allarme nuovo"]
+    quiet = ["nessun evento nuovo nel feed", "nessun allarme nuovo"]
     if role == RISK_MANAGER:
-        quiet += ["stop presenti su ogni posizione reale", "nessuna differenza con il broker"]
+        quiet += ["kill switch spento, nessun blocco", "limiti e margini a posto",
+                  "stop presenti su ogni posizione reale", "nessuna differenza con il broker"]
     else:
         quiet += ["nessun segnale d'ingresso o d'uscita", "nessuna notizia grave nuova sui titoli tenuti",
                   "nessun ingresso in attesa"]
@@ -300,9 +303,10 @@ async def read_facts(session: AsyncSession, redis, router, agent_id: uuid.UUID, 
                 if o.role == "entry":
                     f.pending_entries.append(f"{names.get(pid)} {o.symbol}")
 
-    await r.section("kill switch", kill)
-    await r.section("blocchi", halts)
-    await r.section("limiti", risk)
+    if role == RISK_MANAGER:
+        await r.section("kill switch", kill)
+        await r.section("blocchi", halts)
+        await r.section("limiti", risk)
     await r.section("posizioni", positions)
     await r.section("allarmi", alerts)
     await r.section("feed", feed)

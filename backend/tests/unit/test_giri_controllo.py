@@ -87,7 +87,7 @@ def test_quiet_facts_skip_with_the_reasons():
     (PORTFOLIO_MANAGER, Facts(news=["AAPL: titolo"]), "notizia"),
     (PORTFOLIO_MANAGER, Facts(pending_entries=["REA MSFT"]), "ingresso_in_attesa"),
     (PORTFOLIO_MANAGER, Facts(plan_closing=["REA AAPL"]), "chiusura_piano"),
-    (PORTFOLIO_MANAGER, Facts(kill_switch=True), "kill_switch"),
+    (PORTFOLIO_MANAGER, Facts(feed=["kill_switch"]), "feed"),
 ])
 def test_any_fact_starts_the_run(role, facts, code):
     v = decide(role, facts)
@@ -104,6 +104,12 @@ def test_the_role_decides_what_counts():
     # an entry signal is the PM's business, a missing stop the RM's
     assert not decide(RISK_MANAGER, Facts(entries=["REA MSFT"])).go
     assert not decide(PORTFOLIO_MANAGER, Facts(no_stop=["REA AAPL"])).go
+    # a halt, the kill switch, a limit that lasts: the RM's every run; the PM is woken by their
+    # feed events (kill_switch, halt.set, halt.cleared, daily_loss), not at every run while they last
+    for lasting in (Facts(kill_switch=True), Facts(halts=["REA"]), Facts(status=["REA: reduce_only"]),
+                    Facts(daily_loss=["REA 11/15 €"]), Facts(margin=["REA: warning"])):
+        assert decide(RISK_MANAGER, lasting).go
+        assert not decide(PORTFOLIO_MANAGER, lasting).go
 
 
 def test_long_lists_are_cut():

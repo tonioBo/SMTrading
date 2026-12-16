@@ -132,6 +132,16 @@ async def test_switch_off_then_paperclip_trigger_on_then_unreadable_routine(worl
         await s.commit()
     assert await j.tick() == [(RM, "partito")]
 
+    # switched on at 13:10 (go-live): the 13:00 fire was Paperclip's, neither started nor «perso»
+    async with sm() as s:
+        (await s.get(AppSetting, SETTINGS_KEY)).value = {
+            "on": True, "since": (AT_1100 + timedelta(hours=2, minutes=10)).isoformat()}
+        await s.commit()
+    runner = FakeRunner()
+    j, _ = job(sm, redis, runner, AT_1100 + timedelta(hours=2, minutes=20), only={RM})
+    assert await j.tick() == []
+    assert runner.calls == [] and [g.fire_at for g in await rows(sm) if g.routine_id == RM] == [AT_0900, AT_1100]
+
 
 async def test_rm_day(world):
     sm, redis, _ = world

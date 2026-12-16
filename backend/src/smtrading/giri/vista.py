@@ -74,14 +74,16 @@ def nobody_starts(state: dict[str, Any], on: bool) -> list[str]:
     return out
 
 
-def giri_findings(rows: list[dict[str, Any]], now: datetime, on: bool, tz: str) -> list[Finding]:
+def giri_findings(rows: list[dict[str, Any]], now: datetime, on: bool, tz: str, *,
+                  since: datetime | None = None) -> list[Finding]:
+    """`since`: when the switch went on; earlier fires were Paperclip's, not judged."""
     if not on:
         return []
     by_fire = {(g["routine_id"], _ts(g["fire_at"])): g for g in rows}
     out = []
     zone = ZoneInfo(tz)
     for c in CONTROLLED:
-        for fire in fires(c, now - LOOKBACK, now - GRACE + timedelta(seconds=1)):
+        for fire in fires(c, max(now - LOOKBACK, since or now - LOOKBACK), now - GRACE + timedelta(seconds=1)):
             g = by_fire.get((c.routine_id, fire))
             esito = g.get("esito") if g else None
             if esito in (PARTITO, PAPERCLIP, SALTATO):

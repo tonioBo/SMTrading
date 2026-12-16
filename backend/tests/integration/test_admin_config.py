@@ -856,7 +856,7 @@ async def test_risk_profile_save_returns_name_warning(admin):
 async def test_app_settings_giri_and_their_export(admin):
     """E19 «giri semplici»: the control's switch and the «giri» export to Sestante, both OFF by
     default (the main session switches them on at go-live); the worker reads them."""
-    from smtrading.giri.settings import giri_on
+    from smtrading.giri.settings import giri_on, giri_since
     from smtrading.neurograph.sender import _giri_from
 
     c = admin.client
@@ -868,6 +868,7 @@ async def test_app_settings_giri_and_their_export(admin):
     assert r.json()["giri_controllati"] == {"on": True} and r.json()["neurograph_giri"] == {"on": True}
     async with admin.sm() as s:
         assert await giri_on(s) is True
+        assert await giri_since(s) is not None  # when it went on: earlier fires were Paperclip's
         assert await _giri_from(s) is None  # on, but no controlled run yet
     for bad in ({"giri_controllati": {"on": "si"}}, {"neurograph_giri": {"on": 1}}):
         assert (await c.put("/api/settings/app", json=bad)).status_code == 400, bad

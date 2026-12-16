@@ -40,7 +40,7 @@ from smtrading.activity.models import Activity, Decision
 from smtrading.agents.models import Agent, AgentPortfolio, McpAuditLog
 from smtrading.common.config import get_settings
 from smtrading.giri import vista as giri_vista
-from smtrading.giri.settings import giri_on
+from smtrading.giri.settings import giri_on, giri_since
 from smtrading.paperclip import cycles as paperclip_cycles
 from smtrading.paperclip.client import PaperclipClient, PaperclipError
 from smtrading.paperclip.config import PaperclipConfig, load_config
@@ -176,9 +176,10 @@ class SystemSentinel:
         the routine (an open problem while it lasts)."""
         async with self._sm() as session:
             on = await giri_on(session)
+            since = await giri_since(session)
             rows = await giri_vista.load_rows(session, now - giri_vista.LOOKBACK - timedelta(hours=1), now)
             state = await paperclip_cycles.load_cycles(session)
-        out = giri_vista.giri_findings(rows, now, on, self._tz)
+        out = giri_vista.giri_findings(rows, now, on, self._tz, since=since)
         fresh = (read := checks._ts(state.get("read_at"))) is not None and now - read <= checks.CYCLES_FRESH
         if fresh and not state.get("error"):
             out += [Finding(key=f"giri:nessuno:{title}", kind="giri",

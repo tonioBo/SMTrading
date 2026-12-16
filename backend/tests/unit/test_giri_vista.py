@@ -97,3 +97,20 @@ def test_counts_per_agent_and_day():
         {"schema": 1, "giorno": "2026-12-16", "agente": "Risk Manager", "previsti": 4, "partiti": 2,
          "saltati": 1, "non_decisi": 1, "partiti_per_motivo": {"controllo": 1, "primo_del_giorno": 1}},
     ]
+
+
+def test_fires_before_the_switch_went_on_are_not_judged():
+    """Go-live: the fires before the switch went on were Paperclip's (its trigger was still on)."""
+    from smtrading.giri.settings import clean_giri, giri_since_of
+
+    now = AT_1100 + timedelta(minutes=30)
+    assert len(_rm(vista.giri_findings([], now, True, "Europe/Rome"))) == 2  # 09:00 and 11:00
+    [f] = _rm(vista.giri_findings([], now, True, "Europe/Rome", since=AT_1100 - timedelta(minutes=30)))
+    assert "11:00" in f.title
+    # the switch records when it went on; switched off, the time goes
+    on = clean_giri({"on": True}, {}, now=AT_1100)
+    assert on == {"on": True, "since": AT_1100.isoformat()} and giri_since_of(on) == AT_1100
+    assert clean_giri({"on": True}, on, now=now) == on  # already on: unchanged
+    assert clean_giri({"on": False}, on, now=now) == {"on": False}
+    assert giri_since_of({"on": False, "since": AT_1100.isoformat()}) is None
+    assert giri_since_of({"on": True}) is None  # on, no time (older value): no boundary
