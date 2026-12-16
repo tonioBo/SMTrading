@@ -13,7 +13,12 @@ processor sees it through its trigger again). It applies only to a stop (stop, s
 trailing stop) that reduces the position of a portfolio linked to a real-money link, and
 since 16/12 (Matteo) to a synthetic target (a limit exit, «obiettivo», alert «obiettivo
 scattato ma bloccato», `live.target_blocked`): an opening or a market order is refused as
-before. A dry run (`dry_run`) keeps its
+before.
+
+Also 16/12 (Matteo): such a stop or target that the BROKER refuses after the send (at
+placement or when read back) raises a critical alert at once, once per order: «stop
+rifiutato dal broker» (`live.stop_rejected`) or «obiettivo rifiutato dal broker»
+(`live.target_rejected`). The order stays rejected (the broker said no): decided by hand. A dry run (`dry_run`) keeps its
 own behaviour (the payload recorded, the order rejected LIVE_DRY_RUN): nothing real is sent
 on such a link by design.
 """
@@ -40,6 +45,8 @@ log = logging.getLogger(__name__)
 
 ALERT_KIND = "stop_blocked"
 TARGET_ALERT_KIND = "target_blocked"
+REJECTED_KIND = "stop_rejected"
+TARGET_REJECTED_KIND = "target_rejected"
 STOP_TYPES = (OrderType.stop, OrderType.stop_limit, OrderType.trailing_stop)
 LINK_OFF_MESSAGE = "collegamento al broker disattivato"
 
@@ -168,6 +175,39 @@ async def alert_blocked(session: AsyncSession, order: Order, code: ErrorCode | s
                            "qty": order.qty, "side": order.side})
     log.error("real %s %s on %s fired but blocked (%s %s): not sent, watched again",
               label, order.id, order.symbol, code, message)
+    return True
+
+
+async def alert_rejected(session: AsyncSession, order: Order, message: str | None) -> bool:
+    """16/12 (Matteo): the BROKER refused a stop or a synthetic target protecting a real
+    position after the send: a critical alert at once, once per order. True when sent;
+    False for any other order or when already alerted."""
+    portfolio = await session.get(Portfolio, order.portfolio_id)
+    if not await protects_real_position(session, portfolio, order):
+        return False
+    kind = TARGET_REJECTED_KIND if _is_target(order) else REJECTED_KIND
+    if await _alerted(session, order, kind):
+        return False
+    word, label, the_label, level = _words(order)
+    what = f"{order.side} {it_number(order.qty)} {order.symbol}".strip()
+    price = it_number(level)
+    filled = order.filled_qty or Decimal(0)
+    part = (f" Eseguito in parte ({it_number(filled)}): sul resto SMTrading rimette "
+            f"{the_label}." if filled > 0 else "")
+    summary = (
+        f"{word} {order.symbol} rifiutato dal broker"
+        f"{f' ({message})' if message else ''}: {what}"
+        f"{f', {label} {price}' if price else ''} non eseguito."
+        f"{part or ' La posizione resta senza questa protezione.'} Decidi tu.")
+    await live_alert(session, kind=kind, summary=summary,
+                     portfolio_id=order.portfolio_id,
+                     link_id=portfolio.broker_link_id,
+                     data={"order_id": order.id, "symbol": order.symbol,
+                           "message": message, "stop_price": order.stop_price,
+                           "limit_price": order.limit_price, "qty": order.qty,
+                           "filled_qty": filled, "side": order.side})
+    log.error("real %s %s on %s refused by the broker: %s", label, order.id, order.symbol,
+              message)
     return True
 
 

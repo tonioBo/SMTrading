@@ -115,7 +115,9 @@ knows which order requests passed the gate (they reached its inner transport):
   meanwhile) (no cap on the number of real orders since 03/12/2026); a refusal rejects
   the order, except a fired synthetic stop or target (16/12) protecting a real position
   refused for a block (HOLD_CODES, a link turned off, the gate closed): back to watching,
-  with a critical alert once per order (K1, `brokers.live.stop_hold`). Every quote and FX rate the
+  with a critical alert once per order (K1, `brokers.live.stop_hold`). Such a stop or
+  target refused by the broker itself (at placement or read back) stays rejected, with a
+  critical alert at once, once per order (16/12, `stop_hold.alert_rejected`). Every quote and FX rate the
   checks need is prefetched into a frozen memo before the lock (no network I/O under it);
   a miss, or a quote outage, makes the order wait like a stale snapshot. An order still
   waiting after LIVE_WAIT_MAX (account unreadable, another account behind the keys, no
@@ -202,6 +204,7 @@ from smtrading.brokers.live.gate import (
 from smtrading.brokers.live.protect import record_live_order_activity, trip_reduce_only
 from smtrading.brokers.live.stop_hold import (
     LINK_OFF_MESSAGE,
+    alert_rejected,
     protects_real_position,
 )
 from smtrading.brokers.live.stop_hold import hold as hold_stop
@@ -1757,6 +1760,7 @@ class BrokerSync:
                 session, order, ErrorCode.PROVIDER_UNAVAILABLE,
                 bo.message or BROKER_REJECTED_MESSAGE,
             )
+            await alert_rejected(session, order, bo.message)  # a real stop or target: 16/12
             return
         await self._adopt(session, order, bo, live_payload=payload)
 
@@ -2121,6 +2125,7 @@ class BrokerSync:
                 session, order, ErrorCode.PROVIDER_UNAVAILABLE,
                 bo.message or BROKER_REJECTED_MESSAGE,
             )
+            await alert_rejected(session, order, bo.message)  # a real stop or target: 16/12
             await protect_rest(session, order, by_request=asked)  # K3: filled in part
             return
         if replacing:

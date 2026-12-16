@@ -26,6 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from smtrading.activity.models import Activity, ActivityLevel
+from smtrading.brokers.base import BrokerOrder
 from smtrading.brokers.live.alpaca_live import AlpacaLiveAdapter
 from smtrading.brokers.models import BrokerLink
 from smtrading.brokers.sync import BrokerSync
@@ -45,6 +46,7 @@ OPEN = datetime(2026, 11, 10, 15, 0, tzinfo=UTC)  # Tuesday: NASDAQ open
 STOP = D("95.00")
 TARGET = D("110.00")
 TEN = D(10)
+REFUSED = "insufficient qty available for order (requested: 10, available: 0)"
 
 
 @pytest.fixture(autouse=True)
@@ -282,3 +284,98 @@ async def test_the_target_alert_reaches_telegram_as_a_real_money_alert(maker, re
     text = render_live_activity(alert, Names(portfolios={pid: "Reale USA"}), "Europe/Rome")
     assert text.startswith("🔴 REALE · obiettivo scattato ma bloccato")
     assert "Reale USA" in text and "AAPL" in text
+
+
+# -- (1) the broker refuses a real stop after the send: critical alert, once ---------------
+
+def _broker(monkeypatch, *, place: BrokerOrder, later: BrokerOrder | None = None) -> None:
+    """The live adapter answers with `place` on placement and `later` on a read."""
+
+    async def prepare(self, instruments=()):
+        return None
+
+    async def place_order(self, order, instrument):
+        return place
+
+    async def get_order(self, broker_order_id):
+        return later
+
+    monkeypatch.setattr(AlpacaLiveAdapter, "prepare", prepare)
+    monkeypatch.setattr(AlpacaLiveAdapter, "supports", lambda self, o, i: True)
+    monkeypatch.setattr(AlpacaLiveAdapter, "place_order", place_order)
+    monkeypatch.setattr(AlpacaLiveAdapter, "get_order", get_order)
+
+
+def _rejected(message=REFUSED) -> BrokerOrder:
+    return BrokerOrder("", "rejected", D(0), None, message, {})
+
+
+async def test_broker_refusing_a_real_stop_at_placement_alerts_at_once(maker, redis, qs,
+                                                                       monkeypatch):
+    pid, _ = await _real_portfolio_holding(maker, redis, qs)
+    oid = await _stop(maker, pid)
+    _broker(monkeypatch, place=_rejected())
+    await _tick(maker, redis, qs, "94.00", "94.10", "94.05")
+    await _sync_tick(maker, redis, qs)
+    o = await _order(maker, oid)
+    assert o.status == OrderStatus.rejected, (o.status, o.broker_status, o.reject_code)
+    (alert,) = await _alerts(maker, oid, "stop_rejected")
+    assert alert.level == ActivityLevel.critical and alert.telegram == "pending"
+    assert "Stop AAPL" in alert.summary and "rifiutato dal broker" in alert.summary
+    assert REFUSED in alert.summary and alert.portfolio_id == pid
+    for _ in range(2):
+        await _sync_tick(maker, redis, qs)
+    assert len(await _alerts(maker, oid, "stop_rejected")) == 1
+
+
+async def test_broker_refusing_a_real_stop_after_accepting_it_alerts_at_once(
+        maker, redis, qs, monkeypatch):
+    """Accepted at placement, refused when read back (the `_finish` path)."""
+    pid, _ = await _real_portfolio_holding(maker, redis, qs)
+    oid = await _stop(maker, pid)
+    _broker(monkeypatch, place=BrokerOrder("B-1", "new", D(0), None, None, {}),
+            later=BrokerOrder("B-1", "rejected", D(0), None, REFUSED, {}))
+    await _tick(maker, redis, qs, "94.00", "94.10", "94.05")
+    for _ in range(3):
+        await _sync_tick(maker, redis, qs)
+    o = await _order(maker, oid)
+    assert o.status == OrderStatus.rejected, (o.status, o.broker_status, o.reject_code)
+    (alert,) = await _alerts(maker, oid, "stop_rejected")
+    assert alert.level == ActivityLevel.critical and REFUSED in alert.summary
+
+
+async def test_broker_refusing_a_real_target_alerts_at_once(maker, redis, qs, monkeypatch):
+    pid, _ = await _real_portfolio_holding(maker, redis, qs)
+    oid = await _target(maker, pid)
+    _broker(monkeypatch, place=_rejected())
+    await _tick(maker, redis, qs, "111.00", "111.10", "111.05")
+    await _sync_tick(maker, redis, qs)
+    assert (await _order(maker, oid)).status == OrderStatus.rejected
+    (alert,) = await _alerts(maker, oid, "target_rejected")
+    assert "Obiettivo AAPL" in alert.summary and "rifiutato dal broker" in alert.summary
+
+
+async def test_broker_refusing_an_opening_order_raises_no_exit_alert(maker, redis, qs,
+                                                                     monkeypatch):
+    pid, _ = await _real_portfolio_holding(maker, redis, qs)
+    oid = await _target(maker, pid, side=OrderSide.buy, price=D("99.00"), reduce_only=False)
+    _broker(monkeypatch, place=_rejected("insufficient buying power"))
+    await _tick(maker, redis, qs, "98.00", "98.10", "98.05")
+    await _sync_tick(maker, redis, qs)
+    assert (await _order(maker, oid)).status == OrderStatus.rejected
+    assert await _any_alert(maker, oid) == []
+
+
+async def test_the_rejection_alert_reaches_telegram_as_a_real_money_alert(
+        maker, redis, qs, monkeypatch):
+    from smtrading.brokers.live.protect import render_live_activity
+    from smtrading.telegram.render import Names
+
+    pid, _ = await _real_portfolio_holding(maker, redis, qs)
+    oid = await _stop(maker, pid)
+    _broker(monkeypatch, place=_rejected())
+    await _tick(maker, redis, qs, "94.00", "94.10", "94.05")
+    await _sync_tick(maker, redis, qs)
+    (alert,) = await _alerts(maker, oid, "stop_rejected")
+    text = render_live_activity(alert, Names(portfolios={pid: "Reale USA"}), "Europe/Rome")
+    assert text.startswith("🔴 REALE · stop rifiutato dal broker")

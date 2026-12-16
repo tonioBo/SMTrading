@@ -74,6 +74,8 @@ ALERT_TITLES = {
     "daily_loss": "perdita giornaliera",
     "stop_blocked": "stop scattato ma bloccato",
     "target_blocked": "obiettivo scattato ma bloccato",
+    "stop_rejected": "stop rifiutato dal broker",
+    "target_rejected": "obiettivo rifiutato dal broker",
 }
 DAILY_LOSS_SENTENCE = (
     "Aperture bloccate fino a mezzanotte; le posizioni aperte restano: decidi tu.")
