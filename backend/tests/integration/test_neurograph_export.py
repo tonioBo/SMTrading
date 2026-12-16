@@ -273,6 +273,32 @@ async def test_the_agents_day_portfolio_is_tagged_with_its_day_orders(db_session
     assert (fill["id"], fill["ambito"]) == (str(f.id), "prova_intraday")
 
 
+async def test_the_real_money_portfolios_are_tagged_reale(db_session, world):
+    """S1 (Matteo 15/12, Sestante posta 52): the portfolios on a real-money link (REA, RIT: outside the totals,
+    flagged for the export) say «reale», not «prova_intraday», in every file; so does the general decision of an
+    agent linked only to them. A simulated flagged portfolio stays «prova_intraday»."""
+    w = world
+    live = BrokerLink(name=f"L-{uuid.uuid4().hex[:8]}", kind="alpaca_live")
+    db_session.add(live)
+    await db_session.flush()
+    real = Portfolio(name=f"R-{uuid.uuid4().hex[:8]}", code=_code(), in_totals=False, neurograph_export=True,
+                     broker_link_id=live.id)
+    db_session.add(real)
+    await db_session.flush()
+    trader = await _agent(db_session, real)
+    d = await _decision(db_session, w, real, agent=trader)
+    general = await _decision(db_session, w, None, agent=trader)
+    o = await _order(db_session, w, real, broker_link_id=live.id)
+    f = await _fill(db_session, o)
+    sim = await _decision(db_session, w, w.flagged)
+    decisions = {r["id"]: r["ambito"] for r in await export.build_rows(db_session, "decisioni", DAY)}
+    assert decisions == {d.id: "reale", general.id: "reale", sim.id: "prova_intraday"}
+    [order] = await export.build_rows(db_session, "ordini", DAY)
+    assert (order["id"], order["ambito"], order["broker"]) == (str(o.id), "reale", "alpaca_live")
+    [fill] = await export.build_rows(db_session, "esecuzioni", DAY)
+    assert (fill["id"], fill["ambito"]) == (str(f.id), "reale")
+
+
 async def test_order_rows_carry_the_decision(db_session, world):
     w = world
     d = await _decision(db_session, w, w.camp)

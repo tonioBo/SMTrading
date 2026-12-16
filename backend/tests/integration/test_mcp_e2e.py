@@ -36,6 +36,10 @@ ALL_TOOLS = {
     "get_news_history", "get_macro_history", "get_sentiment_history", "get_events_history",
     # the social mood read by the local model (read only, SMTrading's database)
     "get_social_mood",
+    # the five pieces of information of 16/12 (read only, SMTrading's database)
+    "get_central_banks", "get_insider_trades", "get_company_links",
+    # E20 «fotografia del giro» (16/12, read only: the single tools' own functions in one call)
+    "get_snapshot",
     # the local model's uses of 11/12 (usi 4, 5, 7, 8; integrazione/usi-4-9)
     "get_news_europa", "get_digest", "get_earnings_brief", "get_call_summary", "request_call_summary",
     # free data sources (read only)

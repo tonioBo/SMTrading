@@ -318,10 +318,11 @@ def register(mcp: MCPServer) -> None:
         `source` (provider or site), `since` / `until` (dates or ISO timestamps; default the last 7 days), `limit`
         1-200 (default 50; `truncated` true when more exist). Never the article text: open the link. An item the
         local model has read carries `classificazione` {tipo, grave, direzione, motivo, riassunto (Italian, ≤200
-        characters), titoli [{simbolo, ruolo, direzione}], simbolo_verificato, fatto_id, n_fonti, classificata_at}
-        (absent: not read yet): the model's opinion, not a fact; verify the headline before acting. The same fact
-        told by several sources is one item (the newest; `n_fonti` the sources). `solo_gravi` true: only the items
-        it read as grave. Read only."""
+        characters), titoli [{simbolo, ruolo, direzione}], simbolo_verificato, fatto_id, n_fonti, classificata_at;
+        non_confermata + motivo_voce: read as an unconfirmed rumour, never decide on it} (absent: not read yet):
+        the model's opinion, not a fact; verify the headline before acting. The same fact told by several sources
+        is one item (the newest; `n_fonti` the sources). `solo_gravi` true: only the items it read as grave. Read
+        only."""
         params = {"symbol": symbol, "query": query, "since": since, "until": until, "limit": limit, "source": source,
                   "solo_gravi": solo_gravi}
         return await run_tool("get_news_history", params,

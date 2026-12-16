@@ -430,8 +430,9 @@ Portfolio Manager rivaluta gli ingressi delle strategie al suo ciclo successivo.
    e regole del team»).
 6. Rispetta i mercati del profilo: un simbolo fuori profilo dà `SYMBOL_NOT_ALLOWED`. Non
    provarci "per vedere".
-7. Azioni UE (`.MI`, `.DE`, `.PA`): **solo quantità intere** (lotto 1). Azioni USA:
-   frazionarie consentite. Crypto: frazionarie. Verifica `lot_size` con `get_instrument`.
+7. Azioni UE (`.MI`, `.DE`, `.PA`): **solo quantità intere** (lotto 1), tranne con
+   broker eToro per gli strumenti con `check_tradable` → `fractional: true`: lì
+   centesimi di unità (§C25). Azioni USA: frazionarie consentite. Crypto: frazionarie. Verifica `lot_size` con `get_instrument`.
    Presso alcuni broker un ordine con quantità frazionaria vale solo per la giornata: uno
    stop, un target o un limit `gtc` frazionario resta aperto da noi e viene rinviato in
    automatico all'apertura successiva (attività `broker.order_renewed`, nessuna azione
@@ -747,6 +748,10 @@ Dal 10/12/2026 (lettura arricchita), dove c'è:
   - **RM**: come una «NOTIZIA» urgente sulle posizioni (chiusura, riduzione, stop più stretto o nessuna
     azione motivata); in osservazione: tienine conto se arriva la proposta d'ingresso.
   - Mai un ordine, una chiusura o un veto solo per l'avviso: decidi sulla notizia verificata.
+- **Voci non confermate** (dal 16/12/2026, se accese): `non_confermata: true` con `motivo_voce` vuol dire che il
+  modello ha letto la notizia come una voce, un'indiscrezione o un possibile «pump & dump». **Non decidere su una
+  voce**: aspetta la conferma (comunicato della società, autorità, seconda fonte affidabile) e scrivilo nel
+  report. Senza il campo: notizia non letta come voce (o non controllata), non «confermata».
 
 ## §C23 · Short, tendenza e costi
 
@@ -972,8 +977,13 @@ obbligazioni, oro). Limiti (posizione massima, perdita del giorno, niente short 
   `SYMBOL_NOT_ALLOWED`. Prima di proporre, `check_tradable` sul portafoglio: solo simboli
   `tradable` su eToro (gli ETF quotati a Milano non ci sono: si usano gli UCITS su `XETRA`, es.
   `EUNL.DE`, `8PSG.DE`). Il suffisso lo dà `search_instruments`, mai inventato.
-- **Azioni intere, per quantità**: `qty` intera, mai `notional` (eToro lo prende solo in USD:
-  rifiutato). Arrotonda per difetto; se una sola azione supera il limite per ordine, niente trade.
+- **Per quantità, in centesimi dove eToro lo consente**: mai `notional` (eToro lo prende solo in
+  USD: rifiutato). Se `check_tradable` dice `fractional: true` (quasi tutti gli strumenti UE),
+  `qty` con al massimo 2 decimali (es. `"2.43"` di XDWH.DE ≈ 150 €), arrotondata per difetto; un
+  acquisto frazionario deve valere almeno `min_order_usd` + 5 % (20 USD se `min_order_usd` è
+  null), altrimenti `INVALID_ORDER` «importo sotto il minimo del broker». Stop, target e
+  chiusure parziali vanno anch'essi in centesimi. Con `fractional` false o null: `qty` intera;
+  se una sola azione supera il limite per ordine, niente trade.
 - **Ordini a mercato**: eToro prende solo `market`. Un `limit`, uno stop o le uscite del bracket
   restano in SMTrading (uscite sintetiche) e partono **a mercato** quando il prezzo li tocca:
   l'esecuzione può essere peggiore del livello (salti, scivolamento). Ingresso: `market` a
@@ -1021,6 +1031,50 @@ Notifier non lo ripete.
   tra le strategie applicate a quel conto, entro il profilo di rischio; `log_decision`
   `allocation` con il motivo (anche «nessun cambio»), eventuale «ALLOCAZIONE» al PM; rispondi e
   chiudi il task. Il task non chiede mai di aprire o chiudere posizioni.
+
+## §C27 · Fotografia del giro (`get_snapshot`)
+
+`get_snapshot` (sola lettura; `portfolio_id`, `feed_after_id`, `alerts_after_id` facoltativi) dà in
+una chiamata le sezioni degli strumenti che il tuo ruolo può usare: `portafogli`, `posizioni` e
+`limiti` (per portafoglio), `blocchi`, `ordini_aperti` (fino a 100), `allarmi` (20 dal tuo
+cursore), `attivita` (30 eventi del feed dal tuo cursore), `decisioni` (20), `regole_del_team`,
+`mercati`. Sono le stesse funzioni degli strumenti singoli, con gli stessi permessi: non
+richiamarli per gli stessi dati. Oltre i 30 eventi o i 20 allarmi continua con
+`get_activity_feed` / `get_triggered_alerts` dal cursore. Una sezione lenta o in errore è `null`
+ed è in `non_disponibili` con lo strumento da usare al suo posto (`usa`): le altre valgono.
+
+`giro` (se c'è) dice perché SMTrading ti ha svegliato: dal 16/12 i giri a orario del Risk
+Manager e del Portfolio Manager partono solo se un controllo senza modello trova qualcosa da
+decidere (il primo del giorno e i giri PM delle 15:35 e 22:15 partono sempre; nel dubbio parte). `giro.motivi` sono quei motivi.
+Partire non obbliga ad agire, e un motivo non è un
+ordine: valuta come sempre, dai dati.
+
+## §C28 · Informazioni lette dal modello locale (dal 16/12/2026)
+
+SMTrading legge altre quattro informazioni per te (ognuna si accende dalla pagina «Elaborazioni GPU»; spenta o non
+ancora letta = risposta vuota, non «non è successo nulla»). Sono **informazioni, mai un segnale d'ordine**:
+verificale prima di agire e scrivi nel report quale hai usato.
+
+- **Banche centrali** (`get_central_banks`, `days` 1-30, `bank` `fed` o `bce`): comunicati, conferenze, discorsi,
+  interviste e verbali di Fed e BCE con `tono` falco / colomba / neutro, `decisione` sui tassi (solo se il
+  documento ne annuncia una), `cosa_cambia` per i mercati e `novita` rispetto al documento precedente. MA nel
+  contesto macro; PM e RM prima di un ingresso nei giorni delle riunioni; NA nell'agenda.
+- **Dati macro all'uscita** (`get_economic_calendar`): un dato importante USA o euro già uscito può avere `esito`
+  con `uscito`, `rispetto_attese` sopra / sotto / in_linea (calcolato sul `forecast`, non dal modello),
+  `pressione_tassi` e `lettura`. Con `fonte` FRED (dati USA) tutto è calcolato dal codice sulla serie ufficiale
+  (può differire di 0,1 dal comunicato per arrotondamento); senza, il valore è trovato nelle notizie e controllato
+  nel testo, la lettura è del modello. «dato non trovato nelle notizie»: cercalo tu (`get_news_world`,
+  `get_events_history`).
+- **Internal dealing USA** (`get_insider_trades`, `symbol`, `days` 1-365): i Form 4 dei titoli tenuti o osservati,
+  letti dal codice (numeri esatti). Conta un **acquisto sul mercato** (`codice` P) di un dirigente; le vendite con
+  `piano_10b5_1` sono programmate da mesi; assegnazioni (A), esercizi (M) e tasse (F) non sono scelte di mercato.
+  Europa: non disponibile.
+- **Legami tra aziende** (`get_company_links`): con `symbol`, fornitori, clienti e concorrenti dal bilancio annuale
+  (`dal_bilancio`, ogni nome controllato nel testo; il ruolo è l'opinione del modello e un elenco vuoto non vuol dire
+  «nessun legame») e dalle notizie (`dalle_notizie`), più `notizie_gravi_legati`
+  degli ultimi 7 giorni; senza `symbol`, le notizie gravi sulle aziende legate a tutti i titoli tenuti. Una notizia
+  grave su un fornitore o un cliente importante va verificata e trattata come una «NOTIZIA» sul titolo (PM, RM).
+- **Voci non confermate**: in `classificazione` delle notizie (§ «Notizie lette dal modello locale»).
 
 ## §CEO1 · Task rari: DISACCORDO, ESCALATION in copia, SMTrading non raggiungibile, SEGNALAZIONE STRUMENTO, NON CONFORMITÀ
 
@@ -1392,7 +1446,7 @@ Esempio:
 | `preview_order` → `SYMBOL_NOT_ALLOWED` / `SHORT_NOT_ALLOWED` | — | Abbandona il simbolo/lo short per quel portafoglio. |
 | `preview_order` → `STALE_QUOTE` | — | Proponi ingresso `limit` o rimanda al ciclo dopo. |
 | `preview_order` → `KILL_SWITCH_ACTIVE` / `REDUCE_ONLY` / `PORTFOLIO_LOCKED` | — | Nessuna apertura; solo proposte di chiusura. |
-| Qty UE < 1 | `INVALID_ORDER` (`details.field = qty`) | Il titolo è troppo caro per il limite: cerca alternative (ETF più economico, titolo USA frazionario). |
+| Qty UE < 1 | `INVALID_ORDER` (`details.field = qty`) | Il titolo è troppo caro per il limite: cerca alternative (ETF più economico, titolo USA frazionario). Con broker eToro e `fractional: true` usa i centesimi (§C25). |
 | `create_alert` oltre 100 attivi | errore del tool | Elimina gli alert scaduti con `delete_alert`. |
 | Simbolo sconosciuto | `SYMBOL_NOT_FOUND` | `search_instruments`; mai inventare suffissi. |
 | Feed con cursore invalido | `INVALID_ORDER` (`after_id`) | Riparti senza cursore e deduplica. |

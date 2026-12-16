@@ -30,8 +30,10 @@ from smtrading.documenti.job import DocumentiJob
 from smtrading.engine.processor import OrderProcessor
 from smtrading.flow import pulses as flow_pulses
 from smtrading.fontieu.job import FontiEuJob
+from smtrading.giri.job import GiriJob
 from smtrading.goals.alerts import GoalAlerts
 from smtrading.goals.plan_closer import PlanCloser
+from smtrading.informazioni.job import InformazioniJob
 from smtrading.instruments.closures import ClosureRefresher
 from smtrading.instruments.liquidity import LiquidityJob
 from smtrading.intraday.job import IntradayJob
@@ -318,6 +320,8 @@ async def run() -> None:
                         gate, lambda: WeeklyReport(sessionmaker, router).run()))),
                     tg.create_task(supervise("system sentinel", lambda: gated(
                         gate, lambda: SystemSentinel(sessionmaker, redis).run()))),
+                    tg.create_task(supervise("giri", lambda: gated(
+                        gate, lambda: GiriJob(sessionmaker, redis, router).run()))),
                     tg.create_task(supervise("broker tradability", lambda: gated(
                         gate, lambda: TradabilityRefresher(sessionmaker, redis, http).run()))),
                     tg.create_task(supervise("intraday", lambda: gated(
@@ -364,6 +368,8 @@ async def run() -> None:
                         gate, lambda: PrimaDeiContiJob(sessionmaker, redis, router).run()))),
                     tg.create_task(supervise("conference call", lambda: gated(
                         gate, lambda: ConferenceCallJob(sessionmaker, redis).run()))),
+                    tg.create_task(supervise("informazioni", lambda: gated(
+                        gate, lambda: InformazioniJob(sessionmaker, redis).run()))),
                     tg.create_task(supervise("sensori pc", lambda: gated(
                         gate, lambda: SensoriPcJob(
                             sessionmaker, http, base_url=getattr(settings, "sensori_url", None)).run()))),

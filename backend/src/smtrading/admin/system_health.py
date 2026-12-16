@@ -56,6 +56,7 @@ from smtrading.common.config import get_settings
 from smtrading.common.heartbeat import heartbeat_age_s
 from smtrading.connectors.models import Connector
 from smtrading.connectors.service import DATA_SOURCE_CONNECTORS
+from smtrading.giri import vista as giri_vista
 from smtrading.instruments.market_hours import market_status
 from smtrading.instruments.models import Instrument
 from smtrading.lab import nightly as lab_nightly
@@ -97,6 +98,8 @@ JOB_INTERVALS: dict[str, float] = {
     "hand-off watchdog": 300, "protection alarm": 300, "goal alerts": 300,
     "telegram summaries": 30, "price quality alarm": 60, "system sentinel": 300,
     "broker tradability": 300,
+    # E19 «giri semplici»: a pass every giri.job.INTERVAL_S (one query when its switch is off)
+    "giri": 20,
     # the scalper service (intraday mode B): a pass per rule refresh (5 s) and per rule
     # warmed up; 30 s leaves a refresh warming many rules (REST under the shared rate
     # limit) 90 s before «attenzione», still catching a frozen loop in 1.5 min
@@ -110,6 +113,9 @@ JOB_INTERVALS: dict[str, float] = {
     "neurograph barre1m": 300,
     # the portfolio file for Sestante: a pass every neurograph.portafoglio.CHECK_S (idle outside its window)
     "neurograph portafoglio": 300,
+    # the collection for Sestante: a pass every neurograph.raccolta_job.CHECK_S; its queue over 2 GB, the disk queue
+    # or a disk short of space is an `avviso` of the pass (S2, Matteo 15/12)
+    "neurograph raccolta": 300,
     # the Ricerca notturna's test portfolios, judgement and morning report: a pass every ricerca.lavoro.TICK_S
     "ricerca notturna": 300,
     # the Laboratorio's trials, one hidden portfolio per strategy in trial: a pass every lab.prove_job.TICK_S
@@ -137,6 +143,9 @@ JOB_INTERVALS: dict[str, float] = {
     # «umore dei social» (smtrading.umore.job): a pass every CHECK_S, also when off; a round ticks per title and per
     # post read, but a slow source can hold one title for a while: counted as a 5-minute job
     "umore social": 300,
+    # the five pieces of information (smtrading.informazioni.job): a pass every CHECK_S, also off; a pass reads at
+    # most a few documents (a tick after each)
+    "informazioni": 300,
     # the «prima dei conti» cards (smtrading.primadeiconti.job): a pass every TICK_S, also with its switches off
     "prima dei conti": 300,
     # uso n. 8, the results calls (smtrading.conferencecall.job): a pass every CHECK_S, but one call may take half an
@@ -169,12 +178,12 @@ CRITICAL_JOBS = frozenset({"order processor", "live monitor", "broker sync", "st
 SCALPER = "scalper"
 LATE_FACTOR = 3  # a pass later than 3 intervals is late
 GATED_JOBS = ("protection alarm", "goal alerts", "plan closer", "pre-open check",
-              "hand-off watchdog", "weekly report", "system sentinel",
+              "hand-off watchdog", "weekly report", "system sentinel", "giri",
               "broker tradability", "scalper", "intraday", "neurograph export", "neurograph barre1m",
-              "neurograph portafoglio", "ricerca notturna", "laboratorio prove",
+              "neurograph portafoglio", "neurograph raccolta", "ricerca notturna", "laboratorio prove",
               "catalog liquidity",
               "lab nightly", "lab istantanea", "notizie modello locale", "fonti europee", "riassunti modello locale",
-              "documenti societari", "podcast", "umore social", "prima dei conti", "conference call",
+              "documenti societari", "podcast", "umore social", "prima dei conti", "conference call", "informazioni",
               "sensori pc")
 GATE_GRACE_S = 15 * 60  # the gated jobs may wait for the startup gate this long
 CONNECTOR_CHECK_LATE_S = 15 * 60
@@ -256,6 +265,11 @@ def job_rows(jobs: dict[str, dict[str, Any]], worker_started: float | None, now:
             grace = LATE_FACTOR * interval + (GATE_GRACE_S if name in GATED_JOBS else 0)
             if waited > grace:
                 status, note = (BAD if name in CRITICAL_JOBS else WARN), f"nessun giro da {_ago(waited)}"
+        info = j.get("info")
+        if status != BAD and isinstance(info, dict) and isinstance(info.get("errore"), str) and info["errore"]:
+            status, note = BAD, info["errore"][:300]  # data lost by the pass (M2, Matteo 16/12)
+        elif status == OK and isinstance(info, dict) and isinstance(info.get("avviso"), str) and info["avviso"]:
+            status, note = WARN, info["avviso"][:300]  # a problem the job reported with its pass
         rows.append({"name": name, "status": status, "note": note,
                      "started_at": _iso(j.get("started_at")),
                      "last_tick_at": _iso(tick_at), "interval_s": interval,
@@ -547,6 +561,8 @@ def cycles_section(enabled: bool, view: dict[str, Any]) -> dict[str, Any]:
         reasons.append(f"orario non interpretato: {', '.join(view['invalid_cron'])}")
     summary = (f"{view.get('done', 0)} cicli partiti su {view.get('expected', 0)} attesi "
                f"finora ({view.get('day_total', 0)} nella giornata)")
+    if view.get("skipped"):
+        summary += f", {view['skipped']} saltati dal controllo (niente da decidere)"
     return _section(status, summary, reasons, cycles=view)
 
 
@@ -681,6 +697,12 @@ def backup_section(state: dict[str, Any], now: datetime) -> dict[str, Any]:
     bars_status, bars_reasons = _bars_backup(state, now, data)
     status = worst([status, bars_status])
     reasons += bars_reasons
+    prune = state.get("last_ticks_prune") or None
+    data["ticks_prune"] = prune
+    if prune and (prune.get("skipped") or prune.get("error")):
+        status = worst([status, WARN])
+        what = "; ".join(f"{x.get('name')} ({x.get('reason')})" for x in prune.get("skipped") or [])
+        reasons.append(f"price_ticks: mesi vecchi non tolti dal database: {what or prune.get('error')}"[:500])
     summary = (f"Ultimo backup {_ago(ok_age)} fa (con Paperclip), prova di ripristino riuscita"
                if status == OK else reasons[0])
     return _section(status, summary, reasons, **data)
@@ -855,7 +877,7 @@ async def _paperclip(session: AsyncSession, now: datetime, tz: str) -> tuple[dic
     state = await load_paperclip_state(session)
     names = {pid: a.get("name") or pid for pid, a in
              ((await model_costs.load_models(session)).get("agents") or {}).items()}
-    view = cycles.today_cycles(await cycles.load_cycles(session), now, tz, names)
+    view = cycles.today_cycles(await giri_vista.load_effective_cycles(session, now), now, tz, names)
     health = await tool_sync.load_health(session)
     tools_missing = (await load_sessions(session) or {}).get("tools_missing") or {}
     return (paperclip_reader_section(cfg.enabled, state, now,

@@ -255,7 +255,13 @@ from smtrading.events import (
 from smtrading.fees.resolver import load_rules
 from smtrading.instruments.market_hours import market_status
 from smtrading.instruments.models import AssetClass, Instrument
-from smtrading.instruments.service import carries, floor_to_lot, whole_sell
+from smtrading.instruments.service import (
+    carries,
+    floor_to_lot,
+    position_lot,
+    position_lot_of,
+    whole_sell,
+)
 from smtrading.ledger.models import Account, AccountBalance, AccountKind, JournalType
 from smtrading.marketdata.types import Quote
 from smtrading.portfolios.locks import lock_portfolio
@@ -1288,7 +1294,8 @@ class BrokerSync:
                     other.qty - (other.filled_qty or Decimal(0)), Decimal(0))
         filled = order.filled_qty or Decimal(0)
         remaining = order.qty - filled
-        size = whole_sell(remaining, room, instrument.lot_size, step)
+        size = whole_sell(remaining, room, position_lot(
+            instrument.lot_size, instrument.asset_class), step)
         if size != remaining:
             log.info("order %s: sized %s -> %s (all of the position: less than one lot "
                      "would be left)", order.id, remaining, size)
@@ -2141,8 +2148,7 @@ class BrokerSync:
             session, order, self._canceled(order) if final == OrderStatus.canceled else final)
         if order.filled_qty > 0:  # a partly filled entry: its exits cover what filled
             credited = await credited_qty(session, order)  # net of a fee in the asset
-            lot = await session.scalar(
-                select(Instrument.lot_size).where(Instrument.symbol == order.symbol))
+            lot = await position_lot_of(session, order.symbol)
             size = floor_to_lot(min(order.filled_qty, credited) if credited > 0 else (
                 order.filled_qty), lot)  # an order is a multiple of the lot
             for child in await session.scalars(

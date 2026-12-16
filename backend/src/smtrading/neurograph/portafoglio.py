@@ -28,6 +28,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
+from smtrading.brokers.models import BrokerLink
 from smtrading.common.config import get_settings
 from smtrading.common.logsetup import register_secret
 from smtrading.engine.models import Fill, Order
@@ -61,12 +62,13 @@ async def _portfolios(session: AsyncSession) -> list[tuple[Portfolio, dict]]:
     """(portfolio, the fields every row of it starts with)."""
     original = aliased(Portfolio)
     rows = (await session.execute(
-        select(Portfolio, original.code, original.name)
+        select(Portfolio, original.code, original.name, BrokerLink.kind)
         .outerjoin(original, original.id == Portfolio.twin_of_id)
+        .outerjoin(BrokerLink, BrokerLink.id == Portfolio.broker_link_id)
         .where(Portfolio.id.in_(neurograph_portfolio_ids())).order_by(Portfolio.name))).all()
-    return [(p, {"schema": SCHEMA, "ambito": _scope(p.in_totals, p.twin_of_id),
+    return [(p, {"schema": SCHEMA, "ambito": _scope(p.in_totals, p.twin_of_id, link_kind),
                  "gemello_di": _portfolio(code, name) if p.twin_of_id else None,
-                 "portafoglio": _portfolio(p.code, p.name)}) for p, code, name in rows]
+                 "portafoglio": _portfolio(p.code, p.name)}) for p, code, name, link_kind in rows]
 
 
 async def _flows(session: AsyncSession, ids: list, start: datetime, end: datetime) -> dict:

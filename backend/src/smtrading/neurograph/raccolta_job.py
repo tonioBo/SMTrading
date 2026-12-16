@@ -24,6 +24,11 @@ text)}. After a 200/201 exactly the records of that part are deleted from the st
 the rest of that day waits for the next pass (other days go on), and an unreachable Sestante or a refused key ends the
 pass. Status for the page in Redis: the last part sent (LAST_SEND) and the parts and bytes sent per UTC day (SENT_DAY).
 No key or setting off = nothing sent. Nothing here places or changes an order.
+
+S2 (Matteo 15/12, Sestante posta 53-56): every pass first keeps the stream under 4 GB, moving the newest records
+beyond it to disk (`raccolta_disco`, also with the sending off or Sestante unreachable); the stream is sent first, then
+the parts on disk in arrival order, same request. Every part carries the queue's state as headers
+(`raccolta_disco.HEADERS`: X-SMT-Coda-Redis-Byte, X-SMT-Coda-Disco-Pezzi, X-SMT-Coda-Disco-Giorni, X-SMT-Coda-Avviso).
 """
 
 import asyncio
@@ -117,21 +122,59 @@ async def _remember(redis: Any, result: dict, ok: bool, now: datetime) -> None:
 
 
 async def send_part(redis: Any, http: httpx.AsyncClient, url: str, key: str, part: _Part,
-                    now: datetime) -> dict:
-    name = part_of(part.first)
-    body = b"\n".join(part.lines)
-    r = await _post(http, url, key, KIND, part.day, name, body, len(part.lines))
+                    now: datetime, headers: dict[str, str] | None = None) -> dict:
+    return await _send(redis, http, url, key, part.day, part_of(part.first), b"\n".join(part.lines),
+                       len(part.lines), now, headers, part.ids)
+
+
+async def _send(redis: Any, http: httpx.AsyncClient, url: str, key: str, day: date, name: str, body: bytes,
+                rows: int, now: datetime, headers: dict[str, str] | None, ids: list[str] | None) -> dict:
+    """POST one part (of the stream: `ids` deleted once confirmed; of the disk: `ids` None)."""
+    r = await _post(http, url, key, KIND, day, name, body, rows, extra_headers=headers)
     ok = r.status == CONFIRMED
     await pulses.add(redis, pulses.NG_SEND, KIND, ok=ok)  # Prezzi → Sestante on the river
-    if ok:
-        await redis.xdel(raccolta.STREAM, *part.ids)
-    result = {"at": now.isoformat(), "giorno": part.day.isoformat(), "parte": name,
-              "esito": r.status, "http": r.http_status, "righe": len(part.lines),
-              "byte": len(body), "messaggio": r.message, "stop": r.stop}
-    log.log(logging.INFO if ok else logging.WARNING, "raccolta %s part %s: %s (%s, %s rows) %s",
-            part.day, name, r.status, r.http_status, len(part.lines), r.message)
+    if ok and ids:
+        await redis.xdel(raccolta.STREAM, *ids)
+    result = {"at": now.isoformat(), "giorno": day.isoformat(), "parte": name,
+              "esito": r.status, "http": r.http_status, "righe": rows,
+              "byte": len(body), "messaggio": r.message, "stop": r.stop, "da_disco": ids is None}
+    log.log(logging.INFO if ok else logging.WARNING, "raccolta %s part %s%s: %s (%s, %s rows) %s",
+            day, name, " (disk)" if ids is None else "", r.status, r.http_status, rows, r.message)
     await _remember(redis, result, ok, now)
     return result
+
+
+async def send_disk(redis: Any, http: httpx.AsyncClient, url: str, key: str, now: datetime,
+                    headers: dict[str, str] | None, out: dict[str, list], sessionmaker: Any = None) -> None:
+    """The parts on disk, in arrival order: a confirmed one is deleted; an unreachable Sestante or a refused key
+    ends the pass; another failure leaves that file for the next pass and goes on. A file refused for good (a 4xx
+    that does not end the pass) is recorded, and alerted after an hour (`raccolta_disco.note_answer`, M6)."""
+    from smtrading.neurograph import raccolta_disco
+
+    for f in raccolta_disco.disk_parts(raccolta_disco.coda_dir()):
+        parsed = raccolta_disco.parse_name(f.name)
+        if parsed is None:
+            continue
+        name, day = parsed
+        try:
+            body = await asyncio.to_thread(f.read_bytes)
+        except OSError:
+            log.warning("raccolta: disk part %s not readable", f.name, exc_info=True)
+            continue
+        result = await _send(redis, http, url, key, day, name, body, body.count(b"\n") + 1, now, headers, None)
+        out["sent"].append(result)
+        http_status = result["http"] or 0
+        if result["esito"] == CONFIRMED or (not result["stop"] and 400 <= http_status < 500):
+            await raccolta_disco.note_answer(
+                redis, f.name, now, None if result["esito"] == CONFIRMED else f"{http_status}: {result['messaggio']}",
+                sessionmaker=sessionmaker)
+        if result["esito"] == CONFIRMED:
+            try:
+                await asyncio.to_thread(f.unlink)
+            except OSError:  # sent again next pass: Sestante keeps one copy (same rows = already present)
+                log.warning("raccolta: disk part %s sent but not deleted", f.name, exc_info=True)
+        elif result["stop"]:
+            return
 
 
 async def refresh_mirror(sessionmaker: async_sessionmaker[AsyncSession], redis: Any,
@@ -147,12 +190,20 @@ async def run_raccolta(now: datetime, *, sessionmaker: async_sessionmaker[AsyncS
                        http: httpx.AsyncClient, redis: Any, settings=None) -> dict | None:
     """One pass (see the module doc): None without a key or with the setting off, else
     {"sent": [one result per part]}."""
+    from smtrading.neurograph import raccolta_disco
+
     settings = settings or get_settings()
     value = None
     try:
         value = await refresh_mirror(sessionmaker, redis, settings)
     except Exception:  # the mirror is refreshed again next pass
         log.warning("raccolta: setting mirror not refreshed", exc_info=True)
+    stato = None
+    try:  # S2: the stream under its cap first, whatever the sending does
+        stato = await raccolta_disco.gestisci_coda(redis, now, sessionmaker=sessionmaker)
+    except Exception:
+        log.warning("raccolta: queue not checked", exc_info=True)
+    headers = raccolta_disco.headers_of(stato)
     key = _key(settings)
     if key is None or not (value or {}).get("on"):
         return None
@@ -163,6 +214,7 @@ async def run_raccolta(now: datetime, *, sessionmaker: async_sessionmaker[AsyncS
     out: dict[str, list] = {"sent": []}
     last = await redis.xrevrange(raccolta.STREAM, "+", "-", count=1)
     if not last:
+        await send_disk(redis, http, url, key, now, headers, out, sessionmaker)
         return out
     end = _s(last[0][0])
     held: set[date] = set()  # days with a failed part: their later records wait for the next pass
@@ -171,7 +223,7 @@ async def run_raccolta(now: datetime, *, sessionmaker: async_sessionmaker[AsyncS
 
     async def flush(p: _Part) -> bool:
         """Send `p`; False = the pass ends."""
-        result = await send_part(redis, http, url, key, p, now)
+        result = await send_part(redis, http, url, key, p, now, headers)
         out["sent"].append(result)
         if result["esito"] != CONFIRMED:
             held.add(p.day)
@@ -199,8 +251,9 @@ async def run_raccolta(now: datetime, *, sessionmaker: async_sessionmaker[AsyncS
         if len(page) < PAGE:
             break
         lo = "(" + _s(page[-1][0])
-    if part is not None:
-        await flush(part)
+    if part is not None and not await flush(part):
+        return out
+    await send_disk(redis, http, url, key, now, headers, out, sessionmaker)  # the stream first, then the disk
     return out
 
 
@@ -210,6 +263,11 @@ class NeurographRaccoltaJob:
                  check_s: float = CHECK_S, settings=None) -> None:
         self._sm, self._http, self._redis, self._clock = sessionmaker, http, redis, clock
         self._check_s, self._settings = check_s, settings
+        self._info: dict[str, Any] = {}
+
+    def info(self) -> dict[str, Any]:
+        """The queue with the last pass («Salute del sistema»: `avviso` makes the row «attenzione»)."""
+        return dict(self._info)
 
     async def tick(self) -> dict | None:
         try:
@@ -218,10 +276,38 @@ class NeurographRaccoltaJob:
         except Exception:
             log.exception("neurograph raccolta failed")
             return None
+        finally:
+            await self._read_info()
+
+    async def _read_info(self) -> None:
+        from smtrading.neurograph import raccolta_disco
+        try:
+            stato = await raccolta_disco.read_stato(self._redis) or {}
+        except Exception:  # noqa: BLE001  shown again next pass
+            stato = {}
+        info = {k: stato.get(k) for k in ("coda_redis_byte", "disco_pezzi", "disco_byte", "disco_libero_byte")
+                if k in stato}
+        avvisi = list(stato.get("avviso_motivi") or []) if stato.get("avviso") else []
+        if stato.get("avviso") and not avvisi:
+            avvisi.append("coda per il Sestante: avviso")
+        try:  # M6: disk parts refused for over an hour
+            refused = await raccolta_disco.refused_avviso(self._redis, self._clock())
+        except Exception:  # noqa: BLE001  shown again next pass
+            refused = None
+        if refused:
+            avvisi.append(refused)
+        if avvisi:
+            info["avviso"] = "; ".join(avvisi)
+        if stato.get("disco_fermo"):  # M2: «problema» while records beyond the cap are lost
+            info["errore"] = next((m for m in stato.get("avviso_motivi") or [] if "si perdono" in m),
+                                  "coda per il Sestante: disco quasi pieno, record persi")
+        if stato.get("persi"):
+            info["persi"] = stato["persi"]
+        self._info = info
 
     async def run(self) -> None:
         from smtrading.worker.jobstate import job_tick
         while True:
             await self.tick()
-            await job_tick()  # «Salute del sistema»: last pass
+            await job_tick(self._info)  # «Salute del sistema»: last pass, with the queue
             await asyncio.sleep(self._check_s)

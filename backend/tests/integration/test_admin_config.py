@@ -851,3 +851,58 @@ async def test_risk_profile_save_returns_name_warning(admin):
     r = await c.patch(f"/api/risk-profiles/{pid}", json={"name": "Sandbox"})
     assert r.json()["name"] == "Sandbox"
     assert r.json()["name_warning"] == "gli agenti vedranno questo nome"
+
+
+async def test_app_settings_giri_and_their_export(admin):
+    """E19 «giri semplici»: the control's switch and the «giri» export to Sestante, both OFF by
+    default (the main session switches them on at go-live); the worker reads them."""
+    from smtrading.giri.settings import giri_on, giri_since
+    from smtrading.neurograph.sender import _giri_from
+
+    c = admin.client
+    got = (await c.get("/api/settings/app")).json()
+    assert got["giri_controllati"] == {"on": False, "sempre": {
+        "risk_manager": ["09:00"], "portfolio_manager": ["09:05", "15:35", "22:15"]}}
+    assert got["neurograph_giri"] == {"on": False}
+    r = await c.put("/api/settings/app", json={"giri_controllati": {"on": True},
+                                               "neurograph_giri": {"on": True}})
+    assert r.status_code == 200, r.text
+    assert r.json()["giri_controllati"]["on"] is True and r.json()["neurograph_giri"] == {"on": True}
+    async with admin.sm() as s:
+        assert await giri_on(s) is True
+        assert await giri_since(s) is not None  # when it went on: earlier fires were Paperclip's
+        assert await _giri_from(s) is None  # on, but no controlled run yet
+    for bad in ({"giri_controllati": {"on": "si"}}, {"neurograph_giri": {"on": 1}}):
+        assert (await c.put("/api/settings/app", json=bad)).status_code == 400, bad
+    r = await c.put("/api/settings/app", json={"giri_controllati": {"on": False}})
+    assert r.json()["giri_controllati"]["on"] is False and r.json()["neurograph_giri"] == {"on": True}
+
+
+async def test_review_giri_switch_saved_again_keeps_when_it_went_on(admin):
+    """`since` marks the fires that were Paperclip's: saving `on: true` again must not drop it
+    (without it the fires of the last 15 minutes would be started again: a double run)."""
+    from smtrading.giri.settings import giri_since
+
+    c = admin.client
+    assert (await c.put("/api/settings/app", json={"giri_controllati": {"on": True}})).status_code == 200
+    async with admin.sm() as s:
+        first = await giri_since(s)
+    assert first is not None
+    assert (await c.put("/api/settings/app", json={"giri_controllati": {"on": True}})).status_code == 200
+    async with admin.sm() as s:
+        assert await giri_since(s) == first
+
+
+async def test_review_always_start_times(admin):
+    """(8) The «parte sempre» times: HH:MM per agent, saved and given back; a bad one refused."""
+    c = admin.client
+    r = await c.put("/api/settings/app", json={"giri_controllati": {
+        "sempre": {"risk_manager": ["09:00", "15:00"], "portfolio_manager": ["09:05", "22:15"]}}})
+    assert r.status_code == 200, r.text
+    assert r.json()["giri_controllati"]["sempre"] == {"risk_manager": ["09:00", "15:00"],
+                                                     "portfolio_manager": ["09:05", "22:15"]}
+    assert r.json()["giri_controllati"]["on"] is False
+    for bad in ({"risk_manager": ["9"]}, {"risk_manager": ["25:00"]}, {"ceo": ["09:00"]},
+                {"risk_manager": "09:00"}):
+        r = await c.put("/api/settings/app", json={"giri_controllati": {"sempre": bad}})
+        assert r.status_code in (400, 422), (bad, r.text)

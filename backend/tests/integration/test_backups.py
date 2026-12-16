@@ -36,6 +36,7 @@ class FakeRunner:
         self.dumps: list[Path] = []
         self.restored: list[tuple[str, str]] = []
         self.dropped: list[str] = []
+        self.list_error: str | None = None
 
     async def dump(self, target: Path) -> None:
         if self.dump_error:
@@ -66,6 +67,12 @@ class FakeRunner:
             raise BackupError(self.bars_error or self.dump_error)
         self.dumps.append(target)
         target.write_bytes(BARS_PAYLOAD)
+
+    async def tables(self, dump: Path) -> set[str]:
+        """`pg_restore --list` of a table copy: the table named by the file, when the file is a dump."""
+        if self.list_error:
+            raise BackupError(self.list_error)
+        return {dump.name.removesuffix(files.DUMP_SUFFIX)} if dump.read_bytes() == PAYLOAD else set()
 
 
 PC_PAYLOAD = b"PGDMP-paperclip-" + b"y" * 50_000
@@ -574,3 +581,140 @@ async def test_weekly_minute_bars_copy_failure_is_alerted_and_no_partition_is_no
     assert res["status"] == "non riuscito"
     assert (await _outbox(admin.sm))[-1].text.startswith(
         "💾 Copia settimanale delle candele al minuto non riuscita: bars_1m_y2026m12")
+
+
+# -- D1 (Matteo 15/12): price_ticks keeps 3 months; an older month goes only once it is verified in the backup --------
+
+PRUNE_NOW = datetime(2026, 12, 16, 4, 30, tzinfo=UTC)  # 05:30 in Rome
+
+
+async def _tick_partitions(admin, *months) -> list[str]:
+    from datetime import date
+
+    from sqlalchemy import text
+
+    from smtrading.storico import partitions
+    names = []
+    async with admin.sm() as s, s.begin():
+        for y, m in months:
+            await s.execute(text(partitions.month_ddl("price_ticks", date(y, m, 1))))
+            names.append(partitions.month_name("price_ticks", date(y, m, 1)))
+    return names
+
+
+async def _present(admin) -> set[str]:
+    from smtrading.storico import partitions
+    async with admin.sm() as s:
+        return {n for n in await partitions.existing(s) if n.startswith("price_ticks_y")}
+
+
+async def _drop(admin, names):
+    from sqlalchemy import text
+    async with admin.sm() as s, s.begin():
+        for n in names:
+            await s.execute(text(f"DROP TABLE IF EXISTS {n}"))
+
+
+def _copied(cfg, table, payload=PAYLOAD, where=None):
+    """A ticks copy of `table` in every destination (or only `where`), with its sidecar."""
+    for d in where or cfg.dirs:
+        f = d / service.TICKS_DIR / f"{table}{files.DUMP_SUFFIX}"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(payload)
+        files.write_sidecar(f, files.sha256_file(f))
+
+
+async def _record_copies(admin, *tables, status="ok"):
+    async with admin.sm() as s, s.begin():
+        state = await service.load_state(s)
+        state["ticks_dumps"] = [{"name": t, "at": "2026-11-01T03:30:00+00:00", "size_bytes": len(PAYLOAD),
+                                 "status": status, "error": None} for t in tables] + state["ticks_dumps"]
+        await service.save_state(s, state)
+
+
+async def test_ticks_older_than_3_months_are_dropped_only_once_verified_in_the_backup(admin, tmp_path, dests):
+    cfg = _cfg(tmp_path, list(dests))
+    for d in cfg.dirs:
+        d.mkdir(parents=True, exist_ok=True)
+    names = await _tick_partitions(admin, (2026, 5), (2026, 6), (2026, 7), (2026, 8), (2026, 9), (2026, 10))
+    m05, m06, m07, m08, m09, m10 = names
+    try:
+        # m05: copied and verified everywhere -> dropped; m06: no copy recorded; m07: recorded, but the OneDrive
+        # file differs from its sidecar; m08: recorded and in place, but the archive does not hold its data;
+        # m09 and m10: inside the 3 months kept (December, November, October, September), never touched
+        _copied(cfg, m05)
+        _copied(cfg, m07)
+        bad = cfg.dirs[1] / service.TICKS_DIR / f"{m07}{files.DUMP_SUFFIX}"
+        bad.write_bytes(PAYLOAD[:-1] + b"!")
+        _copied(cfg, m08, payload=b"PGDMP-other")
+        _copied(cfg, m09)
+        await _record_copies(admin, m05, m07, m08, m09)
+        runner = FakeRunner()
+        res = await service.run_ticks_prune(admin.sm, runner, cfg, now=PRUNE_NOW)
+        assert res["dropped"] == [m05]
+        assert [x["name"] for x in res["skipped"]] == [m06, m07, m08]
+        reasons = {x["name"]: x["reason"] for x in res["skipped"]}
+        assert "nessuna copia riuscita registrata" in reasons[m06]
+        assert "non corrisponde" in reasons[m07] and "onedrive" in reasons[m07].lower()
+        assert "non contiene i dati" in reasons[m08]
+        present = await _present(admin)
+        assert m05 not in present and {m06, m07, m08, m09, m10} <= present
+        async with admin.sm() as s:
+            state = await service.load_state(s)
+        assert state["last_ticks_prune"]["dropped"] == [m05] and len(state["last_ticks_prune"]["skipped"]) == 3
+        msgs = [o.text for o in await _outbox(admin.sm)]
+        assert any("non tolti" in t and m06 in t for t in msgs)
+        n_msgs = len(msgs)
+        # the same skipped months the next night: no new message (the health page keeps saying it)
+        res2 = await service.run_ticks_prune(admin.sm, runner, cfg, now=PRUNE_NOW)
+        assert res2["dropped"] == [] and len(res2["skipped"]) == 3
+        assert len(await _outbox(admin.sm)) == n_msgs
+        health = await _health_backup(admin)
+        assert any("price_ticks" in r and "non tolti" in r for r in health["reasons"])
+        # fixed: the copy of m07 is good again and m08's archive is right -> both dropped, m06 still waits
+        _copied(cfg, m07)
+        _copied(cfg, m08)
+        res3 = await service.run_ticks_prune(admin.sm, runner, cfg, now=PRUNE_NOW)
+        assert res3["dropped"] == [m07, m08] and [x["name"] for x in res3["skipped"]] == [m06]
+    finally:
+        await _drop(admin, names)
+
+
+async def test_ticks_prune_drops_nothing_when_a_destination_or_the_listing_is_missing(admin, tmp_path, dests):
+    cfg = _cfg(tmp_path, list(dests))
+    [m05] = await _tick_partitions(admin, (2026, 5))
+    try:
+        _copied(cfg, m05, where=[cfg.dirs[0]])  # only in the local folder
+        await _record_copies(admin, m05)
+        res = await service.run_ticks_prune(admin.sm, FakeRunner(), cfg, now=PRUNE_NOW)
+        assert res["dropped"] == [] and "manca" in res["skipped"][0]["reason"]
+        _copied(cfg, m05)
+        broken = FakeRunner()
+        broken.list_error = "pg_restore non disponibile"
+        res = await service.run_ticks_prune(admin.sm, broken, cfg, now=PRUNE_NOW)
+        assert res["dropped"] == [] and "pg_restore non disponibile" in res["skipped"][0]["reason"]
+        assert m05 in await _present(admin)
+        no_dirs = service.BackupConfig(dirs=[], tz="Europe/Rome", alembic_ini=INI)
+        res = await service.run_ticks_prune(admin.sm, FakeRunner(), no_dirs, now=PRUNE_NOW)
+        assert res["dropped"] == [] and m05 in await _present(admin)
+    finally:
+        await _drop(admin, [m05])
+
+
+async def test_ticks_prune_runs_once_a_night_from_the_service_tick(admin, tmp_path, dests, monkeypatch):
+    cfg = _cfg(tmp_path, list(dests))
+    calls = []
+
+    async def prune(sm, runner, cfg, *, now=None, mark=None):
+        calls.append((now, mark))
+        async with sm() as s, s.begin():
+            state = await service.load_state(s)
+            state.update(mark or {})
+            await service.save_state(s, state)
+        return {"dropped": [], "skipped": []}
+
+    monkeypatch.setattr(service, "run_ticks_prune", prune)
+    await service.tick(admin.sm, FakeRunner(), cfg, now=PRUNE_NOW)
+    await service.tick(admin.sm, FakeRunner(), cfg, now=PRUNE_NOW)
+    assert len(calls) == 1
+    assert calls[0][1] == {"scheduled_ticks_prune_for": datetime(2026, 12, 16, 4, 15, tzinfo=UTC).isoformat()}

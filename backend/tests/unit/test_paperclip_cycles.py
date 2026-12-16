@@ -56,7 +56,7 @@ def test_today_expected_against_done():
     # 09:00 and 10:00 Rome are past at 11:00 Rome, 15:00 is still to come
     assert (view["expected"], view["day_total"], view["done"], view["missing"]) == (2, 3, 1, 1)
     assert view["routines"] == [{"routine": "Ciclo mattina", "agent": "Portfolio Manager",
-                                 "expected": 2, "day_total": 3, "done": 1, "completed": 1}]
+                                 "expected": 2, "day_total": 3, "done": 1, "skipped": 0, "completed": 1}]
 
 
 def test_an_invalid_cron_is_reported_not_raised():

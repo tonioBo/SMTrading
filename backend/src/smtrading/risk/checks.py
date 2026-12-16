@@ -80,6 +80,10 @@ from smtrading.valuation.service import PortfolioValuation, mark_price, value_po
 
 EUR = "EUR"
 _PREC = 60
+# a buy in fractions of a unit (eToro): the broker's minimum position plus 5 % (the price
+# may move before the fill); without the broker's figure, 20 USD (15/12/2026)
+FRACTIONAL_MIN_MARGIN = Decimal("1.05")
+FRACTIONAL_MIN_FALLBACK_USD = Decimal(20)
 _LIMIT_TYPES = (OrderType.limit, OrderType.stop_limit)
 _STOP_TYPES = (OrderType.stop, OrderType.stop_limit)
 OWNED_MESSAGE = ("{symbol} è gestito da una regola automatica attiva su questo portafoglio: "
@@ -130,15 +134,16 @@ def _check_whitelist(profile: RiskProfile | None, instrument: Instrument) -> Non
 def _check_order_shape(
     instrument: Instrument, order_type: OrderType, qty: Decimal | None,
     notional: Decimal | None, limit_price: Decimal | None, stop_price: Decimal | None,
-    exact: bool = False,
+    exact: bool = False, lot: Decimal | None = None,
 ) -> None:
     """`exact`: the quantity is the whole long position on a broker that carries it
-    (`_exact_sell`): valid even when finer than the lot."""
+    (`_exact_sell`): valid even when finer than the lot. `lot`: the portfolio's lot
+    (`brokers.tradability.broker_lot`), the catalog's when None."""
     if (qty is None) == (notional is None):
         raise _Reject(ErrorCode.INVALID_ORDER, "exactly one of qty and notional is required")
     if qty is not None:
         if not exact:
-            validate_quantity(instrument, qty)
+            validate_quantity(instrument, qty, lot)
     elif not notional > 0:
         raise _Reject(ErrorCode.INVALID_ORDER, "notional must be positive")
     if order_type in _LIMIT_TYPES and limit_price is None:
@@ -162,6 +167,28 @@ async def _exact_sell(session: AsyncSession, portfolio: Portfolio, instrument: I
         return False
     link = await session.get(BrokerLink, portfolio.broker_link_id)
     return carries(qty, exact_step(link, instrument))
+
+
+async def _check_fractional_minimum(qs: QuoteSource, blot, ccy: str,
+                                    order_notional: Decimal) -> None:
+    """A buy in fractions of a unit (`broker_lot`: eToro, EU instruments) is worth at
+    least the broker's smallest position (`minPositionExposure`, USD) plus
+    FRACTIONAL_MIN_MARGIN for the price moving before the fill; when the broker did not
+    say it, FRACTIONAL_MIN_FALLBACK_USD (conservative: the demo answers 10 USD). Whole
+    units are not held to it (as before: eToro answers for them)."""
+    known = blot.min_exposure_usd
+    minimum = (known * FRACTIONAL_MIN_MARGIN if known is not None
+               else FRACTIONAL_MIN_FALLBACK_USD)
+    with localcontext() as ctx:
+        ctx.prec = _PREC
+        value_usd = order_notional * await qs.get_fx_rate(ccy, "USD")
+    if value_usd < minimum:
+        raise _Reject(
+            ErrorCode.INVALID_ORDER,
+            f"importo sotto il minimo del broker per una quantità frazionaria: almeno "
+            f"{minimum.quantize(Decimal('0.01'))} USD (questo ordine ne vale "
+            f"{value_usd.quantize(Decimal('0.01'))}); aumenta la quantità o usa unità intere",
+            {"reason": "broker_minimum", "min_usd": decimal_to_str(minimum)})
 
 
 def _kill_switch() -> _Reject:
@@ -378,9 +405,14 @@ async def _run(
     options_refusal = (await options_allowed(session, portfolio, profile)
                        if instrument.asset_class == AssetClass.us_option else None)
 
-    # 4-5: order shape, then the price estimate
+    # 4-5: order shape (in the lot of the portfolio's broker: eToro takes hundredths of
+    # the EU instruments it says fractional), then the price estimate
+    from smtrading.brokers.tradability import broker_lot
+
+    blot = await broker_lot(session, redis, portfolio, instrument)
     _check_order_shape(instrument, order_type, qty, notional, limit_price, stop_price,
-                       exact=await _exact_sell(session, portfolio, instrument, side, qty))
+                       exact=await _exact_sell(session, portfolio, instrument, side, qty),
+                       lot=blot.lot)
     price, quote = await _estimate_price(
         session, qs, portfolio=portfolio, instrument=instrument, side=side,
         order_type=order_type, limit_price=limit_price, stop_price=stop_price,
@@ -449,6 +481,9 @@ async def _run(
         ctx.prec = _PREC
         order_notional = quantize_money(qty * price, ccy)
         notional_eur = order_notional * to_eur
+    if (blot.fractional and side == OrderSide.buy and qty > 0
+            and floor_to_lot(qty, instrument.lot_size) != qty):
+        await _check_fractional_minimum(qs, blot, ccy, order_notional)
     max_order = profile.max_order_notional_eur if profile is not None else None
     if max_order is not None and notional_eur > max_order:
         raise _Reject(

@@ -92,6 +92,8 @@ TOOL_DEST: dict[str, str] = {
     # tools_portfolio: portfolio reads from the database
     "list_portfolios": _DB, "get_portfolio": _DB, "get_positions": _DB,
     "get_transactions": _DB, "get_performance": _DB, "get_risk_limits": _DB,
+    # tools_snapshot (E20): the same reads in one call, from the database
+    "get_snapshot": _DB,
     # tools_orders: the order engine (risk checks, cash, orders); plain reads of the
     # orders table answer from the database
     "check_tradable": _DB,  # the broker tradability kept by BrokerSync (brokers.tradability)
@@ -148,6 +150,8 @@ TOOL_DEST: dict[str, str] = {
     "get_sentiment": _DS, "get_news_world": _DS, "get_predictions": _DS,
     # tools_conference_call (uso n. 8): the calls' cards and requests, in SMTrading's own database
     "get_call_summary": _DB, "request_call_summary": _DB,
+    # tools_informazioni (16/12): central banks, insider trades, company links read by the job, in the database
+    "get_central_banks": _DB, "get_insider_trades": _DB, "get_company_links": _DB,
 }
 
 # the option tools (tools_options): listed only with the options switch on, so kept apart
@@ -175,7 +179,7 @@ _ORD, _MKT, _RSK, _RES, _DEC, _MSG = (f["key"] for f in FAMILIES)
 TOOL_FAMILY: dict[str, str] = {
     # portfolios and orders
     "list_portfolios": _ORD, "get_portfolio": _ORD, "get_positions": _ORD,
-    "get_transactions": _ORD, "get_performance": _ORD,
+    "get_transactions": _ORD, "get_performance": _ORD, "get_snapshot": _ORD,
     "check_tradable": _ORD, "preview_order": _ORD, "place_order": _ORD,
     "place_bracket_order": _ORD, "place_oco_order": _ORD, "modify_order": _ORD,
     "cancel_order": _ORD, "cancel_all_orders": _ORD, "close_position": _ORD,
@@ -190,6 +194,7 @@ TOOL_FAMILY: dict[str, str] = {
     "get_document_cards": _MKT,
     "get_macro": _MKT, "get_sentiment": _MKT, "get_news_world": _MKT,
     "get_predictions": _MKT, "get_social_mood": _MKT, "get_call_summary": _MKT, "request_call_summary": _MKT,
+    "get_central_banks": _MKT, "get_insider_trades": _MKT, "get_company_links": _MKT,
     "get_active_signals": _MKT, "get_triggered_alerts": _MKT, "list_watchlists": _MKT,
     "create_watchlist": _MKT, "add_to_watchlist": _MKT, "remove_from_watchlist": _MKT,
     "delete_watchlist": _MKT, "create_alert": _MKT, "list_alerts": _MKT, "delete_alert": _MKT,

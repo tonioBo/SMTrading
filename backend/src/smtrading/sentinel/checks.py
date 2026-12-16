@@ -201,7 +201,7 @@ def cycle_findings(state: dict[str, Any], now: datetime, tz: str,
         agent = names.get(r.get("agent_id") or "")
         who = f" ({agent})" if agent else ""
         for t in r.get("triggers") or []:
-            if not t.get("enabled"):
+            if not t.get("enabled") or t.get("giri"):  # a controlled routine: giri.vista.giri_findings
                 continue
             try:
                 fires = paperclip_cycles.fires(

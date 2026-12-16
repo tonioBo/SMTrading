@@ -77,6 +77,23 @@ async def test_values_are_the_last_snapshot_of_the_rome_day(db_session, world):
          "esposizione_eur": "60", "versamenti": {}}]
 
 
+async def test_the_real_money_portfolio_rows_say_reale(db_session, world):
+    """S1: the portfolio file tags a real-money portfolio (REA, RIT) «reale» like the other files."""
+    from smtrading.brokers.models import BrokerLink
+    live = BrokerLink(name=f"L-{uuid.uuid4().hex[:8]}", kind="etoro_live")
+    db_session.add(live)
+    await db_session.flush()
+    real = Portfolio(name=f"R-{uuid.uuid4().hex[:8]}", in_totals=False, neurograph_export=True,
+                     broker_link_id=live.id)
+    db_session.add(real)
+    await db_session.flush()
+    end = datetime(2034, 6, 10, 22, 0, tzinfo=UTC)
+    await _snap(db_session, real, end - timedelta(minutes=5), "50")
+    await _snap(db_session, world.flagged, end - timedelta(minutes=5), "7")
+    rows = _rows(await pf.build_rows(db_session, DAY, NIGHT), "valore", real, world.flagged)
+    assert {r["portafoglio"]: r["ambito"] for r in rows} == {real.name: "reale", world.flagged.name: "prova_intraday"}
+
+
 async def test_deposits_are_told_apart_from_gains(db_session, world):
     w = world
     cash = await get_or_create_account(db_session, portfolio_id=w.camp.id, asset="EUR", kind=AccountKind.cash)

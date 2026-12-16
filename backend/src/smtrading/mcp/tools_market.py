@@ -564,8 +564,9 @@ def register(mcp: MCPServer) -> None:
         your portfolios). An item the local model has read carries `classificazione`
         {tipo, grave, direzione, motivo, riassunto (Italian, ≤200 characters), titoli
         [{simbolo, ruolo, direzione}], simbolo_verificato, fatto_id, n_fonti,
-        classificata_at} (absent: not read yet): the model's opinion, not a fact; verify
-        the headline before acting. The same fact from several sources is one item
+        classificata_at, non_confermata + motivo_voce when it read the item as an unconfirmed
+        rumour: never decide on it} (absent: not read yet): the model's opinion, not a fact;
+        verify the headline before acting. The same fact from several sources is one item
         (`n_fonti`). solo_gravi=true: only the items it read as grave on these symbols
         (also as a secondary title), from the news SMTrading kept in the last 7 days
         (fewer tokens; summary null)."""

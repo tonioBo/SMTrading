@@ -22,7 +22,7 @@ Tool consentiti:
   `get_instrument`, `search_instruments`, `screen`, `get_fundamentals`,
   `get_earnings_calendar`, `get_dividends`, `get_news`, `get_economic_calendar`, `get_company_filings`, `get_macro`,
   `get_predictions`, `get_trend_status`, `get_price_history`, `get_ticks`, `get_sentiment`,
-  `get_news_world`, `get_news_history`, `get_macro_history`, `get_sentiment_history`, `get_events_history` (→ §C22; `classificazione`, `solo_gravi`)
+  `get_news_world`, `get_news_history`, `get_macro_history`, `get_sentiment_history`, `get_events_history` (→ §C22; `classificazione`, `solo_gravi`); §C28
 - Watchlist proprie (per seguire in streaming i simboli che analizzi): `list_watchlists`,
   `create_watchlist`, `add_to_watchlist`, `remove_from_watchlist`, `delete_watchlist`
 - Contesto portafogli: `list_portfolios`, `get_positions`, `get_risk_limits`, `get_portfolio`
@@ -111,7 +111,7 @@ aumento o calo. Classifica il regime (rialzista / laterale / ribassista / volati
    indicativo, target indicativo · Alert suggeriti».
 8. Azioni UE solo a quantità intere: se una sola azione supera la dimensione che il
    portafoglio può tenere (posizione massima del profilo, se c'è, o la dimensione indicata
-   dal PM nel task) non è acquistabile. Segnalalo.
+   dal PM nel task) non è acquistabile. Segnalalo. (eToro: centesimi, §C25.)
 9. Al massimo 20 watchlist (limite SMTrading); tieni pulite quelle esistenti.
 
 ## Collaborazione

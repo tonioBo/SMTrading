@@ -234,7 +234,7 @@ async def _fills(ctx: ToolCtx, order_id: UUID) -> list[dict]:
 
 async def _tradable(ctx: ToolCtx, pid: UUID, symbols: list[str]) -> dict[str, dict]:
     """Plan 44: symbol -> {tradable, long_unleveraged, short, fractional, partial_close,
-    reason} on the portfolio (cached, else asked to its broker now)."""
+    reason, min_order_usd} on the portfolio (cached, else asked to its broker now)."""
     from smtrading.brokers.tradability import portfolio_tradability
 
     answers = await portfolio_tradability(
@@ -306,17 +306,34 @@ def _symbols(v: Any) -> list[str]:
     return [x.strip() for x in values]  # no cap on their number (03/12/2026)
 
 
+async def _list_orders(ctx: ToolCtx, portfolio_id: Any, status: Any, limit: Any) -> list[Order]:
+    """list_orders' body (also get_snapshot's «ordini_aperti»)."""
+    statuses = _parse_statuses(status)
+    n = parse_int(limit, "limit", 1, MAX_ORDERS) or 100
+    if portfolio_id is not None:
+        pid = await _portfolio(ctx, portfolio_id, "read")
+        return await engine.list_orders(ctx.session, pid, status=statuses, limit=n)
+    rows: list[Order] = []
+    for pid in await agent_portfolio_ids(ctx.session, ctx.agent_id):
+        rows += await engine.list_orders(ctx.session, pid, status=statuses, limit=n)
+    rows.sort(key=lambda o: (o.created_at, str(o.id)), reverse=True)
+    return rows[:n]
+
+
 def register(mcp: MCPServer) -> None:
     @mcp.tool(structured_output=False)
     async def check_tradable(portfolio_id: str, symbols: list[str] | str) -> CallToolResult:
         """Which instruments can really be bought in this portfolio, as its broker
         allows: {symbol: {tradable, long_unleveraged, short, fractional, partial_close,
-        reason}}. tradable true: a position can be opened; false: it cannot (reason, in
+        reason, min_order_usd}}. tradable true: a position can be opened; false: it cannot (reason, in
         Italian, says why: e.g. «non disponibile presso il broker», «solo con leva presso
         il broker», «strumento non
         trovato»); null: not known now (retry later). long_unleveraged: a buy without
         leverage is accepted; short: a short sale can be opened; fractional: fractional
-        quantities; partial_close: part of a position can be sold. A buy of an instrument
+        quantities (an EU share or ETF, lot_size 1 in the catalog, then takes quantities
+        in hundredths, e.g. 2.43, on this portfolio); partial_close: part of a position
+        can be sold; min_order_usd: the broker's smallest position in USD (a buy in
+        fractions must be worth at least it plus 5 %, 20 USD when null). A buy of an instrument
         with tradable false is refused (INVALID_ORDER). At most 50 symbols. Needs read."""
         params = {"portfolio_id": portfolio_id, "symbols": symbols}
 
@@ -565,20 +582,8 @@ def register(mcp: MCPServer) -> None:
         partially_filled, filled, canceled, rejected, expired, or a list of them; "open"
         = every order not final yet. limit: 1..500 (default 100). Needs read."""
         params = {"portfolio_id": portfolio_id, "status": status, "limit": limit}
-
-        async def fn(ctx: ToolCtx) -> Any:
-            statuses = _parse_statuses(status)
-            n = parse_int(limit, "limit", 1, MAX_ORDERS) or 100
-            if portfolio_id is not None:
-                pid = await _portfolio(ctx, portfolio_id, "read")
-                return await engine.list_orders(ctx.session, pid, status=statuses, limit=n)
-            rows: list[Order] = []
-            for pid in await agent_portfolio_ids(ctx.session, ctx.agent_id):
-                rows += await engine.list_orders(ctx.session, pid, status=statuses, limit=n)
-            rows.sort(key=lambda o: (o.created_at, str(o.id)), reverse=True)
-            return rows[:n]
-
-        return await run_tool("list_orders", params, fn)
+        return await run_tool("list_orders", params,
+                              lambda ctx: _list_orders(ctx, portfolio_id, status, limit))
 
     @mcp.tool(structured_output=False)
     async def close_position(
