@@ -82,6 +82,9 @@ INSIDER_PER_PASSAGGIO = 30
 LEGAMI_FORMS = ("10-K", "20-F")
 LETTURA_TIMEOUT_S = 180.0
 NO_MODEL = "nessun modello scelto"
+# a rumour or an annual report whose answer was not valid is read once more a day later, then left
+TENTATIVI = 2
+RIPROVA_DOPO = timedelta(days=1)
 FERMI = ("spento", "modello locale spento", NO_MODEL)  # a part switched on again runs at once
 
 
@@ -241,48 +244,70 @@ class InformazioniJob:
             rows = (await s.execute(q)).all()
             done = set(await s.scalars(select(VoceNotizia.news_id).where(
                 VoceNotizia.news_id.in_([r[2] for r in rows])))) if rows else set()
-        letti = errori = sospette = 0
+            # an invalid answer of a day ago, tried once more (never a loop: TENTATIVI reads at most)
+            retry = (await s.execute(
+                select(VoceNotizia.news_id, NewsRow.title, NewsText.testo, VoceNotizia.tentativi)
+                .join(NewsRow, NewsRow.id == VoceNotizia.news_id)
+                .outerjoin(NewsText, NewsText.news_id == NewsRow.id)
+                .where(VoceNotizia.esito == "errore", VoceNotizia.tentativi < TENTATIVI,
+                       VoceNotizia.letto_at <= now - RIPROVA_DOPO, NewsRow.published_at >= since)
+                .order_by(VoceNotizia.letto_at).limit(VOCI_PER_PASSAGGIO))).all()
+        letti = errori = sospette = riprovate = 0
         stop: str | None = None
         last: tuple[datetime, int] | None = None
-        llm_cm = None
-        llm = None
+        held: list[Any] = []  # [the source's context, the source] once the model is needed
         # the rumour filter (regular expressions over up to VOCI_SCANSIONE texts) in a thread: the worker's loop also
         # serves the synthetic stops of real positions
         cand = await asyncio.to_thread(_sospette, [(r[2], r[3], r[4]) for r in rows], done)
+
+        async def leggi(news_id: int, title: str, testo: str | None, tentativi: int) -> bool:
+            """One reading stored (True: a valid answer); Fermo when the model does not answer."""
+            if not held:
+                prep = await self._prep("voci")
+                cm = gateway.use_source(prep, self._sm, self._redis)
+                held.extend([cm, await cm.__aenter__()])
+            llm = held[1]
+            text, secs, refused = await self._ask(llm, voci.request_body(llm.model, title, testo))
+            values: dict[str, Any] = {"news_id": news_id, "modello": llm.model, "versione": voci.PROMPT_VERSION,
+                                      "letto_at": now, "seconds": Decimal(str(round(secs, 2))),
+                                      "tentativi": tentativi, "non_confermata": None, "motivo": None, "errore": None}
+            try:
+                if refused:
+                    raise ValueError(refused)
+                flag, motivo = voci.parse_answer(text or "")
+                values.update(esito="ok", non_confermata=flag, motivo=motivo)
+            except ValueError as e:
+                values.update(esito="errore", errore=f"risposta non valida: {e}"[:300])
+            async with self._sm() as s:
+                await s.execute(insert(VoceNotizia).values(**values).on_conflict_do_update(
+                    index_elements=["news_id"], set_={k: v for k, v in values.items() if k != "news_id"}))
+                await s.commit()
+            return values["esito"] == "ok"
+
         try:
-            for c_id, c_at, news_id, title, testo in rows:
+            for news_id, title, testo, tentativi in retry:
+                try:
+                    ok = await leggi(news_id, title, testo, tentativi + 1)
+                except Fermo as e:
+                    stop = str(e)
+                    break
+                riprovate += 1
+                letti, errori = letti + ok, errori + (not ok)
+            for c_id, c_at, news_id, title, testo in ([] if stop else rows):
                 if news_id in cand:
                     sospette += 1
                     if letti + errori >= VOCI_PER_PASSAGGIO:
                         break
-                    if llm is None:
-                        prep = await self._prep("voci")
-                        llm_cm = gateway.use_source(prep, self._sm, self._redis)
-                        llm = await llm_cm.__aenter__()
                     try:
-                        text, secs, refused = await self._ask(llm, voci.request_body(llm.model, title, testo))
+                        ok = await leggi(news_id, title, testo, 1)
                     except Fermo as e:
                         stop = str(e)
                         break
-                    values: dict[str, Any] = {"news_id": news_id, "modello": llm.model,
-                                              "versione": voci.PROMPT_VERSION, "letto_at": now,
-                                              "seconds": Decimal(str(round(secs, 2)))}
-                    try:
-                        if refused:
-                            raise ValueError(refused)
-                        flag, motivo = voci.parse_answer(text or "")
-                        values.update(esito="ok", non_confermata=flag, motivo=motivo)
-                        letti += 1
-                    except ValueError as e:
-                        values.update(esito="errore", errore=f"risposta non valida: {e}"[:300])
-                        errori += 1
-                    async with self._sm() as s:
-                        await s.execute(insert(VoceNotizia).values(**values).on_conflict_do_nothing())
-                        await s.commit()
+                    letti, errori = letti + ok, errori + (not ok)
                 last = (c_at, c_id)
         finally:
-            if llm_cm is not None:
-                await llm_cm.__aexit__(None, None, None)
+            if held:
+                await held[0].__aexit__(None, None, None)
         if last is not None:
             mark = {"_dal": _iso(last[0]), "_id": last[1]}
         else:
@@ -290,7 +315,7 @@ class InformazioniJob:
         state["voci"] = {**(state.get("voci") or {}), **mark}
         if stop:
             raise Fermo(stop)
-        return {**mark, "lette": letti, "errori": errori, "sospette": sospette}
+        return {**mark, "lette": letti, "errori": errori, "sospette": sospette, "riprovate": riprovate}
 
     # --- dati macro --------------------------------------------------------------------------------------------------
     async def _dati_macro(self, now: datetime, state: dict[str, Any]) -> dict[str, Any]:
@@ -560,7 +585,7 @@ class InformazioniJob:
     async def _legami(self, now: datetime, state: dict[str, Any]) -> dict[str, Any]:
         async with self._sm() as s:
             symbols = [x for x in await servizio.simboli_tenuti(s) if sec_edgar.sec_symbol(x)]
-            done = dict((await s.execute(select(LetturaLegami.simbolo, LetturaLegami.documento))).all())
+            done = {r.simbolo: r for r in await s.scalars(select(LetturaLegami))}
             try:
                 sec = await gateway.prepare_source(s, sec_edgar.SecEdgar.name)
             except SMTError as e:
@@ -574,22 +599,29 @@ class InformazioniJob:
                     continue
                 except SourceError as e:
                     raise Fermo(_msg(e)) from None
-                if not filings or done.get(sym) == filings[0]["link"]:
+                if not filings:
                     continue
                 f = filings[0]
+                prev = done.get(sym)
+                same = prev is not None and prev.documento == f["link"]
+                # read once; an invalid answer once more a day later (TENTATIVI), never a loop
+                if same and not (prev.esito == "errore" and (prev.tentativi or 1) < TENTATIVI
+                                 and prev.letto_at <= now - RIPROVA_DOPO):
+                    continue
                 try:
                     doc = await src.document_text(f["link"])  # type: ignore[attr-defined]
                     raw = await asyncio.to_thread(html_to_text, doc)  # up to 3 MB: off the worker's loop
                     indice = legami.indice_nomi(await src.tickers())  # type: ignore[attr-defined]
                 except SourceError as e:
                     raise Fermo(_msg(e)) from None
-                return await self._legami_uno(sym, f, raw, indice, now)
+                return await self._legami_uno(sym, f, raw, indice, now,
+                                              (prev.tentativi or 1) + 1 if same else 1)  # type: ignore[union-attr]
         return {"titoli": len(symbols), "letti": 0}
 
     async def _legami_uno(self, sym: str, f: dict[str, Any], raw: str, indice: dict[str, str],
-                          now: datetime) -> dict[str, Any]:
+                          now: datetime, tentativi: int = 1) -> dict[str, Any]:
         testo = await asyncio.to_thread(legami.passaggi, raw)
-        lettura: dict[str, Any] = {"simbolo": sym, "documento": f["link"], "letto_at": now}
+        lettura: dict[str, Any] = {"simbolo": sym, "documento": f["link"], "letto_at": now, "tentativi": tentativi}
         found: dict[str, list[str]] = {r: [] for r in legami.RELAZIONI}
         if testo:
             prep = await self._prep("legami", LETTURA_TIMEOUT_S)

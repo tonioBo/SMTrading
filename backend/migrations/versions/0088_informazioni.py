@@ -110,6 +110,7 @@ def upgrade() -> None:
         sa.Column("documento", sa.String(1000), nullable=False),
         sa.Column("esito", sa.String(8), nullable=False),
         sa.Column("nomi", sa.SmallInteger(), nullable=False, server_default="0"),
+        sa.Column("tentativi", sa.SmallInteger(), nullable=False, server_default="1"),
         sa.Column("modello", sa.String(128), nullable=True),
         sa.Column("errore", sa.String(300), nullable=True),
         sa.Column("seconds", sa.Numeric(), nullable=True),
@@ -125,6 +126,7 @@ def upgrade() -> None:
         sa.Column("versione", sa.String(32), nullable=True),
         sa.Column("errore", sa.String(300), nullable=True),
         sa.Column("seconds", sa.Numeric(), nullable=True),
+        sa.Column("tentativi", sa.SmallInteger(), nullable=False, server_default="1"),
         sa.Column("letto_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.CheckConstraint("esito in ('ok', 'errore')", name="ck_info_voci_esito"),
     )

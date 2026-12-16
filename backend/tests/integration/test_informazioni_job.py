@@ -459,3 +459,73 @@ async def test_heavy_text_work_runs_off_the_event_loop(env, monkeypatch):
     out = await env.job().tick(solo=("voci", "legami"))
     assert out["voci"]["lette"] == 1 and out["legami"]["letti"] == 1
     assert all(seen.values()) and not any(any(v) for v in seen.values()), seen
+
+
+async def test_invalid_rumour_answer_is_tried_once_more_the_next_day(env):
+    await env.on("voci")
+    nid = await _news(env.sm, "Exclusive: Rivian weighs sale, sources say", at=NOW - timedelta(hours=1))
+    env.replies["voci"].append("not json")
+    await env.job().tick(solo=("voci",))
+    async with env.sm() as s:
+        row = await s.get(VoceNotizia, nid)
+        assert (row.esito, row.tentativi) == ("errore", 1)
+    await env.job(NOW + timedelta(hours=2)).tick(solo=("voci",))
+    assert len(env.llm) == 1  # not the same day
+    env.replies["voci"].append("still not json")
+    out = await env.job(NOW + timedelta(days=1, minutes=1)).tick(solo=("voci",))
+    assert len(env.llm) == 2 and out["voci"]["riprovate"] == 1
+    async with env.sm() as s:
+        row = await s.get(VoceNotizia, nid)
+        assert (row.esito, row.tentativi) == ("errore", 2)
+    await env.job(NOW + timedelta(days=2, minutes=2)).tick(solo=("voci",))
+    assert len(env.llm) == 2  # once more only: never a loop
+    # a retry that succeeds
+    nid2 = await _news(env.sm, "Rumour: Corvane reportedly near a deal", at=NOW + timedelta(days=2))
+    env.replies["voci"].append("{}")
+    await env.job(NOW + timedelta(days=2, hours=1)).tick(solo=("voci",))
+    env.replies["voci"].append('{"non_confermata": true, "motivo": "voce"}')
+    await env.job(NOW + timedelta(days=3, hours=1, minutes=1)).tick(solo=("voci",))
+    async with env.sm() as s:
+        row = await s.get(VoceNotizia, nid2)
+        assert (row.esito, row.tentativi, row.non_confermata, row.errore) == ("ok", 2, True, None)
+
+
+async def test_invalid_annual_report_answer_is_tried_once_more_the_next_day(env):
+    await env.on("legami")
+    env.web[TICKERS] = httpx.Response(200, json={"0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."}})
+    env.web[SUBS] = httpx.Response(200, json=_submissions([
+        ("10-K", "2026-10-31", "0000320193-26-000090", "aapl-20260927.htm")]))
+    env.web[f"{ARCH}/000032019326000090/aapl-20260927.htm"] = httpx.Response(
+        200, text="<p>We compete with Samsung Electronics in smartphones.</p>")
+    env.replies["legami"].append("not json")
+    await env.job().tick(solo=("legami",))
+    async with env.sm() as s:
+        lettura = await s.get(LetturaLegami, "AAPL")
+        assert (lettura.esito, lettura.tentativi) == ("errore", 1)
+    await env.job(NOW + timedelta(hours=2)).tick(solo=("legami",))
+    assert len(env.llm) == 1  # not the same day
+    env.replies["legami"].append(json.dumps({"fornitori": [], "clienti": [], "concorrenti": ["Samsung Electronics"]}))
+    out = await env.job(NOW + timedelta(days=1, minutes=1)).tick(solo=("legami",))
+    assert len(env.llm) == 2 and out["legami"]["letti"] == 1
+    async with env.sm() as s:
+        lettura = await s.get(LetturaLegami, "AAPL")
+        assert (lettura.esito, lettura.tentativi, lettura.nomi) == ("ok", 2, 1)
+    await env.job(NOW + timedelta(days=2, minutes=2)).tick(solo=("legami",))
+    assert len(env.llm) == 2
+
+
+async def test_annual_report_tried_twice_then_left(env):
+    await env.on("legami")
+    env.web[TICKERS] = httpx.Response(200, json={"0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."}})
+    env.web[SUBS] = httpx.Response(200, json=_submissions([
+        ("10-K", "2026-10-31", "0000320193-26-000090", "aapl-20260927.htm")]))
+    env.web[f"{ARCH}/000032019326000090/aapl-20260927.htm"] = httpx.Response(
+        200, text="<p>We compete with Samsung Electronics in smartphones.</p>")
+    env.replies["legami"] += ["bad", "bad again"]
+    await env.job().tick(solo=("legami",))
+    await env.job(NOW + timedelta(days=1, minutes=1)).tick(solo=("legami",))
+    await env.job(NOW + timedelta(days=2, minutes=2)).tick(solo=("legami",))
+    assert len(env.llm) == 2
+    async with env.sm() as s:
+        lettura = await s.get(LetturaLegami, "AAPL")
+        assert (lettura.esito, lettura.tentativi) == ("errore", 2)
