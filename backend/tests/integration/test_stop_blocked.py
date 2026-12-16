@@ -312,3 +312,56 @@ async def test_the_alert_reaches_telegram_as_a_real_money_alert(maker, redis, qs
         n = await s.scalar(select(func.count()).select_from(Activity).where(
             Activity.type == "live.stop_blocked"))
     assert n == 1
+
+
+# -- revisione indipendente 16/12 ------------------------------------------------------------
+
+async def test_a_held_stop_does_not_fire_once_the_price_is_back_above_it(maker, redis, qs):
+    """Revisione 16/12: the block is lifted after the price came back above the stop: the
+    stop stays watched (nothing handed to BrokerSync, no second alert) and fires only when
+    the price crosses it again."""
+    pid, link_id = await _real_portfolio_holding(maker, redis, qs)
+    oid = await _synthetic(maker, pid)
+    await _kill(maker, True)
+    await _tick(maker, redis, qs, "94.00", "94.10", "94.05")  # fired, held
+    assert _watched(await _order(maker, oid))
+    await _kill(maker, False)
+    await _tick(maker, redis, qs, "99.00", "99.10", "99.05")  # back above: nothing
+    await _sync_tick(maker, redis, qs)
+    o = await _order(maker, oid)
+    assert _watched(o), (o.status, o.broker_status, o.reject_code)
+    assert len(await _alerts(maker, oid)) == 1
+    await _tick(maker, redis, qs, "94.50", "94.60", "94.55")  # through it again
+    o = await _order(maker, oid)
+    assert o.status == OrderStatus.triggered and o.broker_link_id == link_id
+
+
+async def test_a_held_stop_while_its_oco_target_is_watched_never_sends_two_legs(
+        maker, redis, qs):
+    """Revisione 16/12: a held stop (kill switch) leaves its OCO target as it was; once the
+    switch is off only the stop is handed over and the target waits (oco_in_flight)."""
+    pid, link_id = await _real_portfolio_holding(maker, redis, qs)
+    oid = await _synthetic(maker, pid)
+    group = uuid.uuid4()
+    async with maker() as s:
+        (await s.get(Order, oid)).oco_group_id = group
+        t = Order(portfolio_id=pid, symbol="AAPL", side=OrderSide.sell, type=OrderType.limit,
+                  qty=TEN, limit_price=D("110.00"), status=OrderStatus.pending,
+                  synthetic=True, reduce_only=True, source="agent", agent_id="agent-1",
+                  oco_group_id=group)
+        s.add(t)
+        await s.commit()
+        tid = t.id
+    await _kill(maker, True)
+    await _tick(maker, redis, qs, "94.00", "94.10", "94.05")
+    await _sync_tick(maker, redis, qs)
+    assert _watched(await _order(maker, oid))
+    assert _watched(await _order(maker, tid))
+    await _kill(maker, False)
+    await _tick(maker, redis, qs, "94.00", "94.10", "94.05")
+    o, t = await _order(maker, oid), await _order(maker, tid)
+    assert o.broker_status == BrokerState.TO_SEND and o.broker_link_id == link_id
+    assert t.broker_link_id is None and t.status == OrderStatus.pending
+    await _tick(maker, redis, qs, "111.00", "111.10", "111.05")  # the target's price
+    t = await _order(maker, tid)
+    assert t.broker_link_id is None and t.broker_status is None  # suspended

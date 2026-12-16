@@ -454,3 +454,39 @@ async def test_recovery_a_lone_stop_at_alpaca_then_an_oco_never_double_sells(
     assert (await _order_row(maker, sl.id)).status == OrderStatus.canceled
     assert fake.alpaca.positions == {}
     assert await _reconciled_ok(maker, link_id, http)
+
+
+# -- revisione indipendente 16/12 ------------------------------------------------------------
+
+@pytest.mark.xfail(strict=True, reason=(
+    "revisione 16/12, minore: the share the entry buys after its stop fired is left "
+    "without an exit (the target is canceled by the stop's fill); the protection alarm "
+    "reports it within 5 minutes"))
+async def test_entry_filling_more_while_its_stop_sells_never_goes_short(
+        maker, redis, qs, alpaca):
+    """Revisione 16/12 (K3): the stop of the 1.5 shares fires and the entry's rest is being
+    canceled, but Alpaca fills 1 more share of the entry first (a race): nothing is sold
+    twice (no short at Alpaca, none here: asserted first) and what the entry bought after
+    the stop is still protected by an exit (the part that fails today)."""
+    fake, sync, e, _tp, _sl = await _partly_filled_bracket(maker, redis, qs, alpaca)
+    fake.price = D("478.00")
+    assert await _tick(maker, redis, qs, "478.00", "478.10") == 1
+    fake.alpaca_fill(e.broker_order_id, D("478.00"), qty=D(1))  # before the cancel
+    await _settle(sync)
+    await _settle(sync)
+    from sqlalchemy import select
+
+    from smtrading.positions.models import Position
+    async with maker() as s:
+        held = await s.scalar(select(Position.qty).where(
+            Position.portfolio_id == e.portfolio_id, Position.symbol == SYM)) or D(0)
+    broker = sum(fake.alpaca.positions.values(), D(0))
+    assert held >= 0 and broker >= 0, (held, broker)
+    assert held == broker, (held, broker)
+    async with maker() as s:
+        exits = list(await s.scalars(select(Order).where(
+            Order.portfolio_id == e.portfolio_id, Order.side == OrderSide.sell,
+            Order.status.in_((OrderStatus.pending, OrderStatus.triggered)))))
+    if held > 0:
+        assert sum(x.qty - x.filled_qty for x in exits if x.type == OrderType.stop) == held, (
+            held, [(x.type, x.qty, x.status) for x in exits])

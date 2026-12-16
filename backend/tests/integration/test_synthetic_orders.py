@@ -979,3 +979,58 @@ async def test_a_paper_stop_held_on_no_price_is_not_logged(maker, redis, qs, cap
         "AAPL", qs._quotes["AAPL"]) == 0
     assert (await _order(maker, stop)).status == OrderStatus.pending
     assert not [r for r in caplog.records if "no usable price" in r.getMessage()]
+
+
+# -- revisione indipendente 16/12 ------------------------------------------------------------
+
+async def test_after_a_partial_stop_the_target_closes_the_rest_once(maker, redis, qs, etoro):
+    """Revisione 16/12 (K3): the stop closes one of two positions; the price then turns and
+    the target (sized to the rest) fires: only one close for the rest reaches eToro, the
+    new stop of the rest is canceled, the position is flat here and at the broker."""
+    fake, http = etoro
+    pid, _ = await _portfolio(maker)
+    sync = _sync(maker, redis, qs, http)
+    await _two_positions(maker, redis, qs, pid, sync, fake)
+    stop, target = await _oco_protection(maker, qs, pid)
+    fake.etoro_fail_close_after = 1
+    fake.price = D("89")
+    await _tick(maker, redis, qs, "89.00", "89.10")
+    await _settle(sync)
+    assert await _position(maker, pid) == D(1)
+    (rest,) = [o.id for o in await _open_orders(maker, pid) if o.id not in (stop, target)]
+    fake.etoro_fail_close_after = None
+    fake.calls.clear()
+    fake.price = D("121")
+    await _tick(maker, redis, qs, "121.00", "121.10")
+    await _tick(maker, redis, qs, "121.00", "121.10")
+    await _settle(sync)
+    assert len([p for p in _sent(fake) if "/market-close-orders/" in p]) == 1
+    assert (await _order(maker, target)).status == OrderStatus.filled
+    assert (await _order(maker, rest)).status == OrderStatus.canceled
+    assert await _position(maker, pid) == 0 and _broker_units(fake) == 0
+    assert await _open_orders(maker, pid) == []
+
+
+async def test_a_partial_stop_with_the_price_through_it_sells_the_rest_once(
+        maker, redis, qs, etoro):
+    """Revisione 16/12 (K3): the price stays through the stop: the rest's stop fires at
+    the next tick and sells exactly the rest (never more than held: no short)."""
+    fake, http = etoro
+    pid, _ = await _portfolio(maker)
+    sync = _sync(maker, redis, qs, http)
+    await _two_positions(maker, redis, qs, pid, sync, fake)
+    _stop, _target = await _oco_protection(maker, qs, pid)
+    fake.etoro_fail_close_after = 1
+    fake.price = D("89")
+    await _tick(maker, redis, qs, "89.00", "89.10")
+    await _settle(sync)
+    fake.etoro_fail_close_after = None
+    for _ in range(3):  # several ticks and passes through the stop
+        await _tick(maker, redis, qs, "88.00", "88.10")
+        await _settle(sync)
+    assert await _position(maker, pid) == 0 and _broker_units(fake) == 0
+    async with maker() as s:
+        sold = sum(o.filled_qty for o in await s.scalars(select(Order).where(
+            Order.portfolio_id == pid, Order.side == OrderSide.sell)))
+    assert sold == TWO
+    assert await _open_orders(maker, pid) == []
