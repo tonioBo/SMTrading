@@ -246,9 +246,12 @@ class InformazioniJob:
         last: tuple[datetime, int] | None = None
         llm_cm = None
         llm = None
+        # the rumour filter (regular expressions over up to VOCI_SCANSIONE texts) in a thread: the worker's loop also
+        # serves the synthetic stops of real positions
+        cand = await asyncio.to_thread(_sospette, [(r[2], r[3], r[4]) for r in rows], done)
         try:
             for c_id, c_at, news_id, title, testo in rows:
-                if news_id not in done and voci.sospetta(title, testo):
+                if news_id in cand:
                     sospette += 1
                     if letti + errori >= VOCI_PER_PASSAGGIO:
                         break
@@ -463,7 +466,7 @@ class InformazioniJob:
                             body = await self._get(http, doc.link, cache)
                             if body is None:
                                 raise ValueError("robots.txt non lo permette")
-                            testo = html_to_text(body.decode("utf-8", errors="replace"))
+                            testo = await asyncio.to_thread(html_to_text, body.decode("utf-8", errors="replace"))
                         except Exception as e:  # noqa: BLE001  the page waits for the next pass
                             await self._banca_store(doc.id, {"tentativi": doc.tentativi + 1,
                                                              "errore": f"pagina non letta: {type(e).__name__}"},
@@ -575,7 +578,8 @@ class InformazioniJob:
                     continue
                 f = filings[0]
                 try:
-                    raw = html_to_text(await src.document_text(f["link"]))  # type: ignore[attr-defined]
+                    doc = await src.document_text(f["link"])  # type: ignore[attr-defined]
+                    raw = await asyncio.to_thread(html_to_text, doc)  # up to 3 MB: off the worker's loop
                     indice = legami.indice_nomi(await src.tickers())  # type: ignore[attr-defined]
                 except SourceError as e:
                     raise Fermo(_msg(e)) from None
@@ -584,7 +588,7 @@ class InformazioniJob:
 
     async def _legami_uno(self, sym: str, f: dict[str, Any], raw: str, indice: dict[str, str],
                           now: datetime) -> dict[str, Any]:
-        testo = legami.passaggi(raw)
+        testo = await asyncio.to_thread(legami.passaggi, raw)
         lettura: dict[str, Any] = {"simbolo": sym, "documento": f["link"], "letto_at": now}
         found: dict[str, list[str]] = {r: [] for r in legami.RELAZIONI}
         if testo:
@@ -616,6 +620,11 @@ class InformazioniJob:
             await s.execute(insert(LetturaLegami).values(**lettura).on_conflict_do_update(
                 index_elements=["simbolo"], set_={k: v for k, v in lettura.items() if k != "simbolo"}))
             await s.commit()
+
+
+def _sospette(rows: list[tuple[int, str, str | None]], done: set[int]) -> set[int]:
+    """The news ids (not read yet) whose headline or text look like a rumour (`voci.sospetta`)."""
+    return {nid for nid, title, testo in rows if nid not in done and voci.sospetta(title, testo)}
 
 
 def _d(v: Any) -> date | None:

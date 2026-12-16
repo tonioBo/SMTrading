@@ -424,3 +424,38 @@ async def test_links_from_the_annual_report_once_names_checked(env):
     gravi = dto["notizie_gravi_legati"]
     assert len(gravi) == 1 and gravi[0]["legato"] == "TSM" and gravi[0]["relazione"] == "fornitore"
     assert tutti["notizie_gravi_legati"][0]["simbolo"] == "AAPL"
+
+
+# --- review 16/12 ----------------------------------------------------------------------------------------------------
+async def test_heavy_text_work_runs_off_the_event_loop(env, monkeypatch):
+    """The 10-K to text, its passages and the rumour filter run in a thread: the worker's loop also serves the
+    synthetic stops of real positions."""
+    import threading
+
+    from smtrading.informazioni import legami as legami_mod
+    from smtrading.informazioni import voci as voci_mod
+
+    seen: dict[str, list[bool]] = {"html": [], "passaggi": [], "sospetta": []}
+
+    def spy(name, fn):
+        def wrapped(*a, **k):
+            seen[name].append(threading.current_thread() is threading.main_thread())
+            return fn(*a, **k)
+        return wrapped
+
+    monkeypatch.setattr(info_job, "html_to_text", spy("html", info_job.html_to_text))
+    monkeypatch.setattr(legami_mod, "passaggi", spy("passaggi", legami_mod.passaggi))
+    monkeypatch.setattr(voci_mod, "sospetta", spy("sospetta", voci_mod.sospetta))
+    await env.on("voci", "legami")
+    await _news(env.sm, "Halvern in talks to buy Corvane, people familiar with the matter said",
+                at=NOW - timedelta(hours=1))
+    env.replies["voci"].append('{"non_confermata": true, "motivo": "fonti anonime"}')
+    env.web[TICKERS] = httpx.Response(200, json={"0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."}})
+    env.web[SUBS] = httpx.Response(200, json=_submissions([
+        ("10-K", "2026-10-31", "0000320193-26-000090", "aapl-20260927.htm")]))
+    env.web[f"{ARCH}/000032019326000090/aapl-20260927.htm"] = httpx.Response(
+        200, text="<p>We compete with Samsung Electronics in smartphones.</p>")
+    env.replies["legami"].append(json.dumps({"fornitori": [], "clienti": [], "concorrenti": ["Samsung Electronics"]}))
+    out = await env.job().tick(solo=("voci", "legami"))
+    assert out["voci"]["lette"] == 1 and out["legami"]["letti"] == 1
+    assert all(seen.values()) and not any(any(v) for v in seen.values()), seen
