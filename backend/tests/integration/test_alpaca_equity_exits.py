@@ -316,6 +316,68 @@ async def test_bracket_stop_sells_everything_and_cancels_the_target(
     assert await _reconciled_ok(maker, link_id, http)
 
 
+# -- an entry filled in part (K3, review 15/12 area 6 point 8; from fix/stop-quote-1512) -----
+
+async def _partly_filled_bracket(maker, redis, qs, alpaca):
+    fake, http = alpaca
+    pid, _ = await _portfolio(maker)
+    sync = _sync(maker, redis, qs, http)
+    entry, tp, sl = await _bracket(maker, redis, qs, pid, D(4))
+    await _settle(sync)
+    e = await _order_row(maker, entry.id)
+    fake.alpaca_fill(e.broker_order_id, D("503.02"), qty=D("1.5"))
+    await _settle(sync)
+    e = await _order_row(maker, entry.id)
+    assert (e.status, e.filled_qty) == (OrderStatus.partially_filled, D("1.5"))
+    return fake, sync, e, tp, sl
+
+
+async def test_a_partly_filled_entry_protects_the_filled_part_at_once(maker, redis, qs, alpaca):
+    """A limit entry that fills 1.5 of 4 and keeps working (all day, gtc): the 1.5 shares
+    bought had no stop until the entry was over. Its exits are active at once for what
+    filled, and follow the entry as it fills."""
+    fake, sync, e, tp, sl = await _partly_filled_bracket(maker, redis, qs, alpaca)
+    for child in (tp, sl):
+        c = await _order_row(maker, child.id)
+        assert (c.status, c.qty, c.synthetic, c.broker_link_id) == (
+            OrderStatus.pending, D("1.5"), True, None)
+    fake.alpaca_fill(e.broker_order_id, D("503.02"))  # the rest
+    await _settle(sync)
+    assert (await _order_row(maker, e.id)).status == OrderStatus.filled
+    for child in (tp, sl):
+        c = await _order_row(maker, child.id)
+        assert (c.status, c.qty, c.broker_link_id) == (OrderStatus.pending, D(4), None)
+
+
+async def test_a_stop_fired_on_a_partly_filled_entry_cancels_its_rest(maker, redis, qs, alpaca):
+    """The stop of the 1.5 shares fires: the entry's rest is canceled at Alpaca (its limit,
+    now above the market, would buy the other 2.5 at once with no stop left)."""
+    fake, sync, e, tp, sl = await _partly_filled_bracket(maker, redis, qs, alpaca)
+    fake.price = D("478.00")
+    assert await _tick(maker, redis, qs, "478.00", "478.10") == 1
+    assert (await _order_row(maker, e.id)).broker_status == BrokerState.CANCEL_REQUESTED
+    await _settle(sync)
+    e = await _order_row(maker, e.id)
+    assert (e.status, e.filled_qty) == (OrderStatus.canceled, D("1.5"))
+    s_ = await _order_row(maker, sl.id)
+    assert (s_.status, s_.filled_qty) == (OrderStatus.filled, D("1.5"))
+    assert (await _order_row(maker, tp.id)).status == OrderStatus.canceled
+    assert fake.alpaca.positions == {}
+
+
+async def test_canceling_a_partly_filled_entry_keeps_the_exits_of_what_filled(
+        maker, redis, qs, alpaca):
+    _, sync, e, tp, sl = await _partly_filled_bracket(maker, redis, qs, alpaca)
+    async with maker() as s:
+        await cancel_order(s, e.id, by="agent")
+        await s.commit()
+    await _settle(sync)
+    assert (await _order_row(maker, e.id)).status == OrderStatus.canceled
+    for child in (tp, sl):
+        c = await _order_row(maker, child.id)
+        assert (c.status, c.qty) == (OrderStatus.pending, D("1.5"))
+
+
 # -- OCO placed on a position ---------------------------------------------------------------
 
 async def _buy(maker, redis, qs, pid, sync) -> None:

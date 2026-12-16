@@ -1377,10 +1377,14 @@ async def cancel_orders(session: AsyncSession, orders: list[Order], *, by: str) 
 
 
 async def cancel_order(session: AsyncSession, order_id: UUID, *, by: str) -> Order:
-    """Cancel an open order; a bracket entry takes its open children with it."""
+    """Cancel an open order; a bracket entry takes its open children with it, unless it
+    filled in part: they protect what it bought (review 15/12), sized to it at its end."""
     order = await _lock_order(session, order_id)
     if order.status not in OPEN_STATUSES:
         raise _invalid(f"cannot cancel a {order.status} order", order_id=order.id)
+    if order.filled_qty and order.filled_qty > 0:
+        await _cancel(session, [order], by)
+        return order
     children = list(
         await session.scalars(
             select(Order)

@@ -226,18 +226,25 @@ class FakeLiveBroker:
         held = self.alpaca.positions.get(symbol, Decimal(0))
         return Decimal(self._alpaca_position(symbol, held)["qty_available"])
 
-    def alpaca_fill(self, order_id: str, price: Decimal | None = None) -> None:
-        """Fill a resting Alpaca order now (a crypto one pays the maker fee)."""
+    def alpaca_fill(self, order_id: str, price: Decimal | None = None,
+                    qty: Decimal | None = None) -> None:
+        """Fill a resting Alpaca order now (a crypto one pays the maker fee); `qty`: only
+        that much more of it (partially_filled until all of it)."""
         with self._lock:
             o = self.alpaca.orders[order_id]
-            qty = Decimal(o["qty"]) - Decimal(o["filled_qty"])
+            done = Decimal(o["filled_qty"])
+            left = Decimal(o["qty"]) - done
+            qty = left if qty is None else min(qty, left)
             fill = price if price is not None else self.price
             if "/" in o["symbol"]:
                 self._alpaca_crypto(o["symbol"], o["side"], qty, fill, taker=False)
             else:
                 self._fill(self.alpaca, o["symbol"], qty if o["side"] == "buy" else -qty)
-            o.update(status="filled", filled_qty=o["qty"], filled_avg_price=_num(fill),
-                     filled_at=_now(), updated_at=_now())
+            avg = fill if done == 0 else (
+                Decimal(o["filled_avg_price"]) * done + fill * qty) / (done + qty)
+            o.update(status="filled" if qty == left else "partially_filled",
+                     filled_qty=_num(done + qty), filled_avg_price=_num(avg),
+                     filled_at=_now() if qty == left else None, updated_at=_now())
 
     def alpaca_charge_fee(self, day: str, amount: Decimal, sub_type: str = "REG",
                           posted: str | None = None) -> str:
@@ -359,7 +366,7 @@ class FakeLiveBroker:
             if method == "GET":
                 return httpx.Response(200, json=o)
             if method == "DELETE":
-                if o["status"] != "new":
+                if o["status"] not in ("new", "partially_filled"):
                     return httpx.Response(422, json={"message": "order is not cancelable"})
                 o["status"] = "canceled"
                 return httpx.Response(204)

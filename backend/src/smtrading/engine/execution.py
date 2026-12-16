@@ -278,6 +278,8 @@ async def hand_to_broker(session: AsyncSession, order: Order, link_id: UUID) -> 
     order.broker_link_id = link_id
     order.broker_status = BrokerState.TO_SEND
     order.updated_at = datetime.now(UTC)
+    if order.synthetic:
+        await _stop_entry_rest(session, order)
     return True
 
 
@@ -601,6 +603,74 @@ async def _follow_partial(session: AsyncSession, order: Order, held: Decimal, *,
                 sibling.updated_at = now
         elif final:
             _cancel_sibling(session, sibling, now)
+
+
+def _exits_query(order: Order):
+    return (
+        select(Order)
+        .where(Order.parent_id == order.id, Order.synthetic.is_(True),
+               Order.broker_link_id.is_(None), Order.filled_qty == 0)
+        .order_by(Order.created_at, Order.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+async def _released_exits(session: AsyncSession, order: Order) -> list[Order]:
+    """The synthetic bracket exits of `order` already active (released by a partial fill)."""
+    return list(await session.scalars(
+        _exits_query(order).where(Order.status == OrderStatus.pending)))
+
+
+async def _cover_filled_part(session: AsyncSession, order: Order,
+                             exits: list[Order] | None) -> None:
+    """K3 (review 15/12 area 6 point 8; from fix/stop-quote-1512): a bracket entry filled in
+    part at the broker and still working (a limit, all day) left what it bought without a
+    stop until it was over. Its synthetic exits (kept and watched here) are active at once
+    for what it filled, as one OCO group, and follow it as it fills. `exits`: those to
+    resize (None: every held or active one that is still watched here and untouched).
+    Exits sent to the broker with the entry still wait for its end (resizing them there is
+    a replace)."""
+    if exits is None:
+        exits = list(await session.scalars(_exits_query(order).where(
+            Order.status.in_((OrderStatus.held, OrderStatus.pending)))))
+    if not exits:
+        return
+    credited = await credited_qty(session, order)  # net of a fee kept in the asset
+    size = floor_to_lot(min(order.filled_qty, credited) if credited > 0 else order.filled_qty,
+                        await lot_of(session, order.symbol))
+    if size <= 0:
+        return
+    now = datetime.now(UTC)
+    group = next((e.oco_group_id for e in exits if e.oco_group_id is not None), uuid.uuid4())
+    log.info("entry %s filled %s of %s: its exits cover %s", order.id, order.filled_qty,
+             order.qty, size)
+    for exit_ in exits:
+        exit_.status = OrderStatus.pending
+        exit_.oco_group_id = group
+        exit_.qty = size
+        exit_.updated_at = now
+    queue_track(session, order.symbol, "orders")
+
+
+async def _stop_entry_rest(session: AsyncSession, exit_: Order) -> None:
+    """A synthetic exit fires while its bracket entry is still working (filled in part):
+    the entry's rest is canceled (at the broker: cancel requested), else its limit, now
+    on the other side of the market, would open again what the exit closes, unprotected."""
+    if exit_.parent_id is None:
+        return
+    entry = (await session.execute(
+        select(Order).where(Order.id == exit_.parent_id).with_for_update()
+        .execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if entry is None or entry.status not in OPEN_STATUSES:
+        return
+    if entry.broker_status == BrokerState.CANCEL_REQUESTED:
+        return
+    from smtrading.engine.service import cancel_orders  # service imports this module
+
+    log.info("order %s fired: the rest of its entry %s is canceled", exit_.id, entry.id)
+    await cancel_orders(session, [entry], by="system")
 
 
 _REST_TYPES = (OrderType.stop, OrderType.stop_limit, OrderType.trailing_stop, OrderType.limit)
@@ -1117,11 +1187,15 @@ async def execute_fill(
     session.add(fill)
     _advance(order, progress, price, final=final or fill_qty is None)
     if order.status == OrderStatus.filled:
+        released = await _released_exits(session, order)  # active since a partial fill
         await activate_linked(
             session, order,
             exit_qty=None if progress_qty is None else await credited_qty(session, order))
+        await _cover_filled_part(session, order, released)
     elif order.synthetic:  # plan 29 (A): its siblings follow what is left
         await _follow_partial(session, order, after, final=False, now=datetime.now(UTC))
+    if order.status == OrderStatus.partially_filled:
+        await _cover_filled_part(session, order, None)
     if held != 0 and position.qty == 0:  # flat: no exit is left to protect anything
         await _cancel_orphan_exits(session, order, datetime.now(UTC))
     await session.flush()
