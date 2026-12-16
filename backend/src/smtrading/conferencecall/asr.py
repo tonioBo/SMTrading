@@ -9,11 +9,12 @@ calls wait in the queue), `model` (default DEFAULT_MODEL), `timeout_s` (default 
 serves it as any other model) and raises AsrUnavailable on any failure (plain Italian, never the address); `stato` never raises and never
 sends audio (`/health`, then `/v1/models`).
 
-The bus (SMMesh, `mesh`: the connector `smmesh` on with its key, `smmesh.load`): the transcription goes FIRST to the
-PC's node (same multipart, the project's key, `normale` / 900 s, no regista turn), back to `base_url` and the regista
-only when the node does not take the connection; any answer of the node stands (503 queue_timeout / no_node_available,
-401/403, 429: AsrUnavailable, the job retries later). With the bus on, the client is «configurato» without a
-`base_url` too. `stato` reads the node's `/v1/models` (the model listed)."""
+The bus (SMMesh, `mesh`: the connector `smmesh` on with its key, `smmesh.load`): the transcription goes ONLY to the
+PC's node (same multipart, the project's key, `normale` / 900 s, no regista turn), NEVER back to `base_url` and the
+regista (owner's decision of 16/12 23:05): the node not taking the connection is AsrUnavailable as any other answer
+of the node (503 queue_timeout / no_node_available, 401/403, 429): the call stays queued and the job retries after
+its pause. With the bus on, the client is «configurato» without a `base_url` too. `stato` reads only the node's
+`/v1/models` (the model listed; the node not reachable: «non disponibile», never `base_url`)."""
 
 from dataclasses import dataclass
 from typing import Any
@@ -69,7 +70,8 @@ class AsrClient:
         return self.config.base_url is not None or self.mesh is not None
 
     async def _via_bus(self, mesh: smmesh.Mesh, data: dict[str, str], filename: str, audio: bytes) -> httpx.Response:
-        """The node's answer (200 only); NodoSpento when it does not take the connection; AsrUnavailable otherwise."""
+        """The node's answer (200 only); AsrUnavailable otherwise (the node not reachable included: never a
+        fallback)."""
         _prio, wait = smmesh.priorita(LAVORO)
         try:
             r = await smmesh.con_battito(self.http.post(  # up to Max-Wait in the node's queue: the job beats
@@ -79,7 +81,7 @@ class AsrClient:
         except httpx.HTTPError as e:  # never the URL nor the key
             err = smmesh.failure(e)
             if isinstance(err, smmesh.NodoSpento):
-                raise err from None
+                raise AsrUnavailable(f"riconoscimento vocale: {smmesh.NODO_NON_RAGGIUNGIBILE}") from None
             raise AsrUnavailable(f"riconoscimento vocale: {err}") from None
         if r.status_code < 400:
             return r
@@ -99,16 +101,9 @@ class AsrClient:
         data = {"model": self.config.model, "response_format": "json"}
         if language:
             data["language"] = language
-        r = None
-        if self.mesh is not None:
-            try:
-                r = await self._via_bus(self.mesh, data, filename, audio)
-            except smmesh.NodoSpento as e:
-                if self.config.base_url is None:
-                    raise AsrUnavailable(f"riconoscimento vocale: {e}") from None
-        if r is None:
-            r = await self._direct(data, filename, audio)
-        return self._text(r)
+        if self.mesh is not None:  # only the node, never base_url
+            return self._text(await self._via_bus(self.mesh, data, filename, audio))
+        return self._text(await self._direct(data, filename, audio))
 
     async def _direct(self, data: dict[str, str], filename: str, audio: bytes) -> httpx.Response:
         try:
@@ -138,12 +133,8 @@ class AsrClient:
         """{configurato, disponibile, errore}; never raises."""
         if not self.configurato:
             return {"configurato": False, "disponibile": False, "errore": "non configurato"}
-        if self.mesh is not None:
-            out = await self._stato_bus(self.mesh)
-            if out is not None:
-                return out
-            if self.config.base_url is None:
-                return {"configurato": True, "disponibile": False, "errore": "SMMesh non risponde"}
+        if self.mesh is not None:  # only the node, never base_url
+            return await self._stato_bus(self.mesh)
         errore = None
         for path in ("/health", "/v1/models"):
             try:
@@ -157,13 +148,13 @@ class AsrClient:
                 break
         return {"configurato": True, "disponibile": False, "errore": errore}
 
-    async def _stato_bus(self, mesh: smmesh.Mesh) -> dict[str, Any] | None:
-        """The node's `/v1/models` (the model listed for the project); None when the node is off."""
+    async def _stato_bus(self, mesh: smmesh.Mesh) -> dict[str, Any]:
+        """The node's `/v1/models` (the model listed for the project); «non disponibile» when the node is off."""
         try:
             r = await self.http.get(f"{mesh.url}/v1/models", headers=mesh.headers(),
                                     timeout=httpx.Timeout(STATUS_TIMEOUT_S, connect=smmesh.CONNECT_TIMEOUT_S))
         except smmesh.CONNECT_ERRORS:
-            return None
+            return {"configurato": True, "disponibile": False, "errore": smmesh.NODO_NON_RAGGIUNGIBILE}
         except httpx.HTTPError as e:
             return {"configurato": True, "disponibile": False, "errore": f"SMMesh non risponde ({type(e).__name__})"}
         if r.status_code >= 400:

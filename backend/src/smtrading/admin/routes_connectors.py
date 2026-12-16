@@ -193,9 +193,11 @@ async def test_connector(name: str, session: DbSession, redis: RedisClient) -> d
                if not config.get(k)]
     if missing:
         raise _invalid("config", "configurazione incompleta: inserisci " + _and(missing))
+    source = name in DATA_SOURCES
+    if source:  # what the source takes from other settings, as its jobs get it (the local model: the GPU's bus)
+        config = {**config, **(await cls.session_config(session))}
     secrets = secret_values(config)
     try:
-        source = name in DATA_SOURCES
         async with gateway.client_factory() if source else httpx.AsyncClient() as http:
             # a data source goes through its own limits and caches (ForexFactory: once an hour)
             inst = gateway.build(cls, config, http, redis) if source else cls(config, http)

@@ -200,7 +200,7 @@ async def evaluate(session: AsyncSession, http: httpx.AsyncClient, model: str, *
     base_url, _, timeout_s = await settings.model_config(session)
     src = LocalLlm({"base_url": base_url, "model": model, "timeout_s": max(timeout_s, MIN_TIMEOUT_S),
                     "lavoro": regista.BANCO,
-                    # the bus with the bench's lease (`smmesh.banco`): None, llama-swap as before
+                    # the bus with the bench's lease (`smmesh.banco`), only the node; None: llama-swap as before
                     **({"smmesh": mesh.as_config()} if mesh is not None else {})}, http)
     if rows is None:
         rows = await sample(session, version, fino_a, n, gravi)
@@ -274,6 +274,8 @@ def tabella(rows: list[dict[str, Any]]) -> str:
             ("accordo_tipo_pct", "tipo%"), ("accordo_direzione_pct", "dir%"), ("accordo_grave_pct", "grave%"),
             ("grave_solo_attuale", "g-att"), ("grave_solo_candidato", "g-cand"), ("secondi_per_notizia", "s/not"),
             ("token_al_secondo", "tok/s"), ("vram_mib", "VRAM"), ("caricamento_s", "car.s"))
-    cells = [[h for _, h in cols]] + [["—" if r.get(k) is None else str(r[k]) for k, _ in cols] for r in rows]
+    # «n.d.»: a VRAM nobody could read (with the bus: the node does not expose it, llama-swap's log is not read)
+    cells = [[h for _, h in cols]] + [["n.d." if r.get(k) is None and k == "vram_mib" else "—" if r.get(k) is None
+                                       else str(r[k]) for k, _ in cols] for r in rows]
     widths = [max(len(c[i]) for c in cells) for i in range(len(cols))]
     return "\n".join("  ".join(c[i].ljust(widths[i]) for i in range(len(cols))) for c in cells)

@@ -194,6 +194,13 @@ _COLS = (("modello", "modello"), ("stato", "stato"), ("punteggio", "punti"), ("i
          ("casi", "casi"))
 
 
+def _cella(k: str, v: Any) -> str:
+    """A table cell: «—» for a missing value, «n.d.» for a VRAM nobody could read (the bus does not expose it)."""
+    if v is None:
+        return "n.d." if k == "vram_mib" else "—"
+    return str(v)
+
+
 def tabella(rep: dict[str, Any]) -> str:
     """The report as plain text tables, one per use (stderr / Telegram)."""
     blocks = []
@@ -202,7 +209,7 @@ def tabella(rep: dict[str, Any]) -> str:
         for r in u["righe"]:
             ic = r.get("intervallo_95")
             vals = {**r, "primo": (r.get("secondi") or {}).get("primo"), "ic95": f"{ic[0]}–{ic[1]}" if ic else None}
-            cells.append(["—" if vals.get(k) is None else str(vals[k]) for k, _ in _COLS])
+            cells.append([_cella(k, vals.get(k)) for k, _ in _COLS])
         widths = [max(len(c[i]) for c in cells) for i in range(len(_COLS))]
         lines = ["  ".join(c[i].ljust(widths[i]) for i in range(len(_COLS))).rstrip() for c in cells]
         motivi = [f"  {r['modello']}: {r['motivo']}" for r in u["righe"] if r.get("motivo")]

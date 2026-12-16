@@ -791,3 +791,38 @@ async def test_smmesh_connector_key_masked_and_tested_on_a_fake_node(admin, monk
     assert r["ok"] is False and "chiave" in r["error"] and "HTTP 401" in r["error"]
     row = {x["name"]: x for x in (await c.get("/api/connectors")).json()}["smmesh"]
     assert row["health_status"] == "error" and "HTTP 401" in row["last_error"]
+
+
+async def test_local_model_test_with_the_bus_on_asks_only_the_node(admin, monkeypatch):
+    """«Connettori» → Modello locale → Prova with the bus on (16/12 23:05): only the node's `/smmesh/v1/nodes` with the
+    project's key, never llama-swap's `/health`; the node off: the test fails with the plain reason."""
+    from smtrading import smmesh
+    from smtrading.datasources import gateway
+
+    key = "smk-prova-locale-1234"
+    c = admin.client
+    assert (await c.patch("/api/connectors/local_llm", json={"enabled": True})).status_code == 200
+    assert (await c.patch("/api/connectors/smmesh",
+                          json={"enabled": True, "config": {"project_key": key}})).status_code == 200
+    calls = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        calls.append((str(r.url), r.headers.get("authorization")))
+        if not str(r.url).startswith("http://host.docker.internal:8471/"):
+            raise AssertionError("never llama-swap with the bus on")
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(gateway, "client_factory", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    resp = await c.post("/api/connectors/local_llm/test")
+    assert key not in resp.text
+    r = resp.json()
+    assert r["ok"] is False and smmesh.NODO_NON_RAGGIUNGIBILE in r["error"]
+    assert calls == [("http://host.docker.internal:8471/smmesh/v1/nodes", f"Bearer {key}")]
+
+    def node(r: httpx.Request) -> httpx.Response:
+        calls.append((str(r.url), r.headers.get("authorization")))
+        return httpx.Response(200, json={"nodes": [{"id": "n-pc", "name": "DESKTOP-175KBOO", "online": True}]})
+
+    monkeypatch.setattr(gateway, "client_factory", lambda: httpx.AsyncClient(transport=httpx.MockTransport(node)))
+    assert (await c.post("/api/connectors/local_llm/test")).json()["ok"] is True
+    assert all(u.startswith("http://host.docker.internal:8471/") for u, _ in calls)

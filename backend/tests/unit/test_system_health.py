@@ -366,18 +366,22 @@ def test_smmesh_section_off_ok_and_errors():
                                   last_error="SMMesh: chiave del progetto non valida o modello non permesso (HTTP 401)"),
                              has_key=True)
     assert bad_key["status"] == WARN and "HTTP 401" in bad_key["reasons"][0]
-    assert bad_key["status"] != BAD  # the local model falls back or waits: the trading is not touched
+    assert bad_key["status"] != BAD  # the local model waits: the trading is not touched
 
 
 def test_smmesh_section_node_unreachable_is_attention_not_problem():
-    """Bus on, node not taking connections, the local model on llama-swap (review 16/12): «attenzione»."""
+    """Bus on, node not taking connections or no node for the model: the requests wait, never llama-swap (16/12
+    23:05): «attenzione» with the plain reason, never «problema»."""
     from types import SimpleNamespace as Conn
 
     from smtrading import smmesh
-    from smtrading.admin.system_health import WARN, smmesh_section
+    from smtrading.admin.system_health import BAD, WARN, smmesh_section
 
     off = smmesh_section(Conn(enabled=True, health_status="error", last_error=smmesh.NODO_NON_RAGGIUNGIBILE),
                          has_key=True)
-    assert off["status"] == WARN
-    assert "nodo non raggiungibile, uso la scheda diretta" in off["summary"]
+    assert off["status"] == WARN and off["status"] != BAD
+    assert off["summary"] == "nodo SMMesh non raggiungibile: richieste in attesa"
     assert off["reasons"] == [off["summary"]]
+    none = smmesh_section(Conn(enabled=True, health_status="error", last_error=smmesh.nessun_nodo("qwen3-14b")),
+                          has_key=True)
+    assert none["status"] == WARN and none["summary"] == "SMMesh: nessun nodo disponibile per qwen3-14b"

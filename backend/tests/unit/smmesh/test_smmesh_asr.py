@@ -1,6 +1,7 @@
 """The transcription of the results calls through the bus (guide sec. 2: `POST /v1/audio/transcriptions` on the node,
-same multipart, `normale` / 900 s, no regista turn), with a FAKE node; llama-swap and the regista only when the node
-does not take the connection."""
+same multipart, `normale` / 900 s, no regista turn), with a FAKE node; NEVER llama-swap and the regista with the bus
+on (16/12 23:05): the node not reachable is AsrUnavailable, the call stays queued and the job retries after its
+pause."""
 
 import contextlib
 
@@ -59,26 +60,25 @@ async def test_configured_by_the_bus_alone(turni):
     assert await asr.trascrivi(b"x", "a.mp3") == "ok"
 
 
-async def test_node_off_falls_back_with_the_regista(turni):
+@pytest.mark.parametrize("base_url", [SWAP, ""])
+@pytest.mark.parametrize("error", [httpx.ConnectError, httpx.ConnectTimeout])
+async def test_node_off_never_falls_back(turni, base_url, error):
     def handler(r):
         if str(r.url).startswith(NODE):
-            raise httpx.ConnectError("off")
-        return httpx.Response(200, json={"text": "dal PC"})
+            raise error("off")
+        pytest.fail("never llama-swap with the bus on")
 
-    asr, calls = make(handler)
-    assert await asr.trascrivi(b"x", "a.mp3") == "dal PC"
-    assert [str(r.url).split("/v1")[0] for r in calls] == [NODE, SWAP]
-    assert "authorization" not in calls[1].headers and turni == ["conference_call"]
-
-
-async def test_node_off_and_no_llama_swap_is_unavailable(turni):
-    def handler(r):
-        raise httpx.ConnectError("off")
-
-    asr, calls = make(handler, base_url="")
-    with pytest.raises(AsrUnavailable):
+    asr, calls = make(handler, base_url=base_url)
+    with pytest.raises(AsrUnavailable) as e:
         await asr.trascrivi(b"x", "a.mp3")
-    assert len(calls) == 1
+    assert smmesh.NODO_NON_RAGGIUNGIBILE in str(e.value) and KEY not in str(e.value)
+    assert [str(r.url) for r in calls] == [f"{NODE}/v1/audio/transcriptions"] and turni == []
+
+
+async def test_without_the_bus_llama_swap_and_the_regista_as_before(turni):
+    asr, calls = make(lambda r: httpx.Response(200, json={"text": "dal PC"}), mesh=None)
+    assert await asr.trascrivi(b"x", "a.mp3") == "dal PC"
+    assert [str(r.url) for r in calls] == [f"{SWAP}/v1/audio/transcriptions"] and turni == ["conference_call"]
 
 
 @pytest.mark.parametrize(("response", "words"), [
@@ -109,15 +109,16 @@ async def test_stato_from_the_node():
     assert out["disponibile"] is False and "chiave" in out["errore"]
 
 
-async def test_stato_node_off_asks_llama_swap():
+@pytest.mark.parametrize("base_url", [SWAP, ""])
+async def test_stato_node_off_is_not_available_never_llama_swap(base_url):
     def handler(r):
         if str(r.url).startswith(NODE):
             raise httpx.ConnectError("off")
-        return httpx.Response(200)
+        pytest.fail("never llama-swap with the bus on")
 
-    asr, calls = make(handler)
-    assert (await asr.stato())["disponibile"] is True
-    assert str(calls[1].url) == f"{SWAP}/health"
+    asr, calls = make(handler, base_url=base_url)
+    assert await asr.stato() == {"configurato": True, "disponibile": False, "errore": smmesh.NODO_NON_RAGGIUNGIBILE}
+    assert [str(r.url) for r in calls] == [f"{NODE}/v1/models"]
 
 
 async def test_a_long_wait_in_the_node_queue_keeps_the_worker_job_alive(turni, monkeypatch):
