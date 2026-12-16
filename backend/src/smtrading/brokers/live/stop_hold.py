@@ -10,8 +10,10 @@ Now such a stop is not sent and does not die: it stays watched (`pending`, not h
 BrokerSync), a critical Telegram alert «stop scattato ma bloccato» goes out at once (one
 per order, `live.stop_blocked`), and the stop fires normally once the block is lifted (the
 processor sees it through its trigger again). It applies only to a stop (stop, stop limit,
-trailing stop) that reduces the position of a portfolio linked to a real-money link: an
-opening, a target or a market order is refused as before. A dry run (`dry_run`) keeps its
+trailing stop) that reduces the position of a portfolio linked to a real-money link, and
+since 16/12 (Matteo) to a synthetic target (a limit exit, «obiettivo», alert «obiettivo
+scattato ma bloccato», `live.target_blocked`): an opening or a market order is refused as
+before. A dry run (`dry_run`) keeps its
 own behaviour (the payload recorded, the order rejected LIVE_DRY_RUN): nothing real is sent
 on such a link by design.
 """
@@ -37,6 +39,7 @@ from smtrading.risk.settings import is_kill_switch_on
 log = logging.getLogger(__name__)
 
 ALERT_KIND = "stop_blocked"
+TARGET_ALERT_KIND = "target_blocked"
 STOP_TYPES = (OrderType.stop, OrderType.stop_limit, OrderType.trailing_stop)
 LINK_OFF_MESSAGE = "collegamento al broker disattivato"
 
@@ -58,6 +61,19 @@ async def _held(session: AsyncSession, portfolio_id, symbol: str) -> Decimal:
     ) or Decimal(0)
 
 
+def _is_target(order: Order) -> bool:
+    """A synthetic limit: a target kept by SMTrading (16/12, Matteo)."""
+    return order.type == OrderType.limit and bool(order.synthetic)
+
+
+def _words(order: Order) -> tuple[str, str, str, Decimal | None]:
+    """(Word for the alert, price label, label with its article, price) of a stop or a
+    target."""
+    if _is_target(order):
+        return "Obiettivo", "obiettivo", "l'obiettivo", order.limit_price
+    return "Stop", "stop", "lo stop", order.stop_price
+
+
 async def real_link(session: AsyncSession, portfolio: Portfolio | None) -> BrokerLink | None:
     """The real-money link of `portfolio`, or None."""
     if portfolio is None or portfolio.broker_link_id is None:
@@ -68,9 +84,10 @@ async def real_link(session: AsyncSession, portfolio: Portfolio | None) -> Broke
 
 async def protects_real_position(session: AsyncSession, portfolio: Portfolio | None,
                                  order: Order) -> bool:
-    """`order` is a stop (its own type, as placed) closing part of a position of a
-    portfolio linked to a real-money link; never a live flatten order."""
-    if order.type not in STOP_TYPES or order.live_flatten:
+    """`order` is a stop (its own type, as placed) or a synthetic target (limit) closing
+    part of a position of a portfolio linked to a real-money link; never a live flatten
+    order."""
+    if order.live_flatten or not (order.type in STOP_TYPES or _is_target(order)):
         return False
     if await real_link(session, portfolio) is None:
         return False
@@ -80,7 +97,8 @@ async def protects_real_position(session: AsyncSession, portfolio: Portfolio | N
 
 async def send_block(session: AsyncSession, portfolio: Portfolio | None,
                      order: Order) -> tuple[ErrorCode, str] | None:
-    """(code, message) when a fired stop protecting a real position cannot be sent now:
+    """(code, message) when a fired stop or target protecting a real position cannot be
+    sent now:
     the portfolio locked or archived, the link disabled or not in a sending state, the
     kill switch on. None otherwise (also for any order this rule does not cover)."""
     if not await protects_real_position(session, portfolio, order):
@@ -100,7 +118,7 @@ async def send_block(session: AsyncSession, portfolio: Portfolio | None,
 
 
 def watch_again(order: Order) -> None:
-    """Back to the processor as a stop not fired yet: not at the broker, `pending`."""
+    """Back to the processor as an exit not fired yet: not at the broker, `pending`."""
     order.broker_link_id = None
     order.broker_status = None
     order.broker_sent_at = None
@@ -108,11 +126,11 @@ def watch_again(order: Order) -> None:
     order.updated_at = datetime.now(UTC)
 
 
-async def _alerted(session: AsyncSession, order: Order) -> bool:
+async def _alerted(session: AsyncSession, order: Order, kind: str) -> bool:
     return await session.scalar(
         select(Activity.id).where(
             Activity.portfolio_id == order.portfolio_id,  # ix_activity_portfolio_id
-            Activity.type == f"live.{ALERT_KIND}",
+            Activity.type == f"live.{kind}",
             Activity.data["order_id"].astext == str(order.id),
         ).limit(1)
     ) is not None
@@ -127,31 +145,35 @@ def _reason(code: ErrorCode | str, message: str | None) -> str:
 
 async def alert_blocked(session: AsyncSession, order: Order, code: ErrorCode | str,
                         message: str | None) -> bool:
-    """The critical «stop scattato ma bloccato» alert, once per order. True when sent."""
-    if await _alerted(session, order):
+    """The critical «stop (obiettivo) scattato ma bloccato» alert, once per order. True
+    when sent."""
+    kind = TARGET_ALERT_KIND if _is_target(order) else ALERT_KIND
+    if await _alerted(session, order, kind):
         return False
     portfolio = await session.get(Portfolio, order.portfolio_id)
+    word, label, the_label, level = _words(order)
     what = f"{order.side} {it_number(order.qty)} {order.symbol}".strip()
-    stop = it_number(order.stop_price)
+    price = it_number(level)
     summary = (
-        f"Stop {order.symbol} scattato ma bloccato {_reason(code, message)}: ordine non "
-        f"inviato ({what}{f', stop {stop}' if stop else ''}). Resta in attesa e parte da "
-        "solo appena il blocco viene tolto, se il prezzo è ancora oltre lo stop; fino ad "
-        "allora la posizione non è protetta: decidi tu.")
-    await live_alert(session, kind=ALERT_KIND, summary=summary,
+        f"{word} {order.symbol} scattato ma bloccato {_reason(code, message)}: ordine non "
+        f"inviato ({what}{f', {label} {price}' if price else ''}). Resta in attesa e parte "
+        f"da solo appena il blocco viene tolto, se il prezzo è ancora oltre {the_label}; "
+        "fino ad allora la posizione non è protetta: decidi tu.")
+    await live_alert(session, kind=kind, summary=summary,
                      portfolio_id=order.portfolio_id,
                      link_id=portfolio.broker_link_id if portfolio is not None else None,
                      data={"order_id": order.id, "symbol": order.symbol,
                            "code": str(code), "message": message,
-                           "stop_price": order.stop_price, "qty": order.qty,
-                           "side": order.side})
-    log.error("real stop %s on %s fired but blocked (%s %s): not sent, watched again",
-              order.id, order.symbol, code, message)
+                           "stop_price": order.stop_price, "limit_price": order.limit_price,
+                           "qty": order.qty, "side": order.side})
+    log.error("real %s %s on %s fired but blocked (%s %s): not sent, watched again",
+              label, order.id, order.symbol, code, message)
     return True
 
 
 async def hold(session: AsyncSession, order: Order, code: ErrorCode | str,
                message: str | None) -> None:
-    """A fired stop refused before reaching the broker: watched again, alerted once."""
+    """A fired stop or target refused before reaching the broker: watched again, alerted
+    once."""
     watch_again(order)
     await alert_blocked(session, order, code, message)

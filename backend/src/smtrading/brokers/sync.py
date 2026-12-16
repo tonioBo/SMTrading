@@ -113,9 +113,9 @@ knows which order requests passed the gate (they reached its inner transport):
   most SNAPSHOT_MAX_AGE_S not marked stale (read again with `get_account`, GET only,
   outside any transaction, at most once every ACCOUNT_READ_MIN_INTERVAL; the order waits
   meanwhile) (no cap on the number of real orders since 03/12/2026); a refusal rejects
-  the order, except a fired synthetic stop protecting a real position refused for a
-  block (HOLD_CODES, a link turned off, the gate closed): back to watching, with a
-  critical alert once per order (K1, `brokers.live.stop_hold`). Every quote and FX rate the
+  the order, except a fired synthetic stop or target (16/12) protecting a real position
+  refused for a block (HOLD_CODES, a link turned off, the gate closed): back to watching,
+  with a critical alert once per order (K1, `brokers.live.stop_hold`). Every quote and FX rate the
   checks need is prefetched into a frozen memo before the lock (no network I/O under it);
   a miss, or a quote outage, makes the order wait like a stale snapshot. An order still
   waiting after LIVE_WAIT_MAX (account unreadable, another account behind the keys, no
@@ -1403,8 +1403,8 @@ class BrokerSync:
 
     async def _held_stop(self, session: AsyncSession, order: Order, code: ErrorCode,
                          message: str | None) -> bool:
-        """K1 (Matteo 15/12): a fired synthetic stop protecting a real position that cannot
-        be sent (kill switch, lock, link not armed or off, the gate closed) is not rejected:
+        """K1 (Matteo 15/12, targets 16/12): a fired synthetic stop or target protecting a
+        real position that cannot be sent (kill switch, lock, link not armed or off, the gate closed) is not rejected:
         back to the processor (`pending`) with a critical alert, once per order
         (brokers.live.stop_hold). False for any other order (the caller rejects it)."""
         if not order.synthetic:

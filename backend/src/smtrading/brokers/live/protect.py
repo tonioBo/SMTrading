@@ -73,6 +73,7 @@ ALERT_TITLES = {
     "reconcile_unexplained": "riconciliazione non verificabile",
     "daily_loss": "perdita giornaliera",
     "stop_blocked": "stop scattato ma bloccato",
+    "target_blocked": "obiettivo scattato ma bloccato",
 }
 DAILY_LOSS_SENTENCE = (
     "Aperture bloccate fino a mezzanotte; le posizioni aperte restano: decidi tu.")
