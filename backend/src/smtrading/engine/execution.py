@@ -62,6 +62,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from smtrading.activity.mapping import ActivityDraft
+from smtrading.activity.models import ActivityLevel
+from smtrading.activity.service import record_activity
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.money import decimal_to_str, quantize_money
 from smtrading.engine.models import (
@@ -598,6 +601,68 @@ async def _follow_partial(session: AsyncSession, order: Order, held: Decimal, *,
                 sibling.updated_at = now
         elif final:
             _cancel_sibling(session, sibling, now)
+
+
+_REST_TYPES = (OrderType.stop, OrderType.stop_limit, OrderType.trailing_stop, OrderType.limit)
+
+
+async def protect_rest(session: AsyncSession, order: Order, *,
+                       by_request: bool = False) -> Order | None:
+    """K3 (Matteo 15/12, review 15/12 area 6 point 8): a synthetic exit (a stop or a
+    target, kept here and sent at market by BrokerSync) of a broker-linked portfolio that
+    ended `canceled` or `rejected` with only part of it filled (eToro: one of two position
+    closes failed) leaves the rest of the position protected: a new synthetic order like
+    it (same type, trigger, limit and trail, same OCO group, role and parent) for the
+    quantity left, floored to the lot and at most the position, `pending` (watched by the
+    processor again). Nothing for an order canceled on request (`by_request`: the owner or
+    an agent canceled it), one expired, filled in full, an opening, a position already
+    flat, or an order nobody kept here (not synthetic). The new order is returned."""
+    if (not order.synthetic or by_request or order.live_flatten or order.qty is None
+            or not order.filled_qty or order.filled_qty >= order.qty
+            or order.status not in (OrderStatus.canceled, OrderStatus.rejected)
+            or order.type not in _REST_TYPES):
+        return None
+    portfolio = await session.get(Portfolio, order.portfolio_id)
+    if portfolio is None or portfolio.broker_link_id is None:
+        return None
+    held = await _held(session, order.portfolio_id, order.symbol)
+    if held == 0 or (held > 0) == (order.side == OrderSide.buy):
+        return None
+    size = floor_to_lot(min(order.qty - order.filled_qty, abs(held)),
+                        await lot_of(session, order.symbol))
+    if size <= 0:
+        return None
+    now = datetime.now(UTC)
+    rest = Order(
+        portfolio_id=order.portfolio_id, agent_id=order.agent_id, symbol=order.symbol,
+        side=order.side, type=order.type, tif=order.tif, qty=size,
+        limit_price=order.limit_price, stop_price=order.stop_price,
+        trail_pct=order.trail_pct, trail_amount=order.trail_amount,
+        trail_ref_price=order.trail_ref_price, filled_qty=Decimal(0),
+        status=OrderStatus.pending, parent_id=order.parent_id,
+        oco_group_id=order.oco_group_id, role=order.role, expires_at=order.expires_at,
+        valid_until=order.valid_until, source=order.source, reduce_only=order.reduce_only,
+        decision_id=order.decision_id, synthetic=True, updated_at=now,
+    )
+    session.add(rest)
+    await session.flush()
+    queue_track(session, order.symbol, "orders")
+    stop = order.type != OrderType.limit
+    price = order.stop_price if stop else order.limit_price
+    what = "Stop" if stop else "Obiettivo"
+    record_activity(session, ActivityDraft(
+        "broker.rest_protected", ActivityLevel.warning, True,
+        f"{what} {order.symbol} eseguito in parte ({decimal_to_str(order.filled_qty)} su "
+        f"{decimal_to_str(order.qty)}): il resto ({decimal_to_str(size)}) resta protetto da "
+        f"un nuovo {'stop' if stop else 'obiettivo'}"
+        f"{f' a {decimal_to_str(price)}' if price is not None else ''}",
+        {"order_id": rest.id, "from_order_id": order.id, "symbol": order.symbol,
+         "qty": size, "filled_qty": order.filled_qty, "type": order.type,
+         "stop_price": order.stop_price, "limit_price": order.limit_price},
+    ), portfolio_id=order.portfolio_id, agent_id=order.agent_id)
+    log.warning("order %s ended with %s of %s filled: the rest %s is protected by order %s",
+                order.id, order.filled_qty, order.qty, size, rest.id)
+    return rest
 
 
 async def credited_qty(session: AsyncSession, order: Order) -> Decimal:

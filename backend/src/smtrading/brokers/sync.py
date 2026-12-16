@@ -220,6 +220,7 @@ from smtrading.engine.execution import (
     credited_qty,
     execute_fill,
     market_only_sell,
+    protect_rest,
     write_off_dust,
 )
 from smtrading.engine.models import (
@@ -2099,6 +2100,8 @@ class BrokerSync:
 
     async def _finish(self, session: AsyncSession, order: Order, bo: BrokerOrder) -> None:
         replacing = order.broker_status == BrokerState.REPLACE_REQUESTED
+        # canceled on request (an owner or an agent): the rest is not protected again (K3)
+        asked = replacing or order.broker_status == BrokerState.CANCEL_REQUESTED
         if replacing and bo.status == "canceled" and order.filled_qty == 0:
             self._resubmit(order)
             return
@@ -2118,6 +2121,7 @@ class BrokerSync:
                 session, order, ErrorCode.PROVIDER_UNAVAILABLE,
                 bo.message or BROKER_REJECTED_MESSAGE,
             )
+            await protect_rest(session, order, by_request=asked)  # K3: filled in part
             return
         if replacing:
             order.reject_message = "replace failed: the order filled before the cancel"
@@ -2142,6 +2146,7 @@ class BrokerSync:
             ):
                 child.qty = size
             await activate_linked(session, order)
+            await protect_rest(session, order, by_request=asked)  # K3: the rest keeps it
         else:
             await cancel_held_children(session, order, by="system")
         await self._after_fill(session, order)

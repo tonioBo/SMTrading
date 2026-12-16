@@ -590,6 +590,96 @@ async def test_oco_sibling_follows_a_partial_fill(maker, redis, qs, etoro):
     assert (t.status, t.qty, t.broker_link_id) == (OrderStatus.pending, D(1), None)
 
 
+async def _open_orders(maker, pid) -> list[Order]:
+    async with maker() as s:
+        return list(await s.scalars(select(Order).where(
+            Order.portfolio_id == pid, Order.status.in_(
+                (OrderStatus.pending, OrderStatus.triggered, OrderStatus.held)))
+            .order_by(Order.created_at, Order.id)))
+
+
+async def _two_positions(maker, redis, qs, pid, sync, fake) -> None:
+    for _ in range(2):  # two positions of 1 at the broker
+        await _place(maker, redis, qs, pid, qty=D(1))
+        await _settle(sync)
+    assert await _position(maker, pid) == TWO
+    fake.calls.clear()
+
+
+async def test_a_stop_filled_in_part_leaves_a_stop_on_the_rest(maker, redis, qs, etoro):
+    """K3 (Matteo 15/12, review 15/12 area 6 point 8): the stop closes only one of the two
+    eToro positions (the second close fails): the rest is still protected by a stop (same
+    trigger, the quantity left, in the target's OCO group), which fires on its own."""
+    fake, http = etoro
+    pid, _ = await _portfolio(maker)
+    sync = _sync(maker, redis, qs, http)
+    await _two_positions(maker, redis, qs, pid, sync, fake)
+    stop, target = await _oco_protection(maker, qs, pid)
+    first = await _order(maker, stop)
+    fake.etoro_fail_close_after = 1  # the second close fails: a partial
+    fake.price = D("89")
+    await _tick(maker, redis, qs, "89.00", "89.10")
+    await _settle(sync)
+    s = await _order(maker, stop)
+    assert s.filled_qty == D(1) and s.status == OrderStatus.canceled
+    assert await _position(maker, pid) == D(1)
+    rest = [o for o in await _open_orders(maker, pid) if o.id not in (stop, target)]
+    assert len(rest) == 1, [(o.type, o.qty, o.status) for o in rest]
+    (new,) = rest
+    assert (new.type, new.side, new.stop_price, new.qty) == (
+        OrderType.stop, OrderSide.sell, D("90.00"), D(1))
+    assert (new.status, new.synthetic, new.broker_link_id) == (
+        OrderStatus.pending, True, None)
+    assert new.oco_group_id == first.oco_group_id and new.reduce_only == first.reduce_only
+    t = await _order(maker, target)
+    assert (t.status, t.qty) == (OrderStatus.pending, D(1))
+    # the rest's stop works: it fires and closes the last position
+    fake.etoro_fail_close_after = None
+    await _tick(maker, redis, qs, "88.00", "88.10")
+    await _settle(sync)
+    assert (await _order(maker, new.id)).status == OrderStatus.filled
+    assert await _position(maker, pid) == 0
+    assert (await _order(maker, target)).status == OrderStatus.canceled
+
+
+async def test_a_target_filled_in_part_leaves_a_target_on_the_rest(maker, redis, qs, etoro):
+    """K3: the target closes only one of the two positions: the stop stays (sized to the
+    rest) and a target protects the rest too."""
+    fake, http = etoro
+    pid, _ = await _portfolio(maker)
+    sync = _sync(maker, redis, qs, http)
+    await _two_positions(maker, redis, qs, pid, sync, fake)
+    stop, target = await _oco_protection(maker, qs, pid)
+    fake.etoro_fail_close_after = 1
+    fake.price = D("121")
+    await _tick(maker, redis, qs, "121.00", "121.10")
+    await _settle(sync)
+    t = await _order(maker, target)
+    assert t.filled_qty == D(1) and t.status == OrderStatus.canceled
+    assert await _position(maker, pid) == D(1)
+    s = await _order(maker, stop)
+    assert (s.status, s.qty) == (OrderStatus.pending, D(1))
+    rest = [o for o in await _open_orders(maker, pid) if o.id not in (stop, target)]
+    assert [(o.type, o.limit_price, o.qty, o.status) for o in rest] == [
+        (OrderType.limit, D("120.00"), D(1), OrderStatus.pending)]
+    assert rest[0].oco_group_id == s.oco_group_id
+
+
+async def test_a_stop_filled_in_full_leaves_nothing(maker, redis, qs, etoro):
+    """K3 control: a stop filled in full leaves no new order (the position is flat)."""
+    fake, http = etoro
+    pid, _ = await _portfolio(maker)
+    sync = _sync(maker, redis, qs, http)
+    await _two_positions(maker, redis, qs, pid, sync, fake)
+    stop, _ = await _oco_protection(maker, qs, pid)
+    fake.price = D("89")
+    await _tick(maker, redis, qs, "89.00", "89.10")
+    await _settle(sync)
+    assert (await _order(maker, stop)).status == OrderStatus.filled
+    assert await _position(maker, pid) == 0
+    assert await _open_orders(maker, pid) == []
+
+
 async def test_oco_entries_triggered_at_placement_send_one_leg_only(maker, redis, qs, etoro):
     """A: both legs marketable at placement: the first goes, the second waits."""
     fake, http = etoro
