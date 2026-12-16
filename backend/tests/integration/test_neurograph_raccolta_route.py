@@ -58,9 +58,12 @@ async def test_queue_over_the_cap_moves_to_disk_on_a_real_redis(admin, redis_url
     monkeypatch.setenv("SMT_RACCOLTA_CODA_DIR", str(d))
     monkeypatch.setattr(raccolta_disco, "REDIS_CAP_BYTES", 40_000)
     monkeypatch.setattr(raccolta_disco, "AVVISO_BYTES", 20_000)
+    # the free space of the test's disk (a 12 GB tmpfs here) would be under the 20 GB stop of M2
+    monkeypatch.setattr(raccolta_disco, "_free_bytes", lambda path: 500 * 1024**3)
     redis = Redis.from_url(redis_url)
     try:
-        await redis.delete(raccolta.STREAM, raccolta_disco.STATO_KEY, raccolta_disco.ALERTED_KEY)
+        await redis.delete(raccolta.STREAM, raccolta_disco.STATO_KEY, raccolta_disco.ALERTED_KEY,
+                           raccolta_disco.STOP_KEY, raccolta_disco.LOST_KEY)
         ids = [(await redis.xadd(raccolta.STREAM, {"ts": "2026-12-16T10:00:00+00:00", "capacita": "news",
                                                     "fornitore": "finnhub", "classe": "", "chiave": "{}",
                                                     "dati": json.dumps({"i": i, "x": "y" * 500})})).decode()
@@ -79,4 +82,44 @@ async def test_queue_over_the_cap_moves_to_disk_on_a_real_redis(admin, redis_url
         assert any(t.startswith("📦 Raccolta per il Sestante") for t in texts)
     finally:
         await redis.delete(raccolta.STREAM, raccolta_disco.STATO_KEY, raccolta_disco.ALERTED_KEY)
+        await redis.aclose()
+
+
+async def test_disk_under_20_gb_loses_the_newest_beyond_the_cap_on_a_real_redis(admin, redis_url, tmp_path,
+                                                                                 monkeypatch):
+    """M2 (Matteo 16/12) against a real Redis: under 20 GB free nothing goes to disk, the newest records beyond the
+    cap are deleted and counted per UTC day, one critical message in the outbox, `persi` in the portal's status."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from smtrading.neurograph import raccolta_disco
+    from smtrading.telegram.models import TelegramOutbox
+
+    d = tmp_path / "coda"
+    d.mkdir()
+    monkeypatch.setenv("SMT_RACCOLTA_CODA_DIR", str(d))
+    monkeypatch.setattr(raccolta_disco, "REDIS_CAP_BYTES", 40_000)
+    monkeypatch.setattr(raccolta_disco, "_free_bytes", lambda path: 10 * 1024**3)
+    keys = (raccolta.STREAM, raccolta_disco.STATO_KEY, raccolta_disco.ALERTED_KEY, raccolta_disco.STOP_KEY,
+            raccolta_disco.LOST_KEY)
+    redis = Redis.from_url(redis_url)
+    try:
+        await redis.delete(*keys)
+        ids = [(await redis.xadd(raccolta.STREAM, {"ts": "2026-12-16T10:00:00+00:00", "capacita": "news",
+                                                    "fornitore": "finnhub", "classe": "", "chiave": "{}",
+                                                    "dati": json.dumps({"i": i, "x": "y" * 500})})).decode()
+               for i in range(300)]
+        stato = await raccolta_disco.gestisci_coda(redis, datetime.now(UTC), sessionmaker=admin.sm)
+        left = [i.decode() for i, _ in await redis.xrange(raccolta.STREAM)]
+        assert left == ids[:len(left)] and len(left) < len(ids) and not list(d.iterdir())
+        assert sum(stato["persi"].values()) == len(ids) - len(left) == stato["persi_ora"]
+        assert stato["disco_fermo"] is True and stato["avviso"] is True
+        st = (await admin.client.get("/api/neurograph-raccolta/stato")).json()
+        assert st["coda"]["persi"] == stato["persi"]
+        async with admin.sm() as s:
+            rows = list(await s.scalars(select(TelegramOutbox)))
+        assert [o.level for o in rows if o.text.startswith("🚨 Raccolta per il Sestante")] == ["critical"]
+    finally:
+        await redis.delete(*keys)
         await redis.aclose()
