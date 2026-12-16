@@ -523,6 +523,9 @@ export default function SystemHealth() {
             <Mcp s={data.sections.mcp} />
             {data.sections.backup && <Backup s={data.sections.backup} />}
             {data.sections.lab && <Lab s={data.sections.lab} />}
+            {data.sections.smmesh?.enabled && (
+              <Section id="smmesh" section={data.sections.smmesh} link={{ to: "/connettori", label: "Connettori" }} />
+            )}
             {isAdmin && <StoricoPrezziCard />}
             {data.sentinel && <Sentinel s={data.sentinel} />}
           </div>

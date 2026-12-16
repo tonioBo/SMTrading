@@ -13,6 +13,10 @@ count or river pulse is recorded) and only to read:
   {previsione: [...]}, 404 {errore} for a model it does not serve; the baselines `ingenuo` (the last close) and
   `deriva` (the last close plus the mean daily change of the last DERIVA_GIORNI days) run here.
 
+The bus (SMMesh, `Contesto.mesh`: the node's lease held by the bench, `smmesh.banco`): chat, embeddings and the
+transcription on the llama-swap URL go to the PC's node with the project's key and `X-Smmesh-Lease`; back to llama-swap
+only when the node does not take the connection. The VRAM is still read from llama-swap's log.
+
 An engine that is missing or not configured raises `NonDisponibile` (a plain Italian reason), one that does not answer
 `Irraggiungibile`: the run goes on with the next model."""
 
@@ -24,6 +28,9 @@ from datetime import datetime
 from typing import Any, Protocol
 
 import httpx
+
+from smtrading import smmesh
+from smtrading.newsllm.regista import BANCO
 
 TIMEOUT_S = 600.0  # the first request loads the model: up to 35 GB from the SSD
 CONNECT_S = 3.0
@@ -75,6 +82,26 @@ class Contesto:
     oro: str | None = None  # notizie: the gold set's file (None: casi/notizie_oro.json)
     notizie_salvate: bool = False  # notizie: the old agreement with the saved cards instead of the gold set
     stop_dopo: int | None = None  # early stop «fuori range» after this many cases (None: off; the CLI: 8)
+    mesh: smmesh.Mesh | None = None  # the bus with the bench's lease (None: llama-swap as before)
+
+    def llm_bus(self) -> dict[str, Any]:
+        """The bus in a `LocalLlm` config ({} without it)."""
+        return {"smmesh": self.mesh.as_config()} if self.mesh is not None else {}
+
+    async def via_bus(self, path: str, **kw: Any) -> httpx.Response | None:
+        """A bench request to the node with the lease; None when there is no bus or the node does not take the
+        connection (the caller asks llama-swap); Irraggiungibile on any other failure."""
+        if self.mesh is None:
+            return None
+        _prio, wait = smmesh.priorita(BANCO)
+        try:
+            return await self.http.post(f"{self.mesh.url}{path}", headers=self.mesh.headers(BANCO),
+                                        timeout=httpx.Timeout(self.timeout_s + wait, connect=smmesh.CONNECT_TIMEOUT_S),
+                                        **kw)
+        except smmesh.CONNECT_ERRORS:
+            return None
+        except httpx.HTTPError as e:  # never the URL nor the key
+            raise Irraggiungibile(f"SMMesh ({type(e).__name__})") from None
 
 
 # Daily bars of these symbols (both edition's markets, liquid): previsione and visione; --simbolo overrides.
@@ -125,7 +152,10 @@ async def trascrivi(ctx: Contesto, audio: bytes, modello: str | None = None) -> 
     form = {"model": modello, "response_format": "json", "language": "it", "temperature": "0"}
     data = {k: v for k, v in form.items() if v is not None}
     t0 = time.monotonic()
-    for path in ASR_PATHS:
+    r = None
+    if base == ctx.llm_url.rstrip("/"):  # llama-swap's whisper: through the bus when there is one
+        r = await ctx.via_bus(ASR_PATHS[0], files={"file": ("audio.wav", audio, "audio/wav")}, data=data)
+    for path in ASR_PATHS if r is None else ():
         try:
             r = await ctx.http.post(f"{base}{path}", files={"file": ("audio.wav", audio, "audio/wav")}, data=data,
                                     timeout=httpx.Timeout(ctx.timeout_s, connect=CONNECT_S))
@@ -144,9 +174,11 @@ async def trascrivi(ctx: Contesto, audio: bytes, modello: str | None = None) -> 
 
 async def embedding(ctx: Contesto, modello: str, testi: list[str]) -> tuple[list[list[float]], float]:
     t0 = time.monotonic()
+    r = await ctx.via_bus("/v1/embeddings", json={"model": modello, "input": testi})
     try:
-        r = await ctx.http.post(f"{ctx.llm_url.rstrip('/')}/v1/embeddings", json={"model": modello, "input": testi},
-                                timeout=httpx.Timeout(ctx.timeout_s, connect=CONNECT_S))
+        if r is None:
+            r = await ctx.http.post(f"{ctx.llm_url.rstrip('/')}/v1/embeddings", json={"model": modello, "input": testi},
+                                    timeout=httpx.Timeout(ctx.timeout_s, connect=CONNECT_S))
     except httpx.HTTPError as e:
         raise Irraggiungibile(f"modello locale ({type(e).__name__})") from None
     if r.status_code >= 400:

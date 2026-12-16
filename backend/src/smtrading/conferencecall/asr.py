@@ -7,13 +7,20 @@ calls wait in the queue), `model` (default DEFAULT_MODEL), `timeout_s` (default 
 
 `trascrivi` waits its turn on the card (`newsllm.regista`, job «conference_call», the whisper model: llama-swap
 serves it as any other model) and raises AsrUnavailable on any failure (plain Italian, never the address); `stato` never raises and never
-sends audio (`/health`, then `/v1/models`)."""
+sends audio (`/health`, then `/v1/models`).
+
+The bus (SMMesh, `mesh`: the connector `smmesh` on with its key, `smmesh.load`): the transcription goes FIRST to the
+PC's node (same multipart, the project's key, `normale` / 900 s, no regista turn), back to `base_url` and the regista
+only when the node does not take the connection; any answer of the node stands (503 queue_timeout / no_node_available,
+401/403, 429: AsrUnavailable, the job retries later). With the bus on, the client is «configurato» without a
+`base_url` too. `stato` reads the node's `/v1/models` (the model listed)."""
 
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
+from smtrading import smmesh
 from smtrading.newsllm import regista
 
 LAVORO = "conference_call"  # its place in the GPU's queue
@@ -50,14 +57,41 @@ class AsrConfig:
 
 
 class AsrClient:
-    def __init__(self, config: AsrConfig, http: httpx.AsyncClient, redis: Any = None) -> None:
+    def __init__(self, config: AsrConfig, http: httpx.AsyncClient, redis: Any = None,
+                 mesh: smmesh.Mesh | None = None) -> None:
         self.config = config
         self.http = http
         self.redis = redis
+        self.mesh = mesh
 
     @property
     def configurato(self) -> bool:
-        return self.config.base_url is not None
+        return self.config.base_url is not None or self.mesh is not None
+
+    async def _via_bus(self, mesh: smmesh.Mesh, data: dict[str, str], filename: str, audio: bytes) -> httpx.Response:
+        """The node's answer (200 only); NodoSpento when it does not take the connection; AsrUnavailable otherwise."""
+        _prio, wait = smmesh.priorita(LAVORO)
+        try:
+            r = await self.http.post(f"{mesh.url}/v1/audio/transcriptions", data=data,
+                                     files={"file": (filename or "audio", audio)},
+                                     headers=mesh.headers(LAVORO),
+                                     timeout=httpx.Timeout(self.config.timeout_s + wait,
+                                                           connect=smmesh.CONNECT_TIMEOUT_S))
+        except httpx.HTTPError as e:  # never the URL nor the key
+            err = smmesh.failure(e)
+            if isinstance(err, smmesh.NodoSpento):
+                raise err from None
+            raise AsrUnavailable(f"riconoscimento vocale: {err}") from None
+        if r.status_code < 400:
+            return r
+        err = smmesh.rejected(r)
+        if err.code == "queue_timeout":
+            raise AsrUnavailable("riconoscimento vocale: attesa in coda scaduta su SMMesh")
+        if err.code == "no_node_available":
+            raise AsrUnavailable("riconoscimento vocale: PC in pausa o fuori orario su SMMesh")
+        if r.status_code == 429:
+            raise AsrUnavailable("riconoscimento vocale: limite di richieste del progetto su SMMesh, riprova più tardi")
+        raise AsrUnavailable(f"riconoscimento vocale: {err}")
 
     async def trascrivi(self, audio: bytes, filename: str, *, language: str | None = None) -> str:
         """The transcript's text."""
@@ -66,6 +100,18 @@ class AsrClient:
         data = {"model": self.config.model, "response_format": "json"}
         if language:
             data["language"] = language
+        r = None
+        if self.mesh is not None:
+            try:
+                r = await self._via_bus(self.mesh, data, filename, audio)
+            except smmesh.NodoSpento as e:
+                if self.config.base_url is None:
+                    raise AsrUnavailable(f"riconoscimento vocale: {e}") from None
+        if r is None:
+            r = await self._direct(data, filename, audio)
+        return self._text(r)
+
+    async def _direct(self, data: dict[str, str], filename: str, audio: bytes) -> httpx.Response:
         try:
             async with regista.turno(self.redis, LAVORO, self.config.model):
                 r = await self.http.post(f"{self.config.base_url}/v1/audio/transcriptions", data=data,
@@ -77,6 +123,10 @@ class AsrClient:
             raise AsrUnavailable(f"riconoscimento vocale non risponde ({type(e).__name__})") from None
         if r.status_code >= 400:
             raise AsrUnavailable(f"riconoscimento vocale: errore HTTP {r.status_code}")
+        return r
+
+    @staticmethod
+    def _text(r: httpx.Response) -> str:
         try:
             text = r.json()["text"]
         except (ValueError, KeyError, TypeError):
@@ -89,6 +139,12 @@ class AsrClient:
         """{configurato, disponibile, errore}; never raises."""
         if not self.configurato:
             return {"configurato": False, "disponibile": False, "errore": "non configurato"}
+        if self.mesh is not None:
+            out = await self._stato_bus(self.mesh)
+            if out is not None:
+                return out
+            if self.config.base_url is None:
+                return {"configurato": True, "disponibile": False, "errore": "SMMesh non risponde"}
         errore = None
         for path in ("/health", "/v1/models"):
             try:
@@ -101,3 +157,23 @@ class AsrClient:
             if r.status_code != 404:
                 break
         return {"configurato": True, "disponibile": False, "errore": errore}
+
+    async def _stato_bus(self, mesh: smmesh.Mesh) -> dict[str, Any] | None:
+        """The node's `/v1/models` (the model listed for the project); None when the node is off."""
+        try:
+            r = await self.http.get(f"{mesh.url}/v1/models", headers=mesh.headers(),
+                                    timeout=httpx.Timeout(STATUS_TIMEOUT_S, connect=smmesh.CONNECT_TIMEOUT_S))
+        except smmesh.CONNECT_ERRORS:
+            return None
+        except httpx.HTTPError as e:
+            return {"configurato": True, "disponibile": False, "errore": f"SMMesh non risponde ({type(e).__name__})"}
+        if r.status_code >= 400:
+            return {"configurato": True, "disponibile": False, "errore": str(smmesh.rejected(r))}
+        try:
+            ids = {m.get("id") for m in r.json().get("data", []) if isinstance(m, dict)}
+        except (ValueError, AttributeError):
+            return {"configurato": True, "disponibile": False, "errore": "SMMesh: risposta non leggibile"}
+        if self.config.model not in ids:
+            return {"configurato": True, "disponibile": False,
+                    "errore": f"SMMesh: {self.config.model} non disponibile per il progetto"}
+        return {"configurato": True, "disponibile": True, "errore": None}

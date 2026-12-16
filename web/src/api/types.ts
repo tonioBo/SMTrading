@@ -2584,6 +2584,8 @@ export interface SystemHealth {
       internal?: number;
       by_code?: { code: string; count: number }[];
     };
+    /** The GPU's bus (SMMesh, connector `smmesh`; missing on an older api): off, on, the key missing or refused. */
+    smmesh?: HealthSectionBase & { enabled?: boolean; last_error?: string | null };
     /** The nightly lab signals (missing on an api older than the Laboratorio). */
     lab?: HealthSectionBase & {
       last_night?: string | null;

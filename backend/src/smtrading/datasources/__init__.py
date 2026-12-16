@@ -1,6 +1,7 @@
 """Free public data sources for the agents' read-only tools (spec 2026-12-01 «Nuove fonti
 di dati gratuite»). Importing the package registers every source in `DATA_SOURCES`."""
 
+from smtrading import smmesh as _smmesh  # noqa: F401  (registration: the GPU's bus, born off)
 from smtrading.datasources import (  # noqa: F401  (registration)
     cboe,
     cftc,

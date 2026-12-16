@@ -63,11 +63,12 @@ DEFAULT_PRIORITIES: dict[tuple[AssetClass, Capability], list[str]] = {
 # its terms, 02/12), Kalshi born OFF (its terms reserve the API to its members' own trading
 # and forbid AI use: it is switched on only by the owner's decision); 0073 the local model
 # (`local_llm`, smtrading.newsllm, born OFF: the master switch of the page «Elaborazioni GPU»); 0079 the social
-# sources of «umore dei social» (smtrading.umore, born OFF: they need the owner's credentials)
+# sources of «umore dei social» (smtrading.umore, born OFF: they need the owner's credentials); 0090 the GPU's bus
+# (`smmesh`, SMMesh, born OFF: off, the local model goes to llama-swap as before)
 DATA_SOURCE_CONNECTORS = ("ecb", "forexfactory", "fred", "sec_edgar",
                           "cboe", "cftc", "eurostat", "feargreed", "finra", "gdelt",
-                          "kalshi", "polymarket", "local_llm", "social_bluesky", "social_reddit")
-DATA_SOURCES_BORN_OFF = frozenset({"kalshi", "local_llm", "social_bluesky", "social_reddit"})
+                          "kalshi", "polymarket", "local_llm", "social_bluesky", "social_reddit", "smmesh")
+DATA_SOURCES_BORN_OFF = frozenset({"kalshi", "local_llm", "social_bluesky", "social_reddit", "smmesh"})
 
 DEFAULT_ENABLED = {"yahoo", "kraken", "binance", "coingecko", "frankfurter", "rssnews",
                    *(set(DATA_SOURCE_CONNECTORS) - DATA_SOURCES_BORN_OFF)}

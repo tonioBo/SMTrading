@@ -68,8 +68,12 @@ def patched(monkeypatch):
     async def model_config(session):
         return "http://llm.test", "qwen3-4b-instruct-2507", 60.0
 
+    async def no_bus(sessionmaker):
+        return None
+
     monkeypatch.setattr(dati, "DbFonte", FakeFonte)
     monkeypatch.setattr(cli.newsllm_settings, "model_config", model_config)
+    monkeypatch.setattr(cli, "_bus", no_bus)  # the GPU's bus off (tests/unit/smmesh: on)
 
 
 def http_ok():

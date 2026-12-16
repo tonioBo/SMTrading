@@ -183,6 +183,37 @@ describe("SystemHealth", () => {
     expect(within(lab).getByRole("link", { name: "Sperimentatore" })).toHaveAttribute("href", "/sperimentatore");
   });
 
+  it("shows the GPU's bus (SMMesh) when on, with the key refused, and links to Connettori", async () => {
+    const why = "SMMesh: chiave del progetto non valida o modello non permesso (HTTP 401)";
+    body = {
+      ...HEALTH_OK,
+      status: "attenzione",
+      reasons: [why],
+      sections: {
+        ...HEALTH_OK.sections,
+        smmesh: { status: "attenzione", label: "Bus della scheda (SMMesh)", summary: why, reasons: [why], enabled: true },
+      },
+    };
+    renderApp("/salute-sistema");
+    const bus = await screen.findByRole("region", { name: "Bus della scheda (SMMesh)" });
+    expect(bus).toHaveTextContent("Attenzione");
+    expect(bus).toHaveTextContent("HTTP 401");
+    expect(within(bus).getByRole("link", { name: "Connettori" })).toHaveAttribute("href", "/connettori");
+  });
+
+  it("hides the GPU's bus while it is off", async () => {
+    body = {
+      ...HEALTH_OK,
+      sections: {
+        ...HEALTH_OK.sections,
+        smmesh: { status: "spento", label: "Bus della scheda (SMMesh)", summary: "spento", reasons: [], enabled: false },
+      },
+    };
+    renderApp("/salute-sistema");
+    await screen.findByRole("region", { name: "Servizi" });
+    expect(screen.queryByRole("region", { name: "Bus della scheda (SMMesh)" })).toBeNull();
+  });
+
   it("stacks the tables as cards on a phone", async () => {
     body = PROBLEM;
     setViewportWidth(390);

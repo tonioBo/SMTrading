@@ -105,8 +105,11 @@ class NewsLlmJob:
             except SMTError:
                 return None
         async with gateway.client_factory() as http:
-            out = await gateway.build(LocalLlm, prep.config, http).running()  # type: ignore[attr-defined]
+            src = gateway.build(LocalLlm, prep.config, http)
+            out = await src.running()  # type: ignore[attr-defined]
         async with self._sm() as s:
+            for other, (ok, error) in src.other_outcomes.items():  # the bus refused the key: «Connettori»
+                await record_health(s, other, ok, error)
             await record_health(s, settings.CONNECTOR, bool(out["raggiungibile"]), out.get("errore"))
             await s.commit()
         return {**out, "controllato_at": _iso(now)}

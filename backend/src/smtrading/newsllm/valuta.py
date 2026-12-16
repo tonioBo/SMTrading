@@ -188,7 +188,8 @@ async def read_one(session: AsyncSession, src: LocalLlm, news: NewsRow, *, testo
 
 async def evaluate(session: AsyncSession, http: httpx.AsyncClient, model: str, *, n: int, gravi: int,
                    fino_a: datetime, progress: Callable[[int, int], None] | None = None,
-                   rows: list[tuple[NewsClassification, NewsRow]] | None = None) -> Report:
+                   rows: list[tuple[NewsClassification, NewsRow]] | None = None,
+                   mesh: Any = None) -> Report:
     """Reads the sample (`rows`, else taken here) with `model` and compares; the session is only read (the caller
     rolls it back, after reading the report: the rows are the session's)."""
     if model not in client.MODELS:
@@ -198,7 +199,9 @@ async def evaluate(session: AsyncSession, http: httpx.AsyncClient, model: str, *
     version = await settings.current_version(session)
     base_url, _, timeout_s = await settings.model_config(session)
     src = LocalLlm({"base_url": base_url, "model": model, "timeout_s": max(timeout_s, MIN_TIMEOUT_S),
-                    "lavoro": regista.BANCO}, http)
+                    "lavoro": regista.BANCO,
+                    # the bus with the bench's lease (`smmesh.banco`): None, llama-swap as before
+                    **({"smmesh": mesh.as_config()} if mesh is not None else {})}, http)
     if rows is None:
         rows = await sample(session, version, fino_a, n, gravi)
     versions = sorted({c.version for c, _ in rows})
@@ -227,7 +230,8 @@ async def evaluate(session: AsyncSession, http: httpx.AsyncClient, model: str, *
 
 async def evaluate_many(session: AsyncSession, http: httpx.AsyncClient, models: list[str], *, n: int, gravi: int,
                         fino_a: datetime, progress: Callable[[str, int, int], None] | None = None,
-                        emit: Callable[[dict[str, Any]], None] | None = None) -> list[dict[str, Any]]:
+                        emit: Callable[[dict[str, Any]], None] | None = None,
+                        mesh: Any = None) -> list[dict[str, Any]]:
     """Every model in turn on the same sample; each model's report (`Report.as_dict`) given to `emit` as soon as it is
     done (a crash later keeps what was done) and returned. ValueError on a model not in the whitelist, before any
     request."""
@@ -238,7 +242,7 @@ async def evaluate_many(session: AsyncSession, http: httpx.AsyncClient, models: 
     rows = await sample(session, await settings.current_version(session), fino_a, n, gravi)
     out = []
     for model in models:
-        report = await evaluate(session, http, model, n=n, gravi=gravi, fino_a=fino_a, rows=rows,
+        report = await evaluate(session, http, model, n=n, gravi=gravi, fino_a=fino_a, rows=rows, mesh=mesh,
                                 progress=(lambda i, t, m=model: progress(m, i, t)) if progress else None)
         d = report.as_dict()
         out.append(d)

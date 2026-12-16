@@ -502,6 +502,30 @@ async def quotas(session: AsyncSession, redis, now: datetime) -> dict[str, Any]:
 
 # -- Paperclip --------------------------------------------------------------------------
 
+def smmesh_section(conn: Any, *, has_key: bool) -> dict[str, Any]:
+    """The GPU's bus (SMMesh, connector `smmesh`): off (the local model on llama-swap as before), on without the
+    project's key, the key refused by the node (401/403, written by the local model's requests and the connector's
+    test), or on. Never BAD: the local model falls back or waits, the trading is not touched."""
+    if conn is None or not conn.enabled:
+        return _section(OFF, "Bus della scheda (SMMesh) spento: il modello locale usa llama-swap", enabled=False)
+    if not has_key:
+        msg = "SMMesh acceso senza la chiave del progetto (pagina Connettori): il modello locale usa llama-swap"
+        return _section(WARN, msg, [msg], enabled=True)
+    if conn.health_status == "error":
+        err = str(conn.last_error or "errore")
+        msg = err if err.startswith("SMMesh") else f"SMMesh: {err}"
+        return _section(WARN, msg, [msg], enabled=True, last_error=conn.last_error)
+    return _section(OK, "Bus della scheda (SMMesh) acceso", enabled=True)
+
+
+async def _smmesh(session: AsyncSession) -> dict[str, Any]:
+    from smtrading import smmesh
+
+    conn = await session.get(Connector, smmesh.CONNECTOR)
+    has_key = conn is not None and conn.enabled and await smmesh.load(session) is not None
+    return smmesh_section(conn, has_key=has_key)
+
+
 def paperclip_reader_section(enabled: bool, state: dict[str, Any], now: datetime,
                              connection_errors: list[str] | None = None,
                              tools_missing: dict[str, list[str]] | None = None
@@ -859,7 +883,7 @@ LABELS = {
     "paperclip": "Lettura di Paperclip", "cycles": "Cicli agenti di oggi",
     "watchdog": "Passaggi mancanti", "telegram": "Telegram", "costs": "Costi agenti",
     "mcp": "Errori MCP", "backup": "Backup", "price_quality": "Qualità dei prezzi",
-    "quotas": "Quota delle fonti", "lab": "Laboratorio",
+    "quotas": "Quota delle fonti", "lab": "Laboratorio", "smmesh": "Bus della scheda (SMMesh)",
 }
 
 
@@ -992,6 +1016,7 @@ async def system_health(session: AsyncSession, redis, *, now: datetime | None = 
     sections["mcp"] = await _guard(session, "mcp", lambda: _mcp(session, now))
     sections["backup"] = await _guard(session, "backup", lambda: _backup(session, now))
     sections["lab"] = await _guard(session, "lab", lambda: lab_health(session, redis))
+    sections["smmesh"] = await _guard(session, "smmesh", lambda: _smmesh(session))
     for key, s in sections.items():
         s["label"] = LABELS[key]
     status = worst(s["status"] for s in sections.values())

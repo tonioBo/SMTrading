@@ -347,3 +347,23 @@ def test_a_job_pass_with_an_errore_is_a_problem():
                                     "crashes": 0, "info": {"errore": "record persi", "avviso": "coda oltre 2 GB"}}}
     rows = {r["name"]: r for r in sh.job_rows(jobs, now - 5000, now)}
     assert (rows["neurograph raccolta"]["status"], rows["neurograph raccolta"]["note"]) == (sh.BAD, "record persi")
+
+
+# -- the GPU's bus (SMMesh, D2 of 16/12) ----------------------------------------------------------------------------
+
+def test_smmesh_section_off_ok_and_errors():
+    from types import SimpleNamespace as Conn
+
+    from smtrading.admin.system_health import BAD, OFF, OK, WARN, smmesh_section
+
+    assert smmesh_section(None, has_key=False)["status"] == OFF
+    assert smmesh_section(Conn(enabled=False, health_status="error", last_error="x"), has_key=True)["status"] == OFF
+    on = smmesh_section(Conn(enabled=True, health_status="ok", last_error=None), has_key=True)
+    assert on["status"] == OK and on["enabled"] is True
+    no_key = smmesh_section(Conn(enabled=True, health_status="unknown", last_error=None), has_key=False)
+    assert no_key["status"] == WARN and "chiave" in no_key["summary"]
+    bad_key = smmesh_section(Conn(enabled=True, health_status="error",
+                                  last_error="SMMesh: chiave del progetto non valida o modello non permesso (HTTP 401)"),
+                             has_key=True)
+    assert bad_key["status"] == WARN and "HTTP 401" in bad_key["reasons"][0]
+    assert bad_key["status"] != BAD  # the local model falls back or waits: the trading is not touched

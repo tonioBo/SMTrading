@@ -107,7 +107,8 @@ Valuta = Callable[[str], tuple[float, bool | None, str | None]]  # answer → (s
 async def _chiedi(ctx: Contesto, u: Uso, modello: str,
                   richieste: list[tuple[str, dict[str, Any], Valuta]]) -> Risultato:
     """Every request in turn; the cases scored by their `Valuta`."""
-    src = LocalLlm({"base_url": ctx.llm_url, "model": modello, "timeout_s": ctx.timeout_s, "lavoro": BANCO}, ctx.http)
+    src = LocalLlm({"base_url": ctx.llm_url, "model": modello, "timeout_s": ctx.timeout_s, "lavoro": BANCO,
+                    **ctx.llm_bus()}, ctx.http)
     res = Risultato(uso=u.id, modello=modello)
     failures = 0
     for cid, body, valuta in richieste:
@@ -394,7 +395,8 @@ async def _notizie(ctx: Contesto, u: Uso, modello: str) -> Risultato:
 async def _notizie_oro(ctx: Contesto, u: Uso, modello: str, gold: dict[str, Any]) -> Risultato:
     """Every gold news item read as the job reads it, scored by `oro.valuta`; the saved cards only as a secondary
     agreement."""
-    src = LocalLlm({"base_url": ctx.llm_url, "model": modello, "timeout_s": ctx.timeout_s, "lavoro": BANCO}, ctx.http)
+    src = LocalLlm({"base_url": ctx.llm_url, "model": modello, "timeout_s": ctx.timeout_s, "lavoro": BANCO,
+                    **ctx.llm_bus()}, ctx.http)
     res = Risultato(uso=u.id, modello=modello)
     letture: list[tuple[dict[str, Any], Any]] = []
     failures = 0

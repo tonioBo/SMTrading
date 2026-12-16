@@ -64,7 +64,8 @@ class PriorityIn(BaseModel):
 
 # the portal's labels of the declared config fields (the connector test names them)
 FIELD_LABELS = {"key_id": "Key ID", "secret_key": "Secret Key", "api_key": "Chiave API",
-                "user_key": "Chiave utente", "private_key_pem": "Chiave privata (PEM)"}
+                "user_key": "Chiave utente", "private_key_pem": "Chiave privata (PEM)",
+                "project_key": "Chiave del progetto"}
 
 
 def _and(items: list[str]) -> str:

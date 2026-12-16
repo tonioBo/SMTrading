@@ -58,7 +58,8 @@ async def test_admin_and_viewer_read_the_health(admin):
     body = r.json()
     assert set(body["sections"]) == {"services", "providers", "quotes", "paperclip", "lab",
                                      "cycles", "watchdog", "telegram", "costs", "mcp",
-                                     "backup", "price_quality", "quotas"}
+                                     "backup", "price_quality", "quotas", "smmesh"}
+    assert body["sections"]["smmesh"]["status"] == "spento"  # the GPU's bus born off
     # no worker heartbeat in the test: the services are a problem, and the reason says so
     assert body["status"] == "problema"
     assert "worker fermo: nessun battito" in body["reasons"]

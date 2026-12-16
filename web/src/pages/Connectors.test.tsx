@@ -446,6 +446,40 @@ describe("Connectors", () => {
     });
   });
 
+  it("SMMesh (the GPU's bus): the project's key masked in the key panel, the node's address and name in the advanced settings", async () => {
+    server.use(
+      http.get("*/api/connectors", () =>
+        HttpResponse.json([
+          connector({
+            name: "smmesh",
+            data_source: true,
+            enabled: false,
+            config_masked: {},
+            config_fields: ["project_key", "base_url", "node_name"],
+            required_fields: ["project_key"],
+            secret_keys: ["project_key"],
+            health_status: "unknown",
+          }),
+        ]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp("/connettori");
+    const card = await screen.findByLabelText("Connettore smmesh");
+    expect(within(card).getByLabelText("Chiave")).toHaveTextContent("Mancante");
+    await user.click(within(card).getByRole("button", { name: "Inserisci la chiave di smmesh" }));
+    const key = within(card).getByLabelText(/Chiave del progetto/);
+    expect(key).toHaveAttribute("type", "password");
+    await user.click(within(card).getByRole("button", { name: "Avanzate" }));
+    const advanced = within(card).getByLabelText("Avanzate smmesh");
+    expect(within(advanced).getByLabelText(/Indirizzo del nodo/)).toBeInTheDocument();
+    expect(within(advanced).getByLabelText(/Nome del nodo/)).toBeInTheDocument();
+    await user.type(key, "smk-progetto-123");
+    await user.click(within(card).getByRole("button", { name: "Salva" }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toEqual({ name: "smmesh", body: { config: { project_key: "smk-progetto-123" } } });
+  });
+
   it("marks unimplemented connectors and disables the switch", async () => {
     renderApp("/connettori");
     const card = await screen.findByLabelText("Connettore revolutx");

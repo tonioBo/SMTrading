@@ -168,6 +168,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 import smtrading.models  # noqa: F401  (complete mapper registry, e.g. broker_links FK)
+from smtrading import smmesh
 from smtrading.admin import users
 from smtrading.admin.models import ROLE_VIEWER, ROLES
 from smtrading.agents import service as agents
@@ -983,6 +984,16 @@ async def run_storico_split_adjust(
     return (1 if report.stopped else 0), "\n".join(lines)
 
 
+async def _bus(sessionmaker: async_sessionmaker[AsyncSession]) -> smmesh.Mesh | None:
+    """The GPU's bus (`smmesh`, None when off), read in a session of its own and rolled back (the bench writes
+    nothing)."""
+    async with sessionmaker() as session:
+        try:
+            return await smmesh.load(session)
+        finally:
+            await session.rollback()
+
+
 async def run_newsllm_valuta(
     args: argparse.Namespace, sessionmaker: async_sessionmaker[AsyncSession], http: httpx.AsyncClient,
     now: datetime | None = None, out=None, redis=None,
@@ -1004,12 +1015,13 @@ async def run_newsllm_valuta(
     def emit(report: dict) -> None:
         print(json.dumps(report, ensure_ascii=False), file=out, flush=True)
 
+    mesh = await _bus(sessionmaker)  # the bus: the node's lease instead of the regista's bench
     try:
-        async with newsllm_regista.banco_esclusivo(redis, "newsllm-valuta"), sessionmaker() as session:
+        async with smmesh.banco(redis, http, mesh, "newsllm-valuta") as leased, sessionmaker() as session:
             try:
                 reports = await newsllm_valuta.evaluate_many(
                     session, http, models, n=args.n, gravi=args.gravi,
-                    fino_a=args.fino_a or now or datetime.now(UTC), progress=progress, emit=emit)
+                    fino_a=args.fino_a or now or datetime.now(UTC), progress=progress, emit=emit, mesh=leased)
             finally:
                 await session.rollback()
     except newsllm_regista.BancoOccupato as e:
@@ -1077,11 +1089,13 @@ async def run_modelli_valuta(
     def progress(model: str, uso: str) -> None:
         print(f"modelli-valuta: {model} → {uso}", file=sys.stderr, flush=True)
 
+    mesh = await _bus(sessionmaker)  # the bus: the node's lease instead of the regista's bench
     try:
-        async with newsllm_regista.banco_esclusivo(redis, "modelli-valuta"), sessionmaker() as session:
+        async with smmesh.banco(redis, http, mesh, "modelli-valuta") as leased, sessionmaker() as session:
             try:
                 base_url, _, _ = await newsllm_settings.model_config(session)
                 ctx = BancoContesto(http=http, llm_url=base_url, fonte=banco_dati.DbFonte(session), fino_a=fino_a,
+                                    mesh=leased,
                                     n=args.n, voce_url=args.voce_url, asr_url=args.asr_url or base_url,
                                     previsione_url=args.previsione_url, oro=args.oro,
                                     notizie_salvate=args.notizie_salvate,

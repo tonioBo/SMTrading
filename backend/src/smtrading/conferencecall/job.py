@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from smtrading import smmesh
 from smtrading.common.errors import SMTError
 from smtrading.conferencecall import fonti, riassunto, servizio
 from smtrading.conferencecall import settings as cc
@@ -100,6 +101,7 @@ class ConferenceCallJob:
             model = (await llm.load_models(s))[cc.LAVORO]
             sources = await cc.load_fonti(s)
             asr_cfg = await cc.load_asr(s)
+            mesh = await smmesh.load(s)  # the bus of the GPU (None: off, llama-swap as before)
             state = await cc.load_state(s)
         state["aggiornato_at"] = _iso(now)
         if not (sw[llm.MASTER] and sw[cc.SWITCH]):
@@ -117,7 +119,7 @@ class ConferenceCallJob:
             state["sec"] = await self._sec(now)
             state["ultimo_giro_sec_at"] = _iso(now)
         async with gateway.client_factory() as http:
-            asr = AsrClient(asr_cfg, http, self._redis)
+            asr = AsrClient(asr_cfg, http, self._redis, mesh=mesh)
             async with self._sm() as s:
                 needs_asr = await servizio.audio_in_coda(s)
             if needs_asr:

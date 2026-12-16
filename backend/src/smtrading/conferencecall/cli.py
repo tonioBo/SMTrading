@@ -21,6 +21,7 @@ from typing import Any
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from smtrading import smmesh
 from smtrading.conferencecall import fonti, servizio
 from smtrading.conferencecall import settings as cc
 from smtrading.conferencecall.asr import AsrClient, AsrUnavailable
@@ -57,7 +58,9 @@ async def run(args: argparse.Namespace, sessionmaker: async_sessionmaker[AsyncSe
             data = _read(args.file, fonti.MAX_AUDIO_BYTES)
             async with sessionmaker() as s:
                 cfg = await cc.load_asr(s)
-            kw = {"trascrizione_asr": await AsrClient(cfg, http, redis).trascrivi(data, Path(args.file).name),
+                mesh = await smmesh.load(s)
+            kw = {"trascrizione_asr": await AsrClient(cfg, http, redis, mesh=mesh).trascrivi(data,
+                                                                                              Path(args.file).name),
                   "modello_asr": cfg.model}
         elif args.testo_file:
             kw = {"testo": fonti.testo_da(_read(args.testo_file, fonti.MAX_TEXT_BYTES), "", args.testo_file)}

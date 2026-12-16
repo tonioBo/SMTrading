@@ -236,6 +236,7 @@ DATA_SOURCE_LABELS: dict[str, str] = {
     "eurostat": "Eurostat", "feargreed": "alternative.me", "finra": "FINRA", "cftc": "CFTC",
     "cboe": "Cboe", "gdelt": "GDELT", "kalshi": "Kalshi", "polymarket": "Polymarket",
     "local_llm": "Modello locale", "social_bluesky": "Bluesky (social)", "social_reddit": "Reddit (social)",
+    "smmesh": "SMMesh (bus della scheda)",
 }
 
 # the providers with a real-time stream (a `stream` of their own): the «Prezzi» node's description
@@ -246,7 +247,7 @@ STREAMING_PROVIDERS = tuple(sorted((n for n, cls in PROVIDERS.items() if "stream
 CONNECTOR_PREFIX = "conn:"
 CONNECTOR_HUBS = frozenset({_PX, _DS, _GPU})
 # the connectors with a hub of their own (not «Prezzi» nor «Fonti dati»)
-OWN_HUB: dict[str, str] = {"local_llm": _GPU}
+OWN_HUB: dict[str, str] = {"local_llm": _GPU, "smmesh": _GPU}
 # what a market-data provider gives (marketdata.types.Capability), in plain Italian
 CAPABILITY_IT: dict[str, str] = {
     "quote": "prezzi", "bars": "barre", "stream": "prezzi in diretta", "news": "notizie",

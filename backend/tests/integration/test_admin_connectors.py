@@ -752,3 +752,42 @@ async def test_data_source_connectors(admin, monkeypatch):
                         lambda: httpx.AsyncClient(transport=httpx.MockTransport(down)))
     r = (await c.post("/api/connectors/ecb/test")).json()
     assert r["ok"] is False and r["error"] == "BCE ha risposto con un errore (HTTP 503)"
+
+
+async def test_smmesh_connector_key_masked_and_tested_on_a_fake_node(admin, monkeypatch):
+    """«SMMesh (bus della scheda)» (D2, 16/12): born off, its project's key a secret (masked, never in the answer),
+    the node's address and name optional; the test asks the node's `/smmesh/v1/nodes` with the key (a FAKE node)."""
+    from smtrading.datasources import gateway
+
+    key = "smk-portale-99887766"
+    c = admin.client
+    row = {x["name"]: x for x in (await c.get("/api/connectors")).json()}["smmesh"]
+    assert row["implemented"] and row["data_source"] and row["enabled"] is False
+    assert row["required_fields"] == ["project_key"] and "project_key" in row["secret_keys"]
+    assert row["config_fields"] == ["project_key", "base_url", "node_name"]
+    resp = await c.post("/api/connectors/smmesh/test")  # no key yet: named, nothing asked
+    assert resp.status_code >= 400 and "Chiave del progetto" in resp.text
+
+    r = await c.patch("/api/connectors/smmesh", json={"enabled": True, "config": {"project_key": key}})
+    assert r.status_code == 200 and key not in r.text
+    assert r.json()["config_masked"]["project_key"].endswith(key[-4:])
+
+    seen = []
+
+    def node(request: httpx.Request) -> httpx.Response:
+        seen.append((str(request.url), request.headers.get("authorization")))
+        return httpx.Response(200, json={"nodes": [{"id": "n-pc", "name": "DESKTOP-175KBOO", "online": True}]})
+
+    monkeypatch.setattr(gateway, "client_factory", lambda: httpx.AsyncClient(transport=httpx.MockTransport(node)))
+    r = (await c.post("/api/connectors/smmesh/test")).json()
+    assert r["ok"] is True, r
+    assert seen == [("http://host.docker.internal:8471/smmesh/v1/nodes", f"Bearer {key}")]
+
+    monkeypatch.setattr(gateway, "client_factory",
+                        lambda: httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(401))))
+    resp = await c.post("/api/connectors/smmesh/test")
+    assert key not in resp.text
+    r = resp.json()
+    assert r["ok"] is False and "chiave" in r["error"] and "HTTP 401" in r["error"]
+    row = {x["name"]: x for x in (await c.get("/api/connectors")).json()}["smmesh"]
+    assert row["health_status"] == "error" and "HTTP 401" in row["last_error"]

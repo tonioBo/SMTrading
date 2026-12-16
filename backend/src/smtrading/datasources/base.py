@@ -86,11 +86,20 @@ class DataSource:
         # (ok, error) of the requests that reached (or tried to reach) the source: the last
         # failure, else ok (requests read together finish in any order)
         self.outcome: tuple[bool, str | None] | None = None
+        # outcomes of other connectors this source went through ({name: (ok, error)}: the local model's requests
+        # through the bus, `smmesh`), recorded as their health by the gateway too
+        self.other_outcomes: dict[str, tuple[bool, str | None]] = {}
 
     @classmethod
     def settings_config(cls, settings) -> dict:
         """What the source takes from the settings (`.env`), merged into its config when
         built by the gateway: never stored, never shown."""
+        return {}
+
+    @classmethod
+    async def session_config(cls, session) -> dict:
+        """What the source takes from other settings in the database when prepared (`gateway.prepare_source`),
+        merged into its config: never stored in its own row, never shown (the local model: the bus, `smmesh`)."""
         return {}
 
     def headers(self) -> dict[str, str]:

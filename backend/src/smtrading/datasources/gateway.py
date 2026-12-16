@@ -83,7 +83,9 @@ async def prepare_source(session: AsyncSession, name: str) -> Prepared:
         raise unavailable(name, f"{cls.label}: fonte disattivata nella pagina Connettori",
                           "disabled")
     rate = conn.rate_limit_per_min or cls.default_rate_limit_per_min
-    return Prepared(name, rate, await get_connector_config(session, name))
+    config = await get_connector_config(session, name)
+    extra = await cls.session_config(session)
+    return Prepared(name, rate, {**config, **extra} if extra else config)
 
 
 @asynccontextmanager
@@ -118,6 +120,8 @@ async def use_source(prep: Prepared, sessionmaker: async_sessionmaker[AsyncSessi
         except NotConfigured as e:
             raise unavailable(name, str(e), "not_configured") from None
         finally:
+            for other, outcome in src.other_outcomes.items():  # e.g. the bus the local model went through
+                await _record(sessionmaker, other, *outcome)
             if src.outcome is not None:
                 await _record(sessionmaker, name, *src.outcome)
                 # the «Fiume dei flussi» pulse: a real read (a cache hit leaves no outcome)

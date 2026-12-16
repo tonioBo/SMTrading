@@ -16,6 +16,17 @@ page and its test) but not an agent tool: only the worker job `newsllm.job` asks
   each, never raises.
 - `health_check` (the «Connettori» test): `/health`, answered by llama-swap without loading the model.
 
+The bus (SMMesh, D2 of 16/12, guide smbus/docs/smtrading.md): when the connector `smmesh` is on and has its key,
+`session_config` puts it in the config (`smmesh`) and every request goes FIRST to the PC's node, with the project's
+key and the job's class (`smmesh.priorita`), and without a regista turn (the node queues the requests of every
+program). Back to llama-swap and the regista ONLY when the node does not take the connection (ConnectError /
+ConnectTimeout: off or not installed), tried again on every request. Any answer of the node stands (sec. 5): 400/413/
+422 LlmRejected; 401/403 LlmUnavailable and the `smmesh` connector's health in error (wrong key: «Connettori»,
+«Salute del sistema»); 404 a model not served; 429 waits Retry-After within the job's wait; 503 `queue_timeout`
+GpuOccupata (as a regista's Rinuncia); 503 `no_node_available` LlmUnavailable as a PC switched off (the PC is paused
+by whoever uses it: never llama-swap then). `serves_model`/`running`/`occupato`/`health_check` read the node
+(`/v1/models`, `/smmesh/v1/nodes`); `vram_mib` stays on llama-swap (read only).
+
 Config (all optional, the portal's «Connettori» page): `base_url`, `model`, `timeout_s`. The model of each job
 (classification, podcast) is chosen on «Elaborazioni GPU» among MODELS (`settings.job_model`), the names of
 tools/windows/llm/config.yaml.
@@ -26,14 +37,17 @@ models (ALWAYS_REASONING: gpt-oss, LFM2.5) get their settings and room for the r
 answer is stripped, whatever the model (`strip_thinking`). `chat_timed` also returns llama-server's `timings`
 (tokens per second) for the evaluation (`newsllm.valuta`)."""
 
+import asyncio
 import re
 import time
 from typing import Any
 
 import httpx
 
+from smtrading import smmesh
 from smtrading.datasources.base import DataSource, SourceError, register
 from smtrading.newsllm import regista
+from smtrading.worker.jobstate import job_tick
 
 BASE_URL = "http://host.docker.internal:8091"
 MODEL = "qwen3-4b-instruct-2507"
@@ -92,6 +106,17 @@ class LlmUnavailable(SourceError):
 class GpuOccupata(LlmUnavailable):
     """The request gave up its turn on the card (`regista`: waited past its job's limit, or the bench holds the card):
     the job's error path of an unavailable model, but the PC is fine (the connector's health is left alone)."""
+
+
+TICK_S = 15.0  # a wait for the bus's Retry-After reports `job_tick` this often (the worker job is not frozen)
+
+
+async def _sleep(seconds: float) -> None:
+    """An async wait (never blocking the worker's loop) that keeps the worker job alive."""
+    end = time.monotonic() + seconds
+    while (left := end - time.monotonic()) > 0:
+        await asyncio.sleep(min(left, TICK_S))
+        await job_tick()
 
 
 REJECTED_STATUSES = frozenset({400, 413, 422})  # about the request (one headline), not about the server
@@ -197,6 +222,20 @@ class LocalLlm(DataSource):
         v = self.config.get("scadenza")
         return float(v) if isinstance(v, int | float) else None
 
+    @classmethod
+    async def session_config(cls, session) -> dict:
+        mesh = await smmesh.load(session)
+        return {"smmesh": mesh.as_config()} if mesh is not None else {}
+
+    @property
+    def mesh(self) -> "smmesh.Mesh | None":
+        """The PC's node of the bus (None: the bus is off, everything goes to llama-swap as before)."""
+        return smmesh.Mesh.of(self.config.get("smmesh"))
+
+    def _mesh_failed(self, e: "smmesh.MeshError") -> None:
+        if isinstance(e, smmesh.ChiaveRifiutata):
+            self.other_outcomes[smmesh.CONNECTOR] = (False, str(e))
+
     def _fail(self, short: str) -> LlmUnavailable:
         self.outcome = (False, short)
         return LlmUnavailable(f"{self.label} non risponde ({short})")
@@ -210,6 +249,12 @@ class LocalLlm(DataSource):
         """(the answer's text, seconds it took, llama-server's `timings` or {})."""
         if self.admit is not None:
             await self.admit()
+        mesh = self.mesh
+        if mesh is not None:
+            try:
+                return await self._post_chat(body, mesh)
+            except smmesh.NodoSpento:
+                pass  # the node is off: llama-swap and the regista, as before (the node is tried again next time)
         try:
             async with regista.turno(self.redis, self.lavoro, str(body.get("model") or self.model),
                                      scadenza=self.scadenza):
@@ -217,17 +262,61 @@ class LocalLlm(DataSource):
         except regista.Rinuncia as e:
             raise GpuOccupata(str(e)) from None
 
-    async def _post_chat(self, body: dict[str, Any]) -> tuple[str, float, dict[str, Any]]:
+    async def _ask_bus(self, body: dict[str, Any], mesh: "smmesh.Mesh") -> httpx.Response:
+        """The node's answer (any status but 429, waited within the job's limit); NodoSpento when it does not take
+        the connection; LlmUnavailable on any other failure (never a fallback)."""
         t0 = time.monotonic()
-        try:
-            r = await self.http.post(f"{self.base_url}/v1/chat/completions", json=without_thinking(body),
-                                     timeout=httpx.Timeout(self.timeout_s, connect=CONNECT_TIMEOUT_S))
-        except httpx.HTTPError as e:  # never the URL
-            raise self._fail(type(e).__name__) from None
-        if r.status_code in REJECTED_STATUSES:
-            raise LlmRejected(r.status_code)
-        if r.status_code >= 400:
-            raise self._fail(f"HTTP {r.status_code}")
+        limit = regista.rinuncia(self.lavoro)
+        while True:
+            _prio, wait = smmesh.priorita(self.lavoro, scadenza=self.scadenza)
+            if self.scadenza is not None and wait <= 0:
+                raise GpuOccupata("SMMesh: scadenza passata, richiesta non inviata")
+            try:
+                r = await self.http.post(f"{mesh.url}/v1/chat/completions", json=without_thinking(body),
+                                         headers=mesh.headers(self.lavoro, scadenza=self.scadenza),
+                                         # the node may keep the request in its queue up to Max-Wait
+                                         timeout=httpx.Timeout(self.timeout_s + wait,
+                                                               connect=smmesh.CONNECT_TIMEOUT_S))
+            except httpx.HTTPError as e:  # never the URL nor the key
+                err = smmesh.failure(e)
+                if isinstance(err, smmesh.NodoSpento):
+                    raise err from None
+                raise self._fail(f"SMMesh: {type(e).__name__}") from None
+            if r.status_code != 429:
+                return r
+            pause = smmesh.retry_after(r)
+            if time.monotonic() - t0 + pause > min(limit, wait):
+                raise GpuOccupata("SMMesh: limite di richieste del progetto, riprova più tardi")
+            await _sleep(pause)
+
+    async def _post_chat(self, body: dict[str, Any],
+                         mesh: "smmesh.Mesh | None" = None) -> tuple[str, float, dict[str, Any]]:
+        t0 = time.monotonic()
+        if mesh is not None:
+            r = await self._ask_bus(body, mesh)
+            if r.status_code in REJECTED_STATUSES:
+                raise LlmRejected(r.status_code)
+            if r.status_code >= 400:
+                err = smmesh.rejected(r)
+                self._mesh_failed(err)
+                if err.code == "queue_timeout":  # as the regista's Rinuncia: the round ends, the news stay queued
+                    raise GpuOccupata("SMMesh: attesa in coda scaduta")
+                if err.code == "no_node_available":  # as the PC switched off, without llama-swap
+                    raise self._fail("PC in pausa o fuori orario su SMMesh")
+                if r.status_code == 404:
+                    raise self._fail(f"modello non disponibile su SMMesh (HTTP 404{f' {err.code}' if err.code else ''})")
+                raise self._fail(str(err))
+            self.other_outcomes[smmesh.CONNECTOR] = (True, None)
+        else:
+            try:
+                r = await self.http.post(f"{self.base_url}/v1/chat/completions", json=without_thinking(body),
+                                         timeout=httpx.Timeout(self.timeout_s, connect=CONNECT_TIMEOUT_S))
+            except httpx.HTTPError as e:  # never the URL
+                raise self._fail(type(e).__name__) from None
+            if r.status_code in REJECTED_STATUSES:
+                raise LlmRejected(r.status_code)
+            if r.status_code >= 400:
+                raise self._fail(f"HTTP {r.status_code}")
         try:
             payload = r.json()
             text = payload["choices"][0]["message"]["content"]
@@ -253,8 +342,38 @@ class LocalLlm(DataSource):
             return None
         return parse_vram(text)
 
+    async def _node(self, mesh: "smmesh.Mesh") -> dict[str, Any]:
+        """The PC's node in the bus; MeshError (NodoSpento: off) when it cannot be read, or when the project does not
+        see it, or the PC is paused."""
+        try:
+            node = await smmesh.nodo(self.http, mesh)
+        except smmesh.MeshError as e:
+            self._mesh_failed(e)
+            raise
+        if node is None:
+            raise smmesh.MeshError(f"SMMesh: il nodo {mesh.node} non è tra i nodi del progetto")
+        if node.get("paused") or node.get("online") is False:
+            raise smmesh.MeshError("SMMesh: PC in pausa o fuori orario")
+        self.other_outcomes[smmesh.CONNECTOR] = (True, None)
+        return node
+
     async def serves_model(self) -> bool | None:
-        """Whether llama-swap lists this model (`/v1/models`); None when that cannot be read. Never raises."""
+        """Whether llama-swap (the bus: the node, for the project) lists this model (`/v1/models`); None when that
+        cannot be read. Never raises."""
+        mesh = self.mesh
+        if mesh is not None:
+            try:
+                r = await self.http.get(f"{mesh.url}/v1/models", headers=mesh.headers(),
+                                        timeout=httpx.Timeout(STATUS_TIMEOUT_S, connect=smmesh.CONNECT_TIMEOUT_S))
+                ids = ({m.get("id") for m in r.json().get("data", []) if isinstance(m, dict)}
+                       if r.status_code < 400 else None)
+                if r.status_code >= 400:
+                    self._mesh_failed(smmesh.rejected(r))
+                return None if ids is None else self.model in ids
+            except smmesh.CONNECT_ERRORS:
+                pass  # the node is off: llama-swap
+            except (httpx.HTTPError, ValueError, AttributeError):
+                return None
         try:
             r = await self.http.get(f"{self.base_url}/v1/models", timeout=STATUS_TIMEOUT_S)
             ids = {m.get("id") for m in r.json().get("data", []) if isinstance(m, dict)} if r.status_code < 400 else None
@@ -264,7 +383,17 @@ class LocalLlm(DataSource):
 
     async def running(self) -> dict[str, Any]:
         """{raggiungibile, caricato (None: unknown), errore?}; never raises. `caricato`: a model is loaded, this one
-        or another job's (llama-swap holds one at a time)."""
+        or another job's (llama-swap holds one at a time). The bus: the PC's node, `cards[].loaded`."""
+        mesh = self.mesh
+        if mesh is not None:
+            try:
+                node = await self._node(mesh)
+                return {"raggiungibile": True, "caricato": smmesh.carico(node)["caricato"] is not None
+                        if node.get("cards") else None}
+            except smmesh.NodoSpento:
+                pass  # llama-swap
+            except smmesh.MeshError as e:
+                return {"raggiungibile": False, "caricato": None, "errore": str(e)}
         try:
             r = await self.http.get(f"{self.base_url}/running", timeout=STATUS_TIMEOUT_S)
         except httpx.HTTPError as e:
@@ -283,8 +412,20 @@ class LocalLlm(DataSource):
 
     async def occupato(self) -> dict[str, Any]:
         """{occupato, richieste_in_corso}: the slots processing a request now (of the model loaded, whichever job's
-        it is); both None when that cannot be told. Never raises, never loads a model."""
+        it is); both None when that cannot be told. Never raises, never loads a model. The bus: the PC's node, its
+        answers running and (`in_coda`) the requests waiting, of every program."""
         unknown: dict[str, Any] = {"occupato": None, "richieste_in_corso": None}
+        mesh = self.mesh
+        if mesh is not None:
+            try:
+                load = smmesh.carico(await self._node(mesh))
+            except smmesh.NodoSpento:
+                load = None  # llama-swap
+            except smmesh.MeshError:
+                return {**unknown, "in_coda": None}
+            if load is not None:
+                n = load["in_corso"]
+                return {"occupato": None if n is None else n > 0, "richieste_in_corso": n, "in_coda": load["in_coda"]}
         try:
             r = await self.http.get(f"{self.base_url}/running", timeout=BUSY_TIMEOUT_S)
             body = r.json() if r.status_code < 400 else None
@@ -308,6 +449,16 @@ class LocalLlm(DataSource):
         return {"occupato": n > 0, "richieste_in_corso": n}
 
     async def health_check(self) -> None:
+        mesh = self.mesh
+        if mesh is not None:  # 200 with the key: the node is on and the key is valid
+            try:
+                await self._node(mesh)
+                self.outcome = (True, None)
+                return
+            except smmesh.NodoSpento:
+                pass  # the requests go to llama-swap: its health
+            except smmesh.MeshError as e:
+                raise self._fail(str(e)) from None
         try:
             r = await self.http.get(f"{self.base_url}/health",
                                     timeout=httpx.Timeout(10.0, connect=CONNECT_TIMEOUT_S))
