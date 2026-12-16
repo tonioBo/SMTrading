@@ -56,6 +56,25 @@ const JOBS: Record<GpuJob, { label: string; what: string }> = {
     what: "Il nuovo modello riassume le prossime conference call (le schede già pronte restano). Senza un modello "
       + "scelto il lavoro non fa nulla; parte solo con il suo interruttore acceso.",
   },
+  voci: {
+    label: "Voci non confermate",
+    what: "Il nuovo modello rilegge le prossime notizie che sembrano voci. Conviene lo stesso modello della "
+      + "classificazione: niente cambio di modello sulla scheda. Senza modello il lavoro non fa nulla.",
+  },
+  dati_macro: {
+    label: "Dati macro rispetto alle attese",
+    what: "Il nuovo modello legge le notizie dei prossimi dati macro. Senza modello il lavoro non fa nulla.",
+  },
+  banche_centrali: {
+    label: "Banche centrali",
+    what: "Il nuovo modello legge i prossimi documenti di Fed e BCE; quelli già letti restano. Senza modello il "
+      + "lavoro non fa nulla.",
+  },
+  legami: {
+    label: "Legami tra aziende",
+    what: "Il nuovo modello legge i prossimi bilanci annuali (uno all'ora); i legami già trovati restano. Senza "
+      + "modello il lavoro non fa nulla.",
+  },
 };
 const NONE = "";
 

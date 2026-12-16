@@ -46,6 +46,10 @@ Uso n. 8 of the 16 GB card (11/12, built off): get_call_summary (the results cal
 Analyst, Market Analyst, PM, RM and Quant Researcher; request_call_summary (queues a call; FORBIDDEN until the owner
 switches the agents' requests on) to the News Analyst and Market Analyst.
 
+The five pieces of information of 16/12 (owner approval, smtrading.informazioni; read only): get_central_banks,
+get_insider_trades and get_company_links to the PM, RM, Market Analyst and News Analyst (the roles of the other uses
+of the card); get_central_banks also to the CEO and the Quant Researcher (macro context, read only).
+
 get_active_signals (owner decision of 04-05/12, the «Segnali» computation in one call): PM,
 RM, CEO and Market Analyst.
 
@@ -119,6 +123,8 @@ ROLE_LABELS: dict[str, str] = {
     "experimenter": "Sperimentatore",
 }
 
+_INFORMAZIONI = frozenset({"get_central_banks", "get_insider_trades", "get_company_links"})
+
 ROLE_TOOLS: dict[str, frozenset[str]] = {
     "ceo": COMMON | {
         "get_positions", "get_performance", "get_transactions", "list_orders", "get_order",
@@ -131,8 +137,9 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_lab_status", "get_lab_code",
         "get_news_europa",  # 11/12 uso 5 (owner decision: the CEO too, read only)
         "get_research_candidates",  # 12/12 Ricerca notturna (read only)
+        "get_central_banks",  # 16/12 informazioni (read only)
     },
-    "portfolio_manager": COMMON | _ALERTS | _WATCH | _STORICO | _CALLS | {
+    "portfolio_manager": COMMON | _ALERTS | _WATCH | _STORICO | _CALLS | _INFORMAZIONI | {
         "get_positions", "get_performance", "get_transactions", "list_orders", "get_order",
         "preview_order", "check_tradable", "get_quote", "get_bars", "get_indicators",
         "get_instrument", "search_instruments", "screen", "get_fx_rate", "get_fundamentals",
@@ -150,7 +157,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_digest",
         "get_document_cards",
     },
-    "risk_manager": COMMON | _ALERTS | _NEUROGRAPH | _STORICO | _CALLS | {
+    "risk_manager": COMMON | _ALERTS | _NEUROGRAPH | _STORICO | _CALLS | _INFORMAZIONI | {
         "get_positions", "list_orders", "get_order", "get_transactions", "get_performance",
         "preview_order", "get_quote", "get_bars", "get_indicators", "get_instrument",
         "get_fx_rate", "get_earnings_calendar", "get_news", "get_predictions", "get_earnings_brief",
@@ -168,7 +175,8 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "preview_order", "get_order", "list_orders", "get_positions", "get_transactions",
         "get_quote", "get_instrument", "get_indicators",
     },
-    "market_analyst": COMMON | _WATCH | _NEUROGRAPH | _STORICO | _STORICO_DATI | _CALLS | _CALL_REQUESTS | {
+    "market_analyst": COMMON | _WATCH | _NEUROGRAPH | _STORICO | _STORICO_DATI | _CALLS | _CALL_REQUESTS
+    | _INFORMAZIONI | {
         "get_quote", "get_bars", "get_indicators", "get_fx_rate", "get_instrument",
         "search_instruments", "screen", "get_fundamentals", "get_earnings_calendar", "get_earnings_brief",
         "get_dividends", "get_news", "get_economic_calendar", "get_company_filings",
@@ -181,7 +189,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_digest",
         "get_document_cards",
     },
-    "news_analyst": COMMON | _CALLS | _CALL_REQUESTS | {
+    "news_analyst": COMMON | _CALLS | _CALL_REQUESTS | _INFORMAZIONI | {
         "get_news", "get_earnings_calendar", "get_earnings_brief", "get_dividends", "get_fundamentals",
         "get_news_world", "get_sentiment", "get_positions", "list_watchlists", "get_quote",
         "get_instrument", "search_instruments",
@@ -199,6 +207,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_target_cost_check", "get_market_link", "get_trend_status",
         "get_positions",  # what a portfolio holds, for its research (04/12)
         "get_news_europa",  # 11/12 uso 5 (owner decision: the Quant Researcher too, read only)
+        "get_central_banks",  # 16/12 informazioni (read only)
     },
     "performance_auditor": COMMON | {
         "get_performance", "get_positions", "get_transactions", "list_orders", "get_order",

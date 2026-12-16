@@ -747,6 +747,10 @@ Dal 10/12/2026 (lettura arricchita), dove c'è:
   - **RM**: come una «NOTIZIA» urgente sulle posizioni (chiusura, riduzione, stop più stretto o nessuna
     azione motivata); in osservazione: tienine conto se arriva la proposta d'ingresso.
   - Mai un ordine, una chiusura o un veto solo per l'avviso: decidi sulla notizia verificata.
+- **Voci non confermate** (dal 16/12/2026, se accese): `non_confermata: true` con `motivo_voce` vuol dire che il
+  modello ha letto la notizia come una voce, un'indiscrezione o un possibile «pump & dump». **Non decidere su una
+  voce**: aspetta la conferma (comunicato della società, autorità, seconda fonte affidabile) e scrivilo nel
+  report. Senza il campo: notizia non letta come voce (o non controllata), non «confermata».
 
 ## §C23 · Short, tendenza e costi
 
@@ -1021,6 +1025,33 @@ Notifier non lo ripete.
   tra le strategie applicate a quel conto, entro il profilo di rischio; `log_decision`
   `allocation` con il motivo (anche «nessun cambio»), eventuale «ALLOCAZIONE» al PM; rispondi e
   chiudi il task. Il task non chiede mai di aprire o chiudere posizioni.
+
+## §C27 · Informazioni lette dal modello locale (dal 16/12/2026)
+
+SMTrading legge altre quattro informazioni per te (ognuna si accende dalla pagina «Elaborazioni GPU»; spenta o non
+ancora letta = risposta vuota, non «non è successo nulla»). Sono **informazioni, mai un segnale d'ordine**:
+verificale prima di agire e scrivi nel report quale hai usato.
+
+- **Banche centrali** (`get_central_banks`, `days` 1-30, `bank` `fed` o `bce`): comunicati, conferenze, discorsi,
+  interviste e verbali di Fed e BCE con `tono` falco / colomba / neutro, `decisione` sui tassi (solo se il
+  documento ne annuncia una), `cosa_cambia` per i mercati e `novita` rispetto al documento precedente. MA nel
+  contesto macro; PM e RM prima di un ingresso nei giorni delle riunioni; NA nell'agenda.
+- **Dati macro all'uscita** (`get_economic_calendar`): un dato importante USA o euro già uscito può avere `esito`
+  con `uscito`, `rispetto_attese` sopra / sotto / in_linea (calcolato sul `forecast`, non dal modello),
+  `pressione_tassi` e `lettura`. Con `fonte` FRED (dati USA) tutto è calcolato dal codice sulla serie ufficiale
+  (può differire di 0,1 dal comunicato per arrotondamento); senza, il valore è trovato nelle notizie e controllato
+  nel testo, la lettura è del modello. «dato non trovato nelle notizie»: cercalo tu (`get_news_world`,
+  `get_events_history`).
+- **Internal dealing USA** (`get_insider_trades`, `symbol`, `days` 1-365): i Form 4 dei titoli tenuti o osservati,
+  letti dal codice (numeri esatti). Conta un **acquisto sul mercato** (`codice` P) di un dirigente; le vendite con
+  `piano_10b5_1` sono programmate da mesi; assegnazioni (A), esercizi (M) e tasse (F) non sono scelte di mercato.
+  Europa: non disponibile.
+- **Legami tra aziende** (`get_company_links`): con `symbol`, fornitori, clienti e concorrenti dal bilancio annuale
+  (`dal_bilancio`, ogni nome controllato nel testo; il ruolo è l'opinione del modello e un elenco vuoto non vuol dire
+  «nessun legame») e dalle notizie (`dalle_notizie`), più `notizie_gravi_legati`
+  degli ultimi 7 giorni; senza `symbol`, le notizie gravi sulle aziende legate a tutti i titoli tenuti. Una notizia
+  grave su un fornitore o un cliente importante va verificata e trattata come una «NOTIZIA» sul titolo (PM, RM).
+- **Voci non confermate**: in `classificazione` delle notizie (§ «Notizie lette dal modello locale»).
 
 ## §CEO1 · Task rari: DISACCORDO, ESCALATION in copia, SMTrading non raggiungibile, SEGNALAZIONE STRUMENTO, NON CONFORMITÀ
 

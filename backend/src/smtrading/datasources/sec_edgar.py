@@ -267,6 +267,10 @@ class SecEdgar(DataSource):
             return parse_tickers(await self._json(TICKERS_URL))
         return await cache_json(self.redis, TICKERS_KEY, TICKERS_TTL_S, load)
 
+    async def tickers(self) -> dict[str, list]:
+        """{TICKER: [cik, name]}: SEC's list of companies (cached 24 h)."""
+        return await self._tickers()
+
     async def lookup(self, symbol: str) -> tuple[str, int, str]:
         """(EDGAR ticker, CIK, name); LookupError when EDGAR does not know the symbol."""
         ticker = sec_symbol(symbol)

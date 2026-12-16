@@ -130,8 +130,8 @@ def test_central_bank_answer():
 
 # --- dati macro (uso 6) ------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize(("raw", "num"), [
-    ("0.3%", Decimal("0.3")), ("-0.2%", Decimal("-0.2")), ("215K", Decimal("215000")), ("1.2M", Decimal("1200000")),
-    ("275,000", Decimal("275000")), ("3.4", Decimal("3.4")), ("2,1%", Decimal("2.1")), ("−0.1%", Decimal("-0.1")),
+    ("0.3%", Decimal("0.3")), ("-0.2%", Decimal("-0.2")), ("215K", Decimal(215000)), ("1.2M", Decimal(1200000)),
+    ("275,000", Decimal(275000)), ("3.4", Decimal("3.4")), ("2,1%", Decimal("2.1")), ("−0.1%", Decimal("-0.1")),
     ("", None), (None, None), ("n.d.", None),
 ])
 def test_macro_number(raw, num):
@@ -203,7 +203,7 @@ def test_form4_real_file_parsed_by_code():
     o = ops[0]
     assert (o.simbolo, o.persona, o.codice, o.acquisito) == ("AAPL", "Newstead Jennifer", "S", False)
     assert o.ruolo == "SVP, GC and Government Affairs" and o.data == date(2026, 12, 8)
-    assert o.azioni == Decimal("2398") and o.prezzo == Decimal("350.37") and o.dopo == Decimal("18006")
+    assert o.azioni == Decimal(2398) and o.prezzo == Decimal("350.37") and o.dopo == Decimal(18006)
     assert o.piano_10b5_1 is True and o.depositato == date(2026, 12, 10)
     assert o.chiave.endswith(":0")
 
@@ -315,3 +315,75 @@ def test_relations_from_the_news_titles():
     got = legami.dalle_notizie("AAPL", rows)
     assert got == [{"legato": "TSM", "relazione": "fornitore", "volte": 2},
                    {"legato": "MSFT", "relazione": "concorrente", "volte": 1}]
+
+
+# --- dati macro from FRED (the official value, read by code) -------------------------------------------------------------
+@pytest.mark.parametrize(("title", "serie", "units"), [
+    ("CPI m/m", "CPIAUCSL", "pch"), ("Core CPI m/m", "CPILFESL", "pch"), ("CPI y/y", "CPIAUCNS", "pc1"),
+    ("PPI m/m", "PPIFIS", "pch"), ("Non-Farm Employment Change", "PAYEMS", "chg"),
+    ("Unemployment Rate", "UNRATE", "lin"), ("Unemployment Claims", "ICSA", "lin"),
+    ("Retail Sales m/m", "RSAFS", "pch"), ("Core Retail Sales m/m", "RSFSXMV", "pch"),
+    ("Advance GDP q/q", "A191RL1Q225SBEA", "lin"), ("Core PCE Price Index m/m", "PCEPILFE", "pch"),
+    ("Average Hourly Earnings m/m", "CES0500000003", "pch"),
+])
+def test_fred_series_of_an_event(title, serie, units):
+    f = macro.fred_di({"title": title, "currency": "USD"})
+    assert f is not None and (f.serie, f.units) == (serie, units)
+
+
+def test_fred_not_for_eur_or_unmapped():
+    assert macro.fred_di({"title": "CPI m/m", "currency": "EUR"}) is None
+    assert macro.fred_di({"title": "Core PPI m/m", "currency": "USD"}) is None
+    assert macro.fred_di({"title": "FOMC Statement", "currency": "USD"}) is None
+
+
+@pytest.mark.parametrize(("title", "value", "consenso", "out"), [
+    ("CPI m/m", Decimal("0.2681"), "0.3%", "0.3%"), ("Retail Sales m/m", Decimal("-0.04"), "0.0%", "0.0%"),
+    ("CPI y/y", Decimal("3.4471"), "3.40%", "3.45%"),
+    ("Non-Farm Employment Change", Decimal(64), "50K", "64K"),
+    ("Unemployment Rate", Decimal("4.4"), "4.5%", "4.4%"), ("Unemployment Claims", Decimal(213000), "220K", "213K"),
+    ("Advance GDP q/q", Decimal("2.8"), "2.5%", "2.8%"),
+])
+def test_fred_value_written_like_the_consensus(title, value, consenso, out):
+    assert macro.formatta(macro.fred_di({"title": title, "currency": "USD"}), value, consenso) == out
+
+
+@pytest.mark.parametrize(("title", "rispetto", "out"), [
+    ("CPI m/m", "sopra", "rialzo"), ("CPI m/m", "sotto", "ribasso"), ("Retail Sales m/m", "in_linea", "nessuna"),
+    ("Unemployment Rate", "sotto", "rialzo"), ("Unemployment Claims", "sopra", "ribasso"),
+    ("Non-Farm Employment Change", "sopra", "rialzo"),
+])
+def test_rate_pressure_by_code(title, rispetto, out):
+    assert macro.pressione(macro.fred_di({"title": title, "currency": "USD"}), rispetto) == out
+
+
+def test_fred_fresh_only_after_the_release():
+    t = datetime(2026, 12, 16, 13, 30, tzinfo=UTC)
+    assert macro.aggiornata("2026-12-16 07:42:03-06", t)  # 13:42 UTC: after the release
+    assert not macro.aggiornata("2026-12-10 07:42:03-06", t)
+    assert not macro.aggiornata("garbage", t) and not macro.aggiornata(None, t)
+
+
+def test_fred_reading_in_italian():
+    ev = {"title": "Retail Sales m/m", "currency": "USD", "forecast": "0.0%", "previous": "0.2%"}
+    line = macro.lettura_codice(ev, "0.4%", "sopra", "rialzo")
+    assert "0.4%" in line and "0.0%" in line and "sopra" in line and "rialzo" in line
+
+
+# real trial of 16/12: gemma wrote «invariati» for an ECB speech and an interview: no decision there
+@pytest.mark.parametrize(("tipo", "kept"), [("comunicato", True), ("conferenza", True), ("discorso", False),
+                                            ("intervista", False), ("verbale", False), ("testimonianza", False)])
+def test_central_bank_decision_only_where_one_is_taken(tipo, kept):
+    raw = json.dumps({"tono": "neutro", "decisione": "invariati", "cosa_cambia": "Nulla.", "novita": ""})
+    assert banche.parse_answer(raw, tipo).decisione == ("invariati" if kept else None)
+
+
+# real trial of 16/12 (REGN 10-K: no competitor found): the generic risk-factor paragraphs filled the extract before
+# the ones naming companies
+def test_passages_naming_companies_come_first():
+    fluff = "We depend on third parties for the manufacturing of our products and we rely on suppliers. " * 6
+    named = "Our product competes with Vabysmo, marketed by Roche Holding AG, and with Beovu (Novartis AG)."
+    text = "\n".join([fluff] * 40 + [named, "Walmart Inc. accounted for 21% of our revenues."])
+    out = legami.passaggi(text)
+    assert named in out and "Walmart Inc." in out and len(out) <= legami.MAX_TESTO
+    assert out.index(named) < out.index("Walmart")  # the document's order is kept

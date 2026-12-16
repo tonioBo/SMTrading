@@ -17,6 +17,9 @@ Switches (owner's request of 08/12: «la possibilità di accendere e spegnere»)
 - `prima_dei_conti` — the «prima dei conti» cards (smtrading.primadeiconti, use n. 7, 11/12), OFF;
   `prima_dei_conti_telegram` their Telegram message to Matteo, OFF.
 - `conference_call` — the results calls transcribed and summarised (smtrading.conferencecall, uso n. 8), OFF.
+- `banche_centrali`, `dati_macro`, `internal_dealing`, `legami`, `voci` — the five pieces of information for the
+  agents of 15-16/12 (smtrading.informazioni), all OFF; `internal_dealing` reads the SEC Form 4 by code: it needs
+  neither the model nor the master.
 - `notizie_sera` — E10 (owner 13/12): the evening silent message of the grave news on titles not ours
   (`newsllm.serale`), ON by default; it reads the database only, so it works with the master off too.
 The others live in SWITCHES_KEY; a missing key is off, `podcast`'s on (SWITCH_DEFAULTS).
@@ -53,15 +56,22 @@ from smtrading.risk.models import AppSetting
 CONNECTOR = "local_llm"
 SWITCHES_KEY = "newsllm.switches"
 STATE_KEY = "newsllm.state"
+# the five pieces of information of 15-16/12 (smtrading.informazioni, usi 5-9 of the week), each OFF by default
+INFORMAZIONI = ("banche_centrali", "dati_macro", "internal_dealing", "legami", "voci")
 SWITCH_NAMES = ("classificazione", "sentinella", "recupero", "podcast", "podcast_ita", "podcast_usa", "ripasso",
                 "umore", "umore_avviso", "riassunti", "documenti", "documenti_ue", "prima_dei_conti",
-                "prima_dei_conti_telegram", "conference_call", "notizie_sera")
+                "prima_dei_conti_telegram", "conference_call", "notizie_sera", *INFORMAZIONI)
 SWITCH_DEFAULTS = {"podcast": True, "podcast_ita": True, "podcast_usa": True, "notizie_sera": True}
 MASTER = "modello"
 MODELS_KEY = "newsllm.modelli"
-JOBS = ("classificazione", "podcast", "fonti_eu", "umore", "riassunti", "documenti", "prima_dei_conti", "conference_call")
-# the new uses of 11/12: no model until the owner chooses one (None, never the connector's or another job's model)
-UNSET_JOBS = frozenset({"fonti_eu", "umore", "riassunti", "documenti", "prima_dei_conti", "conference_call"})
+# the jobs of the five pieces of information that ask the model (internal dealing is read by code: no model)
+INFORMAZIONI_JOBS = ("banche_centrali", "dati_macro", "legami", "voci")
+JOBS = ("classificazione", "podcast", "fonti_eu", "umore", "riassunti", "documenti", "prima_dei_conti", "conference_call",
+        *INFORMAZIONI_JOBS)
+# the new uses of 11/12 and 16/12: no model until the owner chooses one (None, never the connector's or another job's
+# model)
+UNSET_JOBS = frozenset({"fonti_eu", "umore", "riassunti", "documenti", "prima_dei_conti", "conference_call",
+                        *INFORMAZIONI_JOBS})
 NO_MODEL = "no_model"  # `prepare`'s SMTError reason for a job of UNSET_JOBS without a model
 
 

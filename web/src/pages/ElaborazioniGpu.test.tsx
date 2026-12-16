@@ -103,6 +103,34 @@ describe("Elaborazioni GPU", () => {
     expect(hooks.mutate.mock.calls[0][0]).toEqual({ notizie_sera: false });
   });
 
+  it("shows the five pieces of information (16/12, off); internal dealing usable with the model off", async () => {
+    hooks.useGpu.mockReturnValue({ data: status({
+      interruttori: { modello: false, classificazione: false, sentinella: false, recupero: false, voci: false,
+        dati_macro: false, banche_centrali: false, internal_dealing: false, legami: false },
+    }), isLoading: false });
+    show();
+    for (const name of ["Voci non confermate", "Dati macro rispetto alle attese", "Banche centrali", "Legami tra aziende"]) {
+      const sw = screen.getByRole("switch", { name });
+      expect(sw).not.toBeChecked();
+      expect(sw).toBeDisabled();
+    }
+    const insider = screen.getByRole("switch", { name: "Internal dealing (USA)" });
+    expect(insider).not.toBeDisabled();
+    await userEvent.click(insider);
+    const dialog = screen.getByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Accendi" }));
+    expect(hooks.mutate.mock.calls[0][0]).toEqual({ internal_dealing: true });
+  });
+
+  it("hides the five pieces of information on an older backend", () => {
+    hooks.useGpu.mockReturnValue({ data: status({
+      interruttori: { modello: true, classificazione: false, sentinella: false, recupero: false },
+    }), isLoading: false });
+    show();
+    expect(screen.queryByRole("switch", { name: "Banche centrali" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Internal dealing (USA)" })).not.toBeInTheDocument();
+  });
+
   it("hides the evening grave news switch on an older backend", () => {
     hooks.useGpu.mockReturnValue({ data: status({
       interruttori: { modello: true, classificazione: false, sentinella: false, recupero: false },

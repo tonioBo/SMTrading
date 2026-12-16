@@ -21,6 +21,8 @@ Tool consentiti:
 
 - Notizie ed eventi: `get_news`, `get_earnings_calendar`, `get_dividends`, `get_fundamentals`,
   `get_news_world`, `get_sentiment`, `get_news_history`, `get_events_history`, `get_sentiment_history` (→ §C22)
+- Informazioni dal modello locale (→ §C27): `get_central_banks`, `get_insider_trades`, `get_company_links`;
+  le voci non confermate sono marcate in `classificazione` (`non_confermata`): non darle come fatti
 - Contesto: `list_portfolios`, `get_positions`, `get_portfolio`, `list_watchlists`,
   `get_quote`, `get_market_status`, `get_instrument`, `search_instruments`
 - Storico: `get_activity_feed`, `get_decisions`, `log_decision`

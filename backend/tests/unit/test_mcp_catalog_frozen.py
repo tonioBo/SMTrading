@@ -124,12 +124,16 @@ sperimentale strategy, the criteria measured there).
 get_research_candidates and get_lab_status say that real accounts need the owner's yes in the portal, with a maximum
 amount (`consenso`); schemas unchanged.
 13/12/2026 (branch unione-1312): get_research_candidates says that `oos` is the out-of-sample result and that
-`oos_parametri` was chosen on the whole history; schema unchanged."""
+`oos_parametri` was chosen on the whole history; schema unchanged.
+16/12/2026 (the five pieces of information approved by the owner 15-16/12, branch feat/informazioni-1612):
+get_central_banks, get_insider_trades and get_company_links (read only) for the PM, RM, Market Analyst and News
+Analyst, get_central_banks also for the CEO and the Quant Researcher; get_economic_calendar describes `esito`;
+get_news and get_news_history describe `non_confermata` / `motivo_voce`; schemas of the old tools unchanged."""
 
 from smtrading.mcp.catalog import catalog_fingerprint
 from smtrading.mcp.server import build_mcp
 
-FROZEN_FINGERPRINT = "5d683af5a75d0be21ef259a1a858ff1e708a0727fdce9f11ca8115bb60e1afbe"
+FROZEN_FINGERPRINT = "3b79dad39bf24edc1166150d56a875f555eb89ef3addb854bc87eebfe433099b"
 
 
 async def test_tool_catalog_changes_only_on_purpose():

@@ -48,7 +48,7 @@ FEEDS: tuple[Feed, ...] = (
     Feed("bce", "bce", "https://www.ecb.europa.eu/rss/press.html", None),
 )
 
-_POLITICA = re.compile(r"monetary policy|interest rate|key ecb|policy decision|account of the monetary", re.I)
+_POLITICA = re.compile(r"monetary policy|interest rate|key ecb|policy decision|account of the monetary", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -162,7 +162,12 @@ def _clean(v: Any, n: int) -> str:
     return " ".join(v.split())[:n] if isinstance(v, str) else ""
 
 
-def parse_answer(text: str) -> Lettura:
+TIPI_CON_DECISIONE = ("comunicato", "conferenza")  # speeches, interviews, minutes, testimony announce none
+
+
+def parse_answer(text: str, tipo: str | None = None) -> Lettura:
+    """The model's answer; a `decisione` is kept only for the document types that can announce one (the real trial
+    of 16/12: «invariati» on an ECB speech)."""
     raw = json.loads(text)
     if not isinstance(raw, dict):
         raise ValueError("not an object")  # noqa: TRY004 - a bad answer, like a bad value
@@ -174,4 +179,6 @@ def parse_answer(text: str) -> Lettura:
     cosa = _clean(raw.get("cosa_cambia"), COSA_MAX)
     if not cosa:
         raise ValueError("cosa_cambia empty")
+    if tipo is not None and tipo not in TIPI_CON_DECISIONE:
+        dec = None
     return Lettura(tono=tono, decisione=dec, cosa_cambia=cosa, novita=_clean(raw.get("novita"), NOVITA_MAX) or None)

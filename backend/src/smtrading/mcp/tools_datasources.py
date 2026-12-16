@@ -49,6 +49,8 @@ from smtrading.datasources import forexfactory as ff
 from smtrading.datasources.base import DATA_SOURCES, cache_json
 from smtrading.datasources.gateway import prepare_source, unavailable, use_source
 from smtrading.datasources.predictions import TOPICS as PREDICTION_TOPICS
+from smtrading.informazioni import macro
+from smtrading.informazioni import servizio as informazioni_servizio
 from smtrading.marketdata.types import Capability
 from smtrading.mcp.runtime import ToolCtx, get_runtime, run_tool
 from smtrading.mcp.tools_market import _date, _int, _invalid, _str
@@ -69,9 +71,16 @@ _CURRENCY = re.compile(r"^[A-Z]{3}$")
 _FORM = re.compile(r"^[A-Z0-9 -]{1,12}(/A)?$")
 
 CALENDAR_NOTE = ("Times in UTC and Rome time. `forecast` and `previous` as published by "
-                 "ForexFactory; the actual figure is not in this calendar (read the news after "
-                 "the release). The file is read at most once an hour; `stale: true` means the "
-                 "last read failed and this is the previous copy.")
+                 "ForexFactory; the actual figure is not in this calendar. `esito` (high-importance "
+                 "USD/EUR releases, when SMTrading's local "
+                 "model found it): `uscito` the value written in the news after the release "
+                 "(`come_scritto`, checked in their text), `rispetto_attese` sopra|sotto|in_linea "
+                 "against `forecast` (computed, not the model's), `pressione_tassi` and `lettura` "
+                 "the model's reading; with `fonte` FRED (US data) all computed by code from the "
+                 "official series (may differ by 0.1 from the release by rounding); «dato non "
+                 "trovato nelle notizie» when no news carried it. "
+                 "The file is read at most once an hour; `stale: true` means the last read failed "
+                 "and this is the previous copy.")
 FILINGS_NOTE = ("`facts`: latest values from the structured data of the 10-K/10-Q filings "
                 "(`quarter`: the latest 3-month period, `year`: the latest fiscal year), null for "
                 "companies without US-GAAP data. Official documents: read them, they are not "
@@ -214,6 +223,8 @@ async def _economic_calendar(ctx: ToolCtx, currency: Any, min_importance: Any,
                          lambda src: src.week(now=now))
     events = ff.filter_events(week["events"], currencies=currencies, min_importance=level,
                               start=start, end=end)
+    esiti = await informazioni_servizio.esiti_macro(ctx.session, [macro.chiave(e) for e in events])
+    events = [{**e, "esito": esiti[macro.chiave(e)]} if macro.chiave(e) in esiti else e for e in events]
     sunday, saturday = ff.current_week(now)
     return {"source": "ForexFactory", "week": {"from": sunday.isoformat(),
                                                "to": saturday.isoformat()},
@@ -571,7 +582,11 @@ def register(mcp: MCPServer) -> None:
         from_date: str | None = None, to_date: str | None = None,
     ) -> CallToolResult:
         """This week's economic calendar (ForexFactory): event, currency, time (UTC and Rome),
-        importance low|medium|high (also holiday/none), forecast and previous. Filters:
+        importance low|medium|high (also holiday/none), forecast and previous; a released
+        high-importance USD/EUR event may carry `esito` {uscito, come_scritto, rispetto_attese
+        sopra|sotto|in_linea (computed against forecast), pressione_tassi, lettura} read by
+        SMTrading's local model in the news after the release, or with `fonte` (US: FRED's
+        official series, all by code). Filters:
         `currency` ("USD" or "USD,EUR"), `min_importance` (default low = all), `from_date` /
         `to_date` (ISO dates inside the current week). Read at most once an hour. Read only.
         PROVIDER_UNAVAILABLE when the calendar cannot be read."""

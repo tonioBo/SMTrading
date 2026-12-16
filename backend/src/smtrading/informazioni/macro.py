@@ -16,7 +16,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 PROMPT_VERSION = "m1"
@@ -47,10 +47,10 @@ _MAPPA: tuple[tuple[str, str], ...] = (
     (r"zew", r"\bZEW\b"),
     (r"consumer (sentiment|confidence)", r"consumer (sentiment|confidence)"),
 )
-_COMPILED = tuple((re.compile(f, re.I), re.compile(n, re.I)) for f, n in _MAPPA)
+_COMPILED = tuple((re.compile(f, re.IGNORECASE), re.compile(n, re.IGNORECASE)) for f, n in _MAPPA)
 
 _MULT = {"K": Decimal(1000), "M": Decimal(10) ** 6, "B": Decimal(10) ** 9, "T": Decimal(10) ** 12}
-_NUM = re.compile(r"^([+-]?\d+(?:[.,]\d+)?)\s*([KMBT%])?$", re.I)
+_NUM = re.compile(r"^([+-]?\d+(?:[.,]\d+)?)\s*([KMBT%])?$", re.IGNORECASE)
 
 
 def termini(title: str) -> re.Pattern | None:
@@ -66,7 +66,7 @@ def chiave(e: dict[str, Any]) -> str:
 
 
 def ora(e: dict[str, Any]) -> datetime:
-    return datetime.fromisoformat(e["time_utc"].replace("Z", "+00:00")).astimezone(UTC)
+    return datetime.fromisoformat(e["time_utc"]).astimezone(UTC)
 
 
 def da_leggere(events: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
@@ -88,7 +88,7 @@ def numero(raw: str | None) -> Decimal | None:
     if not isinstance(raw, str):
         return None
     s = raw.strip().replace("−", "-").replace(" ", "").replace(" ", "")
-    if re.fullmatch(r"[+-]?\d{1,3}(,\d{3})+(\.\d+)?[KMBT%]?", s, re.I):
+    if re.fullmatch(r"[+-]?\d{1,3}(,\d{3})+(\.\d+)?[KMBT%]?", s, re.IGNORECASE):
         s = s.replace(",", "")
     m = _NUM.match(s)
     if not m:
@@ -181,7 +181,7 @@ def _opt(v: Any) -> str | None:
     if v is None:
         return None
     if not isinstance(v, (str, int, float)) or isinstance(v, bool):
-        raise ValueError("not a value")
+        raise ValueError("not a value")  # noqa: TRY004 - a bad answer, like a bad value
     s = str(v).strip()
     return s[:60] or None
 
@@ -197,3 +197,82 @@ def parse_answer(text: str) -> Lettura:
     lettura = " ".join(lettura.split())[:LETTURA_MAX] if isinstance(lettura, str) else ""
     return Lettura(dato_testo=_opt(raw.get("dato_testo")), dato=_opt(raw.get("dato")), pressione_tassi=p,
                    lettura=lettura)
+
+
+# --- the official US value from FRED, read by code (no model) -----------------------------------------------------------
+@dataclass(frozen=True)
+class FredSerie:
+    serie: str
+    units: str  # FRED transformation: lin | pch (change on the previous period, %) | pc1 (on a year) | chg
+    suffisso: str  # how ForexFactory writes it: "%" or "K"
+    divisore: Decimal = Decimal(1)  # FRED unit → the calendar's (ICSA: persons → thousands)
+    segno: int = 1  # +1: a higher figure pushes rates up (prices, jobs, spending); -1 the other way (jobless)
+
+
+# public-domain US series only (BLS, BEA, Census, Department of Labor): the FRED terms
+_FRED: tuple[tuple[str, FredSerie], ...] = (
+    (r"^core cpi m/m$", FredSerie("CPILFESL", "pch", "%")),
+    (r"^cpi m/m$", FredSerie("CPIAUCSL", "pch", "%")),
+    (r"^core cpi y/y$", FredSerie("CPILFENS", "pc1", "%")),
+    (r"^cpi y/y$", FredSerie("CPIAUCNS", "pc1", "%")),
+    (r"^ppi m/m$", FredSerie("PPIFIS", "pch", "%")),
+    (r"^non-farm employment change$", FredSerie("PAYEMS", "chg", "K")),
+    (r"^unemployment rate$", FredSerie("UNRATE", "lin", "%", segno=-1)),
+    (r"^unemployment claims$", FredSerie("ICSA", "lin", "K", Decimal(1000), segno=-1)),
+    (r"^retail sales m/m$", FredSerie("RSAFS", "pch", "%")),
+    (r"^core retail sales m/m$", FredSerie("RSFSXMV", "pch", "%")),
+    (r"^(advance |prelim |final )?gdp q/q$", FredSerie("A191RL1Q225SBEA", "lin", "%")),
+    (r"^core pce price index m/m$", FredSerie("PCEPILFE", "pch", "%")),
+    (r"^average hourly earnings m/m$", FredSerie("CES0500000003", "pch", "%")),
+)
+_FRED_RX = tuple((re.compile(rx, re.IGNORECASE), f) for rx, f in _FRED)
+_RISPETTO = {"sopra": "sopra le attese", "sotto": "sotto le attese", "in_linea": "in linea con le attese"}
+
+
+def fred_di(e: dict[str, Any]) -> FredSerie | None:
+    """The FRED series that publishes this US release, None when there is none (or not USD)."""
+    if (e.get("currency") or "").upper() != "USD":
+        return None
+    title = " ".join((e.get("title") or "").split())
+    return next((f for rx, f in _FRED_RX if rx.match(title)), None)
+
+
+def formatta(f: FredSerie, value: Decimal, consenso: str | None) -> str:
+    """The FRED value written like the calendar's consensus (same decimals and suffix), e.g. 0.2681 → "0.3%"."""
+    m = _NUM.match((consenso or "").strip().replace(",", "."))
+    places = len(m.group(1).split(".")[1]) if m and "." in m.group(1) else (1 if f.suffisso == "%" else 0)
+    v = (value / f.divisore).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    if v == 0:
+        v = abs(v)  # never "-0.0%"
+    return f"{v}{f.suffisso}"
+
+
+def pressione(f: FredSerie, rispetto: str | None) -> str | None:
+    """The simple rule on rates: above the consensus pushes them up (down for the jobless figures)."""
+    if rispetto == "in_linea":
+        return "nessuna"
+    if rispetto not in ("sopra", "sotto"):
+        return None
+    return "rialzo" if (rispetto == "sopra") == (f.segno > 0) else "ribasso"
+
+
+def aggiornata(last_updated: str | None, t: datetime) -> bool:
+    """FRED updated the series at or after the release time `t` (its `last_updated`, e.g. "2026-12-16 07:42:03-06")."""
+    raw = (last_updated or "").strip()
+    if re.search(r"[+-]\d\d$", raw):
+        raw += ":00"
+    try:
+        when = datetime.fromisoformat(raw)
+    except ValueError:
+        return False
+    return when.tzinfo is not None and when >= t
+
+
+def lettura_codice(e: dict[str, Any], uscito: str, rispetto: str | None, press: str | None) -> str:
+    """One line in Italian, written by the code from the numbers (never by the model)."""
+    parts = [f"{e.get('title')}: {uscito}"]
+    if e.get("forecast"):
+        parts.append(f" contro un consenso di {e['forecast']} ({_RISPETTO.get(rispetto or '', 'confronto non possibile')}")
+        parts.append(f"; precedente {e['previous']})" if e.get("previous") else ")")
+    parts.append(f". Pressione sui tassi (regola semplice del codice): {press or 'non valutata'}.")
+    return "".join(parts)[:LETTURA_MAX]

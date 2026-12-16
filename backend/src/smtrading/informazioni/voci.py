@@ -16,14 +16,14 @@ MAX_TOKENS = 120
 MOTIVO_MAX = 200
 TESTO_MAX = 2500
 
-_SEGNALI = re.compile("|".join((
+_PAROLE = (
     r"\breported(ly)?\b", r"\breport(s|ed)? (say|says|that)\b",
     r"\b(people|persons?|sources?|insiders?) (familiar|close|with knowledge|briefed)\b",
     r"\bsources? (say|said|says|told|tell)\b", r"\baccording to (people|sources?|a person|persons|insiders?)\b",
     r"\b(in|holds?|held|entered) (early |advanced |preliminary |exclusive |secret )?talks\b",
     r"\brumou?r(s|ed)?\b", r"\bspeculation\b", r"\bunconfirmed\b", r"\bexclusive\b", r"\bleak(s|ed)?\b",
-    r"\b(considering|exploring|weighing|mulls?|mulling|eyes|eyeing|studying) (a |an |the )?"
-    r"(sale|bid|offer|merger|deal|takeover|acquisition|options|strategic|breakup|spin)",
+    (r"\b(considering|exploring|weighing|mulls?|mulling|eyes|eyeing|studying) (a |an |the )?"
+     r"(sale|bid|offer|merger|deal|takeover|acquisition|options|strategic|breakup|spin)"),
     r"\bweighs? (a |an )?(bid|sale|offer|deal|takeover)", r"\btakeover (target|interest|chatter|bid)\b",
     r"\bbuyout\b", r"\bcould be (sold|acquired|bought)\b", r"\bnot (yet )?(been )?confirmed\b",
     r"\bdeclined to comment\b", r"\bdid not (immediately )?respond\b",
@@ -31,7 +31,8 @@ _SEGNALI = re.compile("|".join((
     r"\bindiscrezion", r"\bsecondo (fonti|indiscrezioni|quanto (riportato|riferito|appreso)|voci)\b", r"\bvoci\b",
     r"\bin trattativa\b", r"\bnon confermat", r"\bsi (vocifera|mormora)\b", r"\bsarebbe in procinto\b",
     r"\brumores\b", r"\bseg[uú]n fuentes\b", r"\bgerüchte?n?\b", r"\bselon (des )?sources\b",
-)), re.IGNORECASE)
+)
+_SEGNALI = re.compile("|".join(_PAROLE), re.IGNORECASE)
 
 SYSTEM = (
     "Leggi una notizia o un messaggio finanziario e dì se riporta una voce non confermata o un possibile «pump & dump» "

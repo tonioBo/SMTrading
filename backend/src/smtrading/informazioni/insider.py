@@ -22,8 +22,8 @@ CODICI: dict[str, str] = {
     "D": "cessione all'emittente", "C": "conversione", "X": "esercizio di opzioni", "J": "altro",
     "W": "eredità", "I": "operazione discrezionale", "V": "operazione dichiarata volontariamente",
 }
-_PIANO = re.compile(r"10b5-1", re.I)
-_XSL = re.compile(r"/xslF345X\d+/", re.I)
+_PIANO = re.compile(r"10b5-1", re.IGNORECASE)
+_XSL = re.compile(r"/xslF345X\d+/", re.IGNORECASE)
 
 
 @dataclass(frozen=True)

@@ -29,24 +29,31 @@ _RILEVANTE = re.compile(
     r"accounted for (approximately |about )?\d+(\.\d+)?\s?%|% of (our )?(total |net )?(revenue|sales)|"
     r"distributor|licensee|\brel(y|ies|ied|iance) (up)?on\b|\bdepend(s|ent|ence)? (up)?on\b|"
     r"\bpurchase[sd]? (from|our|substantially)|\bsourc(e|ed|es|ing) (from|of)\b|manufactur|clienti|fornitor|"
-    r"concorrent", re.I)
+    r"concorrent", re.IGNORECASE)
 _SUFFISSI = {"inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited", "plc", "llc", "lp",
              "holdings", "holding", "group", "sa", "ag", "nv", "se", "spa", "the", "class", "a", "b", "adr", "de"}
 
 
+# a company's name: a legal suffix, or a capitalized name after «such as / including / with / by / from»
+_NOMINA = re.compile(
+    r"\b(Inc|Corp|Corporation|Ltd|LLC|L\.P\.|plc|PLC|AG|S\.A\.|N\.V\.|SE|GmbH|S\.p\.A\.|Co)\b\.?|"
+    r"\b(such as|including|include|includes|with|by|from|to)\s+[A-Z][\w&.-]{2,}")
+
+
 def passaggi(text: str) -> str:
-    """The paragraphs that talk about customers, suppliers or competition, in order, at most MAX_TESTO characters."""
-    out: list[str] = []
+    """The paragraphs that talk about customers, suppliers or competition, at most MAX_TESTO characters: first those
+    naming a company (the real trial of 16/12: generic risk factors filled the extract), in the document's order."""
+    paras = [p.strip()[:2000] for p in text.splitlines()]
+    paras = [(i, p) for i, p in enumerate(paras) if p and _RILEVANTE.search(p)]
+    chosen: list[tuple[int, str]] = []
     size = 0
-    for para in (p.strip() for p in text.splitlines()):
-        if not para or not _RILEVANTE.search(para):
-            continue
-        para = para[:2000]
-        if size + len(para) + 1 > MAX_TESTO:
-            break
-        out.append(para)
-        size += len(para) + 1
-    return "\n".join(out)
+    for group in ([x for x in paras if _NOMINA.search(x[1])], [x for x in paras if not _NOMINA.search(x[1])]):
+        for i, para in group:
+            if size + len(para) + 1 > MAX_TESTO:
+                continue
+            chosen.append((i, para))
+            size += len(para) + 1
+    return "\n".join(p for _, p in sorted(chosen))
 
 
 SYSTEM = (
