@@ -184,6 +184,58 @@ async def test_job_retries_once_then_sends_text(maker):
     assert len(out) == 1 and out[0].text.startswith(servizio.NO_AUDIO)
 
 
+# -- D2: the audio of the episodes older than 30 days is emptied (Matteo 15/12) ----------------------------------
+
+
+async def _episode(maker, created_at, audio=MP3):
+    async with maker() as s:
+        e = PodcastEpisode(edizione="usa", giorno=created_at.date(), stato="inviato", titolo=f"T {created_at:%d/%m}",
+                           copione=[{"tipo": "apertura", "testo": "Benvenuti"}], sommario="riassunto", narrazione={},
+                           audio=audio, audio_bytes=len(audio) if audio else None, origine="programma",
+                           created_at=created_at)
+        s.add(e)
+        await s.commit()
+        return e.id
+
+
+async def _audio(maker, eid):
+    async with maker() as s:
+        row = (await s.execute(select(PodcastEpisode.audio, PodcastEpisode.audio_bytes, PodcastEpisode.titolo,
+                                      PodcastEpisode.copione, PodcastEpisode.sommario)
+                               .where(PodcastEpisode.id == eid))).one()
+        return tuple(row)
+
+
+async def test_the_audio_older_than_30_days_is_emptied_once_a_night(maker):
+    from datetime import timedelta
+
+    from smtrading.podcast import pulizia
+    now = datetime(2026, 12, 16, 2, 30, tzinfo=UTC)  # 03:30 Rome
+    old = await _episode(maker, now - timedelta(days=31))
+    edge = await _episode(maker, now - timedelta(days=29, hours=23))
+    mute = await _episode(maker, now - timedelta(days=40), audio=None)
+    async with maker() as s:
+        assert await pulizia.svuota_audio(s, now) == 1
+        await s.commit()
+    assert await _audio(maker, old) == (None, None, "T 15/11", [{"tipo": "apertura", "testo": "Benvenuti"}],
+                                        "riassunto")
+    assert (await _audio(maker, edge))[:2] == (MP3, len(MP3))
+    assert (await _audio(maker, mute))[0] is None
+    async with maker() as s:  # idempotent
+        assert await pulizia.svuota_audio(s, now) == 0
+
+    # the job: once per Rome day, from PULIZIA_AT on (before it nothing)
+    late = now + timedelta(days=2)  # `edge` is now 31 days old
+    async with httpx.AsyncClient() as http:
+        early = podcast_job.PodcastJob(maker, None, None, http, clock=lambda: late.replace(hour=0))  # 01:00 Rome
+        await early.tick()
+        assert (await _audio(maker, edge))[0] == MP3
+        job = podcast_job.PodcastJob(maker, None, None, http, clock=lambda: late)
+        await job.tick()
+        assert (await _audio(maker, edge))[:2] == (None, None)
+        assert job.pulizia_info()["svuotati"] == 1 and "avviso" not in job.pulizia_info()
+
+
 # -- admin API -------------------------------------------------------------------------
 
 

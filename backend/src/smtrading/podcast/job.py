@@ -6,7 +6,10 @@ once per (podcast.<edizione>, date) in `job_runs` in the sending transaction (a 
 
 A worker that comes back after the edition's `limite` skips the day (logged). The first attempt that ends without
 audio (voice service down) is not sent: a second one follows RETRY_S later; the last attempt (the second, or one
-starting less than LAST_CALL before `limite`) sends the written summary when the audio is still missing."""
+starting less than LAST_CALL before `limite`) sends the written summary when the audio is still missing.
+
+Once per Rome day from `pulizia.PULIZIA_AT` the audio older than `pulizia.KEEP_DAYS` is emptied (D2, Matteo 15/12);
+its outcome goes with the job's pass in «Salute del sistema» (`avviso` when it failed: tried again next tick)."""
 
 import asyncio
 import logging
@@ -21,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from smtrading.instruments import market_hours
 from smtrading.jobs.runs import job_done, run_job_once
 from smtrading.newsllm import settings as gpu_settings
+from smtrading.podcast import pulizia
 from smtrading.podcast.edizioni import EDIZIONI, Edizione
 from smtrading.podcast.servizio import genera
 from smtrading.telegram.config import is_ready, load_config
@@ -67,6 +71,26 @@ class PodcastJob:
         self._genera = generate
         self._done: set[tuple[str, str]] = set()
         self._attempts: dict[tuple[str, str], tuple[int, datetime]] = {}
+        self._pulito: date | None = None  # the Rome day the audio cleanup last ran
+        self._pulizia: dict[str, Any] = {}
+
+    def pulizia_info(self) -> dict[str, Any]:
+        """The last audio cleanup («Salute del sistema»: the job's facts)."""
+        return dict(self._pulizia)
+
+    async def _pulisci(self, now: datetime, local: datetime) -> None:
+        if self._pulito == local.date() or local.timetz().replace(tzinfo=None) < pulizia.PULIZIA_AT:
+            return
+        try:
+            async with self._sm() as s:
+                n = await pulizia.svuota_audio(s, now)
+                await s.commit()
+            self._pulito = local.date()
+            self._pulizia = {"at": now.isoformat(), "svuotati": n}
+        except Exception as e:
+            log.warning("podcast: audio cleanup failed", exc_info=True)
+            self._pulizia = {"at": now.isoformat(), "svuotati": 0,
+                             "avviso": f"pulizia dell'audio non riuscita ({type(e).__name__})"}
 
     async def run(self) -> None:
         while True:
@@ -74,13 +98,15 @@ class PodcastJob:
                 await self.tick()
             except Exception:
                 log.warning("podcast job: tick failed", exc_info=True)
-            await job_tick()
+            await job_tick({"pulizia_audio": self._pulizia, **({"avviso": self._pulizia["avviso"]}
+                                                                if self._pulizia.get("avviso") else {})})
             await asyncio.sleep(self._tick_s)
 
     async def tick(self) -> list[str]:
         """The editions acted on in this tick (for the tests)."""
         now = self._clock()
         local = now.astimezone(ROME)
+        await self._pulisci(now, local)
         acted = []
         for ed in EDIZIONI.values():
             key = (job_name(ed), local.date().isoformat())

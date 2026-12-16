@@ -58,6 +58,21 @@ def test_job_rows_flag_restarts_recent_crashes_and_late_passes():
     assert rows["goal alerts"]["status"] == sh.OK
 
 
+def test_a_job_pass_with_an_avviso_is_attenzione():
+    """A job may report a problem with its pass (`job_tick({"avviso": ...})`, e.g. the podcast's audio cleanup or the
+    Sestante collection queue over 2 GB): «attenzione» with that note, while the job itself is on time."""
+    now = 100_000.0
+    jobs = {"podcast": {"state": "running", "started_at": now - 5000, "last_tick_at": now - 10, "crashes": 0,
+                        "info": {"avviso": "pulizia dell'audio non riuscita (OperationalError)"}},
+            "neurograph raccolta": {"state": "running", "started_at": now - 5000, "last_tick_at": now - 10,
+                                    "crashes": 0, "info": {"coda_redis_byte": 10}}}
+    rows = {r["name"]: r for r in sh.job_rows(jobs, now - 5000, now)}
+    assert (rows["podcast"]["status"], rows["podcast"]["note"]) == (
+        sh.WARN, "pulizia dell'audio non riuscita (OperationalError)")
+    assert rows["neurograph raccolta"]["status"] == sh.OK
+    assert sh.JOB_INTERVALS["neurograph raccolta"] == 300 and "neurograph raccolta" in sh.GATED_JOBS
+
+
 async def test_services_worker_down_is_a_problem():
     s = await sh.services_section(FakeRedis(None), time.time())
     assert s["status"] == sh.BAD and s["reasons"][0] == "worker fermo: nessun battito"

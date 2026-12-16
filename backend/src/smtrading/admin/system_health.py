@@ -110,6 +110,9 @@ JOB_INTERVALS: dict[str, float] = {
     "neurograph barre1m": 300,
     # the portfolio file for Sestante: a pass every neurograph.portafoglio.CHECK_S (idle outside its window)
     "neurograph portafoglio": 300,
+    # the collection for Sestante: a pass every neurograph.raccolta_job.CHECK_S; its queue over 2 GB, the disk queue
+    # or a disk short of space is an `avviso` of the pass (S2, Matteo 15/12)
+    "neurograph raccolta": 300,
     # the Ricerca notturna's test portfolios, judgement and morning report: a pass every ricerca.lavoro.TICK_S
     "ricerca notturna": 300,
     # the Laboratorio's trials, one hidden portfolio per strategy in trial: a pass every lab.prove_job.TICK_S
@@ -171,7 +174,7 @@ LATE_FACTOR = 3  # a pass later than 3 intervals is late
 GATED_JOBS = ("protection alarm", "goal alerts", "plan closer", "pre-open check",
               "hand-off watchdog", "weekly report", "system sentinel",
               "broker tradability", "scalper", "intraday", "neurograph export", "neurograph barre1m",
-              "neurograph portafoglio", "ricerca notturna", "laboratorio prove",
+              "neurograph portafoglio", "neurograph raccolta", "ricerca notturna", "laboratorio prove",
               "catalog liquidity",
               "lab nightly", "lab istantanea", "notizie modello locale", "fonti europee", "riassunti modello locale",
               "documenti societari", "podcast", "umore social", "prima dei conti", "conference call",
@@ -256,6 +259,9 @@ def job_rows(jobs: dict[str, dict[str, Any]], worker_started: float | None, now:
             grace = LATE_FACTOR * interval + (GATE_GRACE_S if name in GATED_JOBS else 0)
             if waited > grace:
                 status, note = (BAD if name in CRITICAL_JOBS else WARN), f"nessun giro da {_ago(waited)}"
+        info = j.get("info")
+        if status == OK and isinstance(info, dict) and isinstance(info.get("avviso"), str) and info["avviso"]:
+            status, note = WARN, info["avviso"][:300]  # a problem the job reported with its pass
         rows.append({"name": name, "status": status, "note": note,
                      "started_at": _iso(j.get("started_at")),
                      "last_tick_at": _iso(tick_at), "interval_s": interval,
