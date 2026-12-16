@@ -15,6 +15,7 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
+import httpx
 import pytest
 from redis.asyncio import Redis
 from sqlalchemy import select
@@ -346,4 +347,73 @@ async def test_a_bracket_entry_keeps_its_exits_fractional(maker, redis, qs, fake
     await _settle(maker, redis, qs)
     o = await _order(maker, sl.id)
     assert (o.status, o.filled_qty) == (OrderStatus.filled, QTY), o.reject_message
+    assert await _held(maker, pid) == (0, 0) and _at_etoro(fake) == 0
+
+
+async def test_etoro_refusing_a_fraction_opens_nothing(maker, redis, qs, fake, monkeypatch):
+    """eToro documents no step: if it refused 2.43 units (HTTP 400), the bracket entry is
+    rejected with eToro's reason, its exits canceled, nothing held here or there, the
+    portfolio still free to trade (a clean refusal, not an unknown outcome)."""
+    real_open = fake._etoro_open
+
+    def no_fractions(env, body, ref):
+        units = body.get("units")
+        if units is not None and D(str(units)) % 1 != 0:
+            return httpx.Response(400, json={"errorMessage": "Invalid units precision"})
+        return real_open(env, body, ref)
+
+    monkeypatch.setattr(fake, "_etoro_open", no_fractions)
+    pid, _ = await _rit(maker, redis)
+    async with maker() as s:
+        entry, tp, sl = await place_bracket_order(
+            s, qs, _req(pid), take_profit=D(12), stop_loss=D(9), now=OPEN, redis=redis)
+        await s.commit()
+        await dispatch_post_commit(s, redis)
+    await _settle(maker, redis, qs)
+    o = await _order(maker, entry.id)
+    assert o.status == OrderStatus.rejected, (o.status, o.broker_status)
+    assert "Invalid units" in (o.reject_message or ""), o.reject_message
+    assert (await _order(maker, tp.id)).status == OrderStatus.canceled
+    assert (await _order(maker, sl.id)).status == OrderStatus.canceled
+    assert await _held(maker, pid) == (0, 0) and _at_etoro(fake) == 0
+    whole = await _place(maker, redis, qs, _req(pid, qty="2"))  # not reduce-only
+    await _settle(maker, redis, qs)
+    assert (await _order(maker, whole.id)).filled_qty == D(2)
+
+
+async def test_a_position_finer_than_hundredths_is_closed_whole(maker, redis, qs, fake,
+                                                                monkeypatch):
+    """eToro documents no step and may record more decimals than asked (its own
+    positions bought by amount carry them): 2.4299 units held after a 2.43 buy. A close
+    of all of it sells all of it, here and at eToro (whole-position close), never 2.42
+    with 0.0099 left behind that no order could sell any more."""
+    real_open = fake._etoro_open
+
+    def finer(env, body, ref):
+        resp = real_open(env, body, ref)
+        for pos in env.positions.values():
+            if pos["units"] == QTY:
+                pos["units"] = D("2.4299")
+        for o in env.orders.values():
+            for ex in o["positionExecutions"]:
+                if ex["openingData"]["units"] == QTY:
+                    ex["openingData"]["units"] = D("2.4299")
+        return resp
+
+    monkeypatch.setattr(fake, "_etoro_open", finer)
+    pid, _ = await _rit(maker, redis)
+    buy = await _place(maker, redis, qs, _req(pid))
+    await _settle(maker, redis, qs)
+    held = D("2.4299")
+    assert (await _order(maker, buy.id)).filled_qty == held
+    assert await _held(maker, pid) == (held, held) and _at_etoro(fake) == held
+    async with maker() as s:
+        close = await close_position(s, qs, pid, SYM, now=OPEN, redis=redis,
+                                     source="admin")
+        await s.commit()
+        await dispatch_post_commit(s, redis)
+    assert close.qty == held
+    await _settle(maker, redis, qs)
+    o = await _order(maker, close.id)
+    assert (o.status, o.filled_qty) == (OrderStatus.filled, held), o.reject_message
     assert await _held(maker, pid) == (0, 0) and _at_etoro(fake) == 0

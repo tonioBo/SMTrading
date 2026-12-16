@@ -550,6 +550,11 @@ def _fractional(entry: dict) -> bool | None:
     return kind.lower() == "fractional"
 
 
+# the finest quantity of an EU position bought in fractions that a sale of all of it
+# carries exactly (`exact_position_step`): finer than any units eToro was seen to report
+EXACT_UNITS = Decimal("1e-10")
+
+
 def _fraction_step(instrument: Instrument) -> Decimal | None:
     step = FRACTION_STEP.get(instrument.asset_class)
     lot = instrument.lot_size
@@ -647,8 +652,12 @@ class _EtoroProtocol(BrokerAdapter):
     @classmethod
     def exact_position_step(cls, instrument: Instrument) -> Decimal | None:
         """An EU position bought in hundredths is sold exactly (all of 2.43 units, not
-        the 2 of the catalog lot). Whole positions are multiples of it too."""
-        return _fraction_step(instrument)
+        the 2 of the catalog lot). eToro documents no step and may record finer units
+        than asked (its positions bought by amount carry more decimals): a sale of all
+        of it closes its positions whole (`UnitsToDeduct: null`), so any quantity down to
+        EXACT_UNITS is sold exactly, never floored to 2.42 leaving 0.0099 nobody could
+        sell (16/12). Whole positions are multiples of it too."""
+        return EXACT_UNITS if _fraction_step(instrument) is not None else None
 
     def __init__(self, config: dict, http) -> None:
         super().__init__(config, http)

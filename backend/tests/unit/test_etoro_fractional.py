@@ -65,7 +65,8 @@ def test_a_fractional_position_sells_in_part_or_whole():
 @pytest.mark.parametrize("cls", [EtoroLiveAdapter, EtoroDemoAdapter])
 def test_etoro_trades_eu_instruments_in_hundredths(cls):
     assert cls.fractional_lot(_inst()) == D("0.01")
-    assert cls.exact_position_step(_inst()) == D("0.01")
+    # a sale of all of a position is exact even finer than hundredths (16/12)
+    assert cls.exact_position_step(_inst()) == D("1e-10")
     us = _inst("AAPL", AssetClass.us_equity, "USD", D("0.000001"))
     assert cls.fractional_lot(us) is None  # already finer in the catalog
     assert cls.fractional_lot(_inst("BTC-USD", AssetClass.crypto, "USD", D("0.00000001"))) \
