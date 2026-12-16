@@ -71,6 +71,8 @@ export function useSaveTelegramExtras() {
       handoff_watchdog?: Partial<HandoffWatchdog>;
       weekly_report_pdf?: Partial<WeeklyReportPdf>;
       system_sentinel?: { on?: boolean };
+      giri_controllati?: { on?: boolean };
+      neurograph_giri?: { on?: boolean };
     }) =>
       apiFetch<AppSettings>("/api/settings/app", { method: "PUT", body }),
     onSuccess: (data) => {

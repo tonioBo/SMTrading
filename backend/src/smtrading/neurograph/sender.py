@@ -1,6 +1,6 @@
 """The nightly export to Sestante's ingest API (contract confirmed by Sestante).
 
-    POST {SMT_NEUROGRAPH_EXPORT_URL}/{decisioni|ordini|esecuzioni}/{AAAA-MM-GG}
+    POST {SMT_NEUROGRAPH_EXPORT_URL}/{decisioni|ordini|esecuzioni|giri}/{AAAA-MM-GG}
     Authorization: Bearer <key>          Content-Type: application/x-ndjson
     X-SMT-Export-Id: smtrading:{tipo}:{giorno}:{versione}      X-SMT-Rows: <n>
     body: JSON Lines (one object per line, no trailing newline), at most 64 MB
@@ -19,6 +19,11 @@ confirmed `ordini` file whose orders were updated after it was sent (next versio
 day is replaced). An unexpected error on one file is logged and the run goes on. The state
 of each file is `neurograph_exports` (also the «Fiume dei flussi» events), of each night
 `neurograph_export_nights`. No key = off.
+
+The fourth type, `giri` (E19: the agents' scheduled runs started and skipped by the control
+before the run, one row per agent and day, export._giri), is sent only while the switch
+GIRI_SETTING is on (Sestante must enable the type at its end first) and only for the days from
+the first one with a `giri` row: the three historic types are unchanged.
 
 The key is only ever put in the Authorization header: it is registered for log masking and
 Sestante's messages are masked before they are stored or sent on Telegram.
@@ -39,7 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from smtrading.common.config import get_settings
 from smtrading.common.logsetup import redact_log_text, register_secret
 from smtrading.jobs.runs import run_job_once
-from smtrading.neurograph.export import KINDS, ROME, Kind, build_rows, changed_since
+from smtrading.neurograph.export import GIRI, KINDS, ROME, Kind, build_rows, changed_since
 from smtrading.neurograph.indirizzo import risolvi
 from smtrading.neurograph.models import NeurographExport, NeurographExportNight
 from smtrading.telegram.outbox import enqueue
@@ -54,6 +59,7 @@ MAX_BODY = 64 * 1024 * 1024
 TIMEOUT = httpx.Timeout(120.0, connect=10.0)
 MESSAGE_MAX = 300
 CONFIRMED, REJECTED, FAILED = "confirmed", "rejected", "failed"
+GIRI_SETTING = "neurograph_giri"  # {"on"}: send the «giri» type too (default off)
 # result statuses beyond the stored ones: the key was refused (stored as failed)
 UNAUTHORIZED = "unauthorized"
 
@@ -210,8 +216,9 @@ async def _plan(session: AsyncSession, days: list[date]) -> list[tuple[str, date
     correction (CLI, higher version)."""
     latest = await _latest(session, days[0])
     plan = []
+    giri_from = await _giri_from(session)
     for day in days:
-        for kind in KINDS:
+        for kind in (*KINDS, GIRI) if giri_from is not None and day >= giri_from else KINDS:
             row = latest.get((kind, day))
             if row is None:
                 plan.append((kind, day, 1))
@@ -223,10 +230,24 @@ async def _plan(session: AsyncSession, days: list[date]) -> list[tuple[str, date
     return plan
 
 
+async def _giri_from(session: AsyncSession) -> date | None:
+    """The first Rome day of the «giri» file: None with its switch off or no controlled run yet."""
+    from smtrading.giri.models import Giro
+    from smtrading.risk.models import AppSetting
+
+    raw = await session.scalar(select(AppSetting.value).where(AppSetting.key == GIRI_SETTING))
+    if not (isinstance(raw, dict) and raw.get("on") is True):
+        return None
+    first = await session.scalar(select(func.min(Giro.fire_at)))
+    return first.astimezone(ZoneInfo(ROME)).date() if first is not None else None
+
+
 async def _waiting(session: AsyncSession, days: list[date]) -> tuple[int, date | None]:
     """(files of the window not confirmed nor rejected, the oldest day among them)."""
     latest = await _latest(session, days[0])
-    waiting = [day for day in days for kind in KINDS
+    giri_from = await _giri_from(session)
+    waiting = [day for day in days
+               for kind in ((*KINDS, GIRI) if giri_from is not None and day >= giri_from else KINDS)
                if (r := latest.get((kind, day))) is None or r.status == FAILED]
     return len(waiting), min(waiting, default=None)
 

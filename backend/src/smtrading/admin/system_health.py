@@ -56,6 +56,7 @@ from smtrading.common.config import get_settings
 from smtrading.common.heartbeat import heartbeat_age_s
 from smtrading.connectors.models import Connector
 from smtrading.connectors.service import DATA_SOURCE_CONNECTORS
+from smtrading.giri import vista as giri_vista
 from smtrading.instruments.market_hours import market_status
 from smtrading.instruments.models import Instrument
 from smtrading.lab import nightly as lab_nightly
@@ -97,6 +98,8 @@ JOB_INTERVALS: dict[str, float] = {
     "hand-off watchdog": 300, "protection alarm": 300, "goal alerts": 300,
     "telegram summaries": 30, "price quality alarm": 60, "system sentinel": 300,
     "broker tradability": 300,
+    # E19 «giri semplici»: a pass every giri.job.INTERVAL_S (one query when its switch is off)
+    "giri": 20,
     # the scalper service (intraday mode B): a pass per rule refresh (5 s) and per rule
     # warmed up; 30 s leaves a refresh warming many rules (REST under the shared rate
     # limit) 90 s before «attenzione», still catching a frozen loop in 1.5 min
@@ -172,7 +175,7 @@ CRITICAL_JOBS = frozenset({"order processor", "live monitor", "broker sync", "st
 SCALPER = "scalper"
 LATE_FACTOR = 3  # a pass later than 3 intervals is late
 GATED_JOBS = ("protection alarm", "goal alerts", "plan closer", "pre-open check",
-              "hand-off watchdog", "weekly report", "system sentinel",
+              "hand-off watchdog", "weekly report", "system sentinel", "giri",
               "broker tradability", "scalper", "intraday", "neurograph export", "neurograph barre1m",
               "neurograph portafoglio", "neurograph raccolta", "ricerca notturna", "laboratorio prove",
               "catalog liquidity",
@@ -555,6 +558,8 @@ def cycles_section(enabled: bool, view: dict[str, Any]) -> dict[str, Any]:
         reasons.append(f"orario non interpretato: {', '.join(view['invalid_cron'])}")
     summary = (f"{view.get('done', 0)} cicli partiti su {view.get('expected', 0)} attesi "
                f"finora ({view.get('day_total', 0)} nella giornata)")
+    if view.get("skipped"):
+        summary += f", {view['skipped']} saltati dal controllo (niente da decidere)"
     return _section(status, summary, reasons, cycles=view)
 
 
@@ -869,7 +874,7 @@ async def _paperclip(session: AsyncSession, now: datetime, tz: str) -> tuple[dic
     state = await load_paperclip_state(session)
     names = {pid: a.get("name") or pid for pid, a in
              ((await model_costs.load_models(session)).get("agents") or {}).items()}
-    view = cycles.today_cycles(await cycles.load_cycles(session), now, tz, names)
+    view = cycles.today_cycles(await giri_vista.load_effective_cycles(session, now), now, tz, names)
     health = await tool_sync.load_health(session)
     tools_missing = (await load_sessions(session) or {}).get("tools_missing") or {}
     return (paperclip_reader_section(cfg.enabled, state, now,

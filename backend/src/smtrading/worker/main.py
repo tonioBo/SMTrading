@@ -30,6 +30,7 @@ from smtrading.documenti.job import DocumentiJob
 from smtrading.engine.processor import OrderProcessor
 from smtrading.flow import pulses as flow_pulses
 from smtrading.fontieu.job import FontiEuJob
+from smtrading.giri.job import GiriJob
 from smtrading.goals.alerts import GoalAlerts
 from smtrading.goals.plan_closer import PlanCloser
 from smtrading.instruments.closures import ClosureRefresher
@@ -318,6 +319,8 @@ async def run() -> None:
                         gate, lambda: WeeklyReport(sessionmaker, router).run()))),
                     tg.create_task(supervise("system sentinel", lambda: gated(
                         gate, lambda: SystemSentinel(sessionmaker, redis).run()))),
+                    tg.create_task(supervise("giri", lambda: gated(
+                        gate, lambda: GiriJob(sessionmaker, redis, router).run()))),
                     tg.create_task(supervise("broker tradability", lambda: gated(
                         gate, lambda: TradabilityRefresher(sessionmaker, redis, http).run()))),
                     tg.create_task(supervise("intraday", lambda: gated(

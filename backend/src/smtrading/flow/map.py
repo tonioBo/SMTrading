@@ -92,6 +92,8 @@ TOOL_DEST: dict[str, str] = {
     # tools_portfolio: portfolio reads from the database
     "list_portfolios": _DB, "get_portfolio": _DB, "get_positions": _DB,
     "get_transactions": _DB, "get_performance": _DB, "get_risk_limits": _DB,
+    # tools_snapshot (E20): the same reads in one call, from the database
+    "get_snapshot": _DB,
     # tools_orders: the order engine (risk checks, cash, orders); plain reads of the
     # orders table answer from the database
     "check_tradable": _DB,  # the broker tradability kept by BrokerSync (brokers.tradability)
@@ -175,7 +177,7 @@ _ORD, _MKT, _RSK, _RES, _DEC, _MSG = (f["key"] for f in FAMILIES)
 TOOL_FAMILY: dict[str, str] = {
     # portfolios and orders
     "list_portfolios": _ORD, "get_portfolio": _ORD, "get_positions": _ORD,
-    "get_transactions": _ORD, "get_performance": _ORD,
+    "get_transactions": _ORD, "get_performance": _ORD, "get_snapshot": _ORD,
     "check_tradable": _ORD, "preview_order": _ORD, "place_order": _ORD,
     "place_bracket_order": _ORD, "place_oco_order": _ORD, "modify_order": _ORD,
     "cancel_order": _ORD, "cancel_all_orders": _ORD, "close_position": _ORD,

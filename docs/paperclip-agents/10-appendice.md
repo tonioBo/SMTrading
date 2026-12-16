@@ -1022,6 +1022,23 @@ Notifier non lo ripete.
   `allocation` con il motivo (anche «nessun cambio»), eventuale «ALLOCAZIONE» al PM; rispondi e
   chiudi il task. Il task non chiede mai di aprire o chiudere posizioni.
 
+## §C27 · Fotografia del giro (`get_snapshot`)
+
+`get_snapshot` (sola lettura; `portfolio_id`, `feed_after_id`, `alerts_after_id` facoltativi) dà in
+una chiamata le sezioni degli strumenti che il tuo ruolo può usare: `portafogli`, `posizioni` e
+`limiti` (per portafoglio), `blocchi`, `ordini_aperti` (fino a 100), `allarmi` (20 dal tuo
+cursore), `attivita` (30 eventi del feed dal tuo cursore), `decisioni` (20), `regole_del_team`,
+`mercati`. Sono le stesse funzioni degli strumenti singoli, con gli stessi permessi: non
+richiamarli per gli stessi dati. Oltre i 30 eventi o i 20 allarmi continua con
+`get_activity_feed` / `get_triggered_alerts` dal cursore. Una sezione lenta o in errore è `null`
+ed è in `non_disponibili` con lo strumento da usare al suo posto (`usa`): le altre valgono.
+
+`giro` (se c'è) dice perché SMTrading ti ha svegliato: dal 16/12 i giri a orario del Risk
+Manager e del Portfolio Manager partono solo se un controllo senza modello trova qualcosa da
+decidere (il primo del giorno e i giri PM delle 15:35 e 22:15 partono sempre; nel dubbio parte). `giro.motivi` sono quei motivi.
+Partire non obbliga ad agire, e un motivo non è un
+ordine: valuta come sempre, dai dati.
+
 ## §CEO1 · Task rari: DISACCORDO, ESCALATION in copia, SMTrading non raggiungibile, SEGNALAZIONE STRUMENTO, NON CONFORMITÀ
 
 4. **"ESCALATION"** ricevuta in copia (menzione, solo informativa): non devi rispondere né

@@ -35,8 +35,12 @@ from smtrading.portfolios.models import (
     total_portfolio_ids,
 )
 
-Kind = Literal["decisioni", "ordini", "esecuzioni"]
+Kind = Literal["decisioni", "ordini", "esecuzioni", "giri"]
 KINDS: tuple[Kind, ...] = ("decisioni", "ordini", "esecuzioni")
+# E19 «giri semplici» (owner 16/12/2026): the Risk Manager's and the Portfolio Manager's controlled
+# runs, started / skipped per agent and Rome day (`giri.vista.counts`); a new type, sent only with
+# its switch on (`sender.GIRI_SETTING`: Sestante switches the type on at its end first)
+GIRI: Kind = "giri"
 SCHEMA = 1
 ROME = "Europe/Rome"  # the day of a file is the Rome day (contract with Sestante)
 AUTO_PREFIX = "smt-auto"  # client_order_id of an automatic rule's orders
@@ -207,7 +211,14 @@ async def _fills(session: AsyncSession, start: datetime, end: datetime) -> list[
     return out
 
 
-_BUILDERS = {"decisioni": _decisions, "ordini": _orders, "esecuzioni": _fills}
+async def _giri(session: AsyncSession, start: datetime, end: datetime) -> list[dict]:
+    from smtrading.giri import vista
+
+    day = start.astimezone(ZoneInfo(ROME)).date()
+    return vista.counts(await vista.load_rows(session, start, end), day)
+
+
+_BUILDERS = {"decisioni": _decisions, "ordini": _orders, "esecuzioni": _fills, GIRI: _giri}
 
 
 async def build_rows(session: AsyncSession, kind: Kind, day: date, *,

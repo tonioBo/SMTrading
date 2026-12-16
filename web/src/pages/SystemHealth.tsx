@@ -246,7 +246,13 @@ const cycleColumns: Column<HealthCycleRoutine>[] = [
     key: "done",
     header: "Partiti",
     align: "right",
-    cell: (r) => <span className={cn("num", r.done < r.expected && "text-warn")}>{r.done}</span>,
+    cell: (r) => <span className={cn("num", r.done + (r.skipped ?? 0) < r.expected && "text-warn")}>{r.done}</span>,
+  },
+  {
+    key: "skipped",
+    header: "Saltati (niente da decidere)",
+    align: "right",
+    cell: (r) => <span className="num">{r.skipped ?? 0}</span>,
   },
   { key: "completed", header: "Completati", align: "right", cell: (r) => <span className="num">{r.completed}</span> },
   { key: "day", header: "Nella giornata", align: "right", cell: (r) => <span className="num">{r.day_total}</span> },
@@ -260,7 +266,8 @@ function Cycles({ s }: { s: SystemHealthData["sections"]["cycles"] }) {
       {c && (
         <p className="text-xs text-muted">
           Attesi: gli orari delle routine attive di Paperclip fino ad ora; partiti: le esecuzioni create oggi. Un ciclo che trova ancora aperto il precedente si unisce a
-          quello e non crea un&apos;esecuzione nuova.
+          quello e non crea un&apos;esecuzione nuova. Saltati: i giri del Risk Manager e del Portfolio Manager che il controllo prima del giro ha
+          lasciato fermi perché non c&apos;era niente da decidere (non contano come mancati).
           {c.read_at && ` Routine lette alle ${when(c.read_at)}.`}
         </p>
       )}

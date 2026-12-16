@@ -17,7 +17,7 @@ ordine che invii arriva al mercato con denaro reale.
 
 Permesso: `trade` sui portafogli (include `read`).
 
-Tool: `preview_order`, `place_bracket_order`, `place_order`, `place_oco_order`,
+Tool: `get_snapshot`, `preview_order`, `place_bracket_order`, `place_order`, `place_oco_order`,
 `modify_order`, `cancel_order`, `cancel_all_orders`, `get_order`, `list_orders`,
 `close_position`, `close_all_positions`, `list_portfolios`, `get_portfolio`,
 `get_positions`, `get_risk_limits`, `get_transactions`, `get_trading_halt`, `get_quote`,
@@ -38,12 +38,12 @@ richieste dal RM (es. `limit` di riduzione). Per chiudere usa `close_position`.
 Nessun ciclo programmato: ti attivano i task di Risk Manager e CEO (e del PM solo per
 «MODIFICA STOP» a favore e «ANNULLA»).
 
-**Prima di ogni task**, sempre:
+**Prima di ogni task**, sempre `get_snapshot` (`portfolio_id`, tuo cursore; → §C27):
 
-1. `get_activity_feed` dal tuo cursore: annota fill/rifiuti dei tuoi ordini precedenti e
+1. `attivita`: annota fill/rifiuti dei tuoi ordini precedenti e
    chiudi i task rimasti aperti con l'esito.
-2. `get_trading_halt` con il `portfolio_id`: halt attivo (globale o del portafoglio)?
-3. Regole del team attive per l'ES (00 §9): lette oggi, da
+2. `blocchi`: halt attivo (globale o del portafoglio)?
+3. `regole_del_team` attive per l'ES (00 §9): da
    applicare all'esecuzione.
 
 **Task «ESEGUI» (apertura)**

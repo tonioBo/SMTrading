@@ -43,7 +43,10 @@ const PROBLEM = {
       reasons: ["1 cicli agenti attesi e non partiti oggi"],
       cycles: {
         day: "2026-11-19", read_at: "2026-11-19T09:58:00Z", error: null, expected: 2, day_total: 3, done: 1, missing: 1, invalid_cron: [],
-        routines: [{ routine: "Ciclo mattina", agent: "Portfolio Manager", expected: 2, day_total: 3, done: 1, completed: 1 }],
+        routines: [
+          { routine: "Ciclo mattina", agent: "Portfolio Manager", expected: 2, day_total: 3, done: 1, completed: 1 },
+          { routine: "Sentinella rischio (oraria)", agent: "Risk Manager", expected: 2, day_total: 9, done: 1, skipped: 1, completed: 1 },
+        ],
       },
     },
   },
@@ -93,6 +96,14 @@ describe("SystemHealth", () => {
     const cycles = screen.getByRole("region", { name: "Cicli agenti di oggi" });
     expect(cycles).toHaveTextContent("1 cicli partiti su 2 attesi finora (3 nella giornata)");
     expect(within(cycles).getByRole("row", { name: /Ciclo mattina/ })).toHaveTextContent("Portfolio Manager");
+    // E19: a run skipped by the control (nothing to decide) is counted apart, not as missing
+    expect(within(cycles).getByRole("columnheader", { name: "Saltati (niente da decidere)" })).toBeInTheDocument();
+    const rm = within(cycles).getByRole("row", { name: /Sentinella rischio/ });
+    const cells = within(rm).getAllByRole("cell");
+    expect(cells.map((c) => c.textContent)).toEqual(["Sentinella rischio (oraria)Risk Manager", "2", "1", "1", "1", "9"]);
+    expect(within(rm).getAllByText("1")[0]).not.toHaveClass("text-warn");
+    const pm = within(cycles).getByRole("row", { name: /Ciclo mattina/ });
+    expect(within(pm).getAllByRole("cell").map((c) => c.textContent)).toEqual(["Ciclo mattinaPortfolio Manager", "2", "1", "0", "1", "3"]);
   });
 
   it("shows the automatic backups and the restore test", async () => {

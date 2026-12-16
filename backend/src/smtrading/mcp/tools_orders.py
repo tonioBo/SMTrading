@@ -306,6 +306,20 @@ def _symbols(v: Any) -> list[str]:
     return [x.strip() for x in values]  # no cap on their number (03/12/2026)
 
 
+async def _list_orders(ctx: ToolCtx, portfolio_id: Any, status: Any, limit: Any) -> list[Order]:
+    """list_orders' body (also get_snapshot's «ordini_aperti»)."""
+    statuses = _parse_statuses(status)
+    n = parse_int(limit, "limit", 1, MAX_ORDERS) or 100
+    if portfolio_id is not None:
+        pid = await _portfolio(ctx, portfolio_id, "read")
+        return await engine.list_orders(ctx.session, pid, status=statuses, limit=n)
+    rows: list[Order] = []
+    for pid in await agent_portfolio_ids(ctx.session, ctx.agent_id):
+        rows += await engine.list_orders(ctx.session, pid, status=statuses, limit=n)
+    rows.sort(key=lambda o: (o.created_at, str(o.id)), reverse=True)
+    return rows[:n]
+
+
 def register(mcp: MCPServer) -> None:
     @mcp.tool(structured_output=False)
     async def check_tradable(portfolio_id: str, symbols: list[str] | str) -> CallToolResult:
@@ -565,20 +579,8 @@ def register(mcp: MCPServer) -> None:
         partially_filled, filled, canceled, rejected, expired, or a list of them; "open"
         = every order not final yet. limit: 1..500 (default 100). Needs read."""
         params = {"portfolio_id": portfolio_id, "status": status, "limit": limit}
-
-        async def fn(ctx: ToolCtx) -> Any:
-            statuses = _parse_statuses(status)
-            n = parse_int(limit, "limit", 1, MAX_ORDERS) or 100
-            if portfolio_id is not None:
-                pid = await _portfolio(ctx, portfolio_id, "read")
-                return await engine.list_orders(ctx.session, pid, status=statuses, limit=n)
-            rows: list[Order] = []
-            for pid in await agent_portfolio_ids(ctx.session, ctx.agent_id):
-                rows += await engine.list_orders(ctx.session, pid, status=statuses, limit=n)
-            rows.sort(key=lambda o: (o.created_at, str(o.id)), reverse=True)
-            return rows[:n]
-
-        return await run_tool("list_orders", params, fn)
+        return await run_tool("list_orders", params,
+                              lambda ctx: _list_orders(ctx, portfolio_id, status, limit))
 
     @mcp.tool(structured_output=False)
     async def close_position(

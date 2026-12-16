@@ -28,7 +28,7 @@ request."""
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, exists, func, or_, select
@@ -39,6 +39,8 @@ from sqlalchemy.orm import aliased
 from smtrading.activity.models import Activity, Decision
 from smtrading.agents.models import Agent, AgentPortfolio, McpAuditLog
 from smtrading.common.config import get_settings
+from smtrading.giri import vista as giri_vista
+from smtrading.giri.settings import giri_on, giri_since
 from smtrading.paperclip import cycles as paperclip_cycles
 from smtrading.paperclip.client import PaperclipClient, PaperclipError
 from smtrading.paperclip.config import PaperclipConfig, load_config
@@ -125,6 +127,7 @@ class SystemSentinel:
         await guarded("identità", ("author",), lambda: self._check_security(now, covered))
         await guarded("registro", ("leak",), lambda: self._check_leaks(now, cursor, cursors))
         await guarded("notizie", ("newsllm",), lambda: self._check_newsllm(now))
+        await guarded("giri", ("giri",), lambda: self._check_giri(now))
         await self._record(now, findings, covered, errors, cursors)
 
     # -- checks ----------------------------------------------------------------------------
@@ -139,7 +142,7 @@ class SystemSentinel:
         """Adds to `covered` itself: agents, runs, issues and cycles succeed apart."""
         async with self._sm() as session:
             cfg = await load_config(session)
-            cycles_state = await paperclip_cycles.load_cycles(session)
+            cycles_state = await giri_vista.load_effective_cycles(session, now)
         if not (cfg.enabled and cfg.complete and not cfg.unreadable):
             covered.update(PAPERCLIP_KINDS)  # nothing to watch: open problems resolve
             return []
@@ -165,6 +168,28 @@ class SystemSentinel:
         if missed is not None:
             out += missed
             covered.add("cycle")
+        return out
+
+    async def _check_giri(self, now: datetime) -> list[Finding]:
+        """The controlled runs (E19, `giri.vista`): a fire neither started nor skipped (one event
+        each, from SMTrading's register); switch off with a Paperclip trigger off: nobody starts
+        the routine (an open problem while it lasts)."""
+        async with self._sm() as session:
+            on = await giri_on(session)
+            since = await giri_since(session)
+            rows = await giri_vista.load_rows(session, now - giri_vista.LOOKBACK - timedelta(hours=1), now)
+            state = await paperclip_cycles.load_cycles(session)
+        fresh = (read := checks._ts(state.get("read_at"))) is not None and now - read <= checks.CYCLES_FRESH
+        fresh = fresh and not state.get("error")
+        # a started fire against its real Paperclip execution, when the reader's copy is fresh
+        out = giri_vista.giri_findings(rows, now, on, self._tz, since=since,
+                                       executions=(state.get("executions") or []) if fresh else None)
+        if fresh:
+            out += [Finding(key=f"giri:nessuno:{title}", kind="giri",
+                            title=f"Nessuno fa partire «{title}»",
+                            detail="trigger a orario spento su Paperclip e controllo dei giri spento in "
+                                   "SMTrading: accendi l'uno o l'altro")
+                    for title in giri_vista.nobody_starts(state, on)]
         return out
 
     async def _check_mcp(self, now: datetime) -> list[Finding]:

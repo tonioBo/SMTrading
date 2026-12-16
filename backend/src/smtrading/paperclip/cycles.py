@@ -28,6 +28,8 @@ KEEP_EXECUTIONS_DAYS = 2
 MAX_EXECUTIONS = 500
 EXECUTIONS_LIMIT = 200
 
+# a fire the «giri semplici» control skipped (`giri.vista.effective`): not run, not missing
+SKIPPED = "saltato_dal_controllo"
 DEFAULT_CYCLES: dict[str, Any] = {"routines": [], "executions": [], "read_at": None,
                                   "error": None}
 
@@ -235,11 +237,12 @@ def today_cycles(state: dict[str, Any], now: datetime, tz: str,
             expected += sum(1 for f in times if f <= now)
         if not day_total and not done.get(r["id"]):
             continue
-        executions = done.get(r["id"], [])
+        executions = [e for e in done.get(r["id"], []) if e.get("status") != SKIPPED]
+        skipped = len(done.get(r["id"], [])) - len(executions)
         rows.append({"routine": r.get("title"),
                      "agent": (names or {}).get(r.get("agent_id") or "", None),
                      "expected": expected, "day_total": day_total,
-                     "done": len(executions),
+                     "done": len(executions), "skipped": skipped,
                      "completed": sum(1 for e in executions if e.get("status") == "done")})
     rows.sort(key=lambda x: x["routine"] or "")
     return {"day": day.isoformat(), "read_at": state.get("read_at"),
@@ -247,5 +250,6 @@ def today_cycles(state: dict[str, Any], now: datetime, tz: str,
             "expected": sum(r["expected"] for r in rows),
             "day_total": sum(r["day_total"] for r in rows),
             "done": sum(r["done"] for r in rows),
-            "missing": sum(max(r["expected"] - r["done"], 0) for r in rows),
+            "skipped": sum(r["skipped"] for r in rows),
+            "missing": sum(max(r["expected"] - r["done"] - r["skipped"], 0) for r in rows),
             "routines": rows, "invalid_cron": sorted({t for t in invalid if t})}

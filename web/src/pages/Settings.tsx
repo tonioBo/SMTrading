@@ -229,7 +229,7 @@ export default function Settings() {
       {data && <McpHideModeSection initial={data.mcp_hide_mode} />}
       {data?.options && <OptionsSection value={data.options} />}
       <PaperclipSection />
-      {data?.weekly_goal && data.preopen_check && <TelegramExtrasSection goal={data.weekly_goal} preopen={data.preopen_check} watchdog={data.handoff_watchdog} sentinel={data.system_sentinel} report={data.weekly_report_pdf} />}
+      {data?.weekly_goal && data.preopen_check && <TelegramExtrasSection goal={data.weekly_goal} preopen={data.preopen_check} watchdog={data.handoff_watchdog} sentinel={data.system_sentinel} report={data.weekly_report_pdf} giri={data.giri_controllati} giriExport={data.neurograph_giri} />}
       <ChangePasswordSection />
       <TotpSection />
       <SessionsSection />

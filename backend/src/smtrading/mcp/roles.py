@@ -57,6 +57,9 @@ The «Ricerca notturna» (spec 2026-12-12-ricerca-notturna-design, approved by t
 get_research_candidates (read only) to the CEO and the Sperimentatore; add_research_family (a family for the next
 nights; writes only the Ricerca's table) to the Sperimentatore.
 
+get_snapshot (E20 «fotografia del giro», owner 15/12): PM, RM and Execution Supervisor; each section only when the
+role has the single tool it stands for.
+
 The Sperimentatore (spec 2026-12-05-strategie-sperimentali, role «experimenter»): writes the
 code of the lab strategies and proposes the Laboratorio's orders. It gets COMMON, the
 Quant's read and research tools (no run_backtest & co. on the built-in types: run_walk_forward
@@ -149,6 +152,7 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_social_mood",
         "get_digest",
         "get_document_cards",
+        "get_snapshot",  # 16/12 E20: the «fotografia del giro»
     },
     "risk_manager": COMMON | _ALERTS | _NEUROGRAPH | _STORICO | _CALLS | {
         "get_positions", "list_orders", "get_order", "get_transactions", "get_performance",
@@ -163,10 +167,12 @@ ROLE_TOOLS: dict[str, frozenset[str]] = {
         "get_social_mood",
         "get_digest",
         "get_document_cards",
+        "get_snapshot",  # 16/12 E20
     },
     "execution_supervisor": COMMON | _ORDERS | {
         "preview_order", "get_order", "list_orders", "get_positions", "get_transactions",
         "get_quote", "get_instrument", "get_indicators",
+        "get_snapshot",  # 16/12 E20
     },
     "market_analyst": COMMON | _WATCH | _NEUROGRAPH | _STORICO | _STORICO_DATI | _CALLS | _CALL_REQUESTS | {
         "get_quote", "get_bars", "get_indicators", "get_fx_rate", "get_instrument",

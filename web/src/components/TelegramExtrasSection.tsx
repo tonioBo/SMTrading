@@ -22,12 +22,16 @@ export function TelegramExtrasSection({
   watchdog,
   sentinel,
   report,
+  giri,
+  giriExport,
 }: {
   goal: WeeklyGoal;
   preopen: PreopenCheck;
   watchdog?: HandoffWatchdog;
   sentinel?: { on: boolean };
   report?: WeeklyReportPdf;
+  giri?: { on: boolean };
+  giriExport?: { on: boolean };
 }) {
   const admin = useIsAdmin();
   const save = useSaveTelegramExtras();
@@ -150,6 +154,39 @@ export function TelegramExtrasSection({
               identità sullo stesso minuto e dati visibili agli agenti che non dovrebbero esserlo. Un messaggio quando un problema inizia, un
               promemoria ogni 2 ore, uno quando è risolto; la domenica alle 20 il riepilogo della settimana.
             </p>
+          </section>
+        )}
+        {giri && (
+          <section className="space-y-2" aria-label="Giri degli agenti">
+            <h3 className="font-medium">Giri degli agenti</h3>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                className={checkboxClass}
+                checked={giri.on}
+                disabled={!admin || save.isPending}
+                onChange={(e) => save.mutate({ giri_controllati: { on: e.target.checked } }, { onSuccess: saved })}
+              />
+              Fai partire i giri del Risk Manager e del Portfolio Manager solo quando c&apos;è qualcosa da decidere
+            </label>
+            <p className="text-muted">
+              Acceso: agli orari dei loro giri SMTrading controlla, senza modello, limiti, blocchi, stop, differenze col broker, segnali delle
+              strategie, notizie gravi sui titoli tenuti e ingressi in attesa; se non c&apos;è niente il giro è saltato e il motivo resta
+              registrato. Il primo giro del giorno e i giri del Portfolio Manager delle 15:35 e delle 22:15 partono sempre; nel dubbio il giro parte. Va acceso solo con i trigger a orario di quelle
+              routine spenti in Paperclip. Spento: i giri partono come prima, da Paperclip.
+            </p>
+            {giriExport && (
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  className={checkboxClass}
+                  checked={giriExport.on}
+                  disabled={!admin || save.isPending}
+                  onChange={(e) => save.mutate({ neurograph_giri: { on: e.target.checked } }, { onSuccess: saved })}
+                />
+                Manda al Sestante il conteggio dei giri partiti e saltati (invio notturno, tipo «giri»)
+              </label>
+            )}
           </section>
         )}
         {report && <WeeklyReportPart report={report} />}
