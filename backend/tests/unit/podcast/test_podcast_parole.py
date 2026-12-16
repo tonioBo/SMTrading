@@ -75,3 +75,26 @@ def test_digits_removed_from_free_text():
 
 def test_name_without_a_dangling_ampersand():
     assert parole.nome_titolo("JPM", "JPMorgan Chase & Co.") == "JPMorgan Chase"
+
+
+# -- the codes spelled out for the voice (E16: «PANW», «REA» read wrong by every voice) --------------------------
+
+
+@pytest.mark.parametrize(("text", "spoken"), [
+    ("Ingresso PANW su REA", "Ingresso Palo Alto Networks sul conto reale USA"),
+    ("Uscita da RIT per MCK.", "Uscita dal conto reale Europa per McKesson."),
+    ("Stop di REA alzato", "Stop del conto reale USA alzato"),
+    ("REA chiude in pari", "Il conto reale USA chiude in pari"),
+    ("Oggi REA chiude", "Oggi il conto reale USA chiude"),
+    ("Per RIT nessuna operazione", "Per il conto reale Europa nessuna operazione"),
+    ("Ordine su ENI.MI", "Ordine su Eni"),
+    ("Gli USA e la BCE", "Gli USA e la BCE"),  # not ours: left as written
+    ("PANWX e APANW", "PANWX e APANW"),  # only whole words
+])
+def test_sigle_per_esteso(text, spoken):
+    nomi = {"PANW": "Palo Alto Networks", "MCK": "McKesson", "ENI.MI": "Eni"}
+    assert parole.sigle_per_esteso(text, nomi) == spoken
+
+
+def test_sigle_without_names_only_the_accounts():
+    assert parole.sigle_per_esteso("Ingresso PANW su REA", {}) == "Ingresso PANW sul conto reale USA"

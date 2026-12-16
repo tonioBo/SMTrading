@@ -110,6 +110,7 @@ class Fatti:
     notizie: list[Notizia] = field(default_factory=list)
     ordini_aperti: int = 0
     mancanti: list[str] = field(default_factory=list)  # parts that could not be read (logged, told plainly)
+    nomi: dict[str, str] = field(default_factory=dict)  # symbol -> spoken name: tickers left in a text, in words
 
 
 @dataclass
@@ -326,4 +327,7 @@ def componi(f: Fatti, narrazione: dict[str, Any] | None = None) -> Copione:
     segs = [Segmento("apertura", _apertura(f)), Segmento("conti", _conti(f)),
             Segmento("segnali", _segnali(f)), Segmento("notizie", _notizie(f, n.get("notizie"))),
             Segmento("chiusura", _chiusura(f))]
+    # the voice reads words: a ticker or an account's code left in a decision or a model's sentence, spelled out
+    # (E16); the written caption (`sommario`) keeps them
+    segs = [Segmento(x.tipo, parole.sigle_per_esteso(x.testo, f.nomi)) for x in segs]
     return Copione(titolo=titolo(f.edizione, f.giorno), segmenti=segs, sommario=sommario(f))

@@ -166,3 +166,11 @@ def test_template_line_uses_the_italian_riassunto_without_digits():
     digits = cp.Notizia("Meta fined $1.2 billion", "META", "Meta", "legale_regolatorio", "negativa", False, False,
                         riassunto="Meta multata per 1,2 miliardi.")
     assert cp.riga_notizia(digits) == "Una notizia negativa su Meta, riguardo il fronte legale e regolatorio."
+
+
+def test_codes_spoken_in_full_in_the_script_not_in_the_caption():
+    f = _fatti(decisioni=[cp.Decisione("Ingresso PANW su REA", "approvata")])
+    f.nomi = {"PANW": "Palo Alto Networks"}
+    c = cp.componi(f)
+    assert "Ingresso Palo Alto Networks sul conto reale USA, approvata" in c.segmenti[2].testo
+    assert all("PANW" not in s.testo and "REA" not in s.testo.split() for s in c.segmenti)

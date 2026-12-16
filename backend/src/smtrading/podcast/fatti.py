@@ -15,6 +15,7 @@ the real-money accounts only (`real_money_portfolio_ids`):
 Every part is best effort: a part that cannot be read is left empty, named in `mancanti` and logged."""
 
 import logging
+import re
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -41,6 +42,7 @@ from smtrading.podcast.copione import (
     Segnale,
 )
 from smtrading.podcast.edizioni import EUROPA_SUFFISSI, Edizione
+from smtrading.podcast.parole import CONTI_PARLATI
 from smtrading.portfolios.models import Portfolio, real_money_portfolio_ids
 from smtrading.portfolios.queries import day_pnl_detail
 from smtrading.positions.models import Position
@@ -106,6 +108,9 @@ def segnali_scattati(body: dict[str, Any], real_ids: set[str]) -> list[tuple[str
     return list(out.items())
 
 
+_TICKER = re.compile(r"(?<![\w.])[A-Z]{2,5}(?:\.[A-Z]{1,2})?(?![\w]|\.\w)")
+
+
 class Raccoglitore:
     def __init__(self, sm: async_sessionmaker[AsyncSession], redis: Any, qs: Any) -> None:
         self._sm = sm
@@ -125,6 +130,7 @@ class Raccoglitore:
             except Exception:
                 log.warning("podcast: facts part %s not read", name, exc_info=True)
                 f.mancanti.append(name)
+        f.nomi = dict(names)
         return f
 
     async def _instruments(self, s: AsyncSession, symbols: set[str], names: dict[str, str],
@@ -229,8 +235,12 @@ class Raccoglitore:
                                        or_(Decision.portfolio_id.is_(None),
                                            Decision.portfolio_id.in_(real_money_portfolio_ids())))
                 .order_by(Decision.created_at))).all()
-        for d in rows:
-            f.decisioni.append(Decisione(_plain(d.subject or d.summary, 140), d.outcome))
+            testi = [_plain(d.subject or d.summary, 140) for d in rows]
+            # the tickers named in the decisions («Ingresso PANW su REA»): their names, for the voice (E16)
+            await self._instruments(s, {t for x in testi for t in _TICKER.findall(x)} - set(CONTI_PARLATI),
+                                    names, markets)
+        for d, testo in zip(rows, testi, strict=True):
+            f.decisioni.append(Decisione(testo, d.outcome))
 
     async def _ours(self, s: AsyncSession) -> set[str]:
         held = set((await s.scalars(

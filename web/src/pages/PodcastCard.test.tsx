@@ -67,6 +67,18 @@ describe("PodcastCard", () => {
     expect(hooks.save).toHaveBeenCalledWith({ podcast_usa: false }, expect.anything());
   });
 
+  it("voice B (VoxCPM2 on the card): off by default, shown only by a backend that has it, asks first", async () => {
+    const { unmount } = render(<PodcastCard s={gpu()} />);
+    expect(screen.queryByRole("switch", { name: /Voce B/ })).not.toBeInTheDocument();
+    unmount();
+    render(<PodcastCard s={gpu({ podcast_voce_b: false })} />);
+    const b = screen.getByRole("switch", { name: /Voce B/ });
+    expect(b).not.toBeChecked();
+    await userEvent.click(b);
+    await userEvent.click(screen.getByRole("button", { name: "Accendi" }));
+    expect(hooks.save).toHaveBeenCalledWith({ podcast_voce_b: true }, expect.anything());
+  });
+
   it("disables the editions when the podcast is off", () => {
     render(<PodcastCard s={gpu({ podcast: false })} />);
     expect(screen.getByRole("switch", { name: "🇺🇸 Wall Street (22:30)" })).toBeDisabled();

@@ -24,11 +24,14 @@ class Audio:
 
 
 async def episodio(http: httpx.AsyncClient, base_url: str, edizione: str, segmenti: list[dict[str, str]],
-                   *, seed: int = 0) -> Audio:
+                   *, seed: int = 0, motore: str | None = None, timeout_s: float = TIMEOUT_S) -> Audio:
+    """`motore` None: the service's default (Kokoro), the request exactly as before; «voxcpm2»: the voice B."""
+    body: dict = {"edizione": edizione, "seed": seed, "segmenti": segmenti}
+    if motore is not None:
+        body["motore"] = motore
     try:
-        r = await http.post(f"{base_url.rstrip('/')}/episodio",
-                            json={"edizione": edizione, "seed": seed, "segmenti": segmenti},
-                            timeout=httpx.Timeout(TIMEOUT_S, connect=CONNECT_S))
+        r = await http.post(f"{base_url.rstrip('/')}/episodio", json=body,
+                            timeout=httpx.Timeout(timeout_s, connect=CONNECT_S))
     except httpx.HTTPError as e:
         raise VoceError(f"servizio voce non raggiungibile ({type(e).__name__})") from None
     if r.status_code != 200:

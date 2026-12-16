@@ -18,8 +18,9 @@ export type SeraSwitch = "notizie_sera";
 export type InfoSwitch = "banche_centrali" | "dati_macro" | "internal_dealing" | "legami" | "voci";
 export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero" | "ripasso" | "riassunti" | DocSwitch
   | PrimaDeiContiSwitch | CallSwitch | SeraSwitch | InfoSwitch;
-/** the daily podcast's switches (on by default; they do not depend on `modello`) */
-export type PodcastSwitch = "podcast" | "podcast_ita" | "podcast_usa";
+/** the daily podcast's switches (on by default; they do not depend on `modello`); `podcast_voce_b` (E16: the voice B,
+ * VoxCPM2 on the card, Kokoro when the card does not come in time) is OFF by default and absent from an older backend */
+export type PodcastSwitch = "podcast" | "podcast_ita" | "podcast_usa" | "podcast_voce_b";
 /** «umore dei social» (off by default; they depend on `modello`); absent from an older backend */
 export type UmoreSwitch = "umore" | "umore_avviso";
 /** `ripasso`, `riassunti` (uso 4), the documents' (uso 6), «prima dei conti»'s (uso 7) and the conference calls'

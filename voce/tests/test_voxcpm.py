@@ -3,11 +3,17 @@ import re
 
 import numpy as np
 import pytest
-from fastapi.testclient import TestClient
-
 from app import voxcpm
 from app.server import crea_app, stato
-from app.voxcpm import FILTRO_B, ISTRUZIONE, SchedaPiena, VoxCPMTTS, filtra_b, riferimento_da
+from app.voxcpm import (
+    FILTRO_B,
+    ISTRUZIONE,
+    SchedaPiena,
+    VoxCPMTTS,
+    filtra_b,
+    riferimento_da,
+)
+from fastapi.testclient import TestClient
 
 from .conftest import FintaTTS, richiede_ffmpeg
 
@@ -76,14 +82,14 @@ def test_riferimento_fisso_per_tutti(tmp_path):
 
 
 def test_scheda_piena_non_carica():
-    t, m, _, _, _, fatti = _motore(memoria=lambda: 6 * 2**30)
+    t, _m, _, _, _, fatti = _motore(memoria=lambda: 6 * 2**30)
     with pytest.raises(SchedaPiena, match="6.0 GB liberi"):
         t.sintetizza_episodio(["Ciao."])
     assert fatti == [] and not t.caricato
 
 
 def test_libera_e_ricarica():
-    t, m, _, _, svuotati, fatti = _motore()
+    t, _m, _, _, svuotati, fatti = _motore()
     t.sintetizza_episodio(["Ciao."])
     assert t.caricato
     t.libera()

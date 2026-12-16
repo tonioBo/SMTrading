@@ -87,8 +87,8 @@ def _svuota_cuda() -> None:  # pragma: no cover - needs torch
         import torch
 
         torch.cuda.empty_cache()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception:
+        log.warning("voxcpm2: cuda cache not emptied", exc_info=True)
 
 
 def riferimento_da(audio: np.ndarray, sr: int) -> np.ndarray:

@@ -39,9 +39,9 @@ last saw.
         {items: [notizia], prossimo: id | null}: the current readings (the latest `ok` row of each news item, whatever
         its version), newest published first; `simbolo` matches the principale or any title involved
     PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?, podcast?, podcast_ita?,
-        podcast_usa?, ripasso?, umore?, umore_avviso?, riassunti?, documenti?, documenti_ue?, prima_dei_conti?,
-        prima_dei_conti_telegram?, conference_call?, notizie_sera?, banche_centrali?, dati_macro?, internal_dealing?,
-        legami?, voci?} -> as GET;
+        podcast_usa?, podcast_voce_b?, ripasso?, umore?, umore_avviso?, riassunti?, documenti?, documenti_ue?,
+        prima_dei_conti?, prima_dei_conti_telegram?, conference_call?, notizie_sera?, banche_centrali?, dati_macro?,
+        internal_dealing?, legami?, voci?} -> as GET;
         `modello` is the `local_llm` connector's `enabled`; audited («admin:elaborazioni_gpu»)
     GET /api/elaborazioni-gpu/riassunti
         the digests for the agents (uso 4, `newsllm.riassunti`): {interruttore, modello (null: none chosen, the job
@@ -95,6 +95,7 @@ class SwitchesIn(BaseModel):
     podcast: StrictBool | None = None
     podcast_ita: StrictBool | None = None
     podcast_usa: StrictBool | None = None
+    podcast_voce_b: StrictBool | None = None  # E16: the voice B (VoxCPM2) on the card, off by default
     ripasso: StrictBool | None = None
     umore: StrictBool | None = None
     umore_avviso: StrictBool | None = None

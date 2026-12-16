@@ -85,7 +85,9 @@ export function PodcastCard({ s }: { s: GpuStatus }) {
   const gen = useGeneratePodcast();
   const [asking, setAsking] = useState<{ name: PodcastSwitch; on: boolean; label: string } | null>(null);
   const [sending, setSending] = useState<Edizione | null>(null);
-  const sw = (n: PodcastSwitch) => s.interruttori[n] !== false;
+  // on by default, but the voice B (off by default: it takes the whole card for an episode)
+  const sw = (n: PodcastSwitch) => (n === "podcast_voce_b" ? s.interruttori[n] === true : s.interruttori[n] !== false);
+  const hasVoceB = s.interruttori.podcast_voce_b !== undefined;
   const editions = state.data?.edizioni ?? [];
   const running = state.data?.in_corso ?? eps.data?.in_corso ?? null;
   const voce = state.data?.voce;
@@ -135,6 +137,10 @@ export function PodcastCard({ s }: { s: GpuStatus }) {
             <SwitchLine key={e.codice} name={`podcast_${e.codice}` as PodcastSwitch}
               label={`${e.bandiera} ${e.nome} (${e.ora})`} />
           ))}
+          {hasVoceB && (
+            <SwitchLine name="podcast_voce_b"
+              label="Voce B sulla scheda (VoxCPM2; se la scheda non arriva in tempo legge Kokoro)" />
+          )}
         </div>
         <div className="space-y-1 text-sm">
           {editions.map((e) => (

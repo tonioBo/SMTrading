@@ -140,3 +140,32 @@ def nome_titolo(symbol: str, name: str | None) -> str:
 
 def ha_cifre(text: str) -> bool:
     return bool(_CIFRE.search(text))
+
+
+# The real-money accounts' codes as the voice says them (E16: every voice read «REA» / «PANW» wrong).
+CONTI_PARLATI = {"REA": "conto reale USA", "RIT": "conto reale Europa"}
+_PREPOSIZIONI = {"su": "sul", "di": "del", "da": "dal", "a": "al", "in": "nel", "per": "per il", "con": "con il"}
+_CONTO = re.compile(r"(?:\b(su|di|da|a|in|per|con)\s+)?(?<![\w.])(" + "|".join(CONTI_PARLATI) + r")(?![\w]|\.\w)",
+                    re.IGNORECASE)
+_INIZIO_FRASE = re.compile(r"(?:^|[.!?:;]\s+)$")
+
+
+def _conto(m: re.Match) -> str:
+    prep, codice = m.group(1), m.group(2)
+    if codice != codice.upper():  # «Rea», «rit»: ordinary words, not our codes
+        return m.group(0)
+    nome = CONTI_PARLATI[codice]
+    if prep:
+        art = _PREPOSIZIONI[prep.lower()]
+        return f"{art[0].upper() + art[1:] if prep[0].isupper() else art} {nome}"
+    art = "Il" if _INIZIO_FRASE.search(m.string[:m.start()]) else "il"
+    return f"{art} {nome}"
+
+
+def sigle_per_esteso(testo: str, nomi: dict[str, str]) -> str:
+    """The titles' tickers (`nomi`: symbol -> spoken name, as `nome_titolo`) and the accounts' codes (REA, RIT) in
+    words, whole words only; any other capitals (USA, BCE) stay as written. Tickers of one or two letters («AI»,
+    «MS») are left: too easy to take for an ordinary word in a model's sentence."""
+    for sym in sorted((s for s in nomi if len(s.split(".")[0]) >= 3), key=len, reverse=True):
+        testo = re.sub(r"(?<![\w.])" + re.escape(sym) + r"(?![\w]|\.\w)", lambda _m, n=nomi[sym]: n, testo)
+    return _CONTO.sub(_conto, testo)

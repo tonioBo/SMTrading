@@ -30,7 +30,7 @@ async def test_get_defaults_all_off(env):
                                  "recupero": False, "podcast": True,
                  "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False,
                  "riassunti": False, "documenti": False, "documenti_ue": False, "prima_dei_conti": False,
-                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True,
+                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True, "podcast_voce_b": False,
                  "banche_centrali": False, "dati_macro": False, "internal_dealing": False, "legami": False,
                  "voci": False}
     assert b["ripasso"] == {"da_fare": 0, "rilette": 0, "finestra": "00:30–06:30", "ultima_notte": None}
@@ -49,7 +49,7 @@ async def test_put_switches_audited_and_master_drives_connector(env):
                                         "recupero": False, "podcast": True,
                  "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False,
                  "riassunti": False, "documenti": False, "documenti_ue": False, "prima_dei_conti": False,
-                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True,
+                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True, "podcast_voce_b": False,
                  "banche_centrali": False, "dati_macro": False, "internal_dealing": False, "legami": False,
                  "voci": False}
     async with env.sm() as s:

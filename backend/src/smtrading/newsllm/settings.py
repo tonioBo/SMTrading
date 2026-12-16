@@ -9,7 +9,8 @@ Switches (owner's request of 08/12: «la possibilità di accendere e spegnere»)
   2026-12-10-notizie-ripasso-arricchito), after the new and the arrears; OFF by default;
 - `riassunti` — the digests of the news for the agents (uso 4, spec 2026-12-11-riassunti-agenti, `newsllm.riassunti`);
 - `podcast` — the daily audio podcast (smtrading.podcast, owner 09/12), ON by default: it runs with the master off
-  too (then without the model's narration, templates only); `podcast_ita` / `podcast_usa` each edition (ON too).
+  too (then without the model's narration, templates only); `podcast_ita` / `podcast_usa` each edition (ON too);
+  `podcast_voce_b` the voice B on the card (E16, VoxCPM2, `podcast.scheda`), OFF: off, Kokoro on the CPU as before.
 - `umore` / `umore_avviso` — «umore dei social» (smtrading.umore, spec 2026-12-11): the hourly reading of the
   public posts on our titles, and its Telegram signal on the spikes of the real-money holdings; both OFF.
 - `documenti` / `documenti_ue` — uso 6 (spec 2026-12-11-documenti-societari-design): the reading of the companies'
@@ -60,7 +61,7 @@ STATE_KEY = "newsllm.state"
 INFORMAZIONI = ("banche_centrali", "dati_macro", "internal_dealing", "legami", "voci")
 SWITCH_NAMES = ("classificazione", "sentinella", "recupero", "podcast", "podcast_ita", "podcast_usa", "ripasso",
                 "umore", "umore_avviso", "riassunti", "documenti", "documenti_ue", "prima_dei_conti",
-                "prima_dei_conti_telegram", "conference_call", "notizie_sera", *INFORMAZIONI)
+                "prima_dei_conti_telegram", "conference_call", "notizie_sera", "podcast_voce_b", *INFORMAZIONI)
 SWITCH_DEFAULTS = {"podcast": True, "podcast_ita": True, "podcast_usa": True, "notizie_sera": True}
 MASTER = "modello"
 MODELS_KEY = "newsllm.modelli"

@@ -95,6 +95,7 @@ async def test_episode_generated_and_queued_as_audio(maker):
     assert esito.stato == "inviato" and esito.durata_s == 241.5
     sent = route.calls[0].request
     body = json.loads(sent.content)
+    assert set(body) == {"edizione", "seed", "segmenti"}  # the voice B off (default): the request of before
     assert body["edizione"] == "usa" and [s["tipo"] for s in body["segmenti"]] == [
         "apertura", "conti", "segnali", "notizie", "chiusura"]
     assert body["segmenti"][0]["testo"].startswith("Benvenuti a SMTrading Wall Street")
@@ -132,6 +133,109 @@ async def test_not_sent_when_not_asked(maker):
         esito = await servizio.genera(maker, None, None, http, ITA, WED_1805, invia=False, origine="richiesta")
     assert esito.stato == "pronto" and await _rows(maker, TelegramOutbox) == []
     assert esito.copione.titolo == "SMTrading · Europa · 09/12"
+
+
+# -- the voice B (E16, VoxCPM2 on the card, Kokoro as the fallback) ----------------------------
+
+UNLOAD = "http://host.docker.internal:8091/unload"  # llama-swap's default address (no connector config)
+
+
+def _voce_per_motore(vox: httpx.Response):
+    """/episodio: `vox` for «motore: voxcpm2», Kokoro's MP3 otherwise; the bodies seen."""
+    seen = []
+
+    def answer(request):
+        body = json.loads(request.content)
+        seen.append(body)
+        if body.get("motore") == "voxcpm2":
+            return vox
+        return httpx.Response(200, content=MP3, headers={"content-type": "audio/mpeg", "x-durata-secondi": "200"})
+
+    respx.post(f"{VOCE}/episodio").mock(side_effect=answer)
+    return seen
+
+
+VOX_OK = httpx.Response(200, content=b"ID3" + b"\x01" * 3000,
+                        headers={"content-type": "audio/mpeg", "x-durata-secondi": "245"})
+
+
+async def _voce_b(maker, on: bool):
+    async with maker() as s:
+        await gpu_settings.save_switches(s, {"podcast_voce_b": on})
+        await s.commit()
+
+
+@respx.mock
+async def test_voce_b_on_the_card(maker, monkeypatch):
+    await _voce_b(maker, True)
+    monkeypatch.setattr(servizio, "_orologio", lambda: WED_2235.timestamp())
+    unload = respx.get(UNLOAD).mock(return_value=httpx.Response(200, text="OK"))
+    seen = _voce_per_motore(VOX_OK)
+    async with httpx.AsyncClient() as http:
+        esito = await servizio.genera(maker, None, None, http, USA, WED_2235, invia=False, origine="programma")
+    assert esito.stato == "pronto" and esito.durata_s == 245
+    assert [b.get("motore") for b in seen] == ["voxcpm2"] and unload.call_count == 1
+    ep = (await _rows(maker, PodcastEpisode))[-1]
+    assert ep.narrazione["voce"] == "voxcpm2" and "voce_nota" not in ep.narrazione
+
+
+@respx.mock
+async def test_voce_b_fails_kokoro_reads_it(maker, monkeypatch):
+    await _voce_b(maker, True)
+    monkeypatch.setattr(servizio, "_orologio", lambda: WED_2235.timestamp())
+    respx.get(UNLOAD).mock(return_value=httpx.Response(200, text="OK"))
+    seen = _voce_per_motore(httpx.Response(503, json={"detail": "scheda con 3.0 GB liberi"}))
+    async with httpx.AsyncClient() as http:
+        esito = await servizio.genera(maker, None, None, http, USA, WED_2235, invia=True, origine="programma")
+    assert esito.stato == "inviato" and esito.durata_s == 200  # the episode goes out anyway
+    assert [b.get("motore") for b in seen] == ["voxcpm2", None]
+    assert seen[0]["segmenti"] == seen[1]["segmenti"]
+    ep = (await _rows(maker, PodcastEpisode))[-1]
+    assert ep.narrazione["voce"] == "kokoro" and "503" in ep.narrazione["voce_nota"]
+
+
+@respx.mock
+async def test_voce_b_too_late_straight_to_kokoro(maker, monkeypatch):
+    await _voce_b(maker, True)
+    late = datetime(2026, 12, 9, 21, 44, tzinfo=UTC).timestamp()  # 22:44 Rome: past the turn's 22:43
+    monkeypatch.setattr(servizio, "_orologio", lambda: late)
+    unload = respx.get(UNLOAD).mock(return_value=httpx.Response(200, text="OK"))
+    seen = _voce_per_motore(VOX_OK)
+    async with httpx.AsyncClient() as http:
+        esito = await servizio.genera(maker, None, None, http, USA, WED_2235, invia=False, origine="programma")
+    assert esito.stato == "pronto" and [b.get("motore") for b in seen] == [None] and unload.call_count == 0
+    assert "tardi" in (await _rows(maker, PodcastEpisode))[-1].narrazione["voce_nota"]
+
+
+@respx.mock
+async def test_voce_b_off_never_touches_the_card(maker, monkeypatch):
+    await _voce_b(maker, False)
+    unload = respx.get(UNLOAD).mock(return_value=httpx.Response(200, text="OK"))
+    seen = _voce_per_motore(VOX_OK)
+    async with httpx.AsyncClient() as http:
+        await servizio.genera(maker, None, None, http, USA, WED_2235, invia=False, origine="programma")
+    assert [set(b) for b in seen] == [{"edizione", "seed", "segmenti"}] and unload.call_count == 0
+    assert (await _rows(maker, PodcastEpisode))[-1].narrazione["voce"] == "kokoro"
+
+
+async def test_decision_tickers_and_accounts_spoken_in_full(maker):
+    from smtrading.activity.models import Decision
+    from smtrading.agents.models import Agent
+    from smtrading.instruments.models import AssetClass, Instrument
+    from smtrading.podcast.copione import componi
+    from smtrading.podcast.fatti import Raccoglitore
+
+    async with maker() as s:
+        agent = (await s.scalars(select(Agent).limit(1))).one()
+        if await s.scalar(select(Instrument.symbol).where(Instrument.symbol == "PANW")) is None:
+            s.add(Instrument(symbol="PANW", name="Palo Alto Networks, Inc.", asset_class=AssetClass.us_equity,
+                             market="NASDAQ", currency="USD"))
+        s.add(Decision(agent_id=agent.id, kind="other", summary="Ingresso PANW su REA", outcome="approvata",
+                       created_at=datetime(2026, 12, 9, 20, 0, tzinfo=UTC)))
+        await s.commit()
+    fatti = await Raccoglitore(maker, None, None).raccogli(USA, WED_2235)
+    c = componi(fatti)
+    assert "Ingresso Palo Alto Networks sul conto reale USA, approvata" in c.segmenti[2].testo
 
 
 # -- the scheduler -------------------------------------------------------------------------
