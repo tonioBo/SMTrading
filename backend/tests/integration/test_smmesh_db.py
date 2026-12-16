@@ -101,3 +101,54 @@ async def test_wrong_key_is_written_on_the_bus_connector(fresh_db, redis_url, mo
     finally:
         await redis.aclose()
         await engine.dispose()
+
+
+async def test_node_unreachable_falls_back_and_marks_the_bus_attention(fresh_db, redis_url, monkeypatch):
+    """Bus on, the node not taking connections (review 16/12): the local model answers from llama-swap (regista
+    turn) and the `smmesh` connector's health says «nodo non raggiungibile, uso la scheda diretta»: «Salute del
+    sistema» shows the bus as «attenzione», never «problema»; the node back clears it."""
+    from redis.asyncio import Redis
+
+    from smtrading.admin.system_health import OK, WARN, _smmesh
+
+    engine = make_engine(fresh_db)
+    sm = async_sessionmaker(engine, expire_on_commit=False)
+    redis = Redis.from_url(redis_url)
+    node_up = False
+    calls = []
+    answer = {"choices": [{"message": {"content": "ciao"}}]}
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        calls.append(str(r.url))
+        if str(r.url).startswith("http://host.docker.internal:8471/") and not node_up:
+            raise httpx.ConnectError("refused")
+        return httpx.Response(200, json=answer)
+
+    monkeypatch.setattr(gateway, "client_factory", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    try:
+        async with sm() as s:
+            await llm.save_switches(s, {"modello": True})
+            await update_connector(s, "smmesh", enabled=True, config={"project_key": KEY})
+            await s.commit()
+        async with sm() as s:
+            prep = await llm.prepare(s, "classificazione")
+        async with gateway.use_source(prep, sm, redis) as src:
+            text, _ = await src.chat({"model": "qwen3-4b-instruct-2507", "messages": []})
+        assert text == "ciao"
+        assert calls[0].startswith("http://host.docker.internal:8471/") and not calls[-1].startswith(
+            "http://host.docker.internal:8471/")
+        async with sm() as s:
+            bus = await s.get(Connector, "smmesh")
+            assert bus.health_status == "error" and KEY not in (bus.last_error or "")
+            health = await _smmesh(s)
+        assert health["status"] == WARN
+        assert "nodo non raggiungibile, uso la scheda diretta" in health["summary"]
+
+        node_up = True  # the node back: the next request goes through it and the bus is ok again
+        async with gateway.use_source(prep, sm, redis) as src:
+            await src.chat({"model": "qwen3-4b-instruct-2507", "messages": []})
+        async with sm() as s:
+            assert (await _smmesh(s))["status"] == OK
+    finally:
+        await redis.aclose()
+        await engine.dispose()

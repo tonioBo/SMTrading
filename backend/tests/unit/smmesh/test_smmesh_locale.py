@@ -111,7 +111,50 @@ async def test_node_off_falls_back_to_llama_swap_and_the_regista(turni, error):
     swap = fake.to(SWAP)[0]
     assert "authorization" not in swap.headers and "x-smmesh-priority" not in swap.headers
     assert turni == [("classificazione", "qwen3-14b")]
-    assert src.outcome == (True, None) and "smmesh" not in src.other_outcomes
+    # the bus is on but its node is not reachable: «attenzione» on the bus (review 16/12), the local model is fine
+    assert src.outcome == (True, None)
+    assert src.other_outcomes == {"smmesh": (False, smmesh.NODO_NON_RAGGIUNGIBILE)}
+    assert "nodo non raggiungibile, uso la scheda diretta" in smmesh.NODO_NON_RAGGIUNGIBILE
+
+
+async def test_node_back_clears_the_attention(turni):
+    answers = iter([refused, lambda r: httpx.Response(200, json=OK)])
+    fake = Fake(lambda r: next(answers)(r))
+    src = make(fake)
+    await src.chat(BODY)
+    assert src.other_outcomes == {"smmesh": (False, smmesh.NODO_NON_RAGGIUNGIBILE)}
+    await src.chat(BODY)
+    assert src.other_outcomes == {"smmesh": (True, None)}
+
+
+async def test_status_reads_with_the_node_off_also_mark_the_attention():
+    fake = Fake(refused, swap=lambda r: httpx.Response(200, json={"running": []}))
+    src = make(fake)
+    await src.running()
+    assert src.other_outcomes == {"smmesh": (False, smmesh.NODO_NON_RAGGIUNGIBILE)}
+
+
+async def test_a_long_wait_in_the_node_queue_keeps_the_worker_job_alive(turni, monkeypatch):
+    """The regista's turn ticked `job_tick` while waiting; on the bus the wait is inside the request (up to
+    Max-Wait): the request beats too, else «Salute del sistema» shows the job late (review 16/12)."""
+    import asyncio
+
+    ticks = []
+
+    async def tick(info=None):
+        ticks.append(1)
+
+    monkeypatch.setattr(smmesh, "job_tick", tick)
+    monkeypatch.setattr(smmesh, "TICK_S", 0.01)
+
+    async def slow(r):
+        await asyncio.sleep(0.08)
+        return httpx.Response(200, json=OK)
+
+    src = LocalLlm({"base_url": SWAP, "model": "qwen3-4b-instruct-2507", "lavoro": "classificazione",
+                    "smmesh": MESH}, httpx.AsyncClient(transport=httpx.MockTransport(slow)), redis=object())
+    text, _ = await src.chat(BODY)
+    assert text == "ciao" and len(ticks) >= 3
 
 
 async def test_node_tried_again_on_every_request(turni):

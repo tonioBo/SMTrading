@@ -72,11 +72,10 @@ class AsrClient:
         """The node's answer (200 only); NodoSpento when it does not take the connection; AsrUnavailable otherwise."""
         _prio, wait = smmesh.priorita(LAVORO)
         try:
-            r = await self.http.post(f"{mesh.url}/v1/audio/transcriptions", data=data,
-                                     files={"file": (filename or "audio", audio)},
-                                     headers=mesh.headers(LAVORO),
-                                     timeout=httpx.Timeout(self.config.timeout_s + wait,
-                                                           connect=smmesh.CONNECT_TIMEOUT_S))
+            r = await smmesh.con_battito(self.http.post(  # up to Max-Wait in the node's queue: the job beats
+                f"{mesh.url}/v1/audio/transcriptions", data=data, files={"file": (filename or "audio", audio)},
+                headers=mesh.headers(LAVORO),
+                timeout=httpx.Timeout(self.config.timeout_s + wait, connect=smmesh.CONNECT_TIMEOUT_S)))
         except httpx.HTTPError as e:  # never the URL nor the key
             err = smmesh.failure(e)
             if isinstance(err, smmesh.NodoSpento):

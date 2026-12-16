@@ -367,3 +367,17 @@ def test_smmesh_section_off_ok_and_errors():
                              has_key=True)
     assert bad_key["status"] == WARN and "HTTP 401" in bad_key["reasons"][0]
     assert bad_key["status"] != BAD  # the local model falls back or waits: the trading is not touched
+
+
+def test_smmesh_section_node_unreachable_is_attention_not_problem():
+    """Bus on, node not taking connections, the local model on llama-swap (review 16/12): «attenzione»."""
+    from types import SimpleNamespace as Conn
+
+    from smtrading import smmesh
+    from smtrading.admin.system_health import WARN, smmesh_section
+
+    off = smmesh_section(Conn(enabled=True, health_status="error", last_error=smmesh.NODO_NON_RAGGIUNGIBILE),
+                         has_key=True)
+    assert off["status"] == WARN
+    assert "nodo non raggiungibile, uso la scheda diretta" in off["summary"]
+    assert off["reasons"] == [off["summary"]]

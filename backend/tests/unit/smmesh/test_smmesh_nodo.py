@@ -80,6 +80,9 @@ def test_retry_after():
     assert smmesh.retry_after(httpx.Response(429, headers={"Retry-After": "7"})) == 7.0
     assert smmesh.retry_after(httpx.Response(429)) == smmesh.RETRY_AFTER_DEFAULT_S
     assert smmesh.retry_after(httpx.Response(429, headers={"Retry-After": "abc"})) == smmesh.RETRY_AFTER_DEFAULT_S
+    # «Retry-After: 0» (or negative) never makes a loop of requests without a pause (review 16/12)
+    assert smmesh.retry_after(httpx.Response(429, headers={"Retry-After": "0"})) == smmesh.RETRY_AFTER_MIN_S >= 1
+    assert smmesh.retry_after(httpx.Response(429, headers={"Retry-After": "-5"})) == smmesh.RETRY_AFTER_MIN_S
 
 
 async def test_nodo_reads_the_pc_by_name_with_the_key():

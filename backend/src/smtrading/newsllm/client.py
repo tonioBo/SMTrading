@@ -236,6 +236,10 @@ class LocalLlm(DataSource):
         if isinstance(e, smmesh.ChiaveRifiutata):
             self.other_outcomes[smmesh.CONNECTOR] = (False, str(e))
 
+    def _mesh_off(self) -> None:
+        """The node did not take the connection, the request goes to llama-swap: «attenzione» on the bus."""
+        self.other_outcomes[smmesh.CONNECTOR] = (False, smmesh.NODO_NON_RAGGIUNGIBILE)
+
     def _fail(self, short: str) -> LlmUnavailable:
         self.outcome = (False, short)
         return LlmUnavailable(f"{self.label} non risponde ({short})")
@@ -254,7 +258,7 @@ class LocalLlm(DataSource):
             try:
                 return await self._post_chat(body, mesh)
             except smmesh.NodoSpento:
-                pass  # the node is off: llama-swap and the regista, as before (the node is tried again next time)
+                self._mesh_off()  # the node is off: llama-swap and the regista, as before (tried again next time)
         try:
             async with regista.turno(self.redis, self.lavoro, str(body.get("model") or self.model),
                                      scadenza=self.scadenza):
@@ -272,11 +276,11 @@ class LocalLlm(DataSource):
             if self.scadenza is not None and wait <= 0:
                 raise GpuOccupata("SMMesh: scadenza passata, richiesta non inviata")
             try:
-                r = await self.http.post(f"{mesh.url}/v1/chat/completions", json=without_thinking(body),
-                                         headers=mesh.headers(self.lavoro, scadenza=self.scadenza),
-                                         # the node may keep the request in its queue up to Max-Wait
-                                         timeout=httpx.Timeout(self.timeout_s + wait,
-                                                               connect=smmesh.CONNECT_TIMEOUT_S))
+                r = await smmesh.con_battito(self.http.post(
+                    f"{mesh.url}/v1/chat/completions", json=without_thinking(body),
+                    headers=mesh.headers(self.lavoro, scadenza=self.scadenza),
+                    # the node may keep the request in its queue up to Max-Wait (the job beats meanwhile)
+                    timeout=httpx.Timeout(self.timeout_s + wait, connect=smmesh.CONNECT_TIMEOUT_S)))
             except httpx.HTTPError as e:  # never the URL nor the key
                 err = smmesh.failure(e)
                 if isinstance(err, smmesh.NodoSpento):
@@ -371,7 +375,7 @@ class LocalLlm(DataSource):
                     self._mesh_failed(smmesh.rejected(r))
                 return None if ids is None else self.model in ids
             except smmesh.CONNECT_ERRORS:
-                pass  # the node is off: llama-swap
+                self._mesh_off()  # the node is off: llama-swap
             except (httpx.HTTPError, ValueError, AttributeError):
                 return None
         try:
@@ -391,7 +395,7 @@ class LocalLlm(DataSource):
                 return {"raggiungibile": True, "caricato": smmesh.carico(node)["caricato"] is not None
                         if node.get("cards") else None}
             except smmesh.NodoSpento:
-                pass  # llama-swap
+                self._mesh_off()  # llama-swap
             except smmesh.MeshError as e:
                 return {"raggiungibile": False, "caricato": None, "errore": str(e)}
         try:
@@ -420,6 +424,7 @@ class LocalLlm(DataSource):
             try:
                 load = smmesh.carico(await self._node(mesh))
             except smmesh.NodoSpento:
+                self._mesh_off()
                 load = None  # llama-swap
             except smmesh.MeshError:
                 return {**unknown, "in_coda": None}
@@ -456,7 +461,7 @@ class LocalLlm(DataSource):
                 self.outcome = (True, None)
                 return
             except smmesh.NodoSpento:
-                pass  # the requests go to llama-swap: its health
+                self._mesh_off()  # the requests go to llama-swap: its health
             except smmesh.MeshError as e:
                 raise self._fail(str(e)) from None
         try:

@@ -22,7 +22,7 @@ import contextlib
 import dataclasses
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable
 from typing import Any
 
 import httpx
@@ -30,6 +30,7 @@ import httpx
 from smtrading.common.logsetup import register_secret
 from smtrading.datasources.base import DataSource, SourceError, register
 from smtrading.newsllm import regista
+from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +40,10 @@ DEFAULT_NODE = "DESKTOP-175KBOO"
 CONNECT_TIMEOUT_S = 2.0
 STATUS_TIMEOUT_S = 3.0
 RETRY_AFTER_DEFAULT_S = 30.0
+RETRY_AFTER_MIN_S = 1.0  # «Retry-After: 0» never makes a loop of requests without a pause
+TICK_S = 15.0  # a request waiting in the node's queue reports `job_tick` this often (as the regista's turn did)
+# the bus on, its node not taking connections, the local model on llama-swap: the bus's health («attenzione»)
+NODO_NON_RAGGIUNGIBILE = "SMMesh: nodo non raggiungibile, uso la scheda diretta"
 LEASE_MINUTES = 60
 LEASE_RENEW_S = 300.0  # like the regista's bench heartbeat: the lease is extended every 5 minutes
 # the lease starts when the running answers end, within 5 minutes (regista.BANCO_SVUOTA_S); then 503 lease_timeout
@@ -140,9 +145,27 @@ def error_code(r: httpx.Response) -> str | None:
 
 def retry_after(r: httpx.Response) -> float:
     try:
-        return max(0.0, float(r.headers.get("Retry-After", "")))
+        return max(RETRY_AFTER_MIN_S, float(r.headers.get("Retry-After", "")))
     except ValueError:
         return RETRY_AFTER_DEFAULT_S
+
+
+async def con_battito[T](aw: Awaitable[T]) -> T:
+    """`aw` (a request to the node, that may wait in its queue up to Max-Wait) awaited while the worker job reports
+    `job_tick` every TICK_S (no-op outside a worker job): the wait the regista's turn ticked is now inside the
+    request. Cancelled with the caller."""
+    task = asyncio.ensure_future(aw)
+    try:
+        while True:
+            done, _ = await asyncio.wait({task}, timeout=TICK_S)
+            if done:
+                return task.result()
+            await job_tick()
+    finally:
+        if not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
 
 
 def failure(e: httpx.HTTPError) -> MeshError:

@@ -118,3 +118,25 @@ async def test_stato_node_off_asks_llama_swap():
     asr, calls = make(handler)
     assert (await asr.stato())["disponibile"] is True
     assert str(calls[1].url) == f"{SWAP}/health"
+
+
+async def test_a_long_wait_in_the_node_queue_keeps_the_worker_job_alive(turni, monkeypatch):
+    """Up to 900 s in the node's queue inside one request: it beats `job_tick` meanwhile (review 16/12)."""
+    import asyncio
+
+    ticks = []
+
+    async def tick(info=None):
+        ticks.append(1)
+
+    monkeypatch.setattr(smmesh, "job_tick", tick)
+    monkeypatch.setattr(smmesh, "TICK_S", 0.01)
+
+    async def slow(r):
+        await asyncio.sleep(0.08)
+        return httpx.Response(200, json={"text": "ok"})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(slow))
+    asr = AsrClient(AsrConfig.of({"base_url": SWAP}), http, object(), mesh=MESH)
+    assert await asr.trascrivi(b"RIFF", "call.mp3") == "ok"
+    assert len(ticks) >= 3 and turni == []
