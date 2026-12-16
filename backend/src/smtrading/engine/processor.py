@@ -54,7 +54,10 @@ exits for the filled quantity, like BrokerSync's final states. Ruling R10 (a): a
 stop) on a broker-linked portfolio is handed to the broker as a market order instead of
 filled here. Synthetic orders (plan 29, a broker that takes only market orders) are
 handed over the same way, keeping their own type: BrokerSync sends them at market; one
-whose OCO sibling is being executed at the broker waits (`oco_in_flight`).
+whose OCO sibling is being executed at the broker waits (`oco_in_flight`). A stop
+protecting a real position that cannot be sent now (kill switch, lock, link not armed or
+off: `brokers.live.stop_hold.send_block`) is not handed over: it stays watched and a
+critical alert «stop scattato ma bloccato» goes out once per order (K1, Matteo 15/12).
 
 Errors: a business SMTError (`REJECTING_CODES`) rejects the order with its code in a new
 transaction, cancels its held bracket children (Ruling R17) and notifies the portfolio.
@@ -75,6 +78,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from smtrading.brokers.live.stop_hold import alert_blocked, send_block
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.engine.execution import activate_linked, broker_live, execute_fill, hand_to_broker
 from smtrading.engine.models import (
@@ -603,8 +607,13 @@ class OrderProcessor:
             order.status = OrderStatus.triggered
             order.updated_at = datetime.now(UTC)
             return True
-        link_id = (await session.get(Portfolio, order.portfolio_id)).broker_link_id
+        portfolio = await session.get(Portfolio, order.portfolio_id)
+        link_id = portfolio.broker_link_id
         if link_id is not None:  # Ruling R10 (a)/R11: the broker executes it
+            block = await send_block(session, portfolio, order)
+            if block is not None:  # K1: a real stop that cannot be sent waits, alerted
+                await alert_blocked(session, order, *block)
+                return False
             if not await hand_to_broker(session, order, link_id):  # nothing to reduce
                 await _untrack_if_idle(session, order.symbol)
                 return False

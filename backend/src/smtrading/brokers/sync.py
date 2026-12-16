@@ -113,7 +113,9 @@ knows which order requests passed the gate (they reached its inner transport):
   most SNAPSHOT_MAX_AGE_S not marked stale (read again with `get_account`, GET only,
   outside any transaction, at most once every ACCOUNT_READ_MIN_INTERVAL; the order waits
   meanwhile) (no cap on the number of real orders since 03/12/2026); a refusal rejects
-  the order. Every quote and FX rate the
+  the order, except a fired synthetic stop protecting a real position refused for a
+  block (HOLD_CODES, a link turned off, the gate closed): back to watching, with a
+  critical alert once per order (K1, `brokers.live.stop_hold`). Every quote and FX rate the
   checks need is prefetched into a frozen memo before the lock (no network I/O under it);
   a miss, or a quote outage, makes the order wait like a stale snapshot. An order still
   waiting after LIVE_WAIT_MAX (account unreadable, another account behind the keys, no
@@ -198,6 +200,11 @@ from smtrading.brokers.live.gate import (
     make_live_client,
 )
 from smtrading.brokers.live.protect import record_live_order_activity, trip_reduce_only
+from smtrading.brokers.live.stop_hold import (
+    LINK_OFF_MESSAGE,
+    protects_real_position,
+)
+from smtrading.brokers.live.stop_hold import hold as hold_stop
 from smtrading.brokers.models import BrokerLink, Reconciliation
 from smtrading.brokers.registry import adapter_class
 from smtrading.brokers.service import get_adapter, open_adapter
@@ -271,6 +278,12 @@ from smtrading.telegram.outbox import enqueue
 from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger("smtrading.brokers.sync")
+# refusals of a fired real stop that are a block to wait out, not a verdict (K1): the
+# stop goes back to watching instead of being rejected
+HOLD_CODES = frozenset({
+    ErrorCode.KILL_SWITCH_ACTIVE, ErrorCode.PORTFOLIO_LOCKED, ErrorCode.PORTFOLIO_ARCHIVED,
+    ErrorCode.LIVE_NOT_ARMED, ErrorCode.TRADING_HALTED, ErrorCode.REDUCE_ONLY,
+})
 
 
 def settlement_for(acct: str, current: Decimal | None, rate: Decimal | None,
@@ -1082,10 +1095,12 @@ class BrokerSync:
                 await self._commit(session)
                 return
             if link is None or not link.enabled or portfolio.broker_link_id != link.id:
-                await self._reject(
-                    session, order, ErrorCode.PROVIDER_UNAVAILABLE,
-                    "Collegamento al broker disattivato o cambiato",
-                )
+                if not await self._held_stop(session, order, ErrorCode.PROVIDER_UNAVAILABLE,
+                                             LINK_OFF_MESSAGE):
+                    await self._reject(
+                        session, order, ErrorCode.PROVIDER_UNAVAILABLE,
+                        "Collegamento al broker disattivato o cambiato",
+                    )
                 await self._commit(session)
                 return
             if not market_status(instrument.market, now).is_open:
@@ -1148,7 +1163,9 @@ class BrokerSync:
                         self._waiting.pop(order_id, None)
                     return
             if refusal is not None:
-                await self._reject(session, order, refusal.code, refusal.message)
+                if not (refusal.code in HOLD_CODES and await self._held_stop(
+                        session, order, refusal.code, refusal.message)):
+                    await self._reject(session, order, refusal.code, refusal.message)
                 await self._commit(session)
                 return
             order.broker_status = BrokerState.SENDING
@@ -1383,6 +1400,21 @@ class BrokerSync:
             return ask <= order.limit_price
         return bid >= order.limit_price
 
+    async def _held_stop(self, session: AsyncSession, order: Order, code: ErrorCode,
+                         message: str | None) -> bool:
+        """K1 (Matteo 15/12): a fired synthetic stop protecting a real position that cannot
+        be sent (kill switch, lock, link not armed or off, the gate closed) is not rejected:
+        back to the processor (`pending`) with a critical alert, once per order
+        (brokers.live.stop_hold). False for any other order (the caller rejects it)."""
+        if not order.synthetic:
+            return False
+        portfolio = await session.get(Portfolio, order.portfolio_id)
+        if not await protects_real_position(session, portfolio, order):
+            return False
+        await hold_stop(session, order, code, message)
+        self._waiting.pop(order.id, None)
+        return True
+
     def _watch_again(self, order: Order) -> None:
         """A triggered synthetic limit no longer marketable: back to the processor, which
         hands it over again when its limit is reached (a stop-limit stays triggered)."""
@@ -1525,7 +1557,8 @@ class BrokerSync:
                         payload: dict | None = None) -> None:
         """A claimed real order whose request never reached the broker: rejected (a
         cancel or a modify requested meanwhile cancels it: nothing is at the broker);
-        `broker_sent_at` is cleared."""
+        `broker_sent_at` is cleared. A fired synthetic stop protecting a real position
+        goes back to watching instead (K1), except in a dry run."""
         stop = (BrokerState.CANCEL_REQUESTED, BrokerState.REPLACE_REQUESTED)
         if order.broker_status != BrokerState.SENDING and order.broker_status not in stop:
             return
@@ -1533,6 +1566,8 @@ class BrokerSync:
         if order.broker_status in stop:
             await self._cancel_unsent(session, order)
             return
+        if phase != "dry_run" and await self._held_stop(session, order, code, message):
+            return  # K1: a fired real stop the gate refused waits, never rejected
         order.broker_status = "rejected"  # reached BrokerSync: told by its live.order.* row
         await self._reject(session, order, code, message, phase=phase, payload=payload)
 
