@@ -35,8 +35,10 @@ from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.fingerprints import name_warning
 from smtrading.common.money import decimal_to_str
 from smtrading.engine.service import set_kill_switch_and_cancel
+from smtrading.giri import settings as giri_settings
 from smtrading.instruments.models import AssetClass
 from smtrading.mcp.dto import parse_decimal, parse_enum, to_jsonable
+from smtrading.neurograph.sender import GIRI_SETTING
 from smtrading.options import switch as options_switch
 from smtrading.options.switch import OPTION_PROFILE_FIELDS
 from smtrading.paperclip import watchdog_settings
@@ -282,6 +284,8 @@ async def _app_settings(session: AsyncSession) -> dict[str, Any]:
         "system_sentinel": sentinel_settings.sentinel_dto(
             stored.get(sentinel_settings.SETTINGS_KEY)),
         "options": options_switch.switch_dto(stored.get(options_switch.SETTINGS_KEY)),
+        "giri_controllati": giri_settings.giri_dto(stored.get(giri_settings.SETTINGS_KEY)),
+        "neurograph_giri": giri_settings.giri_dto(stored.get(GIRI_SETTING)),
     }
 
 
@@ -339,6 +343,12 @@ async def put_app_settings(
     if body.system_sentinel is not None:
         updates[sentinel_settings.SETTINGS_KEY] = sentinel_settings.clean_sentinel(
             body.system_sentinel.model_dump(), current["system_sentinel"])
+    if body.giri_controllati is not None:
+        updates[giri_settings.SETTINGS_KEY] = giri_settings.clean_giri(
+            body.giri_controllati.model_dump(), current["giri_controllati"])
+    if body.neurograph_giri is not None:
+        updates[GIRI_SETTING] = giri_settings.clean_giri(
+            body.neurograph_giri.model_dump(), current["neurograph_giri"])
     options = None
     if body.options is not None:
         options = options_switch.clean_switch(body.options, current["options"])

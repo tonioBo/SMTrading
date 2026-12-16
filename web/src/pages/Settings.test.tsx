@@ -27,6 +27,8 @@ const extras = () => ({
   system_sentinel: { on: true },
   weekly_report_pdf: { on: true, weekday: 4, at: "22:30" },
   options: { on: false, live_on: false, short_covered_on: false },
+  giri_controllati: { on: false },
+  neurograph_giri: { on: false },
 });
 let stored: Record<string, unknown> = extras();
 const server = setupServer(
@@ -56,7 +58,7 @@ const server = setupServer(
   http.put("*/api/settings/app", async ({ request }) => {
     const body = (await request.json()) as Record<string, unknown>;
     tzPuts.push(body);
-    for (const key of ["weekly_goal", "preopen_check", "handoff_watchdog", "weekly_report_pdf", "system_sentinel", "options"]) {
+    for (const key of ["weekly_goal", "preopen_check", "handoff_watchdog", "weekly_report_pdf", "system_sentinel", "options", "giri_controllati", "neurograph_giri"]) {
       if (body[key]) stored = { ...stored, [key]: { ...(stored[key] as object), ...(body[key] as object) } };
     }
     return HttpResponse.json({ stale_quote_s: {}, default_spread_bps: {}, ...body, ...stored });
@@ -198,6 +200,20 @@ describe("Settings", () => {
     await user.click(box);
     await waitFor(() => expect(tzPuts).toEqual([{ system_sentinel: { on: false } }]));
     await waitFor(() => expect(screen.getByLabelText(/Avvisa su Telegram quando il sistema ha un problema/)).not.toBeChecked());
+  });
+
+  it("switches the agents' run control and its count for Sestante on", async () => {
+    const user = userEvent.setup();
+    renderApp("/impostazioni");
+    const box = await screen.findByLabelText(/Fai partire i giri del Risk Manager e del Portfolio Manager solo/);
+    expect(box).not.toBeChecked();
+    await user.click(box);
+    await waitFor(() => expect(tzPuts).toEqual([{ giri_controllati: { on: true } }]));
+    await waitFor(() => expect(screen.getByLabelText(/Fai partire i giri del Risk Manager/)).toBeChecked());
+    const count = screen.getByLabelText(/Manda al Sestante il conteggio dei giri/);
+    expect(count).not.toBeChecked();
+    await user.click(count);
+    await waitFor(() => expect(tzPuts).toEqual([{ giri_controllati: { on: true } }, { neurograph_giri: { on: true } }]));
   });
 
   it("saves the weekly PDF report's day and time and turns it off", async () => {

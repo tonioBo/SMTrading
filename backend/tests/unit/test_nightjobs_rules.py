@@ -107,3 +107,16 @@ def test_account_kind():
     assert account(None) == "simulato"
     assert account(L("alpaca_live", "Alpaca reale")) == "denaro reale (Alpaca reale)"
     assert account(L("alpaca_paper", "Alpaca paper")) == "conto di prova (Alpaca paper)"
+
+
+def test_a_fire_skipped_by_the_giri_control_is_ok():
+    """E19: a fire the «giri semplici» control skipped (nothing to decide) is not «saltato»."""
+    from smtrading.paperclip.cycles import SKIPPED
+
+    a, b = rome(7, 22, 0), rome(7, 22, 15)
+    out = judge([a, b], [ex(a, SKIPPED, a), ex(b + timedelta(seconds=30), "done", b + timedelta(minutes=9))],
+                rome(8, 1))
+    assert out.esito == OK
+    assert out.quantita == "1/1 cicli completati, 1 saltati dal controllo (niente da decidere)"
+    only = judge([a], [ex(a, SKIPPED, a)], rome(8, 1))
+    assert only.esito == OK and only.inizio is None

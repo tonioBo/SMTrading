@@ -570,3 +570,54 @@ async def test_the_real_system_health_view_is_read(env):
                          tz="Europe/Rome").tick()
     (text,) = await _texts(sm)
     assert "Salute del sistema in «problema»" in text and "worker fermo" in text
+
+
+# -- E19 «giri semplici» ---------------------------------------------------------------------------
+
+async def test_controlled_runs_neither_started_nor_skipped_and_nobody_starting_them(env):
+    """Switch on: a controlled fire 20 minutes old with no decision is told once («Giro né partito
+    né saltato»), a skipped one is not «Ciclo mancato»; switch off with the Paperclip trigger off:
+    «Nessuno fa partire» while it lasts, resolved when the switch is on."""
+    from smtrading.giri.models import Giro
+    from smtrading.giri.settings import SETTINGS_KEY as GIRI_KEY
+
+    sm, _ = env
+    rm = "6a677712-b5a8-463e-a7f1-a51575b22db1"
+    now = datetime(2026, 12, 16, 10, 30, tzinfo=UTC)  # Wednesday 11:30 Rome
+    async with sm() as s:
+        s.add(AppSetting(key=GIRI_KEY, value={"on": True}))
+        await cycles.save_cycles(s, {
+            "routines": [{"id": rm, "title": "Sentinella rischio (oraria)", "status": "active",
+                          "agent_id": "pc-rm", "triggers": [{"cron": "0 9,11,13,15,16,17,19,21,22 * * 1-5",
+                                                             "tz": "Europe/Rome", "enabled": False}]}],
+            "executions": [], "read_at": now.isoformat(), "error": None})
+        s.add(Giro(routine_id=rm, routine="Sentinella rischio (oraria)", agente="Risk Manager",
+                   fire_at=datetime(2026, 12, 16, 8, 0, tzinfo=UTC), esito="saltato", motivi=[], controlli={}))
+        await s.commit()
+    clock = Clock(now)
+    await _sentinel(env, clock).tick()
+    texts = [t for t in await _texts(sm) if "Sentinella rischio" in t]
+    assert len(texts) == 1
+    assert "Giro né partito né saltato: «Sentinella rischio (oraria)» delle 11:00" in texts[0]
+    assert "Ciclo mancato" not in texts[0] and "09:00" not in texts[0]
+    clock.t += timedelta(minutes=5)
+    async with sm() as s:  # the reader keeps the routines fresh
+        state = await cycles.load_cycles(s)
+        state["read_at"] = clock.t.isoformat()
+        await cycles.save_cycles(s, state)
+        await s.commit()
+    await _sentinel(env, clock).tick()
+    assert len([t for t in await _texts(sm) if "Sentinella rischio" in t]) == 1  # told once
+
+    async with sm() as s:  # switched off, the Paperclip trigger still off
+        (await s.get(AppSetting, GIRI_KEY)).value = {"on": False}
+        await s.commit()
+    clock.t += timedelta(minutes=5)
+    async with sm() as s:
+        state = await cycles.load_cycles(s)
+        state["read_at"] = clock.t.isoformat()
+        await cycles.save_cycles(s, state)
+        await s.commit()
+    await _sentinel(env, clock).tick()
+    last = (await _texts(sm))[-1]
+    assert "Nessuno fa partire «Sentinella rischio (oraria)»" in last

@@ -829,6 +829,9 @@ export interface AppSettings {
   handoff_watchdog?: HandoffWatchdog;
   /** «Sentinella di sistema» (missing on an older api) */
   system_sentinel?: { on: boolean };
+  /** E19 «giri semplici»: the control before the RM/PM runs, and their count sent to Sestante (off by default) */
+  giri_controllati?: { on: boolean };
+  neurograph_giri?: { on: boolean };
   weekly_report_pdf?: WeeklyReportPdf;
   /** the options switches (spec opzioni §1), all off by default (missing on an older api) */
   options?: OptionsSwitch;
@@ -2484,6 +2487,8 @@ export interface HealthCycleRoutine {
   expected: number;
   day_total: number;
   done: number;
+  /** E19: runs the «giri semplici» control skipped (nothing to decide); missing on an older api */
+  skipped?: number;
   completed: number;
 }
 
@@ -2494,6 +2499,7 @@ export interface HealthCycles {
   expected: number;
   day_total: number;
   done: number;
+  skipped?: number;
   missing: number;
   routines: HealthCycleRoutine[];
   invalid_cron: string[];

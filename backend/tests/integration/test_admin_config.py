@@ -851,3 +851,25 @@ async def test_risk_profile_save_returns_name_warning(admin):
     r = await c.patch(f"/api/risk-profiles/{pid}", json={"name": "Sandbox"})
     assert r.json()["name"] == "Sandbox"
     assert r.json()["name_warning"] == "gli agenti vedranno questo nome"
+
+
+async def test_app_settings_giri_and_their_export(admin):
+    """E19 «giri semplici»: the control's switch and the «giri» export to Sestante, both OFF by
+    default (the main session switches them on at go-live); the worker reads them."""
+    from smtrading.giri.settings import giri_on
+    from smtrading.neurograph.sender import _giri_from
+
+    c = admin.client
+    got = (await c.get("/api/settings/app")).json()
+    assert got["giri_controllati"] == {"on": False} and got["neurograph_giri"] == {"on": False}
+    r = await c.put("/api/settings/app", json={"giri_controllati": {"on": True},
+                                               "neurograph_giri": {"on": True}})
+    assert r.status_code == 200, r.text
+    assert r.json()["giri_controllati"] == {"on": True} and r.json()["neurograph_giri"] == {"on": True}
+    async with admin.sm() as s:
+        assert await giri_on(s) is True
+        assert await _giri_from(s) is None  # on, but no controlled run yet
+    for bad in ({"giri_controllati": {"on": "si"}}, {"neurograph_giri": {"on": 1}}):
+        assert (await c.put("/api/settings/app", json=bad)).status_code == 400, bad
+    r = await c.put("/api/settings/app", json={"giri_controllati": {"on": False}})
+    assert r.json()["giri_controllati"] == {"on": False} and r.json()["neurograph_giri"] == {"on": True}

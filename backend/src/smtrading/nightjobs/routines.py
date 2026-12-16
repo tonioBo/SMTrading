@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from smtrading.giri import vista as giri_vista
 from smtrading.nightjobs.jobs import (
     AGENTE,
     IN_ATTESA,
@@ -88,7 +89,7 @@ def _fires(trigger: dict, start: datetime, end: datetime) -> list[datetime]:
 
 def judge(fires: list[datetime], executions: list[dict], now: datetime) -> Outcome:
     """The night's fires of one routine against its executions."""
-    states, starts, ends, done = [], [], [], 0
+    states, starts, ends, done, skipped = [], [], [], 0, 0
     for f in fires:
         e = next((x for x in executions
                   if (c := _aware(x.get("created_at"))) is not None and f - BEFORE <= c < f + MATCH),
@@ -96,8 +97,12 @@ def judge(fires: list[datetime], executions: list[dict], now: datetime) -> Outco
         if e is None:
             states.append((IN_ATTESA if now < f else IN_CORSO if now < f + GRACE else SALTATO, f))
             continue
-        starts.append(_aware(e["created_at"]))
         status = str(e.get("status") or "").lower()
+        if status == cycles.SKIPPED:  # the «giri semplici» control: nothing to decide, not run
+            skipped += 1
+            states.append((OK, f))
+            continue
+        starts.append(_aware(e["created_at"]))
         if status == "done":
             done += 1
             closed = _aware(e.get("closed_at"))
@@ -109,6 +114,8 @@ def judge(fires: list[datetime], executions: list[dict], now: datetime) -> Outco
         else:
             states.append((IN_CORSO, f))
     qty = f"{done}/{len(fires)} cicli completati" if len(fires) > 1 else None
+    if skipped:
+        qty = f"{done}/{len(fires) - skipped} cicli completati, {skipped} saltati dal controllo (niente da decidere)"
     inizio = min(starts) if starts else None
     fine = max(ends) if ends and len(ends) == len(starts) else None
     kinds = [s for s, _ in states]
@@ -125,7 +132,7 @@ def judge(fires: list[datetime], executions: list[dict], now: datetime) -> Outco
 
 async def routine_rows(ctx: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """(the rows of the agents' night cycles, {read_at, error} of the reader's copy)."""
-    state = await cycles.load_cycles(ctx.session)
+    state = await giri_vista.load_effective_cycles(ctx.session, ctx.now)
     names = {pid: (a or {}).get("name") or pid for pid, a in
              ((await model_costs.load_models(ctx.session)).get("agents") or {}).items()}
     guard = await ctx.app("lab_usage_guard_state")

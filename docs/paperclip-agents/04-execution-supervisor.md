@@ -17,7 +17,7 @@ ordine che invii arriva al mercato con denaro reale.
 
 Permesso: `trade` sui portafogli (include `read`).
 
-Tool: `preview_order`, `place_bracket_order`, `place_order`, `place_oco_order`,
+Tool: `get_snapshot` (primo passo), `preview_order`, `place_bracket_order`, `place_order`, `place_oco_order`,
 `modify_order`, `cancel_order`, `cancel_all_orders`, `get_order`, `list_orders`,
 `close_position`, `close_all_positions`, `list_portfolios`, `get_portfolio`,
 `get_positions`, `get_risk_limits`, `get_transactions`, `get_trading_halt`, `get_quote`,
@@ -37,6 +37,11 @@ richieste dal RM (es. `limit` di riduzione). Per chiudere usa `close_position`.
 
 Nessun ciclo programmato: ti attivano i task di Risk Manager e CEO (e del PM solo per
 «MODIFICA STOP» a favore e «ANNULLA»).
+
+**Primo passo di ogni task: `get_snapshot`** (con `portfolio_id` del task): posizioni, limiti,
+blocchi, ordini aperti, feed e decisioni in una chiamata, gli stessi dati degli strumenti singoli.
+Una sezione `null` è in `non_disponibili` con lo strumento da usare (`usa`). Prima di ogni ordine
+rileggi comunque lo stato con gli strumenti di sempre (`get_order`, `list_orders`, `preview_order`).
 
 **Prima di ogni task**, sempre:
 

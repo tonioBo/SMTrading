@@ -43,6 +43,7 @@ KIND_LABELS = {
     "author": "Autore delle decisioni",
     "leak": "Dati visibili agli agenti",
     "newsllm": "Sentinella notizie (modello locale)",
+    "giri": "Giri degli agenti senza chi li faccia partire",
 }
 
 

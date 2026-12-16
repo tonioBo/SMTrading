@@ -86,6 +86,7 @@ EXAMPLES: dict[str, dict[str, Any]] = {
     "request_call_summary": {"symbol": "AAPL", "transcript_url": "https://www.sec.gov/Archives/edgar/data/320193/x/ex99.htm"},
     "get_portfolio_risk": {"portfolio_id": PID},
     "get_active_signals": {"portfolio_id": PID},
+    "get_snapshot": {},  # E20: every portfolio of the agent; {"portfolio_id": PID} for one
     # costs
     "get_decision_costs": {"days": 30},
     "get_target_cost_check": {"symbol": "AAPL", "broker": "alpaca", "target_pct": 3, "stop_pct": 1.5},

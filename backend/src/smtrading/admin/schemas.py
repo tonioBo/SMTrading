@@ -293,6 +293,10 @@ class SystemSentinelIn(BaseModel):
     on: StrictBool | None = None
 
 
+class OnOffIn(BaseModel):
+    on: StrictBool | None = None
+
+
 class AppSettingsIn(BaseModel):
     """Per asset class maps and the default timezone; absent fields are left unchanged,
     a present map is merged class by class (and so are `weekly_goal`, `preopen_check`,
@@ -307,6 +311,9 @@ class AppSettingsIn(BaseModel):
     handoff_watchdog: HandoffWatchdogIn | None = None
     weekly_report_pdf: WeeklyReportIn | None = None
     system_sentinel: SystemSentinelIn | None = None
+    # E19 «giri semplici»: the control before the RM/PM runs, and their count in the export to Sestante
+    giri_controllati: OnOffIn | None = None
+    neurograph_giri: OnOffIn | None = None
     # the options system switch (spec opzioni §1): {"on"}; live_on and short_covered_on
     # stay off in phase 1 (validated in options.switch)
     options: dict[str, Any] | None = None
