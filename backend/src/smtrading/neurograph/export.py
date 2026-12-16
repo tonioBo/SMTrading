@@ -5,11 +5,12 @@ One file per type and Rome day: `decisioni` (decisions registered that day), `or
 (orders created that day, with their state at export time), `esecuzioni` (fills of that
 day). Only the exported portfolios (`neurograph_portfolio_ids`: the campaign's, plus those
 outside the totals flagged `neurograph_export`; hidden test and archived portfolios left
-out); every row says its `ambito`: «campagna» (counted in the totals), «prova_intraday»
-(flagged, outside the totals) or «gemello_senza_agenti» (a twin, `portfolios.twin_of_id`:
-the rules alone, no agent; `smtrading.twins`). A decision without a portfolio (a general one) is kept only
-from an agent linked to an exported portfolio («campagna» if one of them is in the
-totals). No secret and no Telegram text; amounts as decimal strings, times ISO 8601 UTC.
+out); every row says its `ambito`: «reale» (a portfolio on a real-money link, `LIVE_KINDS`: REA, RIT; Matteo
+15/12, Sestante posta 52), «campagna» (counted in the totals), «prova_intraday» (flagged, outside the totals) or
+«gemello_senza_agenti» (a twin, `portfolios.twin_of_id`: the rules alone, no agent; `smtrading.twins`). A decision
+without a portfolio (a general one) is kept only from an agent linked to an exported portfolio («campagna» if one of
+them is in the totals, else «reale» if one of them is on a real-money link). No secret and no Telegram text; amounts
+as decimal strings, times ISO 8601 UTC.
 """
 
 from datetime import UTC, date, datetime, time, timedelta
@@ -23,12 +24,14 @@ from sqlalchemy.orm import aliased
 
 from smtrading.activity.models import Decision
 from smtrading.agents.models import Agent, AgentPortfolio
+from smtrading.brokers.live import LIVE_KINDS
 from smtrading.brokers.models import BrokerLink
 from smtrading.common.money import decimal_to_str
 from smtrading.engine.models import Fill, Order
 from smtrading.portfolios.models import (
     Portfolio,
     neurograph_portfolio_ids,
+    real_money_portfolio_ids,
     total_portfolio_ids,
 )
 
@@ -43,16 +46,21 @@ ORIGIN_SYSTEM = "sistema"
 ORIGIN_ADMIN = "amministratore"
 ORIGIN_AGENT = "agente"  # an agent's order whose agent is not found
 ORIGIN_TWIN = "gemello"  # a twin's order (`smtrading.twins`: the approved rules, no agent)
-CAMPAIGN, INTRADAY_TEST, TWIN = "campagna", "prova_intraday", "gemello_senza_agenti"
+CAMPAIGN, INTRADAY_TEST, TWIN, REAL = "campagna", "prova_intraday", "gemello_senza_agenti", "reale"
 
 
-def _scope(in_totals: bool | None, twin_of: Any = None) -> str:
+def _scope(in_totals: bool | None, twin_of: Any = None, link_kind: str | None = None) -> str:
+    """The `ambito` of a row: a twin first, then a real-money portfolio (`link_kind`, the kind of the portfolio's
+    broker link, in LIVE_KINDS), then the totals."""
     if twin_of is not None:
         return TWIN
+    if link_kind in LIVE_KINDS:
+        return REAL
     return CAMPAIGN if in_totals else INTRADAY_TEST
 
 
 _Original = aliased(Portfolio)  # a twin's original (`gemello_di`)
+_PLink = aliased(BrokerLink)  # the portfolio's own broker link (real money or not)
 
 
 def _agent_linked(ids) -> Any:
@@ -96,23 +104,30 @@ def _portfolio(code: str | None, name: str | None) -> str | None:
 
 async def _decisions(session: AsyncSession, start: datetime, end: datetime) -> list[dict]:
     general_campaign = _agent_linked(total_portfolio_ids()).label("general_campaign")
+    exported_real = real_money_portfolio_ids().where(Portfolio.id.in_(neurograph_portfolio_ids()))
+    general_real = _agent_linked(exported_real).label("general_real")
     q = (select(Decision, Agent.name, Portfolio.code, Portfolio.name.label("pname"),
                 Portfolio.in_totals, general_campaign, Portfolio.twin_of_id,
-                _Original.code.label("ocode"), _Original.name.label("oname"))
+                _Original.code.label("ocode"), _Original.name.label("oname"), _PLink.kind, general_real)
          .join(Agent, Agent.id == Decision.agent_id)
          .outerjoin(Portfolio, Portfolio.id == Decision.portfolio_id)
          .outerjoin(_Original, _Original.id == Portfolio.twin_of_id)
+         .outerjoin(_PLink, _PLink.id == Portfolio.broker_link_id)
          .where(Decision.created_at >= start, Decision.created_at < end,
                 or_(and_(Decision.portfolio_id.is_(None),
                          _agent_linked(neurograph_portfolio_ids())),
                     Decision.portfolio_id.in_(neurograph_portfolio_ids())))
          .order_by(Decision.created_at, Decision.id))
     out = []
-    for d, agent, code, pname, in_totals, general, twin_of, ocode, oname in (
+    for d, agent, code, pname, in_totals, general, twin_of, ocode, oname, link_kind, general_real in (
             await session.execute(q)).all():
+        if d.portfolio_id is None:  # a general decision: «campagna» first, then «reale»
+            scope = CAMPAIGN if general else REAL if general_real else INTRADAY_TEST
+        else:
+            scope = _scope(in_totals, twin_of, link_kind)
         out.append({
             "schema": SCHEMA,
-            "ambito": _scope(in_totals if d.portfolio_id else general, twin_of),
+            "ambito": scope,
             "gemello_di": _portfolio(ocode, oname) if twin_of else None,
             "id": d.id, "ts": _ts(d.created_at), "agente": agent,
             "portafoglio": _portfolio(code, pname) if d.portfolio_id else None,
@@ -140,18 +155,19 @@ def _day_orders(start: datetime, end: datetime):
 
 async def _orders(session: AsyncSession, start: datetime, end: datetime) -> list[dict]:
     q = (select(Order, Portfolio.code, Portfolio.name, Portfolio.in_totals, BrokerLink.kind,
-                Agent.name, Portfolio.twin_of_id, _Original.code, _Original.name)
+                Agent.name, Portfolio.twin_of_id, _Original.code, _Original.name, _PLink.kind)
          .join(Portfolio, Portfolio.id == Order.portfolio_id)
          .outerjoin(_Original, _Original.id == Portfolio.twin_of_id)
+         .outerjoin(_PLink, _PLink.id == Portfolio.broker_link_id)
          .outerjoin(BrokerLink, BrokerLink.id == Order.broker_link_id)
          .outerjoin(Agent, cast(Agent.id, String) == Order.agent_id)
          .where(*_day_orders(start, end))
          .order_by(Order.created_at, Order.id))
     out = []
-    for o, code, pname, in_totals, link_kind, agent, twin_of, ocode, oname in (
+    for o, code, pname, in_totals, link_kind, agent, twin_of, ocode, oname, plink_kind in (
             await session.execute(q)).all():
         out.append({
-            "schema": SCHEMA, "ambito": _scope(in_totals, twin_of),
+            "schema": SCHEMA, "ambito": _scope(in_totals, twin_of, plink_kind),
             "gemello_di": _portfolio(ocode, oname) if twin_of else None, "id": str(o.id), "ts": _ts(o.created_at),
             "aggiornato": _ts(o.updated_at), "portafoglio": _portfolio(code, pname),
             "broker": link_kind or SIMULATED, "origine": _origin(o, agent),
@@ -168,17 +184,18 @@ async def _orders(session: AsyncSession, start: datetime, end: datetime) -> list
 
 async def _fills(session: AsyncSession, start: datetime, end: datetime) -> list[dict]:
     q = (select(Fill, Portfolio.code, Portfolio.name, Portfolio.in_totals,
-                Portfolio.twin_of_id, _Original.code, _Original.name)
+                Portfolio.twin_of_id, _Original.code, _Original.name, _PLink.kind)
          .join(Portfolio, Portfolio.id == Fill.portfolio_id)
          .outerjoin(_Original, _Original.id == Portfolio.twin_of_id)
+         .outerjoin(_PLink, _PLink.id == Portfolio.broker_link_id)
          .where(Fill.created_at >= start, Fill.created_at < end,
                 Fill.portfolio_id.in_(neurograph_portfolio_ids()))
          .order_by(Fill.created_at, Fill.id))
     out = []
-    for f, code, pname, in_totals, twin_of, ocode, oname in (
+    for f, code, pname, in_totals, twin_of, ocode, oname, link_kind in (
             await session.execute(q)).all():
         out.append({
-            "schema": SCHEMA, "ambito": _scope(in_totals, twin_of),
+            "schema": SCHEMA, "ambito": _scope(in_totals, twin_of, link_kind),
             "gemello_di": _portfolio(ocode, oname) if twin_of else None, "id": str(f.id), "ordine": str(f.order_id), "ts": _ts(f.created_at),
             "portafoglio": _portfolio(code, pname), "simbolo": f.symbol, "lato": _val(f.side),
             "quantita": _num(f.qty), "prezzo": _num(f.price), "bid": _num(f.quote_bid),
