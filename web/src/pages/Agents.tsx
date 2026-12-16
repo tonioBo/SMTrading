@@ -136,7 +136,11 @@ function AssignmentsDialog({ agent, onClose }: { agent: Agent; onClose: () => vo
           {portfolios?.length === 0 && <p className="text-sm text-muted">Nessun portafoglio</p>}
           {portfolios?.map((p) => (
             <div key={p.id} className="flex items-center justify-between gap-3">
-              <span>{p.name}</span>
+              <span>
+                {p.name}
+                {/* P1 (Matteo 15/12): a portfolio on a real-money link (any live state) */}
+                {p.live_state && <span className="ml-2 whitespace-nowrap text-xs font-semibold text-loss">🔴 REALE</span>}
+              </span>
               <select
                 aria-label={`Permesso ${p.name}`}
                 className={`${selectClass} w-32`}

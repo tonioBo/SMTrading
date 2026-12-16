@@ -248,6 +248,32 @@ describe("Agents", () => {
     expect(within(dialog).queryByLabelText("Permesso Opzioni prova")).not.toBeInTheDocument();
   });
 
+  it("marks the portfolios on a real-money link «🔴 REALE» (P1, any live state)", async () => {
+    server.use(
+      http.get("*/api/portfolios", () =>
+        HttpResponse.json([
+          { id: "p1", name: "Alfa", live_state: null, mode: "simulazione" },
+          { id: "p2", name: "Reale USA", live_state: "armed", mode: "reale" },
+          { id: "p3", name: "Reale Italia", live_state: "dry_run", mode: "paper" },
+          { id: "p4", name: "Demo", live_state: null, mode: "paper" },
+        ]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp("/agenti");
+    await screen.findByText("Bot uno");
+    await user.click(screen.getByRole("button", { name: "Portafogli Bot uno" }));
+    const dialog = await screen.findByRole("dialog", { name: /Portafogli assegnati/ });
+    await within(dialog).findByLabelText("Permesso Reale USA");
+    const marks = within(dialog).getAllByText("🔴 REALE");
+    expect(marks).toHaveLength(2);
+    const rowOf = (name: string) => within(dialog).getByLabelText(`Permesso ${name}`).parentElement as HTMLElement;
+    expect(within(rowOf("Reale USA")).getByText("🔴 REALE")).toBeInTheDocument();
+    expect(within(rowOf("Reale Italia")).getByText("🔴 REALE")).toBeInTheDocument();
+    expect(within(rowOf("Alfa")).queryByText("🔴 REALE")).not.toBeInTheDocument();
+    expect(within(rowOf("Demo")).queryByText("🔴 REALE")).not.toBeInTheDocument();
+  });
+
   it("keeps the assignments of archived portfolios (not listed) when saving", async () => {
     server.use(
       http.get("*/api/agents", () =>
