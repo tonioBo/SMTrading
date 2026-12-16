@@ -680,6 +680,27 @@ async def test_a_stop_filled_in_full_leaves_nothing(maker, redis, qs, etoro):
     assert await _open_orders(maker, pid) == []
 
 
+async def test_an_exit_expired_after_a_partial_fill_leaves_a_stop_on_the_rest(
+        maker, redis, qs, etoro):
+    """K3, revisione 16/12 R3: a synthetic stop the broker let expire after filling part
+    of it is treated like a canceled or rejected one: the rest gets a new stop."""
+    from smtrading.engine.execution import protect_rest
+
+    fake, http = etoro
+    pid, _ = await _portfolio(maker)
+    sync = _sync(maker, redis, qs, http)
+    await _two_positions(maker, redis, qs, pid, sync, fake)
+    stop, _ = await _oco_protection(maker, qs, pid)
+    async with maker() as s:
+        o = await s.get(Order, stop)
+        o.status, o.filled_qty = OrderStatus.expired, D(1)  # 1 of 2 filled, then expired
+        rest = await protect_rest(s, o)
+        await s.commit()
+    assert rest is not None
+    assert (rest.type, rest.stop_price, rest.qty, rest.status, rest.synthetic) == (
+        OrderType.stop, D("90.00"), D(1), OrderStatus.pending, True)
+
+
 async def test_oco_entries_triggered_at_placement_send_one_leg_only(maker, redis, qs, etoro):
     """A: both legs marketable at placement: the first goes, the second waits."""
     fake, http = etoro

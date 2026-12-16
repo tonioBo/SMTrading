@@ -680,16 +680,18 @@ async def protect_rest(session: AsyncSession, order: Order, *,
                        by_request: bool = False) -> Order | None:
     """K3 (Matteo 15/12, review 15/12 area 6 point 8): a synthetic exit (a stop or a
     target, kept here and sent at market by BrokerSync) of a broker-linked portfolio that
-    ended `canceled` or `rejected` with only part of it filled (eToro: one of two position
-    closes failed) leaves the rest of the position protected: a new synthetic order like
+    ended `canceled`, `rejected` or `expired` (revisione 16/12 R3) with only part of it
+    filled (eToro: one of two position closes failed) leaves the rest of the position
+    protected: a new synthetic order like
     it (same type, trigger, limit and trail, same OCO group, role and parent) for the
     quantity left, floored to the lot and at most the position, `pending` (watched by the
     processor again). Nothing for an order canceled on request (`by_request`: the owner or
-    an agent canceled it), one expired, filled in full, an opening, a position already
-    flat, or an order nobody kept here (not synthetic). The new order is returned."""
+    an agent canceled it), filled in full, an opening, a position already flat, or an
+    order nobody kept here (not synthetic). The new order is returned."""
     if (not order.synthetic or by_request or order.live_flatten or order.qty is None
             or not order.filled_qty or order.filled_qty >= order.qty
-            or order.status not in (OrderStatus.canceled, OrderStatus.rejected)
+            or order.status not in (OrderStatus.canceled, OrderStatus.rejected,
+                                    OrderStatus.expired)
             or order.type not in _REST_TYPES):
         return None
     portfolio = await session.get(Portfolio, order.portfolio_id)
