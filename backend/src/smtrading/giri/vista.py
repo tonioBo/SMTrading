@@ -7,7 +7,10 @@
   the sentinel's missed-cycle check leaves them to `giri_findings`.
 - `giri_findings`: the sentinel's check of the controlled fires, from SMTrading's register only (no
   Paperclip read needed): a fire GRACE old that was neither started nor skipped (no decision, too
-  late, the request failed or never ended) is one Telegram event.
+  late, the request failed or never ended) is one Telegram event; so is, with a fresh copy of
+  Paperclip's executions, a started fire GRACE old with no execution of its own (none created
+  near the fire, none open at it) or whose execution was cancelled or blocked (`fallito`).
+- `execution_of` / `execution_failed`: a started fire's real Paperclip execution (revisione 16/12).
 - `nobody_starts`: switch off and a controlled routine without an enabled Paperclip schedule
   trigger: nobody starts it.
 - `counts`: started / skipped per agent and day, for the nightly export to Sestante (`giri`)."""
@@ -21,7 +24,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from smtrading.giri.models import IN_CORSO, PAPERCLIP, PARTITO, SALTATO, STARTED, Giro
+from smtrading.giri.models import FALLITO, IN_CORSO, PAPERCLIP, PARTITO, SALTATO, STARTED, Giro
 from smtrading.giri.routines import BY_ID, CONTROLLED, day_bounds, fires, local_day
 from smtrading.giri.settings import giri_on
 from smtrading.paperclip import cycles
@@ -29,6 +32,8 @@ from smtrading.sentinel.engine import Finding
 
 SKIPPED = cycles.SKIPPED
 GRACE = timedelta(minutes=20)
+EXEC_BEFORE, EXEC_AFTER = timedelta(minutes=2), timedelta(minutes=30)  # an execution «of» a fire
+FAILED_STATUSES = frozenset({"cancelled", "canceled", "blocked"})
 LOOKBACK = timedelta(hours=3)
 COUNT_SCHEMA = 1
 _NOT_DECIDED = {
@@ -74,9 +79,31 @@ def nobody_starts(state: dict[str, Any], on: bool) -> list[str]:
     return out
 
 
+def execution_of(routine_id: str, fire: datetime, executions: list[dict[str, Any]]) -> dict | None:
+    """The Paperclip execution of a started fire: the first created from EXEC_BEFORE before to
+    EXEC_AFTER after it; else one created earlier and still open at the fire (the run coalesced
+    into it). None: none (yet)."""
+    mine = [(e, _ts(e.get("created_at"))) for e in executions if str(e.get("routine_id")) == routine_id]
+    near = sorted(((c, e) for e, c in mine if c is not None and fire - EXEC_BEFORE <= c < fire + EXEC_AFTER),
+                  key=lambda x: x[0])
+    if near:
+        return near[0][1]
+    for e, c in mine:
+        closed = _ts(e.get("closed_at")) if e.get("closed_at") else None
+        if c is not None and c < fire and (closed is None or closed >= fire):
+            return e
+    return None
+
+
+def execution_failed(e: dict | None) -> bool:
+    return e is not None and str(e.get("status") or "").lower() in FAILED_STATUSES
+
+
 def giri_findings(rows: list[dict[str, Any]], now: datetime, on: bool, tz: str, *,
-                  since: datetime | None = None) -> list[Finding]:
-    """`since`: when the switch went on; earlier fires were Paperclip's, not judged."""
+                  since: datetime | None = None,
+                  executions: list[dict[str, Any]] | None = None) -> list[Finding]:
+    """`since`: when the switch went on; earlier fires were Paperclip's, not judged.
+    `executions`: the reader's copy when fresh (None: the started fires are not matched)."""
     if not on:
         return []
     by_fire = {(g["routine_id"], _ts(g["fire_at"])): g for g in rows}
@@ -86,7 +113,21 @@ def giri_findings(rows: list[dict[str, Any]], now: datetime, on: bool, tz: str, 
         for fire in fires(c, max(now - LOOKBACK, since or now - LOOKBACK), now - GRACE + timedelta(seconds=1)):
             g = by_fire.get((c.routine_id, fire))
             esito = g.get("esito") if g else None
-            if esito in (PARTITO, PAPERCLIP, SALTATO):
+            if esito == SALTATO:
+                continue
+            if esito in (PARTITO, PAPERCLIP, FALLITO):
+                if executions is None:
+                    continue
+                e = execution_of(c.routine_id, fire, executions)
+                if e is not None and not execution_failed(e):
+                    continue
+                detail = ("partito, ma nessuna esecuzione in Paperclip" if e is None else
+                          f"partito, ma l'esecuzione in Paperclip non è riuscita ({e.get('status')}"
+                          f"{', ' + str(e.get('identifier')) if e.get('identifier') else ''})")
+                out.append(Finding(
+                    key=f"giro:esecuzione:{c.routine_id}:{fire.isoformat()}", kind="cycle", event=True,
+                    title=f"Giro partito ma non fatto: «{c.title}» delle {fire.astimezone(zone):%H:%M}",
+                    detail=detail))
                 continue
             detail = _NOT_DECIDED.get(esito) or f"richiesta a Paperclip non riuscita: {g.get('errore') or '?'}"
             out.append(Finding(
@@ -107,7 +148,7 @@ def counts(rows: list[dict[str, Any]], day: date) -> list[dict[str, Any]]:
         agent = str(g.get("agente"))
         per[agent]["previsti"] += 1
         esito = g.get("esito")
-        if esito in STARTED:
+        if esito in STARTED or esito == FALLITO:
             per[agent]["partiti"] += 1
             why[agent][str(g.get("perche") or "?")] += 1
         elif esito == SALTATO:

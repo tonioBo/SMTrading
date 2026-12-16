@@ -9,9 +9,13 @@
 - `in_corso`: claimed, the request to Paperclip in flight (a crash leaves it: retried with the same
   idempotency key while the fire is recent);
 - `errore`: the request to Paperclip failed (`errore`), retried while the fire is recent;
-- `perso`: the worker reached the fire too late (stopped): neither started nor skipped.
+- `perso`: the worker reached the fire too late (stopped) and it was not the last one missed in
+  the recovery window (`giri.job.RECOVER`): neither started nor skipped;
+- `fallito`: started, but its Paperclip execution ended cancelled or blocked (the reader's copy):
+  not a run that was done: the next control reads from the run before it (revisione 16/12).
 
-`perche`: `primo_del_giorno` (always started), `controllo` (the control found something),
+`perche`: `primo_del_giorno` (always started), `orario_fisso` (a «parte sempre» time of the switch's
+setting, `giri.settings`), `controllo` (the control found something),
 `dubbio` (the control failed or lacked data: started anyway), `niente` (skipped)."""
 
 import uuid
@@ -24,10 +28,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from smtrading.common.db import Base
 
-PARTITO, SALTATO, PAPERCLIP, IN_CORSO, ERRORE, PERSO = (
-    "partito", "saltato", "paperclip", "in_corso", "errore", "perso")
-STARTED = (PARTITO, PAPERCLIP)  # the agent ran (or Paperclip ran it)
-PRIMO, CONTROLLO, DUBBIO, NIENTE = "primo_del_giorno", "controllo", "dubbio", "niente"
+PARTITO, SALTATO, PAPERCLIP, IN_CORSO, ERRORE, PERSO, FALLITO = (
+    "partito", "saltato", "paperclip", "in_corso", "errore", "perso", "fallito")
+STARTED = (PARTITO, PAPERCLIP)  # the agent ran (or Paperclip ran it); not FALLITO
+PRIMO, CONTROLLO, DUBBIO, NIENTE, SEMPRE = (
+    "primo_del_giorno", "controllo", "dubbio", "niente", "orario_fisso")
 
 
 class Giro(Base):

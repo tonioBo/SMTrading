@@ -17,7 +17,15 @@ restart or a second worker never decides twice:
    old (at every pass: a Paperclip restart of a few minutes does not lose the run); a GET that
    fails does not stop the run (fail-open: Paperclip coalesces a duplicate into the execution
    still open);
-4. a fire reached more than LATE late (the worker was stopped) → `perso`, nothing started.
+4. a fire reached more than LATE late (the worker was stopped): for each agent the last one missed,
+   if less than RECOVER old and no later fire of the agent is due, is recovered (decided as in 1-3,
+   reason `recupero`, tried again while less than RECOVER old); the others → `perso` (revisione
+   16/12);
+5. a «parte sempre» time of the switch's setting (`giri.settings.DEFAULT_SEMPRE`: RM 09:00, PM
+   09:05, 15:35, 22:15) starts without the control (`orario_fisso`);
+6. a started fire whose Paperclip execution (the reader's fresh copy) ended cancelled or blocked
+   becomes `fallito`: not a run done, so the next control reads from the run before it and the
+   next fire of a day with no run done is the first of the day.
 
 No transaction is open during the control's market reads' wait on Paperclip, nor during a
 Paperclip request. Fires that were neither started nor skipped are told by the system sentinel
@@ -29,6 +37,7 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -39,12 +48,14 @@ from smtrading.giri import controllo
 from smtrading.giri.models import (
     DUBBIO,
     ERRORE,
+    FALLITO,
     IN_CORSO,
     PAPERCLIP,
     PARTITO,
     PERSO,
     PRIMO,
     SALTATO,
+    SEMPRE,
     STARTED,
     Giro,
 )
@@ -59,9 +70,11 @@ from smtrading.giri.routines import (
     first_of_day,
     local_day,
 )
-from smtrading.giri.settings import giri_on, giri_since
+from smtrading.giri.settings import giri_on, giri_sempre, giri_since
+from smtrading.giri.vista import execution_failed, execution_of
 from smtrading.paperclip.client import PaperclipError
 from smtrading.paperclip.config import PaperclipConfig, load_config
+from smtrading.paperclip.cycles import load_cycles
 from smtrading.paperclip.routine_run import RoutineRunner
 from smtrading.worker.jobstate import job_tick
 
@@ -70,6 +83,9 @@ log = logging.getLogger(__name__)
 INTERVAL_S = 20
 LATE = timedelta(minutes=15)  # a fire older than this is not started any more
 LOOKBACK = timedelta(hours=3)  # fires missed while the worker was stopped: recorded as `perso`
+RECOVER = timedelta(minutes=90)  # the last fire missed per agent younger than this is recovered
+CYCLES_FRESH = timedelta(minutes=15)  # the reader's copy of the executions, as the sentinel's
+RECONCILE = timedelta(days=1)  # started fires matched with their Paperclip execution
 STALE_IN_CORSO = timedelta(minutes=3)
 CONTROL_TIMEOUT_S = 120.0
 # a safety cap only: LATE is the limit (15 minutes of passes every 20 s are 45 tries; revisione
@@ -109,32 +125,77 @@ class GiriJob:
             if not await giri_on(s):
                 return []
             since = await giri_since(s)
+            sempre = await giri_sempre(s)
             cfg = await load_config(s)
+            await self._reconcile(s, now)
             rows = {(g.routine_id, g.fire_at): g for g in await s.scalars(
                 select(Giro).where(Giro.fire_at >= now - LOOKBACK, Giro.fire_at <= now))}
             agents = await self._agents(s)
+        # the fires before the switch went on were Paperclip's (its trigger still on)
+        start = max(now - LOOKBACK, since or now - LOOKBACK)
+        pending = sorted(((fire, c) for c in CONTROLLED for fire in fires(c, start, now + timedelta(seconds=1))),
+                         key=lambda x: (x[0], x[1].routine_id))
+        recover = self._to_recover(pending, rows, now)
         done: list[tuple[str, str]] = []
-        for c in CONTROLLED:
-            # the fires before the switch went on were Paperclip's (its trigger still on)
-            for fire in fires(c, max(now - LOOKBACK, since or now - LOOKBACK), now + timedelta(seconds=1)):
-                row = rows.get((c.routine_id, fire))
-                if row is None:
-                    if now - fire > LATE:
-                        if await self._claim(c, fire, agents.get(c.role), PERSO):
-                            done.append((c.routine_id, PERSO))
-                        continue
-                    if await self._claim(c, fire, agents.get(c.role), IN_CORSO):
-                        done.append((c.routine_id, await self._decide_and_start(c, fire, agents.get(c.role),
-                                                                                cfg, now)))
-                elif self._retry(row, now):
-                    motivi = row.motivi or [controllo.Reason(
-                        "dubbio", "decisione interrotta: il giro parte").dto()]
-                    done.append((c.routine_id, await self._start(c, fire, cfg, row.perche or DUBBIO, motivi)))
+        for fire, c in pending:
+            row = rows.get((c.routine_id, fire))
+            if row is None:
+                late = now - fire > LATE
+                if late and (c.routine_id, fire) not in recover:
+                    if await self._claim(c, fire, agents.get(c.role), PERSO):
+                        done.append((c.routine_id, PERSO))
+                    continue
+                if await self._claim(c, fire, agents.get(c.role), IN_CORSO):
+                    done.append((c.routine_id, await self._decide_and_start(
+                        c, fire, agents.get(c.role), cfg, now, sempre=sempre, recovered=late)))
+            elif self._retry(row, now):
+                motivi = row.motivi or [controllo.Reason(
+                    "dubbio", "decisione interrotta: il giro parte").dto()]
+                done.append((c.routine_id, await self._start(c, fire, cfg, row.perche or DUBBIO, motivi)))
         return done
 
     @staticmethod
+    def _to_recover(pending: list[tuple[datetime, Controlled]], rows: dict, now: datetime) -> set:
+        """Per agent, the last fire missed (more than LATE, less than RECOVER old, no row), when no
+        later fire of the agent is due or already has its row."""
+        out = set()
+        for role in {c.role for c in CONTROLLED}:
+            mine = [(f, c) for f, c in pending if c.role == role]
+            missed = [(f, c) for f, c in mine if (c.routine_id, f) not in rows and LATE < now - f <= RECOVER]
+            if not missed:
+                continue
+            fire, c = max(missed, key=lambda x: x[0])
+            later = [(f, x) for f, x in mine if f > fire and (now - f <= LATE or (x.routine_id, f) in rows)]
+            if not later:
+                out.add((c.routine_id, fire))
+        return out
+
+    async def _reconcile(self, s: AsyncSession, now: datetime) -> None:
+        """The started fires whose Paperclip execution ended cancelled or blocked → `fallito`."""
+        state = await load_cycles(s)
+        try:
+            read = datetime.fromisoformat(str(state.get("read_at")))
+        except (TypeError, ValueError):
+            return
+        if state.get("error") or now - read > CYCLES_FRESH:
+            return
+        executions = state.get("executions") or []
+        changed = False
+        for g in await s.scalars(select(Giro).where(Giro.esito.in_(STARTED), Giro.fire_at >= now - RECONCILE)):
+            e = execution_of(g.routine_id, g.fire_at, executions)
+            if execution_failed(e):
+                g.esito = FALLITO
+                g.errore = f"esecuzione Paperclip {e.get('status')} {e.get('identifier') or ''}".strip()[:300]
+                changed = True
+                log.warning("giri: %s of %s: Paperclip execution %s", g.routine, g.fire_at.isoformat(),
+                            e.get("status"))
+        if changed:
+            await s.commit()
+
+    @staticmethod
     def _retry(row: Giro, now: datetime) -> bool:
-        if now - row.fire_at > LATE or row.tentativi >= MAX_ATTEMPTS:
+        recovered = any(isinstance(m, dict) and m.get("codice") == "recupero" for m in row.motivi or [])
+        if now - row.fire_at > (RECOVER if recovered else LATE) or row.tentativi >= MAX_ATTEMPTS:
             return False
         if row.esito == ERRORE:
             return True
@@ -203,13 +264,21 @@ class GiriJob:
         return controllo.decide(c.role, facts)
 
     async def _decide_and_start(self, c: Controlled, fire: datetime, agent_id: uuid.UUID | None,
-                                cfg: PaperclipConfig, now: datetime) -> str:
+                                cfg: PaperclipConfig, now: datetime, *,
+                                sempre: dict[str, list[str]] | None = None, recovered: bool = False) -> str:
+        hhmm = fire.astimezone(ZoneInfo(c.tz)).strftime("%H:%M")
         if first_of_day(c, fire) or not await self._started_today(c, fire):
             verdict = controllo.Verdict(True, PRIMO, [controllo.Reason(
                 "primo_del_giorno", "primo giro del giorno: parte sempre")], {})
+        elif hhmm in (sempre or {}).get(c.role, []):
+            verdict = controllo.Verdict(True, SEMPRE, [controllo.Reason(
+                "orario_fisso", f"giro delle {hhmm}: parte sempre")], {})
         else:
             verdict = await self._verdict(c, fire, agent_id, now)
         motivi = [r.dto() for r in verdict.reasons]
+        if recovered:
+            motivi.insert(0, controllo.Reason(
+                "recupero", f"giro delle {hhmm} recuperato dopo un fermo del lavoro dei giri").dto())
         async with self._sm() as s:
             await s.execute(update(Giro).where(Giro.routine_id == c.routine_id, Giro.fire_at == fire).values(
                 esito=IN_CORSO if verdict.go else SALTATO, perche=verdict.perche, motivi=motivi,

@@ -621,3 +621,29 @@ async def test_controlled_runs_neither_started_nor_skipped_and_nobody_starting_t
     await _sentinel(env, clock).tick()
     last = (await _texts(sm))[-1]
     assert "Nessuno fa partire «Sentinella rischio (oraria)»" in last
+
+
+async def test_review_started_run_without_a_paperclip_execution_is_told(env):
+    """Revisione 16/12 (6): switch on, the 09:00 run started by SMTrading but no execution in the
+    reader's fresh copy 30 minutes later: «Giro partito ma non fatto», once."""
+    from smtrading.giri.models import Giro
+    from smtrading.giri.settings import SETTINGS_KEY as GIRI_KEY
+
+    sm, _ = env
+    rm = "6a677712-b5a8-463e-a7f1-a51575b22db1"
+    now = datetime(2026, 12, 16, 8, 30, tzinfo=UTC)  # Wednesday 09:30 Rome
+    async with sm() as s:
+        s.add(AppSetting(key=GIRI_KEY, value={"on": True}))
+        await cycles.save_cycles(s, {
+            "routines": [{"id": rm, "title": "Sentinella rischio (oraria)", "status": "active",
+                          "agent_id": "pc-rm", "triggers": [{"cron": "0 9,11,13,15,16,17,19,21,22 * * 1-5",
+                                                             "tz": "Europe/Rome", "enabled": False}]}],
+            "executions": [], "read_at": now.isoformat(), "error": None})
+        s.add(Giro(routine_id=rm, routine="Sentinella rischio (oraria)", agente="Risk Manager",
+                   fire_at=datetime(2026, 12, 16, 8, 0, tzinfo=UTC), esito="partito", motivi=[], controlli={}))
+        await s.commit()
+    clock = Clock(now)
+    await _sentinel(env, clock).tick()
+    texts = [t for t in await _texts(sm) if "Sentinella rischio" in t]
+    assert len(texts) == 1 and "Giro partito ma non fatto" in texts[0]
+    assert "nessuna esecuzione in Paperclip" in texts[0]

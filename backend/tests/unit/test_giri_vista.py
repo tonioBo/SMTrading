@@ -114,3 +114,45 @@ def test_fires_before_the_switch_went_on_are_not_judged():
     assert clean_giri({"on": False}, on, now=now) == {"on": False}
     assert giri_since_of({"on": False, "since": AT_1100.isoformat()}) is None
     assert giri_since_of({"on": True}) is None  # on, no time (older value): no boundary
+
+
+# -- revisione 16/12 (6): a started run is matched with its real Paperclip execution --------------
+
+def _exe(created, status, closed=None, rid=RM):
+    return {"routine_id": rid, "created_at": created.isoformat(), "status": status,
+            "closed_at": closed.isoformat() if closed else None, "identifier": "SAN-1"}
+
+
+def test_review_execution_of_a_started_run():
+    fire = AT_1100
+    assert vista.execution_of(RM, fire, [_exe(fire + timedelta(seconds=20), "done")])["status"] == "done"
+    assert vista.execution_of(RM, fire, [_exe(fire + timedelta(seconds=20), "done", rid=NEWS)]) is None
+    # coalesced into an execution still open at the fire
+    open_ = _exe(fire - timedelta(minutes=30), "in_progress")
+    assert vista.execution_of(RM, fire, [open_]) is open_
+    # an execution closed before the fire is not this run's
+    assert vista.execution_of(RM, fire, [_exe(fire - timedelta(minutes=30), "done",
+                                              fire - timedelta(minutes=5))]) is None
+    assert vista.execution_failed({"status": "cancelled"}) and vista.execution_failed({"status": "blocked"})
+    assert not vista.execution_failed({"status": "done"}) and not vista.execution_failed(None)
+
+
+def _at11(found):
+    return [f for f in _rm(found) if AT_1100.isoformat() in f.key]  # the 09:00 fire has no row here
+
+
+def test_review_started_run_without_execution_or_failed_is_told():
+    now = AT_1100 + timedelta(minutes=40)
+    rows = [_giro(RM, AT_1100, "partito")]
+    told = _at11(vista.giri_findings(rows, now, True, "Europe/Rome", executions=[]))
+    assert len(told) == 1 and "nessuna esecuzione" in told[0].detail
+    ok = [_exe(AT_1100 + timedelta(seconds=20), "done", AT_1100 + timedelta(minutes=3))]
+    assert _at11(vista.giri_findings(rows, now, True, "Europe/Rome", executions=ok)) == []
+    told = _at11(vista.giri_findings([_giro(RM, AT_1100, "fallito")], now, True, "Europe/Rome",
+                                   executions=[_exe(AT_1100 + timedelta(seconds=20), "cancelled")]))
+    assert len(told) == 1 and "non è riuscita" in told[0].detail
+    # no fresh copy of the executions (None): the started run is not judged on them
+    assert _at11(vista.giri_findings(rows, now, True, "Europe/Rome", executions=None)) == []
+    # too recent: the execution may still be on its way
+    assert _at11(vista.giri_findings(rows, AT_1100 + timedelta(minutes=10), True, "Europe/Rome",
+                                   executions=[])) == []

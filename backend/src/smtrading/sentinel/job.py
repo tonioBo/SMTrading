@@ -179,9 +179,12 @@ class SystemSentinel:
             since = await giri_since(session)
             rows = await giri_vista.load_rows(session, now - giri_vista.LOOKBACK - timedelta(hours=1), now)
             state = await paperclip_cycles.load_cycles(session)
-        out = giri_vista.giri_findings(rows, now, on, self._tz, since=since)
         fresh = (read := checks._ts(state.get("read_at"))) is not None and now - read <= checks.CYCLES_FRESH
-        if fresh and not state.get("error"):
+        fresh = fresh and not state.get("error")
+        # a started fire against its real Paperclip execution, when the reader's copy is fresh
+        out = giri_vista.giri_findings(rows, now, on, self._tz, since=since,
+                                       executions=(state.get("executions") or []) if fresh else None)
+        if fresh:
             out += [Finding(key=f"giri:nessuno:{title}", kind="giri",
                             title=f"Nessuno fa partire «{title}»",
                             detail="trigger a orario spento su Paperclip e controllo dei giri spento in "
