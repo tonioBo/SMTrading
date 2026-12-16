@@ -1,4 +1,4 @@
-"""The tables of the five pieces of information (migration 0088). Each row keeps what the agents read and, for the
+"""The tables of the five pieces of information (migration 0089). Each row keeps what the agents read and, for the
 model's readings, the model, the prompt version and the seconds."""
 
 from datetime import date, datetime
