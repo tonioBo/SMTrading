@@ -13,7 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.goals.models import BENCHMARKS, HORIZONS, KINDS, MAX_NAME_LEN, SCOPES, Goal
-from smtrading.portfolios.models import Portfolio, PortfolioStatus, hidden_portfolio_ids
+from smtrading.portfolios.models import (
+    Portfolio,
+    PortfolioStatus,
+    hidden_portfolio_ids,
+    total_portfolio_ids,
+)
 from smtrading.risk.models import RiskProfile
 
 MAX_PCT = Decimal(1000)
@@ -192,6 +197,21 @@ async def _check_one_plan(session: AsyncSession, values: dict[str, Any],
         raise _invalid("closes_positions", PLAN_OVERLAP.format(name=other.name))
 
 
+EMPTY_TOTAL = ("nessun portafoglio conta nel totale: un obiettivo o un piano «sul totale» "
+               "oggi misurerebbe zero. Scegli un portafoglio, oppure attiva «Conteggiato "
+               "nei totali e negli obiettivi complessivi» nelle impostazioni di almeno un "
+               "portafoglio")
+
+
+async def _check_total_not_empty(session: AsyncSession, values: dict[str, Any]) -> None:
+    """K4 (Matteo 15/12): a goal on the total needs at least one portfolio counted in it
+    (`total_portfolio_ids`: not archived, `in_totals`); the portfolios are never changed."""
+    if values["scope"] != "total":
+        return
+    if await session.scalar(total_portfolio_ids().limit(1)) is None:
+        raise _invalid("scope", EMPTY_TOTAL)
+
+
 def _plan_since(goal: Goal, values: dict[str, Any]) -> None:
     """`plan_since` is now whenever the goal becomes an active piano."""
     was = bool(goal.active and goal.closes_positions) if goal.id else False
@@ -215,6 +235,7 @@ async def create_goal(session: AsyncSession, body: dict[str, Any], *, today: dat
     if default_plan:
         raw["closes_positions"] = False
     values = await validated(session, raw, today=today)
+    await _check_total_not_empty(session, values)
     if default_plan and values["active"]:
         values["closes_positions"] = await covering_plan(
             session, values["scope"], values["portfolio_id"]) is None
@@ -253,6 +274,8 @@ async def update_goal(session: AsyncSession, goal: Goal, body: dict[str, Any], *
     recheck = ("portfolio_id" in body or "scope" in body
                or (body.get("active") is True and not goal.active))
     values = await validated(session, raw, today=today, check_portfolio=recheck)
+    if goal.scope != "total":  # turned into a goal on the total: as at its creation
+        await _check_total_not_empty(session, values)
     await _check_one_plan(session, values, goal.id)
     _plan_since(goal, values)
     for key, value in values.items():

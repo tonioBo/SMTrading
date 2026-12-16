@@ -233,6 +233,7 @@ async def test_weekly_setting_follows_the_earliest_active_weekly_goal(env):
     """With several recurring weekly minimum goals on the total, the setting's toggle and
     percent are the earliest active one (the earliest of all when none is active)."""
     c = await _admin(env)
+    await _portfolio(env.sm, "Nel totale")  # K4: a goal on the total needs one counted
     [first] = (await c.get("/api/goals")).json()
     r = await c.post("/api/goals", json={"name": "seconda", "horizon": "week",
                                          "recurring": True, "target_pct": "4"})
@@ -514,3 +515,37 @@ async def test_portfolio_out_of_totals(env, monkeypatch):
     r = await c.patch(f"/api/portfolios/{s}", json={"in_totals": True})
     assert r.status_code == 200, r.text
     assert D((await c.get("/api/goals/progress")).json()[0]["current_eur"]) == D(2310)
+
+
+async def test_a_total_goal_with_no_portfolio_in_the_total_is_refused(env, monkeypatch):
+    """K4 (Matteo 15/12): with no portfolio counted in the total (`in_totals`), a goal or
+    piano «sul totale» would measure nothing: its creation is refused with a clear
+    message; a portfolio goal still works, and once a portfolio counts again so does the
+    total one. Turning an existing goal into a total one is refused the same way."""
+    _clock(monkeypatch, rome(WED, 10))
+    c = await _admin(env)
+    a = await _portfolio(env.sm, "Fuori dal totale")
+    await _out_of_totals(env.sm, a)
+    for body in ({"name": "totale", "horizon": "week", "target_pct": "2"},
+                 {"name": "piano totale", "horizon": "month", "target_pct": "3",
+                  "scope": "total", "closes_positions": True}):
+        r = await c.post("/api/goals", json=body)
+        assert r.status_code == 400, r.text
+        assert r.json()["details"]["field"] == "scope"
+        msg = r.json()["message"]
+        assert "nessun portafoglio" in msg.lower() and "totale" in msg
+        assert "Conteggiato nei totali" in msg
+    r = await c.post("/api/goals", json={"name": "del portafoglio", "horizon": "week",
+                                         "target_pct": "2", "scope": "portfolio",
+                                         "portfolio_id": str(a)})
+    assert r.status_code == 200, r.text
+    r = await c.patch(f"/api/goals/{r.json()['id']}", json={"scope": "total"})
+    assert r.status_code == 400 and r.json()["details"]["field"] == "scope"
+    # the existing goals on the total are left as they are (no change to the portfolios)
+    weekly = next(g for g in (await c.get("/api/goals")).json() if g["name"] == "settimanale")
+    assert (await c.patch(f"/api/goals/{weekly['id']}", json={"target_pct": "3"})
+            ).status_code == 200
+    await _out_of_totals(env.sm, a, True)
+    r = await c.post("/api/goals", json={"name": "totale", "horizon": "week",
+                                         "target_pct": "2"})
+    assert r.status_code == 200, r.text
