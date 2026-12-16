@@ -2,12 +2,13 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import ColumnElement, DateTime, ForeignKey, and_, func, select
+from sqlalchemy import ColumnElement, DateTime, ForeignKey, and_, case, func, select
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from smtrading.common.db import Base
 from smtrading.instruments.models import Instrument
+from smtrading.instruments.service import FRACTION_STEP
 from smtrading.ledger.models import NUM
 
 
@@ -35,7 +36,11 @@ def holds_a_lot() -> ColumnElement[bool]:
     not an open position for the checks and counts (unprotected position, open
     positions of the agents and the portal summaries); it stays in the ledger, the
     valuation and the reconciliation, and `close_position` can still sell it where the
-    broker carries it."""
-    lot = (select(Instrument.lot_size).where(Instrument.symbol == Position.symbol)
+    broker carries it. The lot is `position_lot`'s: an EU position bought in hundredths
+    on eToro (0.43 units) is a position."""
+    raw = Instrument.lot_size
+    lot_expr = case(*[(and_(Instrument.asset_class == ac, raw > step), step)
+                      for ac, step in FRACTION_STEP.items()], else_=raw)
+    lot = (select(lot_expr).where(Instrument.symbol == Position.symbol)
            .correlate(Position).scalar_subquery())
     return and_(Position.qty != 0, func.abs(Position.qty) >= func.coalesce(lot, 0))

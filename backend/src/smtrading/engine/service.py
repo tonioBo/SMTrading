@@ -142,6 +142,7 @@ from smtrading.instruments.service import (
     exact_held,
     floor_to_lot,
     get_instrument,
+    position_lot,
     validate_price,
     validate_quantity,
     whole_sell,
@@ -676,7 +677,8 @@ async def _fee_sized(session: AsyncSession, portfolio: Portfolio, instrument: In
         .where(Account.portfolio_id == portfolio.id, Account.asset == instrument.symbol,
                Account.kind == AccountKind.position)
     ) or Decimal(0)
-    if held <= 0 or (req.qty == held and floor_to_lot(held, instrument.lot_size) == held):
+    lot = position_lot(instrument.lot_size, instrument.asset_class)
+    if held <= 0 or (req.qty == held and floor_to_lot(held, lot) == held):
         return req
     link = await session.get(BrokerLink, portfolio.broker_link_id)
     if link is None or not link.enabled:
@@ -684,7 +686,7 @@ async def _fee_sized(session: AsyncSession, portfolio: Portfolio, instrument: In
     if carries(held, exact_step(link, instrument)):
         if req.qty >= held:
             return req  # exact already (above it: no fee residue here, a short is refused)
-        size = whole_sell(req.qty, held, instrument.lot_size, exact_step(link, instrument))
+        size = whole_sell(req.qty, held, lot, exact_step(link, instrument))
         return dataclasses.replace(req, qty=size) if size != req.qty else req
     if req.qty < held:
         return req
@@ -692,7 +694,7 @@ async def _fee_sized(session: AsyncSession, portfolio: Portfolio, instrument: In
         dust = adapter.fee_dust(instrument.symbol, held)
     if req.qty - held > dust:
         return req
-    size = floor_to_lot(held, instrument.lot_size)
+    size = floor_to_lot(held, lot)
     return dataclasses.replace(req, qty=size) if size > 0 else req
 
 
@@ -1489,7 +1491,10 @@ async def modify_order(
     portfolio = await session.get(Portfolio, order.portfolio_id)
     instrument = await get_instrument(session, order.symbol)
     if order.status == OrderStatus.held:
-        validate_quantity(instrument, req.qty)
+        from smtrading.brokers.tradability import broker_lot
+
+        validate_quantity(instrument, req.qty,
+                          (await broker_lot(session, redis, portfolio, instrument)).lot)
         for price in (req.limit_price, req.stop_price):
             if price is not None:
                 validate_price(instrument, price)
@@ -1517,7 +1522,8 @@ async def modify_order(
     if qty is not None and order.role == "entry":
         for child in await _children(session, order.id):
             if child.status in OPEN_STATUSES:
-                child.qty = floor_to_lot(qty, instrument.lot_size)
+                child.qty = floor_to_lot(qty, position_lot(instrument.lot_size,
+                                                           instrument.asset_class))
                 child.updated_at = order.updated_at
     await session.flush()
     return order
@@ -1701,16 +1707,17 @@ async def _close(
     if qty is None:  # all of it: exact where the broker carries it, else in lots (Alpaca
         # crypto: the coin fee leaves it finer than the lot)
         instrument = await get_instrument(session, symbol)
-        qty = exact_held(size, instrument.lot_size, await _exact_step(
-            session, portfolio_id, instrument)) if held > 0 else floor_to_lot(
-            size, instrument.lot_size)
+        lot = position_lot(instrument.lot_size, instrument.asset_class)
+        qty = exact_held(size, lot, await _exact_step(
+            session, portfolio_id, instrument)) if held > 0 else floor_to_lot(size, lot)
     else:
         _positive("qty", qty)
         if qty > size:
             raise _invalid("qty exceeds the position", qty=qty, position=held)
         if held > 0:  # less than one lot left behind: all of it, where the broker can
             instrument = await get_instrument(session, symbol)
-            qty = whole_sell(qty, size, instrument.lot_size, await _exact_step(
+            qty = whole_sell(qty, size, position_lot(
+                instrument.lot_size, instrument.asset_class), await _exact_step(
                 session, portfolio_id, instrument))
     side = OrderSide.sell if held > 0 else OrderSide.buy
     req = PlaceOrderRequest(
@@ -1751,7 +1758,8 @@ async def close_position(
     instrument = await get_instrument(session, symbol)
     symbol = instrument.symbol
     held = (await _position_balances(session, portfolio_id, symbol)).get(symbol)
-    if held is None or (floor_to_lot(abs(held), instrument.lot_size) <= 0 and not carries(
+    if held is None or (floor_to_lot(abs(held), position_lot(
+            instrument.lot_size, instrument.asset_class)) <= 0 and not carries(
             held, await _exact_step(session, portfolio_id, instrument))):
         raise _invalid("no open position", symbol=symbol)
     order, _ = await _close(
@@ -1774,9 +1782,9 @@ async def close_all_positions(
     One memo, prefetched for every held symbol before the first close (I2)."""
     await lock_live_portfolio(session, portfolio_id)
     positions = await _position_balances(session, portfolio_id)
-    lots = dict((await session.execute(
-        select(Instrument.symbol, Instrument.lot_size)
-        .where(Instrument.symbol.in_(list(positions))))).all()) if positions else {}
+    lots = {sym: position_lot(lot, ac) for sym, lot, ac in (await session.execute(
+        select(Instrument.symbol, Instrument.lot_size, Instrument.asset_class)
+        .where(Instrument.symbol.in_(list(positions))))).all()} if positions else {}
     positions = {sym: held for sym, held in positions.items()
                  if floor_to_lot(abs(held), lots.get(sym)) > 0}
     qs = await _memo(session, qs, portfolio_id, list(positions))

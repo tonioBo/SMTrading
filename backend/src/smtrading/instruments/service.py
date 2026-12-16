@@ -5,9 +5,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.money import decimal_to_str
-from smtrading.instruments.models import Instrument
+from smtrading.instruments.models import AssetClass, Instrument
 
 _PREC = 60
+
+# The finest fraction a linked broker trades an instrument of the class in, where it is
+# finer than the catalog lot (15/12/2026). eToro declares `unitsQuantityType: fractional`
+# for the EU instruments of the real account but documents no step (api-portal.etoro.com,
+# create-an-order and eligibility: units «must be greater than 0», nothing more): 0.01
+# units is a conservative choice (its own positions bought by amount carry more
+# decimals). The catalog keeps a lot of 1 for eu_equity: Laboratorio, research and
+# backtests trade whole units; only a portfolio whose broker says so trades in
+# hundredths (`brokers.tradability.broker_lot`).
+FRACTION_STEP: dict[AssetClass, Decimal] = {AssetClass.eu_equity: Decimal("0.01")}
 
 
 def canonical_symbol(raw: str) -> str:
@@ -84,8 +94,29 @@ async def lot_of(session: AsyncSession, symbol: str) -> Decimal | None:
     return await session.scalar(select(Instrument.lot_size).where(Instrument.symbol == symbol))
 
 
-def validate_quantity(instr: Instrument, qty: Decimal) -> None:
-    _validate_multiple(instr, qty, instr.lot_size, "quantity")
+def position_lot(lot: Decimal | None, asset_class: AssetClass | str | None) -> Decimal | None:
+    """The lot a position of the class can be in: the catalog lot, or the finest fraction
+    a broker trades the class in when finer (`FRACTION_STEP`: an EU position bought in
+    hundredths on eToro). What exits are floored to and what a residue is measured
+    against; a portfolio trading whole units holds whole units, so nothing changes for
+    it (3 floored to 0.01 is 3). None: unknown lot."""
+    if lot is None:
+        return None
+    step = FRACTION_STEP.get(asset_class) if asset_class is not None else None
+    return min(lot, step) if step is not None and lot > 0 else lot
+
+
+async def position_lot_of(session: AsyncSession, symbol: str) -> Decimal | None:
+    """`position_lot` of the instrument; None when unknown."""
+    row = (await session.execute(select(Instrument.lot_size, Instrument.asset_class)
+                                 .where(Instrument.symbol == symbol))).one_or_none()
+    return None if row is None else position_lot(row[0], row[1])
+
+
+def validate_quantity(instr: Instrument, qty: Decimal, lot: Decimal | None = None) -> None:
+    """`qty` is a multiple of the instrument's lot, or of `lot` when given (the lot of the
+    portfolio's broker, `brokers.tradability.broker_lot`)."""
+    _validate_multiple(instr, qty, instr.lot_size if lot is None else lot, "quantity")
 
 
 def validate_price(instr: Instrument, price: Decimal) -> None:

@@ -28,6 +28,8 @@ import logging
 import time
 import uuid
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from decimal import Decimal
 
 import httpx
 from sqlalchemy import select
@@ -214,6 +216,54 @@ async def cached_refusal(session: AsyncSession, redis, portfolio: Portfolio,
     if t is None or not t.buy_refused:
         return None
     return t.reason or REASONS["not_found"]
+
+
+# --- the lot of a linked portfolio (15/12/2026) --------------------------------------
+
+
+@dataclass(frozen=True)
+class BrokerLot:
+    """The lot an order of the portfolio is a multiple of (`lot`); `fractional`: finer
+    than the catalog lot because the broker says the instrument trades in fractions;
+    `min_exposure_usd`: the broker's smallest position in USD when it said one."""
+
+    lot: Decimal
+    fractional: bool = False
+    min_exposure_usd: Decimal | None = None
+
+
+async def broker_lot(session: AsyncSession, redis, portfolio: Portfolio | None,
+                     instrument: Instrument) -> BrokerLot:
+    """The catalog lot, or the broker's finer lot (`BrokerAdapter.fractional_lot`: eToro,
+    EU instruments in hundredths) when the portfolio is linked to an enabled link whose
+    cached answer (Redis only, no network; up to KEEP_S old: whether an instrument trades
+    in fractions does not change from one day to the next) says `fractional`. Anything
+    unknown (no link, no Redis, nothing cached, eToro says whole units): the catalog lot,
+    whole units as before."""
+    from smtrading.brokers.registry import adapter_class
+    from smtrading.common.errors import SMTError
+
+    catalog = BrokerLot(instrument.lot_size)
+    if portfolio is None or portfolio.broker_link_id is None or redis is None:
+        return catalog
+    link = await session.get(BrokerLink, portfolio.broker_link_id)
+    if link is None or not link.enabled:
+        return catalog
+    try:
+        step = adapter_class(link.kind).fractional_lot(instrument)
+    except SMTError:
+        return catalog
+    if step is None or not 0 < step < instrument.lot_size:
+        return catalog
+    t = (await read_cached(redis, link.id, [instrument.symbol], max_age_s=KEEP_S)
+         ).get(instrument.symbol)
+    if t is None or t.fractional is not True:
+        return catalog
+    try:
+        minimum = Decimal(t.min_exposure_usd) if t.min_exposure_usd else None
+    except ArithmeticError:
+        minimum = None
+    return BrokerLot(step, True, minimum if minimum is not None and minimum > 0 else None)
 
 
 # --- the worker job ------------------------------------------------------------------

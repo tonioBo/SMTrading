@@ -97,7 +97,7 @@ from smtrading.engine.quotesource import MemoQuoteSource, QuoteSource
 from smtrading.engine.service import reject_broker_order
 from smtrading.events import POST_COMMIT_KEY, dispatch_post_commit, queue_event
 from smtrading.instruments.models import AssetClass, Instrument
-from smtrading.instruments.service import floor_to_lot
+from smtrading.instruments.service import floor_to_lot, position_lot
 from smtrading.portfolios.locks import lock_broker_link, lock_live_portfolio, lock_portfolio
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.portfolios.service import (
@@ -939,7 +939,9 @@ async def flatten_live_portfolio(
         asset_class, lot = (await session.execute(
             select(Instrument.asset_class, Instrument.lot_size)
             .where(Instrument.symbol == pos.symbol))).one_or_none() or (None, None)
-        qty = floor_to_lot(abs(pos.qty), lot)  # in lots (Alpaca crypto: the coin fee)
+        # in lots (Alpaca crypto: the coin fee); an EU position bought in hundredths on
+        # eToro is sold whole (`position_lot`)
+        qty = floor_to_lot(abs(pos.qty), position_lot(lot, asset_class))
         if qty <= 0:  # below one lot: no order can carry it, nothing to close
             dust.append({"symbol": pos.symbol, "qty": decimal_to_str(abs(pos.qty))})
             continue

@@ -47,6 +47,7 @@ from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.logsetup import redact_log_text, register_secret
 from smtrading.engine.models import Order, OrderSide, OrderType
 from smtrading.instruments.models import AssetClass, Instrument
+from smtrading.instruments.service import FRACTION_STEP
 
 ETORO_URL = "https://public-api.etoro.com"
 # fixed namespace of the openings' x-request-id (never change: find_order relies on it)
@@ -128,10 +129,10 @@ class InstrumentCache:
 
     def put(self, symbol: str, instrument_id: int | None, *, eligible: bool = False,
             partial_close: bool = False, block: str | None = None,
-            fractional: bool | None = None) -> dict:
+            fractional: bool | None = None, min_exposure: str | None = None) -> dict:
         entry = {"instrument_id": instrument_id, "eligible": eligible,
                  "partial_close": partial_close, "block": block, "fractional": fractional,
-                 "at": time.monotonic()}
+                 "min_exposure": min_exposure, "at": time.monotonic()}
         self.entries[symbol] = entry
         return entry
 
@@ -549,6 +550,24 @@ def _fractional(entry: dict) -> bool | None:
     return kind.lower() == "fractional"
 
 
+# the finest quantity of an EU position bought in fractions that a sale of all of it
+# carries exactly (`exact_position_step`): finer than any units eToro was seen to report
+EXACT_UNITS = Decimal("1e-10")
+
+
+def _fraction_step(instrument: Instrument) -> Decimal | None:
+    step = FRACTION_STEP.get(instrument.asset_class)
+    lot = instrument.lot_size
+    return step if step is not None and (lot is None or step < lot) else None
+
+
+def _min_exposure(entry: dict) -> str | None:
+    """`minPositionExposure` (USD: units × rate × conversion to USD), as a decimal text;
+    None when missing or not a positive number."""
+    value = _dec(entry.get("minPositionExposure"))
+    return _num(value) if value is not None and value > 0 else None
+
+
 def _conforming(p: dict) -> bool:
     """An unleveraged owned long position, not copied (plan 9 Task 13)."""
     return (
@@ -622,6 +641,23 @@ class _EtoroProtocol(BrokerAdapter):
     supported_asset_classes: ClassVar[frozenset[AssetClass]] = frozenset(
         {AssetClass.us_equity, AssetClass.eu_equity, AssetClass.crypto}
     )
+
+    @classmethod
+    def fractional_lot(cls, instrument: Instrument) -> Decimal | None:
+        """EU instruments eToro marks `unitsQuantityType: fractional` trade in hundredths
+        of a unit (`FRACTION_STEP`; eToro documents no step: conservative). US equities
+        and crypto keep the catalog lot (already finer)."""
+        return _fraction_step(instrument)
+
+    @classmethod
+    def exact_position_step(cls, instrument: Instrument) -> Decimal | None:
+        """An EU position bought in hundredths is sold exactly (all of 2.43 units, not
+        the 2 of the catalog lot). eToro documents no step and may record finer units
+        than asked (its positions bought by amount carry more decimals): a sale of all
+        of it closes its positions whole (`UnitsToDeduct: null`), so any quantity down to
+        EXACT_UNITS is sold exactly, never floored to 2.42 leaving 0.0099 nobody could
+        sell (16/12). Whole positions are multiples of it too."""
+        return EXACT_UNITS if _fraction_step(instrument) is not None else None
 
     def __init__(self, config: dict, http) -> None:
         super().__init__(config, http)
@@ -776,7 +812,7 @@ class _EtoroProtocol(BrokerAdapter):
                 cache.put(sym, iid, eligible=eligible,
                           partial_close=elig.get("allowPartialClosePosition") is True,
                           block=None if eligible else _block(item, elig),
-                          fractional=_fractional(elig))
+                          fractional=_fractional(elig), min_exposure=_min_exposure(elig))
                 cache.reverse[iid] = inst.symbol
 
     async def tradability(self, instruments: Iterable[Instrument]) -> dict[str, Tradability]:
@@ -806,7 +842,8 @@ class _EtoroProtocol(BrokerAdapter):
                 out[inst.symbol] = not_found()
             elif entry["eligible"]:
                 out[inst.symbol] = buyable(fractional=entry.get("fractional"),
-                                           partial_close=entry["partial_close"])
+                                           partial_close=entry["partial_close"],
+                                           min_exposure_usd=entry.get("min_exposure"))
             else:
                 out[inst.symbol] = Tradability(False, False, False, entry.get("fractional"),
                                                entry["partial_close"],
