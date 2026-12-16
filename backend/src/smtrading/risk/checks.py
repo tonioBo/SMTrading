@@ -15,7 +15,7 @@ uses unrounded values (valuation *_raw fields, Ruling R8).
   checked first.
 - K2 (Matteo 15/12, restricted 16/12): the reduce-only market orders of «Chiudi tutte le
   posizioni reali» and close_position (`close_request`) of a portfolio linked to a broker,
-  on stocks and ETFs (`broker_close`; never an option, never another reduce-only market
+  on every class but the options (`broker_close`; never an option, never another reduce-only market
   order), are priced by the broker: no
   STALE_QUOTE for an old or suspect quote and no PROVIDER_UNAVAILABLE without one; its
   estimate takes the last known price (the quote however old; for a suspect one the last
@@ -218,7 +218,8 @@ async def _last_known_price(session: AsyncSession, redis, portfolio: Portfolio,
     return avg or None
 
 
-BROKER_CLOSE_ASSETS = frozenset({AssetClass.us_equity, AssetClass.eu_equity})
+# every class but the options (Matteo 16/12: «Chiudi tutto chiude comunque»)
+BROKER_CLOSE_ASSETS = frozenset(set(AssetClass) - {AssetClass.us_option})
 
 
 def broker_close(*, order_type: OrderType, reduce_only: bool, linked: bool,
@@ -226,8 +227,9 @@ def broker_close(*, order_type: OrderType, reduce_only: bool, linked: bool,
     """K2 (Matteo 15/12, restricted after the revisione 16/12 R1): the quote exemption is
     for the reduce-only market orders of «Chiudi tutte le posizioni reali»
     (flatten_live_portfolio) and close_position (`close_request`) of a broker-linked
-    portfolio, on stocks and ETFs only: never an option (a sell_to_close at market keeps
-    its quote checks), never another reduce-only market order."""
+    portfolio, on every asset class but the options (stocks, ETFs, crypto, forex): never
+    an option (a sell_to_close at market keeps its quote checks), never another
+    reduce-only market order."""
     return (close_request and linked and reduce_only and order_type == OrderType.market
             and asset_class in BROKER_CLOSE_ASSETS)
 
