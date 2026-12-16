@@ -46,6 +46,7 @@ async def test_central_banks(mcp_server, mcp_call):
     assert not err, out
     assert [d["titolo"] for d in out["documenti"]] == ["FOMC statement", "Lane speech"]
     assert out["documenti"][0]["decisione"] == "invariati" and "decisione" not in out["documenti"][1]
+    assert out["troncato"] is False and out["totale"] == 2
     err, out = await mcp_call(mcp_server.url, mcp_server.token, "get_central_banks", {"bank": "ECB", "days": "3"})
     assert not err and [d["banca"] for d in out["documenti"]] == ["bce"]
     err, out = await mcp_call(mcp_server.url, mcp_server.token, "get_central_banks", {"bank": "boj"})

@@ -2,6 +2,7 @@
 agents' read-only MCP tools (`mcp.tools_informazioni`, `get_economic_calendar`). Only SMTrading's database: no source
 is called, nothing is written."""
 
+import json
 from collections import defaultdict
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
@@ -30,6 +31,13 @@ MAX_DAYS_INSIDER = 365
 NEWS_LINK_DAYS = 90
 GRAVI_DAYS = 7
 MAX_GRAVI = 10
+# the size of the answers (review 16/12): get_central_banks at most MAX_DOC_BANCHE documents and ~MAX_BYTES_BANCHE of
+# JSON (newest first, `troncato` true when some were left out); get_company_links without a symbol: each grave news
+# once (the other titles it touches in `anche`), at most MAX_GRAVI_PER_TITOLO per held title and MAX_GRAVI_TOTALE
+MAX_DOC_BANCHE = 20
+MAX_BYTES_BANCHE = 20_000
+MAX_GRAVI_PER_TITOLO = 3
+MAX_GRAVI_TOTALE = 20
 NOTA_BANCHE = ("Documenti di Fed e BCE letti dal modello locale di SMTrading: tono falco/colomba/neutro, decisione sui "
                "tassi, cosa cambia per i mercati, novità rispetto al documento precedente. Opinione del modello, non "
                "un segnale d'ordine: in caso di dubbio leggi il documento (link).")
@@ -93,7 +101,23 @@ async def note_banche(session: AsyncSession, *, days: int, banca: str | None, no
         if r.novita:
             d["novita"] = r.novita
         docs.append(d)
-    return {"giorni": days, "banca": banca, "documenti": docs, "nota": NOTA_BANCHE}
+    kept, cut = limita_documenti(docs)
+    return {"giorni": days, "banca": banca, "documenti": kept, "troncato": cut, "totale": len(docs),
+            "nota": NOTA_BANCHE + (" Elenco troncato ai più recenti: chiedi meno giorni o una sola banca." if cut else "")}
+
+
+def limita_documenti(docs: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
+    """The first documents (newest first) within MAX_DOC_BANCHE and ~MAX_BYTES_BANCHE (at least one); True when
+    some were left out."""
+    out: list[dict[str, Any]] = []
+    size = 0
+    for d in docs:
+        n = len(json.dumps(d, ensure_ascii=False, default=str))
+        if len(out) >= MAX_DOC_BANCHE or (out and size + n > MAX_BYTES_BANCHE):
+            return out, True
+        out.append(d)
+        size += n
+    return out, False
 
 
 # --- get_economic_calendar ------------------------------------------------------------------------------------------------
@@ -194,7 +218,8 @@ async def legati_gravi(session: AsyncSession, symbols: Iterable[str], now: datet
 async def legami_di(session: AsyncSession, symbol: str | None, now: datetime) -> dict[str, Any]:
     if symbol is None:
         held = await simboli_tenuti(session)
-        return {"symbol": None, "titoli_tenuti": held, "notizie_gravi_legati": await legati_gravi(session, held, now),
+        gravi, cut = unisci_gravi(await legati_gravi(session, held, now))
+        return {"symbol": None, "titoli_tenuti": held, "notizie_gravi_legati": gravi, "troncato": cut,
                 "nota": NOTA_LEGAMI}
     sym = symbol.strip().upper()
     rows, lettura = await _bilancio(session, sym)
@@ -209,3 +234,27 @@ async def legami_di(session: AsyncSession, symbol: str | None, now: datetime) ->
             "dalle_notizie": (await legami_notizie(session, sym, now - timedelta(days=NEWS_LINK_DAYS)))[:30],
             "notizie_gravi_legati": await legati_gravi(session, [sym], now),
             "nota": NOTA_LEGAMI}
+
+
+def unisci_gravi(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
+    """Each grave news once (`legati_gravi`'s order: the first title it touches; the others in `anche`), at most
+    MAX_GRAVI_PER_TITOLO per title and MAX_GRAVI_TOTALE in all; True when some were left out."""
+    out: list[dict[str, Any]] = []
+    by_news: dict[Any, dict[str, Any]] = {}
+    per: dict[str, int] = defaultdict(int)
+    cut = False
+    for it in items:
+        key = (it.get("notizia") or {}).get("id")
+        touch = {"simbolo": it["simbolo"], "legato": it["legato"], "relazione": it["relazione"]}
+        if key is not None and key in by_news:
+            by_news[key].setdefault("anche", []).append(touch)
+            continue
+        if per[it["simbolo"]] >= MAX_GRAVI_PER_TITOLO or len(out) >= MAX_GRAVI_TOTALE:
+            cut = True
+            continue
+        entry = dict(it)
+        out.append(entry)
+        per[it["simbolo"]] += 1
+        if key is not None:
+            by_news[key] = entry
+    return out, cut

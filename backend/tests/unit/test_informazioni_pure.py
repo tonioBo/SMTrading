@@ -403,3 +403,44 @@ def test_passages_naming_companies_come_first():
     out = legami.passaggi(text)
     assert named in out and "Walmart Inc." in out and len(out) <= legami.MAX_TESTO
     assert out.index(named) < out.index("Walmart")  # the document's order is kept
+
+
+# --- the size of the tools' answers (review 16/12) ----------------------------------------------------------------------
+def _doc(i: int, cosa: str = "x" * 600) -> dict:
+    return {"banca": "fed", "tipo": "discorso", "titolo": f"Discorso {i}", "data": "2026-12-16T14:00:00+00:00",
+            "tono": "neutro", "cosa_cambia": cosa, "link": f"https://www.federalreserve.gov/s/{i}.htm"}
+
+
+def test_central_banks_answer_has_a_ceiling():
+    from smtrading.informazioni import servizio
+
+    few = [_doc(i, "breve") for i in range(5)]
+    assert servizio.limita_documenti(few) == (few, False)
+    many = [_doc(i) for i in range(60)]  # 30 days of Fed and ECB speeches
+    kept, cut = servizio.limita_documenti(many)
+    assert cut and kept == many[:len(kept)] and 0 < len(kept) <= servizio.MAX_DOC_BANCHE
+    assert len(json.dumps(kept, ensure_ascii=False)) <= servizio.MAX_BYTES_BANCHE
+    one_huge = [_doc(0, "y" * 50_000)]
+    assert servizio.limita_documenti(one_huge) == (one_huge, False)  # never an empty list for one long document
+
+
+def _grave(sym: str, legato: str, news: int) -> dict:
+    return {"simbolo": sym, "legato": legato, "relazione": "fornitore",
+            "notizia": {"id": f"smt:{news}", "headline": f"h{news}"}}
+
+
+def test_grave_news_on_links_once_each_and_capped_per_title():
+    from smtrading.informazioni import servizio
+
+    items = [_grave("AAPL", "TSM", 1), _grave("NVDA", "TSM", 1), _grave("AMD", "TSM", 1)]
+    out, cut = servizio.unisci_gravi(items)
+    assert not cut and len(out) == 1  # the same news on TSM touches three titles: shown once
+    assert out[0]["simbolo"] == "AAPL" and out[0]["anche"] == [
+        {"simbolo": "NVDA", "legato": "TSM", "relazione": "fornitore"},
+        {"simbolo": "AMD", "legato": "TSM", "relazione": "fornitore"}]
+    per = servizio.MAX_GRAVI_PER_TITOLO
+    out, cut = servizio.unisci_gravi([_grave("AAPL", "TSM", n) for n in range(per + 4)])
+    assert cut and len(out) == per and "anche" not in out[0]
+    many = [_grave(f"S{s}", "TSM", s * 100 + n) for s in range(40) for n in range(per)]
+    out, cut = servizio.unisci_gravi(many)
+    assert cut and len(out) == servizio.MAX_GRAVI_TOTALE
