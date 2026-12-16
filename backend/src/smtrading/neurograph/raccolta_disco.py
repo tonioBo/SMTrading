@@ -16,6 +16,11 @@ REDIS_CAP_BYTES and never loses a record.
 - Avviso (in the state, on the job's pass in «Salute del sistema», and one Telegram message per new reason): the
   queue (Redis + disk) over AVVISO_BYTES (2 GB), the free space of the folder under MIN_FREE_BYTES (50 GB: nothing
   is ever deleted for it, the spill goes on), the folder not usable while the stream is over the cap.
+- M2 (Matteo 16/12): with the folder's free space under STOP_FREE_BYTES (20 GB, the database's disk) nothing more is
+  written to disk; the newest records beyond REDIS_CAP_BYTES are then deleted from Redis (`drop_newest`: the same
+  records the spill would move, so the oldest, waiting longest, stay and go first). Lost records are counted per UTC
+  day in LOST_KEY (`stato.persi`), a critical Telegram message goes on entering that state and one on leaving it, the
+  job's row is «problema» while it lasts, X-SMT-Coda-Avviso is 1. Over 20 GB the spill resumes by itself.
 - The state (`stato`) is kept in Redis (STATO_KEY) for the portal and carried by every part sent, as headers
   (HEADERS). Nothing here places or changes an order.
 """
@@ -37,6 +42,11 @@ GB = 1024**3
 REDIS_CAP_BYTES = 4 * GB
 AVVISO_BYTES = 2 * GB
 MIN_FREE_BYTES = 50 * GB
+# M2 (Matteo 16/12): under STOP_FREE_BYTES free the queue stops writing to disk; the newest records beyond the cap are
+# then deleted from Redis (lost: counted per UTC day in LOST_KEY, critical alert on entering and a message on leaving)
+STOP_FREE_BYTES = 20 * GB
+LOST_KEY = "neurograph:raccolta:coda_persi"  # hash: UTC day -> records lost
+STOP_KEY = "neurograph:raccolta:coda_ferma"  # "1" while the disk is under STOP_FREE_BYTES
 SPILL_MAX_BYTES = 64 * 1024 * 1024  # revisione 16/12 (M3): a bounded pass; the queue grows ~7 MB in 5 minutes
 DEFAULT_DIR = "/raccolta-coda"
 SUFFIX = ".jsonl"
@@ -51,7 +61,7 @@ MAX_DAYS_HEADER = 100
 # the state carried by every part sent to Sestante (header -> field of `stato`)
 HEADERS = {"X-SMT-Coda-Redis-Byte": "coda_redis_byte", "X-SMT-Coda-Disco-Pezzi": "disco_pezzi",
            "X-SMT-Coda-Disco-Giorni": "disco_giorni", "X-SMT-Coda-Avviso": "avviso"}
-OVER, LOW_SPACE, NO_DIR = "oltre_soglia", "poco_spazio", "disco_non_disponibile"
+OVER, LOW_SPACE, NO_DIR, STOPPED = "oltre_soglia", "poco_spazio", "disco_non_disponibile", "disco_fermo"
 
 
 def coda_dir() -> Path:
@@ -60,6 +70,10 @@ def coda_dir() -> Path:
 
 def _free_bytes(path: Path) -> int:
     return shutil.disk_usage(path).free
+
+
+def _days(lost: dict[str, int]) -> str:
+    return ", ".join(f"{day}: {n}" for day, n in sorted(lost.items()))
 
 
 def _gb(n: int) -> str:
@@ -121,9 +135,8 @@ def _build(picked: list[tuple[str, dict]]) -> list[tuple[str, list[str], bytes]]
     return [(part_file(p.day, rj.part_of(p.first)), p.ids, b"\n".join(p.lines)) for p in parts]
 
 
-async def spill(redis: Any, d: Path, excess: int) -> int:
-    """Move the newest records of the stream, about `excess` bytes (at most SPILL_MAX_BYTES), to disk; returns the
-    files written. A file is complete on disk before its records leave the stream."""
+async def _pick(redis: Any, excess: int) -> list[tuple[str, dict]]:
+    """The newest records of the stream, about `excess` bytes (at most SPILL_MAX_BYTES), oldest first."""
     from smtrading.neurograph import raccolta_job as rj
 
     picked: list[tuple[str, dict]] = []
@@ -140,6 +153,36 @@ async def spill(redis: Any, d: Path, excess: int) -> int:
                 break
         hi = "(" + rj._s(page[-1][0])
     picked.reverse()
+    return picked
+
+
+async def drop_newest(redis: Any, excess: int) -> dict[str, int]:
+    """M2: delete the newest records beyond the cap (the disk is too full to keep them); returns {UTC day: n}.
+    The same records the spill would move to disk: the oldest, waiting longest, stay and are sent first."""
+    from smtrading.neurograph import raccolta_job as rj
+
+    picked = await _pick(redis, excess)
+    lost: dict[str, int] = {}
+    for i in range(0, len(picked), rj.PAGE):
+        chunk = [e for e, _ in picked[i:i + rj.PAGE]]
+        await redis.xdel(raccolta.STREAM, *chunk)
+        for e in chunk:
+            day = rj.day_of(e).isoformat()
+            lost[day] = lost.get(day, 0) + 1
+    for day, n in lost.items():
+        await redis.hincrby(LOST_KEY, day, n)
+    if lost:
+        log.error("raccolta: %d records of the queue lost (disk under %s GB free, Redis over %s GB): %s",
+                  len(picked), _gb(STOP_FREE_BYTES), _gb(REDIS_CAP_BYTES), lost)
+    return lost
+
+
+async def spill(redis: Any, d: Path, excess: int) -> int:
+    """Move the newest records of the stream, about `excess` bytes (at most SPILL_MAX_BYTES), to disk; returns the
+    files written. A file is complete on disk before its records leave the stream."""
+
+    picked = await _pick(redis, excess)
+    size = sum(len(k) + len(v) for _, f in picked for k, v in f.items())
     parts = await asyncio.to_thread(_build, picked)  # off the worker's loop (revisione 16/12, M3)
     for name, ids, body in parts:
         await asyncio.to_thread(_write, d, name, body)
@@ -170,11 +213,11 @@ def _disk_state(d: Path) -> dict[str, Any]:
     return {"disco_pezzi": len(files), "disco_byte": size, "disco_giorni": sorted(days), "disco_libero_byte": free}
 
 
-async def _alert(sessionmaker: Any, text: str) -> None:
+async def _alert(sessionmaker: Any, text: str, level: str = "warning") -> None:
     from smtrading.telegram.outbox import enqueue
 
     async with sessionmaker() as session:
-        await enqueue(session, source="system:sorv", category="system", level="warning", text=text[:3800])
+        await enqueue(session, source="system:sorv", category="system", level=level, text=text[:3800])
         await session.commit()
 
 
@@ -184,9 +227,21 @@ async def gestisci_coda(redis: Any, now: datetime, *, sessionmaker: Any) -> dict
     d = coda_dir()
     usable = d.is_dir() and os.access(d, os.W_OK)
     motivi: dict[str, str] = {}
+    try:
+        free_now = _free_bytes(d) if usable else None
+    except OSError:
+        free_now = None
+    stop = free_now is not None and free_now < STOP_FREE_BYTES  # M2: no more writing to disk
+    lost_now: dict[str, int] = {}
     in_redis = await redis_bytes(redis)
     if in_redis > REDIS_CAP_BYTES:
-        if usable:
+        if stop:
+            try:
+                lost_now = await drop_newest(redis, in_redis - REDIS_CAP_BYTES)
+            except Exception:
+                log.warning("raccolta: queue over the cap not trimmed", exc_info=True)
+            in_redis = await redis_bytes(redis)
+        elif usable:
             try:
                 await spill(redis, d, in_redis - REDIS_CAP_BYTES)
             except Exception as e:
@@ -202,7 +257,16 @@ async def gestisci_coda(redis: Any, now: datetime, *, sessionmaker: Any) -> dict
         motivi[OVER] = (f"coda per il Sestante oltre {_gb(AVVISO_BYTES)} GB ({_gb(total)} GB: Redis "
                         f"{_gb(in_redis)}, disco {_gb(stato['disco_byte'])} in {stato['disco_pezzi']} pezzi)")
     free = stato["disco_libero_byte"]
-    if free is not None and free < MIN_FREE_BYTES:
+    try:
+        lost_all = {raccolta._s(k): int(v) for k, v in (await redis.hgetall(LOST_KEY) or {}).items()}
+    except Exception:  # noqa: BLE001  shown again next pass
+        lost_all = {}
+    stato.update(disco_fermo=stop, persi=lost_all, persi_ora=sum(lost_now.values()))
+    if stop:
+        motivi[STOPPED] = (f"spazio libero sul disco sotto {_gb(STOP_FREE_BYTES)} GB ({_gb(free_now)} GB): la coda "
+                           f"non scrive più su disco e oltre {_gb(REDIS_CAP_BYTES)} GB in Redis i record nuovi si "
+                           f"perdono" + (f" (persi finora: {_days(lost_all)})" if lost_all else ""))
+    elif free is not None and free < MIN_FREE_BYTES:
         motivi[LOW_SPACE] = (f"spazio libero sul disco della coda sotto {_gb(MIN_FREE_BYTES)} GB ({_gb(free)} GB): "
                              "nulla viene cancellato")
     stato.update(avviso=bool(motivi), avviso_motivi=list(motivi.values()))
@@ -210,10 +274,20 @@ async def gestisci_coda(redis: Any, now: datetime, *, sessionmaker: Any) -> dict
         await redis.set(STATO_KEY, json.dumps(stato, separators=(",", ":")))
         raw = await redis.get(ALERTED_KEY)
         before = set(json.loads(raccolta._s(raw))) if raw else set()
-        new = set(motivi) - before
+        new = set(motivi) - before - {STOPPED}
         if new:  # a new reason (one already alerted and still true says nothing more)
-            await _alert(sessionmaker, "📦 Raccolta per il Sestante: " + "; ".join(motivi.values()))
+            await _alert(sessionmaker, "📦 Raccolta per il Sestante: " + "; ".join(
+                v for k, v in motivi.items() if k != STOPPED))
         await redis.set(ALERTED_KEY, json.dumps(sorted(motivi)))
+        was_stopped = bool(await redis.get(STOP_KEY))
+        if stop and not was_stopped:  # M2: once on entering, once on leaving
+            await redis.set(STOP_KEY, "1")
+            await _alert(sessionmaker, "🚨 Raccolta per il Sestante: " + motivi[STOPPED], level="critical")
+        elif not stop and was_stopped:
+            await redis.delete(STOP_KEY)
+            await _alert(sessionmaker, f"📦 Raccolta per il Sestante: spazio libero sopra {_gb(STOP_FREE_BYTES)} GB, "
+                                       "la coda su disco è ripresa" + (f" (persi in tutto: {_days(lost_all)})"
+                                                                       if lost_all else ""))
     except Exception:
         log.warning("raccolta: queue state or alert not recorded", exc_info=True)
     return stato

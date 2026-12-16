@@ -298,6 +298,11 @@ class NeurographRaccoltaJob:
             avvisi.append(refused)
         if avvisi:
             info["avviso"] = "; ".join(avvisi)
+        if stato.get("disco_fermo"):  # M2: «problema» while records beyond the cap are lost
+            info["errore"] = next((m for m in stato.get("avviso_motivi") or [] if "si perdono" in m),
+                                  "coda per il Sestante: disco quasi pieno, record persi")
+        if stato.get("persi"):
+            info["persi"] = stato["persi"]
         self._info = info
 
     async def run(self) -> None:

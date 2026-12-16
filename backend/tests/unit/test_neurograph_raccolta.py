@@ -36,6 +36,9 @@ class StreamRedis:
         self.kv[k] = v
         return True
 
+    async def delete(self, *ks):
+        return sum(self.kv.pop(k, None) is not None for k in ks)
+
     async def incrby(self, k, n):
         self.kv[k] = int(self.kv.get(k, 0)) + n
         return self.kv[k]
@@ -576,13 +579,14 @@ def coda(tmp_path, monkeypatch):
     d = tmp_path / "raccolta-coda"
     d.mkdir()
     monkeypatch.setenv("SMT_RACCOLTA_CODA_DIR", str(d))
-    alerts = []
+    alerts, levels = [], []
 
-    async def alert(sessionmaker, text):
+    async def alert(sessionmaker, text, level="warning"):
         alerts.append(text)
+        levels.append(level)
     monkeypatch.setattr(raccolta_disco, "_alert", alert)
     monkeypatch.setattr(raccolta_disco, "_free_bytes", lambda path: 500 * 1024**3)
-    return SimpleNamespace(dir=d, alerts=alerts)
+    return SimpleNamespace(dir=d, alerts=alerts, levels=levels)
 
 
 def _ids(r):
@@ -701,13 +705,13 @@ async def test_queue_over_2_gb_is_an_avviso_alerted_once(coda, monkeypatch):
 
 async def test_disk_short_of_space_alerts_and_deletes_nothing(coda, monkeypatch):
     monkeypatch.setattr(raccolta_disco, "REDIS_CAP_BYTES", 3000)
-    monkeypatch.setattr(raccolta_disco, "_free_bytes", lambda path: 10 * 1024**3)  # 10 GB free, under 50
+    monkeypatch.setattr(raccolta_disco, "_free_bytes", lambda path: 40 * 1024**3)  # 40 GB free: under 50, over 20
     r = StreamRedis()
     ids = await _thirty(r)
     stato = await raccolta_disco.gestisci_coda(r, NOON, sessionmaker=None)
     assert _ids(r) + _disk_ids(coda.dir) == ids  # still spilled, nothing deleted
     assert stato["avviso"] is True and any("spazio libero" in m for m in stato["avviso_motivi"])
-    assert stato["disco_libero_byte"] == 10 * 1024**3
+    assert stato["disco_libero_byte"] == 40 * 1024**3
     assert any("spazio libero" in a for a in coda.alerts)
 
 
@@ -815,3 +819,53 @@ async def test_a_disk_part_that_fails_on_a_server_error_is_not_a_refusal(coda, m
         job._clock = lambda m=minutes: NOON + timedelta(minutes=m)
         await job.tick()
     assert not coda.alerts and "avviso" not in job.info()
+
+
+# --- M2 (Matteo 16/12): under 20 GB free the queue stops writing to disk; beyond 4 GB in Redis records are lost ------
+
+async def test_under_20_gb_free_the_newest_beyond_the_cap_are_lost_counted_and_alerted(coda, monkeypatch):
+    monkeypatch.setattr(raccolta_disco, "REDIS_CAP_BYTES", 3000)
+    monkeypatch.setattr(raccolta_job, "PART_BYTES", 2000)
+    free = {"b": 10 * 1024**3}
+    monkeypatch.setattr(raccolta_disco, "_free_bytes", lambda path: free["b"])
+    r = StreamRedis()
+    ids = await _thirty(r)
+    stato = await raccolta_disco.gestisci_coda(r, NOON, sessionmaker=None)
+    kept = _ids(r)
+    lost = ids[len(kept):]
+    assert kept == ids[:len(kept)] and lost  # the oldest stay in Redis, the newest beyond the cap are gone
+    assert not list(coda.dir.iterdir())  # nothing written to disk
+    assert await r.memory_usage(raccolta.STREAM) <= 3000
+    per_day = {}
+    for i in lost:
+        per_day[raccolta_job.day_of(i).isoformat()] = per_day.get(raccolta_job.day_of(i).isoformat(), 0) + 1
+    assert stato["disco_fermo"] is True and stato["persi"] == per_day and stato["persi_ora"] == len(lost)
+    assert stato["avviso"] is True and raccolta_disco.headers_of(stato)["X-SMT-Coda-Avviso"] == "1"
+    crit = [t for t, lv in zip(coda.alerts, coda.levels) if lv == "critical"]
+    assert len(crit) == 1 and "20" in crit[0] and "pers" in crit[0]
+    # still under 20 GB, more records: counted again, no new critical message
+    await _fill(r, [(datetime(2026, 12, 2, 1, 0, i, tzinfo=UTC), "bars") for i in range(10)], dati='"' + "y" * 200 + '"')
+    stato = await raccolta_disco.gestisci_coda(r, NOON, sessionmaker=None)
+    assert sum(stato["persi"].values()) > len(lost)
+    assert [lv for lv in coda.levels].count("critical") == 1
+    job = raccolta_job.NeurographRaccoltaJob(_sm({}), None, r, clock=lambda: NOON, settings=_settings())
+    await job.tick()
+    assert "pers" in job.info()["errore"]
+    # above 20 GB again: one message that it resumed, the spill to disk goes on by itself
+    free["b"] = 60 * 1024**3  # over 50 too: only the message that it resumed
+    n_alerts = len(coda.alerts)
+    await _fill(r, [(datetime(2026, 12, 2, 2, 0, i, tzinfo=UTC), "bars") for i in range(10)], dati='"' + "z" * 200 + '"')
+    stato = await raccolta_disco.gestisci_coda(r, NOON, sessionmaker=None)
+    assert stato["disco_fermo"] is False and list(coda.dir.glob("*.jsonl"))
+    assert len(coda.alerts) == n_alerts + 1 and "ripres" in coda.alerts[-1]
+    assert stato["persi"]  # the count of what was lost stays, for Sestante
+    await job.tick()
+    assert "errore" not in job.info()
+
+
+async def test_under_20_gb_free_but_under_the_cap_nothing_is_lost(coda, monkeypatch):
+    monkeypatch.setattr(raccolta_disco, "_free_bytes", lambda path: 10 * 1024**3)
+    r = StreamRedis()
+    ids = await _thirty(r)
+    stato = await raccolta_disco.gestisci_coda(r, NOON, sessionmaker=None)
+    assert _ids(r) == ids and stato["persi"] == {} and stato["disco_fermo"] is True

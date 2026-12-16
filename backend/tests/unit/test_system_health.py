@@ -337,3 +337,13 @@ def test_a_late_ordinary_job_stays_attenzione():
     now = 100_000.0
     jobs = {"paperclip reader": {"state": "running", "started_at": now - 5000, "last_tick_at": now - 2000}}
     assert sh.job_rows(jobs, now - 5000, now)[0]["status"] == sh.WARN
+
+
+def test_a_job_pass_with_an_errore_is_a_problem():
+    """M2 (Matteo 16/12): a job may report a pass that loses data (`job_tick({"errore": ...})`, the Sestante queue
+    with the disk under 20 GB free): «problema» with that note, before any avviso."""
+    now = 100_000.0
+    jobs = {"neurograph raccolta": {"state": "running", "started_at": now - 5000, "last_tick_at": now - 10,
+                                    "crashes": 0, "info": {"errore": "record persi", "avviso": "coda oltre 2 GB"}}}
+    rows = {r["name"]: r for r in sh.job_rows(jobs, now - 5000, now)}
+    assert (rows["neurograph raccolta"]["status"], rows["neurograph raccolta"]["note"]) == (sh.BAD, "record persi")

@@ -260,7 +260,9 @@ def job_rows(jobs: dict[str, dict[str, Any]], worker_started: float | None, now:
             if waited > grace:
                 status, note = (BAD if name in CRITICAL_JOBS else WARN), f"nessun giro da {_ago(waited)}"
         info = j.get("info")
-        if status == OK and isinstance(info, dict) and isinstance(info.get("avviso"), str) and info["avviso"]:
+        if status != BAD and isinstance(info, dict) and isinstance(info.get("errore"), str) and info["errore"]:
+            status, note = BAD, info["errore"][:300]  # data lost by the pass (M2, Matteo 16/12)
+        elif status == OK and isinstance(info, dict) and isinstance(info.get("avviso"), str) and info["avviso"]:
             status, note = WARN, info["avviso"][:300]  # a problem the job reported with its pass
         rows.append({"name": name, "status": status, "note": note,
                      "started_at": _iso(j.get("started_at")),
