@@ -178,10 +178,12 @@ async def alert_blocked(session: AsyncSession, order: Order, code: ErrorCode | s
     return True
 
 
-async def alert_rejected(session: AsyncSession, order: Order, message: str | None) -> bool:
+async def alert_rejected(session: AsyncSession, order: Order, message: str | None, *,
+                         rest: Order | None = None) -> bool:
     """16/12 (Matteo): the BROKER refused a stop or a synthetic target protecting a real
-    position after the send: a critical alert at once, once per order. True when sent;
-    False for any other order or when already alerted."""
+    position after the send: a critical alert at once, once per order. `rest`: the new
+    order K3 put on the rest of a partial fill (`protect_rest`, called first), None when
+    none was put. True when sent; False for any other order or when already alerted."""
     portfolio = await session.get(Portfolio, order.portfolio_id)
     if not await protects_real_position(session, portfolio, order):
         return False
@@ -192,20 +194,25 @@ async def alert_rejected(session: AsyncSession, order: Order, message: str | Non
     what = f"{order.side} {it_number(order.qty)} {order.symbol}".strip()
     price = it_number(level)
     filled = order.filled_qty or Decimal(0)
-    part = (f" Eseguito in parte ({it_number(filled)}): sul resto SMTrading rimette "
-            f"{the_label}." if filled > 0 else "")
+    part = f" Eseguito in parte ({it_number(filled)})" if filled > 0 else ""
+    if rest is not None:  # K3 put a new one on the rest: said only when it really did
+        part += f": rimesso {the_label} sul resto ({it_number(rest.qty)})."
+    else:
+        if filled > 0:
+            part += f": sul resto NON è stato rimesso {the_label}."
+        part += " La posizione resta senza questa protezione."
     summary = (
         f"{word} {order.symbol} rifiutato dal broker"
         f"{f' ({message})' if message else ''}: {what}"
-        f"{f', {label} {price}' if price else ''} non eseguito."
-        f"{part or ' La posizione resta senza questa protezione.'} Decidi tu.")
+        f"{f', {label} {price}' if price else ''} non eseguito.{part} Decidi tu.")
     await live_alert(session, kind=kind, summary=summary,
                      portfolio_id=order.portfolio_id,
                      link_id=portfolio.broker_link_id,
                      data={"order_id": order.id, "symbol": order.symbol,
                            "message": message, "stop_price": order.stop_price,
                            "limit_price": order.limit_price, "qty": order.qty,
-                           "filled_qty": filled, "side": order.side})
+                           "filled_qty": filled, "side": order.side,
+                           "rest_order_id": rest.id if rest is not None else None})
     log.error("real %s %s on %s refused by the broker: %s", label, order.id, order.symbol,
               message)
     return True

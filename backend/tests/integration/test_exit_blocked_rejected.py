@@ -379,3 +379,51 @@ async def test_the_rejection_alert_reaches_telegram_as_a_real_money_alert(
     (alert,) = await _alerts(maker, oid, "stop_rejected")
     text = render_live_activity(alert, Names(portfolios={pid: "Reale USA"}), "Europe/Rome")
     assert text.startswith("🔴 REALE · stop rifiutato dal broker")
+
+
+# -- revisione 16/12: the alert is sent after K3 and says the rest is protected only if it is
+
+async def test_a_partial_fill_refused_after_reprotecting_the_rest_says_so(
+        maker, redis, qs, monkeypatch):
+    """Accepted, 4 of 10 filled, then refused: K3 puts a stop on the 6 left first, and
+    the alert says the stop was put back on the rest."""
+    pid, _ = await _real_portfolio_holding(maker, redis, qs)
+    oid = await _stop(maker, pid)
+    _broker(monkeypatch, place=BrokerOrder("B-2", "new", D(0), None, None, {}),
+            later=BrokerOrder("B-2", "rejected", D(4), D("94.00"), REFUSED, {}))
+    await _tick(maker, redis, qs, "94.00", "94.10", "94.05")
+    for _ in range(3):
+        await _sync_tick(maker, redis, qs)
+    o = await _order(maker, oid)
+    assert o.status == OrderStatus.rejected and o.filled_qty == D(4)
+    (alert,) = await _alerts(maker, oid, "stop_rejected")
+    assert "rimesso lo stop sul resto (6)" in alert.summary, alert.summary
+    assert "NON" not in alert.summary and "senza questa protezione" not in alert.summary
+    async with maker() as s:
+        rest = await s.get(Order, uuid.UUID(alert.data["rest_order_id"]))
+    assert (rest.qty, rest.status, rest.synthetic) == (D(6), OrderStatus.pending, True)
+
+
+async def test_a_partial_fill_refused_without_a_rest_order_says_it_was_not_put_back(
+        maker, redis, qs, monkeypatch):
+    """A stop resting at the broker (not synthetic) filled 4 of 10 then refused: K3 puts
+    nothing back (only synthetic exits): the alert must not claim it did."""
+    pid, link_id = await _real_portfolio_holding(maker, redis, qs)
+    async with maker() as s:
+        o = Order(portfolio_id=pid, symbol="AAPL", side=OrderSide.sell, type=OrderType.stop,
+                  qty=TEN, stop_price=STOP, status=OrderStatus.pending, synthetic=False,
+                  reduce_only=True, source="agent", agent_id="agent-1",
+                  broker_link_id=link_id, broker_status=BrokerState.TO_SEND)
+        s.add(o)
+        await s.commit()
+        oid = o.id
+    _broker(monkeypatch, place=BrokerOrder("B-3", "new", D(0), None, None, {}),
+            later=BrokerOrder("B-3", "rejected", D(4), D("94.00"), REFUSED, {}))
+    for _ in range(3):
+        await _sync_tick(maker, redis, qs)
+    o = await _order(maker, oid)
+    assert o.status == OrderStatus.rejected and o.filled_qty == D(4), (
+        o.status, o.filled_qty, o.broker_status)
+    (alert,) = await _alerts(maker, oid, "stop_rejected")
+    assert "NON è stato rimesso lo stop" in alert.summary, alert.summary
+    assert "senza questa protezione" in alert.summary

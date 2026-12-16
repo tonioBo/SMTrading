@@ -2125,8 +2125,8 @@ class BrokerSync:
                 session, order, ErrorCode.PROVIDER_UNAVAILABLE,
                 bo.message or BROKER_REJECTED_MESSAGE,
             )
-            await alert_rejected(session, order, bo.message)  # a real stop or target: 16/12
-            await protect_rest(session, order, by_request=asked)  # K3: filled in part
+            rest = await protect_rest(session, order, by_request=asked)  # K3: filled in part
+            await alert_rejected(session, order, bo.message, rest=rest)  # real exit: 16/12
             return
         if replacing:
             order.reject_message = "replace failed: the order filled before the cancel"
