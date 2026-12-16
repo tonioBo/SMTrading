@@ -1011,6 +1011,89 @@ async def test_flatten_with_kill_switch_on(sm, redis, fake):
     assert (await _audit(sm, link_id))[-1].details["failed"] == []
 
 
+async def _flatten_with(sm, redis, qs, pid, admin, code):
+    async with sm() as s:
+        ids = await flatten_live_portfolio(s, redis, qs, pid,
+                                           admin=await s.get(AdminUser, admin.id),
+                                           totp=code, actor=WHO, now=OPEN)
+        await s.commit()
+        return ids
+
+
+@pytest.mark.parametrize("quote", ["suspect", "old"])
+async def test_flatten_is_not_stopped_by_a_suspect_or_old_quote(sm, redis, fake, quote):
+    """K2 (Matteo 15/12): a reduce-only market order of a portfolio linked to a broker is
+    priced by the broker: a quote the quality guard marked suspect (a -20% ghost) or an
+    old one no longer refuses «Chiudi tutte le posizioni reali» (STALE_QUOTE); the
+    estimate takes the last known price."""
+    link_id, pid, admin, totp = await _armed_with_portfolio(sm, redis, fake)
+    await _held_position(sm, pid, link_id)
+    qs = _qs()
+    if quote == "suspect":
+        qs.set_quote("AAPL", D("79.90"), D("80.00"), D("79.95"), suspect="jump")
+    else:
+        qs.set_quote("AAPL", D("99.90"), D("100.00"), D("99.95"),
+                     ts=datetime.now(UTC) - timedelta(hours=3))
+    ids = await _flatten_with(sm, redis, qs, pid, admin, totp.code())
+    row = (await _audit(sm, link_id))[-1]
+    assert row.details["failed"] == []
+    assert len(ids) == 1
+    async with sm() as s:
+        o = await s.get(Order, ids[0])
+    assert o.status != OrderStatus.rejected, (o.reject_code, o.reject_message)
+    assert (o.side, o.qty, o.reduce_only, o.live_flatten) == (OrderSide.sell, D(2), True, True)
+    assert o.broker_status == BrokerState.TO_SEND
+
+
+async def test_flatten_without_any_quote_uses_the_last_known_price(sm, redis, fake):
+    """K2: every source down for the symbol: the estimate takes the cached quote (the
+    last price known), the order is created and sent by BrokerSync."""
+    from smtrading.marketdata.cache import write_quote
+    from smtrading.marketdata.types import Quote
+
+    link_id, pid, admin, totp = await _armed_with_portfolio(sm, redis, fake)
+    await _held_position(sm, pid, link_id)
+    await write_quote(redis, Quote("AAPL", D("99.90"), D("100.00"), D("99.95"),
+                                   datetime.now(UTC) - timedelta(hours=1), "alpaca"))
+    qs = _qs()
+    del qs._quotes["AAPL"]  # no source answers for AAPL
+    ids = await _flatten_with(sm, redis, qs, pid, admin, totp.code())
+    assert (await _audit(sm, link_id))[-1].details["failed"] == []
+    assert len(ids) == 1
+    async with sm() as s:
+        o = await s.get(Order, ids[0])
+    assert o.status != OrderStatus.rejected, (o.reject_code, o.reject_message)
+    assert o.broker_status == BrokerState.TO_SEND
+
+
+async def test_close_position_is_not_stopped_by_a_suspect_quote(sm, redis, fake):
+    """K2: close_position (reduce-only at market) on a real portfolio with a suspect quote."""
+    from smtrading.engine.service import close_position
+
+    link_id, pid, _, _ = await _armed_with_portfolio(sm, redis, fake)
+    await _held_position(sm, pid, link_id)
+    qs = _qs()
+    qs.set_quote("AAPL", D("79.90"), D("80.00"), D("79.95"), suspect="jump")
+    async with sm() as s:
+        o = await close_position(s, qs, pid, "AAPL", now=OPEN, redis=redis, source="admin")
+        await s.commit()
+    assert o.status != OrderStatus.rejected, (o.reject_code, o.reject_message)
+    assert o.reduce_only and o.broker_status == BrokerState.TO_SEND and o.qty == D(2)
+
+
+async def test_an_opening_market_order_still_needs_a_good_quote(sm, redis, fake):
+    """K2 is only for reduce-only orders: a market buy on a suspect quote is refused."""
+    _, pid, _, _ = await _armed_with_portfolio(sm, redis, fake)
+    qs = _qs()
+    qs.set_quote("AAPL", D("79.90"), D("80.00"), D("79.95"), suspect="jump")
+    async with sm() as s:
+        with pytest.raises(SMTError) as e:
+            await place_order(s, qs, PlaceOrderRequest(
+                portfolio_id=pid, symbol="AAPL", side=OrderSide.buy, type=OrderType.market,
+                qty=D(1)), now=OPEN, redis=redis)
+    assert e.value.code == ErrorCode.STALE_QUOTE
+
+
 async def test_flatten_records_refused_positions(sm, redis, fake, monkeypatch):
     """M6: a position whose closing order is refused goes to the audit's `failed`."""
     from smtrading.engine import service as engine_service

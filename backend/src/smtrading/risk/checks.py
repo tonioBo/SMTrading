@@ -13,6 +13,11 @@ uses unrounded values (valuation *_raw fields, Ruling R8).
 - «Blocco aperture» (risk.halts): while a halt covers the portfolio, the same test
   applies with TRADING_HALTED ("Aperture sospese dal CEO: <reason>"); the kill switch is
   checked first.
+- K2 (Matteo 15/12): a reduce-only market order of a portfolio linked to a broker
+  («Chiudi tutte le posizioni reali», close_position) is priced by the broker: no
+  STALE_QUOTE for an old or suspect quote and no PROVIDER_UNAVAILABLE without one; its
+  estimate takes the last known price (the quote however old; for a suspect one the last
+  accepted price; without one the cached quote, then the position's average price).
 - With `redis`, the valuation may mark symbols with cached quotes (Ruling R23); only a
   strictly reducing order is accepted on such a stale valuation.
 - A real-money portfolio (linked to a live kind) also runs `risk.live_checks.live_pre_trade`
@@ -27,6 +32,7 @@ uses unrounded values (valuation *_raw fields, Ruling R8).
 """
 
 import dataclasses
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal, localcontext
@@ -56,11 +62,13 @@ from smtrading.instruments.service import (
 from smtrading.intraday.day_trades import day_trade_leverage, fresh_buying_power
 from smtrading.intraday.models import day_scope
 from smtrading.ledger.models import Account, AccountBalance, AccountKind
-from smtrading.marketdata.quality import SUSPECT_REASON
+from smtrading.marketdata.cache import read_quote
+from smtrading.marketdata.quality import SUSPECT_REASON, last_accepted
 from smtrading.marketdata.types import Quote
 from smtrading.options.risk import OptionOrderFacts, check_option_order
 from smtrading.options.switch import options_allowed
 from smtrading.portfolios.models import ARCHIVED_MESSAGE, Portfolio, PortfolioStatus
+from smtrading.positions.models import Position
 from smtrading.risk.halts import covering_halt, halt_message
 from smtrading.risk.live_checks import fx_fee_eur, live_link_of, live_pre_trade, to_currency
 from smtrading.risk.models import RiskProfile, TradingHalt
@@ -76,6 +84,8 @@ OWNED_MESSAGE = ("{symbol} è gestito da una regola automatica attiva su questo 
                  "mettila in pausa prima di operare a mano")
 INACTIVE_MESSAGE = ("la regola automatica di {symbol} non è attiva e non ha operazioni "
                     "aperte: l'ordine non può partire")
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -179,12 +189,49 @@ async def _quote(qs: QuoteSource, symbol: str) -> Quote | None:
         return None
 
 
+def _mark_or_none(quote: Quote | None) -> Decimal | None:
+    try:
+        return mark_price(quote) if quote is not None else None
+    except SMTError:  # a quote with no price at all
+        return None
+
+
+async def _last_known_price(session: AsyncSession, redis, portfolio: Portfolio,
+                            symbol: str, quote: Quote | None) -> Decimal | None:
+    """K2: the price of a broker close without a usable quote: the last accepted price of
+    a suspect quote, else the quote's mark; without a quote the cached one (marketdata
+    cache), else the position's average price. None when nothing is known."""
+    ref = cached = None
+    if redis is not None:
+        try:
+            ref = await last_accepted(redis, symbol) if quote is not None else None
+            cached = await read_quote(redis, symbol) if quote is None else None
+        except Exception:
+            log.warning("last known price of %s unreadable", symbol, exc_info=True)
+    price = ref or _mark_or_none(quote) or _mark_or_none(cached)
+    if price is not None:
+        return price
+    avg = await session.scalar(select(Position.avg_price).where(
+        Position.portfolio_id == portfolio.id, Position.symbol == symbol))
+    return avg or None
+
+
 async def _estimate_price(
     session: AsyncSession, qs: QuoteSource, *, portfolio: Portfolio, instrument: Instrument,
     side: OrderSide, order_type: OrderType, limit_price: Decimal | None,
-    stop_price: Decimal | None, check_quote_age: bool,
+    stop_price: Decimal | None, check_quote_age: bool, broker_close: bool = False,
+    redis=None,
 ) -> tuple[Decimal, Quote | None]:
+    """`broker_close` (K2): a reduce-only market order of a broker-linked portfolio, priced
+    by the broker: the quote's age and the quality guard do not refuse it; a suspect or
+    missing quote is replaced by the last known price (`_last_known_price`)."""
     quote = await _quote(qs, instrument.symbol)
+    if broker_close and (quote is None or quote.suspect is not None):
+        price = await _last_known_price(session, redis, portfolio, instrument.symbol, quote)
+        if price is not None:
+            return price, quote
+    if broker_close:
+        check_quote_age = False  # the broker prices it: an old quote is still an estimate
     if order_type == OrderType.market and quote is None:
         raise _Reject(ErrorCode.PROVIDER_UNAVAILABLE, "quote unavailable")
     if order_type == OrderType.market and check_quote_age:
@@ -318,7 +365,9 @@ async def _run(
     price, quote = await _estimate_price(
         session, qs, portfolio=portfolio, instrument=instrument, side=side,
         order_type=order_type, limit_price=limit_price, stop_price=stop_price,
-        check_quote_age=check_quote_age,
+        check_quote_age=check_quote_age, redis=redis,
+        broker_close=(order_type == OrderType.market and reduce_only
+                      and portfolio.broker_link_id is not None),
     )
     if qty is None:
         qty = notional_to_qty(notional, price, instrument.lot_size)
