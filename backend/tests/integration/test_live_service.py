@@ -1094,6 +1094,23 @@ async def test_an_opening_market_order_still_needs_a_good_quote(sm, redis, fake)
     assert e.value.code == ErrorCode.STALE_QUOTE
 
 
+async def test_a_reduce_only_market_sell_outside_flatten_and_close_still_needs_a_good_quote(
+        sm, redis, fake):
+    """K2 restricted (revisione 16/12 R1): the quote exemption is for «Chiudi tutte le
+    posizioni reali» and close_position only; any other reduce-only market order (an
+    agent's sell) on a suspect quote is refused as before."""
+    link_id, pid, _, _ = await _armed_with_portfolio(sm, redis, fake)
+    await _held_position(sm, pid, link_id)
+    qs = _qs()
+    qs.set_quote("AAPL", D("79.90"), D("80.00"), D("79.95"), suspect="jump")
+    async with sm() as s:
+        with pytest.raises(SMTError) as e:
+            await place_order(s, qs, PlaceOrderRequest(
+                portfolio_id=pid, symbol="AAPL", side=OrderSide.sell, type=OrderType.market,
+                qty=D(1), reduce_only=True), now=OPEN, redis=redis)
+    assert e.value.code == ErrorCode.STALE_QUOTE
+
+
 async def test_flatten_records_refused_positions(sm, redis, fake, monkeypatch):
     """M6: a position whose closing order is refused goes to the audit's `failed`."""
     from smtrading.engine import service as engine_service

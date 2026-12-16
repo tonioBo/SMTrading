@@ -196,6 +196,9 @@ class PlaceOrderRequest:
     day_trade: bool = False
     # R8.2: a reduce-only market order of "Chiudi tutte le posizioni reali" (passes the kill switch)
     live_flatten: bool = False
+    # K2 (Matteo 15/12): a close_position / close_all_positions market order (set only by
+    # `_close`, never by a tool): with live_flatten, the quote exemption of risk.checks
+    close_request: bool = False
     # plan 16: an aware datetime (normalized to UTC), "close", or None (no end)
     valid_until: datetime | str | None = None
     # mode B: the automatic rule an order belongs to (set by the scalper, never by tools)
@@ -407,7 +410,7 @@ async def _run_check(
         stop_price=req.stop_price, check_quote_age=market.is_open,
         reduce_only=req.reduce_only, redis=redis, live_flatten=req.live_flatten, now=now,
         live_effects=live_effects, exclude_order=exclude_order, day_trade=req.day_trade,
-        auto_rule_id=req.auto_rule_id,
+        auto_rule_id=req.auto_rule_id, close_request=req.close_request,
     )
 
 
@@ -1720,7 +1723,7 @@ async def _close(
     req = PlaceOrderRequest(
         portfolio_id=portfolio_id, symbol=symbol, side=side, type=OrderType.market,
         qty=qty, source=source, agent_id=agent_id, reduce_only=True,
-        client_order_id=client_order_id, decision_id=decision_id,
+        client_order_id=client_order_id, decision_id=decision_id, close_request=True,
     )
     if limit_price is not None:
         req = dataclasses.replace(req, type=OrderType.limit, limit_price=limit_price,

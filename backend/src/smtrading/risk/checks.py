@@ -13,8 +13,10 @@ uses unrounded values (valuation *_raw fields, Ruling R8).
 - «Blocco aperture» (risk.halts): while a halt covers the portfolio, the same test
   applies with TRADING_HALTED ("Aperture sospese dal CEO: <reason>"); the kill switch is
   checked first.
-- K2 (Matteo 15/12): a reduce-only market order of a portfolio linked to a broker
-  («Chiudi tutte le posizioni reali», close_position) is priced by the broker: no
+- K2 (Matteo 15/12, restricted 16/12): the reduce-only market orders of «Chiudi tutte le
+  posizioni reali» and close_position (`close_request`) of a portfolio linked to a broker,
+  on stocks and ETFs (`broker_close`; never an option, never another reduce-only market
+  order), are priced by the broker: no
   STALE_QUOTE for an old or suspect quote and no PROVIDER_UNAVAILABLE without one; its
   estimate takes the last known price (the quote however old; for a suspect one the last
   accepted price; without one the cached quote, then the position's average price).
@@ -216,13 +218,27 @@ async def _last_known_price(session: AsyncSession, redis, portfolio: Portfolio,
     return avg or None
 
 
+BROKER_CLOSE_ASSETS = frozenset({AssetClass.us_equity, AssetClass.eu_equity})
+
+
+def broker_close(*, order_type: OrderType, reduce_only: bool, linked: bool,
+                 asset_class: AssetClass, close_request: bool) -> bool:
+    """K2 (Matteo 15/12, restricted after the revisione 16/12 R1): the quote exemption is
+    for the reduce-only market orders of «Chiudi tutte le posizioni reali»
+    (flatten_live_portfolio) and close_position (`close_request`) of a broker-linked
+    portfolio, on stocks and ETFs only: never an option (a sell_to_close at market keeps
+    its quote checks), never another reduce-only market order."""
+    return (close_request and linked and reduce_only and order_type == OrderType.market
+            and asset_class in BROKER_CLOSE_ASSETS)
+
+
 async def _estimate_price(
     session: AsyncSession, qs: QuoteSource, *, portfolio: Portfolio, instrument: Instrument,
     side: OrderSide, order_type: OrderType, limit_price: Decimal | None,
     stop_price: Decimal | None, check_quote_age: bool, broker_close: bool = False,
     redis=None,
 ) -> tuple[Decimal, Quote | None]:
-    """`broker_close` (K2): a reduce-only market order of a broker-linked portfolio, priced
+    """`broker_close` (K2, `broker_close()`): a close of a broker-linked portfolio, priced
     by the broker: the quote's age and the quality guard do not refuse it; a suspect or
     missing quote is replaced by the last known price (`_last_known_price`)."""
     quote = await _quote(qs, instrument.symbol)
@@ -338,6 +354,7 @@ async def _run(
     reduce_only: bool, redis, live_flatten: bool = False, now: datetime | None = None,
     live_effects: bool = True, exclude_order=None, day_trade: bool = False,
     auto_rule_id=None,
+    close_request: bool = False,
 ) -> CheckResult:
     # 1-3: switches and whitelist; Ruling R25: with the kill switch on, only orders that
     # strictly reduce the position pass (settled below, once the quantity is known)
@@ -366,8 +383,10 @@ async def _run(
         session, qs, portfolio=portfolio, instrument=instrument, side=side,
         order_type=order_type, limit_price=limit_price, stop_price=stop_price,
         check_quote_age=check_quote_age, redis=redis,
-        broker_close=(order_type == OrderType.market and reduce_only
-                      and portfolio.broker_link_id is not None),
+        broker_close=broker_close(
+            order_type=order_type, reduce_only=reduce_only,
+            linked=portfolio.broker_link_id is not None,
+            asset_class=instrument.asset_class, close_request=close_request or live_flatten),
     )
     if qty is None:
         qty = notional_to_qty(notional, price, instrument.lot_size)
@@ -555,6 +574,7 @@ async def pre_trade_check(
     exclude_order=None,
     day_trade: bool = False,
     auto_rule_id=None,
+    close_request: bool = False,
 ) -> CheckResult:
     try:
         return await _run(
@@ -563,7 +583,7 @@ async def pre_trade_check(
             stop_price=stop_price, check_quote_age=check_quote_age,
             reduce_only=reduce_only, redis=redis, live_flatten=live_flatten, now=now,
             live_effects=live_effects, exclude_order=exclude_order, day_trade=day_trade,
-            auto_rule_id=auto_rule_id,
+            auto_rule_id=auto_rule_id, close_request=close_request,
         )
     except _Reject as r:
         return CheckResult(ok=False, code=r.code, message=r.message, details=r.details)
