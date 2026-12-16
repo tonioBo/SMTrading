@@ -1,0 +1,9 @@
+# Only for the image VARIANTE=voxcpm (E16 «voce B», Matteo 15/12): VoxCPM2 on the GPU next to Kokoro (which stays,
+# on the CPU, as the fallback). Versions as in the trials of 15/12 (~/voce-prove-1512/vox, RTX 5060 Ti, WSL2):
+# torch 2.15.0 built for CUDA 13.2 (Blackwell sm_120). NOT built nor started yet: see docker-compose.voxcpm.yml.
+--extra-index-url https://download.pytorch.org/whl/cu132
+torch==2.15.0
+torchaudio==2.11.1
+voxcpm==2.0.3
+transformers==5.27.1
+soundfile==0.14.0

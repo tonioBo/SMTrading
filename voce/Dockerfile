@@ -23,18 +23,25 @@ RUN pip install -r requirements.txt -r requirements-dev.txt
 # GPU variant (docker-compose.gpu.yml, VARIANTE=gpu): onnxruntime-gpu (CUDA 13, Blackwell sm_120) with the CUDA/cuDNN
 # libraries from the nvidia-* wheels replaces the CPU onnxruntime; with no usable GPU it still runs on the CPU.
 # Default (cpu): this step does nothing and the image is the same as before.
+# VoxCPM2 variant (docker-compose.voxcpm.yml, VARIANTE=voxcpm, E16 «voce B»): torch (CUDA 13.2) + voxcpm next to
+# the CPU Kokoro, which stays the fallback; the model's weights come from the mounted Hugging Face cache at runtime.
 ARG VARIANTE=cpu
 RUN --mount=type=bind,source=requirements-gpu.txt,target=/tmp/requirements-gpu.txt \
+    --mount=type=bind,source=requirements-voxcpm.txt,target=/tmp/requirements-voxcpm.txt \
     if [ "$VARIANTE" = "gpu" ]; then \
       pip uninstall -y onnxruntime && pip install -r /tmp/requirements-gpu.txt \
       && python -c "import onnxruntime as o; assert 'CUDAExecutionProvider' in o.get_available_providers(), o.get_available_providers()"; \
-    elif [ "$VARIANTE" != "cpu" ]; then echo "VARIANTE must be cpu or gpu, not $VARIANTE" >&2; exit 1; fi
+    elif [ "$VARIANTE" = "voxcpm" ]; then \
+      pip install -r /tmp/requirements-voxcpm.txt && python -c "import voxcpm, torch; print(torch.version.cuda)"; \
+    elif [ "$VARIANTE" != "cpu" ]; then echo "VARIANTE must be cpu, gpu or voxcpm, not $VARIANTE" >&2; exit 1; fi
 
 COPY app ./app
 COPY tests ./tests
 COPY pytest.ini ./
 
 RUN useradd --system --uid 10095 --home /app voce
+# VARIANTE=voxcpm: the volume of torch.compile's cache (docker-compose.voxcpm.yml), writable by the service's user
+RUN if [ "$VARIANTE" = "voxcpm" ]; then mkdir -p /cache && chown voce /cache; fi
 USER voce
 
 ENV VOCE_MODELLO=/models/kokoro-v1.0.onnx VOCE_VOCI=/models/voices-v1.0.bin VOCE_THREADS=8
