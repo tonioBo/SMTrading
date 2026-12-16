@@ -297,6 +297,12 @@ class OnOffIn(BaseModel):
     on: StrictBool | None = None
 
 
+class GiriIn(BaseModel):
+    on: StrictBool | None = None
+    # {"risk_manager": ["09:00"], "portfolio_manager": ["09:05", ...]}: validated in giri.settings
+    sempre: Any = None
+
+
 class AppSettingsIn(BaseModel):
     """Per asset class maps and the default timezone; absent fields are left unchanged,
     a present map is merged class by class (and so are `weekly_goal`, `preopen_check`,
@@ -312,7 +318,7 @@ class AppSettingsIn(BaseModel):
     weekly_report_pdf: WeeklyReportIn | None = None
     system_sentinel: SystemSentinelIn | None = None
     # E19 «giri semplici»: the control before the RM/PM runs, and their count in the export to Sestante
-    giri_controllati: OnOffIn | None = None
+    giri_controllati: GiriIn | None = None
     neurograph_giri: OnOffIn | None = None
     # the options system switch (spec opzioni §1): {"on"}; live_on and short_covered_on
     # stay off in phase 1 (validated in options.switch)

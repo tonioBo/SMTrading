@@ -172,7 +172,7 @@ export function TelegramExtrasSection({
             <p className="text-muted">
               Acceso: agli orari dei loro giri SMTrading controlla, senza modello, limiti, blocchi, stop, differenze col broker, segnali delle
               strategie, notizie gravi sui titoli tenuti e ingressi in attesa; se non c&apos;è niente il giro è saltato e il motivo resta
-              registrato. Il primo giro del giorno parte sempre; nel dubbio il giro parte. Va acceso solo con i trigger a orario di quelle
+              registrato. Il primo giro del giorno e i giri del Portfolio Manager delle 15:35 e delle 22:15 partono sempre; nel dubbio il giro parte. Va acceso solo con i trigger a orario di quelle
               routine spenti in Paperclip. Spento: i giri partono come prima, da Paperclip.
             </p>
             {giriExport && (

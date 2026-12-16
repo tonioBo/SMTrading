@@ -284,7 +284,7 @@ async def _app_settings(session: AsyncSession) -> dict[str, Any]:
         "system_sentinel": sentinel_settings.sentinel_dto(
             stored.get(sentinel_settings.SETTINGS_KEY)),
         "options": options_switch.switch_dto(stored.get(options_switch.SETTINGS_KEY)),
-        "giri_controllati": giri_settings.giri_dto(stored.get(giri_settings.SETTINGS_KEY)),
+        "giri_controllati": giri_settings.giri_controllati_dto(stored.get(giri_settings.SETTINGS_KEY)),
         "neurograph_giri": giri_settings.giri_dto(stored.get(GIRI_SETTING)),
     }
 

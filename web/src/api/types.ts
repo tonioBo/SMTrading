@@ -830,7 +830,7 @@ export interface AppSettings {
   /** «Sentinella di sistema» (missing on an older api) */
   system_sentinel?: { on: boolean };
   /** E19 «giri semplici»: the control before the RM/PM runs, and their count sent to Sestante (off by default) */
-  giri_controllati?: { on: boolean };
+  giri_controllati?: { on: boolean; sempre?: Record<string, string[]> };
   neurograph_giri?: { on: boolean };
   weekly_report_pdf?: WeeklyReportPdf;
   /** the options switches (spec opzioni §1), all off by default (missing on an older api) */

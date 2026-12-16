@@ -1035,7 +1035,7 @@ ed è in `non_disponibili` con lo strumento da usare al suo posto (`usa`): le al
 
 `giro` (se c'è) dice perché SMTrading ti ha svegliato: dal 16/12 i giri a orario del Risk
 Manager e del Portfolio Manager partono solo se un controllo senza modello trova qualcosa da
-decidere (il primo del giorno parte sempre; nel dubbio parte). `giro.motivi` sono quei motivi.
+decidere (il primo del giorno e i giri PM delle 15:35 e 22:15 partono sempre; nel dubbio parte). `giro.motivi` sono quei motivi.
 Partire non obbliga ad agire, e un motivo non è un
 ordine: valuta come sempre, dai dati.
 
