@@ -592,7 +592,8 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
     broker reconciliation, the broker tradability refresh, the weekly PDF report, the
     market screener, the personal price alerts, the system sentinel, the intraday job,
     the nightly exports to Sestante, the nightly lab signals, the
-    local model's news reading, the European sources and the documents (uso 6) start only once the startup gate opens;
+    local model's news reading, the European sources, the documents (uso 6) and the informazioni (16/12) start only
+    once the startup gate opens;
     the other jobs start at once."""
     waits: list[int] = []
     before: list = []
@@ -650,13 +651,13 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
                  "NeurographPortfolioJob", "NeurographRaccoltaJob",
                  "StoricoJob", "StoricoDatiJob", "NeurographStoricoJob", "LiquidityJob",
                  "LabNightly", "LabSnapshotJob", "NewsLlmJob", "FontiEuJob", "RiassuntiJob", "DocumentiJob", "PodcastJob",
-                 "UmoreJob", "PrimaDeiContiJob", "ConferenceCallJob", "SensoriPcJob", "RicercaJob",
+                 "UmoreJob", "PrimaDeiContiJob", "ConferenceCallJob", "InformazioniJob", "SensoriPcJob", "RicercaJob",
                  "LabProveJob"):
         monkeypatch.setattr(worker, name, job(name))
     await asyncio.wait_for(worker.run(), 2)
-    assert before == [[], 33]  # 15/12: «twins» and «twins recap» retired
+    assert before == [[], 34]  # 15/12: «twins» and «twins recap» retired; 16/12: + informazioni
     assert sorted(started) == ["ConferenceCallJob", "DocumentiJob", "FontiEuJob", "GoalAlerts", "HandoffWatchdog",
-                               "IntradayJob", "LabNightly", "LabProveJob", "LabSnapshotJob",
+                               "InformazioniJob", "IntradayJob", "LabNightly", "LabProveJob", "LabSnapshotJob",
                                "LiquidityJob",
                                "NeurographBarsJob",
                                "NeurographExportJob", "NeurographPortfolioJob",
