@@ -346,7 +346,7 @@ async def test_schedule_runs_once_per_occurrence(admin, tmp_path, dests):
     # first start (nothing recorded): the missed backup and restore test run at once
     paperclip = FakePaperclip()
     assert await service.tick(admin.sm, runner, cfg, now=NOW, paperclip=paperclip) == [
-        "backup", "restore_test", "bars"]
+        "backup", "restore_test", "bars", "bars_settimana"]
     assert len(paperclip.dumps) == 1
     assert await service.tick(admin.sm, runner, cfg, now=NOW) == []
     async with admin.sm() as s:
@@ -425,7 +425,7 @@ async def test_monthly_copy_of_the_closed_tick_months(admin, tmp_path, dests, mo
     cfg = _cfg(tmp_path, list(dests))
     runner = FakeRunner()
     ran = await service.tick(admin.sm, runner, cfg, now=NOW)
-    assert ran == ["backup", "restore_test", "ticks", "bars"]
+    assert ran == ["backup", "restore_test", "ticks", "bars", "bars_settimana"]
     for d in dests:
         for m in ("09", "10"):
             f = d / "ticks" / f"price_ticks_y2026m{m}.dump"
@@ -511,3 +511,66 @@ async def test_failed_or_partial_bars_copy_is_alerted_and_tried_again(admin, tmp
     assert res["status"] == "parziale"
     assert (await _outbox(admin.sm))[-1].text.startswith(
         "💾 Copia mensile delle candele parziale: bars-20261205-0330.dump non copiata in ")
+
+
+# -- review 15/12: the minute bars of the current month, copied every week ------------------------------------------
+
+
+async def test_weekly_copy_of_the_current_month_minute_bars(admin, tmp_path, dests, monkeypatch):
+    """The monthly copy of the bars leaves up to a month of minutes uncopied (the IEX minutes cannot be downloaded
+    again): every Wednesday at 05:00 the partition of `bars_1m` of the current month is copied into
+    `bars_settimana/` of every destination, the newest WEEK_BARS_KEEP kept."""
+    from smtrading.storico import partitions
+
+    async def existing(session):
+        return {"bars_1m_y2026m12", "bars_1m_y2026m11", "price_ticks_y2026m12"}
+
+    monkeypatch.setattr(partitions, "existing", existing)
+    local, onedrive = dests
+    cfg = _cfg(tmp_path, [local, onedrive])
+    (onedrive / service.WEEK_BARS_DIR).mkdir(parents=True)
+    for st in ("20261125-0500", "20261202-0500"):
+        old = onedrive / service.WEEK_BARS_DIR / f"bars_1m_y2026m11-{st}.dump"
+        old.write_bytes(b"old")
+        files.write_sidecar(old, files.sha256_file(old))
+    wed = datetime(2026, 12, 16, 4, 0, tzinfo=UTC)  # Wednesday 05:00 in Rome
+    runner = FakeRunner()
+    res = await service.run_week_bars_dump(admin.sm, runner, cfg, now=wed)
+    assert res["status"] == "ok" and res["table"] == "bars_1m_y2026m12", res
+    assert res["name"] == "bars_1m_y2026m12-20261216-0500.dump"
+    for d in (local, onedrive):
+        f = d / service.WEEK_BARS_DIR / "bars_1m_y2026m12-20261216-0500.dump"
+        assert f.read_bytes() == PAYLOAD and files.verify(f)
+    assert sorted(p.name for p in (onedrive / service.WEEK_BARS_DIR).iterdir() if p.suffix == ".dump") == [
+        "bars_1m_y2026m11-20261202-0500.dump", "bars_1m_y2026m12-20261216-0500.dump"]
+    async with admin.sm() as s:
+        assert (await service.load_state(s))["last_week_bars"]["status"] == "ok"
+    # in the schedule: due at the first start, then on Wednesdays only
+    assert "bars_settimana" in await service.tick(admin.sm, runner, cfg, now=wed)
+    assert "bars_settimana" not in await service.tick(admin.sm, runner, cfg, now=wed)
+    thu = datetime(2026, 12, 17, 4, 0, tzinfo=UTC)
+    assert "bars_settimana" not in await service.tick(admin.sm, runner, cfg, now=thu)
+    next_wed = datetime(2026, 12, 23, 4, 0, tzinfo=UTC)
+    assert "bars_settimana" in await service.tick(admin.sm, runner, cfg, now=next_wed)
+
+
+async def test_weekly_minute_bars_copy_failure_is_alerted_and_no_partition_is_no_copy(admin, tmp_path, dests,
+                                                                                      monkeypatch):
+    from smtrading.storico import partitions
+
+    async def none_yet(session):
+        return set()
+
+    monkeypatch.setattr(partitions, "existing", none_yet)
+    cfg = _cfg(tmp_path, list(dests))
+    wed = datetime(2026, 12, 16, 4, 0, tzinfo=UTC)
+    assert await service.run_week_bars_dump(admin.sm, FakeRunner(), cfg, now=wed) is None  # no partition yet
+
+    async def existing(session):
+        return {"bars_1m_y2026m12"}
+
+    monkeypatch.setattr(partitions, "existing", existing)
+    res = await service.run_week_bars_dump(admin.sm, FakeRunner(dump_error="disco pieno"), cfg, now=wed)
+    assert res["status"] == "non riuscito"
+    assert (await _outbox(admin.sm))[-1].text.startswith(
+        "💾 Copia settimanale delle candele al minuto non riuscita: bars_1m_y2026m12")

@@ -4,8 +4,6 @@ The file (written by hand in every SMTrading work, in plain Italian):
 
     updated     "YYYY-MM-DD", the day of the last update
     summary     «dove siamo» in one or two sentences
-    campaign    {name, start, end, portfolios: [{code, name, kind}],
-                 goal: {label, kind, target_pct, horizon}}
     go_no_go    "YYYY-MM-DD", the «sì/no» decision
     stages      [{id, title, status, owner, start (null: not known), end?, what, why, items}]
                 items: [{title, status, detail, refs: [repo paths], owner?, date?, kind?}]
@@ -14,17 +12,15 @@ The file (written by hand in every SMTrading work, in plain Italian):
 `status` fatto | in_corso | prossimo | futuro; `owner` smtrading | neurograph | entrambi |
 matteo; item `kind` lavoro | esercitazione | esperimento | strumento | criterio | prova.
 
-Live numbers (`live_numbers`): the campaign day, the equity in EUR of the general views'
-portfolios (`general_portfolio_ids`, owner 09/12: the real accounts; latest snapshot
-each) and the progress of the campaign goal
-(the active goal on the total matching `campaign.goal`), the drills done / planned (items
-`kind: esercitazione`), the days to the decision, the MCP tools that call Sestante
-(`flow.map.TOOL_DEST`). A missing goal or snapshot is None with a short note, never an
-error."""
+Live numbers (`live_numbers`): the equity in EUR of the general views' portfolios (`general_portfolio_ids`, owner
+09/12: the real accounts; latest snapshot each), the drills done / planned (items `kind: esercitazione`), the days to
+the decision, the MCP tools that call Sestante (`flow.map.TOOL_DEST`). A missing snapshot is None with a short note,
+never an error. The December campaign block (its days, the AGG/PRU/MOD portfolios and the «Mensile +5%» goal) was
+removed on 15/12: the campaign closed on 08/12."""
 
 import json
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from functools import lru_cache
 from importlib import resources
 from typing import Any
@@ -35,8 +31,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.common.config import get_settings
 from smtrading.flow.map import TOOL_DEST
-from smtrading.goals.models import Goal
-from smtrading.goals.progress import goal_progress
 from smtrading.portfolios.models import general_portfolio_ids
 from smtrading.risk.models import EquitySnapshot
 
@@ -45,7 +39,7 @@ OWNERS = ("smtrading", "neurograph", "entrambi", "matteo")
 KINDS = ("lavoro", "esercitazione", "esperimento", "strumento", "criterio", "prova")
 DRILL = "esercitazione"
 _NOT_STARTED = ("prossimo", "futuro")
-_TOP = ("updated", "summary", "campaign", "go_no_go", "stages", "glossary")
+_TOP = ("updated", "summary", "go_no_go", "stages", "glossary")
 _STAGE = ("id", "title", "status", "owner", "start", "what", "why", "items")
 _ITEM = ("title", "status", "detail", "refs")
 
@@ -138,14 +132,6 @@ def validate_roadmap(data: Any) -> list[str]:
             errors.append(f"{key}: data {data[key]!r} non valida (AAAA-MM-GG)")
     if "summary" in data and not _text(data["summary"]):
         errors.append("summary vuoto")
-    c = data.get("campaign")
-    if "campaign" in data:
-        if not isinstance(c, dict) or _date(c.get("start")) is None or _date(c.get("end")) is None:
-            errors.append("campaign: servono start ed end (AAAA-MM-GG)")
-        elif _date(c["end"]) < _date(c["start"]):
-            errors.append("campaign: fine prima dell'inizio")
-        elif not isinstance(c.get("goal"), dict) or not _text(c["goal"].get("label")):
-            errors.append("campaign: manca goal.label")
     ids: set[str] = set()
     stages = data.get("stages", [])
     if not isinstance(stages, list) or ("stages" in data and not stages):
@@ -202,17 +188,6 @@ def load_roadmap() -> dict:
 # -- live numbers ----------------------------------------------------------------------
 
 
-def campaign_day(start: date, end: date, today: date) -> tuple[int, int, str]:
-    """(day, total days, state): day 1 on `start`, both ends included (the 23/11 → 22/12
-    campaign has 30 days), state prima | in_corso | conclusa."""
-    total = (end - start).days + 1
-    if today < start:
-        return 0, total, "prima"
-    if today > end:
-        return total, total, "conclusa"
-    return min((today - start).days + 1, total), total, "in_corso"
-
-
 def _drills(data: dict) -> list[dict]:
     return sorted((i for s in data["stages"] for i in s["items"] if i.get("kind") == DRILL),
                   key=lambda i: i["date"])
@@ -226,27 +201,6 @@ def drills_count(data: dict) -> tuple[int, int]:
 
 def neurograph_tools() -> list[str]:
     return sorted(name for name, dest in TOOL_DEST.items() if dest == "ng")
-
-
-def _pct(raw: Any) -> Decimal | None:
-    try:
-        return Decimal(str(raw))
-    except (InvalidOperation, ValueError):
-        return None
-
-
-async def _campaign_goal(session: AsyncSession, spec: dict) -> Goal | None:
-    """The active goal on the total matching the campaign goal (kind and target), the one
-    with the same horizon first."""
-    target = _pct(spec.get("target_pct"))
-    if target is None:
-        return None
-    goals = list(await session.scalars(
-        select(Goal).where(Goal.active.is_(True), Goal.scope == "total",
-                           Goal.kind == spec.get("kind", "min"), Goal.target_pct == target)
-        .order_by(Goal.created_at, Goal.id)))
-    goals.sort(key=lambda g: g.horizon != spec.get("horizon"))
-    return goals[0] if goals else None
 
 
 async def _equity(session: AsyncSession, now: datetime) -> dict | None:
@@ -273,42 +227,20 @@ async def _equity(session: AsyncSession, now: datetime) -> dict | None:
 
 async def live_numbers(session: AsyncSession, data: dict, now: datetime,
                        zone: ZoneInfo, qs: Any = None) -> dict[str, Any]:
+    """`qs` is unused since the campaign goal left (15/12); kept for the callers."""
     today = now.astimezone(zone).date()
-    c = data["campaign"]
-    start, end = date.fromisoformat(c["start"]), date.fromisoformat(c["end"])
-    day, total, state = campaign_day(start, end, today)
     notes: list[str] = []
 
     equity = await _equity(session, now)
     if equity is None:
         notes.append("Valore dei portafogli non ancora disponibile: nessuna rilevazione.")
 
-    label = c["goal"]["label"]
-    goal = None
-    g = await _campaign_goal(session, c["goal"])
-    if g is None:
-        notes.append(f"Obiettivo «{label}» sul totale non impostato: numeri non disponibili.")
-    else:
-        p = await goal_progress(session, g, now, zone, qs=qs)
-        goal = {"label": label, "name": p["name"], "status": p["status"],
-                "start_eur": p["start_eur"], "current_eur": p["current_eur"],
-                "flows_eur": p["flows_eur"], "change_eur": p["change_eur"],
-                "capital_eur": p["capital_eur"],
-                "target_eur": p["target_eur"], "pct": p["pct"], "target_pct": p["target_pct"],
-                "period_start": p["period_start"], "period_end": p["period_end"],
-                "as_of": p["as_of"]}
-        if p["current_eur"] is None:
-            notes.append(f"Obiettivo «{label}»: ancora nessuna rilevazione nel periodo.")
-
     done, planned = drills_count(data)
     upcoming = [i for i in _drills(data) if i["status"] != "fatto" and i["date"] >= today.isoformat()]
     decision = date.fromisoformat(data["go_no_go"])
     tools = neurograph_tools()
     return {
-        "campaign": {"start": c["start"], "end": c["end"], "day": day, "total_days": total,
-                     "state": state},
         "equity": equity,
-        "goal": goal,
         "drills": {"done": done, "planned": planned,
                    "next": ({"title": upcoming[0]["title"], "date": upcoming[0]["date"]}
                             if upcoming else None)},

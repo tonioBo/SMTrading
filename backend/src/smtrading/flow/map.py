@@ -1,7 +1,7 @@
 """The node map of the «Fiume dei flussi»: nodes, links, where each MCP tool goes.
 
 Columns, left to right: 0 agents · 1 orchestration (Paperclip) and the portal · 2 MCP door, automatic
-rules, the twins without agents, the «Ricerca notturna», the day wake, «Sorveglianza» (the monitoring jobs) and the
+rules, the «Ricerca notturna», the Laboratorio's trials, the day wake, «Sorveglianza» (the monitoring jobs) and the
 «Regista della scheda» (the GPU's queue) · 3 engine and data (Sestante, Motore ordini, Database, Prezzi,
 Fonti dati) · 4 outputs
 (BrokerSync, Simulato, Telegram, Schermo TV) · 5 brokers. Agent nodes are the `agents` rows, broker
@@ -23,11 +23,8 @@ address (`smtrading.neurograph.indirizzo`), per minute totals. Sorveglianza → 
 monitoring jobs' messages (each system message is drawn from the node that sends it:
 `telegram.outbox.ORIGINS`); Sorveglianza → Paperclip: a task opened for an agent (goal alerts,
 protections); Sorveglianza → Motore: the system's own orders (day close, plan close); Paperclip →
-Database: what the Paperclip reader keeps (costs, runs, routines). Database → Gemelli
-→ Motore ordini (→ Simulato) is the path of the twins (`smtrading.twins`): the CEO's
-approved strategies read from the database, the closed daily bars from Prezzi, the
-next-session orders through the engine, filled by the simulated broker. Gemelli → Telegram: their
-evening recap, once per trading day after the last close (`smtrading.twins.recap`).
+Database: what the Paperclip reader keeps (costs, runs, routines). The «Gemelli senza agenti» node is gone since
+15/12 (the twins were retired on 09/12).
 Agent ↔ agent: the exchanges between agents in Paperclip (a task opened for another agent,
 a comment to it, a handoff; `smtrading.flow.exchanges`), one link per pair that talked
 lately, drawn as an arc on the agents' column. Prezzi → Sveglia in giornata → Paperclip (or Telegram) is the day wake
@@ -48,9 +45,9 @@ takes a turn there (`pulses.GPU_TURNO`, one per job), drawn from the job's input
 filings, calls, social posts; Prezzi: the earnings calendar; Database: the podcast's facts) through the Regista to
 the card and on to its output (Database: the cards of documents, earnings, calls, social mood and the digests;
 Storico prezzi: the translations of the European sources; Telegram: the messages of origin `gpu`). «Ricerca
-notturna» (`smtrading.ricerca`, 12/12), beside the twins: the night reads the daily bars from Storico prezzi and the
+notturna» (`smtrading.ricerca`, 12/12): the night reads the daily bars from Storico prezzi and the
 fee schedule from the Database, writes its candidates back (the link travelled backwards); its hidden test
-portfolios run through the twins' engine (Prezzi → Ricerca, the closed bars; Ricerca → Motore ordini → Simulato);
+portfolios run through the rules engine of `smtrading.twins` (Prezzi → Ricerca, the closed bars; Ricerca → Motore ordini → Simulato);
 its morning report goes to Telegram (origin `ricerca`). The Laboratorio's own messages come from its cage
 (`system:lab` → `gabbia`).
 
@@ -282,15 +279,11 @@ STATIC_NODES: dict[str, dict] = {
                            "ogni chiamata registrata"},
     "rules": {"label": "Regole automatiche", "kind": "core", "column": 2,
               "description": "Scalping: entra ed esce da solo in meno di 1 s"},
-    "twins": {"label": "Gemelli senza agenti", "kind": "core", "column": 2,
-              "description": "Ogni giorno di borsa, dopo la chiusura, applicano da soli le "
-                             "strategie approvate dal CEO ai portafogli gemelli, sul "
-                             "broker simulato; la sera mandano il riepilogo su Telegram"},
     "ricerca": {"label": "Ricerca notturna", "kind": "core", "column": 2,
                 "description": "Ogni notte prova da sola migliaia di varianti delle strategie (contenitore "
                                "«ricerca», sulle candele giornaliere dello storico e con le commissioni dei "
                                "portafogli) e scrive le candidate nel database; le candidate migliori girano "
-                               "sui portafogli di prova nascosti come i gemelli (ordini dal motore, broker "
+                               "sui portafogli di prova nascosti (ordini dal motore, broker "
                                "simulato); al mattino il rapporto della notte su Telegram"},
     # owner 12/12 (smtrading.lab.prove): the Laboratorio's trials, run by the rules, no agent
     "prove": {"label": "Prove del Laboratorio", "kind": "core", "column": 2,
@@ -411,10 +404,6 @@ STATIC_LINKS: tuple[tuple[str, str], ...] = (
     ("px", "ng"),  # the minute bars of the Nasdaq-100 and the market data collection (raccolta)
     ("db", "tv"),  # the TV screens read from the database (campaign, orders, health, the river)
     ("px", "tv"),  # the TV «Mercati di oggi»: indices, followed titles, sector map
-    # the twins without agents (smtrading.twins): approved strategies and daily bars in,
-    # next-session orders out to the engine (then Motore → Simulato)
-    ("db", "twins"), ("px", "twins"), ("twins", "eng"),
-    ("twins", "tg"),  # their evening recap on Telegram (smtrading.twins.recap)
     # the day wake (smtrading.intraday.wake): strategies and closed bars in, a task to the
     # Portfolio Manager (travelling pc|wake backwards) or a Telegram message out
     ("px", "wake"), ("pc", "wake"), ("wake", "tg"),

@@ -2,14 +2,17 @@ import { EtoroPriceHint } from "@/components/EtoroPriceHint";
 import { ArchiveRestore, ArrowLeft, Plus, ShieldAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   OPEN_ORDER_STATUSES,
   useArchivePortfolio,
   useCancelOrder,
   useLiveQuotes,
+  ORDERS_PAGE,
+  ORDERS_MAX,
   useOrders,
   usePatchPortfolio,
+  usePortfolioLiveRefresh,
   usePerformance,
   usePortfolio,
   usePositions,
@@ -22,6 +25,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DataTable, type Column } from "@/components/DataTable";
 import { BrokerTradability } from "@/components/BrokerTradability";
 import { PortfolioTrendCard } from "@/components/PortfolioTrendCard";
+import { RejectReason } from "@/components/RejectReason";
 import { Money } from "@/components/Money";
 import { HaltBanner } from "@/components/HaltBanner";
 import { LiveDisarmButton } from "@/components/LiveLinkWizard";
@@ -40,9 +44,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BROKER_STATUS_LABELS } from "@/lib/broker";
 import { subtractDecimal } from "@/lib/decimal";
-import { errorMessage } from "@/lib/errors";
+import { errorDetail, errorMessage } from "@/lib/errors";
 import { formatClock, formatDateTime, formatDecimal, formatMoney, formatQty } from "@/lib/format";
 import { contractsLabel } from "@/lib/options";
+import { ORDER_SOURCE_LABELS, ORDER_TYPE_LABELS } from "@/lib/labels";
 import { LIVE_BADGE, LIVE_STATE_LABELS, TRAILING_NOTE, isLiveReason, reduceOnlyReasonLabel } from "@/lib/live";
 import { Movements } from "@/pages/PortfolioDetailMovements";
 import { Operations } from "@/pages/PortfolioDetailOperations";
@@ -99,6 +104,10 @@ function Overview({ portfolio }: { portfolio: Portfolio }) {
           <Money value={valuation.data?.cash_eur} />
         </Kpi>
       </div>
+      <p className="text-xs text-muted">
+        Rendimento, max drawdown e Sharpe: dall&apos;inizio, ponderati nel tempo, al netto di versamenti e prelievi (un versamento non è un
+        guadagno).
+      </p>
       <Card>
         <CardHeader>
           <CardTitle>Cash per valuta</CardTitle>
@@ -256,7 +265,11 @@ function Orders({ portfolio, readOnly }: { portfolio: Portfolio; readOnly: boole
   const real = Boolean(liveState);
   const [ordering, setOrdering] = useState(false);
   const [status, setStatus] = useState("open");
-  const { data, isLoading, isError, error } = useOrders(portfolioId, status);
+  const [limit, setLimit] = useState(ORDERS_PAGE);
+  const { data: fetched, isLoading, isError, error } = useOrders(portfolioId, status, limit);
+  // one more than shown is asked for: its presence says the list is cut (the server has no count)
+  const cut = fetched ? fetched.length > limit || fetched.length >= ORDERS_MAX : false;
+  const data = fetched?.slice(0, limit);
   const cancel = useCancelOrder(portfolioId);
   const [target, setTarget] = useState<Order | null>(null);
 
@@ -280,7 +293,7 @@ function Orders({ portfolio, readOnly }: { portfolio: Portfolio; readOnly: boole
       header: "Tipo",
       cell: (o) => (
         <span className="flex flex-col items-start">
-          {o.type}
+          {ORDER_TYPE_LABELS[o.type] ?? o.type}
           {real && o.type === "trailing_stop" && <span className="text-xs text-warn">{TRAILING_NOTE}</span>}
         </span>
       ),
@@ -306,13 +319,17 @@ function Orders({ portfolio, readOnly }: { portfolio: Portfolio; readOnly: boole
       key: "status",
       header: "Stato",
       cell: (o) => (
-        <span title={o.reject_message ?? undefined}>
-          <Badge variant={o.status === "rejected" ? "destructive" : "secondary"}>{ORDER_STATUS_LABELS[o.status] ?? o.status}</Badge>
-          {o.valid_until && OPEN_ORDER_STATUSES.has(o.status) && <span className="ml-1 text-xs text-muted">fino alle {formatClock(o.valid_until)}</span>}
+        <span className="flex flex-col items-start gap-0.5">
+          <span>
+            <Badge variant={o.status === "rejected" ? "destructive" : "secondary"}>{ORDER_STATUS_LABELS[o.status] ?? o.status}</Badge>
+            {o.valid_until && OPEN_ORDER_STATUSES.has(o.status) && <span className="ml-1 text-xs text-muted">fino alle {formatClock(o.valid_until)}</span>}
+          </span>
+          {/* the reason as text: a tooltip is not seen on the phone (revisione 15/12) */}
+          {o.reject_message && <RejectReason code={o.reject_code} message={o.reject_message} className="max-w-xs whitespace-normal text-loss" />}
         </span>
       ),
     },
-    { key: "source", header: "Origine", cell: (o) => o.source },
+    { key: "source", header: "Origine", cell: (o) => ORDER_SOURCE_LABELS[o.source] ?? o.source },
     { key: "broker", header: "Broker", cell: (o) => <BrokerCell order={o} linked={linked} /> },
     {
       key: "actions",
@@ -341,7 +358,15 @@ function Orders({ portfolio, readOnly }: { portfolio: Portfolio; readOnly: boole
           <label htmlFor="order-status" className="text-sm text-muted">
             Stato
           </label>
-          <select id="order-status" className={`${selectClass} w-48`} value={status} onChange={(e) => setStatus(e.target.value)}>
+          <select
+            id="order-status"
+            className={`${selectClass} w-48`}
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              setLimit(ORDERS_PAGE);
+            }}
+          >
             {ORDER_FILTERS.map((f) => (
               <option key={f.value} value={f.value}>
                 {f.label}
@@ -356,6 +381,18 @@ function Orders({ portfolio, readOnly }: { portfolio: Portfolio; readOnly: boole
         </div>
         {isError && <p className="text-sm text-loss">{errorMessage(error, "Impossibile caricare gli ordini")}</p>}
         <DataTable aria-label="Ordini" columns={columns} rows={data} rowKey={(o) => o.id} loading={isLoading} empty="Nessun ordine" />
+        {cut && (
+          <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
+            {limit < ORDERS_MAX
+              ? `Mostrati gli ultimi ${limit} ordini: ce ne sono altri più vecchi.`
+              : `Mostrati gli ultimi ${limit} ordini (il massimo): i più vecchi restano nei Movimenti.`}
+            {limit < ORDERS_MAX && (
+              <Button size="sm" variant="outline" onClick={() => setLimit(ORDERS_MAX)}>
+                Mostra fino a {ORDERS_MAX}
+              </Button>
+            )}
+          </p>
+        )}
       </CardContent>
       {ordering && <OrderForm portfolio={portfolio} onClose={() => setOrdering(false)} />}
       {target && (
@@ -363,11 +400,12 @@ function Orders({ portfolio, readOnly }: { portfolio: Portfolio; readOnly: boole
           open
           onOpenChange={(o) => !o && setTarget(null)}
           title="Annullare l'ordine?"
-          description={`${target.side === "buy" ? "Acquisto" : "Vendita"} ${target.symbol}`}
+          description={`${target.side === "buy" ? "Acquisto" : "Vendita"} ${target.symbol}${real ? " · 🔴 ordine reale al broker" : ""}`}
           confirmLabel="Annulla ordine"
           destructive
           pending={cancel.isPending}
           error={cancel.error ? errorMessage(cancel.error) : null}
+          errorDetail={errorDetail(cancel.error)}
           onConfirm={() =>
             cancel.mutate(target.id, {
               onSuccess: () => {
@@ -683,12 +721,56 @@ function ArchivedBanner({ portfolio }: { portfolio: Portfolio }) {
 
 // --- page ----------------------------------------------------------------------------
 
+/** Revisione 15/12 (I1): a simulated or practice portfolio looked like a real one (the
+ * 14/12 confusion): a grey band says so on every tab. */
+function SimulatedBanner({ mode }: { mode: Portfolio["mode"] }) {
+  return (
+    <div
+      role="note"
+      aria-label="Portafoglio simulato"
+      className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-muted/40 bg-muted/10 px-3 py-2 text-sm"
+    >
+      <span className="rounded bg-muted/25 px-1.5 py-0.5 text-xs font-bold tracking-wide text-fg">SIMULATO</span>
+      <span className="text-muted">
+        {mode === "paper" ? "conto di prova del broker, nessun denaro reale" : "nessun denaro reale: ordini e importi sono di prova"}
+      </span>
+    </div>
+  );
+}
+
+/** the tabs' names in the address */
+const SLUG_OF_TAB: Record<string, string> = {
+  positions: "posizioni",
+  orders: "ordini",
+  movements: "movimenti",
+  operations: "operazioni",
+  risk: "rischio",
+  settings: "impostazioni",
+};
+const TAB_OF_SLUG: Record<string, string> = Object.fromEntries(Object.entries(SLUG_OF_TAB).map(([t, s]) => [s, t]));
+
 export default function PortfolioDetail() {
   const { id = "" } = useParams();
   const { data: portfolio, isError, error } = usePortfolio(id);
+  usePortfolioLiveRefresh(id);
   const archived = portfolio?.status === "archived";
   const admin = useIsAdmin();
   const readOnly = archived || !admin;
+  // revisione 15/12 (1·M10): the open tab is in the address (?scheda=ordini), so going back
+  // from an order or a reload lands on the same tab; Panoramica is the bare address
+  const [search, setSearch] = useSearchParams();
+  const named = TAB_OF_SLUG[search.get("scheda") ?? ""] ?? "overview";
+  const tab = (named === "operations" && readOnly) || (named === "settings" && archived) ? "overview" : named;
+  const setTab = (value: string) =>
+    setSearch(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value === "overview") next.delete("scheda");
+        else next.set("scheda", SLUG_OF_TAB[value] ?? value);
+        return next;
+      },
+      { replace: true },
+    );
 
   return (
     <div>
@@ -707,10 +789,11 @@ export default function PortfolioDetail() {
       {portfolio && archived && <ArchivedBanner portfolio={portfolio} />}
       {portfolio && !archived && <HaltBanner portfolioId={portfolio.id} />}
       {portfolio && !archived && portfolio.live_state && <LivePanel portfolio={portfolio} />}
+      {portfolio && !portfolio.live_state && portfolio.mode !== "reale" && <SimulatedBanner mode={portfolio.mode} />}
       {!portfolio ? (
         !isError && <p className="text-sm text-muted">Caricamento…</p>
       ) : (
-        <Tabs defaultValue="overview">
+        <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="mb-4 flex-wrap">
             <TabsTrigger value="overview">Panoramica</TabsTrigger>
             <TabsTrigger value="positions">Posizioni</TabsTrigger>

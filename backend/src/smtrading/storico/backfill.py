@@ -217,12 +217,12 @@ async def _deepen(session: AsyncSession, now: datetime, followed: set[str]) -> N
                               {"t": t, "k": "1m", "limit": t + DEEPER, "s": sorted(followed)})
 
 
+_LIQ = "SELECT symbol, avg(close * COALESCE(volume, 0)) AS liq FROM bars_1d WHERE day >= :since GROUP BY symbol"
 _DUE = """
 SELECT b.symbol, b.kind, i.asset_class, b.cursor_ts, b.target_ts, b.provider
 FROM price_backfill b
 JOIN instruments i ON i.symbol = b.symbol AND i.active
-LEFT JOIN (SELECT symbol, avg(close * COALESCE(volume, 0)) AS liq FROM bars_1d WHERE day >= :since
-           GROUP BY symbol) l ON l.symbol = b.symbol
+LEFT JOIN {liq} ON l.symbol = b.symbol
 WHERE b.status = 'pending' {kind} {shallow}
 ORDER BY b.kind, (b.symbol = ANY(:followed)) DESC, (b.note IS NOT NULL), l.liq DESC NULLS LAST, b.calls, b.symbol
 LIMIT :n
@@ -233,19 +233,46 @@ _SHALLOW = ("AND b.kind = '1m' AND (b.provider = ANY(:sp) "
             "OR (b.provider IS NULL AND CAST(i.asset_class AS TEXT) = ANY(:sc)))")
 
 
+def _since(now: datetime) -> date:
+    return (now - timedelta(days=LIQ_DAYS)).date()
+
+
+class Liquidity:
+    """The liquidity of the order (`_LIQ`: a read of the year's daily partition, about 250 ms and 130 MB) for one
+    pass: read once, and again only after daily bars were written (`stale`), since the minutes' order reads the
+    daily bars the pass itself stores (revisione velocità 15/12/2026: it was read for every group of 50 rows)."""
+
+    def __init__(self) -> None:
+        self._value: tuple[list[str], list[Any]] | None = None
+
+    async def get(self, session: AsyncSession, now: datetime) -> tuple[list[str], list[Any]]:
+        if self._value is None:
+            rows = (await session.execute(text(_LIQ), {"since": _since(now)})).all()
+            self._value = ([r.symbol for r in rows], [r.liq for r in rows])
+        return self._value
+
+    def stale(self) -> None:
+        self._value = None
+
+
 async def due_rows(session: AsyncSession, now: datetime, followed: set[str], limit: int,
-                   kind: str | None = None, shallow: bool = False) -> list[Any]:
+                   kind: str | None = None, shallow: bool = False, liquidity: Liquidity | None = None) -> list[Any]:
     """The pending rows of active instruments in the order of the pass (see the module docstring); `shallow`: only
-    the minute rows of a provider that keeps only the recent minutes (`SHALLOW_CLASSES` for the rows not started)."""
-    params: dict[str, Any] = {"since": (now - timedelta(days=LIQ_DAYS)).date(), "followed": sorted(followed),
-                              "n": int(limit)}
+    the minute rows of a provider that keeps only the recent minutes (`SHALLOW_CLASSES` for the rows not started);
+    `liquidity`: the pass's (else read now)."""
+    params: dict[str, Any] = {"followed": sorted(followed), "n": int(limit)}
+    if liquidity is None:
+        liq, params["since"] = f"({_LIQ}) l", _since(now)
+    else:
+        liq = "unnest(CAST(:ls AS varchar[]), CAST(:lv AS numeric[])) AS l(symbol, liq)"
+        params["ls"], params["lv"] = await liquidity.get(session, now)
     where = extra = ""
     if kind is not None:
         where, params["k"] = "AND b.kind = :k", kind
     if shallow:
         extra = _SHALLOW
         params["sp"], params["sc"] = sorted(MINUTE_DEPTH), list(SHALLOW_CLASSES)
-    return list((await session.execute(text(_DUE.format(kind=where, shallow=extra)), params)).all())
+    return list((await session.execute(text(_DUE.format(liq=liq, kind=where, shallow=extra)), params)).all())
 
 
 @dataclass
@@ -644,7 +671,8 @@ async def _batch_daily(sessionmaker: async_sessionmaker[AsyncSession], router: A
 
 
 async def _batch_minutes(sessionmaker: async_sessionmaker[AsyncSession], router: Any, now: datetime, allow,
-                         out: PassResult, calls: int, redis: Any, followed: set[str]) -> None:
+                         out: PassResult, calls: int, redis: Any, followed: set[str],
+                         liq: Liquidity | None = None) -> None:
     """The first BATCH_SCAN minute rows of the pass's order, grouped by the chunk they wait for (asset class,
     cursor, target: rows started together move together), BATCH_1M symbols per request (`history_bars_many`;
     Alpaca pages a request of many symbols, every page counted). A group of one, a provider with a minutes limit
@@ -653,7 +681,7 @@ async def _batch_minutes(sessionmaker: async_sessionmaker[AsyncSession], router:
     if many is None:
         return
     async with sessionmaker() as session:
-        due = await due_rows(session, now, followed, BATCH_SCAN, kind="1m")
+        due = await due_rows(session, now, followed, BATCH_SCAN, kind="1m", liquidity=liq)
     groups: dict[tuple, list[str]] = {}
     for r in due:
         hi = r.cursor_ts or _day_start(now)
@@ -707,24 +735,28 @@ async def backfill_pass(sessionmaker: async_sessionmaker[AsyncSession], router: 
         await _probe(session, now, calls)
         await session.commit()
     await _batch_daily(sessionmaker, router, now, allow, out, calls, redis)
+    liq = Liquidity()  # after the daily batches: they write daily bars
     shallow_cap = min(calls, out.calls + max(1, int(calls * SHALLOW_SHARE)))
-    await _one_by_one(sessionmaker, router, now, allow, out, shallow_cap, redis, followed, shallow=True)
-    await _batch_minutes(sessionmaker, router, now, allow, out, calls, redis, followed)
-    await _one_by_one(sessionmaker, router, now, allow, out, calls, redis, followed)
+    await _one_by_one(sessionmaker, router, now, allow, out, shallow_cap, redis, followed, liq, shallow=True)
+    await _batch_minutes(sessionmaker, router, now, allow, out, calls, redis, followed, liq)
+    await _one_by_one(sessionmaker, router, now, allow, out, calls, redis, followed, liq)
     return out
 
 
 async def _one_by_one(sessionmaker: async_sessionmaker[AsyncSession], router: Any, now: datetime, allow,
-                      out: PassResult, calls: int, redis: Any, followed: set[str], *, shallow: bool = False) -> None:
+                      out: PassResult, calls: int, redis: Any, followed: set[str], liq: Liquidity | None = None, *,
+                      shallow: bool = False) -> None:
     """The rows one by one in the pass's order (`due_rows`) until `calls` requests in all."""
     skip: set[tuple[str, str]] = set()
+    liq = liq or Liquidity()
     while _room(out, calls) and len(skip) < SKIP_MAX:
         async with sessionmaker() as session:
             ids = [(r.symbol, r.kind) for r in await due_rows(
-                session, now, followed, len(skip) + min(50, calls - out.calls), shallow=shallow)]
+                session, now, followed, len(skip) + min(50, calls - out.calls), shallow=shallow, liquidity=liq)]
         ids = [i for i in ids if i not in skip]
         if any(k == "1d" for _, k in ids):  # the daily rows first: the minutes' order reads their liquidity
             ids = [i for i in ids if i[1] == "1d"]
+            liq.stale()  # read again after these steps (they write daily bars)
         if not ids:
             break
         before, skipped_before = out.calls, len(skip)

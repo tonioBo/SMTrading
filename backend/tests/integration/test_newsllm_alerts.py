@@ -227,7 +227,9 @@ async def test_no_alert_for_news_older_than_24h(db_session, redis):
     await held(db_session)
     c = await grave(db_session, "Old Tesla downgrade", hours_ago=25)
     out = await alerts.sentinel_alerts(db_session, redis, [c.id], now=NOW)
-    assert out == {"avvisi": 0, "riepilogo": 0} and c.avviso is None and await outbox(db_session) == []
+    # not alerted, but not silently dropped either: counted (and logged) as late (review 15/12)
+    assert out == {"avvisi": 0, "riepilogo": 0, "tardive": 1}
+    assert c.avviso is None and await outbox(db_session) == []
 
 
 async def test_no_second_alert_for_the_same_news_after_a_version_change(db_session, redis):
@@ -483,3 +485,51 @@ def test_render_alert_riassunto_then_title():
                                riassunto="BNP Paribas declassa Tesla a Underperform.")
     assert text.splitlines()[1:4] == ["🗞 REALE · notizia grave su TSLA", "BNP Paribas declassa Tesla a Underperform.",
                                       "Titolo originale: BNP Paribas cuts Tesla to Underperform"]
+
+
+# -- review 15/12: the titles of the real-money accounts, and the late grave news on them -------------------------
+
+
+async def test_real_money_symbols_held_open_orders_and_signals(db_session, redis):
+    """The titles whose news are read first: held on a real-money portfolio, with an open order there (any side), or
+    with an entry signal of a real-money strategy; never those of a simulated portfolio, nor a closed order's."""
+    p = await held(db_session, "TSLA")
+    paper_held = await portfolio(db_session, live=False, code="SIM2")
+    await instrument(db_session, "AAPL")
+    db_session.add(Position(portfolio_id=paper_held.id, symbol="AAPL", qty=D(5), avg_price=D(100)))
+    await db_session.flush()
+    await entry_order(db_session, p, "MSFT", side=OrderSide.sell)
+    await entry_order(db_session, p, "AMD", status=OrderStatus.filled)
+    paper = await portfolio(db_session, live=False, code="SIM")
+    await entry_order(db_session, paper, "INTC")
+    await instrument(db_session, "NVDA")
+    await signals_cache(redis, (p, "STR-406", "NVDA", True, False), (paper, "STR-1", "ORCL", True, False))
+    got = await alerts.real_money_symbols(db_session, redis)
+    assert {"TSLA", "MSFT", "NVDA"} <= got and not {"AAPL", "AMD", "INTC", "ORCL"} & got
+    without_redis = await alerts.real_money_symbols(db_session, None)
+    assert {"TSLA", "MSFT"} <= without_redis and "NVDA" not in without_redis
+
+
+async def test_late_grave_news_on_a_held_title_is_logged_not_dropped_silently(db_session, redis, caplog):
+    await held(db_session)
+    late = await grave(db_session, "Tesla recalls 2 million cars", hours_ago=30)
+    with caplog.at_level("WARNING", logger="smtrading.newsllm.alerts"):
+        out = await alerts.sentinel_alerts(db_session, redis, [late.id], now=NOW)
+    assert out["tardive"] == 1 and out["avvisi"] == 0
+    assert any("TSLA" in r.getMessage() and "late" in r.getMessage() for r in caplog.records)
+
+
+async def test_late_real_news_lists_grave_rows_read_late_on_real_titles(db_session, redis):
+    """The daily summary's list: grave rows read in the window whose news is older than MAX_AGE at the reading, on a
+    title of a real-money account; a timely one, or one on another title, is not listed."""
+    await held(db_session)
+    late = await grave(db_session, "Tesla recalls 2 million cars", hours_ago=30)
+    late.classified_at = NOW - timedelta(hours=1)
+    timely = await grave(db_session, "Tesla sued", hours_ago=2)
+    timely.classified_at = NOW - timedelta(hours=1)
+    other = await grave(db_session, "Nvidia downgraded", symbol="NVDA", hours_ago=40)
+    other.classified_at = NOW - timedelta(hours=1)
+    await db_session.flush()
+    rows = await alerts.late_real_news(db_session, redis, since=NOW - timedelta(hours=24), now=NOW)
+    assert [(r.symbol, r.title) for r in rows] == [("TSLA", "Tesla recalls 2 million cars")]
+    assert rows[0].delay >= timedelta(hours=29)

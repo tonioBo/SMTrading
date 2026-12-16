@@ -591,7 +591,7 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
     """Protection alarm, goal alerts, plan closer, pre-open check, hand-off watchdog,
     broker reconciliation, the broker tradability refresh, the weekly PDF report, the
     market screener, the personal price alerts, the system sentinel, the intraday job,
-    the nightly exports to Sestante, the twins without agents, the nightly lab signals, the
+    the nightly exports to Sestante, the nightly lab signals, the
     local model's news reading, the European sources and the documents (uso 6) start only once the startup gate opens;
     the other jobs start at once."""
     waits: list[int] = []
@@ -647,14 +647,14 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
                  "HandoffWatchdog", "ReconciliationJob", "WeeklyReport", "ScreenerJob",
                  "PersonalAlerts", "SystemSentinel",
                  "TradabilityRefresher", "IntradayJob", "NeurographExportJob", "NeurographBarsJob",
-                 "NeurographPortfolioJob", "NeurographRaccoltaJob", "TwinsJob", "TwinsRecap",
+                 "NeurographPortfolioJob", "NeurographRaccoltaJob",
                  "StoricoJob", "StoricoDatiJob", "NeurographStoricoJob", "LiquidityJob",
                  "LabNightly", "LabSnapshotJob", "NewsLlmJob", "FontiEuJob", "RiassuntiJob", "DocumentiJob", "PodcastJob",
                  "UmoreJob", "PrimaDeiContiJob", "ConferenceCallJob", "SensoriPcJob", "RicercaJob",
                  "LabProveJob"):
         monkeypatch.setattr(worker, name, job(name))
     await asyncio.wait_for(worker.run(), 2)
-    assert before == [[], 35]
+    assert before == [[], 33]  # 15/12: «twins» and «twins recap» retired
     assert sorted(started) == ["ConferenceCallJob", "DocumentiJob", "FontiEuJob", "GoalAlerts", "HandoffWatchdog",
                                "IntradayJob", "LabNightly", "LabProveJob", "LabSnapshotJob",
                                "LiquidityJob",
@@ -663,7 +663,7 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
                                "NeurographRaccoltaJob", "NeurographStoricoJob", "NewsLlmJob", "PersonalAlerts",
                                "PlanCloser", "PodcastJob", "PreopenCheck", "PrimaDeiContiJob", "ProtectionAlarm",
                                "ReconciliationJob", "RiassuntiJob", "RicercaJob", "ScreenerJob", "SensoriPcJob", "StoricoDatiJob",
-                               "StoricoJob", "SystemSentinel", "TradabilityRefresher", "TwinsJob", "TwinsRecap", "UmoreJob",
+                               "StoricoJob", "SystemSentinel", "TradabilityRefresher", "UmoreJob",
                                "WeeklyReport"]
 
 
@@ -769,54 +769,17 @@ async def test_worker_registers_the_neurograph_export_behind_gate(monkeypatch):
     assert seen["kwargs"] == {}
 
 
-async def test_worker_registers_the_twins_behind_gate(monkeypatch):
-    """`twins` («Gemelli senza agenti») is a supervised job behind the startup gate, built
-    with the worker's sessionmaker, router and Redis."""
-    names: list[str] = []
-    seen = {}
-    real_supervise = worker.supervise
-    gate_waits: list[int] = []
+def test_worker_no_longer_runs_the_twins():
+    """15/12: the twins were retired on 09/12 (no live twin, no active campaign): the worker jobs «twins» and
+    «twins recap» are gone. The engine class `twins.job.TwinsJob` stays: the Ricerca and the Laboratorio run their
+    test portfolios through its `run_pair`."""
+    import inspect
 
-    class CountingGate:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        async def wait(self):
-            gate_waits.append(1)
-
-    async def recording_supervise(name, factory, recorder=None):
-        names.append(name)
-        await real_supervise(name, factory, recorder)
-
-    class FakeTwins:
-        def __init__(self, sessionmaker, router, redis, **kwargs):
-            seen.update(sessionmaker=sessionmaker, router=router, redis=redis, kwargs=kwargs)
-
-        async def run(self):
-            signal.raise_signal(signal.SIGTERM)
-            await asyncio.sleep(3600)
-
-    monkeypatch.setattr(
-        worker, "get_settings",
-        lambda: SimpleNamespace(redis_url="redis://unused:6379/0", database_url="x"),
-    )
-    monkeypatch.setattr(worker.Redis, "from_url", staticmethod(lambda url: _FlakyRedis()))
-    monkeypatch.setattr(worker, "make_engine", lambda url: _FakeEngine())
-    for name in ("StreamManager", "OrderProcessor", "AlertEvaluator", "JobScheduler",
-                 "PaperclipReader", "ClosureRefresher", "BacktestRunner", "BrokerSync",
-                 "PreopenCheck", "WeeklyReport", "ScreenerJob", "PersonalAlerts",
-                 "TradabilityRefresher", "ResearchRunner", "IntradayJob", "NeurographBarsJob",
-                 "NeurographExportJob"):
-        monkeypatch.setattr(worker, name, _IdleProcessor)
-    monkeypatch.setattr(worker, "health_checks", lambda router: asyncio.sleep(3600))
-    monkeypatch.setattr(worker, "supervise", recording_supervise)
-    monkeypatch.setattr(worker, "StartupGate", CountingGate)
-    monkeypatch.setattr(worker, "TwinsJob", FakeTwins)
-    monkeypatch.setattr(worker, "TwinsRecap", _IdleProcessor)
-    await asyncio.wait_for(worker.run(), 2)
-    assert "twins" in names and "twins recap" in names and gate_waits
-    assert seen["sessionmaker"] is not None and seen["router"] is not None
-    assert seen["redis"] is not None and seen["kwargs"] == {}
+    from smtrading.twins.job import TwinsJob
+    assert not hasattr(worker, "TwinsJob") and not hasattr(worker, "TwinsRecap")
+    source = inspect.getsource(worker)
+    assert 'supervise("twins"' not in source and 'supervise("twins recap"' not in source
+    assert callable(TwinsJob.run_pair)
 
 
 def test_sessions_health_probe_hits_a_real_route():

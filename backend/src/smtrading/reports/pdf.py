@@ -470,21 +470,6 @@ class _Writer:
                   f"{signed_money(ops['realized_pnl_eur'])}, costi {money(ops['costs_eur'])}.",
                   8.5)
 
-    def agents_vs_rules(self) -> None:
-        """«Agenti contro regole» (weekly report): each campaign portfolio against its
-        twin, which runs the approved strategies alone (`twins.compare.weekly_line`)."""
-        lines = self.data.get("agents_vs_rules") or []
-        if not lines:
-            return
-        self.heading("Agenti contro regole")
-        self.text("Ogni portafoglio della campagna accanto al suo gemello senza agenti, che "
-                  "applica da solo le strategie approvate dal CEO con le regole delle prove "
-                  "sullo storico. Variazione di entrambi dalla partenza del gemello, che "
-                  "parte con il valore che l'originale aveva in quel momento. I gemelli "
-                  "non entrano nei totali.", 8.5, color=MUTED)
-        for line in lines:
-            self.text(line, 9)
-
     def render(self) -> bytes:
         self.cover()
         self.summary()
@@ -501,7 +486,6 @@ class _Writer:
             "Portafogli con denaro vero sul broker: mostrati come gli altri, mai sommati "
             "ai totali del resoconto né agli altri portafogli fuori dai totali. Importi "
             "in euro.", "Totale conti reali")
-        self.agents_vs_rules()
         return bytes(self.pdf.output())
 
 

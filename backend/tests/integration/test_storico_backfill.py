@@ -191,6 +191,43 @@ async def test_ticks_to_minute_bars(env):
     assert await jobs.ticks_to_bars(sm, redis, t + timedelta(minutes=4)) == 0
 
 
+async def test_ticks_of_a_delayed_provider_still_make_minute_bars(env):
+    """Review 15/12: Yahoo's ticks carry `regularMarketTime`, about 15 minutes back; they reach `price_ticks` after
+    the cursor passed their minute. The delay tail (DELAY_TAIL) still makes their bar, and a bar of ours (provider
+    ticks) made from part of a minute is completed when the rest of its ticks arrive; another provider's bar is
+    never touched."""
+    sm, redis = env
+    t = datetime(2026, 12, 14, 10, 0, tzinfo=UTC)
+    # the previous pass (at t+3) moved the cursor to t+1, long past the minute of the late ticks
+    await redis.set(jobs.CURSOR_KEY, (t + timedelta(minutes=1)).isoformat())
+    late = t - timedelta(minutes=13)
+    async with sm() as s:
+        await s.execute(text(
+            "INSERT INTO price_ticks (symbol, ts, bid, ask, last, provider) VALUES "
+            "('SAN.MC', :a, NULL, NULL, 10, 'yahoo'), ('BBVA.MC', :b, NULL, NULL, 20, 'yahoo')"),
+            {"a": late + timedelta(seconds=5), "b": late + timedelta(seconds=7)})
+        await s.execute(text(
+            "INSERT INTO bars_1m (symbol, ts, open, high, low, close, volume, provider) VALUES "
+            "('BBVA.MC', :t, 19, 19, 19, 19, 5, 'yahoo')"), {"t": late})
+        await s.commit()
+    assert await jobs.ticks_to_bars(sm, redis, t + timedelta(minutes=4)) == 1
+    async with sm() as s:  # the rest of SAN.MC's minute arrives later still
+        await s.execute(text(
+            "INSERT INTO price_ticks (symbol, ts, bid, ask, last, provider) VALUES "
+            "('SAN.MC', :a, NULL, NULL, 12, 'yahoo'), ('SAN.MC', :b, NULL, NULL, 9, 'yahoo')"),
+            {"a": late + timedelta(seconds=30), "b": late + timedelta(seconds=50)})
+        await s.commit()
+    assert await jobs.ticks_to_bars(sm, redis, t + timedelta(minutes=5)) == 1
+    assert await jobs.ticks_to_bars(sm, redis, t + timedelta(minutes=6)) == 0  # nothing new: nothing written
+    async with sm() as s:
+        rows = (await s.execute(text(
+            "SELECT symbol, ts, open, high, low, close, volume, provider FROM bars_1m ORDER BY symbol"))).all()
+    assert [(r.symbol, r.ts, r.open, r.high, r.low, r.close, r.volume, r.provider) for r in rows] == [
+        ("BBVA.MC", late, D(19), D(19), D(19), D(19), D(5), "yahoo"),  # another provider's bar: kept
+        ("SAN.MC", late, D(10), D(12), D(9), D(9), None, "ticks"),
+    ]
+
+
 def test_windows():
     rome = jobs.ROME
     assert jobs.night(datetime(2026, 12, 2, 2, 0, tzinfo=rome))
@@ -991,3 +1028,35 @@ async def test_minute_rows_of_a_deactivated_instrument_are_paused_not_to_do(env)
     async with sm() as s:
         k = (await storico_status(s, None, NOW, settings=object()))["recupero"]["1m"]
     assert (k["da_fare"], k["sospesi"]) == (1, 0) and k["fino_a"].startswith("2020-01-06")
+
+
+async def test_liquidity_is_read_once_per_pass_for_the_minute_rows(env):
+    """Revisione velocità 15/12: the liquidity of the order (average traded value of the last LIQ_DAYS daily bars,
+    a full read of the year's daily partition, 130 MB) was computed again for every group of rows of the one-by-one
+    loop. It changes only when daily bars are written: once per pass while only minute rows are stepped, and the
+    order stays by liquidity."""
+    from sqlalchemy import event
+
+    sm, redis = env
+    await streaming.untrack(redis, ["AAPL", "MSFT"], source="watchlists")  # nobody followed: by liquidity only
+    async with sm() as s:
+        await backfill.seed(s, NOW, set())
+        await s.execute(text("UPDATE price_backfill SET status = 'done' WHERE kind = '1d'"))
+        for sym, px in (("AAPL", 1), ("MSFT", 500)):
+            await s.execute(text(
+                "INSERT INTO bars_1d (symbol, day, ts, open, high, low, close, volume, provider) "
+                "VALUES (:s, :d, :t, :p, :p, :p, :p, 1000, 'fake')"),
+                {"s": sym, "d": date(2026, 12, 1), "t": datetime(2026, 12, 1, 5, tzinfo=UTC), "p": px})
+        await s.commit()
+    seen: list[str] = []
+    event.listen(sm.kw["bind"].sync_engine, "before_cursor_execute",
+                 lambda conn, cursor, stmt, params, context, many: seen.append(stmt))
+    minute_calls = []
+
+    def script(symbol, tf, start, end):
+        minute_calls.append(symbol)
+        return HistoryAnswer(symbol, [], "fake", False, end)  # empty chunks: the rows go on for a few steps
+
+    await backfill.backfill_pass(sm, FakeRouter(script), NOW, calls=6, redis=redis)
+    assert minute_calls[:2] == ["MSFT", "AAPL"] and len(minute_calls) == 6  # three rounds of the loop
+    assert sum("avg(close" in q for q in seen) == 1

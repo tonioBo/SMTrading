@@ -1,3 +1,4 @@
+import { ErrorDetails } from "@/components/ErrorText";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +22,8 @@ interface Props {
   confirmDisabled?: boolean;
   /** An error (e.g. the server message) shown above the buttons. */
   error?: string | null;
+  /** The server's original text of a translated `error` (`errorDetail`), under «dettagli». */
+  errorDetail?: string | null;
   onConfirm: () => void;
   children?: ReactNode;
 }
@@ -35,6 +38,7 @@ export function ConfirmDialog({
   pending = false,
   confirmDisabled = false,
   error = null,
+  errorDetail = null,
   onConfirm,
   children,
 }: Props) {
@@ -47,9 +51,10 @@ export function ConfirmDialog({
         </DialogHeader>
         {children}
         {error && (
-          <p role="alert" className="text-sm text-loss">
+          <div role="alert" className="text-sm text-loss">
             {error}
-          </p>
+            {errorDetail && <ErrorDetails text={errorDetail} />}
+          </div>
         )}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>

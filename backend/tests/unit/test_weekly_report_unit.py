@@ -77,3 +77,15 @@ def test_caption_names_the_flows_left_out_of_the_pnl():
     assert lines[2] == "Versamenti e prelievi della settimana: +629,00 € (non contati nel P&L)"
     text = caption(_data(total={"change_eur": D(1), "return_pct": D(1), "flows_eur": D(0)}))
     assert "Versamenti" not in text
+
+
+def test_caption_has_no_agents_against_rules_lines_any_more():
+    """15/12: the twins were retired on 09/12: no «Agenti contro regole» in the caption (nor in the report data)."""
+    import inspect
+
+    from smtrading.telegram import weekly_report
+    line = "Portafoglio Alpaca — agenti +1,50% · regole −0,10% (−1,60 punti)"
+    text = caption(_data(agents_vs_rules=[line]))
+    assert "Agenti contro regole" not in text and line not in text
+    assert not hasattr(weekly_report, "agents_vs_rules")
+    assert "agents_vs_rules" not in inspect.getsource(weekly_report.build_report)

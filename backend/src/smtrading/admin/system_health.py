@@ -110,10 +110,6 @@ JOB_INTERVALS: dict[str, float] = {
     "neurograph barre1m": 300,
     # the portfolio file for Sestante: a pass every neurograph.portafoglio.CHECK_S (idle outside its window)
     "neurograph portafoglio": 300,
-    # «Gemelli senza agenti»: a pass every twins.job.TICK_S (also without twins)
-    "twins": 300,
-    # the twins' evening recap on Telegram: a pass every twins.recap.TICK_S
-    "twins recap": 60,
     # the Ricerca notturna's test portfolios, judgement and morning report: a pass every ricerca.lavoro.TICK_S
     "ricerca notturna": 300,
     # the Laboratorio's trials, one hidden portfolio per strategy in trial: a pass every lab.prove_job.TICK_S
@@ -148,13 +144,34 @@ JOB_INTERVALS: dict[str, float] = {
     "conference call": 1800,
     # «Sensori del PC» (smtrading.sensoripc.job): one GET of the PC's sensors every CHECK_S (a minute)
     "sensori pc": 60,
+    # review 15/12, the loops that move real money (CRITICAL_JOBS: «problema» when late). Generous intervals: a pass
+    # with broker calls may take a while, a stalled loop is still red within minutes.
+    # order processor: a pass per sweep (every second), skipped while one evaluation of the ticks hangs
+    "order processor": 60,
+    # the live monitor: a pass every LIVE_MONITOR_TICK_S (5 s) while it holds its lock
+    "live monitor": 60,
+    # broker sync: a pass every SYNC_INTERVAL_S (2 s) while it holds its lock
+    "broker sync": 60,
+    # the stream manager: a pass per reconcile (every 5 s), owner of the stream or standing by
+    "stream manager": 60,
+    # the Telegram sender: a pass per tick (every second) while it holds its lock
+    "telegram sender": 60,
+    # the Telegram planner: a pass per batch (every second or so)
+    "telegram planner": 60,
+    # the alert evaluator: a pass per sweep (every 5 s)
+    "alert evaluator": 60,
+    # the broker reconciliation: a pass every reconciliation.job.TICK_S (60 s); a due run reads every link
+    "broker reconciliation": 600,
 }
+# a late pass of these is «problema», not «attenzione»: orders, stops, real accounts, the Telegram messages
+CRITICAL_JOBS = frozenset({"order processor", "live monitor", "broker sync", "stream manager", "telegram sender",
+                           "telegram planner", "broker reconciliation", "alert evaluator"})
 SCALPER = "scalper"
 LATE_FACTOR = 3  # a pass later than 3 intervals is late
 GATED_JOBS = ("protection alarm", "goal alerts", "plan closer", "pre-open check",
               "hand-off watchdog", "weekly report", "system sentinel",
               "broker tradability", "scalper", "intraday", "neurograph export", "neurograph barre1m",
-              "neurograph portafoglio", "twins", "twins recap", "ricerca notturna", "laboratorio prove",
+              "neurograph portafoglio", "ricerca notturna", "laboratorio prove",
               "catalog liquidity",
               "lab nightly", "lab istantanea", "notizie modello locale", "fonti europee", "riassunti modello locale",
               "documenti societari", "podcast", "umore social", "prima dei conti", "conference call",
@@ -230,12 +247,15 @@ def job_rows(jobs: dict[str, dict[str, Any]], worker_started: float | None, now:
         elif crash_at and now - crash_at < RECENT_CRASH_S:
             status, note = WARN, f"errore {_ago(now - crash_at)} fa, ripartito"
         elif interval and tick_at and now - tick_at > LATE_FACTOR * interval:
-            status, note = WARN, f"ultimo giro {_ago(now - tick_at)} fa"
+            if name in CRITICAL_JOBS:
+                status, note = BAD, f"fermo: ultimo giro {_ago(now - tick_at)} fa"
+            else:
+                status, note = WARN, f"ultimo giro {_ago(now - tick_at)} fa"
         elif interval and not tick_at and j.get("started_at"):
             waited = now - j["started_at"]
             grace = LATE_FACTOR * interval + (GATE_GRACE_S if name in GATED_JOBS else 0)
             if waited > grace:
-                status, note = WARN, f"nessun giro da {_ago(waited)}"
+                status, note = (BAD if name in CRITICAL_JOBS else WARN), f"nessun giro da {_ago(waited)}"
         rows.append({"name": name, "status": status, "note": note,
                      "started_at": _iso(j.get("started_at")),
                      "last_tick_at": _iso(tick_at), "interval_s": interval,

@@ -33,7 +33,12 @@ issue per position assigned to the «Risk Manager» agent («PROTEGGI · …»).
 agent can access (no `agent_portfolios` row: the owner's alone) gets the Telegram warning
 only, never an issue: nothing of it reaches the agents. A twin («Gemelli senza agenti»,
 `portfolios.twin_of_id`) is left out: it follows the backtester, whose exits (stops
-included) are decided at the close, with no resting stop. The open
+included) are decided at the close, with no resting stop. So are, for the same reason, a
+«Ricerca · …» trial portfolio (`ricerca_candidate.portafoglio_id`) and a Laboratorio trial
+portfolio (`lab_prove`) whose strategy declares no `stop_pct` or whose trial is over (owner
+14/12: «Posizione senza protezione» on a Ricerca trial's PGR); a Laboratorio trial with a
+declared stop is still checked (its stop is placed by `lab.prove.proteggi`). The warning of a
+portfolio without real money (no LIVE_KINDS link) starts with «🧪 SIMULATO · ». The open
 problems live in `app_settings["protection_alarm"]`, so a restart sends nothing again; a
 problem no longer found is cleared, and alerts again if it comes back. A failed issue is
 tried again on the next runs (at most ISSUE_ATTEMPTS), its error kept in the state and
@@ -78,10 +83,11 @@ from smtrading.instruments.models import Instrument
 from smtrading.paperclip.client import PaperclipError
 from smtrading.paperclip.config import PaperclipConfig, load_config
 from smtrading.paperclip.issues import RISK_MANAGER, PaperclipIssues, resolve_agent
-from smtrading.portfolios.models import Portfolio, PortfolioStatus
+from smtrading.portfolios.models import Portfolio, PortfolioStatus, real_link_portfolio_ids
 from smtrading.positions.models import Position, holds_a_lot
 from smtrading.risk.models import AppSetting
 from smtrading.telegram.outbox import enqueue
+from smtrading.telegram.render import SIMULATED_HEAD
 from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger(__name__)
@@ -111,6 +117,7 @@ class PositionView:
     qty: Decimal
     avg_price: Decimal
     opened_at: datetime | None
+    simulated: bool = False  # no real money (no LIVE_KINDS link): the warning says SIMULATO
 
 
 @dataclass(frozen=True)
@@ -247,7 +254,8 @@ OWNER_ONLY_NOTE = " (nessun agente ha accesso a questo portafoglio: avviso solo 
 
 
 def telegram_text(pos: PositionView, problem: Problem, *, owner_only: bool = False) -> str:
-    return (f"⚠️ Posizione senza protezione — {pos.portfolio_name} · {pos.symbol}: "
+    return (f"{SIMULATED_HEAD if pos.simulated else ''}"
+            f"⚠️ Posizione senza protezione — {pos.portfolio_name} · {pos.symbol}: "
             f"{problem.text}" + (OWNER_ONLY_NOTE if owner_only else ""))
 
 
@@ -319,6 +327,29 @@ def _view(o: Order, partial_parents: set[uuid.UUID]) -> OrderView:
     )
 
 
+async def stopless_by_design(session: AsyncSession, pids: set[uuid.UUID]) -> set[uuid.UUID]:
+    """The portfolios of `pids` traded by SMTrading on the close with no resting stop by
+    design: a «Ricerca · …» trial, a Laboratorio trial whose strategy declares no stop_pct
+    (or whose trial is over, or whose declaration cannot be read)."""
+    if not pids:
+        return set()
+    # imported here: the trials' packages import much (the worker loads this module early)
+    from smtrading.lab.models import LabProva
+    from smtrading.lab.prove import dichiarazione
+    from smtrading.ricerca.models import RicercaCandidata
+
+    out = set(await session.scalars(
+        select(RicercaCandidata.portafoglio_id).where(RicercaCandidata.portafoglio_id.in_(pids))))
+    for t in await session.scalars(select(LabProva).where(LabProva.portfolio_id.in_(pids))):
+        if t.finita_at is not None:
+            out.add(t.portfolio_id)
+            continue
+        decl = await dichiarazione(session, t.ref)
+        if decl is None or not decl.stop_pct:
+            out.add(t.portfolio_id)
+    return out
+
+
 def _recent(t: datetime | None, now: datetime) -> bool:
     return t is not None and now - GRACE < t <= now
 
@@ -335,10 +366,15 @@ async def find_problems(session: AsyncSession, now: datetime,
         .where(Portfolio.status != PortfolioStatus.archived, holds_a_lot(),
                Portfolio.twin_of_id.is_(None))  # a twin exits on the close (no stops)
         .order_by(Portfolio.name, Position.symbol))).all()
+    pids = {p.portfolio_id for p, *_ in rows}
+    stopless = await stopless_by_design(session, pids)
+    real = set(await session.scalars(
+        select(Portfolio.id).where(Portfolio.id.in_(pids),
+                                   Portfolio.id.in_(real_link_portfolio_ids())))) if pids else set()
     positions = [
         PositionView(p.portfolio_id, name, p.symbol, market, ccy, p.qty, p.avg_price,
-                     p.opened_at)
-        for p, name, market, ccy in rows
+                     p.opened_at, simulated=p.portfolio_id not in real)
+        for p, name, market, ccy in rows if p.portfolio_id not in stopless
     ]
     skipped = {f"{p.portfolio_id}:{p.symbol}" for p, *_ in rows
                if p.updated_at is not None and p.updated_at > now - GRACE}

@@ -227,7 +227,7 @@ def test_ranking_table_format():
     lines = table.split("\n")
     assert lines[0].split() == ["Portafoglio", "Rend.", "%", "Max", "DD", "%", "Op."]
     assert lines[1].split() == ["Test", "250", "A", "+2,00", "0,00", "3"]
-    assert lines[2].startswith("Un nome molto lung ")  # 18 characters
+    assert lines[2].startswith("Un nome molto lun… ")  # 18 characters, cut with «…»
     assert lines[2].split()[-3:] == ["-0,50", "-12,34", "0"]  # half-even
     assert lines[3].split()[-3:] == ["+1.234,50", "0,00", "12"]
     assert lines[4].split()[-3:] == ["—", "—", "0"]
@@ -247,8 +247,8 @@ async def test_daily_summary_at_1800_once(maker):
                     summary="Ordine rifiutato: TSLA", ts=rome(FRI, 11), portfolio_id=pid)
     await _activity(maker, type="kill_switch", level="critical", summary="Kill switch attivo",
                     ts=rome(FRI, 12))
-    await _activity(maker, type="order.filled", summary="Ieri", ts=rome(THU, 20),
-                    portfolio_id=pid)  # outside the day
+    await _activity(maker, type="order.filled", summary="Ieri", ts=rome(THU, 17),
+                    portfolio_id=pid)  # before yesterday's 18:00 summary: outside
     async with maker() as s:
         agent, _ = await create_agent(s, "Analyst")
         await log_decision(s, agent.id, kind="proposal", summary="Compra AAPL")
@@ -274,7 +274,7 @@ async def test_daily_summary_at_1800_once(maker):
     assert "10:15 Ordine eseguito: buy 1 AAPL" in text
     assert "Test 250 A" in text and "Ordine rifiutato: TSLA" in text
     assert "Kill switch attivo" in text and "Ieri" not in text
-    assert "🧭 Decisioni di oggi (3)\nVeti e approvazioni\n• Compra AAPL — generale (Analyst)\n" in text
+    assert "🧭 Decisioni dall'ultimo riepilogo (3)\nVeti e approvazioni\n• Compra AAPL — generale (Analyst)\n" in text
     assert "• Compra MSFT — generale (Analyst)\n❌ No — generale (Analyst)" in text
     [pre] = msg.entities
     table = text[len(text) - pre["length"]:]  # no emoji inside the table
@@ -386,7 +386,7 @@ async def test_summary_leaves_out_archived_portfolios(maker):
     async with maker() as s:
         [(text, _)] = await build_summary(s, "daily", rome(FRI, 18), tz=TZ)
     assert "vivo" in text and "archiviato" not in text and "Vecchio" not in text
-    assert "Decisioni di oggi: nessuna" in text and "Strategia archiviata" not in text
+    assert "Decisioni dall'ultimo riepilogo: nessuna" in text and "Strategia archiviata" not in text
 
 
 async def test_summary_counts_only_the_portfolios_in_the_totals(maker):
@@ -644,12 +644,12 @@ async def test_daily_summary_groups_decisions(maker):
         {"kind": "risk_rule", "summary": "Stop loss al 5% per tutti", "outcome": "informativa"},
         {"kind": "strategy", "summary": "Momentum su NVDA", "portfolio_id": pid},
     ], at=rome(FRI, 9))
-    await _decisions(maker, [{"kind": "strategy", "summary": "Ieri"}], at=rome(THU, 20),
+    await _decisions(maker, [{"kind": "strategy", "summary": "Ieri"}], at=rome(THU, 17),
                      agent="Analyst")
     async with maker() as s:
         [(text, _)] = await build_summary(s, "daily", rome(FRI, 18), tz=TZ)
     assert "Ieri" not in text
-    assert ("\n🧭 Decisioni di oggi (4)\n"
+    assert ("\n🧭 Decisioni dall'ultimo riepilogo (4)\n"
             "Strategie\n"
             "✅ STR-001 · incrocio medie mobili 10/30 su SPY, QQQ e DIA — Prudente — "
             "trend confermato (CEO)\n"
@@ -671,7 +671,7 @@ async def test_decision_of_a_removed_agent_is_still_listed(maker):
         await s.commit()
     async with maker() as s:
         [(out, _)] = await build_summary(s, "daily", rome(FRI, 18), tz=TZ)
-    assert "🧭 Decisioni di oggi (1)\nStrategie\n• Momentum su NVDA — generale " \
+    assert "🧭 Decisioni dall'ultimo riepilogo (1)\nStrategie\n• Momentum su NVDA — generale " \
            "(Agente rimosso)\n" in out
 
 
@@ -680,7 +680,7 @@ async def test_decisions_capped_at_15(maker):
                              for i in range(18)], at=rome(FRI, 9))
     async with maker() as s:
         [(text, _)] = await build_summary(s, "daily", rome(FRI, 18), tz=TZ)
-    assert "🧭 Decisioni di oggi (18)\nAltro\n" in text
+    assert "🧭 Decisioni dall'ultimo riepilogo (18)\nAltro\n" in text
     shown = [ln for ln in text.splitlines() if ln.startswith("• Decisione n.")]
     assert len(shown) == 15 and shown[-1].startswith("• Decisione n.14")
     assert "• Decisione n.14 — generale (CEO)\n… e altre 3\n" in text
@@ -740,7 +740,9 @@ async def test_goal_line_in_daily_and_weekly(maker):
     line = ("🎯 Obiettivo settimanale +2%: 1.000,00 → 1.020,00 € — attuale 1.004,20 € "
             "(+0,42%) · in ritardo")
     assert _goal(daily) == [line] and _goal(weekly) == [line]
-    assert daily.split("\n")[2] == line  # right under the counts
+    lines = daily.split("\n")
+    assert lines[1].startswith("Dalle 18:00 di ")  # review 15/12: the window of the daily, under the title
+    assert lines[lines.index(line) - 1].startswith("Ordini eseguiti:")  # right under the counts
 
 
 async def test_goal_off_custom_pct_and_missing_data(maker):
@@ -904,3 +906,60 @@ async def test_goal_lines_of_risk_and_index_goals(maker):
     assert [ln for ln in monday.splitlines() if ln.startswith("🏁")] == [
         "🏁 Obiettivo indice: VWCE.DE battuto (-4,20% contro -6,00%)",
         "🏁 Obiettivo rischio · Test 260 A: limite rispettato (-4,20%, limite -5%)"]
+
+
+# -- review 15/12: the daily covers from the previous daily, not from midnight --------------------------------------
+
+
+async def test_daily_covers_the_evening_after_the_previous_daily(maker):
+    """A fill at 20:00 of Thursday (the US session after the 18:00 summary) is in Friday's daily; one before
+    Thursday's summary is not. Without a previous daily the window starts at 18:00 of the day before."""
+    await _configure(maker)
+    pid = await _portfolio(maker, "Test 250 A")
+    clock = Clock(rome(THU, 18, 0, 30))
+    await _scheduler(maker, clock).tick()
+    await _activity(maker, summary="Ordine eseguito: prima", ts=rome(THU, 17, 30), portfolio_id=pid)
+    await _activity(maker, summary="Ordine eseguito: sera USA", ts=rome(THU, 20), portfolio_id=pid)
+    await _activity(maker, summary="Ordine eseguito: mattina", ts=rome(FRI, 10), portfolio_id=pid)
+    async with maker() as s:  # Thursday's daily was claimed at the transaction's time: pin it at 18:00:30
+        await s.execute(sql("UPDATE job_runs SET ran_at = :t WHERE job = 'telegram.daily' AND key = '2027-03-11'"),
+                        {"t": rome(THU, 18, 0, 30)})
+        await s.commit()
+    clock.t = rome(FRI, 18)
+    await _scheduler(maker, clock).tick()
+    daily = [m for m in await _outbox(maker) if m.category == "daily"][-1]
+    assert "Ordine eseguito: sera USA" in daily.text and "Ordine eseguito: mattina" in daily.text
+    assert "Ordine eseguito: prima" not in daily.text
+    assert "Ordini eseguiti: 2 ·" in daily.text
+    assert "Dalle 18:00 di giovedì 11/03" in daily.text
+    async with maker() as s:  # without a previous daily: from 18:00 of the day before
+        [(text, _)] = await build_summary(s, "daily", rome(FRI, 18), tz=TZ)
+    assert "sera USA" in text and "prima" not in text
+
+
+async def test_daily_lists_the_late_grave_news_on_real_titles(maker, redis_url):
+    """Review 15/12: a grave news item on a held real-money title read when already older than 24 hours gets no
+    alert; the daily lists it, with its publication time and the delay."""
+    from smtrading.instruments.models import AssetClass, Instrument
+    from smtrading.newsllm.models import NewsClassification
+    from smtrading.positions.models import Position
+    from smtrading.storico.dati_models import NewsRow
+
+    pid = await _portfolio(maker, "Reale USA")
+    async with maker() as s:
+        if await s.get(Instrument, "TSLA") is None:
+            s.add(Instrument(symbol="TSLA", name="Tesla", asset_class=AssetClass.us_equity, market="NASDAQ",
+                             currency="USD"))
+            await s.flush()
+        s.add(Position(portfolio_id=pid, symbol="TSLA", qty=D(3), avg_price=D(400)))
+        n = NewsRow(link_key="lk-late", title_key="tk-late", title="Tesla recalls 2 million cars", provider="yahoo",
+                    published_at=rome(FRI, 9) - timedelta(hours=30), symbols=["TSLA"])
+        s.add(n)
+        await s.flush()
+        s.add(NewsClassification(news_id=n.id, version="v", model="m", esito="ok", simbolo="TSLA",
+                                 tipo="richiamo", grave_regola=True, classified_at=rome(FRI, 9)))
+        await s.commit()
+    async with maker() as s:
+        [(text, _)] = await build_summary(s, "daily", rome(FRI, 18), tz=TZ)
+    assert "Notizie gravi arrivate in ritardo, senza avviso (1)" in text
+    assert "TSLA · Tesla recalls 2 million cars (pubblicata 11/03 03:00, letta dopo 30 h)" in text

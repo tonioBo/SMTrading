@@ -33,6 +33,7 @@ from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.positions.models import Position
 from smtrading.reconciliation.service import check_all
 from smtrading.risk.models import AppSetting
+from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger(__name__)
 
@@ -122,6 +123,7 @@ class ReconciliationJob:
             except Exception:
                 log.warning("reconciliation job failed; retrying in %ss", self._tick_s,
                             exc_info=True)
+            await job_tick()  # «Salute del sistema»: a pass (review 15/12)
             await asyncio.sleep(self._tick_s)
 
     async def tick(self) -> bool:

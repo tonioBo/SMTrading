@@ -9,7 +9,7 @@ the strategy's nightly signals with the backtester's rules (`lab.prove_job`); th
   status) or its criteria are stale (`motivo` «stallo»); its positions are then closed at the next open and the
   portfolio archived once flat (`lab.prove_job`).
 
-The portfolio copies the old shared Laboratorio's slippage, timezone and fee rules when it exists (else the Ricerca
+The portfolio (`portfolios.prova`) copies the old shared Laboratorio's slippage, timezone and fee rules when it exists (else the Ricerca
 notturna's defaults). The caller commits."""
 
 import logging
@@ -24,17 +24,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from smtrading.lab.lifecycle import EXPERIMENTAL, LabState
 from smtrading.lab.models import LabProva
 from smtrading.portfolios.models import Portfolio
-from smtrading.portfolios.service import create_portfolio
+from smtrading.portfolios.prova import crea_portafoglio_prova
 from smtrading.risk.models import RiskProfile
-from smtrading.twins.core import MAX_NAME
-from smtrading.twins.setup import copy_fee_rules, free_name
 
 log = logging.getLogger("smtrading.lab")
 
 NOME_PREFISSO = "Laboratorio · "
 CAPITALE = Decimal(4000)
 AUTORE = "laboratorio"
-EUR = "EUR"
 SLIPPAGE_BPS = 5
 STALLO = "stallo"
 
@@ -60,17 +57,8 @@ async def _portafoglio(session: AsyncSession, ref: str) -> Portfolio:
     shared = await lab_portfolio(session)
     profile = await session.scalar(select(RiskProfile.id).where(RiskProfile.name.ilike("%Moderato%"))
                                    .order_by(RiskProfile.name).limit(1))
-    p = await create_portfolio(
-        session, name=await free_name(session, (NOME_PREFISSO + ref)[:MAX_NAME]), initial_cash=CAPITALE,
-        base_currency=EUR, slippage_bps=shared.slippage_bps if shared is not None else SLIPPAGE_BPS,
-        timezone=shared.timezone if shared is not None else "Europe/Rome", author_id=AUTORE,
-        risk_profile_id=profile)
-    p.in_totals = False
-    p.neurograph_export = False
-    if shared is not None:
-        await copy_fee_rules(session, shared, p)
-    await session.flush()
-    return p
+    return await crea_portafoglio_prova(session, nome=NOME_PREFISSO + ref, capitale=CAPITALE, origine=shared,
+                                        slippage_bps=SLIPPAGE_BPS, risk_profile_id=profile, autore=AUTORE)
 
 
 async def dichiarazione(session: AsyncSession, ref: str):

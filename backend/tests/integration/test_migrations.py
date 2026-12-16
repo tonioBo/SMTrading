@@ -1219,3 +1219,49 @@ async def test_0077_cash_movement_agents_up_down(fresh_db):
     assert not new & await columns()
     await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
     assert new <= await columns()
+
+
+async def test_0087_bars_1d_day_index_concurrent_idempotent_and_reversible(fresh_db):
+    """Revisione velocità 15/12: an index on bars_1d(day) per year partition (built concurrently, outside the
+    migration's transaction), attached to the parent's; a run interrupted half way (one partition's index built,
+    another invalid, none attached) is completed by the next one; the downgrade drops them all."""
+    import asyncio
+
+    from smtrading.common.db import make_engine
+
+    async def q(sql: str) -> list:
+        engine = make_engine(fresh_db)
+        async with engine.begin() as conn:
+            rows = (await conn.execute(text(sql))).all()
+        await engine.dispose()
+        return rows
+
+    day_indexes = ("select c.relname, i.indisvalid, exists (select 1 from pg_inherits h join pg_class p on"
+                   " p.oid = h.inhparent where h.inhrelid = c.oid and p.relname = 'ix_bars_1d_day')"
+                   " from pg_index i join pg_class c on c.oid = i.indexrelid"
+                   " join pg_class t on t.oid = i.indrelid where c.relname like 'bars_1d%day_idx'")
+    parts = {r[0] for r in await q("select c.relname from pg_inherits i join pg_class c on c.oid = i.inhrelid"
+                                   " join pg_class p on p.oid = i.inhparent where p.relname = 'bars_1d'")}
+    assert {"bars_1d_y2015", "bars_1d_default"} <= parts
+    rows = await q(day_indexes)
+    assert {r[0] for r in rows} == {f"{p}_day_idx" for p in parts} and all(r[1] and r[2] for r in rows)
+    assert await q("select indisvalid from pg_index i join pg_class c on c.oid = i.indexrelid"
+                   " where c.relname = 'ix_bars_1d_day'") == [(True,)]
+
+    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0086")
+    assert await q(day_indexes) == []
+    assert await q("select 1 from pg_class where relname = 'ix_bars_1d_day'") == []
+
+    # half way: one partition's index there, another invalid (a concurrent build that failed), none attached
+    engine = make_engine(fresh_db)
+    async with engine.begin() as conn:
+        await conn.execute(text("create index bars_1d_y2015_day_idx on bars_1d_y2015 (day)"))
+        await conn.execute(text("create index bars_1d_y2016_day_idx on bars_1d_y2016 (day)"))
+        await conn.execute(text("update pg_index set indisvalid = false where indexrelid ="
+                                " 'bars_1d_y2016_day_idx'::regclass"))
+    await engine.dispose()
+    await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
+    rows = await q(day_indexes)
+    assert {r[0] for r in rows} == {f"{p}_day_idx" for p in parts} and all(r[1] and r[2] for r in rows)
+    assert await q("select indisvalid from pg_index i join pg_class c on c.oid = i.indexrelid"
+                   " where c.relname = 'ix_bars_1d_day'") == [(True,)]

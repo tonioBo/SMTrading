@@ -1,3 +1,4 @@
+import { SEARCH_DEBOUNCE_MS, useDebounced } from "@/lib/useDebounced";
 /**
  * «Elaborazioni GPU» (admin only): the jobs that run on the GPU of the home PC. Today one, the local model reading the
  * news (classification every 15 minutes, the sentinel on the real holdings, the nightly backfill); later jobs get
@@ -132,6 +133,14 @@ const SWITCHES: Record<GpuSwitch | UmoreSwitch, { label: string; on: string; off
     what: "Il computer di casa trascrive le conference call sui risultati in coda e il modello locale ne fa una scheda "
       + "per gli agenti (uso 8). Serve anche il modello del lavoro «Riassunto delle conference call»: senza, non parte.",
   },
+  notizie_sera: {
+    label: "Notizie gravi della sera",
+    on: "Mandare la sera le notizie gravi sui titoli che non abbiamo?",
+    off: "Smettere di mandare la sera le notizie gravi sui titoli che non abbiamo?",
+    what: "Alle 22:15 un solo messaggio Telegram silenzioso con le notizie gravi di importanza 3 della giornata sui "
+      + "titoli né in portafoglio né in osservazione sui conti reali, ogni fatto una volta; nessun messaggio se non "
+      + "ce ne sono. Solo informazione: gli avvisi sui nostri titoli restano come sono. Non usa il modello.",
+  },
 };
 
 const BLIND: Record<GpuStatus["sentinella"]["cieca"], { label: string; tone: StatusTone }> = {
@@ -151,7 +160,8 @@ function Row({ label, children, testId }: { label: string; children: ReactNode; 
 
 function SwitchLine({ name, s, onAsk }: { name: GpuSwitch | UmoreSwitch; s: GpuStatus; onAsk: (n: GpuSwitch | UmoreSwitch, on: boolean) => void }) {
   const on = Boolean(s.interruttori[name as keyof GpuSwitches]);
-  const disabled = name !== "modello" && !s.interruttori.modello;
+  // the evening news read what is already stored: they do not need the model switched on
+  const disabled = name !== "modello" && name !== "notizie_sera" && !s.interruttori.modello;
   return (
     <label className="flex items-center gap-2 text-sm">
       <Switch checked={on} disabled={disabled} onCheckedChange={(v) => onAsk(name, v)} aria-label={SWITCHES[name].label} />
@@ -214,7 +224,10 @@ function NewsLine({ n }: { n: GpuNotizia }) {
 function NewsTable() {
   const [filters, setFilters] = useState<GpuNewsFilters>({});
   const [pages, setPages] = useState<number[]>([]);
-  const q = useGpuNews({ ...filters, prima_di: pages.at(-1) });
+  // the text and the symbol are typed: one request when the typing stops (revisione 15/12, 2·M5)
+  const text = useDebounced(filters.q, SEARCH_DEBOUNCE_MS);
+  const simbolo = useDebounced(filters.simbolo, SEARCH_DEBOUNCE_MS);
+  const q = useGpuNews({ ...filters, q: text, simbolo, prima_di: pages.at(-1) });
   const set = (k: keyof GpuNewsFilters) => (e: { target: { value: string } }) => {
     setPages([]);
     setFilters((f) => ({ ...f, [k]: e.target.value || undefined }));
@@ -266,7 +279,8 @@ function NewsTable() {
           </div>
         </div>
         {q.isLoading && <p className="text-sm text-muted">Caricamento…</p>}
-        {!q.isLoading && items.length === 0 && <p className="text-sm text-muted">Nessuna notizia classificata.</p>}
+        {q.isError && <p className="text-sm text-loss" role="alert">Impossibile leggere le notizie classificate: riprova tra poco.</p>}
+        {!q.isLoading && !q.isError && items.length === 0 && <p className="text-sm text-muted">Nessuna notizia classificata.</p>}
         <ul>{items.map((n) => <NewsLine key={n.id} n={n} />)}</ul>
         <div className="flex gap-2">
           {pages.length > 0 && <Button variant="outline" size="sm" onClick={() => setPages((p) => p.slice(0, -1))}>Più recenti</Button>}
@@ -315,7 +329,7 @@ export default function ElaborazioniGpu() {
             <CardHeader><CardTitle>Notizie lette dal modello locale</CardTitle></CardHeader>
             <CardContent className="space-y-4">
               <div className="flex flex-wrap gap-x-6 gap-y-2">
-                {(Object.keys(SWITCHES) as (GpuSwitch | UmoreSwitch)[]).filter((n) => n !== "ripasso" || s.interruttori.ripasso !== undefined).map((n) => (
+                {(Object.keys(SWITCHES) as (GpuSwitch | UmoreSwitch)[]).filter((n) => (n !== "ripasso" && n !== "notizie_sera") || s.interruttori[n] !== undefined).map((n) => (
                   <SwitchLine key={n} name={n} s={s} onAsk={(name, on) => setAsking({ name, on })} />
                 ))}
               </div>

@@ -194,6 +194,7 @@ export default function Agents() {
     {
       key: "name",
       header: "Nome",
+      primary: true, // the card's title on the phone (revisione 15/12, 1·M5)
       sortValue: (a) => a.name,
       cell: (a) => (
         <Link to={`/agenti/${a.id}`} className="font-medium hover:underline">
@@ -267,7 +268,7 @@ export default function Agents() {
       {isError && <p className="mb-4 text-loss">Impossibile caricare gli agenti</p>}
       <Card>
         <CardContent className="pt-6">
-          <DataTable aria-label="Agenti" columns={columns} rows={data} rowKey={(a) => a.id} loading={isLoading} empty="Nessun agente" />
+          <DataTable aria-label="Agenti" columns={columns} rows={data} rowKey={(a) => a.id} loading={isLoading} empty="Nessun agente" failed={isError} />
         </CardContent>
       </Card>
       <ToolsByRole />

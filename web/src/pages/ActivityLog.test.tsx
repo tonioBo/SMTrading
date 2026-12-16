@@ -219,3 +219,16 @@ describe("ActivityLog", () => {
     expect(requests).toEqual([]);
   });
 });
+
+describe("ActivityLog · revisione 15/12 (1·M7)", () => {
+  it("waits for the typing to stop before searching by email", async () => {
+    const user = userEvent.setup();
+    renderApp("/registro-attivita");
+    const field = await screen.findByLabelText("Utente");
+    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
+    requests = [];
+    await user.type(field, "anna");
+    await waitFor(() => expect(requests.map((u) => u.searchParams.get("email"))).toEqual(["anna"]));
+  });
+});
+

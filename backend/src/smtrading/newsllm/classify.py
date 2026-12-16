@@ -18,6 +18,11 @@ the provider's tags and the catalog (`rules.verify_symbol`; on an analyst's rati
 once: the remaining news stay in the queue for the next one. Every request goes through the connector
 (`datasources.gateway`: off = nothing done, rate limit, health, the river's pulse).
 
+A reading whose Italian texts (motivo, riassunto) hold CJK characters (`prompt.foreign`, E9: «Un漏洞 su Coinbase»)
+is asked once more with the reminder `prompt.ITALIAN_ONLY`; a second foreign answer, or one that cannot be read or is
+refused, keeps the first reading with its foreign texts dropped (null). The model unreachable on the second asking
+ends the batch as usual (the news item stays in the queue).
+
 A news story told by several sources with the same headline is one `news_items` row (`title_key` is unique), so it is
 read once."""
 
@@ -235,6 +240,23 @@ async def _texts(session: AsyncSession, ids: list[int]) -> dict[int, str]:
     return {i: t[:limit] for i, t in rows}
 
 
+async def _in_italian(src: LocalLlm, news: NewsRow, tags: list[str], testo: str | None,
+                      card: prompt.Card) -> prompt.Card:
+    """E9: a card with CJK characters in its Italian texts, asked once more with the reminder; still foreign (or not
+    readable, or refused): the first card without its foreign texts. LlmUnavailable / SMTError leave to the caller."""
+    try:
+        text, _ = await src.chat(prompt.request_body(src.model, news.title, tags, testo, italian_only=True))
+        again = prompt.parse_answer(text)
+    except (LlmRejected, ValueError):
+        again = None
+    if again is not None and not prompt.foreign(again):
+        log.info("news %s: reading asked again in Italian (CJK characters in the first)", news.id)
+        return again
+    log.info("news %s: CJK characters in the Italian texts twice, dropped", news.id)
+    return dataclasses.replace(card, riassunto="" if prompt.has_cjk(card.riassunto) else card.riassunto,
+                               motivo="" if prompt.has_cjk(card.motivo) else card.motivo)
+
+
 async def _read_one(sm, src: LocalLlm, news: NewsRow, version: str, out: BatchResult,
                     testo: str | None = None) -> None:
     """Asks and stores one news item; LlmUnavailable / SMTError leave to the caller."""
@@ -257,6 +279,8 @@ async def _read_one(sm, src: LocalLlm, news: NewsRow, version: str, out: BatchRe
         await _store(sm, {**base, "esito": "errore", "errore": f"risposta non valida: {e}"[:300]})
         out.errors += 1
         return
+    if prompt.foreign(card):
+        card = await _in_italian(src, news, tags, testo, card)
     async with sm() as s:
         verified, catalog = await _resolve(s, card, tags, news.title)
     titoli, dropped = rules.verify_titoli(card.titoli, verified, card.direzione, card.simbolo, tags,

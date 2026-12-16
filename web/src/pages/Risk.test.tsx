@@ -298,3 +298,82 @@ describe("Risk «Blocco aperture»", () => {
     await waitFor(() => expect(success).toHaveBeenCalledWith("Blocco aperture attivato (2 ordini annullati)"));
   });
 });
+
+describe("Risk · revisione 15/12 (2·G1): a profile of a real account changes only after a summary", () => {
+  const r1 = {
+    id: "r1", name: "U · Reale USA", max_order_notional_eur: "500", max_position_pct: "20", max_daily_loss_pct: "3",
+    max_daily_loss_eur: null, allowed_symbols: [], allowed_asset_classes: [], allowed_markets: [], short_allowed: false,
+    description: "conto vero", day_close_limit_margin_pct: "0.5", portfolios_count: 1,
+  };
+  let patches: unknown[] = [];
+  function useProfile(portfolios: object[]) {
+    patches = [];
+    server.use(
+      http.get("*/api/risk-profiles", () => HttpResponse.json([r1])),
+      http.get("*/api/portfolios", () => HttpResponse.json(portfolios)),
+      http.patch("*/api/risk-profiles/r1", async ({ request }) => {
+        const b = await request.json();
+        patches.push(b);
+        return HttpResponse.json({ ...r1, ...(b as object) });
+      }),
+    );
+  }
+
+  it("shows before → after, the real portfolios and a removed limit in red, then saves", async () => {
+    useProfile([{ id: "rea", name: "Portafoglio Reale USA", risk_profile_id: "r1", mode: "reale", live_state: "armed" }]);
+    const user = userEvent.setup();
+    renderApp("/rischio");
+    await user.click(await screen.findByRole("button", { name: "Modifica U · Reale USA" }));
+    const dialog = await screen.findByRole("dialog");
+    const notional = within(dialog).getByLabelText("Controvalore massimo per ordine (EUR)");
+    await user.clear(notional);
+    await user.type(notional, "600");
+    await user.clear(within(dialog).getByLabelText("Perdita giornaliera massima (%)"));
+    await user.click(within(dialog).getByRole("button", { name: "Salva" }));
+
+    const review = await screen.findByRole("region", { name: "Riepilogo delle modifiche" });
+    expect(patches).toEqual([]);
+    expect(review).toHaveTextContent("Portafoglio Reale USA");
+    const rows = within(review).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringMatching(/Controvalore massimo per ordine \(EUR\).*500.*→.*600/),
+      expect.stringMatching(/Perdita giornaliera massima \(%\).*3.*→.*nessun limite.*LIMITE TOLTO/),
+    ]);
+    expect(within(review).getByText(/LIMITE TOLTO/)).toHaveClass("text-loss");
+
+    await user.click(within(dialog).getByRole("button", { name: "Indietro" }));
+    expect(within(dialog).getByLabelText("Controvalore massimo per ordine (EUR)")).toHaveValue("600");
+    await user.click(within(dialog).getByRole("button", { name: "Salva" }));
+    await user.click(await within(dialog).findByRole("button", { name: "Conferma e salva" }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toMatchObject({ max_order_notional_eur: "600", max_daily_loss_pct: null, max_position_pct: "20" });
+  });
+
+  it("asks also on a simulated profile when a limit is removed", async () => {
+    useProfile([]);
+    const user = userEvent.setup();
+    renderApp("/rischio");
+    await user.click(await screen.findByRole("button", { name: "Modifica U · Reale USA" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.clear(within(dialog).getByLabelText("Posizione massima (% equity)"));
+    await user.click(within(dialog).getByRole("button", { name: "Salva" }));
+    const review = await screen.findByRole("region", { name: "Riepilogo delle modifiche" });
+    expect(review).toHaveTextContent(/LIMITE TOLTO/);
+    expect(review).not.toHaveTextContent(/denaro reale/);
+    expect(patches).toEqual([]);
+  });
+
+  it("saves at once a profile of no real account without a removed limit", async () => {
+    useProfile([]);
+    const user = userEvent.setup();
+    renderApp("/rischio");
+    await user.click(await screen.findByRole("button", { name: "Modifica U · Reale USA" }));
+    const dialog = await screen.findByRole("dialog");
+    const notional = within(dialog).getByLabelText("Controvalore massimo per ordine (EUR)");
+    await user.clear(notional);
+    await user.type(notional, "450");
+    await user.click(within(dialog).getByRole("button", { name: "Salva" }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(screen.queryByRole("region", { name: "Riepilogo delle modifiche" })).not.toBeInTheDocument();
+  });
+});

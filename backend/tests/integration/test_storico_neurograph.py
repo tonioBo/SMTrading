@@ -297,3 +297,126 @@ async def test_empty_price_days_start_at_the_first_collected_day(env):
     async with sm() as s:
         assert await ng.first_day(s, "prezzi", NIGHT) == DAY
         assert await ng.plan(s, "prezzi", NIGHT, 10) == [(date(2026, 12, 1), 1), (DAY, 1)]
+
+
+# --- the reads of the price days (revisione velocità 15/12/2026) ----------------------------------------------------
+
+# the read of a minute day before 15/12/2026: the payload sent to Sestante must stay byte for byte the same
+OLD_1M = ("SELECT symbol, ts, open, high, low, close, volume, provider FROM bars_1m WHERE ts >= :a AND ts < :b "
+          "ORDER BY ts, symbol")
+OLD_1D = ("SELECT symbol, day, ts, open, high, low, close, volume, provider FROM bars_1d WHERE day = :d "
+          "ORDER BY symbol")
+OLD_DAYS = "SELECT DISTINCT day FROM bars_1d WHERE day >= :a AND day <= :b"
+
+
+def _statements(sm):
+    """The SQL the engine of `sm` runs from now on (a list filled as it goes)."""
+    from sqlalchemy import event
+    seen: list[str] = []
+    event.listen(sm.kw["bind"].sync_engine, "before_cursor_execute",
+                 lambda conn, cursor, stmt, params, context, many: seen.append(stmt))
+    return seen
+
+
+async def _fill_minutes(sm, days):
+    """Minute bars of several symbols written symbol by symbol (the backfill's order, the rows out of time order),
+    one only from the ticks (no backfill row), with equal timestamps across symbols and a null volume."""
+    async with sm() as s:
+        for sym in ("ZZZ", "AAPL", "BTC-USD", "MSFT", "EUR-TICKS"):
+            for d in days:
+                for i in range(0, 50, 7):
+                    t = datetime(d.year, d.month, d.day, 14, 30, tzinfo=UTC) + timedelta(minutes=i)
+                    await s.execute(text(
+                        "INSERT INTO bars_1m (symbol, ts, open, high, low, close, volume, provider) "
+                        "VALUES (:s, :t, :o, 2.5, 0.25, 1.125, :v, :p) ON CONFLICT DO NOTHING"),
+                        {"s": sym, "t": t, "o": 1 + i / 100, "v": None if sym == "EUR-TICKS" else i * 10,
+                         "p": "ticks" if sym == "EUR-TICKS" else "alpaca"})
+        await s.commit()
+
+
+async def _old_body(sm, tipo, sql, params):
+    async with sm() as s:
+        rows = (await s.execute(text(sql), params)).all()
+    return b"\n".join(ng.encode_batch(tipo, rows)), len(rows)
+
+
+@pytest.mark.parametrize("day", [date(2026, 11, 27), date(2021, 5, 3)])  # a month partition; the default one
+async def test_minute_day_payload_is_byte_identical_and_read_by_symbol(env, day):
+    """The 1m day is read through the primary key (symbol, ts), symbol by symbol (the BRIN on ts is useless: the
+    rows are not in time order), and the payload sent is byte for byte the one of the old read (Sestante's
+    contract unchanged), for a day in a month partition and one in the default partition."""
+    sm, _ = env
+    await _fill_minutes(sm, [day, day + timedelta(days=1), day - timedelta(days=1)])
+    a, b = ng._bounds(day)
+    want, n = await _old_body(sm, "1m", OLD_1M, {"a": a, "b": b})
+    assert n == 5 * 8
+    seen = _statements(sm)
+    fake = Fake()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(fake)) as http:
+        r = await ng.send_day(sm, http, Settings.neurograph_export_url, "k", "1m", day, 1)
+    assert r.status == "confirmed" and r.rows == n
+    assert len(fake.requests) == 1 and fake.requests[0].content == want
+    read = [q for q in seen if "FROM bars_1m" in q and "ORDER BY ts, symbol" in q]
+    assert len(read) == 1 and "symbol = ANY" in read[0]
+    assert any("enable_seqscan" in q for q in seen) and any("enable_bitmapscan" in q for q in seen)
+    # in parts too: the same bytes, split
+    fake = Fake()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(fake)) as http:
+        await ng.send_day(sm, http, Settings.neurograph_export_url, "k", "1m", day, 1, part_bytes=700)
+    assert len(fake.requests) > 1 and b"\n".join(q.content for q in fake.requests) == want
+
+
+async def test_daily_day_payload_is_byte_identical(env):
+    sm, _ = env
+    async with sm() as s:
+        for sym in ("ZZZ", "BRK.B", "AAA"):
+            await s.execute(text(
+                "INSERT INTO bars_1d (symbol, day, ts, open, high, low, close, volume, provider) "
+                "VALUES (:s, :d, :t, 1.10, 2, 0.5, 1.5, NULL, 'yahoo')"),
+                {"s": sym, "d": DAY, "t": datetime(2026, 11, 30, 5, tzinfo=UTC)})
+        await s.commit()
+    want, n = await _old_body(sm, "1d", OLD_1D, {"d": DAY})
+    fake = Fake()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(fake)) as http:
+        r = await ng.send_day(sm, http, Settings.neurograph_export_url, "k", "1d", DAY, 1)
+    assert r.rows == n == 5 and fake.requests[0].content == want
+
+
+async def test_daily_days_without_a_full_scan(env):
+    """`plan` for 1d finds the days with bars without `SELECT DISTINCT day` (a full read of every year's
+    partition at every pass): the same days, across partitions and years, gaps included."""
+    sm, _ = env
+    days = [date(2015, 1, 2), date(2015, 12, 31), date(2016, 1, 4), date(2019, 7, 1), date(2026, 11, 27)]
+    async with sm() as s:
+        for d in days:
+            await s.execute(text(
+                "INSERT INTO bars_1d (symbol, day, ts, open, high, low, close, volume, provider) "
+                "VALUES ('AAPL', :d, :t, 1, 2, 0.5, 1.5, 100, 'alpaca') ON CONFLICT DO NOTHING"),
+                {"d": d, "t": datetime(d.year, d.month, d.day, 5, tzinfo=UTC)})
+        await s.commit()
+        last = date(2026, 11, 30)
+        want = set((await s.scalars(text(OLD_DAYS), {"a": ng.FIRST_1D, "b": last})).all())
+        assert await ng.days_with_bars_1d(s, ng.FIRST_1D, last) == want
+        assert await ng.days_with_bars_1d(s, date(2015, 12, 31), date(2019, 7, 1)) == {
+            date(2015, 12, 31), date(2016, 1, 4), date(2019, 7, 1)}
+    seen = _statements(sm)
+    async with sm() as s:
+        planned = await ng.plan(s, "1d", NIGHT, 100)
+    assert [d for d, _ in planned] == sorted(want, reverse=True)
+    assert not any("DISTINCT day" in q for q in seen)
+
+
+async def test_new_daily_partitions_get_the_day_index(env):
+    """The index on bars_1d(day) is on the parent: a year partition created later (the worker's `year_ddl`) gets
+    it too, and a day is read through it."""
+    sm, _ = env
+    async with sm() as s:
+        await s.execute(text(partitions.year_ddl("bars_1d", 2031)))
+        await s.commit()
+        names = set((await s.scalars(text(
+            "SELECT indexrelid::regclass::text FROM pg_index WHERE indrelid = 'bars_1d_y2031'::regclass"))).all())
+        assert "bars_1d_y2031_day_idx" in names or any(n.endswith("_day_idx") for n in names), names
+        parent = (await s.execute(text(
+            "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+            "WHERE c.relname = 'ix_bars_1d_day'"))).scalar_one()
+        assert parent is True

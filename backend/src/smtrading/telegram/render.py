@@ -12,6 +12,10 @@ from zoneinfo import ZoneInfo
 from smtrading.activity.models import Activity
 
 PREFIX = {"critical": "🔴 ", "warning": "🟠 ", "executed": "🟢 ", "info": ""}
+# the first words of every order, fill or alert message of a portfolio without real money (a
+# «Ricerca · …» trial, a Laboratorio trial, a twin, a test portfolio): owner 14/12, a simulated
+# PGR buy read as real. The real-money ones start with «🔴 REALE» (brokers.live.protect).
+SIMULATED_HEAD = "🧪 SIMULATO · "
 MAX_LEN = 4096
 
 TITLES = {
@@ -58,11 +62,12 @@ def title_for(type_: str) -> str:
 
 
 def render_activity(a: Activity, names: Names, tz: str,
-                    extra: list[str] | None = None) -> str:
+                    extra: list[str] | None = None, *, simulated: bool = False) -> str:
     """`{prefix}{title} — {portfolio}\\n{summary}\\n{extra…}\\nAgente: {name} · {HH:MM}`;
     lines (or parts) without data are left out. `extra`: the fill details (strategy,
-    stop/target, risk at stop) of `telegram.details.fill_lines`."""
-    head = f"{PREFIX.get(a.level, '')}{title_for(a.type)}"
+    stop/target, risk at stop) of `telegram.details.fill_lines`. `simulated`: a portfolio
+    without real money, the first line starts with SIMULATED_HEAD."""
+    head = f"{SIMULATED_HEAD if simulated else ''}{PREFIX.get(a.level, '')}{title_for(a.type)}"
     portfolio = names.portfolios.get(a.portfolio_id) if a.portfolio_id else None
     if portfolio:
         head += f" — {portfolio}"

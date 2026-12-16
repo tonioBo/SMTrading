@@ -2,7 +2,7 @@
 
 Applicata il 03/12/2026 (§C23).
 
-**Da approvare** da Matteo prima della pubblicazione: ramo `legame-mercato`, chiesto da Luca il 02/12/2026. Questo file
+Era da approvare da Matteo prima della pubblicazione (ora applicata, vedi sopra): ramo `legame-mercato`, chiesto da Luca il 02/12/2026. Questo file
 **non** viene caricato come istruzione (il caricamento prende solo `README.md`, `00-regole-comuni.md`, i file
 `NN-<ruolo>.md` e l'appendice): le righe sotto entrano nei file solo dopo il sì, insieme alla messa in linea ad agenti fermi.
 Gli strumenti sono già nel catalogo del ramo e funzionano anche senza queste righe; nessuna istruzione, decisione, ordine o

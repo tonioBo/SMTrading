@@ -38,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from smtrading.common.errors import SMTError
 from smtrading.connectors.service import record_health
 from smtrading.datasources import gateway
-from smtrading.newsllm import settings
+from smtrading.newsllm import serale, settings
 from smtrading.newsllm.alerts import sentinel_alerts
 from smtrading.newsllm.classify import BatchResult, classify_batch
 from smtrading.newsllm.client import LocalLlm
@@ -116,6 +116,7 @@ class NewsLlmJob:
         async with self._sm() as s:
             sw = await settings.load_switches(s)
             state = await settings.load_state(s)
+        await self._evening(now, sw)
         if not sw[settings.MASTER]:
             if state.get("unreachable_since"):  # switched off: not «blind», nothing to tell
                 state["unreachable_since"] = None
@@ -173,6 +174,16 @@ class NewsLlmJob:
             await settings.save_state(s, state)
             await s.commit()
         return result
+
+    async def _evening(self, now: datetime, sw: dict[str, bool]) -> None:
+        """E10: the evening message of the grave news on titles not ours (`serale`; the master switch not needed)."""
+        try:
+            async with self._sm() as s:
+                if await serale.send(s, self._redis, now, on=sw.get(serale.SWITCH, False)):
+                    log.info("evening news: message queued")
+                await s.commit()
+        except Exception:  # never stops the model's work
+            log.warning("evening news: not sent", exc_info=True)
 
     @staticmethod
     def _night(state: dict[str, Any], key: str, res: BatchResult, now: datetime) -> None:

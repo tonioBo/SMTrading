@@ -12,7 +12,7 @@ container only searches). Every TICK_S:
 import asyncio
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -36,6 +36,7 @@ log = logging.getLogger("smtrading.ricerca")
 
 TICK_S = 300
 JOB_RAPPORTO = "ricerca.rapporto"
+CATCHUP_NIGHTS = 2  # review 15/12: the nights before last night still reported when they never were
 SOURCE = "system:ricerca"
 CATEGORY = "ricerca"
 
@@ -111,19 +112,39 @@ class RicercaJob:
         return out
 
     async def _rapporto(self, now: datetime) -> bool:
+        """From RAPPORTO, the report of last night, and (review 15/12) of the CATCHUP_NIGHTS before it never
+        reported (a worker off that morning), oldest first, each once."""
         local = now.astimezone(soglie.ROMA)
         if local.time() < soglie.RAPPORTO:
             return False
-        notte = local.date() - timedelta(days=1)
+        yesterday = local.date() - timedelta(days=1)
+        sent = False
+        for back in range(CATCHUP_NIGHTS, -1, -1):
+            sent = await self._rapporto_di(yesterday - timedelta(days=back), now, latest=back == 0) or sent
+        return sent
+
+    async def _rapporto_di(self, notte: date, now: datetime, *, latest: bool) -> bool:
         async with self._sm() as s:
             row = await s.get(RicercaNotte, notte)
-            if row is None or row.stato == "in_corso":
+            if row is None:
                 return False
+            if row.stato == "in_corso":
+                if soglie.in_finestra(now) and notte == soglie.notte_di(now):
+                    return False  # still running
+                # review 15/12: the `ricerca` container stopped in the window and came back after it: the night
+                # would stay «in_corso» for ever, without a report
+                row.stato = "interrotta"
+                row.fine = row.fine or now
+                note = (f"la notte non si è chiusa (servizio della ricerca fermo nella finestra?): segnata "
+                        f"interrotta il {now.astimezone(soglie.ROMA):%d/%m alle %H:%M}")
+                row.avvisi = [*(row.avvisi or []), note]
+                log.warning("ricerca notturna %s: left in corso after its window, marked interrotta", notte)
             if not await run_job_once(s, JOB_RAPPORTO, notte.isoformat()):
+                await self._commit(s)
                 return False
             candidate = list(await s.scalars(select(RicercaCandidata).where(RicercaCandidata.notte == notte)))
             proposte = list(await s.scalars(select(RicercaCandidata).where(
-                RicercaCandidata.proposta_at >= now - timedelta(days=1))))
+                RicercaCandidata.proposta_at >= now - timedelta(days=1)))) if latest else []
             text = rapporto.testo(row, candidate, row.scartate, proposte)
             for part, entities in split_message(text):
                 await enqueue(s, source=SOURCE, category=CATEGORY, level=ActivityLevel.info, text=part, entities=entities)

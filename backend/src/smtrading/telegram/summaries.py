@@ -1,6 +1,7 @@
 """Scheduled Telegram summaries, built by SMTrading itself (they arrive even when Paperclip
-is down): the night digest at 07:00, the daily summary at 18:00 and the weekly one on
-Friday at 18:30, local time (`get_settings().tz`).
+is down): the night digest at 07:00, the daily summary at 18:00 (since 15/12 covering from
+the previous daily, not from midnight) and the weekly one on Friday at 18:30, local time
+(`get_settings().tz`).
 
 Each is claimed once per local date in `job_runs` (jobs `telegram.digest`,
 `telegram.daily`, `telegram.weekly`), in the same transaction as its outbox rows, so a
@@ -118,7 +119,7 @@ class RankRow:
 
 
 async def ranking(session: AsyncSession, *, period: Literal["1d", "1w"], since: datetime,
-                  now: datetime) -> list[RankRow]:
+                  now: datetime, qs=None) -> list[RankRow]:
     """Every portfolio counted in the total and the real-money ones
     (`shown_portfolio_ids`): return and max drawdown of `period` (from
     `get_performance`), fills since `since`. The counted ones first, then the real-money
@@ -135,7 +136,7 @@ async def ranking(session: AsyncSession, *, period: Literal["1d", "1w"], since: 
     )).all())
     rows = []
     for pid, name in portfolios:
-        perf = await get_performance(session, pid, period, now=now)
+        perf = await get_performance(session, pid, period, now=now, qs=qs)
         rows.append(RankRow(name, perf["return_pct"], perf["max_drawdown_pct"],
                             trades.get(pid, 0), pid in real))
     rows.sort(key=lambda r: r.portfolio)
@@ -157,6 +158,17 @@ def _one_line(name: str) -> str:
     return " ".join(name.split())
 
 
+_PORTFOLIO_WORD = re.compile(r"^portafoglio\s+", re.IGNORECASE)
+
+
+def short_name(name: str) -> str:
+    """The name in the ranking's NAME_WIDTH (pure): one line, without a leading «Portafoglio» (owner 13/12: REA
+    and RIT both read «Portafoglio Reale»; now «Reale USA», «Reale Europa»), cut with «…» when still longer."""
+    one = _one_line(name)
+    short = _PORTFOLIO_WORD.sub("", one) or one
+    return short if len(short) <= NAME_WIDTH else short[:NAME_WIDTH - 1].rstrip() + "…"
+
+
 def ranking_table(rows: list[RankRow]) -> str:
     """A fixed-width table for a `pre` block (pure)."""
     def line(name: str, ret: str, dd: str, ops: str) -> str:
@@ -170,7 +182,7 @@ def ranking_table(rows: list[RankRow]) -> str:
     for i, r in enumerate(rows):
         if r.real and (i == 0 or not rows[i - 1].real):
             out.append(f"{label:^{width}}")
-        out.append(line(_one_line(r.portfolio)[:NAME_WIDTH], format_pct(r.return_pct),
+        out.append(line(short_name(r.portfolio), format_pct(r.return_pct),
                         format_pct(r.max_drawdown_pct), str(r.trades)))
     if not rows:
         out.append("(nessun portafoglio attivo)")
@@ -232,7 +244,7 @@ REMOVED_AGENT = "Agente rimosso"
 
 async def _decision_section(session: AsyncSession, kind: Kind, since: datetime,
                             now: datetime, zone: ZoneInfo) -> list[str]:
-    """«🧭 Decisioni di oggi (N)» (or «della settimana»), grouped by kind, decisions of
+    """«🧭 Decisioni dall'ultimo riepilogo (N)» (or «della settimana»), grouped by kind, decisions of
     portfolios not counted in the total (archived, `in_totals` false) left out, the
     real-money ones listed (`shown_portfolio_ids`); at most 15 lines, then «… e altre N». A decision whose
     agent row is gone is still listed, by «Agente rimosso»."""
@@ -245,7 +257,7 @@ async def _decision_section(session: AsyncSession, kind: Kind, since: datetime,
                    Decision.portfolio_id.in_(shown_portfolio_ids())))
         .order_by(Decision.created_at, Decision.id)
     )).all()
-    label = "di oggi" if kind == "daily" else "della settimana"
+    label = "dall'ultimo riepilogo" if kind == "daily" else "della settimana"
     if not rows:
         return [f"Decisioni {label}: nessuna"]
     out = [f"🧭 Decisioni {label} ({len(rows)})"]
@@ -306,17 +318,57 @@ async def build_digest(session: AsyncSession, now: datetime, *,
     return parts
 
 
-def _window(kind: Kind, now: datetime, zone: ZoneInfo) -> datetime:
+DAILY_AT = next(j.at for j in JOBS if j.name == "telegram.daily")
+DAILY_MAX_BACK = timedelta(days=7)  # a daily never reaches further back
+WEEKDAYS = ("lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica")
+
+
+async def _daily_since(session: AsyncSession, now: datetime, zone: ZoneInfo) -> datetime:
+    """Where the daily starts (review 15/12, it started at local midnight: the fills of the US session after 18:00
+    were in no summary): when the previous daily was sent (its `job_runs` claim of an earlier day, sent before the
+    23:00 cutoff; one claimed past it was skipped, so its day's 18:00), else 18:00 of the day before; never more
+    than DAILY_MAX_BACK ago."""
+    local = now.astimezone(zone)
+    fallback = datetime.combine(local.date() - timedelta(days=1), DAILY_AT, tzinfo=zone).astimezone(UTC)
+    from smtrading.risk.models import JobRun
+
+    prev = await session.scalar(
+        select(func.max(JobRun.ran_at)).where(JobRun.job == "telegram.daily",
+                                              JobRun.key < local.date().isoformat()))
+    since = fallback
+    if prev is not None and prev <= now:
+        p = prev.astimezone(zone)
+        since = (datetime.combine(p.date(), DAILY_AT, tzinfo=zone).astimezone(UTC)
+                 if p.time() >= CUTOFF else prev.astimezone(UTC))
+    return max(since, now - DAILY_MAX_BACK)
+
+
+async def _window(session: AsyncSession, kind: Kind, now: datetime, zone: ZoneInfo) -> datetime:
     if kind == "daily":
-        midnight = datetime.combine(now.astimezone(zone).date(), time(0), tzinfo=zone)
-        return midnight.astimezone(UTC)
+        return await _daily_since(session, now, zone)
     return now - timedelta(days=7)
+
+
+async def _late_news_lines(session: AsyncSession, redis, since: datetime, now: datetime,
+                           zone: ZoneInfo) -> list[str]:
+    """Review 15/12: the grave news on the real-money titles read when already older than the sentinel's 24 hours
+    (no alert went out): «TSLA · <title> (pubblicata 11/03 03:00, letta dopo 30 h)». Never stops the summary."""
+    from smtrading.newsllm.alerts import late_real_news
+
+    try:
+        rows = await late_real_news(session, redis, since=since, now=now)
+    except Exception:
+        log.warning("daily summary: late news unreadable", exc_info=True)
+        return []
+    lines = [f"{r.symbol} · {_one_line(r.title)[:160]} (pubblicata {r.published_at.astimezone(zone):%d/%m %H:%M}, "
+             f"letta dopo {int(r.delay.total_seconds() // 3600)} h)" for r in rows]
+    return _section("🗞 Notizie gravi arrivate in ritardo, senza avviso", lines)
 
 
 async def build_summary(session: AsyncSession, kind: Kind, now: datetime, *,
                         tz: str | None = None, qs=None, redis=None,
                         period_ends: bool = False) -> Parts:
-    """The daily (from local midnight) or weekly (last 7 days) summary: executed and
+    """The daily (from the previous daily, `_daily_since`) or weekly (last 7 days) summary: executed and
     rejected orders, critical and warning events, one «🎯» line per active goal
     (`goals.progress.summary_lines`), with `period_ends` (the scheduler's daily) the «🏁»
     lines of the goal periods just over (`period_end_lines`, each claimed once in this
@@ -327,7 +379,7 @@ async def build_summary(session: AsyncSession, kind: Kind, now: datetime, *,
     portfolios counted in the total and the real-money ones (`shown_portfolio_ids`) are
     counted and listed."""
     zone = ZoneInfo(tz or get_settings().tz)
-    since = _window(kind, now, zone)
+    since = await _window(session, kind, now, zone)
     live = or_(Activity.portfolio_id.is_(None),
                Activity.portfolio_id.in_(shown_portfolio_ids()))
     rows = list(await session.scalars(
@@ -356,8 +408,11 @@ async def build_summary(session: AsyncSession, kind: Kind, now: datetime, *,
     else:
         head = (f"📈 Riepilogo settimanale — {since.astimezone(zone):%d/%m}"
                 f"–{today:%d/%m/%Y}")
-    lines = [
-        head,
+    lines = [head]
+    if kind == "daily":
+        start = since.astimezone(zone)
+        lines.append(f"Dalle {start:%H:%M} di {WEEKDAYS[start.weekday()]} {start:%d/%m} a ora")
+    lines += [
         (f"Ordini eseguiti: {len(filled)} · rifiutati: {len(rejected)} · "
          f"eventi critici: {len(critical)} · avvisi: {len(warnings)}"),
     ]
@@ -372,12 +427,14 @@ async def build_summary(session: AsyncSession, kind: Kind, now: datetime, *,
     lines += _section(f"{PREFIX['warning']}Ordini rifiutati", rejected)
     lines += _section(f"{PREFIX['critical']}Eventi critici", critical)
     lines += _section(f"{PREFIX['warning']}Avvisi", warnings)
+    if kind == "daily":
+        lines += await _late_news_lines(session, redis, since, now, zone)
     lines.append("")
     lines += await _decision_section(session, kind, since, now, zone)
     period = "1d" if kind == "daily" else "1w"
-    lines += ["", "Classifica: rendimento e drawdown delle ultime 24 ore, operazioni di oggi"
+    lines += ["", "Classifica: rendimento e drawdown delle ultime 24 ore, operazioni dall'ultimo riepilogo"
               if kind == "daily" else "Classifica degli ultimi 7 giorni"]
-    table = ranking_table(await ranking(session, period=period, since=since, now=now))
+    table = ranking_table(await ranking(session, period=period, since=since, now=now, qs=qs))
     return split_message("\n".join(lines), table)
 
 

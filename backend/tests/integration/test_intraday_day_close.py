@@ -22,6 +22,7 @@ from smtrading.engine.service import PlaceOrderRequest, close_position, place_or
 from smtrading.events import discard_post_commit
 from smtrading.instruments.models import Instrument
 from smtrading.intraday.day_close import DayCloser
+from smtrading.marketdata.types import Quote
 from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.portfolios.service import create_portfolio
 from smtrading.seed import run_seed
@@ -164,10 +165,18 @@ async def test_auto_rules_portfolio_is_covered(sm, qs):
     assert len(orders) == 1 and orders[0].portfolio_id == pid and orders[0].qty == D(10)
 
 
+def _wide_old_trade(qs):
+    """A wide book whose last trade is an hour old on the test's clock: the limit rests (a
+    wide book with a fresh trade fills the limit at that trade at once, the processor's
+    rule, 15/12)."""
+    qs._quotes["AAPL"] = Quote("AAPL", D(95), D(105), D(100), CUTOFF, "fake",
+                               last_ts=CUTOFF - timedelta(hours=1))
+
+
 async def test_safety_limit_is_day_order(sm, qs):
     pid = await _portfolio(sm)
     await _buy(sm, qs, pid, 10, BOUGHT)
-    qs.set_quote("AAPL", D(95), D(105), D(100))
+    _wide_old_trade(qs)
     await _tick(sm, qs, CUTOFF)
     [o] = await _system_orders(sm)
     assert o.type == OrderType.limit and o.limit_price == D("99.50")
@@ -262,7 +271,7 @@ async def test_mixed_position_sells_only_day_qty(sm, qs):
 async def test_unfilled_alert_at_one_minute(sm, qs):
     pid = await _portfolio(sm)
     await _buy(sm, qs, pid, 10, BOUGHT)
-    qs.set_quote("AAPL", D(95), D(105), D(100))
+    _wide_old_trade(qs)
     await _tick(sm, qs, CUTOFF)
     await _tick(sm, qs, datetime(2026, 12, 1, 20, 59, 10, tzinfo=UTC))
     await _tick(sm, qs, datetime(2026, 12, 1, 20, 59, 40, tzinfo=UTC))

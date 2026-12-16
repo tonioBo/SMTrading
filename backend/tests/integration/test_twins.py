@@ -1,8 +1,9 @@
-"""«Gemelli senza agenti»: one hidden simulated twin per campaign portfolio runs the CEO's
-approved strategies of its original with the backtester's rules (closed daily bars,
-next-session orders through the order engine), idempotent per (twin, market, day); the
-comparison original against twin; the twins stay out of the totals, the goals, the
-summaries and the agents' reach (Review Focus 1-5 of the plan)."""
+"""The rules engine of the retired «Gemelli senza agenti» (`twins.evaluate`), still the engine of the Ricerca's and
+the Laboratorio's test portfolios: the approved strategies run with the backtester's rules (closed daily bars,
+next-session orders through the order engine), idempotent per (portfolio, market, day); a twin stays out of the
+totals, the summaries and the agents' reach (Review Focus 1-5 of the plan). 15/12: the provisioning
+(`twins-setup`), the comparison and the «Agenti contro regole» lines were removed with the twins: a twin is made
+here by hand (`make_twin`), as the 3 archived ones of 09/12 were."""
 
 import uuid
 from datetime import UTC, date, datetime, timedelta
@@ -25,14 +26,13 @@ from smtrading.instruments.market_hours import set_closures
 from smtrading.instruments.models import Instrument
 from smtrading.marketdata.types import Bar
 from smtrading.portfolios.models import Portfolio, total_portfolio_ids
+from smtrading.portfolios.prova import copy_fee_rules, free_name
 from smtrading.portfolios.service import create_portfolio, get_cash_balances
 from smtrading.risk.models import EquitySnapshot, JobRun, SnapshotKind
 from smtrading.seed import run_seed
 from smtrading.signals.service import approved_strategies
-from smtrading.twins.compare import NO_STRATEGY, comparison, weekly_line
 from smtrading.twins.core import JOB, SOURCE, coid, run_key
 from smtrading.twins.evaluate import cancel_stale_entries, evaluate, plans_for
-from smtrading.twins.setup import setup_text, setup_twins
 
 D = Decimal
 SYM = "AAPL"  # NASDAQ, USD
@@ -78,6 +78,21 @@ FALLING = list(range(200, 170, -1))  # RSI(2) near 0: rsi_reversion buys
 RISING = list(range(150, 180))  # RSI(2) 100: it sells
 
 
+async def make_twin(session, original: Portfolio, cash: Decimal) -> Portfolio:
+    """A twin as the retired `twins-setup` made it: hidden, simulated, outside the totals, exported to Sestante,
+    the original's fee rules copied."""
+    twin = await create_portfolio(
+        session, name=await free_name(session, f"Gemello · {original.name}"), initial_cash=cash,
+        base_currency=original.base_currency, slippage_bps=original.slippage_bps, timezone=original.timezone,
+        author_id="test", risk_profile_id=original.risk_profile_id)
+    twin.in_totals = False
+    twin.neurograph_export = True
+    twin.twin_of_id = original.id
+    await copy_fee_rules(session, original, twin)
+    await session.flush()
+    return twin
+
+
 class Env:
     def __init__(self, session):
         self.s = session
@@ -104,10 +119,7 @@ class Env:
         await self.s.flush()
         if strategy:
             await self.decision("STR-T1", "approvata")
-        [row] = await setup_twins(self.s, self.qs, now=AFTER_CLOSE)
-        assert row["esito"] == "creato"
-        self.twin = await self.s.scalar(
-            select(Portfolio).where(Portfolio.twin_of_id == self.original.id))
+        self.twin = await make_twin(self.s, self.original, D(10000))
         self.qs.set_bars(SYM, _bars(FALLING))
 
     def snapshot(self, p, ts, equity):
@@ -157,34 +169,24 @@ async def env(db_session):
     return e
 
 
-# -- provisioning ------------------------------------------------------------------------
+# -- the shared helpers (portfolios.prova) -------------------------------------------------
 
 
-async def test_setup_creates_one_hidden_simulated_twin_per_campaign_portfolio(env):
-    t, o = env.twin, env.original
-    assert t.name == f"Gemello · {o.name}" and t.twin_of_id == o.id
-    assert t.in_totals is False and t.neurograph_export is True and t.code is None
-    assert t.broker_link_id is None  # the simulated broker
-    assert (t.base_currency, t.risk_profile_id, t.slippage_bps) == (
-        o.base_currency, o.risk_profile_id, o.slippage_bps)
-    assert await get_cash_balances(env.s, t.id) == {"EUR": D(10000)}  # the original now
-    assert await env.s.scalar(select(func.count()).select_from(AgentPortfolio).where(
-        AgentPortfolio.portfolio_id == t.id)) == 0
-    [fee] = (await env.s.scalars(select(FeeRule).where(
-        FeeRule.scope_ref == str(t.id)))).all()
-    assert fee.name == f"{t.name} – Alpaca" and fee.pct == D("0.05")
-    # run again: nothing new, the line says so
-    rows = await setup_twins(env.s, env.qs, now=AFTER_CLOSE)
-    assert [r["esito"] for r in rows] == ["già presente"]
-    assert await env.s.scalar(select(func.count()).select_from(Portfolio).where(
-        Portfolio.twin_of_id == o.id)) == 1
-    text = setup_text(rows)
-    assert f"già presente: «{t.name}»" in text and "Gemelli creati: 0, già presenti: 1." in text
-    created = setup_text([{"esito": "creato", "gemello": "G", "originale": "O",
-                           "campagna": "C", "capitale": "10000.00", "valuta": "EUR",
-                           "commissioni copiate": 1, "nota": None}])
-    assert created.startswith("creato: «G» da «O» (C), capitale 10000.00 EUR")
-    assert setup_text([]).startswith("Nessun portafoglio")
+async def test_the_copied_fee_rules_and_the_free_name(db_session):
+    """The original's fee rules carry the copy's name; a name already taken (an archived twin) gets « (2)»."""
+    from smtrading.portfolios.models import PortfolioStatus
+    e = Env(db_session)
+    await e.setup()
+    [fee] = (await db_session.scalars(select(FeeRule).where(FeeRule.scope_ref == str(e.twin.id)))).all()
+    assert fee.name == f"{e.twin.name} – Alpaca" and fee.pct == D("0.05")
+    assert e.twin.broker_link_id is None and await get_cash_balances(db_session, e.twin.id) == {"EUR": D(10000)}
+    assert await db_session.scalar(select(func.count()).select_from(AgentPortfolio).where(
+        AgentPortfolio.portfolio_id == e.twin.id)) == 0
+    original = await create_portfolio(db_session, name=f"Orig {uuid.uuid4().hex[:6]}", initial_cash=D(500))
+    db_session.add(Portfolio(name=f"Gemello · {original.name}", twin_of_id=original.id,
+                             status=PortfolioStatus.archived, in_totals=False))
+    await db_session.flush()
+    assert await free_name(db_session, f"Gemello · {original.name}") == f"Gemello · {original.name} (2)"
 
 
 async def test_plans_take_only_the_originals_daily_supported_strategies(env):
@@ -278,48 +280,11 @@ async def test_held_position_is_kept_without_a_sell_signal(env):
 # -- Review Focus 4: no approved strategy, the twin stays in cash ------------------------
 
 
-async def test_no_approved_strategy_stays_in_cash_and_the_comparison_says_so(db_session):
+async def test_no_approved_strategy_stays_in_cash(db_session):
     e = Env(db_session)
     await e.setup(strategy=False)
     out = await e.evaluate()
     assert out.entries == [] and out.exits == [] and await e.orders() == []
-    e.snapshot(e.twin, datetime(2026, 11, 25, 21, tzinfo=UTC), D(10000))
-    e.snapshot(e.twin, datetime(2026, 11, 25, 22, tzinfo=UTC), D(10000))
-    await db_session.flush()
-    [row] = await comparison(db_session, [e.original], START,
-                             datetime(2026, 11, 26, tzinfo=UTC))
-    assert row["note"] == NO_STRATEGY and row["twin"]["strategies"] == []
-    assert (row["start_eur"], row["value_eur"], row["change_pct"]) == (
-        D("10000.00"), D("10150.00"), D("1.50"))
-    assert (row["twin"]["value_eur"], row["twin"]["change_pct"]) == (D("10000.00"), D("0.00"))
-    assert row["gap_pp"] == D("-1.50")
-    assert row["since"] == row["twin"]["since"] == datetime(2026, 11, 25, 21, tzinfo=UTC)
-    line = weekly_line(row)
-    assert line == (f"{e.original.name} — agenti +1,50% · regole 0,00% (−1,50 punti)"
-                    " dal 25/11 — senza strategie, in liquidità")
-
-
-async def test_comparison_starts_both_from_the_twins_start(env):
-    """The original's start is its value when the twin started (not the campaign start);
-    the campaign change stays as context."""
-    env.snapshot(env.original, datetime(2026, 11, 25, 20, tzinfo=UTC), D(10100))
-    env.snapshot(env.twin, datetime(2026, 11, 25, 21, tzinfo=UTC), D(10100))
-    env.snapshot(env.twin, datetime(2026, 11, 25, 22, 30, tzinfo=UTC), D(10201))
-    await env.s.flush()
-    [row] = await comparison(env.s, [env.original], START, datetime(2026, 11, 26, tzinfo=UTC))
-    assert (row["start_eur"], row["change_pct"]) == (D("10100.00"), D("0.50"))
-    assert row["since_campaign_pct"] == D("1.50")
-    assert (row["twin"]["start_eur"], row["twin"]["change_pct"]) == (D("10100.00"), D("1.00"))
-    assert row["gap_pp"] == D("0.50")
-
-
-async def test_comparison_without_a_twin(db_session):
-    await run_seed(db_session)
-    p = await create_portfolio(db_session, name=f"Solo {uuid.uuid4().hex[:6]}",
-                               initial_cash=D(1))
-    [row] = await comparison(db_session, [p], START, AFTER_CLOSE)
-    assert row["twin"] is None and row["note"] == "Gemello non ancora creato."
-    assert weekly_line(row).endswith("regole: gemello assente")
 
 
 # -- Review Focus 5: never in the totals, goals, summaries, agents' tools -----------------
@@ -346,14 +311,13 @@ async def test_twin_is_outside_totals_summaries_and_agents(env):
     # the weekly report: neither in the totals nor on the page of those left out
     inside, outside, real = await _ids(env.s)
     assert env.twin.id not in inside + outside + real
-    # the TV chart: the total and the portfolio list leave it out, it is only the twin of
-    # its original (owner 09/12: the chart lists the real-money portfolios only)
+    # the TV chart: the total and the portfolio list leave it out (owner 09/12: the chart lists the real-money
+    # portfolios only; 15/12: no twin beside its original any more)
     await link_real_money(env.s, env.original.id)
     body = await _chart_body(env.s, datetime(2026, 11, 26, 9, tzinfo=UTC))
     assert str(env.twin.id) not in [p["id"] for p in body["portfolios"]]
     [mine] = [p for p in body["portfolios"] if p["id"] == str(env.original.id)]
-    assert mine["twin"]["id"] == str(env.twin.id)
-    assert len(mine["twin"]["values"]) == len(body["days"])
+    assert "twin" not in mine
 
 
 async def test_twin_rows_skip_telegram_protection_and_leak_checks(env):
@@ -371,9 +335,10 @@ async def test_twin_rows_skip_telegram_protection_and_leak_checks(env):
 
 
 @pytest.mark.usefixtures("any_river")
-async def test_neurograph_export_and_flow_events_tag_the_twin(env):
-    """The river's mechanics on the simulated twin (owner 09/12, the river draws the
-    real-money portfolios only: see general_view.any_river)."""
+async def test_neurograph_export_tags_the_twin_and_the_river_does_not_draw_it(env):
+    """The export keeps `gemello_di` (Sestante's contract: the measure restarts when it appears); the river has no
+    twins' node since 15/12, so a twin's order is no event (owner 09/12, the river draws the real-money portfolios
+    only: see general_view.any_river)."""
     from smtrading.flow.events import collect_events
     from smtrading.neurograph.export import build_rows
 
@@ -393,47 +358,7 @@ async def test_neurograph_export_and_flow_events_tag_the_twin(env):
     assert fills and all(r["gemello_di"] == env.original.name for r in fills)
     events = await collect_events(env.s, since=o.created_at - timedelta(seconds=1),
                                   until=o.created_at + timedelta(seconds=1), limit=50)
-    [ev] = [x for x in events if x["id"] == f"twin:{o.id}"]
-    assert ev["path"] == ["db", "twins", "eng"] and ev["who"] == "twins"
-    assert ev["hops"] == ["strategie approvate", f"ordine acquisto {SYM}"]
-    assert ev["order_id"] == str(o.id) and ev["kind"] == "twin"
-
-
-async def test_weekly_report_lines_agents_against_rules(env):
-    from smtrading.telegram.weekly_report import agents_vs_rules, caption
-
-    env.snapshot(env.twin, datetime(2026, 11, 24, 12, tzinfo=UTC), D(10000))
-    env.snapshot(env.twin, datetime(2026, 11, 25, 22, tzinfo=UTC), D(9990))
-    await env.s.flush()
-    lines = await agents_vs_rules(env.s, datetime(2026, 11, 27, 21, tzinfo=UTC))
-    assert f"{env.original.name} — agenti +1,50% · regole −0,10% (−1,60 punti) dal 24/11" in lines
-    text = caption({"total": {"change_eur": D(1), "return_pct": D("0.1")},
-                    "from": date(2026, 11, 23), "to": date(2026, 11, 27),
-                    "weekly_goal": None, "agent_costs": {"cost_usd": D(1)},
-                    "agents_vs_rules": lines})
-    assert "Agenti contro regole (dalla partenza di ogni gemello" in text
-    assert text.endswith(lines[-1])
-
-
-async def test_setup_names_around_an_archived_twin(db_session):
-    """An archived portfolio already named «Gemello · X»: the new twin is «… (2)»."""
-    from smtrading.portfolios.models import PortfolioStatus
-    e = Env(db_session)
-    await run_seed(db_session)
-    e.ceo, _ = await agents.create_agent(db_session, f"CEO {uuid.uuid4().hex[:6]}")
-    original = await create_portfolio(db_session, name=f"Orig {uuid.uuid4().hex[:6]}",
-                                      initial_cash=D(500))
-    db_session.add(Portfolio(name=f"Gemello · {original.name}", twin_of_id=original.id,
-                             status=PortfolioStatus.archived, in_totals=False))
-    c = Campaign(name=f"C {uuid.uuid4().hex[:6]}", start_date=START,
-                 end_date=date(2026, 12, 22), status="attiva")
-    db_session.add(c)
-    await db_session.flush()
-    db_session.add(CampaignPortfolio(campaign_id=c.id, portfolio_id=original.id))
-    await db_session.flush()
-    [row] = await setup_twins(db_session, e.qs, now=AFTER_CLOSE)
-    assert row["esito"] == "creato" and row["gemello"] == f"Gemello · {original.name} (2)"
-    assert row["capitale"] == "500.00"
+    assert not [x for x in events if x["id"] == f"twin:{o.id}" or x.get("who") == "twins"]
 
 
 async def test_structural_guards_refuse_a_twin(env):

@@ -17,6 +17,8 @@ Switches (owner's request of 08/12: «la possibilità di accendere e spegnere»)
 - `prima_dei_conti` — the «prima dei conti» cards (smtrading.primadeiconti, use n. 7, 11/12), OFF;
   `prima_dei_conti_telegram` their Telegram message to Matteo, OFF.
 - `conference_call` — the results calls transcribed and summarised (smtrading.conferencecall, uso n. 8), OFF.
+- `notizie_sera` — E10 (owner 13/12): the evening silent message of the grave news on titles not ours
+  (`newsllm.serale`), ON by default; it reads the database only, so it works with the master off too.
 The others live in SWITCHES_KEY; a missing key is off, `podcast`'s on (SWITCH_DEFAULTS).
 
 State (STATE_KEY, written by `newsllm.job`, read by the portal, the system sentinel and «Lavori notturni»): plain
@@ -53,8 +55,8 @@ SWITCHES_KEY = "newsllm.switches"
 STATE_KEY = "newsllm.state"
 SWITCH_NAMES = ("classificazione", "sentinella", "recupero", "podcast", "podcast_ita", "podcast_usa", "ripasso",
                 "umore", "umore_avviso", "riassunti", "documenti", "documenti_ue", "prima_dei_conti",
-                "prima_dei_conti_telegram", "conference_call")
-SWITCH_DEFAULTS = {"podcast": True, "podcast_ita": True, "podcast_usa": True}
+                "prima_dei_conti_telegram", "conference_call", "notizie_sera")
+SWITCH_DEFAULTS = {"podcast": True, "podcast_ita": True, "podcast_usa": True, "notizie_sera": True}
 MASTER = "modello"
 MODELS_KEY = "newsllm.modelli"
 JOBS = ("classificazione", "podcast", "fonti_eu", "umore", "riassunti", "documenti", "prima_dei_conti", "conference_call")

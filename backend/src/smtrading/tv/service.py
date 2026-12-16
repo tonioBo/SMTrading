@@ -60,11 +60,11 @@ DEFAULT_SCREEN = "campaign"
 
 SCREENS: dict[str, str] = {
     "flow": "Fiume dei flussi",
-    "campaign": "Campagna e portafogli",
+    "campaign": "Conti reali",  # the key stays (saved TV choices, the DB check): 15/12, the campaign closed
     "health": "Salute e avvisi",
     "markets": "Mercati di oggi",
     "orders": "Ordini ed esecuzioni",
-    "campaign_chart": "Andamento della campagna",
+    "campaign_chart": "Andamento dei conti reali",
     "lab": "Sperimentatore",
 }
 ADMIN_SCREENS = frozenset({"flow"})  # the «Fiume dei flussi» page is for admins only

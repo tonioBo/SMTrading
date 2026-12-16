@@ -13,19 +13,18 @@ from smtrading.flow.pulses import Pulse
 END = datetime(2026, 12, 12, 21, 1, tzinfo=UTC)
 
 
-def test_ricerca_node_beside_the_twins():
+def test_ricerca_node_beside_the_rules():
     node = STATIC_NODES["ricerca"]
     assert node["label"] == "Ricerca notturna" and node["kind"] == "core" and node["column"] == 2
-    assert node["column"] == STATIC_NODES["twins"]["column"]
     order = list(STATIC_NODES)
-    assert order.index("ricerca") == order.index("twins") + 1  # drawn next to «Gemelli senza agenti»
+    assert order.index("ricerca") == order.index("rules") + 1  # 15/12: where «Gemelli senza agenti» was
     for words in ("commissioni", "portafogli di prova", "Telegram"):
         assert words in node["description"], words
 
 
 def test_ricerca_links():
     """Storico prezzi (daily bars) and Database (fee schedule, baskets; the night's results written back) → Ricerca;
-    Prezzi → Ricerca (the closed bars of the test portfolios, as the twins); Ricerca → Motore ordini (→ Simulato);
+    Prezzi → Ricerca (the closed bars of the test portfolios); Ricerca → Motore ordini (→ Simulato);
     Ricerca → Telegram (the morning report)."""
     for pair in (("sp", "ricerca"), ("db", "ricerca"), ("px", "ricerca"), ("ricerca", "eng"), ("eng", "sim"),
                  ("ricerca", "tg")):
@@ -51,7 +50,7 @@ def test_ricerca_night_route():
 def test_ricerca_pulses():
     bars = _pulse_event(Pulse(100, END, pulses.TWIN_BARS, ("ricerca",), "ok", 7))
     assert bars["path"] == ["px", "ricerca"] and bars["count"] == 7
-    assert _pulse_event(Pulse(100, END, pulses.TWIN_BARS, (), "ok", 7))["path"] == ["px", "twins"]
+    assert _pulse_event(Pulse(100, END, pulses.TWIN_BARS, (), "ok", 7)) is None  # 15/12: no twins node
     orders = _pulse_event(Pulse(100, END, pulses.RICERCA_ORD, (), "ok", 4))
     assert orders["path"] == ["ricerca", "eng"] and orders["hops"] == ["ordini di prova: 4"]
     assert orders["who"] == "ricerca"

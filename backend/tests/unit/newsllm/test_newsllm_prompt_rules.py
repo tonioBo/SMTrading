@@ -510,3 +510,28 @@ def test_verify_titoli_keeps_verified_drops_and_counts_the_rest():
     out, dropped = rules.verify_titoli((Titolo("NVDA", "principale", "neutra"), Titolo("MSFT", "principale", "neutra")),
                                        None, "neutra", "NVDA", [], "Microsoft news", catalog)
     assert out == [{"simbolo": "MSFT", "ruolo": "citato", "direzione": "neutra"}] and dropped == 0
+
+
+# -- E9: Chinese ideographs inside the Italian text (seen 13/12: «Un漏洞 su Coinbase») ------------------------------
+
+def test_has_cjk():
+    from smtrading.newsllm.prompt import has_cjk
+    assert has_cjk("Un漏洞 su Coinbase")
+    assert has_cjk("Coinbase贡献x402支付协议，属技术合作公告。")
+    assert has_cjk("prezzi データ")  # kana too
+    assert not has_cjk("Più società: perché è già così — «città» 3,5% €")
+    assert not has_cjk("") and not has_cjk(None)
+
+
+def test_foreign_card_and_italian_reminder():
+    import json
+
+    from smtrading.newsllm.prompt import ITALIAN_ONLY, foreign, parse_answer, request_body
+    raw = {"motivo": "Vulnerabilità", "riassunto": "Un漏洞 su Coinbase", "simbolo": "COIN", "titoli": [],
+           "tipo": "altro", "direzione": "negativa", "grave_negativa": True, "importanza": 3}
+    assert foreign(parse_answer(json.dumps(raw)))
+    assert foreign(parse_answer(json.dumps({**raw, "riassunto": "ok", "motivo": "potere di定价"})))
+    assert not foreign(parse_answer(json.dumps({**raw, "riassunto": "Una falla su Coinbase"})))
+    body = request_body("m", "Coinbase hack", ["COIN"], italian_only=True)
+    assert body["messages"][-1]["content"].endswith(ITALIAN_ONLY)
+    assert ITALIAN_ONLY not in request_body("m", "Coinbase hack", ["COIN"])["messages"][-1]["content"]

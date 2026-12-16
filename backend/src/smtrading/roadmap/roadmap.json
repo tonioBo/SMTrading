@@ -1,34 +1,6 @@
 {
   "updated": "2026-12-09",
-  "summary": "La campagna di dicembre si è chiusa in anticipo l'08/12: Matteo ha deciso di tenere solo i conti reali (Alpaca e eToro Italia) più il Laboratorio. Il 09/12 i portafogli di prova e i loro gemelli sono stati svuotati e archiviati, con le loro strategie, i blocchi e l'obiettivo «Mensile +5%». Da allora il portale, la TV, i report e Telegram mostrano solo i due conti reali, e Sestante riceve ogni notte i loro dati. Gli agenti lavorano solo sul denaro vero, senza un obiettivo numerico: far crescere i conti nel tempo, rischio prima di tutto. Le notizie sono lette da un modello sul computer di casa, che avvisa su Telegram se una notizia grave riguarda un titolo in portafoglio.",
-  "campaign": {
-    "name": "Campagna di dicembre",
-    "start": "2026-11-23",
-    "end": "2026-12-22",
-    "portfolios": [
-      {
-        "code": "AGG",
-        "name": "Portafoglio Alpaca",
-        "kind": "conto di prova Alpaca"
-      },
-      {
-        "code": "PRU",
-        "name": "Portafoglio eToro",
-        "kind": "conto demo eToro"
-      },
-      {
-        "code": "MOD",
-        "name": "Portafoglio Moderato",
-        "kind": "simulato"
-      }
-    ],
-    "goal": {
-      "label": "Mensile +5%",
-      "kind": "min",
-      "target_pct": "5",
-      "horizon": "month"
-    }
-  },
+  "summary": "La campagna di dicembre si è chiusa in anticipo l'08/12: Matteo ha deciso di tenere solo i conti reali (Alpaca e eToro Italia) più il Laboratorio. Il 09/12 i portafogli di prova e i loro gemelli sono stati svuotati e archiviati, con le loro strategie, i blocchi e l'obiettivo mensile della campagna. Da allora il portale, la TV, i report e Telegram mostrano solo i due conti reali, e Sestante riceve ogni notte i loro dati. Gli agenti lavorano solo sul denaro vero, senza un obiettivo numerico: far crescere i conti nel tempo, rischio prima di tutto. Le notizie sono lette da un modello sul computer di casa, che avvisa su Telegram se una notizia grave riguarda un titolo in portafoglio.",
   "go_no_go": "2026-12-23",
   "stages": [
     {
@@ -284,11 +256,11 @@
     {
       "id": "campagna-dicembre",
       "title": "Campagna di dicembre",
-      "status": "in_corso",
+      "status": "fatto",
       "owner": "smtrading",
       "start": "2026-11-23",
-      "end": "2026-12-22",
-      "what": "Un mese di lavoro vero degli agenti su tre portafogli: «AGG» sul conto di prova Alpaca, «PRU» sul conto demo eToro e «MOD» simulato da SMTrading. L'obiettivo comune è «Mensile +5%». Ogni problema finisce nel registro delle anomalie, ogni venerdì arriva la pagella e una volta a settimana c'è un'esercitazione.",
+      "end": "2026-12-08",
+      "what": "Due settimane di lavoro vero degli agenti su tre portafogli di prova: uno sul conto di prova Alpaca, uno sul conto demo eToro e uno simulato da SMTrading, con un obiettivo mensile comune. Ogni problema finiva nel registro delle anomalie, ogni venerdì arrivava la pagella e una volta a settimana c'era un'esercitazione. Chiusa in anticipo l'08/12: da allora SMTrading lavora solo sui conti reali.",
       "why": "È la prova generale prima del denaro vero. Si passa al reale solo se tutto regge senza sorprese, dal comportamento degli agenti al portale.",
       "items": [
         {
@@ -408,7 +380,7 @@
         {
           "title": "Strumenti degli agenti più tolleranti",
           "status": "fatto",
-          "detail": "Decisione di Matteo del 02/12. Gli agenti sbagliavano spesso la forma di una richiesta e la ripetevano: un simbolo solo dove ne serve un elenco, il lungo identificativo del portafoglio ricopiato male, gli indicatori scritti «in piano», numeri tra virgolette, la lista degli ordini senza portafoglio. Ora SMTrading accetta queste forme equivalenti: anche il codice del portafoglio (AGG) al posto dell'identificativo, se corrisponde a uno solo dei portafogli dell'agente; gli indicatori in tutte le forme usate; le barre di riscaldamento di un indicatore lungo (media a 200 giorni) aggiunte da sole, con una nota nella risposta. Ogni richiesta sbagliata riceve il nome del campo, il motivo e un esempio di richiesta corretta. I controlli di rischio e quelli sugli ordini non cambiano: un ordine ambiguo resta rifiutato. Le prove usano le richieste sbagliate vere degli ultimi 14 giorni. Da mettere in linea ad agenti fermi.",
+          "detail": "Decisione di Matteo del 02/12. Gli agenti sbagliavano spesso la forma di una richiesta e la ripetevano: un simbolo solo dove ne serve un elenco, il lungo identificativo del portafoglio ricopiato male, gli indicatori scritti «in piano», numeri tra virgolette, la lista degli ordini senza portafoglio. Ora SMTrading accetta queste forme equivalenti: anche il codice del portafoglio al posto dell'identificativo, se corrisponde a uno solo dei portafogli dell'agente; gli indicatori in tutte le forme usate; le barre di riscaldamento di un indicatore lungo (media a 200 giorni) aggiunte da sole, con una nota nella risposta. Ogni richiesta sbagliata riceve il nome del campo, il motivo e un esempio di richiesta corretta. I controlli di rischio e quelli sugli ordini non cambiano: un ordine ambiguo resta rifiutato. Le prove usano le richieste sbagliate vere degli ultimi 14 giorni. Da mettere in linea ad agenti fermi.",
           "refs": [
             "backend/src/smtrading/mcp/tolerance.py",
             "backend/src/smtrading/mcp/examples.py"
@@ -1068,7 +1040,7 @@
         {
           "title": "Obiettivo",
           "status": "prossimo",
-          "detail": "Non è un criterio di sicurezza: si riporta il risultato di «Mensile +5%».",
+          "detail": "Non è un criterio di sicurezza. Dall'08/12 non c'è più un obiettivo numerico: niente da riportare.",
           "refs": [],
           "date": "2026-12-23",
           "kind": "criterio",
@@ -1475,7 +1447,7 @@
           "status": "fatto",
           "kind": "lavoro",
           "owner": "smtrading",
-          "detail": "Decisione di Matteo dell'08/12, eseguita il 09/12: i conti demo Alpaca ed eToro, il Moderato e i tre gemelli sono stati svuotati, scollegati e archiviati. Sono state tolte anche le loro strategie, i diritti degli agenti, i blocchi delle aperture e l'obiettivo «Mensile +5%». Restano attivi solo i due conti reali e il Laboratorio.",
+          "detail": "Decisione di Matteo dell'08/12, eseguita il 09/12: i conti demo Alpaca ed eToro, il Moderato e i tre gemelli sono stati svuotati, scollegati e archiviati. Sono state tolte anche le loro strategie, i diritti degli agenti, i blocchi delle aperture e l'obiettivo mensile della campagna. Restano attivi solo i due conti reali e il Laboratorio.",
           "refs": [
             "backend/src/smtrading/portfolios/models.py"
           ]
@@ -1557,12 +1529,8 @@
       "meaning": "Portafoglio i cui ordini li esegue SMTrading stesso, senza broker."
     },
     {
-      "term": "AGG · PRU · MOD",
-      "meaning": "I codici dei tre portafogli della campagna: Alpaca (conto di prova), eToro (conto demo), Moderato (simulato)."
-    },
-    {
       "term": "Campagna",
-      "meaning": "Un periodo di prova con portafogli e obiettivi propri. Quella di dicembre va dal 23/11 al 22/12."
+      "meaning": "Un periodo di prova con portafogli e obiettivi propri. Quella di dicembre, iniziata il 23/11, si è chiusa in anticipo l'08/12."
     },
     {
       "term": "Go/no-go (sì/no)",

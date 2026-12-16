@@ -121,6 +121,9 @@ describe("Plancia", () => {
     const lab = screen.getByRole("region", { name: "Laboratorio" });
     expect(await within(lab).findByText("1 strategia in prova")).toBeInTheDocument();
     expect(within(lab).getByRole("link", { name: "Prova L7" })).toHaveAttribute("href", "/portafogli/lp7");
+    // revisione 15/12 (I1): the trial portfolios' euros are not real money
+    expect(within(lab).getByText("SIMULATO")).toBeInTheDocument();
+    expect(within(lab).getByText(/simulati, nessun denaro reale/)).toBeInTheDocument();
 
     const agenti = screen.getByRole("region", { name: "Agenti e Sestante" });
     expect(await within(agenti).findByText(/in attesa · sveglia programmata/)).toBeInTheDocument();

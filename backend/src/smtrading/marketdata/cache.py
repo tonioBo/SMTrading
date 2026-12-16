@@ -96,6 +96,7 @@ async def write_quote(redis, q: Quote, *, fetched_at: datetime | None = None,
         "provider": q.provider,
         "fetched_at": fetched.isoformat(),
         "suspect": q.suspect or "",  # always written: a good quote clears the mark
+        "last_ts": q.last_ts.isoformat() if q.last_ts is not None else "",
     }
     flat = [x for kv in fields.items() for x in kv]
     script = redis.register_script(_WRITE_QUOTE_LUA)
@@ -129,6 +130,7 @@ async def read_quote_meta(redis, symbol: str) -> tuple[Quote, datetime] | None:
         ts=datetime.fromisoformat(h["ts"]),
         provider=h["provider"],
         suspect=h.get("suspect") or None,
+        last_ts=datetime.fromisoformat(h["last_ts"]) if h.get("last_ts") else None,
     )
     fetched = datetime.fromisoformat(h["fetched_at"]) if h.get("fetched_at") else q.ts
     if fetched.tzinfo is None:

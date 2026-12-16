@@ -3,9 +3,15 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LabAnswer } from "@/api/hooks/neurographLab";
+import { ApiError } from "@/api/client";
 import NeurographLab from "./NeurographLab";
 
-const hooks = vi.hoisted(() => ({ useNeurographLab: vi.fn(), useBracketOdds: vi.fn(), mutate: vi.fn() }));
+const hooks = vi.hoisted(() => ({ useNeurographLab: vi.fn(), useBracketOdds: vi.fn(), mutate: vi.fn(), admin: true }));
+vi.mock("@/api/hooks/auth", async (orig) => ({
+  ...(await orig<typeof import("@/api/hooks/auth")>()),
+  useIsAdmin: () => hooks.admin,
+  useMe: () => ({ isLoading: false, data: { role: hooks.admin ? "admin" : "viewer" } }),
+}));
 vi.mock("@/api/hooks/neurographLab", async (orig) => ({
   ...(await orig<typeof import("@/api/hooks/neurographLab")>()),
   useNeurographLab: hooks.useNeurographLab,
@@ -54,6 +60,7 @@ function page(url = "/sestante?simbolo=AAPL&orizzonte=2") {
 }
 
 beforeEach(() => {
+  hooks.admin = true;
   hooks.mutate.mockReset();
   hooks.useNeurographLab.mockReturnValue({ data: ANSWER, isPending: false, isError: false });
   hooks.useBracketOdds.mockReturnValue({ mutate: hooks.mutate, reset: vi.fn(), isPending: false, isError: false, data: undefined });
@@ -84,12 +91,26 @@ describe("NeurographLab", () => {
 
   it("keeps the bars when Sestante does not answer", () => {
     hooks.useNeurographLab.mockReturnValue({
-      data: { ...ANSWER, forecast: null, error: { code: "PROVIDER_UNAVAILABLE", message: "Sestante did not answer" } },
+      data: { ...ANSWER, forecast: null, error: { code: "PROVIDER_UNAVAILABLE", message: "Sestante did not answer: ReadTimeout" } },
       isPending: false, isError: false,
     });
     page();
-    expect(screen.getByRole("status")).toHaveTextContent("Il Sestante non ha risposto");
+    // revisione 15/12 (2·I5): in Italian, said once, the original only in the details
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Sestante non risponde (il suo PC è acceso? la VPN è attiva?). Le barre restano.");
+    expect(status).not.toHaveTextContent(/Il Sestante non ha risposto: Sestante/);
     expect(screen.getByTestId("chart")).toHaveTextContent("");
+  });
+
+  it("says Sestante's refusal in Italian, without the variable name (revisione 15/12 2·I5)", () => {
+    hooks.useNeurographLab.mockReturnValue({
+      data: undefined, isPending: false, isError: true,
+      error: new ApiError(503, "PROVIDER_UNAVAILABLE", "Sestante is not configured or its tools are switched off (Sestante page, SMT_NEUROGRAPH_URL)"),
+    });
+    page();
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Sestante non è configurato o è spento");
+    expect(document.body.textContent).not.toMatch(/NEUROGRAPH|Neurograph/);
   });
 
   it("sends the bracket and draws its levels", async () => {
@@ -116,3 +137,26 @@ describe("NeurographLab", () => {
     expect(screen.getByTestId("chart")).toHaveTextContent("entry,stop,target");
   });
 });
+
+describe("Sestante · revisione 15/12 (2·M3)", () => {
+  it("a viewer is told the page is for administrators, and Sestante is never asked", () => {
+    hooks.admin = false;
+    hooks.useNeurographLab.mockClear();
+    page();
+    expect(screen.getByText("Questa pagina è riservata agli amministratori.")).toBeInTheDocument();
+    expect(hooks.useNeurographLab).not.toHaveBeenCalled();
+  });
+
+  it("the horizon is applied with «Calcola», not at every key", async () => {
+    const user = userEvent.setup();
+    page();
+    const field = screen.getAllByLabelText("Orizzonte (barre)")[0];
+    await user.clear(field);
+    await user.type(field, "12");
+    expect(hooks.useNeurographLab).not.toHaveBeenCalledWith("AAPL", "1d", 12);
+    expect(hooks.useNeurographLab).not.toHaveBeenCalledWith("AAPL", "1d", 1);
+    await user.click(screen.getByRole("button", { name: "Calcola" }));
+    expect(hooks.useNeurographLab).toHaveBeenLastCalledWith("AAPL", "1d", 12);
+  });
+});
+

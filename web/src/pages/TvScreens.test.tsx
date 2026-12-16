@@ -33,7 +33,7 @@ const tv = (over: Partial<Tv> = {}): Tv => ({
 const baseArea = (over: Partial<TvArea> = {}): TvArea => ({
   screens: [
     { key: "flow", label: "Fiume dei flussi" },
-    { key: "campaign", label: "Campagna e portafogli" },
+    { key: "campaign", label: "Conti reali" },
     { key: "health", label: "Salute e avvisi" },
   ],
   tvs: [],
@@ -187,7 +187,7 @@ describe("Schermo TV (portal)", () => {
     area = baseArea({ can_discover: false, suggested_subnet: null, screens: baseArea().screens.filter((s) => s.key !== "flow") });
     renderApp("/schermo-tv");
     expect(await screen.findByRole("heading", { name: "Schermo TV" })).toBeInTheDocument();
-    expect(await screen.findByRole("radio", { name: "Campagna e portafogli" })).toBeInTheDocument();
+    expect(await screen.findByRole("radio", { name: "Conti reali" })).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "Fiume dei flussi" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cerca TV in rete" })).not.toBeInTheDocument();
     expect(screen.queryByText("TV di tutti gli utenti")).not.toBeInTheDocument();
@@ -290,11 +290,11 @@ describe("Schermo TV (portal)", () => {
     const user = userEvent.setup();
     area = baseArea({
       screens: [
-        { key: "campaign", label: "Campagna e portafogli" },
+        { key: "campaign", label: "Conti reali" },
         { key: "health", label: "Salute e avvisi" },
         { key: "markets", label: "Mercati di oggi" },
         { key: "orders", label: "Ordini ed esecuzioni" },
-        { key: "campaign_chart", label: "Andamento della campagna" },
+        { key: "campaign_chart", label: "Andamento dei conti reali" },
       ],
       display: { ...baseArea().display, rotation: true, rotation_screens: ["campaign", "health", "markets", "orders", "campaign_chart"] },
     });
@@ -303,7 +303,7 @@ describe("Schermo TV (portal)", () => {
     const boxes = within(group).getAllByRole("checkbox");
     expect(boxes.map((b) => (b as HTMLInputElement).value)).toEqual(["campaign", "health", "markets", "orders", "campaign_chart"]);
     expect(boxes.every((b) => (b as HTMLInputElement).checked)).toBe(true);
-    for (const name of ["Campagna e portafogli", "Salute e avvisi", "Mercati di oggi", "Ordini ed esecuzioni", "Andamento della campagna"]) {
+    for (const name of ["Conti reali", "Salute e avvisi", "Mercati di oggi", "Ordini ed esecuzioni", "Andamento dei conti reali"]) {
       await user.click(within(group).getByRole("checkbox", { name }));
     }
     expect(screen.getByText("Scegli almeno una schermata per la rotazione.")).toBeInTheDocument();

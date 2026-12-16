@@ -150,7 +150,7 @@ async def test_fill_with_strategy_bracket_and_risk_in_eur(maker, qs):
     [text] = await _texts(maker)
     risk_eur = (entry.avg_fill_price - D(190)) * 2 / D("1.25")
     lines = text.split("\n")
-    assert lines[0] == "🟢 Ordine eseguito — Aggressivo"
+    assert lines[0] == "🧪 SIMULATO · 🟢 Ordine eseguito — Aggressivo"  # E14: no broker link
     assert lines[1].startswith("Ordine eseguito: buy 2 AAPL")
     assert lines[2] == "Strategia: STR-103"
     assert lines[3] == "Stop 190,00 USD · obiettivo 210,00 USD"

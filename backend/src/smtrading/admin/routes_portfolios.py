@@ -91,6 +91,7 @@ from smtrading.portfolios.models import (
     PortfolioStatus,
     general_portfolio_ids,
     is_hidden_portfolio,
+    real_money_portfolio_ids,
 )
 from smtrading.portfolios.queries import day_pnl, list_portfolio_journals
 from smtrading.portfolios.service import (
@@ -286,8 +287,18 @@ def _with_name_warning(out: dict[str, Any]) -> dict[str, Any]:
 @router.get("/portfolios")
 async def list_portfolios(
     session: DbSession, redis: RedisClient, qs: DisplayQuotes, include_archived: bool = False,
-    all: bool = False,
+    all: bool = False, brief: bool = False,
 ) -> list[dict]:
+    """The portfolios with their summary (valued). `brief`: every portfolio, archived ones
+    too, as {id, name, code, status, real} and valued none (revisione 15/12: the pages that
+    only name the portfolios valued the 36 archived ones to fill a dropdown)."""
+    if brief:
+        real = set(await session.scalars(real_money_portfolio_ids()))
+        rows = (await session.execute(
+            select(Portfolio.id, Portfolio.name, Portfolio.code, Portfolio.status)
+            .order_by(Portfolio.name))).all()
+        return [{"id": str(pid), "name": name, "code": code, "status": str(status),
+                 "real": pid in real} for pid, name, code, status in rows]
     query = select(Portfolio).order_by(Portfolio.name)
     if not include_archived:
         query = query.where(Portfolio.status != PortfolioStatus.archived)
@@ -531,9 +542,11 @@ async def get_composition(
 
 
 @router.get("/portfolios/{portfolio_id}/performance")
-async def performance(portfolio_id: UUID, session: DbSession, period: str = "1m") -> dict:
+async def performance(portfolio_id: UUID, session: DbSession, qs: DisplayQuotes,
+                      period: str = "1m") -> dict:
+    """Series and statistics net of deposits and withdrawals (`performance.service`)."""
     await _portfolio(session, portfolio_id)
-    return to_jsonable(await get_performance(session, portfolio_id, period))  # type: ignore[arg-type]
+    return to_jsonable(await get_performance(session, portfolio_id, period, qs=qs))  # type: ignore[arg-type]
 
 
 # --- orders --------------------------------------------------------------------------

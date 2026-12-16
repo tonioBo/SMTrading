@@ -1212,3 +1212,132 @@ describe("PortfolioDetail halt banner", () => {
     expect(tradabilityRequests).toEqual([]);
   });
 });
+
+describe("PortfolioDetail · revisione 15/12", () => {
+  function emitEvent(event: Record<string, unknown>) {
+    act(() => ws.handlers.forEach((h) => h.type === "event" && h.call(event)));
+  }
+
+  it("says the return, drawdown and Sharpe are net of deposits and withdrawals (G1)", async () => {
+    renderApp("/portafogli/p1");
+    expect(await screen.findByText("+5,00%")).toBeInTheDocument();
+    expect(screen.getByText(/al netto di versamenti e prelievi/)).toBeInTheDocument();
+  });
+
+  it("marks a simulated portfolio with a SIMULATO band, never on a real one (I1)", async () => {
+    renderApp("/portafogli/p1");
+    const band = await screen.findByRole("note", { name: "Portafoglio simulato" });
+    expect(band).toHaveTextContent("SIMULATO");
+    expect(band).toHaveTextContent("nessun denaro reale");
+  });
+
+  it("has no SIMULATO band on a real-money portfolio", async () => {
+    current = { ...portfolio, mode: "reale", live_state: "armed", mode_label: "🔴 Alpaca · reale" };
+    renderApp("/portafogli/p1");
+    await screen.findByRole("heading", { name: "Alfa" });
+    expect(screen.queryByRole("note", { name: "Portafoglio simulato" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/SIMULATO/)).not.toBeInTheDocument();
+  });
+
+  it("shows order type and origin in Italian and the reject reason as text (I5)", async () => {
+    server.use(
+      http.get("*/api/portfolios/p1/orders", () =>
+        HttpResponse.json([
+          { ...openOrder, type: "trailing_stop", source: "gemello" },
+          { ...openOrder, id: "o2", symbol: "AAPL", type: "market", source: "agent", status: "rejected", reject_code: "RISK_LIMIT", reject_message: "Potere d'acquisto insufficiente" },
+        ]),
+      ),
+    );
+    await openTab("Ordini");
+    const table = await screen.findByRole("table", { name: "Ordini" });
+    const twin = (await within(table).findByText("MSFT")).closest("tr") as HTMLElement;
+    expect(within(twin).getByText("Stop mobile")).toBeInTheDocument();
+    expect(within(twin).getByText("Gemello")).toBeInTheDocument();
+    const rejected = within(table).getByText("AAPL").closest("tr") as HTMLElement;
+    expect(within(rejected).getByText("A mercato")).toBeInTheDocument();
+    expect(within(rejected).getByText("Agente")).toBeInTheDocument();
+    expect(within(rejected).getByText("Potere d'acquisto insufficiente")).toBeInTheDocument();
+    expect(within(table).queryByText("trailing_stop")).not.toBeInTheDocument();
+  });
+
+  it("puts the broker's English refusal in Italian, the original under «dettagli» (I6)", async () => {
+    server.use(
+      http.get("*/api/portfolios/p1/orders", () =>
+        HttpResponse.json([{ ...openOrder, status: "rejected", reject_code: "BROKER_REJECTED", reject_message: "insufficient buying power" }]),
+      ),
+    );
+    await openTab("Ordini");
+    const table = await screen.findByRole("table", { name: "Ordini" });
+    const row = (await within(table).findByText("MSFT")).closest("tr") as HTMLElement;
+    expect(within(row).getByText("Potere d'acquisto insufficiente presso il broker")).toBeInTheDocument();
+    expect(within(row).getByText("dettagli")).toBeInTheDocument();
+    expect(within(row).getByText("insufficient buying power")).toBeInTheDocument();
+  });
+
+  it("the open tab stays in the address: back from an order lands on «Ordini» again (M10)", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/portafogli/p1");
+    await user.click(await screen.findByRole("tab", { name: "Ordini" }));
+    await waitFor(() => expect(router.state.location.search).toBe("?scheda=ordini"));
+    await router.navigate("/portafogli/p1?scheda=ordini");
+    expect(await screen.findByRole("tab", { name: "Ordini", selected: true })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Panoramica" }));
+    await waitFor(() => expect(router.state.location.search).toBe(""));
+  });
+
+  it("opens on the tab named in the address", async () => {
+    renderApp("/portafogli/p1?scheda=posizioni");
+    expect(await screen.findByRole("tab", { name: "Posizioni", selected: true })).toBeInTheDocument();
+  });
+
+  it("cancelling says a real order is at the broker and refreshes positions and executions (M2, M3)", async () => {
+    current = { ...portfolio, mode: "reale", live_state: "armed", mode_label: "🔴 Alpaca · reale" };
+    const user = await openTab("Ordini");
+    queryClient!.setQueryData(["positions", "open"], { positions: [] });
+    queryClient!.setQueryData(["recent-executions"], { items: [] });
+    const table = await screen.findByRole("table", { name: "Ordini" });
+    await user.click(await within(table).findByRole("button", { name: "Annulla" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("ordine reale al broker");
+    await user.click(within(dialog).getByRole("button", { name: "Annulla ordine" }));
+    await waitFor(() => expect(canceled).toEqual(["o1"]));
+    await waitFor(() => expect(queryClient!.getQueryState(["positions", "open"])?.isInvalidated).toBe(true));
+    expect(queryClient!.getQueryState(["recent-executions"])?.isInvalidated).toBe(true);
+  });
+
+  it("says when the orders are cut and loads more (I10)", async () => {
+    const limits: (string | null)[] = [];
+    server.use(
+      http.get("*/api/portfolios/p1/orders", ({ request }) => {
+        const limit = Number(new URL(request.url).searchParams.get("limit"));
+        limits.push(String(limit));
+        return HttpResponse.json(Array.from({ length: limit }, (_, i) => ({ ...openOrder, id: `o${i}` })));
+      }),
+    );
+    const user = await openTab("Ordini");
+    expect(await screen.findByText(/Mostrati gli ultimi 100 ordini/)).toBeInTheDocument();
+    expect(limits).toEqual(["101"]);
+    await user.click(screen.getByRole("button", { name: "Mostra fino a 500" }));
+    expect(await screen.findByText(/Mostrati gli ultimi 500 ordini/)).toBeInTheDocument();
+    expect(limits).toEqual(["101", "500"]);
+    expect(screen.queryByRole("button", { name: "Mostra fino a 500" })).not.toBeInTheDocument();
+  });
+
+  it("refreshes equity and orders on a live event of this portfolio, not of another (I4)", async () => {
+    let portfolioReads = 0;
+    server.use(
+      http.get("*/api/portfolios/p1", () => {
+        portfolioReads += 1;
+        return HttpResponse.json(current);
+      }),
+    );
+    await openTab("Ordini");
+    await screen.findByRole("table", { name: "Ordini" });
+    await waitFor(() => expect(orderStatuses.length).toBe(1));
+    const reads = portfolioReads;
+    emitEvent({ type: "order.filled", portfolio_id: "p2" });
+    emitEvent({ type: "order.filled", portfolio_id: "p1" });
+    await waitFor(() => expect(orderStatuses.length).toBe(2));
+    await waitFor(() => expect(portfolioReads).toBe(reads + 1));
+  });
+});

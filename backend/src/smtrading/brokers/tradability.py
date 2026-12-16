@@ -178,11 +178,12 @@ def catalog_tradability(inst: Instrument) -> Tradability:
 async def portfolio_tradability(
     session: AsyncSession, sessionmaker: async_sessionmaker[AsyncSession], redis,
     portfolio_id: uuid.UUID, symbols: Iterable[str], *, refresh: bool = False,
-    http: httpx.AsyncClient | None = None,
+    http: httpx.AsyncClient | None = None, network: bool = True,
 ) -> dict[str, Tradability]:
     """symbol (canonical) -> its tradability for the portfolio: from the cache, else
-    the broker's answer now (`refresh`: the broker's always); without a broker, from the
-    catalog. A symbol not in the catalog is `not_in_catalog`."""
+    the broker's answer now (`refresh`: the broker's always; `network` False: never, the
+    symbols not cached are unknown); without a broker, from the catalog. A symbol not in
+    the catalog is `not_in_catalog`."""
     syms = list(dict.fromkeys(canonical_symbol(s) for s in symbols if s and s.strip()))
     portfolio = await session.get(Portfolio, portfolio_id)
     rows = {i.symbol: i for i in await session.scalars(
@@ -197,7 +198,7 @@ async def portfolio_tradability(
         return {s: out[s] for s in syms}
     cached = {} if refresh else await read_cached(redis, link_id, known)
     missing = [rows[s] for s in known if s not in cached]
-    fetched = await check_link(sessionmaker, redis, link_id, missing, http=http)
+    fetched = await check_link(sessionmaker, redis, link_id, missing, http=http) if network else {}
     for s in known:
         t = cached.get(s) or fetched.get(s) or unknown()
         out[s] = _with_catalog(t, rows[s])

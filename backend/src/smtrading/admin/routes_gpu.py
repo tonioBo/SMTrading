@@ -38,7 +38,7 @@ last saw.
         its version), newest published first; `simbolo` matches the principale or any title involved
     PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?, podcast?, podcast_ita?,
         podcast_usa?, ripasso?, umore?, umore_avviso?, riassunti?, documenti?, documenti_ue?, prima_dei_conti?,
-        prima_dei_conti_telegram?, conference_call?} -> as GET;
+        prima_dei_conti_telegram?, conference_call?, notizie_sera?} -> as GET;
         `modello` is the `local_llm` connector's `enabled`; audited («admin:elaborazioni_gpu»)
     GET /api/elaborazioni-gpu/riassunti
         the digests for the agents (uso 4, `newsllm.riassunti`): {interruttore, modello (null: none chosen, the job
@@ -100,6 +100,7 @@ class SwitchesIn(BaseModel):
     prima_dei_conti: StrictBool | None = None
     prima_dei_conti_telegram: StrictBool | None = None
     conference_call: StrictBool | None = None
+    notizie_sera: StrictBool | None = None  # E10: the evening grave news on titles not ours (on by default)
 
 
 class ModelsIn(BaseModel):

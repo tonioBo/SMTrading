@@ -53,6 +53,12 @@ class _Session:
     async def stream(self, *a, **k):
         return _Result(self._rows)
 
+    async def execute(self, *a, **k):  # the minute read's SET LOCAL and the partitions' list
+        return []
+
+    async def scalars(self, *a, **k):  # the symbols of the day's partition
+        return []
+
 
 def _sm(rows):
     return lambda: _Session(rows)

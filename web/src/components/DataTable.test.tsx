@@ -75,3 +75,17 @@ describe("DataTable", () => {
     expect(screen.getByText("Vuoto")).toBeInTheDocument();
   });
 });
+
+describe("DataTable · revisione 15/12 (1·M4)", () => {
+  afterEach(resetViewport);
+  it("a failed read never says «Nessun …», on the table and on the phone", () => {
+    const { rerender } = render(<DataTable columns={columns} rows={undefined} rowKey={(r) => r.id} empty="Nessun messaggio" failed />);
+    expect(screen.queryByText("Nessun messaggio")).toBeNull();
+    expect(screen.getByText("Elenco non disponibile")).toBeInTheDocument();
+    setViewportWidth(400);
+    rerender(<DataTable columns={columns} rows={undefined} rowKey={(r) => r.id} empty="Nessun messaggio" failed />);
+    expect(screen.queryByText("Nessun messaggio")).toBeNull();
+    expect(screen.getByText("Elenco non disponibile")).toBeInTheDocument();
+  });
+});
+

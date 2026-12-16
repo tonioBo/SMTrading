@@ -119,7 +119,8 @@ def mark_price(quote: Quote) -> Decimal:
         with localcontext() as ctx:
             ctx.prec = _PREC
             mid = (quote.bid + quote.ask) / 2
-            wide = mid <= 0 or (quote.ask - quote.bid) > mid * MAX_MARK_SPREAD
+            wide = (mid <= 0 or quote.bid > quote.ask  # crossed (15/12): no price either
+                    or (quote.ask - quote.bid) > mid * MAX_MARK_SPREAD)
         if not wide or quote.last is None:
             return mid
         return quote.last

@@ -4,7 +4,7 @@ At every pass of the worker job: the candidates `in_attesa` for more than SCADEN
 (`scaduta`); then, best Deflated Sharpe first, candidates are admitted while fewer than MAX_IN_PROVA are `in_prova` and fewer than MAX_SETTIMANA were admitted this Rome ISO
 week (Monday to Sunday). A proposal no longer holds a slot (its portfolio keeps trading for the second period).
 
-The test portfolio, like the twins': «Ricerca · <nome>», 4.000 EUR, the origin portfolio's slippage, timezone and risk
+The test portfolio (`portfolios.prova`): «Ricerca · <nome>», 4.000 EUR, the origin portfolio's slippage, timezone and risk
 profile and its active fee rules copied; no broker link, no agent, no goal; outside the totals and not exported to
 Sestante (a hidden test portfolio, `portfolios.models.hidden_portfolio_ids`). The caller commits."""
 
@@ -16,16 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.backtest import strategies
 from smtrading.portfolios.models import Portfolio
-from smtrading.portfolios.service import create_portfolio
+from smtrading.portfolios.prova import crea_portafoglio_prova
 from smtrading.ricerca import soglie
 from smtrading.ricerca.models import IN_ATTESA, IN_PROVA, SCADUTA, RicercaCandidata
-from smtrading.twins.core import MAX_NAME
 from smtrading.twins.evaluate import Plan
-from smtrading.twins.setup import copy_fee_rules, free_name
 
 NOME_PREFISSO = "Ricerca · "
 AUTORE = "ricerca-notturna"
-EUR = "EUR"
 
 
 def inizio_settimana(now: datetime) -> datetime:
@@ -42,18 +39,10 @@ def piano(c: RicercaCandidata) -> Plan:
 
 async def _portafoglio(session: AsyncSession, c: RicercaCandidata) -> Portfolio:
     origin = await session.get(Portfolio, c.origine_id) if c.origine_id else None
-    p = await create_portfolio(
-        session, name=await free_name(session, (NOME_PREFISSO + c.nome)[:MAX_NAME]),
-        initial_cash=Decimal(soglie.CAPITALE), base_currency=EUR,
-        slippage_bps=origin.slippage_bps if origin is not None else soglie.SLIPPAGE_BPS,
-        timezone=origin.timezone if origin is not None else "Europe/Rome", author_id=AUTORE,
-        risk_profile_id=origin.risk_profile_id if origin is not None else None)
-    p.in_totals = False
-    p.neurograph_export = False
-    if origin is not None:
-        await copy_fee_rules(session, origin, p)
-    await session.flush()
-    return p
+    return await crea_portafoglio_prova(
+        session, nome=NOME_PREFISSO + c.nome, capitale=Decimal(soglie.CAPITALE), origine=origin,
+        slippage_bps=soglie.SLIPPAGE_BPS, risk_profile_id=origin.risk_profile_id if origin is not None else None,
+        autore=AUTORE)
 
 
 async def ammetti(session: AsyncSession, now: datetime) -> list[RicercaCandidata]:

@@ -258,3 +258,24 @@ async def test_a_round_skipped_for_the_busy_card_stays_due(env):
     clock.t = DAY + timedelta(minutes=1)
     await j.tick()
     assert await count(env) == 1
+
+
+async def test_evening_grave_news_go_out_with_the_master_off_and_never_call_the_model(env):
+    """E10: the evening message reads the database only (the model never called), once, with its switch on."""
+    from smtrading.newsllm import serale
+    from smtrading.telegram.models import TelegramOutbox
+
+    evening = datetime(2026, 12, 8, 21, 30, tzinfo=UTC)  # 22:30 in Rome
+    nid = await env.news("Coinbase hacked, 17,000 XBT drained", evening - timedelta(hours=2), tags=("COIN",))
+    async with env.sm() as s:
+        s.add(NewsClassification(news_id=nid, version="v", model="m", esito="ok", simbolo="COIN", tipo="altro",
+                                 direzione="negativa", importanza=3, grave_regola=True, corrente=True,
+                                 riassunto="Una falla su Coinbase."))
+        await s.commit()
+    await switches(env, modello=False)
+    assert await job(env, Clock(evening)).tick() is None
+    assert await job(env, Clock(evening + timedelta(minutes=1))).tick() is None
+    assert env.calls == []
+    async with env.sm() as s:
+        texts = list(await s.scalars(select(TelegramOutbox.text).where(TelegramOutbox.category == serale.CATEGORY)))
+    assert len(texts) == 1 and "• COIN: Una falla su Coinbase." in texts[0]

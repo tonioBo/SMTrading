@@ -489,7 +489,8 @@ async def test_stop_is_reduce_only_and_replaced_after_a_cancel(db_session):
 
 
 async def test_river_draws_the_trial_orders_without_agents(db_session):
-    from smtrading.flow.events import _lab_prove, _twins
+    from smtrading.flow import events
+    from smtrading.flow.events import _lab_prove
     s, qs = db_session, _mkt()
     ceo = await _ceo(s)
     await _status(s, ceo, "LAB-1", "sperimentale", NOW - timedelta(days=1))
@@ -502,4 +503,4 @@ async def test_river_draws_the_trial_orders_without_agents(db_session):
     [e] = await _lab_prove(s, since, until, 10)
     assert e["path"] == ["db", "prove", "eng"] and e["who"] == "prove" and e["kind"] == "lab_prova"
     assert e["hops"] == ["segnali notturni", f"ordine acquisto {SYM}"] and e["order_id"] == str(o.id)
-    assert await _twins(s, since, until, 10) == []  # never drawn as a twin's
+    assert not hasattr(events, "_twins")  # 15/12: the twins' source of the river is gone, never drawn as a twin's

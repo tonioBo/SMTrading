@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/api/client";
 import type {
   EquityPoint,
@@ -121,9 +121,12 @@ export interface EquityHistory {
 export const EQUITY_HISTORY_REFRESH_MS = 5 * 60_000;
 
 /** `GET /api/portfolios/equity-history`: every live portfolio, or one (`portfolioId`). */
+/** `keepPrevious`: while another range loads, the last answer stays (the card does not
+ * empty and jump, revisione 15/12 1·I8); its `range` says which one it is. */
 export function useEquityHistory(
   range: EquityHistoryRange,
   portfolioId?: string,
+  { keepPrevious = false }: { keepPrevious?: boolean } = {},
 ) {
   const qs = new URLSearchParams({ range });
   if (portfolioId) qs.set("portfolio_id", portfolioId);
@@ -132,5 +135,6 @@ export function useEquityHistory(
     queryFn: () =>
       apiFetch<EquityHistory>(`/api/portfolios/equity-history?${qs}`),
     refetchInterval: EQUITY_HISTORY_REFRESH_MS,
+    placeholderData: keepPrevious ? keepPreviousData : undefined,
   });
 }

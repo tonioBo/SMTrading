@@ -202,35 +202,8 @@ export interface TvFlowData {
 export interface TvCampaignData {
   screen: "campaign";
   now: string;
-  campaign: {
-    name: string;
-    start: string;
-    end: string;
-    day: number;
-    total_days: number;
-    state: "prima" | "in_corso" | "conclusa";
-  } | null;
+  /** 15/12: «Conti reali» (the December campaign and its goal are gone) */
   equity: { current_eur: string; as_of: string; portfolios: number } | null;
-  goal: {
-    label: string;
-    name: string;
-    status: string;
-    start_eur: string;
-    current_eur: string;
-    target_eur: string;
-    pct: string;
-    target_pct: string;
-    period_start: string;
-    period_end: string;
-    as_of: string;
-    /** owner 11/12: the period's deposits minus withdrawals and the gain net of them
-     * (absent from older servers; null: a currency without a rate) */
-    flows_eur?: string | null;
-    change_eur?: string | null;
-    /** a min goal: the expected gain in € from its start today (the pace; absent from
-     * older servers) */
-    expected_eur?: string | null;
-  } | null;
   /** `real`: a real-money portfolio, shown like the others, never summed (owner 08/12;
    * absent from older servers) */
   portfolios: {
@@ -406,40 +379,18 @@ export interface TvOrdersData {
   notes: string[];
 }
 
-/** «Gemelli senza agenti»: the twin of a campaign portfolio (the approved rules alone,
- * outside the totals), day by day like its original */
-export interface TvChartTwin {
-  id: string;
-  name: string;
-  values: (string | null)[];
-  start_eur: string | null;
-  value_eur: string | null;
-  /** both changes are from the twin's start (`since`), when it got the original's value */
-  change_pct: string | null;
-  since?: string | null;
-  original_start_eur?: string | null;
-  original_change_pct: string | null;
-  note: string | null;
-}
-
 export interface TvCampaignChartData {
   screen: "campaign_chart";
   now: string;
-  campaign: {
-    name: string;
-    start: string;
-    end: string;
-    day: number;
-    total_days: number;
-    state: "prima" | "in_corso" | "conclusa";
-  };
-  /** ISO dates from the start to today (or the end) */
+  /** 15/12: «Andamento dei conti reali», the last 30 days (`end` today); the December campaign is gone */
+  period: { start: string; end: string };
+  /** ISO dates from the start to today */
   days: string[];
   /** the total value each day (null before any value) */
   total: (string | null)[];
   /** owner 09/12: only real accounts listed, `total` is their sum */
   total_real?: boolean;
-  /** each portfolio: `start_eur` its value at the campaign start (the last before it);
+  /** each portfolio: `start_eur` its value before the first day (the last before it);
    * `flows` its deposits and withdrawals after its first point, in € (absent from older
    * servers, null: a currency without a rate): out of the real accounts' gain */
   portfolios: {
@@ -448,33 +399,12 @@ export interface TvCampaignChartData {
     code: string | null;
     values: (string | null)[];
     start_eur?: string | null;
-    twin?: TvChartTwin | null;
     real?: boolean;
     flows?: { ts: string; eur: string }[] | null;
   }[];
-  goal: {
-    label: string;
-    start_eur: string;
-    target_eur: string;
-    current_eur: string | null;
-    pct: string | null;
-    target_pct: string;
-    /** the fields below are absent from older servers */
-    /** the period's deposits minus withdrawals and the change net of them (the goal's) */
-    flows_eur?: string | null;
-    change_eur?: string | null;
-    name?: string;
-    /** the instants of the local midnights opening and closing the goal's period */
-    period_start?: string;
-    period_end?: string;
-    elapsed_pct?: string;
-    /** a min goal: the expected gain in € from its start, at each midnight and now */
-    pace?: { ts: string; eur: string }[];
-    expected_eur?: string | null;
-  } | null;
   equity: { current_eur: string; as_of: string; portfolios: number } | null;
   notes: string[];
-  /** the campaign's local midnights (start, the day after the end) and the instant of each
+  /** the period's local midnights (start, the day after the end) and the instant of each
    * day's value (its end; now for today); absent from older servers */
   start_at?: string;
   end_at?: string;

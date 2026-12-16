@@ -111,7 +111,7 @@ describe("SMTrading TV app", () => {
     expect(post.headers["x-smt-tv-token"]).toBeUndefined();
 
     claim = { state: "claimed", token: "tv-display.abc.sig" };
-    expect(await screen.findByRole("heading", { name: "Campagna e portafogli" }, { timeout: 3000 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Conti reali" }, { timeout: 3000 })).toBeInTheDocument();
     expect(localStorage.getItem(TOKEN_KEY)).toBe("tv-display.abc.sig");
     const read = seen.find((r) => r.url.includes("/selection"))!;
     expect(read.url.startsWith(`${BASE}/api/tv-display/selection`)).toBe(true);
@@ -125,7 +125,7 @@ describe("SMTrading TV app", () => {
     localStorage.setItem(BASE_KEY, BASE);
     localStorage.setItem(TOKEN_KEY, "tv-display.abc.sig");
     render(<TvApp />);
-    expect(await screen.findByRole("heading", { name: "Campagna e portafogli" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Conti reali" })).toBeInTheDocument();
     key(39, "ArrowRight");
     expect(screen.getByRole("heading", { name: "Salute e avvisi" })).toBeInTheDocument();
     key(37, "ArrowLeft");
@@ -163,7 +163,7 @@ describe("SMTrading TV app", () => {
     localStorage.setItem(BASE_KEY, BASE);
     localStorage.setItem(TOKEN_KEY, "tv-display.abc.sig");
     render(<TvApp />);
-    expect(await screen.findByRole("heading", { name: "Campagna e portafogli" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Conti reali" })).toBeInTheDocument();
     expect(screen.getByText(/^rotazione 1 di 2/)).toBeInTheDocument();
     key(39, "ArrowRight");
     key(39, "ArrowRight");
@@ -172,7 +172,7 @@ describe("SMTrading TV app", () => {
     key(39, "ArrowRight");
     expect(screen.getByRole("heading", { name: "Ordini ed esecuzioni" })).toBeInTheDocument();
     key(39, "ArrowRight");
-    expect(screen.getByRole("heading", { name: "Andamento della campagna" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Andamento dei conti reali" })).toBeInTheDocument();
     key(39, "ArrowRight");
     expect(screen.getByRole("heading", { name: "Sperimentatore" })).toBeInTheDocument();
     expect(screen.getByTestId("screen")).toHaveTextContent("lab");

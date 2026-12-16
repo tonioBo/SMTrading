@@ -111,6 +111,7 @@ afterEach(() => {
   current = history();
   requests.length = 0;
   charts.length = 0;
+  localStorage.clear();
 });
 afterAll(() => server.close());
 
@@ -366,5 +367,40 @@ describe("TotalTrendCard", () => {
     server.use(http.get("*/api/portfolios/equity-history", () => HttpResponse.json({ code: "INTERNAL", message: "x" }, { status: 500 })));
     renderCard();
     expect(await screen.findByText("Impossibile caricare l'andamento", {}, { timeout: 5000 })).toBeInTheDocument();
+  });
+
+  it("revisione 15/12 (1·I8): remembers that no goal was offered, so the next opening asks once", async () => {
+    current = realOnly();
+    const { unmount } = renderCard();
+    await screen.findByTestId("trend-headline");
+    await waitFor(() => expect(requests.at(-1)).toBe("3m"));
+    unmount();
+    requests.length = 0;
+    renderCard();
+    await screen.findByTestId("trend-headline");
+    expect(screen.getByRole("button", { name: "3m" })).toHaveAttribute("aria-pressed", "true");
+    expect(requests).toEqual(["3m"]);
+  });
+
+  it("revisione 15/12 (1·I8): keeps the chart while another range loads", async () => {
+    current = realOnly();
+    let release: () => void = () => undefined;
+    renderCard();
+    await screen.findByTestId("trend-headline");
+    await waitFor(() => expect(requests.at(-1)).toBe("3m"));
+    server.use(
+      http.get("*/api/portfolios/equity-history", async ({ request }) => {
+        const range = new URL(request.url).searchParams.get("range") ?? "";
+        requests.push(range);
+        await new Promise<void>((r) => (release = r));
+        return HttpResponse.json({ ...current, range });
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "tutto" }));
+    await waitFor(() => expect(requests.at(-1)).toBe("all"));
+    expect(screen.getByTestId("trend-headline")).toBeInTheDocument();
+    expect(screen.queryByText("Caricamento…")).toBeNull();
+    release();
+    await waitFor(() => expect(screen.getByTestId("trend-headline")).toHaveTextContent("dall'inizio"));
   });
 });

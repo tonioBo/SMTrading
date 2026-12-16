@@ -133,11 +133,11 @@ export function screenOrder(sel: Pick<TvSelection, "screen" | "rotation" | "scre
 
 export const SCREEN_LABELS: Record<TvScreenKey, string> = {
   flow: "Fiume dei flussi",
-  campaign: "Campagna e portafogli",
+  campaign: "Conti reali",
   health: "Salute e avvisi",
   markets: "Mercati di oggi",
   orders: "Ordini ed esecuzioni",
-  campaign_chart: "Andamento della campagna",
+  campaign_chart: "Andamento dei conti reali",
   lab: "Sperimentatore",
 };
 

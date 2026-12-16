@@ -173,6 +173,7 @@ export function PodcastCard({ s }: { s: GpuStatus }) {
         <div>
           <h3 className="text-sm font-semibold">Ultimi episodi</h3>
           {eps.isLoading && <p className="text-sm text-muted">Caricamento…</p>}
+          {eps.isError && <p role="alert" className="text-sm text-loss">Impossibile leggere gli episodi: riprova tra poco.</p>}
           {eps.data && eps.data.items.length === 0 && <p className="text-sm text-muted">Nessun episodio ancora.</p>}
           {eps.data && eps.data.items.length > 0 && <ul>{eps.data.items.map((e) => <Episode key={e.id} e={e} />)}</ul>}
         </div>

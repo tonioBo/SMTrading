@@ -116,13 +116,17 @@ def parse_alpaca_ws(
         if prev is not None and prev.ts > ts:
             ts = prev.ts  # a late message never moves the quote time backwards
         if msg["T"] == "q":
-            bid, ask, last = _price(msg.get("bp")), _price(msg.get("ap")), prev.last if prev else None
+            bid, ask = _price(msg.get("bp")), _price(msg.get("ap"))
+            last, last_ts = (prev.last, prev.last_ts) if prev else (None, None)
         else:
             last = _price(msg.get("p"))
             if last is None:
                 continue
             bid, ask = (prev.bid, prev.ask) if prev else (None, None)
-        quote = Quote(symbol=canonical, bid=bid, ask=ask, last=last, ts=ts, provider="alpaca")
+            last_ts = _ts(msg.get("t"))  # the trade's own time (15/12: carried forward by
+            # the quotes, it may be of yesterday while the quote looks fresh)
+        quote = Quote(symbol=canonical, bid=bid, ask=ask, last=last, ts=ts, provider="alpaca",
+                      last_ts=last_ts)
         state[canonical] = quote
         quotes.append(quote)
     return quotes
@@ -307,6 +311,7 @@ class AlpacaProvider(DataProvider):
                 last=_price(t.get("p")),
                 ts=ts,
                 provider=self.name,
+                last_ts=_ts(t.get("t")) if t.get("p") is not None else None,
             )
         return out
 

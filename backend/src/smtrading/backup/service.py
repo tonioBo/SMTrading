@@ -23,6 +23,10 @@
 - Monthly ticks copy (the 1st of the month at TICKS_AT): every closed month of `price_ticks` not copied yet is dumped on its own
   into `ticks/` of every destination (`price_ticks_yYYYYmMM.dump` and its sha256), once. Never deleted by the
   retention.
+- Weekly minute bars copy (review 15/12; Wednesday at WEEK_BARS_AT, and at the first start): the partition of
+  `bars_1m` of the current month (`runner.dump_table`, schema and data) into `bars_settimana/` of every destination as
+  `bars_1m_yYYYYmMM-YYYYMMDD-HHMM.dump` with its sha256; the newest WEEK_BARS_KEEP kept there. With the monthly copy
+  of the 1st, at most a week of minute bars is uncopied. Restore one: `pg_restore --data-only -t <partition>`.
 - Record: `app_settings` `backup.state` (last run of each kind, last fully ok backup,
   history, files of each destination); a portal request is `backup.request`. A failed
   or partial run queues a Telegram message (category `system`)."""
@@ -66,6 +70,13 @@ TICKS_AT = time(4, 30)  # the 1st of every month
 BARS_AT = time(4, 45)  # the 1st of every month, after the ticks
 TICKS_DIR = "ticks"
 TICKS_HISTORY = 36
+# review 15/12: the monthly bars copy leaves up to a month of minute bars uncopied (the IEX minutes cannot be
+# downloaded again): every Wednesday at WEEK_BARS_AT the partition of `bars_1m` of the current month (about 3.5 GB at
+# the end of a month, 12/2026) is copied into WEEK_BARS_DIR, the newest WEEK_BARS_KEEP kept per folder
+WEEK_BARS_AT = time(5, 0)
+WEEK_BARS_WEEKDAY = 2  # Wednesday
+WEEK_BARS_DIR = "bars_settimana"
+WEEK_BARS_KEEP = 2
 HISTORY = 30
 POLL_S = 15.0  # the service's pass interval (a portal request waits at most this)
 MAX_ERROR = 300
@@ -142,7 +153,8 @@ def _empty_state() -> dict[str, Any]:
             "scheduled_backup_for": None, "scheduled_restore_for": None,
             "scheduled_ticks_for": None, "ticks_dumps": [],
             "last_bars": None, "last_bars_ok_at": None, "last_bars_ok_name": None,
-            "scheduled_bars_for": None, "bars_destinations": []}
+            "scheduled_bars_for": None, "bars_destinations": [],
+            "last_week_bars": None, "scheduled_week_bars_for": None}
 
 
 async def load_state(session: AsyncSession) -> dict[str, Any]:
@@ -641,6 +653,78 @@ async def run_ticks_dump(sm: async_sessionmaker[AsyncSession], runner: Runner, c
     return results
 
 
+# -- weekly copy of the current month's minute bars (review 15/12) ---------------------------------------------------
+
+async def run_week_bars_dump(sm: async_sessionmaker[AsyncSession], runner: Runner, cfg: BackupConfig, *,
+                             now: datetime | None = None, mark: dict[str, str] | None = None
+                             ) -> dict[str, Any] | None:
+    """The partition of `bars_1m` of the current (UTC) month into WEEK_BARS_DIR of every destination; None when that
+    partition does not exist (nothing to copy). Recorded (`last_week_bars`) and alerted, never raised."""
+    from smtrading.storico import partitions
+
+    now = now or datetime.now(UTC)
+    table = partitions.month_name("bars_1m", now.astimezone(UTC).date().replace(day=1))
+    async with sm() as session:
+        present = table in await partitions.existing(session)
+    if not present:
+        if mark:
+            async with sm() as session, session.begin():
+                state = await load_state(session)
+                state.update(mark)
+                await save_state(session, state)
+        return None
+    name = f"{table}-{files.stamp(now, cfg.tz)}{files.DUMP_SUFFIX}"
+    res: dict[str, Any] = {"table": table, "name": name, "at": _now_iso(now), "size_bytes": None,
+                           "status": FAILED, "error": None, "deleted": []}
+    staged: Path | None = None
+    try:
+        dirs = []
+        for d in cfg.dirs:
+            try:
+                await asyncio.to_thread((d / WEEK_BARS_DIR).mkdir, parents=True, exist_ok=True)
+                dirs.append(d / WEEK_BARS_DIR)
+            except OSError as e:
+                res["error"] = f"cartella non disponibile: {_short(e)}"
+        if not dirs:
+            raise BackupError("nessuna cartella di destinazione disponibile")
+        staged = dirs[0] / (name + files.PARTIAL_SUFFIX)
+        await runner.dump_table(table, staged)
+        res["size_bytes"] = (await asyncio.to_thread(staged.stat)).st_size
+        digest = await asyncio.to_thread(files.sha256_file, staged)
+        copied = 0
+        for d in sorted(dirs, key=lambda x: x == dirs[0]):  # the staging folder last
+            try:
+                target = await asyncio.to_thread(_copy_into, staged, d, name)
+                await asyncio.to_thread(files.write_sidecar, target, digest)
+                res["deleted"] += await asyncio.to_thread(files.keep_newest_dumps, d, WEEK_BARS_KEEP)
+                copied += 1
+            except OSError as e:
+                res["error"] = _short(e)
+        res["status"] = OK if copied == len(cfg.dirs) else PARTIAL if copied else FAILED
+    except Exception as e:  # recorded and alerted, never raised
+        log.exception("weekly minute bars copy of %s failed", table)
+        res["error"] = _short(e)
+    finally:
+        if staged is not None:
+            try:
+                staged.unlink(missing_ok=True)
+            except OSError:
+                log.warning("cannot remove %s", staged)
+    log.info("weekly minute bars copy %s: %s (%s bytes) %s", name, res["status"], res["size_bytes"],
+             res["error"] or "")
+    async with sm() as session, session.begin():
+        state = await load_state(session)
+        state["last_week_bars"] = res
+        state.update(mark or {})
+        await save_state(session, state)
+        if res["status"] != OK:
+            await enqueue(session, source="system:sorv", category="system", level="warning",
+                          text=(f"💾 Copia settimanale delle candele al minuto "
+                                f"{'parziale' if res['status'] == PARTIAL else 'non riuscita'}: "
+                                f"{table} ({res['error'] or res['status']})")[:3800])
+    return res
+
+
 def last_monthly(now: datetime, tz: str, at: time) -> datetime:
     """The most recent 1st-of-the-month at `at` (local), at or before `now`, in UTC."""
     zone = ZoneInfo(tz)
@@ -712,4 +796,9 @@ async def tick(sm: async_sessionmaker[AsyncSession], runner: Runner, cfg: Backup
     if b_due:
         await run_bars_dump(sm, runner, cfg, now=now, mark={"scheduled_bars_for": b_occ})
         ran.append("bars")
+        async with sm() as session:
+            state = await load_state(session)
+    w_due, w_occ = is_due(state.get("scheduled_week_bars_for"), now, cfg.tz, WEEK_BARS_AT, WEEK_BARS_WEEKDAY)
+    if w_due and await run_week_bars_dump(sm, runner, cfg, now=now, mark={"scheduled_week_bars_for": w_occ}):
+        ran.append("bars_settimana")
     return ran

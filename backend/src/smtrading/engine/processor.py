@@ -15,6 +15,8 @@ a queued market order still without a fresh quote (stale or missing) 10 minutes 
 the open is rejected with STALE_QUOTE; with a quote that is only too old the 10 minutes
 start after the class's stale threshold (a quote may lag the market by that much).
 Orders past `expires_at` are left to the expiry.
+What a quote is worth for a decision is `engine.quote_guard`'s rule, the same at
+placement (`service._activate_order`).
 A quote the quality guard marked `suspect` (marketdata.quality: a jump or providers that
 disagree) is never acted on either: no fill, no trigger, no trailing update; the order
 waits for the next good quote (logged, and an `order.quote_suspect` activity at most once
@@ -84,7 +86,7 @@ from smtrading.engine.models import (
     OrderStatus,
     OrderType,
 )
-from smtrading.engine.pricing import GHOST_BOOK_PROVIDERS, QuoteView, effective_bid_ask, fair_view
+from smtrading.engine.quote_guard import decision_bid_ask, stop_through_raw
 from smtrading.engine.quotesource import QuoteSource
 from smtrading.engine.service import cancel_held_children, cancel_orders
 from smtrading.engine.triggers import OrderView, TriggerAction, TriggerResult, evaluate
@@ -98,7 +100,6 @@ from smtrading.events import (
 from smtrading.instruments.market_hours import market_status
 from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.instruments.service import floor_to_lot, position_lot_of
-from smtrading.marketdata.quality import is_wide
 from smtrading.marketdata.serialization import loads_quote
 from smtrading.marketdata.types import Quote
 from smtrading.portfolios.locks import lock_portfolio
@@ -106,13 +107,17 @@ from smtrading.portfolios.models import Portfolio
 from smtrading.risk.daily_loss import check_daily_loss
 from smtrading.risk.margin import check_margin_and_commit, margin_holdings
 from smtrading.risk.settings import get_default_spread_bps, get_stale_threshold
+from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger("smtrading.engine.processor")
+
+DRAIN_STUCK_S = 120  # an evaluation of the ticks running longer: the processor is reported stalled
 
 TICKS_PATTERN = "ticks:*"
 STALE_REJECT_AFTER_OPEN = timedelta(minutes=10)
 FAILING_SYMBOL_BACKOFF = timedelta(seconds=60)
 SUSPECT_NOTE_EVERY = timedelta(hours=1)
+NO_PRICE_NOTE_EVERY = timedelta(minutes=5)
 # errors that only make the order wait for a later pass (a provider that does not answer)
 WAITING_CODES = frozenset({ErrorCode.PROVIDER_UNAVAILABLE, ErrorCode.RATE_LIMITED})
 WAIT_NOTE_EVERY = timedelta(minutes=1)
@@ -170,6 +175,15 @@ def _stale_error(symbol: str, detail: str) -> SMTError:
     return SMTError(ErrorCode.STALE_QUOTE, detail, {"symbol": symbol})
 
 
+def _order_view(order: Order) -> OrderView:
+    return OrderView(
+        type=order.type, side=order.side, status=order.status,
+        limit_price=order.limit_price, stop_price=order.stop_price,
+        trail_pct=order.trail_pct, trail_amount=order.trail_amount,
+        trail_ref_price=order.trail_ref_price,
+    )
+
+
 def _decide(order: Order, bid, ask) -> TriggerResult:
     if order.status == OrderStatus.triggered and order.type in _MARKET_ONCE_TRIGGERED:
         return TriggerResult(TriggerAction.fill)  # a fired stop is a market order
@@ -180,15 +194,7 @@ def _decide(order: Order, bid, ask) -> TriggerResult:
         # placed without a quote: the first evaluation only sets the reference
         ref = bid if order.side == OrderSide.sell else ask
         return TriggerResult(TriggerAction.update_trail, ref)
-    return evaluate(
-        OrderView(
-            type=order.type, side=order.side, status=order.status,
-            limit_price=order.limit_price, stop_price=order.stop_price,
-            trail_pct=order.trail_pct, trail_amount=order.trail_amount,
-            trail_ref_price=order.trail_ref_price,
-        ),
-        bid, ask,
-    )
+    return evaluate(_order_view(order), bid, ask)
 
 
 def _actionable(order: Order | None, now: datetime) -> bool:
@@ -252,7 +258,9 @@ class OrderProcessor:
         self._margin_checked: dict[UUID, datetime] = {}
         self._margin_dirty: set[str] = set()  # ticked symbols with a margin check due
         self._suspect_noted: dict[UUID, datetime] = {}  # order -> last suspect activity
+        self._no_price_noted: dict[UUID, datetime] = {}  # order -> last «no price» warning
         self._wait_noted: dict[UUID, datetime] = {}  # order -> last «waits» warning
+        self._drain_started: datetime | None = None  # an evaluation of the ticks running since
 
     # -- loops -----------------------------------------------------------------------
 
@@ -320,7 +328,11 @@ class OrderProcessor:
     async def _drain_loop(self) -> None:
         while True:
             self._wake.clear()
-            wait = await self.drain()
+            self._drain_started = self._clock()  # «Salute del sistema» only (review 15/12)
+            try:
+                wait = await self.drain()
+            finally:
+                self._drain_started = None
             pending = self._dirty or self._margin_dirty
             if pending and wait is not None:
                 try:
@@ -336,7 +348,16 @@ class OrderProcessor:
                 await self.sweep()
             except Exception:
                 log.exception("order sweep failed")
+            await self._report_pass()
             await asyncio.sleep(self._sweep_every_s)
+
+    async def _report_pass(self) -> None:
+        """«Salute del sistema» (review 15/12): a pass, reported after each sweep unless an evaluation of the ticks
+        has been running for more than DRAIN_STUCK_S (then the processor shows as stalled). Reporting only."""
+        started = self._drain_started
+        if started is not None and (self._clock() - started).total_seconds() > DRAIN_STUCK_S:
+            return
+        await job_tick()
 
     # -- passes ----------------------------------------------------------------------
 
@@ -555,24 +576,16 @@ class OrderProcessor:
         if quote.suspect is not None:
             self._note_suspect(session, order, quote, now)
             return False  # wait for a confirmed quote
-        # a book wider than MAX_SPREAD (an opening or thin quote) is no price: the last
-        # trade decides, and without one the order waits (24/11: a stop fired on such a
-        # bid); an Alpaca (IEX) book through fair_view, as its fill is priced
-        if instrument.asset_class == AssetClass.us_option:
-            # an option (spec opzioni §5): its own book, wide or not; a missing side
-            # never triggers (0 / infinity), without both it waits
-            if quote.bid is None and quote.ask is None:
-                return False
-            view = fair_view(quote, synthesize=False)
-        else:
-            if quote.last is None and (is_wide(quote) or (
-                    quote.provider in GHOST_BOOK_PROVIDERS
-                    and (quote.bid is None or quote.ask is None))):
-                return False  # 14/12 MSI: an IEX bid alone, before any trade, fired a stop
-            view = fair_view(quote)
-            if view.bid is not None and view.ask is not None and is_wide(quote):
-                view = QuoteView(None, None, quote.last, quote.ts)  # the other providers
-        bid, ask = effective_bid_ask(view, spread)
+        # the one rule of every money decision (engine.quote_guard, also at placement): a
+        # wide or crossed book without a trade (24/11), an IEX side alone without a trade
+        # (14/12 MSI), a Yahoo book, a trade older than the threshold are no price
+        prices = decision_bid_ask(
+            quote, option=instrument.asset_class == AssetClass.us_option, now=now,
+            stale_s=threshold, spread_bps=spread)
+        if prices is None:
+            await self._note_no_price(session, order, quote, now)
+            return False
+        bid, ask = prices
         if _decide(order, bid, ask).action == TriggerAction.none:
             return False
 
@@ -609,6 +622,28 @@ class OrderProcessor:
             return False
         await _untrack_if_idle(session, order.symbol)
         return True
+
+    async def _note_no_price(self, session: AsyncSession, order: Order, quote: Quote,
+                             now: datetime) -> None:
+        """Rilettura 15/12 point 4: a stop of a real portfolio (linked to a broker) that the
+        book or an old trade shows through its trigger while `quote_guard` gives no price
+        (no usable trade, a wide or one-sided IEX book) waits without a word: a WARNING,
+        at most once per order every NO_PRICE_NOTE_EVERY. The decision is unchanged."""
+        if order.status != OrderStatus.pending or not stop_through_raw(
+                _order_view(order), quote):
+            return
+        last = self._no_price_noted.get(order.id)
+        if last is not None and now - last < NO_PRICE_NOTE_EVERY:
+            return
+        portfolio = await session.get(Portfolio, order.portfolio_id)
+        if portfolio is None or portfolio.broker_link_id is None:
+            return
+        self._no_price_noted[order.id] = now
+        log.warning("real stop %s on %s waits: through its trigger %s on the quote but no "
+                    "usable price (bid %s, ask %s, last %s, %s, quote at %s): it fires on the "
+                    "first usable trade or book", order.id, order.symbol, order.stop_price,
+                    quote.bid, quote.ask, quote.last, quote.provider,
+                    quote.ts.isoformat(timespec="seconds"))
 
     def _note_suspect(self, session: AsyncSession, order: Order, quote: Quote,
                       now: datetime) -> None:

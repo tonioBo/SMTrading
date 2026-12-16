@@ -34,7 +34,7 @@ NG_POSTA = "ng_posta"  # (posta | guida | prova): Portale → Sestante, the mail
 PC_TASK = "pc_task"  # (who: goals | protection): Sorveglianza → Paperclip, a task opened for an agent
 PC_READ = "pc_read"  # (what: costs): Paperclip → Database, the reader's writes
 TV_READ = "tv_read"  # (screen): Database / Prezzi → Schermo TV, a TV reading a screen
-TWIN_BARS = "twin_bars"  # () | ("ricerca",): Prezzi → Gemelli (or → Ricerca notturna, its test portfolios), the closed
+TWIN_BARS = "twin_bars"  # ("ricerca",): Prezzi → Ricerca notturna (its test portfolios), the closed
 # daily bars read (n = titles)
 LAB_TRIAL_BARS = "lab_trial_bars"  # (): Prezzi → Prove del Laboratorio, the bars the lab trials read (n = titles)
 LIQUIDITY = "liquidity"  # (): Prezzi → Database, the catalog's monthly liquidity check (n = measured)

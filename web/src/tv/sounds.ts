@@ -88,7 +88,7 @@ export const FLOW_TICKS: Record<FlowTickKind, Tone[]> = {
 };
 
 const AGENT_KINDS = new Set(["exchange", "run", "wake"]);
-const ORDER_KINDS = new Set(["order_sent", "order_rejected", "fill", "auto", "twin"]);
+const ORDER_KINDS = new Set(["order_sent", "order_rejected", "fill", "auto"]);
 const SOURCE_KINDS = new Set(["conn", "news_llm", "export", "lab"]);
 
 /** the flow type of a river event (its comet) */

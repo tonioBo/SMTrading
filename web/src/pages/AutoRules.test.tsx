@@ -138,7 +138,7 @@ describe("AutoRules", () => {
     renderApp("/");
     await user.click(await screen.findByRole("button", { name: "Strategie e ricerca" })); // closed menu group
     await user.click(await screen.findByRole("link", { name: "Regole automatiche" }));
-    expect(await screen.findByText("Prove: le regole lavorano solo sui portafogli con l'interruttore acceso. Il kill switch ferma tutto.")).toBeInTheDocument();
+    expect(await screen.findByText("Prove: le regole lavorano solo sui portafogli con l'interruttore acceso. L'interruttore d'emergenza ferma tutto.")).toBeInTheDocument();
     const table = await screen.findByRole("table", { name: "Regole automatiche" });
     expect(within(table).getByText("senza flusso")).toBeInTheDocument();
     expect(within(table).getByText("bozza")).toBeInTheDocument();
@@ -334,3 +334,37 @@ describe("AutoRules", () => {
     await waitFor(() => expect(calls).toContain("purge"));
   });
 });
+
+describe("AutoRules · revisione 15/12 (2·M2)", () => {
+  it("activates a rule of a real-money portfolio only after a confirmation", async () => {
+    rules = [rule({ portfolio_id: "rea", portfolio_name: "Portafoglio Reale USA" })];
+    server.use(
+      http.get("*/api/portfolios", ({ request }) =>
+        HttpResponse.json(
+          new URL(request.url).searchParams.get("brief")
+            ? [{ id: "rea", name: "Portafoglio Reale USA", code: "REA", status: "active", real: true }]
+            : [{ id: "rea", name: "Portafoglio Reale USA", base_currency: "USD" }],
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp("/regole-automatiche");
+    await user.click(await screen.findByRole("button", { name: "Attiva" }));
+    const dialog = await screen.findByRole("dialog", { name: "Attivare la regola AAPL?" });
+    expect(dialog).toHaveTextContent(/denaro reale/);
+    expect(calls).not.toContain("activate");
+    await user.click(within(dialog).getByRole("button", { name: "Attiva" }));
+    await waitFor(() => expect(calls).toContain("activate"));
+  });
+
+  it("activates a rule of a simulated portfolio at once, and says «a intervalli»", async () => {
+    rules = [rule({ stream: "polling", stream_it: "in polling" })];
+    const user = userEvent.setup();
+    renderApp("/regole-automatiche");
+    expect(await screen.findByText("a intervalli")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Attiva" }));
+    await waitFor(() => expect(calls).toContain("activate"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+

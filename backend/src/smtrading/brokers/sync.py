@@ -227,7 +227,7 @@ from smtrading.engine.models import (
     OrderType,
 )
 from smtrading.engine.prefetch import prefetch_portfolio
-from smtrading.engine.pricing import effective_bid_ask, fair_view
+from smtrading.engine.quote_guard import decision_bid_ask
 from smtrading.engine.quotesource import MemoQuoteSource, QuoteSource
 from smtrading.engine.service import (
     cancel_held_children,
@@ -274,6 +274,7 @@ from smtrading.risk.settings import (
     is_kill_switch_on,
 )
 from smtrading.telegram.outbox import enqueue
+from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger("smtrading.brokers.sync")
 
@@ -520,6 +521,7 @@ class BrokerSync:
                                 passed = await self._pass()
                             if held:
                                 next_pass = loop.time() + self._interval_s
+                                await job_tick()  # «Salute del sistema»: a pass with the lock (review 15/12)
                                 if passed:
                                     await self._heartbeat()
                                 await self._between_passes(conn, next_pass)
@@ -1375,17 +1377,15 @@ class BrokerSync:
                           now: datetime) -> bool:
         """The limit is still reachable at `quote` (buy: ask <= limit; sell: bid >= limit),
         with the processor's guards: a missing, stale or suspect quote is not."""
-        if quote is None or quote.suspect is not None or order.limit_price is None:
+        if quote is None or order.limit_price is None:
             return False
-        if (now - quote.ts).total_seconds() > await get_stale_threshold(
-                session, instrument.asset_class):
+        prices = decision_bid_ask(  # the processor's rule (engine.quote_guard)
+            quote, option=instrument.asset_class == AssetClass.us_option, now=now,
+            stale_s=await get_stale_threshold(session, instrument.asset_class),
+            spread_bps=await get_default_spread_bps(session, instrument.asset_class))
+        if prices is None:
             return False
-        try:
-            bid, ask = effective_bid_ask(
-                fair_view(quote, synthesize=instrument.asset_class != AssetClass.us_option),
-                await get_default_spread_bps(session, instrument.asset_class))
-        except SMTError:
-            return False
+        bid, ask = prices
         if order.side == OrderSide.buy:
             return ask <= order.limit_price
         return bid >= order.limit_price

@@ -28,7 +28,7 @@ const CAPACITA_LABEL: Record<string, string> = {
 
 const SCARTO_LABEL: Record<string, string> = {
   coda_piena: "coda piena (troppe copie in attesa)",
-  errori: "errori di Redis",
+  errori: "errori della coda interna",
 };
 
 export function NeurographRaccolta() {

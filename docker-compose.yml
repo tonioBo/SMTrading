@@ -1,6 +1,14 @@
 name: smtrading
 
+# Docker logs: at most 3 files of 50 MB per container (Matteo 15/12); the important records live in the database.
+x-logs: &logs
+  driver: json-file
+  options:
+    max-size: 50m
+    max-file: "3"
+
 x-app: &app
+  logging: *logs
   build:
     context: ./backend
     additional_contexts:
@@ -25,7 +33,26 @@ x-app: &app
 
 services:
   postgres:
+    logging: *logs
     image: postgres:16
+    # Matteo 15/12: settings for this PC (WSL 24 GB, SSD) in place of the factory ones (review 15/12, B1).
+    command:
+      - postgres
+      - -c
+      - shared_buffers=4GB
+      - -c
+      - effective_cache_size=12GB
+      - -c
+      - work_mem=32MB
+      - -c
+      - maintenance_work_mem=512MB
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - jit=off
+      - -c
+      - log_min_duration_statement=2000
+    shm_size: 1g  # parallel queries use /dev/shm (64 MB by default)
     restart: unless-stopped
     environment:
       POSTGRES_USER: smtrading
@@ -41,6 +68,7 @@ services:
     networks: [smtrading-net]
 
   redis:
+    logging: *logs
     image: redis:7
     restart: unless-stopped
     healthcheck:
@@ -77,6 +105,7 @@ services:
   # Internal only (http://voce:8095), no env_file (no secrets), no published port.
   # Healthcheck (GET /salute) is in the Dockerfile.
   voce:
+    logging: *logs
     build: ./voce
     image: smtrading-voce:local
     restart: unless-stopped
@@ -87,6 +116,7 @@ services:
   # The cage of the Laboratorio: runs the Sperimentatore's strategy code. No network at all,
   # read-only root, no env_file (no secrets), only the job folder shared with the worker.
   laboratorio:
+    logging: *logs
     build: ./lab/cage
     image: smtrading-lab:local
     restart: unless-stopped
@@ -105,6 +135,7 @@ services:
   # low priority (nice 15), 4 CPUs at most (2 while the GPU's regista reports a model spilling on the CPU).
   # Only the database and Redis: no env_file (no secrets), no market-data provider, no broker.
   ricerca:
+    logging: *logs
     image: smtrading-backend:local
     restart: unless-stopped
     command: ["nice", "-n", "15", "python", "-m", "smtrading.ricerca.main"]
@@ -134,6 +165,7 @@ services:
   # redirects to https), plain http only on the local entry 127.0.0.1:3000.
   # API/MCP stay on 127.0.0.1.
   web:
+    logging: *logs
     build:
       context: ./web
       args:
@@ -193,6 +225,7 @@ services:
   # back in the new container; if `paperclip` is not running it cannot start
   # (`docker compose up -d paperclip-db` once Paperclip is up).
   paperclip-db:
+    logging: *logs
     image: smtrading-backend:local
     command: ["python", "-m", "smtrading.backup.pgproxy"]
     restart: unless-stopped

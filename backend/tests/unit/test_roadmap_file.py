@@ -3,6 +3,7 @@ plan of docs/superpowers referenced), truthful about the drills, with every acro
 glossary and no secret; the validator, the stale-status check and the pure live helpers."""
 
 import copy
+import json
 import re
 import warnings
 from datetime import date
@@ -15,7 +16,6 @@ from smtrading.roadmap.service import (
     OWNERS,
     STATUSES,
     all_refs,
-    campaign_day,
     drills_count,
     load_roadmap,
     stale_warnings,
@@ -47,18 +47,23 @@ def test_the_file_is_package_data_and_valid():
     assert (resources.files("smtrading.roadmap") / "roadmap.json").is_file()
     data = load_roadmap()
     assert validate_roadmap(data) == []
-    assert set(data) >= {"updated", "summary", "campaign", "go_no_go", "stages", "glossary"}
+    assert set(data) >= {"updated", "summary", "go_no_go", "stages", "glossary"}
     assert {s["status"] for s in data["stages"]} <= set(STATUSES)
     assert {s["owner"] for s in data["stages"]} <= set(OWNERS)
 
 
-def test_campaign_and_decision_dates():
+def test_no_live_campaign_block_any_more():
+    """15/12: the December campaign closed on 08/12 (only the real accounts since): no `campaign` block (dates, the
+    AGG/PRU/MOD test portfolios, the «Mensile +5%» goal), its stage is done, no glossary entry for the codes; the
+    decision date stays."""
     data = load_roadmap()
-    c = data["campaign"]
-    assert (c["start"], c["end"]) == ("2026-11-23", "2026-12-22")
+    assert "campaign" not in data
     assert data["go_no_go"] == "2026-12-23"
-    assert [p["code"] for p in c["portfolios"]] == ["AGG", "PRU", "MOD"]
-    assert c["goal"]["label"] == "Mensile +5%"
+    stage = next(s for s in data["stages"] if s["id"] == "campagna-dicembre")
+    assert stage["status"] == "fatto" and stage["end"] == "2026-12-08"
+    raw = json.dumps(data, ensure_ascii=False)
+    assert "Mensile +5%" not in raw and "«AGG»" not in raw
+    assert not [g for g in data["glossary"] if "AGG" in g["term"]]
 
 
 def _doc_files() -> list[str]:
@@ -186,11 +191,6 @@ def test_no_secrets_ips_or_emails():
         assert word not in raw, word
 
 
-def test_campaign_day():
-    start, end = date(2026, 11, 23), date(2026, 12, 22)
-    assert campaign_day(start, end, date(2026, 11, 28)) == (6, 30, "in_corso")
-    assert campaign_day(start, end, date(2026, 11, 23)) == (1, 30, "in_corso")
-    assert campaign_day(start, end, date(2026, 12, 22)) == (30, 30, "in_corso")
-    assert campaign_day(start, end, date(2026, 12, 23)) == (30, 30, "conclusa")
-    assert campaign_day(start, end, date(2026, 11, 20)) == (0, 30, "prima")
-    assert campaign_day(start, end, date(2026, 12, 30)) == (30, 30, "conclusa")
+def test_no_campaign_helpers_any_more():
+    from smtrading.roadmap import service
+    assert not hasattr(service, "campaign_day") and not hasattr(service, "_campaign_goal")

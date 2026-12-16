@@ -9,8 +9,8 @@ Read only: one bounded query per source, nothing written, nothing published.
     orders           rejected             Motore → BrokerSync → <broker>, or MCP → Motore
     fills            executed             <broker> → BrokerSync → Motore, or Motore → Simulato
     auto_trades      an automatic entry   Prezzi → Regole automatiche → Motore (trigger_at)
-    orders           a twin's order       Database → Gemelli senza agenti → Motore
-                                          (created_at; source «gemello», smtrading.twins)
+    orders           a Laboratorio trial  Database → Prove del Laboratorio → Motore
+                     order                (created_at; source «gemello», smtrading.lab.prove_job)
     intraday_triggers  a day signal       Prezzi → Sveglia in giornata → Paperclip (a task
                                           to the Portfolio Manager) or → Telegram (no
                                           agent); a skipped one stops at the Sveglia
@@ -57,7 +57,7 @@ events above out of a window):
     gpu_turno        a turn on the GPU    <the job's input> → Regista della scheda → Modello locale (GPU) →
                                           <its output> (`gpu_turn_route`); a request that gave up stops at
                                           the Regista («rinuncia: …»)
-    twin_bars        bars for the twins   Prezzi → Gemelli, or → Ricerca notturna (its test portfolios)
+    twin_bars        bars for the Ricerca Prezzi → Ricerca notturna (its test portfolios; the Laboratorio's: lab_trial_bars)
     ricerca_ord      the test orders      Ricerca notturna → Motore ordini («ordini di prova: N»)
 
 Orders, fills and automatic trades only of the real-money portfolios (`river_portfolio_ids`, the
@@ -67,7 +67,7 @@ calls always (they are real traffic, also on a test portfolio). Of a call's para
 only the symbol (`symbol`, or the first of `symbols`) leaves the database.
 
 Event ids are stable (`mcp:<id>`, `order:<id>:sent`, `order:<id>:rejected`, `fill:<id>`,
-`twin:<id>`, `wake:<id>`, `tg:<id>`, `auto:<id>`, `export:<tipo>:<giorno>:<versione>`,
+`prova:<id>`, `wake:<id>`, `tg:<id>`, `auto:<id>`, `export:<tipo>:<giorno>:<versione>`,
 `storico:<tipo>:<giorno>:<versione>`, `tv:<id>`, `portal:<id>`, `labnight:<ref>:<day>`, `labrun:<id>`, `ricerca:<night>`,
 `pulse:<minute>:<kind>:<values>:<outcome>`): the page polls with a time cursor and drops the ids it has seen.
 
@@ -132,7 +132,7 @@ def _cap(symbol: str | None) -> str | None:
 TELEGRAM_CATEGORY_IT = {
     "event": "avviso", "digest": "riepilogo", "daily": "riepilogo del giorno",
     "weekly": "riepilogo settimanale", "system": "messaggio di sistema", "test": "prova",
-    "live": "conto reale", "agent": "messaggio", "twins": "riepilogo serale dei gemelli",
+    "live": "conto reale", "agent": "messaggio",
 }
 
 _MS = literal_column("interval '1 millisecond'", type_=Interval)
@@ -276,27 +276,7 @@ async def _auto(session, since, until, limit) -> list[dict]:
             for r in (await session.execute(q)).all()]
 
 
-TWINS_CATEGORY = "twins"  # the twins' evening recap (smtrading.twins.recap.CATEGORY)
-TWIN_SOURCE = "gemello"  # orders.source of a twin's orders (smtrading.twins.core.SOURCE)
-
-
-async def _twins(session, since, until, limit) -> list[dict]:
-    """The orders of the twins without agents, when they were placed (after a market's
-    close: they wait for the next session); their fills are the engine's simulated ones."""
-    q = (select(Order.id, Order.symbol, Order.side, Order.status, Order.created_at)
-         .where(Order.source == TWIN_SOURCE, Order.created_at > since,
-                Order.created_at <= until,
-                Order.portfolio_id.in_(river_portfolio_ids()))
-         .order_by(Order.created_at, Order.id).limit(limit))
-    out = []
-    for r in (await session.execute(q)).all():
-        side = "acquisto" if str(r.side) == "buy" else "vendita"
-        out.append({**_event(f"twin:{r.id}", r.created_at, "twin", "twins",
-                             ["db", "twins", "eng"],
-                             ["strategie approvate", f"ordine {side} {r.symbol}"],
-                             "error" if r.status == OrderStatus.rejected else "ok",
-                             symbol=r.symbol), "order_id": str(r.id)})
-    return out
+TWIN_SOURCE = "gemello"  # orders.source of the Laboratorio's trial orders too (smtrading.twins.core.SOURCE)
 
 
 async def _lab_prove(session, since, until, limit) -> list[dict]:
@@ -360,8 +340,7 @@ async def _telegram(session, since, until, limit) -> list[dict]:
          .order_by(TelegramOutbox.sent_at, TelegramOutbox.id).limit(limit))
     out = []
     for r in (await session.execute(q)).all():
-        # the twins' recap; any other: its origin
-        src = "twins" if r.category == TWINS_CATEGORY else system_origin(r.source)
+        src = system_origin(r.source)
         out.append(_event(f"tg:{r.id}", r.sent_at, "telegram", src, [src, "tg"],
                           [TELEGRAM_CATEGORY_IT.get(r.category, r.category)]))
     return out
@@ -417,9 +396,9 @@ async def _exports(session, since, until, limit) -> list[dict]:
 
 
 # the screens of the TV (smtrading.tv.service.SCREENS), in plain Italian
-TV_SCREEN_IT = {"flow": "Fiume dei flussi", "campaign": "Campagna e portafogli",
+TV_SCREEN_IT = {"flow": "Fiume dei flussi", "campaign": "Conti reali",
                 "health": "Salute e avvisi", "markets": "Mercati di oggi",
-                "orders": "Ordini ed esecuzioni", "campaign_chart": "Andamento della campagna",
+                "orders": "Ordini ed esecuzioni", "campaign_chart": "Andamento dei conti reali",
                 "lab": "Sperimentatore"}
 
 
@@ -538,8 +517,6 @@ def _pulse_event(p: pulses.Pulse) -> dict | None:
         return _pulse(p, "pc", ["pc", "db"], PC_READ_IT.get(v[0], "lettura di Paperclip"))
     if p.kind == pulses.TWIN_BARS and v[:1] == ("ricerca",):
         return _pulse(p, "px", ["px", "ricerca"], "candele chiuse per i portafogli di prova")
-    if p.kind == pulses.TWIN_BARS:
-        return _pulse(p, "px", ["px", "twins"], "candele chiuse per i gemelli")
     if p.kind == pulses.LAB_TRIAL_BARS:
         return _pulse(p, "px", ["px", "prove"], "candele chiuse per le prove del Laboratorio")
     if p.kind == pulses.RICERCA_ORD:
@@ -654,7 +631,7 @@ async def _ricerca(session, since, until, limit) -> list[dict]:
     return out
 
 
-_SOURCES = (_mcp, _orders_sent, _orders_rejected, _fills, _auto, _twins, _lab_prove, _wakes, _telegram,
+_SOURCES = (_mcp, _orders_sent, _orders_rejected, _fills, _auto, _lab_prove, _wakes, _telegram,
             _portal, _exports, _storico, _tv, _lab, _ricerca)
 
 

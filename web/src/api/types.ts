@@ -531,6 +531,16 @@ export interface ResetResult {
   deposit_journal_id: string | null;
 }
 
+/** `/api/portfolios?brief=1`: every portfolio (archived ones too), named, valued none. */
+export interface PortfolioBrief {
+  id: string;
+  name: string;
+  code: string | null;
+  status: PortfolioStatus;
+  /** on a real-money link */
+  real: boolean;
+}
+
 export interface RiskProfile extends RiskProfileOptions {
   id: string;
   name: string;
@@ -2171,82 +2181,6 @@ export interface Campaign {
   closed_by: string | null;
   portfolios: CampaignPortfolio[];
   goals: Goal[];
-}
-
-/** «Gemelli senza agenti»: the twin of a campaign portfolio (`GET /api/campaigns/{id}/twins`). */
-export interface CampaignTwin {
-  id: string;
-  name: string;
-  start_eur: string | null;
-  value_eur: string | null;
-  change_pct: string | null;
-  as_of: string | null;
-  /** when the twin started (its first value): both changes are from here */
-  since: string | null;
-  strategies: { ref: string; name: string }[];
-  positions: number;
-  last_evaluation: string | null;
-}
-
-/** «Agenti contro regole»: a campaign portfolio against its twin, since the campaign start. */
-export interface CampaignTwinRow {
-  id: string;
-  name: string;
-  code: string | null;
-  start_eur: string | null;
-  value_eur: string | null;
-  change_pct: string | null;
-  as_of: string | null;
-  /** with a twin: the twin's start (start_eur / change_pct from there); else null */
-  since: string | null;
-  /** context: the original's change since the campaign start */
-  since_campaign_pct: string | null;
-  twin: CampaignTwin | null;
-  /** the twin's change less the original's, in percentage points */
-  gap_pp: string | null;
-  note: string | null;
-}
-
-export interface CampaignTwins {
-  campaign_id: string;
-  start_date: string;
-  rows: CampaignTwinRow[];
-}
-
-/** A portfolio of the wizard: an existing one (`portfolio_id`) or a new one. */
-export interface CampaignPortfolioSpec {
-  key: string;
-  portfolio_id?: string;
-  name?: string;
-  initial_cash?: string;
-  base_currency?: string;
-  risk_profile_id?: string | null;
-  /** a paper/demo link only (real-money links are refused) */
-  broker_link_id?: string | null;
-}
-
-export interface CampaignGoalSpec extends GoalCreate {
-  portfolio_key: string;
-}
-
-export interface CampaignCreate {
-  name: string;
-  start_date: string;
-  end_date: string;
-  notes?: string | null;
-  status?: "bozza" | "attiva";
-  portfolios: CampaignPortfolioSpec[];
-  goals: CampaignGoalSpec[];
-}
-
-/** `POST /api/campaigns/templates`: a ready goal of the wizard's third step. */
-export interface CampaignTemplate {
-  key: string;
-  label: string;
-  portfolio_key: string;
-  /** pre-selected in the wizard (the campaign's own minimum and maximum loss) */
-  recommended: boolean;
-  body: GoalCreate;
 }
 
 export interface CampaignCloseCheck {

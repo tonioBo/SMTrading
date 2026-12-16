@@ -17,6 +17,7 @@ buying power; no cap on the number of day trades). 01/12: on a portfolio with `i
 a stock or ETF as a day trade, false included (the tool descriptions are unchanged).
 """
 
+import asyncio
 import logging
 from typing import Any, Literal
 from uuid import UUID
@@ -48,7 +49,7 @@ from smtrading.mcp.dto import (
     parse_uuid,
     to_jsonable,
 )
-from smtrading.mcp.instruments import ensure_instrument
+from smtrading.mcp.instruments import DISCOVER_CAP_S, discover_many, ensure_instrument
 from smtrading.mcp.runtime import ToolCtx, get_runtime, run_tool
 from smtrading.portfolios.models import Portfolio
 
@@ -241,6 +242,62 @@ async def _tradable(ctx: ToolCtx, pid: UUID, symbols: list[str]) -> dict[str, di
     return {s: t.dto() for s, t in answers.items()}
 
 
+# check_tradable within Paperclip's ~10 s (revisione velocità 15/12/2026): the unknown symbols
+# discovered for at most DISCOVER_CAP_S (mcp.instruments), the broker asked until CHECK_CAP_S from the start of the
+# call; what is not answered by then is «tradable: null» (retry later) and goes on in the
+# background, so the next call finds it in the catalog and in the cache
+CHECK_CAP_S = 7.5
+_checking: set[asyncio.Task] = set()  # broker checks past the cap, finishing in the background
+
+
+async def _tradable_within(ctx: ToolCtx, pid: UUID, symbols: list[str], cap_s: float
+                           ) -> dict[str, dict]:
+    """`_tradable` for at most `cap_s` seconds: past it, the cached answers and unknown for the
+    others, while the broker's check goes on in the background (its own session)."""
+    from smtrading.brokers.tradability import portfolio_tradability
+
+    runtime = get_runtime()
+
+    async def full():
+        async with runtime.sessionmaker() as session:
+            return await portfolio_tradability(
+                session, runtime.sessionmaker, ctx.redis, pid, symbols)
+
+    task = asyncio.create_task(full())
+    done, _ = await asyncio.wait({task}, timeout=max(0.0, cap_s))
+    if done:
+        answers = task.result()
+    else:
+        _checking.add(task)
+        task.add_done_callback(_checked)
+        answers = await portfolio_tradability(
+            ctx.session, runtime.sessionmaker, ctx.redis, pid, symbols, network=False)
+    return {s: t.dto() for s, t in answers.items()}
+
+
+def _checked(task: asyncio.Task) -> None:
+    _checking.discard(task)
+    if not task.cancelled() and task.exception() is not None:
+        log.warning("check_tradable in the background failed: %s",
+                    type(task.exception()).__name__)
+
+
+async def _check_tradable(ctx: ToolCtx, portfolio_id: Any, symbols: Any) -> dict[str, dict]:
+    from smtrading.brokers.tradable import unknown
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + CHECK_CAP_S
+    pid = await _portfolio(ctx, portfolio_id, "read")
+    syms = _symbols(symbols)
+    # discover what the catalog lacks; a refusal is «not found», a discovery still running is unknown
+    _, pending = await discover_many(ctx, syms, cap_s=DISCOVER_CAP_S)
+    answers = await _tradable_within(ctx, pid, syms, deadline - loop.time())
+    for sym in pending:
+        if sym in answers:
+            answers[sym] = unknown().dto()
+    return answers
+
+
 def _symbols(v: Any) -> list[str]:
     values = [v] if isinstance(v, str) else v
     if (not isinstance(values, list) or not values
@@ -266,17 +323,8 @@ def register(mcp: MCPServer) -> None:
         with tradable false is refused (INVALID_ORDER). At most 50 symbols. Needs read."""
         params = {"portfolio_id": portfolio_id, "symbols": symbols}
 
-        async def fn(ctx: ToolCtx) -> Any:
-            pid = await _portfolio(ctx, portfolio_id, "read")
-            syms = _symbols(symbols)
-            for sym in syms:  # discover what the catalog lacks; a refusal is not found
-                try:
-                    await ensure_instrument(ctx, sym)
-                except SMTError:
-                    pass
-            return await _tradable(ctx, pid, syms)
-
-        return await run_tool("check_tradable", params, fn)
+        return await run_tool("check_tradable", params,
+                              lambda ctx: _check_tradable(ctx, portfolio_id, symbols))
 
     @mcp.tool(structured_output=False)
     async def preview_order(

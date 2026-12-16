@@ -255,7 +255,13 @@ async def test_ws_pings_and_closes_when_session_revoked(server, monkeypatch):
 async def test_dashboard_requires_login(server):
     async with httpx.AsyncClient(base_url=server.client.base_url) as anon:
         assert (await anon.get("/api/dashboard")).status_code == 401
-        assert (await anon.get("/api/dashboard/equity")).status_code == 401
+
+
+async def test_the_old_equity_curve_route_is_gone(server):
+    """15/12: `GET /api/dashboard/equity` had no caller (web, TV app, scripts: grep of the 15/12 review)
+    and still summed every simulated portfolio: removed."""
+    r = await server.client.get("/api/dashboard/equity", params={"period": "1d"})
+    assert r.status_code in (404, 405)
 
 
 async def test_dashboard_values_with_two_portfolios(server):
@@ -349,95 +355,6 @@ async def test_dashboard_reports_unvaluable_portfolio_without_failing(server, mo
     assert body["real_day_pnl_pct"] is None  # no day_open taken
 
 
-async def test_dashboard_equity_buckets_and_sums(server):
-    from smtrading.portfolios.service import create_portfolio
-    from smtrading.risk.models import EquitySnapshot, SnapshotKind
-
-    epoch = datetime.now(UTC) - timedelta(minutes=30)
-    t0 = datetime.fromtimestamp(epoch.timestamp() // 300 * 300, UTC)
-    async with server.sm() as s:
-        p1 = await create_portfolio(s, name="Alpha", initial_cash=D(1), timezone="UTC")
-        p2 = await create_portfolio(s, name="Beta", initial_cash=D(1), timezone="UTC")
-
-        def snap(p, minutes, equity, kind=SnapshotKind.periodic):
-            s.add(EquitySnapshot(
-                portfolio_id=p.id, ts=t0 + timedelta(minutes=minutes), kind=kind,
-                local_date=None if kind == SnapshotKind.periodic else t0.date(),
-                equity_eur=D(equity), cash_eur=D(equity), exposure_eur=D(0),
-                margin_used_eur=D(0),
-            ))
-
-        snap(p1, 0, "10000")
-        snap(p1, 1, "10100")  # same bucket: the last one wins
-        snap(p2, 2, "5000")
-        snap(p1, 0.5, "99999", SnapshotKind.day_open)  # not periodic: ignored
-        snap(p1, 5, "10200.004")  # p2 missing here: carries 5000
-        p3 = await create_portfolio(s, name="Gamma", initial_cash=D(1), timezone="UTC")
-        snap(p3, -3 * 24 * 60, "700")  # before the window: seeds the carried total only
-        snap(p3, -2 * 24 * 60, "777")
-        await s.commit()
-
-    r = await server.client.get("/api/dashboard/equity", params={"period": "1d"})
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["period"] == "1d"
-    b0, b1 = t0.isoformat(), (t0 + timedelta(minutes=5)).isoformat()
-    assert body["bucket_s"] == 300
-    assert body["series"] == [
-        {"ts": b0, "equity_eur": "15877"}, {"ts": b1, "equity_eur": "15977"},
-    ]
-    alpha, beta = body["portfolios"]
-    assert (alpha["name"], beta["name"]) == ("Alpha", "Beta")
-    assert alpha["series"] == [
-        {"ts": b0, "equity_eur": "10100"}, {"ts": b1, "equity_eur": "10200"},
-    ]
-    assert beta["series"] == [{"ts": b0, "equity_eur": "5000"}]
-
-    bad = await server.client.get("/api/dashboard/equity", params={"period": "2d"})
-    assert bad.status_code == 400 and bad.json()["details"]["field"] == "period"
-
-
-async def test_dashboard_equity_caps_points(server):
-    from smtrading.portfolios.service import create_portfolio
-    from smtrading.risk.models import EquitySnapshot, SnapshotKind
-
-    start = datetime.now(UTC) - timedelta(days=20)
-    async with server.sm() as s:
-        p = await create_portfolio(s, name="Many", initial_cash=D(1), timezone="UTC")
-        for i in range(1200):
-            s.add(EquitySnapshot(
-                portfolio_id=p.id, ts=start + timedelta(minutes=5 * i),
-                kind=SnapshotKind.periodic, equity_eur=D(i), cash_eur=D(i),
-                exposure_eur=D(0), margin_used_eur=D(0),
-            ))
-        await s.commit()
-    body = (await server.client.get("/api/dashboard/equity", params={"period": "1m"})).json()
-    bucket_s = 30 * 86400 // 500
-    assert body["bucket_s"] == bucket_s  # binned in SQL, not 1200 points downsampled
-    expected = {int((start + timedelta(minutes=5 * i)).timestamp()) // bucket_s for i in range(1200)}
-    assert len(body["series"]) == len(expected)
-    assert len(body["portfolios"][0]["series"]) <= 500
-    assert body["series"][-1]["equity_eur"] == "1199"  # the last point is kept
-
-
-async def test_dashboard_equity_all_bins_on_history_span(server):
-    from smtrading.portfolios.service import create_portfolio
-    from smtrading.risk.models import EquitySnapshot, SnapshotKind
-
-    now = datetime.now(UTC)
-    async with server.sm() as s:
-        p = await create_portfolio(s, name="Old", initial_cash=D(1), timezone="UTC")
-        for days, eq in ((1000, "1"), (500, "2"), (1, "3")):
-            s.add(EquitySnapshot(
-                portfolio_id=p.id, ts=now - timedelta(days=days), kind=SnapshotKind.periodic,
-                equity_eur=D(eq), cash_eur=D(eq), exposure_eur=D(0), margin_used_eur=D(0),
-            ))
-        await s.commit()
-    body = (await server.client.get("/api/dashboard/equity", params={"period": "all"})).json()
-    assert 1000 * 86400 // 500 <= body["bucket_s"] <= 1001 * 86400 // 500
-    assert [p["equity_eur"] for p in body["series"]] == ["1", "2", "3"]
-
-
 # --- archived portfolios (Task 13) ---------------------------------------------------
 
 
@@ -509,9 +426,6 @@ async def test_dashboard_leaves_archived_portfolios_out(server):
     assert modes == {"simulazione": 0, "paper": 1, "reale": 0}  # a keyless dry run
     assert body["real_equity_eur"] == "2000"
     assert body["margin_alerts"] == []
-    curve = (await server.client.get("/api/dashboard/equity", params={"period": "1d"})).json()
-    assert [p["name"] for p in curve["portfolios"]] == ["Live"]
-    assert curve["series"][-1]["equity_eur"] == "0"  # real money: never in that sum
 
 
 async def test_dashboard_lists_the_held_symbols_of_live_portfolios(server):
@@ -541,8 +455,7 @@ async def test_dashboard_shows_only_the_real_accounts(server):
     dovrei vedere i reali»: the summary lists, values and sums only the general views'
     portfolios (the real-money ones, any live state), apart in `real_money` /
     `real_equity_eur`; a simulated one counted in the totals and the Laboratorio (out of
-    them) are left out of everything, the simulated totals are 0. The equity curve
-    (`/dashboard/equity`, no longer drawn) is unchanged: every simulated portfolio."""
+    them) are left out of everything, the simulated totals are 0."""
     from smtrading.brokers.models import BrokerLink
     from smtrading.portfolios.service import create_portfolio
     from smtrading.risk.models import EquitySnapshot, SnapshotKind
@@ -582,5 +495,3 @@ async def test_dashboard_shows_only_the_real_accounts(server):
         {"id": str(real.id), "name": "Reale", "equity_eur": "500"},
         {"id": str(alpaca.id), "name": "Reale Alpaca", "equity_eur": "90"}]
     assert body["real_equity_eur"] == "590"
-    curve = (await server.client.get("/api/dashboard/equity", params={"period": "1d"})).json()
-    assert curve["series"][-1]["equity_eur"] == "3000"

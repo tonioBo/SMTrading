@@ -44,7 +44,7 @@ Window = int | str
 # the name of a non-MCP event on its links
 _KIND_LABEL = {"order_sent": "ordine inviato", "order_rejected": "ordine rifiutato",
                "fill": "esecuzione", "auto": "regola automatica",
-               "twin": "gemello senza agenti", "wake": "sveglia in giornata",
+               "wake": "sveglia in giornata",
                "storico_w": "scrittura nello storico", "lab": "gabbia del Laboratorio",
                "lab_prova": "prova del Laboratorio"}
 # the kinds whose first hop label is what travelled (a tool, a category, what a connector gave)

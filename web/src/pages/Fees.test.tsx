@@ -38,18 +38,25 @@ let posts: Record<string, unknown>[] = [];
 let patches: Record<string, unknown>[] = [];
 let simulated: unknown[] = [];
 let deleted: string[] = [];
+let portfolioQueries: string[] = [];
 const server = setupServer(
   ...commonHandlers,
   http.get("*/api/auth/me", () => HttpResponse.json({ email: "admin@example.com", totp_enabled: false })),
   http.get("*/api/kill-switch", () => HttpResponse.json({ on: false })),
   http.get("*/api/fee-rules", () => HttpResponse.json([rule])),
-  http.get("*/api/portfolios", ({ request }) =>
-    HttpResponse.json(
-      new URL(request.url).searchParams.get("include_archived")
-        ? [{ id: "p1", name: "Alfa", status: "active" }, { id: "p9", name: "Test 250 · Difensivo", status: "archived" }]
+  http.get("*/api/portfolios", ({ request }) => {
+    const params = new URL(request.url).searchParams;
+    portfolioQueries.push(params.toString());
+    return HttpResponse.json(
+      params.get("brief")
+        ? [
+            { id: "p1", name: "Alfa", code: null, status: "active", real: false },
+            { id: "rea", name: "Portafoglio Reale USA", code: "REA", status: "active", real: true },
+            { id: "p9", name: "Test 250 · Difensivo", code: null, status: "archived", real: false },
+          ]
         : [{ id: "p1", name: "Alfa", status: "active" }],
-    ),
-  ),
+    );
+  }),
   http.post("*/api/fee-rules", async ({ request }) => {
     const body = (await request.json()) as Record<string, unknown>;
     posts.push(body);
@@ -84,6 +91,7 @@ const server = setupServer(
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => {
   server.resetHandlers();
+  portfolioQueries = [];
   posts = [];
   patches = [];
   simulated = [];
@@ -114,7 +122,7 @@ describe("Fees", () => {
     ]);
   });
 
-  it("names archived portfolios, writes simple fees in one string and hides inactive rules", async () => {
+  it("names archived portfolios (shown on request), writes simple fees in one string and hides inactive rules", async () => {
     const user = userEvent.setup();
     server.use(
       http.get("*/api/fee-rules", () =>
@@ -127,6 +135,10 @@ describe("Fees", () => {
     );
     renderApp("/commissioni");
     const table = await screen.findByRole("table", { name: "Regole di commissione" });
+    // revisione 15/12 (2·I4): the rules of archived portfolios are hidden unless asked for
+    await within(table).findByText("Std");
+    expect(within(table).queryByText("Zero")).not.toBeInTheDocument();
+    await user.click(screen.getByLabelText("Mostra le regole dei portafogli archiviati"));
     const zero = (await within(table).findByText("Zero")).closest("tr")!;
     expect(await within(zero).findByText("Portafoglio: Test 250 · Difensivo (archiviato)")).toBeInTheDocument();
     expect(within(zero).getByText("0,00 €")).toBeInTheDocument();
@@ -308,3 +320,44 @@ describe("Fees", () => {
     ]);
   });
 });
+
+describe("Fees · revisione 15/12 (2·I4, M1)", () => {
+  const reaRule = { ...rule, id: "r7", name: "REA – Alpaca", scope: "portfolio" as const, scope_ref: "rea", tiers: null };
+
+  it("deactivates a real account's rule only after a confirmation", async () => {
+    server.use(
+      http.get("*/api/fee-rules", () => HttpResponse.json([rule, reaRule])),
+      http.delete("*/api/fee-rules/r7", () => {
+        deleted.push("r7");
+        return HttpResponse.json({ ...reaRule, active: false });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/commissioni");
+    await user.click(await screen.findByRole("button", { name: "Disattiva REA – Alpaca" }));
+    const dialog = await screen.findByRole("dialog", { name: "Disattivare «REA – Alpaca»?" });
+    expect(dialog).toHaveTextContent(/denaro reale/);
+    expect(dialog).toHaveTextContent("Portafoglio Reale USA");
+    expect(deleted).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Disattiva" }));
+    await waitFor(() => expect(deleted).toEqual(["r7"]));
+  });
+
+  it("names the portfolios from the light list, never valuing the archived ones", async () => {
+    renderApp("/commissioni");
+    await screen.findByText("Globale");
+    await waitFor(() => expect(portfolioQueries).toContain("brief=1"));
+    expect(portfolioQueries.filter((q) => q.includes("include_archived"))).toEqual([]);
+  });
+
+  it("names the asset classes in Italian in the rule dialog", async () => {
+    const user = userEvent.setup();
+    renderApp("/commissioni");
+    await user.click(await screen.findByRole("button", { name: "Nuova regola" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.selectOptions(within(dialog).getByLabelText("Portata"), "asset_class");
+    expect(within(dialog).getByRole("option", { name: "Azioni USA" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("option", { name: "us_equity" })).not.toBeInTheDocument();
+  });
+});
+

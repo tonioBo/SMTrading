@@ -7,12 +7,15 @@ or (None, why) when:
 - a source it cites (`n3`, `e1`, in `fonti` or in the text) is not one of `refs`;
 - a number of the text or of a point is not in the inputs (same value, with a comma or a dot as the decimal mark,
   with or without thousands separators, sign ignored): the model copies numbers, it never computes or invents them;
-- a word all in capitals (a ticker such as AAPL or ENI.MI, an acronym) is neither in the inputs nor in ACRONIMI."""
+- a word all in capitals (a ticker such as AAPL or ENI.MI, an acronym) is neither in the inputs nor in ACRONIMI;
+- the text or a point holds a Chinese, Japanese or Korean character (E9, `prompt.has_cjk`: «Un漏洞 su Coinbase»)."""
 
 import json
 import re
 from decimal import Decimal, InvalidOperation
 from typing import Any
+
+from smtrading.newsllm.prompt import has_cjk
 
 TONI = ("positivo", "negativo", "misto", "neutro")
 MAX_TESTO = 600  # what the prompt asks
@@ -115,6 +118,8 @@ def verify(answer: str, inputs: str, refs: set[str]) -> tuple[dict[str, Any] | N
             return None, "punto senza fonti"
         fatto = " ".join(p["fatto"].split())[:MAX_FATTO]
         punti.append({"fatto": fatto, "fonti": [f.strip() for f in fonti]})
+    if has_cjk(testo) or any(has_cjk(p["fatto"]) for p in punti):
+        return None, "caratteri cinesi o giapponesi nel testo"
     cited = {f for p in punti for f in p["fonti"]} | set(_REF.findall(testo))
     unknown = sorted(cited - refs)
     if unknown:

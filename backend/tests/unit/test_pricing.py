@@ -241,8 +241,14 @@ def test_fair_view_drops_a_one_sided_ghost_ask_for_the_last_trade():
 
 
 def test_fair_view_keeps_a_far_one_sided_quote_of_other_providers():
-    v = fair_view(aq(bid="1005.73", last="1081.79", provider="yahoo"))
+    v = fair_view(aq(bid="1005.73", last="1081.79", provider="etoro"))
     assert (v.bid, v.ask, v.last) == (D("1005.73"), None, D("1081.79"))
+
+
+def test_fair_view_prices_a_yahoo_quote_on_its_trade():
+    """15/12: Yahoo's book is frozen or crossed for minutes to days; its trade decides."""
+    v = fair_view(aq(bid="1005.73", last="1081.79", provider="yahoo"))
+    assert (v.bid, v.ask, v.last) == (None, None, D("1081.79"))
 
 
 def test_fair_view_clamps_a_last_above_the_book():
@@ -257,9 +263,10 @@ def test_fair_view_clamps_a_last_below_the_book():
     assert (v.bid, v.ask, v.last) == (None, None, D(90))
 
 
-@pytest.mark.parametrize("provider", ["kraken", "etoro", "revolutx", "binance", "yahoo", "fake"])
+@pytest.mark.parametrize("provider", ["kraken", "etoro", "revolutx", "binance", "fake"])
 def test_fair_view_leaves_other_providers_wide_books_alone(provider):
     """Only Alpaca's free IEX feed has the ghost book; every other provider's wide book
-    is priced as before (its sides)."""
+    is priced as before (its sides) by fair_view (Yahoo's book is never a price: its
+    trade). The decisions (engine.quote_guard) take the trade of any wide book."""
     v = fair_view(aq(bid="90", ask="110", last="100", provider=provider))
     assert (v.bid, v.ask, v.last) == (D(90), D(110), D(100))

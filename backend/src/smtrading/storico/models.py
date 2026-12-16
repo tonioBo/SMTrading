@@ -96,6 +96,7 @@ class Bar1d(Base):
     __tablename__ = "bars_1d"
     __table_args__ = (
         PrimaryKeyConstraint("symbol", "day", name="pk_bars_1d"),
+        Index("ix_bars_1d_day", "day"),  # migration 0087: built per partition, concurrently
         {"postgresql_partition_by": "RANGE (day)"},
     )
 

@@ -53,6 +53,7 @@ from smtrading.engine.models import Fill
 from smtrading.engine.quotesource import QuoteSource
 from smtrading.portfolios.locks import lock_broker_link
 from smtrading.portfolios.models import Portfolio
+from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger(__name__)
 
@@ -114,6 +115,7 @@ class LiveMonitor:
                                     await self.tick()
                                 except Exception:
                                     log.exception("live monitor tick failed")
+                                await job_tick()  # «Salute del sistema»: a pass with the lock (review 15/12)
                             await self._sleep(LIVE_MONITOR_TICK_S)
                     finally:
                         with contextlib.suppress(Exception):

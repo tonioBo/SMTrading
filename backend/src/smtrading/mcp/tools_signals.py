@@ -41,8 +41,9 @@ NOTE = ("Signals of the approved strategies on the newest data (the forming bar 
 
 # the most a call waits for a cold-cache computation (18-23 s, up to 47 s): past the about 10 s
 # Paperclip limit on a remote MCP tool call the agent loses all its tools for the rest of its run
-# (measured 06/12: «Remote MCP tool call timed out» after 10.2 s); 8 s leaves margin for the network
-WAIT_S = 8.0
+# (measured 06/12: «Remote MCP tool call timed out» after 10.2 s); below run_tool's CAP_S (8.5 s),
+# with the reads before the wait (up to 0.4 s measured), so this answer comes first
+WAIT_S = 7.5
 COMPUTING_NOTE = ("I segnali si stanno ancora calcolando (nessuna risposta recente in cache): il "
                   "calcolo prosegue in background. Richiama get_active_signals tra circa un minuto: "
                   "la risposta sarà immediata.")
