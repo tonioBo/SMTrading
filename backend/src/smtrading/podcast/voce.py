@@ -10,6 +10,7 @@ import httpx
 
 TIMEOUT_S = 900.0
 CONNECT_S = 5.0
+CODIFICA_TIMEOUT_S = 180.0  # loudness in two passes + MP3 of a ~5-minute episode: seconds on the CPU
 
 
 class VoceError(Exception):
@@ -24,14 +25,11 @@ class Audio:
 
 
 async def episodio(http: httpx.AsyncClient, base_url: str, edizione: str, segmenti: list[dict[str, str]],
-                   *, seed: int = 0, motore: str | None = None, timeout_s: float = TIMEOUT_S) -> Audio:
-    """`motore` None: the service's default (Kokoro), the request exactly as before; «voxcpm2»: the voice B."""
-    body: dict = {"edizione": edizione, "seed": seed, "segmenti": segmenti}
-    if motore is not None:
-        body["motore"] = motore
+                   *, seed: int = 0) -> Audio:
     try:
-        r = await http.post(f"{base_url.rstrip('/')}/episodio", json=body,
-                            timeout=httpx.Timeout(timeout_s, connect=CONNECT_S))
+        r = await http.post(f"{base_url.rstrip('/')}/episodio",
+                            json={"edizione": edizione, "seed": seed, "segmenti": segmenti},
+                            timeout=httpx.Timeout(TIMEOUT_S, connect=CONNECT_S))
     except httpx.HTTPError as e:
         raise VoceError(f"servizio voce non raggiungibile ({type(e).__name__})") from None
     if r.status_code != 200:
@@ -47,6 +45,25 @@ async def episodio(http: httpx.AsyncClient, base_url: str, edizione: str, segmen
     except ValueError:
         segs = None
     return Audio(r.content, durata, segs if isinstance(segs, dict) else None)
+
+
+async def codifica(http: httpx.AsyncClient, base_url: str, wav: bytes, *, segmenti_s: dict | None = None) -> Audio:
+    """The voice B's mixed episode (a WAV back from the bus, `podcast.scheda`) -> the MP3 at about -16 LUFS, made by
+    the voice service on the CPU (`POST /codifica`)."""
+    try:
+        r = await http.post(f"{base_url.rstrip('/')}/codifica", content=wav, headers={"content-type": "audio/wav"},
+                            timeout=httpx.Timeout(CODIFICA_TIMEOUT_S, connect=CONNECT_S))
+    except httpx.HTTPError as e:
+        raise VoceError(f"servizio voce non raggiungibile ({type(e).__name__})") from None
+    if r.status_code != 200:
+        raise VoceError(f"servizio voce (codifica): HTTP {r.status_code} {r.text[:200]}")
+    if not r.content or r.headers.get("content-type", "").split(";")[0] != "audio/mpeg":
+        raise VoceError("servizio voce (codifica): risposta senza audio")
+    try:
+        durata = Decimal(r.headers.get("x-durata-secondi", ""))
+    except (InvalidOperation, ValueError):
+        durata = None
+    return Audio(r.content, durata, segmenti_s)
 
 
 async def salute(http: httpx.AsyncClient, base_url: str) -> bool:

@@ -171,12 +171,56 @@ def wav_bytes(x: np.ndarray, sr: int) -> bytes:
     return bio.getvalue()
 
 
-def episodio(segmenti: list[tuple[str, np.ndarray]], sr_voce: int, edizione: str = "usa",
-             seed: int = 0) -> tuple[bytes, float, dict[str, float]]:
-    """segmenti: [(tipo, voice @ sr_voce)]. Returns (mp3, duration seconds, voice seconds per tipo)."""
+def episodio_pcm(segmenti: list[tuple[str, np.ndarray]], sr_voce: int, edizione: str = "usa",
+                 seed: int = 0) -> tuple[np.ndarray, dict[str, float]]:
+    """segmenti: [(tipo, voice @ sr_voce)]. Returns (the mixed episode @ SR before the loudness, voice seconds per
+    tipo)."""
     voci = [(tipo, ricampiona(v, sr_voce, calore=True)) for tipo, v in segmenti if len(v)]
     secondi: dict[str, float] = {}
     for tipo, v in voci:
         secondi[tipo] = round(secondi.get(tipo, 0.0) + len(v) / SR, 2)
-    mp3 = in_mp3(componi_episodio(voci, edizione, seed))
+    return componi_episodio(voci, edizione, seed), secondi
+
+
+def episodio(segmenti: list[tuple[str, np.ndarray]], sr_voce: int, edizione: str = "usa",
+             seed: int = 0) -> tuple[bytes, float, dict[str, float]]:
+    """segmenti: [(tipo, voice @ sr_voce)]. Returns (mp3, duration seconds, voice seconds per tipo)."""
+    pcm, secondi = episodio_pcm(segmenti, sr_voce, edizione, seed)
+    mp3 = in_mp3(pcm)
     return mp3, durata_mp3(mp3), secondi
+
+
+def sotto_picco(x: np.ndarray, picco: float = 0.98) -> np.ndarray:
+    """Scaled down when a peak would clip in a 16-bit WAV (the loudness is set later by `codifica`)."""
+    m = float(np.max(np.abs(x))) if len(x) else 0.0
+    return (x * (picco / m)).astype(np.float32) if m > picco else x.astype(np.float32)
+
+
+def da_wav(dati: bytes) -> tuple[np.ndarray, int]:
+    """A 16-bit PCM WAV (mono, or stereo averaged) -> (float32 samples, rate). ValueError when it is not one."""
+    import io
+    import wave
+
+    try:
+        with wave.open(io.BytesIO(dati), "rb") as w:
+            if w.getsampwidth() != 2:
+                raise ValueError(f"WAV a {8 * w.getsampwidth()} bit, servono 16")
+            canali, sr = w.getnchannels(), w.getframerate()
+            pcm = w.readframes(w.getnframes())
+    except (wave.Error, EOFError) as e:
+        raise ValueError(f"WAV non valido ({e})") from None
+    x = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
+    if canali > 1:
+        x = x[: len(x) // canali * canali].reshape(-1, canali).mean(axis=1)
+    return x.astype(np.float32), sr
+
+
+def codifica(wav: bytes) -> tuple[bytes, float]:
+    """An episode already mixed (the voice B's WAV through SMMesh) -> (MP3 at LUFS, duration seconds)."""
+    x, sr = da_wav(wav)
+    if len(x) == 0:
+        raise ValueError("WAV vuoto")
+    if sr != SR:
+        x = ricampiona(x, sr)
+    mp3 = in_mp3(x)
+    return mp3, durata_mp3(mp3)

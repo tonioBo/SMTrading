@@ -1,8 +1,8 @@
-"""The card for the podcast's voice B (`podcast.scheda`): the window of each edition, the turn through the bus (behind
-the news, then a lease) or the regista, llama-swap unloaded once the card is held, and no card -> SchedaNonDisponibile
-(the episode then goes to Kokoro). A FAKE node and llama-swap (httpx.MockTransport), a fake regista turn."""
+"""The podcast's voice B through the bus SMMesh (`podcast.scheda`, contract SMMesh 0.5.0 of 17/12): the window of each
+edition, ONE request `POST /v1/audio/speech` with the project's key and a background priority, no lease, no regista,
+no llama-swap; the bus's ETA (GET /smmesh/v1/eta before, X-Smmesh-Eta on the answer) recorded, never a deadline; any
+failure -> VoceBNonDisponibile (no other voice: Matteo 17/12). A FAKE bus (httpx.MockTransport), never the real one."""
 
-import contextlib
 import json
 from datetime import UTC, datetime
 
@@ -10,23 +10,26 @@ import httpx
 import pytest
 
 from smtrading import smmesh
-from smtrading.newsllm import regista
 from smtrading.podcast import scheda
 from smtrading.podcast.edizioni import ITA, USA
 
 NODE = "http://nodo:8471"
-SWAP = "http://swap:8091"
-MESH = smmesh.Mesh(url=NODE, key="smk-voce-1234567890", node="DESKTOP-175KBOO")
+KEY = "smk-voce-1234567890"
+MESH = smmesh.Mesh(url=NODE, key=KEY, node="DESKTOP-175KBOO")
 WED_2235 = datetime(2026, 12, 9, 21, 35, tzinfo=UTC)  # 22:35 Rome
+SEGMENTI = [{"tipo": "apertura", "testo": "Benvenuti."}, {"tipo": "conti", "testo": ""},
+            {"tipo": "chiusura", "testo": "Alla prossima."}]
+WAV = b"RIFF" + b"\x00" * 400
+F = scheda.Finestra(turno_entro=1600.0, voce_entro=1960.0)
 
 
 def _ts(h, m, day=9):
     return datetime(2026, 12, day, h - 1, m, tzinfo=UTC).timestamp()  # Rome = UTC+1 in December
 
 
-def test_finestra_programma_lascia_spazio_a_kokoro():
+def test_finestra_programma_lascia_il_margine():
     f = scheda.finestra(USA, WED_2235, "programma")
-    assert f.voce_entro == _ts(22, 49)  # limite 22:55 - 6 min for Kokoro
+    assert f.voce_entro == _ts(22, 49)  # limite 22:55 - 6 min
     assert f.turno_entro == _ts(22, 43)  # and 6 min for VoxCPM2
     e = scheda.finestra(ITA, datetime(2026, 12, 9, 17, 2, tzinfo=UTC), "programma")
     assert e.voce_entro == _ts(19, 54) and e.turno_entro == _ts(19, 48)
@@ -38,197 +41,150 @@ def test_finestra_a_richiesta_da_ora():
     assert f.turno_entro == WED_2235.timestamp() + 14 * 60
 
 
-@pytest.fixture
-def turni(monkeypatch):
-    taken = []
-
-    @contextlib.asynccontextmanager
-    async def fake_turno(redis, lavoro, modello, *, scadenza=None):
-        taken.append((lavoro, modello, scadenza))
-        if modello == "rinuncia":
-            raise regista.Rinuncia("scheda occupata da un altro modello")
-        yield
-
-    monkeypatch.setattr(regista, "turno", fake_turno)
-    return taken
+def test_corpo_openai_con_la_puntata():
+    body = scheda.corpo("usa", SEGMENTI, 20261209)
+    assert body == {"model": "voxcpm2", "input": "Benvenuti.\n\nAlla prossima.", "voice": "b",
+                    "response_format": "wav", "edizione": "usa", "seed": 20261209, "segmenti": SEGMENTI}
 
 
-def _http(handler):
+def _bus(speech, eta=None):
+    """A fake bus: GET /smmesh/v1/eta -> `eta` (a Response, an exception, or None = 200 eta_s 240), POST
+    /v1/audio/speech -> `speech` (a Response or an exception). Returns (client, requests seen)."""
     calls: list[httpx.Request] = []
 
-    def record(r):
+    def handler(r: httpx.Request) -> httpx.Response:
         calls.append(r)
-        return handler(r)
+        if r.url.path == "/smmesh/v1/eta":
+            what = eta if eta is not None else httpx.Response(200, json={"model": "voxcpm2", "eta_s": 240,
+                                                                         "node": "DESKTOP-175KBOO"})
+        elif r.url.path == "/v1/audio/speech":
+            what = speech
+        else:
+            pytest.fail(f"unexpected call {r.method} {r.url.path}")
+        if isinstance(what, Exception):
+            raise what
+        return what
 
-    return httpx.AsyncClient(transport=httpx.MockTransport(record)), calls
-
-
-def _node(waiting=0, paused=False):
-    return {"nodes": [{"id": "n-1", "name": "DESKTOP-175KBOO", "online": True, "paused": paused,
-                       "cards": [{"card": "gpu0", "loaded": "gemma-4-12b-it", "running": 0, "waiting": waiting}]}]}
-
-
-class Clock:
-    def __init__(self, t=1000.0):
-        self.t = t
-        self.sleeps = []
-
-    def __call__(self):
-        return self.t
-
-    async def sleep(self, s):
-        self.sleeps.append(s)
-        self.t += s
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler)), calls
 
 
-def _paths(calls):
-    return [f"{r.method} {r.url.path}" for r in calls]
+def _ok(**headers):
+    return httpx.Response(200, content=WAV, headers={"content-type": "audio/wav", **headers})
 
 
-async def test_regista_senza_bus(turni):
-    http, calls = _http(lambda r: httpx.Response(200, text="OK"))
-    async with scheda.turno_voce(http, object(), mesh=None, llm_url=SWAP, entro=2000, clock=Clock()) as via:
-        assert via == "regista"
-        assert _paths(calls) == ["GET /unload"] and calls[0].url.host == "swap"
-    assert turni == [("voce_podcast", "voxcpm2", 2000)]
+async def test_una_richiesta_al_bus_con_chiave_e_priorita_di_fondo():
+    http, calls = _bus(_ok(**{"x-segmenti-secondi": '{"apertura": 3.5}', "X-Smmesh-Eta": "300",
+                              "X-Smmesh-Node": "DESKTOP-175KBOO"}))
+    b = await scheda.leggi(http, MESH, "usa", SEGMENTI, 7, F, clock=lambda: 1000.0)
+    assert b.wav == WAV and b.segmenti_s == {"apertura": 3.5}
+    assert b.eta_s == 240 and b.eta_risposta_s == 300
+    assert b.nodo == "DESKTOP-175KBOO"
+    assert [f"{r.method} {r.url.path}" for r in calls] == ["GET /smmesh/v1/eta", "POST /v1/audio/speech"]
+    stima, post = calls
+    assert dict(stima.url.params) == {"model": "voxcpm2", "route": "/v1/audio/speech"}
+    assert str(post.url) == f"{NODE}/v1/audio/speech"
+    for r in calls:
+        assert r.headers["authorization"] == f"Bearer {KEY}"
+        # the podcast's class (fondo, behind the news); the queue's wait ends at turno_entro (600 s here, cut to the
+        # job's 480 s)
+        assert r.headers["x-smmesh-priority"] == "fondo" and r.headers["x-smmesh-max-wait"] == "480"
+        assert "x-smmesh-lease" not in r.headers  # no lease
+    assert json.loads(post.content) == scheda.corpo("usa", SEGMENTI, 7)
 
 
-async def test_regista_rinuncia_niente_scheda(turni, monkeypatch):
-    monkeypatch.setattr(scheda, "VOXCPM_MODELLO", "rinuncia")
-    http, calls = _http(lambda r: httpx.Response(200))
-    with pytest.raises(scheda.SchedaNonDisponibile, match="occupata"):
-        async with scheda.turno_voce(http, object(), mesh=None, llm_url=SWAP, entro=2000, clock=Clock()):
-            pytest.fail("no card")
-    assert calls == []  # llama-swap untouched
+async def test_attesa_in_coda_fino_al_turno():
+    http, calls = _bus(_ok())
+    await scheda.leggi(http, MESH, "usa", SEGMENTI, 7, F, clock=lambda: 1500.0)
+    assert calls[-1].headers["x-smmesh-max-wait"] == "100"  # turno_entro 1600 - now 1500
 
 
-async def test_troppo_tardi_niente_di_niente(turni):
-    http, calls = _http(lambda r: httpx.Response(200))
-    with pytest.raises(scheda.SchedaNonDisponibile, match="tardi"):
-        async with scheda.turno_voce(http, object(), mesh=MESH, llm_url=SWAP, entro=999, clock=Clock(1000)):
-            pytest.fail("no card")
-    assert calls == [] and turni == []
+async def test_eta_che_fallisce_non_ferma_la_richiesta():
+    for eta in (httpx.ConnectError("refused"), httpx.Response(503, json={"error": {"code": "no_node_available"}}),
+                httpx.Response(404, json={"error": {"code": "model_not_found"}}),
+                httpx.Response(200, json={"eta_s": "boh"})):
+        http, calls = _bus(_ok(), eta=eta)
+        b = await scheda.leggi(http, MESH, "usa", SEGMENTI, 7, F, clock=lambda: 1000.0)
+        assert b.eta_s is None and b.eta_risposta_s is None
+        assert calls[-1].url.path == "/v1/audio/speech"
 
 
-async def test_bus_aspetta_la_coda_poi_prenota(turni):
-    waiting = [2, 1, 0, 0]  # the last read is the lease's own
-
-    def handler(r):
-        if r.url.path == "/smmesh/v1/nodes":
-            return httpx.Response(200, json=_node(waiting.pop(0)))
-        if r.url.path == "/smmesh/v1/leases" and r.method == "POST":
-            assert json.loads(r.content) == {"node": "n-1", "minutes": 15}
-            return httpx.Response(201, json={"id": "l-9", "until": "x"})
-        return httpx.Response(200, text="OK")
-
-    http, calls = _http(handler)
-    clock = Clock()
-    async with scheda.turno_voce(http, object(), mesh=MESH, llm_url=SWAP, entro=2000, clock=clock,
-                                 sleep=clock.sleep) as via:
-        assert via == "smmesh"
-        assert _paths(calls)[-1] == "GET /unload"
-    assert clock.sleeps == [5.0, 5.0]  # behind the news: twice the queue was not empty
-    assert _paths(calls) == ["GET /smmesh/v1/nodes"] * 3 + ["GET /smmesh/v1/nodes", "POST /smmesh/v1/leases",
-                                                           "GET /unload", "DELETE /smmesh/v1/leases"]
-    assert calls[0].headers["authorization"] == f"Bearer {MESH.key}"
-    assert turni == []  # no regista turn when the bus holds the card
+async def test_troppo_tardi_nessuna_chiamata():
+    http, calls = _bus(_ok())
+    with pytest.raises(scheda.TroppoTardi, match="tardi"):
+        await scheda.leggi(http, MESH, "usa", SEGMENTI, 7, F, clock=lambda: 1600.0)
+    assert calls == []
 
 
-async def test_bus_coda_mai_vuota(turni):
-    http, calls = _http(lambda r: httpx.Response(200, json=_node(3)))
-    clock = Clock()
-    with pytest.raises(scheda.SchedaNonDisponibile, match="non si è svuotata"):
-        async with scheda.turno_voce(http, object(), mesh=MESH, llm_url=SWAP, entro=1012, clock=clock,
-                                     sleep=clock.sleep):
-            pytest.fail("no card")
-    assert "POST /smmesh/v1/leases" not in _paths(calls) and turni == []
+@pytest.mark.parametrize("risposta, testo", [
+    (httpx.Response(503, json={"error": {"code": "vram_insufficient", "message": "scheda con 3.0 GB liberi"}}),
+     "HTTP 503 vram_insufficient"),
+    (httpx.Response(503, json={"error": {"code": "queue_timeout"}}), "queue_timeout"),
+    (httpx.Response(401, json={"error": {"code": "unauthorized"}}), "chiave"),
+    (httpx.ConnectError("refused"), "nodo spento"),
+    (httpx.ReadTimeout("slow"), "interrotta"),
+    (httpx.Response(200, json={"ok": True}), "senza audio WAV"),
+])
+async def test_ogni_errore_del_bus_e_voce_b_non_disponibile(risposta, testo):
+    http, _ = _bus(risposta)
+    with pytest.raises(scheda.VoceBNonDisponibile, match=testo) as e:
+        await scheda.leggi(http, MESH, "usa", SEGMENTI, 7, F, clock=lambda: 1000.0)
+    assert e.value.eta_s == 240  # the estimate asked before, for the alert
+    assert KEY not in str(e.value) and NODE not in str(e.value)
+    assert not isinstance(e.value, scheda.TroppoTardi)
 
 
-async def test_bus_pc_in_pausa(turni):
-    http, _ = _http(lambda r: httpx.Response(200, json=_node(0, paused=True)))
-    with pytest.raises(scheda.SchedaNonDisponibile, match="pausa"):
-        async with scheda.turno_voce(http, object(), mesh=MESH, llm_url=SWAP, entro=2000, clock=Clock()):
-            pytest.fail("no card")
-    assert turni == []  # the PC paused by whoever uses it: never the regista around it
+def test_eta_e_in_coda():
+    assert scheda.eta_di(httpx.Response(200, headers={"X-Smmesh-Eta": "125"})) == 125
+    assert scheda.eta_di(httpx.Response(200)) is None
+    assert scheda.eta_di(httpx.Response(200, headers={"X-Smmesh-Eta": "-3"})) is None
+    assert scheda.in_coda(125) == "in coda, pronta tra ~3 min"
+    assert scheda.in_coda(10) == "in coda, pronta tra ~1 min"
+    assert scheda.in_coda(None) == ""
 
 
-async def test_bus_prenotazione_rifiutata(turni):
-    def handler(r):
-        if r.url.path == "/smmesh/v1/nodes":
-            return httpx.Response(200, json=_node(0))
-        return httpx.Response(503, json={"error": {"code": "lease_timeout"}})
-
-    http, calls = _http(handler)
-    with pytest.raises(scheda.SchedaNonDisponibile, match="503"):
-        async with scheda.turno_voce(http, object(), mesh=MESH, llm_url=SWAP, entro=2000, clock=Clock()):
-            pytest.fail("no card")
-    assert "GET /unload" not in _paths(calls) and turni == []
+def test_lavoro_della_priorita():
+    assert smmesh.priorita(scheda.LAVORO, scadenza=1100, now=1000) == ("fondo", 100)
 
 
-async def test_bus_spento_torna_al_regista(turni):
-    def handler(r):
-        if r.url.host == "nodo":
-            raise httpx.ConnectError("refused")
-        return httpx.Response(200, text="OK")
+class _S:
+    async def __aenter__(self):
+        return self
 
-    http, calls = _http(handler)
-    async with scheda.turno_voce(http, object(), mesh=MESH, llm_url=SWAP, entro=2000, clock=Clock()) as via:
-        assert via == "regista"
-    assert turni == [("voce_podcast", "voxcpm2", 2000)] and _paths(calls)[-1] == "GET /unload"
+    async def __aexit__(self, *a):
+        return False
 
 
-async def test_unload_fallito_solo_registrato(turni):
-    http, _ = _http(lambda r: httpx.Response(500))
-    async with scheda.turno_voce(http, object(), mesh=None, llm_url=SWAP, entro=2000, clock=Clock()) as via:
-        assert via == "regista"  # the voice service checks the free memory itself
-
-
-async def test_errore_del_corpo_libera_la_prenotazione(turni):
-    def handler(r):
-        if r.url.path == "/smmesh/v1/nodes":
-            return httpx.Response(200, json=_node(0))
-        if r.method == "POST":
-            return httpx.Response(201, json={"id": "l-9"})
-        return httpx.Response(200, text="OK")
-
-    http, calls = _http(handler)
-    with pytest.raises(RuntimeError):
-        async with scheda.turno_voce(http, object(), mesh=MESH, llm_url=SWAP, entro=2000, clock=Clock()):
-            raise RuntimeError("voice failed")
-    assert _paths(calls)[-1] == "DELETE /smmesh/v1/leases"
-
-
-def test_lavoro_del_regista():
-    spec = regista.lavoro_di("voce_podcast")
-    assert spec.classe == "fondo" and spec.aspetta_banco and regista.rinuncia("voce_podcast") == 480
-    assert smmesh.priorita("voce_podcast", scadenza=1100, now=1000) == ("fondo", 100)
-
-
-async def test_servizio_any_failure_of_voice_b_is_a_note(monkeypatch):
-    """`servizio._voce_scheda`: an unexpected error is not the episode's end (Kokoro reads it)."""
+async def test_servizio_bus_spento_niente_kokoro(monkeypatch):
+    """`servizio._voce_b`: the connector off -> no audio and the reason (Kokoro is never called)."""
     from smtrading.podcast import servizio
-
-    @contextlib.asynccontextmanager
-    async def boom(*a, **k):
-        raise KeyError("x")
-        yield
-
-    class S:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *a):
-            return False
 
     async def no_mesh(_s):
         return None
 
-    async def no_cfg(_s, _n):
-        return {}
-
-    monkeypatch.setattr(scheda, "turno_voce", boom)
     monkeypatch.setattr(smmesh, "load", no_mesh)
-    monkeypatch.setattr(servizio, "get_connector_config", no_cfg)
-    audio, nota = await servizio._voce_scheda(lambda: S(), None, None, "http://voce", USA, WED_2235, "richiesta",
-                                              [], 1)
-    assert audio is None and nota == "voce B non riuscita (KeyError)"
+    monkeypatch.setattr(servizio.voce, "episodio", lambda *a, **k: pytest.fail("no Kokoro with the voice B on"))
+    b = await servizio._voce_b(lambda: _S(), None, "http://voce", USA, WED_2235, "richiesta", [], 1)
+    assert b.audio is None and "spento" in b.nota
+
+
+async def test_servizio_errore_imprevisto_e_una_nota(monkeypatch):
+    from smtrading.podcast import servizio
+
+    async def mesh(_s):
+        return MESH
+
+    async def boom(*a, **k):
+        raise KeyError("x")
+
+    monkeypatch.setattr(smmesh, "load", mesh)
+    monkeypatch.setattr(scheda, "leggi", boom)
+    b = await servizio._voce_b(lambda: _S(), None, "http://voce", USA, WED_2235, "richiesta", [], 1)
+    assert b.audio is None and b.nota == "voce B non riuscita (KeyError)"
+
+
+def test_avviso_chiaro():
+    from smtrading.podcast import servizio
+
+    t = servizio._avviso_b(USA, datetime(2026, 12, 9).date(), "SMMesh: HTTP 503 queue_timeout", 600, True)
+    assert "Wall Street del 09/12" in t and "HTTP 503 queue_timeout" in t and "pronta tra ~10 min" in t
+    assert "Nessun ripiego" in t and "riassunto scritto" in t

@@ -10,7 +10,8 @@ Switches (owner's request of 08/12: «la possibilità di accendere e spegnere»)
 - `riassunti` — the digests of the news for the agents (uso 4, spec 2026-12-11-riassunti-agenti, `newsllm.riassunti`);
 - `podcast` — the daily audio podcast (smtrading.podcast, owner 09/12), ON by default: it runs with the master off
   too (then without the model's narration, templates only); `podcast_ita` / `podcast_usa` each edition (ON too);
-  `podcast_voce_b` the voice B on the card (E16, VoxCPM2, `podcast.scheda`), OFF: off, Kokoro on the CPU as before.
+  `podcast_voce_b` the voice B (E16, VoxCPM2 through the bus SMMesh only, `podcast.scheda`), OFF: off, Kokoro on
+  the CPU as before; on, no Kokoro when the bus fails (the episode has no audio and the failure is signalled).
 - `umore` / `umore_avviso` — «umore dei social» (smtrading.umore, spec 2026-12-11): the hourly reading of the
   public posts on our titles, and its Telegram signal on the spikes of the real-money holdings; both OFF.
 - `documenti` / `documenti_ue` — uso 6 (spec 2026-12-11-documenti-societari-design): the reading of the companies'

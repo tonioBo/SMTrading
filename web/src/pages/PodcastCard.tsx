@@ -139,7 +139,7 @@ export function PodcastCard({ s }: { s: GpuStatus }) {
           ))}
           {hasVoceB && (
             <SwitchLine name="podcast_voce_b"
-              label="Voce B sulla scheda (VoxCPM2; se la scheda non arriva in tempo legge Kokoro)" />
+              label="Voce B tramite SMMesh (VoxCPM2; se il bus non risponde la puntata resta senza audio e arriva un avviso)" />
           )}
         </div>
         <div className="space-y-1 text-sm">

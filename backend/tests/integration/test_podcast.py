@@ -135,86 +135,163 @@ async def test_not_sent_when_not_asked(maker):
     assert esito.copione.titolo == "SMTrading · Europa · 09/12"
 
 
-# -- the voice B (E16, VoxCPM2 on the card, Kokoro as the fallback) ----------------------------
+# -- the voice B (E16, VoxCPM2 through the bus SMMesh only: no Kokoro when it fails, Matteo 17/12) ---------------
 
-UNLOAD = "http://host.docker.internal:8091/unload"  # llama-swap's default address (no connector config)
-
-
-def _voce_per_motore(vox: httpx.Response):
-    """/episodio: `vox` for «motore: voxcpm2», Kokoro's MP3 otherwise; the bodies seen."""
-    seen = []
-
-    def answer(request):
-        body = json.loads(request.content)
-        seen.append(body)
-        if body.get("motore") == "voxcpm2":
-            return vox
-        return httpx.Response(200, content=MP3, headers={"content-type": "audio/mpeg", "x-durata-secondi": "200"})
-
-    respx.post(f"{VOCE}/episodio").mock(side_effect=answer)
-    return seen
+BUS = "http://host.docker.internal:8471"  # the smmesh connector's default address
+BUS_KEY = "smk-podcast-voce-b-1234"
+WAV_B = b"RIFF" + b"\x00" * 4000
+MP3_B = b"ID3" + b"\x01" * 3000
 
 
-VOX_OK = httpx.Response(200, content=b"ID3" + b"\x01" * 3000,
-                        headers={"content-type": "audio/mpeg", "x-durata-secondi": "245"})
+async def _voce_b(maker, on: bool, *, bus: bool = True):
+    from smtrading.connectors.service import update_connector
 
-
-async def _voce_b(maker, on: bool):
     async with maker() as s:
         await gpu_settings.save_switches(s, {"podcast_voce_b": on})
+        if bus:
+            await update_connector(s, "smmesh", enabled=True, config={"project_key": BUS_KEY})
         await s.commit()
 
 
-@respx.mock
-async def test_voce_b_on_the_card(maker, monkeypatch):
-    await _voce_b(maker, True)
-    monkeypatch.setattr(servizio, "_orologio", lambda: WED_2235.timestamp())
-    unload = respx.get(UNLOAD).mock(return_value=httpx.Response(200, text="OK"))
-    seen = _voce_per_motore(VOX_OK)
-    async with httpx.AsyncClient() as http:
-        esito = await servizio.genera(maker, None, None, http, USA, WED_2235, invia=False, origine="programma")
-    assert esito.stato == "pronto" and esito.durata_s == 245
-    assert [b.get("motore") for b in seen] == ["voxcpm2"] and unload.call_count == 1
-    ep = (await _rows(maker, PodcastEpisode))[-1]
-    assert ep.narrazione["voce"] == "voxcpm2" and "voce_nota" not in ep.narrazione
+def _bus(speech: httpx.Response | Exception, eta_s: int | None = 240):
+    """The fake bus: the estimate, the speech; the routes for the counts."""
+    eta = respx.get(f"{BUS}/smmesh/v1/eta").mock(
+        return_value=httpx.Response(200, json={"model": "voxcpm2", "eta_s": eta_s, "node": "DESKTOP-175KBOO"})
+        if eta_s is not None else httpx.Response(503, json={"error": {"code": "no_node_available"}}))
+    sp = respx.post(f"{BUS}/v1/audio/speech")
+    if isinstance(speech, Exception):
+        sp.mock(side_effect=speech)
+    else:
+        sp.mock(return_value=speech)
+    return eta, sp
+
+
+def _codifica():
+    return respx.post(f"{VOCE}/codifica").mock(return_value=httpx.Response(
+        200, content=MP3_B, headers={"content-type": "audio/mpeg", "x-durata-secondi": "245"}))
+
+
+def _kokoro_never():
+    return respx.post(f"{VOCE}/episodio").mock(side_effect=AssertionError("Kokoro with the voice B on"))
+
+
+async def _system_alerts(maker):
+    return [r for r in await _rows(maker, TelegramOutbox) if r.category == "system"]
+
+
+async def _bus_health(maker):
+    from smtrading.connectors.models import Connector
+
+    async with maker() as s:
+        c = await s.get(Connector, "smmesh")
+        return c.health_status, c.last_error
 
 
 @respx.mock
-async def test_voce_b_fails_kokoro_reads_it(maker, monkeypatch):
+async def test_voce_b_through_the_bus(maker, monkeypatch):
     await _voce_b(maker, True)
     monkeypatch.setattr(servizio, "_orologio", lambda: WED_2235.timestamp())
-    respx.get(UNLOAD).mock(return_value=httpx.Response(200, text="OK"))
-    seen = _voce_per_motore(httpx.Response(503, json={"detail": "scheda con 3.0 GB liberi"}))
+    eta, sp = _bus(httpx.Response(200, content=WAV_B, headers={
+        "content-type": "audio/wav", "x-segmenti-secondi": '{"apertura": 31.0}', "X-Smmesh-Eta": "290",
+        "X-Smmesh-Node": "DESKTOP-175KBOO"}))
+    cod = _codifica()
+    kokoro = _kokoro_never()
     async with httpx.AsyncClient() as http:
         esito = await servizio.genera(maker, None, None, http, USA, WED_2235, invia=True, origine="programma")
-    assert esito.stato == "inviato" and esito.durata_s == 200  # the episode goes out anyway
-    assert [b.get("motore") for b in seen] == ["voxcpm2", None]
-    assert seen[0]["segmenti"] == seen[1]["segmenti"]
+    assert esito.stato == "inviato" and esito.durata_s == 245
+    assert eta.call_count == 1 and sp.call_count == 1 and cod.call_count == 1 and kokoro.call_count == 0
+    req = sp.calls[0].request
+    assert req.headers["authorization"] == f"Bearer {BUS_KEY}" and req.headers["x-smmesh-priority"] == "fondo"
+    body = json.loads(req.content)
+    assert body["model"] == "voxcpm2" and body["voice"] == "b" and body["response_format"] == "wav"
+    assert [x["tipo"] for x in body["segmenti"]] == ["apertura", "conti", "segnali", "notizie", "chiusura"]
+    assert cod.calls[0].request.content == WAV_B
     ep = (await _rows(maker, PodcastEpisode))[-1]
-    assert ep.narrazione["voce"] == "kokoro" and "503" in ep.narrazione["voce_nota"]
+    assert ep.narrazione["voce"] == "voxcpm2" and "voce_nota" not in ep.narrazione
+    assert ep.narrazione["voce_eta_s"] == 240 and ep.narrazione["voce_eta_risposta_s"] == 290
+    assert ep.narrazione["voce_nodo"] == "DESKTOP-175KBOO"
+    assert ep.segmenti_s == {"apertura": 31.0} and ep.audio == MP3_B
+    assert await _system_alerts(maker) == []
+    assert (await _bus_health(maker))[0] == "ok"
 
 
 @respx.mock
-async def test_voce_b_too_late_straight_to_kokoro(maker, monkeypatch):
+async def test_voce_b_bus_fails_no_kokoro_last_call_text_and_alert(maker, monkeypatch):
     await _voce_b(maker, True)
-    late = datetime(2026, 12, 9, 21, 44, tzinfo=UTC).timestamp()  # 22:44 Rome: past the turn's 22:43
+    monkeypatch.setattr(servizio, "_orologio", lambda: WED_2235.timestamp())
+    _bus(httpx.Response(503, json={"error": {"code": "vram_insufficient", "message": "scheda con 3.0 GB liberi"}}),
+         eta_s=600)
+    kokoro = _kokoro_never()
+    async with httpx.AsyncClient() as http:
+        esito = await servizio.genera(maker, None, None, http, USA, WED_2235, invia=True, origine="programma")
+    assert kokoro.call_count == 0 and esito.stato == "errore" and "vram_insufficient" in esito.errore
+    ep = (await _rows(maker, PodcastEpisode))[-1]
+    assert ep.stato == "errore" and ep.audio is None
+    assert ep.narrazione["voce"] == "voxcpm2" and "503" in ep.narrazione["voce_nota"]
+    assert ep.narrazione["voce_eta_s"] == 600
+    out = [r for r in await _rows(maker, TelegramOutbox) if r.category != "system"]
+    assert len(out) == 1 and out[0].text.startswith(servizio.NO_AUDIO_B)  # the written summary as before
+    (alert,) = await _system_alerts(maker)
+    assert alert.level == "warning" and "Wall Street" in alert.text and "vram_insufficient" in alert.text
+    assert "pronta tra ~10 min" in alert.text and "Nessun ripiego" in alert.text
+    status, err = await _bus_health(maker)
+    assert status == "error" and err.startswith("SMMesh: voce B del podcast non riuscita")
+
+
+@respx.mock
+async def test_voce_b_node_off_first_attempt_nothing_sent_no_alert(maker, monkeypatch):
+    """Not the last attempt (`testo_se_muto` False, as the job's first try): nothing queued, no alert, the job
+    retries; the bus «attenzione»."""
+    await _voce_b(maker, True)
+    monkeypatch.setattr(servizio, "_orologio", lambda: WED_2235.timestamp())
+    eta, sp = _bus(httpx.ConnectError("refused"), eta_s=None)
+    kokoro = _kokoro_never()
+    async with httpx.AsyncClient() as http:
+        esito = await servizio.genera(maker, None, None, http, USA, WED_2235, invia=True, origine="programma",
+                                      testo_se_muto=False)
+    assert esito.stato == "errore" and kokoro.call_count == 0 and sp.call_count == 1
+    assert await _rows(maker, TelegramOutbox) == []
+    ep = (await _rows(maker, PodcastEpisode))[-1]
+    assert "nodo spento" in ep.narrazione["voce_nota"] and "voce_eta_s" not in ep.narrazione
+    assert (await _bus_health(maker))[0] == "error"
+
+
+@respx.mock
+async def test_voce_b_too_late_no_call_no_kokoro(maker, monkeypatch):
+    await _voce_b(maker, True)
+    late = datetime(2026, 12, 9, 21, 44, tzinfo=UTC).timestamp()  # 22:44 Rome: past the queue's 22:43
     monkeypatch.setattr(servizio, "_orologio", lambda: late)
-    unload = respx.get(UNLOAD).mock(return_value=httpx.Response(200, text="OK"))
-    seen = _voce_per_motore(VOX_OK)
+    eta, sp = _bus(httpx.Response(200, content=WAV_B, headers={"content-type": "audio/wav"}))
+    kokoro = _kokoro_never()
     async with httpx.AsyncClient() as http:
         esito = await servizio.genera(maker, None, None, http, USA, WED_2235, invia=False, origine="programma")
-    assert esito.stato == "pronto" and [b.get("motore") for b in seen] == [None] and unload.call_count == 0
+    assert esito.stato == "errore" and eta.call_count == 0 and sp.call_count == 0 and kokoro.call_count == 0
     assert "tardi" in (await _rows(maker, PodcastEpisode))[-1].narrazione["voce_nota"]
+    assert (await _bus_health(maker))[0] != "error"  # late is not the bus's fault
+    assert len(await _system_alerts(maker)) == 1  # testo_se_muto (default True): said
 
 
 @respx.mock
-async def test_voce_b_off_never_touches_the_card(maker, monkeypatch):
+async def test_voce_b_on_bus_off_no_kokoro(maker, monkeypatch):
+    await _voce_b(maker, True, bus=False)
+    kokoro = _kokoro_never()
+    async with httpx.AsyncClient() as http:
+        esito = await servizio.genera(maker, None, None, http, USA, WED_2235, invia=False, origine="richiesta")
+    assert esito.stato == "errore" and kokoro.call_count == 0
+    assert "spento" in (await _rows(maker, PodcastEpisode))[-1].narrazione["voce_nota"]
+    (alert,) = await _system_alerts(maker)
+    assert "la puntata audio non c'è" in alert.text
+
+
+@respx.mock
+async def test_voce_b_off_kokoro_as_before(maker, monkeypatch):
     await _voce_b(maker, False)
-    unload = respx.get(UNLOAD).mock(return_value=httpx.Response(200, text="OK"))
-    seen = _voce_per_motore(VOX_OK)
+    eta, sp = _bus(httpx.Response(200, content=WAV_B, headers={"content-type": "audio/wav"}))
+    route = _voce_ok()
     async with httpx.AsyncClient() as http:
         await servizio.genera(maker, None, None, http, USA, WED_2235, invia=False, origine="programma")
-    assert [set(b) for b in seen] == [{"edizione", "seed", "segmenti"}] and unload.call_count == 0
+    assert set(json.loads(route.calls[0].request.content)) == {"edizione", "seed", "segmenti"}
+    assert eta.call_count == 0 and sp.call_count == 0
     assert (await _rows(maker, PodcastEpisode))[-1].narrazione["voce"] == "kokoro"
 
 

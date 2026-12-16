@@ -95,7 +95,7 @@ class SwitchesIn(BaseModel):
     podcast: StrictBool | None = None
     podcast_ita: StrictBool | None = None
     podcast_usa: StrictBool | None = None
-    podcast_voce_b: StrictBool | None = None  # E16: the voice B (VoxCPM2) on the card, off by default
+    podcast_voce_b: StrictBool | None = None  # E16: the voice B (VoxCPM2 via SMMesh only), off by default
     ripasso: StrictBool | None = None
     umore: StrictBool | None = None
     umore_avviso: StrictBool | None = None

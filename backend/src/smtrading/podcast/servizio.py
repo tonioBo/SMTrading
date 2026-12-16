@@ -9,11 +9,14 @@ caption goes out as a plain message with a line saying the audio is missing: the
 `claim`: called in the sending transaction before anything is queued; False = already sent by someone else
 (job_runs), nothing is queued and the row stays «pronto».
 
-The voice B (E16, `podcast.scheda`): with the switch `podcast_voce_b` on, the episode is first read by VoxCPM2 on the
-card (one turn for the whole episode, behind the news, within the edition's window); when the card does not come in
-time or the voice service fails, it is read by Kokoro on the CPU as before: the episode goes out anyway. Off (the
-default) the voice request is exactly the one of before. The engine used, and why B was not, go in the row's
-`narrazione` (`voce`, `voce_nota`)."""
+The voice B (E16, `podcast.scheda`): with the switch `podcast_voce_b` on, the episode is read by VoxCPM2 ONLY through
+the bus SMMesh (one request for the whole episode, background priority behind the news, within the edition's window;
+no lease, no regista, no llama-swap: contract with SMMesh 0.5.0, 17/12), the WAV made into the MP3 by the voice
+service (`/codifica`). When the bus is off, refuses, fails or is late there is NO other voice (Matteo 17/12 00:25):
+the episode is «errore» with the reason, the bus «attenzione» («Salute del sistema»), and on the last attempt (or an
+episode asked by hand) a system alert on Telegram; the written summary goes out as with any episode without audio
+(`testo_se_muto`). Off (the default) Kokoro reads it and the voice request is exactly the one of before. The engine,
+why B did not read and the bus's ETA go in the row's `narrazione` (`voce`, `voce_nota`, `voce_eta_s`)."""
 
 import logging
 import time
@@ -27,8 +30,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading import smmesh
 from smtrading.common.config import get_settings
-from smtrading.connectors.service import get_connector_config
-from smtrading.newsllm import adesso, client
+from smtrading.connectors.service import record_health
+from smtrading.newsllm import adesso
 from smtrading.newsllm import settings as gpu_settings
 from smtrading.podcast import scheda, voce
 from smtrading.podcast.copione import Copione, componi
@@ -45,6 +48,8 @@ SOURCE = "system:gpu"
 CATEGORY = "daily"
 PERFORMER = "SMTrading"
 NO_AUDIO = "🎙️ Il podcast di stasera è senza voce (servizio audio non disponibile): ecco il riassunto scritto."
+NO_AUDIO_B = ("🎙️ Il podcast di stasera è senza voce (voce B tramite SMMesh non disponibile, nessun'altra voce): "
+              "ecco il riassunto scritto.")
 
 Claim = Callable[[AsyncSession], Awaitable[bool]]
 
@@ -78,38 +83,67 @@ async def voce_b_accesa(sm: async_sessionmaker[AsyncSession]) -> bool:
         async with sm() as s:
             return bool((await gpu_settings.load_switches(s)).get(scheda.SWITCH, False))
     except Exception:
-        log.warning("podcast: switch %s unreadable, Kokoro", scheda.SWITCH, exc_info=True)
+        log.warning("podcast: switch %s unreadable, taken as off (Kokoro)", scheda.SWITCH, exc_info=True)
         return False
 
 
-async def _voce_scheda(sm: async_sessionmaker[AsyncSession], redis: Any, http: httpx.AsyncClient, url: str,
-                       ed: Edizione, now: datetime, origine: str, segmenti: list[dict[str, str]],
-                       seed: int) -> tuple[voce.Audio | None, str | None]:
-    """(the audio read by VoxCPM2 on the card, None) or (None, why not)."""
+@dataclass
+class EsitoB:
+    audio: voce.Audio | None
+    nota: str | None = None  # why the voice B did not read it (None: it did)
+    eta_s: float | None = None  # the bus's estimate before the request (GET /smmesh/v1/eta), when it gave one
+    eta_risposta_s: float | None = None  # X-Smmesh-Eta on the bus's answer
+    nodo: str | None = None  # X-Smmesh-Node on the bus's answer
+
+
+async def _segna_bus(sm: async_sessionmaker[AsyncSession], ok: bool, nota: str | None) -> None:
+    """The bus's health on «Salute del sistema» (section SMMesh): «attenzione» with the voice B's reason."""
+    try:
+        async with sm() as s, s.begin():
+            await record_health(s, smmesh.CONNECTOR, ok,
+                                None if ok else f"SMMesh: voce B del podcast non riuscita ({nota})")
+    except Exception:  # noqa: BLE001 - the health is a sign, never the episode's end
+        log.warning("podcast: SMMesh health not written", exc_info=True)
+
+
+async def _voce_b(sm: async_sessionmaker[AsyncSession], http: httpx.AsyncClient, url: str, ed: Edizione,
+                  now: datetime, origine: str, segmenti: list[dict[str, str]], seed: int) -> EsitoB:
+    """The episode read by the voice B through the bus SMMesh, or why not (then the episode has no audio: no other
+    voice, Matteo 17/12)."""
     async with sm() as s:
         mesh = await smmesh.load(s)
-        try:
-            cfg = await get_connector_config(s, gpu_settings.CONNECTOR)
-        except Exception:  # noqa: BLE001 - no connector row: llama-swap's default address
-            cfg = {}
-    llm_url = str((cfg or {}).get("base_url") or "").strip() or client.BASE_URL
+    if mesh is None:
+        return EsitoB(None, "bus SMMesh spento o senza chiave: la voce B passa solo dal bus")
     f = scheda.finestra(ed, now, origine)
     try:
-        async with scheda.turno_voce(http, redis, mesh=mesh, llm_url=llm_url, entro=f.turno_entro,
-                                     clock=_orologio) as via:
-            resto = f.voce_entro - _orologio()
-            if resto <= 0:
-                raise scheda.SchedaNonDisponibile("la scheda è arrivata troppo tardi per la voce B")
-            audio = await smmesh.con_battito(voce.episodio(http, url, ed.codice, segmenti, seed=seed,
-                                                           motore=scheda.MOTORE, timeout_s=resto))
-            log.info("podcast %s: voice B on the card (%s)", ed.codice, via)
-            return audio, None
-    except (scheda.SchedaNonDisponibile, voce.VoceError) as e:
-        log.warning("podcast %s: voice B not used, Kokoro (%s)", ed.codice, e)
-        return None, str(e)[:300]
-    except Exception as e:  # whatever breaks in the voice B, the episode goes out with Kokoro
-        log.warning("podcast %s: voice B failed, Kokoro", ed.codice, exc_info=True)
-        return None, f"voce B non riuscita ({type(e).__name__})"
+        b = await smmesh.con_battito(scheda.leggi(http, mesh, ed.codice, segmenti, seed, f, clock=_orologio))
+    except scheda.VoceBNonDisponibile as e:
+        log.warning("podcast %s: voice B not read, no audio (%s)", ed.codice, e)
+        if not isinstance(e, scheda.TroppoTardi):
+            await _segna_bus(sm, False, str(e)[:300])
+        return EsitoB(None, str(e)[:300], e.eta_s)
+    except Exception as e:  # noqa: BLE001 - whatever breaks, the episode's row says why
+        log.warning("podcast %s: voice B failed, no audio", ed.codice, exc_info=True)
+        return EsitoB(None, f"voce B non riuscita ({type(e).__name__})")
+    if b.eta_risposta_s is not None:
+        log.info("podcast %s: voice B back, the bus's ETA header %.0f s", ed.codice, b.eta_risposta_s)
+    await _segna_bus(sm, True, None)
+    try:
+        audio = await voce.codifica(http, url, b.wav, segmenti_s=b.segmenti_s)
+    except voce.VoceError as e:
+        log.warning("podcast %s: voice B read, MP3 not made (%s)", ed.codice, e)
+        return EsitoB(None, str(e)[:300], b.eta_s, b.eta_risposta_s, b.nodo)
+    log.info("podcast %s: voice B through SMMesh", ed.codice)
+    return EsitoB(audio, None, b.eta_s, b.eta_risposta_s, b.nodo)
+
+
+def _avviso_b(ed: Edizione, giorno: Any, nota: str, eta_s: float | None, testo_inviato: bool) -> str:
+    """The system alert of an episode left without the voice B (no other voice reads it)."""
+    coda = scheda.in_coda(eta_s)
+    return (f"⚠️ Podcast {ed.nome} del {giorno:%d/%m}: la voce B (VoxCPM2 tramite SMMesh) non è riuscita: {nota}"
+            f"{f' (prima della richiesta il bus stimava: {coda})' if coda else ''}. Nessun ripiego su un'altra voce: "
+            + ("è uscito solo il riassunto scritto." if testo_inviato else "la puntata audio non c'è.")
+            + " Controlla il nodo SMMesh e il servizio voce (pagina «Salute del sistema»).")
 
 
 @adesso.seguito  # the panel «Adesso» of «Elaborazioni GPU»: the episode in preparation and its phase
@@ -128,16 +162,17 @@ async def genera(sm: async_sessionmaker[AsyncSession], redis: Any, qs: Any, http
     await adesso.avanza(redis, "podcast", fase="voce")
     url = voce_url or get_settings().voce_url
     seed = int(fatti.giorno.strftime("%Y%m%d"))
-    motore: str | None = None
-    nota_b: str | None = None
-    if voce_b if voce_b is not None else await voce_b_accesa(sm):
-        audio, nota_b = await _voce_scheda(sm, redis, http, url, ed, now, origine, copione.as_json(), seed)
-        motore = scheda.MOTORE if audio is not None else None
+    b: EsitoB | None = None
     try:
-        if audio is None:
+        if voce_b if voce_b is not None else await voce_b_accesa(sm):
+            # the voice B ONLY through the bus: when it fails the episode has no audio (no Kokoro, Matteo 17/12)
+            b = await _voce_b(sm, http, url, ed, now, origine, copione.as_json(), seed)
+            if b.audio is None:
+                errore = f"voce B: {b.nota}"[:500]
+            audio = b.audio
+        else:
             audio = await voce.episodio(http, url, ed.codice, copione.as_json(), seed=seed)
-            motore = "kokoro"
-        if len(audio.mp3) > MAX_DOCUMENT_BYTES:
+        if audio is not None and len(audio.mp3) > MAX_DOCUMENT_BYTES:
             errore, audio = f"audio troppo grande ({len(audio.mp3)} byte)", None
     except voce.VoceError as e:
         errore = str(e)[:500]
@@ -151,13 +186,20 @@ async def genera(sm: async_sessionmaker[AsyncSession], redis: Any, qs: Any, http
             titolo=copione.titolo, copione=copione.as_json(), sommario=copione.sommario,
             narrazione={"parti": sorted(narrazione), "mancanti": fatti.mancanti,
                         "frasi_modello": sum(1 for x in narrazione.get("notizie") or [] if x),
-                        **({"voce": motore} if motore else {}), **({"voce_nota": nota_b} if nota_b else {})},
+                        "voce": scheda.MOTORE if b is not None else "kokoro",
+                        **({"voce_nota": b.nota} if b is not None and b.nota else {}),
+                        **({"voce_eta_s": round(b.eta_s)} if b is not None and b.eta_s is not None else {}),
+                        **({"voce_eta_risposta_s": round(b.eta_risposta_s)}
+                           if b is not None and b.eta_risposta_s is not None else {}),
+                        **({"voce_nodo": b.nodo} if b is not None and b.nodo else {})},
             durata_s=audio.durata_s if audio else None, segmenti_s=audio.segmenti_s if audio else None,
             audio=audio.mp3 if audio else None, audio_bytes=len(audio.mp3) if audio else None,
             errore=errore, origine=origine)
         s.add(row)
         await s.flush()
-        if invia and (audio is not None or testo_se_muto) and (claim is None or await claim(s)):
+        puo = invia and (audio is not None or testo_se_muto)
+        preso = puo and (claim is None or await claim(s))
+        if preso:
             if audio is not None:
                 out = await enqueue_audio(
                     s, source=SOURCE, category=CATEGORY, level="info", caption=_caption(copione.sommario),
@@ -166,8 +208,14 @@ async def genera(sm: async_sessionmaker[AsyncSession], redis: Any, qs: Any, http
                 row.stato = "inviato"
             else:
                 out = await enqueue(s, source=SOURCE, category=CATEGORY, level="info",
-                                    text=f"{NO_AUDIO}\n\n{copione.sommario}")
+                                    text=f"{NO_AUDIO_B if b is not None else NO_AUDIO}\n\n{copione.sommario}")
             row.outbox_id = out.id
+        if b is not None and b.audio is None and testo_se_muto and not (puo and not preso):
+            # the last attempt (or an episode asked by hand) without the voice B: a problem, said clearly (not
+            # when another run already sent the day's episode: the claim refused)
+            await enqueue(s, source=SOURCE, category="system", level="warning",
+                          text=_avviso_b(ed, fatti.giorno, b.nota or "motivo sconosciuto", b.eta_s,
+                                         row.outbox_id is not None))
         rid = row.id
         stato = row.stato
     log.info("podcast %s %s: episode %s %s (%.0f s)", ed.codice, fatti.giorno, rid, stato, durata or 0)

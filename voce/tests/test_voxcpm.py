@@ -1,9 +1,10 @@
+import json
 import os
 import re
 
 import numpy as np
 import pytest
-from app import voxcpm
+from app import mix, voxcpm
 from app.server import crea_app, stato
 from app.voxcpm import (
     FILTRO_B,
@@ -240,3 +241,111 @@ def test_crea_da_ambiente(monkeypatch):
     assert motori[1] == {"motore": "voxcpm2", "voce": "progettata-b", "caricato": False}
     assert isinstance(stato.voxcpm, voxcpm.VoxCPMTTS)
     stato.voxcpm = None
+
+
+# -- the OpenAI-shaped adapter for the SMMesh node (contract 0.5.0, 17/12) ------------------------------------------
+
+
+def test_v1_models_solo_voxcpm2():
+    with _client(FintoVox()) as c:
+        assert c.get("/v1/models").json() == {"object": "list", "data": [{"id": "voxcpm2", "object": "model"}]}
+
+
+def test_v1_models_vuoto_senza_voxcpm(monkeypatch):
+    monkeypatch.delenv("VOCE_VOXCPM", raising=False)
+    stato.tts = None
+    with TestClient(crea_app(tts=FintaTTS())) as c:
+        assert c.get("/v1/models").json() == {"object": "list", "data": []}  # never Kokoro
+        r = c.post("/v1/audio/speech", json={"model": "voxcpm2", "input": "Ciao."})
+        assert r.status_code == 404 and r.json()["error"]["code"] == "model_not_found"
+
+
+def test_v1_speech_testo_wav_e_scheda_liberata():
+    v = FintoVox()
+    with _client(v) as c:
+        r = c.post("/v1/audio/speech", json={"model": "voxcpm2", "input": "Ciao a tutti.", "voice": "b",
+                                             "response_format": "wav", "qualcosa": "in più"})
+        assert r.status_code == 200 and r.headers["content-type"] == "audio/wav" and r.content[:4] == b"RIFF"
+        assert r.headers["x-motore"] == "voxcpm2"
+    assert v.episodi == [["Ciao a tutti."]] and v.liberato == 1
+
+
+def test_v1_speech_kokoro_mai():
+    with _client(FintoVox()) as c:
+        r = c.post("/v1/audio/speech", json={"model": "finto", "input": "Ciao."})
+        assert r.status_code == 404 and r.json()["error"]["code"] == "model_not_found"
+
+
+def test_v1_speech_solo_wav():
+    with _client(FintoVox()) as c:
+        r = c.post("/v1/audio/speech", json={"model": "voxcpm2", "input": "Ciao.", "response_format": "mp3"})
+        assert r.status_code == 400 and r.json()["error"]["code"] == "unsupported_response_format"
+
+
+def test_v1_speech_puntata_intera_una_richiesta(monkeypatch):
+    v = FintoVox()
+    visti = []
+
+    def finto_mix(seg, sr, edizione, seed):
+        visti.append(([t for t, _ in seg], sr, edizione, seed))
+        return np.full(44100, 1.5, dtype=np.float32), {"apertura": 3.0, "chiusura": 1.0}  # a peak over 1
+
+    monkeypatch.setattr("app.mix.episodio_pcm", finto_mix)
+    with _client(v) as c:
+        r = c.post("/v1/audio/speech", json={
+            "model": "voxcpm2", "input": "tutto", "voice": "b", "response_format": "wav", "edizione": "ita",
+            "seed": 9, "segmenti": [{"tipo": "apertura", "testo": "x" * 300}, {"tipo": "conti", "testo": ""},
+                                    {"tipo": "chiusura", "testo": "z" * 100}]})
+        assert r.status_code == 200, r.text
+        assert json.loads(r.headers["x-segmenti-secondi"]) == {"apertura": 3.0, "chiusura": 1.0}
+    assert v.episodi == [["x" * 300, "z" * 100]] and v.liberato == 1  # one call, the card freed
+    assert visti == [(["apertura", "chiusura"], 24000, "ita", 9)]
+    x, sr = mix.da_wav(r.content)
+    assert sr == mix.SR and abs(float(np.max(np.abs(x))) - 0.98) < 0.01  # scaled under the clip, never clipped
+
+
+def test_v1_speech_scheda_piena_503_openai():
+    v = FintoVox(piena=True)
+    with _client(v) as c:
+        r = c.post("/v1/audio/speech", json={"model": "voxcpm2", "input": "Ciao."})
+        assert r.status_code == 503
+        assert r.json()["error"]["code"] == "vram_insufficient" and "liberi" in r.json()["error"]["message"]
+    assert v.liberato == 1
+
+
+def test_v1_speech_senza_testo_422():
+    with _client(FintoVox()) as c:
+        assert c.post("/v1/audio/speech", json={"model": "voxcpm2", "input": "  "}).status_code == 422
+
+
+def test_v1_unload_sempre_200():
+    v = FintoVox()
+    with _client(v) as c:
+        assert c.post("/v1/unload").status_code == 200  # not loaded: 200 too
+        v.caricato = True
+        assert c.post("/v1/unload").json() == {"ok": True, "caricato": False}
+    assert v.liberato == 2 and not v.caricato
+
+
+def test_da_wav_e_sotto_picco():
+    x = np.array([0.0, 0.5, -0.5, 0.25], dtype=np.float32)
+    y, sr = mix.da_wav(mix.wav_bytes(x, 22050))
+    assert sr == 22050 and np.allclose(y, x, atol=1e-4)
+    assert np.allclose(mix.sotto_picco(np.array([2.0, -1.0], dtype=np.float32)), [0.98, -0.49])
+    assert np.allclose(mix.sotto_picco(x), x)
+    with pytest.raises(ValueError):
+        mix.da_wav(b"non un wav")
+
+
+def test_codifica_wav_non_valido_422():
+    with _client(FintoVox()) as c:
+        assert c.post("/codifica", content=b"niente", headers={"content-type": "audio/wav"}).status_code == 422
+
+
+@richiede_ffmpeg
+def test_codifica_mp3_con_durata():
+    wav = mix.wav_bytes(0.1 * np.sin(2 * np.pi * 220 * np.arange(2 * mix.SR) / mix.SR), mix.SR)
+    with _client(FintoVox()) as c:
+        r = c.post("/codifica", content=wav, headers={"content-type": "audio/wav"})
+        assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg"
+        assert abs(float(r.headers["x-durata-secondi"]) - 2.0) < 0.2

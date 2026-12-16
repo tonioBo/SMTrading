@@ -3,9 +3,13 @@
 #   docker compose -f docker-compose.yml -f docker-compose.voxcpm.yml build voce      (image ~8 GB more: torch)
 #   docker compose -f docker-compose.yml -f docker-compose.voxcpm.yml up -d voce
 # Back to the CPU image: docker compose up -d voce
-# The model is NOT loaded at startup: the backend asks for «motore: voxcpm2» only with the switch «podcast_voce_b»
-# on and the card's turn held (regista or SMMesh lease, smtrading.podcast.scheda); the service loads VoxCPM2
-# (it refuses with 503 under 9.5 GB free), reads the episode and frees the card right after (also POST /libera).
+# The model is NOT loaded at startup. Contract with SMMesh 0.5.0 (17/12): the PC's SMMesh node reaches the service
+# on 127.0.0.1:8095 (published ONLY on the loopback, no other interface) through the OpenAI-shaped adapter:
+# GET /v1/models (only «voxcpm2»), POST /v1/audio/speech (audio/wav; with `segmenti` the whole episode, mixed),
+# POST /v1/unload (frees the card, 200 also when not loaded). SMTrading's backend never calls the adapter itself:
+# with the switch «podcast_voce_b» on and the `smmesh` connector on it asks the BUS (host.docker.internal:8471,
+# smtrading.podcast.scheda), then turns the WAV into the MP3 here (/codifica, CPU). The service loads VoxCPM2 per
+# request (503 vram_insufficient under 9.5 GB free) and frees the card right after (also /libera, /v1/unload).
 services:
   voce:
     build:
@@ -14,6 +18,8 @@ services:
         VARIANTE: voxcpm
     image: smtrading-voce:voxcpm
     gpus: all
+    ports:
+      - "127.0.0.1:8095:8095"  # the SMMesh node on the PC (Windows) only: never 0.0.0.0
     mem_limit: 12g  # the model is read into RAM before the card (~5 GB of weights) + Kokoro
     environment:
       VOCE_VOXCPM: "1"
