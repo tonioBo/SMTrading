@@ -145,9 +145,10 @@ async def _send(redis: Any, http: httpx.AsyncClient, url: str, key: str, day: da
 
 
 async def send_disk(redis: Any, http: httpx.AsyncClient, url: str, key: str, now: datetime,
-                    headers: dict[str, str] | None, out: dict[str, list]) -> None:
+                    headers: dict[str, str] | None, out: dict[str, list], sessionmaker: Any = None) -> None:
     """The parts on disk, in arrival order: a confirmed one is deleted; an unreachable Sestante or a refused key
-    ends the pass; another failure leaves that file for the next pass and goes on."""
+    ends the pass; another failure leaves that file for the next pass and goes on. A file refused for good (a 4xx
+    that does not end the pass) is recorded, and alerted after an hour (`raccolta_disco.note_answer`, M6)."""
     from smtrading.neurograph import raccolta_disco
 
     for f in raccolta_disco.disk_parts(raccolta_disco.coda_dir()):
@@ -162,6 +163,11 @@ async def send_disk(redis: Any, http: httpx.AsyncClient, url: str, key: str, now
             continue
         result = await _send(redis, http, url, key, day, name, body, body.count(b"\n") + 1, now, headers, None)
         out["sent"].append(result)
+        http_status = result["http"] or 0
+        if result["esito"] == CONFIRMED or (not result["stop"] and 400 <= http_status < 500):
+            await raccolta_disco.note_answer(
+                redis, f.name, now, None if result["esito"] == CONFIRMED else f"{http_status}: {result['messaggio']}",
+                sessionmaker=sessionmaker)
         if result["esito"] == CONFIRMED:
             try:
                 await asyncio.to_thread(f.unlink)
@@ -208,7 +214,7 @@ async def run_raccolta(now: datetime, *, sessionmaker: async_sessionmaker[AsyncS
     out: dict[str, list] = {"sent": []}
     last = await redis.xrevrange(raccolta.STREAM, "+", "-", count=1)
     if not last:
-        await send_disk(redis, http, url, key, now, headers, out)
+        await send_disk(redis, http, url, key, now, headers, out, sessionmaker)
         return out
     end = _s(last[0][0])
     held: set[date] = set()  # days with a failed part: their later records wait for the next pass
@@ -247,7 +253,7 @@ async def run_raccolta(now: datetime, *, sessionmaker: async_sessionmaker[AsyncS
         lo = "(" + _s(page[-1][0])
     if part is not None and not await flush(part):
         return out
-    await send_disk(redis, http, url, key, now, headers, out)  # the stream first, then the disk
+    await send_disk(redis, http, url, key, now, headers, out, sessionmaker)  # the stream first, then the disk
     return out
 
 
@@ -281,8 +287,17 @@ class NeurographRaccoltaJob:
             stato = {}
         info = {k: stato.get(k) for k in ("coda_redis_byte", "disco_pezzi", "disco_byte", "disco_libero_byte")
                 if k in stato}
-        if stato.get("avviso"):
-            info["avviso"] = "; ".join(stato.get("avviso_motivi") or []) or "coda per il Sestante: avviso"
+        avvisi = list(stato.get("avviso_motivi") or []) if stato.get("avviso") else []
+        if stato.get("avviso") and not avvisi:
+            avvisi.append("coda per il Sestante: avviso")
+        try:  # M6: disk parts refused for over an hour
+            refused = await raccolta_disco.refused_avviso(self._redis, self._clock())
+        except Exception:  # noqa: BLE001  shown again next pass
+            refused = None
+        if refused:
+            avvisi.append(refused)
+        if avvisi:
+            info["avviso"] = "; ".join(avvisi)
         self._info = info
 
     async def run(self) -> None:

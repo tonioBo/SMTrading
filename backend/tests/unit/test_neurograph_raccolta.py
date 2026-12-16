@@ -719,3 +719,99 @@ async def test_no_usable_disk_keeps_everything_in_redis(coda, monkeypatch):
     stato = await raccolta_disco.gestisci_coda(r, NOON, sessionmaker=None)
     assert _ids(r) == ids  # nothing deleted from Redis without a place on disk
     assert stato["avviso"] is True and any("disco" in m and "non disponibile" in m for m in stato["avviso_motivi"])
+
+
+# --- revisione 16/12 (M1, M3, M6) -------------------------------------------------------------------------------------
+
+async def test_a_failed_disk_write_leaves_no_partial_and_keeps_redis(coda, monkeypatch):
+    """M1: a write that fails half way (disk full, I/O error) removes its `.partial`; the records stay in Redis."""
+    monkeypatch.setattr(raccolta_disco, "REDIS_CAP_BYTES", 3000)
+    monkeypatch.setattr(raccolta_job, "PART_BYTES", 2000)
+
+    def full(fd):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(raccolta_disco.os, "fsync", full)
+    r = StreamRedis()
+    ids = await _thirty(r)
+    stato = await raccolta_disco.gestisci_coda(r, NOON, sessionmaker=None)
+    assert _ids(r) == ids  # nothing left Redis
+    assert not list(coda.dir.iterdir())  # no `.partial` (nor part) left behind
+    assert stato["avviso"] is True and any("non disponibile" in m for m in stato["avviso_motivi"])
+
+
+async def test_the_spill_builds_its_parts_off_the_event_loop(coda, monkeypatch):
+    """M3: encoding the records moved to disk (up to SPILL_MAX_BYTES) runs in a thread, not on the worker's loop;
+    the spill per pass is bounded to 64 MB."""
+    import threading
+
+    assert raccolta_disco.SPILL_MAX_BYTES <= 64 * 1024 * 1024
+    monkeypatch.setattr(raccolta_disco, "REDIS_CAP_BYTES", 3000)
+    monkeypatch.setattr(raccolta_job, "PART_BYTES", 2000)
+    threads = set()
+    real = raccolta_job.row_of
+
+    def row_of(entry_id, fields):
+        threads.add(threading.current_thread() is threading.main_thread())
+        return real(entry_id, fields)
+    monkeypatch.setattr(raccolta_job, "row_of", row_of)
+    r = StreamRedis()
+    ids = await _thirty(r)
+    await raccolta_disco.gestisci_coda(r, NOON, sessionmaker=None)
+    assert _disk_ids(coda.dir) and _ids(r) + _disk_ids(coda.dir) == ids
+    assert threads == {False}
+
+
+async def test_a_disk_part_refused_for_over_an_hour_is_alerted_once(coda, monkeypatch):
+    """M6: a disk part Sestante refuses for good (4xx, not a stop) is still tried every pass; after an hour of
+    refusals one Telegram message for that file and an `avviso` on the job's row; confirmed later, it clears."""
+    monkeypatch.setattr(raccolta_disco, "REDIS_CAP_BYTES", 3000)
+    monkeypatch.setattr(raccolta_job, "PART_BYTES", 2000)
+    r = StreamRedis()
+    await _thirty(r)
+    await raccolta_disco.gestisci_coda(r, NOON, sessionmaker=None)
+    r.streams[raccolta.STREAM] = []  # only the disk is left
+    names = sorted(f.name for f in coda.dir.glob("*.jsonl"))
+    refused = names[0].split("-")[0]
+    verdict = {"ok": False}
+
+    def answer(day, part, n):
+        if part == refused and not verdict["ok"]:
+            return SendResult("rejected", "riga non valida", 400, n)
+        return SendResult("confirmed", "ok", 201, n)
+    posts = _poster(monkeypatch, answer)
+    job = raccolta_job.NeurographRaccoltaJob(_sm(SM_ON), None, r, settings=_settings())
+
+    async def run(at):
+        job._clock = lambda: at
+        await job.tick()
+
+    await run(NOON)
+    await run(NOON + timedelta(minutes=30))
+    assert [f.name for f in coda.dir.glob("*.jsonl")] == [names[0]]
+    assert sum(p["part"] == refused for p in posts) == 2  # tried at every pass, same rhythm
+    assert not coda.alerts and "avviso" not in job.info()
+    await run(NOON + timedelta(minutes=61))
+    assert len(coda.alerts) == 1 and names[0] in coda.alerts[0] and "riga non valida" in coda.alerts[0]
+    assert names[0] in job.info()["avviso"]
+    await run(NOON + timedelta(minutes=90))
+    assert len(coda.alerts) == 1  # once per file
+    assert sum(p["part"] == refused for p in posts) == 4
+    verdict["ok"] = True
+    await run(NOON + timedelta(minutes=95))
+    assert not list(coda.dir.glob("*.jsonl")) and "avviso" not in job.info()
+
+
+async def test_a_disk_part_that_fails_on_a_server_error_is_not_a_refusal(coda, monkeypatch):
+    """M6: a 500 (Sestante's trouble, not a verdict on the file) never alerts as a refused file."""
+    monkeypatch.setattr(raccolta_disco, "REDIS_CAP_BYTES", 3000)
+    monkeypatch.setattr(raccolta_job, "PART_BYTES", 2000)
+    r = StreamRedis()
+    await _thirty(r)
+    await raccolta_disco.gestisci_coda(r, NOON, sessionmaker=None)
+    r.streams[raccolta.STREAM] = []
+    _poster(monkeypatch, lambda day, part, n: SendResult("failed", "errore 500", 500, n))
+    job = raccolta_job.NeurographRaccoltaJob(_sm(SM_ON), None, r, settings=_settings())
+    for minutes in (0, 70, 140):
+        job._clock = lambda m=minutes: NOON + timedelta(minutes=m)
+        await job.tick()
+    assert not coda.alerts and "avviso" not in job.info()

@@ -37,12 +37,16 @@ GB = 1024**3
 REDIS_CAP_BYTES = 4 * GB
 AVVISO_BYTES = 2 * GB
 MIN_FREE_BYTES = 50 * GB
-SPILL_MAX_BYTES = 512 * 1024 * 1024
+SPILL_MAX_BYTES = 64 * 1024 * 1024  # revisione 16/12 (M3): a bounded pass; the queue grows ~7 MB in 5 minutes
 DEFAULT_DIR = "/raccolta-coda"
 SUFFIX = ".jsonl"
 PARTIAL = ".partial"
 STATO_KEY = "neurograph:raccolta:coda"  # JSON: the last `stato`
 ALERTED_KEY = "neurograph:raccolta:coda_avvisata"  # JSON: the reasons already alerted
+# revisione 16/12 (M6): the disk parts Sestante refuses for good (a 4xx that does not end the pass), JSON
+# {file: {"dal": first refusal ISO, "motivo": last answer, "avvisato": bool}}; alerted once past REFUSED_ALERT_S
+REFUSED_KEY = "neurograph:raccolta:coda_rifiutati"
+REFUSED_ALERT_S = 3600
 MAX_DAYS_HEADER = 100
 # the state carried by every part sent to Sestante (header -> field of `stato`)
 HEADERS = {"X-SMT-Coda-Redis-Byte": "coda_redis_byte", "X-SMT-Coda-Disco-Pezzi": "disco_pezzi",
@@ -92,11 +96,29 @@ def parse_name(name: str) -> tuple[str, date] | None:
 
 def _write(d: Path, name: str, body: bytes) -> None:
     tmp = d / (name + PARTIAL)
-    with tmp.open("wb") as f:
-        f.write(body)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, d / name)
+    try:
+        with tmp.open("wb") as f:
+            f.write(body)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, d / name)
+    except BaseException:  # revisione 16/12 (M1): no `.partial` left holding the space (its records stay in Redis)
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _build(picked: list[tuple[str, dict]]) -> list[tuple[str, list[str], bytes]]:
+    """(file name, ids, body) of the parts of `picked` (oldest first): pure CPU, run in a thread (M3)."""
+    from smtrading.neurograph import raccolta_job as rj
+
+    parts: list[rj._Part] = []
+    for entry_id, fields in picked:
+        line = json.dumps(rj.row_of(entry_id, fields), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        day = rj.day_of(entry_id)
+        if not parts or parts[-1].day != day or not parts[-1].fits(line):
+            parts.append(rj._Part(day, entry_id))
+        parts[-1].add(entry_id, line)
+    return [(part_file(p.day, rj.part_of(p.first)), p.ids, b"\n".join(p.lines)) for p in parts]
 
 
 async def spill(redis: Any, d: Path, excess: int) -> int:
@@ -118,16 +140,10 @@ async def spill(redis: Any, d: Path, excess: int) -> int:
                 break
         hi = "(" + rj._s(page[-1][0])
     picked.reverse()
-    parts: list[rj._Part] = []
-    for entry_id, fields in picked:
-        line = json.dumps(rj.row_of(entry_id, fields), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        day = rj.day_of(entry_id)
-        if not parts or parts[-1].day != day or not parts[-1].fits(line):
-            parts.append(rj._Part(day, entry_id))
-        parts[-1].add(entry_id, line)
-    for p in parts:
-        await asyncio.to_thread(_write, d, part_file(p.day, rj.part_of(p.first)), b"\n".join(p.lines))
-        await redis.xdel(raccolta.STREAM, *p.ids)
+    parts = await asyncio.to_thread(_build, picked)  # off the worker's loop (revisione 16/12, M3)
+    for name, ids, body in parts:
+        await asyncio.to_thread(_write, d, name, body)
+        await redis.xdel(raccolta.STREAM, *ids)
     if parts:
         log.warning("raccolta: %d records (%d bytes) of the queue moved to disk in %d parts (Redis over %s GB)",
                     len(picked), size, len(parts), _gb(REDIS_CAP_BYTES))
@@ -201,6 +217,50 @@ async def gestisci_coda(redis: Any, now: datetime, *, sessionmaker: Any) -> dict
     except Exception:
         log.warning("raccolta: queue state or alert not recorded", exc_info=True)
     return stato
+
+
+async def _refused(redis: Any) -> dict[str, dict]:
+    raw = await redis.get(REFUSED_KEY)
+    try:
+        value = json.loads(raccolta._s(raw)) if raw else {}
+    except ValueError:
+        value = {}
+    return value if isinstance(value, dict) else {}
+
+
+async def note_answer(redis: Any, name: str, now: datetime, refused: str | None, *, sessionmaker: Any) -> None:
+    """Revisione 16/12 (M6): the answer to the disk part `name`: `refused` (the reason) when Sestante refused it for
+    good, None when it was taken. A file refused for over REFUSED_ALERT_S is alerted once (Telegram) and shown in
+    the job's row; the tries go on at the same rhythm. Never raises."""
+    try:
+        seen = await _refused(redis)
+        if refused is None:
+            if name not in seen:
+                return
+            seen.pop(name)
+        else:
+            entry = seen.setdefault(name, {"dal": now.astimezone(UTC).isoformat(), "avvisato": False})
+            entry["motivo"] = refused[:200]
+            since = datetime.fromisoformat(entry["dal"])
+            if not entry.get("avvisato") and (now - since).total_seconds() >= REFUSED_ALERT_S:
+                await _alert(sessionmaker, f"📦 Raccolta per il Sestante: il pezzo su disco {name} è rifiutato da "
+                                           f"oltre un'ora ({entry['motivo']}); resta su disco e si riprova a ogni giro")
+                entry["avvisato"] = True
+        await redis.set(REFUSED_KEY, json.dumps(seen, separators=(",", ":")))
+    except Exception:
+        log.warning("raccolta: refusal of disk part %s not recorded", name, exc_info=True)
+
+
+async def refused_avviso(redis: Any, now: datetime) -> str | None:
+    """The disk parts refused for over REFUSED_ALERT_S and still on disk, as an `avviso` (None when none)."""
+    seen = await _refused(redis)
+    present = {p.name for p in disk_parts(coda_dir())}
+    old = sorted(n for n, e in seen.items() if n in present
+                 and (now - datetime.fromisoformat(e["dal"])).total_seconds() >= REFUSED_ALERT_S)
+    if not old:
+        return None
+    return (f"{len(old)} pezzi su disco rifiutati dal Sestante da oltre un'ora: " + ", ".join(old[:5])
+            + f" ({seen[old[0]].get('motivo')})")
 
 
 async def read_stato(redis: Any) -> dict[str, Any] | None:
