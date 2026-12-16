@@ -111,6 +111,7 @@ def watch_again(order: Order) -> None:
 async def _alerted(session: AsyncSession, order: Order) -> bool:
     return await session.scalar(
         select(Activity.id).where(
+            Activity.portfolio_id == order.portfolio_id,  # ix_activity_portfolio_id
             Activity.type == f"live.{ALERT_KIND}",
             Activity.data["order_id"].astext == str(order.id),
         ).limit(1)
