@@ -687,6 +687,12 @@ def backup_section(state: dict[str, Any], now: datetime) -> dict[str, Any]:
     bars_status, bars_reasons = _bars_backup(state, now, data)
     status = worst([status, bars_status])
     reasons += bars_reasons
+    prune = state.get("last_ticks_prune") or None
+    data["ticks_prune"] = prune
+    if prune and (prune.get("skipped") or prune.get("error")):
+        status = worst([status, WARN])
+        what = "; ".join(f"{x.get('name')} ({x.get('reason')})" for x in prune.get("skipped") or [])
+        reasons.append(f"price_ticks: mesi vecchi non tolti dal database: {what or prune.get('error')}"[:500])
     summary = (f"Ultimo backup {_ago(ok_age)} fa (con Paperclip), prova di ripristino riuscita"
                if status == OK else reasons[0])
     return _section(status, summary, reasons, **data)

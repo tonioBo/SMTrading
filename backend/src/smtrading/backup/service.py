@@ -27,6 +27,11 @@
   `bars_1m` of the current month (`runner.dump_table`, schema and data) into `bars_settimana/` of every destination as
   `bars_1m_yYYYYmMM-YYYYMMDD-HHMM.dump` with its sha256; the newest WEEK_BARS_KEEP kept there. With the monthly copy
   of the 1st, at most a week of minute bars is uncopied. Restore one: `pg_restore --data-only -t <partition>`.
+- Ticks kept in the database (D1, Matteo 15/12; every night at TICKS_PRUNE_AT): the months of `price_ticks` older than
+  TICKS_KEEP_MONTHS whole months before the current one are dropped, each ONLY when its copy is verified: an ok record
+  in `ticks_dumps`, the file in `ticks/` of EVERY destination matching its sha256 sidecar, and its archive listing the
+  partition's data (`pg_restore --list`). Anything not verified is kept, recorded in `last_ticks_prune` («Salute del
+  sistema», backup section) and alerted once per change. The default partition is never touched.
 - Record: `app_settings` `backup.state` (last run of each kind, last fully ok backup,
   history, files of each destination); a portal request is `backup.request`. A failed
   or partial run queues a Telegram message (category `system`)."""
@@ -34,6 +39,7 @@
 import asyncio
 import logging
 import os
+import re
 import shutil
 import time as _time
 from dataclasses import dataclass, field
@@ -70,6 +76,9 @@ TICKS_AT = time(4, 30)  # the 1st of every month
 BARS_AT = time(4, 45)  # the 1st of every month, after the ticks
 TICKS_DIR = "ticks"
 TICKS_HISTORY = 36
+TICKS_PRUNE_AT = time(5, 15)  # every night, after the copies of 04:30 (1st of the month) and 05:00 (Wednesday)
+TICKS_KEEP_MONTHS = 3  # whole months kept before the current one (on 16/12: September to December)
+TICKS_DROP_LOCK_TIMEOUT = "10s"  # the drop waits at most this for the writers of the parent table
 # review 15/12: the monthly bars copy leaves up to a month of minute bars uncopied (the IEX minutes cannot be
 # downloaded again): every Wednesday at WEEK_BARS_AT the partition of `bars_1m` of the current month (about 3.5 GB at
 # the end of a month, 12/2026) is copied into WEEK_BARS_DIR, the newest WEEK_BARS_KEEP kept per folder
@@ -154,7 +163,8 @@ def _empty_state() -> dict[str, Any]:
             "scheduled_ticks_for": None, "ticks_dumps": [],
             "last_bars": None, "last_bars_ok_at": None, "last_bars_ok_name": None,
             "scheduled_bars_for": None, "bars_destinations": [],
-            "last_week_bars": None, "scheduled_week_bars_for": None}
+            "last_week_bars": None, "scheduled_week_bars_for": None,
+            "last_ticks_prune": None, "scheduled_ticks_prune_for": None}
 
 
 async def load_state(session: AsyncSession) -> dict[str, Any]:
@@ -653,6 +663,95 @@ async def run_ticks_dump(sm: async_sessionmaker[AsyncSession], runner: Runner, c
     return results
 
 
+# -- ticks kept in the database: 3 months (D1, Matteo 15/12) -------------------------------------------------------
+
+async def _verify_ticks_copy(runner: Runner, cfg: BackupConfig, table: str, recorded: set[str]) -> str | None:
+    """None when the copy of `table` is verified in the backup, else why not (Italian, for the page and Telegram)."""
+    if table not in recorded:
+        return "nessuna copia riuscita registrata"
+    if not cfg.dirs:
+        return "nessuna cartella di backup configurata"
+    name = f"{table}{files.DUMP_SUFFIX}"
+    for d in cfg.dirs:
+        f = d / TICKS_DIR / name
+        try:
+            exists = await asyncio.to_thread(f.is_file)
+            if not exists:
+                return f"manca la copia in {d}"
+            if files.read_sidecar(f) is None:
+                return f"manca il codice di controllo (.sha256) in {d}"
+            if not await asyncio.to_thread(files.verify, f):
+                return f"la copia in {d} non corrisponde al suo codice di controllo"
+        except OSError as e:
+            return f"copia in {d} non leggibile: {_short(e)}"
+    try:
+        held = await runner.tables(cfg.dirs[0] / TICKS_DIR / name)
+    except Exception as e:  # noqa: BLE001  not verified: kept
+        return f"elenco dell'archivio non leggibile: {_short(e)}"
+    if table not in held:
+        return "l'archivio non contiene i dati del mese"
+    return None
+
+
+async def _drop_tick_partition(sm: async_sessionmaker[AsyncSession], table: str) -> None:
+    from sqlalchemy import text
+
+    if not re.fullmatch(r"price_ticks_y\d{4}m\d{2}", table):
+        raise BackupError(f"nome di partizione non ammesso: {table}")
+    async with sm() as session, session.begin():
+        await session.execute(text(f"SET LOCAL lock_timeout = '{TICKS_DROP_LOCK_TIMEOUT}'"))
+        await session.execute(text(f"ALTER TABLE price_ticks DETACH PARTITION {table}"))
+        await session.execute(text(f"DROP TABLE {table}"))
+
+
+async def run_ticks_prune(sm: async_sessionmaker[AsyncSession], runner: Runner, cfg: BackupConfig, *,
+                          now: datetime | None = None, mark: dict[str, str] | None = None) -> dict[str, Any]:
+    """Drop the months of ticks older than TICKS_KEEP_MONTHS whose copy is verified (module doc). Idempotent; never
+    raises; recorded in `last_ticks_prune`, alerted when the months not dropped (or their reasons) change."""
+    from smtrading.storico import partitions
+
+    now = now or datetime.now(UTC)
+    this = now.astimezone(UTC).date().replace(day=1)
+    keep_from = partitions.month_name("price_ticks", partitions._add_months(this, -TICKS_KEEP_MONTHS))
+    res: dict[str, Any] = {"at": _now_iso(now), "kept_from": keep_from, "dropped": [], "skipped": [], "error": None}
+    try:
+        async with sm() as session:
+            state = await load_state(session)
+            old = [n for n in await partitions.closed_tick_partitions(session, now) if n < keep_from]
+        recorded = {d.get("name") for d in state.get("ticks_dumps") or [] if d.get("status") == OK}
+        for table in old:
+            why = await _verify_ticks_copy(runner, cfg, table, recorded)
+            if why is None:
+                try:
+                    await _drop_tick_partition(sm, table)
+                    res["dropped"].append(table)
+                    log.info("ticks: %s dropped from the database (copy verified in %d destinations)", table,
+                             len(cfg.dirs))
+                    continue
+                except Exception as e:  # noqa: BLE001  e.g. the lock timeout: tried again next night
+                    why = f"non tolto dal database: {_short(e)}"
+            res["skipped"].append({"name": table, "reason": why})
+            log.warning("ticks: %s kept in the database: %s", table, why)
+    except Exception as e:  # recorded, never raised
+        log.exception("ticks prune failed")
+        res["error"] = _short(e)
+    async with sm() as session, session.begin():
+        state = await load_state(session)
+        prev = state.get("last_ticks_prune") or {}
+        state["last_ticks_prune"] = res
+        state.update(mark or {})
+        await save_state(session, state)
+        problems = [(x["name"], x["reason"]) for x in res["skipped"]] + ([("", res["error"])] if res["error"] else [])
+        before = [(x.get("name"), x.get("reason")) for x in prev.get("skipped") or []] + (
+            [("", prev["error"])] if prev.get("error") else [])
+        if problems and problems != before:
+            await enqueue(session, source="system:sorv", category="system", level="warning",
+                          text=("💾 Prezzi tick: mesi vecchi non tolti dal database (copia nel backup non verificata, "
+                                "nessun dato cancellato): "
+                                + "; ".join(f"{n} ({r})" if n else r for n, r in problems))[:3800])
+    return res
+
+
 # -- weekly copy of the current month's minute bars (review 15/12) ---------------------------------------------------
 
 async def run_week_bars_dump(sm: async_sessionmaker[AsyncSession], runner: Runner, cfg: BackupConfig, *,
@@ -801,4 +900,11 @@ async def tick(sm: async_sessionmaker[AsyncSession], runner: Runner, cfg: Backup
     w_due, w_occ = is_due(state.get("scheduled_week_bars_for"), now, cfg.tz, WEEK_BARS_AT, WEEK_BARS_WEEKDAY)
     if w_due and await run_week_bars_dump(sm, runner, cfg, now=now, mark={"scheduled_week_bars_for": w_occ}):
         ran.append("bars_settimana")
+        async with sm() as session:
+            state = await load_state(session)
+    p_due, p_occ = is_due(state.get("scheduled_ticks_prune_for"), now, cfg.tz, TICKS_PRUNE_AT)
+    if p_due:
+        out = await run_ticks_prune(sm, runner, cfg, now=now, mark={"scheduled_ticks_prune_for": p_occ})
+        if out.get("dropped") or out.get("skipped") or out.get("error"):
+            ran.append("ticks_prune")
     return ran
