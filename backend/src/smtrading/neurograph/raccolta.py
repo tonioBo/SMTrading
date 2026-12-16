@@ -13,8 +13,8 @@ key is set (no destination, no collection). `tee` reads the mirror at most every
 
 Never in the way of a data call: `tee_soon` does no I/O, every Redis call of the task has a short timeout, every error
 is swallowed (logged at most every WARN_EVERY_S) and counted. No cap on the data (no size limit, no daily budget, no
-stream trimming: the job keeps the stream small by sending continuously); the one bound is MAX_PENDING tasks waiting
-at once: a record beyond it is not kept and is counted ("coda_piena"). A record whose Redis write fails is counted
+record dropped: the job keeps the stream small by sending continuously, and past 4 GB moves the newest records to disk,
+`raccolta_disco`, S2 Matteo 15/12); the one bound is MAX_PENDING tasks waiting at once: a record beyond it is not kept and is counted ("coda_piena"). A record whose Redis write fails is counted
 ("errori"). Empty results ("[]", "{}", "null", "") are not data and are not kept. Secrets: the data sources' query
 parameters that name a key / token / secret / password are dropped and their values masked in the payload; request
 headers (SEC's user agent) are never read.
@@ -330,7 +330,9 @@ async def status(redis: Any, now: datetime | None = None) -> dict[str, Any]:
     skipped = {_s(k): int(v) for k, v in (await redis.hgetall(SKIPPED) or {}).items()}
     last = await redis.get(LAST_SEND)
     mirror = await redis.get(MIRROR)
+    from smtrading.neurograph.raccolta_disco import read_stato
     return {"righe_in_attesa": length, "piu_vecchia": oldest,
             "parti_oggi": sent.get("parti", 0), "byte_inviati_oggi": sent.get("byte", 0),
             "scartati": skipped, "ultimo_invio": json.loads(_s(last)) if last else None,
-            "attiva": bool(json.loads(_s(mirror)).get("on")) if mirror else False}
+            "attiva": bool(json.loads(_s(mirror)).get("on")) if mirror else False,
+            "coda": await read_stato(redis)}

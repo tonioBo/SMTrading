@@ -113,8 +113,8 @@ async def _record(session: AsyncSession, kind: str, day: date, version: int,
 
 
 async def _post(client: httpx.AsyncClient, url: str, key: str, kind: str, day: date,
-                version: int, body: bytes, n: int) -> SendResult:
-    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/x-ndjson",
+                version: int, body: bytes, n: int, extra_headers: dict[str, str] | None = None) -> SendResult:
+    headers = {**(extra_headers or {}), "Authorization": f"Bearer {key}", "Content-Type": "application/x-ndjson",
                "X-SMT-Export-Id": export_id(kind, day, version), "X-SMT-Rows": str(n)}
     target = f"{url.rstrip('/')}/{kind}/{day.isoformat()}"
     try:

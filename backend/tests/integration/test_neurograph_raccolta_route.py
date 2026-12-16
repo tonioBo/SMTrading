@@ -40,3 +40,43 @@ async def test_put_stores_and_mirrors(admin, redis_url, monkeypatch):
     finally:
         get_settings.cache_clear()
         raccolta._reset()
+
+
+async def test_queue_over_the_cap_moves_to_disk_on_a_real_redis(admin, redis_url, tmp_path, monkeypatch):
+    """S2 against a real Redis (MEMORY USAGE, XREVRANGE, XDEL): over the cap the newest records go to disk, none
+    lost; the state reaches the portal's status (`coda`) and the Telegram outbox (avviso over the 2 GB threshold,
+    here scaled down)."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from smtrading.neurograph import raccolta_disco
+    from smtrading.telegram.models import TelegramOutbox
+
+    d = tmp_path / "coda"
+    d.mkdir()
+    monkeypatch.setenv("SMT_RACCOLTA_CODA_DIR", str(d))
+    monkeypatch.setattr(raccolta_disco, "REDIS_CAP_BYTES", 40_000)
+    monkeypatch.setattr(raccolta_disco, "AVVISO_BYTES", 20_000)
+    redis = Redis.from_url(redis_url)
+    try:
+        await redis.delete(raccolta.STREAM, raccolta_disco.STATO_KEY, raccolta_disco.ALERTED_KEY)
+        ids = [(await redis.xadd(raccolta.STREAM, {"ts": "2026-12-16T10:00:00+00:00", "capacita": "news",
+                                                    "fornitore": "finnhub", "classe": "", "chiave": "{}",
+                                                    "dati": json.dumps({"i": i, "x": "y" * 500})})).decode()
+               for i in range(300)]
+        assert await raccolta_disco.redis_bytes(redis) > 40_000
+        stato = await raccolta_disco.gestisci_coda(redis, datetime.now(UTC), sessionmaker=admin.sm)
+        left = [i.decode() for i, _ in await redis.xrange(raccolta.STREAM)]
+        disk = [json.loads(x)["id"] for f in raccolta_disco.disk_parts(d) for x in f.read_text().split("\n")]
+        assert left + disk == ids and disk
+        assert stato["coda_redis_byte"] <= 40_000 * 1.2  # MEMORY USAGE is sampled: about the cap
+        assert stato["avviso"] is True and stato["disco_pezzi"] >= 1
+        st = (await admin.client.get("/api/neurograph-raccolta/stato")).json()
+        assert st["coda"]["disco_pezzi"] == stato["disco_pezzi"] and st["coda"]["avviso"] is True
+        async with admin.sm() as s:
+            texts = [o.text for o in await s.scalars(select(TelegramOutbox))]
+        assert any(t.startswith("📦 Raccolta per il Sestante") for t in texts)
+    finally:
+        await redis.delete(raccolta.STREAM, raccolta_disco.STATO_KEY, raccolta_disco.ALERTED_KEY)
+        await redis.aclose()

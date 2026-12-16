@@ -100,6 +100,11 @@ services:
     command: ["python", "-m", "smtrading.worker.main"]
     volumes:
       - lab_jobs:/lab_jobs  # jobs for the cage of the Laboratorio (data in, signals out)
+      # S2 (Matteo 15/12): the «raccolta» for Sestante past 4 GB in Redis goes on disk here, one file per part
+      # (smtrading.neurograph.raccolta_disco, default SMT_RACCOLTA_CODA_DIR). A named volume: it survives a deploy
+      # and sits on Docker's own disk, the database's, whose free space is what the 50 GB alarm watches. Not in the
+      # shared `environment` on purpose: a service-level one would replace the anchor's.
+      - raccolta_coda:/raccolta-coda
 
   # Podcast voice: Italian TTS (Kokoro, if_sara) + synthesised jingles + ffmpeg mix -> MP3.
   # Internal only (http://voce:8095), no env_file (no secrets), no published port.
@@ -238,6 +243,7 @@ services:
 
 volumes:
   lab_jobs:
+  raccolta_coda:
   pgdata:
   web_certs:
   paperclip_db_socket:
