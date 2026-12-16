@@ -638,7 +638,7 @@ async def _cover_filled_part(session: AsyncSession, order: Order,
         return
     credited = await credited_qty(session, order)  # net of a fee kept in the asset
     size = floor_to_lot(min(order.filled_qty, credited) if credited > 0 else order.filled_qty,
-                        await lot_of(session, order.symbol))
+                        await position_lot_of(session, order.symbol))
     if size <= 0:
         return
     now = datetime.now(UTC)
@@ -701,7 +701,7 @@ async def protect_rest(session: AsyncSession, order: Order, *,
     if held == 0 or (held > 0) == (order.side == OrderSide.buy):
         return None
     size = floor_to_lot(min(order.qty - order.filled_qty, abs(held)),
-                        await lot_of(session, order.symbol))
+                        await position_lot_of(session, order.symbol))
     if size <= 0:
         return None
     now = datetime.now(UTC)
