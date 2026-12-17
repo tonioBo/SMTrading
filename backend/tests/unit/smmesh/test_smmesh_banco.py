@@ -1,5 +1,6 @@
-"""The bench through the bus (guide sec. 4): its requests to the PC's node carry the lease; llama-swap only when the
-node does not take the connection; the VRAM stays on llama-swap. FAKE node and llama-swap."""
+"""The bench through the bus (guide sec. 4): its requests to the PC's node carry the lease; NEVER llama-swap with the
+bus on (16/12 23:05: the node not reachable is Irraggiungibile); the VRAM is «n.d.» (the node does not expose it).
+FAKE node and llama-swap."""
 
 from datetime import UTC, datetime
 
@@ -39,15 +40,30 @@ async def test_embedding_through_the_node_with_the_lease():
     assert r.headers["x-smmesh-priority"] == "fondo"
 
 
-async def test_embedding_node_off_asks_llama_swap():
+@pytest.mark.parametrize("error", [httpx.ConnectError, httpx.ConnectTimeout])
+async def test_embedding_node_off_never_asks_llama_swap(error):
+    def handler(r):
+        if str(r.url).startswith(NODE):
+            raise error("off")
+        pytest.fail("never llama-swap with the bus on")
+
+    c, calls = ctx(handler)
+    with pytest.raises(motori.Irraggiungibile) as e:
+        await motori.embedding(c, "m", ["x"])
+    assert smmesh.NODO_NON_RAGGIUNGIBILE in str(e.value) and KEY not in str(e.value)
+    assert [str(r.url) for r in calls] == [f"{NODE}/v1/embeddings"]
+
+
+async def test_transcription_node_off_never_asks_llama_swap():
     def handler(r):
         if str(r.url).startswith(NODE):
             raise httpx.ConnectError("off")
-        return httpx.Response(200, json=EMB)
+        pytest.fail("never llama-swap with the bus on")
 
     c, calls = ctx(handler)
-    await motori.embedding(c, "m", ["x"])
-    assert [str(r.url) for r in calls] == [f"{NODE}/v1/embeddings", f"{SWAP}/v1/embeddings"]
+    with pytest.raises(motori.Irraggiungibile):
+        await motori.trascrivi(c, b"RIFF", "whisper-large-v3-turbo")
+    assert [str(r.url) for r in calls] == [f"{NODE}/v1/audio/transcriptions"]
 
 
 async def test_embedding_node_error_never_falls_back():
@@ -77,12 +93,39 @@ async def test_transcription_on_another_server_stays_there():
     assert str(calls[0].url) == "http://altro:9000/v1/audio/transcriptions"
 
 
-async def test_bench_chat_carries_the_lease_and_vram_stays_on_llama_swap():
+async def test_bench_chat_carries_the_lease_and_the_vram_is_not_available():
     c, calls = ctx(lambda r: httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]}))
     src = LocalLlm({"base_url": SWAP, "model": "m", "lavoro": "banco", **c.llm_bus()}, c.http)
     text, _ = await src.chat({"model": "m", "messages": []})
     assert text == "ok" and calls[-1].headers["x-smmesh-lease"] == "l-7"
     assert str(calls[-1].url) == f"{NODE}/v1/chat/completions"
+    n = len(calls)
+    assert await src.vram_mib() is None and len(calls) == n  # nobody asked: «n.d.»
+
+
+async def test_bench_chat_node_off_never_asks_llama_swap():
+    from smtrading.newsllm.client import GpuOccupata
+
+    def handler(r):
+        if str(r.url).startswith(NODE):
+            raise httpx.ConnectError("off")
+        pytest.fail("never llama-swap with the bus on")
+
+    c, calls = ctx(handler)
+    src = LocalLlm({"base_url": SWAP, "model": "m", "lavoro": "banco", **c.llm_bus()}, c.http)
+    with pytest.raises(GpuOccupata):
+        await src.chat({"model": "m", "messages": []})
+    assert [str(r.url) for r in calls] == [f"{NODE}/v1/chat/completions"]
+
+
+def test_tables_show_n_d_for_a_vram_nobody_read():
+    from smtrading.banco.rapporto import rapporto, tabella
+    from smtrading.newsllm import valuta
+
+    row = {"uso": "sentiment", "modello": "qwen3-14b", "stato": "ok", "punteggio": 80.0, "vram_mib": None,
+           "secondi": {"primo": 1.0}}
+    assert "n.d." in tabella(rapporto([row], fino_a=datetime(2026, 12, 16, tzinfo=UTC), n=None))
+    assert "n.d." in valuta.tabella([{"modello": "qwen3-14b", "vram_mib": None}])
 
 
 async def test_cli_bench_with_the_bus_leases_the_node_instead_of_the_regista(monkeypatch):
@@ -142,3 +185,4 @@ async def test_cli_bench_with_the_bus_leases_the_node_instead_of_the_regista(mon
     assert calls[1][:2] == ("POST", f"{NODE}/smmesh/v1/leases") and calls[-1][:2] == ("DELETE", f"{NODE}/smmesh/v1/leases")
     chats = [c for c in calls if c[1].endswith("/v1/chat/completions")]
     assert chats and all(c[1].startswith(NODE) and c[2] == "l-3" for c in chats)
+    assert not any(c[1].startswith(SWAP) for c in calls)  # nothing to llama-swap, its /logs (the VRAM) included

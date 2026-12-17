@@ -1,9 +1,12 @@
 """The local model through the bus (guide smbus/docs/smtrading.md, sec. 2, 3, 5), with a FAKE node and a FAKE
-llama-swap (httpx MockTransport): the node first with the project's key and the job's priority, no regista turn;
-back to llama-swap and the regista ONLY when the node does not take the connection."""
+llama-swap (httpx MockTransport): ONLY the node, with the project's key and the job's priority, no regista turn;
+NEVER back to llama-swap and the regista (owner's decision of 16/12 23:05): the node not reachable and 503
+no_node_available are a pause (the job waits or gives up by its class, GpuOccupata, the bus «attenzione»)."""
 
 import contextlib
 import json
+import time
+import types
 
 import httpx
 import pytest
@@ -38,7 +41,7 @@ class Fake:
 
 @pytest.fixture
 def turni(monkeypatch):
-    """The regista's turns taken (the fallback takes one; the bus never)."""
+    """The regista's turns taken (llama-swap without the bus takes one; the bus never)."""
     taken = []
 
     @contextlib.asynccontextmanager
@@ -91,6 +94,31 @@ async def test_each_job_its_class(turni, lavoro, prio, wait):
     assert (fake.calls[0].headers["x-smmesh-priority"], fake.calls[0].headers["x-smmesh-max-wait"]) == (prio, wait)
 
 
+@pytest.mark.parametrize("lavoro,extra", [
+    ("podcast", {"timeout_s": 150, "scadenza": time.time() + 600}),
+    ("documenti", {"timeout_s": 180}),
+    ("conference_call", {}),
+    ("riassunti", {}),
+])
+async def test_long_jobs_read_the_node_at_least_15_minutes(turni, lavoro, extra):
+    """SMMesh (16/12): the node streams a long answer with no size or run-time limit; a client read timeout under
+    6 minutes (better 15) cuts it. The long jobs read for at least LETTURA_LUNGA_S."""
+    fake = Fake(lambda r: httpx.Response(200, json=OK))
+    await make(fake, lavoro, **extra).chat_timed(BODY)
+    (r,) = fake.calls
+    assert smmesh.LETTURA_LUNGA_S >= 900
+    assert r.extensions["timeout"]["read"] >= smmesh.LETTURA_LUNGA_S
+    assert r.extensions["timeout"]["connect"] == smmesh.CONNECT_TIMEOUT_S
+
+
+async def test_the_news_keep_their_short_read_timeout(turni):
+    fake = Fake(lambda r: httpx.Response(200, json=OK))
+    src = make(fake, "classificazione")
+    await src.chat_timed(BODY)
+    (r,) = fake.calls
+    assert r.extensions["timeout"]["read"] == src.timeout_s + 150
+
+
 async def test_podcast_deadline_past_gives_up_without_asking(turni):
     fake = Fake(lambda r: httpx.Response(200, json=OK))
     with pytest.raises(GpuOccupata):
@@ -98,40 +126,89 @@ async def test_podcast_deadline_past_gives_up_without_asking(turni):
     assert fake.calls == []
 
 
+@pytest.fixture
+def clock(monkeypatch):
+    """A fake clock for the bus's pause: `client._sleep` moves it on, never waits."""
+    now = {"t": 1000.0, "epoch": time.time()}
+    slept: list[float] = []
+
+    async def fake_sleep(seconds):
+        slept.append(seconds)
+        now["t"] += seconds
+        now["epoch"] += seconds
+
+    monkeypatch.setattr(client, "_sleep", fake_sleep)
+    monkeypatch.setattr(client, "time", types.SimpleNamespace(monotonic=lambda: now["t"], time=lambda: now["epoch"]))
+    return slept
+
+
 @pytest.mark.parametrize("error", [httpx.ConnectError, httpx.ConnectTimeout])
-async def test_node_off_falls_back_to_llama_swap_and_the_regista(turni, error):
+async def test_node_off_never_falls_back_the_round_is_skipped(turni, clock, error):
+    """16/12 23:05: the node not reachable is a pause, never llama-swap nor the regista; the classification gives up
+    at once as with the regista's bench (GpuOccupata: the round stays due, the news stay queued)."""
     def node(r):
         raise error("off")
 
     fake = Fake(node)
     src = make(fake)
-    text, _secs = await src.chat(BODY)
-    assert text == "ciao"
-    assert len(fake.to(NODE)) == 1 and len(fake.to(SWAP)) == 1
-    swap = fake.to(SWAP)[0]
-    assert "authorization" not in swap.headers and "x-smmesh-priority" not in swap.headers
-    assert turni == [("classificazione", "qwen3-14b")]
-    # the bus is on but its node is not reachable: «attenzione» on the bus (review 16/12), the local model is fine
-    assert src.outcome == (True, None)
+    with pytest.raises(GpuOccupata) as e:
+        await src.chat(BODY)
+    assert len(fake.to(NODE)) == 1 and fake.to(SWAP) == [] and turni == [] and clock == []
+    assert "salta il giro" in str(e.value) and KEY not in str(e.value) and "nodo:8471" not in str(e.value)
+    # the local model's health is left alone; the bus «attenzione» with the plain reason
+    assert src.outcome is None
     assert src.other_outcomes == {"smmesh": (False, smmesh.NODO_NON_RAGGIUNGIBILE)}
-    assert "nodo non raggiungibile, uso la scheda diretta" in smmesh.NODO_NON_RAGGIUNGIBILE
+    assert smmesh.NODO_NON_RAGGIUNGIBILE == "nodo SMMesh non raggiungibile: richieste in attesa"
 
 
-async def test_node_back_clears_the_attention(turni):
+async def test_node_back_clears_the_attention(turni, clock):
     answers = iter([refused, lambda r: httpx.Response(200, json=OK)])
     fake = Fake(lambda r: next(answers)(r))
     src = make(fake)
-    await src.chat(BODY)
+    with pytest.raises(GpuOccupata):
+        await src.chat(BODY)
     assert src.other_outcomes == {"smmesh": (False, smmesh.NODO_NON_RAGGIUNGIBILE)}
-    await src.chat(BODY)
+    text, _ = await src.chat(BODY)
+    assert text == "ciao" and src.other_outcomes == {"smmesh": (True, None)} and fake.to(SWAP) == []
+
+
+async def test_a_job_that_waits_for_the_bench_waits_for_the_node(turni, clock):
+    """chat (`aspetta_banco`) asks the node again every RIPROVA_S, as it waits while the regista's bench runs."""
+    answers = iter([refused, refused, lambda r: httpx.Response(200, json=OK)])
+    fake = Fake(lambda r: next(answers)(r))
+    src = make(fake, "chat")
+    text, _ = await src.chat(BODY)
+    assert text == "ciao" and clock == [smmesh.RIPROVA_S, smmesh.RIPROVA_S]
+    assert len(fake.to(NODE)) == 3 and fake.to(SWAP) == [] and turni == []
     assert src.other_outcomes == {"smmesh": (True, None)}
 
 
-async def test_status_reads_with_the_node_off_also_mark_the_attention():
-    fake = Fake(refused, swap=lambda r: httpx.Response(200, json={"running": []}))
+async def test_a_job_that_waits_gives_up_at_its_class_limit(turni, clock):
+    fake = Fake(refused)
+    src = make(fake, "chat")
+    with pytest.raises(GpuOccupata) as e:
+        await src.chat(BODY)
+    limit = regista.rinuncia("chat")
+    assert sum(clock) <= limit and sum(clock) > limit - 2 * smmesh.RIPROVA_S
+    assert len(fake.to(NODE)) == len(clock) + 1 and fake.to(SWAP) == [] and turni == []
+    assert "ha aspettato" in str(e.value)
+
+
+async def test_the_podcast_waits_no_longer_than_its_deadline(turni, clock):
+    fake = Fake(refused)
+    src = make(fake, "podcast", scadenza=time.time() + 15)
+    with pytest.raises(GpuOccupata):
+        await src.chat(BODY)
+    assert clock == [smmesh.RIPROVA_S] and fake.to(SWAP) == []
+
+
+async def test_status_reads_with_the_node_off_mark_the_attention_and_never_ask_llama_swap():
+    fake = Fake(refused, swap=lambda r: pytest.fail("never llama-swap with the bus on"))
     src = make(fake)
-    await src.running()
+    assert await src.running() == {"raggiungibile": False, "caricato": None,
+                                   "errore": smmesh.NODO_NON_RAGGIUNGIBILE}
     assert src.other_outcomes == {"smmesh": (False, smmesh.NODO_NON_RAGGIUNGIBILE)}
+    assert fake.to(SWAP) == []
 
 
 async def test_a_long_wait_in_the_node_queue_keeps_the_worker_job_alive(turni, monkeypatch):
@@ -157,12 +234,13 @@ async def test_a_long_wait_in_the_node_queue_keeps_the_worker_job_alive(turni, m
     assert text == "ciao" and len(ticks) >= 3
 
 
-async def test_node_tried_again_on_every_request(turni):
+async def test_node_tried_again_on_every_request(turni, clock):
     fake = Fake(refused)
     src = make(fake)
-    await src.chat(BODY)
-    await src.chat(BODY)
-    assert len(fake.to(NODE)) == 2 and len(fake.to(SWAP)) == 2
+    for _ in range(2):
+        with pytest.raises(GpuOccupata):
+            await src.chat(BODY)
+    assert len(fake.to(NODE)) == 2 and fake.to(SWAP) == [] and turni == []
 
 
 async def test_queue_timeout_is_the_regista_rinuncia_no_fallback(turni):
@@ -175,14 +253,23 @@ async def test_queue_timeout_is_the_regista_rinuncia_no_fallback(turni):
     assert src.outcome is None  # the PC is fine: the connector's health is left alone
 
 
-async def test_no_node_available_is_the_pc_off_without_llama_swap(turni):
+async def test_no_node_available_is_a_pause_without_llama_swap(turni, clock):
+    """503 no_node_available (the PC paused or out of hours): the same pause as the node not reachable."""
     fake = Fake(lambda r: httpx.Response(503, json={"error": {"code": "no_node_available", "message": "paused"}}))
     src = make(fake)
-    with pytest.raises(LlmUnavailable) as e:
+    with pytest.raises(GpuOccupata):
         await src.chat(BODY)
-    assert not isinstance(e.value, GpuOccupata)
-    assert fake.to(SWAP) == [] and turni == []
-    assert src.outcome[0] is False and "pausa" in src.outcome[1]
+    assert fake.to(SWAP) == [] and turni == [] and clock == []
+    assert src.outcome is None  # the local model's health is left alone
+    assert src.other_outcomes == {"smmesh": (False, "nessun nodo disponibile per qwen3-14b")}
+
+
+async def test_no_node_available_a_job_that_waits_asks_again(turni, clock):
+    answers = iter([httpx.Response(503, json={"error": {"code": "no_node_available"}}), httpx.Response(200, json=OK)])
+    fake = Fake(lambda r: next(answers))
+    src = make(fake, "chat")
+    text, _ = await src.chat(BODY)
+    assert text == "ciao" and clock == [smmesh.RIPROVA_S] and fake.to(SWAP) == []
 
 
 @pytest.mark.parametrize("status", [401, 403])
@@ -209,9 +296,10 @@ async def test_rejected_request_is_llm_rejected(turni, status):
 async def test_model_not_found_is_a_model_not_served(turni):
     fake = Fake(lambda r: httpx.Response(404, json={"error": {"code": "model_not_found"}}))
     src = make(fake)
-    with pytest.raises(LlmUnavailable):
+    with pytest.raises(LlmUnavailable) as e:
         await src.chat(BODY)
-    assert fake.to(SWAP) == [] and "404" in src.outcome[1]
+    assert not isinstance(e.value, GpuOccupata)  # not a pause: a model to fix in the panel
+    assert fake.to(SWAP) == [] and "404" in src.outcome[1] and len(fake.to(NODE)) == 1
 
 
 async def test_429_waits_retry_after_then_asks_again(turni, monkeypatch):
@@ -270,10 +358,11 @@ async def test_serves_model_from_the_node():
     assert await make(bad_key).serves_model() is None and bad_key.to(SWAP) == []
 
 
-async def test_serves_model_node_off_asks_llama_swap():
-    fake = Fake(refused, swap=lambda r: httpx.Response(200, json={"data": [{"id": "qwen3-4b-instruct-2507"}]}))
-    assert await make(fake).serves_model() is True
-    assert str(fake.to(SWAP)[0].url) == f"{SWAP}/v1/models"
+async def test_serves_model_node_off_is_unknown_never_llama_swap():
+    fake = Fake(refused, swap=lambda r: pytest.fail("never llama-swap with the bus on"))
+    src = make(fake)
+    assert await src.serves_model() is None
+    assert fake.to(SWAP) == [] and src.other_outcomes == {"smmesh": (False, smmesh.NODO_NON_RAGGIUNGIBILE)}
 
 
 async def test_running_from_the_node():
@@ -293,14 +382,16 @@ async def test_running_pc_not_listed_wrong_key_and_paused():
     assert bad["raggiungibile"] is False and "chiave" in bad["errore"] and KEY not in bad["errore"]
     assert src.other_outcomes["smmesh"][0] is False
     paused = {"nodes": [{**NODES["nodes"][0], "paused": True}]}
-    out = await make(Fake(lambda r: httpx.Response(200, json=paused))).running()
+    src = make(Fake(lambda r: httpx.Response(200, json=paused)))
+    out = await src.running()
     assert out["raggiungibile"] is False and "pausa" in out["errore"]
+    assert src.other_outcomes == {"smmesh": (False, "nessun nodo disponibile per qwen3-4b-instruct-2507")}
 
 
-async def test_running_node_off_asks_llama_swap():
-    fake = Fake(refused, swap=lambda r: httpx.Response(200, json={"running": []}))
-    assert await make(fake).running() == {"raggiungibile": True, "caricato": False}
-    assert str(fake.to(SWAP)[0].url) == f"{SWAP}/running"
+async def test_running_node_off_is_not_reachable_never_llama_swap():
+    fake = Fake(refused, swap=lambda r: pytest.fail("never llama-swap with the bus on"))
+    out = await make(fake).running()
+    assert out["raggiungibile"] is False and out["errore"] == smmesh.NODO_NON_RAGGIUNGIBILE and fake.to(SWAP) == []
 
 
 async def test_occupato_from_the_node_never_loads_a_model():
@@ -314,9 +405,11 @@ async def test_occupato_from_the_node_never_loads_a_model():
     assert unknown["occupato"] is None and unknown["richieste_in_corso"] is None
 
 
-async def test_occupato_node_off_asks_llama_swap():
-    fake = Fake(refused, swap=lambda r: httpx.Response(200, json={"running": []}))
-    assert await make(fake).occupato() == {"occupato": False, "richieste_in_corso": 0}
+async def test_occupato_node_off_is_unknown_never_llama_swap():
+    fake = Fake(refused, swap=lambda r: pytest.fail("never llama-swap with the bus on"))
+    src = make(fake)
+    assert await src.occupato() == {"occupato": None, "richieste_in_corso": None, "in_coda": None}
+    assert fake.to(SWAP) == [] and src.other_outcomes == {"smmesh": (False, smmesh.NODO_NON_RAGGIUNGIBILE)}
 
 
 async def test_health_check_through_the_node():
@@ -328,12 +421,23 @@ async def test_health_check_through_the_node():
     with pytest.raises(LlmUnavailable) as e:
         await bad.health_check()
     assert "chiave" in str(e.value) and KEY not in str(e.value)
-    off = Fake(refused, swap=lambda r: httpx.Response(200))
-    await make(off).health_check()
-    assert str(off.to(SWAP)[0].url) == f"{SWAP}/health"
+    off = Fake(refused, swap=lambda r: pytest.fail("never llama-swap's /health with the bus on"))
+    src = make(off)
+    with pytest.raises(LlmUnavailable) as e:
+        await src.health_check()
+    assert smmesh.NODO_NON_RAGGIUNGIBILE in str(e.value) and off.to(SWAP) == []
+    assert src.outcome == (False, smmesh.NODO_NON_RAGGIUNGIBILE)
+    assert src.other_outcomes == {"smmesh": (False, smmesh.NODO_NON_RAGGIUNGIBILE)}
 
 
-async def test_vram_stays_on_llama_swap():
-    fake = Fake(lambda r: pytest.fail("never the node"), swap=lambda r: httpx.Response(200, text=""))
+async def test_vram_with_the_bus_is_not_available_and_asks_nobody():
+    """The node does not expose a model's VRAM and llama-swap is never called with the bus on: None («n.d.»)."""
+    fake = Fake(lambda r: pytest.fail("never the node"), swap=lambda r: pytest.fail("never llama-swap"))
     assert await make(fake).vram_mib() is None
+    assert fake.calls == []
+
+
+async def test_vram_without_the_bus_reads_llama_swap_as_before():
+    fake = Fake(lambda r: pytest.fail("never the node"), swap=lambda r: httpx.Response(200, text=""))
+    assert await make(fake, mesh=None).vram_mib() is None
     assert str(fake.calls[0].url) == f"{SWAP}/logs"

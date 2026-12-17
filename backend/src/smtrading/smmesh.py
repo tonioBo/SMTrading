@@ -1,14 +1,19 @@
 """SMMesh, the bus of the GPU (D2, owner's approval of 16/12; guide `smbus/docs/smtrading.md`): the node of the home
 PC (`http://host.docker.internal:8471`) queues the requests of every program that uses the card, SMTrading's
 included, with priority classes like the regista's. Behind the connector «SMMesh (bus della scheda)» (`smmesh`,
-born OFF): off, or without the project's key, everything goes as before (llama-swap and the regista).
+born OFF): off, or without the project's key, everything goes as before (llama-swap and the regista). On with its
+key, SMTrading ALWAYS goes through the node and NEVER falls back by itself to llama-swap or the regista (owner's
+decision of 16/12 23:05): a node that does not take the connection, or that has no node for the model (503
+`no_node_available`), is a pause («in attesa»): each job waits or gives up as its class does when the regista's bench
+holds the card, its work stays queued and is tried again next round; «Salute del sistema» shows the bus «attenzione».
 
 - `Mesh`: where the node is, the project's key (never in a log, an error or an API answer: `repr` hides it), the
   PC's node name, and the bench's lease when one is held. `headers(lavoro)` are a request's headers: Bearer key,
   `X-Smmesh-Priority` / `X-Smmesh-Max-Wait` from the regista's job (`priorita`, the table of the guide's sec. 3).
-- Errors: `NodoSpento` (connection refused or connect timeout: the node is off or not installed; the ONLY case in
-  which the callers fall back to llama-swap and the regista), `ChiaveRifiutata` (401/403: a configuration mistake,
-  shown on «Connettori»), `MeshError` (anything else; never a fallback, sec. 5).
+- Errors: `InAttesa` (the bus cannot serve now: `NodoSpento`, connection refused or connect timeout, the node off or
+  not installed; `NessunNodo`, 503 `no_node_available`, the PC paused or out of hours: never a fallback, the
+  request waits or gives up by its class), `ChiaveRifiutata` (401/403: a configuration mistake, shown on
+  «Connettori»), `MeshError` (anything else; never a fallback, sec. 5).
 - `nodo`/`carico`: the PC's node in `GET /smmesh/v1/nodes` (model loaded, answers running, requests waiting, of
   every program).
 - `prenotazione`: the bench's lease of the PC's node (sec. 4: POST, PATCH every `rinnova_s`, DELETE at the end,
@@ -42,8 +47,16 @@ STATUS_TIMEOUT_S = 3.0
 RETRY_AFTER_DEFAULT_S = 30.0
 RETRY_AFTER_MIN_S = 1.0  # «Retry-After: 0» never makes a loop of requests without a pause
 TICK_S = 15.0  # a request waiting in the node's queue reports `job_tick` this often (as the regista's turn did)
-# the bus on, its node not taking connections, the local model on llama-swap: the bus's health («attenzione»)
-NODO_NON_RAGGIUNGIBILE = "SMMesh: nodo non raggiungibile, uso la scheda diretta"
+# the bus on, its node not taking connections: the requests wait (never llama-swap); the bus's health («attenzione»)
+NODO_NON_RAGGIUNGIBILE = "nodo SMMesh non raggiungibile: richieste in attesa"
+RIPROVA_S = 10.0  # a job that waits for the bus (chat, podcast: `aspetta_banco`) asks the node again this often
+
+
+def nessun_nodo(modello: str) -> str:
+    """The bus's health when the node answers 503 `no_node_available` (the PC paused or out of hours)."""
+    return f"nessun nodo disponibile per {modello}"
+
+
 LEASE_MINUTES = 60
 LEASE_RENEW_S = 300.0  # like the regista's bench heartbeat: the lease is extended every 5 minutes
 # the lease starts when the running answers end, within 5 minutes (regista.BANCO_SVUOTA_S); then 503 lease_timeout
@@ -52,6 +65,21 @@ LEASE_WAIT_S = regista.BANCO_SVUOTA_S + 30.0
 # the regista's priority classes -> the bus's (sec. 3); the wait is the job's `rinuncia_s`
 PRIORITA: dict[str, str] = {"notizie_gravi": "critica", "notizie": "alta", "chat": "interattiva",
                             "documenti": "normale", "fondo": "fondo"}
+
+# SMMesh (16/12): a long answer comes with no size or run-time limit; a client read timeout under 6 minutes (better
+# 15) cuts it. The long jobs (podcast, documents, calls, summaries: classes documenti and fondo) read at least this
+LETTURA_LUNGA_S = 900.0
+CLASSI_LUNGHE = frozenset({"documenti", "fondo"})
+
+
+def lettura_s(lavoro: str, timeout_s: float, wait: float) -> float:
+    """The read timeout of a request to the node: the job's answer time plus its Max-Wait in the node's queue, at
+    least LETTURA_LUNGA_S for the long jobs."""
+    read = timeout_s + wait
+    if regista.lavoro_di(lavoro).classe in CLASSI_LUNGHE:
+        read = max(read, LETTURA_LUNGA_S)
+    return read
+
 
 CONNECT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout)
 
@@ -66,8 +94,17 @@ class MeshError(Exception):
         self.code = code
 
 
-class NodoSpento(MeshError):
-    """The node did not take the connection (off or not installed): the callers go back to llama-swap."""
+class InAttesa(MeshError):
+    """The bus cannot serve now (node off, or no node for the model): a pause, never a fallback to llama-swap; the
+    request waits or gives up as its job's class does while the regista's bench holds the card."""
+
+
+class NodoSpento(InAttesa):
+    """The node did not take the connection (off or not installed)."""
+
+
+class NessunNodo(InAttesa):
+    """503 `no_node_available`: no node may serve the model now (the PC paused, out of hours)."""
 
 
 class ChiaveRifiutata(MeshError):
@@ -181,6 +218,8 @@ def rejected(r: httpx.Response) -> MeshError:
     if r.status_code in (401, 403):
         return ChiaveRifiutata(f"SMMesh: chiave del progetto non valida o modello non permesso "
                                f"(HTTP {r.status_code})", r.status_code, code)
+    if r.status_code == 503 and code == "no_node_available":
+        return NessunNodo("SMMesh: nessun nodo disponibile (PC in pausa o fuori orario)", r.status_code, code)
     return MeshError(f"SMMesh: HTTP {r.status_code}{f' {code}' if code else ''}", r.status_code, code)
 
 
@@ -225,8 +264,8 @@ def carico(node: dict[str, Any]) -> dict[str, Any]:
 async def prenotazione(http: httpx.AsyncClient, mesh: Mesh, *, minuti: int = LEASE_MINUTES,
                        rinnova_s: float = LEASE_RENEW_S) -> AsyncIterator[Mesh]:
     """The PC's node held for the bench (sec. 4): yields the Mesh with the lease (its requests carry
-    `X-Smmesh-Lease`). NodoSpento when the node is off (the caller uses the regista's bench), MeshError when the
-    lease is refused (e.g. 503 lease_timeout). Extended every `rinnova_s`, deleted at the end, errors included."""
+    `X-Smmesh-Lease`). NodoSpento when the node is off, MeshError when the lease is refused (e.g. 503
+    lease_timeout). Extended every `rinnova_s`, deleted at the end, errors included."""
     node = await nodo(http, mesh)
     if node is None or not node.get("id"):
         raise MeshError(f"SMMesh: il nodo {mesh.node} non è tra i nodi del progetto")
@@ -288,12 +327,14 @@ async def load(session: Any) -> Mesh | None:
 @register
 class SmmeshConnector(DataSource):
     """The connector of the bus: its switch and settings («Connettori»), its test (the node answers with the key and
-    lists the PC), and the health the local model writes when the node refuses the key."""
+    lists the PC), and the health the local model writes: the key refused, the node not reachable or without a node
+    for the model («attenzione»: the requests wait), back to ok at the first answer."""
 
     name = CONNECTOR
     label = "SMMesh (bus della scheda)"
     description = ("Coda comune della scheda video del PC di casa (SMMesh): le richieste al modello locale passano "
-                   "dal nodo del PC con la chiave del progetto; spento, o nodo spento, si usa llama-swap come prima")
+                   "dal nodo del PC con la chiave del progetto (sempre: con il nodo spento o in pausa le richieste "
+                   "aspettano, mai llama-swap diretto); spento, si usa llama-swap come prima")
     capabilities = frozenset({"coda della scheda video"})
     config_fields = ("project_key",)
     optional_config_fields = ("base_url", "node_name")
@@ -320,17 +361,19 @@ class SmmeshConnector(DataSource):
 async def banco(redis: Any, http: httpx.AsyncClient, mesh: Mesh | None, chi: str) -> AsyncIterator[Mesh | None]:
     """The whole card for the bench (`modelli-valuta`, `newsllm-valuta`), in place of `regista.banco_esclusivo`:
     with the bus, the lease of the PC's node (yields the Mesh with the lease: the bench's requests carry it);
-    without the bus, or with the node off, the regista's exclusive lease as before (yields None).
-    `regista.BancoOccupato` when the lease is refused (another bench, 503 lease_timeout, a wrong key)."""
+    without the bus the regista's exclusive lease as before (yields None). With the bus on and its node off, never
+    the regista and llama-swap (16/12 23:05): the bench does not start.
+    `regista.BancoOccupato` when the lease is refused (another bench, 503 lease_timeout, a wrong key) or the node is
+    not reachable."""
+    if mesh is None:
+        async with regista.banco_esclusivo(redis, chi):
+            yield None
+        return
     async with contextlib.AsyncExitStack() as stack:
-        leased = None
-        if mesh is not None:
-            try:
-                leased = await stack.enter_async_context(prenotazione(http, mesh))
-            except NodoSpento:
-                log.info("smmesh: node off, the bench uses the regista")
-            except MeshError as e:
-                raise regista.BancoOccupato(f"prenotazione del nodo rifiutata: {e}") from None
-        if leased is None:
-            await stack.enter_async_context(regista.banco_esclusivo(redis, chi))
+        try:
+            leased = await stack.enter_async_context(prenotazione(http, mesh))
+        except NodoSpento:
+            raise regista.BancoOccupato(f"{NODO_NON_RAGGIUNGIBILE}: il banco non parte") from None
+        except MeshError as e:
+            raise regista.BancoOccupato(f"prenotazione del nodo rifiutata: {e}") from None
         yield leased

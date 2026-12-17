@@ -14,8 +14,9 @@ count or river pulse is recorded) and only to read:
   `deriva` (the last close plus the mean daily change of the last DERIVA_GIORNI days) run here.
 
 The bus (SMMesh, `Contesto.mesh`: the node's lease held by the bench, `smmesh.banco`): chat, embeddings and the
-transcription on the llama-swap URL go to the PC's node with the project's key and `X-Smmesh-Lease`; back to llama-swap
-only when the node does not take the connection. The VRAM is still read from llama-swap's log.
+transcription on the llama-swap URL go ONLY to the PC's node with the project's key and `X-Smmesh-Lease`, never back
+to llama-swap (owner's decision of 16/12 23:05): the node not taking the connection is `Irraggiungibile`. The VRAM is
+«n.d.» with the bus (`LocalLlm.vram_mib`: the node does not expose it, llama-swap's log is not read).
 
 An engine that is missing or not configured raises `NonDisponibile` (a plain Italian reason), one that does not answer
 `Irraggiungibile`: the run goes on with the next model."""
@@ -89,8 +90,8 @@ class Contesto:
         return {"smmesh": self.mesh.as_config()} if self.mesh is not None else {}
 
     async def via_bus(self, path: str, **kw: Any) -> httpx.Response | None:
-        """A bench request to the node with the lease; None when there is no bus or the node does not take the
-        connection (the caller asks llama-swap); Irraggiungibile on any other failure."""
+        """A bench request to the node with the lease; None when there is no bus (the caller asks llama-swap);
+        Irraggiungibile on any failure, the node not taking the connection included (never llama-swap)."""
         if self.mesh is None:
             return None
         _prio, wait = smmesh.priorita(BANCO)
@@ -99,7 +100,7 @@ class Contesto:
                                         timeout=httpx.Timeout(self.timeout_s + wait, connect=smmesh.CONNECT_TIMEOUT_S),
                                         **kw)
         except smmesh.CONNECT_ERRORS:
-            return None
+            raise Irraggiungibile(smmesh.NODO_NON_RAGGIUNGIBILE) from None
         except httpx.HTTPError as e:  # never the URL nor the key
             raise Irraggiungibile(f"SMMesh ({type(e).__name__})") from None
 

@@ -504,8 +504,10 @@ async def quotas(session: AsyncSession, redis, now: datetime) -> dict[str, Any]:
 
 def smmesh_section(conn: Any, *, has_key: bool) -> dict[str, Any]:
     """The GPU's bus (SMMesh, connector `smmesh`): off (the local model on llama-swap as before), on without the
-    project's key, the key refused by the node (401/403, written by the local model's requests and the connector's
-    test), or on. Never BAD: the local model falls back or waits, the trading is not touched."""
+    project's key, on with an error written by the local model's requests and status reads or by the connector's test
+    (the key refused, 401/403; «nodo SMMesh non raggiungibile: richieste in attesa»; «nessun nodo disponibile per
+    <modello>»: the requests wait, never llama-swap; back to ok at the node's first answer), or on. Never BAD: the
+    local model waits, the trading is not touched."""
     if conn is None or not conn.enabled:
         return _section(OFF, "Bus della scheda (SMMesh) spento: il modello locale usa llama-swap", enabled=False)
     if not has_key:
@@ -513,7 +515,7 @@ def smmesh_section(conn: Any, *, has_key: bool) -> dict[str, Any]:
         return _section(WARN, msg, [msg], enabled=True)
     if conn.health_status == "error":
         err = str(conn.last_error or "errore")
-        msg = err if err.startswith("SMMesh") else f"SMMesh: {err}"
+        msg = err if "SMMesh" in err else f"SMMesh: {err}"
         return _section(WARN, msg, [msg], enabled=True, last_error=conn.last_error)
     return _section(OK, "Bus della scheda (SMMesh) acceso", enabled=True)
 
