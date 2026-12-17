@@ -29,9 +29,12 @@ _current: ContextVar[tuple["JobRecorder", str] | None] = ContextVar("smt_job", d
 
 
 class JobRecorder:
-    def __init__(self, redis, *, clock: Callable[[], float] = time.time) -> None:
+    def __init__(self, redis, *, clock: Callable[[], float] = time.time,
+                 monotonic: Callable[[], float] = time.monotonic) -> None:
         self._redis = redis
         self._clock = clock
+        self._monotonic = monotonic  # idle_s: a step of the wall clock is not a stall (revisione 17/12)
+        self._active_at: dict[str, float] = {}  # job -> monotonic time of its last start or pass
         self._jobs: dict[str, dict[str, Any]] = {}
         self._written: dict[str, float] = {}
 
@@ -60,6 +63,7 @@ class JobRecorder:
     async def started(self, name: str) -> None:
         job = self._job(name)
         job.update(state="running", started_at=self._clock())
+        self._active_at[name] = self._monotonic()
         await self._write(name)
 
     async def crashed(self, name: str, exc: BaseException) -> None:
@@ -83,6 +87,7 @@ class JobRecorder:
         now = self._clock()
         job = self._job(name)
         job["last_tick_at"] = now
+        self._active_at[name] = self._monotonic()
         if info is not None:
             job["info"] = info
         if now - self._written.get(name, 0.0) >= TICK_WRITE_EVERY_S:
@@ -91,12 +96,10 @@ class JobRecorder:
 
     def idle_s(self, name: str) -> float | None:
         """Seconds since `name`'s last pass or (re)start, whichever is later (None: never started).
-        Kept in memory: it holds with Redis down (the stall watch of `supervise`)."""
-        job = self._jobs.get(name)
-        if job is None:
-            return None
-        marks = [t for t in (job.get("last_tick_at"), job.get("started_at")) if t is not None]
-        return self._clock() - max(marks) if marks else None
+        Kept in memory: it holds with Redis down (the stall watch of `supervise`). Measured on the monotonic
+        clock: a step of the wall clock (NTP, the PC resuming) neither fakes a stall nor hides one."""
+        at = self._active_at.get(name)
+        return None if at is None else self._monotonic() - at
 
 
 def bind(recorder: JobRecorder | None, name: str) -> None:

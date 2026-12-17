@@ -247,6 +247,194 @@ async def test_supervise_leaves_a_ticking_job_alone(monkeypatch):
     assert runs == 1 and rec._jobs["order processor"]["crashes"] == 0
 
 
+class _NullRedis:
+    async def hset(self, *a):
+        return None
+
+    async def delete(self, *a):
+        return None
+
+
+def _all_tasks_named(prefix):
+    return [t for t in asyncio.all_tasks() if t.get_name().startswith(prefix) and not t.done()]
+
+
+async def test_supervise_with_stall_watch_stops_fast_and_takes_its_job_along(monkeypatch):
+    """Revisione 17/12, priority 1 (production path: order processor and alert evaluator run with `stall_s`): the
+    worker stopping (supervise cancelled) ends supervise at once, its job task is cancelled with it, nothing is left
+    running, nothing restarted."""
+    from smtrading.worker import jobstate
+
+    monkeypatch.setattr(worker, "RESTART_DELAY_S", 3600)
+    rec = jobstate.JobRecorder(_NullRedis())
+    started = asyncio.Event()
+    job_cancelled = asyncio.Event()
+
+    async def job():
+        await jobstate.job_tick()
+        started.set()
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            job_cancelled.set()
+            raise
+
+    task = asyncio.create_task(worker.supervise("order processor", job, rec, stall_s=300))
+    await started.wait()
+    loop = asyncio.get_running_loop()
+    t0 = loop.time()
+    task.cancel()
+    done, _ = await asyncio.wait([task], timeout=2)
+    assert task in done and task.cancelled()
+    assert loop.time() - t0 < 1
+    assert job_cancelled.is_set()
+    assert _all_tasks_named("job: order processor") == []
+    assert rec._jobs["order processor"]["crashes"] == 0
+
+
+async def test_supervise_with_stall_watch_restarts_a_task_group_job_whose_child_crashed(monkeypatch, caplog):
+    """The guasto 16/12 on the production path (`stall_s` given): the listener of a TaskGroup job fails, the job is
+    logged as crashed and restarted after the delay, not dropped."""
+    from smtrading.worker import jobstate
+
+    monkeypatch.setattr(worker, "RESTART_DELAY_S", 0.01)
+    rec = jobstate.JobRecorder(_NullRedis())
+    runs = 0
+    restarted = asyncio.Event()
+
+    async def listen():
+        await asyncio.sleep(0)
+        raise ConnectionError("Connection closed by server.")
+
+    async def job():
+        nonlocal runs
+        runs += 1
+        await jobstate.job_tick()
+        if runs == 1:
+            async with asyncio.TaskGroup() as tg:
+                tg.create_task(listen())
+                tg.create_task(asyncio.sleep(3600))
+        restarted.set()
+        await asyncio.sleep(3600)
+
+    with caplog.at_level(logging.ERROR, logger="smtrading.worker"):
+        task = asyncio.create_task(worker.supervise("order processor", job, rec, stall_s=300))
+        try:
+            await asyncio.wait_for(restarted.wait(), 2)
+        finally:
+            task.cancel()
+            await asyncio.wait([task])
+    assert runs == 2 and task.cancelled()
+    assert rec._jobs["order processor"]["crashes"] == 1
+    assert any("order processor crashed" in r.getMessage() for r in caplog.records)
+
+
+async def test_supervise_with_stall_watch_stops_when_the_job_turns_the_cancel_into_an_error(monkeypatch):
+    """Shutdown on the production path while the job's TaskGroup turns the cancel into an error: supervise still
+    ends (cancelled), no restart."""
+    from smtrading.worker import jobstate
+
+    monkeypatch.setattr(worker, "RESTART_DELAY_S", 3600)
+    rec = jobstate.JobRecorder(_NullRedis())
+    started = asyncio.Event()
+
+    async def stubborn():
+        started.set()
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            raise RuntimeError("cleanup failed") from None
+
+    async def job():
+        await jobstate.job_tick()
+        async with asyncio.TaskGroup() as tg:
+            tg.create_task(stubborn())
+            tg.create_task(asyncio.sleep(3600))
+
+    task = asyncio.create_task(worker.supervise("order processor", job, rec, stall_s=300))
+    await started.wait()
+    task.cancel()
+    done, _ = await asyncio.wait([task], timeout=1)
+    assert task in done and task.cancelled()
+    assert rec._jobs["order processor"]["crashes"] == 0
+
+
+async def test_a_stalled_job_that_ignores_its_cancel_is_reported_left_behind(monkeypatch, caplog):
+    """Priority 2: a stalled job that does not end within STALL_CANCEL_WAIT_S of its cancel is said in the error
+    («left behind») and a new run starts; the watch does not loop tightly (one crash per stall)."""
+    from smtrading.worker import jobstate
+
+    monkeypatch.setattr(worker, "RESTART_DELAY_S", 0.01)
+    monkeypatch.setattr(worker, "STALL_CHECK_S", 0.01)
+    monkeypatch.setattr(worker, "STALL_CANCEL_WAIT_S", 0.05)
+    rec = jobstate.JobRecorder(_NullRedis())
+    runs = 0
+    restarted = asyncio.Event()
+    release = asyncio.Event()
+
+    async def job():
+        nonlocal runs
+        runs += 1
+        await jobstate.job_tick()
+        if runs == 1:
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                await release.wait()  # ignores the cancel until released
+                return
+        restarted.set()
+        await asyncio.sleep(3600)
+
+    with caplog.at_level(logging.ERROR, logger="smtrading.worker"):
+        task = asyncio.create_task(worker.supervise("order processor", job, rec, stall_s=0.2))
+        try:
+            await asyncio.wait_for(restarted.wait(), 3)
+        finally:
+            release.set()
+            task.cancel()
+            await asyncio.wait([task])
+    assert runs == 2
+    assert rec._jobs["order processor"]["crashes"] == 1
+    assert "left behind" in rec._jobs["order processor"]["last_error"]
+
+
+async def test_run_watches_only_the_order_processor_and_the_alert_evaluator(monkeypatch):
+    """The wiring: the stall watch (MONEY_LOOP_STALL_S) is given to the order processor and the alert evaluator, and
+    to no other job (some run once a night)."""
+    stalls: dict[str, object] = {}
+
+    class OpenGate:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def wait(self):
+            return None
+
+    async def recording_supervise(name, factory, recorder=None, **kwargs):
+        stalls[name] = kwargs.get("stall_s")
+        await asyncio.sleep(3600)
+
+    async def stop_soon():
+        await asyncio.sleep(0.3)
+        signal.raise_signal(signal.SIGTERM)
+
+    monkeypatch.setattr(
+        worker, "get_settings",
+        lambda: SimpleNamespace(redis_url="redis://unused:6379/0", database_url="x"),
+    )
+    monkeypatch.setattr(worker.Redis, "from_url", staticmethod(lambda url: _FlakyRedis()))
+    monkeypatch.setattr(worker, "make_engine", lambda url: _FakeEngine())
+    monkeypatch.setattr(worker, "supervise", recording_supervise)
+    monkeypatch.setattr(worker, "StartupGate", OpenGate)
+    stopper = asyncio.create_task(stop_soon())
+    await asyncio.wait_for(worker.run(), 3)
+    await stopper
+    assert stalls["order processor"] == worker.MONEY_LOOP_STALL_S == 300
+    assert stalls["alert evaluator"] == worker.MONEY_LOOP_STALL_S
+    assert {n for n, s in stalls.items() if s is not None} == {"order processor", "alert evaluator"}
+    assert len(stalls) > 10  # every job was seen
+
+
 class _IdleProcessor:
     def __init__(self, *args, **kwargs):
         pass

@@ -48,9 +48,11 @@ async def test_money_loops_come_back_after_redis_drops_their_connection(maker, r
     qs = FakeQuoteSource()
     tasks = [
         asyncio.create_task(worker.supervise(
-            "order processor", lambda: OrderProcessor(maker, redis, qs).run(), recorder)),
+            "order processor", lambda: OrderProcessor(maker, redis, qs).run(), recorder,
+            stall_s=worker.MONEY_LOOP_STALL_S)),  # as run() starts them (revisione 17/12)
         asyncio.create_task(worker.supervise(
-            "alert evaluator", lambda: AlertEvaluator(maker, redis, qs).run(), recorder)),
+            "alert evaluator", lambda: AlertEvaluator(maker, redis, qs).run(), recorder,
+            stall_s=worker.MONEY_LOOP_STALL_S)),
     ]
     jobs = recorder._jobs
     try:
