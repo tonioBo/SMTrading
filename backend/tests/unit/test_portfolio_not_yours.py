@@ -40,3 +40,42 @@ def test_no_portfolio_at_all():
     assert e.code == ErrorCode.FORBIDDEN
     assert "you have no portfolios" in e.message
     assert e.details["your_portfolios"] == []
+
+
+def test_a_long_list_is_cut_and_says_how_many_more():
+    """Review 17/12: the details stay small for an agent with many portfolios."""
+    from smtrading.agents.service import MAX_LISTED_PORTFOLIOS
+
+    many = [{"portfolio_id": str(uuid.UUID(int=i)), "name": f"P{i:03d}", "code": None,
+             "permission": "read"} for i in range(MAX_LISTED_PORTFOLIOS + 7)]
+    e = portfolio_not_yours(MANGLED, "read", many)
+    assert e.details["your_portfolios"] == many[:MAX_LISTED_PORTFOLIOS]
+    assert e.details["more"] == 7
+    assert f"P{MAX_LISTED_PORTFOLIOS - 1:03d}" in e.message
+    assert f"P{MAX_LISTED_PORTFOLIOS:03d}" not in e.message
+    assert "7 more" in e.message and "list_portfolios" in e.message
+    assert "more" not in portfolio_not_yours(MANGLED, "read", MINE).details
+
+
+async def test_the_list_failing_still_answers_forbidden(monkeypatch):
+    """Review 17/12: the extra query for the list cannot turn the refusal into an
+    internal error: FORBIDDEN as before the change, without the list."""
+    from smtrading.agents import service
+    from smtrading.common.errors import SMTError
+
+    async def none(*_a):
+        return None
+
+    async def boom(*_a):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(service, "get_permission", none)
+    monkeypatch.setattr(service, "agent_portfolio_choices", boom)
+    try:
+        await service.require_permission(object(), uuid.uuid4(), MANGLED, "trade")
+    except SMTError as e:
+        assert e.code == ErrorCode.FORBIDDEN
+        assert e.message == "agent has no trade permission on this portfolio"
+        assert e.details == {"portfolio_id": str(MANGLED), "needed": "trade"}
+    else:
+        raise AssertionError("not refused")
