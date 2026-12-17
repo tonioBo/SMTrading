@@ -84,6 +84,8 @@ async def test_without_the_bus_llama_swap_and_the_regista_as_before(turni):
 @pytest.mark.parametrize(("response", "words"), [
     (httpx.Response(503, json={"error": {"code": "queue_timeout"}}), "attesa"),
     (httpx.Response(503, json={"error": {"code": "no_node_available"}}), "pausa"),
+    (httpx.Response(503, headers={"Retry-After": "60"}, json={"error": {"code": "model_downloading"}}),
+     "SMMesh sta scaricando"),
     (httpx.Response(401), "chiave"),
     (httpx.Response(403), "chiave"),
     (httpx.Response(429, headers={"Retry-After": "30"}), "limite"),

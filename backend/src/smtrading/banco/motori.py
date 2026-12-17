@@ -15,8 +15,8 @@ count or river pulse is recorded) and only to read:
 
 The bus (SMMesh, `Contesto.mesh`: the node's lease held by the bench, `smmesh.banco`): chat, embeddings and the
 transcription on the llama-swap URL go ONLY to the PC's node with the project's key and `X-Smmesh-Lease`, never back
-to llama-swap (owner's decision of 16/12 23:05): the node not taking the connection is `Irraggiungibile`. The VRAM is
-«n.d.» with the bus (`LocalLlm.vram_mib`: the node does not expose it, llama-swap's log is not read).
+to llama-swap (owner's decision of 16/12 23:05): the node not taking the connection is `Irraggiungibile`. The VRAM with
+the bus is the PC's node card memory (`LocalLlm.vram_mib`, `smmesh.vram`; «n.d.» when the node does not say).
 
 An engine that is missing or not configured raises `NonDisponibile` (a plain Italian reason), one that does not answer
 `Irraggiungibile`: the run goes on with the next model."""

@@ -101,7 +101,8 @@ class ConferenceCallJob:
             model = (await llm.load_models(s))[cc.LAVORO]
             sources = await cc.load_fonti(s)
             asr_cfg = await cc.load_asr(s)
-            mesh = await smmesh.load(s)  # the bus of the GPU (None: off, llama-swap as before)
+            # the bus of the GPU (None: off, llama-swap as before; on and unusable: an error, never llama-swap)
+            mesh, mesh_errore = await smmesh.carica(s)
             state = await cc.load_state(s)
         state["aggiornato_at"] = _iso(now)
         if not (sw[llm.MASTER] and sw[cc.SWITCH]):
@@ -119,7 +120,7 @@ class ConferenceCallJob:
             state["sec"] = await self._sec(now)
             state["ultimo_giro_sec_at"] = _iso(now)
         async with gateway.client_factory() as http:
-            asr = AsrClient(asr_cfg, http, self._redis, mesh=mesh)
+            asr = AsrClient(asr_cfg, http, self._redis, mesh=mesh, mesh_errore=mesh_errore)
             async with self._sm() as s:
                 needs_asr = await servizio.audio_in_coda(s)
             if needs_asr:

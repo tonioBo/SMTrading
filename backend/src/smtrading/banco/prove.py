@@ -481,7 +481,7 @@ async def _simili(ctx: Contesto, u: Uso, modello: str) -> Risultato:
 
 
 async def _vram(ctx: Contesto, modello: str) -> dict[str, Any] | None:
-    # with the bus: None («n.d.»), llama-swap's log is not read
+    # with the bus: the PC's node card memory (None, «n.d.», when the node does not say); llama-swap's log is not read
     return await LocalLlm({"base_url": ctx.llm_url, "model": modello, "lavoro": BANCO, **ctx.llm_bus()},
                           ctx.http).vram_mib()
 
