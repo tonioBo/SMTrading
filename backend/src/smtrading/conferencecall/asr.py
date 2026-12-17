@@ -76,15 +76,14 @@ class AsrClient:
         """The node's answer (200 only); AsrUnavailable otherwise (the node not reachable included: never a
         fallback)."""
         _prio, wait = smmesh.priorita(LAVORO)
-        try:
-            r = await smmesh.con_battito(self.http.post(  # up to Max-Wait in the node's queue: the job beats
-                f"{mesh.url}/v1/audio/transcriptions", data=data, files={"file": (filename or "audio", audio)},
-                headers=mesh.headers(LAVORO),
-                timeout=httpx.Timeout(self.config.timeout_s + wait, connect=smmesh.CONNECT_TIMEOUT_S)))
-        except httpx.HTTPError as e:  # never the URL nor the key
-            err = smmesh.failure(e)
-            if isinstance(err, smmesh.NodoSpento):
-                raise AsrUnavailable(f"riconoscimento vocale: {smmesh.NODO_NON_RAGGIUNGIBILE}") from None
+        try:  # up to Max-Wait in the node's queue: the job beats; the first node that answers (rules v4)
+            r = await smmesh.con_battito(smmesh.invia(
+                self.http, mesh, "POST", "/v1/audio/transcriptions", data=data,
+                files={"file": (filename or "audio", audio)}, headers=mesh.headers(LAVORO),
+                timeout=self.config.timeout_s + wait))
+        except smmesh.NodoSpento:
+            raise AsrUnavailable(f"riconoscimento vocale: {smmesh.NODO_NON_RAGGIUNGIBILE}") from None
+        except smmesh.MeshError as err:  # never the URL nor the key
             raise AsrUnavailable(f"riconoscimento vocale: {err}") from None
         if r.status_code < 400:
             return r
@@ -160,12 +159,12 @@ class AsrClient:
     async def _stato_bus(self, mesh: smmesh.Mesh) -> dict[str, Any]:
         """The node's `/v1/models` (the model listed for the project); «non disponibile» when the node is off."""
         try:
-            r = await self.http.get(f"{mesh.url}/v1/models", headers=mesh.headers(),
-                                    timeout=httpx.Timeout(STATUS_TIMEOUT_S, connect=smmesh.CONNECT_TIMEOUT_S))
-        except smmesh.CONNECT_ERRORS:
+            r = await smmesh.invia(self.http, mesh, "GET", "/v1/models", headers=mesh.headers(),
+                                   timeout=STATUS_TIMEOUT_S)
+        except smmesh.NodoSpento:
             return {"configurato": True, "disponibile": False, "errore": smmesh.NODO_NON_RAGGIUNGIBILE}
-        except httpx.HTTPError as e:
-            return {"configurato": True, "disponibile": False, "errore": f"SMMesh non risponde ({type(e).__name__})"}
+        except smmesh.MeshError as e:
+            return {"configurato": True, "disponibile": False, "errore": str(e)}
         if r.status_code >= 400:
             return {"configurato": True, "disponibile": False, "errore": str(smmesh.rejected(r))}
         try:

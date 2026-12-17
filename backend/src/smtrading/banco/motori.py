@@ -95,14 +95,13 @@ class Contesto:
         if self.mesh is None:
             return None
         _prio, wait = smmesh.priorita(BANCO)
-        try:
-            return await self.http.post(f"{self.mesh.url}{path}", headers=self.mesh.headers(BANCO),
-                                        timeout=httpx.Timeout(self.timeout_s + wait, connect=smmesh.CONNECT_TIMEOUT_S),
-                                        **kw)
-        except smmesh.CONNECT_ERRORS:
+        try:  # the first node that answers (rules v4)
+            return await smmesh.invia(self.http, self.mesh, "POST", path, headers=self.mesh.headers(BANCO),
+                                      timeout=self.timeout_s + wait, **kw)
+        except smmesh.NodoSpento:
             raise Irraggiungibile(smmesh.NODO_NON_RAGGIUNGIBILE) from None
-        except httpx.HTTPError as e:  # never the URL nor the key
-            raise Irraggiungibile(f"SMMesh ({type(e).__name__})") from None
+        except smmesh.MeshError as e:  # never the URL nor the key
+            raise Irraggiungibile(str(e)) from None
 
 
 # Daily bars of these symbols (both edition's markets, liquid): previsione and visione; --simbolo overrides.

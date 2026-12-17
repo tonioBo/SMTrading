@@ -472,7 +472,7 @@ describe("Connectors", () => {
     expect(key).toHaveAttribute("type", "password");
     await user.click(within(card).getByRole("button", { name: "Avanzate" }));
     const advanced = within(card).getByLabelText("Avanzate smmesh");
-    expect(within(advanced).getByLabelText(/Indirizzo del nodo/)).toBeInTheDocument();
+    expect(within(advanced).getByLabelText(/Indirizzi dei nodi di partenza/)).toBeInTheDocument();
     expect(within(advanced).getByLabelText(/Nome del nodo/)).toBeInTheDocument();
     await user.type(key, "smk-progetto-123");
     await user.click(within(card).getByRole("button", { name: "Salva" }));

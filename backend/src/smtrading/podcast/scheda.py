@@ -128,10 +128,10 @@ async def stima(http: httpx.AsyncClient, mesh: smmesh.Mesh, headers: dict[str, s
     """The bus's estimate of when the voice B would be ready (seconds), asked before sending the work; None on any
     failure (only logged: the request goes anyway)."""
     try:
-        r = await http.get(f"{mesh.url}{ETA_PERCORSO}", params={"model": MOTORE, "route": PERCORSO},
-                           headers=headers, timeout=httpx.Timeout(ETA_TIMEOUT_S, connect=smmesh.CONNECT_TIMEOUT_S))
-    except httpx.HTTPError as e:
-        log.info("podcast voice B: no ETA from the bus (%s)", type(e).__name__)
+        r = await smmesh.invia(http, mesh, "GET", ETA_PERCORSO, params={"model": MOTORE, "route": PERCORSO},
+                               headers=headers, timeout=ETA_TIMEOUT_S)
+    except smmesh.MeshError as e:
+        log.info("podcast voice B: no ETA from the bus (%s)", e)
         return None
     if r.status_code != 200:
         log.info("podcast voice B: no ETA from the bus (HTTP %s %s)", r.status_code, smmesh.error_code(r) or "")
@@ -159,11 +159,10 @@ async def leggi(http: httpx.AsyncClient, mesh: smmesh.Mesh, edizione: str, segme
     # read at least smmesh.LETTURA_LUNGA_S (15 min, Matteo 17/12; SMMesh 16/12: a shorter read cuts a long answer):
     # the episode started before the limite is sent whenever it comes, the Max-Wait header still ends at turno_entro
     lettura = smmesh.lettura_s(LAVORO, resto, 0)
-    try:
-        r = await http.post(f"{mesh.url}{PERCORSO}", json=corpo(edizione, segmenti, seed), headers=headers,
-                            timeout=httpx.Timeout(lettura, connect=smmesh.CONNECT_TIMEOUT_S))
-    except httpx.HTTPError as e:  # never the URL nor the key
-        err = smmesh.failure(e)
+    try:  # the first node that answers; fallen mid-episode: sent again once to the next (rules v4)
+        r = await smmesh.invia(http, mesh, "POST", PERCORSO, json=corpo(edizione, segmenti, seed), headers=headers,
+                               timeout=lettura)
+    except smmesh.MeshError as err:  # never the URL nor the key
         raise VoceBNonDisponibile(str(err), eta, causa=err) from None
     if r.status_code != 200:
         err = smmesh.rejected(r, modello=MOTORE)

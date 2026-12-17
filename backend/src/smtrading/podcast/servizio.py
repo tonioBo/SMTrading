@@ -105,6 +105,8 @@ def _salute_b(e: scheda.VoceBNonDisponibile) -> str:
         return smmesh.scaricando(scheda.MOTORE)
     if isinstance(e.causa, smmesh.NodoSpento):
         return smmesh.NODO_NON_RAGGIUNGIBILE
+    if isinstance(e.causa, smmesh.ModelloTroppoGrande):  # rules v3: a clear error, not asked again
+        return str(e.causa)
     return f"SMMesh: voce B del podcast non riuscita ({str(e)[:300]})"
 
 

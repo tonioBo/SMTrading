@@ -53,7 +53,8 @@ const FIELD_LABELS: Record<string, Record<string, string>> = {
   local_llm: { base_url: "Indirizzo del modello (llama-swap sul PC di casa)", model: "Modello", timeout_s: "Attesa massima per notizia (secondi)" },
   smmesh: {
     project_key: "Chiave del progetto (dal pannello di SMMesh)",
-    base_url: "Indirizzo del nodo (facoltativo: http://host.docker.internal:8471)",
+    base_url:
+      "Indirizzi dei nodi di partenza, separati da virgola: si usa il primo che risponde (facoltativo: http://host.docker.internal:8471)",
     node_name: "Nome del nodo del PC (facoltativo: DESKTOP-175KBOO)",
   },
 };

@@ -10,6 +10,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 import smtrading.models  # noqa: F401  (complete mapper registry before any session)
+from smtrading import smmesh
 from smtrading.autorules.ownership import owned_symbols
 from smtrading.backtest.research_runner import ResearchRunner
 from smtrading.backtest.runner import BacktestRunner
@@ -307,6 +308,7 @@ async def run() -> None:
             storico.install(sessionmaker, redis, process="worker", settings=settings)
             flow_pulses.install(redis)  # the per-minute totals of the river (flow.pulses)
             etoro_marks.install(redis)  # eToro's position prices, for display (brokers.etoro_marks)
+            smmesh.install(redis)  # the bus's list of nodes (rules v4), read by every request to the bus
             gate = StartupGate(http, getattr(settings, "api_health_url", API_HEALTH_URL))
             async with asyncio.TaskGroup() as tg:
                 jobs = [
@@ -320,6 +322,9 @@ async def run() -> None:
                                   lambda: StreamManager(router, redis, sessionmaker).run())
                     ),
                     tg.create_task(supervise("health checks", lambda: health_checks(router))),
+                    # rules v4: the bus's list of nodes followed (GET /smmesh/v1/directory?watch=1), kept in Redis
+                    tg.create_task(supervise("smmesh elenco",
+                                             lambda: smmesh.ElencoNodi(sessionmaker, redis, http).run())),
                     tg.create_task(supervise("price quality alarm",
                                              lambda: SuspectAlarm(sessionmaker, redis).run())),
                     tg.create_task(

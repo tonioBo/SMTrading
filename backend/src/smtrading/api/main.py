@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from starlette.routing import Route
 
 import smtrading.models  # noqa: F401  (complete mapper registry before any session)
+from smtrading import smmesh
 from smtrading.admin.errors import install_error_handlers
 from smtrading.admin.routes_activity_log import router as activity_log_router
 from smtrading.admin.routes_agent_docs import router as agent_docs_router
@@ -234,6 +235,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
                         SignalsWarmer(sessionmaker, runtime.router, resources.redis).run())
                 flow_pulses.install(resources.redis)  # the per-minute totals of the river (flow.pulses)
                 etoro_marks.install(resources.redis)  # eToro's position prices (brokers.etoro_marks)
+                smmesh.install(resources.redis)  # the bus's list of nodes, kept by the worker (rules v4)
                 app.state.sessionmaker = sessionmaker
                 app.state.redis = resources.redis
                 async with mcp.session_manager.run():

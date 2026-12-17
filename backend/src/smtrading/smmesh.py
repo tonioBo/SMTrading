@@ -23,12 +23,25 @@ holds the card, its work stays queued and is tried again next round; «Salute de
   (not decryptable, no key) `ConfigIllegibile`, never None (M1: no way back to llama-swap). `carica`: the same as
   (mesh, reason).
 
-Every call has a timeout (CONNECT_TIMEOUT_S to connect: a node switched off fails at once)."""
+Rules v3-v4 of 17/12 (smbus `docs/collegare-un-progetto.md`, the general rules win over the SMTrading guide):
+- the connector's `base_url` holds one or more starting addresses (commas, spaces or new lines; one address, the
+  config before v4, still works); the worker follows the bus's list of nodes (`ElencoNodi`: `GET
+  /smmesh/v1/directory?watch=1`) and keeps the newest one in Redis; `load` puts it before the starting addresses;
+- `invia`: every request goes to the first address that answers; the next ONLY when the node does not answer
+  (refused, no connection within CONNECT_TIMEOUT_S = 10 s); a request whose node fell before answering is sent again
+  once to the next; any HTTP answer (503, 429…) stands, the bus has decided. No node answers: NodoSpento (a pause,
+  never a fallback to the engines or another model);
+- 422 `model_too_large`: `ModelloTroppoGrande`, a clear error («il modello X non sta su nessuna scheda del bus»),
+  not asked again as it is.
+
+Every call has a timeout (CONNECT_TIMEOUT_S to connect)."""
 
 import asyncio
 import contextlib
 import dataclasses
+import json as jsonlib
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable
 from typing import Any
@@ -45,7 +58,8 @@ log = logging.getLogger(__name__)
 CONNECTOR = "smmesh"
 DEFAULT_URL = "http://host.docker.internal:8471"
 DEFAULT_NODE = "DESKTOP-175KBOO"
-CONNECT_TIMEOUT_S = 2.0
+# rules v4 (17/12): a node that does not take the connection within 10 seconds «non risponde»: the next one
+CONNECT_TIMEOUT_S = 10.0
 STATUS_TIMEOUT_S = 3.0
 RETRY_AFTER_DEFAULT_S = 30.0
 RETRY_AFTER_MIN_S = 1.0  # «Retry-After: 0» never makes a loop of requests without a pause
@@ -131,6 +145,15 @@ class ModelloInScaricamento(InAttesa):
         self.retry_after_s = retry_after_s
 
 
+class ModelloTroppoGrande(MeshError):
+    """422 `model_too_large` (rules v3, 17/12): the model exists but fits no card of the bus. Never asked again as
+    it is (not a pause): a clear error on the bus («Salute del sistema»); a smaller model is the owner's choice."""
+
+
+def troppo_grande(modello: str) -> str:
+    return f"il modello {modello} non sta su nessuna scheda del bus"
+
+
 class ChiaveRifiutata(MeshError):
     """401/403: the project's key is wrong, or the model is not allowed to the project."""
 
@@ -154,36 +177,70 @@ def _now() -> float:
     return time.time()
 
 
+def _unici(urls: Any) -> tuple[str, ...]:
+    """The addresses without a trailing slash, blanks and repeats, in order."""
+    out: list[str] = []
+    for u in urls or ():
+        u = str(u).strip().rstrip("/")
+        if u and u not in out:
+            out.append(u)
+    return tuple(out)
+
+
+def indirizzi_di_partenza(raw: Any) -> tuple[str, ...]:
+    """The connector's `base_url`: one address (the config before rules v4) or several, separated by commas, spaces
+    or new lines; DEFAULT_URL when empty."""
+    return _unici(re.split(r"[\s,;]+", str(raw or ""))) or (DEFAULT_URL,)
+
+
 @dataclasses.dataclass(frozen=True)
 class Mesh:
+    """`url` and `partenza`: the starting addresses of the connector (rules v4); `elenco`: the newest list of nodes
+    pushed by the bus (`ElencoNodi`, in Redis), nearest first. A request goes to `indirizzi` in order (`invia`)."""
+
     url: str
     key: str = dataclasses.field(repr=False)
     node: str
     lease: str | None = None
+    partenza: tuple[str, ...] = ()
+    elenco: tuple[str, ...] = ()
+
+    @property
+    def indirizzi(self) -> tuple[str, ...]:
+        """Where to send, in order: the list of nodes, then the starting addresses (rules v4, point 1)."""
+        return _unici((*self.elenco, self.url, *self.partenza))
 
     @classmethod
     def of(cls, raw: Any) -> "Mesh | None":
         """From a source's config (`as_config`); None without url or key."""
         if not isinstance(raw, dict) or not raw.get("url") or not raw.get("key"):
             return None
+        lists = {k: _unici(raw.get(k)) if isinstance(raw.get(k), list | tuple) else () for k in ("partenza", "elenco")}
         return cls(str(raw["url"]).rstrip("/"), str(raw["key"]), str(raw.get("node") or DEFAULT_NODE),
-                   str(raw["lease"]) if raw.get("lease") else None)
+                   str(raw["lease"]) if raw.get("lease") else None, **lists)
 
     @classmethod
     def of_connector(cls, config: dict[str, Any] | None) -> "Mesh | None":
-        """From the connector's stored config (`project_key`, `base_url`, `node_name`); None without the key."""
+        """From the connector's stored config (`project_key`, `base_url`: one or more starting addresses,
+        `node_name`); None without the key."""
         config = config or {}
         key = str(config.get("project_key") or "").strip()
         if not key:
             return None
-        url = str(config.get("base_url") or "").strip().rstrip("/") or DEFAULT_URL
-        return cls(url, key, str(config.get("node_name") or "").strip() or DEFAULT_NODE)
+        first, *others = indirizzi_di_partenza(config.get("base_url"))
+        return cls(first, key, str(config.get("node_name") or "").strip() or DEFAULT_NODE, partenza=tuple(others))
 
     def as_config(self) -> dict[str, Any]:
-        return {"url": self.url, "key": self.key, "node": self.node, **({"lease": self.lease} if self.lease else {})}
+        return {"url": self.url, "key": self.key, "node": self.node, **({"lease": self.lease} if self.lease else {}),
+                **({"partenza": list(self.partenza)} if self.partenza else {}),
+                **({"elenco": list(self.elenco)} if self.elenco else {})}
 
     def with_lease(self, lease: str | None) -> "Mesh":
         return dataclasses.replace(self, lease=lease)
+
+    def con_elenco(self, urls: Any) -> "Mesh":
+        """The same Mesh with the newest list of nodes (`elenco_salvato`)."""
+        return dataclasses.replace(self, elenco=_unici(urls))
 
     def headers(self, lavoro: str | None = None, *, scadenza: float | None = None,
                 now: float | None = None) -> dict[str, str]:
@@ -241,6 +298,43 @@ def failure(e: httpx.HTTPError) -> MeshError:
     return MeshError(f"SMMesh: richiesta interrotta ({type(e).__name__})")
 
 
+# rules v4, point 4: the request was sent and the node fell before answering (connection closed or reset): sent again
+# ONCE to the next node. A read timeout is not one (the node may still be working: never twice the same job).
+CADUTE = (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError)
+
+
+async def invia(http: httpx.AsyncClient, mesh: Mesh, method: str, path: str, *,
+                timeout: float | httpx.Timeout, **kw: Any) -> httpx.Response:
+    """A request to the bus by the rules v4 («Se il nodo non risponde: un altro nodo»): to the first of
+    `mesh.indirizzi` that answers. The next node ONLY when this one does not answer (connection refused, not made
+    within CONNECT_TIMEOUT_S); a node fallen after the request was sent: sent again once to the next node (a second
+    fall is a MeshError). Any HTTP answer (503, 429, 401…) is returned as it is: there the bus has decided. No node
+    answers: NodoSpento (a pause, never a fallback). `timeout` as a number is the read timeout. Never the URL nor the
+    key in an error."""
+    if not isinstance(timeout, httpx.Timeout):
+        timeout = httpx.Timeout(timeout, connect=CONNECT_TIMEOUT_S)
+    urls = mesh.indirizzi
+    rinviata = False
+    for i, url in enumerate(urls, 1):
+        try:
+            return await http.request(method, f"{url}{path}", timeout=timeout, **kw)
+        except CONNECT_ERRORS as e:
+            if len(urls) > 1:
+                log.info("smmesh: address %d of %d not answering (%s), the next one", i, len(urls), type(e).__name__)
+        except CADUTE as e:
+            if rinviata:
+                raise MeshError(f"SMMesh: richiesta interrotta due volte ({type(e).__name__})") from None
+            rinviata = True
+            log.warning("smmesh: address %d of %d fell before answering (%s): sent again to the next node", i,
+                        len(urls), type(e).__name__)
+        except httpx.HTTPError as e:  # never the URL
+            raise failure(e) from None
+    if rinviata:
+        raise MeshError("SMMesh: richiesta interrotta, nessun altro nodo risponde")
+    raise NodoSpento(f"nessun nodo SMMesh risponde (nodo spento o non installato; "
+                     f"{len(urls)} {'indirizzo provato' if len(urls) == 1 else 'indirizzi provati'})")
+
+
 def rejected(r: httpx.Response, *, modello: str | None = None) -> MeshError:
     """A node's answer >= 400 as an error (the caller handles the statuses it treats otherwise first); `modello`
     names the model being downloaded (503 model_downloading)."""
@@ -253,16 +347,14 @@ def rejected(r: httpx.Response, *, modello: str | None = None) -> MeshError:
     if r.status_code == 503 and code == "model_downloading":
         return ModelloInScaricamento(scaricando(modello or "il modello"), r.status_code, code,
                                      retry_after_s=retry_after(r))
+    if r.status_code == 422 and code == "model_too_large":
+        return ModelloTroppoGrande(troppo_grande(modello or "richiesto"), r.status_code, code)
     return MeshError(f"SMMesh: HTTP {r.status_code}{f' {code}' if code else ''}", r.status_code, code)
 
 
 async def _request(http: httpx.AsyncClient, mesh: Mesh, method: str, path: str, *,
                    json: dict[str, Any] | None = None, timeout: float = STATUS_TIMEOUT_S) -> httpx.Response:
-    try:
-        return await http.request(method, f"{mesh.url}{path}", json=json, headers=mesh.headers(),
-                                  timeout=httpx.Timeout(timeout, connect=CONNECT_TIMEOUT_S))
-    except httpx.HTTPError as e:  # never the URL
-        raise failure(e) from None
+    return await invia(http, mesh, method, path, json=json, headers=mesh.headers(), timeout=timeout)
 
 
 async def nodi(http: httpx.AsyncClient, mesh: Mesh) -> list[dict[str, Any]]:
@@ -355,6 +447,130 @@ async def prenotazione(http: httpx.AsyncClient, mesh: Mesh, *, minuti: int = LEA
             log.warning("smmesh: lease not deleted (%s): it expires by itself", e)
 
 
+# -- the list of nodes (rules v4, «Se il nodo non risponde: un altro nodo») ----------------------------------------
+# The worker follows `GET /smmesh/v1/directory?watch=1` (`ElencoNodi`) and keeps the newest list in Redis; every
+# process (api, worker) reads it in `load` (`install(redis)` at its start). Not installed (tests, command lines) or
+# not readable: the starting addresses only.
+
+ELENCO_KEY = "smmesh:elenco"
+ELENCO_TTL_S = 86400  # the newest list stays while the stream is down (it is where to reopen it): at most a day
+ELENCO_SILENZIO_S = 45.0  # no data nor «: ancora qui» (every 15 s) within this: the stream is cut
+ELENCO_DURATA_S = 600.0  # a stream is reopened at least this often (the connector's settings read again)
+ELENCO_RIAPRI_S = 2.0  # after a stream that ran: reopened at once (a short pause, never a tight loop)
+ELENCO_RIPROVA_S = 30.0  # no node answered, or one answered with an error: asked again after this
+ELENCO_SPENTO_S = 60.0  # the connector off or unusable: looked at again after this
+ELENCO_REDIS_S = 2.0
+
+_redis: Any = None
+
+
+def install(redis: Any) -> None:
+    """The Redis `load` reads the list of nodes from (api and worker at their start; None: not read)."""
+    global _redis
+    _redis = redis
+
+
+async def elenco_salvato() -> list[str]:
+    """The newest list of nodes' addresses kept by the worker, nearest first; [] when there is none or it cannot be
+    read (then the starting addresses only). Never raises."""
+    if _redis is None:
+        return []
+    try:
+        raw = await asyncio.wait_for(_redis.get(ELENCO_KEY), ELENCO_REDIS_S)
+        urls = jsonlib.loads(raw)["urls"] if raw else []
+    except Exception:  # noqa: BLE001 - Redis never stops a request: the starting addresses
+        log.info("smmesh: list of nodes not readable, starting addresses only")
+        return []
+    return list(_unici(urls)) if isinstance(urls, list) else []
+
+
+async def _sleep(s: float) -> None:
+    await asyncio.sleep(s)
+
+
+class ElencoNodi:
+    """The worker job that follows the bus's list of nodes (`GET /smmesh/v1/directory?watch=1`, an event stream:
+    «data: {"nodes": [{"id", "name", "urls"}]}» nearest first, «: ancora qui» every 15 s) and keeps the newest one in
+    Redis (ELENCO_KEY: `urls` in order, the node it is connected to first with the address used to reach it, and
+    `nodi`). The stream is opened on the first node that answers (the list kept, then the starting addresses); when
+    it is cut (closed, reset, silent for ELENCO_SILENZIO_S) it is reopened the same way. An answer of the node that is
+    not the stream (401, 404 of a node before 0.6…) is not a reason to change node: asked again after
+    ELENCO_RIPROVA_S. The connector off: nothing is asked."""
+
+    def __init__(self, sessionmaker: Any, redis: Any, http: httpx.AsyncClient | None) -> None:
+        self.sessionmaker, self.redis, self.http = sessionmaker, redis, http
+
+    async def _mesh(self) -> Mesh | None:
+        """The connector's Mesh with the list kept (`load`: the worker installed its Redis); None when off."""
+        try:
+            async with self.sessionmaker() as session:
+                return await load(session)
+        except ConfigIllegibile:
+            return None
+
+    async def run(self) -> None:
+        while True:
+            try:
+                mesh = await self._mesh()
+            except Exception:
+                log.warning("smmesh: list of nodes, connector not readable", exc_info=True)
+                mesh = None
+            if mesh is None:
+                await _sleep(ELENCO_SPENTO_S)
+                continue
+            await job_tick()
+            ran = await self.segui(mesh)
+            await _sleep(ELENCO_RIAPRI_S if ran else ELENCO_RIPROVA_S)
+
+    async def _tieni(self, url: str, body: Any) -> None:
+        nodes = body.get("nodes") if isinstance(body, dict) else None
+        if not isinstance(nodes, list):
+            return
+        nodi = [{"id": str(n.get("id") or ""), "name": str(n.get("name") or ""),
+                 "urls": list(_unici(n.get("urls") if isinstance(n.get("urls"), list) else []))}
+                for n in nodes if isinstance(n, dict)]
+        urls: list[str] = [url] if nodi else []  # the first node is the one this stream comes from: reached by `url`
+        for n in nodi:
+            urls.extend(n["urls"])
+        await self.redis.set(ELENCO_KEY, jsonlib.dumps({"urls": list(_unici(urls)), "nodi": nodi,
+                                                        "at": time.time()}), ex=ELENCO_TTL_S)
+        log.info("smmesh: list of nodes %s", ", ".join(n["name"] or n["id"] for n in nodi) or "empty")
+
+    async def segui(self, mesh: Mesh) -> bool:
+        """The stream on the first node that answers, followed until it is cut or ELENCO_DURATA_S: True when a node
+        gave the stream, False when none answered or one answered with an error."""
+        assert self.http is not None
+        timeout = httpx.Timeout(ELENCO_SILENZIO_S, connect=CONNECT_TIMEOUT_S)
+        urls = mesh.indirizzi
+        for i, url in enumerate(urls, 1):
+            t0 = time.monotonic()
+            try:
+                async with self.http.stream("GET", f"{url}/smmesh/v1/directory", params={"watch": "1"},
+                                            headers=mesh.headers(), timeout=timeout) as r:
+                    if r.status_code != 200:
+                        log.info("smmesh: list of nodes not given (HTTP %s %s)", r.status_code,
+                                 error_code(httpx.Response(r.status_code, content=await r.aread())) or "")
+                        return False
+                    async for line in r.aiter_lines():
+                        await job_tick()  # a list or «: ancora qui» (every 15 s): the job is alive
+                        if line.startswith("data:"):
+                            try:
+                                await self._tieni(url, jsonlib.loads(line[5:].strip()))
+                            except ValueError:
+                                log.info("smmesh: list of nodes not readable")
+                        if time.monotonic() - t0 > ELENCO_DURATA_S:
+                            break
+                    return True
+            except CONNECT_ERRORS as e:
+                log.info("smmesh: list of nodes, address %d of %d not answering (%s)", i, len(urls),
+                         type(e).__name__)
+            except httpx.HTTPError as e:  # cut, reset, silent: reopened on the first node that answers
+                log.info("smmesh: list of nodes, stream cut (%s)", type(e).__name__)
+                return True
+        log.info("smmesh: list of nodes, no node answers")
+        return False
+
+
 async def load(session: Any) -> Mesh | None:
     """The node to use when the connector is on; None when it is off (llama-swap and the regista as before).
     On, its settings must be usable: not decryptable or without the project's key is ConfigIllegibile, never None
@@ -375,7 +591,7 @@ async def load(session: Any) -> Mesh | None:
     if mesh is None:
         raise ConfigIllegibile(CONFIG_SENZA_CHIAVE)
     register_secret(mesh.key)  # masked in every log text of the process, whatever logs it
-    return mesh
+    return mesh.con_elenco(await elenco_salvato())
 
 
 async def carica(session: Any) -> tuple[Mesh | None, str | None]:
@@ -396,8 +612,9 @@ class SmmeshConnector(DataSource):
     name = CONNECTOR
     label = "SMMesh (bus della scheda)"
     description = ("Coda comune della scheda video del PC di casa (SMMesh): le richieste al modello locale passano "
-                   "dal nodo del PC con la chiave del progetto (sempre: con il nodo spento o in pausa le richieste "
-                   "aspettano, mai llama-swap diretto); spento, si usa llama-swap come prima")
+                   "dal nodo del PC con la chiave del progetto (sempre: se il nodo non risponde, il nodo successivo "
+                   "dell'elenco del bus; nessun nodo, le richieste aspettano, mai llama-swap diretto); spento, si usa "
+                   "llama-swap come prima")
     capabilities = frozenset({"coda della scheda video"})
     config_fields = ("project_key",)
     optional_config_fields = ("base_url", "node_name")
@@ -408,6 +625,7 @@ class SmmeshConnector(DataSource):
         if mesh is None:
             self.outcome = (False, "chiave del progetto mancante")
             raise SourceError("SMMesh: chiave del progetto mancante")
+        mesh = mesh.con_elenco(await elenco_salvato())
         try:
             node = await nodo(self.http, mesh)
         except MeshError as e:

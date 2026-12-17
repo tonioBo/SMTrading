@@ -256,7 +256,7 @@ class LocalLlm(DataSource):
         return str(errore)
 
     def _mesh_failed(self, e: "smmesh.MeshError") -> None:
-        if isinstance(e, smmesh.ChiaveRifiutata):
+        if isinstance(e, smmesh.ChiaveRifiutata | smmesh.ModelloTroppoGrande):
             self.other_outcomes[smmesh.CONNECTOR] = (False, str(e))
 
     def _mesh_off(self, e: "smmesh.InAttesa | None" = None, modello: str | None = None) -> str:
@@ -328,19 +328,17 @@ class LocalLlm(DataSource):
             _prio, wait = smmesh.priorita(self.lavoro, scadenza=self.scadenza)
             if self.scadenza is not None and wait <= 0:
                 raise GpuOccupata("SMMesh: scadenza passata, richiesta non inviata")
-            try:
-                r = await smmesh.con_battito(self.http.post(
-                    f"{mesh.url}/v1/chat/completions", json=without_thinking(body),
+            try:  # the first node that answers (rules v4: another node only when it does not answer)
+                r = await smmesh.con_battito(smmesh.invia(
+                    self.http, mesh, "POST", "/v1/chat/completions", json=without_thinking(body),
                     headers=mesh.headers(self.lavoro, scadenza=self.scadenza),
                     # the node may keep the request in its queue up to Max-Wait (the job beats meanwhile); the long
                     # jobs read at least 15 minutes (smmesh.lettura_s)
-                    timeout=httpx.Timeout(smmesh.lettura_s(self.lavoro, self.timeout_s, wait),
-                                          connect=smmesh.CONNECT_TIMEOUT_S)))
-            except httpx.HTTPError as e:  # never the URL nor the key
-                err = smmesh.failure(e)
-                if isinstance(err, smmesh.NodoSpento):
-                    raise err from None
-                raise self._fail(f"SMMesh: {type(e).__name__}") from None
+                    timeout=smmesh.lettura_s(self.lavoro, self.timeout_s, wait)))
+            except smmesh.NodoSpento:
+                raise
+            except smmesh.MeshError as e:  # never the URL nor the key
+                raise self._fail(str(e)) from None
             if r.status_code != 429:
                 return r
             pause = smmesh.retry_after(r)
@@ -353,6 +351,10 @@ class LocalLlm(DataSource):
         t0 = time.monotonic()
         if mesh is not None:
             r = await self._ask_bus(body, mesh)
+            if r.status_code == 422 and smmesh.error_code(r) == "model_too_large":  # rules v3: never asked again
+                msg = smmesh.troppo_grande(str(body.get("model") or self.model))
+                self.other_outcomes[smmesh.CONNECTOR] = (False, msg)
+                raise self._fail(msg)
             if r.status_code in REJECTED_STATUSES:
                 raise LlmRejected(r.status_code)
             if r.status_code >= 400:
@@ -412,17 +414,23 @@ class LocalLlm(DataSource):
             return None
         return parse_vram(text)
 
-    async def _node(self, mesh: "smmesh.Mesh") -> dict[str, Any]:
-        """The PC's node in the bus; MeshError when it cannot be read (NodoSpento: off, the bus «attenzione»), or when
-        the project does not see it, or the PC is paused (NessunNodo, the bus «attenzione»)."""
+    async def _node(self, mesh: "smmesh.Mesh", *, servente: bool = False) -> dict[str, Any]:
+        """The PC's node in the bus; MeshError when it cannot be read (NodoSpento: no node answers, the bus
+        «attenzione»), or when the project does not see it, or the PC is paused (NessunNodo, the bus «attenzione»).
+        `servente` (the news job's probe, rules v4: where the work runs is the bus's business): the PC's node off or
+        paused, another node on and not paused that has this model stands in for it."""
         try:
-            node = await smmesh.nodo(self.http, mesh)
+            nodes = await smmesh.nodi(self.http, mesh)
         except smmesh.InAttesa as e:
             self._mesh_off(e)
             raise
         except smmesh.MeshError as e:
             self._mesh_failed(e)
             raise
+        node = next((n for n in nodes if n.get("name") == mesh.node), None)
+        if servente and (node is None or node.get("paused") or node.get("online") is False):
+            node = next((n for n in nodes if n.get("online") is not False and not n.get("paused")
+                         and self.model in (n.get("models") or [])), node)
         if node is None:
             raise smmesh.MeshError(f"SMMesh: il nodo {mesh.node} non è tra i nodi del progetto")
         if node.get("paused") or node.get("online") is False:
@@ -440,17 +448,17 @@ class LocalLlm(DataSource):
         mesh = self.mesh
         if mesh is not None:
             try:
-                r = await self.http.get(f"{mesh.url}/v1/models", headers=mesh.headers(),
-                                        timeout=httpx.Timeout(STATUS_TIMEOUT_S, connect=smmesh.CONNECT_TIMEOUT_S))
+                r = await smmesh.invia(self.http, mesh, "GET", "/v1/models", headers=mesh.headers(),
+                                       timeout=STATUS_TIMEOUT_S)
                 ids = ({m.get("id") for m in r.json().get("data", []) if isinstance(m, dict)}
                        if r.status_code < 400 else None)
                 if r.status_code >= 400:
                     self._mesh_failed(smmesh.rejected(r))
                 return None if ids is None else self.model in ids
-            except smmesh.CONNECT_ERRORS:
-                self._mesh_off()  # the node is off: unknown (the requests wait)
+            except smmesh.NodoSpento:
+                self._mesh_off()  # no node answers: unknown (the requests wait)
                 return None
-            except (httpx.HTTPError, ValueError, AttributeError):
+            except (smmesh.MeshError, ValueError, AttributeError):
                 return None
         try:
             r = await self.http.get(f"{self.base_url}/v1/models", timeout=STATUS_TIMEOUT_S)
@@ -465,9 +473,9 @@ class LocalLlm(DataSource):
         if (guasto := self._bus_guasto()) is not None:
             return {"raggiungibile": False, "caricato": None, "errore": guasto}
         mesh = self.mesh
-        if mesh is not None:  # only the node: not reachable, the round waits (never llama-swap)
+        if mesh is not None:  # only the bus: not reachable, the round waits (never llama-swap)
             try:
-                node = await self._node(mesh)
+                node = await self._node(mesh, servente=True)
                 return {"raggiungibile": True, "caricato": smmesh.carico(node)["caricato"] is not None
                         if node.get("cards") else None}
             except smmesh.NodoSpento:
