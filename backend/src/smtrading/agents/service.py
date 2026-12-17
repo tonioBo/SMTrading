@@ -323,6 +323,42 @@ async def get_permission(
     )
 
 
+async def agent_portfolio_choices(session: AsyncSession, agent_id: uuid.UUID) -> list[dict]:
+    """The agent's own live portfolios (archived ones excluded), as a refusal lists them:
+    full id, name, code and permission, by name."""
+    rows = (await session.execute(
+        select(Portfolio.id, Portfolio.name, Portfolio.code, AgentPortfolio.permission)
+        .join(AgentPortfolio, AgentPortfolio.portfolio_id == Portfolio.id)
+        .where(AgentPortfolio.agent_id == agent_id,
+               Portfolio.status != PortfolioStatus.archived)
+        .order_by(Portfolio.name, Portfolio.id)
+    )).all()
+    return [{"portfolio_id": str(r.id), "name": r.name, "code": r.code,
+             "permission": r.permission} for r in rows]
+
+
+def portfolio_not_yours(portfolio_id: uuid.UUID, needed: str, mine: list[dict]) -> SMTError:
+    """FORBIDDEN for a portfolio_id that is none of the agent's portfolios (RM 14-17/12:
+    the long id retyped with its middle changed, then the same wrong id again). It lists
+    only the agent's own portfolios (`agent_portfolio_choices`): a portfolio that exists
+    but is not the agent's is answered exactly like a missing one, never named. The id is
+    never guessed or corrected here."""
+    listed = "; ".join(
+        f"{p['portfolio_id']} = {p['name']}"
+        + (f" (code {p['code']}, {p['permission']})" if p.get("code")
+           else f" ({p['permission']})")
+        for p in mine)
+    hint = (f"your portfolios: {listed}; copy the full id exactly as listed here or in "
+            "list_portfolios (do not retype it), or use the code"
+            if mine else "you have no portfolios assigned: ask the owner")
+    return SMTError(
+        ErrorCode.FORBIDDEN,
+        f"portfolio_id {portfolio_id} does not exist or is not one of your portfolios "
+        f"(no {needed} permission); {hint}",
+        {"portfolio_id": str(portfolio_id), "needed": needed, "your_portfolios": mine},
+    )
+
+
 async def require_permission(
     session: AsyncSession,
     agent_id: uuid.UUID,
@@ -341,6 +377,9 @@ async def require_permission(
         )
     if have == "trade" or (have == "read" and needed == "read"):
         return
+    if have is None:
+        raise portfolio_not_yours(portfolio_id, needed, await agent_portfolio_choices(
+            session, agent_id))
     raise SMTError(
         ErrorCode.FORBIDDEN,
         f"agent has no {needed} permission on this portfolio",

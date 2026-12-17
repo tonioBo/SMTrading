@@ -322,6 +322,33 @@ async def test_unassigned_portfolio_is_forbidden(mcp_server, mcp_call, book, too
     assert err["code"] == "FORBIDDEN"
 
 
+@pytest.mark.parametrize("tool", ("get_positions", "list_orders", "get_risk_limits"))
+async def test_mangled_portfolio_id_lists_the_agents_portfolios(mcp_server, mcp_call, book,
+                                                                tool):
+    """RM 14-17/12 (mcp_audit_log): the real id retyped with its middle changed, FORBIDDEN
+    with no hint, the same wrong id tried again. Same outcome, now with the agent's own
+    portfolios (full id and name) to copy from; an existing portfolio that is not the
+    agent's is answered exactly like a missing one (its name never shown)."""
+    demo = str(mcp_server.demo_id)
+    mangled = f"{demo[:9]}441c-4ca8-8d0b{demo[23:]}"
+    assert mangled != demo
+    mine = [{"portfolio_id": demo, "name": "Demo", "permission": "trade"}]
+    answers = []
+    for pid in (mangled, str(book["other_id"])):
+        is_error, err = await mcp_call(mcp_server.url, mcp_server.token, tool,
+                                       {"portfolio_id": pid})
+        assert is_error and err["code"] == "FORBIDDEN", err
+        assert f"{pid} does not exist or is not one of your portfolios" in err["message"]
+        assert f"{demo} = Demo" in err["message"], err
+        assert "Other" not in json.dumps(err), err
+        assert [{k: p[k] for k in ("portfolio_id", "name", "permission")}
+                for p in err["details"]["your_portfolios"]] == mine
+        answers.append(json.dumps(err).replace(pid, "<id>"))
+    assert answers[0] == answers[1]  # no difference between missing and not the agent's
+    assert [o for m, o in await _audit_methods(mcp_server.db_url) if m == tool] == [
+        "FORBIDDEN", "FORBIDDEN"]
+
+
 async def test_read_permission_is_enough(mcp_server, mcp_call, book):
     async with _Db(mcp_server.db_url) as s:
         await agents.assign_portfolio(s, mcp_server.agent_id, book["other_id"], "read")
