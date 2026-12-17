@@ -308,8 +308,10 @@ class LocalLlm(DataSource):
                 r = await smmesh.con_battito(self.http.post(
                     f"{mesh.url}/v1/chat/completions", json=without_thinking(body),
                     headers=mesh.headers(self.lavoro, scadenza=self.scadenza),
-                    # the node may keep the request in its queue up to Max-Wait (the job beats meanwhile)
-                    timeout=httpx.Timeout(self.timeout_s + wait, connect=smmesh.CONNECT_TIMEOUT_S)))
+                    # the node may keep the request in its queue up to Max-Wait (the job beats meanwhile); the long
+                    # jobs read at least 15 minutes (smmesh.lettura_s)
+                    timeout=httpx.Timeout(smmesh.lettura_s(self.lavoro, self.timeout_s, wait),
+                                          connect=smmesh.CONNECT_TIMEOUT_S)))
             except httpx.HTTPError as e:  # never the URL nor the key
                 err = smmesh.failure(e)
                 if isinstance(err, smmesh.NodoSpento):

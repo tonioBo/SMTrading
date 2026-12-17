@@ -287,9 +287,11 @@ async def test_banco_with_the_bus_holds_the_node_not_the_regista(regista_banco):
 
 
 async def test_banco_without_the_bus_uses_the_regista(regista_banco):
-    async with http(lambda r: pytest.fail("no request without the bus")) as h:
-        async with smmesh.banco(object(), h, None, "a") as leased:
-            assert leased is None
+    async with (
+        http(lambda r: pytest.fail("no request without the bus")) as h,
+        smmesh.banco(object(), h, None, "a") as leased,
+    ):
+        assert leased is None
     assert regista_banco == ["a"]
 
 

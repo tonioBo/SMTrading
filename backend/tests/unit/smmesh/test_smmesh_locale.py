@@ -94,6 +94,31 @@ async def test_each_job_its_class(turni, lavoro, prio, wait):
     assert (fake.calls[0].headers["x-smmesh-priority"], fake.calls[0].headers["x-smmesh-max-wait"]) == (prio, wait)
 
 
+@pytest.mark.parametrize("lavoro,extra", [
+    ("podcast", {"timeout_s": 150, "scadenza": time.time() + 600}),
+    ("documenti", {"timeout_s": 180}),
+    ("conference_call", {}),
+    ("riassunti", {}),
+])
+async def test_long_jobs_read_the_node_at_least_15_minutes(turni, lavoro, extra):
+    """SMMesh (16/12): the node streams a long answer with no size or run-time limit; a client read timeout under
+    6 minutes (better 15) cuts it. The long jobs read for at least LETTURA_LUNGA_S."""
+    fake = Fake(lambda r: httpx.Response(200, json=OK))
+    await make(fake, lavoro, **extra).chat_timed(BODY)
+    (r,) = fake.calls
+    assert smmesh.LETTURA_LUNGA_S >= 900
+    assert r.extensions["timeout"]["read"] >= smmesh.LETTURA_LUNGA_S
+    assert r.extensions["timeout"]["connect"] == smmesh.CONNECT_TIMEOUT_S
+
+
+async def test_the_news_keep_their_short_read_timeout(turni):
+    fake = Fake(lambda r: httpx.Response(200, json=OK))
+    src = make(fake, "classificazione")
+    await src.chat_timed(BODY)
+    (r,) = fake.calls
+    assert r.extensions["timeout"]["read"] == src.timeout_s + 150
+
+
 async def test_podcast_deadline_past_gives_up_without_asking(turni):
     fake = Fake(lambda r: httpx.Response(200, json=OK))
     with pytest.raises(GpuOccupata):

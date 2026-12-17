@@ -66,6 +66,21 @@ LEASE_WAIT_S = regista.BANCO_SVUOTA_S + 30.0
 PRIORITA: dict[str, str] = {"notizie_gravi": "critica", "notizie": "alta", "chat": "interattiva",
                             "documenti": "normale", "fondo": "fondo"}
 
+# SMMesh (16/12): a long answer comes with no size or run-time limit; a client read timeout under 6 minutes (better
+# 15) cuts it. The long jobs (podcast, documents, calls, summaries: classes documenti and fondo) read at least this
+LETTURA_LUNGA_S = 900.0
+CLASSI_LUNGHE = frozenset({"documenti", "fondo"})
+
+
+def lettura_s(lavoro: str, timeout_s: float, wait: float) -> float:
+    """The read timeout of a request to the node: the job's answer time plus its Max-Wait in the node's queue, at
+    least LETTURA_LUNGA_S for the long jobs."""
+    read = timeout_s + wait
+    if regista.lavoro_di(lavoro).classe in CLASSI_LUNGHE:
+        read = max(read, LETTURA_LUNGA_S)
+    return read
+
+
 CONNECT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout)
 
 
