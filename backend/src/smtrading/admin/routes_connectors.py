@@ -41,6 +41,15 @@ from smtrading.mcp.dto import parse_enum, to_jsonable
 router = APIRouter(prefix="/api", tags=["connectors"], dependencies=[Depends(require_access)])
 
 HEALTH_TIMEOUT_S = 10.0
+# the bus (SMMesh rules v4): 10 s to connect to a node that does not answer, then the next one: the test of the bus
+# (and of the local model, through the bus) lasts long enough to try a second node (decision 17/12)
+BUS_HEALTH_TIMEOUT_S = 25.0
+
+
+def health_timeout_s(cls: Any) -> float:
+    """The «Prova» limit of a connector: BUS_HEALTH_TIMEOUT_S for the bus and the local model, HEALTH_TIMEOUT_S
+    otherwise."""
+    return BUS_HEALTH_TIMEOUT_S if getattr(cls, "name", None) in ("smmesh", "local_llm") else HEALTH_TIMEOUT_S
 MAX_RATE_LIMIT = 1_000_000
 
 
@@ -182,7 +191,7 @@ async def patch_connector(
 
 @router.post("/connectors/{name}/test")
 async def test_connector(name: str, session: DbSession, redis: RedisClient) -> dict:
-    """Builds the provider with its stored config and runs its health check (10 s timeout)."""
+    """Builds the provider with its stored config and runs its health check (`health_timeout_s`: 10 s, 25 s for the bus)."""
     await _connector(session, name)
     cls = _cls(name)
     if cls is None:
@@ -197,11 +206,12 @@ async def test_connector(name: str, session: DbSession, redis: RedisClient) -> d
     if source:  # what the source takes from other settings, as its jobs get it (the local model: the GPU's bus)
         config = {**config, **(await cls.session_config(session))}
     secrets = secret_values(config)
+    limite = health_timeout_s(cls)
     try:
         async with gateway.client_factory() if source else httpx.AsyncClient() as http:
             # a data source goes through its own limits and caches (ForexFactory: once an hour)
             inst = gateway.build(cls, config, http, redis) if source else cls(config, http)
-            await asyncio.wait_for(inst.health_check(), HEALTH_TIMEOUT_S)
+            await asyncio.wait_for(inst.health_check(), limite)
     except NotConfigured as e:  # nothing reached the source: the health is not changed
         return {"ok": False, "error": str(e)}
     except ProviderUnsupported:
@@ -209,7 +219,7 @@ async def test_connector(name: str, session: DbSession, redis: RedisClient) -> d
     except SourceError as e:  # a data source: already a plain Italian message, no URL
         ok, error = False, redact(str(e), secrets)[:500]
     except TimeoutError:
-        ok, error = False, f"timeout dopo {HEALTH_TIMEOUT_S:g} s"
+        ok, error = False, f"timeout dopo {limite:g} s"
     except Exception as e:  # noqa: BLE001 - reported to the admin and recorded
         ok, error = False, redact(f"{type(e).__name__}: {e}", secrets)[:500]
     async with _transaction(session, redis):

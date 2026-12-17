@@ -6,6 +6,7 @@ no fallback. 422 `model_too_large`: not asked again, a clear error. FAKE nodes o
 
 import asyncio
 import json
+import time
 
 import httpx
 import pytest
@@ -60,12 +61,25 @@ def test_several_starting_addresses_comma_space_or_newline():
     assert m.indirizzi == ("http://h:1", "http://v:2", "http://w:3")
 
 
-def test_the_list_of_nodes_first_then_the_starting_addresses_without_repeats():
+def test_the_starting_addresses_first_then_the_list_of_nodes_without_repeats():
+    """Decision 17/12 (the PC's node first when it is back): the starting addresses (the PC's node) are tried
+    before the list pushed by the bus, so that after a restart of the PC the requests go back to it."""
     m = MESH.con_elenco([C, B])
-    assert m.indirizzi == (C, B, A)
+    assert m.indirizzi == (A, B, C)
     assert smmesh.Mesh.of(m.as_config()) == m  # through the LocalLlm config
-    assert m.with_lease("l-1").indirizzi == (C, B, A)
+    assert m.with_lease("l-1").indirizzi == (A, B, C)
     assert KEY not in repr(m)
+
+
+async def test_requests_go_back_to_the_pc_node_when_it_is_back():
+    """The list kept was received from Luca's node while the PC's node was off (Luca first): the PC's node is back,
+    the request goes to it, not to Luca."""
+    luca = "http://192.168.60.146:8471"
+    mesh = smmesh.Mesh(url=A, key=KEY, node="DESKTOP-175KBOO").con_elenco([luca, "http://192.168.30.7:8471"])
+    nodes = Nodes(a=ok, **{"192.168.60.146": ok})
+    async with http(nodes) as h:
+        r = await smmesh.invia(h, mesh, "GET", "/v1/models", headers=mesh.headers(), timeout=3.0)
+    assert r.headers["X-Smmesh-Node"] == "nodo-a" and nodes.calls == [A]
 
 
 # -- a request: the first node that answers ------------------------------------------------------------------------
@@ -141,7 +155,7 @@ async def test_no_node_answers_is_nodo_spento_never_a_fallback():
     async with http(nodes) as h:
         with pytest.raises(smmesh.NodoSpento) as e:
             await smmesh.invia(h, MESH.con_elenco([C]), "GET", "/v1/models", headers=MESH.headers(), timeout=3.0)
-    assert nodes.calls == [C, A, B]
+    assert nodes.calls == [A, B, C]  # the starting addresses first (decision 17/12)
     assert "nessun nodo SMMesh risponde" in str(e.value) and "a:8471" not in str(e.value)
 
 
@@ -239,10 +253,9 @@ async def test_the_list_is_kept_with_the_address_used_for_the_node_connected_to(
         smmesh.install(None)
 
 
-async def test_the_newest_list_first_the_addresses_seen_before_kept_after_it():
-    """SMMesh 17/12: Luca's address is never written in the settings, it comes from the list: a node gone from the
-    newest list (offline a moment) stays known, after the newest list, so that with the PC's node off there is
-    still somewhere to go."""
+async def test_only_the_newest_list_is_kept_a_revoked_node_disappears():
+    """Decision 17/12 (the rule: «tiene l'elenco più recente ricevuto, più gli indirizzi di partenza, in coda»): a
+    node gone from the newest list (revoked, switched off) is no longer an address: never the key nor a text to it."""
     redis = FakeRedis()
     nodes = Nodes(a=directory(Stream([elenco(PC, LUCA), elenco(PC)])))
     seguito = smmesh.ElencoNodi(None, redis, None)
@@ -251,23 +264,22 @@ async def test_the_newest_list_first_the_addresses_seen_before_kept_after_it():
         await seguito.segui(MESH)
     salvato = json.loads(redis.data[smmesh.ELENCO_KEY])
     assert salvato["urls"] == [A, "http://192.168.30.7:8471"]
-    assert set(salvato["noti"]) == {A, "http://192.168.30.7:8471", "http://192.168.30.8:8471"}
+    assert "noti" not in salvato and "http://192.168.30.8:8471" not in json.dumps(salvato)
     smmesh.install(redis)
     try:
-        assert await smmesh.elenco_salvato() == [A, "http://192.168.30.7:8471", "http://192.168.30.8:8471"]
+        assert await smmesh.elenco_salvato() == [A, "http://192.168.30.7:8471"]
     finally:
         smmesh.install(None)
 
 
-async def test_known_addresses_older_than_the_keep_time_are_dropped(monkeypatch):
+async def test_addresses_seen_in_older_lists_are_not_used(monkeypatch):
+    """A list saved by the version before (with `noti`, the addresses seen in 30 days): only its newest `urls`."""
     redis = FakeRedis()
-    now = 1_000_000_000.0
-    redis.data[smmesh.ELENCO_KEY] = json.dumps({"urls": [A], "noti": {
-        B: now - 3600, C: now - smmesh.ELENCO_TTL_S - 1}}).encode()
-    monkeypatch.setattr(smmesh.time, "time", lambda: now)
+    redis.data[smmesh.ELENCO_KEY] = json.dumps({"urls": [A], "noti": {B: 1.0e12, C: 1.0e12}}).encode()
     smmesh.install(redis)
     try:
-        assert await smmesh.elenco_salvato() == [A, B]
+        assert await smmesh.elenco_salvato() == [A]
+        assert MESH.con_elenco(await smmesh.elenco_salvato()).indirizzi == (A, B)  # B: a starting address
     finally:
         smmesh.install(None)
 
@@ -289,6 +301,21 @@ async def test_the_stream_is_reopened_on_the_first_node_that_answers():
         assert await seguito.segui(mesh) is True
     assert nodes.calls == [A, A, B]
     assert json.loads(redis.data[smmesh.ELENCO_KEY])["urls"] == [B]
+
+
+async def test_the_stream_is_reopened_on_the_pc_node_when_it_is_back():
+    """After a restart of the PC the list kept has Luca's node first (it was the one answering): the stream is
+    reopened on the starting address (the PC's node) first, so SMTrading stays on the PC's node."""
+    luca = "http://192.168.60.146:8471"
+    redis = FakeRedis()
+    nodes = Nodes(a=directory(Stream([elenco(PC, LUCA)])), **{"192.168.60.146": directory(Stream([]))})
+    seguito = smmesh.ElencoNodi(None, redis, None)
+    mesh = smmesh.Mesh(url=A, key=KEY, node="DESKTOP-175KBOO").con_elenco([luca, A])
+    async with http(nodes) as h:
+        seguito.http = h
+        assert await seguito.segui(mesh) is True
+    assert nodes.calls == [A]
+    assert json.loads(redis.data[smmesh.ELENCO_KEY])["urls"][0] == A
 
 
 async def test_a_node_without_the_directory_is_an_answer_not_a_reason_to_change():
@@ -342,10 +369,44 @@ async def test_run_waits_between_rounds_never_a_tight_loop(monkeypatch):
         async def segui(self, mesh):
             return pause.__len__() == 0  # first round: a stream that ran; then nobody answers
 
+    clock = iter([0.0, 600.0])  # the first stream ran 10 minutes; then no time passes
+
+    class Orologio:
+        def __getattr__(self, name):
+            return getattr(time, name)
+
+        def monotonic(self):
+            return next(clock, 1000.0)
+
+    monkeypatch.setattr(smmesh, "time", Orologio())
     with pytest.raises(asyncio.CancelledError):
         await Seguito(None, FakeRedis(), None).run()
     assert pause == [smmesh.ELENCO_RIAPRI_S, smmesh.ELENCO_RIPROVA_S, smmesh.ELENCO_SPENTO_S]
     assert min(pause) >= 2.0
+
+
+async def test_a_stream_that_ends_at_once_is_not_reopened_every_two_seconds(monkeypatch):
+    """A node that gives 200 and closes at once (a node that ignores `watch=1`, a proxy): never a request every 2 s,
+    the job waits ELENCO_RIPROVA_S as when no node answers."""
+    pause: list[float] = []
+
+    async def fake_sleep(s):
+        pause.append(s)
+        if len(pause) >= 3:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(smmesh, "_sleep", fake_sleep)
+
+    class Seguito(smmesh.ElencoNodi):
+        async def _mesh(self):
+            return MESH
+
+        async def segui(self, mesh):
+            return True  # «ran», for no time at all
+
+    with pytest.raises(asyncio.CancelledError):
+        await Seguito(None, FakeRedis(), None).run()
+    assert pause == [smmesh.ELENCO_RIPROVA_S] * 3
 
 
 async def test_load_adds_the_list_kept_in_redis(monkeypatch):
@@ -367,8 +428,22 @@ async def test_load_adds_the_list_kept_in_redis(monkeypatch):
     assert (await smmesh.load(Session())).indirizzi == (A, B)  # not installed: the starting addresses
     smmesh.install(redis)
     try:
-        assert (await smmesh.load(Session())).indirizzi == (C, A, B)
+        assert (await smmesh.load(Session())).indirizzi == (A, B, C)
         redis.data[smmesh.ELENCO_KEY] = b"non json"
         assert (await smmesh.load(Session())).indirizzi == (A, B)  # unreadable: the starting addresses
     finally:
         smmesh.install(None)
+
+
+# -- the «Prova» button of the connector (Connettori): long enough for a second node ---------------------------------
+
+def test_the_connector_test_waits_long_enough_to_try_a_second_node():
+    """Decision 17/12: with 10 s to connect, the first node silent (VPN down) must not end the test before the second
+    is tried (connect + connect + the read of /smmesh/v1/nodes). The other connectors keep their 10 s."""
+    from smtrading.admin import routes_connectors as rc
+    from smtrading.newsllm.client import LocalLlm
+
+    need = 2 * smmesh.CONNECT_TIMEOUT_S + smmesh.STATUS_TIMEOUT_S
+    assert rc.health_timeout_s(smmesh.SmmeshConnector) >= need
+    assert rc.health_timeout_s(LocalLlm) >= need  # the local model with the bus on: the node's /nodes
+    assert rc.health_timeout_s(object) == rc.HEALTH_TIMEOUT_S == 10.0

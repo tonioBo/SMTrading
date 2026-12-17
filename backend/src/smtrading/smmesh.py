@@ -26,7 +26,8 @@ holds the card, its work stays queued and is tried again next round; «Salute de
 Rules v3-v4 of 17/12 (smbus `docs/collegare-un-progetto.md`, the general rules win over the SMTrading guide):
 - the connector's `base_url` holds one or more starting addresses (commas, spaces or new lines; one address, the
   config before v4, still works); the worker follows the bus's list of nodes (`ElencoNodi`: `GET
-  /smmesh/v1/directory?watch=1`) and keeps the newest one in Redis; `load` puts it before the starting addresses;
+  /smmesh/v1/directory?watch=1`) and keeps the newest one in Redis; `load` adds it after the starting addresses (the
+  PC's node first: after a restart of the PC SMTrading goes back to it, decision 17/12);
 - `invia`: every request goes to the first address that answers; the next ONLY when the node does not answer
   (refused, no connection within CONNECT_TIMEOUT_S = 10 s); a request whose node fell before answering is sent again
   once to the next; any HTTP answer (503, 429…) stands, the bus has decided. No node answers: NodoSpento (a pause,
@@ -196,7 +197,8 @@ def indirizzi_di_partenza(raw: Any) -> tuple[str, ...]:
 @dataclasses.dataclass(frozen=True)
 class Mesh:
     """`url` and `partenza`: the starting addresses of the connector (rules v4); `elenco`: the newest list of nodes
-    pushed by the bus (`ElencoNodi`, in Redis), nearest first. A request goes to `indirizzi` in order (`invia`)."""
+    pushed by the bus (`ElencoNodi`, in Redis), nearest to the node that sent it first. A request goes to `indirizzi`
+    in order (`invia`)."""
 
     url: str
     key: str = dataclasses.field(repr=False)
@@ -207,8 +209,10 @@ class Mesh:
 
     @property
     def indirizzi(self) -> tuple[str, ...]:
-        """Where to send, in order: the list of nodes, then the starting addresses (rules v4, point 1)."""
-        return _unici((*self.elenco, self.url, *self.partenza))
+        """Where to send, in order: the starting addresses (the PC's node), then the newest list of nodes (decision
+        17/12: the PC's node is tried first, so that once back after a restart the requests and the stream go to it
+        again, not to the node that answered while it was off)."""
+        return _unici((self.url, *self.partenza, *self.elenco))
 
     @classmethod
     def of(cls, raw: Any) -> "Mesh | None":
@@ -463,12 +467,14 @@ async def prenotazione(http: httpx.AsyncClient, mesh: Mesh, *, minuti: int = LEA
 # not readable: the starting addresses only.
 
 ELENCO_KEY = "smmesh:elenco"
-# the newest list, and every address seen in a list (`noti`), stay while the stream is down: they are where to go
-# when the PC's node is off (SMMesh 17/12: the other nodes' addresses are never written in the settings)
+# only the newest list received (rules v4 point 1; decision 17/12: no addresses «seen before», a node revoked is gone
+# with the next list), kept long while the stream is down: where to go when the PC's node is off (SMMesh 17/12: the
+# other nodes' addresses are never written in the settings)
 ELENCO_TTL_S = 30 * 86400
 ELENCO_SILENZIO_S = 45.0  # no data nor «: ancora qui» (every 15 s) within this: the stream is cut
 ELENCO_DURATA_S = 600.0  # a stream is reopened at least this often (the connector's settings read again)
 ELENCO_RIAPRI_S = 2.0  # after a stream that ran: reopened at once (a short pause, never a tight loop)
+ELENCO_BREVE_S = 20.0  # a stream that lasted less (not even one «: ancora qui»): reopened after ELENCO_RIPROVA_S
 ELENCO_RIPROVA_S = 30.0  # no node answered, or one answered with an error: asked again after this
 ELENCO_SPENTO_S = 60.0  # the connector off or unusable: looked at again after this
 ELENCO_REDIS_S = 2.0
@@ -495,20 +501,10 @@ async def elenco_salvato() -> list[str]:
         return []
 
 
-def _noti(body: Any) -> dict[str, float]:
-    """The addresses seen in a list within ELENCO_TTL_S: {url: last seen (epoch)}."""
-    noti = body.get("noti") if isinstance(body, dict) else None
-    if not isinstance(noti, dict):
-        return {}
-    since = time.time() - ELENCO_TTL_S
-    return {str(u): float(t) for u, t in noti.items() if isinstance(t, int | float) and t >= since}
-
-
 def _indirizzi_salvati(body: Any) -> list[str]:
-    """The newest list's addresses, then the others seen before (newest first)."""
+    """The newest list's addresses (a list saved before 17/12 with `noti`: those are not used)."""
     urls = body.get("urls") if isinstance(body, dict) else None
-    noti = sorted(_noti(body).items(), key=lambda kv: -kv[1])
-    return list(_unici([*(urls if isinstance(urls, list) else []), *(u for u, _ in noti)]))
+    return list(_unici(urls if isinstance(urls, list) else []))
 
 
 async def _sleep(s: float) -> None:
@@ -519,7 +515,8 @@ class ElencoNodi:
     """The worker job that follows the bus's list of nodes (`GET /smmesh/v1/directory?watch=1`, an event stream:
     «data: {"nodes": [{"id", "name", "urls"}]}» nearest first, «: ancora qui» every 15 s) and keeps the newest one in
     Redis (ELENCO_KEY: `urls` in order, the node it is connected to first with the address used to reach it, and
-    `nodi`). The stream is opened on the first node that answers (the list kept, then the starting addresses); when
+    `nodi`; only the newest list). The stream is opened on the first node that answers (the starting addresses, then
+    the list kept: the PC's node first when it is back); when
     it is cut (closed, reset, silent for ELENCO_SILENZIO_S) it is reopened the same way. An answer of the node that is
     not the stream (401, 404 of a node before 0.6…) is not a reason to change node: asked again after
     ELENCO_RIPROVA_S. The connector off: nothing is asked."""
@@ -546,7 +543,11 @@ class ElencoNodi:
                 await _sleep(ELENCO_SPENTO_S)
                 continue
             await job_tick()
+            t0 = time.monotonic()
             ran = await self.segui(mesh)
+            # reopened at once only after a stream that lasted: one that ends at once (a node ignoring `watch=1`)
+            # waits as when no node answers, never a request every ELENCO_RIAPRI_S
+            ran = ran and time.monotonic() - t0 >= ELENCO_BREVE_S
             await _sleep(ELENCO_RIAPRI_S if ran else ELENCO_RIPROVA_S)
 
     async def _tieni(self, url: str, body: Any) -> None:
@@ -559,15 +560,8 @@ class ElencoNodi:
         urls: list[str] = [url] if nodi else []  # the first node is the one this stream comes from: reached by `url`
         for n in nodi:
             urls.extend(n["urls"])
-        try:
-            raw = await self.redis.get(ELENCO_KEY)
-            noti = _noti(jsonlib.loads(raw)) if raw else {}
-        except Exception:  # noqa: BLE001 - unreadable: only this list's addresses are known
-            noti = {}
-        now = time.time()
-        noti.update({u: now for u in _unici(urls)})
-        await self.redis.set(ELENCO_KEY, jsonlib.dumps({"urls": list(_unici(urls)), "nodi": nodi, "noti": noti,
-                                                        "at": now}), ex=ELENCO_TTL_S)
+        await self.redis.set(ELENCO_KEY, jsonlib.dumps({"urls": list(_unici(urls)), "nodi": nodi, "at": time.time()}),
+                             ex=ELENCO_TTL_S)
         log.info("smmesh: list of nodes %s", ", ".join(n["name"] or n["id"] for n in nodi) or "empty")
 
     async def segui(self, mesh: Mesh) -> bool:
