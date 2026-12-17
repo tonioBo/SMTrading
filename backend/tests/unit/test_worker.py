@@ -91,6 +91,162 @@ async def test_supervise_stops_when_cancelled_during_a_crash(monkeypatch):
     assert task in done and task.cancelled()
 
 
+async def test_supervise_restarts_a_job_whose_task_group_child_crashed(monkeypatch, caplog):
+    """Guasto 16/12 22:10: the tick listener of the order processor and of the alert evaluator (a TaskGroup child) failed
+    on Redis's closed connection; the job's TaskGroup asks its parent task to cancel and, on Python 3.12, never takes
+    that request back when it was already waiting in its exit. `supervise` saw `cancelling()` and ended as if the
+    worker were stopping: the job was gone, nothing logged, its state «running» forever. It must be restarted."""
+    monkeypatch.setattr(worker, "RESTART_DELAY_S", 0.01)
+    runs = 0
+    restarted = asyncio.Event()
+
+    async def listen():
+        await asyncio.sleep(0)
+        raise ConnectionError("Connection closed by server.")
+
+    async def job():
+        nonlocal runs
+        runs += 1
+        if runs == 1:
+            async with asyncio.TaskGroup() as tg:  # the shape of OrderProcessor.run / AlertEvaluator.run
+                tg.create_task(listen())
+                tg.create_task(asyncio.sleep(3600))
+        restarted.set()
+        await asyncio.sleep(3600)
+
+    with caplog.at_level(logging.ERROR, logger="smtrading.worker"):
+        task = asyncio.create_task(worker.supervise("order processor", job))
+        try:
+            await asyncio.wait_for(restarted.wait(), 2)
+        finally:
+            task.cancel()
+            await asyncio.wait([task])
+    assert runs == 2
+    assert any("order processor crashed" in r.getMessage() for r in caplog.records)
+
+
+async def test_supervise_still_stops_when_cancelled_while_a_task_group_job_fails(monkeypatch):
+    """The other side: the worker stopping (supervise cancelled) while the job's TaskGroup turns the cancel into an
+    error still ends supervise, with no restart."""
+    monkeypatch.setattr(worker, "RESTART_DELAY_S", 3600)
+    started = asyncio.Event()
+
+    async def stubborn():
+        started.set()
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            raise RuntimeError("cleanup failed") from None
+
+    async def job():
+        async with asyncio.TaskGroup() as tg:
+            tg.create_task(stubborn())
+            tg.create_task(asyncio.sleep(3600))
+
+    task = asyncio.create_task(worker.supervise("job", job))
+    await started.wait()
+    task.cancel()
+    done, _ = await asyncio.wait([task], timeout=1)
+    assert task in done and task.cancelled()
+
+
+async def test_supervise_restarts_a_stalled_job(monkeypatch, caplog):
+    """Safety net: a job given `stall_s` whose passes (`job_tick`) stop for longer is cancelled, recorded as a crash
+    («JobStalled») and restarted, whatever it is stuck on."""
+    from smtrading.worker import jobstate
+
+    class _Redis:
+        async def hset(self, *a):
+            return None
+
+        async def delete(self, *a):
+            return None
+
+    monkeypatch.setattr(worker, "RESTART_DELAY_S", 0.01)
+    monkeypatch.setattr(worker, "STALL_CHECK_S", 0.01)
+    rec = jobstate.JobRecorder(_Redis())
+    runs = 0
+    restarted = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def job():
+        nonlocal runs
+        runs += 1
+        await jobstate.job_tick()
+        if runs == 1:
+            try:
+                await asyncio.Event().wait()  # stuck for ever, no more passes
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+        restarted.set()
+        await asyncio.sleep(3600)
+
+    with caplog.at_level(logging.ERROR, logger="smtrading.worker"):
+        task = asyncio.create_task(worker.supervise("alert evaluator", job, rec, stall_s=0.2))
+        try:
+            await asyncio.wait_for(restarted.wait(), 3)
+        finally:
+            task.cancel()
+            await asyncio.wait([task])
+    assert runs == 2 and cancelled.is_set()
+    state = rec._jobs["alert evaluator"]
+    assert state["crashes"] == 1 and state["last_error"].startswith("JobStalled")
+    assert any("alert evaluator stalled" in r.getMessage() for r in caplog.records)
+
+
+async def test_supervise_restarts_a_job_whose_own_task_was_cancelled(monkeypatch, caplog):
+    """Only a cancel of supervise ends it: a job whose task ends cancelled by anything else is restarted, not
+    dropped (a cancelled child is dropped in silence by the worker's TaskGroup)."""
+    monkeypatch.setattr(worker, "RESTART_DELAY_S", 0.01)
+    runs = 0
+    restarted = asyncio.Event()
+
+    async def job():
+        nonlocal runs
+        runs += 1
+        if runs == 1:
+            asyncio.current_task().cancel()
+            await asyncio.sleep(1)
+        restarted.set()
+        await asyncio.sleep(3600)
+
+    with caplog.at_level(logging.ERROR, logger="smtrading.worker"):
+        task = asyncio.create_task(worker.supervise("job", job))
+        try:
+            await asyncio.wait_for(restarted.wait(), 2)
+        finally:
+            task.cancel()
+            await asyncio.wait([task])
+    assert runs == 2 and task.cancelled()
+
+
+async def test_supervise_leaves_a_ticking_job_alone(monkeypatch):
+    """A job that keeps reporting its passes is never taken for stalled."""
+    from smtrading.worker import jobstate
+
+    class _Redis:
+        async def hset(self, *a):
+            return None
+
+    monkeypatch.setattr(worker, "STALL_CHECK_S", 0.01)
+    rec = jobstate.JobRecorder(_Redis())
+    runs = 0
+
+    async def job():
+        nonlocal runs
+        runs += 1
+        while True:
+            await jobstate.job_tick()
+            await asyncio.sleep(0.02)
+
+    task = asyncio.create_task(worker.supervise("order processor", job, rec, stall_s=0.2))
+    await asyncio.sleep(0.6)
+    task.cancel()
+    await asyncio.wait([task])
+    assert runs == 1 and rec._jobs["order processor"]["crashes"] == 0
+
+
 class _IdleProcessor:
     def __init__(self, *args, **kwargs):
         pass
@@ -685,9 +841,9 @@ async def test_worker_registers_intraday_behind_gate(monkeypatch):
         async def wait(self):
             gate_waits.append(1)
 
-    async def recording_supervise(name, factory, recorder=None):
+    async def recording_supervise(name, factory, recorder=None, **kwargs):
         names.append(name)
-        await real_supervise(name, factory, recorder)
+        await real_supervise(name, factory, recorder, **kwargs)
 
     class FakeIntraday:
         def __init__(self, sessionmaker, router, redis, http, **kwargs):
@@ -738,9 +894,9 @@ async def test_worker_registers_the_neurograph_export_behind_gate(monkeypatch):
         async def wait(self):
             gate_waits.append(1)
 
-    async def recording_supervise(name, factory, recorder=None):
+    async def recording_supervise(name, factory, recorder=None, **kwargs):
         names.append(name)
-        await real_supervise(name, factory, recorder)
+        await real_supervise(name, factory, recorder, **kwargs)
 
     class FakeExport:
         def __init__(self, sessionmaker, http, **kwargs):

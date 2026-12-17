@@ -89,6 +89,16 @@ class JobRecorder:
             await self._write(name)
 
 
+    def idle_s(self, name: str) -> float | None:
+        """Seconds since `name`'s last pass or (re)start, whichever is later (None: never started).
+        Kept in memory: it holds with Redis down (the stall watch of `supervise`)."""
+        job = self._jobs.get(name)
+        if job is None:
+            return None
+        marks = [t for t in (job.get("last_tick_at"), job.get("started_at")) if t is not None]
+        return self._clock() - max(marks) if marks else None
+
+
 def bind(recorder: JobRecorder | None, name: str) -> None:
     """The current task (a `supervise` loop) runs job `name`."""
     _current.set((recorder, name) if recorder is not None else None)
