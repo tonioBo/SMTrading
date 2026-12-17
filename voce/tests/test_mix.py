@@ -40,3 +40,8 @@ def test_ricampiona():
     x = np.sin(np.arange(24000) * 0.1).astype(np.float32)
     y = mix.ricampiona(x, 24000, 44100)
     assert abs(len(y) - 44100) < 50
+
+
+def test_mp3_a_160k():
+    """17/12 «metallico»: MP3 at 96 kbit/s made 6x the spectral holes of the WAV at 4-11 kHz; at 160k as the WAV."""
+    assert mix.BITRATE == "160k"

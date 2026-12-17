@@ -17,7 +17,7 @@ G_STINGER = 0.5
 LETTO_ALTO = 0.42  # bed gain with no voice
 LETTO_BASSO = 0.1  # bed gain under the voice (~ -16 dB below it)
 LUFS = -16.0
-BITRATE = "96k"
+BITRATE = "160k"
 PAUSA_PRIMA_STINGER = 0.5  # s of silence after a chapter's last word
 PAUSA_DOPO_STINGER = 0.15  # s after the sting's end (its tail rings under) before the voice restarts
 # a light «warmth» on the voice before the mix: gentle low-shelf, de-harsh the top, soft compression

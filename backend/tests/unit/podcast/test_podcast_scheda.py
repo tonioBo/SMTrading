@@ -246,3 +246,46 @@ async def test_salute_del_bus_come_in_main(monkeypatch, causa, salute):
     b = await servizio._voce_b(lambda: _S(), None, "http://voce", USA, WED_2235, "richiesta", [], 1)
     assert b.audio is None and b.nota == "SMMesh: HTTP 503 queue_timeout"
     assert scritte == [(False, salute)]
+
+
+async def test_modello_in_scaricamento_con_il_nome_voxcpm2():
+    """main 17/12 (rules v2): 503 model_downloading is a pause named after the model being downloaded."""
+    http, _ = _bus(httpx.Response(503, json={"error": {"code": "model_downloading"}}, headers={"Retry-After": "120"}))
+    with pytest.raises(scheda.VoceBNonDisponibile, match="SMMesh sta scaricando voxcpm2") as e:
+        await scheda.leggi(http, MESH, "usa", SEGMENTI, 7, F, clock=lambda: 1000.0)
+    assert isinstance(e.value.causa, smmesh.ModelloInScaricamento)
+
+
+async def test_salute_del_bus_modello_in_scaricamento(monkeypatch):
+    from smtrading.podcast import servizio
+
+    async def mesh(_s):
+        return MESH
+
+    async def ko(*a, **k):
+        raise scheda.VoceBNonDisponibile("SMMesh sta scaricando voxcpm2",
+                                         causa=smmesh.ModelloInScaricamento("SMMesh sta scaricando voxcpm2"))
+
+    scritte: list = []
+
+    async def segna(_sm, ok, nota):
+        scritte.append((ok, nota))
+
+    monkeypatch.setattr(smmesh, "load", mesh)
+    monkeypatch.setattr(scheda, "leggi", ko)
+    monkeypatch.setattr(servizio, "_segna_bus", segna)
+    await servizio._voce_b(lambda: _S(), None, "http://voce", USA, WED_2235, "richiesta", [], 1)
+    assert scritte == [(False, smmesh.scaricando("voxcpm2"))]
+
+
+async def test_servizio_bus_acceso_con_impostazioni_illeggibili(monkeypatch):
+    """main 17/12 (M1): the connector on with settings not usable -> no audio, the reason in the note, no crash."""
+    from smtrading.podcast import servizio
+
+    async def illeggibile(_s):
+        raise smmesh.ConfigIllegibile("SMMesh: impostazioni del connettore illeggibili")
+
+    monkeypatch.setattr(smmesh, "load", illeggibile)
+    monkeypatch.setattr(scheda, "leggi", lambda *a, **k: pytest.fail("nothing sent with the settings unusable"))
+    b = await servizio._voce_b(lambda: _S(), None, "http://voce", USA, WED_2235, "richiesta", [], 1)
+    assert b.audio is None and "illeggibili" in b.nota

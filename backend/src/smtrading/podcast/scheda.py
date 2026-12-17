@@ -64,7 +64,7 @@ ETA_TIMEOUT_S = 3.0  # the estimate before the work: short, its failure never st
 class VoceBNonDisponibile(Exception):
     """The voice B did not come back in time (or the bus refused it): plain Italian; the episode has no audio (no
     other voice). `eta_s`: the bus's estimate asked before the request (`stima`), when it gave one; `causa`: the
-    bus's error (`smmesh.NodoSpento`, `NessunNodo`, `ChiaveRifiutata`, `MeshError`), None when it is not the bus's."""
+    bus's error (`smmesh.NodoSpento`, `NessunNodo`, `ModelloInScaricamento`, `ChiaveRifiutata`, `MeshError`), None when it is not the bus's."""
 
     def __init__(self, message: str, eta_s: float | None = None, *,
                  causa: smmesh.MeshError | None = None) -> None:
@@ -166,7 +166,7 @@ async def leggi(http: httpx.AsyncClient, mesh: smmesh.Mesh, edizione: str, segme
         err = smmesh.failure(e)
         raise VoceBNonDisponibile(str(err), eta, causa=err) from None
     if r.status_code != 200:
-        err = smmesh.rejected(r)
+        err = smmesh.rejected(r, modello=MOTORE)
         raise VoceBNonDisponibile(str(err), eta, causa=err)
     tipo = r.headers.get("content-type", "").split(";")[0].strip().lower()
     if tipo not in WAV_TIPI or r.content[:4] != b"RIFF":

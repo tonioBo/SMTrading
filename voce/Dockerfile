@@ -50,12 +50,12 @@ COPY riferimenti ./riferimenti
 COPY pytest.ini ./
 
 RUN useradd --system --uid 10095 --home /app voce
-# VARIANTE=voxcpm: the volume of the caches (docker-compose.voxcpm.yml: torch.compile, Triton, numba), writable by the
+# The caches (docker-compose.voxcpm.yml mounts the volume voce_cache here: torch.compile, Triton, numba), writable by the
 # service's user. HOME is /app (root's): Triton and numba must not write there or in site-packages (500, 17/12). A new
 # named volume gets these folders, with their owner, from the image on its first mount.
-RUN if [ "$VARIANTE" = "voxcpm" ]; then \
-      mkdir -p /cache/inductor /cache/triton /cache/numba && chown -R voce /cache; \
-    fi
+# The folders exist in every variant (empty, a few bytes): the ENV below holds also without the compose file.
+RUN mkdir -p /cache/inductor /cache/triton /cache/numba && chown -R voce /cache
+ENV NUMBA_CACHE_DIR=/cache/numba TRITON_CACHE_DIR=/cache/triton
 USER voce
 
 ENV VOCE_MODELLO=/models/kokoro-v1.0.onnx VOCE_VOCI=/models/voices-v1.0.bin VOCE_THREADS=8

@@ -101,6 +101,8 @@ def _salute_b(e: scheda.VoceBNonDisponibile) -> str:
     model, as the local model's rounds write them), else the voice B's reason."""
     if isinstance(e.causa, smmesh.NessunNodo):
         return smmesh.nessun_nodo(scheda.MOTORE)
+    if isinstance(e.causa, smmesh.ModelloInScaricamento):
+        return smmesh.scaricando(scheda.MOTORE)
     if isinstance(e.causa, smmesh.NodoSpento):
         return smmesh.NODO_NON_RAGGIUNGIBILE
     return f"SMMesh: voce B del podcast non riuscita ({str(e)[:300]})"
@@ -120,7 +122,9 @@ async def _voce_b(sm: async_sessionmaker[AsyncSession], http: httpx.AsyncClient,
     """The episode read by the voice B through the bus SMMesh, or why not (then the episode has no audio: no other
     voice, Matteo 17/12)."""
     async with sm() as s:
-        mesh = await smmesh.load(s)
+        mesh, guasto = await smmesh.carica(s)
+    if guasto is not None:  # on, settings unusable (main M1): nothing sent, the reason on the episode
+        return EsitoB(None, guasto[:300])
     if mesh is None:
         return EsitoB(None, "bus SMMesh spento o senza chiave: la voce B passa solo dal bus")
     f = scheda.finestra(ed, now, origine)
