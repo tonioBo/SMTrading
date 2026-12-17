@@ -323,6 +323,53 @@ async def get_permission(
     )
 
 
+async def agent_portfolio_choices(session: AsyncSession, agent_id: uuid.UUID) -> list[dict]:
+    """The agent's own live portfolios (archived ones excluded), as a refusal lists them:
+    full id, name, code and permission, by name."""
+    rows = (await session.execute(
+        select(Portfolio.id, Portfolio.name, Portfolio.code, AgentPortfolio.permission)
+        .join(AgentPortfolio, AgentPortfolio.portfolio_id == Portfolio.id)
+        .where(AgentPortfolio.agent_id == agent_id,
+               Portfolio.status != PortfolioStatus.archived)
+        .order_by(Portfolio.name, Portfolio.id)
+    )).all()
+    return [{"portfolio_id": str(r.id), "name": r.name, "code": r.code,
+             "permission": r.permission} for r in rows]
+
+
+# a refusal lists at most this many of the agent's portfolios (the details stay small)
+MAX_LISTED_PORTFOLIOS = 20
+
+
+def portfolio_not_yours(portfolio_id: uuid.UUID, needed: str, mine: list[dict]) -> SMTError:
+    """FORBIDDEN for a portfolio_id that is none of the agent's portfolios (RM 14-17/12:
+    the long id retyped with its middle changed, then the same wrong id again). It lists
+    only the agent's own portfolios (`agent_portfolio_choices`): a portfolio that exists
+    but is not the agent's is answered exactly like a missing one, never named. The id is
+    never guessed or corrected here."""
+    shown, more = mine[:MAX_LISTED_PORTFOLIOS], len(mine) - MAX_LISTED_PORTFOLIOS
+    listed = "; ".join(
+        f"{p['portfolio_id']} = {p['name']}"
+        + (f" (code {p['code']}, {p['permission']})" if p.get("code")
+           else f" ({p['permission']})")
+        for p in shown)
+    if more > 0:
+        listed += f"; and {more} more (see list_portfolios)"
+    hint = (f"your portfolios: {listed}; copy the full id exactly as listed here or in "
+            "list_portfolios (do not retype it), or use the code"
+            if mine else "you have no portfolios assigned: ask the owner")
+    details: dict[str, Any] = {"portfolio_id": str(portfolio_id), "needed": needed,
+                               "your_portfolios": shown}
+    if more > 0:
+        details["more"] = more
+    return SMTError(
+        ErrorCode.FORBIDDEN,
+        f"portfolio_id {portfolio_id} does not exist or is not one of your portfolios "
+        f"(no {needed} permission); {hint}",
+        details,
+    )
+
+
 async def require_permission(
     session: AsyncSession,
     agent_id: uuid.UUID,
@@ -341,6 +388,14 @@ async def require_permission(
         )
     if have == "trade" or (have == "read" and needed == "read"):
         return
+    if have is None:
+        try:
+            mine = await agent_portfolio_choices(session, agent_id)
+        except Exception:  # the list is a hint: the refusal stays FORBIDDEN without it
+            log.warning("portfolio list for a refusal failed (agent %s)", agent_id,
+                        exc_info=True)
+        else:
+            raise portfolio_not_yours(portfolio_id, needed, mine)
     raise SMTError(
         ErrorCode.FORBIDDEN,
         f"agent has no {needed} permission on this portfolio",

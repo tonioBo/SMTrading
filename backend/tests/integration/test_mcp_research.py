@@ -52,6 +52,9 @@ async def env(mcp_server, mcp_call):
     engine = make_engine(mcp_server.db_url)
     async with AsyncSession(engine, expire_on_commit=False) as s:
         await run_seed(s)
+        # a neutral name, as in test_mcp_no_fingerprints: a refusal now lists the agent's
+        # portfolios by name (names are the admin's, warned by `name_warning`)
+        (await s.get(Portfolio, mcp_server.demo_id)).name = "Alpha"
         await s.commit()
     await engine.dispose()
     mcp_server.qs.set_quote(SYM, D(49999), D(50001), D(50000))
