@@ -35,13 +35,27 @@ RUN --mount=type=bind,source=requirements-gpu.txt,target=/tmp/requirements-gpu.t
       pip install -r /tmp/requirements-voxcpm.txt && python -c "import voxcpm, torch; print(torch.version.cuda)"; \
     elif [ "$VARIANTE" != "cpu" ]; then echo "VARIANTE must be cpu, gpu or voxcpm, not $VARIANTE" >&2; exit 1; fi
 
+# VARIANTE=voxcpm: Triton (torch.compile) builds a small C module when the model loads: without a C compiler every
+# episode was a 500 («Failed to find C compiler», prova vera 17/12). Python.h is already in the base image.
+RUN if [ "$VARIANTE" = "voxcpm" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/* \
+      && gcc --version | head -1; \
+    fi
+
 COPY app ./app
 COPY tests ./tests
+# the reference voice of «voce B» (VOCE_VOXCPM_RIFERIMENTO in docker-compose.voxcpm.yml): synthetic, designed by VoxCPM2
+# on 15/12 from the voice description (~/voce-prove-1512/out/vox_pulita_ref.wav, sample 06_c), never a real person
+COPY riferimenti ./riferimenti
 COPY pytest.ini ./
 
 RUN useradd --system --uid 10095 --home /app voce
-# VARIANTE=voxcpm: the volume of torch.compile's cache (docker-compose.voxcpm.yml), writable by the service's user
-RUN if [ "$VARIANTE" = "voxcpm" ]; then mkdir -p /cache && chown voce /cache; fi
+# VARIANTE=voxcpm: the volume of the caches (docker-compose.voxcpm.yml: torch.compile, Triton, numba), writable by the
+# service's user. HOME is /app (root's): Triton and numba must not write there or in site-packages (500, 17/12). A new
+# named volume gets these folders, with their owner, from the image on its first mount.
+RUN if [ "$VARIANTE" = "voxcpm" ]; then \
+      mkdir -p /cache/inductor /cache/triton /cache/numba && chown -R voce /cache; \
+    fi
 USER voce
 
 ENV VOCE_MODELLO=/models/kokoro-v1.0.onnx VOCE_VOCI=/models/voices-v1.0.bin VOCE_THREADS=8

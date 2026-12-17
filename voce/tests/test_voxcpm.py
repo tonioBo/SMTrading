@@ -350,3 +350,57 @@ def test_codifica_mp3_con_durata():
         r = c.post("/codifica", content=wav, headers={"content-type": "audio/wav"})
         assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg"
         assert abs(float(r.headers["x-durata-secondi"]) - 2.0) < 0.2
+
+
+# -- short pieces (prova vera 17/12: the 1.768-character «conti» paragraph in one call read wrong numbers) ----------
+
+CONTI_LUNGO = " ".join(f"Titolo numero {i}, una frazione di azione: una perdita latente di {i},{i}9 euro, meno {i},26 "
+                       f"per cento, con lo stop a {i}.0{i}0 dollari." for i in range(1, 13))
+
+
+def test_paragrafo_lungo_a_pezzi_corti_stesso_riferimento_e_seme(tmp_path):
+    rif = str(tmp_path / "voce.wav")
+    open(rif, "wb").close()
+    t, m, semi, _, _, _ = _motore(riferimento=rif)
+    assert len(CONTI_LUNGO) > 1000
+    out = t.sintetizza_episodio([CONTI_LUNGO])
+    testi = [c["text"] for c in m.chiamate]
+    assert len(testi) >= 3 and all(len(x) <= voxcpm.MAX_PEZZO for x in testi)
+    assert " ".join(testi) == CONTI_LUNGO  # whole sentences, in order, nothing lost
+    assert {c["rif"] for c in m.chiamate} == {rif}
+    assert semi == [42] * len(testi)
+    # pieces of one paragraph joined by the short pause, not the paragraph pause
+    atteso = sum(0.01 * len(x) for x in testi) + voxcpm.PAUSA_PEZZO * (len(testi) - 1)
+    assert abs(len(out[0]) / SR - atteso) < 0.01
+    assert 0 < voxcpm.PAUSA_PEZZO < voxcpm.PAUSA_PARAGRAFO
+
+
+def test_pezzi_senza_riferimento_il_primo_pezzo_fa_da_riferimento():
+    t, m, *_ = _motore(riferimento="")
+    t.riferimento = None
+    t.sintetizza_episodio([CONTI_LUNGO + "\n\nUltimo paragrafo."])
+    primo, *altri = m.chiamate
+    assert primo["text"].startswith(ISTRUZIONE) and primo["rif"] is None
+    assert len(primo["text"]) - len(ISTRUZIONE) <= voxcpm.MAX_PEZZO
+    assert len(altri) >= 3 and len({c["rif"] for c in altri}) == 1 and altri[0]["rif"] is not None
+    assert altri[-1]["text"] == "Ultimo paragrafo."
+
+
+def test_paragrafi_e_pezzi_pause_diverse(tmp_path):
+    rif = str(tmp_path / "voce.wav")
+    open(rif, "wb").close()
+    t, m, *_ = _motore(riferimento=rif)
+    out = t.sintetizza_episodio([CONTI_LUNGO + "\n\nFine."])
+    testi = [c["text"] for c in m.chiamate]
+    atteso = (sum(0.01 * len(x) for x in testi) + voxcpm.PAUSA_PEZZO * (len(testi) - 2)
+              + voxcpm.PAUSA_PARAGRAFO)
+    assert abs(len(out[0]) / SR - atteso) < 0.01
+
+
+def test_riferimento_mancante_avvisa_e_usa_la_voce_progettata(tmp_path, caplog):
+    t, m, *_ = _motore(riferimento=str(tmp_path / "non-esiste.wav"))
+    with caplog.at_level("WARNING", logger="voce.voxcpm"):
+        t.sintetizza_episodio(["Uno.", "Due."])
+    assert "non-esiste.wav" in caplog.text
+    assert m.chiamate[0]["text"] == ISTRUZIONE + "Uno." and m.chiamate[0]["rif"] is None
+    assert m.chiamate[1]["rif"] is not None  # the first paragraph's voice, as without a reference

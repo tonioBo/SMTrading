@@ -30,9 +30,15 @@ services:
       HF_HUB_OFFLINE: "1"
       # torch.compile's cache on a volume: the ~70 s compile of every load gets shorter after the first episode
       TORCHINDUCTOR_CACHE_DIR: /cache/inductor
-      # optional: a reference voice designed once and approved by ear (synthetic), for the same voice in every
-      # episode; without it each episode takes its first paragraph's voice as the reference of the others
-      # VOCE_VOXCPM_RIFERIMENTO: /cache/voce-b-riferimento.wav
+      # Triton's and numba's caches on the same volume (HOME /app is not writable by the service: without these
+      # every episode was a 500, prova vera 17/12)
+      TRITON_CACHE_DIR: /cache/triton
+      NUMBA_CACHE_DIR: /cache/numba
+      # the same voice in every episode: the synthetic reference designed by VoxCPM2 on 15/12 (sample 06_c, in the
+      # image from voce/riferimenti/; prova vera 17/12: 196-207 Hz in every segment). Another approved voice: a wav
+      # on the volume (e.g. /cache/voce-b-riferimento.wav) and this path changed. Without it each episode takes its
+      # first paragraph's voice (a different voice every episode)
+      VOCE_VOXCPM_RIFERIMENTO: /app/riferimenti/voce-b.wav
     volumes:
       - ${HOME}/.cache/huggingface:/hf:ro
       - voce_cache:/cache

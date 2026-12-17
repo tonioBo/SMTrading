@@ -5,10 +5,12 @@ model can come back on the card. Installed only in the image VARIANTE=voxcpm (re
 on by VOCE_VOXCPM=1; otherwise the service is Kokoro alone, as before.
 
 A stable voice in the episode (the designed voice changes at every call: 206/230/245 Hz between paragraphs, e16):
-- the first paragraph is generated from the voice description (the lively voice B Matteo chose);
-- a clip of it (8-15 s, cut at a pause) becomes the reference of every following paragraph of the same episode;
+- every paragraph is read in pieces of whole sentences of at most MAX_PEZZO characters (a number is never cut);
 - VOCE_VOXCPM_RIFERIMENTO (a wav of a voice designed once and approved by ear, synthetic: never a real person) is,
-  when set, the reference of every paragraph, the first included: the same voice in every episode (sample 06_c).
+  when set, the reference of every piece, the first included: the same voice in every episode (sample 06_c). The
+  voxcpm image carries the reference of 15/12 (voce/riferimenti/voce-b.wav) and docker-compose.voxcpm.yml sets it;
+- without it (or with a path that does not exist: a warning) the first piece is generated from the voice
+  description and a clip of it (8-15 s, cut at a pause) becomes the reference of every following piece.
 Every call is seeded (SEME): the same text gives the same audio.
 
 `fabbrica` builds the model (tests inject a fake: no torch, no GPU); `memoria_libera` returns the card's free bytes
@@ -25,7 +27,7 @@ from typing import Any
 
 import numpy as np
 
-from .testo import dividi
+from .testo import dividi, raggruppa
 
 log = logging.getLogger("voce.voxcpm")
 
@@ -37,8 +39,13 @@ ISTRUZIONE = ("(Voce femminile italiana di circa trentacinque anni, calda, natur
 PASSI = 30  # diffusion steps (10 by default: 30 is cleaner, e16 «Aggiornamento»)
 CFG = 2.0  # 1.5 measured flatter
 SEME = 42
-PAUSA_FRASE = 0.0  # VoxCPM2 reads a whole paragraph in one call: its own pauses between sentences
+PAUSA_FRASE = 0.0  # VoxCPM2 reads a piece of sentences in one call: its own pauses between sentences
 PAUSA_PARAGRAFO = 0.65
+# a paragraph is read in pieces of whole sentences of at most MAX_PEZZO characters (prova vera 17/12: the 1.768-character
+# «conti» paragraph in one call came out with wrong P&L and stops; in pieces of <= 350 all 29 numbers were right),
+# joined by a pause shorter than the paragraph's (0.65 s between pieces made «conti» ~30 s longer)
+MAX_PEZZO = 350
+PAUSA_PEZZO = 0.3
 RIF_MIN_S = 8.0
 RIF_MAX_S = 15.0
 RIF_SILENZIO = 0.01  # moving-average amplitude under which a frame is a pause (the cut of the reference)
@@ -149,6 +156,11 @@ class VoxCPMTTS:
         self._svuota = svuota or _svuota_cuda
         self.riferimento = riferimento if riferimento is not None else (os.environ.get("VOCE_VOXCPM_RIFERIMENTO")
                                                                         or None)
+        if self.riferimento and not os.path.isfile(self.riferimento):
+            # a wrong path must not turn every episode into a 500: the voice of the first paragraph, as without one
+            log.warning("voxcpm2: reference voice %s not found: the episode's first paragraph is the reference",
+                        self.riferimento)
+            self.riferimento = None
         self._m: Any = None
         self.sr = 48000
         self._lock = threading.Lock()
@@ -191,16 +203,18 @@ class VoxCPMTTS:
             tmp: str | None = None
             out: list[np.ndarray] = []
             p_par = np.zeros(int(PAUSA_PARAGRAFO * self.sr), dtype=np.float32)
+            p_pez = np.zeros(int(PAUSA_PEZZO * self.sr), dtype=np.float32)
             try:
                 for testo in testi:
                     parti: list[np.ndarray] = []
                     for frasi in dividi(testo or ""):
-                        par = self._genera(m, " ".join(frasi), rif)
-                        if rif is None and len(par):  # the first paragraph's voice for all the others
-                            tmp = rif = _scrivi_wav(riferimento_da(par, self.sr), self.sr)
-                        if parti:
-                            parti.append(p_par)
-                        parti.append(par)
+                        for k, pezzo in enumerate(raggruppa(frasi, MAX_PEZZO)):
+                            audio = self._genera(m, pezzo, rif)  # same reference and seed for every piece
+                            if rif is None and len(audio):  # the first piece's voice for all the others
+                                tmp = rif = _scrivi_wav(riferimento_da(audio, self.sr), self.sr)
+                            if parti:
+                                parti.append(p_pez if k else p_par)
+                            parti.append(audio)
                     voce = np.concatenate(parti).astype(np.float32) if parti else np.zeros(0, dtype=np.float32)
                     out.append(self._filtro(voce, self.sr))
             finally:

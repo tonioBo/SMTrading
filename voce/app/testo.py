@@ -57,3 +57,16 @@ def dividi(testo: str) -> list[list[str]]:
         if frasi:
             paragrafi.append(frasi)
     return paragrafi
+
+
+def raggruppa(frasi: list[str], massimo: int = 350) -> list[str]:
+    """Join consecutive sentences into pieces of at most `massimo` characters (joined by one space), in order.
+    A sentence is never cut (so neither is a number): one longer than `massimo` is a piece of its own, whole.
+    VoxCPM2 reads a long text in one call badly (prova vera 17/12: wrong numbers in a 1.768-character paragraph)."""
+    gruppi: list[str] = []
+    for f in frasi:
+        if gruppi and len(gruppi[-1]) + 1 + len(f) <= massimo:
+            gruppi[-1] = f"{gruppi[-1]} {f}"
+        else:
+            gruppi.append(f)
+    return gruppi
