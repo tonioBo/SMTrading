@@ -17,7 +17,8 @@ KEY = "smk-chiamanti-1234509876"
 A, B = "http://a:8471", "http://b:8471"
 MESH = smmesh.Mesh(url=A, key=KEY, node="DESKTOP-175KBOO", partenza=(B,))
 OK_CHAT = {"choices": [{"message": {"content": "ciao"}}]}
-TOO_LARGE = {"error": {"code": "model_too_large", "message": "600 GB", "type": "invalid_request_error"}}
+MSG_422 = "il modello richiesto (600 GB) non sta su nessuna scheda del bus"
+TOO_LARGE = {"error": {"code": "model_too_large", "message": MSG_422, "type": "invalid_request_error"}}
 WAV = b"RIFF" + b"\x00" * 400
 
 
@@ -74,7 +75,7 @@ async def test_local_model_too_large_is_a_clear_error_on_the_bus_never_asked_aga
     m = llm(nodes)
     with pytest.raises(LlmUnavailable) as e:
         await m.chat({"model": "qwen4-35b-a3b-iq3", "messages": []})
-    msg = "il modello qwen4-35b-a3b-iq3 non sta su nessuna scheda del bus"
+    msg = MSG_422  # the node's message, as it is
     assert msg in str(e.value)
     assert m.other_outcomes[smmesh.CONNECTOR] == (False, msg)
     assert nodes.calls == [f"{A}/v1/chat/completions"]  # one request, not asked again
@@ -108,7 +109,7 @@ async def test_asr_first_node_refused_goes_to_the_second():
 async def test_asr_model_too_large():
     nodes = Nodes(a=lambda r: httpx.Response(422, json=TOO_LARGE))
     a = asr(nodes)
-    with pytest.raises(AsrUnavailable, match="non sta su nessuna scheda del bus"):
+    with pytest.raises(AsrUnavailable, match=r"il modello richiesto \(600 GB\) non sta su nessuna scheda"):
         await a.trascrivi(b"RIFF", "call.mp3")
     assert len(nodes.calls) == 1
 
@@ -164,7 +165,7 @@ async def test_voice_b_model_too_large_named_and_on_the_bus():
     with pytest.raises(scheda.VoceBNonDisponibile) as e:
         await scheda.leggi(client(nodes), MESH, "usa", SEG, 7, F, clock=lambda: 1000.0)
     assert isinstance(e.value.causa, smmesh.ModelloTroppoGrande)
-    assert servizio._salute_b(e.value) == "il modello voxcpm2 non sta su nessuna scheda del bus"
+    assert servizio._salute_b(e.value) == MSG_422
 
 
 # -- the bench -----------------------------------------------------------------------------------------------------

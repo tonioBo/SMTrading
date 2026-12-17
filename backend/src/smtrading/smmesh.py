@@ -266,6 +266,16 @@ def error_code(r: httpx.Response) -> str | None:
     return str(err) if isinstance(err, str) and err else None
 
 
+def error_message(r: httpx.Response) -> str | None:
+    """The node's error message (`{"error": {"message": …}}`, at most 500 characters); None when there is none."""
+    try:
+        err = r.json().get("error")
+    except (ValueError, AttributeError):
+        return None
+    msg = err.get("message") if isinstance(err, dict) else None
+    return msg.strip()[:500] or None if isinstance(msg, str) else None
+
+
 def retry_after(r: httpx.Response) -> float:
     try:
         return max(RETRY_AFTER_MIN_S, float(r.headers.get("Retry-After", "")))
@@ -347,8 +357,8 @@ def rejected(r: httpx.Response, *, modello: str | None = None) -> MeshError:
     if r.status_code == 503 and code == "model_downloading":
         return ModelloInScaricamento(scaricando(modello or "il modello"), r.status_code, code,
                                      retry_after_s=retry_after(r))
-    if r.status_code == 422 and code == "model_too_large":
-        return ModelloTroppoGrande(troppo_grande(modello or "richiesto"), r.status_code, code)
+    if r.status_code == 422 and code == "model_too_large":  # the node's Italian message, as it is (SMMesh 17/12)
+        return ModelloTroppoGrande(error_message(r) or troppo_grande(modello or "richiesto"), r.status_code, code)
     return MeshError(f"SMMesh: HTTP {r.status_code}{f' {code}' if code else ''}", r.status_code, code)
 
 
@@ -453,7 +463,9 @@ async def prenotazione(http: httpx.AsyncClient, mesh: Mesh, *, minuti: int = LEA
 # not readable: the starting addresses only.
 
 ELENCO_KEY = "smmesh:elenco"
-ELENCO_TTL_S = 86400  # the newest list stays while the stream is down (it is where to reopen it): at most a day
+# the newest list, and every address seen in a list (`noti`), stay while the stream is down: they are where to go
+# when the PC's node is off (SMMesh 17/12: the other nodes' addresses are never written in the settings)
+ELENCO_TTL_S = 30 * 86400
 ELENCO_SILENZIO_S = 45.0  # no data nor «: ancora qui» (every 15 s) within this: the stream is cut
 ELENCO_DURATA_S = 600.0  # a stream is reopened at least this often (the connector's settings read again)
 ELENCO_RIAPRI_S = 2.0  # after a stream that ran: reopened at once (a short pause, never a tight loop)
@@ -477,11 +489,26 @@ async def elenco_salvato() -> list[str]:
         return []
     try:
         raw = await asyncio.wait_for(_redis.get(ELENCO_KEY), ELENCO_REDIS_S)
-        urls = jsonlib.loads(raw)["urls"] if raw else []
+        return _indirizzi_salvati(jsonlib.loads(raw)) if raw else []
     except Exception:  # noqa: BLE001 - Redis never stops a request: the starting addresses
         log.info("smmesh: list of nodes not readable, starting addresses only")
         return []
-    return list(_unici(urls)) if isinstance(urls, list) else []
+
+
+def _noti(body: Any) -> dict[str, float]:
+    """The addresses seen in a list within ELENCO_TTL_S: {url: last seen (epoch)}."""
+    noti = body.get("noti") if isinstance(body, dict) else None
+    if not isinstance(noti, dict):
+        return {}
+    since = time.time() - ELENCO_TTL_S
+    return {str(u): float(t) for u, t in noti.items() if isinstance(t, int | float) and t >= since}
+
+
+def _indirizzi_salvati(body: Any) -> list[str]:
+    """The newest list's addresses, then the others seen before (newest first)."""
+    urls = body.get("urls") if isinstance(body, dict) else None
+    noti = sorted(_noti(body).items(), key=lambda kv: -kv[1])
+    return list(_unici([*(urls if isinstance(urls, list) else []), *(u for u, _ in noti)]))
 
 
 async def _sleep(s: float) -> None:
@@ -532,8 +559,15 @@ class ElencoNodi:
         urls: list[str] = [url] if nodi else []  # the first node is the one this stream comes from: reached by `url`
         for n in nodi:
             urls.extend(n["urls"])
-        await self.redis.set(ELENCO_KEY, jsonlib.dumps({"urls": list(_unici(urls)), "nodi": nodi,
-                                                        "at": time.time()}), ex=ELENCO_TTL_S)
+        try:
+            raw = await self.redis.get(ELENCO_KEY)
+            noti = _noti(jsonlib.loads(raw)) if raw else {}
+        except Exception:  # noqa: BLE001 - unreadable: only this list's addresses are known
+            noti = {}
+        now = time.time()
+        noti.update({u: now for u in _unici(urls)})
+        await self.redis.set(ELENCO_KEY, jsonlib.dumps({"urls": list(_unici(urls)), "nodi": nodi, "noti": noti,
+                                                        "at": now}), ex=ELENCO_TTL_S)
         log.info("smmesh: list of nodes %s", ", ".join(n["name"] or n["id"] for n in nodi) or "empty")
 
     async def segui(self, mesh: Mesh) -> bool:

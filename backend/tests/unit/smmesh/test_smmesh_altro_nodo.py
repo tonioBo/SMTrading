@@ -155,12 +155,20 @@ async def test_nodi_and_prenotazione_go_through_the_next_node_too():
 
 # -- 422 model_too_large (rules v3) -------------------------------------------------------------------------------
 
-def test_model_too_large_is_a_clear_error_not_a_pause():
-    r = httpx.Response(422, json={"error": {"code": "model_too_large", "message": "600 GB"}})
+MSG_422 = "il modello qwen9-900b (600 GB) non sta su nessuna scheda del bus: la più grande ha 24 GB"
+
+
+def test_model_too_large_is_a_clear_error_not_a_pause_with_the_node_message_as_it_is():
+    r = httpx.Response(422, json={"error": {"code": "model_too_large", "message": MSG_422}})
     err = smmesh.rejected(r, modello="qwen9-900b")
     assert isinstance(err, smmesh.ModelloTroppoGrande) and not isinstance(err, smmesh.InAttesa)
-    assert str(err) == "il modello qwen9-900b non sta su nessuna scheda del bus"
+    assert str(err) == MSG_422  # SMMesh 17/12: the node's Italian message, shown as it is
     assert err.status == 422 and err.code == "model_too_large"
+
+
+def test_model_too_large_without_a_message_names_the_model():
+    r = httpx.Response(422, json={"error": {"code": "model_too_large"}})
+    assert str(smmesh.rejected(r, modello="qwen9-900b")) == "il modello qwen9-900b non sta su nessuna scheda del bus"
     assert smmesh.troppo_grande("x") == "il modello x non sta su nessuna scheda del bus"
 
 
@@ -223,7 +231,7 @@ async def test_the_list_is_kept_with_the_address_used_for_the_node_connected_to(
     salvato = json.loads(redis.data[smmesh.ELENCO_KEY])
     assert salvato["urls"] == [A, "http://192.168.30.7:8471", "http://192.168.30.8:8471"]
     assert [n["name"] for n in salvato["nodi"]] == ["Matteo - Fisso", "Luca - Fisso"]
-    assert redis.ttl[smmesh.ELENCO_KEY] == smmesh.ELENCO_TTL_S
+    assert redis.ttl[smmesh.ELENCO_KEY] == smmesh.ELENCO_TTL_S >= 30 * 86400  # kept long: where to go, PC off
     smmesh.install(redis)
     try:
         assert await smmesh.elenco_salvato() == [A, "http://192.168.30.7:8471", "http://192.168.30.8:8471"]
@@ -231,14 +239,37 @@ async def test_the_list_is_kept_with_the_address_used_for_the_node_connected_to(
         smmesh.install(None)
 
 
-async def test_the_newest_list_replaces_the_old_one():
+async def test_the_newest_list_first_the_addresses_seen_before_kept_after_it():
+    """SMMesh 17/12: Luca's address is never written in the settings, it comes from the list: a node gone from the
+    newest list (offline a moment) stays known, after the newest list, so that with the PC's node off there is
+    still somewhere to go."""
     redis = FakeRedis()
     nodes = Nodes(a=directory(Stream([elenco(PC, LUCA), elenco(PC)])))
     seguito = smmesh.ElencoNodi(None, redis, None)
     async with http(nodes) as h:
         seguito.http = h
         await seguito.segui(MESH)
-    assert json.loads(redis.data[smmesh.ELENCO_KEY])["urls"] == [A, "http://192.168.30.7:8471"]
+    salvato = json.loads(redis.data[smmesh.ELENCO_KEY])
+    assert salvato["urls"] == [A, "http://192.168.30.7:8471"]
+    assert set(salvato["noti"]) == {A, "http://192.168.30.7:8471", "http://192.168.30.8:8471"}
+    smmesh.install(redis)
+    try:
+        assert await smmesh.elenco_salvato() == [A, "http://192.168.30.7:8471", "http://192.168.30.8:8471"]
+    finally:
+        smmesh.install(None)
+
+
+async def test_known_addresses_older_than_the_keep_time_are_dropped(monkeypatch):
+    redis = FakeRedis()
+    now = 1_000_000_000.0
+    redis.data[smmesh.ELENCO_KEY] = json.dumps({"urls": [A], "noti": {
+        B: now - 3600, C: now - smmesh.ELENCO_TTL_S - 1}}).encode()
+    monkeypatch.setattr(smmesh.time, "time", lambda: now)
+    smmesh.install(redis)
+    try:
+        assert await smmesh.elenco_salvato() == [A, B]
+    finally:
+        smmesh.install(None)
 
 
 async def test_the_stream_is_reopened_on_the_first_node_that_answers():

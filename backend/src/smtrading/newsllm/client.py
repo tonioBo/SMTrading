@@ -352,7 +352,7 @@ class LocalLlm(DataSource):
         if mesh is not None:
             r = await self._ask_bus(body, mesh)
             if r.status_code == 422 and smmesh.error_code(r) == "model_too_large":  # rules v3: never asked again
-                msg = smmesh.troppo_grande(str(body.get("model") or self.model))
+                msg = str(smmesh.rejected(r, modello=str(body.get("model") or self.model)))
                 self.other_outcomes[smmesh.CONNECTOR] = (False, msg)
                 raise self._fail(msg)
             if r.status_code in REJECTED_STATUSES:
