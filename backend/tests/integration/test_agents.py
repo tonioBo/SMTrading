@@ -147,6 +147,40 @@ async def test_permissions(db_session, portfolio):
     assert await service.agent_portfolio_ids(db_session, agent.id) == []
 
 
+async def test_not_yours_lists_only_the_agents_live_portfolios(db_session, portfolio):
+    """A portfolio_id that is none of the agent's: FORBIDDEN as before, with the agent's
+    own live portfolios (archived left out); another agent's portfolio is never named."""
+    from smtrading.portfolios.models import Portfolio, PortfolioStatus
+
+    agent, _ = await service.create_agent(db_session, "bot")
+    mine = Portfolio(name="Mio", code="MIO")
+    gone = Portfolio(name="Archiviato", status=PortfolioStatus.archived)
+    db_session.add_all([mine, gone])
+    await db_session.flush()
+    await service.assign_portfolio(db_session, agent.id, mine.id, "read")
+    await service.assign_portfolio(db_session, agent.id, gone.id, "trade")
+    for pid in (portfolio.id, uuid.uuid4()):  # another's portfolio, a missing one
+        for needed in ("read", "trade"):
+            with pytest.raises(SMTError) as e:
+                await service.require_permission(db_session, agent.id, pid, needed)
+            assert e.value.code == ErrorCode.FORBIDDEN
+            assert f"{mine.id} = Mio" in e.value.message
+            assert "Archiviato" not in e.value.message
+            assert e.value.details == {
+                "portfolio_id": str(pid), "needed": needed,
+                "your_portfolios": [{"portfolio_id": str(mine.id), "name": "Mio",
+                                     "code": "MIO", "permission": "read"}]}
+    # its own portfolio with read only: the trade refusal is unchanged
+    with pytest.raises(SMTError) as e:
+        await service.require_permission(db_session, agent.id, mine.id, "trade")
+    assert e.value.code == ErrorCode.FORBIDDEN
+    assert e.value.message == "agent has no trade permission on this portfolio"
+    # the archived one is still NOT_FOUND
+    with pytest.raises(SMTError) as e:
+        await service.require_permission(db_session, agent.id, gone.id, "read")
+    assert e.value.code == ErrorCode.NOT_FOUND
+
+
 async def test_assign_invalid_permission(db_session, portfolio):
     agent, _ = await service.create_agent(db_session, "bot")
     with pytest.raises(SMTError) as e:
