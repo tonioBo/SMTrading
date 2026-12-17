@@ -58,9 +58,9 @@ async def run(args: argparse.Namespace, sessionmaker: async_sessionmaker[AsyncSe
             data = _read(args.file, fonti.MAX_AUDIO_BYTES)
             async with sessionmaker() as s:
                 cfg = await cc.load_asr(s)
-                mesh = await smmesh.load(s)
-            kw = {"trascrizione_asr": await AsrClient(cfg, http, redis, mesh=mesh).trascrivi(data,
-                                                                                              Path(args.file).name),
+                mesh, mesh_errore = await smmesh.carica(s)
+            asr = AsrClient(cfg, http, redis, mesh=mesh, mesh_errore=mesh_errore)
+            kw = {"trascrizione_asr": await asr.trascrivi(data, Path(args.file).name),
                   "modello_asr": cfg.model}
         elif args.testo_file:
             kw = {"testo": fonti.testo_da(_read(args.testo_file, fonti.MAX_TEXT_BYTES), "", args.testo_file)}

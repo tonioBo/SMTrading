@@ -502,16 +502,20 @@ async def quotas(session: AsyncSession, redis, now: datetime) -> dict[str, Any]:
 
 # -- Paperclip --------------------------------------------------------------------------
 
-def smmesh_section(conn: Any, *, has_key: bool) -> dict[str, Any]:
-    """The GPU's bus (SMMesh, connector `smmesh`): off (the local model on llama-swap as before), on without the
-    project's key, on with an error written by the local model's requests and status reads or by the connector's test
+def smmesh_section(conn: Any, *, has_key: bool, errore: str | None = None) -> dict[str, Any]:
+    """The GPU's bus (SMMesh, connector `smmesh`): off (the local model on llama-swap as before), on with settings
+    that cannot be used (`errore`: not decryptable, no project's key; the requests stop, never llama-swap), on with an error written by the local model's requests and status reads or by the connector's test
     (the key refused, 401/403; «nodo SMMesh non raggiungibile: richieste in attesa»; «nessun nodo disponibile per
     <modello>»: the requests wait, never llama-swap; back to ok at the node's first answer), or on. Never BAD: the
     local model waits, the trading is not touched."""
     if conn is None or not conn.enabled:
         return _section(OFF, "Bus della scheda (SMMesh) spento: il modello locale usa llama-swap", enabled=False)
+    if errore is not None:  # on, settings unusable (M1): the requests stop, never llama-swap
+        return _section(WARN, errore, [errore], enabled=True, last_error=conn.last_error)
     if not has_key:
-        msg = "SMMesh acceso senza la chiave del progetto (pagina Connettori): il modello locale usa llama-swap"
+        from smtrading import smmesh
+
+        msg = smmesh.CONFIG_SENZA_CHIAVE
         return _section(WARN, msg, [msg], enabled=True)
     if conn.health_status == "error":
         err = str(conn.last_error or "errore")
@@ -524,8 +528,8 @@ async def _smmesh(session: AsyncSession) -> dict[str, Any]:
     from smtrading import smmesh
 
     conn = await session.get(Connector, smmesh.CONNECTOR)
-    has_key = conn is not None and conn.enabled and await smmesh.load(session) is not None
-    return smmesh_section(conn, has_key=has_key)
+    mesh, errore = await smmesh.carica(session) if conn is not None and conn.enabled else (None, None)
+    return smmesh_section(conn, has_key=mesh is not None, errore=errore)
 
 
 def paperclip_reader_section(enabled: bool, state: dict[str, Any], now: datetime,

@@ -11,14 +11,17 @@ holds the card, its work stays queued and is tried again next round; «Salute de
   PC's node name, and the bench's lease when one is held. `headers(lavoro)` are a request's headers: Bearer key,
   `X-Smmesh-Priority` / `X-Smmesh-Max-Wait` from the regista's job (`priorita`, the table of the guide's sec. 3).
 - Errors: `InAttesa` (the bus cannot serve now: `NodoSpento`, connection refused or connect timeout, the node off or
-  not installed; `NessunNodo`, 503 `no_node_available`, the PC paused or out of hours: never a fallback, the
-  request waits or gives up by its class), `ChiaveRifiutata` (401/403: a configuration mistake, shown on
+  not installed; `NessunNodo`, 503 `no_node_available`, the PC paused or out of hours; `ModelloInScaricamento`, 503
+  `model_downloading`, the bus downloading a model no node has, asked again after its Retry-After: never a
+  fallback, the request waits or gives up by its class), `ChiaveRifiutata` (401/403: a configuration mistake, shown on
   «Connettori»), `MeshError` (anything else; never a fallback, sec. 5).
-- `nodo`/`carico`: the PC's node in `GET /smmesh/v1/nodes` (model loaded, answers running, requests waiting, of
-  every program).
+- `nodo`/`carico`/`vram`: the PC's node in `GET /smmesh/v1/nodes` (model loaded, answers running, requests
+  waiting, of every program; the card's memory, node 0.5.0).
 - `prenotazione`: the bench's lease of the PC's node (sec. 4: POST, PATCH every `rinnova_s`, DELETE at the end,
   errors included).
-- `load(session)`: the `Mesh` of the connector when it is on and has its key, else None.
+- `load(session)`: the `Mesh` of the connector when it is on, None when off; on with settings that cannot be used
+  (not decryptable, no key) `ConfigIllegibile`, never None (M1: no way back to llama-swap). `carica`: the same as
+  (mesh, reason).
 
 Every call has a timeout (CONNECT_TIMEOUT_S to connect: a node switched off fails at once)."""
 
@@ -50,11 +53,22 @@ TICK_S = 15.0  # a request waiting in the node's queue reports `job_tick` this o
 # the bus on, its node not taking connections: the requests wait (never llama-swap); the bus's health («attenzione»)
 NODO_NON_RAGGIUNGIBILE = "nodo SMMesh non raggiungibile: richieste in attesa"
 RIPROVA_S = 10.0  # a job that waits for the bus (chat, podcast: `aspetta_banco`) asks the node again this often
+# the connector on, its settings not usable (M1 of 16/12): an error on the bus, the requests stop, never llama-swap
+CONFIG_ILLEGGIBILE = ("SMMesh acceso ma impostazioni illeggibili (reinserisci la chiave del progetto nella pagina "
+                      "Connettori): richieste ferme, mai llama-swap")
+CONFIG_SENZA_CHIAVE = ("SMMesh acceso senza la chiave del progetto (pagina Connettori): richieste ferme, "
+                       "mai llama-swap")
 
 
 def nessun_nodo(modello: str) -> str:
     """The bus's health when the node answers 503 `no_node_available` (the PC paused or out of hours)."""
     return f"nessun nodo disponibile per {modello}"
+
+
+def scaricando(modello: str) -> str:
+    """The bus's health when the node answers 503 `model_downloading` (rules v2: no node has the model, the bus
+    downloads it)."""
+    return f"SMMesh sta scaricando {modello}"
 
 
 LEASE_MINUTES = 60
@@ -107,8 +121,23 @@ class NessunNodo(InAttesa):
     """503 `no_node_available`: no node may serve the model now (the PC paused, out of hours)."""
 
 
+class ModelloInScaricamento(InAttesa):
+    """503 `model_downloading` (rules v2, 17/12): no node has the model, the bus is downloading it; asked again
+    after `retry_after_s` (the node's Retry-After, the download's estimate, at least RETRY_AFTER_MIN_S)."""
+
+    def __init__(self, message: str, status: int | None = None, code: str | None = None, *,
+                 retry_after_s: float = RETRY_AFTER_DEFAULT_S) -> None:
+        super().__init__(message, status, code)
+        self.retry_after_s = retry_after_s
+
+
 class ChiaveRifiutata(MeshError):
     """401/403: the project's key is wrong, or the model is not allowed to the project."""
+
+
+class ConfigIllegibile(MeshError):
+    """The connector is ON but its settings cannot be used (not decryptable, the project's key missing): a
+    configuration mistake shown on the bus, never a fallback to llama-swap (M1, rules v2 «Nessun ripiego»)."""
 
 
 def priorita(lavoro: str, *, scadenza: float | None = None, now: float | None = None) -> tuple[str, int]:
@@ -212,14 +241,18 @@ def failure(e: httpx.HTTPError) -> MeshError:
     return MeshError(f"SMMesh: richiesta interrotta ({type(e).__name__})")
 
 
-def rejected(r: httpx.Response) -> MeshError:
-    """A node's answer >= 400 as an error (the caller handles the statuses it treats otherwise first)."""
+def rejected(r: httpx.Response, *, modello: str | None = None) -> MeshError:
+    """A node's answer >= 400 as an error (the caller handles the statuses it treats otherwise first); `modello`
+    names the model being downloaded (503 model_downloading)."""
     code = error_code(r)
     if r.status_code in (401, 403):
         return ChiaveRifiutata(f"SMMesh: chiave del progetto non valida o modello non permesso "
                                f"(HTTP {r.status_code})", r.status_code, code)
     if r.status_code == 503 and code == "no_node_available":
         return NessunNodo("SMMesh: nessun nodo disponibile (PC in pausa o fuori orario)", r.status_code, code)
+    if r.status_code == 503 and code == "model_downloading":
+        return ModelloInScaricamento(scaricando(modello or "il modello"), r.status_code, code,
+                                     retry_after_s=retry_after(r))
     return MeshError(f"SMMesh: HTTP {r.status_code}{f' {code}' if code else ''}", r.status_code, code)
 
 
@@ -258,6 +291,23 @@ def carico(node: dict[str, Any]) -> dict[str, Any]:
     loaded = next((str(c["loaded"]) for c in cards if c.get("loaded")), None)
     return {"caricato": loaded, "in_corso": sum(int(c.get("running") or 0) for c in cards),
             "in_coda": sum(int(c.get("waiting") or 0) for c in cards)}
+
+
+def vram(node: dict[str, Any], modello: str) -> dict[str, Any] | None:
+    """The VRAM of `modello` on the PC's node (node 0.5.0, `smbus/docs/smtrading.md`: `cards[].vram_used_mb`,
+    `vram_total_mb`, `vram_other_mb`, the memory used by programs that are not engines): {totale (MiB: used less
+    other), strati (None: the node does not say), scheda_mib}, as `LocalLlm.vram_mib` gives it from llama-swap's log.
+    None when no card has the model loaded or the node does not read the card (no NVIDIA)."""
+    for c in node.get("cards") or []:
+        if not isinstance(c, dict) or c.get("loaded") != modello:
+            continue
+        used, total, other = c.get("vram_used_mb"), c.get("vram_total_mb"), c.get("vram_other_mb")
+        if not isinstance(used, int | float) or isinstance(used, bool):
+            return None
+        other = other if isinstance(other, int | float) and not isinstance(other, bool) and other >= 0 else 0
+        return {"totale": max(0, round(used - other)), "strati": None,
+                "scheda_mib": round(total) if isinstance(total, int | float) and not isinstance(total, bool) else None}
+    return None
 
 
 @contextlib.asynccontextmanager
@@ -306,22 +356,35 @@ async def prenotazione(http: httpx.AsyncClient, mesh: Mesh, *, minuti: int = LEA
 
 
 async def load(session: Any) -> Mesh | None:
-    """The node to use: the connector on and with its key; None otherwise (and on any error reading it: everything
-    goes as before)."""
+    """The node to use when the connector is on; None when it is off (llama-swap and the regista as before).
+    On, its settings must be usable: not decryptable or without the project's key is ConfigIllegibile, never None
+    (M1: that None would send the traffic back to llama-swap). A database error reading the row propagates (the
+    caller cannot know whether the bus is on)."""
+    from smtrading.connectors import service
     from smtrading.connectors.models import Connector
-    from smtrading.connectors.service import get_connector_config
 
-    try:
-        conn = await session.get(Connector, CONNECTOR)
-        if conn is None or not conn.enabled:
-            return None
-        mesh = Mesh.of_connector(await get_connector_config(session, CONNECTOR))
-        if mesh is not None:
-            register_secret(mesh.key)  # masked in every log text of the process, whatever logs it
-        return mesh
-    except Exception:
-        log.warning("smmesh: settings unreadable, the bus is not used", exc_info=True)
+    conn = await session.get(Connector, CONNECTOR)
+    if conn is None or not conn.enabled:
         return None
+    try:
+        config = await service.get_connector_config(session, CONNECTOR)
+    except Exception as e:  # noqa: BLE001 - the key not decryptable (another master key, a damaged row)
+        log.warning("smmesh: on, settings unreadable (%s): requests stopped, never llama-swap", type(e).__name__)
+        raise ConfigIllegibile(CONFIG_ILLEGGIBILE) from None
+    mesh = Mesh.of_connector(config if isinstance(config, dict) else None)
+    if mesh is None:
+        raise ConfigIllegibile(CONFIG_SENZA_CHIAVE)
+    register_secret(mesh.key)  # masked in every log text of the process, whatever logs it
+    return mesh
+
+
+async def carica(session: Any) -> tuple[Mesh | None, str | None]:
+    """`load` as (mesh, None), or (None, the reason) when the connector is on and its settings cannot be used: the
+    caller must not use llama-swap then."""
+    try:
+        return await load(session), None
+    except ConfigIllegibile as e:
+        return None, str(e)
 
 
 @register

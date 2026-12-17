@@ -87,6 +87,22 @@ def test_no_node_available_is_a_pause_not_a_plain_error():
     assert smmesh.nessun_nodo("qwen3-14b") == "nessun nodo disponibile per qwen3-14b"
 
 
+def test_model_downloading_is_a_pause_with_its_retry_after():
+    """503 model_downloading (rules v2): no node has the model, the bus downloads it; a pause like
+    no_node_available, asked again after Retry-After (the download's estimate, at least RETRY_AFTER_MIN_S)."""
+    r = httpx.Response(503, headers={"Retry-After": "120"},
+                       json={"error": {"code": "model_downloading", "message": "downloading"}})
+    err = smmesh.rejected(r, modello="qwen3.5:4b")
+    assert isinstance(err, smmesh.ModelloInScaricamento) and isinstance(err, smmesh.InAttesa)
+    assert not isinstance(err, smmesh.NessunNodo)
+    assert err.status == 503 and err.code == "model_downloading" and err.retry_after_s == 120.0
+    assert str(err) == "SMMesh sta scaricando qwen3.5:4b"
+    zero = smmesh.rejected(httpx.Response(503, headers={"Retry-After": "0"},
+                                          json={"error": {"code": "model_downloading"}}))
+    assert zero.retry_after_s == smmesh.RETRY_AFTER_MIN_S and str(zero) == "SMMesh sta scaricando il modello"
+    assert smmesh.scaricando("qwen3-14b") == "SMMesh sta scaricando qwen3-14b"
+
+
 def test_retry_after():
     assert smmesh.retry_after(httpx.Response(429, headers={"Retry-After": "7"})) == 7.0
     assert smmesh.retry_after(httpx.Response(429)) == smmesh.RETRY_AFTER_DEFAULT_S

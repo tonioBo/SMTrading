@@ -37,9 +37,10 @@ async def test_born_off_and_the_local_model_unchanged(db_session):
     prep = await llm.prepare(db_session, "classificazione")
     assert "smmesh" not in prep.config
     assert await smmesh.load(db_session) is None
-    # on without the key: still off
+    # on without the key (M1, 17/12): the bus broken, never llama-swap
     await update_connector(db_session, "smmesh", enabled=True)
-    assert "smmesh" not in (await llm.prepare(db_session, "classificazione")).config
+    prep = await llm.prepare(db_session, "classificazione")
+    assert prep.config["smmesh"] == {"errore": smmesh.CONFIG_SENZA_CHIAVE}
 
 
 async def test_on_with_the_key_every_job_goes_to_the_node(db_session):
@@ -103,7 +104,7 @@ async def test_wrong_key_is_written_on_the_bus_connector(fresh_db, redis_url, mo
         await engine.dispose()
 
 
-@pytest.mark.parametrize("down", ["refused", "no_node_available"])
+@pytest.mark.parametrize("down", ["refused", "no_node_available", "model_downloading"])
 async def test_node_unreachable_never_falls_back_and_marks_the_bus_attention(fresh_db, redis_url, monkeypatch, down):
     """Bus on, the node not taking connections or answering 503 no_node_available (16/12 23:05): never llama-swap nor
     the regista; the round gives up as with the regista's bench (GpuOccupata through the gateway), the local model's
@@ -136,6 +137,9 @@ async def test_node_unreachable_never_falls_back_and_marks_the_bus_attention(fre
         if not node_up:
             if down == "refused":
                 raise httpx.ConnectError("refused")
+            if down == "model_downloading":
+                return httpx.Response(503, headers={"Retry-After": "120"},
+                                      json={"error": {"code": "model_downloading", "message": "downloading"}})
             return httpx.Response(503, json={"error": {"code": "no_node_available", "message": "paused"}})
         return httpx.Response(200, json=answer)
 
@@ -159,8 +163,10 @@ async def test_node_unreachable_never_falls_back_and_marks_the_bus_attention(fre
             assert (await s.get(Connector, "local_llm")).health_status == before  # left alone
             health = await _smmesh(s)
         assert health["status"] == WARN
-        assert health["summary"] == ("nodo SMMesh non raggiungibile: richieste in attesa" if down == "refused"
-                                     else "SMMesh: nessun nodo disponibile per qwen3-4b-instruct-2507")
+        assert health["summary"] == {
+            "refused": "nodo SMMesh non raggiungibile: richieste in attesa",
+            "no_node_available": "SMMesh: nessun nodo disponibile per qwen3-4b-instruct-2507",
+            "model_downloading": "SMMesh sta scaricando qwen3-4b-instruct-2507"}[down]
 
         node_up = True  # the node back: the next request goes through it and the bus is ok again
         async with gateway.use_source(prep, sm, redis) as src:
@@ -172,3 +178,54 @@ async def test_node_unreachable_never_falls_back_and_marks_the_bus_attention(fre
         await redis.aclose()
         await engine.dispose()
 
+
+
+async def test_on_with_settings_not_decryptable_is_an_error_never_llama_swap(fresh_db, redis_url, monkeypatch):
+    """M1 (17/12): the connector on, its settings encrypted with another master key (not decryptable): the local
+    model's round fails with nothing sent (never llama-swap, never the node), the bus's health is «error» with the
+    reason, «Salute del sistema» «attenzione»; switched off, llama-swap as before."""
+    from redis.asyncio import Redis
+
+    from smtrading.admin.system_health import OFF, WARN, _smmesh
+
+    engine = make_engine(fresh_db)
+    sm = async_sessionmaker(engine, expire_on_commit=False)
+    redis = Redis.from_url(redis_url)
+    calls = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        calls.append(str(r.url))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ciao"}}]})
+
+    monkeypatch.setattr(gateway, "client_factory", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    try:
+        async with sm() as s:
+            await llm.save_switches(s, {"modello": True})
+            await update_connector(s, "smmesh", enabled=True, config={"project_key": KEY})
+            await s.commit()
+        monkeypatch.setenv("SMT_MASTER_KEY", "un-altra-master-key")  # the stored settings no longer decrypt
+        get_settings.cache_clear()
+        async with sm() as s:
+            prep = await llm.prepare(s, "classificazione")
+        assert prep.config["smmesh"] == {"errore": smmesh.CONFIG_ILLEGGIBILE}
+        with pytest.raises(SMTError) as e:
+            async with gateway.use_source(prep, sm, redis) as src:
+                await src.chat({"model": "qwen3-4b-instruct-2507", "messages": []})
+        assert smmesh.CONFIG_ILLEGGIBILE in str(e.value.message)
+        assert calls == []  # neither llama-swap nor the node
+        async with sm() as s:
+            bus = await s.get(Connector, "smmesh")
+            assert bus.health_status == "error" and bus.last_error == smmesh.CONFIG_ILLEGGIBILE
+            health = await _smmesh(s)
+        assert health["status"] == WARN and health["summary"] == smmesh.CONFIG_ILLEGGIBILE
+
+        async with sm() as s:  # switched off: llama-swap as before
+            await update_connector(s, "smmesh", enabled=False)
+            await s.commit()
+        async with sm() as s:
+            prep = await llm.prepare(s, "classificazione")
+            assert (await _smmesh(s))["status"] == OFF
+        assert "smmesh" not in prep.config
+    finally:
+        await redis.aclose()
+        await engine.dispose()

@@ -990,6 +990,8 @@ async def _bus(sessionmaker: async_sessionmaker[AsyncSession]) -> smmesh.Mesh | 
     async with sessionmaker() as session:
         try:
             return await smmesh.load(session)
+        except smmesh.ConfigIllegibile as e:  # on and unusable: the bench does not start (never the regista)
+            raise newsllm_regista.BancoOccupato(f"{e}: il banco non parte") from None
         finally:
             await session.rollback()
 
@@ -1015,8 +1017,8 @@ async def run_newsllm_valuta(
     def emit(report: dict) -> None:
         print(json.dumps(report, ensure_ascii=False), file=out, flush=True)
 
-    mesh = await _bus(sessionmaker)  # the bus: the node's lease instead of the regista's bench
     try:
+        mesh = await _bus(sessionmaker)  # the bus: the node's lease instead of the regista's bench
         async with smmesh.banco(redis, http, mesh, "newsllm-valuta") as leased, sessionmaker() as session:
             try:
                 reports = await newsllm_valuta.evaluate_many(
@@ -1089,8 +1091,8 @@ async def run_modelli_valuta(
     def progress(model: str, uso: str) -> None:
         print(f"modelli-valuta: {model} → {uso}", file=sys.stderr, flush=True)
 
-    mesh = await _bus(sessionmaker)  # the bus: the node's lease instead of the regista's bench
     try:
+        mesh = await _bus(sessionmaker)  # the bus: the node's lease instead of the regista's bench
         async with smmesh.banco(redis, http, mesh, "modelli-valuta") as leased, sessionmaker() as session:
             try:
                 base_url, _, _ = await newsllm_settings.model_config(session)

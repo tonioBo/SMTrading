@@ -278,9 +278,14 @@ async def test_cli_passes_the_stop_to_the_context(monkeypatch, argv, atteso):
         async def rollback(self):
             pass
 
+    async def no_bus(sessionmaker):
+        return None
+
     monkeypatch.setattr(dati, "DbFonte", FakeFonte)
     monkeypatch.setattr(cli.newsllm_settings, "model_config", model_config)
     monkeypatch.setattr(cli.banco_prove, "esegui", esegui)
+    # the GPU's bus off (a fake session cannot be read: smmesh.load no longer hides a failed read, M1 17/12)
+    monkeypatch.setattr(cli, "_bus", no_bus)
     async with httpx.AsyncClient() as http:
         code, _ = await cli.run_modelli_valuta(parse(*argv), lambda: Session(), http, now=FINO_A)
     assert code == 0 and seen["stop_dopo"] == atteso

@@ -93,14 +93,16 @@ async def test_transcription_on_another_server_stays_there():
     assert str(calls[0].url) == "http://altro:9000/v1/audio/transcriptions"
 
 
-async def test_bench_chat_carries_the_lease_and_the_vram_is_not_available():
+async def test_bench_chat_carries_the_lease_and_the_vram_from_the_node():
     c, calls = ctx(lambda r: httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]}))
     src = LocalLlm({"base_url": SWAP, "model": "m", "lavoro": "banco", **c.llm_bus()}, c.http)
     text, _ = await src.chat({"model": "m", "messages": []})
     assert text == "ok" and calls[-1].headers["x-smmesh-lease"] == "l-7"
     assert str(calls[-1].url) == f"{NODE}/v1/chat/completions"
     n = len(calls)
-    assert await src.vram_mib() is None and len(calls) == n  # nobody asked: «n.d.»
+    # the node does not list the PC here: «n.d.», asked only to the node (never llama-swap's /logs)
+    assert await src.vram_mib() is None
+    assert [str(r.url) for r in calls[n:]] == [f"{NODE}/smmesh/v1/nodes"]
 
 
 async def test_bench_chat_node_off_never_asks_llama_swap():

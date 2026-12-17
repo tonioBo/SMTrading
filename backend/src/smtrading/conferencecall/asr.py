@@ -12,8 +12,9 @@ sends audio (`/health`, then `/v1/models`).
 The bus (SMMesh, `mesh`: the connector `smmesh` on with its key, `smmesh.load`): the transcription goes ONLY to the
 PC's node (same multipart, the project's key, `normale` / 900 s, no regista turn), NEVER back to `base_url` and the
 regista (owner's decision of 16/12 23:05): the node not taking the connection is AsrUnavailable as any other answer
-of the node (503 queue_timeout / no_node_available, 401/403, 429): the call stays queued and the job retries after
-its pause. With the bus on, the client is «configurato» without a `base_url` too. `stato` reads only the node's
+of the node (503 queue_timeout / no_node_available / model_downloading, 401/403, 429): the call stays queued and
+the job retries after its pause. The bus on with settings that cannot be used (`mesh_errore`, M1): AsrUnavailable,
+nothing sent. With the bus on, the client is «configurato» without a `base_url` too. `stato` reads only the node's
 `/v1/models` (the model listed; the node not reachable: «non disponibile», never `base_url`)."""
 
 from dataclasses import dataclass
@@ -59,15 +60,17 @@ class AsrConfig:
 
 class AsrClient:
     def __init__(self, config: AsrConfig, http: httpx.AsyncClient, redis: Any = None,
-                 mesh: smmesh.Mesh | None = None) -> None:
+                 mesh: smmesh.Mesh | None = None, mesh_errore: str | None = None) -> None:
         self.config = config
         self.http = http
         self.redis = redis
         self.mesh = mesh
+        # the bus on with its settings unusable (`smmesh.carica`, M1): nothing is sent, never `base_url`
+        self.mesh_errore = mesh_errore
 
     @property
     def configurato(self) -> bool:
-        return self.config.base_url is not None or self.mesh is not None
+        return self.config.base_url is not None or self.mesh is not None or self.mesh_errore is not None
 
     async def _via_bus(self, mesh: smmesh.Mesh, data: dict[str, str], filename: str, audio: bytes) -> httpx.Response:
         """The node's answer (200 only); AsrUnavailable otherwise (the node not reachable included: never a
@@ -85,11 +88,13 @@ class AsrClient:
             raise AsrUnavailable(f"riconoscimento vocale: {err}") from None
         if r.status_code < 400:
             return r
-        err = smmesh.rejected(r)
+        err = smmesh.rejected(r, modello=self.config.model)
         if err.code == "queue_timeout":
             raise AsrUnavailable("riconoscimento vocale: attesa in coda scaduta su SMMesh")
         if err.code == "no_node_available":
             raise AsrUnavailable("riconoscimento vocale: PC in pausa o fuori orario su SMMesh")
+        if isinstance(err, smmesh.ModelloInScaricamento):  # the call stays queued, tried again next round
+            raise AsrUnavailable(f"riconoscimento vocale: {err}")
         if r.status_code == 429:
             raise AsrUnavailable("riconoscimento vocale: limite di richieste del progetto su SMMesh, riprova più tardi")
         raise AsrUnavailable(f"riconoscimento vocale: {err}")
@@ -98,6 +103,8 @@ class AsrClient:
         """The transcript's text."""
         if not self.configurato:
             raise AsrUnavailable("riconoscimento vocale non configurato")
+        if self.mesh_errore is not None:
+            raise AsrUnavailable(f"riconoscimento vocale: {self.mesh_errore}")
         data = {"model": self.config.model, "response_format": "json"}
         if language:
             data["language"] = language
@@ -133,6 +140,8 @@ class AsrClient:
         """{configurato, disponibile, errore}; never raises."""
         if not self.configurato:
             return {"configurato": False, "disponibile": False, "errore": "non configurato"}
+        if self.mesh_errore is not None:
+            return {"configurato": True, "disponibile": False, "errore": self.mesh_errore}
         if self.mesh is not None:  # only the node, never base_url
             return await self._stato_bus(self.mesh)
         errore = None
