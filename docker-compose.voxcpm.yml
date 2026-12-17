@@ -1,5 +1,6 @@
 # «voce» with VoxCPM2 «voce B» (E16, Matteo 15/12) on the NVIDIA card, Kokoro on the CPU as the fallback.
-# PREPARED 16/12, NOT built nor started. Not active unless named explicitly:
+# PREPARED 16/12; 17/12 built only as the test image smtrading-voce:voxcpm-prova, never started. Not active unless
+# named explicitly:
 #   docker compose -f docker-compose.yml -f docker-compose.voxcpm.yml build voce      (image ~8 GB more: torch)
 #   docker compose -f docker-compose.yml -f docker-compose.voxcpm.yml up -d voce
 # Back to the CPU image: docker compose up -d voce

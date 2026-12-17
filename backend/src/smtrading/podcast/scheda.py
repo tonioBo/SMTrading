@@ -23,8 +23,9 @@ ETA (contract SMMesh 17/12, an estimate to show and record, not a promise; it ne
   `VoceB.eta_risposta_s` (row: `voce_eta_risposta_s`).
 
 Deadlines (`finestra`): the scheduled episode must leave room for Kokoro before the edition's `limite`
-(MARGINE_KOKORO, now only a margin for the mix and the send): the voice B must be back by `voce_entro` (the
-request's timeout); its wait in the node's queue
+(MARGINE_KOKORO, now only a margin for the mix and the send): the voice B should be back by `voce_entro`, but the
+request reads at least 15 minutes (smmesh.lettura_s, Matteo 17/12: an episode started before the limite is sent
+whenever it comes); its wait in the node's queue
 (X-Smmesh-Max-Wait) ends at `turno_entro`, early enough for VoxCPM2 to finish (DURATA_VOX). Wall Street: queue by
 22:43, voice by 22:49, limite 22:55; Europa: 19:48 / 19:54. An episode asked by hand has FINESTRA_RICHIESTA from now."""
 
@@ -62,11 +63,14 @@ ETA_TIMEOUT_S = 3.0  # the estimate before the work: short, its failure never st
 
 class VoceBNonDisponibile(Exception):
     """The voice B did not come back in time (or the bus refused it): plain Italian; the episode has no audio (no
-    other voice). `eta_s`: the bus's estimate asked before the request (`stima`), when it gave one."""
+    other voice). `eta_s`: the bus's estimate asked before the request (`stima`), when it gave one; `causa`: the
+    bus's error (`smmesh.NodoSpento`, `NessunNodo`, `ChiaveRifiutata`, `MeshError`), None when it is not the bus's."""
 
-    def __init__(self, message: str, eta_s: float | None = None) -> None:
+    def __init__(self, message: str, eta_s: float | None = None, *,
+                 causa: smmesh.MeshError | None = None) -> None:
         super().__init__(message)
         self.eta_s = eta_s
+        self.causa = causa
 
 
 class TroppoTardi(VoceBNonDisponibile):
@@ -152,13 +156,18 @@ async def leggi(http: httpx.AsyncClient, mesh: smmesh.Mesh, edizione: str, segme
     resto = f.voce_entro - clock()  # the estimate took up to ETA_TIMEOUT_S
     if resto <= 0:
         raise TroppoTardi("troppo tardi per la voce B", eta)
+    # read at least smmesh.LETTURA_LUNGA_S (15 min, Matteo 17/12; SMMesh 16/12: a shorter read cuts a long answer):
+    # the episode started before the limite is sent whenever it comes, the Max-Wait header still ends at turno_entro
+    lettura = smmesh.lettura_s(LAVORO, resto, 0)
     try:
         r = await http.post(f"{mesh.url}{PERCORSO}", json=corpo(edizione, segmenti, seed), headers=headers,
-                            timeout=httpx.Timeout(resto, connect=smmesh.CONNECT_TIMEOUT_S))
+                            timeout=httpx.Timeout(lettura, connect=smmesh.CONNECT_TIMEOUT_S))
     except httpx.HTTPError as e:  # never the URL nor the key
-        raise VoceBNonDisponibile(str(smmesh.failure(e)), eta) from None
+        err = smmesh.failure(e)
+        raise VoceBNonDisponibile(str(err), eta, causa=err) from None
     if r.status_code != 200:
-        raise VoceBNonDisponibile(str(smmesh.rejected(r)), eta)
+        err = smmesh.rejected(r)
+        raise VoceBNonDisponibile(str(err), eta, causa=err)
     tipo = r.headers.get("content-type", "").split(";")[0].strip().lower()
     if tipo not in WAV_TIPI or r.content[:4] != b"RIFF":
         raise VoceBNonDisponibile("SMMesh: risposta senza audio WAV", eta)

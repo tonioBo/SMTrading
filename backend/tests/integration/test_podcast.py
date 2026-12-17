@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from test_admin_users import env  # noqa: F401
 
+from smtrading import smmesh
 from smtrading.common.db import make_engine
 from smtrading.jobs.runs import job_done
 from smtrading.newsllm import settings as gpu_settings
@@ -210,7 +211,9 @@ async def test_voce_b_through_the_bus(maker, monkeypatch):
     assert ep.narrazione["voce"] == "voxcpm2" and "voce_nota" not in ep.narrazione
     assert ep.narrazione["voce_eta_s"] == 240 and ep.narrazione["voce_eta_risposta_s"] == 290
     assert ep.narrazione["voce_nodo"] == "DESKTOP-175KBOO"
-    assert ep.segmenti_s == {"apertura": 31.0} and ep.audio == MP3_B
+    assert ep.segmenti_s == {"apertura": 31.0} and ep.audio_bytes == len(MP3_B)
+    async with maker() as s:  # `audio` is deferred: read it in a session
+        assert await s.scalar(select(PodcastEpisode.audio).where(PodcastEpisode.id == ep.id)) == MP3_B
     assert await _system_alerts(maker) == []
     assert (await _bus_health(maker))[0] == "ok"
 
@@ -226,7 +229,7 @@ async def test_voce_b_bus_fails_no_kokoro_last_call_text_and_alert(maker, monkey
         esito = await servizio.genera(maker, None, None, http, USA, WED_2235, invia=True, origine="programma")
     assert kokoro.call_count == 0 and esito.stato == "errore" and "vram_insufficient" in esito.errore
     ep = (await _rows(maker, PodcastEpisode))[-1]
-    assert ep.stato == "errore" and ep.audio is None
+    assert ep.stato == "errore" and ep.audio_bytes is None
     assert ep.narrazione["voce"] == "voxcpm2" and "503" in ep.narrazione["voce_nota"]
     assert ep.narrazione["voce_eta_s"] == 600
     out = [r for r in await _rows(maker, TelegramOutbox) if r.category != "system"]
@@ -244,7 +247,7 @@ async def test_voce_b_node_off_first_attempt_nothing_sent_no_alert(maker, monkey
     retries; the bus «attenzione»."""
     await _voce_b(maker, True)
     monkeypatch.setattr(servizio, "_orologio", lambda: WED_2235.timestamp())
-    eta, sp = _bus(httpx.ConnectError("refused"), eta_s=None)
+    _eta, sp = _bus(httpx.ConnectError("refused"), eta_s=None)
     kokoro = _kokoro_never()
     async with httpx.AsyncClient() as http:
         esito = await servizio.genera(maker, None, None, http, USA, WED_2235, invia=True, origine="programma",
@@ -253,7 +256,7 @@ async def test_voce_b_node_off_first_attempt_nothing_sent_no_alert(maker, monkey
     assert await _rows(maker, TelegramOutbox) == []
     ep = (await _rows(maker, PodcastEpisode))[-1]
     assert "nodo spento" in ep.narrazione["voce_nota"] and "voce_eta_s" not in ep.narrazione
-    assert (await _bus_health(maker))[0] == "error"
+    assert await _bus_health(maker) == ("error", smmesh.NODO_NON_RAGGIUNGIBILE)  # main's words for a pause
 
 
 @respx.mock

@@ -96,13 +96,22 @@ class EsitoB:
     nodo: str | None = None  # X-Smmesh-Node on the bus's answer
 
 
+def _salute_b(e: scheda.VoceBNonDisponibile) -> str:
+    """The bus's health after a failed voice B: main's words for a pause (node not reachable, no node for the
+    model, as the local model's rounds write them), else the voice B's reason."""
+    if isinstance(e.causa, smmesh.NessunNodo):
+        return smmesh.nessun_nodo(scheda.MOTORE)
+    if isinstance(e.causa, smmesh.NodoSpento):
+        return smmesh.NODO_NON_RAGGIUNGIBILE
+    return f"SMMesh: voce B del podcast non riuscita ({str(e)[:300]})"
+
+
 async def _segna_bus(sm: async_sessionmaker[AsyncSession], ok: bool, nota: str | None) -> None:
-    """The bus's health on «Salute del sistema» (section SMMesh): «attenzione» with the voice B's reason."""
+    """The bus's health on «Salute del sistema» (section SMMesh): «attenzione» with `nota` (`_salute_b`)."""
     try:
         async with sm() as s, s.begin():
-            await record_health(s, smmesh.CONNECTOR, ok,
-                                None if ok else f"SMMesh: voce B del podcast non riuscita ({nota})")
-    except Exception:  # noqa: BLE001 - the health is a sign, never the episode's end
+            await record_health(s, smmesh.CONNECTOR, ok, None if ok else nota)
+    except Exception:  # the health is a sign, never the episode's end
         log.warning("podcast: SMMesh health not written", exc_info=True)
 
 
@@ -120,9 +129,9 @@ async def _voce_b(sm: async_sessionmaker[AsyncSession], http: httpx.AsyncClient,
     except scheda.VoceBNonDisponibile as e:
         log.warning("podcast %s: voice B not read, no audio (%s)", ed.codice, e)
         if not isinstance(e, scheda.TroppoTardi):
-            await _segna_bus(sm, False, str(e)[:300])
+            await _segna_bus(sm, False, _salute_b(e))
         return EsitoB(None, str(e)[:300], e.eta_s)
-    except Exception as e:  # noqa: BLE001 - whatever breaks, the episode's row says why
+    except Exception as e:  # whatever breaks, the episode's row says why
         log.warning("podcast %s: voice B failed, no audio", ed.codice, exc_info=True)
         return EsitoB(None, f"voce B non riuscita ({type(e).__name__})")
     if b.eta_risposta_s is not None:

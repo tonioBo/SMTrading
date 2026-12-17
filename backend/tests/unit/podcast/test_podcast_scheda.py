@@ -188,3 +188,61 @@ def test_avviso_chiaro():
     t = servizio._avviso_b(USA, datetime(2026, 12, 9).date(), "SMMesh: HTTP 503 queue_timeout", 600, True)
     assert "Wall Street del 09/12" in t and "HTTP 503 queue_timeout" in t and "pronta tra ~10 min" in t
     assert "Nessun ripiego" in t and "riassunto scritto" in t
+
+
+async def test_lettura_almeno_15_minuti():
+    """Matteo 17/12 + SMMesh 16/12: a read timeout under 15 min cuts a long answer; the podcast (class «fondo») reads
+    at least smmesh.LETTURA_LUNGA_S even when its window is shorter (the episode started before the limite is sent
+    whenever it comes)."""
+    seen: list[dict] = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        if r.url.path == "/v1/audio/speech":
+            seen.append(r.extensions["timeout"])
+            return _ok()
+        return httpx.Response(200, json={"eta_s": 60})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    await scheda.leggi(http, MESH, "usa", SEGMENTI, 7, F, clock=lambda: 1500.0)  # 460 s left in the window
+    assert seen[0]["read"] >= smmesh.LETTURA_LUNGA_S == 900.0
+    assert seen[0]["connect"] == smmesh.CONNECT_TIMEOUT_S
+
+
+@pytest.mark.parametrize("errore, causa", [
+    (httpx.ConnectError("refused"), smmesh.NodoSpento),
+    (httpx.Response(503, json={"error": {"code": "no_node_available"}}), smmesh.NessunNodo),
+    (httpx.Response(401, json={"error": {"code": "unauthorized"}}), smmesh.ChiaveRifiutata),
+])
+async def test_causa_del_bus_nell_errore(errore, causa):
+    http, _ = _bus(errore)
+    with pytest.raises(scheda.VoceBNonDisponibile) as e:
+        await scheda.leggi(http, MESH, "usa", SEGMENTI, 7, F, clock=lambda: 1000.0)
+    assert isinstance(e.value.causa, causa)
+
+
+@pytest.mark.parametrize("causa, salute", [
+    (smmesh.NodoSpento("x"), smmesh.NODO_NON_RAGGIUNGIBILE),
+    (smmesh.NessunNodo("x"), smmesh.nessun_nodo("voxcpm2")),
+    (None, "SMMesh: voce B del podcast non riuscita (SMMesh: HTTP 503 queue_timeout)"),
+])
+async def test_salute_del_bus_come_in_main(monkeypatch, causa, salute):
+    """The bus's health written by the voice B uses main's words for a pause (node not reachable, no node)."""
+    from smtrading.podcast import servizio
+
+    async def mesh(_s):
+        return MESH
+
+    async def ko(*a, **k):
+        raise scheda.VoceBNonDisponibile("SMMesh: HTTP 503 queue_timeout", causa=causa)
+
+    scritte: list = []
+
+    async def segna(_sm, ok, nota):
+        scritte.append((ok, nota))
+
+    monkeypatch.setattr(smmesh, "load", mesh)
+    monkeypatch.setattr(scheda, "leggi", ko)
+    monkeypatch.setattr(servizio, "_segna_bus", segna)
+    b = await servizio._voce_b(lambda: _S(), None, "http://voce", USA, WED_2235, "richiesta", [], 1)
+    assert b.audio is None and b.nota == "SMMesh: HTTP 503 queue_timeout"
+    assert scritte == [(False, salute)]

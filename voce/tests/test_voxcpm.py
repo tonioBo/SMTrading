@@ -4,6 +4,8 @@ import re
 
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
+
 from app import mix, voxcpm
 from app.server import crea_app, stato
 from app.voxcpm import (
@@ -14,7 +16,6 @@ from app.voxcpm import (
     filtra_b,
     riferimento_da,
 )
-from fastapi.testclient import TestClient
 
 from .conftest import FintaTTS, richiede_ffmpeg
 
