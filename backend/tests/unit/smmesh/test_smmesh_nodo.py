@@ -76,6 +76,17 @@ def test_error_code_of_the_node():
     assert smmesh.error_code(httpx.Response(503, json={"error": "no_node_available"})) == "no_node_available"
 
 
+def test_no_node_available_is_a_pause_not_a_plain_error():
+    r = httpx.Response(503, json={"error": {"code": "no_node_available", "message": "paused"}})
+    err = smmesh.rejected(r)
+    assert isinstance(err, smmesh.NessunNodo) and isinstance(err, smmesh.InAttesa)
+    assert err.status == 503 and err.code == "no_node_available"
+    assert isinstance(smmesh.failure(httpx.ConnectError("x")), smmesh.InAttesa)
+    queue = smmesh.rejected(httpx.Response(503, json={"error": {"code": "queue_timeout"}}))
+    assert not isinstance(queue, smmesh.InAttesa)
+    assert smmesh.nessun_nodo("qwen3-14b") == "nessun nodo disponibile per qwen3-14b"
+
+
 def test_retry_after():
     assert smmesh.retry_after(httpx.Response(429, headers={"Retry-After": "7"})) == 7.0
     assert smmesh.retry_after(httpx.Response(429)) == smmesh.RETRY_AFTER_DEFAULT_S
@@ -275,16 +286,27 @@ async def test_banco_with_the_bus_holds_the_node_not_the_regista(regista_banco):
     assert regista_banco == []
 
 
-async def test_banco_without_the_bus_or_node_off_uses_the_regista(regista_banco):
+async def test_banco_without_the_bus_uses_the_regista(regista_banco):
+    async with (
+        http(lambda r: pytest.fail("no request without the bus")) as h,
+        smmesh.banco(object(), h, None, "a") as leased,
+    ):
+        assert leased is None
+    assert regista_banco == ["a"]
+
+
+@pytest.mark.parametrize("error", [httpx.ConnectError, httpx.ConnectTimeout])
+async def test_banco_node_off_does_not_start_never_the_regista(regista_banco, error):
+    """16/12 23:05: with the bus on, never the regista and llama-swap by itself: the bench does not start."""
     def refused(r):
-        raise httpx.ConnectError("off")
+        raise error("off")
 
     async with http(refused) as h:
-        async with smmesh.banco(object(), h, None, "a") as leased:
-            assert leased is None
-        async with smmesh.banco(object(), h, MESH, "b") as leased:
-            assert leased is None
-    assert regista_banco == ["a", "b"]
+        with pytest.raises(regista.BancoOccupato) as e:
+            async with smmesh.banco(object(), h, MESH, "b"):
+                pytest.fail("the bench body never runs")
+    assert regista_banco == []
+    assert smmesh.NODO_NON_RAGGIUNGIBILE in str(e.value) and KEY not in str(e.value)
 
 
 async def test_banco_refused_is_banco_occupato(regista_banco):

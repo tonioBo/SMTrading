@@ -82,6 +82,13 @@ log = logging.getLogger("smtrading.worker")
 
 HEARTBEAT_INTERVAL_S = 10
 RESTART_DELAY_S = 5
+# the stall watch of `supervise` (guasto 16/12): how often a job given `stall_s` is looked at, and how long a stalled
+# job is given to end once cancelled before it is left behind and a new one started
+STALL_CHECK_S = 10
+STALL_CANCEL_WAIT_S = 10
+# the jobs that report a pass every second or so (order processor, alert evaluator): no pass for this long and the job
+# is restarted; well above the processor's DRAIN_STUCK_S (120 s), above which it stops reporting its passes
+MONEY_LOOP_STALL_S = 300
 HEALTH_FIRST_DELAY_S = 30
 HEALTH_INTERVAL_S = 300
 # the alerting jobs (protection alarm, goal alerts, plan closer, pre-open check, hand-off
@@ -176,14 +183,65 @@ async def gated(gate: StartupGate, factory: Callable[[], Awaitable[None]]) -> No
 _recorder: JobRecorder | None = None
 
 
+class JobStalled(Exception):
+    """A supervised job with `stall_s` reported no pass for longer (it is cancelled and restarted)."""
+
+
+async def _run_job(name: str, factory: Callable[[], Awaitable[None]], recorder: JobRecorder | None,
+                   stall_s: float | None) -> None:
+    """One run of `factory()`, in a task of its own.
+
+    Its own task (guasto 16/12 22:10): a job built on a TaskGroup (order processor, alert evaluator) whose child
+    fails asks its parent task to cancel, and on Python 3.12 the group never takes that request back when it was
+    already waiting in its exit (its `uncancel()` runs before the wait). In `supervise`'s task that leftover
+    request read as «the worker is stopping» and the job ended for good, silently. Here it stays in the job's own
+    task, which ends anyway, and `supervise`'s `cancelling()` counts only real cancels.
+
+    With `stall_s` (and a recorder) the job is also watched: no pass (`job_tick`) and no start for longer than
+    `stall_s` and it is cancelled, given STALL_CANCEL_WAIT_S to end, and JobStalled is raised."""
+
+    async def body() -> None:
+        await factory()
+
+    me = asyncio.current_task()
+    job = asyncio.create_task(body(), name=f"job: {name}")  # the context (job_tick's binding) is copied
+    try:
+        if stall_s is None or recorder is None:
+            try:
+                await job  # a cancel of supervise cancels the job too
+            except asyncio.CancelledError:
+                if me is None or me.cancelling() or not job.cancelled():
+                    raise
+                raise RuntimeError("the job's task was cancelled, not the worker") from None
+            return
+        while True:
+            done, _ = await asyncio.wait([job], timeout=STALL_CHECK_S)
+            if done:
+                if job.cancelled():  # nobody but this function cancels it while supervise runs
+                    raise RuntimeError("the job's task was cancelled, not the worker")
+                return job.result()
+            idle = recorder.idle_s(name)
+            if idle is not None and idle > stall_s:
+                job.cancel()
+                await asyncio.wait([job], timeout=STALL_CANCEL_WAIT_S)
+                raise JobStalled(f"no pass for {idle:.0f} s"
+                                 + ("" if job.done() else "; did not end when cancelled, left behind"))
+    finally:
+        if not job.done():  # supervise cancelled while watching: the job goes with it
+            job.cancel()
+            await asyncio.wait([job], timeout=STALL_CANCEL_WAIT_S)
+
+
 async def supervise(name: str, factory: Callable[[], Awaitable[None]],
-                    recorder: JobRecorder | None = None) -> None:
+                    recorder: JobRecorder | None = None, *, stall_s: float | None = None) -> None:
     """Run `factory()` forever: a crash is logged and the job restarted after a delay.
 
     A cancel that the job turned into an error (e.g. a TaskGroup whose child failed while
     it was being cancelled) still stops the loop instead of being swallowed. With a
     `recorder` every start, crash and exit is recorded (worker.jobstate), and the job's
     own `job_tick()` calls record its passes (default: the worker's recorder, set by run()).
+    Each run has a task of its own (`_run_job`); with `stall_s` a job that stops reporting
+    its passes for longer is restarted.
     """
     recorder = recorder or _recorder
     task = asyncio.current_task()
@@ -192,10 +250,16 @@ async def supervise(name: str, factory: Callable[[], Awaitable[None]],
         try:
             if recorder is not None:
                 await recorder.started(name)
-            await factory()
+            await _run_job(name, factory, recorder, stall_s)
             log.warning("%s exited; restarting in %ss", name, RESTART_DELAY_S)
             if recorder is not None:
                 await recorder.exited(name)
+        except JobStalled as e:
+            if task is not None and task.cancelling():
+                raise asyncio.CancelledError from None
+            log.error("%s stalled (%s); restarting in %ss", name, e, RESTART_DELAY_S)
+            if recorder is not None:
+                await recorder.crashed(name, e)
         except Exception as e:
             if task is not None and task.cancelling():
                 raise asyncio.CancelledError from None
@@ -260,11 +324,13 @@ async def run() -> None:
                                              lambda: SuspectAlarm(sessionmaker, redis).run())),
                     tg.create_task(
                         supervise("order processor",
-                                  lambda: OrderProcessor(sessionmaker, redis, router).run())
+                                  lambda: OrderProcessor(sessionmaker, redis, router).run(),
+                                  stall_s=MONEY_LOOP_STALL_S)
                     ),
                     tg.create_task(
                         supervise("alert evaluator",
-                                  lambda: AlertEvaluator(sessionmaker, redis, router).run())
+                                  lambda: AlertEvaluator(sessionmaker, redis, router).run(),
+                                  stall_s=MONEY_LOOP_STALL_S)
                     ),
                     tg.create_task(
                         supervise("backtest runner", lambda: BacktestRunner(sessionmaker, router).run())

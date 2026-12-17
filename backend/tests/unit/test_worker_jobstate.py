@@ -91,3 +91,21 @@ async def test_worker_start_clears_old_jobs():
     await jobstate.JobRecorder(redis, clock=Clock(5.0)).worker_started()
     started, jobs = await jobstate.read_jobs(redis)
     assert (started, jobs) == (5.0, {})
+
+
+async def test_idle_is_measured_on_a_monotonic_clock_not_the_wall_clock():
+    """Revisione 17/12: the stall watch of `supervise` reads `idle_s`. A step of the wall clock (NTP, the PC
+    resuming from sleep) must not make a ticking job look stalled (forward) nor blind the watch (backward)."""
+    wall = Clock(1000.0)
+    mono = Clock(50.0)
+    rec = jobstate.JobRecorder(FakeRedis(), clock=wall, monotonic=mono)
+    await rec.started("order processor")
+    mono.t += 2
+    await rec.tick("order processor")
+    wall.t += 3600  # the wall clock jumps an hour forward
+    mono.t += 1
+    assert rec.idle_s("order processor") == 1
+    wall.t -= 7200  # and back
+    mono.t += 400
+    assert rec.idle_s("order processor") == 401
+    assert rec.idle_s("never started") is None
