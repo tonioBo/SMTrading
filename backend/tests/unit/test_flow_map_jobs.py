@@ -206,7 +206,7 @@ async def test_european_sources_news_counted_into_the_history(monkeypatch):
     async def sm():
         yield _S()
 
-    async def interesse(s, now):
+    async def seguiti(s, now):
         return {}
 
     async def allowed(http, url, cache):
@@ -221,11 +221,11 @@ async def test_european_sources_news_counted_into_the_history(monkeypatch):
     async def kept(s, redis, rows):
         pass
 
-    monkeypatch.setattr(raccolta.simboli, "interesse", interesse)
+    monkeypatch.setattr(raccolta.simboli, "seguiti", seguiti)
     monkeypatch.setattr(raccolta, "_robots_no", allowed)
     monkeypatch.setattr(raccolta.feed, "scarica", scarica)
-    monkeypatch.setattr(raccolta.feed, "parse_feed", lambda body: [])
-    monkeypatch.setattr(raccolta, "_rows", lambda f, voci, interesse, now: [])
+    monkeypatch.setattr(raccolta.feed, "parse_feed", lambda body, fuso: [])
+    monkeypatch.setattr(raccolta, "_rows", lambda f, voci, interesse, now: ([], 0))
     monkeypatch.setattr(raccolta, "write_news", written)
     monkeypatch.setattr(raccolta, "_keep_summaries", kept)
     fonte = Fonte(codice="x", nome="X", url="https://x.example/feed", lingua="it", paese="IT", termini="",
