@@ -44,3 +44,39 @@ async def test_giri_rows_and_plan(db_session):
     plan = await sender._plan(db_session, days)
     assert [(d, v) for k, d, v in plan if k == "giri"] == [(DAY, 1), (DAY + timedelta(days=1), 1)]
     assert len([p for p in plan if p[0] != "giri"]) == 9  # the three files of each day, as before
+
+
+async def test_giri_export_is_recorded(db_session):
+    """Guasto 18/12 00:30: the «giri» file reached Sestante (201 «salvato», 200 «già presente») but its
+    result could not be stored (`ck_neurograph_exports_kind` without 'giri'), so every night sent it again
+    and the run counted it as failed. Its result is stored like the other three types."""
+    from sqlalchemy import select
+
+    from smtrading.neurograph.models import NeurographExport
+
+    await sender._record(db_session, "giri", DAY, 1, sender.SendResult(sender.CONFIRMED, "salvato", 201, 2))
+    row = (await db_session.execute(select(NeurographExport).where(
+        NeurographExport.kind == "giri", NeurographExport.day == DAY))).scalar_one()
+    assert (row.version, row.status, row.http_status, row.rows) == (1, "confirmed", 201, 2)
+    plan = await sender._plan(db_session, [DAY])  # confirmed: not sent again (switch off or on)
+    assert ("giri", DAY, 1) not in plan
+
+
+async def test_export_kinds_match_db_constraint(db_session):
+    """Every type of the export (`export.Kind`) is allowed by the database's `ck_neurograph_exports_kind`
+    and by the model's constraint (the autogenerate comparison does not look at CHECK constraints)."""
+    import re
+    from typing import get_args
+
+    from sqlalchemy import CheckConstraint, text
+
+    from smtrading.neurograph.models import EXPORT_KINDS, NeurographExport
+
+    kinds = set(get_args(export.Kind))
+    assert kinds == set(EXPORT_KINDS) == {*export.KINDS, export.GIRI}
+    definition = await db_session.scalar(text(
+        "select pg_get_constraintdef(oid) from pg_constraint where conname = 'ck_neurograph_exports_kind'"))
+    assert set(re.findall(r"'([a-z_]+)'", definition)) == kinds
+    model = next(c for c in NeurographExport.__table__.constraints
+                 if isinstance(c, CheckConstraint) and c.name == "ck_neurograph_exports_kind")
+    assert set(re.findall(r"'([a-z_]+)'", str(model.sqltext))) == kinds

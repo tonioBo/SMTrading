@@ -1265,3 +1265,34 @@ async def test_0087_bars_1d_day_index_concurrent_idempotent_and_reversible(fresh
     assert {r[0] for r in rows} == {f"{p}_day_idx" for p in parts} and all(r[1] and r[2] for r in rows)
     assert await q("select indisvalid from pg_index i join pg_class c on c.oid = i.indexrelid"
                    " where c.relname = 'ix_bars_1d_day'") == [(True,)]
+
+
+async def test_0091_neurograph_export_kind_giri_up_down(fresh_db):
+    """0091 (guasto 18/12): `ck_neurograph_exports_kind` allows 'giri'; down deletes the «giri» rows (only the
+    record of the sends: the next night after an upgrade sends them again, Sestante answers «già presente»)
+    and restores the three types."""
+    import asyncio
+
+    from smtrading.common.db import make_engine
+
+    async def run(sql: str):
+        engine = make_engine(fresh_db)
+        async with engine.begin() as conn:
+            res = await conn.execute(text(sql))
+            rows = res.all() if res.returns_rows else None
+        await engine.dispose()
+        return rows
+
+    def insert(kind: str) -> str:
+        return ("insert into neurograph_exports (kind, day, version, status, rows)"
+                f" values ('{kind}', '2026-12-16', 1, 'confirmed', 2)")
+
+    await run(insert("giri"))
+    await run(insert("ordini"))
+    await asyncio.to_thread(_alembic, fresh_db, "downgrade", "0090")
+    assert await run("select kind from neurograph_exports order by kind") == [("ordini",)]
+    with pytest.raises(DBAPIError, match="ck_neurograph_exports_kind"):
+        await run(insert("giri"))
+    await asyncio.to_thread(_alembic, fresh_db, "upgrade", "head")
+    await run(insert("giri"))
+    assert await run("select kind from neurograph_exports order by kind") == [("giri",), ("ordini",)]
