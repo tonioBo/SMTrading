@@ -8,10 +8,16 @@ filings of an issuer on the same day stay two stories. Symbols: the titles of in
 headline or the summary (`simboli.collega`), and a company feed's own symbol. The summary never goes to Postgres
 (the archive keeps no article text): it waits in Redis SUMMARY_TTL_S for the translation, then goes.
 
-A source that fails is told in its outcome and does not stop the others; nothing raises out of `raccogli`."""
+A source with a filter (`Fonte.filtro`, the Italian ones) keeps only the items `filtro.tiene` lets in and not older than
+MAX_ETA (each item kept costs a reading of the local model), and says how many it left out (`fuori_tema`). A date in the
+future becomes the time of the reading. An Italian text is not translated: its summary is not kept.
 
+A source that fails, in any way, or takes more than FONTE_S is told in its outcome and does not stop the others; nothing
+raises out of `raccogli`."""
+
+import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -20,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.common import robots
 from smtrading.flow import pulses
-from smtrading.fontieu import feed, simboli
+from smtrading.fontieu import feed, filtro, simboli
 from smtrading.fontieu.fonti import Fonte
 from smtrading.storico.dati import news_row, write_news
 from smtrading.storico.dati_models import NewsRow
@@ -28,26 +34,33 @@ from smtrading.storico.dati_models import NewsRow
 log = logging.getLogger(__name__)
 
 PROVIDER = "fonti_eu"
+NON_TRADOTTA = "it"  # already in the language of the translation
 SUMMARY_KEY = "fontieu:sommario:"
 SUMMARY_TTL_S = 3 * 24 * 3600
 MAX_ITEMS = 100  # per feed and collection, newest first
+MAX_ETA = timedelta(days=2)  # for the sources with a filter
+FONTE_S = 60.0  # one source, robots.txt and redirects included
 ROBOTS_NO = "robots.txt non permette la lettura"
 ROBOTS_ILLEGGIBILE = "robots.txt non leggibile: feed non letto"
 
 
-def _rows(fonte: Fonte, voci: list[feed.Voce], interesse: dict[str, str], now: datetime) -> list[dict[str, Any]]:
-    out = []
+def _rows(fonte: Fonte, voci: list[feed.Voce], interesse: dict[str, str], now: datetime) -> tuple[list[dict[str, Any]], int]:
+    """(the rows to write, the items the source's filter left out)."""
+    out, fuori = [], 0
     for v in sorted(voci, key=lambda v: v.pubblicata, reverse=True)[:MAX_ITEMS]:
         titolo = feed.titolo_emittente(v) if fonte.emittente_nel_titolo else v.titolo
-        syms = set(simboli.collega(f"{titolo}\n{v.sommario or ''}", interesse))
+        syms = set(simboli.collega(f"{titolo}\n{v.sommario or ''}", interesse, fonte.lingua))
         if fonte.simbolo:
             syms.add(fonte.simbolo)
-        r = news_row(PROVIDER, titolo, v.link, fonte.nome, v.pubblicata, syms, language=fonte.lingua,
+        if fonte.filtro and (v.pubblicata < now - MAX_ETA or not filtro.tiene(fonte.filtro, titolo, syms)):
+            fuori += 1
+            continue
+        r = news_row(PROVIDER, titolo, v.link, fonte.nome, min(v.pubblicata, now), syms, language=fonte.lingua,
                      country=fonte.paese, now=now)
         if r is not None:
-            r["_sommario"] = v.sommario
+            r["_sommario"] = v.sommario if fonte.lingua != NON_TRADOTTA else None
             out.append(r)
-    return out
+    return out, fuori
 
 
 async def _keep_summaries(session: AsyncSession, redis: Any, rows: list[dict[str, Any]]) -> None:
@@ -71,25 +84,43 @@ async def _robots_no(http: httpx.AsyncClient, url: str, cache: dict) -> str | No
     return None if rp.can_fetch(feed.USER_AGENT, url) else ROBOTS_NO
 
 
+async def _seguiti(sm: async_sessionmaker[AsyncSession], now: datetime) -> dict[str, str]:
+    """`simboli.seguiti`; without the strategies' symbols when they cannot be read."""
+    try:
+        async with sm() as s:
+            return await simboli.seguiti(s, now)
+    except Exception:
+        log.warning("fonti europee: the strategies' symbols not read", exc_info=True)
+        async with sm() as s:
+            return await simboli.interesse(s, now, limite=None)
+
+
 async def raccogli(sm: async_sessionmaker[AsyncSession], redis: Any, http: httpx.AsyncClient, fonti: list[Fonte],
                    now: datetime) -> dict[str, dict[str, Any]]:
-    """{codice: {voci, nuove, errore}} for each source read."""
+    """{codice: {voci, nuove, errore, fuori_tema (sources with a filter)}} for each source read."""
     out: dict[str, dict[str, Any]] = {}
     if not fonti:
         return out
-    async with sm() as s:
-        interesse = await simboli.interesse(s, now)
+    interesse = await _seguiti(sm, now)
     regole: dict = {}  # robots.txt per site, for this collection
     for f in fonti:
-        if (motivo := await _robots_no(http, f.url, regole)) is not None:
-            out[f.codice] = {"voci": 0, "nuove": 0, "errore": motivo}
-            continue
         try:
-            voci = feed.parse_feed(await feed.scarica(http, f.url))
+            async with asyncio.timeout(FONTE_S):
+                if (motivo := await _robots_no(http, f.url, regole)) is not None:
+                    raise feed.FeedError(motivo)
+                voci = feed.parse_feed(await feed.scarica(http, f.url), f.fuso)
+            # in a thread: a hundred items over a hundred titles take seconds, the worker's other jobs go on
+            rows, fuori = await asyncio.to_thread(_rows, f, voci, interesse, now)
         except feed.FeedError as e:
             out[f.codice] = {"voci": 0, "nuove": 0, "errore": str(e)[:200]}
             continue
-        rows = _rows(f, voci, interesse, now)
+        except TimeoutError:
+            out[f.codice] = {"voci": 0, "nuove": 0, "errore": "lettura troppo lenta, interrotta"}
+            continue
+        except Exception as e:  # whatever a feed contains, the other sources go on
+            log.warning("fonti europee: %s not read", f.codice, exc_info=True)
+            out[f.codice] = {"voci": 0, "nuove": 0, "errore": f"lettura non riuscita ({type(e).__name__})"}
+            continue
         try:
             async with sm() as s:
                 nuove = await write_news(s, rows)
@@ -100,6 +131,7 @@ async def raccogli(sm: async_sessionmaker[AsyncSession], redis: Any, http: httpx
             out[f.codice] = {"voci": len(voci), "nuove": 0, "errore": "scrittura non riuscita"}
             await pulses.add(redis, pulses.STORICO_D, "ds", "notizie", ok=False)
             continue
-        out[f.codice] = {"voci": len(voci), "nuove": nuove, "errore": None}
+        out[f.codice] = {"voci": len(voci), "nuove": nuove, "errore": None,
+                         **({"fuori_tema": fuori} if f.filtro else {})}
         await pulses.add(redis, pulses.STORICO_D, "ds", "notizie", n=nuove)  # Fonti dati → Storico on the river
     return out

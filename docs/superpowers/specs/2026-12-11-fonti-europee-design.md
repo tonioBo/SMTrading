@@ -53,7 +53,7 @@ Lavoro del worker «fonti europee» (dietro il cancello d'avvio come gli altri),
 ## Fonti e verifica dei termini (11/12/2026)
 
 Ogni fonte ha il suo interruttore, **spento di default**. Le richieste vanno con un User-Agent generico
-(`SMTrading-lettore-feed/1.0`), nessun nome né indirizzo del proprietario.
+(`lettore-feed/1.0`), nessun nome né indirizzo del proprietario.
 
 **robots.txt** (correzione dell'11/12): come l'uso 6, ogni feed (fonti del registro e feed `ir:` delle società) si
 legge solo se il `robots.txt` del sito lo permette al nostro User-Agent (`smtrading.common.robots`, la stessa regola
@@ -97,6 +97,39 @@ Escluse (non nel registro):
 - **Banca d'Italia**: «tutti i contenuti … protetti»; solo gli open data sono CC-BY 4.0. Non usata (i dati macro
   arrivano già da BCE/Eurostat).
 - **CONSOB**: nessun feed RSS trovato all'indirizzo pubblico. Da riprovare.
+
+## Fonti italiane (18/12/2026)
+
+Chieste da Matteo il 18/12. Stessa catena (registro, interruttori, `news_items`, classificazione, `get_news_europa`),
+nessuna migrazione. Verifica fatta il 18/12 con un User-Agent generico e poche richieste:
+
+| Fonte | Esito | Perché |
+|---|---|---|
+| Borsa Italiana (borsaitaliana.it) | **no** | Nessun feed. Disclaimer: uso personale, scaricamento solo «occasionale», «non è consentito scaricare in modo sistematico», niente conservazione su server. |
+| Il Sole 24 Ore | **no** | I feed esistono, ma la «TDM Disclaimer» vieta senza consenso scritto ogni estrazione «manuale o automatizzata», anche per alimentare sistemi di IA. |
+| ANSA | **no** | Feed solo per lettori personali; robots.txt esclude i programmi di IA; esclusa da Matteo l'11/12. |
+| eMarket Storage | **no** | robots.txt: ammessi solo i motori di ricerca, tutti gli altri esclusi. |
+| 1INFO | **no** | Nessun feed; solo un'applicazione web senza interfaccia pubblica documentata. |
+| Euronext Live | **no** | Termini: vietati programmi e robot senza permesso scritto. |
+| Banca d'Italia | **no** | Il feed c'è, ma i termini escludono di «trarne qualsivoglia utilità economica». |
+| CONSOB, MEF | **no** | Nessun feed RSS trovato. |
+| `teleborsa` (`https://news.teleborsa.it/NewsFeed.ashx`) | **dubbia**, decide Matteo | Feed offerto per i lettori RSS, «esclusivamente per fini non commerciali»; i termini generali vietano però i «sistemi automatizzati» senza consenso scritto. Meglio chiedere il consenso prima di accenderla. |
+| `istat` (`https://www.istat.it/feed/`) | **consentita** | CC BY 4.0, ogni fine, citando la fonte. |
+| `ir:` Banco BPM, Leonardo, Pirelli, Italgas, STMicroelectronics | già nel registro | I comunicati ufficiali dalle società: l'alternativa ai canali regolamentati. |
+
+- **Filtro** (`Fonte.filtro`, `fontieu.filtro`): ogni notizia tenuta costa una lettura del modello. Teleborsa: solo titoli
+  seguiti o mercato italiano nel suo insieme, mai i calendari del giorno. Istat: solo gli indicatori economici. Mai voci
+  più vecchie di 2 giorni.
+- **Simboli nei testi italiani** (`fontieu.nomi_it`): mai il ticker da solo («AD», «ABI», «DG», «IP»); nomi interi con la
+  maiuscola; eccezioni per i nomi ambigui (Generali, Intesa, Leonardo, Terna, Ferrari, Poste…); la banca che giudica un
+  altro titolo non è il soggetto. Le altre lingue tengono `rules.cited`.
+- **Titoli seguiti** (`simboli.seguiti`, per tutte le fonti): senza il limite di 80, che resta per l'elenco del modello, e
+  con i simboli europei delle strategie approvate.
+- **Italiano non tradotto**: nessuna domanda al modello per la traduzione, sommario non conservato.
+- **Attese** (`fontieu.attese`): dopo un errore 15, 30, 60… minuti fino a 6 ore (il doppio per le fonti lette ogni 30
+  minuti), errore e prossimo tentativo nella scheda; spegnere e riaccendere azzera l'attesa. Al più 60 secondi per fonte.
+- **Lettura**: date senza fuso in ora italiana; rimandi solo verso https pubblici; un formato cambiato è un errore, non
+  «0 voci»; User-Agent `lettore-feed/1.0` per tutte le fonti (prima conteneva il nome del progetto).
 
 ## Uscite per gli agenti
 

@@ -57,7 +57,7 @@ def test_a_feed_with_entities_or_not_a_feed_is_refused():
 
 def test_registry_every_source_has_terms_and_none_is_italian_press_without_a_check():
     codes = [f.codice for f in fonti.FONTI_BASE]
-    assert codes == ["bce_comunicati", "cnmv_ip", "cnmv_oir"]
+    assert codes == ["bce_comunicati", "cnmv_ip", "cnmv_oir", "teleborsa", "istat"]
     by = {f.codice: f for f in fonti.FONTI_BASE}
     assert by["bce_comunicati"].esito_termini == "consentita" and by["bce_comunicati"].lingua == "en"
     for f in fonti.FONTI_BASE:

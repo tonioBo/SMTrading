@@ -4,7 +4,8 @@ FONTI_BASE are the built-in feeds, each with the outcome of its terms check (`es
 terms clearly allow an automated reader), `dubbia` (unclear: the owner decides; the source stays off until he does).
 Company investor-relations feeds (`ir:<codice>`) are added by the owner (`fontieu.feed_ir`), `da_verificare` each:
 their terms are his to read. Every source is off by default (`settings`).
-ANSA is not here: excluded by the owner on 11/12/2026 (a switch still stored for it is ignored: `settings`)."""
+Not here, checked again on 18/12/2026 (spec «Fonti italiane»): ANSA (excluded by the owner on 11/12; a switch still
+stored for it is ignored: `settings`), Il Sole 24 Ore, Borsa Italiana, eMarket Storage, 1INFO, Banca d'Italia."""
 
 import ipaddress
 import re
@@ -15,6 +16,8 @@ from urllib.parse import urlsplit
 ESITI = ("consentita", "dubbia", "da_verificare")
 IR_PREFIX = "ir:"
 MAX_IR = 50
+OGNI_MIN = 15  # the collection's own interval (`job.RACCOLTA_S`)
+ROMA = "Europe/Rome"
 
 
 @dataclass(frozen=True)
@@ -28,6 +31,9 @@ class Fonte:
     esito_termini: str
     simbolo: str | None = None  # a single company's feed: every item is about it
     emittente_nel_titolo: bool = False  # the item title is only the issuer's name (CNMV): «issuer: subject»
+    filtro: str | None = None  # what enters the archive (`filtro.FILTRI`); None: everything
+    ogni_min: int = OGNI_MIN  # minutes between two readings, when longer than the collection's
+    fuso: str | None = None  # the zone of the dates written without one (default UTC)
 
 
 _CNMV_TERMINI = (
@@ -48,6 +54,20 @@ FONTI_BASE: tuple[Fonte, ...] = (
     Fonte("cnmv_oir", "CNMV — altre informazioni rilevanti (emittenti spagnoli)",
           "https://www.cnmv.es/portal/Otra-Informacion-Relevante/RSS.asmx/GetNoticiasCNMV", "es", "ES",
           _CNMV_TERMINI, "consentita", emittente_nel_titolo=True),
+    Fonte("teleborsa", "Teleborsa — titoli seguiti e mercato italiano", "https://news.teleborsa.it/NewsFeed.ashx",
+          "it", "IT",
+          "Da decidere, due clausole che non vanno d'accordo. Pagina «Feed RSS»: i feed sono offerti per i lettori RSS e "
+          "«possono essere usati esclusivamente per fini non commerciali»; ogni altro uso va autorizzato. Termini "
+          "generali: «uso personale e non commerciale» e vietati «web scraping», bot o «sistemi automatizzati per "
+          "estrarre dati» senza consenso scritto. robots.txt non esclude il feed. Prima di accenderla conviene chiedere "
+          "il consenso a Teleborsa. Si tengono solo titolo, link e ora delle notizie sui titoli seguiti o sul mercato "
+          "italiano; una lettura ogni 30 minuti. Verificato 18/12/2026.",
+          "dubbia", filtro="titoli_o_mercato", ogni_min=30, fuso=ROMA),
+    Fonte("istat", "Istat — indicatori economici", "https://www.istat.it/feed/", "it", "IT",
+          "Note legali Istat: licenza Creative Commons Attribuzione (CC BY 4.0), «per qualsiasi fine, anche "
+          "commerciale», citando la fonte. robots.txt: nessuna esclusione. Solo gli indicatori economici (prezzi, "
+          "produzione, fatturato, lavoro, Pil, fiducia). Verificato 18/12/2026.",
+          "consentita", filtro="macro_it", ogni_min=30, fuso=ROMA),
 )
 
 _CODE = re.compile(r"[a-z0-9][a-z0-9_-]{1,39}")
