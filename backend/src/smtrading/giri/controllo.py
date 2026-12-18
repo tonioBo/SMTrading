@@ -56,6 +56,11 @@ PM_FEED = frozenset({
 PM_FEED_PREFIXES = ("plan.",)
 
 
+class Doubt(LookupError):
+    """A section that cannot tell, with a text of ours for the register and the log (another exception's text
+    is never shown: its type only)."""
+
+
 @dataclass
 class Reason:
     code: str
@@ -90,7 +95,9 @@ class Facts:
     news_ids: list[str] = field(default_factory=list)
     pending_entries: list[str] = field(default_factory=list)
     signals_as_of: str | None = None
+    incomplete: list[str] = field(default_factory=list)  # "REA STR-1: MSFT": strategies with symbols not evaluated
     errors: list[str] = field(default_factory=list)
+    error_texts: dict[str, str] = field(default_factory=dict)  # section -> why (`Doubt`)
 
 
 @dataclass
@@ -141,8 +148,11 @@ def decide(role: str, f: Facts) -> Verdict:
         controlli["posti_occupati"] = f.places
     if f.entries_seen:
         controlli["segnali_gia_visti"] = f.entries_seen
+    if f.incomplete:
+        controlli["strategie_incomplete"] = f.incomplete
     if f.errors:
-        doubt = Reason("dubbio", f"controllo incompleto ({', '.join(f.errors)}): il giro parte")
+        failed = ", ".join(f"{e}: {f.error_texts[e]}" if e in f.error_texts else e for e in f.errors)
+        doubt = Reason("dubbio", f"controllo incompleto ({failed}): il giro parte")
         return Verdict(True, "dubbio", [*found, doubt], controlli)
     if found:
         return Verdict(True, "controllo", found, controlli)
@@ -176,8 +186,11 @@ class _Reader:
         try:
             await fn()
         except Exception as e:  # noqa: BLE001 - a failed section means «dubbio», never a skip
-            log.warning("giri: control section %s failed: %s", name, type(e).__name__)
+            log.warning("giri: control section %s failed: %s%s", name, type(e).__name__,
+                        f": {e}" if isinstance(e, Doubt) else "")
             self.facts.errors.append(name)
+            if isinstance(e, Doubt):
+                self.facts.error_texts[name] = str(e)
             if not isinstance(e, SQLAlchemyError):
                 return  # the transaction is still good: the next sections read on
             try:
@@ -293,7 +306,7 @@ async def read_facts(session: AsyncSession, redis, router, agent_id: uuid.UUID, 
         except (KeyError, TypeError, ValueError):
             as_of = None
         if as_of is None or now - as_of > SIGNALS_MAX_AGE:
-            raise LookupError("segnali non aggiornati")
+            raise Doubt("segnali non aggiornati")
         f.signals_as_of = as_of.isoformat()
         rows = {str(p.id): p for p in await session.scalars(select(Portfolio).where(Portfolio.id.in_(pids)))}
         for g in active_signals(body, rows)["portfolios"]:
@@ -306,14 +319,32 @@ async def read_facts(session: AsyncSession, redis, router, agent_id: uuid.UUID, 
                     key = f"{g['portfolio_id']}:{s.get('strategy_id')}:{s['symbol']}"
                     f.entry_keys.append(key)
                     entries.append((key, label, s["symbol"], segnali.price_of(s.get("last"))))
-        # a strategy not evaluated (incomplete data) gives no signals, its exits included: on a
-        # held symbol the control cannot tell, so the run starts (revisione 16/12)
-        blind = [f"{g.get('portfolio_code') or g.get('portfolio_name')} {s.get('ref')}"
-                 for g in body.get("portfolios", []) if str(g.get("portfolio_id")) in rows
-                 for s in g.get("strategies", [])
-                 if s.get("status") != "ok" and any(x.get("position") for x in s.get("symbols", []))]
+        # a strategy with a symbol that could not be read is incomplete as a whole, and active_signals gives
+        # nothing of it, its exits included. Its held symbols that were evaluated are read here; one that was
+        # not: the control cannot tell, so the run starts (revisione 16/12; only for the held symbol itself
+        # since 18/12, when a missing one of STR-503's 30 symbols started all the runs of the day)
+        blind = []
+        for g in body.get("portfolios", []):
+            if str(g.get("portfolio_id")) not in rows:
+                continue
+            name = g.get("portfolio_code") or g.get("portfolio_name")
+            for s in g.get("strategies", []):
+                if s.get("status") == "ok":
+                    continue
+                missing = []
+                for x in s.get("symbols", []):
+                    triggered = (x.get("exit") or {}).get("triggered")
+                    if x.get("position"):
+                        if triggered is None:
+                            missing.append(x["symbol"])
+                            blind.append(f"{name} {s.get('ref')}: {x['symbol']}")
+                        elif triggered:
+                            f.exits.append(f"{name} {x['symbol']} ({s.get('ref')}, dati incompleti)")
+                    elif x.get("value_closed") is None or x.get("threshold") is None:
+                        missing.append(x["symbol"])
+                f.incomplete.append(f"{name} {s.get('ref')}: {_cut(missing) or s.get('status')}")
         if blind:
-            raise LookupError(f"strategie non valutate su titoli tenuti: {_cut(blind)}")
+            raise Doubt(f"titoli tenuti non valutati: {_cut(blind)}")
 
     async def already_seen() -> None:
         # `f.entries` changes only at the end: a failure leaves every signal as a reason
