@@ -216,6 +216,15 @@ describe("Settings", () => {
     await waitFor(() => expect(tzPuts).toEqual([{ giri_controllati: { on: true } }, { neurograph_giri: { on: true } }]));
   });
 
+  it("lets the Portfolio Manager's runs start again for an entry signal already seen", async () => {
+    const user = userEvent.setup();
+    renderApp("/impostazioni");
+    const box = await screen.findByLabelText(/parte per un segnale d.ingresso solo se è nuovo/);
+    expect(box).toBeChecked(); // on when the api does not say
+    await user.click(box);
+    await waitFor(() => expect(tzPuts).toEqual([{ giri_controllati: { solo_segnali_nuovi: false } }]));
+  });
+
   it("saves the weekly PDF report's day and time and turns it off", async () => {
     const user = userEvent.setup();
     renderApp("/impostazioni");

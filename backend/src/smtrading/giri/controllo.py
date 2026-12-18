@@ -10,7 +10,8 @@ position; a new triggered alert; a new feed event of the kinds its cycle reads.
 
 Portfolio Manager, the run starts on any of: an exit signal of an approved strategy on a held
 symbol; an entry signal on a symbol not held and with no resting entry (whether there is a free
-slot for it is the PM's own judgement: the run starts); a new grave news story on a held symbol; an entry order waiting
+slot for it is the PM's own judgement: the run starts), unless the PM already saw that signal today
+and nothing changed for it (`giri.segnali`, owner 18/12); a new grave news story on a held symbol; an entry order waiting
 (`pending`/`queued`) to be kept or cancelled; a position closing at the end of a plan; a new
 triggered alert; a new feed event of the kinds its cycle reads (kill_switch, halt.set,
 halt.cleared, daily_loss among them: what lasts, a halt or a limit, wakes the PM once through its
@@ -33,6 +34,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from smtrading.giri import segnali
 from smtrading.giri.routines import PORTFOLIO_MANAGER, RISK_MANAGER
 
 log = logging.getLogger(__name__)
@@ -79,7 +81,11 @@ class Facts:
     feed: list[str] = field(default_factory=list)
     exits: list[str] = field(default_factory=list)
     entries: list[str] = field(default_factory=list)
-    entry_keys: list[str] = field(default_factory=list)
+    entry_keys: list[str] = field(default_factory=list)  # every entry signal, new or already seen
+    # what the next runs compare (`giri.segnali`); None: «solo segnali nuovi» off, or not the PM
+    entry_info: dict[str, dict[str, str | None]] | None = None  # key -> {"prezzo"}
+    places: dict[str, list[str]] | None = None  # portfolio id -> symbols taking a place
+    entries_seen: dict[str, list[str]] = field(default_factory=dict)  # HH:MM -> labels, not in `entries`
     news: list[str] = field(default_factory=list)
     news_ids: list[str] = field(default_factory=list)
     pending_entries: list[str] = field(default_factory=list)
@@ -129,19 +135,28 @@ def decide(role: str, f: Facts) -> Verdict:
         add("ingresso_in_attesa", "ingresso in attesa da decidere", f.pending_entries)
     controlli = {"segnali_ingresso": sorted(set(f.entry_keys)), "notizie": sorted(set(f.news_ids)),
                  "segnali_del": f.signals_as_of, "sezioni_fallite": list(f.errors)}
+    if f.entry_info is not None:
+        controlli["ingressi"] = f.entry_info
+    if f.places is not None:
+        controlli["posti_occupati"] = f.places
+    if f.entries_seen:
+        controlli["segnali_gia_visti"] = f.entries_seen
     if f.errors:
         doubt = Reason("dubbio", f"controllo incompleto ({', '.join(f.errors)}): il giro parte")
         return Verdict(True, "dubbio", [*found, doubt], controlli)
     if found:
         return Verdict(True, "controllo", found, controlli)
+    seen = [Reason("ingresso_gia_visto", f"segnale già visto alle {at}: {_cut(labels)}")
+            for at, labels in sorted(f.entries_seen.items())]
     quiet = ["nessun evento nuovo nel feed", "nessun allarme nuovo"]
     if role == RISK_MANAGER:
         quiet += ["kill switch spento, nessun blocco", "limiti e margini a posto",
                   "stop presenti su ogni posizione reale", "nessuna differenza con il broker"]
     else:
-        quiet += ["nessun segnale d'ingresso o d'uscita", "nessuna notizia grave nuova sui titoli tenuti",
+        quiet += ["nessun segnale d'ingresso nuovo, nessun segnale d'uscita" if seen
+                  else "nessun segnale d'ingresso o d'uscita", "nessuna notizia grave nuova sui titoli tenuti",
                   "nessun ingresso in attesa"]
-    return Verdict(False, "niente", [Reason("niente", q) for q in quiet], controlli)
+    return Verdict(False, "niente", [*seen, *(Reason("niente", q) for q in quiet)], controlli)
 
 
 # -- reading the facts ----------------------------------------------------------------------
@@ -173,8 +188,9 @@ class _Reader:
 
 async def read_facts(session: AsyncSession, redis, router, agent_id: uuid.UUID, role: str, *,
                      since: datetime | None, seen_news: set[str], now: datetime,
-                     tz: str = "Europe/Rome") -> Facts:
-    """The facts for `role`'s agent `agent_id`, through the MCP tools' functions (as that agent)."""
+                     tz: str = "Europe/Rome", seen_entries: dict[str, segnali.Seen] | None = None) -> Facts:
+    """The facts for `role`'s agent `agent_id`, through the MCP tools' functions (as that agent).
+    `seen_entries`: the entry signals the PM saw today (None: every entry signal is a reason)."""
     from smtrading.activity.service import list_feed
     from smtrading.agents.service import agent_portfolio_ids
     from smtrading.engine import service as engine
@@ -265,6 +281,8 @@ async def read_facts(session: AsyncSession, redis, router, agent_id: uuid.UUID, 
         f.feed = [f"{i['type']} {i.get('portfolio') or ''}".strip() for i in items
                   if i["type"] in wanted or (role == PORTFOLIO_MANAGER and i["type"].startswith(PM_FEED_PREFIXES))]
 
+    entries: list[tuple[str, str, str, Decimal | None]] = []  # key, label, symbol, price
+
     async def signals() -> None:
         from smtrading.admin.routes_signals import cached_signals
         from smtrading.mcp.tools_signals import active_signals
@@ -285,7 +303,9 @@ async def read_facts(session: AsyncSession, redis, router, agent_id: uuid.UUID, 
                     f.exits.append(label)
                 elif s["side"] == "entry" and not s["held"] and not s["open_entry"]:
                     f.entries.append(label)
-                    f.entry_keys.append(f"{g['portfolio_id']}:{s.get('strategy_id')}:{s['symbol']}")
+                    key = f"{g['portfolio_id']}:{s.get('strategy_id')}:{s['symbol']}"
+                    f.entry_keys.append(key)
+                    entries.append((key, label, s["symbol"], segnali.price_of(s.get("last"))))
         # a strategy not evaluated (incomplete data) gives no signals, its exits included: on a
         # held symbol the control cannot tell, so the run starts (revisione 16/12)
         blind = [f"{g.get('portfolio_code') or g.get('portfolio_name')} {s.get('ref')}"
@@ -294,6 +314,21 @@ async def read_facts(session: AsyncSession, redis, router, agent_id: uuid.UUID, 
                  if s.get("status") != "ok" and any(x.get("position") for x in s.get("symbols", []))]
         if blind:
             raise LookupError(f"strategie non valutate su titoli tenuti: {_cut(blind)}")
+
+    async def already_seen() -> None:
+        # `f.entries` changes only at the end: a failure leaves every signal as a reason
+        places = await segnali.occupied_places(session, pids)
+        f.entry_info = {key: {"prezzo": str(price) if price is not None else None} for key, _, _, price in entries}
+        f.places = places
+        fresh, seen_at = [], {}
+        for key, label, symbol, price in entries:
+            seen = (seen_entries or {}).get(key)
+            deviation = await segnali.read_deviation(session, symbol, now) if seen is not None else None
+            if segnali.why_new(seen, price, places.get(key.split(":", 1)[0]), deviation) is None:
+                seen_at.setdefault(seen.at, []).append(label)
+            else:
+                fresh.append(label)
+        f.entries, f.entries_seen = fresh, seen_at
 
     async def news() -> None:
         held = await _held_symbols(ctx)
@@ -323,6 +358,8 @@ async def read_facts(session: AsyncSession, redis, router, agent_id: uuid.UUID, 
         await r.section("broker", broker)
     else:
         await r.section("segnali", signals)
+        if seen_entries is not None:
+            await r.section("segnali già visti", already_seen)
         await r.section("notizie", news)
         await r.section("ingressi in attesa", pending)
     return f

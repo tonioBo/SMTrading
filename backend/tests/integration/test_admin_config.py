@@ -862,7 +862,7 @@ async def test_app_settings_giri_and_their_export(admin):
     c = admin.client
     got = (await c.get("/api/settings/app")).json()
     assert got["giri_controllati"] == {"on": False, "sempre": {
-        "risk_manager": ["09:00"], "portfolio_manager": ["09:05", "15:35", "22:15"]}}
+        "risk_manager": ["09:00"], "portfolio_manager": ["09:05", "15:35", "22:15"]}, "solo_segnali_nuovi": True}
     assert got["neurograph_giri"] == {"on": False}
     r = await c.put("/api/settings/app", json={"giri_controllati": {"on": True},
                                                "neurograph_giri": {"on": True}})
@@ -872,7 +872,9 @@ async def test_app_settings_giri_and_their_export(admin):
         assert await giri_on(s) is True
         assert await giri_since(s) is not None  # when it went on: earlier fires were Paperclip's
         assert await _giri_from(s) is None  # on, but no controlled run yet
-    for bad in ({"giri_controllati": {"on": "si"}}, {"neurograph_giri": {"on": 1}}):
+    r = await c.put("/api/settings/app", json={"giri_controllati": {"solo_segnali_nuovi": False}})
+    assert r.json()["giri_controllati"]["solo_segnali_nuovi"] is False and r.json()["giri_controllati"]["on"] is True
+    for bad in ({"giri_controllati": {"on": "si"}}, {"giri_controllati": {"solo_segnali_nuovi": 1}}, {"neurograph_giri": {"on": 1}}):
         assert (await c.put("/api/settings/app", json=bad)).status_code == 400, bad
     r = await c.put("/api/settings/app", json={"giri_controllati": {"on": False}})
     assert r.json()["giri_controllati"]["on"] is False and r.json()["neurograph_giri"] == {"on": True}

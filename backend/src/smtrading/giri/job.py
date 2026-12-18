@@ -44,7 +44,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.agents.models import Agent
-from smtrading.giri import controllo
+from smtrading.giri import controllo, segnali
 from smtrading.giri.models import (
     DUBBIO,
     ERRORE,
@@ -63,6 +63,7 @@ from smtrading.giri.routines import (
     AGENT_NAMES,
     BY_ID,
     CONTROLLED,
+    PORTFOLIO_MANAGER,
     ROUTINE_IDS,
     Controlled,
     day_bounds,
@@ -70,7 +71,7 @@ from smtrading.giri.routines import (
     first_of_day,
     local_day,
 )
-from smtrading.giri.settings import giri_on, giri_sempre, giri_since
+from smtrading.giri.settings import giri_on, giri_sempre, giri_since, solo_segnali_nuovi
 from smtrading.giri.vista import execution_failed, execution_of
 from smtrading.paperclip.client import PaperclipError
 from smtrading.paperclip.config import PaperclipConfig, load_config
@@ -93,6 +94,17 @@ CONTROL_TIMEOUT_S = 120.0
 MAX_ATTEMPTS = 60
 
 RunnerFactory = Callable[[PaperclipConfig, frozenset[str]], RoutineRunner]
+
+
+def _executions(state: dict[str, Any], now: datetime) -> list[dict[str, Any]] | None:
+    """Paperclip's executions from the reader's copy; None when it is old, failed or missing."""
+    try:
+        read = datetime.fromisoformat(str(state.get("read_at")))
+    except (TypeError, ValueError):
+        return None
+    if state.get("error") or now - read > CYCLES_FRESH:
+        return None
+    return state.get("executions") or []
 
 
 def idempotency_key(routine_id: str, fire: datetime) -> str:
@@ -172,14 +184,9 @@ class GiriJob:
 
     async def _reconcile(self, s: AsyncSession, now: datetime) -> None:
         """The started fires whose Paperclip execution ended cancelled or blocked → `fallito`."""
-        state = await load_cycles(s)
-        try:
-            read = datetime.fromisoformat(str(state.get("read_at")))
-        except (TypeError, ValueError):
+        executions = _executions(await load_cycles(s), now)
+        if executions is None:
             return
-        if state.get("error") or now - read > CYCLES_FRESH:
-            return
-        executions = state.get("executions") or []
         changed = False
         for g in await s.scalars(select(Giro).where(Giro.esito.in_(STARTED), Giro.fire_at >= now - RECONCILE)):
             e = execution_of(g.routine_id, g.fire_at, executions)
@@ -234,6 +241,21 @@ class GiriJob:
             return None, set()
         return last.fire_at, set((last.controlli or {}).get("notizie") or [])
 
+    async def _seen_entries(self, c: Controlled, fire: datetime, now: datetime) -> dict[str, segnali.Seen] | None:
+        """The entry signals the PM saw today before `fire`; None: not its run, or the setting is off."""
+        if c.role != PORTFOLIO_MANAGER:
+            return None
+        same_agent = [x.routine_id for x in CONTROLLED if x.role == c.role]
+        start, _ = day_bounds(local_day(fire))
+        async with self._sm() as s:
+            if not await solo_segnali_nuovi(s):
+                return None
+            rows = (await s.execute(select(Giro.routine_id, Giro.fire_at, Giro.controlli).where(
+                Giro.routine_id.in_(same_agent), Giro.fire_at >= start, Giro.fire_at < fire,
+                Giro.esito.in_(STARTED)))).all()
+            executions = _executions(await load_cycles(s), now)
+        return segnali.seen_in([tuple(r) for r in rows], executions)
+
     async def _started_today(self, c: Controlled, fire: datetime) -> bool:
         """Whether a run of the agent started earlier in `fire`'s local day."""
         same_agent = [x.routine_id for x in CONTROLLED if x.role == c.role]
@@ -250,11 +272,12 @@ class GiriJob:
                 "dubbio", f"agente «{AGENT_NAMES[c.role]}» non trovato in SMTrading: il giro parte")], {})
         since, seen = await self._previous(c, fire)
         try:
+            seen_entries = await self._seen_entries(c, fire, now)
             async with self._sm() as s:
                 try:
                     facts = await asyncio.wait_for(controllo.read_facts(
                         s, self._redis, self._router, agent_id, c.role, since=since, seen_news=seen,
-                        now=now, tz=self._tz), self._control_timeout_s)
+                        now=now, tz=self._tz, seen_entries=seen_entries), self._control_timeout_s)
                 finally:
                     await s.rollback()  # the control only reads
         except Exception as e:  # noqa: BLE001 - a control that fails starts the run

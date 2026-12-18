@@ -301,6 +301,8 @@ class GiriIn(BaseModel):
     on: StrictBool | None = None
     # {"risk_manager": ["09:00"], "portfolio_manager": ["09:05", ...]}: validated in giri.settings
     sempre: Any = None
+    # an entry signal the PM already saw does not start its check runs (giri.segnali), default on
+    solo_segnali_nuovi: StrictBool | None = None
 
 
 class AppSettingsIn(BaseModel):

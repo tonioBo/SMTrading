@@ -30,7 +30,7 @@ export function TelegramExtrasSection({
   watchdog?: HandoffWatchdog;
   sentinel?: { on: boolean };
   report?: WeeklyReportPdf;
-  giri?: { on: boolean };
+  giri?: { on: boolean; solo_segnali_nuovi?: boolean };
   giriExport?: { on: boolean };
 }) {
   const admin = useIsAdmin();
@@ -174,6 +174,20 @@ export function TelegramExtrasSection({
               strategie, notizie gravi sui titoli tenuti e ingressi in attesa; se non c&apos;è niente il giro è saltato e il motivo resta
               registrato. Il primo giro del giorno e i giri del Portfolio Manager delle 15:35 e delle 22:15 partono sempre; nel dubbio il giro parte. Va acceso solo con i trigger a orario di quelle
               routine spenti in Paperclip. Spento: i giri partono come prima, da Paperclip.
+            </p>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                className={checkboxClass}
+                checked={giri.solo_segnali_nuovi ?? true}
+                disabled={!admin || save.isPending}
+                onChange={(e) => save.mutate({ giri_controllati: { solo_segnali_nuovi: e.target.checked } }, { onSuccess: saved })}
+              />
+              Il giro del Portfolio Manager parte per un segnale d&apos;ingresso solo se è nuovo
+            </label>
+            <p className="text-muted">
+              Un segnale già visto in un giro di oggi torna nuovo se si libera un posto nel portafoglio o se il prezzo si muove più di una
+              deviazione giornaliera (ultime 20 sedute). Spento: ogni segnale d&apos;ingresso fa partire il giro, ogni ora.
             </p>
             {giriExport && (
               <label className="flex items-center gap-2">

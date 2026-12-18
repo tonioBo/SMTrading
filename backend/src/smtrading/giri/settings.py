@@ -2,6 +2,9 @@
 (owner 16/12/2026: the main session switches it on when the control goes live, after the
 Paperclip schedule triggers of the controlled routines are off).
 
+`solo_segnali_nuovi` (owner 18/12/2026, default on): an entry signal the PM already saw does not start
+its check runs (`giri.segnali`); off, every entry signal does, as before.
+
 Off: SMTrading starts nothing and Paperclip's schedule triggers run the agents as before. On:
 SMTrading's worker starts the controlled routines at their times, when the control says so."""
 
@@ -61,12 +64,21 @@ async def giri_sempre(session: AsyncSession) -> dict[str, list[str]]:
     return sempre_of(await session.scalar(select(AppSetting.value).where(AppSetting.key == SETTINGS_KEY)))
 
 
+def solo_nuovi_of(raw: Any) -> bool:
+    """On when not stored; a value that is not true or false: off (more runs, never fewer)."""
+    return (raw.get("solo_segnali_nuovi", True) if isinstance(raw, dict) else True) is True
+
+
+async def solo_segnali_nuovi(session: AsyncSession) -> bool:
+    return solo_nuovi_of(await session.scalar(select(AppSetting.value).where(AppSetting.key == SETTINGS_KEY)))
+
+
 def giri_dto(raw: Any) -> dict[str, Any]:
     return {"on": _on(raw)}
 
 
 def giri_controllati_dto(raw: Any) -> dict[str, Any]:
-    return {"on": _on(raw), "sempre": sempre_of(raw)}
+    return {"on": _on(raw), "sempre": sempre_of(raw), "solo_segnali_nuovi": solo_nuovi_of(raw)}
 
 
 def _clean_sempre(v: Any) -> dict[str, list[str]]:
@@ -98,6 +110,11 @@ def clean_giri(body: dict[str, Any], current: dict[str, Any], *, now: datetime |
         elif not body["on"]:
             out.pop("since", None)
         out["on"] = body["on"]
+    if body.get("solo_segnali_nuovi") is not None:
+        if not isinstance(body["solo_segnali_nuovi"], bool):
+            raise SMTError(ErrorCode.INVALID_ORDER, "giri controllati: solo_segnali_nuovi deve essere vero o falso",
+                           {"field": SETTINGS_KEY})
+        out["solo_segnali_nuovi"] = body["solo_segnali_nuovi"]
     if body.get("sempre") is not None:
         out["sempre"] = {**sempre_of(current), **_clean_sempre(body["sempre"])}
     return out
