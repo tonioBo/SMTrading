@@ -25,6 +25,7 @@ MAX_TOKENS = 2400  # about 38 tokens a figure
 VOCE_MAX, PERIODO_MAX, VALORE_MAX = 120, 60, 40
 FATTO_MAX = 240
 FATTI_PER_PAGINA = 10
+SENZA_TESTO = 20  # characters: a page with less (its number) is an image, as `pdf_figlio` says
 
 SYSTEM = (
     "You read one page of a listed company's official document, given as an image, and copy the figures of its tables "
@@ -78,7 +79,7 @@ def _chiave(voce: str, periodo: str, valore: str) -> tuple[str, str, bool]:
 
 def parse_pagina(answer: str, pagina: int, testo_pagina: str = "") -> LetturaPagina:
     """The figures kept of a page, one sentence per `voce`; ValueError when the answer is not the JSON asked,
-    Sospetta when it looks like instructions. `testo_pagina`: the page's own text, "" for a page that is an image."""
+    Sospetta when it looks like instructions. `testo_pagina`: the page's own text; with less than SENZA_TESTO characters the page is an image."""
     raw = json.loads(answer)
     if not isinstance(raw, dict) or not isinstance(raw.get("valori"), list):
         raise ValueError("valori missing")  # noqa: TRY004 - a bad answer, like a bad value
@@ -99,7 +100,7 @@ def parse_pagina(answer: str, pagina: int, testo_pagina: str = "") -> LetturaPag
     for r in righe:
         visti.setdefault(_chiave(*r), set()).add(r[2])
     out = LetturaPagina()
-    norm = testo.normalizza(testo_pagina)
+    norm = testo.normalizza(testo_pagina) if len(testo_pagina.strip()) >= SENZA_TESTO else ""
     gruppi: dict[str, list[tuple[str, str]]] = {}
     for voce, periodo, valore in dict.fromkeys(righe):
         if len(visti[_chiave(voce, periodo, valore)]) > 1:

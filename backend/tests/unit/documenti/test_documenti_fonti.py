@@ -2,11 +2,13 @@
 a filing (the primary one, plus the press release exhibits EX-99 of an 8-K/6-K) and their text, all through the
 `sec_edgar` connector (its User-Agent and spacing); the European issuers' RSS feeds behind robots.txt."""
 
+import asyncio
 from datetime import UTC, date, datetime
 
 import httpx
 import pytest
 
+from smtrading.common import rete_pubblica
 from smtrading.datasources import sec_edgar as sec
 from smtrading.documenti import fonti, pdf
 
@@ -199,3 +201,35 @@ async def test_pdf_over_the_size_limit_or_missing(monkeypatch):
             await fonti.scarica_pdf(http, f"{base}/big.pdf", PAGINA, {})
         with pytest.raises(pdf.PdfNonLeggibile, match="non scaricato"):
             await fonti.scarica_pdf(http, f"{base}/none.pdf", PAGINA, {})
+
+
+async def test_pdf_that_drips_is_stopped(monkeypatch):
+    """PDF_TOTALE_S is of the whole download: a byte now and then never renews it."""
+    async def goccia():
+        while True:
+            yield b"x"
+            await asyncio.sleep(0.02)
+
+    def handler(req):
+        return httpx.Response(404) if req.url.path == "/robots.txt" else httpx.Response(200, content=goccia())
+    monkeypatch.setattr(fonti, "PDF_TOTALE_S", 0.3, raising=False)
+    async with asyncio.timeout(5), httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        with pytest.raises(pdf.PdfNonScaricato, match="troppo lento"):
+            await fonti.scarica_pdf(http, "https://example.it/r.pdf", PAGINA, {})
+
+
+async def test_pdf_of_a_site_at_home_is_refused_even_when_the_page_is_there():
+    fake = Fake({})
+    async with fake.client() as http:
+        with pytest.raises(pdf.PdfNonLeggibile, match="fuori"):
+            await fonti.scarica_pdf(http, "http://127.0.0.1/r.pdf", "http://127.0.0.1/news", {})
+    assert fake.requests == []
+
+
+async def test_pdf_client_refuses_a_name_that_leads_home(monkeypatch):
+    async def risolvi(_host):
+        return ["10.0.0.5"]
+    monkeypatch.setattr(rete_pubblica.TrasportoPubblico.__init__, "__kwdefaults__", {"risolvi": risolvi})
+    async with fonti.client_pdf() as http:
+        with pytest.raises(rete_pubblica.NonPubblico):
+            await http.get("https://www.example.it/r.pdf")

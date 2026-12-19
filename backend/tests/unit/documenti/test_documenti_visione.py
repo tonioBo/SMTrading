@@ -83,3 +83,9 @@ def test_the_request_carries_the_picture_and_no_text_of_the_document():
     parts = b["messages"][1]["content"]
     assert parts[0]["image_url"]["url"].startswith("data:image/jpeg;base64,") and b["temperature"] == 0
     assert b["max_tokens"] == visione.MAX_TOKENS
+
+
+@pytest.mark.parametrize("testo", ["12", " 12 \n", "Page 12 of 40"])
+def test_a_page_with_only_its_number_is_an_image(testo):
+    r = visione.parse_pagina(risposta(("Revenue", "2026", "31,102"), ("Debt", "2026", "865")), 1, testo)
+    assert len(r.fatti) == 2 and r.non_trovati == 0

@@ -96,8 +96,14 @@ Una tabella nuova (`document_cards`), migrazione `0081` (rinumerata all'unione: 
   sceglie, con un elenco suo (`client.VISIONE`, oggi solo `qwen3-vl-8b-instruct`). Solo via SMMesh, classe `documenti`.
 - Solo i comunicati europei: al massimo 2 PDF di risultati per comunicato, del sito della società, robots.txt chiesto per
   ogni indirizzo. SEC EDGAR resta com'è (documenti in HTML).
-- Il PDF lo apre un processo a parte (`documenti/pdf_figlio.py`) senza variabili d'ambiente, con limiti: 20 MB, 80 pagine,
-  1,5 GB di memoria, 60 secondi, 8 immagini per documento. PDFium senza JavaScript né moduli.
+- Il PDF lo apre un processo a parte (`documenti/pdf_figlio.py`) con limiti: 20 MB, 80 pagine, 1,5 GB di memoria,
+  60 secondi (10 per pagina), 8 immagini per documento. PDFium senza JavaScript né moduli. Prima di leggere il file il
+  processo si chiude con un filtro del kernel (seccomp): non può aprire file, usare la rete, avviare programmi o toccare
+  altri processi. Se il filtro non si può mettere, non legge nulla.
+- Una pagina lenta o che fa cadere il processo costa solo sé stessa (`pagine_non_aperte`). Le parole che sulla pagina
+  disegnata non si vedono (bianco su bianco, testo nascosto delle scansioni) non entrano nel testo e si contano
+  (`parole_invisibili`). Oltre 128.000 caratteri il testo si taglia e si dice (`testo_troncato`).
+- Un guasto che può essere nostro (lettore non partito, memoria, tempo) si ritenta per 5 giri prima di scriverlo.
 - Il testo del PDF si unisce a quello del comunicato e segue la strada di sempre. Le pagine senza testo, le diapositive
   e le figure grandi vanno al modello di visione; quello che legge sta a parte (`letti_da_immagine`), sempre marcato,
   e non conferma mai un fatto del testo né pesa sull'impatto.
