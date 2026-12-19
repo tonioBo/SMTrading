@@ -41,7 +41,7 @@ last saw.
     PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?, podcast?, podcast_ita?,
         podcast_usa?, podcast_voce_b?, ripasso?, umore?, umore_avviso?, riassunti?, documenti?, documenti_ue?,
         prima_dei_conti?, prima_dei_conti_telegram?, conference_call?, notizie_sera?, banche_centrali?, dati_macro?,
-        internal_dealing?, legami?, voci?, protezione_testi?} -> as GET;
+        internal_dealing?, legami?, voci?, protezione_testi?, traduzione_notizie?} -> as GET;
         `modello` is the `local_llm` connector's `enabled`; audited («admin:elaborazioni_gpu»)
     GET /api/elaborazioni-gpu/riassunti
         the digests for the agents (uso 4, `newsllm.riassunti`): {interruttore, modello (null: none chosen, the job
@@ -107,6 +107,7 @@ class SwitchesIn(BaseModel):
     conference_call: StrictBool | None = None
     notizie_sera: StrictBool | None = None  # E10: the evening grave news on titles not ours (on by default)
     protezione_testi: StrictBool | None = None  # texts with hidden instructions withheld from the agents (on)
+    traduzione_notizie: StrictBool | None = None  # the headlines in Italian (newsllm.traduzioni), off by default
     # the five pieces of information of 16/12 (smtrading.informazioni), off by default
     banche_centrali: StrictBool | None = None
     dati_macro: StrictBool | None = None
@@ -129,6 +130,7 @@ class ModelsIn(BaseModel):
     dati_macro: str | None = None
     legami: str | None = None
     voci: str | None = None
+    traduzione_notizie: str | None = None  # optional job: "" or null = no model (newsllm.traduzioni)
 
 
 def _iso(t: datetime | None) -> str | None:

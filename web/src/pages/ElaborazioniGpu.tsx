@@ -141,6 +141,15 @@ const SWITCHES: Record<GpuSwitch | UmoreSwitch, { label: string; on: string; off
       + "titoli né in portafoglio né in osservazione sui conti reali, ogni fatto una volta; nessun messaggio se non "
       + "ce ne sono. Solo informazione: gli avvisi sui nostri titoli restano come sono. Non usa il modello.",
   },
+  traduzione_notizie: {
+    label: "Notizie in italiano",
+    on: "Accendere la traduzione dei titoli delle notizie?",
+    off: "Spegnere la traduzione dei titoli delle notizie?",
+    what: "Ogni 10 minuti, quando la scheda non ha altro da fare, il modello traduce i titoli delle notizie nuove già "
+      + "classificate, 8 per domanda. In Mercati, scheda Notizie, vedi titolo e riassunto in italiano e apri l'originale "
+      + "con un clic; se un numero, una sigla o un nome non torna resta il titolo originale. Gli agenti continuano a "
+      + "leggere l'originale. Serve il modello del lavoro «Notizie in italiano».",
+  },
   protezione_testi: {
     label: "Protezione dai testi ingannevoli",
     on: "Accendere la protezione degli agenti dai testi ingannevoli?",
@@ -194,7 +203,7 @@ const SWITCHES: Record<GpuSwitch | UmoreSwitch, { label: string; on: string; off
 
 /** switches an older backend may not send: hidden when absent */
 const OPTIONAL_SWITCHES = new Set<string>(["ripasso", "notizie_sera", "voci", "dati_macro", "banche_centrali",
-  "internal_dealing", "legami", "protezione_testi"]);
+  "internal_dealing", "legami", "protezione_testi", "traduzione_notizie"]);
 
 const BLIND: Record<GpuStatus["sentinella"]["cieca"], { label: string; tone: StatusTone }> = {
   attiva: { label: "attiva", tone: "ok" },

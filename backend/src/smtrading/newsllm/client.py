@@ -116,7 +116,12 @@ class LlmUnavailable(SourceError):
 class GpuOccupata(LlmUnavailable):
     """The request gave up its turn on the card (`regista`: waited past its job's limit, or the bench holds the card;
     the bus: 503 queue_timeout, or the node not reachable / no node for the model, a pause): the job's error path of an
-    unavailable model, but the round stays due (the connector's health is left alone)."""
+    unavailable model, but the round stays due (the connector's health is left alone).
+    `retry_after_s`: the bus's Retry-After of a model on its way (503 model_downloading), 0 when not said."""
+
+    def __init__(self, message: str, *, retry_after_s: float = 0.0) -> None:
+        super().__init__(message)
+        self.retry_after_s = retry_after_s
 
 
 TICK_S = 15.0  # a wait for the bus's Retry-After reports `job_tick` this often (the worker job is not frozen)
@@ -309,9 +314,10 @@ class LocalLlm(DataSource):
             except smmesh.InAttesa as e:
                 why = self._mesh_off(e, str(body.get("model") or self.model))
                 # a model being downloaded: not asked again before the node's Retry-After (the download's estimate)
-                pause = max(smmesh.RIPROVA_S, getattr(e, "retry_after_s", 0.0))
+                chiesta = getattr(e, "retry_after_s", 0.0)
+                pause = max(smmesh.RIPROVA_S, chiesta)
             if not spec.aspetta_banco:
-                raise GpuOccupata(f"{why}: {spec.etichetta} salta il giro") from None
+                raise GpuOccupata(f"{why}: {spec.etichetta} salta il giro", retry_after_s=chiesta) from None
             left = limit - (time.monotonic() - t0)
             if self.scadenza is not None:
                 left = min(left, self.scadenza - time.time())

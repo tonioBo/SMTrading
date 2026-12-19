@@ -438,3 +438,7 @@ async def test_a_cancelled_waiter_removes_its_ticket(r, clock, monkeypatch):
     with suppress(asyncio.CancelledError):
         await task
     assert (await regista.stato(r))["in_coda"] == []
+
+
+def test_the_translation_of_the_headlines_is_last_in_the_queue():
+    assert regista.LAVORI["traduzione_notizie"].classe == "fondo"

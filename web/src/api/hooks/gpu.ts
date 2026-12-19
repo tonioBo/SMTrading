@@ -19,8 +19,11 @@ export type InfoSwitch = "banche_centrali" | "dati_macro" | "internal_dealing" |
 /** the agents' protection from instructions hidden in the texts (on by default; patterns only, no model needed; absent
  * from an older backend) */
 export type ProtezioneSwitch = "protezione_testi";
+/** the headlines in Italian on «Notizie» (off by default, its own model; absent from an older backend) */
+export type TraduzioneSwitch = "traduzione_notizie";
 export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero" | "ripasso" | "riassunti" | DocSwitch
-  | PrimaDeiContiSwitch | CallSwitch | SeraSwitch | InfoSwitch | ProtezioneSwitch;
+  | PrimaDeiContiSwitch | CallSwitch | SeraSwitch | InfoSwitch | ProtezioneSwitch
+  | TraduzioneSwitch;
 /** the daily podcast's switches (on by default; they do not depend on `modello`); `podcast_voce_b` (E16: the voice B,
  * VoxCPM2 through the bus SMMesh only, no other voice when it fails) is OFF by default and absent from an older backend */
 export type PodcastSwitch = "podcast" | "podcast_ita" | "podcast_usa" | "podcast_voce_b";
@@ -29,7 +32,7 @@ export type UmoreSwitch = "umore" | "umore_avviso";
 /** `ripasso`, `riassunti` (uso 4), the documents' (uso 6), «prima dei conti»'s (uso 7) and the conference calls'
  * (uso 8): off by default, absent from an older backend */
 type NewSwitch = "ripasso" | "riassunti" | DocSwitch | PrimaDeiContiSwitch | CallSwitch | SeraSwitch | InfoSwitch
-  | ProtezioneSwitch;
+  | ProtezioneSwitch | TraduzioneSwitch;
 export type GpuSwitches = Record<Exclude<GpuSwitch, NewSwitch>, boolean>
   & Partial<Record<NewSwitch | PodcastSwitch | UmoreSwitch, boolean>>;
 
@@ -81,10 +84,10 @@ export interface GpuGiro {
 
 /** the jobs whose model is chosen on the page (backend `newsllm.settings.JOBS`) */
 export type GpuJob = "classificazione" | "podcast" | "fonti_eu" | "umore" | "riassunti" | "documenti" | "prima_dei_conti"
-  | "conference_call" | "banche_centrali" | "dati_macro" | "legami" | "voci";
+  | "conference_call" | "banche_centrali" | "dati_macro" | "legami" | "voci" | "traduzione_notizie";
 /** jobs with no model until one is chosen (backend `settings.UNSET_JOBS`): null = «nessuno», the job does nothing */
 export const UNSET_JOBS: readonly GpuJob[] = ["fonti_eu", "umore", "riassunti", "documenti", "prima_dei_conti",
-  "conference_call", "banche_centrali", "dati_macro", "legami", "voci"];
+  "conference_call", "banche_centrali", "dati_macro", "legami", "voci", "traduzione_notizie"];
 
 export interface GpuModelli {
   /** null: a job of UNSET_JOBS without a model (it does nothing); absent: an older backend without that job */

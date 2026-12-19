@@ -252,6 +252,22 @@ describe("Mercati v2", () => {
     role = "admin";
   });
 
+  it("«Notizie»: in Italian, with the original one click away", async () => {
+    const user = userEvent.setup();
+    server.use(http.get("*/api/markets/news", () => HttpResponse.json({
+      symbols: ["SPY"], error: null,
+      items: [{ id: "n1", ts: "2026-12-18T11:00:00Z", headline: "Nike falls 5%", summary: "Revenue fell 4.5%", url: "https://x/1",
+        source: "Wire", symbols: ["NKE"], titolo_it: "Nike perde il 5%", sommario_it: "Ricavi giù del 4,5%." }],
+    })));
+    wrap(<MarketNews onOpen={() => {}} />);
+    expect(await screen.findByRole("link", { name: /Nike perde il 5%/ })).toHaveAttribute("href", "https://x/1");
+    expect(screen.getByText("Ricavi giù del 4,5%.")).toBeVisible();
+    expect(screen.getByText("Nike falls 5%")).not.toBeVisible();
+    await user.click(screen.getByText("Tradotta dal modello locale · mostra l'originale"));
+    expect(screen.getByText("Nike falls 5%")).toBeVisible();
+    expect(screen.getByText("Revenue fell 4.5%")).toBeVisible();
+  });
+
   it("«Testi trattenuti»: the texts withheld from the agents, opened on request", async () => {
     const user = userEvent.setup();
     server.use(http.get("*/api/markets/testi-trattenuti", () => HttpResponse.json({ attiva: true, giorni: 30, items: [

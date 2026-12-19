@@ -25,7 +25,8 @@ the agents' watchlists and alerts.
 - `GET /api/markets/news?symbol=&sector=&portfolios=true` → {symbols, items: [{id, ts,
   headline, summary, url, source, symbols}], error}: the day's headlines through the
   market data router (its relevance filter), cached NEWS_TTL_S; `sospetta`
-  {motivi, trattenuta} on an item withheld from the agents, or only flagged by the local model (`smtrading.protezione`).
+  {motivi, trattenuta} on an item withheld from the agents, or only flagged by the local model (`smtrading.protezione`);
+  `titolo_it`, `sommario_it` with the switch `traduzione_notizie` on (`newsllm.traduzioni`).
 - `GET /api/markets/testi-trattenuti` → {attiva, giorni, items: [{id, titolo, estratto,
   fonte, simboli, motivi, da, strumento, volte, trovato_at, trattenuto, versione, liberato_at,
   liberato_da}]}: the texts withheld.
@@ -72,6 +73,7 @@ from smtrading.marketsportal.overview import BY_CODE, CHART_RANGES, OverviewServ
 from smtrading.marketsportal.screener import PRESET_WHERE, PRESETS, row_dto
 from smtrading.marketsportal.yahoo import PortalYahoo
 from smtrading.mcp.dto import instrument_dto, parse_decimal, to_jsonable
+from smtrading.newsllm import traduzioni
 from smtrading.protezione import pagina as protezione
 from smtrading.protezione import registro
 from smtrading.protezione.models import TestoSospetto
@@ -335,7 +337,8 @@ async def news(request: Request, session: DbSession, redis: RedisClient,
     righe = [
         {"id": n.id, "ts": n.ts, "headline": n.headline, "summary": n.summary, "url": n.url,
          "source": n.source, "symbols": list(n.symbols)} for n in recent]
-    body = to_jsonable({"symbols": syms, "error": error, "items": await protezione.marca(session, righe)})
+    body = to_jsonable({"symbols": syms, "error": error, "items": await traduzioni.in_italiano(
+        session, redis, await protezione.marca(session, righe))})
     await _cache_set(redis, key, body, NEWS_TTL_S if error is None else 60)
     return body
 

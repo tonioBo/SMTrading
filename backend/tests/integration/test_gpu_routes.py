@@ -30,7 +30,7 @@ async def test_get_defaults_all_off(env):
                                  "recupero": False, "podcast": True,
                  "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False,
                  "riassunti": False, "documenti": False, "documenti_ue": False, "prima_dei_conti": False,
-                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True, "podcast_voce_b": False, "protezione_testi": True,
+                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True, "podcast_voce_b": False, "protezione_testi": True, "traduzione_notizie": False,
                  "banche_centrali": False, "dati_macro": False, "internal_dealing": False, "legami": False,
                  "voci": False}
     assert b["ripasso"] == {"da_fare": 0, "rilette": 0, "finestra": "00:30–06:30", "ultima_notte": None}
@@ -49,7 +49,7 @@ async def test_put_switches_audited_and_master_drives_connector(env):
                                         "recupero": False, "podcast": True,
                  "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False,
                  "riassunti": False, "documenti": False, "documenti_ue": False, "prima_dei_conti": False,
-                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True, "podcast_voce_b": False, "protezione_testi": True,
+                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True, "podcast_voce_b": False, "protezione_testi": True, "traduzione_notizie": False,
                  "banche_centrali": False, "dati_macro": False, "internal_dealing": False, "legami": False,
                  "voci": False}
     async with env.sm() as s:
@@ -147,9 +147,9 @@ async def test_models_per_job_listed_chosen_audited_admin_only(env):
     assert b["modelli"]["scelti"] == {"classificazione": "qwen3-4b-instruct-2507", "podcast": "qwen3-4b-instruct-2507",
                                       "fonti_eu": None, "umore": None, "riassunti": None, "documenti": None,
                                       "prima_dei_conti": None, "conference_call": None, "banche_centrali": None, "dati_macro": None,
-                                      "legami": None, "voci": None}
+                                      "legami": None, "voci": None, "traduzione_notizie": None}
     assert b["modelli"]["opzionali"] == ["banche_centrali", "conference_call", "dati_macro", "documenti", "fonti_eu",
-                                         "legami", "prima_dei_conti", "riassunti", "umore", "voci"]
+                                         "legami", "prima_dei_conti", "riassunti", "traduzione_notizie", "umore", "voci"]
     assert b["prima_dei_conti"] == {} and b["informazioni"] == {}
     names = [m["nome"] for m in b["modelli"]["disponibili"]]
     from smtrading.newsllm.client import MODELS, OTHER_MODELS
@@ -164,7 +164,7 @@ async def test_models_per_job_listed_chosen_audited_admin_only(env):
     assert b["modelli"]["scelti"] == {"classificazione": "qwen3-14b", "podcast": "qwen3-4b-instruct-2507",
                                       "fonti_eu": None, "umore": None, "riassunti": None, "documenti": None,
                                       "prima_dei_conti": None, "conference_call": None, "banche_centrali": None, "dati_macro": None,
-                                      "legami": None, "voci": None}
+                                      "legami": None, "voci": None, "traduzione_notizie": None}
     assert b["modello"]["nome"] == "qwen3-14b" and b["modello"]["versione"].endswith("|qwen3-14b")
     async with env.sm() as s:
         audit = (await s.scalars(select(McpAuditLog).where(McpAuditLog.method == "admin:elaborazioni_gpu_modelli")

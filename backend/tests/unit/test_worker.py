@@ -937,7 +937,7 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
     market screener, the personal price alerts, the system sentinel, the intraday job,
     the nightly exports to Sestante, the nightly lab signals, the
     local model's news reading, the European sources, the documents (uso 6), the informazioni (16/12), the
-    protection of the texts (18/12) start only
+    protection of the texts and the headlines in Italian (18/12) start only
     once the startup gate opens;
     the other jobs start at once."""
     waits: list[int] = []
@@ -997,10 +997,10 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
                  "StoricoJob", "StoricoDatiJob", "NeurographStoricoJob", "LiquidityJob",
                  "LabNightly", "LabSnapshotJob", "NewsLlmJob", "FontiEuJob", "RiassuntiJob", "DocumentiJob", "PodcastJob",
                  "UmoreJob", "PrimaDeiContiJob", "ConferenceCallJob", "InformazioniJob", "SensoriPcJob", "RicercaJob",
-                 "LabProveJob", "ProtezioneJob"):
+                 "LabProveJob", "ProtezioneJob", "TraduzioniJob"):
         monkeypatch.setattr(worker, name, job(name))
     await asyncio.wait_for(worker.run(), 2)
-    assert before == [[], 36]  # 18/12: protezione dei testi; 15/12: «twins» and «twins recap» retired; 16/12: «giri» (E19) + informazioni
+    assert before == [[], 37]  # 18/12: protezione dei testi, traduzione notizie; 15/12: «twins» and «twins recap» retired; 16/12: «giri» (E19) + informazioni
     assert sorted(started) == ["ConferenceCallJob", "DocumentiJob", "FontiEuJob", "GiriJob", "GoalAlerts",
                                "HandoffWatchdog",
                                "InformazioniJob", "IntradayJob", "LabNightly", "LabProveJob", "LabSnapshotJob",
@@ -1010,7 +1010,7 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
                                "NeurographRaccoltaJob", "NeurographStoricoJob", "NewsLlmJob", "PersonalAlerts",
                                "PlanCloser", "PodcastJob", "PreopenCheck", "PrimaDeiContiJob", "ProtectionAlarm",
                                "ProtezioneJob", "ReconciliationJob", "RiassuntiJob", "RicercaJob", "ScreenerJob", "SensoriPcJob", "StoricoDatiJob",
-                               "StoricoJob", "SystemSentinel", "TradabilityRefresher", "UmoreJob",
+                               "StoricoJob", "SystemSentinel", "TradabilityRefresher", "TraduzioniJob", "UmoreJob",
                                "WeeklyReport"]
 
 

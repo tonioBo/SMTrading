@@ -131,6 +131,10 @@ export interface WeekCalendar {
 export interface NewsMark {
   /** the text may hide instructions for AI agents: withheld from them, or (`trattenuta` false) only flagged by the model */
   sospetta?: { motivi: string[]; trattenuta?: boolean } | null;
+  /** the local model's Italian, when the code check passed; `headline` stays the original */
+  titolo_it?: string | null;
+  /** the classification's Italian summary */
+  sommario_it?: string | null;
 }
 
 export interface TestoTrattenuto {

@@ -20,7 +20,7 @@ ripasso), each with
     chat            2     20 s      90 s    chat (a person waits on the screen; no caller yet)
     documenti       3    10 min    15 min   documenti, conference_call, prima_dei_conti, umore, banche_centrali,
                                              dati_macro, legami, voci
-    fondo           4    30 min    40 min   riassunti, recupero, ripasso, altro (a request without a job);
+    fondo           4    30 min    40 min   riassunti, traduzione_notizie, recupero, ripasso, altro (no job);
                                              podcast: 3 min / 8 min (it has a broadcast time) and waits for the bench
 
 Why these numbers: the news must be at most ~2–3 minutes late. A news request waits at most 45 s before forcing a
@@ -154,6 +154,7 @@ LAVORI: dict[str, Lavoro] = {
     "voci": Lavoro("documenti", "voci non confermate"),
     "riassunti": Lavoro("fondo", "riassunti per gli agenti"),
     "podcast": Lavoro("fondo", "podcast", attesa_max_s=180, rinuncia_s=480, aspetta_banco=True),
+    "traduzione_notizie": Lavoro("fondo", "traduzione dei titoli"),
     "recupero": Lavoro("fondo", "recupero notturno"),
     "ripasso": Lavoro("fondo", "ripasso dell'archivio"),
     ALTRO: Lavoro("fondo", "altro"),
