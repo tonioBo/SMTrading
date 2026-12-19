@@ -68,8 +68,8 @@ const JOBS: Record<GpuJob, { label: string; what: string }> = {
   },
   resoconto_mensile: {
     label: "Resoconto mensile",
-    what: "Il nuovo modello scrive il commento dei prossimi resoconti; quelli già pronti restano. Ogni numero viene "
-      + "controllato. Senza modello il resoconto esce lo stesso, con frasi fisse.",
+    what: "Il nuovo modello sceglie quali frasi già pronte aggiungere al commento dei prossimi resoconti: non scrive "
+      + "testo suo. Senza modello il resoconto esce lo stesso, con le frasi fisse.",
   },
   dati_macro: {
     label: "Dati macro rispetto alle attese",

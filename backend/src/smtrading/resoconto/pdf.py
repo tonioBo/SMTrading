@@ -57,7 +57,7 @@ class _Mensile(_Writer):
             self.empty("Grafico non disponibile: servono almeno due giorni con un valore.")
             return
         series = [("Conti reali", COLORI["total"], pts)]
-        for b in d["benchmarks"]:
+        for b in (b for b in d["benchmarks"] if b["change_pct"] is not None):
             p = [(x["day"], float(x["pct"])) for x in b["series"] if x["pct"] is not None]
             if len(p) >= 2:
                 series.append((b["label"], COLORI[b["symbol"]], p))
@@ -163,8 +163,10 @@ class _Mensile(_Writer):
             self.text(f"PARZIALE: il mese è ancora in corso, dati fino al {day(d['to'])}", 10, bold=True)
         else:
             self.text(f"Dal {day(d['from'])} al {day(d['to'])}", 10)
-        self.text(f"Preparato il {when(d['generated_at'], self.zone)}. Importi in euro al cambio di quel momento.", 8,
-                  color=MUTED)
+        self.text(f"Preparato il {when(d['generated_at'], self.zone)}. Valori dei conti in euro al cambio di quando sono "
+                  "stati registrati; versamenti e operazioni al cambio della preparazione.", 8, color=MUTED)
+        if d["manca"]:
+            self.text(f"INCOMPLETO, manca: {'; '.join(d['manca'])}.", 10, bold=True)
 
     def in_breve(self) -> None:
         d = self.data
@@ -180,8 +182,7 @@ class _Mensile(_Writer):
         if com.get("testo"):
             self.text(com["testo"], 9.5, h=5.2)
             self.pdf.ln(1)
-            self.text("Commento scritto dal modello locale sui numeri di questo resoconto; i numeri sono stati "
-                      "controllati uno per uno. Non è un consiglio." if com.get("fonte") == MODELLO
+            self.text("Commento automatico: frasi pronte sui numeri di questo resoconto, scelte dal modello locale." if com.get("fonte") == MODELLO
                       else "Commento automatico a frasi fisse, sui numeri di questo resoconto.", 7, color=MUTED, h=3.6)
 
     def andamento(self) -> None:
@@ -191,9 +192,9 @@ class _Mensile(_Writer):
         self.pdf.ln(1)
         noti = [b for b in d["benchmarks"] if b["change_pct"] is not None]
         if noti:
-            self.table(["Indice (in euro)", "Nel mese", "Differenza dei nostri conti", "Esito"],
-                       [[NOMI_INDICI.get(b["symbol"], b["label"]), pct(b["change_pct"]), NA if b["diff_pp"] is None else punti(b["diff_pp"]),
-                         _verdict(b["diff_pp"])] for b in noti], [62, 30, 45, 45], "LRRL")
+            self.table(["Indice (in euro)", "Nel mese", "Ultima chiusura", "Differenza dei nostri conti", "Esito"],
+                       [[NOMI_INDICI.get(b["symbol"], b["label"]), pct(b["change_pct"]), day(b["as_of"]), NA if b["diff_pp"] is None else punti(b["diff_pp"]),
+                         _verdict(b["diff_pp"])] for b in noti], [56, 22, 30, 42, 32], "LRRRL")
         mancanti = [b["label"] for b in d["benchmarks"] if b["change_pct"] is None]
         if mancanti:
             self.empty(f"Dati non disponibili per: {', '.join(mancanti)}.")

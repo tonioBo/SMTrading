@@ -72,6 +72,22 @@ def migliori_peggiori(trades: list[dict[str, Any]], start: datetime, end: dateti
             "migliori": wins[:quante], "peggiori": losses[::-1][:quante]}
 
 
+def mancanti(d: dict[str, Any]) -> list[str]:
+    """What the sources have not given yet and may give later, in plain Italian ([]: complete)."""
+    out = []
+    # accounts with values but no result: a rate of their flows; accounts without any value never get one
+    if any(p["start_eur"] is not None for p in d["portfolios"]) and d["total"]["change_eur"] is None:
+        out.append("il risultato dei conti reali")
+    for b in d["benchmarks"]:
+        if b["change_pct"] is None:
+            out.append(f"l'indice {b['label']}")
+        elif b["expected"] is not None and b["as_of"] < b["expected"]:
+            out.append(f"la chiusura di {b['label']} del {b['expected']:%d/%m/%Y}")
+    if n := d["chiuse"]["senza_valore"]:
+        out.append(f"il risultato di {n} operazion{'e chiusa' if n == 1 else 'i chiuse'}")
+    return out
+
+
 async def _ids(session: AsyncSession) -> tuple[list, list]:
     real = real_money_portfolio_ids()
     reali = list(await session.scalars(select(Portfolio.id).where(Portfolio.id.in_(real)).order_by(Portfolio.name)))
@@ -85,12 +101,12 @@ async def raccogli(session: AsyncSession, qs: Any, m: Mese, now: datetime, zone:
                    redis: Any = None) -> dict[str, Any]:
     reali, simulati = await _ids(session)
     r = await period_report(session, qs, start=m.inizio, end=m.fine, portfolio_ids=reali, now=now, zone=zone,
-                            max_trades=None)
+                            max_trades=None, last_close=True)
     start = local_midnight(m.inizio, zone)
     end = min(local_midnight(m.fine + timedelta(days=1), zone), now)
     sim = (await portfolio_section(session, qs, start=m.inizio, end=m.fine, portfolio_ids=simulati, now=now, zone=zone)
            if simulati else None)
-    return {
+    d = {
         "title": f"Resoconto di {m.nome}", "mese": m, "from": m.inizio, "to": m.fine, "generated_at": now,
         "timezone": str(zone),
         "portfolios": r["portfolios"], "total": r["total"], "benchmarks": r["benchmarks"],
@@ -100,3 +116,5 @@ async def raccogli(session: AsyncSession, qs: Any, m: Mese, now: datetime, zone:
         "guasti": await guasti(session, reali, {p["portfolio_id"]: p["name"] for p in r["portfolios"]}, start, end),
         "simulati": sim,
     }
+    d["manca"] = mancanti(d)
+    return d

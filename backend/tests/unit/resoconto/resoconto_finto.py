@@ -46,7 +46,7 @@ def mese_finto(**over):
 
     def indice(sym, label, fine):
         return {"symbol": sym, "label": label, "change_pct": D(fine), "diff_pp": (pct - D(fine)).quantize(D("0.01")),
-                "series": [{"day": g, "pct": (D(fine) * i / 29 + (D(i % 5) - 2) / 5).quantize(D("0.01"))
+                "as_of": FINE, "expected": FINE, "series": [{"day": g, "pct": (D(fine) * i / 29 + (D(i % 5) - 2) / 5).quantize(D("0.01"))
                             if i < 29 else D(fine)} for i, g in enumerate(giorni)]}
 
     data = {
@@ -79,6 +79,7 @@ def mese_finto(**over):
                      "total": {"start_eur": D(11000), "end_eur": D("11101.50"), "change_eur": D("101.50"),
                                "flows_eur": D(0), "return_pct": D("0.9227")},
                      "operations": {"trades_closed": 12, "net_pnl_eur": D("88.10")}},
+        "manca": [],
         "commento": {"testo": None, "fonte": None, "esito": None, "modello": None},
     }
     data.update(over)
@@ -90,7 +91,8 @@ def mese_vuoto():
     none = {"start_eur": None, "end_eur": None, "change_eur": None, "flows_eur": None, "return_pct": None}
     return mese_finto(
         portfolios=[conto("Portafoglio Reale USA", "1", "1", "0") | none], total={**none, "curve": []},
-        benchmarks=[{"symbol": s, "label": s.removesuffix(".DE"), "change_pct": None, "diff_pp": None, "series": []}
+        benchmarks=[{"symbol": s, "label": s.removesuffix(".DE"), "change_pct": None, "diff_pp": None, "series": [], "as_of": None,
+                     "expected": FINE}
                     for s in ("SPY", "QQQ", "VWCE.DE")],
         chiuse=migliori_peggiori([], START, END),
         posizioni=[], simulati=None,
