@@ -1,8 +1,10 @@
 from datetime import date, timedelta
+from decimal import Decimal as D
 
 import pytest
-from resoconto_finto import END, START, operazione
+from resoconto_finto import END, START, mese_finto, operazione
 
+from smtrading.resoconto import dati
 from smtrading.resoconto.dati import mese, migliori_peggiori
 
 
@@ -27,3 +29,30 @@ def test_best_and_worst_only_of_the_operations_closed_in_the_month():
     assert (k["chiuse"], k["in_guadagno"], k["in_perdita"], k["senza_valore"]) == (10, 6, 2, 1)
     assert [t["net_pnl_eur"] for t in k["migliori"]] == [9, 5, 4, 3, 2]
     assert [t["net_pnl_eur"] for t in k["peggiori"]] == [-7, -1]  # the worst first; a zero is neither
+
+
+def test_what_is_missing_is_named():
+    d = mese_finto()
+    assert dati.mancanti(d) == []
+    d["total"]["change_eur"] = None
+    d["benchmarks"][0] |= {"as_of": date(2026, 11, 27)}
+    d["benchmarks"][1] |= {"change_pct": None, "as_of": None}
+    d["chiuse"]["senza_valore"] = 2
+    assert dati.mancanti(d) == [
+        "il risultato dei conti reali",
+        "la chiusura di SPY del 30/11/2026", "l'indice QQQ", "il risultato di 2 operazioni chiuse"]
+
+
+def test_an_exchange_closed_on_the_last_day_is_not_missing():
+    d = mese_finto()
+    d["benchmarks"][2] |= {"as_of": date(2026, 12, 30), "expected": date(2026, 12, 30)}
+    assert dati.mancanti(d) == []
+
+
+def test_accounts_without_any_value_do_not_wait_for_data_that_never_comes():
+    from resoconto_finto import mese_vuoto
+
+    d = mese_vuoto()
+    for b in d["benchmarks"]:
+        b |= {"change_pct": D(1), "as_of": b["expected"]}
+    assert dati.mancanti(d) == []

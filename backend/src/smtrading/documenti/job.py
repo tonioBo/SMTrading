@@ -281,7 +281,7 @@ class DocumentiJob:
         else:
             async with gateway.client_factory() as http:
                 html = await fonti.pagina_ue(http, doc)
-            links = await asyncio.to_thread(fonti.link_pdf, html, doc.link)
+            links = await asyncio.to_thread(fonti.link_pdf, html, doc.link, doc.data)
         allegati: list[Allegato] = []
         robots: dict = {}
         restano = pdf.MAX_IMMAGINI

@@ -4,7 +4,7 @@ the «Resoconto» of a period), the preparation on demand admin only; portal onl
     GET  /api/resoconti-mensili
         {items: [{id, mese: "2026-11", nome, parziale, fino_al, origine, sintesi, commento: {fonte, esito}, pdf_bytes,
          creato_at}], newest month first; in_corso, interruttore, modello (null: none chosen), stato: {esito, at, mese,
-         errore?} (the last preparation; {} before the first)}
+         errore?, manca?} (the last preparation: ok | attesa (data not there yet) | in_corso | errore; {} before the first)}
     GET  /api/resoconti-mensili/{id}/pdf -> application/pdf
     POST /api/resoconti-mensili/genera {mese: "scorso" | "corrente"} -> 202 {avviato: "2026-11"}
         In the background (the model's comment may take minutes); no Telegram message. 409 while another runs. Audited
@@ -35,7 +35,8 @@ from smtrading.resoconto.pdf import filename
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/resoconti-mensili", tags=["resoconti"], dependencies=[Depends(require_access)])
 
-_running: dict[str, asyncio.Task] = {}
+INTERROTTA = "interrotta da un riavvio"
+_running: dict[str, asyncio.Task | None] = {}  # the month being prepared here (None: about to start)
 
 
 class GeneraIn(BaseModel):
@@ -47,7 +48,7 @@ def _now() -> datetime:
 
 
 def _in_corso() -> str | None:
-    return next((k for k, t in _running.items() if not t.done()), None)
+    return next((k for k, t in _running.items() if t is None or not t.done()), None)
 
 
 def _item(r: ResocontoMensile) -> dict[str, Any]:
@@ -61,9 +62,12 @@ def _item(r: ResocontoMensile) -> dict[str, Any]:
 async def list_reports(session: DbSession) -> dict:
     rows = (await session.scalars(select(ResocontoMensile).order_by(
         ResocontoMensile.mese.desc(), ResocontoMensile.parziale))).all()
+    stato = await servizio.load_stato(session)
+    if stato.get("esito") == "in_corso" and _in_corso() is None:  # written at the start, and nobody is doing it
+        stato = {**stato, "esito": "errore", "errore": INTERROTTA}
     return {"items": [_item(r) for r in rows], "in_corso": _in_corso(),
             "interruttore": (await gpu_settings.load_switches(session))[SWITCH],
-            "modello": await gpu_settings.job_model(session, LAVORO), "stato": await servizio.load_stato(session)}
+            "modello": await gpu_settings.job_model(session, LAVORO), "stato": stato}
 
 
 @router.get("/{report_id}/pdf")
@@ -99,8 +103,15 @@ async def generate(body: GeneraIn, request: Request, user: CurrentUser, session:
                 await servizio.save_stato(s, "errore", now, mese=m.chiave, errore=type(e).__name__)
 
     _running.clear()
-    _running[m.chiave] = asyncio.create_task(run())  # before any await: a second click finds it
-    await write_audit(session, agent_id=None, method="admin:resoconto_mensile",
-                      params={"by": user.email, "mese": m.chiave, "parziale": m.parziale}, outcome="ok", latency_ms=0)
-    await session.commit()
+    _running[m.chiave] = None  # before any await: a second click finds it
+    try:
+        await servizio.save_stato(session, "in_corso", now, mese=m.chiave)
+        await write_audit(session, agent_id=None, method="admin:resoconto_mensile",
+                          params={"by": user.email, "mese": m.chiave, "parziale": m.parziale}, outcome="ok",
+                          latency_ms=0)
+        await session.commit()
+        _running[m.chiave] = asyncio.create_task(run())
+    except BaseException:
+        _running.clear()
+        raise
     return {"avviato": m.chiave}

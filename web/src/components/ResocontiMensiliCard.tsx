@@ -25,7 +25,8 @@ function Riga({ r }: { r: ResocontoMensile }) {
       {r.parziale && <StatusBadge tone="warn">parziale</StatusBadge>}
       <span>Conti reali: <Pnl value={r.sintesi.risultato_eur} pct={r.sintesi.risultato_pct} /></span>
       <span className="text-muted">
-        preparato il {when(r.creato_at)} · {r.commento.fonte === "modello" ? "commento del modello" : "commento a frasi fisse"}
+        preparato il {when(r.creato_at)} · {r.commento.fonte === "modello" ? "frasi scelte dal modello" : "commento a frasi fisse"}
+        {r.sintesi.manca?.length ? ` · mancano: ${r.sintesi.manca.join("; ")}` : ""}
       </span>
       <Button asChild size="sm" variant="outline" className="ml-auto">
         <a href={resocontoPdfUrl(r.id)} download aria-label={`Scarica il resoconto di ${r.nome}${r.parziale ? " (parziale)" : ""}`}>
@@ -70,6 +71,11 @@ export function ResocontiMensiliCard() {
           </div>
         </AdminOnly>
         {data?.in_corso && <p role="status" className="text-sm">Resoconto in preparazione…</p>}
+        {!data?.in_corso && data?.stato.esito === "attesa" && (
+          <p role="status" className="text-sm">
+            Il resoconto automatico è in attesa di: {data.stato.manca?.join("; ")}. Riprova da solo fino al 3 del mese.
+          </p>
+        )}
         {!data?.in_corso && data?.stato.esito === "errore" && (
           <p role="alert" className="text-sm text-loss">
             L'ultima preparazione non è riuscita{data.stato.at ? ` (${when(data.stato.at)})` : ""}: riprova fra poco.

@@ -17,6 +17,8 @@ export interface ResocontoMensile {
     risultato_eur: string | null;
     risultato_pct: string | null;
     operazioni_chiuse: number;
+    /** what the sources had not given yet ([]: complete) */
+    manca?: string[];
   };
   commento: { fonte: "modello" | "frasi fisse" | null; esito: string | null };
   pdf_bytes: number;
@@ -30,7 +32,7 @@ export interface ResocontiMensili {
   interruttore: boolean;
   modello: string | null;
   /** the last preparation; {} before the first */
-  stato: { esito?: "ok" | "errore"; at?: string; mese?: string; errore?: string };
+  stato: { esito?: "ok" | "errore" | "attesa" | "in_corso"; at?: string; mese?: string; errore?: string; manca?: string[] };
 }
 
 const key = ["resoconti-mensili"] as const;

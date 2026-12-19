@@ -136,7 +136,7 @@ class ModelsIn(BaseModel):
     legami: str | None = None
     voci: str | None = None
     traduzione_notizie: str | None = None  # optional job: "" or null = no model (newsllm.traduzioni)
-    resoconto_mensile: str | None = None  # optional job: no model = the comment in fixed sentences
+    resoconto_mensile: str | None = None  # optional job: it only picks ready sentences; no model = the fixed ones
     visione: str | None = None  # optional job, one of client.VISIONE: "" or null = no model (documenti.visione)
 
 

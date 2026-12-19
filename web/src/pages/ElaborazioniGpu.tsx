@@ -173,7 +173,8 @@ const SWITCHES: Record<GpuSwitch | UmoreSwitch, { label: string; on: string; off
     off: "Spegnere il resoconto mensile?",
     what: "Il primo giorno del mese alle 7:30 prepara il PDF del mese appena chiuso (conti reali, grafici, "
       + "cosa è andato male) e avvisa su Telegram. Si scarica da Portafogli, riquadro «Resoconti mensili». Il "
-      + "commento lo scrive il modello del lavoro «Resoconto mensile»; senza modello il PDF esce con frasi fisse.",
+      + "commento è fatto di frasi pronte: il modello del lavoro «Resoconto mensile», se scelto, decide solo quali "
+      + "aggiungere.",
   },
   voci: {
     label: "Voci non confermate",

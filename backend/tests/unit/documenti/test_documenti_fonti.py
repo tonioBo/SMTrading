@@ -233,3 +233,29 @@ async def test_pdf_client_refuses_a_name_that_leads_home(monkeypatch):
     async with fonti.client_pdf() as http:
         with pytest.raises(rete_pubblica.NonPubblico):
             await http.get("https://www.example.it/r.pdf")
+
+
+# --- the PDFs of other releases («related» boxes; the real addresses of 19/12) ---------------------------------------
+
+CAP = "https://www.capgemini.com/wp-content/uploads/"
+
+
+@pytest.mark.parametrize(("pagina", "giorno", "pdf", "suo"), [
+    ("https://www.capgemini.com/n/", date(2026, 11, 26), CAP + "2026/10/Capgemini_-_2026-10-30-_-2026_Q3_Revenues.pdf", False),
+    ("https://www.capgemini.com/n/", date(2026, 11, 26), CAP + "2026/07/Capgemini_-_2026-07-30_-_2026_Half-year_Results.pdf", False),
+    ("https://www.capgemini.com/n/", date(2026, 10, 30), CAP + "2026/10/Capgemini_-_2026-10-30-_-2026_Q3_Revenues.pdf", True),
+    ("https://www.leonardo.com/n/", date(2026, 11, 5),
+     "https://www.leonardo.com/documents/1/2/ComLDO_Risultati%209M2026_05_11_2026_1ENG.pdf?t=1793857914659", True),
+    ("https://www.telekom.com/n/", date(2026, 11, 5),
+     "https://corporate-media.telekom.com/a/as/EN_261105_Q3%202026_Slides.pdf?attachment=true", True),
+    ("https://www.telekom.com/n/", date(2026, 12, 14),
+     "https://corporate-media.telekom.com/a/as/EN_261105_Q3%202026_Slides.pdf?attachment=true", False),
+    ("https://www.pernod-ricard.com/n/", date(2026, 12, 16),
+     "https://www.pernod-ricard.com/files/2026-12/20261216_Result%20dividend.pdf", True),
+    # no date in the name: the folder's month, and with none at all the page is believed
+    ("https://www.capgemini.com/n/", date(2026, 11, 26), CAP + "2026/07/Half-year_Results.pdf", False),
+    ("https://www.capgemini.com/n/", date(2026, 8, 1), CAP + "2026/07/Half-year_Results.pdf", True),
+    ("https://press.pirelli.com/n/", date(2026, 11, 5), "https://press.pirelli.com/download/073a/cs-pirelli-9m-results.pdf", True),
+])
+def test_a_pdf_dated_another_day_belongs_to_another_release(pagina, giorno, pdf, suo):
+    assert fonti.link_pdf(f'<a href="{pdf}">Results</a>', pagina, giorno) == ([pdf] if suo else [])

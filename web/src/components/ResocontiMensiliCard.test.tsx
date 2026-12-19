@@ -67,6 +67,19 @@ describe("ResocontiMensiliCard", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("non è riuscita");
   });
 
+  it("tells what an automatic report is waiting for, and what an incomplete one lacks", () => {
+    show({ stato: { esito: "attesa", manca: ["l'indice VWCE"] },
+      items: [{ ...R, sintesi: { ...R.sintesi, manca: ["la chiusura di SPY del 30/11/2026"] } }] });
+    expect(screen.getByRole("status")).toHaveTextContent("in attesa di: l'indice VWCE");
+    expect(screen.getByTestId("resoconto-4")).toHaveTextContent("mancano: la chiusura di SPY del 30/11/2026");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says when the model chose the sentences", () => {
+    show({ items: [{ ...R, commento: { fonte: "modello", esito: "ok" } }] });
+    expect(screen.getByTestId("resoconto-4")).toHaveTextContent("frasi scelte dal modello");
+  });
+
   it("a viewer downloads but does not prepare; nothing with an older backend", () => {
     hooks.admin = false;
     show();

@@ -48,7 +48,12 @@ from smtrading.agents.models import Agent
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.common.money import quantize_money
 from smtrading.engine.quotesource import QuoteSource
-from smtrading.goals.benchmark import benchmark_change, benchmark_series, local_midnight
+from smtrading.goals.benchmark import (
+    benchmark_change,
+    benchmark_close,
+    benchmark_series,
+    local_midnight,
+)
 from smtrading.goals.models import BENCHMARKS, Goal
 from smtrading.goals.periods import Period, goal_period
 from smtrading.goals.progress import period_progress
@@ -219,10 +224,16 @@ async def _equity(session: AsyncSession, qs: QuoteSource, portfolios: list[Portf
 
 
 async def _benchmarks(session: AsyncSession, period: Period, now: datetime, zone: ZoneInfo,
-                      total_pct: Decimal | None, days: list[date]) -> list[dict[str, Any]]:
+                      total_pct: Decimal | None, days: list[date],
+                      last_close: bool = False) -> list[dict[str, Any]]:
     out = []
     for symbol in BENCHMARKS:
-        change = await benchmark_change(session, symbol, period, now, zone)
+        dated = {}
+        if last_close:
+            change, as_of, expected = await benchmark_close(session, symbol, period, now, zone)
+            dated = {"as_of": as_of, "expected": expected}
+        else:
+            change = await benchmark_change(session, symbol, period, now, zone)
         series = await benchmark_series(session, symbol, period, None, now, zone)
         daily: dict[date, Decimal] = {}
         for ts, pct in series:
@@ -234,7 +245,7 @@ async def _benchmarks(session: AsyncSession, period: Period, now: datetime, zone
             "change_pct": _pct2(change),
             "diff_pp": (_pct2(total_pct - change)
                         if total_pct is not None and change is not None else None),
-            "series": points,
+            "series": points, **dated,
         })
     return out
 
@@ -384,9 +395,11 @@ async def period_report(session: AsyncSession, qs: QuoteSource, *, start: date, 
                         portfolio_ids: list[UUID] | None, now: datetime, zone: ZoneInfo,
                         campaign: dict[str, Any] | None = None,
                         campaign_goal_ids: list[UUID] | None = None,
-                        max_trades: int | None = MAX_TRADES) -> dict[str, Any]:
+                        max_trades: int | None = MAX_TRADES,
+                        last_close: bool = False) -> dict[str, Any]:
     """The report's data (Decimals, dates; the routes serialise or render it); `max_trades`
-    None: every operation of the period is listed."""
+    None: every operation of the period is listed; `last_close`: the benchmarks up to their
+    exchange's last close, with its day (`as_of`, and `expected` by the calendar)."""
     check_range(start, end)
     portfolios = await _portfolios(session, portfolio_ids)
     ids = [p.id for p in portfolios]
@@ -408,7 +421,7 @@ async def period_report(session: AsyncSession, qs: QuoteSource, *, start: date, 
         "timezone": str(zone),
         "portfolios": per_portfolio, "total": total,
         "benchmarks": await _benchmarks(session, period, now, zone, total["return_pct"],
-                                        days),
+                                        days, last_close),
         "operations": await _operations(session, qs, ids, names, start_ts, end_ts, max_trades),
         "strategies": strategies,
         "goals": await _goals(session, ids, names, campaign_goal_ids or [], period, now,

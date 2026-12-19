@@ -14,10 +14,11 @@
 A `Documento` is identified by (fonte, chiave): the EDGAR link of the primary document, the press release's link."""
 
 import asyncio
+import contextlib
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import unquote, urljoin, urlsplit
@@ -199,8 +200,36 @@ def _stesso_sito(url: str, pagina: str) -> bool:
     return bool(casa) and (host == casa or host.endswith("." + casa))
 
 
-def link_pdf(html: str, pagina: str) -> list[str]:
-    """The PDFs of results that a press release page links: presentations first, at most MAX_PDF."""
+GIORNI_PDF = timedelta(days=3)  # between a press release and the day written in its PDF's name
+_DATE_NEL_NOME = tuple(re.compile(r"(?<![0-9A-Za-z])" + r + r"(?![0-9A-Za-z])") for r in (
+    r"(?P<a>20\d\d)[-_. ]?(?P<m>\d\d)[-_. ]?(?P<g>\d\d)", r"(?P<g>\d\d)[-_. ]?(?P<m>\d\d)[-_. ]?(?P<a>20\d\d)",
+    r"(?P<a>\d\d)(?P<m>\d\d)(?P<g>\d\d)"))
+_CARTELLA_MESE = re.compile(r"/(20\d\d)/(\d\d)/")
+
+
+def _di_altro_giorno(url: str, giorno: date) -> bool:
+    """The PDF's address carries a date, and none is the press release's: it belongs to another one (the «related»
+    boxes of some sites, seen on 19/12). Without a full date in the name, the month of its folder; without that
+    either, the page is believed."""
+    percorso = unquote(urlsplit(url).path)
+    nome = percorso.rsplit("/", 1)[1].replace("_", " ")
+    date_lette = []
+    for r in _DATE_NEL_NOME:
+        for m in r.finditer(nome):
+            with contextlib.suppress(ValueError):
+                anno = int(m["a"])
+                d = date(anno if anno > 99 else 2000 + anno, int(m["m"]), int(m["g"]))
+                if abs(d.year - giorno.year) <= 5:  # six digits may be a number, not a day
+                    date_lette.append(d)
+    if date_lette:
+        return all(abs(d - giorno) > GIORNI_PDF for d in date_lette)
+    mesi = {(int(a), int(m)) for a, m in _CARTELLA_MESE.findall(percorso)}
+    suoi = {((giorno + x).year, (giorno + x).month) for x in (-GIORNI_PDF, timedelta(0), GIORNI_PDF)}
+    return bool(mesi) and not mesi & suoi
+
+
+def link_pdf(html: str, pagina: str, giorno: date | None = None) -> list[str]:
+    """The PDFs of results that a press release page of `giorno` links: presentations first, at most MAX_PDF."""
     parser = _Link()
     try:
         parser.feed(html)
@@ -212,6 +241,8 @@ def link_pdf(html: str, pagina: str) -> list[str]:
         try:
             url = urljoin(pagina, href.strip())
             if not (e_pdf(url) and url_pubblico(url) and _stesso_sito(url, pagina)):
+                continue
+            if giorno and _di_altro_giorno(url, giorno):
                 continue
             nome = re.sub(r"[-_+.]+", " ", unquote(urlsplit(url).path.rsplit("/", 1)[1])) + " " + testo
         except ValueError:
