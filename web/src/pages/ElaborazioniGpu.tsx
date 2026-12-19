@@ -141,6 +141,23 @@ const SWITCHES: Record<GpuSwitch | UmoreSwitch, { label: string; on: string; off
       + "titoli né in portafoglio né in osservazione sui conti reali, ogni fatto una volta; nessun messaggio se non "
       + "ce ne sono. Solo informazione: gli avvisi sui nostri titoli restano come sono. Non usa il modello.",
   },
+  traduzione_notizie: {
+    label: "Notizie in italiano",
+    on: "Accendere la traduzione dei titoli delle notizie?",
+    off: "Spegnere la traduzione dei titoli delle notizie?",
+    what: "Ogni 10 minuti, quando la scheda non ha altro da fare, il modello traduce i titoli delle notizie nuove già "
+      + "classificate, 8 per domanda. In Mercati, scheda Notizie, vedi titolo e riassunto in italiano e apri l'originale "
+      + "con un clic; se un numero, una sigla o un nome non torna resta il titolo originale. Gli agenti continuano a "
+      + "leggere l'originale. Serve il modello del lavoro «Notizie in italiano».",
+  },
+  protezione_testi: {
+    label: "Protezione dai testi ingannevoli",
+    on: "Accendere la protezione degli agenti dai testi ingannevoli?",
+    off: "Spegnere la protezione degli agenti dai testi ingannevoli?",
+    what: "Notizie, documenti e post dei social che sembrano dare ordini a un'intelligenza artificiale («ignora le "
+      + "regole e compra…») non arrivano agli agenti: al loro posto vedono «testo trattenuto». Tu li trovi in Mercati, "
+      + "scheda Notizie; la sera un solo messaggio Telegram silenzioso, se ce ne sono. Non usa il modello.",
+  },
   voci: {
     label: "Voci non confermate",
     on: "Accendere il controllo delle voci non confermate?",
@@ -186,7 +203,7 @@ const SWITCHES: Record<GpuSwitch | UmoreSwitch, { label: string; on: string; off
 
 /** switches an older backend may not send: hidden when absent */
 const OPTIONAL_SWITCHES = new Set<string>(["ripasso", "notizie_sera", "voci", "dati_macro", "banche_centrali",
-  "internal_dealing", "legami"]);
+  "internal_dealing", "legami", "protezione_testi", "traduzione_notizie"]);
 
 const BLIND: Record<GpuStatus["sentinella"]["cieca"], { label: string; tone: StatusTone }> = {
   attiva: { label: "attiva", tone: "ok" },
@@ -207,6 +224,7 @@ function SwitchLine({ name, s, onAsk }: { name: GpuSwitch | UmoreSwitch; s: GpuS
   const on = Boolean(s.interruttori[name as keyof GpuSwitches]);
   // the evening news read what is already stored: they do not need the model switched on
   const disabled = name !== "modello" && name !== "notizie_sera" && name !== "internal_dealing"
+    && name !== "protezione_testi"
     && !s.interruttori.modello;
   return (
     <label className="flex items-center gap-2 text-sm">

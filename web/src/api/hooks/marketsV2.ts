@@ -6,6 +6,7 @@ import type {
   Favorites,
   Fundamentals,
   MarketNews,
+  TestiTrattenuti,
   Overview,
   OverviewChartData,
   OverviewRange,
@@ -83,6 +84,25 @@ export function useFundamentals(symbol: string | null) {
 
 export function useWeekCalendar(enabled = true) {
   return useQuery({ queryKey: ["markets-calendar"], queryFn: () => apiFetch<WeekCalendar>("/api/markets/calendar"), enabled, staleTime: 30 * 60_000 });
+}
+
+/** the texts withheld from the agents (possible hidden instructions) */
+export function useTestiTrattenuti() {
+  return useQuery({ queryKey: ["markets-testi-trattenuti"], queryFn: () => apiFetch<TestiTrattenuti>("/api/markets/testi-trattenuti"), staleTime: 5 * 60_000 });
+}
+
+/** «Non è un inganno»: the agents read that text again (admins only; refused when the text changed meanwhile) */
+export function useLiberaTesto() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, versione }: { id: number; versione: string }) =>
+      apiFetch<TestiTrattenuti>(`/api/markets/testi-trattenuti/${id}/libera`, { method: "POST", body: { versione } }),
+    onSuccess: (data) => {
+      qc.setQueryData(["markets-testi-trattenuti"], data);
+      void qc.invalidateQueries({ queryKey: ["markets-news"] });
+    },
+    onError: () => void qc.invalidateQueries({ queryKey: ["markets-testi-trattenuti"] }),
+  });
 }
 
 export interface NewsFilter {

@@ -462,6 +462,7 @@ GPU_TURN_ROUTES: dict[str, tuple[list[str], str | None, str | None]] = {
     "dati_macro": (["sp", "regista", "gpu", "db"], "notizie dopo i dati", "dati rispetto alle attese"),
     "legami": (["ds", "regista", "gpu", "db"], "bilanci annuali", "legami tra aziende"),
     "voci": (["sp", "regista", "gpu", "db"], "notizie sospette", "voci non confermate"),
+    "traduzione_notizie": (["sp", "regista", "gpu", "sp"], "titoli delle notizie", "titoli in italiano"),
     "prima_dei_conti": (["px", "regista", "gpu", "db"], "calendario dei conti", _GPU_CARDS),
     "podcast": (["db", "regista", "gpu"], "fatti della giornata", None),
     "chat": (["regista", "gpu"], None, None),

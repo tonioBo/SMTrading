@@ -55,6 +55,8 @@ from smtrading.newsllm.models import NewsClassification
 from smtrading.newsllm.riassunti_verifica import MAX_PUNTI, MAX_TESTO, verify
 from smtrading.portfolios.models import Portfolio, live_portfolio_ids
 from smtrading.positions.models import Position, holds_a_lot
+from smtrading.protezione import registro
+from smtrading.protezione.guardia import AVVISO
 from smtrading.storico.dati_models import CalendarEventRow, NewsRow
 from smtrading.storico.models import Bar1d
 from smtrading.valuation.service import mark_price
@@ -301,7 +303,8 @@ async def _news(session: AsyncSession, symbol: str, since: datetime, until: date
                               or_(NewsRow.symbols.overlap([symbol]), NewsRow.id.in_(tied)))
         .order_by(NewsRow.published_at.desc(), NewsRow.id.desc()).limit(MAX_NOTIZIE)))
     cards = await agenti.by_news_ids(session, [r.id for r in rows])
-    return [(r, cards.get(r.id)) for r in rows]
+    # a text with possible hidden instructions never reaches the model that writes for the agents
+    return await registro.oscura(session, [(r, cards.get(r.id)) for r in rows])
 
 
 async def _events(session: AsyncSession, symbol: str, now: datetime) -> list[CalendarEventRow]:
@@ -393,6 +396,8 @@ async def gather(session: AsyncSession, redis: Any, symbol: str, finestra: str, 
     finger = {"f": finestra, "n": [(n.id, (c or {}).get("classificata_at")) for n, c in inp.news],
               "e": [(e.id, _iso(e.updated_at)) for e in inp.events],
               "b": [inp.mercato.get("giorno"), inp.mercato.get("chiusura")]}
+    if hidden := [n.id for n, _ in inp.news if n.title == AVVISO]:  # withheld since: the digest is made again
+        finger["x"] = hidden
     inp.impronta = hashlib.sha256(json.dumps(finger, default=str).encode()).hexdigest()[:24]
     return inp
 

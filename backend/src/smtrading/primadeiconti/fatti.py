@@ -30,6 +30,8 @@ from smtrading.newsllm.models import NewsClassification
 from smtrading.portfolios.models import Portfolio, real_money_portfolio_ids
 from smtrading.positions.models import Position, holds_a_lot
 from smtrading.primadeiconti.documenti import documenti_recenti
+from smtrading.protezione import registro
+from smtrading.protezione.guardia import AVVISO
 from smtrading.storico.dati_models import CalendarEventRow, NewsRow
 from smtrading.valuation.service import mark_price
 from smtrading.watch.models import Watchlist, WatchlistItem
@@ -285,9 +287,15 @@ async def notizie(session: AsyncSession, symbol: str, version: str, now: datetim
         .where(NewsClassification.version == version, NewsClassification.esito == "ok",
                NewsClassification.simbolo == symbol, NewsRow.published_at >= now - timedelta(days=NEWS_DAYS))
         .order_by(NewsRow.published_at.desc(), NewsClassification.id.desc()).limit(MAX_NEWS))).all()
+    # a text with possible hidden instructions never reaches the model that writes for the agents
+    letture = await registro.oscura(session, [(n, {"motivo": c.motivo}) for c, n in rows])
+    nascoste = {n.id for n, _ in letture if n.title == AVVISO}
     return [{"titolo": n.title, "data": n.published_at.date().isoformat(), "tipo": c.tipo, "direzione": c.direzione,
              "grave": rules.final_grave(n.title, grave_modello=c.grave_modello, grave_regola=c.grave_regola),
-             "motivo": c.motivo, "link": n.link} for c, n in rows]
+             "motivo": c.motivo, "link": n.link} for c, n in rows if n.id not in nascoste] + [
+            {"titolo": AVVISO, "data": n.published_at.date().isoformat(), "tipo": c.tipo, "direzione": c.direzione,
+             "grave": rules.final_grave(n.title, grave_modello=c.grave_modello, grave_regola=c.grave_regola),
+             "motivo": None, "link": None} for c, n in rows if n.id in nascoste]
 
 
 async def documenti(session: AsyncSession, symbol: str, today: date) -> list[dict[str, Any]]:

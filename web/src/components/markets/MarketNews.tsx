@@ -1,8 +1,9 @@
-import { ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { useFacets } from "@/api/hooks/marketsExplore";
 import { useMarketNews } from "@/api/hooks/marketsV2";
 import { selectClass } from "@/components/FormField";
+import { NewsTitle } from "@/components/markets/NewsTitle";
+import { TestiTrattenuti } from "@/components/markets/TestiTrattenuti";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { formatClock } from "@/lib/format";
@@ -52,14 +53,7 @@ export function MarketNews({ onOpen }: { onOpen: (symbol: string) => void }) {
         <ul className="space-y-2.5" aria-label="Notizie">
           {d.items.map((n) => (
             <li key={n.id} className="text-sm">
-              {n.url ? (
-                <a href={n.url} target="_blank" rel="noreferrer noopener" className="inline-flex items-start gap-1 font-medium hover:underline">
-                  {n.headline}
-                  <ExternalLink className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-                </a>
-              ) : (
-                <span className="font-medium">{n.headline}</span>
-              )}
+              <NewsTitle n={n} className="font-medium" />
               <span className="flex flex-wrap gap-x-2 text-xs text-muted">
                 <span>
                   {formatClock(n.ts)} · {n.source}
@@ -75,6 +69,7 @@ export function MarketNews({ onOpen }: { onOpen: (symbol: string) => void }) {
         </ul>
       )}
       {d && d.symbols.length > 0 && <p className="text-xs text-muted">Da: {d.symbols.join(", ")}</p>}
+      <TestiTrattenuti />
     </div>
   );
 }

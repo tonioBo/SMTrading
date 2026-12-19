@@ -512,3 +512,15 @@ async def test_vram_without_the_bus_reads_llama_swap_as_before():
     fake = Fake(lambda r: pytest.fail("never the node"), swap=lambda r: httpx.Response(200, text=""))
     assert await make(fake, mesh=None).vram_mib() is None
     assert str(fake.calls[0].url) == f"{SWAP}/logs"
+
+
+async def test_a_round_given_up_says_when_the_bus_wants_to_be_asked_again(turni, clock):
+    """Rules v5, 503 model_downloading: a job that skips its round can wait for the Retry-After (0: not said)."""
+    fake = Fake(lambda r: httpx.Response(503, headers={"Retry-After": "1800"},
+                                         json={"error": {"code": "model_downloading"}}))
+    with pytest.raises(GpuOccupata) as e:
+        await make(fake).chat(BODY)
+    assert e.value.retry_after_s == 1800 and fake.to(SWAP) == []
+    with pytest.raises(GpuOccupata) as e:
+        await make(Fake(refused)).chat(BODY)
+    assert e.value.retry_after_s == 0

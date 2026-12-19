@@ -127,7 +127,42 @@ export interface WeekCalendar {
   macro: { as_of: string; sources: Record<string, string>; note: string };
 }
 
-export interface NewsRow {
+/** what the server adds to a headline; absent from an older backend */
+export interface NewsMark {
+  /** the text may hide instructions for AI agents: withheld from them, or (`trattenuta` false) only flagged by the model */
+  sospetta?: { motivi: string[]; trattenuta?: boolean } | null;
+  /** the local model's Italian, when the code check passed; `headline` stays the original */
+  titolo_it?: string | null;
+  /** the classification's Italian summary */
+  sommario_it?: string | null;
+}
+
+export interface TestoTrattenuto {
+  id: number;
+  titolo: string | null;
+  estratto: string | null;
+  fonte: string | null;
+  simboli: string[];
+  motivi: string[];
+  da: "schema" | "modello" | "entrambi";
+  strumento: string | null;
+  volte: number;
+  trovato_at: string;
+  /** false: only flagged by the local model, or released */
+  trattenuto: boolean;
+  /** the text shown, for `libera` */
+  versione: string;
+  liberato_at: string | null;
+  liberato_da: string | null;
+}
+
+export interface TestiTrattenuti {
+  attiva: boolean;
+  giorni: number;
+  items: TestoTrattenuto[];
+}
+
+export interface NewsRow extends NewsMark {
   id: string;
   ts: string;
   headline: string;

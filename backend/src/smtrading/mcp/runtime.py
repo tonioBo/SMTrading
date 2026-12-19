@@ -15,6 +15,9 @@ With the admin setting `mcp_hide_mode` on, results and errors go through
 `dto.agent_view` (no simulation fingerprints: dry runs look like broker refusals, fills
 carry no provenance, paper/demo broker names read as live ones).
 
+The answers with texts from outside (news, documents, social posts) pass through
+`protezione.guardia`: an item with possible instructions hidden for AI agents is a neutral notice.
+
 The result is a `CallToolResult` with one JSON text block: the payload on success, or
 `{"code","message","details"}` with `isError: true`. (mcp 2.x prefixes the text of a
 raised `ToolError` with "Error executing tool <name>: ", so errors are returned, not
@@ -60,6 +63,7 @@ from smtrading.mcp.dto import (
     to_jsonable,
 )
 from smtrading.mcp.examples import with_example
+from smtrading.protezione import guardia
 from smtrading.risk.settings import get_mcp_hide_mode
 
 log = logging.getLogger("smtrading.mcp")
@@ -182,6 +186,16 @@ async def _execute(
         return result
 
 
+async def _protected(
+    runtime: McpRuntime, method: str, agent_id: UUID, fn: Callable[[ToolCtx], Awaitable[Any]],
+    commit_on_error: bool,
+) -> Any:
+    """`_execute`, its answer passed through the protection from hidden instructions (the tools
+    that carry texts from outside, `guardia.STRUMENTI`; the others untouched)."""
+    result = await _execute(runtime, agent_id, fn, commit_on_error)
+    return await guardia.proteggi(runtime.sessionmaker, method, result)
+
+
 async def _audit(
     runtime: McpRuntime, agent_id: UUID | None, method: str, params: dict, outcome: str,
     latency_ms: int,
@@ -289,7 +303,7 @@ async def run_tool(
     try:
         if agent_id is None:
             raise SMTError(ErrorCode.FORBIDDEN, "invalid token")
-        task = asyncio.create_task(_execute(runtime, agent_id, fn, commit_on_error))
+        task = asyncio.create_task(_protected(runtime, method, agent_id, fn, commit_on_error))
         try:
             done, _ = await asyncio.wait({task}, timeout=cap)
         finally:
