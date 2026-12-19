@@ -151,6 +151,9 @@ JOB_INTERVALS: dict[str, float] = {
     # the headlines in Italian (smtrading.newsllm.traduzioni): a look every minute, also off; a question waits its turn
     # on the card (a beat while it waits): counted as a 5-minute job
     "traduzione notizie": 300,
+    # the monthly report (smtrading.resoconto.job): a look every TICK_S, also off; the model's comment waits its turn
+    # on the card (a beat while it waits)
+    "resoconto mensile": 300,
     # the «prima dei conti» cards (smtrading.primadeiconti.job): a pass every TICK_S, also with its switches off
     "prima dei conti": 300,
     # uso n. 8, the results calls (smtrading.conferencecall.job): a pass every CHECK_S, but one call may take half an
@@ -189,7 +192,7 @@ GATED_JOBS = ("protection alarm", "goal alerts", "plan closer", "pre-open check"
               "catalog liquidity",
               "lab nightly", "lab istantanea", "notizie modello locale", "fonti europee", "riassunti modello locale",
               "documenti societari", "podcast", "umore social", "prima dei conti", "conference call", "informazioni",
-              "protezione dei testi", "traduzione notizie",
+              "protezione dei testi", "traduzione notizie", "resoconto mensile",
               "sensori pc")
 GATE_GRACE_S = 15 * 60  # the gated jobs may wait for the startup gate this long
 CONNECTOR_CHECK_LATE_S = 15 * 60

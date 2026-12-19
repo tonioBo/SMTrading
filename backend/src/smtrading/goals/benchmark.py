@@ -229,6 +229,18 @@ class BenchmarkSampler:
             self._retry[key] = (failures + 1, now + min(RETRY_FIRST * 2 ** failures,
                                                          RETRY_MAX))
 
+    async def cover(self, symbols: Iterable[str], start, now: datetime) -> None:
+        """The daily closes from the local day `start` up to `now`, read again whatever is stored (a past month's
+        report: nothing sampled it when no goal needed the benchmark). Same rows as the backfill, never a double; a
+        symbol that fails is logged and left out."""
+        start_ts = local_midnight(start, self._zone)
+        currencies = await self._currencies(symbols)
+        for symbol, ccy in sorted(currencies.items()):
+            try:
+                await self._backfill(symbol, ccy, start_ts, now)
+            except Exception:
+                log.warning("benchmark %s: cover failed", symbol, exc_info=True)
+
     async def _sample(self, symbol: str, ccy: str, fx: Decimal, quote, now: datetime) -> None:
         price = _price(quote)
         if price is None:

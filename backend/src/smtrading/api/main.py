@@ -57,6 +57,7 @@ from smtrading.admin.routes_portfolios import router as portfolios_router
 from smtrading.admin.routes_positions import router as positions_router
 from smtrading.admin.routes_reconciliation import router as reconciliation_router
 from smtrading.admin.routes_reports import router as reports_router
+from smtrading.admin.routes_resoconti import router as resoconti_router
 from smtrading.admin.routes_ricerca import router as ricerca_router
 from smtrading.admin.routes_risk import emergency_router as risk_emergency_router
 from smtrading.admin.routes_risk import router as risk_router
@@ -310,6 +311,7 @@ def create_app(runtime_factory: RuntimeFactory | None = None) -> FastAPI:
     app.include_router(neurograph_posta_router)  # «Posta di Sestante»: read only, every user, never MCP
     app.include_router(neurograph_raccolta_router)  # «Raccolta per il Sestante»: admin only, never MCP
     app.include_router(lab_snapshot_router)  # the lab's nightly snapshot (Sestante switch): admin only, never MCP
+    app.include_router(resoconti_router)  # the monthly reports (on «Portafogli»): reads for every user, never MCP
     app.include_router(podcast_router)  # the daily podcast (on «Elaborazioni GPU»): reads for every user, generation admin only
     app.include_router(fonti_eu_router)  # «Fonti europee» (uso 5) on «Elaborazioni GPU»: reads for every user
     app.include_router(conference_call_router)  # uso n. 8: results calls transcribed and summarised (off)

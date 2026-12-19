@@ -34,6 +34,7 @@ import smtrading.portfolios.models
 import smtrading.positions.models
 import smtrading.protezione.models
 import smtrading.reconciliation.models
+import smtrading.resoconto.models
 import smtrading.ricerca.models
 import smtrading.risk.models
 import smtrading.sensoripc.models

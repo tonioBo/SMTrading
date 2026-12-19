@@ -27,6 +27,8 @@ Switches (owner's request of 08/12: «la possibilità di accendere e spegnere»)
 - `protezione_testi` — the protection of the agents from instructions hidden in the texts (smtrading.protezione,
   owner 18/12), ON by default; patterns only, it needs neither the model nor the master.
 - `traduzione_notizie` — the headlines in Italian on the page «Notizie» (newsllm.traduzioni, owner 18/12), OFF.
+- `resoconto_mensile` — the monthly PDF report (smtrading.resoconto, idea 21, 19/12), OFF; it needs neither the model
+  nor the master: without them its comment is made of fixed sentences.
 The others live in SWITCHES_KEY; a missing key is off, `podcast`'s on (SWITCH_DEFAULTS).
 
 State (STATE_KEY, written by `newsllm.job`, read by the portal, the system sentinel and «Lavori notturni»): plain
@@ -66,7 +68,7 @@ INFORMAZIONI = ("banche_centrali", "dati_macro", "internal_dealing", "legami", "
 SWITCH_NAMES = ("classificazione", "sentinella", "recupero", "podcast", "podcast_ita", "podcast_usa", "ripasso",
                 "umore", "umore_avviso", "riassunti", "documenti", "documenti_ue", "prima_dei_conti",
                 "prima_dei_conti_telegram", "conference_call", "notizie_sera", "podcast_voce_b", "protezione_testi",
-                "traduzione_notizie",
+                "traduzione_notizie", "resoconto_mensile",
                 *INFORMAZIONI)
 SWITCH_DEFAULTS = {"podcast": True, "podcast_ita": True, "podcast_usa": True, "notizie_sera": True,
                    "protezione_testi": True}
@@ -75,11 +77,11 @@ MODELS_KEY = "newsllm.modelli"
 # the jobs of the five pieces of information that ask the model (internal dealing is read by code: no model)
 INFORMAZIONI_JOBS = ("banche_centrali", "dati_macro", "legami", "voci")
 JOBS = ("classificazione", "podcast", "fonti_eu", "umore", "riassunti", "documenti", "prima_dei_conti", "conference_call",
-        *INFORMAZIONI_JOBS, "traduzione_notizie")
+        *INFORMAZIONI_JOBS, "traduzione_notizie", "resoconto_mensile")
 # the new uses of 11/12 and 16/12: no model until the owner chooses one (None, never the connector's or another job's
 # model)
 UNSET_JOBS = frozenset({"fonti_eu", "umore", "riassunti", "documenti", "prima_dei_conti", "conference_call",
-                        *INFORMAZIONI_JOBS, "traduzione_notizie"})
+                        *INFORMAZIONI_JOBS, "traduzione_notizie", "resoconto_mensile"})
 NO_MODEL = "no_model"  # `prepare`'s SMTError reason for a job of UNSET_JOBS without a model
 
 

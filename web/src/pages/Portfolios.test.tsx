@@ -44,6 +44,8 @@ let actions: string[] = [];
 const server = setupServer(
   ...commonHandlers,
   http.get("*/api/auth/me", () => HttpResponse.json({ email: "admin@example.com", totp_enabled: false })),
+  http.get("*/api/resoconti-mensili", () =>
+    HttpResponse.json({ items: [], in_corso: null, interruttore: false, modello: null, stato: {} })),
   http.get("*/api/kill-switch", () => HttpResponse.json({ on: false })),
   http.get("*/api/portfolios", ({ request }) =>
     HttpResponse.json([

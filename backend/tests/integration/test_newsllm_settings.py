@@ -12,7 +12,7 @@ async def test_switches_default_off_and_master_is_connector(db_session):
                                                         "sentinella": False, "recupero": False, "podcast": True,
                  "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False,
                  "riassunti": False, "documenti": False, "documenti_ue": False, "prima_dei_conti": False,
-                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True, "podcast_voce_b": False, "protezione_testi": True, "traduzione_notizie": False,
+                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True, "podcast_voce_b": False, "protezione_testi": True, "traduzione_notizie": False, "resoconto_mensile": False,
                  "banche_centrali": False, "dati_macro": False, "internal_dealing": False, "legami": False,
                  "voci": False}
     out = await settings.save_switches(db_session, {"modello": True})
@@ -21,7 +21,7 @@ async def test_switches_default_off_and_master_is_connector(db_session):
     assert out == {"modello": True, "classificazione": True, "sentinella": False, "recupero": False, "podcast": True,
                  "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False,
                  "riassunti": False, "documenti": False, "documenti_ue": False, "prima_dei_conti": False,
-                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True, "podcast_voce_b": False, "protezione_testi": True, "traduzione_notizie": False,
+                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True, "podcast_voce_b": False, "protezione_testi": True, "traduzione_notizie": False, "resoconto_mensile": False,
                  "banche_centrali": False, "dati_macro": False, "internal_dealing": False, "legami": False,
                  "voci": False}
     out = await settings.save_switches(db_session, {"modello": False, "recupero": True, "podcast": True,
@@ -30,7 +30,7 @@ async def test_switches_default_off_and_master_is_connector(db_session):
     assert out == {"modello": False, "classificazione": True, "sentinella": False, "recupero": True, "podcast": True,
                  "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False,
                  "riassunti": False, "documenti": False, "documenti_ue": False, "prima_dei_conti": False,
-                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True, "podcast_voce_b": False, "protezione_testi": True, "traduzione_notizie": False,
+                 "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True, "podcast_voce_b": False, "protezione_testi": True, "traduzione_notizie": False, "resoconto_mensile": False,
                  "banche_centrali": False, "dati_macro": False, "internal_dealing": False, "legami": False,
                  "voci": False}
     out = await settings.save_switches(db_session, {"podcast": False})
@@ -70,12 +70,12 @@ async def test_model_per_job_default_4b_whitelisted_and_versions(db_session):
                                                       "podcast": "qwen3-4b-instruct-2507", "fonti_eu": None,
                                                       "umore": None, "riassunti": None, "documenti": None,
                                                       "prima_dei_conti": None, "conference_call": None, "banche_centrali": None, "dati_macro": None,
-                                      "legami": None, "voci": None, "traduzione_notizie": None}
+                                      "legami": None, "voci": None, "traduzione_notizie": None, "resoconto_mensile": None}
     out = await settings.save_models(db_session, {"podcast": "qwen3-14b"})
     assert out == {"classificazione": "qwen3-4b-instruct-2507", "podcast": "qwen3-14b", "fonti_eu": None,
                    "umore": None, "riassunti": None, "documenti": None, "prima_dei_conti": None,
                    "conference_call": None, "banche_centrali": None, "dati_macro": None,
-                                      "legami": None, "voci": None, "traduzione_notizie": None}
+                                      "legami": None, "voci": None, "traduzione_notizie": None, "resoconto_mensile": None}
     assert await settings.current_version(db_session) == f"{PROMPT_VERSION}|qwen3-4b-instruct-2507"
     await settings.save_models(db_session, {"classificazione": "qwen3.6-35b-a3b"})
     assert await settings.job_model(db_session, "classificazione") == "qwen3.6-35b-a3b"
@@ -104,7 +104,7 @@ async def test_model_per_job_default_4b_whitelisted_and_versions(db_session):
     await settings.save_models(db_session, {"conference_call": "qwen3-14b"})
     assert (await settings.prepare(db_session, "conference_call")).config["model"] == "qwen3-14b"
     await settings.save_models(db_session, {"conference_call": None, "banche_centrali": None, "dati_macro": None,
-                                      "legami": None, "voci": None, "traduzione_notizie": None})
+                                      "legami": None, "voci": None, "traduzione_notizie": None, "resoconto_mensile": None})
     assert await settings.job_model(db_session, "conference_call") is None
 
 

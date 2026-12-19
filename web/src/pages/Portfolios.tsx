@@ -15,6 +15,7 @@ import { Pnl } from "@/components/Pnl";
 import { PortfolioModeBadge } from "@/components/PortfolioModeBadge";
 import { PortfolioStatusBadge } from "@/components/PortfolioStatusBadge";
 import { ReportButton } from "@/components/ReportDialog";
+import { ResocontiMensiliCard } from "@/components/ResocontiMensiliCard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -350,6 +351,7 @@ export default function Portfolios() {
           />
         </CardContent>
       </Card>
+      <ResocontiMensiliCard />
       {creating && <CreatePortfolioDialog onClose={() => setCreating(false)} />}
       {archiving && <ArchiveDialog portfolio={archiving} onClose={() => setArchiving(null)} />}
     </div>

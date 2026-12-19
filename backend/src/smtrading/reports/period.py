@@ -17,7 +17,8 @@ read from what the other pages already compute, with their maths.
   Sharpe and the curve are of the equity as it is (a withdrawal still reads as a dip).
 - Total: the sums of the portfolios with data (change, flows and capital: return =
   change / capital); `curve` one point per local day: the sum of each portfolio's latest
-  equity up to the end of that day.
+  equity up to the end of that day, with the change and the return net of the flows booked
+  up to that equity (same maths: the last point is the total's `change_eur`, `return_pct`).
 - Benchmarks SPY, QQQ, VWCE.DE (`goals.benchmark`, the samples of the beat_index goals):
   change over the period, `diff_pp` = total − benchmark, a daily series for the chart;
   None («dati non disponibili») when not sampled.
@@ -130,6 +131,7 @@ async def _equity(session: AsyncSession, qs: QuoteSource, portfolios: list[Portf
                   start_ts: datetime, end_ts: datetime, days: list[date], zone: ZoneInfo
                   ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     rows_by: dict[UUID, list] = {}
+    flows_by: dict[UUID, list[dict[str, Any]] | None] = {}
     out = []
     capitals: list[Decimal | None] = []
     for p in portfolios:
@@ -150,6 +152,7 @@ async def _equity(session: AsyncSession, qs: QuoteSource, portfolios: list[Portf
             values = [eq for _, _, eq in rows]
             flows = (await portfolio_flows(session, qs, {p.id: [(rows[0][0], values[0])]},
                                            rows[-1][0])).get(p.id)
+            flows_by[p.id] = flows
             net = (None if flows is None
                    else net_of_flows(values[0], values[-1], [f["eur"] for f in flows]))
             with localcontext() as ctx:
@@ -178,16 +181,30 @@ async def _equity(session: AsyncSession, qs: QuoteSource, portfolios: list[Portf
     for day in days:
         limit = local_midnight(day + timedelta(days=1), zone)
         total, seen = Decimal(0), False
-        for rows in rows_by.values():
+        day_change: Decimal | None = Decimal(0)
+        day_capital = Decimal(0)
+        for pid, rows in rows_by.items():
             last = None
             for ts, _, eq in rows:
                 if ts >= limit:
                     break
-                last = eq
-            if last is not None:
-                total, seen = total + last, True
+                last = (ts, eq)
+            if last is None:
+                continue
+            total, seen = total + last[1], True
+            flows = flows_by[pid]
+            if flows is None or day_change is None:
+                day_change = None
+                continue
+            net = net_of_flows(rows[0][2], last[1], [f["eur"] for f in flows if f["ts"] <= last[0]])
+            day_change += _eur(net["change_eur"])
+            day_capital += net["capital_eur"]
         if seen:
-            curve.append({"day": day, "equity_eur": _eur(total)})
+            with localcontext() as ctx:
+                ctx.prec = _PREC
+                day_pct = _return_on(day_change, day_capital)
+            curve.append({"day": day, "equity_eur": _eur(total), "change_eur": day_change,
+                          "return_pct": day_pct})
     with localcontext() as ctx:
         ctx.prec = _PREC
         total_item = {
@@ -223,8 +240,8 @@ async def _benchmarks(session: AsyncSession, period: Period, now: datetime, zone
 
 
 async def _operations(session: AsyncSession, qs: QuoteSource, ids: list[UUID],
-                      names: dict[UUID, str], start_ts: datetime, end_ts: datetime
-                      ) -> dict[str, Any]:
+                      names: dict[UUID, str], start_ts: datetime, end_ts: datetime,
+                      max_trades: int | None = MAX_TRADES) -> dict[str, Any]:
     fills, _, _ = await _fills(session, ids)
 
     def within(ts: datetime | None) -> bool:
@@ -263,7 +280,7 @@ async def _operations(session: AsyncSession, qs: QuoteSource, ids: list[UUID],
         "trades_closed": len(reals),
         "realized_pnl_eur": _money(real_sum), "costs_eur": _money(cost_sum),
         "net_pnl_eur": _money(None if None in (real_sum, cost_sum) else real_sum - cost_sum),
-        "trades": items[:MAX_TRADES], "trades_total": len(items),
+        "trades": items[:max_trades], "trades_total": len(items),
     }
     # options: a line only when the period had option operations (spec opzioni §11)
     option_fills = [f for f in period_fills if is_occ(f.symbol)]
@@ -366,8 +383,10 @@ async def portfolio_section(session: AsyncSession, qs: QuoteSource, *, start: da
 async def period_report(session: AsyncSession, qs: QuoteSource, *, start: date, end: date,
                         portfolio_ids: list[UUID] | None, now: datetime, zone: ZoneInfo,
                         campaign: dict[str, Any] | None = None,
-                        campaign_goal_ids: list[UUID] | None = None) -> dict[str, Any]:
-    """The report's data (Decimals, dates; the routes serialise or render it)."""
+                        campaign_goal_ids: list[UUID] | None = None,
+                        max_trades: int | None = MAX_TRADES) -> dict[str, Any]:
+    """The report's data (Decimals, dates; the routes serialise or render it); `max_trades`
+    None: every operation of the period is listed."""
     check_range(start, end)
     portfolios = await _portfolios(session, portfolio_ids)
     ids = [p.id for p in portfolios]
@@ -390,7 +409,7 @@ async def period_report(session: AsyncSession, qs: QuoteSource, *, start: date, 
         "portfolios": per_portfolio, "total": total,
         "benchmarks": await _benchmarks(session, period, now, zone, total["return_pct"],
                                         days),
-        "operations": await _operations(session, qs, ids, names, start_ts, end_ts),
+        "operations": await _operations(session, qs, ids, names, start_ts, end_ts, max_trades),
         "strategies": strategies,
         "goals": await _goals(session, ids, names, campaign_goal_ids or [], period, now,
                               zone, qs),

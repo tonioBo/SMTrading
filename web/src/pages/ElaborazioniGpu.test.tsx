@@ -117,6 +117,19 @@ describe("Elaborazioni GPU", () => {
     expect(hooks.mutate.mock.calls[0][0]).toEqual({ protezione_testi: false });
   });
 
+  it("shows the monthly report (off), usable with the model off: the comment has its fixed sentences", async () => {
+    hooks.useGpu.mockReturnValue({ data: status({
+      interruttori: { modello: false, classificazione: false, sentinella: false, recupero: false, resoconto_mensile: false },
+    }), isLoading: false });
+    show();
+    const sw = screen.getByRole("switch", { name: "Resoconto mensile in PDF" });
+    expect(sw).not.toBeChecked();
+    expect(sw).not.toBeDisabled();
+    await userEvent.click(sw);
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Accendi" }));
+    expect(hooks.mutate.mock.calls[0][0]).toEqual({ resoconto_mensile: true });
+  });
+
   it("shows the headlines in Italian (off), and hides them on an older backend", async () => {
     const base = { modello: true, classificazione: false, sentinella: false, recupero: false };
     hooks.useGpu.mockReturnValue({ data: status({ interruttori: { ...base, traduzione_notizie: false } }), isLoading: false });

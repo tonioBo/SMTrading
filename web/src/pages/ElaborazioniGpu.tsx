@@ -158,6 +158,14 @@ const SWITCHES: Record<GpuSwitch | UmoreSwitch, { label: string; on: string; off
       + "regole e compra…») non arrivano agli agenti: al loro posto vedono «testo trattenuto». Tu li trovi in Mercati, "
       + "scheda Notizie; la sera un solo messaggio Telegram silenzioso, se ce ne sono. Non usa il modello.",
   },
+  resoconto_mensile: {
+    label: "Resoconto mensile in PDF",
+    on: "Accendere il resoconto mensile?",
+    off: "Spegnere il resoconto mensile?",
+    what: "Il primo giorno del mese alle 7:30 prepara il PDF del mese appena chiuso (conti reali, grafici, costo degli "
+      + "agenti, cosa è andato male) e avvisa su Telegram. Si scarica da Portafogli, riquadro «Resoconti mensili». Il "
+      + "commento lo scrive il modello del lavoro «Resoconto mensile»; senza modello il PDF esce con frasi fisse.",
+  },
   voci: {
     label: "Voci non confermate",
     on: "Accendere il controllo delle voci non confermate?",
@@ -203,7 +211,7 @@ const SWITCHES: Record<GpuSwitch | UmoreSwitch, { label: string; on: string; off
 
 /** switches an older backend may not send: hidden when absent */
 const OPTIONAL_SWITCHES = new Set<string>(["ripasso", "notizie_sera", "voci", "dati_macro", "banche_centrali",
-  "internal_dealing", "legami", "protezione_testi", "traduzione_notizie"]);
+  "internal_dealing", "legami", "protezione_testi", "traduzione_notizie", "resoconto_mensile"]);
 
 const BLIND: Record<GpuStatus["sentinella"]["cieca"], { label: string; tone: StatusTone }> = {
   attiva: { label: "attiva", tone: "ok" },
@@ -224,7 +232,7 @@ function SwitchLine({ name, s, onAsk }: { name: GpuSwitch | UmoreSwitch; s: GpuS
   const on = Boolean(s.interruttori[name as keyof GpuSwitches]);
   // the evening news read what is already stored: they do not need the model switched on
   const disabled = name !== "modello" && name !== "notizie_sera" && name !== "internal_dealing"
-    && name !== "protezione_testi"
+    && name !== "protezione_testi" && name !== "resoconto_mensile"
     && !s.interruttori.modello;
   return (
     <label className="flex items-center gap-2 text-sm">

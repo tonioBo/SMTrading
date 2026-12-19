@@ -234,6 +234,12 @@ async def _weekly_plan(ctx: Ctx) -> Plan | None:
     return Plan(at=s.at, weekdays=frozenset({s.weekday})) if s.on else None
 
 
+async def _monthly_report_plan(ctx: Ctx) -> Plan | None:
+    from smtrading.newsllm.settings import load_switches
+    from smtrading.resoconto.job import ALLE, SWITCH
+    return Plan(at=ALLE, monthday=1) if (await load_switches(ctx.session))[SWITCH] else None
+
+
 def _utc_day_key(suffix: str) -> Callable[[Ctx, Any, str], bool]:
     return lambda c, occ, k: k == f"{occ[0][0].astimezone(UTC).date().isoformat()}:{suffix}"
 
@@ -593,6 +599,12 @@ JOBS: tuple[Job, ...] = (
         "Manda su Telegram il riepilogo di quello che è successo nella notte",
         "job_runs «telegram.digest»",
         Plan(at=time(7, 0)), runs_check("telegram.digest", grace=timedelta(minutes=50))),
+    Job("resoconto_mensile", "Resoconto mensile in PDF", PROGRAMMA, "il 1° del mese 07:30",
+        "Prepara il PDF del mese appena chiuso (pagina Portafogli) e avvisa su Telegram",
+        "job_runs «resoconto.mensile»",
+        _monthly_report_plan, runs_check("resoconto.mensile", grace=timedelta(minutes=25),
+                                         missing="resoconto non preparato"),
+        off_reason="spento dalla pagina Elaborazioni GPU"),
     # always on through the night
     Job("raccolta_sestante", "Raccolta dei dati per Sestante", PROGRAMMA, "sempre, ogni 5 minuti",
         "Inoltra a Sestante le risposte dei fornitori di dati appena arrivano",
