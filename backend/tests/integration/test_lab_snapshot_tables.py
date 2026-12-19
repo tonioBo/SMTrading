@@ -71,8 +71,7 @@ def test_migration_chain_is_single_after_the_tv_lab_screen():
     from conftest import BACKEND_DIR
 
     script = ScriptDirectory.from_config(Config(str(BACKEND_DIR / "alembic.ini")))
-    assert script.get_heads() == ["0086"]  # 0079 news re-pass, 0080 social posts, 0081 document cards, 0082 calls,
-    # 0083 the PC sensors, 0084 the Ricerca notturna, 0085 the Laboratorio's trial portfolios, 0086 the owner's yes
+    assert len(script.get_heads()) == 1  # whichever is the newest: two heads stop `alembic upgrade head`
     assert script.get_revision("0086").down_revision == "0085"
     assert script.get_revision("0085").down_revision == "0084"
     assert script.get_revision("0084").down_revision == "0083"
