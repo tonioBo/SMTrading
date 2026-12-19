@@ -7,6 +7,7 @@ societari»): a page is read only when the site's robots.txt lets the User-Agent
   (site → «connessione», «server»);
 - robots.txt is asked once per site (scheme and host) and `cache`, with the same User-Agent as the page."""
 
+import asyncio
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 
@@ -60,6 +61,9 @@ async def regole(http: httpx.AsyncClient, url: str, cache: dict[str, RobotFilePa
             got = await _testo(http, f"{site}/robots.txt", user_agent, timeout)
         except httpx.TransportError:
             errori[site] = "connessione"
+        except asyncio.CancelledError:  # the caller's time limit: the site did not answer in time
+            errori[site] = "connessione"
+            raise
         except (httpx.HTTPError, httpx.InvalidURL, ValueError):
             pass
         else:

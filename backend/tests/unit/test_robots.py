@@ -2,7 +2,10 @@
 site's robots.txt lets our User-Agent read it. No robots.txt (404): allowed. Unreadable (an HTTP error, a status
 ≥ 400 other than 404, a failed request): not allowed. robots.txt is asked once per site and cache."""
 
+import asyncio
+
 import httpx
+import pytest
 
 from smtrading.common import robots
 
@@ -93,3 +96,17 @@ async def test_a_huge_robots_is_unreadable(monkeypatch):
     transport = httpx.MockTransport(lambda r: httpx.Response(200, text="#" * 101))
     async with httpx.AsyncClient(transport=transport) as http:
         assert await robots.regole(http, "https://a.example/x", {}, user_agent=UA) is None
+
+
+async def test_an_interrupted_read_is_a_network_failure_for_the_site():
+    """The caller's time limit stops the read: the site's next feed learns it was the network, not the source."""
+    async def lento(request):
+        await asyncio.sleep(30)
+
+    cache, errori = {}, {}
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lento)) as http:
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(0.05):
+                await robots.regole(http, "https://lento.example/a", cache, user_agent="x", errori=errori)
+        assert await robots.regole(http, "https://lento.example/b", cache, user_agent="x", errori=errori) is None
+    assert errori == {"https://lento.example": "connessione"}
