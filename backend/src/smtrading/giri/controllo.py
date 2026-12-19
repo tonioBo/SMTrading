@@ -90,6 +90,7 @@ class Facts:
     # what the next runs compare (`giri.segnali`); None: «solo segnali nuovi» off, or not the PM
     entry_info: dict[str, dict[str, str | None]] | None = None  # key -> {"prezzo"}
     places: dict[str, list[str]] | None = None  # portfolio id -> symbols taking a place
+    buying: dict[str, dict[str, Any]] | None = None  # portfolio id -> status and limits
     entries_seen: dict[str, list[str]] = field(default_factory=dict)  # HH:MM -> labels, not in `entries`
     news: list[str] = field(default_factory=list)
     news_ids: list[str] = field(default_factory=list)
@@ -146,6 +147,8 @@ def decide(role: str, f: Facts) -> Verdict:
         controlli["ingressi"] = f.entry_info
     if f.places is not None:
         controlli["posti_occupati"] = f.places
+    if f.buying is not None:
+        controlli["acquisti"] = f.buying
     if f.entries_seen:
         controlli["segnali_gia_visti"] = f.entries_seen
     if f.incomplete:
@@ -321,32 +324,53 @@ async def read_facts(session: AsyncSession, redis, router, agent_id: uuid.UUID, 
                     key = f"{g['portfolio_id']}:{s.get('strategy_id')}:{s['symbol']}"
                     f.entry_keys.append(key)
                     entries.append((key, label, s["symbol"], segnali.price_of(s.get("last"))))
-        # of a strategy with a symbol that could not be read active_signals gives the exits of the held symbols
-        # it evaluated (above); a held symbol not evaluated: the control cannot tell, so the run starts (revisione
-        # 16/12; only for the held symbol itself since 18/12, when a missing one of STR-503's 30 symbols started
-        # all the runs of the day)
-        blind = []
+        # of a strategy with a symbol that could not be read active_signals gives the signals of the symbols it
+        # evaluated (above); the others: the control cannot tell, so the run starts (revisione 16/12) for
+        # - a held symbol: its exit (only the held symbol itself since 18/12, when a missing one of STR-503's 30
+        #   symbols started all the runs of the day);
+        # - any symbol in the last hour of its market, or of an unknown market: its entry (revisione 19/12);
+        # - a strategy whose symbols are not known, in a portfolio that holds something
+        blind, unread, unknown = [], {}, {}
         for g in groups:
             for s in g.get("not_evaluated_strategies", []):
                 name = f"{g.get('code') or g['portfolio']} {s['strategy_id']}"
                 f.incomplete.append(f"{name}: {_cut(s['symbols']) or s['status']}")
                 blind += [f"{name}: {symbol}" for symbol in s["held"]]
-        if blind:
-            raise Doubt(f"titoli tenuti non valutati: {_cut(blind)}")
+                for symbol in set(s["symbols"]) - set(s["held"]):
+                    unread.setdefault(symbol, []).append(f"{name}: {symbol}")
+                if not s["symbols"]:
+                    unknown.setdefault(g["portfolio_id"], []).append(f"{name}: titoli non noti")
+        if unknown:
+            places = await segnali.occupied_places(session, pids)
+            blind += [x for pid, names_ in unknown.items() if places.get(pid) for x in names_]
+        doubts = [f"titoli tenuti non valutati: {_cut(blind)}"] if blind else []
+        if unread:
+            market = await segnali.markets(session, unread)
+            closing = [x for symbol in sorted(unread) for x in unread[symbol]
+                       if symbol not in market or segnali.last_hour(market[symbol], now)]
+            if closing:
+                doubts.append(f"titoli non valutati nell'ultima ora della loro borsa: {_cut(closing)}")
+        if doubts:
+            raise Doubt("; ".join(doubts))
 
     async def already_seen() -> None:
         # `f.entries` changes only at the end: a failure leaves every signal as a reason
         places = await segnali.occupied_places(session, pids)
         f.entry_info = {key: {"prezzo": str(price) if price is not None else None} for key, _, _, price in entries}
         f.places = places
+        buying_now = f.buying = await segnali.buying_conditions(session, pids)
+        known = [s.fire for key, *_ in entries if (s := (seen_entries or {}).get(key)) is not None]
+        deposits = await segnali.last_deposits(session, pids, min(known), now) if known else {}
         market = await segnali.markets(session, [symbol for _, _, symbol, _ in entries])
         fresh, seen_at = [], {}
         for key, label, symbol, price in entries:
             seen = (seen_entries or {}).get(key)
             deviation = await segnali.read_deviation(session, symbol, now) if seen is not None else None
             # an unknown market: whether it is the hour to buy cannot be told, the signal counts
-            buying = symbol not in market or segnali.last_hour(market[symbol], now)
-            if not buying and segnali.why_new(seen, price, places.get(key.split(":", 1)[0]), deviation) is None:
+            closing = symbol not in market or segnali.last_hour(market[symbol], now)
+            pid = key.split(":", 1)[0]
+            if not closing and segnali.why_new(seen, price, places.get(pid), deviation, buying_now.get(pid),
+                                               deposits.get(pid)) is None:
                 seen_at.setdefault(seen.at, []).append(label)
             else:
                 fresh.append(label)

@@ -173,6 +173,9 @@ class StrategySignal:
     status: str
     symbols: list[SymbolSignal] = field(default_factory=list)
     lab_status: str | None = None  # a lab strategy: sperimentale / new / new_reale
+    # the symbols of a strategy that cannot be computed (missing fields, invalid parameters, unsupported type),
+    # which has no rows: [{symbol, held}], so that a held one is not taken for a symbol without an exit
+    unread: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -684,6 +687,7 @@ async def strategy_signals(
                 portfolio_id=p.id if p else None, portfolio_name=p.name if p else None,
                 ref=a.ref, name=a.name, type=a.type, params=params,
                 timeframe=a.timeframe, status=status, symbols=rows,
+                unread=[{"symbol": s, "held": False} for s in a.symbols or []] if tf is None else [],
             ))
     if select is None:
         out += await _lab_signals(session, now)
@@ -772,9 +776,9 @@ async def _lab_signals(session: AsyncSession, now: datetime) -> list[StrategySig
 
 async def _mark_holdings(session: AsyncSession, out: list[StrategySignal]) -> None:
     """Per portfolio copies of the symbol rows with `position`, `open_entry` and `exit`
-    (kept only with a position)."""
+    (kept only with a position); `held` of the symbols without a row."""
     pids = list({s.portfolio_id for s in out if s.portfolio_id is not None})
-    syms = list({r.symbol for s in out for r in s.symbols})
+    syms = list({r.symbol for s in out for r in s.symbols} | {u["symbol"] for s in out for u in s.unread})
     for s in out:
         if s.portfolio_id is None or not pids or not syms:
             s.symbols = [replace(r, exit=None) for r in s.symbols]
@@ -801,3 +805,4 @@ async def _mark_holdings(session: AsyncSession, out: list[StrategySignal]) -> No
                 open_entry=(s.portfolio_id, r.symbol) in entries,
                 exit=r.exit if pos else None))
         s.symbols = rows
+        s.unread = [{**u, "held": (s.portfolio_id, u["symbol"]) in held} for u in s.unread]

@@ -18,11 +18,13 @@ portfolio already holds the symbol (an entry on a held symbol is not a new posit
 their code's signal of the last night (`on` "nightly signal": buy = entry, sell = exit while
 held; no «se chiudesse ora» during the day). Without portfolio_id: every
 portfolio of the agent (read permission). Strategies not "ok" (incomplete data,
-unsupported type) are counted in `not_evaluated` and give no entry. One symbol that could not be
-read makes its whole strategy incomplete, so (18/12/2026) the exits of the held symbols that were
-evaluated are given all the same, marked `incomplete`, and `not_evaluated_strategies` (only when
-there are any) names what is missing: {strategy_id, status, symbols not evaluated, held: those of
-them the portfolio holds, whose exit cannot be told}. No entry is given from such a strategy.
+unsupported type) are counted in `not_evaluated`. One symbol that could not be read makes its whole
+strategy incomplete, though each symbol is computed alone: the exits of the held symbols (18/12/2026)
+and the entries of the symbols (19/12, owner: no purchase or sale may be lost) that were evaluated
+(value and threshold present) are given all the same, marked `incomplete`. `not_evaluated_strategies`
+(only when there are any) names what is missing: {strategy_id, status, symbols not evaluated, held:
+those of them the portfolio holds, whose exit cannot be told}, and the note then says what the mark
+means. A lab strategy that is incomplete has no values: no entry from it.
 """
 
 from datetime import UTC, datetime
@@ -42,6 +44,10 @@ NOTE = ("Signals of the approved strategies on the newest data (the forming bar 
         "open, else the last closed bar). Check one with get_indicators / get_bars only when needed; "
         "the risk checks still apply to every order.")
 
+
+INCOMPLETE_NOTE = (" incomplete: true = this signal is valid (its symbol was read and evaluated), but other symbols "
+                   "of the same strategy could not be read: they are in not_evaluated_strategies, and a better "
+                   "entry may be among them.")
 
 # the most a call waits for a cold-cache computation (18-23 s, up to 47 s): past the about 10 s
 # Paperclip limit on a remote MCP tool call the agent loses all its tools for the rest of its run
@@ -76,6 +82,10 @@ def _exit(sym: dict, lab: bool = False) -> dict:
             "threshold": ex.get("threshold"), "distance": ex.get("distance"), "on": on}
 
 
+def _evaluated(sym: dict) -> bool:
+    return sym.get("value_closed") is not None and sym.get("threshold") is not None
+
+
 def _missing(s: dict) -> dict:
     """A strategy not "ok": the symbols without a value, and the held ones whose exit cannot be told."""
     held, symbols = [], []
@@ -84,8 +94,12 @@ def _missing(s: dict) -> dict:
             if (sym.get("exit") or {}).get("triggered") is None:
                 held.append(sym["symbol"])
                 symbols.append(sym["symbol"])
-        elif sym.get("value_closed") is None or sym.get("threshold") is None:
+        elif not _evaluated(sym):
             symbols.append(sym["symbol"])
+    for u in s.get("unread", []):  # a strategy that cannot be computed has no rows
+        symbols.append(u["symbol"])
+        if u.get("held"):
+            held.append(u["symbol"])
     return {"strategy_id": s.get("ref"), "status": s.get("status"), "symbols": symbols, "held": held}
 
 
@@ -108,7 +122,7 @@ def active_signals(body: dict, portfolios: dict[str, Portfolio]) -> dict:
                     watched.add(sym["symbol"])
                 pos = sym.get("position")
                 found = []
-                if sym.get("triggered_now") and not incomplete:
+                if sym.get("triggered_now") and (not incomplete or _evaluated(sym)):
                     found.append(_entry(sym, lab))
                 if pos and (sym.get("exit") or {}).get("triggered"):
                     found.append(_exit(sym, lab))
@@ -126,7 +140,8 @@ def active_signals(body: dict, portfolios: dict[str, Portfolio]) -> dict:
                     "strategies": strategies, "not_evaluated": len(not_evaluated),
                     "symbols_watched": len(watched), "signals_now": len(signals), "signals": signals,
                     **({"not_evaluated_strategies": not_evaluated} if not_evaluated else {})})
-    return {"as_of": body.get("as_of"), "portfolios": out, "note": NOTE}
+    marked = any(x.get("incomplete") for p in out for x in p["signals"])
+    return {"as_of": body.get("as_of"), "portfolios": out, "note": NOTE + (INCOMPLETE_NOTE if marked else "")}
 
 
 async def _get_active_signals(ctx: ToolCtx, portfolio_id: Any) -> dict:

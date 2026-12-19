@@ -17,14 +17,22 @@ KEY = "p1:STR-410:REGN"
 AT = datetime(2026, 12, 17, 9, 5, tzinfo=UTC)  # 10:05 Rome
 
 
-def _seen(price="1000", occupied=("AMZN", "SPY")):
-    return segnali.Seen("10:05", D(price) if price else None, None if occupied is None else frozenset(occupied))
+BUYING = {"stato": "active", "limiti": {"max_position_pct": "20"}}
+
+
+def _seen(price="1000", occupied=("AMZN", "SPY"), buying=BUYING):
+    return segnali.Seen("10:05", D(price) if price else None, None if occupied is None else frozenset(occupied),
+                        AT, buying)
+
+
+def _why(seen, price, occupied, dev, buying=BUYING, deposit=None):
+    return segnali.why_new(seen, price, occupied, dev, buying, deposit)
 
 
 def test_same_signal_same_places_same_price_is_not_new():
-    assert segnali.why_new(_seen(), D(1010), {"AMZN", "SPY"}, D("0.02")) is None
+    assert _why(_seen(), D(1010), {"AMZN", "SPY"}, D("0.02")) is None
     # a place more taken since then: nothing was freed
-    assert segnali.why_new(_seen(), D(1010), {"AMZN", "SPY", "MCK"}, D("0.02")) is None
+    assert _why(_seen(), D(1010), {"AMZN", "SPY", "MCK"}, D("0.02")) is None
 
 
 @pytest.mark.parametrize("seen,price,occupied,dev,why", [
@@ -41,11 +49,11 @@ def test_same_signal_same_places_same_price_is_not_new():
     (_seen(occupied=None), "1000", {"AMZN", "SPY"}, "0.02", "dati mancanti"),
 ])
 def test_new_again(seen, price, occupied, dev, why):
-    assert segnali.why_new(seen, D(price) if price else None, occupied, D(dev) if dev else None) == why
+    assert _why(seen, D(price) if price else None, occupied, D(dev) if dev else None) == why
 
 
 def test_exactly_one_deviation_is_not_more_than_one():
-    assert segnali.why_new(_seen(), D(1020), {"AMZN", "SPY"}, D("0.02")) is None
+    assert _why(_seen(), D(1020), {"AMZN", "SPY"}, D("0.02")) is None
 
 
 def _row(fire, *, keys=(KEY,), price="1000", occupied=("AMZN",), routine=PM, extra=True):
@@ -55,32 +63,37 @@ def _row(fire, *, keys=(KEY,), price="1000", occupied=("AMZN",), routine=PM, ext
     return (routine, fire, c)
 
 
-def _exec(fire, status="done"):
+def _exec(fire, status="done", closed=True):
     return {"routine_id": PM, "created_at": (fire + timedelta(seconds=10)).isoformat(), "status": status,
-            "closed_at": (fire + timedelta(minutes=1)).isoformat()}
+            "closed_at": (fire + timedelta(minutes=1)).isoformat() if closed else None}
+
+
+def _read(fire, pid=None, after=30):
+    return (fire + timedelta(seconds=after), pid)
 
 
 def test_the_latest_confirmed_run_that_listed_the_signal_saw_it():
     h = timedelta(hours=1)
     rows = [_row(AT, price="1000"), _row(AT + h, price="1005"), _row(AT + 2 * h, keys=())]
     execs = [_exec(AT), _exec(AT + h), _exec(AT + 2 * h)]
-    got = segnali.seen_in(rows, execs)
+    reads = [_read(AT), _read(AT + h), _read(AT + 2 * h)]
+    got = segnali.seen_in(rows, execs, reads)
     # gone at 12:05 and back: still the signal of 11:05
-    assert got == {KEY: segnali.Seen("11:05", D(1005), frozenset({"AMZN"}))}
+    assert got == {KEY: segnali.Seen("11:05", D(1005), frozenset({"AMZN"}), AT + h, None)}
     # 11:05 without a Paperclip execution, or with a cancelled one: the PM saw it at 10:05
-    assert segnali.seen_in(rows, [_exec(AT)])[KEY].at == "10:05"
-    assert segnali.seen_in(rows, [_exec(AT), _exec(AT + h, "cancelled")])[KEY].at == "10:05"
+    assert segnali.seen_in(rows, [_exec(AT)], reads)[KEY].at == "10:05"
+    assert segnali.seen_in(rows, [_exec(AT), _exec(AT + h, "cancelled")], reads)[KEY].at == "10:05"
     # executions unknown: nothing is known to have been seen
-    assert segnali.seen_in(rows, None) == {}
+    assert segnali.seen_in(rows, None, reads) == {}
 
 
 def test_old_rows_and_malformed_rows_have_no_data_to_compare():
-    s = segnali.seen_in([_row(AT, extra=False)], [_exec(AT)])[KEY]
+    s = segnali.seen_in([_row(AT, extra=False)], [_exec(AT)], [_read(AT)])[KEY]
     assert s.price is None and s.occupied is None
     bad = {"segnali_ingresso": [KEY], "ingressi": {KEY: {"prezzo": "NaN"}}, "posti_occupati": {"p1": "AMZN"}}
-    s = segnali.seen_in([(PM, AT, bad)], [_exec(AT)])[KEY]
+    s = segnali.seen_in([(PM, AT, bad)], [_exec(AT)], [_read(AT)])[KEY]
     assert s.price is None and s.occupied is None
-    assert segnali.seen_in([(PM, AT, None)], [_exec(AT)]) == {}
+    assert segnali.seen_in([(PM, AT, None)], [_exec(AT)], [_read(AT)]) == {}
 
 
 def test_expected_deviation():
@@ -161,3 +174,44 @@ def test_export_counts_carry_no_new_code():
 ])
 def test_last_hour(market, at, soon):
     assert segnali.last_hour(market, datetime.fromisoformat(at).replace(tzinfo=UTC)) is soon
+
+
+@pytest.mark.parametrize("execs,reads", [
+    ([_exec(AT)], []),  # the PM called only get_snapshot (17/12, 10:05 and 19:05)
+    ([_exec(AT)], [_read(AT, after=61)]),  # after the run closed: another task's call
+    ([_exec(AT)], [_read(AT, after=-5)]),
+    ([_exec(AT)], [_read(AT, pid="p2")]),  # another portfolio's signals only
+    ([_exec(AT, "in_progress", closed=False)], [_read(AT)]),
+    ([_exec(AT, "todo", closed=False)], [_read(AT)]),
+    ([_exec(AT, "in_review")], [_read(AT)]),
+    ([_exec(AT, "done", closed=False)], [_read(AT)]),
+])
+def test_seen_needs_a_done_run_and_a_proven_read(execs, reads):
+    assert segnali.seen_in([_row(AT)], execs, reads) == {}
+
+
+def test_a_read_of_the_signal_portfolio_is_enough():
+    assert KEY in segnali.seen_in([_row(AT)], [_exec(AT)], [_read(AT, pid="p1")])
+
+
+def test_an_unproven_run_leaves_the_earlier_proven_one():
+    h = timedelta(hours=1)
+    got = segnali.seen_in([_row(AT), _row(AT + h)], [_exec(AT), _exec(AT + h)], [_read(AT)])
+    assert got[KEY].at == "10:05"
+
+
+SAME = (D(1000), {"AMZN", "SPY"}, D("0.02"))
+
+
+@pytest.mark.parametrize("then,now,deposit,why", [
+    (BUYING, BUYING, None, None),
+    (BUYING, BUYING, AT + timedelta(minutes=9), "versamento"),
+    (BUYING, BUYING, AT - timedelta(minutes=9), None),  # before the run that saw it
+    ({**BUYING, "stato": "reduce_only"}, BUYING, None, "di nuovo attivo"),
+    (BUYING, {**BUYING, "stato": "reduce_only"}, None, None),  # nothing to buy: its own events tell it
+    (BUYING, {**BUYING, "limiti": {"max_position_pct": "25"}}, None, "limiti cambiati"),
+    (None, BUYING, None, "dati mancanti"),
+    (BUYING, None, None, "dati mancanti"),
+])
+def test_what_makes_the_purchase_possible_makes_it_new(then, now, deposit, why):
+    assert _why(_seen(buying=then), *SAME, now, deposit) == why

@@ -21,15 +21,19 @@ from tests.integration.test_giri_job import (  # noqa: F401  (world: fixture)
     world,
 )
 
+from smtrading.activity.mapping import ActivityDraft
+from smtrading.activity.service import record_activity
 from smtrading.admin.routes_signals import CACHE_KEY, KEEP_S
+from smtrading.agents.models import Agent, McpAuditLog
 from smtrading.engine.models import Order, OrderSide, OrderStatus, OrderType
 from smtrading.giri import segnali
 from smtrading.giri.models import Giro
 from smtrading.giri.settings import SETTINGS_KEY
 from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.marketdata.types import Bar
+from smtrading.portfolios.models import Portfolio, PortfolioStatus
 from smtrading.positions.models import Position
-from smtrading.risk.models import AppSetting
+from smtrading.risk.models import AppSetting, RiskProfile
 from smtrading.storico import store
 
 H = timedelta(hours=1)
@@ -85,7 +89,15 @@ class Day:
                 row.value = value
             await s.commit()
 
-    async def at(self, fire, symbols=None, *, status="done", read=True):
+    async def call(self, when, **over):
+        """A get_active_signals of the PM in the register of the MCP calls."""
+        async with self.sm() as s:
+            pm = await s.scalar(select(Agent.id).where(Agent.name == "Portfolio Manager"))
+            s.add(McpAuditLog(**{"agent_id": pm, "method": "get_active_signals", "params": {"portfolio_id": None},
+                                 "outcome": "ok", "latency_ms": 9, "created_at": when, **over}))
+            await s.commit()
+
+    async def at(self, fire, symbols=None, *, status="done", read=True, call=True):
         symbols = {"AAPL": "100"} if symbols is None else symbols
         syms = [{"symbol": k, "last": v, "indicator": "RSI 14", "value_closed": "28", "value_now": "27",
                  "threshold": "30", "direction": "below", "distance": "-3", "triggered_closed": True,
@@ -103,6 +115,8 @@ class Day:
         if esito == "partito" and status:
             self.executions.append({"routine_id": rid, "created_at": (fire + 2 * S10).isoformat(), "status": status,
                                     "closed_at": (fire + 6 * S10).isoformat(), "identifier": "SAN-1"})
+            if call:
+                await self.call(fire + 3 * S10)
         return esito, (await rows(self.sm))[-1]
 
 
@@ -291,3 +305,106 @@ async def test_the_last_hour_before_an_early_close_starts(day):
         got, g = await day.at(morning + 9 * H)  # 18:05
         assert got == esito, g.motivi
     assert [m["codice"] for m in g.motivi] == ["ingresso"]
+
+
+@pytest.mark.parametrize("over", [
+    None,  # a quick exit: get_snapshot only (17/12, 10:05 and 19:05)
+    {"method": "get_snapshot"}, {"outcome": "TIMEOUT"}, {"agent_id": None},
+    {"latency_ms": 7600},  # «computing»: an answer without signals
+    {"params": {"portfolio_id": str(uuid.uuid4())}}, {"params": {}},
+    {"created_at": AT_1005 + 7 * S10},  # after the run closed
+])
+async def test_a_run_that_did_not_read_the_signals_saw_nothing(day, over):
+    assert (await day.at(AT_1005, call=False))[0] == "partito"
+    if over is not None:
+        await day.call(**{"when": AT_1005 + 3 * S10} | over)
+    esito, g = await day.at(AT_1005 + H)
+    assert esito == "partito" and [m["codice"] for m in g.motivi] == ["ingresso"]
+    assert (await day.at(AT_1005 + 2 * H))[0] == "saltato"  # 11:05 read them
+
+
+@pytest.mark.parametrize("status", ["todo", "in_progress", "in_review", "backlog"])
+async def test_an_execution_not_done_saw_nothing(day, status):
+    assert (await day.at(AT_1005, status=status))[0] == "partito"
+    assert (await day.at(AT_1005 + H))[0] == "partito"
+
+
+async def _activity(day, type_, data):
+    async with day.sm() as s:
+        row = record_activity(s, ActivityDraft(type_, "info", False, "x", data), portfolio_id=day.p.id, agent_id=None)
+        row.ts = AT_1005 + timedelta(minutes=30)
+        await s.commit()
+
+
+@pytest.mark.parametrize("type_,data,esito", [
+    ("cash.movement", {"category": "versamento", "amount": "500", "currency": "USD"}, "partito"),
+    ("cash.movement", {"category": "non_spiegato", "amount": "500", "currency": "USD"}, "partito"),
+    ("portfolio.cash", {"type": "deposit", "amount": "500", "currency": "EUR"}, "partito"),
+    # ordinary movements: no run more
+    ("cash.movement", {"category": "dividendo", "amount": "0.3", "currency": "USD"}, "saltato"),
+    ("cash.movement", {"category": "interessi", "amount": "0.1", "currency": "USD"}, "saltato"),
+    ("cash.movement", {"category": "prelievo", "amount": "-500", "currency": "USD"}, "saltato"),
+    ("portfolio.cash", {"type": "withdrawal", "amount": "500", "currency": "EUR"}, "saltato"),
+])
+async def test_a_deposit_makes_the_waiting_signal_new(day, type_, data, esito):
+    await _first_seen(day)
+    await _activity(day, type_, data)
+    got, g = await day.at(AT_1005 + H)
+    assert got == esito, g.motivi
+    assert (await day.at(AT_1005 + 2 * H))[0] == "saltato"  # told once
+
+
+async def test_a_deposit_without_a_waiting_signal_starts_nothing(day):
+    await _first_seen(day)
+    await _activity(day, "cash.movement", {"category": "versamento", "amount": "500", "currency": "USD"})
+    assert (await day.at(AT_1005 + H, {}))[0] == "saltato"
+
+
+async def test_a_deposit_booked_later_without_an_event_makes_it_new(day):
+    """A movement told when seen at the broker is booked from the panel later and told no more."""
+    from smtrading.ledger.models import Journal, JournalType
+
+    await _first_seen(day)
+    async with day.sm() as s:
+        j = await s.scalar(select(Journal).where(Journal.type == JournalType.DEPOSIT))
+        await s.execute(text("ALTER TABLE journals DISABLE TRIGGER USER"))
+        await s.execute(update(Journal).where(Journal.id == j.id).values(created_at=AT_1005 + timedelta(minutes=30)))
+        await s.commit()
+    assert (await day.at(AT_1005 + H))[0] == "partito"
+
+
+async def test_the_end_of_reduce_only_makes_it_new(day):
+    async def status(value):
+        async with day.sm() as s:
+            await s.execute(update(Portfolio).where(Portfolio.id == day.p.id).values(status=value))
+            await s.commit()
+
+    await status(PortfolioStatus.reduce_only)
+    g = await _first_seen(day)
+    assert g.controlli["acquisti"][str(day.p.id)]["stato"] == "reduce_only"
+    assert (await day.at(AT_1005 + H))[0] == "saltato"
+    await status(PortfolioStatus.active)
+    assert (await day.at(AT_1005 + 2 * H))[0] == "partito"
+    assert (await day.at(AT_1005 + 3 * H))[0] == "saltato"
+
+
+async def test_a_limit_changed_in_the_portal_makes_it_new(day):
+    async with day.sm() as s:
+        profile = RiskProfile(name="Reale", max_position_pct=Decimal(20))
+        s.add(profile)
+        await s.flush()
+        await s.execute(update(Portfolio).where(Portfolio.id == day.p.id).values(risk_profile_id=profile.id))
+        await s.commit()
+    await _first_seen(day)
+    async with day.sm() as s:
+        await s.execute(update(RiskProfile).values(max_position_pct=Decimal(33)))
+        await s.commit()
+    assert (await day.at(AT_1005 + H))[0] == "partito"
+    async with day.sm() as s:
+        await s.execute(update(RiskProfile).values(description="solo un testo"))
+        await s.commit()
+    assert (await day.at(AT_1005 + 2 * H))[0] == "saltato"
+    async with day.sm() as s:
+        await s.execute(update(Portfolio).where(Portfolio.id == day.p.id).values(leverage=Decimal(2)))
+        await s.commit()
+    assert (await day.at(AT_1005 + 3 * H))[0] == "partito"

@@ -241,7 +241,8 @@ class GiriJob:
             return None, set()
         return last.fire_at, set((last.controlli or {}).get("notizie") or [])
 
-    async def _seen_entries(self, c: Controlled, fire: datetime, now: datetime) -> dict[str, segnali.Seen] | None:
+    async def _seen_entries(self, c: Controlled, fire: datetime, now: datetime,
+                            agent_id: uuid.UUID) -> dict[str, segnali.Seen] | None:
         """The entry signals the PM saw today before `fire`; None: not its run, or the setting is off."""
         if c.role != PORTFOLIO_MANAGER:
             return None
@@ -254,7 +255,8 @@ class GiriJob:
                 Giro.routine_id.in_(same_agent), Giro.fire_at >= start, Giro.fire_at < fire,
                 Giro.esito.in_(STARTED)))).all()
             executions = _executions(await load_cycles(s), now)
-        return segnali.seen_in([tuple(r) for r in rows], executions)
+            reads = await segnali.signal_reads(s, agent_id, start, now)
+        return segnali.seen_in([tuple(r) for r in rows], executions, reads)
 
     async def _started_today(self, c: Controlled, fire: datetime) -> bool:
         """Whether a run of the agent started earlier in `fire`'s local day."""
@@ -272,7 +274,7 @@ class GiriJob:
                 "dubbio", f"agente «{AGENT_NAMES[c.role]}» non trovato in SMTrading: il giro parte")], {})
         since, seen = await self._previous(c, fire)
         try:
-            seen_entries = await self._seen_entries(c, fire, now)
+            seen_entries = await self._seen_entries(c, fire, now, agent_id)
             async with self._sm() as s:
                 try:
                     facts = await asyncio.wait_for(controllo.read_facts(

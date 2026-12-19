@@ -91,6 +91,7 @@ def _payload(items: list[StrategySignal], as_of: datetime,
             "symbols": [_public(r) for r in s.symbols],
             "intraday": s.timeframe in INTRADAY_TIMEFRAMES and s.portfolio_id in intraday_ids,
             **({"lab_status": s.lab_status} if s.lab_status else {}),
+            **({"unread": s.unread} if s.unread else {}),
         })
     return to_jsonable({"as_of": as_of, "portfolios": list(groups.values())})
 
