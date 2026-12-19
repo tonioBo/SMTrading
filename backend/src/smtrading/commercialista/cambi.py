@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 CHIAVE = "commercialista_cambi"
 URL = "https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A"
 SERIE = "EXR.D.USD.EUR.SP00.A"
-ATTESA_S = 8.0
+ATTESA_S = 30.0  # il 19/12/2026 la BCE ha risposto anche in 10 secondi; si chiede una volta al giorno, dalla pagina
 MAX_GIORNI = 7  # oltre, il «giorno precedente più vicino» è un buco nei dati
 
 MESI = ("gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre",
