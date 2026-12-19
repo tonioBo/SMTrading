@@ -186,6 +186,7 @@ async def _testi(dati: bytes, doc: Pdf, prio: dict[int, int], max_pagine: int, m
                     if not isinstance(testo, str):
                         doc.non_lette.append(n)
                         continue
+                    testo = testo.encode("utf-8", "replace").decode().replace("\x00", " ")  # what Postgres refuses
                     doc.parole_invisibili += _intero(r.get("invisibili"), 0, 1_000_000)
                     if usati >= MAX_TESTO and testo.strip():
                         testo, doc.troncato = "", True

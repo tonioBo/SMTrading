@@ -223,6 +223,8 @@ def lavora(ordini: dict, pdfium, raw, image_chops) -> None:
 def main() -> None:
     ordini = json.loads(sys.argv[1])
     os.nice(10)  # the worker checks its stops meanwhile
+    with open("/proc/self/oom_score_adj", "w") as f:  # short of memory, the kernel takes this process, never the worker
+        f.write("1000")
     limiti(ordini["memoria"], ordini["cpu_s"])
     import pypdfium2 as pdfium
     from PIL import Image, ImageChops

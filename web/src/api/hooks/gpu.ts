@@ -36,7 +36,7 @@ export type UmoreSwitch = "umore" | "umore_avviso";
 /** `ripasso`, `riassunti` (uso 4), the documents' (uso 6), «prima dei conti»'s (uso 7) and the conference calls'
  * (uso 8): off by default, absent from an older backend */
 type NewSwitch = "ripasso" | "riassunti" | DocSwitch | PrimaDeiContiSwitch | CallSwitch | SeraSwitch | InfoSwitch
-  | ProtezioneSwitch | TraduzioneSwitch;
+  | ProtezioneSwitch | TraduzioneSwitch | ResocontoSwitch;
 export type GpuSwitches = Record<Exclude<GpuSwitch, NewSwitch>, boolean>
   & Partial<Record<NewSwitch | PodcastSwitch | UmoreSwitch, boolean>>;
 

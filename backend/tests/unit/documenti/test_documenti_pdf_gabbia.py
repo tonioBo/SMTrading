@@ -113,6 +113,7 @@ async def test_the_child_sets_its_limits(tmp_path):
                       "m = importlib.util.module_from_spec(s); s.loader.exec_module(m)\n"
                       "m.chiudi = lambda: None\n"
                       "def lavora(*a, **k):\n"
+                      "    print(open('/proc/self/oom_score_adj').read().strip(), flush=True)\n"
                       "    print([r.getrlimit(x)[0] for x in (r.RLIMIT_AS, r.RLIMIT_CPU, r.RLIMIT_FSIZE)], flush=True)\n"
                       "    os._exit(0)\n"
                       "m.lavora = lavora; m.main()\n")
@@ -120,6 +121,20 @@ async def test_the_child_sets_its_limits(tmp_path):
                                              stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
     out, _ = await p.communicate(b"")
     assert out.decode().splitlines()[-1] == f"[{pdf.MEMORIA}, {pdf.CPU_S}, 0]"
+    assert out.decode().splitlines()[-2] == "1000"  # short of memory, the kernel takes it and never the worker
+
+
+async def test_characters_the_database_refuses_never_leave_the_reader(tmp_path, monkeypatch):
+    """Lone surrogates and NULs (a compromised child may write them) would stop every pass over the documents."""
+    finto = tmp_path / "finto.py"
+    finto.write_text("import sys\nsys.stdin.buffer.read()\n"
+                     "for r in ('{\"pronto\": true}', '{\"pagine\": 1}',\n"
+                     "          r'{\"n\": 1, \"testo\": \"utile\\ud800\\u0000 12,5\", \"prio\": -1, \"invisibili\": 0}'):\n"
+                     "    print(r, flush=True)\n")
+    monkeypatch.setattr(pdf, "FIGLIO", finto)
+    testo = (await pdf.leggi(b"%PDF-1.7")).pagine[0].testo
+    testo.encode()
+    assert "\x00" not in testo and testo.startswith("utile") and testo.endswith(" 12,5")
 
 
 async def test_without_its_cage_the_child_reads_nothing(tmp_path, monkeypatch):
