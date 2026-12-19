@@ -4,7 +4,8 @@ press release's link — whatever the model or the prompt version.
 
 `esito` ok | errore (an answer that could not be read: kept so it is not asked again, never given to the agents).
 `scheda` (JSONB, ok only): {fatti_chiave: [{testo, numeri}], fatti_scartati, impatto, motivo,
-segnali_allarme: [{tipo, fonte: regola | modello, citazione?, voce?}]}; `impatto` is repeated as a column for the
+segnali_allarme: [{tipo, fonte: regola | modello, citazione?, voce?}]}; with PDFs also allegati and letti_da_immagine
+(`schede`); `impatto` is repeated as a column for the
 filters."""
 
 from datetime import date, datetime

@@ -89,3 +89,18 @@ modello irraggiungibile → nessuna riga; strumento MCP e ruoli.
 ## Migrazione
 
 Una tabella nuova (`document_cards`), migrazione `0081` (rinumerata all'unione: dopo 0079 ripasso e 0080 social_posts).
+
+## Aggiunta del 19/12/2026: i PDF e le immagini (E22, punto 3)
+
+- Interruttore nuovo `documenti_pdf`, spento; lavoro nuovo `visione` nella scelta dei modelli, senza modello finché non si
+  sceglie, con un elenco suo (`client.VISIONE`, oggi solo `qwen3-vl-8b-instruct`). Solo via SMMesh, classe `documenti`.
+- Solo i comunicati europei: al massimo 2 PDF di risultati per comunicato, del sito della società, robots.txt chiesto per
+  ogni indirizzo. SEC EDGAR resta com'è (documenti in HTML).
+- Il PDF lo apre un processo a parte (`documenti/pdf_figlio.py`) senza variabili d'ambiente, con limiti: 20 MB, 80 pagine,
+  1,5 GB di memoria, 60 secondi, 8 immagini per documento. PDFium senza JavaScript né moduli.
+- Il testo del PDF si unisce a quello del comunicato e segue la strada di sempre. Le pagine senza testo, le diapositive
+  e le figure grandi vanno al modello di visione; quello che legge sta a parte (`letti_da_immagine`), sempre marcato,
+  e non conferma mai un fatto del testo né pesa sull'impatto.
+- Perché: nella prova del 19/12 su 8 pagine vere il modello ha letto bene quasi tutte le cifre, ma ha sbagliato o perso
+  etichette (colonne scambiate, «2025» senza «Q3» o «9M»). Due valori diversi con la stessa etichetta e periodo si
+  scartano tutti e due.

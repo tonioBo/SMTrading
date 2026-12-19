@@ -126,6 +126,7 @@ LABELS: dict[str, str] = {
     # markets
     "markets.track": "Monitoraggio simboli",
     "markets.untrack": "Fine monitoraggio simboli",
+    "markets.suspicious_release": "Notizia trattenuta: «Non è un inganno»",
     "markets.neurograph_bracket": "Prova a mano di stop e obiettivo con il Sestante",
     "markets.neurograph_raccolta": "Modifica della raccolta per il Sestante",
     "markets.neurograph_indirizzo": "Modifica dell'indirizzo di Sestante",
@@ -284,6 +285,7 @@ ROUTE_ACTIONS: dict[tuple[str, str], str] = {
     ("PATCH", "/api/instruments/{symbol}"): "markets.instrument_update",
     ("POST", "/api/market-closures"): "markets.closure_create",
     ("DELETE", "/api/market-closures/{closure_id}"): "markets.closure_delete",
+    ("POST", "/api/markets/testi-trattenuti/{item_id}/libera"): "markets.suspicious_release",
     ("PUT", "/api/markets/favorites"): "markets.favorite_set",
     ("PUT", "/api/markets/favorites/{symbol}"): "markets.favorite_add",
     ("DELETE", "/api/markets/favorites/{symbol}"): "markets.favorite_remove",

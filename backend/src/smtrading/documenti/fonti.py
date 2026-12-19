@@ -7,6 +7,9 @@
 - The European issuers' official press releases (`documenti_ue`, `testo_ue`): RSS 2.0 feeds the owner lists in
   `documenti.fonti_ue`, read only when the site's robots.txt allows our generic User-Agent (an unreadable robots.txt
   answers «no»); behind its own switch, off, and empty by default: no open source with clear terms was found.
+- The PDFs a press release links (`link_pdf`, `scarica_pdf`; E22, behind the switch `documenti_pdf`, off): results,
+  presentations and reports only, on the company's own site (or a subdomain of it), robots.txt asked for every
+  address, redirects included, at most MAX_PDF of them and pdf.MAX_BYTES each.
 
 A `Documento` is identified by (fonte, chiave): the EDGAR link of the primary document, the press release's link."""
 
@@ -14,13 +17,17 @@ import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from html.parser import HTMLParser
 from typing import Any
+from urllib.parse import unquote, urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
 
 from smtrading.common import robots
+from smtrading.common.rete_pubblica import TrasportoPubblico, url_pubblico
 from smtrading.datasources import sec_edgar
+from smtrading.documenti import pdf
 from smtrading.documenti.testo import html_to_text
 from smtrading.marketdata.providers.rssnews import RssNewsProvider, _clean_link, _pub_ts
 
@@ -133,8 +140,111 @@ async def documenti_ue(http: httpx.AsyncClient, symbol: str, feeds: list[str], s
     return out
 
 
-async def testo_ue(http: httpx.AsyncClient, doc: Documento) -> str:
-    """The text of a press release page; SourceError-free: an HTTP failure leaves as httpx.HTTPError."""
+async def pagina_ue(http: httpx.AsyncClient, doc: Documento) -> str:
+    """A press release page as it is (HTML); an HTTP failure leaves as httpx.HTTPError."""
     r = await _fetch(http, doc.link)
     r.raise_for_status()
-    return html_to_text(r.content[:MAX_UE_BYTES].decode(r.encoding or "utf-8", errors="replace"))
+    return r.content[:MAX_UE_BYTES].decode(r.encoding or "utf-8", errors="replace")
+
+
+async def testo_ue(http: httpx.AsyncClient, doc: Documento) -> str:
+    """The text of a press release page; SourceError-free: an HTTP failure leaves as httpx.HTTPError."""
+    return html_to_text(await pagina_ue(http, doc))
+
+
+# --- the PDFs of a press release ------------------------------------------------------------------------------------
+
+MAX_PDF = 2
+PDF_TIMEOUT_S = 60.0
+PDF_REDIRECTS = 3
+_PRESENTAZIONE = re.compile(r"presentation|slides?\b|presentazione", re.IGNORECASE)
+_RISULTATI = re.compile(r"result|risultat|earnings|financial|report|bilanci|trimestr|semestr|quarter|half[- ]year|"
+                        r"\b[1-4]q|q[1-4]|\b[369]m|\b[369]\s?mesi|\bh[12]\b|\bfy\s?\d", re.IGNORECASE)
+# of every page's foot, or words to listen to: never the figures
+_ALTRO = re.compile(r"conduct|privacy|policy|cookie|statut|bylaws|speech|transcript|sustainab|calendar", re.IGNORECASE)
+
+
+def e_pdf(url: str) -> bool:
+    return urlsplit(url).path.lower().endswith(".pdf")
+
+
+class _Link(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.trovati: list[list[str]] = []  # [href, text]
+        self._dentro = False
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag == "a":
+            href = dict(attrs).get("href")
+            self._dentro = bool(href)
+            if href:
+                self.trovati.append([href, ""])
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "a":
+            self._dentro = False
+
+    def handle_data(self, data: str) -> None:
+        if self._dentro:
+            self.trovati[-1][1] += data
+
+
+def _stesso_sito(url: str, pagina: str) -> bool:
+    """`url` is on the page's site or on a subdomain of it («www.» left out)."""
+    casa = (urlsplit(pagina).hostname or "").lower().removeprefix("www.")
+    host = (urlsplit(url).hostname or "").lower()
+    return bool(casa) and (host == casa or host.endswith("." + casa))
+
+
+def link_pdf(html: str, pagina: str) -> list[str]:
+    """The PDFs of results that a press release page links: presentations first, at most MAX_PDF."""
+    parser = _Link()
+    try:
+        parser.feed(html)
+        parser.close()
+    except Exception:  # noqa: BLE001, S110  a broken page: the links read so far
+        pass
+    trovati: dict[str, int] = {}
+    for href, testo in parser.trovati:
+        try:
+            url = urljoin(pagina, href.strip())
+            if not (e_pdf(url) and url_pubblico(url) and _stesso_sito(url, pagina)):
+                continue
+            nome = re.sub(r"[-_+.]+", " ", unquote(urlsplit(url).path.rsplit("/", 1)[1])) + " " + testo
+        except ValueError:
+            continue
+        if not _ALTRO.search(nome) and (_PRESENTAZIONE.search(nome) or _RISULTATI.search(nome)):
+            trovati.setdefault(url, 0 if _PRESENTAZIONE.search(nome) else 1)
+    return sorted(trovati, key=trovati.__getitem__)[:MAX_PDF]
+
+
+def client_pdf() -> httpx.AsyncClient:
+    """The links come from a page: only addresses of the public internet, whatever their name says."""
+    return httpx.AsyncClient(transport=TrasportoPubblico())
+
+
+async def scarica_pdf(http: httpx.AsyncClient, url: str, pagina: str,
+                      robots: dict[str, RobotFileParser | None]) -> bytes:
+    """The bytes of a PDF of `pagina`'s site; PdfNonLeggibile when it may not, or cannot, be read."""
+    try:
+        for _ in range(PDF_REDIRECTS + 1):
+            if not (url_pubblico(url) and _stesso_sito(url, pagina)):
+                raise pdf.PdfNonLeggibile("il PDF porta fuori dal sito della società")
+            if not await consentito(http, url, robots):
+                raise pdf.PdfNonLeggibile("il sito non permette di leggere il PDF (robots.txt)")
+            async with http.stream("GET", url, headers={"User-Agent": USER_AGENT}, timeout=PDF_TIMEOUT_S,
+                                   follow_redirects=False) as r:
+                if r.has_redirect_location:
+                    url = str(r.url.join(r.headers["location"]))
+                    continue
+                r.raise_for_status()
+                body = bytearray()
+                async for chunk in r.aiter_bytes():
+                    body += chunk
+                    if len(body) > pdf.MAX_BYTES:
+                        raise pdf.PdfNonLeggibile(f"PDF troppo grande (oltre {pdf.MAX_BYTES // 1_000_000} MB)")
+                return bytes(body)
+    except (httpx.HTTPError, httpx.InvalidURL) as e:
+        raise pdf.PdfNonScaricato(f"PDF non scaricato ({type(e).__name__})") from None
+    raise pdf.PdfNonScaricato("PDF non scaricato (troppi rinvii)")

@@ -4,8 +4,9 @@ import { apiFetch } from "@/api/client";
 /** «Elaborazioni GPU» (`/api/elaborazioni-gpu`, admin only): the jobs that run on the home PC's GPU, today the local
  * model reading the news. The model's status is what the worker last saw (the portal never calls the PC). */
 
-/** uso 6, the companies' official documents read by the model (off by default; absent from an older backend) */
-export type DocSwitch = "documenti" | "documenti_ue";
+/** uso 6, the companies' official documents read by the model (off by default; absent from an older backend);
+ * `documenti_pdf` (E22): the PDFs of the press releases too, their pictures with the model of the job `visione` */
+export type DocSwitch = "documenti" | "documenti_ue" | "documenti_pdf";
 /** the «prima dei conti» cards (use n. 7 of the 16 GB card, 11/12): off by default, absent from an older backend */
 export type PrimaDeiContiSwitch = "prima_dei_conti" | "prima_dei_conti_telegram";
 /** uso n. 8, the results conference calls (off by default; absent from an older backend) */
@@ -88,10 +89,10 @@ export interface GpuGiro {
 /** the jobs whose model is chosen on the page (backend `newsllm.settings.JOBS`) */
 export type GpuJob = "classificazione" | "podcast" | "fonti_eu" | "umore" | "riassunti" | "documenti" | "prima_dei_conti"
   | "conference_call" | "banche_centrali" | "dati_macro" | "legami" | "voci" | "traduzione_notizie"
-  | "resoconto_mensile";
+  | "resoconto_mensile" | "visione";
 /** jobs with no model until one is chosen (backend `settings.UNSET_JOBS`): null = «nessuno», the job does nothing */
 export const UNSET_JOBS: readonly GpuJob[] = ["fonti_eu", "umore", "riassunti", "documenti", "prima_dei_conti",
-  "conference_call", "banche_centrali", "dati_macro", "legami", "voci", "traduzione_notizie", "resoconto_mensile"];
+  "conference_call", "banche_centrali", "dati_macro", "legami", "voci", "traduzione_notizie", "resoconto_mensile", "visione"];
 
 export interface GpuModelli {
   /** null: a job of UNSET_JOBS without a model (it does nothing); absent: an older backend without that job */
@@ -100,6 +101,8 @@ export interface GpuModelli {
   opzionali?: GpuJob[];
   /** the whitelist: the models llama-swap serves (tools/windows/llm/config.yaml) */
   disponibili: { nome: string; etichetta: string }[];
+  /** the jobs with a whitelist of their own (the pictures' job: vision models only); absent from an older backend */
+  per_lavoro?: Partial<Record<GpuJob, { nome: string; etichetta: string }[]>>;
   predefinito: string;
 }
 
@@ -109,7 +112,9 @@ export interface GpuStatus {
   modelli?: GpuModelli;
   /** uso 6: the cards of the official documents (absent from an older backend) */
   documenti?: { schede: number; schede_oggi: number; esito: string | null;
-    ultimo_giro: { at?: string; letti?: number; errori?: number } | null };
+    ultimo_giro: { at?: string; letti?: number; errori?: number } | null;
+    /** the last pass with PDFs (E22; null or absent: never, or switched off) */
+    pdf?: { letti: number; pagine_immagine: number; motivo: string | null } | null };
   modello: {
     indirizzo: string;
     nome: string;

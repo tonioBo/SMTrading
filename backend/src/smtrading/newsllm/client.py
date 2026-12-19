@@ -89,6 +89,11 @@ OTHER_MODELS: dict[str, str] = {
     "whisper-large-v3-turbo": "trascrizione",
     "whisper-large-v3": "trascrizione",
 }
+# The vision models a job may use (`settings.VISION_JOBS`), the only ones offered to it: tried on 19/12 on real pages of
+# companies' documents (`documenti.visione`).
+VISIONE: dict[str, str] = {
+    "qwen3-vl-8b-instruct": "Qwen3-VL 8B Instruct (9,9 GB; legge le immagini)",
+}
 # Hybrid models whose template turns thinking off with `enable_thinking: false` (llama-swap also starts them with
 # `--reasoning off`). Gemma 4 and Qwen3.5 already default to off, Qwen3/3.6/3.8/4 default to on.
 # Not every SMMesh node runs llama-server: Luca's ignores that switch and reads `reasoning_effort: none` (19/12, gemma

@@ -6,10 +6,11 @@ last saw.
     GET /api/elaborazioni-gpu
         {interruttori: {modello, classificazione, sentinella, recupero, podcast, podcast_ita, podcast_usa (the podcast's: on by default),
                         ripasso (off by default), umore, umore_avviso («umore dei social», off by default),
-                        riassunti, documenti, documenti_ue, prima_dei_conti, prima_dei_conti_telegram, conference_call
+                        riassunti, documenti, documenti_ue, documenti_pdf, prima_dei_conti, prima_dei_conti_telegram, conference_call
                         (usi 4, 6, 7, 8, off)},
          modelli: {scelti: {classificazione, podcast, fonti_eu, umore, riassunti, documenti, prima_dei_conti,
                    conference_call (None: no model, the job does nothing)}, disponibili: [{nome, etichetta}],
+                   per_lavoro: {visione: [{nome, etichetta}]} (the jobs with a list of their own),
                    predefinito, opzionali},
          umore: {fermo (why it does nothing, null when it works), ultimo_giro, ultima_lettura, ultimo_errore},
          documenti: {schede, schede_oggi, ultimo_giro, esito} (uso 6, `documenti.schede.stato`),
@@ -39,7 +40,7 @@ last saw.
         {items: [notizia], prossimo: id | null}: the current readings (the latest `ok` row of each news item, whatever
         its version), newest published first; `simbolo` matches the principale or any title involved
     PUT /api/elaborazioni-gpu/interruttori {modello?, classificazione?, sentinella?, recupero?, podcast?, podcast_ita?,
-        podcast_usa?, podcast_voce_b?, ripasso?, umore?, umore_avviso?, riassunti?, documenti?, documenti_ue?,
+        podcast_usa?, podcast_voce_b?, ripasso?, umore?, umore_avviso?, riassunti?, documenti?, documenti_ue?, documenti_pdf?,
         prima_dei_conti?, prima_dei_conti_telegram?, conference_call?, notizie_sera?, banche_centrali?, dati_macro?,
         internal_dealing?, legami?, voci?, protezione_testi?, traduzione_notizie?,
         resoconto_mensile?} -> as GET;
@@ -50,7 +51,7 @@ last saw.
         caratteri_prima, caratteri_dopo, risparmio_pct]}
     PUT /api/elaborazioni-gpu/modelli {classificazione?, podcast?, fonti_eu?, umore?, riassunti?, documenti?,
         prima_dei_conti?, conference_call?, banche_centrali?, dati_macro?, legami?, voci?,
-        resoconto_mensile?} -> as GET (a job of `settings.UNSET_JOBS`: "" or null = no model, the job does nothing)
+        resoconto_mensile?, visione?} -> as GET (a job of `settings.UNSET_JOBS`: "" or null = no model, the job does nothing)
         audited («admin:elaborazioni_gpu_modelli»). A new model of the classification is a new version: the lab sees
         the news read by that model only, the archive is read again at night (`recupero`).
 """
@@ -104,6 +105,7 @@ class SwitchesIn(BaseModel):
     riassunti: StrictBool | None = None
     documenti: StrictBool | None = None
     documenti_ue: StrictBool | None = None
+    documenti_pdf: StrictBool | None = None  # E22: the PDFs of the press releases, pictures included
     prima_dei_conti: StrictBool | None = None
     prima_dei_conti_telegram: StrictBool | None = None
     conference_call: StrictBool | None = None
@@ -135,6 +137,7 @@ class ModelsIn(BaseModel):
     voci: str | None = None
     traduzione_notizie: str | None = None  # optional job: "" or null = no model (newsllm.traduzioni)
     resoconto_mensile: str | None = None  # optional job: no model = the comment in fixed sentences
+    visione: str | None = None  # optional job, one of client.VISIONE: "" or null = no model (documenti.visione)
 
 
 def _iso(t: datetime | None) -> str | None:
@@ -194,7 +197,9 @@ async def _dto(session: AsyncSession) -> dict[str, Any]:
         "interruttori": sw,
         "documenti": await documenti_stato(session),
         "modelli": {"scelti": models, "predefinito": default_model, "opzionali": sorted(settings.UNSET_JOBS),
-                    "disponibili": [{"nome": n, "etichetta": e} for n, e in client.MODELS.items()]},
+                    "disponibili": [{"nome": n, "etichetta": e} for n, e in client.MODELS.items()],
+                    "per_lavoro": {j: [{"nome": n, "etichetta": e} for n, e in settings.modelli_per(j).items()]
+                                   for j in sorted(settings.VISION_JOBS)}},
         "modello": {"indirizzo": base_url, "nome": model, "versione": version,
                     "raggiungibile": probe.get("raggiungibile"), "caricato": probe.get("caricato"),
                     "controllato_at": probe.get("controllato_at"), "ultima_risposta": st.get("ultima_risposta"),
@@ -323,8 +328,8 @@ async def put_models(body: ModelsIn, user: CurrentUser, session: DbSession) -> d
     for k, v in changes.items():
         if v in ("", None) and k in settings.UNSET_JOBS:
             changes[k] = None  # back to «nessun modello»: the job does nothing
-        elif v not in client.MODELS:
-            raise _invalid(k, f"modello sconosciuto: scegline uno fra {', '.join(client.MODELS)}")
+        elif v not in settings.modelli_per(k):
+            raise _invalid(k, f"modello sconosciuto: scegline uno fra {', '.join(settings.modelli_per(k))}")
     await settings.save_models(session, changes)
     await write_audit(session, agent_id=None, method="admin:elaborazioni_gpu_modelli",
                       params={"by": user.email, **changes}, outcome="ok", latency_ms=0)

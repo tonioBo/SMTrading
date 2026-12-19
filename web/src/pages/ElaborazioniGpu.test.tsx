@@ -130,6 +130,21 @@ describe("Elaborazioni GPU", () => {
     expect(hooks.mutate.mock.calls[0][0]).toEqual({ resoconto_mensile: true });
   });
 
+  it("E22: shows the switch of the press releases' PDFs (off), and hides it on an older backend", async () => {
+    const base = { modello: true, classificazione: false, sentinella: false, recupero: false };
+    hooks.useGpu.mockReturnValue({ data: status({ interruttori: { ...base, documenti_pdf: false } }), isLoading: false });
+    const { unmount } = show();
+    const sw = screen.getByRole("switch", { name: "PDF dei comunicati" });
+    expect(sw).not.toBeChecked();
+    await userEvent.click(sw);
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Accendi" }));
+    expect(hooks.mutate.mock.calls[0][0]).toEqual({ documenti_pdf: true });
+    unmount();
+    hooks.useGpu.mockReturnValue({ data: status({ interruttori: base }), isLoading: false });
+    show();
+    expect(screen.queryByRole("switch", { name: "PDF dei comunicati" })).toBeNull();
+  });
+
   it("shows the headlines in Italian (off), and hides them on an older backend", async () => {
     const base = { modello: true, classificazione: false, sentinella: false, recupero: false };
     hooks.useGpu.mockReturnValue({ data: status({ interruttori: { ...base, traduzione_notizie: false } }), isLoading: false });
