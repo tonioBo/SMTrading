@@ -1,6 +1,6 @@
 """The local model's preparation of the European news (lavoro `fonti_eu`): the items of the last RECENT not read
 yet, newest first, one question each (`prompt`): the headline and summary in Italian and the titles of interest
-named. The proposed symbols that pass `prompt.verifica` are added to the item's `news_items.symbols` (so the
+named (an Italian item is not asked: nothing to translate, its titles linked at the collection). The proposed symbols that pass `prompt.verifica` are added to the item's `news_items.symbols` (so the
 classification and the sentinel see them as tags). The reading is kept in Redis (TRAD_KEY, TRAD_TTL_S: it can be
 made again, no table); an answer that cannot be read is kept as `errore` for ERROR_TTL_S (not asked again at every
 step). Through the `local_llm` connector with the job's model (off: nothing; rate limit, health, the river's pulse).
@@ -22,7 +22,7 @@ from smtrading.common.errors import SMTError
 from smtrading.datasources import gateway
 from smtrading.fontieu import prompt, simboli
 from smtrading.fontieu import settings as fs
-from smtrading.fontieu.raccolta import PROVIDER, SUMMARY_KEY
+from smtrading.fontieu.raccolta import NON_TRADOTTA, PROVIDER, SUMMARY_KEY
 from smtrading.newsllm import adesso
 from smtrading.newsllm.client import GpuOccupata, LlmRejected, LlmUnavailable
 from smtrading.newsllm.settings import CONNECTOR
@@ -82,7 +82,8 @@ async def letture(redis: Any, ids: list[int]) -> dict[int, dict[str, Any]]:
 
 async def pending(session: AsyncSession, redis: Any, now: datetime, limit: int) -> list[NewsRow]:
     rows = list((await session.scalars(
-        select(NewsRow).where(NewsRow.provider == PROVIDER, NewsRow.first_seen_at >= now - RECENT)
+        select(NewsRow).where(NewsRow.provider == PROVIDER, NewsRow.first_seen_at >= now - RECENT,
+                              NewsRow.language.is_distinct_from(NON_TRADOTTA))
         .order_by(NewsRow.published_at.desc(), NewsRow.id.desc()).limit(SCAN))).all())
     done = await letture(redis, [r.id for r in rows])
     return [r for r in rows if r.id not in done][:limit]
@@ -118,7 +119,7 @@ async def _one(sm, redis, src, n: NewsRow, model: str, cands: dict[str, str], no
                         ex=ERROR_TTL_S)
         out.errori += 1
         return
-    verified = prompt.verifica(r.simboli, n.title, summary, cands)
+    verified = prompt.verifica(r.simboli, n.title, summary, cands, n.language)
     new = [s for s in verified if s not in (n.symbols or [])]
     if new:
         async with sm() as s:

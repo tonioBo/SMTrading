@@ -75,7 +75,7 @@ async def env(fresh_db, redis_url, monkeypatch):
     e.llm_down = False
 
     def feeds(req: httpx.Request) -> httpx.Response:
-        assert req.headers["user-agent"] == "SMTrading-lettore-feed/1.0"
+        assert req.headers["user-agent"] == "lettore-feed/1.0"
         if req.url.path == "/robots.txt":
             e.robots_calls.append(str(req.url))
             return e.robots.get(req.url.host) or httpx.Response(404)
@@ -148,7 +148,8 @@ async def test_titles_of_interest_held_traded_watched_european_only(env):
 async def test_defaults_everything_off_and_no_model(env):
     async with env.sm() as s:
         sw = await fs.load_switches(s)
-        assert sw == {"fonti_eu": False, "fonti": {"bce_comunicati": False, "cnmv_ip": False, "cnmv_oir": False}}
+        assert sw == {"fonti_eu": False, "fonti": {"bce_comunicati": False, "cnmv_ip": False, "cnmv_oir": False,
+                                                   "teleborsa": False, "istat": False}}
         assert await fs.model(s) is None
         assert await fs.active_sources(s) == []
         with pytest.raises(ValueError):
@@ -180,7 +181,8 @@ async def test_a_stored_switch_of_a_removed_source_is_ignored(env):
         await s.commit()
     async with env.sm() as s:
         sw = await fs.load_switches(s)
-        assert sw["fonti"] == {"bce_comunicati": True, "cnmv_ip": False, "cnmv_oir": False}
+        assert sw["fonti"] == {"bce_comunicati": True, "cnmv_ip": False, "cnmv_oir": False, "teleborsa": False,
+                               "istat": False}
         assert [f.codice for f in await fs.active_sources(s)] == ["bce_comunicati"]
         with pytest.raises(ValueError):
             await fs.save_switches(s, per_source={"ansa_economia": True})
@@ -215,7 +217,8 @@ async def test_collection_respects_robots_txt_of_every_feed(env):
     async with env.http() as http:
         out = await raccolta.raccogli(env.sm, env.redis, http, [fs.fonti.FONTI_BASE[0], company, other], NOW)
     assert out["bce_comunicati"] == {"voci": 0, "nuove": 0, "errore": "robots.txt non permette la lettura"}
-    assert out["ir:eni"] == {"voci": 0, "nuove": 0, "errore": "robots.txt non leggibile: feed non letto"}
+    assert out["ir:eni"] == {"voci": 0, "nuove": 0, "errore": "robots.txt non leggibile: feed non letto",
+                             "guasto": "server"}
     assert out["ir:enel"]["nuove"] == 1 and out["ir:enel"]["errore"] is None
     assert env.feed_calls == ["https://enel.example/ir/rss"]  # the disallowed feeds are never asked
     assert sorted(env.robots_calls) == ["https://enel.example/robots.txt", "https://eni.example/robots.txt",
@@ -400,7 +403,8 @@ async def test_admin_api_switches_feeds_and_audit(admin_env):
     b = r.json()
     assert b["acceso"] is False and b["modello"] is None and b["feed_ir"] == []
     assert [(f["codice"], f["esito_termini"], f["acceso"]) for f in b["fonti"]] == [
-        ("bce_comunicati", "consentita", False), ("cnmv_ip", "consentita", False), ("cnmv_oir", "consentita", False)]
+        ("bce_comunicati", "consentita", False), ("cnmv_ip", "consentita", False), ("cnmv_oir", "consentita", False),
+        ("teleborsa", "dubbia", False), ("istat", "consentita", False)]
     assert b["raccolta"]["ogni_minuti"] == 15
     r = await c.put("/api/elaborazioni-gpu/fonti-eu", json={
         "fonti_eu": True, "fonti": {"bce_comunicati": True},
@@ -409,7 +413,8 @@ async def test_admin_api_switches_feeds_and_audit(admin_env):
     assert r.status_code == 200, r.text
     b = r.json()
     assert b["acceso"] is True
-    assert {f["codice"]: f["acceso"] for f in b["fonti"]} == {"bce_comunicati": True, "cnmv_ip": False, "cnmv_oir": False, "ir:enel": False}
+    assert {f["codice"]: f["acceso"] for f in b["fonti"]} == {
+        "bce_comunicati": True, "cnmv_ip": False, "cnmv_oir": False, "teleborsa": False, "istat": False, "ir:enel": False}
     assert b["feed_ir"][0]["codice"] == "enel"
     assert (await c.put("/api/elaborazioni-gpu/fonti-eu", json={})).status_code == 400
     assert (await c.put("/api/elaborazioni-gpu/fonti-eu", json={"fonti": {"x": True}})).status_code == 400

@@ -4,17 +4,20 @@ FONTI_BASE are the built-in feeds, each with the outcome of its terms check (`es
 terms clearly allow an automated reader), `dubbia` (unclear: the owner decides; the source stays off until he does).
 Company investor-relations feeds (`ir:<codice>`) are added by the owner (`fontieu.feed_ir`), `da_verificare` each:
 their terms are his to read. Every source is off by default (`settings`).
-ANSA is not here: excluded by the owner on 11/12/2026 (a switch still stored for it is ignored: `settings`)."""
+Not here, checked again on 18/12/2026 (spec «Fonti italiane»): ANSA (excluded by the owner on 11/12; a switch still
+stored for it is ignored: `settings`), Il Sole 24 Ore, Borsa Italiana, eMarket Storage, 1INFO, Banca d'Italia."""
 
-import ipaddress
 import re
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlsplit
+
+from smtrading.common.rete_pubblica import url_pubblico
 
 ESITI = ("consentita", "dubbia", "da_verificare")
 IR_PREFIX = "ir:"
 MAX_IR = 50
+OGNI_MIN = 15  # the collection's own interval (`job.RACCOLTA_S`)
+ROMA = "Europe/Rome"
 
 
 @dataclass(frozen=True)
@@ -28,6 +31,9 @@ class Fonte:
     esito_termini: str
     simbolo: str | None = None  # a single company's feed: every item is about it
     emittente_nel_titolo: bool = False  # the item title is only the issuer's name (CNMV): «issuer: subject»
+    filtro: str | None = None  # what enters the archive (`filtro.FILTRI`); None: everything
+    ogni_min: int = OGNI_MIN  # minutes between two readings, when longer than the collection's
+    fuso: str | None = None  # the zone of the dates written without one (default UTC)
 
 
 _CNMV_TERMINI = (
@@ -48,6 +54,19 @@ FONTI_BASE: tuple[Fonte, ...] = (
     Fonte("cnmv_oir", "CNMV — altre informazioni rilevanti (emittenti spagnoli)",
           "https://www.cnmv.es/portal/Otra-Informacion-Relevante/RSS.asmx/GetNoticiasCNMV", "es", "ES",
           _CNMV_TERMINI, "consentita", emittente_nel_titolo=True),
+    Fonte("teleborsa", "Teleborsa — titoli seguiti e mercato italiano", "https://news.teleborsa.it/NewsFeed.ashx",
+          "it", "IT",
+          "NON ACCENDERE senza il consenso scritto di Teleborsa o una decisione di Matteo: i termini generali del sito "
+          "vietano i sistemi automatizzati che estraggono dati senza consenso scritto («uso personale e non "
+          "commerciale»). La pagina «Feed RSS» offre però i feed per i lettori RSS, «esclusivamente per fini non "
+          "commerciali»; robots.txt non li esclude. Si terrebbero solo titolo, link e ora delle notizie sui titoli "
+          "seguiti o sul mercato italiano; una lettura ogni 30 minuti. Verificato 18/12/2026.",
+          "dubbia", filtro="titoli_o_mercato", ogni_min=30, fuso=ROMA),
+    Fonte("istat", "Istat — indicatori economici", "https://www.istat.it/feed/", "it", "IT",
+          "Note legali Istat: licenza Creative Commons Attribuzione (CC BY 4.0), «per qualsiasi fine, anche "
+          "commerciale», citando la fonte. robots.txt: nessuna esclusione. Solo gli indicatori economici (prezzi, "
+          "produzione, fatturato, lavoro, Pil, fiducia). Verificato 18/12/2026.",
+          "consentita", filtro="macro_it", ogni_min=30, fuso=ROMA),
 )
 
 _CODE = re.compile(r"[a-z0-9][a-z0-9_-]{1,39}")
@@ -56,15 +75,7 @@ _SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9.\-]{0,31}")
 
 
 def _public_https(url: str) -> bool:
-    parts = urlsplit(url)
-    host = (parts.hostname or "").lower()
-    if parts.scheme != "https" or not host or "." not in host or host.endswith((".local", ".internal", ".lan")):
-        return False
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return True
-    return ip.is_global
+    return url_pubblico(url)
 
 
 def fonte_ir(raw: dict[str, Any]) -> Fonte:

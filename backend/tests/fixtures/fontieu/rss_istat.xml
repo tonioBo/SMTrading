@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:atom="http://www.w3.org/2005/Atom"
+	xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
+	xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
+	>
+
+<channel>
+	<title>Istat</title>
+	<atom:link href="https://www.istat.it/feed/" rel="self" type="application/rss+xml" />
+	<link>https://www.istat.it</link>
+	<description></description>
+	<lastBuildDate>Fri, 18 Dec 2026 11:53:01 +0000</lastBuildDate>
+	<language>it-IT</language>
+	<sy:updatePeriod>
+	hourly	</sy:updatePeriod>
+	<sy:updateFrequency>
+	1	</sy:updateFrequency>
+	
+
+<image>
+	<url>https://www.istat.it/wp-content/uploads/2024/06/faviconIstat.ico</url>
+	<title>Istat</title>
+	<link>https://www.istat.it</link>
+	<width>32</width>
+	<height>32</height>
+</image> 
+	<item>
+		<title>Produzione nelle costruzioni &#8211; Ottobre 2026</title>
+		<link>https://www.istat.it/comunicato-stampa/produzione-nelle-costruzioni-ottobre-2026/</link>
+		<pubDate>Fri, 18 Dec 2026 10:00:56 +0000</pubDate>
+		<guid isPermaLink="false">https://www.istat.it/?p=143374</guid>
+					<description><![CDATA[Ad ottobre 2026 l’indice della produzione nelle costruzioni aumenta dello 0,6% su settembre e diminuisce dell'1,8% su base annua.]]></description>
+			</item>
+<item>
+		<title>Fatturato dell’industria e dei servizi – Ottobre 2026</title>
+		<link>https://www.istat.it/comunicato-stampa/fatturato-dellindustria-e-dei-servizi-ottobre-2026/</link>
+		<pubDate>Fri, 18 Dec 2026 09:00:00 +0000</pubDate>
+		<guid isPermaLink="false">https://www.istat.it/?p=143783</guid>
+					<description><![CDATA[A ottobre 2026, il fatturato dell’industria, corretto per gli effetti di calendario, registra un aumento in valore del 6,7% su ottobre 2025.  Per il settore dei servizi si registra un incremento dell’1,4%
+]]></description>
+			</item>
+<item>
+		<title>Temperatura e precipitazione dei comuni capoluogo di provincia &#8211; Anno 2024 e Serie storica 2006-2024</title>
+		<link>https://www.istat.it/tavole-di-dati/temperatura-e-precipitazione-dei-comuni-capoluogo-di-provincia-anno-2024-e-serie-storica-2006-2024/</link>
+		<pubDate>Fri, 18 Dec 2026 11:30:00 +0000</pubDate>
+		<guid isPermaLink="false">https://www.istat.it/?p=143358</guid>
+					<description><![CDATA[Il Clima nelle città Capoluogo di Provincia - Temperatura e precipitazione Anno 2024 e Serie Storica 2006-2024]]></description>
+			</item>
+<item>
+		<title>Matrimoni, unioni civili, separazioni e divorzi &#8211; Anno 2025</title>
+		<link>https://www.istat.it/comunicato-stampa/matrimoni-unioni-civili-separazioni-e-divorzi-anno-2025/</link>
+		<pubDate>Thu, 17 Dec 2026 11:00:00 +0000</pubDate>
+		<guid isPermaLink="false">https://www.istat.it/?p=143356</guid>
+					<description><![CDATA[Nel 2025 sono stati celebrati in Italia 165.542 matrimoni, il 4,5% in meno rispetto al 2024 e il 18,6% in meno rispetto al 2016]]></description>
+			</item></channel></rss>

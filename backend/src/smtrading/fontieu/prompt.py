@@ -1,13 +1,13 @@
 """The question to the local model for one European news item (pure): translate the headline and the summary into
 Italian, name the titles of interest it is about. The answer's symbols are only proposals: `verifica` keeps those in
-the list given and cited in the original text (`newsllm.rules.cited`)."""
+the list given and cited in the original text (`cita.cita`)."""
 
 import json
 import re
 from dataclasses import dataclass
 from typing import Any
 
-from smtrading.newsllm import rules
+from smtrading.fontieu.cita import cita
 
 PROMPT_VERSION = "eu-1"
 MAX_TOKENS = 600
@@ -71,7 +71,8 @@ def parse_answer(text: str) -> Risposta:
     return Risposta(titolo, sommario, simboli)
 
 
-def verifica(proposti: list[str], title: str, summary: str | None, candidati: dict[str, str]) -> list[str]:
+def verifica(proposti: list[str], title: str, summary: str | None, candidati: dict[str, str],
+             lingua: str | None = None) -> list[str]:
     """The proposed symbols that are in `candidati` and cited in the original headline or summary."""
     testo = f"{title}\n{summary or ''}"
-    return sorted({s for s in proposti if s in candidati and rules.cited(testo, s, candidati[s])})
+    return sorted({s for s in proposti if s in candidati and cita(testo, s, candidati[s], lingua)})

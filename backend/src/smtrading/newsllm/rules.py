@@ -36,7 +36,7 @@
 
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from smtrading.newsllm.prompt import Card, Titolo
 
@@ -364,30 +364,33 @@ def cited(title: str, symbol: str, name: str | None) -> bool:
     return citation(title, symbol, name) is not None
 
 
-def verify_symbol(model_symbol: str | None, tags: list[str], title: str, catalog: dict[str, str]) -> str | None:
+def verify_symbol(model_symbol: str | None, tags: list[str], title: str, catalog: dict[str, str],
+                  cita: Callable[[str, str, str | None], bool] = cited) -> str | None:
     """The verified symbol, or None. `catalog`: the candidate symbols found in the catalog (the model's symbol, the
     same + «.MI», its share classes, its other European listings, the provider's tags) → the instrument's name. A tag alone is not enough: the headline must name it
-    too (`cited`; a tag not in the catalog only by its ticker)."""
+    too (`cita`: `cited`, stricter for the
+    European sources, `fontieu.cita`; a tag not in the catalog only by its ticker)."""
     if not model_symbol:
         return None
     sym = model_symbol.strip().upper()
     upper_tags = [t.strip().upper() for t in tags if t and t.strip()]
     for t in upper_tags:
-        if (t == sym or ("." in t and t.split(".")[0] == sym)) and cited(title, t, catalog.get(t)):
+        if (t == sym or ("." in t and t.split(".")[0] == sym)) and cita(title, t, catalog.get(t)):
             return t
     for cand in candidates(sym):
-        if cand in catalog and cited(title, cand, catalog[cand]):
+        if cand in catalog and cita(title, cand, catalog[cand]):
             return cand
     # another European listing of the bare ticker («OHLA» is OHLA.MC): the cited one, when one only
     if "." not in sym:
-        listed = [k for k in catalog if k.split(".")[0] == sym and "." in k and cited(title, k, catalog[k])]
+        listed = [k for k in catalog if k.split(".")[0] == sym and "." in k and cita(title, k, catalog[k])]
         if len({name_core(catalog[k]) for k in listed}) == 1:
             return min(listed, key=lambda k: (not k.endswith(".MI"), k))
     return None
 
 
 def verify_titoli(titoli: Iterable[Titolo], principale: str | None, direzione: str, model_symbol: str | None,
-                  tags: list[str], text: str, catalog: dict[str, str]) -> tuple[list[dict[str, str]], int]:
+                  tags: list[str], text: str, catalog: dict[str, str],
+                  cita: Callable[[str, str, str | None], bool] = cited) -> tuple[list[dict[str, str]], int]:
     """([{simbolo, ruolo, direzione}], dropped): the verified principale first (with the card's `direzione`), then each
     other title the model named, verified (`verify_symbol` on `text`: headline and provider's text), once each; a
     secondary named «principale» becomes «citato». The model's own principale (`model_symbol`) is never counted as
@@ -401,7 +404,7 @@ def verify_titoli(titoli: Iterable[Titolo], principale: str | None, direzione: s
     for t in titoli:
         if t.simbolo == model_sym or (principale and t.simbolo in (principale, principale.split(".")[0])):
             continue
-        v = verify_symbol(t.simbolo, tags, text, catalog)
+        v = verify_symbol(t.simbolo, tags, text, catalog, cita)
         if v is None:
             dropped += 1
             continue
