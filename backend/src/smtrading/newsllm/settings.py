@@ -24,6 +24,8 @@ Switches (owner's request of 08/12: «la possibilità di accendere e spegnere»)
   neither the model nor the master.
 - `notizie_sera` — E10 (owner 13/12): the evening silent message of the grave news on titles not ours
   (`newsllm.serale`), ON by default; it reads the database only, so it works with the master off too.
+- `protezione_testi` — the protection of the agents from instructions hidden in the texts (smtrading.protezione,
+  owner 18/12), ON by default; patterns only, it needs neither the model nor the master.
 The others live in SWITCHES_KEY; a missing key is off, `podcast`'s on (SWITCH_DEFAULTS).
 
 State (STATE_KEY, written by `newsllm.job`, read by the portal, the system sentinel and «Lavori notturni»): plain
@@ -62,8 +64,10 @@ STATE_KEY = "newsllm.state"
 INFORMAZIONI = ("banche_centrali", "dati_macro", "internal_dealing", "legami", "voci")
 SWITCH_NAMES = ("classificazione", "sentinella", "recupero", "podcast", "podcast_ita", "podcast_usa", "ripasso",
                 "umore", "umore_avviso", "riassunti", "documenti", "documenti_ue", "prima_dei_conti",
-                "prima_dei_conti_telegram", "conference_call", "notizie_sera", "podcast_voce_b", *INFORMAZIONI)
-SWITCH_DEFAULTS = {"podcast": True, "podcast_ita": True, "podcast_usa": True, "notizie_sera": True}
+                "prima_dei_conti_telegram", "conference_call", "notizie_sera", "podcast_voce_b", "protezione_testi",
+                *INFORMAZIONI)
+SWITCH_DEFAULTS = {"podcast": True, "podcast_ita": True, "podcast_usa": True, "notizie_sera": True,
+                   "protezione_testi": True}
 MASTER = "modello"
 MODELS_KEY = "newsllm.modelli"
 # the jobs of the five pieces of information that ask the model (internal dealing is read by code: no model)

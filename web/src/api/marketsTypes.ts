@@ -1,5 +1,6 @@
 /** Types of the «Mercati» page (plan 22): search, facets, instrument sheet, sector map. */
 import type { AssetClass, Instrument, Quote } from "@/api/types";
+import type { NewsMark } from "@/api/marketsV2Types";
 
 export type SearchMatch = "symbol" | "name" | "index" | "sector" | "industry";
 
@@ -135,7 +136,7 @@ export interface InstrumentMarket {
   day_change: DayChange | null;
   bars: InstrumentBar[];
   indicators: { close: string; ts: string; rsi14: string | null; sma20: string | null; sma50: string | null; atr14: string | null } | null;
-  news: { id: string; ts: string; headline: string; url: string | null; source: string }[];
+  news: ({ id: string; ts: string; headline: string; url: string | null; source: string } & NewsMark)[];
   next_earnings: { date: string; data: Record<string, unknown> } | null;
   next_dividend: { date: string; data: Record<string, unknown> } | null;
   errors: Record<string, string>;

@@ -60,6 +60,7 @@ from smtrading.paperclip.watchdog import HandoffWatchdog
 from smtrading.podcast.job import PodcastJob
 from smtrading.positions.protection import ProtectionAlarm
 from smtrading.primadeiconti.job import PrimaDeiContiJob
+from smtrading.protezione.job import ProtezioneJob
 from smtrading.reconciliation.job import ReconciliationJob
 from smtrading.ricerca.lavoro import RicercaJob
 from smtrading.sensoripc.job import SensoriPcJob
@@ -439,6 +440,8 @@ async def run() -> None:
                         gate, lambda: PrimaDeiContiJob(sessionmaker, redis, router).run()))),
                     tg.create_task(supervise("conference call", lambda: gated(
                         gate, lambda: ConferenceCallJob(sessionmaker, redis).run()))),
+                    tg.create_task(supervise("protezione dei testi", lambda: gated(
+                        gate, lambda: ProtezioneJob(sessionmaker).run()))),
                     tg.create_task(supervise("informazioni", lambda: gated(
                         gate, lambda: InformazioniJob(sessionmaker, redis).run()))),
                     tg.create_task(supervise("sensori pc", lambda: gated(

@@ -24,7 +24,13 @@ the agents' watchlists and alerts.
   covered, total, macro: {as_of, sources, note}}.
 - `GET /api/markets/news?symbol=&sector=&portfolios=true` → {symbols, items: [{id, ts,
   headline, summary, url, source, symbols}], error}: the day's headlines through the
-  market data router (its relevance filter), cached NEWS_TTL_S.
+  market data router (its relevance filter), cached NEWS_TTL_S; `sospetta`
+  {motivi, trattenuta} on an item withheld from the agents, or only flagged by the local model (`smtrading.protezione`).
+- `GET /api/markets/testi-trattenuti` → {attiva, giorni, items: [{id, titolo, estratto,
+  fonte, simboli, motivi, da, strumento, volte, trovato_at, trattenuto, versione, liberato_at,
+  liberato_da}]}: the texts withheld.
+- `POST /api/markets/testi-trattenuti/{id}/libera` {versione} → as the list: the owner lets the
+  agents read that text again (admins only, audited); 409 when the text changed meanwhile.
 - `GET|POST /api/markets/price-alerts`, `PATCH|DELETE /api/markets/price-alerts/{id}`:
   the owner's personal price alerts (admins only; sent once to Telegram by the worker).
 Numbers are strings.
@@ -45,6 +51,7 @@ from sqlalchemy import delete, func, select
 
 from smtrading.admin.auth import CurrentAdmin, CurrentUser, DbSession, RedisClient, require_user
 from smtrading.admin.common import _invalid
+from smtrading.agents.service import write_audit
 from smtrading.common.errors import ErrorCode, SMTError
 from smtrading.instruments import explore
 from smtrading.instruments.models import Instrument
@@ -65,6 +72,9 @@ from smtrading.marketsportal.overview import BY_CODE, CHART_RANGES, OverviewServ
 from smtrading.marketsportal.screener import PRESET_WHERE, PRESETS, row_dto
 from smtrading.marketsportal.yahoo import PortalYahoo
 from smtrading.mcp.dto import instrument_dto, parse_decimal, to_jsonable
+from smtrading.protezione import pagina as protezione
+from smtrading.protezione import registro
+from smtrading.protezione.models import TestoSospetto
 
 log = logging.getLogger("smtrading.admin.markets_v2")
 router = APIRouter(prefix="/api", tags=["markets"], dependencies=[Depends(require_user)])
@@ -322,11 +332,42 @@ async def news(request: Request, session: DbSession, redis: RedisClient,
         error = str(ErrorCode.PROVIDER_UNAVAILABLE)
     since = datetime.now(UTC) - NEWS_RECENT
     recent = [n for n in items if n.ts >= since] or items[:10]
-    body = to_jsonable({"symbols": syms, "error": error, "items": [
+    righe = [
         {"id": n.id, "ts": n.ts, "headline": n.headline, "summary": n.summary, "url": n.url,
-         "source": n.source, "symbols": list(n.symbols)} for n in recent]})
+         "source": n.source, "symbols": list(n.symbols)} for n in recent]
+    body = to_jsonable({"symbols": syms, "error": error, "items": await protezione.marca(session, righe)})
     await _cache_set(redis, key, body, NEWS_TTL_S if error is None else 60)
     return body
+
+
+@router.get("/markets/testi-trattenuti")
+async def testi_trattenuti(session: DbSession) -> dict:
+    return await protezione.elenco(session)
+
+
+class LiberaIn(BaseModel):
+    versione: str  # the text the owner was looking at
+
+
+@router.post("/markets/testi-trattenuti/{item_id}/libera")
+async def libera_testo(item_id: int, body: LiberaIn, user: CurrentAdmin, session: DbSession, redis: RedisClient) -> dict:
+    r = await session.get(TestoSospetto, item_id, with_for_update=True)
+    if r is None:
+        raise SMTError(ErrorCode.NOT_FOUND, "testo non trovato")
+    if body.versione != registro.versione(r):
+        raise SMTError(ErrorCode.VERSION_CONFLICT, "il testo è cambiato: rileggilo prima di liberarlo")
+    if r.liberato_at is None:
+        await registro.libera(session, r, da=user.email)
+        await write_audit(session, agent_id=None, method="admin:testo_liberato",
+                          params={"by": user.email, "id": r.id, "versione": body.versione, "motivi": list(r.motivi)},
+                          outcome="ok", latency_ms=0)
+        await session.commit()
+        try:  # the marks are inside the cached headlines
+            async for key in redis.scan_iter(NEWS_KEY + "*"):
+                await redis.delete(key)
+        except RedisError:
+            log.warning("cached headlines not dropped", exc_info=True)
+    return await protezione.elenco(session)
 
 
 # ------------------------------------------------------------------ personal alerts

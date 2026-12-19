@@ -303,6 +303,13 @@ def test_european_sources_job_has_a_pass_interval_behind_the_gate():
     assert JOB_INTERVALS["fonti europee"] == CHECK_S and "fonti europee" in GATED_JOBS
 
 
+def test_protection_job_has_a_pass_interval_behind_the_gate():
+    """The protection from hidden instructions passes every protezione.job.CHECK_S, behind the gate."""
+    from smtrading.admin.system_health import GATED_JOBS, JOB_INTERVALS
+    from smtrading.protezione.job import CHECK_S
+    assert JOB_INTERVALS["protezione dei testi"] == CHECK_S and "protezione dei testi" in GATED_JOBS
+
+
 def test_lab_trials_job_has_a_pass_interval_behind_the_gate():
     """The Laboratorio's trials (one hidden portfolio per strategy in trial) pass every lab.prove_job.TICK_S,
     behind the gate."""

@@ -32,7 +32,8 @@ of the activity feed of each real-money portfolio it names that an agent can acc
 reading the feed at every cycle: the portfolio's own case (portafoglio with its qty and result, or osservazione with
 its reasons), the headline, link, tipo and motivo. Marked as already told on Telegram (`queued`, the alert's outbox
 row): the Notifier never repeats it, the planner never sends it again. A portfolio no agent can access gets no row
-(it would be a leak, `sentinel.checks`). Bounded like the alerts: one per symbol every ALERT_EVERY.
+(it would be a leak, `sentinel.checks`). A news the agents may not read (`protezione`) keeps only its facts there:
+the Telegram message and the page have its text. Bounded like the alerts: one per symbol every ALERT_EVERY.
 
 The position's result is read from the quote cache (no provider call): «risultato non disponibile» without a quote."""
 
@@ -54,9 +55,11 @@ from smtrading.agents.access import portfolios_with_agents
 from smtrading.engine.models import FILLABLE_STATUSES, Order, OrderSide
 from smtrading.marketdata.cache import read_quote
 from smtrading.newsllm import rules
-from smtrading.newsllm.models import NewsClassification, NewsFactMember
+from smtrading.newsllm.models import NewsClassification, NewsFactMember, NewsText
 from smtrading.portfolios.models import Portfolio, real_money_portfolio_ids
 from smtrading.positions.models import Position
+from smtrading.protezione import registro as protezione
+from smtrading.protezione.guardia import AVVISO
 from smtrading.storico.dati_models import NewsRow
 from smtrading.telegram.models import TelegramOutbox
 from smtrading.telegram.outbox import LIVE_CATEGORY, enqueue
@@ -236,15 +239,19 @@ async def _tell_agents(session: AsyncSession, *, symbol: str, c: NewsClassificat
                or_(Portfolio.code.in_(labels), Portfolio.name.in_(labels))))).all()
     by_label = {(code or name): pid for pid, code, name in found if (code or name) in labels}
     reachable = await portfolios_with_agents(session, by_label.values())
-    title = (n.title or "")[:AGENT_TITLE_MAX]
+    body = await session.scalar(select(NewsText.testo).where(NewsText.news_id == n.id))
+    hidden = await protezione.trattenuta(session, n, c.motivo, c.riassunto, body)
+    title = AVVISO if hidden else (n.title or "")[:AGENT_TITLE_MAX]
     rows = 0
     for label, pid in sorted(by_label.items()):
         if pid not in reachable:
             continue
         data: dict[str, Any] = {"symbol": symbol, "caso": HELD if label in held else WATCHED, "titolo": title,
-                                "link": n.link, "tipo": c.tipo, "motivo": c.motivo}
-        if c.riassunto:
-            data["riassunto"] = c.riassunto
+                                "tipo": c.tipo}
+        if hidden:
+            data["testo_trattenuto"] = True
+        else:
+            data |= {"link": n.link, "motivo": c.motivo} | ({"riassunto": c.riassunto} if c.riassunto else {})
         if indiretto:
             data["indiretto"] = True
             data["simbolo_notizia"] = c.simbolo

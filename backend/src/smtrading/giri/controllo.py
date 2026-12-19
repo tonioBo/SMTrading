@@ -187,6 +187,7 @@ async def read_facts(session: AsyncSession, redis, router, agent_id: uuid.UUID, 
     from smtrading.mcp.tools_portfolio import _positions, _risk_limits
     from smtrading.newsllm import agenti as news_agenti
     from smtrading.portfolios.models import Portfolio
+    from smtrading.protezione.registro import titolo_per_agenti
     from smtrading.risk.settings import is_kill_switch_on
 
     ctx = ToolCtx(session, agent_id, MemoQuoteSource(router), redis, router)
@@ -302,7 +303,7 @@ async def read_facts(session: AsyncSession, redis, router, agent_id: uuid.UUID, 
             key = f"smt:{row.id}"
             f.news_ids.append(key)
             if key not in seen_news:
-                f.news.append(f"{', '.join(row.symbols or [])}: {row.title}"[:160])
+                f.news.append(f"{', '.join(row.symbols or [])}: {await titolo_per_agenti(session, row)}"[:160])
 
     async def pending() -> None:
         for pid in pids:

@@ -103,6 +103,20 @@ describe("Elaborazioni GPU", () => {
     expect(hooks.mutate.mock.calls[0][0]).toEqual({ notizie_sera: false });
   });
 
+  it("shows the protection of the agents (on), usable with the model off", async () => {
+    hooks.useGpu.mockReturnValue({ data: status({
+      interruttori: { modello: false, classificazione: false, sentinella: false, recupero: false, protezione_testi: true },
+    }), isLoading: false });
+    show();
+    const sw = screen.getByRole("switch", { name: "Protezione dai testi ingannevoli" });
+    expect(sw).toBeChecked();
+    expect(sw).not.toBeDisabled();
+    await userEvent.click(sw);
+    const dialog = screen.getByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Spegni" }));
+    expect(hooks.mutate.mock.calls[0][0]).toEqual({ protezione_testi: false });
+  });
+
   it("shows the five pieces of information (16/12, off); internal dealing usable with the model off", async () => {
     hooks.useGpu.mockReturnValue({ data: status({
       interruttori: { modello: false, classificazione: false, sentinella: false, recupero: false, voci: false,

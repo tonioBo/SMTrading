@@ -146,6 +146,8 @@ JOB_INTERVALS: dict[str, float] = {
     # the five pieces of information (smtrading.informazioni.job): a pass every CHECK_S, also off; a pass reads at
     # most a few documents (a tick after each)
     "informazioni": 300,
+    # the protection of the agents from hidden instructions (smtrading.protezione.job): a pass every CHECK_S, also off
+    "protezione dei testi": 60,
     # the «prima dei conti» cards (smtrading.primadeiconti.job): a pass every TICK_S, also with its switches off
     "prima dei conti": 300,
     # uso n. 8, the results calls (smtrading.conferencecall.job): a pass every CHECK_S, but one call may take half an
@@ -184,6 +186,7 @@ GATED_JOBS = ("protection alarm", "goal alerts", "plan closer", "pre-open check"
               "catalog liquidity",
               "lab nightly", "lab istantanea", "notizie modello locale", "fonti europee", "riassunti modello locale",
               "documenti societari", "podcast", "umore social", "prima dei conti", "conference call", "informazioni",
+              "protezione dei testi",
               "sensori pc")
 GATE_GRACE_S = 15 * 60  # the gated jobs may wait for the startup gate this long
 CONNECTOR_CHECK_LATE_S = 15 * 60

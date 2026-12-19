@@ -63,6 +63,7 @@ from smtrading.marketsportal.models import MarketScreenRow
 from smtrading.mcp.dto import instrument_dto, quote_dto, to_jsonable
 from smtrading.portfolios.models import Portfolio, general_portfolio_ids
 from smtrading.positions.models import Position
+from smtrading.protezione import pagina as protezione
 from smtrading.watch.models import Watchlist, WatchlistItem
 
 log = logging.getLogger("smtrading.admin.explore")
@@ -358,8 +359,9 @@ async def market(
         "day_change": _day_change_dto(dc) if dc is not None else None,
         "bars": [_bar_dto(b) for b in shown or []],
         "indicators": ind,
-        "news": [{"id": n.id, "ts": n.ts, "headline": n.headline, "url": n.url,
-                  "source": n.source} for n in (news or [])[:NEWS_LIMIT]],
+        "news": await protezione.marca(session, [
+            {"id": n.id, "ts": n.ts, "headline": n.headline, "url": n.url,
+             "source": n.source} for n in (news or [])[:NEWS_LIMIT]]),
         "next_earnings": first("earnings"),
         "next_dividend": first("dividend"),
         "errors": errors,

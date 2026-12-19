@@ -16,8 +16,11 @@ export type SeraSwitch = "notizie_sera";
 /** the five pieces of information for the agents of 16/12 (smtrading.informazioni): off by default, absent from an
  * older backend; `internal_dealing` reads the SEC Form 4 by code (no model, no master needed) */
 export type InfoSwitch = "banche_centrali" | "dati_macro" | "internal_dealing" | "legami" | "voci";
+/** the agents' protection from instructions hidden in the texts (on by default; patterns only, no model needed; absent
+ * from an older backend) */
+export type ProtezioneSwitch = "protezione_testi";
 export type GpuSwitch = "modello" | "classificazione" | "sentinella" | "recupero" | "ripasso" | "riassunti" | DocSwitch
-  | PrimaDeiContiSwitch | CallSwitch | SeraSwitch | InfoSwitch;
+  | PrimaDeiContiSwitch | CallSwitch | SeraSwitch | InfoSwitch | ProtezioneSwitch;
 /** the daily podcast's switches (on by default; they do not depend on `modello`); `podcast_voce_b` (E16: the voice B,
  * VoxCPM2 through the bus SMMesh only, no other voice when it fails) is OFF by default and absent from an older backend */
 export type PodcastSwitch = "podcast" | "podcast_ita" | "podcast_usa" | "podcast_voce_b";
@@ -25,7 +28,8 @@ export type PodcastSwitch = "podcast" | "podcast_ita" | "podcast_usa" | "podcast
 export type UmoreSwitch = "umore" | "umore_avviso";
 /** `ripasso`, `riassunti` (uso 4), the documents' (uso 6), «prima dei conti»'s (uso 7) and the conference calls'
  * (uso 8): off by default, absent from an older backend */
-type NewSwitch = "ripasso" | "riassunti" | DocSwitch | PrimaDeiContiSwitch | CallSwitch | SeraSwitch | InfoSwitch;
+type NewSwitch = "ripasso" | "riassunti" | DocSwitch | PrimaDeiContiSwitch | CallSwitch | SeraSwitch | InfoSwitch
+  | ProtezioneSwitch;
 export type GpuSwitches = Record<Exclude<GpuSwitch, NewSwitch>, boolean>
   & Partial<Record<NewSwitch | PodcastSwitch | UmoreSwitch, boolean>>;
 

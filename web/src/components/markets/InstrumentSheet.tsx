@@ -1,7 +1,7 @@
-import { ExternalLink } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { useInstrumentMarket, useInstrumentOverview } from "@/api/hooks/marketsExplore";
 import type { InstrumentMarket, InstrumentOverview } from "@/api/marketsTypes";
+import { NewsTitle } from "@/components/markets/NewsTitle";
 import { PriceChart } from "@/components/charts";
 import type { PriceOverlay } from "@/components/charts/types";
 import { Pct } from "@/components/Pct";
@@ -260,14 +260,7 @@ export function InstrumentSheet({ symbol, onClose }: { symbol: string | null; on
             <ul className="space-y-2">
               {m.news.map((n) => (
                 <li key={n.id} className="text-sm">
-                  {n.url ? (
-                    <a href={n.url} target="_blank" rel="noreferrer noopener" className="inline-flex items-start gap-1 hover:underline">
-                      {n.headline}
-                      <ExternalLink className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-                    </a>
-                  ) : (
-                    n.headline
-                  )}
+                  <NewsTitle n={n} />
                   <span className="block text-xs text-muted">
                     {formatDateTime(n.ts)} · {n.source}
                   </span>
