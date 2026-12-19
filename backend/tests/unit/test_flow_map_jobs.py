@@ -209,7 +209,7 @@ async def test_european_sources_news_counted_into_the_history(monkeypatch):
     async def seguiti(s, now):
         return {}
 
-    async def allowed(http, url, cache):
+    async def allowed(http, url, cache, errori):
         return None
 
     async def scarica(http, url):
@@ -222,7 +222,7 @@ async def test_european_sources_news_counted_into_the_history(monkeypatch):
         pass
 
     monkeypatch.setattr(raccolta.simboli, "seguiti", seguiti)
-    monkeypatch.setattr(raccolta, "_robots_no", allowed)
+    monkeypatch.setattr(raccolta, "_robots", allowed)
     monkeypatch.setattr(raccolta.feed, "scarica", scarica)
     monkeypatch.setattr(raccolta.feed, "parse_feed", lambda body, fuso: [])
     monkeypatch.setattr(raccolta, "_rows", lambda f, voci, interesse, now: ([], 0))

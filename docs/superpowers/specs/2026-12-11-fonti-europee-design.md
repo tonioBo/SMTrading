@@ -123,13 +123,22 @@ nessuna migrazione. Verifica fatta il 18/12 con un User-Agent generico e poche r
 - **Simboli nei testi italiani** (`fontieu.nomi_it`): mai il ticker da solo («AD», «ABI», «DG», «IP»); nomi interi con la
   maiuscola; eccezioni per i nomi ambigui (Generali, Intesa, Leonardo, Terna, Ferrari, Poste…); mai vie, persone con lo stesso cognome o
   cronache sportive (sponsor, giocatori); la banca che giudica un
-  altro titolo non è il soggetto. Le altre lingue tengono `rules.cited`.
+  altro titolo non è il soggetto.
+- **Simboli nelle altre lingue** (`fontieu.cita`): l'inglese tiene `rules.cited`; altrove un ticker che è anche una parola
+  o un'abbreviazione («SU», «DIA», «SAN», «AD») vale solo col mercato («SU.PA», «(ENXTPA: SU)») o col nome della società.
+  Un fondo non si aggancia mai dal solo nome della casa («iShares»). La stessa regola controlla i simboli scritti dal
+  modello nella classificazione, **solo** per il fornitore `fonti_eu` (`cita.per_notizia`).
 - **Titoli seguiti** (`simboli.seguiti`, per tutte le fonti): senza il limite di 80, che resta per l'elenco del modello, e
   con i simboli europei delle strategie approvate.
 - **Italiano non tradotto**: nessuna domanda al modello per la traduzione, sommario non conservato.
-- **Attese** (`fontieu.attese`): dopo un errore 15, 30, 60… minuti fino a 6 ore (il doppio per le fonti lette ogni 30
-  minuti), errore e prossimo tentativo nella scheda; spegnere e riaccendere azzera l'attesa. Al più 60 secondi per fonte.
-- **Lettura**: date senza fuso in ora italiana; rimandi solo verso https pubblici; un formato cambiato è un errore, non
+- **Attese** (`fontieu.attese`): dopo un errore della fonte 15, 30, 60… minuti fino a 6 ore (il doppio per le fonti lette
+  ogni 30 minuti); connessione o server giù (5xx) al più 60 minuti; nessuna attesa se il guasto è nostro (archivio non
+  scritto, oppure nessun sito raggiungibile fra due o più). L'attesa vale per quell'indirizzo e quell'accensione: cambiare
+  indirizzo o riaccendere (la fonte o l'interruttore generale) la annulla. Errore e prossimo tentativo nella scheda. Al
+  più 60 secondi per la lettura in rete di una fonte; il collegamento ai titoli viene dopo, in un thread, senza limite.
+- **Lettura**: date senza fuso in ora italiana («-0000» è UTC); indirizzi solo pubblici, anche nei rimandi e per
+  robots.txt (al più 1 MB): il nome viene risolto e controllato, e ci si collega all'indirizzo controllato
+  (`common.rete_pubblica`); i feed solo https; un formato cambiato è un errore, non
   «0 voci»; User-Agent `lettore-feed/1.0` per tutte le fonti (prima conteneva il nome del progetto).
 
 ## Uscite per gli agenti
