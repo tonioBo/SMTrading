@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal as D
 
-from smtrading.resoconto.dati import Mese, costi, migliori_peggiori
+from smtrading.resoconto.dati import Mese, migliori_peggiori
 
 INIZIO, FINE = date(2026, 11, 1), date(2026, 11, 30)
 START, END = datetime(2026, 10, 31, 23, tzinfo=UTC), datetime(2026, 11, 30, 23, tzinfo=UTC)
@@ -59,11 +59,6 @@ def mese_finto(**over):
                        "realized_pnl_eur": D("63.75"), "costs_eur": D("7.00"), "net_pnl_eur": D("56.75"),
                        "trades": ops, "trades_total": 7},
         "chiuse": migliori_peggiori(ops, START, END),
-        "costi": costi({"cost_usd": D("61.30"), "billed_usd": D("4.10"), "runs": 412, "agents": [
-            {"agent": "Portfolio Manager", "cost_usd": D("30.20"), "billed_usd": D("4.10"), "runs": 160},
-            {"agent": "Risk Manager", "cost_usd": D("18.10"), "billed_usd": D(0), "runs": 140},
-            {"agent": "Quant Researcher", "cost_usd": D("13.00"), "billed_usd": D(0), "runs": 112}]},
-            cambio, D("0.86")),
         "posizioni": [
             {"symbol": "GOOGL", "portfolio_name": "Portafoglio Reale USA", "qty": D("2.25"), "value_eur": D("612.30"),
              "pnl_eur": D("18.44"), "pnl_pct": D("3.10"), "stop": {"price": D(150)}},
@@ -91,13 +86,12 @@ def mese_finto(**over):
 
 
 def mese_vuoto():
-    """No snapshots, no operations, no costs, no indices, no rate."""
+    """No snapshots, no operations, no indices."""
     none = {"start_eur": None, "end_eur": None, "change_eur": None, "flows_eur": None, "return_pct": None}
     return mese_finto(
         portfolios=[conto("Portafoglio Reale USA", "1", "1", "0") | none], total={**none, "curve": []},
         benchmarks=[{"symbol": s, "label": s.removesuffix(".DE"), "change_pct": None, "diff_pp": None, "series": []}
                     for s in ("SPY", "QQQ", "VWCE.DE")],
         chiuse=migliori_peggiori([], START, END),
-        costi=costi({"cost_usd": D(0), "billed_usd": D(0), "runs": 0, "agents": []}, None, None),
         posizioni=[], simulati=None,
         guasti={"rifiuti": [], "rifiuti_totale": 0, "veti": 0, "blocchi": [], "fermi": [], "buchi": []})

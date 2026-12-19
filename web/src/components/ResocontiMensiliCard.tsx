@@ -1,5 +1,5 @@
 /**
- * «Resoconti mensili» on «Portafogli»: the PDF of each month (real accounts, charts, agents' cost, what went wrong) to
+ * «Resoconti mensili» on «Portafogli»: the PDF of each month (real accounts, charts, what went wrong) to
  * download, newest first; an admin prepares one at once, also of the month still running (marked «parziale»). The
  * automatic one of the 1st of the month has its switch on «Elaborazioni GPU». Hidden with an older backend.
  */
@@ -24,7 +24,6 @@ function Riga({ r }: { r: ResocontoMensile }) {
       <span className="font-medium">{nome}</span>
       {r.parziale && <StatusBadge tone="warn">parziale</StatusBadge>}
       <span>Conti reali: <Pnl value={r.sintesi.risultato_eur} pct={r.sintesi.risultato_pct} /></span>
-      <span>Tolto il costo degli agenti: <Pnl value={r.sintesi.netto_eur} /></span>
       <span className="text-muted">
         preparato il {when(r.creato_at)} · {r.commento.fonte === "modello" ? "commento del modello" : "commento a frasi fisse"}
       </span>
@@ -54,8 +53,8 @@ export function ResocontiMensiliCard() {
       <CardHeader><CardTitle>Resoconti mensili</CardTitle></CardHeader>
       <CardContent className="space-y-3">
         <p className="max-w-3xl text-sm text-muted">
-          Il mese in un PDF: risultato dei conti reali senza versamenti e prelievi, confronto con gli indici, operazioni,
-          costo degli agenti e cosa è andato male. I portafogli simulati sono in una pagina a parte.{" "}
+          Il mese in un PDF: risultato dei conti reali senza versamenti e prelievi, confronto con gli indici, operazioni
+          e cosa è andato male. I portafogli simulati sono in una pagina a parte.{" "}
           {data && (data.interruttore
             ? "Si prepara da solo il primo giorno del mese alle 7:30, con un avviso su Telegram."
             : "La preparazione automatica è spenta: si accende dalla pagina Elaborazioni GPU.")}

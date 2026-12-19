@@ -8,8 +8,7 @@ from smtrading.primadeiconti.modello import sembra_ordine
 from smtrading.resoconto import commento
 
 BUONO = ("A novembre 2026 i conti reali hanno guadagnato 73,55 €, cioè +0,87%, senza contare versamenti e prelievi. "
-         "L'indice SPY ha fatto +2,10%: i conti sono sotto di 1,23 punti. Sono state chiuse 7 operazioni. "
-         "Il risultato tolto il costo degli agenti è +20,83 €.")
+         "L'indice SPY ha fatto +2,10%: i conti sono sotto di 1,23 punti. Sono state chiuse 7 operazioni.")
 
 
 def _no(testo, perche):
@@ -48,7 +47,6 @@ def test_empty_or_wrong_shape_is_refused():
 def _perdita():
     d = mese_finto()
     d["total"] |= {"change_eur": D("-120.40"), "return_pct": D("-1.5050")}
-    d["costi"] |= {"netto_eur": D("-173.12")}
     return d
 
 

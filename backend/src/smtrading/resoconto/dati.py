@@ -1,25 +1,22 @@
 """The data of a monthly report: what the portal already computes, put together. No maths of its own but the sums
-written here: net of the agents' cost = the month's result − the cost in EUR at the current rate; best and worst = the
+written here: best and worst = the
 operations closed in the month by their net P/L.
 
 - Real accounts (`real_money_portfolio_ids`): `reports.period.period_report` of the month, the numbers of
   `GET /api/reports/period?from=…&to=…` (result and return net of deposits and withdrawals, benchmarks, operations,
-  the agents' costs).
+  closed and open). Not the agents' costs: the owner does not want them here (19/12).
 - Simulated portfolios (live, not real, not a twin): `portfolio_section`, apart, never summed with the real ones.
 - Open positions: `positions.open_view.open_positions` when the report is prepared (the page «Posizioni»).
 - What went wrong: `resoconto.guasti`, real accounts only."""
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from smtrading.common.errors import SMTError
-from smtrading.common.money import quantize_money
 from smtrading.goals.benchmark import local_midnight
 from smtrading.portfolios.models import Portfolio, live_portfolio_ids, real_money_portfolio_ids
 from smtrading.positions.open_view import open_positions
@@ -75,26 +72,6 @@ def migliori_peggiori(trades: list[dict[str, Any]], start: datetime, end: dateti
             "migliori": wins[:quante], "peggiori": losses[::-1][:quante]}
 
 
-def costi(agent_costs: dict[str, Any], risultato: Decimal | None, cambio: Decimal | None) -> dict[str, Any]:
-    """The agents' cost in EUR at `cambio` (USD→EUR, None: unknown) and the month's result less it: `netto_eur` with
-    the whole value of their work, `netto_fatturato_eur` with the part billed only (what is in the subscription left
-    out). None when a term is unknown."""
-    def eur(usd: Decimal) -> Decimal | None:
-        return None if cambio is None else quantize_money(usd * cambio, "EUR")
-
-    tutto, fatturato = eur(agent_costs["cost_usd"]), eur(agent_costs["billed_usd"])
-    return {**agent_costs, "cambio": cambio, "cost_eur": tutto, "billed_eur": fatturato,
-            "netto_eur": None if None in (risultato, tutto) else risultato - tutto,
-            "netto_fatturato_eur": None if None in (risultato, fatturato) else risultato - fatturato}
-
-
-async def _cambio(qs: Any) -> Decimal | None:
-    try:
-        return Decimal(await qs.get_fx_rate("USD", "EUR"))
-    except SMTError:
-        return None
-
-
 async def _ids(session: AsyncSession) -> tuple[list, list]:
     real = real_money_portfolio_ids()
     reali = list(await session.scalars(select(Portfolio.id).where(Portfolio.id.in_(real)).order_by(Portfolio.name)))
@@ -119,7 +96,6 @@ async def raccogli(session: AsyncSession, qs: Any, m: Mese, now: datetime, zone:
         "portfolios": r["portfolios"], "total": r["total"], "benchmarks": r["benchmarks"],
         "operations": r["operations"],
         "chiuse": migliori_peggiori(r["operations"]["trades"], start, end),
-        "costi": costi(r["agent_costs"], r["total"]["change_eur"], await _cambio(qs)),
         "posizioni": (await open_positions(session, qs, now, redis=redis))["positions"],
         "guasti": await guasti(session, reali, {p["portfolio_id"]: p["name"] for p in r["portfolios"]}, start, end),
         "simulati": sim,

@@ -97,13 +97,13 @@ async def test_the_pdf_says_the_numbers_of_the_portals_api(env):
     # the chart ends on the printed result
     assert (d["total"]["curve"][-1]["change_eur"], d["total"]["curve"][-1]["return_pct"]) == (
         d["total"]["change_eur"], d["total"]["return_pct"])
-    assert D(api["agent_costs"]["cost_usd"]) == d["costi"]["cost_usd"] == D(20)
+    assert D(api["agent_costs"]["cost_usd"]) == D(20)  # still in the portal's report, never in this one
     spy = next(b for b in api["benchmarks"] if b["symbol"] == "SPY")
     testo = _text(p.pdf)
-    for s in (signed_money(D(t["change_eur"])), pct(D(t["return_pct"])), money(D(t["end_eur"])), "Agente Prova",
+    for s in (signed_money(D(t["change_eur"])), pct(D(t["return_pct"])), money(D(t["end_eur"])),
               pct(D(spy["change_pct"])), "Prova di blocco"):
         assert s in testo, s
-    assert d["costi"]["cost_eur"] == D("18.00") and d["costi"]["netto_eur"] == D("24.37") and "+24,37 €" in testo
+    assert "agent" not in testo.lower() and not {"costi", "agent_costs"} & set(d)
     # the simulated one only on its own page
     pagine = [x.extract_text() for x in PdfReader(io.BytesIO(p.pdf)).pages]
     assert [i for i, x in enumerate(pagine) if "Conto Finto" in x] == [len(pagine) - 1]
@@ -195,7 +195,7 @@ async def test_two_workers_and_a_restart_send_one_message(env):
     assert await _job(env, MATTINA + timedelta(hours=1)).tick() == "già fatto"
     out = await _outbox(env.sm)
     assert len(out) == 1 and await _righe(env) == 1
-    assert M.nome in out[0].text and "+42,37 €" in out[0].text and "Resoconti mensili" in out[0].text
+    assert M.nome in out[0].text and "+42,37 €" in out[0].text and "agent" not in out[0].text and "Resoconti mensili" in out[0].text
 
 
 async def test_telegram_not_ready_the_pdf_stays_and_the_message_follows(env):

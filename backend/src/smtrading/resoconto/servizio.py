@@ -39,9 +39,8 @@ class Pronto:
 
 def sintesi(d: dict[str, Any]) -> dict[str, Any]:
     """The numbers the page lists, as printed in the PDF."""
-    t, c = d["total"], d["costi"]
+    t = d["total"]
     return to_jsonable({"risultato_eur": t["change_eur"], "risultato_pct": t["return_pct"],
-                        "costo_agenti_eur": c["cost_eur"], "netto_eur": c["netto_eur"],
                         "operazioni_chiuse": d["chiuse"]["chiuse"]})
 
 
@@ -81,8 +80,6 @@ def messaggio(nome: str, s: dict[str, Any]) -> str:
     lines = [f"📄 Il resoconto di {nome} è pronto",
              (f"Conti reali: {signed_money(v('risultato_eur'))} ({pct(v('risultato_pct'))}), senza contare versamenti e "
              "prelievi")]
-    if v("netto_eur") is not None:
-        lines.append(f"Tolto il costo degli agenti: {signed_money(v('netto_eur'))}")
     lines.append(f"Si scarica in PDF dal portale: {DOVE}")
     return "\n".join(lines)
 
