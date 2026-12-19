@@ -13,6 +13,13 @@ asked, never another job's model):
    pieces of PEZZO_CARATTERI (at most MAX_PEZZI[tipo]), a question per piece and, with several pieces, a summary
    question; the card (`prompt.scheda`) stored once (`schede.store`).
 
+With `documenti_pdf` on (E22, off by default) a press release brings the PDFs of results it links (`fonti.link_pdf`,
+opened by `pdf` in a child process with limits): their text joins the document's (a page that looks like instructions
+to a machine is left out), and at most pdf.MAX_IMMAGINI pages per document without text, slides or with a large figure
+are read by the model of the job `visione` (`visione`), within VISIONE_MAX_S. Those figures stay apart in the card,
+marked as not verified. No vision model, or one that does not answer, costs the pictures only: the text is read as
+always.
+
 The model not answering, or the switch turned off during a pass (checked before every question), ends the pass at once
 (no row: the document is read again at the next pass); an answer that cannot be read is an `errore` row (never asked
 again); a document whose text cannot be fetched waits for the next pass.
@@ -20,6 +27,7 @@ The model only reads and reports: nothing here writes orders, risk or anything e
 State (`schede.STATE_KEY`): {esito, controllato_at, simboli, in_attesa, ultimo_giro: {at, letti, errori, secondi}}."""
 
 import asyncio
+import contextlib
 import dataclasses
 import logging
 from collections.abc import Awaitable, Callable
@@ -31,10 +39,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from smtrading.common.errors import SMTError
 from smtrading.datasources import gateway
-from smtrading.documenti import fonti, prompt, schede, testo
+from smtrading.documenti import fonti, pdf, prompt, schede, testo, visione
 from smtrading.documenti.fonti import Documento
 from smtrading.newsllm import adesso, settings
-from smtrading.newsllm.client import LlmRejected, LlmUnavailable, LocalLlm
+from smtrading.newsllm.client import GpuOccupata, LlmRejected, LlmUnavailable, LocalLlm
+from smtrading.protezione import schemi
 from smtrading.worker.jobstate import job_tick
 
 log = logging.getLogger(__name__)
@@ -49,6 +58,13 @@ MAX_PEZZI = {"10-K": 12, "10-Q": 8, "424B5": 2}
 MAX_PEZZI_ALTRI = 4
 LETTURA_TIMEOUT_S = 180.0  # a piece takes longer than a headline
 NO_MODEL = "nessun modello scelto"
+VISIONE = "visione"
+VISIONE_MAX_S = 600.0  # of a document's pictures
+MAX_PEZZI_PDF = 8
+MAX_FATTI_IMMAGINE = 40
+AVVISO_IMMAGINE = ("letti da immagine, non verificati: cifre ed etichette possono essere sbagliate, controllare il "
+                   "documento prima di usarli")
+SOLO_IMMAGINI = "Documento di sole immagini: valori letti e non verificati, nessun giudizio"
 
 Simboli = Callable[[AsyncSession], Awaitable[list[str]]]
 
@@ -62,6 +78,11 @@ async def simboli_reali(session: AsyncSession) -> list[str]:
     return await relevant_symbols(session, ids) if ids else []
 
 
+def _paziente(prep: gateway.Prepared) -> gateway.Prepared:
+    return dataclasses.replace(prep, config={**prep.config, "timeout_s": max(
+        LocalLlm(prep.config, None).timeout_s, LETTURA_TIMEOUT_S)})  # type: ignore[arg-type]
+
+
 def _iso(t: datetime) -> str:
     return t.astimezone(UTC).isoformat()
 
@@ -72,6 +93,44 @@ class Giro:
     errori: int = 0
     secondi: float = 0.0
     stop: str | None = None
+    pdf: int = 0
+    immagini: int = 0
+    senza_immagini: str | None = None  # why the pictures are not read (the rest of the pass does not ask again)
+    occupata: bool = False  # … because the card was busy: it passes by itself
+
+
+@dataclasses.dataclass
+class Allegato:
+    """A PDF of a document: its pages, or why it was not read."""
+    link: str
+    letto: pdf.Pdf | None = None
+    errore: str | None = None
+    trattenute: int = 0  # pages that look like instructions to a machine
+
+    def dto(self) -> dict[str, Any]:
+        return {"link": self.link, "pagine": self.letto.totale if self.letto else None,
+                "pagine_trattenute": self.trattenute, **({"errore": self.errore} if self.errore else {})}
+
+
+@dataclasses.dataclass
+class Contenuto:
+    testo: str
+    allegati: list[Allegato] = dataclasses.field(default_factory=list)
+
+
+def unisci(text: str, allegati: list[Allegato]) -> str:
+    """The document's text with its PDFs' pages after it: a page that looks like instructions is emptied (no picture
+    either), a line the document already has is not repeated (a press release and its PDF are often the same text)."""
+    parts, gia = [text], testo.normalizza(text)
+    for a in allegati:
+        for p in a.letto.pagine if a.letto else []:
+            if schemi.controlla(p.testo):
+                p.testo, p.immagine, p.da_vedere = "", None, False
+                a.trattenute += 1
+                continue
+            parts += [r for r in (" ".join(x.split()) for x in p.testo.splitlines())
+                      if r and not (len(r) >= testo.MIN_QUOTE_CHARS and testo.normalizza(r) in gia)]
+    return "\n".join(x for x in parts if x)
 
 
 class Spento(LlmUnavailable):
@@ -121,16 +180,25 @@ class DocumentiJob:
                 return {"esito": NO_MODEL}
             symbols = await self._simboli(s)
             feeds = await schede.fonti_ue(s) if sw["documenti_ue"] else {}
-        prep = dataclasses.replace(prep, config={**prep.config, "timeout_s": max(
-            LocalLlm(prep.config, None).timeout_s, LETTURA_TIMEOUT_S)})  # type: ignore[arg-type]
-        giro = Giro()
+            giro = Giro()
+            con_pdf, occhi = sw["documenti_pdf"], None
+            if con_pdf:
+                try:
+                    occhi = _paziente(await settings.prepare(s, VISIONE))
+                except SMTError:
+                    giro.senza_immagini = "nessun modello scelto per le immagini"
+        prep = _paziente(prep)
         todo, waiting, sec_prep = await self._candidates(symbols, feeds, now)
         if todo:
-            await self._read(prep, sec_prep, todo, giro, now)
+            await self._read(prep, sec_prep, todo, giro, occhi, con_pdf)
         state.update({"esito": giro.stop or "ok", "simboli": len(symbols),
                       "in_attesa": max(0, waiting - giro.letti - giro.errori),
                       "ultimo_giro": {"at": _iso(now), "letti": giro.letti, "errori": giro.errori,
                                       "secondi": round(giro.secondi, 1)}})
+        if not con_pdf:
+            state.pop("pdf", None)
+        elif todo or "pdf" not in state:
+            state["pdf"] = {"letti": giro.pdf, "pagine_immagine": giro.immagini, "motivo": giro.senza_immagini}
         await self._save(state)
         return {"esito": state["esito"], "letti": giro.letti, "errori": giro.errori}
 
@@ -173,30 +241,59 @@ class DocumentiJob:
         new = sorted(unique.values(), key=lambda d: d.data, reverse=True)
         return new[:DOCUMENTI_PER_PASSAGGIO], len(new), sec_prep
 
-    async def _text(self, doc: Documento, sec_prep: gateway.Prepared | None) -> str:
+    async def _text(self, doc: Documento, sec_prep: gateway.Prepared | None, con_pdf: bool) -> Contenuto:
         if doc.fonte == fonti.SEC:
             if sec_prep is None:  # never: a SEC document was found through the connector
                 raise RuntimeError("sec_edgar not prepared")
             async with gateway.use_source(sec_prep, self._sm, self._redis) as src:
-                return await fonti.testo_sec(src, doc)
-        async with gateway.client_factory() as http:
-            return await fonti.testo_ue(http, doc)
+                return Contenuto(await fonti.testo_sec(src, doc))
+        if not con_pdf:
+            async with gateway.client_factory() as http:
+                return Contenuto(await fonti.testo_ue(http, doc))
+        if fonti.e_pdf(doc.link):
+            text, links = "", [doc.link]
+        else:
+            async with gateway.client_factory() as http:
+                html = await fonti.pagina_ue(http, doc)
+            text, links = testo.html_to_text(html), fonti.link_pdf(html, doc.link)
+        allegati: list[Allegato] = []
+        robots: dict = {}
+        restano = pdf.MAX_IMMAGINI
+        async with fonti.client_pdf() as http:
+            for link in links:
+                try:
+                    letto = await pdf.leggi(await fonti.scarica_pdf(http, link, doc.link, robots),
+                                            max_immagini=restano)
+                except pdf.PdfNonScaricato as e:
+                    if link == doc.link:
+                        raise  # the document itself: at the next pass
+                    allegati.append(Allegato(link, errore=str(e)))
+                except pdf.PdfNonLeggibile as e:
+                    allegati.append(Allegato(link, errore=str(e)))
+                else:
+                    restano -= sum(p.immagine is not None for p in letto.pagine)
+                    allegati.append(Allegato(link, letto))
+                await job_tick()
+        return Contenuto(unisci(text, allegati), allegati)
 
     async def _read(self, prep: gateway.Prepared, sec_prep: gateway.Prepared | None, todo: list[Documento],
-                    giro: Giro, now: datetime) -> None:
+                    giro: Giro, occhi: gateway.Prepared | None, con_pdf: bool) -> None:
         await adesso.inizia(self._redis, LAVORO, totale=len(todo))
         try:
-            async with gateway.use_source(prep, self._sm, self._redis) as llm:
+            # the vision model inside: the text model's outcome is the last one written on the connector
+            async with (gateway.use_source(prep, self._sm, self._redis) as llm,
+                        gateway.use_source(occhi, self._sm, self._redis) if occhi
+                        else contextlib.nullcontext() as vista):
                 for i, doc in enumerate(todo):
                     await adesso.avanza(self._redis, LAVORO, fatti=i, fase=f"{doc.simbolo} {doc.tipo}")
                     try:
-                        text = await self._text(doc, sec_prep)
+                        cont = await self._text(doc, sec_prep, con_pdf)
                     except Exception as e:  # noqa: BLE001  the document waits for the next pass
                         log.info("documenti: text of %s %s not read (%s)", doc.simbolo, doc.link,
                                  type(e).__name__)
                         continue
                     try:
-                        await self._one(llm, doc, text, giro)  # type: ignore[arg-type]
+                        await self._one(llm, doc, cont, giro, vista)  # type: ignore[arg-type]
                     except (LlmUnavailable, SMTError) as e:
                         giro.stop = str(getattr(e, "message", None) or e)[:300]
                         log.info("documenti: %s; the rest at the next pass", giro.stop)
@@ -219,17 +316,87 @@ class DocumentiJob:
         await job_tick()  # a long reading is not a frozen job («Salute del sistema»)
         return text
 
-    async def _one(self, llm: LocalLlm, doc: Documento, raw_text: str, giro: Giro) -> None:
+    async def _immagini(self, vista: LocalLlm | None, allegati: list[Allegato], giro: Giro) -> dict[str, Any] | None:
+        """What the vision model reads of the PDFs' pictures, for the card; None when no page needs eyes. Only Spento
+        leaves: any other failure costs the pictures not read yet."""
+        pagine = [(a, p) for a in allegati if a.letto for p in a.letto.pagine if p.da_vedere]
+        if not pagine:
+            return None
+        lette = scartati = 0
+        motivo = None
+        fatti: list[dict[str, Any]] = []
+        inizio = giro.secondi
+        for a, p in pagine:
+            if p.immagine is None:
+                motivo = motivo or "troppe pagine"
+                continue
+            if vista is None or giro.senza_immagini:
+                motivo = giro.senza_immagini
+                break
+            if giro.secondi - inizio >= VISIONE_MAX_S:
+                motivo = "tempo finito"
+                break
+            async with self._sm() as s:
+                if not (await settings.load_switches(s))["documenti_pdf"]:
+                    giro.senza_immagini = motivo = "spento durante il giro"
+                    break
+            try:
+                answer = await self._ask(vista, visione.request_pagina(vista.model, p.immagine), giro)
+                r = visione.parse_pagina(answer, p.n, p.testo)
+            except Spento:
+                raise
+            except visione.Sospetta:
+                a.trattenute += 1
+                continue
+            except (LlmRejected, ValueError) as e:
+                motivo = "risposta non valida"
+                log.info("documenti: page %d of %s not read (%s)", p.n, a.link, type(e).__name__)
+                continue
+            except (LlmUnavailable, SMTError) as e:
+                giro.occupata = isinstance(e, GpuOccupata)
+                giro.senza_immagini = motivo = str(getattr(e, "message", None) or e)[:200]
+                log.info("documenti: pictures not read: %s", motivo)
+                break
+            lette += 1
+            giro.immagini += 1
+            scartati += r.ambigui + r.non_trovati
+            fatti += [{**f, "file": a.link} for f in r.fatti]
+        tenute = sum(a.trattenute for a in allegati)
+        non_lette = sum(p.da_vedere for a in allegati if a.letto for p in a.letto.pagine) - lette
+        return {"avviso": AVVISO_IMMAGINE, "modello": vista.model if vista else None, "pagine_lette": lette,
+                "pagine_non_lette": max(0, non_lette), "pagine_trattenute": tenute, "valori_scartati": scartati,
+                **({"motivo": motivo} if motivo else {}), "fatti": fatti[:MAX_FATTI_IMMAGINE]}
+
+    async def _one(self, llm: LocalLlm, doc: Documento, cont: Contenuto, giro: Giro,
+                   vista: LocalLlm | None = None) -> None:
         """Reads one document and stores its card (ok or errore); LlmUnavailable / SMTError leave to the caller."""
         model = llm.model
         base = {"modello": model, "versione": prompt.version_of(model)}
+        raw_text, allegati = cont.testo, cont.allegati
+        giro.pdf += sum(a.letto is not None for a in allegati)
         norm = testo.normalizza(raw_text)
         tipo = doc.tipo.upper().removesuffix("/A")
-        parts = testo.pezzi(testo.sezioni(raw_text, tipo), PEZZO_CARATTERI, MAX_PEZZI.get(tipo, MAX_PEZZI_ALTRI))
-        if not parts:
-            await self._store(doc, {**base, "esito": "errore", "errore": "documento senza testo"}, giro)
-            return
+        parts = testo.pezzi(testo.sezioni(raw_text, tipo), PEZZO_CARATTERI,
+                            MAX_PEZZI_PDF if any(a.letto for a in allegati) else MAX_PEZZI.get(tipo, MAX_PEZZI_ALTRI))
         started = giro.secondi
+        # the pictures first: one change of model on the card, not two
+        immagini = await self._immagini(vista, allegati, giro)
+        extra = {**({"allegati": [a.dto() for a in allegati]} if allegati else {}),
+                 **({"letti_da_immagine": immagini} if immagini else {})}
+        if not parts:
+            if immagini and immagini["fatti"]:
+                card = prompt.scheda([], "", tipo, doc.voci, ("neutro", SOLO_IMMAGINI))
+                await self._store(doc, {**base, "esito": "ok", "impatto": "neutro", "scheda": {**card, **extra},
+                                        "parti": immagini["pagine_lette"],
+                                        "secondi": Decimal(str(round(giro.secondi - started, 2)))}, giro)
+                return
+            if immagini and giro.occupata:
+                log.info("documenti: %s is all pictures and the card is busy: at the next pass", doc.link)
+                return
+            perche = next((a.errore for a in allegati if a.errore), None) or (immagini or {}).get("motivo")
+            await self._store(doc, {**base, "esito": "errore", "errore":
+                                    f"documento senza testo{f': {perche}' if perche else ''}"[:300]}, giro)
+            return
         letture: list[prompt.Lettura] = []
         try:
             for i, part in enumerate(parts, 1):
@@ -258,7 +425,7 @@ class DocumentiJob:
             except (ValueError, LlmRejected):
                 sintesi = None  # the first piece's impact stands
         card = prompt.scheda(letture, norm, tipo, doc.voci, sintesi)
-        await self._store(doc, {**base, "esito": "ok", "impatto": card["impatto"], "scheda": card,
+        await self._store(doc, {**base, "esito": "ok", "impatto": card["impatto"], "scheda": {**card, **extra},
                                 "parti": len(parts),
                                 "secondi": Decimal(str(round(giro.secondi - started, 2)))}, giro)
 

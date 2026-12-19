@@ -8,7 +8,10 @@ Read API (the MCP tool `get_document_cards`, and uso 7 «prima dei conti»):
   last `giorni` days in short, [{titolo, data "YYYY-MM-DD", tipo, sintesi, link}] (`scheda_breve`).
 
 card_dto: {simbolo, fonte, tipo, voci, titolo, data, link, impatto, motivo, fatti_chiave: [{testo, numeri}],
-segnali_allarme: [{tipo, fonte, citazione?, voce?}], fatti_scartati, modello, letto_at}. The model's reading, never
+segnali_allarme: [{tipo, fonte, citazione?, voce?}], fatti_scartati, modello, letto_at}, and for a document with PDFs
+(E22) allegati: [{link, pagine, pagine_trattenute, errore?}] and letti_da_immagine: {avviso, modello, pagine_lette,
+pagine_non_lette, pagine_trattenute, valori_scartati, motivo?, fatti: [{testo, numeri, pagina, file}]}: figures read from pictures, never
+verified, every `testo` starting with the mark (`visione.MARCHIO`); they never enter fatti_chiave. The model's reading, never
 an order: the numbers were found verbatim in the document, the rest is the model's opinion.
 
 Settings in `app_settings`: STATE_KEY (the job's state, written by `documenti.job`), FONTI_UE_KEY ({symbol: [the
@@ -39,7 +42,8 @@ def card_dto(c: DocumentCard) -> dict[str, Any]:
             "data": c.data.isoformat(), "link": c.link, "impatto": c.impatto, "motivo": s.get("motivo"),
             "fatti_chiave": s.get("fatti_chiave") or [], "segnali_allarme": s.get("segnali_allarme") or [],
             "fatti_scartati": s.get("fatti_scartati", 0), "modello": c.modello,
-            "letto_at": c.letto_at.isoformat() if c.letto_at else None}
+            "letto_at": c.letto_at.isoformat() if c.letto_at else None,
+            **{k: s[k] for k in ("allegati", "letti_da_immagine") if s.get(k)}}
 
 
 async def read_cards(session: AsyncSession, symbol: str, since: date | None = None,
@@ -135,4 +139,5 @@ async def stato(session: AsyncSession, now: datetime | None = None) -> dict[str,
     count = lambda *w: session.scalar(select(func.count()).select_from(DocumentCard).where(
         DocumentCard.esito == "ok", *w))
     return {"schede": int(await count() or 0), "schede_oggi": int(await count(DocumentCard.letto_at >= midnight) or 0),
-            "ultimo_giro": st.get("ultimo_giro"), "esito": st.get("esito")}
+            "ultimo_giro": st.get("ultimo_giro"), "esito": st.get("esito"),
+            "pdf": st.get("pdf")}

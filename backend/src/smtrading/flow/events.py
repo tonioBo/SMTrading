@@ -456,6 +456,7 @@ GPU_TURN_ROUTES: dict[str, tuple[list[str], str | None, str | None]] = {
     "fonti_eu": (["sp", "regista", "gpu", "sp"], "notizie europee", "traduzioni nello storico"),
     "riassunti": (["sp", "regista", "gpu", "db"], "notizie e candele", "riassunti per gli agenti"),
     "documenti": (["ds", "regista", "gpu", "db"], "documenti delle società", _GPU_CARDS),
+    "visione": (["ds", "regista", "gpu", "db"], "pagine in immagine", _GPU_CARDS),
     "conference_call": (["ds", "regista", "gpu", "db"], "conference call", _GPU_CARDS),
     "umore": (["ds", "regista", "gpu", "db"], "post dei social", "umore dei titoli"),
     "banche_centrali": (["ds", "regista", "gpu", "db"], "documenti di Fed e BCE", _GPU_CARDS),

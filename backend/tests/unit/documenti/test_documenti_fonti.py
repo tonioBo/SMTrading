@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from smtrading.datasources import sec_edgar as sec
-from smtrading.documenti import fonti
+from smtrading.documenti import fonti, pdf
 
 CIK = 1234
 FOLDER = f"{sec.ARCHIVES}/{CIK}/000123426000001"
@@ -141,3 +141,61 @@ async def test_eu_page_disallowed_by_robots_is_not_read():
         assert await fonti.documenti_ue(http, "ENI.MI", ["https://ir.example.it/feed.xml"],
                                         datetime(2026, 11, 1, tzinfo=UTC)) == []
     assert [r.url.path for r in fake.requests] == ["/robots.txt"]
+
+
+# --- E22 punto 3: the PDFs of a press release ---------------------------------------------------------------------
+
+PAGINA = "https://www.example.it/news/q3"
+
+
+def test_pdf_links_only_results_of_the_companys_own_site_presentations_first():
+    html = """<a href="/docs/report-9M2026.pdf?t=1">Report</a> <a href="/docs/Code%20of%20Business%20Conduct.pdf">Code</a>
+    <a href="https://media.example.it/a/EN_Q3_Slides.pdf?attachment=true">Slides</a>
+    <a href="https://altro.it/results.pdf">Results</a> <a href="https://example.it.evil.com/results.pdf">Results</a>
+    <a href="/docs/CEO-Speech-Q3.pdf">Speech</a> <a href="/docs/foto.pdf">Foto</a>
+    <a href="http://127.0.0.1/results.pdf">x</a> <a href="/docs/x.pdf">Quarterly results</a> <a href="http://[bad/r.pdf">"""
+    assert fonti.link_pdf(html, PAGINA) == ["https://media.example.it/a/EN_Q3_Slides.pdf?attachment=true",
+                                            "https://www.example.it/docs/report-9M2026.pdf?t=1"]
+
+
+def robots_ok(url, regole="User-agent: *\nAllow: /\n"):
+    return {f"{url}/robots.txt": (200, regole)}
+
+
+async def test_pdf_download_asks_robots_and_stays_on_the_site():
+    url = "https://www.example.it/docs/r.pdf"
+    async with Fake({**robots_ok("https://www.example.it"), url: (200, "%PDF-x")}).client() as http:
+        assert await fonti.scarica_pdf(http, url, PAGINA, {}) == b"%PDF-x"
+    fake = Fake({**robots_ok("https://www.example.it", "User-agent: *\nDisallow: /docs/\n"), url: (200, "%PDF-x")})
+    async with fake.client() as http:
+        with pytest.raises(pdf.PdfNonLeggibile, match="robots"):
+            await fonti.scarica_pdf(http, url, PAGINA, {})
+    assert [r.url.path for r in fake.requests] == ["/robots.txt"]
+    for fuori in ("https://altro.it/r.pdf", "http://169.254.169.254/r.pdf"):
+        async with Fake({}).client() as http:
+            with pytest.raises(pdf.PdfNonLeggibile, match="fuori"):
+                await fonti.scarica_pdf(http, fuori, PAGINA, {})
+
+
+async def test_pdf_redirect_out_of_the_site_is_not_followed():
+    visti = []
+
+    def handler(req):
+        visti.append(str(req.url))
+        if req.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(302, headers={"location": "http://10.0.0.1/r.pdf"})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        with pytest.raises(pdf.PdfNonLeggibile, match="fuori"):
+            await fonti.scarica_pdf(http, "https://example.it/r.pdf", PAGINA, {})
+    assert not any("10.0.0.1" in u for u in visti)
+
+
+async def test_pdf_over_the_size_limit_or_missing(monkeypatch):
+    monkeypatch.setattr(pdf, "MAX_BYTES", 5)
+    base = "https://www.example.it"
+    async with Fake({**robots_ok(base), f"{base}/big.pdf": (200, "%PDF-" + "x" * 50)}).client() as http:
+        with pytest.raises(pdf.PdfNonLeggibile, match="troppo grande"):
+            await fonti.scarica_pdf(http, f"{base}/big.pdf", PAGINA, {})
+        with pytest.raises(pdf.PdfNonLeggibile, match="non scaricato"):
+            await fonti.scarica_pdf(http, f"{base}/none.pdf", PAGINA, {})

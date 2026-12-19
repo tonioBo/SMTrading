@@ -18,7 +18,7 @@ ripasso), each with
                                              feeds the sentinel of the real-money holdings)
     notizie         1     90 s     180 s    fonti_eu (the European sources' translation)
     chat            2     20 s      90 s    chat (a person waits on the screen; no caller yet)
-    documenti       3    10 min    15 min   documenti, conference_call, prima_dei_conti, umore, banche_centrali,
+    documenti       3    10 min    15 min   documenti, visione, conference_call, prima_dei_conti, umore, banche_centrali,
                                              dati_macro, legami, voci
     fondo           4    30 min    40 min   riassunti, traduzione_notizie, recupero, ripasso, altro (no job);
                                              podcast: 3 min / 8 min (it has a broadcast time) and waits for the bench
@@ -144,6 +144,7 @@ LAVORI: dict[str, Lavoro] = {
     "fonti_eu": Lavoro("notizie", "fonti europee"),
     "chat": Lavoro("chat", "chat", aspetta_banco=True),
     "documenti": Lavoro("documenti", "documenti societari"),
+    "visione": Lavoro("documenti", "immagini dei documenti"),
     "conference_call": Lavoro("documenti", "conference call"),
     "prima_dei_conti": Lavoro("documenti", "prima dei conti"),
     "umore": Lavoro("documenti", "umore dei social"),

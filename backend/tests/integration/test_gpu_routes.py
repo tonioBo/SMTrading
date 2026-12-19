@@ -29,7 +29,7 @@ async def test_get_defaults_all_off(env):
     assert b["interruttori"] == {"modello": False, "classificazione": False, "sentinella": False,
                                  "recupero": False, "podcast": True,
                  "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False,
-                 "riassunti": False, "documenti": False, "documenti_ue": False, "prima_dei_conti": False,
+                 "riassunti": False, "documenti": False, "documenti_ue": False, "documenti_pdf": False, "prima_dei_conti": False,
                  "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True, "podcast_voce_b": False, "protezione_testi": True, "traduzione_notizie": False,
                  "banche_centrali": False, "dati_macro": False, "internal_dealing": False, "legami": False,
                  "voci": False}
@@ -48,7 +48,7 @@ async def test_put_switches_audited_and_master_drives_connector(env):
     assert r.json()["interruttori"] == {"modello": True, "classificazione": True, "sentinella": False,
                                         "recupero": False, "podcast": True,
                  "podcast_ita": True, "podcast_usa": True, "ripasso": False, "umore": False, "umore_avviso": False,
-                 "riassunti": False, "documenti": False, "documenti_ue": False, "prima_dei_conti": False,
+                 "riassunti": False, "documenti": False, "documenti_ue": False, "documenti_pdf": False, "prima_dei_conti": False,
                  "prima_dei_conti_telegram": False, "conference_call": False, "notizie_sera": True, "podcast_voce_b": False, "protezione_testi": True, "traduzione_notizie": False,
                  "banche_centrali": False, "dati_macro": False, "internal_dealing": False, "legami": False,
                  "voci": False}
@@ -147,9 +147,9 @@ async def test_models_per_job_listed_chosen_audited_admin_only(env):
     assert b["modelli"]["scelti"] == {"classificazione": "qwen3-4b-instruct-2507", "podcast": "qwen3-4b-instruct-2507",
                                       "fonti_eu": None, "umore": None, "riassunti": None, "documenti": None,
                                       "prima_dei_conti": None, "conference_call": None, "banche_centrali": None, "dati_macro": None,
-                                      "legami": None, "voci": None, "traduzione_notizie": None}
+                                      "legami": None, "voci": None, "traduzione_notizie": None, "visione": None}
     assert b["modelli"]["opzionali"] == ["banche_centrali", "conference_call", "dati_macro", "documenti", "fonti_eu",
-                                         "legami", "prima_dei_conti", "riassunti", "traduzione_notizie", "umore", "voci"]
+                                         "legami", "prima_dei_conti", "riassunti", "traduzione_notizie", "umore", "visione", "voci"]
     assert b["prima_dei_conti"] == {} and b["informazioni"] == {}
     names = [m["nome"] for m in b["modelli"]["disponibili"]]
     from smtrading.newsllm.client import MODELS, OTHER_MODELS
@@ -164,13 +164,21 @@ async def test_models_per_job_listed_chosen_audited_admin_only(env):
     assert b["modelli"]["scelti"] == {"classificazione": "qwen3-14b", "podcast": "qwen3-4b-instruct-2507",
                                       "fonti_eu": None, "umore": None, "riassunti": None, "documenti": None,
                                       "prima_dei_conti": None, "conference_call": None, "banche_centrali": None, "dati_macro": None,
-                                      "legami": None, "voci": None, "traduzione_notizie": None}
+                                      "legami": None, "voci": None, "traduzione_notizie": None, "visione": None}
     assert b["modello"]["nome"] == "qwen3-14b" and b["modello"]["versione"].endswith("|qwen3-14b")
     async with env.sm() as s:
         audit = (await s.scalars(select(McpAuditLog).where(McpAuditLog.method == "admin:elaborazioni_gpu_modelli")
                                  )).all()
     assert audit and audit[-1].params["classificazione"] == "qwen3-14b" and audit[-1].params["by"]
     assert "podcast" not in audit[-1].params
+    # the pictures' job (E22): only the vision models, which no other job may use
+    assert [m["nome"] for m in b["modelli"]["per_lavoro"]["visione"]] == ["qwen3-vl-8b-instruct"]
+    for job, model in (("visione", "qwen3-14b"), ("classificazione", "qwen3-vl-8b-instruct")):
+        assert (await c.put("/api/elaborazioni-gpu/modelli", json={job: model})).status_code >= 400, job
+    r = await c.put("/api/elaborazioni-gpu/modelli", json={"visione": "qwen3-vl-8b-instruct"})
+    assert r.json()["modelli"]["scelti"]["visione"] == "qwen3-vl-8b-instruct"
+    r = await c.put("/api/elaborazioni-gpu/modelli", json={"visione": ""})
+    assert r.json()["modelli"]["scelti"]["visione"] is None
     # the European sources' translation (uso 5): no model until chosen; "" goes back to none, never to the default
     r = await c.put("/api/elaborazioni-gpu/modelli", json={"fonti_eu": "qwen3-14b"})
     assert r.status_code == 200 and r.json()["modelli"]["scelti"]["fonti_eu"] == "qwen3-14b"

@@ -46,6 +46,12 @@ const JOBS: Record<GpuJob, { label: string; what: string }> = {
     what: "Il nuovo modello legge i documenti societari dal prossimo passaggio (se il lavoro è acceso); le schede già "
       + "scritte restano, nessun documento viene riletto.",
   },
+  visione: {
+    label: "Immagini dei documenti",
+    what: "Il modello che vede le immagini legge tabelle e grafici dei PDF delle società (se l'interruttore «PDF dei "
+      + "comunicati» è acceso). I numeri letti così restano segnati come «non verificati». Senza modello si legge solo il "
+      + "testo dei PDF.",
+  },
   prima_dei_conti: {
     label: "Schede «prima dei conti»",
     what: "Il modello prepara le prossime schede «prima dei conti» (se il loro interruttore è acceso). Senza modello il "
@@ -89,8 +95,9 @@ export function GpuModelli({ s }: { s: GpuStatus }) {
   const [asking, setAsking] = useState<{ job: GpuJob; nome: string } | null>(null);
   const m = s.modelli;
   if (!m) return null;
+  const choices = (job: GpuJob) => m.per_lavoro?.[job] ?? m.disponibili;
   const label = (nome: string | null | undefined) =>
-    nome ? (m.disponibili.find((d) => d.nome === nome)?.etichetta ?? nome) : "nessuno (lavoro fermo)";
+    nome ? ([...m.disponibili, ...Object.values(m.per_lavoro ?? {}).flat()].find((d) => d.nome === nome)?.etichetta ?? nome) : "nessuno (lavoro fermo)";
   const optional = new Set<GpuJob>([...UNSET_JOBS, ...(m.opzionali ?? [])]);
   const jobs = (Object.keys(JOBS) as GpuJob[]).filter((job) => job in m.scelti);  // an older backend: not its new jobs
   const confirm = () => {
@@ -124,7 +131,7 @@ export function GpuModelli({ s }: { s: GpuStatus }) {
                     onChange={(e) => e.target.value !== cur && (e.target.value || optional.has(job))
                       && setAsking({ job, nome: e.target.value })}>
                     {(optional.has(job) || !m.scelti[job]) && <option value={NONE}>{label(null)}</option>}
-                    {m.disponibili.map((d) => <option key={d.nome} value={d.nome}>{d.etichetta}</option>)}
+                    {choices(job).map((d) => <option key={d.nome} value={d.nome}>{d.etichetta}</option>)}
                   </select>
                 ) : (
                   <p id={`gpu-modello-${job}`} className="text-sm" data-testid={`gpu-modello-${job}`}>{label(cur)}</p>

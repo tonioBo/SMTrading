@@ -120,6 +120,18 @@ describe("GpuModelli", () => {
     expect(hooks.save.mock.calls[0][0]).toEqual({ documenti: "qwen3-14b" });
   });
 
+  it("E22: the pictures' job offers the vision models only, the others never do", async () => {
+    const s = gpu({ classificazione: "qwen3-4b-instruct-2507", podcast: "qwen3-4b-instruct-2507", visione: null });
+    s.modelli!.per_lavoro = { visione: [{ nome: "qwen3-vl-8b-instruct", etichetta: "Qwen3-VL 8B" }] };
+    render(<GpuModelli s={s} />);
+    const occhi = screen.getByLabelText("Immagini dei documenti");
+    expect(within(occhi).getAllByRole("option").map((o) => o.textContent)).toEqual(["nessuno (lavoro fermo)", "Qwen3-VL 8B"]);
+    expect(within(screen.getByLabelText("Classificazione delle notizie")).queryByRole("option", { name: "Qwen3-VL 8B" })).toBeNull();
+    await userEvent.selectOptions(occhi, "qwen3-vl-8b-instruct");
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cambia modello" }));
+    expect(hooks.save.mock.calls[0][0]).toEqual({ visione: "qwen3-vl-8b-instruct" });
+  });
+
   it("uso 6: a viewer reads «nessuno»; an older backend without the job shows no line for it", () => {
     hooks.admin = false;
     const { unmount } = render(<GpuModelli s={gpu({ classificazione: "qwen3-4b-instruct-2507",

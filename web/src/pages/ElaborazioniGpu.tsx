@@ -114,6 +114,15 @@ const SWITCHES: Record<GpuSwitch | UmoreSwitch, { label: string; on: string; off
     off: "Spegnere la lettura dei comunicati europei?",
     what: "Con la lettura dei documenti accesa, legge anche i comunicati stampa ufficiali dei feed elencati per i titoli europei (solo dove il sito lo permette).",
   },
+  documenti_pdf: {
+    label: "PDF dei comunicati",
+    on: "Accendere la lettura dei PDF dei comunicati europei?",
+    off: "Spegnere la lettura dei PDF dei comunicati?",
+    what: "Con i comunicati europei accesi, legge anche i PDF dei risultati collegati (al massimo 2 per comunicato): il "
+      + "testo, e con il modello «Immagini dei documenti» fino a 8 pagine senza testo, diapositive e grafici, circa 45 "
+      + "secondi l'una. I numeri letti da un'immagine arrivano agli agenti segnati come «non verificati». Vale per i "
+      + "comunicati nuovi.",
+  },
   prima_dei_conti: {
     label: "Schede «prima dei conti»",
     on: "Accendere le schede «prima dei conti»?",
@@ -202,7 +211,7 @@ const SWITCHES: Record<GpuSwitch | UmoreSwitch, { label: string; on: string; off
 };
 
 /** switches an older backend may not send: hidden when absent */
-const OPTIONAL_SWITCHES = new Set<string>(["ripasso", "notizie_sera", "voci", "dati_macro", "banche_centrali",
+const OPTIONAL_SWITCHES = new Set<string>(["ripasso", "documenti_pdf", "notizie_sera", "voci", "dati_macro", "banche_centrali",
   "internal_dealing", "legami", "protezione_testi", "traduzione_notizie"]);
 
 const BLIND: Record<GpuStatus["sentinella"]["cieca"], { label: string; tone: StatusTone }> = {
@@ -401,6 +410,8 @@ export default function ElaborazioniGpu() {
                 <p className="text-sm text-muted" data-testid="gpu-documenti">
                   Documenti societari: {s.documenti.schede} schede (oggi {s.documenti.schede_oggi})
                   {s.documenti.esito ? ` · ultimo passaggio: ${s.documenti.esito}` : ""}
+                  {s.documenti.pdf ? ` · ultimi PDF: ${s.documenti.pdf.letti}, pagine in immagine lette: ${s.documenti.pdf.pagine_immagine}` : ""}
+                  {s.documenti.pdf?.motivo ? ` (${s.documenti.pdf.motivo})` : ""}
                 </p>
               )}
               <div className="grid gap-4 md:grid-cols-2">
