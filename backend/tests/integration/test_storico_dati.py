@@ -57,6 +57,41 @@ async def test_news_dedup_by_link_and_title_and_symbols_merged(env):
     assert rows[1].language == "English"
 
 
+@pytest.mark.parametrize("reuters_link", ["https://reuters.com/boeing", None])
+@pytest.mark.parametrize("blog_link", ["https://blog.example/boeing", None])
+async def test_a_text_joins_a_story_by_headline_only_from_the_same_source(env, reuters_link, blog_link):
+    """A copy of a true headline on another site must not put its own text under the true story: a hostile text there
+    hid the story from the agents (S1, review of 19/12)."""
+    sm, _ = env
+    title = "Boeing halts 737 production"
+    vera = dati.news_row("yahoo", title, reuters_link, "Reuters", T, ["BA"])
+    copia = {**dati.news_row("finnhub", title, blog_link, "Some Blog", T, ["BA"]), "_testo": ("Hostile text", "summary")}
+    async with sm() as s:
+        await dati.write_news(s, [vera])
+        await dati.write_news(s, [copia])
+        await s.commit()
+    assert await _all(sm, "SELECT testo FROM news_testi") == []
+    stessa = {**dati.news_row("alpaca", title, "https://reuters.com/other", "REUTERS", T, ["BA"]),
+              "_testo": ("Reuters text", "content")}
+    async with sm() as s:
+        await dati.write_news(s, [stessa])
+        await s.commit()
+    assert [r.testo for r in await _all(sm, "SELECT testo FROM news_testi")] == ["Reuters text"]
+
+
+async def test_a_text_joins_its_own_story_without_link_or_source_and_the_same_link(env):
+    sm, _ = env
+    sola = {**dati.news_row("alpaca", "No link, no source", None, None, T), "_testo": ("Own text", "summary")}
+    prima = dati.news_row("yahoo", "Fed holds", "https://e.com/fed", "Reuters", T)
+    stesso_link = {**dati.news_row("finnhub", "Fed holds rates", "https://e.com/fed", "Yahoo", T),
+                   "_testo": ("Link text", "summary")}
+    async with sm() as s:
+        await dati.write_news(s, [sola, prima])
+        await dati.write_news(s, [stesso_link])
+        await s.commit()
+    assert {r.testo for r in await _all(sm, "SELECT testo FROM news_testi")} == {"Own text", "Link text"}
+
+
 async def test_upserts_move_updated_at_only_on_a_change(env):
     sm, _ = env
     m = dati.macro_rows("fred", [{"id": "DGS10", "unit": "%", "frequency": "giornaliera", "value": "4.10",

@@ -453,8 +453,9 @@ _KEEP_TEXT = """
 INSERT INTO news_testi (news_id, testo, fonte, provider)
 SELECT n.id, v.testo, v.fonte, v.provider
 FROM unnest(CAST(:lk AS varchar[]), CAST(:tk AS varchar[]), CAST(:testo AS varchar[]), CAST(:fonte AS varchar[]),
-            CAST(:provider AS varchar[])) AS v(lk, tk, testo, fonte, provider)
-JOIN news_items n ON n.link_key = v.lk OR n.title_key = v.tk
+            CAST(:provider AS varchar[]), CAST(:source AS varchar[])) AS v(lk, tk, testo, fonte, provider, source)
+JOIN news_items n ON (n.link_key = v.lk AND v.lk <> v.tk)
+                  OR (n.title_key = v.tk AND lower(n.source) IS NOT DISTINCT FROM lower(v.source))
 ON CONFLICT (news_id) DO NOTHING
 """
 
@@ -462,7 +463,8 @@ ON CONFLICT (news_id) DO NOTHING
 async def write_news(session: AsyncSession, rows: list[Row]) -> int:
     """New stories inserted (a link or a headline of the day already kept: not again); the symbols, language and
     country a known story did not have yet are added to it; the provider's text (`_testo`) of a story kept without
-    one (the first text stays). Returns the stories inserted."""
+    one (the first text stays), by link, or by headline only from the same source: a copy of a true headline must not
+    put its own text under it. Returns the stories inserted."""
     rows = _last_per_key(rows, lambda r: r["link_key"])
     inserted: set[str] = set()
     for chunk in _chunks(_clean(rows)):
@@ -479,7 +481,7 @@ async def write_news(session: AsyncSession, rows: list[Row]) -> int:
         await session.execute(text(_KEEP_TEXT), {
             "lk": [r["link_key"] for r in chunk], "tk": [r["title_key"] for r in chunk],
             "testo": [r["_testo"][0][:TEXT_STORE_MAX] for r in chunk], "fonte": [r["_testo"][1] for r in chunk],
-            "provider": [r["provider"] for r in chunk]})
+            "provider": [r["provider"] for r in chunk], "source": [r["source"] for r in chunk]})
     return len(inserted)
 
 
