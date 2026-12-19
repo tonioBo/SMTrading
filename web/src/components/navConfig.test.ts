@@ -46,9 +46,9 @@ describe("navConfig", () => {
     expect(NAV_GROUPS[0].items.map((i) => i.to)).toEqual(["/", "/portafogli", "/segnali", "/posizioni", "/diario-operazioni"]);
   });
 
-  it("the admin-only entries are the same five as before, each last in its group", () => {
+  it("the admin-only entries are these six, each last in its group", () => {
     const admin = NAV_GROUPS.flatMap((g) => g.items.filter((i) => i.adminOnly).map((i) => i.to)).sort();
-    expect(admin).toEqual(["/elaborazioni-gpu", "/fiume-flussi", "/registro-attivita", "/regole-automatiche", "/sestante"]);
+    expect(admin).toEqual(["/commercialista", "/elaborazioni-gpu", "/fiume-flussi", "/registro-attivita", "/regole-automatiche", "/sestante"]);
     for (const g of NAV_GROUPS) {
       // in each group the admin entries do not push everyday entries down (except the paired registers in «Sistema»)
       const firstAdmin = g.items.findIndex((i) => i.adminOnly);

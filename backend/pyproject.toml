@@ -20,6 +20,7 @@ dependencies = [
     "mcp>=2.3.0",
     "pyotp>=2.10.0",
     "fpdf2>=2.8",
+    "xlsxwriter>=3.2,<3.3.7",
     "pyarrow>=20",
     "pypdfium2>=5",
     "pillow>=11",
@@ -35,6 +36,7 @@ dev = [
     "ruff",
     "respx>=0.23.1",
     "pypdf>=5",
+    "openpyxl>=3.1",
 ]
 
 [build-system]

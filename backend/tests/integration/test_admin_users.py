@@ -84,6 +84,9 @@ ADMIN_ONLY_READS = {
     ("GET", "/api/flow/health"),
     ("GET", "/api/flow/tools"),
     ("GET", "/api/flow/sources"),
+    # «Commercialista»: the tax dossiers, admin only
+    ("GET", "/api/commercialista"),
+    ("GET", "/api/commercialista/{portfolio_id}/{anno}"),
     # «Schermo TV»: every user's TVs, for admins
     ("GET", "/api/tv/admin/screens"),
     # «Sestante»: the agents' Sestante tools by hand, admin only

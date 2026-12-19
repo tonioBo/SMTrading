@@ -22,6 +22,7 @@ CATEGORIES: dict[str, str] = {
     "tv": "Schermo TV",
     "system": "Sistema",
     "options": "Opzioni",
+    "commercialista": "Commercialista",
     "other": "Altro",
 }
 
@@ -137,6 +138,7 @@ LABELS: dict[str, str] = {
     "system.gpu_models": "Elaborazioni GPU: modello di un lavoro",
     "system.gpu_fonti_eu": "Elaborazioni GPU: fonti europee",
     "system.podcast_generate": "Podcast: episodio generato a richiesta",
+    "commercialista.download": "Fascicolo per il commercialista scaricato",
     "system.monthly_report": "Resoconto mensile preparato a richiesta",
     "system.conference_call": "Conference call: richiesta di trascrizione e riassunto",
     "system.conference_call_settings": "Conference call: impostazioni",
@@ -334,6 +336,7 @@ ROUTE_ACTIONS: dict[tuple[str, str], str] = {
     ("PUT", "/api/elaborazioni-gpu/modelli"): "system.gpu_models",
     ("PUT", "/api/elaborazioni-gpu/fonti-eu"): "system.gpu_fonti_eu",
     ("POST", "/api/podcast/{edizione}/genera"): "system.podcast_generate",
+    ("POST", "/api/commercialista/{portfolio_id}/{anno}/{tipo}"): "commercialista.download",
     ("POST", "/api/resoconti-mensili/genera"): "system.monthly_report",
     ("POST", "/api/conference-call"): "system.conference_call",
     ("PUT", "/api/conference-call/impostazioni"): "system.conference_call_settings",
