@@ -18,7 +18,11 @@ portfolio already holds the symbol (an entry on a held symbol is not a new posit
 their code's signal of the last night (`on` "nightly signal": buy = entry, sell = exit while
 held; no «se chiudesse ora» during the day). Without portfolio_id: every
 portfolio of the agent (read permission). Strategies not "ok" (incomplete data,
-unsupported type) are counted in `not_evaluated` and give no signal.
+unsupported type) are counted in `not_evaluated` and give no entry. One symbol that could not be
+read makes its whole strategy incomplete, so (18/12/2026) the exits of the held symbols that were
+evaluated are given all the same, marked `incomplete`, and `not_evaluated_strategies` (only when
+there are any) names what is missing: {strategy_id, status, symbols not evaluated, held: those of
+them the portfolio holds, whose exit cannot be told}. No entry is given from such a strategy.
 """
 
 from datetime import UTC, datetime
@@ -72,6 +76,19 @@ def _exit(sym: dict, lab: bool = False) -> dict:
             "threshold": ex.get("threshold"), "distance": ex.get("distance"), "on": on}
 
 
+def _missing(s: dict) -> dict:
+    """A strategy not "ok": the symbols without a value, and the held ones whose exit cannot be told."""
+    held, symbols = [], []
+    for sym in s.get("symbols", []):
+        if sym.get("position"):
+            if (sym.get("exit") or {}).get("triggered") is None:
+                held.append(sym["symbol"])
+                symbols.append(sym["symbol"])
+        elif sym.get("value_closed") is None or sym.get("threshold") is None:
+            symbols.append(sym["symbol"])
+    return {"strategy_id": s.get("ref"), "status": s.get("status"), "symbols": symbols, "held": held}
+
+
 def active_signals(body: dict, portfolios: dict[str, Portfolio]) -> dict:
     """The tool's answer from the signals answer, limited to `portfolios` (id -> Portfolio)."""
     out = []
@@ -79,18 +96,19 @@ def active_signals(body: dict, portfolios: dict[str, Portfolio]) -> dict:
         p = portfolios.get(str(group.get("portfolio_id")))
         if p is None:
             continue
-        strategies, watched, not_evaluated, signals = 0, set(), 0, []
+        strategies, watched, not_evaluated, signals = 0, set(), [], []
         for s in group.get("strategies", []):
             strategies += 1
-            if s.get("status") != "ok":
-                not_evaluated += 1
-                continue
             lab = s.get("type") == "lab"
+            incomplete = s.get("status") != "ok"
+            if incomplete:
+                not_evaluated.append(_missing(s))
             for sym in s.get("symbols", []):
-                watched.add(sym["symbol"])
+                if not incomplete:
+                    watched.add(sym["symbol"])
                 pos = sym.get("position")
                 found = []
-                if sym.get("triggered_now"):
+                if sym.get("triggered_now") and not incomplete:
                     found.append(_entry(sym, lab))
                 if pos and (sym.get("exit") or {}).get("triggered"):
                     found.append(_exit(sym, lab))
@@ -101,11 +119,13 @@ def active_signals(body: dict, portfolios: dict[str, Portfolio]) -> dict:
                         "last": sym.get("last"), "bar_time": sym.get("as_of"),
                         "held": pos is not None, "qty": pos.get("qty") if pos else None,
                         "open_entry": bool(sym.get("open_entry")),
+                        **({"incomplete": True} if incomplete else {}),
                     })
         signals.sort(key=lambda x: (x["side"] != "exit", x["held"], x["strategy_id"] or "", x["symbol"]))
         out.append({"portfolio_id": str(p.id), "portfolio": p.name, "code": p.code,
-                    "strategies": strategies, "not_evaluated": not_evaluated,
-                    "symbols_watched": len(watched), "signals_now": len(signals), "signals": signals})
+                    "strategies": strategies, "not_evaluated": len(not_evaluated),
+                    "symbols_watched": len(watched), "signals_now": len(signals), "signals": signals,
+                    **({"not_evaluated_strategies": not_evaluated} if not_evaluated else {})})
     return {"as_of": body.get("as_of"), "portfolios": out, "note": NOTE}
 
 

@@ -69,6 +69,21 @@ async def test_the_exit_of_the_held_symbol_still_starts_the_run(control):
         "codice": "uscita", "testo": "segnale d'uscita su un titolo tenuto: ZZP ZZENEL.MI (STR-503, dati incompleti)"}]
 
 
+async def test_the_pm_tool_gives_the_exit_and_names_what_is_missing(control):
+    """get_active_signals on the same cached answer."""
+    from smtrading.mcp.tools_signals import active_signals
+
+    env, _ = control  # noqa: F811
+    env.qs.set_bars("ZZENEL.MI", _bars(RISING))
+    body = _payload(await env.run(), NOW)
+    [p] = active_signals(body, {str(env.pru.id): env.pru})["portfolios"]
+    [x] = p["signals"]
+    assert (x["side"], x["symbol"], x["strategy_id"], x["held"], x["incomplete"]) == (
+        "exit", "ZZENEL.MI", "STR-503", True, True)
+    assert p["not_evaluated_strategies"] == [{
+        "strategy_id": "STR-503", "status": "dati incompleti", "symbols": ["ZZSPY"], "held": []}]
+
+
 async def test_a_held_symbol_not_evaluated_starts_and_is_named(control, caplog):
     env, run = control  # noqa: F811
     env.qs.set_bars("ZZSPY", _bars(FALLING))

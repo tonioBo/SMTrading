@@ -309,9 +309,11 @@ async def read_facts(session: AsyncSession, redis, router, agent_id: uuid.UUID, 
             raise Doubt("segnali non aggiornati")
         f.signals_as_of = as_of.isoformat()
         rows = {str(p.id): p for p in await session.scalars(select(Portfolio).where(Portfolio.id.in_(pids)))}
-        for g in active_signals(body, rows)["portfolios"]:
+        groups = active_signals(body, rows)["portfolios"]
+        for g in groups:
             for s in g["signals"]:
-                label = f"{g.get('code') or g['portfolio']} {s['symbol']} ({s.get('strategy_id')})"
+                label = (f"{g.get('code') or g['portfolio']} {s['symbol']} ({s.get('strategy_id')}"
+                         f"{', dati incompleti' if s.get('incomplete') else ''})")
                 if s["side"] == "exit" and s["held"]:
                     f.exits.append(label)
                 elif s["side"] == "entry" and not s["held"] and not s["open_entry"]:
@@ -319,30 +321,16 @@ async def read_facts(session: AsyncSession, redis, router, agent_id: uuid.UUID, 
                     key = f"{g['portfolio_id']}:{s.get('strategy_id')}:{s['symbol']}"
                     f.entry_keys.append(key)
                     entries.append((key, label, s["symbol"], segnali.price_of(s.get("last"))))
-        # a strategy with a symbol that could not be read is incomplete as a whole, and active_signals gives
-        # nothing of it, its exits included. Its held symbols that were evaluated are read here; one that was
-        # not: the control cannot tell, so the run starts (revisione 16/12; only for the held symbol itself
-        # since 18/12, when a missing one of STR-503's 30 symbols started all the runs of the day)
+        # of a strategy with a symbol that could not be read active_signals gives the exits of the held symbols
+        # it evaluated (above); a held symbol not evaluated: the control cannot tell, so the run starts (revisione
+        # 16/12; only for the held symbol itself since 18/12, when a missing one of STR-503's 30 symbols started
+        # all the runs of the day)
         blind = []
-        for g in body.get("portfolios", []):
-            if str(g.get("portfolio_id")) not in rows:
-                continue
-            name = g.get("portfolio_code") or g.get("portfolio_name")
-            for s in g.get("strategies", []):
-                if s.get("status") == "ok":
-                    continue
-                missing = []
-                for x in s.get("symbols", []):
-                    triggered = (x.get("exit") or {}).get("triggered")
-                    if x.get("position"):
-                        if triggered is None:
-                            missing.append(x["symbol"])
-                            blind.append(f"{name} {s.get('ref')}: {x['symbol']}")
-                        elif triggered:
-                            f.exits.append(f"{name} {x['symbol']} ({s.get('ref')}, dati incompleti)")
-                    elif x.get("value_closed") is None or x.get("threshold") is None:
-                        missing.append(x["symbol"])
-                f.incomplete.append(f"{name} {s.get('ref')}: {_cut(missing) or s.get('status')}")
+        for g in groups:
+            for s in g.get("not_evaluated_strategies", []):
+                name = f"{g.get('code') or g['portfolio']} {s['strategy_id']}"
+                f.incomplete.append(f"{name}: {_cut(s['symbols']) or s['status']}")
+                blind += [f"{name}: {symbol}" for symbol in s["held"]]
         if blind:
             raise Doubt(f"titoli tenuti non valutati: {_cut(blind)}")
 
