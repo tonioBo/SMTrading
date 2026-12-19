@@ -13,6 +13,7 @@
 
 A `Documento` is identified by (fonte, chiave): the EDGAR link of the primary document, the press release's link."""
 
+import asyncio
 import logging
 import re
 from dataclasses import dataclass, field
@@ -155,7 +156,8 @@ async def testo_ue(http: httpx.AsyncClient, doc: Documento) -> str:
 # --- the PDFs of a press release ------------------------------------------------------------------------------------
 
 MAX_PDF = 2
-PDF_TIMEOUT_S = 60.0
+PDF_TIMEOUT_S = 60.0  # without a byte
+PDF_TOTALE_S = 120.0  # of a whole download: 20 MB at 170 KB a second
 PDF_REDIRECTS = 3
 _PRESENTAZIONE = re.compile(r"presentation|slides?\b|presentazione", re.IGNORECASE)
 _RISULTATI = re.compile(r"result|risultat|earnings|financial|report|bilanci|trimestr|semestr|quarter|half[- ]year|"
@@ -224,9 +226,8 @@ def client_pdf() -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=TrasportoPubblico())
 
 
-async def scarica_pdf(http: httpx.AsyncClient, url: str, pagina: str,
-                      robots: dict[str, RobotFileParser | None]) -> bytes:
-    """The bytes of a PDF of `pagina`'s site; PdfNonLeggibile when it may not, or cannot, be read."""
+async def _scarica_pdf(http: httpx.AsyncClient, url: str, pagina: str,
+                       robots: dict[str, RobotFileParser | None]) -> bytes:
     try:
         for _ in range(PDF_REDIRECTS + 1):
             if not (url_pubblico(url) and _stesso_sito(url, pagina)):
@@ -248,3 +249,13 @@ async def scarica_pdf(http: httpx.AsyncClient, url: str, pagina: str,
     except (httpx.HTTPError, httpx.InvalidURL) as e:
         raise pdf.PdfNonScaricato(f"PDF non scaricato ({type(e).__name__})") from None
     raise pdf.PdfNonScaricato("PDF non scaricato (troppi rinvii)")
+
+
+async def scarica_pdf(http: httpx.AsyncClient, url: str, pagina: str,
+                      robots: dict[str, RobotFileParser | None]) -> bytes:
+    """The bytes of a PDF of `pagina`'s site; PdfNonLeggibile when it may not, or cannot, be read."""
+    try:
+        async with asyncio.timeout(PDF_TOTALE_S):
+            return await _scarica_pdf(http, url, pagina, robots)
+    except TimeoutError:
+        raise pdf.PdfNonScaricato("PDF non scaricato (sito troppo lento)") from None

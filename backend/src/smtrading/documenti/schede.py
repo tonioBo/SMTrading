@@ -9,8 +9,8 @@ Read API (the MCP tool `get_document_cards`, and uso 7 «prima dei conti»):
 
 card_dto: {simbolo, fonte, tipo, voci, titolo, data, link, impatto, motivo, fatti_chiave: [{testo, numeri}],
 segnali_allarme: [{tipo, fonte, citazione?, voce?}], fatti_scartati, modello, letto_at}, and for a document with PDFs
-(E22) allegati: [{link, pagine, pagine_trattenute, errore?}] and letti_da_immagine: {avviso, modello, pagine_lette,
-pagine_non_lette, pagine_trattenute, valori_scartati, motivo?, fatti: [{testo, numeri, pagina, file}]}: figures read from pictures, never
+(E22) allegati: [{link, pagine, pagine_trattenute, pagine_non_aperte?, testo_troncato?, parole_invisibili?, errore?}]
+(the last ones only when something is missing) and letti_da_immagine: {avviso, modello, pagine_lette, pagine_non_lette, pagine_trattenute, valori_scartati, motivo?, fatti: [{testo, numeri, pagina, file}]}: figures read from pictures, never
 verified, every `testo` starting with the mark (`visione.MARCHIO`); they never enter fatti_chiave. The model's reading, never
 an order: the numbers were found verbatim in the document, the rest is the model's opinion.
 

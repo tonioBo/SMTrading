@@ -14,7 +14,8 @@ asked, never another job's model):
    question; the card (`prompt.scheda`) stored once (`schede.store`).
 
 With `documenti_pdf` on (E22, off by default) a press release brings the PDFs of results it links (`fonti.link_pdf`,
-opened by `pdf` in a child process with limits): their text joins the document's (a page that looks like instructions
+opened by `pdf` in a child process with limits and no file, network or other process; only words that can be seen;
+a fault that may be ours is tried again for TENTATIVI_PDF passes): their text joins the document's (a page that looks like instructions
 to a machine is left out), and at most pdf.MAX_IMMAGINI pages per document without text, slides or with a large figure
 are read by the model of the job `visione` (`visione`), within VISIONE_MAX_S. Those figures stay apart in the card,
 marked as not verified. No vision model, or one that does not answer, costs the pictures only: the text is read as
@@ -62,6 +63,7 @@ VISIONE = "visione"
 VISIONE_MAX_S = 600.0  # of a document's pictures
 MAX_PEZZI_PDF = 8
 MAX_FATTI_IMMAGINE = 40
+TENTATIVI_PDF = 5  # passes that try again a PDF not read for a fault that may be ours (pdf.PdfGuasto)
 AVVISO_IMMAGINE = ("letti da immagine, non verificati: cifre ed etichette possono essere sbagliate, controllare il "
                    "documento prima di usarli")
 SOLO_IMMAGINI = "Documento di sole immagini: valori letti e non verificati, nessun giudizio"
@@ -108,8 +110,13 @@ class Allegato:
     trattenute: int = 0  # pages that look like instructions to a machine
 
     def dto(self) -> dict[str, Any]:
-        return {"link": self.link, "pagine": self.letto.totale if self.letto else None,
-                "pagine_trattenute": self.trattenute, **({"errore": self.errore} if self.errore else {})}
+        out: dict[str, Any] = {"link": self.link, "pagine": self.letto.totale if self.letto else None,
+                               "pagine_trattenute": self.trattenute}
+        if self.letto:  # what is missing is said, only when something is
+            mancano = len(self.letto.non_lette) + max(0, self.letto.totale - pdf.MAX_PAGINE)
+            out |= {k: v for k, v in (("pagine_non_aperte", mancano), ("testo_troncato", self.letto.troncato),
+                                      ("parole_invisibili", self.letto.parole_invisibili)) if v}
+        return out | ({"errore": self.errore} if self.errore else {})
 
 
 @dataclasses.dataclass
@@ -118,19 +125,37 @@ class Contenuto:
     allegati: list[Allegato] = dataclasses.field(default_factory=list)
 
 
-def unisci(text: str, allegati: list[Allegato]) -> str:
+def _unisci(html: str, allegati: list[Allegato]) -> str:
     """The document's text with its PDFs' pages after it: a page that looks like instructions is emptied (no picture
-    either), a line the document already has is not repeated (a press release and its PDF are often the same text)."""
-    parts, gia = [text], testo.normalizza(text)
+    either), a line the document already has is not repeated (a press release and its PDF are often the same text),
+    and the PDFs' text stops at pdf.MAX_TESTO."""
+    text = testo.html_to_text(html) if html else ""
+    parts, gia, restano = [text], testo.normalizza(text), pdf.MAX_TESTO
     for a in allegati:
         for p in a.letto.pagine if a.letto else []:
+            if restano <= 0 and p.testo.strip():
+                a.letto.troncato = True  # type: ignore[union-attr]
+                if p.immagine is None:
+                    continue  # nobody reads it: nothing to check
             if schemi.controlla(p.testo):
                 p.testo, p.immagine, p.da_vedere = "", None, False
                 a.trattenute += 1
                 continue
-            parts += [r for r in (" ".join(x.split()) for x in p.testo.splitlines())
-                      if r and not (len(r) >= testo.MIN_QUOTE_CHARS and testo.normalizza(r) in gia)]
+            for x in p.testo.splitlines():
+                r = " ".join(x.split())
+                if not r or (len(r) >= testo.MIN_QUOTE_CHARS and testo.normalizza(r) in gia):
+                    continue
+                if len(r) > restano:
+                    restano, a.letto.troncato = 0, True  # type: ignore[union-attr]
+                    break
+                parts.append(r)
+                restano -= len(r) + 1
     return "\n".join(x for x in parts if x)
+
+
+async def contenuto(html: str, allegati: list[Allegato]) -> Contenuto:
+    """In a thread: the worker's loop checks the synthetic stops meanwhile (test_documenti_unisci measures it)."""
+    return Contenuto(await asyncio.to_thread(_unisci, html, allegati), allegati)
 
 
 class Spento(LlmUnavailable):
@@ -146,6 +171,7 @@ class DocumentiJob:
         self._clock = clock
         self._check_s = check_s
         self._simboli = simboli
+        self._guasti: dict[str, int] = {}  # document link: passes with a PDF not read for a fault (pdf.PdfGuasto)
 
     async def run(self) -> None:
         while True:
@@ -251,11 +277,11 @@ class DocumentiJob:
             async with gateway.client_factory() as http:
                 return Contenuto(await fonti.testo_ue(http, doc))
         if fonti.e_pdf(doc.link):
-            text, links = "", [doc.link]
+            html, links = "", [doc.link]
         else:
             async with gateway.client_factory() as http:
                 html = await fonti.pagina_ue(http, doc)
-            text, links = testo.html_to_text(html), fonti.link_pdf(html, doc.link)
+            links = await asyncio.to_thread(fonti.link_pdf, html, doc.link)
         allegati: list[Allegato] = []
         robots: dict = {}
         restano = pdf.MAX_IMMAGINI
@@ -268,13 +294,19 @@ class DocumentiJob:
                     if link == doc.link:
                         raise  # the document itself: at the next pass
                     allegati.append(Allegato(link, errore=str(e)))
+                except pdf.PdfGuasto as e:
+                    self._guasti[doc.link] = n = self._guasti.get(doc.link, 0) + 1
+                    log.warning("documenti: %s not read, time %d of %d (%s)", link, n, TENTATIVI_PDF, e)
+                    if n < TENTATIVI_PDF:
+                        raise  # the whole document at the next pass: its card is written once
+                    allegati.append(Allegato(link, errore=str(e)))
                 except pdf.PdfNonLeggibile as e:
                     allegati.append(Allegato(link, errore=str(e)))
                 else:
                     restano -= sum(p.immagine is not None for p in letto.pagine)
                     allegati.append(Allegato(link, letto))
                 await job_tick()
-        return Contenuto(unisci(text, allegati), allegati)
+        return await contenuto(html, allegati)
 
     async def _read(self, prep: gateway.Prepared, sec_prep: gateway.Prepared | None, todo: list[Documento],
                     giro: Giro, occhi: gateway.Prepared | None, con_pdf: bool) -> None:
@@ -431,6 +463,7 @@ class DocumentiJob:
 
     async def _store(self, doc: Documento, values: dict[str, Any], giro: Giro) -> None:
         rid = await schede.store(self._sm, doc, values)
+        self._guasti.pop(doc.link, None)
         if rid is None:
             return
         if values["esito"] == "ok":

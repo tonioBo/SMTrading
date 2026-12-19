@@ -23,11 +23,12 @@ from smtrading.common.db import make_engine
 from smtrading.connectors.models import Connector
 from smtrading.datasources import gateway
 from smtrading.datasources import sec_edgar as sec
-from smtrading.documenti import fonti, schede
+from smtrading.documenti import fonti, pdf, schede
 from smtrading.documenti import job as djob
 from smtrading.documenti.models import DocumentCard
 from smtrading.instruments.models import AssetClass, Instrument
 from smtrading.newsllm import settings
+from smtrading.newsllm.client import GpuOccupata
 from smtrading.newsllm.settings import _put
 from smtrading.portfolios.models import Portfolio
 from smtrading.positions.models import Position
@@ -476,3 +477,94 @@ async def test_a_protected_document_is_an_error_row_never_read_again(env):
     assert (await job(env, symbols=("ENI.MI",)).tick())["errori"] == 1
     assert "password" in (await cards(env))[0].errore
     assert (await job(env, symbols=("ENI.MI",)).tick())["errori"] == 0
+
+
+# --- revision of 19/12 ----------------------------------------------------------------------------------------------
+
+def dopo_la_prima(monkeypatch, fai):
+    """`fai` runs after the first answer of the vision model."""
+    vera, fatto = djob.LocalLlm.chat, []
+
+    async def chat(self, body):
+        out = await vera(self, body)
+        if self.model == OCCHI and not fatto:
+            fatto.append(1)
+            await fai()
+        return out
+    monkeypatch.setattr(djob.LocalLlm, "chat", chat)
+
+
+async def test_pdf_switch_turned_off_halfway_stops_the_pictures(env, monkeypatch):
+    await comunicato(env, fai_pdf(TESTO_PDF, None, None))
+    env.occhi += [valori(("Revenue", "2026", "31,102")), valori(("Debt", "2026", "865"))]
+    env.replies.append(piece_answer(fatti=[{"testo": "Debito netto 865 milioni", "numeri": ["865"]}]))
+    dopo_la_prima(monkeypatch, lambda: env.switches(documenti_pdf=False))
+    img = (await leggi(env))["letti_da_immagine"]
+    assert len(viste(env)) == 1 and img["pagine_non_lette"] == 1 and img["motivo"] == "spento durante il giro"
+
+
+async def test_the_pictures_of_a_document_have_a_time(env, monkeypatch):
+    monkeypatch.setattr(djob, "VISIONE_MAX_S", 1e-9)
+    await comunicato(env, fai_pdf(TESTO_PDF, None, None))
+    env.occhi += [valori(("Revenue", "2026", "31,102")), valori(("Debt", "2026", "865"))]
+    env.replies.append(piece_answer(fatti=[{"testo": "Debito netto 865 milioni", "numeri": ["865"]}]))
+    img = (await leggi(env))["letti_da_immagine"]
+    assert len(viste(env)) == 1 and img["pagine_lette"] == 1 and img["motivo"] == "tempo finito"
+
+
+async def test_a_document_all_pictures_waits_for_a_busy_card(env, monkeypatch):
+    await comunicato(env, fai_pdf(None), link=SLIDES)
+    vera = djob.LocalLlm.chat
+
+    async def occupata(self, body):
+        raise GpuOccupata("scheda occupata")
+    monkeypatch.setattr(djob.LocalLlm, "chat", occupata)
+    out = await job(env, symbols=("ENI.MI",)).tick()
+    assert (out["letti"], out["errori"]) == (0, 0) and await cards(env) == []
+    monkeypatch.setattr(djob.LocalLlm, "chat", vera)
+    env.occhi.append(valori(("Revenue", "2026", "31,102")))
+    assert len((await leggi(env))["letti_da_immagine"]["fatti"]) == 1
+
+
+async def test_the_limit_of_pictures_is_of_the_document_not_of_each_pdf(env, monkeypatch):
+    monkeypatch.setattr(pdf, "MAX_IMMAGINI", 1)
+    altro = f"{SITO}/docs/Q3-results.pdf"
+    await comunicato(env, fai_pdf(TESTO_PDF, None), pagina=(
+        '<p>Ricavi a 1.234,5 milioni di euro.</p><a href="/docs/Q3-slides.pdf">Slides</a>'
+        '<a href="/docs/Q3-results.pdf">Results</a>'))
+    env.routes[altro] = fai_pdf(TESTO_PDF, None)
+    env.occhi += [valori(("Revenue", "2026", "31,102")), valori(("Debt", "2026", "865"))]
+    env.replies.append(piece_answer(fatti=[{"testo": "Debito netto 865 milioni", "numeri": ["865"]}]))
+    card = await leggi(env)
+    assert len(card["allegati"]) == 2 and len(viste(env)) == 1
+    assert card["letti_da_immagine"]["pagine_non_lette"] == 1
+
+
+async def test_a_reader_that_does_not_start_is_tried_again_then_said(env, monkeypatch, tmp_path):
+    """Our fault (a library missing) is not «PDF rotto»: no card for TENTATIVI_PDF - 1 passes."""
+    await comunicato(env, fai_pdf(TESTO_PDF))
+    monkeypatch.setattr(djob, "TENTATIVI_PDF", 2)
+    rotto = tmp_path / "rotto.py"
+    rotto.write_text("import modulo_che_non_esiste")
+    monkeypatch.setattr(pdf, "FIGLIO", rotto)
+    j = job(env, symbols=("ENI.MI",))
+    assert (await j.tick())["letti"] == 0 and await cards(env) == []
+    env.replies.append(piece_answer(fatti=[{"testo": "Ricavi 1.234,5 milioni", "numeri": ["1.234,5"]}]))
+    assert (await j.tick())["letti"] == 1
+    assert "non è partito" in (await cards(env))[0].scheda["allegati"][0]["errore"]
+
+
+async def test_what_is_missing_of_a_pdf_is_said_in_the_card(env):
+    doc = FPDF()
+    doc.set_font("helvetica", size=11)
+    doc.add_page()
+    doc.multi_cell(0, 6, TESTO_PDF)
+    doc.ln()
+    doc.set_text_color(255, 255, 255)
+    doc.multi_cell(0, 6, "Net profit was 999 million")
+    await comunicato(env, bytes(doc.output()))
+    env.replies.append(piece_answer(fatti=[{"testo": "Debito netto 865 milioni", "numeri": ["865"]},
+                                           {"testo": "Utile 999 milioni", "numeri": ["999"]}]))
+    card = await leggi(env)
+    assert [f["numeri"] for f in card["fatti_chiave"]] == [["865"]]  # the hidden figure proves nothing
+    assert card["allegati"][0]["parole_invisibili"] == 5 and "999 million" not in json.dumps(env.chats)
