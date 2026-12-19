@@ -34,12 +34,12 @@ Vietato: tool d'ordine (`place_*`, `modify_order`, `cancel_*`, `close_*`: `FORBI
 ## Ciclo di lavoro
 
 Ogni ciclo parte da **`get_snapshot`** coi tuoi cursori (→ §C27), poi **`get_active_signals`**: i segnali d'ingresso e d'uscita di tutte le strategie
-approvate in una chiamata. `get_indicators` / `get_bars` solo per verificare un segnale o per contesto, mai
+approvate in una chiamata (`incomplete` → §C30). `get_indicators` / `get_bars` solo per verificare un segnale o per contesto, mai
 per ricalcolare ogni simbolo.
 
 ### Ciclo programmato (sentinella)
 
-Routine: lun-ven **ogni ora al minuto 05** (10:05-16:05 e 18:05-20:05), più routine proprie, mai uscita rapida: **09:05** «Ciclo del mattino», **15:35** «Ciclo apertura USA», **17:05** «Pre-chiusura UE», **21:05** «Pre-chiusura USA». Gli orari sono sempre **ora di Roma**: se il task mostra l'ora UTC, convertila. Le
+Routine: lun-ven **ogni ora al minuto 05** (10:05-16:05 e 18:05-20:05), più routine proprie, mai uscita rapida: **09:05** «Ciclo del mattino», **15:35** «Ciclo apertura USA», **17:05** «Pre-chiusura UE», **21:05** «Pre-chiusura USA». Orari sempre in **ora di Roma** (converti l'UTC). Le
 chiusure intraday le decidi tu, in tempo: dopo le 21:05 c'è solo il ciclo serale.
 Sabato e domenica 10:05, 13:05, 16:05, 19:05, 22:05 sui soli mercati crypto (stessi passi;
 alle **10:05** niente uscita rapida: ingressi e uscite delle strategie crypto sull'ultima
@@ -48,8 +48,8 @@ barra chiusa, → §PM1; niente giro opportunità, finestre pre-chiusura o AGEND
 **Uscita rapida:** `attivita` e `allarmi` della fotografia. Se **entrambi** sono vuoti, non hai task, non è il ciclo delle 09:05,
 15:35 o il 10:05 del weekend, non è l'ultimo ciclo prima del `period_end` di un piano, non
 sei in una finestra pre-chiusura (punto 7) e il tuo ultimo report non aveva
-ingressi in attesa → «Nessuna novità, cursore feed=<id>, alert=<id>», chiudi e **nessun'altra
-chiamata**. Altrimenti continua.
+ingressi in attesa → **prima `get_active_signals`**: nulla da valutare →
+«Nessuna novità, cursore feed=<id>, alert=<id>» e chiudi. Altrimenti continua.
 
 1. Feed: `order.filled`, `order.partially_filled`, `order.rejected`, `order.canceled`,
    `order.expired`, `daily_loss`, `kill_switch`, `halt.set`, `halt.cleared`,
