@@ -29,6 +29,7 @@ read once."""
 import dataclasses
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -40,6 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from smtrading.common.errors import SMTError
 from smtrading.datasources import gateway
 from smtrading.flow import pulses
+from smtrading.fontieu.cita import per_notizia
 from smtrading.instruments.models import Instrument
 from smtrading.newsllm import adesso, fatti, prompt, rules
 from smtrading.newsllm.client import GpuOccupata, LlmRejected, LlmUnavailable, LocalLlm
@@ -49,6 +51,7 @@ from smtrading.storico.dati import text_max
 from smtrading.storico.dati_models import NewsRow
 from smtrading.worker.jobstate import job_tick
 
+Cita = Callable[[str, str, str | None], bool]  # does the text name this instrument (symbol, name)?
 log = logging.getLogger(__name__)
 
 RECENT = timedelta(hours=48)
@@ -174,15 +177,20 @@ async def _rated_company(session: AsyncSession, symbol: str, tags: list[str], ti
     return rules.pick_subject(subject, tag_map, catalog, firm=symbol)
 
 
-async def _resolve(session: AsyncSession, card: prompt.Card, tags: list[str],
-                   title: str) -> tuple[str | None, dict[str, str]]:
+def _cita(news: NewsRow) -> Cita:
+    """The citation rule of the news item: only the European sources have their own (`fontieu.cita`)."""
+    return per_notizia(news.provider, news.language)
+
+
+async def _resolve(session: AsyncSession, card: prompt.Card, tags: list[str], title: str,
+                   cita: Cita = rules.cited) -> tuple[str | None, dict[str, str]]:
     """(the verified principale, the catalog of the candidate symbols). The model's symbol verified on the headline
     (`rules.verify_symbol`); on an analyst's rating never the firm giving it (`_rated_company`); then the headline's
     subject (`rules.resolve_subject`, gold set of 11/12): the company rated after the verb, or the one the headline
     starts with, looked up in the catalog by name, brand and ticker — a wrong ticker of the model («Carter's» read
     CART) or a wrong tag kept by it («Cheniere Inks Expanded Enel LNG Deal» tagged ENEL.MI) does not decide."""
     catalog = await _catalog(session, card.simbolo, tags, tuple(t.simbolo for t in card.titoli))
-    verified = rules.verify_symbol(card.simbolo, tags, title, catalog)
+    verified = rules.verify_symbol(card.simbolo, tags, title, catalog, cita)
     if verified and card.tipo == "giudizio_analisti":  # the bank giving the rating is never the subject
         verified = await _rated_company(session, verified, tags, title)
     if not card.simbolo:
@@ -193,7 +201,10 @@ async def _resolve(session: AsyncSession, card: prompt.Card, tags: list[str],
         **await _by_symbols(session, rules.brand_symbols(title) + ([first.group(1)] if first else [])),
         **catalog}
     at_stake = card.grave or rules.rule_grave(title, card, card.simbolo)  # a reading that may alert
-    return rules.resolve_subject(title, verified, card.simbolo, tags, companies, at_stake=at_stake), catalog
+    subject = rules.resolve_subject(title, verified, card.simbolo, tags, companies, at_stake=at_stake)
+    if cita is not rules.cited:  # the rating's company and the headline's lead pass the source's own rule too
+        subject = next((s for s in (subject, verified) if s and cita(title, s, companies.get(s))), None)
+    return subject, catalog
 
 
 async def _store(sm: async_sessionmaker[AsyncSession], values: dict, *, news: NewsRow | None = None,
@@ -282,9 +293,9 @@ async def _read_one(sm, src: LocalLlm, news: NewsRow, version: str, out: BatchRe
     if prompt.foreign(card):
         card = await _in_italian(src, news, tags, testo, card)
     async with sm() as s:
-        verified, catalog = await _resolve(s, card, tags, news.title)
+        verified, catalog = await _resolve(s, card, tags, news.title, _cita(news))
     titoli, dropped = rules.verify_titoli(card.titoli, verified, card.direzione, card.simbolo, tags,
-                                          f"{news.title}\n{testo or ''}", catalog)
+                                          f"{news.title}\n{testo or ''}", catalog, _cita(news))
     rid = await _store(sm, {**base, "esito": "ok", "simbolo_modello": card.simbolo, "simbolo": verified,
                             "tipo": card.tipo, "direzione": card.direzione, "importanza": card.importanza,
                             "grave_modello": card.grave, "grave_regola": rules.rule_grave(news.title, card, verified),

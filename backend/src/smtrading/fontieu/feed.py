@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from smtrading.common.rete_pubblica import NonPubblico
 from smtrading.fontieu.fonti import _public_https
 from smtrading.marketdata.providers.rssnews import (
     MAX_FEED_BYTES,
@@ -34,7 +35,11 @@ ATOM = "{http://www.w3.org/2005/Atom}"
 
 
 class FeedError(Exception):
-    pass
+    """`guasto`: «connessione» or «server» when the failure is not of the feed itself (`attese`), else None."""
+
+    def __init__(self, msg: str, guasto: str | None = None) -> None:
+        super().__init__(msg)
+        self.guasto = guasto
 
 
 @dataclass(frozen=True)
@@ -95,7 +100,7 @@ def _rss_ts(raw: str | None, fuso: str | None) -> datetime | None:
             naive = parsedate_to_datetime(raw.strip())
         except (TypeError, ValueError, IndexError, OverflowError):
             return None
-        if naive.tzinfo is None:
+        if naive.tzinfo is None and not raw.strip().endswith("-0000"):  # «-0000» is UTC (RFC 5322)
             return naive.replace(tzinfo=ZoneInfo(fuso)).astimezone(UTC)
     return _pub_ts(raw)
 
@@ -105,7 +110,8 @@ def _rss(channel: ET.Element, fuso: str | None = None) -> list[Voce]:
     for el in channel.findall("item"):
         titolo = _strip_html(_text(el.find("title"))) or ""
         link = _link(el.findtext("link"))
-        ts = _rss_ts(el.findtext("pubdate"), fuso)  # names lower-cased (`_lower_names`) or _iso_ts(el.findtext("{http://purl.org/dc/elements/1.1/}date"))
+        # names lower-cased (`_lower_names`), the namespaced ones kept
+        ts = _rss_ts(el.findtext("pubdate"), fuso) or _iso_ts(el.findtext("{http://purl.org/dc/elements/1.1/}date"))
         if titolo and link and ts:
             out.append(Voce(titolo, link, ts, _summary(el.findtext("description"))))
     return out
@@ -163,7 +169,7 @@ async def scarica(http: httpx.AsyncClient, url: str) -> bytes:
                         raise FeedError("rimando a un indirizzo non https o non pubblico")
                     continue
                 if r.status_code != 200:
-                    raise FeedError(f"HTTP {r.status_code}")
+                    raise FeedError(f"HTTP {r.status_code}", "server" if r.status_code >= 500 else None)
                 body = bytearray()
                 async for chunk in r.aiter_bytes():
                     body.extend(chunk)
@@ -171,5 +177,9 @@ async def scarica(http: httpx.AsyncClient, url: str) -> bytes:
                         raise FeedError("feed troppo grande")
                 return bytes(body)
         raise FeedError("troppi rimandi")
+    except NonPubblico:
+        raise FeedError("il nome del sito porta a un indirizzo non pubblico") from None
+    except httpx.TransportError as e:
+        raise FeedError(f"richiesta non riuscita ({type(e).__name__})", "connessione") from None
     except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:
         raise FeedError(f"richiesta non riuscita ({type(e).__name__})") from None

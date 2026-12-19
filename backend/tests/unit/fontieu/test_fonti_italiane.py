@@ -2,6 +2,7 @@
 followed titles and the market's news, the wait after a failure, the guards on an untrusted feed, and which titles an
 Italian text names (`nomi_it`, real headlines of 18/12 and hard cases)."""
 
+import dataclasses
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -26,7 +27,7 @@ SEGUITI = {
     "PST.MI": "Poste Italiane S.p.A.", "RACE.MI": "Ferrari N.V.", "SAP.DE": "SAP SE", "SIE.DE": "Siemens Aktiengesellschaft",
     "STLAM.MI": "Stellantis N.V.", "STMMI.MI": "STMicroelectronics N.V.", "TIT.MI": "Telecom Italia S.p.A.",
     "TRN.MI": "Terna S.p.A.", "UCG.MI": "UniCredit S.p.A.", "UNI.MI": "Unipol Assicurazioni S.p.A.",
-    "FCT.MI": "Fincantieri S.p.A.", "REY.MI": "Reply S.p.A.", "EUNL.DE": "iShares Core MSCI World UCITS ETF USD (Acc)",
+    "BAYN.DE": "Bayer Aktiengesellschaft", "FCT.MI": "Fincantieri S.p.A.", "REY.MI": "Reply S.p.A.", "EUNL.DE": "iShares Core MSCI World UCITS ETF USD (Acc)",
 }
 
 
@@ -121,6 +122,40 @@ async def test_a_redirect_is_followed_only_to_a_public_https_site():
     assert not any(u.startswith("http://") or "192.168" in u for u in seen)
 
 
+@pytest.mark.parametrize("host", ["127.0.0.1.", "127.1", "0x7f.0.0.1", "2130706433", "host.docker.internal.", "nas.fritz.box",
+                                  "router.home.arpa", "localhost", "[64:ff9b::192.168.1.5]", "[::ffff:10.0.0.1]",
+                                  "169.254.169.254", "10.0.0.1", "nas.lan."])
+def test_addresses_that_are_not_public(host):
+    assert not fonti._public_https(f"https://{host}/rss")
+
+
+@pytest.mark.parametrize("host", ["www.istat.it", "www.istat.it.", "8.8.8.8", "a1.example", "1info.it", "xn--caff-8oa.it"])
+def test_public_addresses(host):
+    assert fonti._public_https(f"https://{host}/rss")
+
+
+async def test_errors_tell_whose_fault_they_are():
+    def h(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/giu":
+            raise httpx.ConnectError("x")
+        return httpx.Response(int(req.url.path[1:]))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(h)) as http:
+        for path, guasto in (("giu", "connessione"), ("503", "server"), ("404", None), ("403", None), ("429", None)):
+            with pytest.raises(feed.FeedError) as e:
+                await feed.scarica(http, f"https://a.example/{path}")
+            assert e.value.guasto == guasto, path
+
+
+def test_date_with_minus_zero_is_utc_and_dc_date_is_read():
+    (v,) = feed.parse_feed(_one("Fri, 18 Dec 2026 09:00:00 -0000"), "Europe/Rome")
+    assert v.pubblicata == datetime(2026, 12, 18, 9, 0, tzinfo=UTC)
+    body = (b'<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><item><title>T</title>'
+            b"<link>https://x.example/1</link><dc:date>2026-12-18T09:00:00+01:00</dc:date></item></channel></rss>")
+    (v,) = feed.parse_feed(body)
+    assert v.pubblicata == datetime(2026, 12, 18, 8, 0, tzinfo=UTC)
+
+
 async def test_a_feed_too_large_is_refused(monkeypatch):
     monkeypatch.setattr(feed, "MAX_FEED_BYTES", 100)
     transport = httpx.MockTransport(lambda r: httpx.Response(200, content=b"x" * 101))
@@ -175,19 +210,60 @@ def test_istat_only_the_economic_indicators():
 
 def test_backoff_doubles_up_to_six_hours_and_a_success_clears_it():
     f = next(x for x in fonti.FONTI_BASE if x.codice == "bce_comunicati")
-    bad = {"voci": 0, "nuove": 0, "errore": "HTTP 500"}
+    bad = {"voci": 0, "nuove": 0, "errore": "HTTP 404"}
     stato, waits = None, []
     for _ in range(7):
         stato = attese.prossima(f, bad, stato, NOW)
         waits.append(round((datetime.fromisoformat(stato["dopo"]) - NOW).total_seconds() / 60))
     assert waits == [15, 30, 60, 120, 240, 360, 360] and stato["falliti"] == 7
-    assert attese.in_attesa(stato, NOW + timedelta(minutes=300))
-    assert not attese.in_attesa(stato, NOW + timedelta(minutes=360))
+    assert attese.in_attesa(stato, f, NOW + timedelta(minutes=300))
+    assert not attese.in_attesa(stato, f, NOW + timedelta(minutes=360))
     assert attese.prossima(f, {"voci": 3, "nuove": 0, "errore": None}, stato, NOW) is None
     tele = next(x for x in fonti.FONTI_BASE if x.codice == "teleborsa")
     ok = attese.prossima(tele, {"voci": 3, "nuove": 0, "errore": None}, stato, NOW)
-    assert ok == {"falliti": 0, "dopo": (NOW + timedelta(minutes=30)).isoformat()}
-    assert not attese.in_attesa(None, NOW) and not attese.in_attesa({"dopo": "boh"}, NOW)
+    assert ok["falliti"] == 0 and ok["dopo"] == (NOW + timedelta(minutes=30)).isoformat()
+    assert not attese.in_attesa(None, f, NOW) and not attese.in_attesa({"dopo": "boh", "url": f.url}, f, NOW)
+
+
+def _minuti(stato):
+    return None if stato is None else round((datetime.fromisoformat(stato["dopo"]) - NOW).total_seconds() / 60)
+
+
+@pytest.mark.parametrize("guasto", ["connessione", "server"])
+def test_the_network_and_a_server_down_wait_at_most_an_hour(guasto):
+    f = next(x for x in fonti.FONTI_BASE if x.codice == "bce_comunicati")
+    bad = {"voci": 0, "nuove": 0, "errore": "x", "guasto": guasto}
+    stato, waits = None, []
+    for _ in range(6):
+        stato = attese.prossima(f, bad, stato, NOW)
+        waits.append(_minuti(stato))
+    assert waits == [15, 30, 60, 60, 60, 60]
+    # then a broken feed starts its own count: the hours without network are not the source's
+    assert _minuti(attese.prossima(f, {"voci": 0, "nuove": 0, "errore": "HTTP 404"}, stato, NOW)) == 15
+
+
+def test_our_own_failure_is_no_wait():
+    f = next(x for x in fonti.FONTI_BASE if x.codice == "bce_comunicati")
+    assert attese.prossima(f, {"voci": 3, "nuove": 0, "errore": "scrittura non riuscita", "guasto": "nostro"}, None, NOW) is None
+
+
+def test_the_wait_belongs_to_the_address_and_to_the_switch_and_a_clock_ahead_does_not_count():
+    f = next(x for x in fonti.FONTI_BASE if x.codice == "bce_comunicati")
+    stato = attese.prossima(f, {"voci": 0, "nuove": 0, "errore": "HTTP 404"}, None, NOW, accensione=2)
+    subito = NOW + timedelta(minutes=1)
+    assert attese.in_attesa(stato, f, subito, accensione=2)
+    assert not attese.in_attesa(stato, dataclasses.replace(f, url="https://www.ecb.europa.eu/altro"), subito, accensione=2)
+    assert not attese.in_attesa(stato, f, subito, accensione=3)
+    assert not attese.in_attesa(stato, f, NOW - timedelta(days=30), accensione=2)  # stored with the clock a month ahead
+
+
+def test_all_sources_down_together_is_our_network():
+    giu, su = {"errore": "x", "guasto": "connessione"}, {"errore": None}
+    assert attese.rete_nostra([("a.example", giu), ("b.example", giu)])
+    assert not attese.rete_nostra([("a.example", giu), ("a.example", giu)])  # two feeds of one site
+    assert not attese.rete_nostra([("a.example", giu), ("b.example", su)])
+    assert not attese.rete_nostra([("a.example", giu), ("b.example", {"errore": "x", "guasto": "server"})])
+    assert not attese.rete_nostra([])
 
 
 # --- which titles an Italian text names --------------------------------------------------------------------------
@@ -253,12 +329,71 @@ DIFFICILI = [  # written for the test: ambiguous words, tickers that are Italian
     ("«MPs call for minimum drink prices», la Fondazione Mps al Palio", []),
     ("Garzelli (Acqua & Sap.) vince; i consiglieri nazionali SAP: basta aggressioni agli agenti", []),
     ("Tra i fornitori Edison, E.on e Hera", ["EOAN.DE", "HER.MI"]),
+    # independent review of 19/12
+    ("Ferrari, Leclerc: possiamo lottare per il titolo", []),
+    ("Ferrari, Hamilton: 'Il titolo è lontano'", []),
+    ("Ferrari, Vasseur: la situazione migliora", []),
+    ("Ferrari, il titolo cede il 3% in Borsa dopo l'addio di Hamilton", ["RACE.MI"]),
+    ("F1 fa bene ai conti: Ferrari, azioni in rialzo", ["RACE.MI"]),
+    ("Ferrari: titolo in rosso a Piazza Affari", ["RACE.MI"]),
+    ("Crac Ferrari Immobiliare, arrestato l'amministratore", []),
+    ("Leonardo, 5 anni, scomparso a Napoli", []),
+    ("Leonardo, 5 anni di manutenzione per gli elicotteri della Marina", ["LDO.MI"]),
+    ("Leonardo, contratto da 500 milioni in Polonia", ["LDO.MI"]),
+    ("Generali in congedo contro il ministro", []),
+    ("Generali in rialzo dopo i conti", ["G.MI"]),
+    ("Vinci un viaggio a Parigi con Enel", ["ENEL.MI"]),
+    ("Vinci, concessioni in crescita in Francia", ["DG.PA"]),
+    ("Bayer Monaco, crollo in Champions", []),
+    ("Bayer, crollo in Borsa dopo la sentenza", ["BAYN.DE"]),
+    ("Iren Limited crolla al Nasdaq dopo i conti", []),
+    ("Iren SpA, via libera al bond", ["IRE.MI"]),
+    ("Mediobanca Research: Eni da comprare", ["ENI.MI"]),
+    ("Intesa, Barclays taglia rating", ["ISP.MI"]),
+    ("BMPS debole in Borsa", ["BMPS.MI"]),
+    ("DiaSorin, referto in 15 minuti per il nuovo test", ["DIA.MI"]),
 ]
 
 
 @pytest.mark.parametrize(("titolo", "attesi"), REALI + DIFFICILI)
 def test_titles_named_by_an_italian_text(titolo, attesi):
     assert simboli.collega(titolo, SEGUITI, "it") == attesi
+
+
+def test_another_company_with_the_name_of_a_followed_one():
+    assert simboli.collega("Avio Aero (GE) investe a Brindisi", {"AVIO.MI": "Avio S.p.A."}, "it") == []
+    assert simboli.collega("Avio, contratto per Vega", {"AVIO.MI": "Avio S.p.A."}, "it") == ["AVIO.MI"]
+
+
+PAROLE = {"SU.PA": "Schneider Electric S.E.", "DIA.MI": "DiaSorin S.p.A.", "TEN.MI": "Tenaris S.A.",
+          "IP.MI": "Interpump Group S.p.A.", "UNI.MI": "Unipol Assicurazioni S.p.A.", "SAN.MC": "Banco Santander, S.A.",
+          "SAN.PA": "Sanofi", "EL.PA": "EssilorLuxottica Société anonyme", "AIR.PA": "Airbus SE",
+          "BBVA.MC": "Banco Bilbao Vizcaya Argentaria, S.A.", "IBE.MC": "Iberdrola, S.A.", "RWE.DE": "RWE Aktiengesellschaft",
+          "ALFA.ST": "Alfa Laval AB", "SIE.DE": "Siemens Aktiengesellschaft"}
+
+
+@pytest.mark.parametrize(("testo", "lingua", "attesi"), [
+    ("ACCIONA, S.A.: LA SOCIEDAD COMUNICA SU INTENCION DE EMITIR BONOS", "es", []),
+    ("DIA Y HORA DE LA JUNTA EN SAN SEBASTIAN: EL ORDEN", "es", []),
+    ("AIR FRANCE: RESULTATS", "fr", []),
+    ("SIE UND DIE BANK", "de", []),
+    ("SCHNEIDER ELECTRIC COMUNICA SU INTENCION", "es", ["SU.PA"]),
+    ("Banco Santander, S.A.: recompra de acciones", "es", ["SAN.MC"]),
+    ("BANCO SANTANDER, S.A.: RECOMPRA", "es", ["SAN.MC"]),
+    ("BBVA e IBE suben; RWE baja", "es", ["BBVA.MC", "IBE.MC", "RWE.DE"]),
+    ("ALFA LAVAL höjer utdelningen", "sv", ["ALFA.ST"]),
+    ("Compra de SU.PA y de TEN.MI (ENXTPA: SAN)", "es", ["SAN.PA", "SU.PA", "TEN.MI"]),
+    ("SU rises after results", "en", ["SU.PA"]),  # English: as before
+])
+def test_a_ticker_that_is_a_word_counts_only_with_its_market_outside_english(testo, lingua, attesi):
+    assert simboli.collega(testo, PAROLE, lingua) == attesi
+
+
+def test_a_fund_is_not_linked_by_the_name_of_its_house():
+    etf = {"SXR8.DE": "iShares Core S&P 500 UCITS ETF USD (Acc)", "AMUN.PA": "Amundi S.A."}
+    assert simboli.collega("iShares launches a bond fund", etf, "en") == []
+    assert simboli.collega("Amundi, iShares Core S&P 500 UCITS ETF USD (Acc) compared", etf, "en") == ["AMUN.PA", "SXR8.DE"]
+    assert simboli.collega("Flows into SXR8", etf, "en") == ["SXR8.DE"]
 
 
 def test_the_other_languages_keep_their_rule_and_the_translation_uses_the_same():

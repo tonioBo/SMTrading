@@ -176,7 +176,7 @@ async def read_one(session: AsyncSession, src: LocalLlm, news: NewsRow, *, testo
                        tok_s=_num(timings.get("predicted_per_second")),
                        prompt_tok_s=_num(timings.get("prompt_per_second")))
     catalog = await classify._catalog(session, card.simbolo, tags)
-    verified = rules.verify_symbol(card.simbolo, tags, news.title, catalog)
+    verified = rules.verify_symbol(card.simbolo, tags, news.title, catalog, classify._cita(news))
     if verified and card.tipo == "giudizio_analisti":
         verified = await classify._rated_company(session, verified, tags, news.title)
     return Reading(ok=True, seconds=secs, simbolo_modello=card.simbolo, simbolo=verified, tipo=card.tipo,

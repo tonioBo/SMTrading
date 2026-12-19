@@ -217,7 +217,8 @@ async def test_collection_respects_robots_txt_of_every_feed(env):
     async with env.http() as http:
         out = await raccolta.raccogli(env.sm, env.redis, http, [fs.fonti.FONTI_BASE[0], company, other], NOW)
     assert out["bce_comunicati"] == {"voci": 0, "nuove": 0, "errore": "robots.txt non permette la lettura"}
-    assert out["ir:eni"] == {"voci": 0, "nuove": 0, "errore": "robots.txt non leggibile: feed non letto"}
+    assert out["ir:eni"] == {"voci": 0, "nuove": 0, "errore": "robots.txt non leggibile: feed non letto",
+                             "guasto": "server"}
     assert out["ir:enel"]["nuove"] == 1 and out["ir:enel"]["errore"] is None
     assert env.feed_calls == ["https://enel.example/ir/rss"]  # the disallowed feeds are never asked
     assert sorted(env.robots_calls) == ["https://enel.example/robots.txt", "https://eni.example/robots.txt",

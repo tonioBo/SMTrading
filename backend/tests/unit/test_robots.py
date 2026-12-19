@@ -58,3 +58,38 @@ async def test_no_robots_is_allowed_unreadable_is_not():
         assert not await robots.consentito(http, "https://c.example/rss.xml", cache, user_agent=UA)
         assert not await robots.consentito(http, "ftp://a.example/rss.xml", cache, user_agent=UA)
     assert len(fake.requests) == 3  # one per site
+
+
+async def test_a_redirect_never_reaches_the_home_network_and_the_reason_is_told():
+    seen = []
+
+    def h(req: httpx.Request) -> httpx.Response:
+        seen.append(str(req.url))
+        to = {"a.example": "http://192.168.1.5/admin", "b.example": "https://www.b.example/robots.txt",
+              "e.example": "https://host.docker.internal./robots.txt"}.get(req.url.host)
+        if to:
+            return httpx.Response(301, headers={"location": to})
+        if req.url.host == "c.example":
+            raise httpx.ConnectError("x")
+        if req.url.host == "d.example":
+            return httpx.Response(503)
+        return httpx.Response(200, text="User-agent: *\nDisallow: /no/\n")
+
+    errori: dict[str, str] = {}
+    async with httpx.AsyncClient(transport=httpx.MockTransport(h), follow_redirects=True) as http:
+        async def regole(host):
+            return await robots.regole(http, f"https://{host}/x", {}, user_agent=UA, errori=errori)
+
+        assert await regole("a.example") is None and await regole("e.example") is None
+        rp = await regole("b.example")
+        assert rp is not None and not rp.can_fetch(UA, "https://b.example/no/1")
+        assert await regole("c.example") is None and await regole("d.example") is None
+    assert not any("192.168" in u or "docker" in u for u in seen)
+    assert errori == {"https://c.example": "connessione", "https://d.example": "server"}
+
+
+async def test_a_huge_robots_is_unreadable(monkeypatch):
+    monkeypatch.setattr(robots, "MAX_BYTES", 100)
+    transport = httpx.MockTransport(lambda r: httpx.Response(200, text="#" * 101))
+    async with httpx.AsyncClient(transport=transport) as http:
+        assert await robots.regole(http, "https://a.example/x", {}, user_agent=UA) is None

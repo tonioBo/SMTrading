@@ -2,8 +2,8 @@
 
 Of interest (spec): `eu_equity` instruments (European shares and ETF/ETC) held on a real-money portfolio, ordered there
 in the last ORDERED_DAYS (traded), or in an agent's watchlist (watched). A news item is linked to one when its
-headline or summary cites it (`newsllm.rules.cited`: the ticker written as a ticker, the company's name; an Italian
-text: `nomi_it.citato`, where many tickers and names are ordinary words).
+headline or summary cites it (`cita.cita`: the ticker written as a ticker, the company's name; stricter outside
+English, where many tickers and names are ordinary words).
 
 `interesse` is the model's list (at most MAX_CANDIDATES); the collection links over `seguiti`: all of them, and the
 European symbols of the approved strategies (STR-501…). On 18/12/2026 the watchlists alone had 98 European titles: with
@@ -16,10 +16,9 @@ from sqlalchemy import or_, select, union
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.engine.models import Order
-from smtrading.fontieu import nomi_it
+from smtrading.fontieu.cita import cita
 from smtrading.instruments.explore import strategy_symbols
 from smtrading.instruments.models import AssetClass, Instrument
-from smtrading.newsllm import rules
 from smtrading.portfolios.models import real_money_portfolio_ids
 from smtrading.positions.models import Position
 from smtrading.watch.models import WatchlistItem
@@ -54,5 +53,4 @@ async def seguiti(session: AsyncSession, now: datetime) -> dict[str, str]:
 
 def collega(testo: str, interesse: dict[str, str], lingua: str | None = None) -> list[str]:
     """The titles of interest cited in `testo` (written in `lingua`), sorted."""
-    cita = nomi_it.citato if lingua == "it" else rules.cited
-    return sorted(s for s, n in interesse.items() if cita(testo, s, n))
+    return sorted(s for s, n in interesse.items() if cita(testo, s, n, lingua))

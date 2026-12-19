@@ -1,7 +1,9 @@
 """The switches, the company feeds and the state of the European sources, in `app_settings` (the pattern of
 `newsllm.settings`: a missing key is off).
 
-    fontieu.interruttori  {"fonti_eu": bool, "fonti": {codice: bool}}   all off after deploy
+    fontieu.interruttori  {"fonti_eu": bool, "fonti": {codice: bool}, "accensioni": {codice: n}}   all off after deploy;
+                          n: how many times the source was switched on (itself or with the general switch): a wait
+                          (`attese`) born before the last time does not count any more
     fontieu.feed_ir       [{codice, nome, url, lingua, paese, simbolo?, termini}]   the owner's company feeds
     fontieu.stato         {raccolta: {at, fonti: {codice: {voci, nuove, errore}}}, traduzione: {at, tradotte, errori,
                            esito}, ultima_raccolta_at}
@@ -54,17 +56,28 @@ async def load_switches(session: AsyncSession) -> dict[str, Any]:
             "fonti": {f.codice: per.get(f.codice) is True for f in await all_sources(session)}}
 
 
+async def load_accensioni(session: AsyncSession) -> dict[str, int]:
+    stored = await _get(session, SWITCHES_KEY)
+    raw = stored.get("accensioni") if isinstance(stored, dict) else None
+    return {c: n for c, n in raw.items() if isinstance(n, int)} if isinstance(raw, dict) else {}
+
+
 async def save_switches(session: AsyncSession, *, master: bool | None = None,
                         per_source: dict[str, bool] | None = None) -> dict[str, Any]:
     """ValueError on an unknown source."""
     cur = await load_switches(session)
+    prima = {"fonti": dict(cur["fonti"]), MASTER: cur[MASTER]}
     for code, on in (per_source or {}).items():
         if code not in cur["fonti"]:
             raise ValueError(f"fonte sconosciuta: {code}")
         cur["fonti"][code] = bool(on)
     if master is not None:
         cur[MASTER] = bool(master)
-    await _put(session, SWITCHES_KEY, cur)
+    acc = await load_accensioni(session)
+    for code, on in cur["fonti"].items():
+        if (on and not prima["fonti"][code]) or (cur[MASTER] and not prima[MASTER]):
+            acc[code] = acc.get(code, 0) + 1
+    await _put(session, SWITCHES_KEY, {**cur, "accensioni": acc})
     await session.flush()
     return cur
 

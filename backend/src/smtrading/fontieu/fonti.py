@@ -7,11 +7,11 @@ their terms are his to read. Every source is off by default (`settings`).
 Not here, checked again on 18/12/2026 (spec «Fonti italiane»): ANSA (excluded by the owner on 11/12; a switch still
 stored for it is ignored: `settings`), Il Sole 24 Ore, Borsa Italiana, eMarket Storage, 1INFO, Banca d'Italia."""
 
-import ipaddress
 import re
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlsplit
+
+from smtrading.common.rete_pubblica import url_pubblico
 
 ESITI = ("consentita", "dubbia", "da_verificare")
 IR_PREFIX = "ir:"
@@ -75,15 +75,7 @@ _SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9.\-]{0,31}")
 
 
 def _public_https(url: str) -> bool:
-    parts = urlsplit(url)
-    host = (parts.hostname or "").lower()
-    if parts.scheme != "https" or not host or "." not in host or host.endswith((".local", ".internal", ".lan")):
-        return False
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return True
-    return ip.is_global
+    return url_pubblico(url)
 
 
 def fonte_ir(raw: dict[str, Any]) -> Fonte:
