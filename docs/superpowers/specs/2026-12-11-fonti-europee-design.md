@@ -113,7 +113,7 @@ nessuna migrazione. Verifica fatta il 18/12 con un User-Agent generico e poche r
 | Euronext Live | **no** | Termini: vietati programmi e robot senza permesso scritto. |
 | Banca d'Italia | **no** | Il feed c'è, ma i termini escludono di «trarne qualsivoglia utilità economica». |
 | CONSOB, MEF | **no** | Nessun feed RSS trovato. |
-| `teleborsa` (`https://news.teleborsa.it/NewsFeed.ashx`) | **dubbia**, decide Matteo | Feed offerto per i lettori RSS, «esclusivamente per fini non commerciali»; i termini generali vietano però i «sistemi automatizzati» senza consenso scritto. Meglio chiedere il consenso prima di accenderla. |
+| `teleborsa` (`https://news.teleborsa.it/NewsFeed.ashx`) | **dubbia, resta spenta** | Feed offerto per i lettori RSS, «esclusivamente per fini non commerciali»; i termini generali vietano però i «sistemi automatizzati» senza consenso scritto. Da non accendere senza quel consenso o una decisione di Matteo. |
 | `istat` (`https://www.istat.it/feed/`) | **consentita** | CC BY 4.0, ogni fine, citando la fonte. |
 | `ir:` Banco BPM, Leonardo, Pirelli, Italgas, STMicroelectronics | già nel registro | I comunicati ufficiali dalle società: l'alternativa ai canali regolamentati. |
 
@@ -121,7 +121,8 @@ nessuna migrazione. Verifica fatta il 18/12 con un User-Agent generico e poche r
   seguiti o mercato italiano nel suo insieme, mai i calendari del giorno. Istat: solo gli indicatori economici. Mai voci
   più vecchie di 2 giorni.
 - **Simboli nei testi italiani** (`fontieu.nomi_it`): mai il ticker da solo («AD», «ABI», «DG», «IP»); nomi interi con la
-  maiuscola; eccezioni per i nomi ambigui (Generali, Intesa, Leonardo, Terna, Ferrari, Poste…); la banca che giudica un
+  maiuscola; eccezioni per i nomi ambigui (Generali, Intesa, Leonardo, Terna, Ferrari, Poste…); mai vie, persone con lo stesso cognome o
+  cronache sportive (sponsor, giocatori); la banca che giudica un
   altro titolo non è il soggetto. Le altre lingue tengono `rules.cited`.
 - **Titoli seguiti** (`simboli.seguiti`, per tutte le fonti): senza il limite di 80, che resta per l'elenco del modello, e
   con i simboli europei delle strategie approvate.

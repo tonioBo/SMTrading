@@ -22,7 +22,7 @@ SEGUITI = {
     "ENI.MI": "Eni S.p.A.", "EOAN.DE": "E.ON SE", "G.MI": "Assicurazioni Generali S.p.A.", "HER.MI": "Hera S.p.A.",
     "INGA.AS": "ING Groep N.V.", "INW.MI": "Infrastrutture Wireless Italiane S.p.A.", "IP.MI": "Interpump Group S.p.A.",
     "IRE.MI": "Iren SpA", "ISP.MI": "Intesa Sanpaolo", "LDO.MI": "Leonardo S.p.a.",
-    "MB.MI": "Mediobanca Banca di Credito Finanziario S.p.A.", "PRY.MI": "Prysmian S.p.A.",
+    "MB.MI": "Mediobanca Banca di Credito Finanziario S.p.A.", "PIRC.MI": "Pirelli & C. S.p.A.", "PRY.MI": "Prysmian S.p.A.",
     "PST.MI": "Poste Italiane S.p.A.", "RACE.MI": "Ferrari N.V.", "SAP.DE": "SAP SE", "SIE.DE": "Siemens Aktiengesellschaft",
     "STLAM.MI": "Stellantis N.V.", "STMMI.MI": "STMicroelectronics N.V.", "TIT.MI": "Telecom Italia S.p.A.",
     "TRN.MI": "Terna S.p.A.", "UCG.MI": "UniCredit S.p.A.", "UNI.MI": "Unipol Assicurazioni S.p.A.",
@@ -39,6 +39,8 @@ def test_italian_sources_with_their_terms_and_no_excluded_site():
     assert (t.lingua, t.paese, t.esito_termini, t.filtro, t.fuso) == ("it", "IT", "dubbia", "titoli_o_mercato", "Europe/Rome")
     assert t.ogni_min == 30  # the feed's own <ttl>
     assert "non commerciali" in t.termini and "sistemi automatizzati" in t.termini  # both clauses, for the owner
+    assert t.termini.startswith("NON ACCENDERE senza il consenso scritto di Teleborsa o una decisione di Matteo: i termini "
+                                "generali del sito vietano i sistemi automatizzati")
     assert (i.lingua, i.esito_termini, i.filtro) == ("it", "consentita", "macro_it") and "CC BY 4.0" in i.termini
     for f in fonti.FONTI_BASE:
         assert not any(x in f.url for x in ("ansa.it", "ilsole24ore", "borsaitaliana", "emarketstorage", "1info"))
@@ -240,6 +242,17 @@ DIFFICILI = [  # written for the test: ambiguous words, tickers that are Italian
     ("Sindacato autonomo di polizia Sap: servono più agenti", []),
     ("UNICREDIT E ENI IN RIALZO", ["ENI.MI", "UCG.MI"]),
     ("Reply via mail entro lunedì", []),
+    # found on a fresh sample (Italian Wikinews, 19/12): sponsors and players in match reports, streets, places
+    ("Basket, Serie A maschile: 1ª giornata. Enel Brindisi 88 – 80 referto", []),
+    ("Calcio, Serie B: 22ª giornata. Arbitro: Angelo Cervellera. Koné 13' Ferrari 39'", []),
+    ("Incendio in Via Davide Campari, chiusa Piazza Pirelli", []),
+    ("Giordano Campari campione di pugilato", []),
+    ("Protesta davanti al grattacielo Pirelli; treni fermi a Milano Greco Pirelli", []),
+    ("I resti del tempio dedicato ad Hera", []),
+    ("Piazza Affari, Enel guadagna il 2%", ["ENEL.MI"]),
+    ("«MPs call for minimum drink prices», la Fondazione Mps al Palio", []),
+    ("Garzelli (Acqua & Sap.) vince; i consiglieri nazionali SAP: basta aggressioni agli agenti", []),
+    ("Tra i fornitori Edison, E.on e Hera", ["EOAN.DE", "HER.MI"]),
 ]
 
 

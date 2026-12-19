@@ -8,6 +8,7 @@ adjective, an «intesa» an agreement, «Leonardo» a first name. So here:
 - `NOMI` gives the names the Italian press writes, the phrases around an ambiguous name that are something else
   (`no`: «Stati Generali», «Leonardo da Vinci», «Banca Generali» for G.MI) and, for a name ambiguous by itself, what
   the text must also say (`contesto`);
+- a street, a person with the same surname, a match report (sponsors, players) are not the company;
 - a bank that only judges another title («Mediobanca alza il TP su Seco») is the broker, not the subject;
 - a title not in `NOMI`: the catalog name without legal forms, whole, when long enough to be distinctive.
 
@@ -31,7 +32,7 @@ class Nome:
 
 
 _PERSONE = (r"(?:Alberto|Alessandro|Andrea|Anna|Antonio|Carlo|Chiara|Claudio|Daniele|Davide|Elena|Enzo|Fabio|Federico|"
-            r"Francesca|Francesco|Franco|Giacomo|Giovanni|Giulia|Giuseppe|Laura|Lorenzo|Luca|Luigi|Marco|Maria|Mario|"
+            r"Francesca|Francesco|Franco|Giacomo|Giordano|Giovanni|Giulia|Giuseppe|Laura|Lorenzo|Luca|Luigi|Marco|Maria|Mario|"
             r"Massimo|Matteo|Michele|Paola|Paolo|Piero|Pietro|Riccardo|Roberto|Sara|Simone|Stefano|Vincenzo)")
 _PRIMA_DI_GENERALI = (
     r"(?i:stati|elezioni|elettorali|direttori|direttrici|direzioni|spese|affari|condizioni|consiglieri|segretari|"
@@ -47,9 +48,10 @@ NOMI: dict[str, Nome] = {
     "BAMI.MI": Nome("Banco Bpm|Bpm", r"\d\s?BPM"),
     "BC.MI": Nome("Brunello Cucinelli|Cucinelli"),
     "BMED.MI": Nome("Banca Mediolanum|Mediolanum", "Mediolanum Forum"),
-    "BMPS.MI": Nome("Mps|Monte dei Paschi|Monte Paschi|Montepaschi"),
+    "BMPS.MI": Nome("Mps|Monte dei Paschi|Monte Paschi|Montepaschi",
+                    r"\bMPs\b|Fondazione (?:Mps|MPS|Monte)"),
     "BPE.MI": Nome("Bper"),
-    "CPR.MI": Nome("Campari"),
+    "CPR.MI": Nome("Campari", rf"{_PERSONE} Campari"),
     "DIA.MI": Nome("DiaSorin"),
     "ENEL.MI": Nome("Enel"),
     "ENI.MI": Nome("Eni|Plenitude|Enilive|Versalis", "Eni Aluko"),
@@ -58,7 +60,7 @@ NOMI: dict[str, Nome] = {
     "G.MI": Nome("Assicurazioni Generali|Gruppo Generali|Generali",
                  rf"\b{_PRIMA_DI_GENERALI}\s+Generali|Banca Generali|Generali\s+(?:dell['’]|in pensione|a riposo|"
                  r"russi|ucraini|israeliani|iraniani|americani|statunitensi|cinesi)"),
-    "HER.MI": Nome("Hera", r"(?:[Tt]empio|[Dd]ea) (?:di )?Hera|Hera (?:Lacinia|Argiva)"),
+    "HER.MI": Nome("Hera", r"(?:[Tt]empio|[Dd]ea)(?: \w+)?(?: di| ad?)? Hera|Hera (?:Lacinia|Argiva)"),
     "IG.MI": Nome("Italgas"),
     "INW.MI": Nome("Inwit"),
     "IP.MI": Nome("Interpump"),
@@ -70,7 +72,7 @@ NOMI: dict[str, Nome] = {
     "MB.MI": Nome("Mediobanca", analista=True),
     "MONC.MI": Nome("Moncler"),
     "NEXI.MI": Nome("Nexi"),
-    "PIRC.MI": Nome("Pirelli", r"(?:Grattacielo|Palazzo|Fondazione|[Cc]alendario) Pirelli|Pirelli Hangar"),
+    "PIRC.MI": Nome("Pirelli", rf"(?:[Gg]rattacielo|[Pp]alazzo|Fondazione|[Cc]alendario|Greco) Pirelli|Pirelli Hangar|{_PERSONE} Pirelli"),
     "PRY.MI": Nome("Prysmian"),
     "PST.MI": Nome("Poste Italiane|Poste", r"La Poste|Poste (?:francesi|svizzere|vaticane|spagnole|tedesche|private|le|la|"
                    r"i|gli|sotto|in|a|al|alla|nel|nella|sul|sulla)\b"),
@@ -97,7 +99,7 @@ NOMI: dict[str, Nome] = {
     "CAP.PA": Nome("Capgemini"), "CS.PA": Nome("Axa"), "DB1.DE": Nome("Deutsche Boerse|Deutsche Borse"),
     "DG.PA": Nome("Vinci", "[Dd]a Vinci", r"concession|costruzion|autostrad|aeroport|Parigi|\bCac\b|frances"),
     "DHL.DE": Nome("Dhl"), "DSY.PA": Nome("Dassault Systemes"), "DTE.DE": Nome("Deutsche Telekom"),
-    "EL.PA": Nome("EssilorLuxottica|Luxottica"), "ENGI.PA": Nome("Engie"), "EOAN.DE": Nome(r"E\.ON|E\.On", esatto=True),
+    "EL.PA": Nome("EssilorLuxottica|Luxottica"), "ENGI.PA": Nome("Engie"), "EOAN.DE": Nome(r"E\.ON|E\.On|E\.on", esatto=True),
     "GLE.PA": Nome("Societe Generale|SocGen", analista=True), "IBE.MC": Nome("Iberdrola"), "IFX.DE": Nome("Infineon"),
     "INGA.AS": Nome(r"ING(?! ?\.)", esatto=True, analista=True), "ITX.MC": Nome("Inditex|Zara"),
     "KER.PA": Nome("Kering"), "MBG.DE": Nome("Mercedes-Benz|Mercedes", sport=True),
@@ -105,7 +107,7 @@ NOMI: dict[str, Nome] = {
     "OR.PA": Nome("L['’]Oreal"), "ORA.PA": Nome("Orange", "Orange (?:Wine|County)"), "PHIA.AS": Nome("Philips"),
     "RI.PA": Nome("Pernod"), "RMS.PA": Nome("Hermes"), "RWE.DE": Nome("RWE|Rwe", esatto=True),
     "SAF.PA": Nome("Safran"), "SAN.MC": Nome("Santander", analista=True), "SAN.PA": Nome("Sanofi"),
-    "SAP.DE": Nome("SAP|Sap", esatto=True, no=r"[Ss]indacat\w*[^.]{0,30}\bS(?:AP|ap)\b"),
+    "SAP.DE": Nome("SAP|Sap", esatto=True, no=r"(?:[Ss]indacat|[Cc]onsiglier|[Ss]egretari)\w*[^.]{0,30}\bS(?:AP|ap)\b|Acqua (?:&|e) Sap"),
     "SIE.DE": Nome("Siemens", "Siemens (?:Energy|Healthineers|Gamesa)"), "SU.PA": Nome("Schneider Electric"),
     "TTE.PA": Nome("TotalEnergies|Total Energies"),
 }
@@ -122,6 +124,9 @@ _VERBI = (r"(?:alz|tagli|conferm|riduc|ridott|port|avvi|promuov|promoss|boccia|a
 _GIUDIZIO = (r"(?:\btp\b|target price|prezzo obiettivo|\bgiudizio|raccomandazion|\bcopertura\b|outperform|overweight|"
              r"underperform|\bneutral|\bbuy\b|\bhold\b)")
 _SPORT = re.compile(r"\bF1\b|Formula 1|Gran Premio|\bGP\b|\bpole\b|Leclerc|Hamilton|Vasseur|Antonelli|\bpilot[ai]\b")
+# a match report: the companies in it are sponsors, arenas and players' surnames
+_GARA = re.compile(r"\breferto\b|\bArbitr[oi]:|\bSerie [A-D]\b.{0,40}\bgiornata\b|^(?:Basket|Calcio|Pallavolo|Volley)\b")
+_VIA = rf"\b(?:Via|Viale|Corso|Largo|Piazza|Piazzale)\s+(?:{_PERSONE}\s+)?"
 _FINANZA = re.compile(r"azion|titolo|ricavi|utile|trimestr|Borsa|Piazza Affari|target|immatricolazion|consegne",
                       re.IGNORECASE)
 
@@ -142,6 +147,7 @@ def _trova(testo: str, n: Nome) -> bool:
         return False
     if n.no:
         testo = _blank(testo, n.no)
+    testo = _blank(testo, rf"{_VIA}(?:{n.si})(?!\w)")
     if n.analista:
         testo = _blank(testo, rf"(?<!\w)(?:{n.si})\s+(?:(?:ha|hanno)\s+)?{_VERBI}[^.;]{{0,90}}?{_GIUDIZIO}", re.IGNORECASE)
         testo = _blank(testo, rf"\b(?:secondo|analisti (?:di|da)|esperti di|area studi(?: di)?|report di)\s+(?:{n.si})(?!\w)",
@@ -164,6 +170,8 @@ def _col_mercato(testo: str, symbol: str) -> bool:
 def citato(testo: str, symbol: str, name: str | None) -> bool:
     """True when the Italian text names the instrument."""
     t = rules.fold(testo)
+    if _GARA.search(t):
+        return False
     if _col_mercato(t, symbol):
         return True
     n = NOMI.get(symbol)

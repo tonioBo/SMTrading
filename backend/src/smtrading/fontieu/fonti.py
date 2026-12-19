@@ -56,12 +56,11 @@ FONTI_BASE: tuple[Fonte, ...] = (
           _CNMV_TERMINI, "consentita", emittente_nel_titolo=True),
     Fonte("teleborsa", "Teleborsa — titoli seguiti e mercato italiano", "https://news.teleborsa.it/NewsFeed.ashx",
           "it", "IT",
-          "Da decidere, due clausole che non vanno d'accordo. Pagina «Feed RSS»: i feed sono offerti per i lettori RSS e "
-          "«possono essere usati esclusivamente per fini non commerciali»; ogni altro uso va autorizzato. Termini "
-          "generali: «uso personale e non commerciale» e vietati «web scraping», bot o «sistemi automatizzati per "
-          "estrarre dati» senza consenso scritto. robots.txt non esclude il feed. Prima di accenderla conviene chiedere "
-          "il consenso a Teleborsa. Si tengono solo titolo, link e ora delle notizie sui titoli seguiti o sul mercato "
-          "italiano; una lettura ogni 30 minuti. Verificato 18/12/2026.",
+          "NON ACCENDERE senza il consenso scritto di Teleborsa o una decisione di Matteo: i termini generali del sito "
+          "vietano i sistemi automatizzati che estraggono dati senza consenso scritto («uso personale e non "
+          "commerciale»). La pagina «Feed RSS» offre però i feed per i lettori RSS, «esclusivamente per fini non "
+          "commerciali»; robots.txt non li esclude. Si terrebbero solo titolo, link e ora delle notizie sui titoli "
+          "seguiti o sul mercato italiano; una lettura ogni 30 minuti. Verificato 18/12/2026.",
           "dubbia", filtro="titoli_o_mercato", ogni_min=30, fuso=ROMA),
     Fonte("istat", "Istat — indicatori economici", "https://www.istat.it/feed/", "it", "IT",
           "Note legali Istat: licenza Creative Commons Attribuzione (CC BY 4.0), «per qualsiasi fine, anche "
