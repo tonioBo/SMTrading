@@ -42,7 +42,8 @@ Config (all optional, the portal's «Connettori» page): `base_url`, `model`, `t
 tools/windows/llm/config.yaml.
 
 Hybrid thinking models (HYBRID_THINKING, e.g. Qwen3 14B): every request carries
-`chat_template_kwargs.enable_thinking = false` (llama-swap also starts them with `--reasoning off`); always-reasoning
+`chat_template_kwargs.enable_thinking = false` and `reasoning_effort = none` (llama-swap also starts them with
+`--reasoning off`); always-reasoning
 models (ALWAYS_REASONING: gpt-oss, LFM2.5) get their settings and room for the reasoning; any reasoning left in the
 answer is stripped, whatever the model (`strip_thinking`). `chat_timed` also returns llama-server's `timings`
 (tokens per second) for the evaluation (`newsllm.valuta`)."""
@@ -90,6 +91,8 @@ OTHER_MODELS: dict[str, str] = {
 }
 # Hybrid models whose template turns thinking off with `enable_thinking: false` (llama-swap also starts them with
 # `--reasoning off`). Gemma 4 and Qwen3.5 already default to off, Qwen3/3.6/3.8/4 default to on.
+# Not every SMMesh node runs llama-server: Luca's ignores that switch and reads `reasoning_effort: none` (19/12, gemma
+# spent all its tokens reasoning and answered nothing). The request carries both.
 HYBRID_THINKING = frozenset({"qwen3-14b", "qwen3.5-9b", "gemma-4-12b-it", "gemma-4-26b-a4b-it", "qwen3.6-35b-a3b",
                              "qwen3.8-27b", "qwen3.5-27b", "qwen4-35b-a3b-iq3", "qwen4-35b-a3b-q4"})
 # Models that always reason before answering (no switch in their template): what the request adds, and room for the
@@ -165,7 +168,7 @@ def without_thinking(body: dict[str, Any]) -> dict[str, Any]:
     settings and room for the reasoning; any other model's unchanged."""
     model = body.get("model")
     if model in HYBRID_THINKING:
-        return {**body,
+        return {**body, "reasoning_effort": "none",
                 "chat_template_kwargs": {**(body.get("chat_template_kwargs") or {}), "enable_thinking": False}}
     if model in ALWAYS_REASONING:
         extra = ALWAYS_REASONING[model]

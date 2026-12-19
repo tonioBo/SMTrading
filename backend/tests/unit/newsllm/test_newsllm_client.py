@@ -370,3 +370,18 @@ def test_models_that_spill_onto_the_cpu_use_4_of_the_6_cores():
     assert "qwen3.8-27b" not in spilling  # whole on the GPU since 12/12 (8.3 -> 27.8 tokens/s)
     assert {"qwen3.6-35b-a3b", "qwen3.5-27b", "qwen4-35b-a3b-iq3", "qwen4-35b-a3b-q4",
             "gemma-4-26b-a4b-it", "lfm2.5-24b-a2b"} <= set(spilling)
+
+
+@pytest.mark.parametrize("model", sorted(client.HYBRID_THINKING))
+def test_thinking_is_off_also_on_a_node_that_ignores_the_template_switch(model):
+    """19/12: Luca's node ignored `enable_thinking` and spent every token reasoning: empty answers for the jobs on
+    gemma. `reasoning_effort: none` is what it reads; the PC's node accepts it too."""
+    out = client.without_thinking({"model": model, "max_tokens": 150, "messages": []})
+    assert out["reasoning_effort"] == "none"
+    assert out["chat_template_kwargs"] == {"enable_thinking": False}
+    assert out["max_tokens"] == 150
+
+
+def test_reasoning_effort_is_not_added_to_the_other_models():
+    for model in ("qwen3-4b-instruct-2507", *client.ALWAYS_REASONING):
+        assert "reasoning_effort" not in client.without_thinking({"model": model, "messages": []})
