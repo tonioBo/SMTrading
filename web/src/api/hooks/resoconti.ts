@@ -16,8 +16,6 @@ export interface ResocontoMensile {
   sintesi: {
     risultato_eur: string | null;
     risultato_pct: string | null;
-    costo_agenti_eur: string | null;
-    netto_eur: string | null;
     operazioni_chiuse: number;
   };
   commento: { fonte: "modello" | "frasi fisse" | null; esito: string | null };

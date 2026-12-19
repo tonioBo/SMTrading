@@ -14,7 +14,7 @@ vi.mock("@/api/hooks/resoconti", async (orig) => ({
 
 const R: ResocontoMensile = {
   id: 4, mese: "2026-11", nome: "novembre 2026", parziale: false, fino_al: "2026-11-30", origine: "programma",
-  sintesi: { risultato_eur: "73.55", risultato_pct: "0.87", costo_agenti_eur: "52.72", netto_eur: "20.83", operazioni_chiuse: 7 },
+  sintesi: { risultato_eur: "73.55", risultato_pct: "0.87", operazioni_chiuse: 7 },
   commento: { fonte: "frasi fisse", esito: "nessun modello scelto" }, pdf_bytes: 40000, creato_at: "2026-12-01T06:30:00Z",
 };
 const P: ResocontoMensile = { ...R, id: 5, mese: "2026-12", nome: "dicembre 2026", parziale: true };
@@ -37,6 +37,7 @@ describe("ResocontiMensiliCard", () => {
     const row = screen.getByTestId("resoconto-4");
     expect(row).toHaveTextContent("Novembre 2026");
     expect(row).toHaveTextContent("73,55");
+    expect(document.body).not.toHaveTextContent(/agenti|costo/i);
     expect(within(row).queryByText("parziale")).toBeNull();
     expect(within(row).getByRole("link", { name: "Scarica il resoconto di novembre 2026" }))
       .toHaveAttribute("href", "/api/resoconti-mensili/4/pdf");

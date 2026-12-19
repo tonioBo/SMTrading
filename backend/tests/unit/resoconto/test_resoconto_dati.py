@@ -1,10 +1,9 @@
 from datetime import date, timedelta
-from decimal import Decimal as D
 
 import pytest
 from resoconto_finto import END, START, operazione
 
-from smtrading.resoconto.dati import costi, mese, migliori_peggiori
+from smtrading.resoconto.dati import mese, migliori_peggiori
 
 
 def test_the_month():
@@ -28,12 +27,3 @@ def test_best_and_worst_only_of_the_operations_closed_in_the_month():
     assert (k["chiuse"], k["in_guadagno"], k["in_perdita"], k["senza_valore"]) == (10, 6, 2, 1)
     assert [t["net_pnl_eur"] for t in k["migliori"]] == [9, 5, 4, 3, 2]
     assert [t["net_pnl_eur"] for t in k["peggiori"]] == [-7, -1]  # the worst first; a zero is neither
-
-
-def test_the_result_net_of_the_agents_cost():
-    c = {"cost_usd": D("100.00"), "billed_usd": D("10.00"), "runs": 3, "agents": []}
-    out = costi(c, D("50.00"), D("0.855"))
-    assert (out["cost_eur"], out["billed_eur"]) == (D("85.50"), D("8.55"))
-    assert (out["netto_eur"], out["netto_fatturato_eur"]) == (D("-35.50"), D("41.45"))
-    assert costi(c, D(50), None)["netto_eur"] is None and costi(c, D(50), None)["cost_eur"] is None
-    assert costi(c, None, D(1))["netto_eur"] is None

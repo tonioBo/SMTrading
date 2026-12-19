@@ -76,7 +76,7 @@ def _parziale(d: dict[str, Any]) -> str:
 
 def fatti(d: dict[str, Any]) -> str:
     """One fact per line, with the PDF's formats; a value that is not known is left out."""
-    t, c, g, k = d["total"], d["costi"], d["guasti"], d["chiuse"]
+    t, g, k = d["total"], d["guasti"], d["chiuse"]
     out = [f"Mese: {d['mese'].nome}{_parziale(d)}"]
     if t["change_eur"] is not None:
         out.append(f"Risultato dei conti reali nel mese, senza contare versamenti e prelievi: "
@@ -101,11 +101,6 @@ def fatti(d: dict[str, Any]) -> str:
         if items:
             out.append(f"Operazione {nome}: {items[0]['symbol']}, {signed_money(items[0]['net_pnl_eur'])}")
     out.append(f"Posizioni ancora aperte: {len(d['posizioni'])}")
-    if c["runs"]:
-        out.append(f"Costo degli agenti: {_num(c['cost_usd'])} USD"
-                   + (f", circa {money(c['cost_eur'])}" if c["cost_eur"] is not None else ""))
-        if c["netto_eur"] is not None:
-            out.append(f"Risultato del mese tolto il costo degli agenti: {signed_money(c['netto_eur'])}")
     out.append(f"Ordini rifiutati: {g['rifiuti_totale']}"
                + (f" (motivo più frequente: {g['rifiuti'][0]['motivo']}, {g['rifiuti'][0]['n']})"
                   if g["rifiuti"] else ""))
@@ -116,7 +111,7 @@ def fatti(d: dict[str, Any]) -> str:
 
 def frasi_fisse(d: dict[str, Any]) -> str:
     """The comment without the model: short sentences on the same facts."""
-    t, c, g, k = d["total"], d["costi"], d["guasti"], d["chiuse"]
+    t, g, k = d["total"], d["guasti"], d["chiuse"]
     chi = "Finora nel mese" if d["mese"].parziale else f"A {d['mese'].nome}"
     out = []
     ch = t["change_eur"]
@@ -141,10 +136,6 @@ def frasi_fisse(d: dict[str, Any]) -> str:
                    f"{k['in_perdita']} in perdita.")
     else:
         out.append("Nessuna operazione è stata chiusa.")
-    if c["netto_eur"] is not None and c["runs"]:
-        n = c["netto_eur"]
-        out.append(f"Gli agenti sono costati circa {money(c['cost_eur'])}: tolto questo costo il risultato è "
-                   f"{signed_money(n)}.")
     if g["rifiuti_totale"] or g["blocchi"] or g["fermi"] or g["buchi"]:
         out.append(f"Cosa non è andato: ordini rifiutati {g['rifiuti_totale']}, blocchi delle aperture "
                    f"{len(g['blocchi'])}, fermi d'emergenza {len(g['fermi'])}, interruzioni del sistema "

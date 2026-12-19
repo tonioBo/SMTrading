@@ -168,16 +168,14 @@ class _Mensile(_Writer):
 
     def in_breve(self) -> None:
         d = self.data
-        t, c, k = d["total"], d["costi"], d["chiuse"]
+        t, k = d["total"], d["chiuse"]
         self.heading("In breve: i conti reali")
         if not d["portfolios"]:
             self.empty("Nessun conto reale attivo.")
         self.kpis([("Risultato del mese", signed_money(t["change_eur"])), ("In percentuale", pct(t["return_pct"])),
-                   ("Valore alla fine", money(t["end_eur"])),
                    ("Versati meno prelevati", signed_money(t["flows_eur"]))])
-        self.kpis([("Costo degli agenti", money(c["cost_eur"])),
-                   ("Risultato tolto il costo", signed_money(c["netto_eur"])),
-                   ("Operazioni chiuse", str(k["chiuse"])), ("Posizioni aperte", str(len(d["posizioni"])))])
+        self.kpis([("Valore alla fine", money(t["end_eur"])), ("Operazioni chiuse", str(k["chiuse"])),
+                   ("Posizioni aperte", str(len(d["posizioni"])))])
         com = d.get("commento") or {}
         if com.get("testo"):
             self.text(com["testo"], 9.5, h=5.2)
@@ -248,24 +246,6 @@ class _Mensile(_Writer):
         if len(items) > MAX_RIGHE:
             self.empty(f"Mostrate {MAX_RIGHE} posizioni su {len(items)}.")
 
-    def costo_agenti(self) -> None:
-        d = self.data
-        c = d["costi"]
-        self.heading("Quanto sono costati gli agenti")
-        if not c["agents"]:
-            self.empty("Nessun costo registrato nel mese.")
-            return
-        self.text(f"Valore del lavoro degli agenti: {_num(c['cost_usd'])} USD ({money(c['cost_eur'])}). Di questi, "
-                  f"fatturati a consumo: {_num(c['billed_usd'])} USD ({money(c['billed_eur'])}); il resto è compreso "
-                  "nell'abbonamento, il cui prezzo non è contato qui.", 8.5)
-        self.table(["", "Importo"], [
-            ["Risultato dei conti reali", signed_money(d["total"]["change_eur"])],
-            ["Tolto tutto il valore del lavoro degli agenti", signed_money(c["netto_eur"])],
-            ["Tolta solo la parte fatturata a consumo", signed_money(c["netto_fatturato_eur"])]], [120, 62], "LR")
-        self.table(["Agente", "Costo (USD)", "A consumo (USD)", "Esecuzioni"],
-                   [[a["agent"], _num(a["cost_usd"]), _num(a["billed_usd"]), str(a["runs"])] for a in c["agents"]],
-                   [80, 35, 35, 32], "LRRR")
-
     def guasti(self) -> None:
         g = self.data["guasti"]
         self.heading("Cosa è andato male")
@@ -313,7 +293,6 @@ class _Mensile(_Writer):
             self.conti("I conti reali uno per uno", d["portfolios"], d["total"], "Totale conti reali")
         self.operazioni()
         self.posizioni()
-        self.costo_agenti()
         self.guasti()
         self.simulati()
         return bytes(self.pdf.output())
