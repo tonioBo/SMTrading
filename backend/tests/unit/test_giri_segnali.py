@@ -145,3 +145,19 @@ def test_export_counts_carry_no_new_code():
     assert counts([row], date(2026, 12, 17)) == [{
         "schema": 1, "giorno": "2026-12-17", "agente": "Portfolio Manager", "previsti": 1, "partiti": 0,
         "saltati": 1, "non_decisi": 0, "partiti_per_motivo": {}}]
+
+
+@pytest.mark.parametrize("market,at,soon", [
+    ("NYSE", "2026-12-17T20:05", True),  # 21:05 Rome, close 22:00
+    ("NYSE", "2026-12-17T19:05", False),
+    ("NYSE", "2026-12-24T17:05", True),  # early close 19:00 Rome
+    ("NYSE", "2026-12-24T20:05", False),  # closed
+    ("EURONEXT_PARIS", "2026-12-24T12:05", True),  # early close 14:05 Rome
+    ("EURONEXT_PARIS", "2026-12-17T16:05", True),
+    ("NYSE", "2027-03-16T19:05", True),  # summer time in New York only: close 21:00 Rome, 20:05 run
+    ("OSLO", "2026-12-17T15:05", True),  # close 16:20
+    ("XETRA", "2026-12-24T12:05", False),  # holiday
+    ("CRYPTO", "2026-12-17T20:05", False),
+])
+def test_last_hour(market, at, soon):
+    assert segnali.last_hour(market, datetime.fromisoformat(at).replace(tzinfo=UTC)) is soon

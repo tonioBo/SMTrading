@@ -862,7 +862,7 @@ async def test_app_settings_giri_and_their_export(admin):
     c = admin.client
     got = (await c.get("/api/settings/app")).json()
     assert got["giri_controllati"] == {"on": False, "sempre": {
-        "risk_manager": ["09:00"], "portfolio_manager": ["09:05", "15:35", "22:15"]}, "solo_segnali_nuovi": True}
+        "risk_manager": ["09:00"], "portfolio_manager": ["09:05", "15:35", "17:05", "21:05", "22:15"]}, "solo_segnali_nuovi": True}
     assert got["neurograph_giri"] == {"on": False}
     r = await c.put("/api/settings/app", json={"giri_controllati": {"on": True},
                                                "neurograph_giri": {"on": True}})
@@ -893,6 +893,33 @@ async def test_review_giri_switch_saved_again_keeps_when_it_went_on(admin):
     assert (await c.put("/api/settings/app", json={"giri_controllati": {"on": True}})).status_code == 200
     async with admin.sm() as s:
         assert await giri_since(s) == first
+
+
+async def test_go_live_of_the_pre_close_times(admin):
+    """Matteo 18/12 («non possiamo perdere acquisti o vendite»): the value saved before 18/12 holds its own
+    list, which wins over the default; the PUT of the go-live changes the PM's times only."""
+    from smtrading.giri.settings import SETTINGS_KEY, giri_sempre, giri_since
+    from smtrading.risk.models import AppSetting
+
+    since = "2026-12-16T10:32:05.328640+00:00"
+    async with admin.sm() as s:
+        row = await s.get(AppSetting, SETTINGS_KEY)
+        value = {"on": True, "since": since, "sempre": {
+            "risk_manager": ["09:00"], "portfolio_manager": ["09:05", "15:35", "22:15"]}}
+        if row is None:
+            s.add(AppSetting(key=SETTINGS_KEY, value=value))
+        else:
+            row.value = value
+        await s.commit()
+        assert (await giri_sempre(s))["portfolio_manager"] == ["09:05", "15:35", "22:15"]
+    times = ["09:05", "15:35", "17:05", "21:05", "22:15"]
+    r = await admin.client.put("/api/settings/app", json={
+        "giri_controllati": {"sempre": {"portfolio_manager": times}}})
+    assert r.status_code == 200, r.text
+    assert r.json()["giri_controllati"] == {"on": True, "solo_segnali_nuovi": True, "sempre": {
+        "risk_manager": ["09:00"], "portfolio_manager": times}}
+    async with admin.sm() as s:
+        assert (await giri_since(s)).isoformat() == since
 
 
 async def test_review_always_start_times(admin):

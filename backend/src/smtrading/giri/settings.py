@@ -20,10 +20,12 @@ from smtrading.risk.models import AppSetting
 
 SETTINGS_KEY = "giri_controllati"
 # the «parte sempre» times (Rome HH:MM) per agent role: started without the control, like the first
-# of the day (Matteo 16/12: the PM's 15:35 «Ciclo apertura USA» and 22:15 «Chiusura USA» too).
+# of the day (Matteo 16/12: the PM's 15:35 «Ciclo apertura USA» and 22:15 «Chiusura USA» too;
+# 18/12: 17:05 «Pre-chiusura UE» and 21:05 «Pre-chiusura USA», where it buys and sells: no purchase or sale may be
+# lost to save a run).
 # Stored as `sempre` in the switch's value; absent → this default.
 DEFAULT_SEMPRE: dict[str, list[str]] = {
-    "risk_manager": ["09:00"], "portfolio_manager": ["09:05", "15:35", "22:15"]}
+    "risk_manager": ["09:00"], "portfolio_manager": ["09:05", "15:35", "17:05", "21:05", "22:15"]}
 _HHMM = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
 
 

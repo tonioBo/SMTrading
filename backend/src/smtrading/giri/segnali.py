@@ -16,7 +16,11 @@ A seen signal is new again (`why_new`) when:
   the price of the run that saw it: the standard deviation of the last DEVIATION_DAYS daily returns, from the
   daily bars in the database (`bars_1d`): no provider, model or Sestante call. The ATR was left out: it also
   holds each day's range, so it is wider and would skip more;
-- the Rome day is another one (only the same day's runs are read).
+- the Rome day is another one (only the same day's runs are read);
+- its market closes within the hour (`last_hour`): the PM proposes its entries in the last hour before the close of
+  the day, whatever it saw before (its instructions, «Finestra pre-chiusura»). On most days those are the 17:05 and
+  21:05 runs, which always start; on a half day (24/12: New York closes at 19:00 Rome, Paris at 14:05) and in the
+  weeks when only one side has changed the clocks it is an hourly one.
 Anything missing (price, deviation, places, a row written before these fields) → new."""
 
 import statistics
@@ -33,9 +37,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.giri.routines import TZ
 from smtrading.giri.vista import execution_failed, execution_of
+from smtrading.instruments.market_hours import CALENDARS, local_date, session_on
+from smtrading.instruments.models import Instrument
 
 DEVIATION_DAYS = 20
 BARS_MAX_AGE = timedelta(days=7)  # the last daily bar: a long weekend, not a symbol no longer followed
+LAST_HOUR = timedelta(hours=1)
 JUMP = Decimal("0.2")  # a daily return beyond it is a split or a seam between providers, or makes σ useless
 
 
@@ -90,6 +97,19 @@ def why_new(seen: Seen | None, price: Decimal | None, occupied: Iterable[str] | 
     if seen.price is None or price is None or deviation is None or deviation <= 0:
         return "dati mancanti"
     return "prezzo mosso" if abs(price / seen.price - 1) > deviation else None
+
+
+def last_hour(market: str, now: datetime) -> bool:
+    """Whether `market` is open and closes within the hour (never for crypto and currencies)."""
+    if market not in CALENDARS:
+        return False
+    session = session_on(market, local_date(market, now))
+    return session is not None and session[0] <= now < session[1] <= now + LAST_HOUR
+
+
+async def markets(session: AsyncSession, symbols: Iterable[str]) -> dict[str, str]:
+    rows = await session.execute(select(Instrument.symbol, Instrument.market).where(Instrument.symbol.in_(set(symbols))))
+    return {symbol: market for symbol, market in rows.all()}
 
 
 def expected_deviation(closes: list[tuple[date, Decimal]], today: date) -> Decimal | None:

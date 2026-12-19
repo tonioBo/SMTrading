@@ -22,7 +22,7 @@ restart or a second worker never decides twice:
    reason `recupero`, tried again while less than RECOVER old); the others → `perso` (revisione
    16/12);
 5. a «parte sempre» time of the switch's setting (`giri.settings.DEFAULT_SEMPRE`: RM 09:00, PM
-   09:05, 15:35, 22:15) starts without the control (`orario_fisso`);
+   09:05, 15:35, 17:05, 21:05, 22:15) starts without the control (`orario_fisso`);
 6. a started fire whose Paperclip execution (the reader's fresh copy) ended cancelled or blocked
    becomes `fallito`: not a run done, so the next control reads from the run before it and the
    next fire of a day with no run done is the first of the day.

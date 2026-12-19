@@ -30,7 +30,7 @@ export function TelegramExtrasSection({
   watchdog?: HandoffWatchdog;
   sentinel?: { on: boolean };
   report?: WeeklyReportPdf;
-  giri?: { on: boolean; solo_segnali_nuovi?: boolean };
+  giri?: { on: boolean; sempre?: Record<string, string[]>; solo_segnali_nuovi?: boolean };
   giriExport?: { on: boolean };
 }) {
   const admin = useIsAdmin();
@@ -38,6 +38,7 @@ export function TelegramExtrasSection({
   const [pct, setPct] = useState(goal.pct);
   const [at, setAt] = useState(preopen.at);
   const saved = () => toast.success("Impostazione salvata");
+  const pmAlways = (giri?.sempre?.portfolio_manager ?? ["09:05", "15:35", "17:05", "21:05", "22:15"]).join(", ");
   const cleanPct = pct.trim().replace(",", ".");
   return (
     <Card className="mt-6">
@@ -172,7 +173,8 @@ export function TelegramExtrasSection({
             <p className="text-muted">
               Acceso: agli orari dei loro giri SMTrading controlla, senza modello, limiti, blocchi, stop, differenze col broker, segnali delle
               strategie, notizie gravi sui titoli tenuti e ingressi in attesa; se non c&apos;è niente il giro è saltato e il motivo resta
-              registrato. Il primo giro del giorno e i giri del Portfolio Manager delle 15:35 e delle 22:15 partono sempre; nel dubbio il giro parte. Va acceso solo con i trigger a orario di quelle
+              registrato. Il primo giro del giorno e i giri a orario fisso (per il Portfolio Manager{" "}
+              {pmAlways}) partono sempre; nel dubbio il giro parte. Va acceso solo con i trigger a orario di quelle
               routine spenti in Paperclip. Spento: i giri partono come prima, da Paperclip.
             </p>
             <label className="flex items-center gap-2">
@@ -187,7 +189,8 @@ export function TelegramExtrasSection({
             </label>
             <p className="text-muted">
               Un segnale già visto in un giro di oggi torna nuovo se si libera un posto nel portafoglio o se il prezzo si muove più di una
-              deviazione giornaliera (ultime 20 sedute). Spento: ogni segnale d&apos;ingresso fa partire il giro, ogni ora.
+              deviazione giornaliera (ultime 20 sedute), e conta sempre nell&apos;ultima ora prima della chiusura della sua borsa, quando si
+              compra. Le uscite fanno sempre partire il giro. Spento: ogni segnale d&apos;ingresso fa partire il giro, ogni ora.
             </p>
             {giriExport && (
               <label className="flex items-center gap-2">

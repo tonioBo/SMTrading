@@ -432,6 +432,21 @@ async def test_review_always_start_times_are_a_setting(world):
     assert [g for g in await rows(sm) if g.routine_id == RM][-1].perche == "orario_fisso"
 
 
+async def test_pm_pre_close_runs_always_start_by_default(world):
+    """Matteo 18/12: 17:05 «Pre-chiusura UE» and 21:05 «Pre-chiusura USA», where the PM buys and sells, start
+    without the control (fresh quiet signals)."""
+    sm, redis, p = world
+    eu, usa = "acc489b5-25e0-4f8c-b35c-b8bf4498d132", "ea882e1e-02c1-4888-ab1a-fe4461cff212"
+    j, clock = job(sm, redis, FakeRunner(), AT_0905 + timedelta(seconds=10), only={PM_MORNING, eu, usa})
+    assert await j.tick() == [(PM_MORNING, "partito")]
+    for at, rid in ((AT_0905 + timedelta(hours=8), eu), (AT_0905 + timedelta(hours=12), usa)):
+        await redis.set(CACHE_KEY, json.dumps(_signals(p.id, entry=False, as_of=at)), ex=KEEP_S)
+        clock["now"] = at + timedelta(seconds=10)
+        assert (rid, "partito") in await j.tick(), at
+        [giro] = [g for g in await rows(sm) if g.routine_id == rid and g.fire_at == at]
+        assert giro.perche == "orario_fisso"
+
+
 async def test_review_pm_1535_and_2215_always_start_by_default(world):
     """Matteo 16/12: the PM's 15:35 «Ciclo apertura USA» and 22:15 «Chiusura USA» start without the
     control, like the first of the day (fresh quiet signals: the hourly 15:05 is skipped)."""

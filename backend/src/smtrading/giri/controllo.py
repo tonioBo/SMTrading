@@ -339,11 +339,14 @@ async def read_facts(session: AsyncSession, redis, router, agent_id: uuid.UUID, 
         places = await segnali.occupied_places(session, pids)
         f.entry_info = {key: {"prezzo": str(price) if price is not None else None} for key, _, _, price in entries}
         f.places = places
+        market = await segnali.markets(session, [symbol for _, _, symbol, _ in entries])
         fresh, seen_at = [], {}
         for key, label, symbol, price in entries:
             seen = (seen_entries or {}).get(key)
             deviation = await segnali.read_deviation(session, symbol, now) if seen is not None else None
-            if segnali.why_new(seen, price, places.get(key.split(":", 1)[0]), deviation) is None:
+            # an unknown market: whether it is the hour to buy cannot be told, the signal counts
+            buying = symbol not in market or segnali.last_hour(market[symbol], now)
+            if not buying and segnali.why_new(seen, price, places.get(key.split(":", 1)[0]), deviation) is None:
                 seen_at.setdefault(seen.at, []).append(label)
             else:
                 fresh.append(label)

@@ -99,7 +99,7 @@ class Day:
         self.clock["now"] = fire + S10
         if read:
             await self.executions_read(self.clock["now"])
-        [(rid, esito)] = await self.job.tick()
+        [(rid, esito)] = [x for x in await self.job.tick() if x[1] != "perso"]
         if esito == "partito" and status:
             self.executions.append({"routine_id": rid, "created_at": (fire + 2 * S10).isoformat(), "status": status,
                                     "closed_at": (fire + 6 * S10).isoformat(), "identifier": "SAN-1"})
@@ -274,3 +274,20 @@ async def test_switched_off_the_same_signal_starts_every_hour(day):
     esito, g = await day.at(AT_1005 + H)
     assert esito == "partito" and g.motivi[0]["codice"] == "ingresso"
     assert set(g.controlli) == {"segnali_ingresso", "notizie", "segnali_del", "sezioni_fallite"}
+
+
+async def test_the_last_hour_before_an_early_close_starts(day):
+    """24/12: New York closes at 19:00 Rome, so the PM's window to buy is the 18:05 run, not the 21:05 one:
+    the signal seen at 16:05 starts it. On 23/12 (close at 22:00) the same 18:05 run is skipped."""
+    async with day.sm() as s:
+        bars = [Bar(ts=datetime(2026, 12, 16 + i, 5, tzinfo=UTC), open=Decimal(100), high=Decimal(102),
+                    low=Decimal(99), close=Decimal(100 + i % 2), volume=Decimal(1)) for i in range(7)]
+        await store.write_bars(s, "1d", store.bar_rows("AAPL", "alpaca", bars))
+        await s.commit()
+    for days, esito in ((7, "saltato"), (8, "partito")):
+        morning = AT_0905 + timedelta(days=days)
+        assert (await day.at(morning))[0] == "partito"
+        assert (await day.at(morning + 7 * H))[0] == "partito"  # 16:05: seen
+        got, g = await day.at(morning + 9 * H)  # 18:05
+        assert got == esito, g.motivi
+    assert [m["codice"] for m in g.motivi] == ["ingresso"]

@@ -225,6 +225,12 @@ describe("Settings", () => {
     await waitFor(() => expect(tzPuts).toEqual([{ giri_controllati: { solo_segnali_nuovi: false } }]));
   });
 
+  it("shows the saved always-start times of the Portfolio Manager", async () => {
+    stored = { ...extras(), giri_controllati: { on: true, sempre: { portfolio_manager: ["09:05", "17:05", "21:05"] } } };
+    renderApp("/impostazioni");
+    expect(await screen.findByText(/per il Portfolio Manager 09:05, 17:05, 21:05\) partono sempre/)).toBeInTheDocument();
+  });
+
   it("saves the weekly PDF report's day and time and turns it off", async () => {
     const user = userEvent.setup();
     renderApp("/impostazioni");
