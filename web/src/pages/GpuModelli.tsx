@@ -66,6 +66,11 @@ const JOBS: Record<GpuJob, { label: string; what: string }> = {
     what: "Il nuovo modello traduce i titoli delle prossime notizie; quelli già tradotti restano. Conviene lo stesso "
       + "modello della classificazione: niente cambio di modello sulla scheda. Senza modello il lavoro non fa nulla.",
   },
+  resoconto_mensile: {
+    label: "Resoconto mensile",
+    what: "Il nuovo modello scrive il commento dei prossimi resoconti; quelli già pronti restano. Ogni numero viene "
+      + "controllato. Senza modello il resoconto esce lo stesso, con frasi fisse.",
+  },
   dati_macro: {
     label: "Dati macro rispetto alle attese",
     what: "Il nuovo modello legge le notizie dei prossimi dati macro. Senza modello il lavoro non fa nulla.",

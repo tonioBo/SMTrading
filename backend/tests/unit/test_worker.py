@@ -997,10 +997,10 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
                  "StoricoJob", "StoricoDatiJob", "NeurographStoricoJob", "LiquidityJob",
                  "LabNightly", "LabSnapshotJob", "NewsLlmJob", "FontiEuJob", "RiassuntiJob", "DocumentiJob", "PodcastJob",
                  "UmoreJob", "PrimaDeiContiJob", "ConferenceCallJob", "InformazioniJob", "SensoriPcJob", "RicercaJob",
-                 "LabProveJob", "ProtezioneJob", "TraduzioniJob"):
+                 "LabProveJob", "ProtezioneJob", "TraduzioniJob", "ResocontoMensileJob"):
         monkeypatch.setattr(worker, name, job(name))
     await asyncio.wait_for(worker.run(), 2)
-    assert before == [[], 37]  # 18/12: protezione dei testi, traduzione notizie; 15/12: «twins» and «twins recap» retired; 16/12: «giri» (E19) + informazioni
+    assert before == [[], 38]  # 19/12: resoconto mensile; 18/12: protezione dei testi, traduzione notizie; 15/12: «twins» and «twins recap» retired; 16/12: «giri» (E19) + informazioni
     assert sorted(started) == ["ConferenceCallJob", "DocumentiJob", "FontiEuJob", "GiriJob", "GoalAlerts",
                                "HandoffWatchdog",
                                "InformazioniJob", "IntradayJob", "LabNightly", "LabProveJob", "LabSnapshotJob",
@@ -1009,7 +1009,7 @@ async def test_run_holds_the_alerting_jobs_behind_the_gate(monkeypatch):
                                "NeurographExportJob", "NeurographPortfolioJob",
                                "NeurographRaccoltaJob", "NeurographStoricoJob", "NewsLlmJob", "PersonalAlerts",
                                "PlanCloser", "PodcastJob", "PreopenCheck", "PrimaDeiContiJob", "ProtectionAlarm",
-                               "ProtezioneJob", "ReconciliationJob", "RiassuntiJob", "RicercaJob", "ScreenerJob", "SensoriPcJob", "StoricoDatiJob",
+                               "ProtezioneJob", "ReconciliationJob", "ResocontoMensileJob", "RiassuntiJob", "RicercaJob", "ScreenerJob", "SensoriPcJob", "StoricoDatiJob",
                                "StoricoJob", "SystemSentinel", "TradabilityRefresher", "TraduzioniJob", "UmoreJob",
                                "WeeklyReport"]
 

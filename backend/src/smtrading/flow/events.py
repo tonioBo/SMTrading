@@ -131,7 +131,7 @@ def _cap(symbol: str | None) -> str | None:
 # the category of a system message, in plain Italian (unknown: the category itself)
 TELEGRAM_CATEGORY_IT = {
     "event": "avviso", "digest": "riepilogo", "daily": "riepilogo del giorno",
-    "weekly": "riepilogo settimanale", "system": "messaggio di sistema", "test": "prova",
+    "weekly": "riepilogo settimanale", "monthly": "resoconto mensile", "system": "messaggio di sistema", "test": "prova",
     "live": "conto reale", "agent": "messaggio",
 }
 
@@ -465,6 +465,7 @@ GPU_TURN_ROUTES: dict[str, tuple[list[str], str | None, str | None]] = {
     "traduzione_notizie": (["sp", "regista", "gpu", "sp"], "titoli delle notizie", "titoli in italiano"),
     "prima_dei_conti": (["px", "regista", "gpu", "db"], "calendario dei conti", _GPU_CARDS),
     "podcast": (["db", "regista", "gpu"], "fatti della giornata", None),
+    "resoconto_mensile": (["db", "regista", "gpu", "db"], "numeri del mese", "commento del resoconto"),
     "chat": (["regista", "gpu"], None, None),
     GPU_OTHER: (["regista", "gpu"], None, None),
     GPU_BENCH: (["regista", "gpu"], None, None),

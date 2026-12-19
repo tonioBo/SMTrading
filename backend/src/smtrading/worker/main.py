@@ -63,6 +63,7 @@ from smtrading.positions.protection import ProtectionAlarm
 from smtrading.primadeiconti.job import PrimaDeiContiJob
 from smtrading.protezione.job import ProtezioneJob
 from smtrading.reconciliation.job import ReconciliationJob
+from smtrading.resoconto.job import ResocontoMensileJob
 from smtrading.ricerca.lavoro import RicercaJob
 from smtrading.sensoripc.job import SensoriPcJob
 from smtrading.sentinel import errorlog
@@ -445,6 +446,8 @@ async def run() -> None:
                         gate, lambda: ProtezioneJob(sessionmaker).run()))),
                     tg.create_task(supervise("traduzione notizie", lambda: gated(
                         gate, lambda: TraduzioniJob(sessionmaker, redis).run()))),
+                    tg.create_task(supervise("resoconto mensile", lambda: gated(
+                        gate, lambda: ResocontoMensileJob(sessionmaker, redis, router).run()))),
                     tg.create_task(supervise("informazioni", lambda: gated(
                         gate, lambda: InformazioniJob(sessionmaker, redis).run()))),
                     tg.create_task(supervise("sensori pc", lambda: gated(

@@ -136,6 +136,7 @@ LABELS: dict[str, str] = {
     "system.gpu_models": "Elaborazioni GPU: modello di un lavoro",
     "system.gpu_fonti_eu": "Elaborazioni GPU: fonti europee",
     "system.podcast_generate": "Podcast: episodio generato a richiesta",
+    "system.monthly_report": "Resoconto mensile preparato a richiesta",
     "system.conference_call": "Conference call: richiesta di trascrizione e riassunto",
     "system.conference_call_settings": "Conference call: impostazioni",
     "markets.auto_add": "Aggiunta automatica strumenti",
@@ -331,6 +332,7 @@ ROUTE_ACTIONS: dict[tuple[str, str], str] = {
     ("PUT", "/api/elaborazioni-gpu/modelli"): "system.gpu_models",
     ("PUT", "/api/elaborazioni-gpu/fonti-eu"): "system.gpu_fonti_eu",
     ("POST", "/api/podcast/{edizione}/genera"): "system.podcast_generate",
+    ("POST", "/api/resoconti-mensili/genera"): "system.monthly_report",
     ("POST", "/api/conference-call"): "system.conference_call",
     ("PUT", "/api/conference-call/impostazioni"): "system.conference_call_settings",
 }

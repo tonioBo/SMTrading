@@ -50,6 +50,7 @@ const CATEGORY: Record<string, string> = {
   digest: "Digest delle 07:00",
   daily: "Riepilogo giornaliero",
   weekly: "Riepilogo settimanale",
+  monthly: "Resoconto mensile",
   agent: "Agente",
   test: "Prova",
   live: "Denaro reale",
