@@ -17,6 +17,7 @@ const Agents = lazyPage(() => import("@/pages/Agents"));
 const AutoRules = lazyPage(() => import("@/pages/AutoRules"));
 const Brokers = lazyPage(() => import("@/pages/Brokers"));
 const Campaigns = lazyPage(() => import("@/pages/Campaigns"));
+const Commercialista = lazyPage(() => import("@/pages/Commercialista"));
 const Connectors = lazyPage(() => import("@/pages/Connectors"));
 const Fees = lazyPage(() => import("@/pages/Fees"));
 const Goals = lazyPage(() => import("@/pages/Goals"));
@@ -48,7 +49,7 @@ const TradeJournal = lazyPage(() => import("@/pages/TradeJournal"));
 const TvDisplay = lazyPage(() => import("@/pages/TvDisplay"));
 const TvScreens = lazyPage(() => import("@/pages/TvScreens"));
 
-const LAZY_PAGES = [ActivityLog, AgentDetail, AgentCosts, AgentResults, AgentDocs, Agents, AutoRules, Brokers, Campaigns, Connectors, Fees, Goals, LiveAudit, CashMovements, Markets, McpLog, NeurographLab, FlowRiver, ElaborazioniGpu, Decisions, Notifications, PortfolioDetail, Portfolios, Reconciliation, Positions, Risk, Roadmap, Sperimentatore, RicercaNotturna, LavoriNotturni, SensoriPc, Settings, Signals, Strategies, SystemHealth, TradeDetail, TradeJournal, TvDisplay, TvScreens];
+const LAZY_PAGES = [ActivityLog, AgentDetail, AgentCosts, AgentResults, AgentDocs, Agents, AutoRules, Brokers, Campaigns, Commercialista, Connectors, Fees, Goals, LiveAudit, CashMovements, Markets, McpLog, NeurographLab, FlowRiver, ElaborazioniGpu, Decisions, Notifications, PortfolioDetail, Portfolios, Reconciliation, Positions, Risk, Roadmap, Sperimentatore, RicercaNotturna, LavoriNotturni, SensoriPc, Settings, Signals, Strategies, SystemHealth, TradeDetail, TradeJournal, TvDisplay, TvScreens];
 
 export const routes: RouteObject[] = [
   { path: "/login", element: <Login />, errorElement: <RouteError /> },
@@ -82,6 +83,7 @@ export const routes: RouteObject[] = [
           { path: "lavori-notturni", element: <LavoriNotturni /> },
           { path: "istruzioni-agenti", element: <AgentDocs /> },
           { path: "commissioni", element: <Fees /> },
+          { path: "commercialista", element: <Commercialista /> },
           { path: "rischio", element: <Risk /> },
           { path: "connettori", element: <Connectors /> },
           { path: "broker", element: <Brokers /> },

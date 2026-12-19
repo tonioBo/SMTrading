@@ -58,7 +58,7 @@ describe("Layout", () => {
     // «Oggi» and «Conti e rischio» start open, the others closed; their headings open them
     expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([
       "Dashboard", "Portafogli", "Segnali", "Posizioni", "Diario operazioni",
-      "Broker", "Riconciliazione", "Movimenti dei conti reali", "Rischio e margine", "Commissioni",
+      "Broker", "Riconciliazione", "Movimenti dei conti reali", "Rischio e margine", "Commissioni", "Commercialista",
     ]);
     for (const name of ["Strategie e ricerca", "Agenti", "Dati e modelli", "Sistema"]) {
       const heading = within(nav).getByRole("button", { name });
@@ -81,6 +81,7 @@ describe("Layout", () => {
       "Movimenti dei conti reali",
       "Rischio e margine",
       "Commissioni",
+      "Commercialista",
       "Strategie",
       "Obiettivi",
       "Campagne",

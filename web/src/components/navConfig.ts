@@ -11,6 +11,7 @@ import {
   CircleDollarSign,
   Compass,
   Cpu,
+  FileSpreadsheet,
   FileText,
   Flag,
   FlaskConical,
@@ -76,6 +77,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: "/movimenti-conti-reali", label: "Movimenti dei conti reali", icon: Banknote },
       { to: "/rischio", label: "Rischio e margine", icon: Gauge },
       { to: "/commissioni", label: "Commissioni", icon: Percent },
+      { to: "/commercialista", label: "Commercialista", icon: FileSpreadsheet, adminOnly: true },
     ],
   },
   {
