@@ -25,15 +25,18 @@ async def strumento(s, symbol, nome, valuta="USD", settore="Industria"):
         await s.flush()
 
 
-async def eseguito(s, pid, symbol, lato, q, p, quando, fee="0"):
-    o = Order(portfolio_id=pid, symbol=symbol, side=OrderSide(lato), type=OrderType.market, qty=D(q),
+async def eseguito(s, pid, symbol, lato, q, p, quando, fee="0", source="broker", link_id=None):
+    """Su un conto vero, salvo `source="sim"`; senza `link_id` è quello del portafoglio."""
+    if link_id is None and source == "broker":
+        link_id = (await s.get(Portfolio, pid)).broker_link_id
+    o = Order(broker_link_id=link_id, portfolio_id=pid, symbol=symbol, side=OrderSide(lato), type=OrderType.market, qty=D(q),
               status=OrderStatus.filled, source="agent")
     h = hashlib.sha256(uuid.uuid4().bytes).hexdigest()
     j = Journal(type=JournalType.TRADE, author_type="system", prev_hash=h, hash=hashlib.sha256(h.encode()).hexdigest())
     s.add_all([o, j])
     await s.flush()
     f = Fill(order_id=o.id, portfolio_id=pid, symbol=symbol, side=OrderSide(lato), qty=D(q), price=D(p), fee_amount=D(fee),
-             fee_currency="USD", journal_id=j.id, created_at=quando, source="broker")
+             fee_currency="USD", journal_id=j.id, created_at=quando, source=source)
     s.add(f)
     await s.flush()
     return f
@@ -54,7 +57,7 @@ async def conto_alpaca(s, nome="Alpaca Prova real"):
     await s.flush()
     await link_real_money(s, p.id, name=nome)
     link = await s.get(BrokerLink, p.broker_link_id)
-    link.last_account_snapshot = {"currency": "USD", "cash_available": "999.98"}
+    link.last_account_snapshot = {"currency": "USD", "cash_available": "999.98", "reconciled_at": "2026-04-01T12:00:00+00:00"}
     link.last_snapshot_at = datetime(2026, 4, 1, 12, tzinfo=UTC)
     # le 2 di notte UTC del 5 marzo sono ancora il 4 a New York
     await eseguito(s, p.id, "FINTA", "buy", 2, 10, datetime(2026, 3, 3, 15, tzinfo=UTC))

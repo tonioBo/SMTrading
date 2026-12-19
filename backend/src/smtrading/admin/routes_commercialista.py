@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, Response
 
 from smtrading.admin.auth import DbSession, require_admin
 from smtrading.commercialista import cambi, dati, excel, pdf
-from smtrading.commercialista.motore import Fascicolo, calcola, fine_dati
+from smtrading.commercialista.motore import Fascicolo, calcola, fine_dati, ultimo_anno
 from smtrading.commercialista.regole import DOMANDE, modello
 from smtrading.commercialista.riquadri import (
     PROMEMORIA,
@@ -45,7 +45,9 @@ def _oggi() -> date:
 
 
 def _anni(primo: int | None, oggi: date) -> list[int]:
-    return list(range(oggi.year, (primo or oggi.year) - 1, -1))
+    """Gli anni di cui c'è almeno un giorno finito: il 1° gennaio l'anno nuovo non c'è ancora."""
+    ultimo = ultimo_anno(oggi)
+    return list(range(ultimo, min(primo or ultimo, ultimo) - 1, -1))
 
 
 async def _fascicolo(session: DbSession, portfolio_id: UUID, anno: int) -> Fascicolo:

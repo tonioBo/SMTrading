@@ -85,4 +85,9 @@ DOMANDE = (
     Domanda("Dividendi USA: si può recuperare la ritenuta estera? Le istruzioni chiedono il lordo ed escludono la "
             "tassazione ordinaria.",
             "Dividendo lordo e nessun recupero della ritenuta."),
+    Domanda("Quadro W / RW: il cambio medio di quale mese? Qui quello dell'ultimo mese, anche per i titoli già venduti.",
+            "Titoli: il cambio medio dell'ultimo mese del fascicolo (dicembre ad anno chiuso); il valore iniziale di quelli "
+            "già posseduti a Capodanno usa il dicembre prima. Liquidità iniziale: il mese di apertura."),
+    Domanda("ETF USA, colonna 14 del quadro W / RW: quale codice? Qui 1, ma il 730 lo scrive per il rigo D4, non D2.",
+            "Codice 1, oppure 4 se ci sono più quadri (istruzioni 730 pag. 118)."),
 )

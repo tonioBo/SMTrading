@@ -49,7 +49,7 @@ async def test_every_admin_sees_every_dossier(env, conto):
     assert {v["voce"]: v["importo"] for v in f["in_breve"]}["Vendite"] == "16,00 €"
     assert [x["valore"] for x in f["riquadri"] if x["rigo"] == "T11"] == ["16", "8"]
     assert {c["nome"]: c["esito"] for c in f["controlli"]}["Cassa"] == "ok"
-    assert len(f["domande"]) == 8 and all(d["regola"] for d in f["domande"]) and f["mancano"] and f["regole"]
+    assert len(f["domande"]) == 10 and all(d["regola"] for d in f["domande"]) and f["mancano"] and f["regole"]
 
 
 async def test_a_viewer_and_an_anonymous_see_nothing(env, conto):
@@ -120,3 +120,11 @@ async def test_without_the_ecb_the_page_still_answers_and_says_it(env, conto, mo
     f = (await c.get(f"{BASE}/{conto}/2026")).json()
     assert f["bloccato"] and any("cambio" in x for x in f["mancano"])
     assert io.BytesIO((await c.post(f"{BASE}/{conto}/2026/pdf")).content).read(4) == b"%PDF"
+
+
+async def test_on_new_years_day_the_page_offers_the_year_just_closed(env, conto, monkeypatch):
+    monkeypatch.setattr(rotte, "_oggi", lambda: date(2027, 1, 1))
+    c = await env.client((await env.add_user("admin"))[0])
+    assert (await c.get(BASE)).json()["conti"][0]["anni"] == [2026]
+    assert (await c.get(f"{BASE}/{conto}/2027")).status_code == 404
+    assert (await c.get(f"{BASE}/{conto}/2026")).json()["fine"] == "2026-12-31"

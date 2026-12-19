@@ -1,12 +1,17 @@
 """Tipo, ISIN e Paese di un titolo, per scegliere il riquadro. Nulla è indovinato: un titolo che l'anagrafica non
 descrive bene resta `DA_CHIARIRE` e il fascicolo esce parziale."""
 
+import re
 from dataclasses import dataclass
 
 AZIONE = "Azione"
 ETF_UCITS = "ETF UCITS"
 ETF_USA = "ETF USA (non UCITS)"
 DA_CHIARIRE = "da chiarire"
+
+# i fondi chiusi americani stanno nell'anagrafica con il settore «Finanza», come le banche
+_FONDO = re.compile(r"\b(fund|funds|trust)\b", re.IGNORECASE)
+_NON_FONDO = re.compile(r"\b(corporation|corp|bancorp|bank|realty|property|properties|mortgage)\b", re.IGNORECASE)
 
 # dati pubblici (justETF, 19/12/2026): da confermare sull'estratto conto
 ISIN = {"XDWH.DE": "IE00BM67HK77", "XDWS.DE": "IE00BM67HN09"}
@@ -38,7 +43,8 @@ def classifica(symbol: str, nome: str, classe: str, settore: str | None) -> Tito
     if classe not in ("us_equity", "eu_equity") or not settore:
         tipo = DA_CHIARIRE
     elif settore != "ETF":
-        tipo = AZIONE
+        fondo = settore == "Finanza" and _FONDO.search(nome) and not _NON_FONDO.search(nome)
+        tipo = DA_CHIARIRE if fondo else AZIONE
     elif "UCITS" in nome.upper():
         tipo = ETF_UCITS
     else:

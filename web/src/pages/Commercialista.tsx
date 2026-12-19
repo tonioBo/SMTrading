@@ -92,7 +92,7 @@ function Contenuto({ f }: { f: Fascicolo }) {
         f.mancano.length > 0 && <Sezione titolo="Che cosa manca">{mancano}</Sezione>
       ) : (
         <div role="alert" className="space-y-2 rounded-lg border border-loss p-4">
-          <p className="font-semibold text-loss">{f.quadra ? "Parziale: una vendita non si può calcolare" : "Parziale, non quadra"}</p>
+          <p className="font-semibold text-loss">{f.quadra ? "Parziale: le vendite non si possono calcolare" : "Parziale, non quadra"}</p>
           <p className="text-sm">I numeri qui sotto non bastano per la dichiarazione. Manca:</p>
           {mancano}
         </div>

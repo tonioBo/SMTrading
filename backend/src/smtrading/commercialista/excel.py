@@ -7,7 +7,7 @@ from decimal import Decimal
 import xlsxwriter
 
 from smtrading.commercialista.cambi import MESI
-from smtrading.commercialista.motore import Fascicolo, Vendita
+from smtrading.commercialista.motore import Fascicolo, Vendita, giorni_anno
 from smtrading.commercialista.regole import DOMANDE, modello
 from smtrading.commercialista.riquadri import PROMEMORIA, quadratura, riquadri, titolo_dati
 
@@ -72,7 +72,9 @@ class _Libro:
             w.write_formula(i, 16, f"=O{r}-P{r}", self.n2, float(x.risultato))
         ultima = 3 + len(vendite)
         w.write(ultima, 0, "Totale", self.gr)
-        if vendite:
+        if self.f.bloccato:
+            self.riga(w, ultima, [("manca", self.gr)] * 4, 13)
+        elif vendite:
             for col, v, formato in (("N", sum(x.fee_acquisto + x.fee_vendita for x in vendite), self.b4),
                                     ("O", sum(x.incasso for x in vendite), self.b2), ("P", sum(x.costo for x in vendite), self.b2),
                                     ("Q", sum(x.risultato for x in vendite), self.b2)):
@@ -116,8 +118,7 @@ def crea(f: Fascicolo) -> bytes:
 
     w = b.foglio("Dividendi", ("Data", "Titolo", "Stato", "Lordo", "Valuta", "Ritenuta estera", "Cambio", "Lordo €", "Imposta 26% €"),
                  (12, 12, 12, 12, 8, 14, 10, 12, 14))
-    entrate = [x for x in f.proventi if not x.descrizione.startswith("Guadagno")]
-    for i, x in enumerate(entrate, 3):
+    for i, x in enumerate(f.entrate, 3):
         n = i + 1
         b.riga(w, i, ((x.giorno, b.dat), (x.symbol or x.descrizione, b.txt), (x.stato or "da confermare", b.txt), (x.lordo, b.n2),
                       (x.valuta, b.txt), (x.ritenuta, b.n2), (x.cambio, b.n4)))
@@ -126,25 +127,29 @@ def crea(f: Fascicolo) -> bytes:
             w.write_string(i, 8, "IRPEF", b.txt)
         else:
             w.write_formula(i, 8, f"=ROUND(H{n}*0.26,2)", b.n2, float(x.imposta))
-    if not entrate:
-        w.write(3, 0, "Nessun dividendo registrato." if r.movimenti is not None else
-                "Da riempire con l'estratto conto eToro: i nostri dati non li contengono.", b.txt)
+    if not f.entrate:
+        w.write(3, 0, "Nessun dividendo registrato." if r.movimenti is not None and not f.proventi_incompleti else
+                "Da riempire con l'estratto conto eToro: i nostri dati non li contengono." if r.broker != "Alpaca" else
+                "Non si possono contare: vedi che cosa manca nel foglio Leggimi.", b.txt)
 
     w = b.foglio("Quadro RW", ("Titolo", "Situazione", "Dal", "Al", "Giorni", "Valore iniziale €", "Valore finale €", "IVAFE €"),
                  (12, 18, 12, 12, 10, 16, 16, 12))
     for i, x in enumerate(f.rw, 3):
         b.riga(w, i, ((x.symbol, b.txt), (x.nota, b.txt), (x.dal, b.dat), (x.al, b.dat), (x.giorni, b.txt), (x.iniziale, b.n2),
                       (x.finale, b.n2)))
-        w.write_formula(i, 7, f"=G{i + 1}*0.002*E{i + 1}/365", b.n4, float(x.ivafe))
+        w.write_formula(i, 7, f"=G{i + 1}*0.002*E{i + 1}/{giorni_anno(x.al.year)}", b.n4, float(x.ivafe))
     u = 3 + len(f.rw)
     w.write(u, 0, "Totale", b.gr)
-    if f.rw:
+    if f.rw_incompleto:
+        b.riga(w, u, [("manca", b.gr)] * 4, 4)
+    elif f.rw:
         w.write_formula(u, 4, f"=SUMPRODUCT(E4:E{u},G4:G{u})/SUM(G4:G{u})", b.b2, float(f.rw_giorni))
         for col, v, formato in (("F", f.rw_iniziale, b.b2), ("G", f.rw_finale, b.b2), ("H", f.ivafe, b.b4)):
             w.write_formula(f"{col}{u + 1}", f"=SUM({col}4:{col}{u})", formato, float(v))
 
     w = b.foglio("Quadratura", ("Voce", "Importo", "Nota"), (28, 22, 70))
-    for i, voce in enumerate(quadratura(f), 3):
+    controlli = [(f"Controllo: {c.nome}", {"ok": "torna", "avviso": "da guardare", "no": "NON torna"}[c.esito], c.testo) for c in f.controlli]
+    for i, voce in enumerate([*quadratura(f), *controlli], 3):
         b.riga(w, i, [(x, b.txt) for x in voce])
     w = b.foglio("Eseguiti", ("Data e ora", "Titolo", "Operazione", "Quantità", "Prezzo", "Valuta", "Comm. $"), (18, 12, 12, 14, 12, 8, 10))
     for i, o in enumerate(f.operazioni, 3):

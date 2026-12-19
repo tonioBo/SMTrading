@@ -38,7 +38,7 @@ def test_the_models_of_the_year_and_their_codes():
     assert (m.anno_modello, m.da_ricontrollare) == (2026, True)  # i modelli 2027 non ci sono ancora
     assert not regole.modello(2025).da_ricontrollare
     assert (m.f24["capitale"], m.f24["azioni"], m.f24["ivafe"]) == ("1242", "1100", "4043")
-    assert m.codice_deposito == "20" and len(regole.DOMANDE) == 8
+    assert m.codice_deposito == "20" and len(regole.DOMANDE) == 10
     assert all(d.regola for d in regole.DOMANDE)  # ogni punto aperto dice la regola usata
 
 
@@ -60,9 +60,9 @@ def test_a_loss_is_carried_and_has_no_tax():
 def test_dividends_and_etf_gains_have_their_rows():
     f = fasc(TUTTO, movimenti=DIVIDENDI)
     r, p = righe(f, "730"), righe(f, "Redditi PF")
-    assert r["M31", "1–4"] == "B / 040 / 8 / 26" and r["M31 (2)", "1–4"] == "H / da confermare / 8 / 26"
+    assert r["M31", "1–4"] == "B / 040 / 8 / 26" and r["M31 (2)", "1–4"] == "manca"
     assert r["D2", "1 e 2"] == "4 / 4" and p["RL2", "1 e 2"] == "4 / 4"
-    assert p["RM31", "8"] == 2 and p["RM31 (2)", "8"] == 2
+    assert p["RM31", "8"] == 2 and p["RM31 (2)", "8"] == "manca"
     assert r["W1", "14"] == "4"
 
 

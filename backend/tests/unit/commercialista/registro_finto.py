@@ -45,13 +45,14 @@ def registro(ops, **k):
         segno = 1 if o.lato == "buy" else -1
         cassa -= round(segno * o.q * o.p, 2) + o.fee
         quantita[o.symbol] = quantita.get(o.symbol, D(0)) + segno * o.q
+    letto = max([datetime(2026, 4, 1, 12, tzinfo=UTC), *(o.ts + timedelta(hours=1) for o in ops)])
     base = {
         "id": "conto", "broker": "Alpaca", "persona": "Prova", "operazioni": ops, "commissioni": fee, "versamenti": vers, "movimenti": div,
         "titoli": {o.symbol: TITOLI[o.symbol] for o in ops},
         "prezzi": {s: {date(2026, 3, 31): D(20), date(2025, 12, 31): D(15), date(2026, 12, 31): D(30)} for s in TITOLI},
-        "cassa_broker": cassa, "letto_il": datetime(2026, 4, 1, 12, tzinfo=UTC),
+        "cassa_broker": cassa, "letto_il": letto,
         "quantita_broker": {s: q for s, q in quantita.items() if q},
-        "quantita_il": datetime(2026, 4, 1, 12, tzinfo=UTC), "correzioni": [], "anomalie": []}
+        "quantita_il": letto, "correzioni": [], "anomalie": []}
     return Registro(**(base | k))
 
 

@@ -122,7 +122,7 @@ def test_the_cash_not_matching_by_a_cent_is_told():
 
 
 def test_the_quantities_and_the_anomalies():
-    r = registro([op(G(2026, 3, 3), "AAA", "buy", 2, 10)], quantita_broker={"AAA": D(1)}, anomalie=["frazionamento finto"])
+    r = registro([op(G(2026, 3, 3), "AAA", "buy", 2, 10)], quantita_broker={"AAA": D(1)}, anomalie=[(G(2026, 3, 4), "frazionamento finto", True)])
     f = calcola(r, cambi(), 2026, OGGI)
     assert esito(f, "Quantità") == "no" and "frazionamento finto" in f.problemi
 

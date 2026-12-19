@@ -9,8 +9,11 @@ Regole usate (fonti in `regole`, punti aperti in `regole.DOMANDE`):
   la perdita ci resta;
 - W / RW: un valore per lotto, al cambio medio mensile.
 
-Niente è indovinato: ciò che manca va in `problemi` e il fascicolo è `parziale`; se tocca le vendite, `bloccato`."""
+Niente è indovinato: ciò che manca va in `problemi` e il fascicolo è `parziale`. Se tocca le vendite è `bloccato` e nessun
+loro riquadro ha un numero; se i lotti stessi sono in dubbio (frazionamento, storno, quantità diverse da quelle del
+broker) è `incerto` e spariscono anche le righe di dettaglio."""
 
+from calendar import isleap
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -25,6 +28,7 @@ ALIQUOTA = Decimal("0.26")
 IVAFE = Decimal("0.002")
 IVAFE_CONTO = Decimal("34.20")
 SOGLIA_GIACENZA = 5000
+POLVERE = Decimal("1e-8")  # la differenza di quantità che anche la riconciliazione ignora
 T1_EUROPA = date(2027, 10, 11)  # da questo giorno anche le borse europee regolano in un giorno
 
 
@@ -34,6 +38,10 @@ def cent(x: Decimal) -> Decimal:
 
 def euro(x: Decimal) -> int:
     return int(Decimal(x).quantize(Decimal(1), ROUND_HALF_UP))
+
+
+def giorni_anno(anno: int) -> int:
+    return 366 if isleap(anno) else 365
 
 
 @dataclass
@@ -86,7 +94,7 @@ class RigaRW:
 
     @property
     def ivafe(self) -> Decimal:
-        return self.finale * IVAFE * self.giorni / 365
+        return self.finale * IVAFE * self.giorni / giorni_anno(self.al.year)
 
 
 @dataclass
@@ -103,6 +111,7 @@ class Provento:
     ritenuta: Decimal
     cambio: Decimal
     lordo_eur: Decimal
+    certo: bool = True  # tipo del titolo e, se serve, Stato: senza non si sa in quale rigo va
 
     @property
     def imposta(self) -> Decimal | None:
@@ -128,6 +137,8 @@ class Quadratura:
     proventi: Decimal | None
     calcolata: Decimal | None
     scarto: Decimal | None
+    vendite_per: dict[str, Decimal] = field(default_factory=dict)  # per valuta
+    acquisti_per: dict[str, Decimal] = field(default_factory=dict)
 
 
 @dataclass
@@ -159,7 +170,15 @@ class Fascicolo:
     mancano: list[str] = field(default_factory=list)
     problemi: list[str] = field(default_factory=list)
     avvisi: list[str] = field(default_factory=list)
-    bloccato: bool = False
+    bloccato: bool = False  # una vendita non si può calcolare: nessun totale
+    incerto: bool = False  # i lotti stessi sono in dubbio
+    proventi_incompleti: bool = False
+    medie_provvisorie: dict[str, str] = field(default_factory=dict)  # mese: fonte, oltre a `medio`
+
+    @property
+    def entrate(self) -> list[Provento]:
+        """Dividendi e interessi, senza i guadagni da ETF."""
+        return [p for p in self.proventi if not p.descrizione.startswith("Guadagno")]
 
     @property
     def chiuso(self) -> bool:
@@ -206,22 +225,33 @@ class Fascicolo:
     def ivafe_conto(self) -> Decimal:
         """I 34,20 € fissi della liquidità, solo da 5.000 € di giacenza media in su."""
         g = self.giacenza_eur
-        return IVAFE_CONTO * self.cassa.giorni / 365 if g is not None and g >= SOGLIA_GIACENZA else ZERO
+        return IVAFE_CONTO * self.cassa.giorni / giorni_anno(self.anno) if g is not None and g >= SOGLIA_GIACENZA else ZERO
 
     @property
     def parziale(self) -> bool:
         return (not self.chiuso or self.medio is None or self.medio.provvisoria or bool(self.problemi)
+                or self.bloccato or self.rw_incompleto or bool(self.medie_provvisorie) or bool(self.entrate)
                 or self.registro.broker != "Alpaca" or any(c.esito == "no" for c in self.controlli))
 
 
 def fine_dati(anno: int, oggi: date) -> date:
-    """L'ultimo giorno feriale finito, mai oltre il 31/12."""
+    """L'ultimo giorno feriale finito, mai oltre il 31/12; ValueError se l'anno non ne ha ancora uno."""
     if oggi.year > anno:
         return date(anno, 12, 31)
     g = oggi - timedelta(days=1)
     while g.weekday() > 4:
         g -= timedelta(days=1)
+    if g.year < anno:
+        raise ValueError(f"nessun giorno finito nel {anno}")
     return g
+
+
+def ultimo_anno(oggi: date) -> int:
+    """L'ultimo anno con un giorno feriale finito: nei primi giorni di gennaio è ancora quello prima."""
+    try:
+        return fine_dati(oggi.year, oggi).year
+    except ValueError:
+        return oggi.year - 1
 
 
 def data_regolamento(giorno: date, valuta: str) -> date:
@@ -242,7 +272,8 @@ def _ripartisci(f: Fascicolo) -> list[tuple[date | None, Decimal]]:
     for o in ops:
         f.fee[o.id] = o.fee * f.cambi.giorno(o.giorno) if o.fee and o.fee_valuta == "EUR" else o.fee
         if o.fee and o.fee_valuta not in ("EUR", "USD"):
-            f.problemi.append(f"{o.symbol}: commissione in {o.fee_valuta}, valuta non gestita.")
+            f.bloccato = True
+            f.problemi.append(f"{o.symbol}: commissione in {o.fee_valuta}, valuta non gestita: il costo non si può calcolare.")
     for c in f.registro.commissioni:
         if c.operazione is not None and c.operazione in f.fee:
             f.fee[c.operazione] += c.importo
@@ -302,6 +333,8 @@ def _vendite(f: Fascicolo, pezzi: list[tuple[Operazione, Lotto, Decimal]]) -> No
                     incasso=cent(q * o.p / (1 if eur else cv)),
                     costo=cent(q * a.p / (1 if eur else ca) + fa / ca + fv / cv))
         t = f.registro.titoli[o.symbol]
+        if t.tipo == DA_CHIARIRE:
+            f.bloccato = True
         if t.tipo in (ETF_UCITS, ETF_USA) and v.risultato > 0:
             f.vendite_etf.append(v)
             # in Lussemburgo la lettera è J solo per quote collocate in Italia: qui B, come gli altri UCITS
@@ -328,16 +361,21 @@ def _movimenti(f: Fascicolo) -> None:
         lettera = "G" if interesse else {ETF_UCITS: "B", ETF_USA: "4"}.get(t.tipo if t else "", "H")
         if not interesse and (t is None or t.tipo == DA_CHIARIRE):
             f.problemi.append(f"Dividendo di {symbol or 'un titolo'} del {giorno:%d/%m/%Y}: tipo di titolo da chiarire.")
+        elif lettera in ("B", "H") and not t.stato:
+            f.problemi.append(f"Dividendo di {symbol}: manca lo Stato della società, che va scritto nel rigo M31 / RM31.")
         try:
             cambio = Decimal(1) if valuta == "EUR" else f.cambi.giorno(giorno)
         except CambioMancante as e:
+            f.proventi_incompleti = True
             f.problemi.append(f"Manca il cambio BCE del {e} per un dividendo: non è contato.")
             continue
         if valuta not in ("EUR", "USD"):
+            f.proventi_incompleti = True
             f.problemi.append(f"Dividendo in {valuta}: valuta non gestita, non è contato.")
             continue
         f.proventi.append(Provento(giorno, symbol, lettera, "069" if interesse else (t.stato if t else None),
-                                   "Interessi" if interesse else "Dividendo", lordo, valuta, ritenuta, cambio, cent(lordo / cambio)))
+                                   "Interessi" if interesse else "Dividendo", lordo, valuta, ritenuta, cambio, cent(lordo / cambio),
+                                   certo=interesse or (t is not None and t.tipo != DA_CHIARIRE and (lettera == "4" or bool(t.stato)))))
 
 
 def _rw(f: Fascicolo, pezzi: list[tuple[Operazione, Lotto, Decimal]]) -> None:
@@ -352,6 +390,8 @@ def _rw(f: Fascicolo, pezzi: list[tuple[Operazione, Lotto, Decimal]]) -> None:
             dal, p = inizio, f.registro.prezzi.get(a.symbol, {}).get(prima)
             try:
                 medio = f.cambi.media(f.anno - 1, 12, prima)
+                if medio.provvisoria and a.valuta != "EUR":
+                    f.medie_provvisorie[f"dicembre {f.anno - 1}"] = medio.fonte
             except CambioMancante:
                 medio = None
         if p is None or finale is None:
@@ -397,6 +437,8 @@ def _cassa(f: Fascicolo, sole: list[tuple[date | None, Decimal]]) -> None:
     mese = (f.anno - 1, 12) if primo < inizio else (dal.year, dal.month)
     try:
         cambio = f.cambi.media(*mese, f.fine)
+        if cambio.provvisoria and mese != (f.fine.year, f.fine.month):
+            f.medie_provvisorie[f"{MESI[mese[1] - 1]} {mese[0]}"] = cambio.fonte
     except CambioMancante:
         cambio = None
         f.problemi.append(f"Manca il cambio medio di {MESI[mese[1] - 1]} {mese[0]}.")
@@ -421,6 +463,9 @@ def _quadra(f: Fascicolo, sole: list[tuple[date | None, Decimal]]) -> None:
         q.proventi = sum((m.importo for m in r.movimenti or []), ZERO)
         q.calcolata = q.versamenti + vendite - acquisti - fee + q.proventi
         q.scarto = None if r.cassa_broker is None else r.cassa_broker - q.calcolata
+    for o in ops:
+        per = q.vendite_per if o.lato == "sell" else q.acquisti_per
+        per[o.valuta] = per.get(o.valuta, ZERO) + o.q * o.p
     f.quadratura = q
     if q.versamenti is None:
         f.controlli.append(Controllo("Cassa", "no", "Non quadra: mancano i versamenti e le operazioni di prima, che sono "
@@ -435,18 +480,31 @@ def _quadra(f: Fascicolo, sole: list[tuple[date | None, Decimal]]) -> None:
         f.controlli.append(Controllo("Cassa", "ok" if giusto else "no",
                                      "Uguale al centesimo a quella del broker." if giusto else
                                      "Non è uguale a quella del broker: manca qualcosa."))
+    f.controlli.append(_quantita(f))
+
+
+def _quantita(f: Fascicolo) -> Controllo:
+    r, testo = f.registro, None
     if r.quantita_broker is None:
-        f.controlli.append(Controllo("Quantità", "no", "Nessun confronto con il broker nei nostri dati."))
+        testo = "Nessun confronto con il broker nei nostri dati."
+    elif r.confronto != "ok":
+        testo = "L'ultimo confronto con il broker non è riuscito: le quantità non sono verificate."
     else:
         nostre: dict[str, Decimal] = defaultdict(Decimal)
         for o in r.operazioni:
             if r.quantita_il is None or o.ts <= r.quantita_il:
                 nostre[o.symbol] += o.q if o.lato == "buy" else -o.q
-        diverse = sorted(s for s in nostre.keys() | r.quantita_broker.keys()
-                         if nostre.get(s, ZERO) != r.quantita_broker.get(s, ZERO))
-        f.controlli.append(Controllo("Quantità", "no" if diverse else "ok",
-                                     "Diverse da quelle del broker: " + ", ".join(diverse) + "." if diverse else
-                                     "Uguali a quelle del broker per tutti i titoli."))
+        diverse = sorted(s for s in (nostre.keys() | r.quantita_broker.keys()) - set(r.in_corso)
+                         if abs(nostre.get(s, ZERO) - r.quantita_broker.get(s, ZERO)) > POLVERE)
+        if diverse:
+            f.incerto = True
+            testo = ("Diverse da quelle del broker: " + ", ".join(diverse) + ". Manca un'operazione o c'è stato un frazionamento: "
+                     "i numeri dei titoli non sono mostrati.")
+        elif r.in_corso:
+            testo = "C'è un ordine in corso su " + ", ".join(r.in_corso) + ": da ricontrollare fra poco."
+        elif r.quantita_il and any(o.ts > r.quantita_il and o.giorno <= f.fine for o in r.operazioni):
+            testo = f"L'ultimo confronto con il broker, del {r.quantita_il:%d/%m/%Y}, è prima delle ultime operazioni."
+    return Controllo("Quantità", "no" if testo else "ok", testo or "Uguali a quelle del broker per tutti i titoli.")
 
 
 def _controlla(f: Fascicolo, pezzi: list[tuple[Operazione, Lotto, Decimal]], ops: list[Operazione]) -> None:
@@ -462,14 +520,15 @@ def _controlla(f: Fascicolo, pezzi: list[tuple[Operazione, Lotto, Decimal]], ops
     r = f.registro
     if r.movimenti is None:
         f.controlli.append(Controllo("Dividendi", "no", "Non si possono verificare: servono dall'estratto conto."))
-    elif any(p.lettera != "B" and not p.descrizione.startswith("Guadagno") for p in f.proventi):
+    elif f.entrate or f.proventi_incompleti:
         f.controlli.append(Controllo("Dividendi", "avviso", "Da confrontare con il modulo 1042-S del broker."))
     else:
         f.controlli.append(Controllo("Dividendi", "ok", "Nessuno registrato dal broker."))
     usati = {o.symbol for o in f.operazioni} | {x.symbol for x in f.aperti}
     dubbi = sorted(s for s in usati if r.titoli[s].tipo == DA_CHIARIRE)
     if dubbi:
-        f.problemi.append("Tipo di titolo da chiarire (azione o ETF?): " + ", ".join(dubbi) + ". Contati come azioni.")
+        f.problemi.append("Tipo di titolo da chiarire (azione o ETF?): " + ", ".join(dubbi) + ". Se è stato venduto, "
+                          "non si sa in quale riquadro va.")
     senza = sorted(s for s in usati if not r.titoli[s].isin)
     f.controlli.append(Controllo(
         "Titoli", "no" if dubbi else "avviso" if senza else "ok",
@@ -491,7 +550,8 @@ def _mancano(f: Fascicolo) -> None:
             cosa = "il guadagno indicato" if f.vendite[0].risultato > 0 else "la perdita indicata"
             quante = f"{cosa} riguarda una sola vendita ({f.vendite[0].symbol.split('.')[0]})"
         else:
-            quante = f"il risultato riguarda solo {len(f.vendite)} vendite" if f.vendite else "non ci sono vendite da calcolare"
+            quante = (f"il risultato riguarda solo {len(f.vendite)} vendite" if f.vendite else
+                      "le vendite non si possono calcolare" if f.bloccato else "non ci sono vendite da calcolare")
         out += [f"Senza l'estratto {quante} e la cassa non si può quadrare.",
                 "Valore iniziale e giacenza media della liquidità.",
                 "Società eToro del contratto (Cipro?) per il codice Stato."]
@@ -504,14 +564,29 @@ def _mancano(f: Fascicolo) -> None:
             out.append(f"Il cambio medio ufficiale di dicembre {anno} (esce a gennaio)"
                        + (f": qui c'è la {f.medio.fonte}." if f.medio and f.medio.provvisoria else
                           f": qui c'è quello di {MESI[f.fine.month - 1]}." if f.medio else "."))
-        out += ["Modulo 1042-S di Alpaca, solo se nell'anno arrivano dividendi.",
+        out += ["Modulo 1042-S di Alpaca, da confrontare con i dividendi e gli interessi registrati." if f.entrate or
+                f.proventi_incompleti else "Modulo 1042-S di Alpaca, solo se nell'anno arrivano dividendi.",
                 "Conferma che non ci sono altre perdite da anni precedenti o altri conti esteri."]
+    out += [f"Il cambio medio ufficiale di {mese}: qui c'è la {fonte}." for mese, fonte in f.medie_provvisorie.items()]
+    noti = {"Quantità"} if r.broker != "Alpaca" else {"Quantità", "Cassa"} | ({"Dividendi"} if r.movimenti is None else set())
+    out += [f"{c.nome}: {c.testo[0].lower()}{c.testo[1:]}" for c in f.controlli if c.esito == "no" and c.nome in noti]
     out += f.problemi
+
+
+def _togli(f: Fascicolo) -> None:
+    """Lotti in dubbio: meglio nessuna riga che una riga sbagliata."""
+    f.bloccato = f.rw_incompleto = True
+    f.vendite, f.vendite_etf, f.aperti, f.rw, f.proventi = [], [], [], [], f.entrate
 
 
 def calcola(r: Registro, cambi: Cambi, anno: int, oggi: date) -> Fascicolo:
     f = Fascicolo(r, anno, fine_dati(anno, oggi), oggi, cambi)
-    f.problemi += r.anomalie
+    for giorno, testo, tocca in r.anomalie:
+        if giorno <= f.fine:
+            f.problemi.append(testo)
+            f.incerto |= tocca
+    if r.simulate:
+        f.avvisi.append(f"Operazioni simulate, senza denaro vero, lasciate fuori: {r.simulate}.")
     for giorno, _, _ in r.correzioni:
         f.avvisi.append(f"Il {giorno:%d/%m/%Y} la cassa è stata corretta a mano nel registro: la correzione figura come "
                         "versamento ma è tecnica, quindi qui non è contata.")
@@ -536,7 +611,7 @@ def calcola(r: Registro, cambi: Cambi, anno: int, oggi: date) -> Fascicolo:
             f.fee.setdefault(o.id, ZERO)
     pezzi, f.aperti, scoperte = _lotti(f, ops)
     if scoperte:
-        f.bloccato = True
+        f.bloccato = f.rw_incompleto = True
         f.problemi += scoperte
     _vendite(f, pezzi)
     _movimenti(f)
@@ -550,6 +625,10 @@ def calcola(r: Registro, cambi: Cambi, anno: int, oggi: date) -> Fascicolo:
     _cassa(f, sole)
     _quadra(f, sole)
     _controlla(f, pezzi, ops)
+    if next(c.esito for c in f.controlli if c.nome == "Cassa") != "ok":
+        f.cassa = None  # giacenza e valore iniziale verrebbero da movimenti incompleti
+    if f.incerto:
+        _togli(f)
     f.problemi = list(dict.fromkeys(f.problemi))
     f.avvisi = list(dict.fromkeys(f.avvisi))
     _mancano(f)

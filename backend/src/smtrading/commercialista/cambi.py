@@ -12,6 +12,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 import httpx
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +22,7 @@ from smtrading.risk.models import AppSetting
 log = logging.getLogger(__name__)
 
 CHIAVE = "commercialista_cambi"
+CHIESTO = "chiesto_il"  # accanto ai cambi: il giorno dell'ultima risposta della BCE
 URL = "https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A"
 SERIE = "EXR.D.USD.EUR.SP00.A"
 ATTESA_S = 30.0  # il 19/12/2026 la BCE ha risposto anche in 10 secondi; si chiede una volta al giorno, dalla pagina
@@ -29,9 +31,10 @@ MAX_GIORNI = 7  # oltre, il «giorno precedente più vicino» è un buco nei dat
 MESI = ("gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre",
         "novembre", "dicembre")
 
-# (anno, mese): dollari per euro. Valore ricontrollato il 19/12/2026 sulla media mensile della Banca d'Italia
+# (anno, mese): dollari per euro, il cambio medio che l'Agenzia delle Entrate adotta con un provvedimento. Novembre 2026:
+# controllato il 19/12/2026 sulla Banca d'Italia; il provvedimento non è stato trovato in rete, quindi non è citato
 MEDIE_UFFICIALI: dict[tuple[int, int], tuple[Decimal, str]] = {
-    (2026, 11): (Decimal("1.1064"), "Agenzia delle Entrate, provvedimento 427541/2026"),
+    (2026, 11): (Decimal("1.1064"), "media mensile della Banca d'Italia"),
 }
 
 
@@ -84,10 +87,12 @@ async def leggi_bce(http: httpx.AsyncClient, dal: date) -> dict[date, Decimal]:
         return {}
 
 
-async def salvati(session: AsyncSession) -> dict[date, Decimal]:
-    riga = await session.get(AppSetting, CHIAVE)
-    valori = riga.value if riga is not None and isinstance(riga.value, dict) else {}
-    return {date.fromisoformat(g): Decimal(v) for g, v in valori.items()}
+async def salvati(session: AsyncSession) -> tuple[dict[date, Decimal], str | None]:
+    """I cambi salvati e il giorno dell'ultima risposta della BCE."""
+    valori = await session.scalar(select(AppSetting.value).where(AppSetting.key == CHIAVE))
+    valori = dict(valori) if isinstance(valori, dict) else {}
+    chiesto = valori.pop(CHIESTO, None)
+    return {date.fromisoformat(g): Decimal(v) for g, v in valori.items()}, chiesto
 
 
 def _ultimo_feriale(prima_di: date) -> date:
@@ -98,12 +103,14 @@ def _ultimo_feriale(prima_di: date) -> date:
 
 
 async def carica(session: AsyncSession, dal: date, oggi: date, http: httpx.AsyncClient | None = None) -> Cambi:
-    """I cambi dal giorno dato, chiesti alla BCE solo se ne mancano; li salva (il commit è di chi chiama)."""
-    bce = await salvati(session)
+    """I cambi dal giorno dato, chiesti alla BCE solo se ne mancano e, dopo una risposta, una volta al giorno (nei festivi
+    non ne escono). Li salva: l'ultimo commit è di chi chiama, ma durante l'attesa della BCE nessuna transazione è aperta."""
+    bce, chiesto = await salvati(session)
     inizio = dal - timedelta(days=MAX_GIORNI)
-    if bce and min(bce) <= dal and max(bce) >= _ultimo_feriale(oggi):
+    if bce and min(bce) <= dal and (max(bce) >= _ultimo_feriale(oggi) or chiesto == oggi.isoformat()):
         return Cambi(bce)
     da = max(bce) if bce and min(bce) <= dal else inizio
+    await session.commit()
     if http is not None:
         nuovi = await leggi_bce(http, da)
     else:
@@ -113,8 +120,8 @@ async def carica(session: AsyncSession, dal: date, oggi: date, http: httpx.Async
         except TimeoutError:
             nuovi = {}
     if nuovi:
-        bce |= nuovi
-        valore = {g.isoformat(): str(v) for g, v in sorted(bce.items())}
+        bce = (await salvati(session))[0] | nuovi
+        valore = {g.isoformat(): str(v) for g, v in sorted(bce.items())} | {CHIESTO: oggi.isoformat()}
         await session.execute(insert(AppSetting).values(key=CHIAVE, value=valore).on_conflict_do_update(
             index_elements=[AppSetting.key], set_={"value": valore}))
     return Cambi(bce)

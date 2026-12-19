@@ -5,22 +5,24 @@ Versamenti e dividendi sono quelli elencati dal broker (`cash_movements`), non l
 correzione tecnica della cassa è registrata come versamento ma non lo è. eToro non dà un elenco: restano None."""
 
 import re
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from smtrading.brokers.account_cash import CORRECTION_PREFIX
 from smtrading.brokers.cash_movements import CAPITAL, DIVIDEND, INTEREST
 from smtrading.brokers.live.models import CashMovement
+from smtrading.brokers.live.service import RECONCILED_AT_KEY
 from smtrading.brokers.models import BrokerLink, Reconciliation
 from smtrading.commercialista.titoli import Titolo, classifica
-from smtrading.engine.models import Fill
+from smtrading.engine.models import Fill, Order
 from smtrading.instruments.models import Instrument
 from smtrading.ledger.models import Account, AccountKind, Journal, JournalLine, JournalType
 from smtrading.portfolios.models import Portfolio
@@ -32,10 +34,13 @@ FUSI = {"Alpaca": ZoneInfo("America/New_York"), "eToro": ZoneInfo("Europe/Rome")
 PREZZO_GIORNI = 7  # una chiusura più vecchia non vale come prezzo di fine periodo
 _FEE = re.compile(r"^commissione del broker (\w+) (\d{4}-\d\d-\d\d):")
 _PAROLE_CONTO = {"alpaca", "etoro", "real", "reale", "live", "conto", "account"}
+# registrazioni da controllare a mano; True = i costi dei lotti non sono più certi
 _ANOMALIE = {
-    JournalType.CORPORATE_ACTION: "operazione sul capitale (frazionamento, cambio di sigla)",
-    JournalType.LIQUIDATION: "liquidazione forzata", JournalType.RESET: "azzeramento del portafoglio",
+    JournalType.CORPORATE_ACTION: ("operazione sul capitale (frazionamento, cambio di sigla)", True),
+    JournalType.LIQUIDATION: ("liquidazione forzata", False), JournalType.RESET: ("azzeramento del portafoglio", True),
 }
+# denaro vero: un eseguito del broker su un conto reale (o senza conto indicato: lo segnala `raccogli`)
+_VERO = and_(Fill.source == "broker", or_(Order.broker_link_id.is_(None), BrokerLink.kind.in_(BROKER)))
 
 
 @dataclass(frozen=True)
@@ -87,7 +92,10 @@ class Registro:
     quantita_broker: dict[str, Decimal] | None
     quantita_il: datetime | None
     correzioni: list[tuple[date, Decimal, str]] = field(default_factory=list)
-    anomalie: list[str] = field(default_factory=list)
+    anomalie: list[tuple[date, str, bool]] = field(default_factory=list)  # giorno, che cosa, tocca i costi?
+    confronto: str = "ok"  # l'ultimo confronto delle quantità con il broker: ok | non riuscito
+    in_corso: list[str] = field(default_factory=list)  # titoli non confrontati: un ordine era in corso
+    simulate: int = 0  # operazioni senza denaro vero, lasciate fuori
 
 
 def persona_di(nome_conto: str) -> str:
@@ -97,19 +105,31 @@ def persona_di(nome_conto: str) -> str:
 
 
 async def conti(session: AsyncSession) -> list[tuple[Portfolio, BrokerLink]]:
-    """I portafogli sui conti con denaro vero, anche archiviati: la dichiarazione riguarda anche loro."""
-    righe = await session.execute(
+    """I portafogli sui conti con denaro vero, anche archiviati o non più collegati (allora con il conto dell'ultima
+    operazione): la dichiarazione riguarda anche loro."""
+    righe = list(await session.execute(
         select(Portfolio, BrokerLink).join(BrokerLink, BrokerLink.id == Portfolio.broker_link_id)
-        .where(BrokerLink.live_state.is_not(None), BrokerLink.kind.in_(BROKER)).order_by(BrokerLink.kind, Portfolio.name))
-    return [(p, b) for p, b in righe]
+        .where(BrokerLink.live_state.is_not(None), BrokerLink.kind.in_(BROKER))))
+    passati = await session.execute(
+        select(Portfolio, BrokerLink).join(Order, Order.portfolio_id == Portfolio.id).join(Fill, Fill.order_id == Order.id)
+        .join(BrokerLink, BrokerLink.id == Order.broker_link_id)
+        .where(Fill.source == "broker", BrokerLink.kind.in_(BROKER)).group_by(Portfolio.id, BrokerLink.id)
+        .order_by(func.max(Fill.created_at).desc()))
+    per_id = {}
+    for p, b in [*righe, *passati]:
+        per_id.setdefault(p.id, (p, b))
+    return sorted(per_id.values(), key=lambda x: (x[1].kind, x[0].name))
 
 
 async def primo_anno(session: AsyncSession, portfolio_id: UUID) -> int | None:
-    primo = await session.scalar(select(func.min(Fill.created_at)).where(Fill.portfolio_id == portfolio_id))
+    primo = await session.scalar(
+        select(func.min(Fill.created_at)).join(Order, Order.id == Fill.order_id)
+        .outerjoin(BrokerLink, BrokerLink.id == Order.broker_link_id).where(Fill.portfolio_id == portfolio_id, _VERO))
     return primo.year if primo else None
 
 
-async def _commissioni(session: AsyncSession, pid: UUID, stornati) -> list[Commissione]:
+async def _commissioni(session: AsyncSession, pid: UUID, stornati, altre: set[UUID]) -> list[Commissione]:
+    """`altre`: gli eseguiti lasciati fuori, con le loro commissioni."""
     righe = await session.execute(
         select(Journal.reason, Journal.fill_id, Journal.created_at, func.sum(JournalLine.quantity))
         .join(JournalLine, JournalLine.journal_id == Journal.id).join(Account, Account.id == JournalLine.account_id)
@@ -118,6 +138,8 @@ async def _commissioni(session: AsyncSession, pid: UUID, stornati) -> list[Commi
         .group_by(Journal.id).order_by(Journal.seq))
     out = []
     for motivo, fill_id, _, importo in righe:
+        if fill_id in altre:
+            continue
         m = _FEE.match(motivo or "")
         out.append(Commissione(m[1].upper(), date.fromisoformat(m[2]), -importo, None) if m else
                    Commissione("", None, -importo, str(fill_id) if fill_id else None))
@@ -137,15 +159,58 @@ async def _prezzi(session: AsyncSession, simboli: set[str], giorni: list[date]) 
     return out
 
 
+async def _confronto(session: AsyncSession, pid: UUID, link: BrokerLink, collegato: bool, foto: dict, operazioni: list[Operazione],
+                     ) -> tuple[dict[str, Decimal] | None, datetime | None, str, list[str]]:
+    """Le quantità del broker all'ultimo confronto riuscito e la sua ora. Una riga di `reconciliations` nasce solo se
+    qualcosa cambia, o ogni ora: l'ora vera è `reconciled_at`. Le posizioni sono di adesso: si tolgono le operazioni dopo."""
+    ultima = await session.scalar(
+        select(Reconciliation).where(Reconciliation.portfolio_id == pid, Reconciliation.broker_link_id == link.id)
+        .order_by(Reconciliation.ts.desc()).limit(1))
+    if ultima is None:
+        return None, None, "ok", []
+    quando = ultima.ts  # un conto non più collegato non ha altri confronti
+    if collegato:
+        try:
+            quando = datetime.fromisoformat(foto[RECONCILED_AT_KEY])
+        except (KeyError, TypeError, ValueError):
+            return None, None, "ok", []
+    quantita = defaultdict(Decimal)
+    for s, q in await session.execute(select(Position.symbol, Position.qty).where(Position.portfolio_id == pid)):
+        quantita[s] = q
+    for o in operazioni:
+        if o.ts > quando:
+            quantita[o.symbol] -= o.q if o.lato == "buy" else -o.q
+    esito, in_corso, diverse = "ok", [], False
+    for d in ultima.diffs or []:
+        if "symbol" not in d:
+            if "cash" not in d:  # per esempio «conto cambiato»
+                esito = "non riuscito"
+        elif d.get("broker") is not None and "explained" not in d:
+            quantita[d["symbol"]], diverse = Decimal(str(d["broker"])), True
+        else:
+            in_corso.append(d["symbol"])
+    if not ultima.ok and not diverse and not any("cash" in d for d in ultima.diffs or []):
+        esito = "non riuscito"
+    return {s: q for s, q in quantita.items() if q}, quando, esito, in_corso
+
+
 async def raccogli(session: AsyncSession, portafoglio: Portfolio, link: BrokerLink, giorni_prezzo: list[date]) -> Registro:
     pid, broker = portafoglio.id, BROKER[link.kind]
     fuso = FUSI[broker]
     righe = (await session.execute(
-        select(Fill, Instrument).join(Instrument, Instrument.symbol == Fill.symbol)
+        select(Fill, Instrument, Order.broker_link_id, _VERO.label("vero")).join(Instrument, Instrument.symbol == Fill.symbol)
+        .join(Order, Order.id == Fill.order_id).outerjoin(BrokerLink, BrokerLink.id == Order.broker_link_id)
         .where(Fill.portfolio_id == pid).order_by(Fill.created_at, Fill.id))).all()
-    operazioni, titoli = [], {}
-    for f, i in righe:
+    operazioni, titoli, anomalie, altre, simulate = [], {}, [], set(), 0
+    for f, i, conto, vero in righe:
         ts = f.created_at.astimezone(fuso)
+        if not vero:
+            simulate += 1
+        elif conto != link.id:
+            anomalie.append((ts.date(), f"Operazione del {ts:%d/%m/%Y} su un altro conto, o senza il conto: da controllare a mano.", True))
+        if not vero or conto != link.id:
+            altre.add(f.id)
+            continue
         operazioni.append(Operazione(str(f.id), ts, ts.date(), f.symbol, f.side.value, f.qty, f.price, i.currency,
                                      f.fee_amount, f.fee_currency))
         titoli[i.symbol] = classifica(i.symbol, i.name, i.asset_class.value, i.sector)
@@ -164,7 +229,7 @@ async def raccogli(session: AsyncSession, portafoglio: Portfolio, link: BrokerLi
     stornati = select(Journal.reversed_journal_id).where(Journal.reversed_journal_id.is_not(None))
     del_conto = select(JournalLine.journal_id).join(Account, Account.id == JournalLine.account_id).where(
         Account.portfolio_id == pid)
-    correzioni, anomalie = [], []
+    correzioni = []
     speciali = await session.execute(
         select(Journal.type, Journal.created_at, Journal.reason, JournalLine.quantity)
         .join(JournalLine, JournalLine.journal_id == Journal.id)
@@ -174,30 +239,37 @@ async def raccogli(session: AsyncSession, portafoglio: Portfolio, link: BrokerLi
     for _, quando, motivo, quanto in speciali:
         correzioni.append((quando.astimezone(fuso).date(), quanto, motivo or ""))
     strani = await session.execute(
-        select(Journal.type, Journal.created_at).where(
-            Journal.id.in_(del_conto),
+        select(Journal.type, func.coalesce(Fill.created_at, Journal.created_at), Fill.id, Journal.id.in_(stornati))
+        .outerjoin(Fill, Fill.journal_id == Journal.id).where(
+            or_(Journal.id.in_(del_conto), Fill.portfolio_id == pid),
             or_(Journal.type.in_(_ANOMALIE), (Journal.type == JournalType.TRADE) & Journal.id.in_(stornati)))
         .order_by(Journal.seq))
-    for tipo, quando in strani:
-        cosa = _ANOMALIE.get(tipo, "operazione stornata nel registro")
-        anomalie.append(f"{cosa[0].upper()}{cosa[1:]} del {quando.astimezone(fuso):%d/%m/%Y}: da controllare a mano.")
+    for tipo, quando, fill_id, stornato in strani:
+        giorno = quando.astimezone(fuso).date()
+        if fill_id in altre or not operazioni or giorno < operazioni[0].giorno:
+            continue  # di quando il portafoglio era simulato
+        cosa, tocca = ("operazione stornata nel registro", True) if stornato and fill_id else _ANOMALIE[tipo]
+        anomalie.append((giorno, f"{cosa[0].upper()}{cosa[1:]} del {giorno:%d/%m/%Y}: da controllare a mano.", tocca))
 
     foto = link.last_account_snapshot if isinstance(link.last_account_snapshot, dict) else {}
     cassa = foto.get("cash_available")
-    controllo = await session.scalar(
-        select(Reconciliation).where(Reconciliation.portfolio_id == pid, Reconciliation.broker_link_id == link.id)
-        .order_by(Reconciliation.ts.desc()).limit(1))
-    quantita = None
-    if controllo is not None:
-        quantita = {s: q for s, q in (await session.execute(
-            select(Position.symbol, Position.qty).where(Position.portfolio_id == pid, Position.qty != 0))).all()}
-        for d in controllo.diffs or []:
-            if d.get("symbol") and d.get("broker") is not None:
-                quantita[d["symbol"]] = Decimal(str(d["broker"]))
+    if foto.get("currency") != "USD":
+        cassa = None
+    altri = await session.scalar(
+        select(func.count()).select_from(Portfolio).where(Portfolio.id != pid, or_(
+            Portfolio.broker_link_id == link.id, Portfolio.id.in_(
+                select(Order.portfolio_id).join(Fill, Fill.order_id == Order.id).where(Order.broker_link_id == link.id)))))
+    if altri:
+        versamenti = movimenti = cassa = None
+        anomalie.append((operazioni[0].giorno if operazioni else date.min, ("Il conto del broker è usato da più portafogli: "
+                         "versamenti, dividendi e cassa sono dell'intero conto e non si possono dividere."), False))
+    quantita, quantita_il, confronto, in_corso = await _confronto(
+        session, pid, link, portafoglio.broker_link_id == link.id, foto, operazioni)
     return Registro(
         id=str(pid), broker=broker, persona=persona_di(link.name), operazioni=operazioni,
-        commissioni=await _commissioni(session, pid, stornati), versamenti=versamenti, movimenti=movimenti, titoli=titoli,
+        commissioni=await _commissioni(session, pid, stornati, altre), versamenti=versamenti, movimenti=movimenti, titoli=titoli,
         prezzi=await _prezzi(session, {o.symbol for o in operazioni}, giorni_prezzo),
-        cassa_broker=Decimal(str(cassa)) if cassa is not None and foto.get("currency") == "USD" else None,
+        cassa_broker=Decimal(str(cassa)) if cassa is not None else None,
         letto_il=link.last_snapshot_at.astimezone(fuso) if link.last_snapshot_at else None, quantita_broker=quantita,
-        quantita_il=controllo.ts.astimezone(fuso) if controllo else None, correzioni=correzioni, anomalie=anomalie)
+        quantita_il=quantita_il.astimezone(fuso) if quantita_il else None, correzioni=correzioni, anomalie=anomalie,
+        confronto=confronto, in_corso=in_corso, simulate=simulate)

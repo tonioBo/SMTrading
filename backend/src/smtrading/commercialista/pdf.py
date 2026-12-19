@@ -14,6 +14,7 @@ from smtrading.commercialista.regole import DOMANDE, modello
 from smtrading.commercialista.riquadri import (
     PROMEMORIA,
     it,
+    ivafe_totale,
     qta,
     quadratura,
     riquadri,
@@ -89,16 +90,16 @@ class _Doc(FPDF):
                     riga.cell(str(x), style=FontFace(emphasis="BOLD") if b else None)
         self.ln(2)
 
-    def vendite(self, vendite: list[Vendita]) -> None:
+    def vendite(self, vendite: list[Vendita], manca: bool) -> None:
         righe = [(v.symbol, qta(v.q), f"{v.comprato:%d/%m/%Y}", it(v.prezzo_acquisto, 3), it(v.cambio_acquisto, 4),
                   f"{v.venduto:%d/%m/%Y}", it(v.prezzo_vendita, 3), it(v.cambio_vendita, 4),
                   it(v.fee_acquisto + v.fee_vendita, 4), it(v.incasso), it(v.costo), it(v.risultato)) for v in vendite]
 
-        def somma(campo):
-            return sum((campo(v) for v in vendite), Decimal(0))
+        def somma(campo, n=2):
+            return "manca" if manca else it(sum((campo(v) for v in vendite), Decimal(0)), n)
 
-        righe.append(("Totale", "", "", "", "", "", "", "", it(somma(lambda v: v.fee_acquisto + v.fee_vendita), 4),
-                      it(somma(lambda v: v.incasso)), it(somma(lambda v: v.costo)), it(somma(lambda v: v.risultato))))
+        righe.append(("Totale", "", "", "", "", "", "", "", somma(lambda v: v.fee_acquisto + v.fee_vendita, 4),
+                      somma(lambda v: v.incasso), somma(lambda v: v.costo), somma(lambda v: v.risultato)))
         self.tab(("Titolo", "Quantità", "Comprato", "Prezzo", "Cambio", "Venduto", "Prezzo", "Cambio", "Comm. $", "Incasso €",
                   "Costo €", "Risultato €"), righe, (20, 27, 23, 22, 17, 23, 22, 17, 18, 22, 22, 25),
                  ("LEFT",) + ("RIGHT",) * 11, 8, ultima_b=True)
@@ -107,13 +108,18 @@ class _Doc(FPDF):
 def testo_movimenti(f: Fascicolo) -> str:
     r = f.registro
     if r.movimenti is None:
-        return "Non si possono verificare: eToro non ci manda l'elenco dei movimenti. Vanno presi dall'estratto conto."
+        return ("Non si possono verificare: eToro non ci manda l'elenco dei movimenti. Vanno presi dall'estratto conto."
+                if r.broker != "Alpaca" else "Non si possono verificare: il conto è usato da più portafogli.")
+    if f.proventi_incompleti:
+        return "Ci sono movimenti che non si possono contare: vedi che cosa manca."
     dal = max(min((g for g, _ in r.versamenti or []), default=f.fine), f.fine.replace(month=1, day=1))
     return f"Nessun movimento registrato dal broker dal {dal:%d/%m} al {min(f.oggi, f.fine.replace(month=12, day=31)):%d/%m/%Y}."
 
 
 def crea(f: Fascicolo) -> bytes:
-    r, alpaca = f.registro, f.registro.broker == "Alpaca"
+    r, ivafe = f.registro, ivafe_totale(f)
+    euro = any(o.valuta == "EUR" for o in r.operazioni)
+    dollari = list(dict.fromkeys(o.symbol for o in r.operazioni if o.valuta == "USD"))
     p = _Doc(f)
     p.add_font("dv", "", str(FONT / "DejaVuSans.ttf"))
     p.add_font("dv", "B", str(FONT / "DejaVuSans-Bold.ttf"))
@@ -134,7 +140,7 @@ def crea(f: Fascicolo) -> bytes:
         p.tit(f"Riquadri da copiare · Modello {mod}", 14)
         if mod == "730":
             p.par("Nel 730 l'imposta non si scrive in questi righi: la calcola chi presta assistenza. Come controllo: imposta sui "
-                  f"guadagni {'manca' if f.bloccato else f'{f.imposta} €'}, IVAFE {it(f.ivafe + f.ivafe_conto)} €.", colore=GRIGIO)
+                  f"guadagni {'manca' if f.bloccato else f'{f.imposta} €'}, IVAFE {'manca' if ivafe is None else it(ivafe) + ' €'}.", colore=GRIGIO)
         else:
             p.par("Da usare se si presenta Redditi Persone Fisiche al posto del 730.", colore=GRIGIO)
         p.tab(("Rigo", "Colonna", "Che cosa", "Da copiare", "Nota"),
@@ -144,23 +150,25 @@ def crea(f: Fascicolo) -> bytes:
 
     p.add_page(orientation="L")
     p.tit("Vendite e costo (ultimo comprato, primo venduto)")
-    p.vendite(f.vendite)
-    p.par(f"Prezzi {'in dollari' if alpaca else 'in euro; le commissioni sono in dollari'}. Cambio: dollari per 1 euro, BCE del "
+    if f.incerto:
+        p.par("Le righe dei titoli non sono mostrate perché non sono certe: vedi «Che cosa manca».")
+    p.vendite(f.vendite, f.bloccato)
+    prezzi = "in dollari" if not euro else "in euro" + (f", in dollari per {', '.join(dollari)}" if dollari else "")
+    p.par(f"Prezzi {prezzi}{'; le commissioni sono in dollari' if euro else ''}. Cambio: dollari per 1 euro, BCE del "
           "giorno dell'ordine.", 8, GRIGIO)
     if f.vendite_etf:
         p.tit("Guadagni da ETF (fuori dal riquadro delle azioni)")
-        p.vendite(f.vendite_etf)
+        p.vendite(f.vendite_etf, f.bloccato)
     p.tit("Titoli ancora in portafoglio")
     p.tab(("Titolo", "Nome", "Tipo", "Quantità", "Comprato", "Prezzo", "Cambio", "Costo €"),
           [(x.symbol, r.titoli[x.symbol].nome, r.titoli[x.symbol].tipo, qta(x.q), f"{x.op.giorno:%d/%m/%Y}", it(x.op.p, 3),
             it(x.cambio, 4) if x.cambio else "manca", it(x.costo) if x.costo is not None else "manca") for x in f.aperti],
           (22, 78, 30, 24, 25, 25, 20, 25), ("LEFT",) * 3 + ("RIGHT",) * 5)
     p.tit("Dividendi, interessi e ritenute")
-    entrate = [x for x in f.proventi if not x.descrizione.startswith("Guadagno")]
-    if entrate:
+    if f.entrate:
         p.tab(("Data", "Titolo", "Che cosa", "Stato", "Lordo", "Ritenuta estera", "Cambio", "Lordo €", "Imposta 26% €"),
               [(f"{x.giorno:%d/%m/%Y}", x.symbol or "", x.descrizione, x.stato or "da confermare", f"{it(x.lordo)} {x.valuta}",
-                it(x.ritenuta), it(x.cambio, 4), it(x.lordo_eur), it(x.imposta) if x.imposta is not None else "IRPEF") for x in entrate],
+                it(x.ritenuta), it(x.cambio, 4), it(x.lordo_eur), it(x.imposta) if x.imposta is not None else "IRPEF") for x in f.entrate],
               (25, 25, 30, 30, 30, 32, 22, 28, 30), ("LEFT",) * 4 + ("RIGHT",) * 5)
     else:
         p.par(testo_movimenti(f))
@@ -169,10 +177,11 @@ def crea(f: Fascicolo) -> bytes:
     p.tit("Dettaglio del quadro W / RW: titoli")
     righe = [(x.symbol, x.nota, f"{x.dal:%d/%m/%Y}", f"{x.al:%d/%m/%Y}", x.giorni, it(x.iniziale), it(x.finale), it(x.ivafe, 4))
              for x in f.rw]
-    righe.append(("Totale", "", "", "", it(f.rw_giorni, 1), it(f.rw_iniziale), it(f.rw_finale), it(f.ivafe, 4)))
+    righe.append(("Totale", "", "", "", *(["manca"] * 4 if f.rw_incompleto else
+                                          [it(f.rw_giorni, 1), it(f.rw_iniziale), it(f.rw_finale), it(f.ivafe, 4)])))
     p.tab(("Titolo", "Stato", "Dal", "Al", "Giorni", "Iniziale €", "Finale €", "IVAFE €"), righe,
           (28, 40, 30, 30, 22, 32, 32, 30), ("LEFT", "LEFT") + ("RIGHT",) * 6, 8, ultima_b=True)
-    if alpaca:
+    if dollari or not euro:
         cambio = (f"Cambio usato: {it(f.medio.valore, 4)}, {f.medio.fonte}{', provvisorio' if f.medio.provvisoria else ''}."
                   if f.medio else "Manca il cambio medio.")
     else:
